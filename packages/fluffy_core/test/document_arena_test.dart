@@ -8,6 +8,9 @@ DocumentArena build(String source) {
 }
 
 void main() {
+  classLaneTests();
+  layoutPropagationTests();
+  subtreeStyleTests();
   group('DocumentArena', () {
     test('opens nodes in pre-order with subtree sizes', () {
       final arena = build('');
@@ -177,6 +180,115 @@ void main() {
       expect(decodeHtmlEntities('&#65;&#x42;'), 'AB');
       expect(decodeHtmlEntities('&unknown; & done'), '&unknown; & done');
       expect(decodeHtmlEntities('plain'), 'plain');
+    });
+  });
+}
+
+void subtreeStyleTests() {
+  group('subtree style flag', () {
+    test('marking style dirty flags the ancestors once', () {
+      final arena = build('');
+      final root = arena.openNode(tag: Atoms.document);
+      final a = arena.openNode(tag: Atoms.div, parent: root);
+      final b = arena.openNode(tag: Atoms.div, parent: a);
+      final c = arena.openNode(tag: Atoms.div, parent: root);
+      arena.clearDirty();
+      arena.markDirty(b, DirtyFlags.style);
+      expect(arena.dirtyFlags[b] & DirtyFlags.style, isNonZero);
+      expect(arena.dirtyFlags[a] & DirtyFlags.subtreeStyle, isNonZero);
+      expect(arena.dirtyFlags[root] & DirtyFlags.subtreeStyle, isNonZero);
+      expect(arena.dirtyFlags[c] & DirtyFlags.subtreeStyle, 0);
+      expect(arena.dirtyFlags[a] & DirtyFlags.style, 0);
+    });
+
+    test('paint-only dirtiness does not flag ancestors', () {
+      final arena = build('');
+      final root = arena.openNode(tag: Atoms.document);
+      final a = arena.openNode(tag: Atoms.div, parent: root);
+      arena.clearDirty();
+      arena.markDirty(a, DirtyFlags.paint);
+      expect(arena.dirtyFlags[root], DirtyFlags.clean);
+    });
+  });
+}
+
+void layoutPropagationTests() {
+  group('layout flag propagation', () {
+    test('a layout change flags every ancestor', () {
+      final arena = build('');
+      final root = arena.openNode(tag: Atoms.document);
+      final a = arena.openNode(tag: Atoms.div, parent: root);
+      final b = arena.openNode(tag: Atoms.div, parent: a);
+      arena.clearDirty();
+      arena.markDirty(b, DirtyFlags.layout);
+      expect(arena.dirtyFlags[a] & DirtyFlags.layout, isNonZero);
+      expect(arena.dirtyFlags[root] & DirtyFlags.layout, isNonZero);
+    });
+  });
+}
+
+void classLaneTests() {
+  group('class lanes', () {
+    test('parse-time classes tokenize from the source slice', () {
+      const source = '  a  b\tc ';
+      final arena = build(source);
+      final root = arena.openNode(tag: Atoms.document);
+      final el = arena.openNode(tag: Atoms.div, parent: root);
+      arena.addAttribute(
+        el,
+        name: Atoms.classAttr,
+        buffer: 0,
+        start: 0,
+        length: source.length,
+      );
+      expect(arena.classCount[el], 3);
+      expect(arena.classAtoms(el).map(arena.atoms.resolve).toList(), [
+        'a',
+        'b',
+        'c',
+      ]);
+      expect(arena.hasClass(el, arena.atoms.intern('b')), isTrue);
+      expect(arena.hasClass(el, arena.atoms.intern('z')), isFalse);
+    });
+
+    test('script edits grow, shrink and clear classes', () {
+      final arena = build('');
+      final root = arena.openNode(tag: Atoms.document);
+      final el = arena.openNode(tag: Atoms.div, parent: root);
+      arena.setAttribute(el, Atoms.classAttr, 'one');
+      expect(arena.classCount[el], 1);
+      arena.setAttribute(el, Atoms.classAttr, 'one two three');
+      expect(arena.classAtoms(el).map(arena.atoms.resolve).toList(), [
+        'one',
+        'two',
+        'three',
+      ]);
+      arena.setAttribute(el, Atoms.classAttr, 'x');
+      expect(arena.classAtoms(el).map(arena.atoms.resolve).toList(), ['x']);
+      final other = arena.openNode(tag: Atoms.div, parent: root);
+      arena.setAttribute(other, Atoms.classAttr, 'p q');
+      expect(arena.classAtoms(el).map(arena.atoms.resolve).toList(), ['x']);
+      arena.removeAttribute(el, Atoms.classAttr);
+      expect(arena.classCount[el], 0);
+      expect(arena.classAtoms(el), isEmpty);
+    });
+
+    test('entities in class values are decoded', () {
+      const source = 'a&amp;b c';
+      final arena = build(source);
+      final root = arena.openNode(tag: Atoms.document);
+      final el = arena.openNode(tag: Atoms.div, parent: root);
+      arena.addAttribute(
+        el,
+        name: Atoms.classAttr,
+        buffer: 0,
+        start: 0,
+        length: source.length,
+      );
+      expect(arena.classAtoms(el).map(arena.atoms.resolve).toList(), [
+        'a&b',
+        'c',
+      ]);
     });
   });
 }

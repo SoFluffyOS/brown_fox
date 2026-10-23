@@ -279,19 +279,42 @@ final class AtomTable {
 
   /// Interns the lowercased text in `[start, end)` of [source] without
   /// allocating when the name is already known.
-  int internSliceLower(SourceText source, int start, int end) {
+  int internSliceLower(SourceText source, int start, int end) =>
+      _internSlice(source, start, end, lower: true);
+
+  /// Interns the text in `[start, end)` of [source] exactly as written,
+  /// without allocating when the name is already known.
+  int internSlice(SourceText source, int start, int end) =>
+      _internSlice(source, start, end, lower: false);
+
+  int _internSlice(
+    SourceText source,
+    int start,
+    int end, {
+    required bool lower,
+  }) {
     var hash = _fnvBasis;
     for (var index = start; index < end; index++) {
-      hash = _mix(hash, _lower(source.codeUnitAt(index)));
+      final unit = source.codeUnitAt(index);
+      hash = _mix(hash, switch (lower) {
+        true => _lower(unit),
+        false => unit,
+      });
     }
     var slot = hash & _slotMask;
     while (true) {
       final candidate = _slots[slot];
       if (candidate < 0) break;
-      if (_matches(_names[candidate], source, start, end)) return candidate;
+      if (_matches(_names[candidate], source, start, end, lower: lower)) {
+        return candidate;
+      }
       slot = (slot + 1) & _slotMask;
     }
-    return intern(_asciiLower(source.slice(start, end)));
+    final text = source.slice(start, end);
+    return intern(switch (lower) {
+      true => _asciiLower(text),
+      false => text,
+    });
   }
 
   String resolve(int atom) => _names[atom];
@@ -328,12 +351,21 @@ final class AtomTable {
     }
   }
 
-  static bool _matches(String name, SourceText source, int start, int end) {
+  static bool _matches(
+    String name,
+    SourceText source,
+    int start,
+    int end, {
+    required bool lower,
+  }) {
     if (name.length != end - start) return false;
     for (var index = 0; index < name.length; index++) {
-      if (name.codeUnitAt(index) != _lower(source.codeUnitAt(start + index))) {
-        return false;
-      }
+      final unit = source.codeUnitAt(start + index);
+      final expected = switch (lower) {
+        true => _lower(unit),
+        false => unit,
+      };
+      if (name.codeUnitAt(index) != expected) return false;
     }
     return true;
   }

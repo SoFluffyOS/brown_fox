@@ -14,6 +14,9 @@ abstract final class DirtyFlags {
   /// The node has at least one event listener.
   static const int hasEventListener = 0x08;
 
+  /// A descendant has [style] set, so a restyle must look below this node.
+  static const int subtreeStyle = 0x10;
+
   static const int all = style | layout | paint;
 }
 

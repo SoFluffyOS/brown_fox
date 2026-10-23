@@ -52,6 +52,8 @@ final class DocumentArena {
   late Int32List styleId;
   late Int32List inlineStyleId;
   late Int32List firstAttr;
+  late Int32List classStart;
+  late Int32List classCount;
   late Uint8List dirtyFlags;
   late Uint8List stateFlags;
   late Float32List layoutBoxes;
@@ -62,6 +64,11 @@ final class DocumentArena {
   late Int32List attrBuffer;
   late Int32List attrStart;
   late Int32List attrLength;
+
+  /// Class atoms of every node, in runs addressed by [classStart] and
+  /// [classCount].
+  Int32List classPool = Int32List(256);
+  int _classPoolLength = 0;
 
   final Map<int, int> idIndex = {};
   final Map<int, String> textOverrides = {};
@@ -89,6 +96,7 @@ final class DocumentArena {
   void reset() {
     _length = 0;
     _attrLength = 0;
+    _classPoolLength = 0;
     isLinear = true;
     pipelineDirtyMask = DirtyFlags.clean;
     structureVersion++;
@@ -125,6 +133,8 @@ final class DocumentArena {
     styleId[node] = 0;
     inlineStyleId[node] = -1;
     firstAttr[node] = noNode;
+    classStart[node] = 0;
+    classCount[node] = 0;
     dirtyFlags[node] = DirtyFlags.all;
     stateFlags[node] = StateFlags.none;
     final box = node * 4;
@@ -229,6 +239,7 @@ final class DocumentArena {
     _unlinkAttribute(node, slot);
     attrOverrides.remove(slot);
     if (name == Atoms.idAttr) idAtom[node] = Atoms.none;
+    if (name == Atoms.classAttr) classCount[node] = 0;
     markDirty(node, DirtyFlags.all);
   }
 
@@ -256,16 +267,23 @@ final class DocumentArena {
 
   bool isElement(int node) => tagAtom[node] > Atoms.doctype;
 
-  /// Class names of [node] as atoms, from its `class` attribute.
+  /// Class names of [node] as atoms. Allocates; hot paths read
+  /// [classCount] and [classPool] instead.
   List<int> classAtoms(int node) {
-    final value = attribute(node, Atoms.classAttr);
-    if (value == null || value.isEmpty) return const [];
-    final result = <int>[];
-    for (final name in value.split(_whitespace)) {
-      if (name.isEmpty) continue;
-      result.add(atoms.intern(name));
+    final count = classCount[node];
+    if (count == 0) return const [];
+    final start = classStart[node];
+    return classPool.sublist(start, start + count);
+  }
+
+  /// Whether [node] has class [atom].
+  bool hasClass(int node, int atom) {
+    final start = classStart[node];
+    final end = start + classCount[node];
+    for (var index = start; index < end; index++) {
+      if (classPool[index] == atom) return true;
     }
-    return result;
+    return false;
   }
 
   static final RegExp _whitespace = RegExp(r'[ \t\r\n\f]+');
@@ -387,6 +405,22 @@ final class DocumentArena {
   void markDirty(int node, int flag) {
     dirtyFlags[node] |= flag;
     pipelineDirtyMask |= flag;
+    if (flag & DirtyFlags.style != 0) {
+      _flagAncestors(node, DirtyFlags.subtreeStyle);
+    }
+    if (flag & DirtyFlags.layout != 0) {
+      _flagAncestors(node, DirtyFlags.layout);
+    }
+  }
+
+  /// Sets [bit] on the ancestors of [node], stopping at the first that has
+  /// it: a flagged node always has flagged ancestors.
+  void _flagAncestors(int node, int bit) {
+    var ancestor = parentIdx[node];
+    while (ancestor != noNode && dirtyFlags[ancestor] & bit == 0) {
+      dirtyFlags[ancestor] |= bit;
+      ancestor = parentIdx[ancestor];
+    }
   }
 
   /// Raises [flag] on [node] and every ancestor, for work that must reach
@@ -465,11 +499,95 @@ final class DocumentArena {
   }
 
   void _indexAttribute(int node, int name, int slot) {
+    if (name == Atoms.classAttr) {
+      _indexClasses(node, slot);
+      return;
+    }
     if (name != Atoms.idAttr) return;
     final value = atoms.intern(attributeAt(slot));
     idAtom[node] = value;
     idIndex[value] = node;
   }
+
+  void _indexClasses(int node, int slot) {
+    final source = sourceOf(attrBuffer[slot]);
+    final override = attrOverrides[slot];
+    if (override == null && source != null && !_hasAmpersand(source, slot)) {
+      _tokenizeClasses(
+        node,
+        source,
+        attrStart[slot],
+        attrStart[slot] + attrLength[slot],
+      );
+      return;
+    }
+    final value = attributeAt(slot);
+    final atomsFound = <int>[];
+    for (final name in value.split(_whitespace)) {
+      if (name.isEmpty) continue;
+      atomsFound.add(atoms.intern(name));
+    }
+    _storeClasses(node, atomsFound);
+  }
+
+  bool _hasAmpersand(SourceText source, int slot) {
+    final start = attrStart[slot];
+    final end = start + attrLength[slot];
+    for (var index = start; index < end; index++) {
+      if (source.codeUnitAt(index) == 0x26) return true;
+    }
+    return false;
+  }
+
+  void _tokenizeClasses(int node, SourceText source, int start, int end) {
+    final first = _classPoolLength;
+    var cursor = start;
+    var count = 0;
+    while (cursor < end) {
+      while (cursor < end && _isClassSpace(source.codeUnitAt(cursor))) {
+        cursor++;
+      }
+      final tokenStart = cursor;
+      while (cursor < end && !_isClassSpace(source.codeUnitAt(cursor))) {
+        cursor++;
+      }
+      if (cursor == tokenStart) break;
+      _pushClass(atoms.internSlice(source, tokenStart, cursor));
+      count++;
+    }
+    classStart[node] = first;
+    classCount[node] = count;
+  }
+
+  void _storeClasses(int node, List<int> values) {
+    if (values.length <= classCount[node]) {
+      final first = classStart[node];
+      for (var index = 0; index < values.length; index++) {
+        classPool[first + index] = values[index];
+      }
+      classCount[node] = values.length;
+      return;
+    }
+    final first = _classPoolLength;
+    values.forEach(_pushClass);
+    classStart[node] = first;
+    classCount[node] = values.length;
+  }
+
+  void _pushClass(int atom) {
+    if (_classPoolLength == classPool.length) {
+      classPool = Int32List(classPool.length * 2)
+        ..setRange(0, _classPoolLength, classPool);
+    }
+    classPool[_classPoolLength++] = atom;
+  }
+
+  static bool _isClassSpace(int unit) =>
+      unit == 0x20 ||
+      unit == 0x09 ||
+      unit == 0x0A ||
+      unit == 0x0D ||
+      unit == 0x0C;
 
   void _collectText(int node, StringBuffer buffer) {
     var child = firstChildIdx[node];
@@ -514,6 +632,8 @@ final class DocumentArena {
     styleId = Int32List(capacity);
     inlineStyleId = Int32List(capacity);
     firstAttr = Int32List(capacity);
+    classStart = Int32List(capacity);
+    classCount = Int32List(capacity);
     dirtyFlags = Uint8List(capacity);
     stateFlags = Uint8List(capacity);
     layoutBoxes = Float32List(capacity * 4);
@@ -536,6 +656,8 @@ final class DocumentArena {
     styleId = _grown32(styleId, next);
     inlineStyleId = _grown32(inlineStyleId, next);
     firstAttr = _grown32(firstAttr, next);
+    classStart = _grown32(classStart, next);
+    classCount = _grown32(classCount, next);
     dirtyFlags = Uint8List(next)..setRange(0, _capacity, dirtyFlags);
     stateFlags = Uint8List(next)..setRange(0, _capacity, stateFlags);
     layoutBoxes = Float32List(next * 4)
