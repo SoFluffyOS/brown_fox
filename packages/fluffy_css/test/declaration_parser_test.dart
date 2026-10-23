@@ -1,0 +1,197 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:test/test.dart';
+
+void main() {
+  final parser = DeclarationParser(AtomTable());
+
+  Map<int, CssValue> expand(String name, String value) {
+    final result = parser.expand(name, value);
+    expect(result, isNotNull, reason: '$name: $value');
+    return {
+      for (final item in result ?? <LonghandValue>[]) item.prop: item.value,
+    };
+  }
+
+  group('longhands', () {
+    test('keywords are validated against the property', () {
+      expect(expand('display', 'flex')[Prop.display]?.number, Kw.flex);
+      expect(parser.expand('display', 'banana'), isNull);
+      expect(parser.expand('position', 'block'), isNull);
+    });
+
+    test('lengths, auto and none follow each grammar', () {
+      expect(expand('width', 'auto')[Prop.width]?.kind, ValueKind.auto);
+      expect(expand('max-width', 'none')[Prop.maxWidth]?.kind, ValueKind.none);
+      expect(parser.expand('padding-left', '-1px'), isNull);
+      expect(expand('margin-left', '-1px')[Prop.marginLeft]?.px, -1);
+      expect(parser.expand('width', 'fit-content'), isNull);
+    });
+
+    test('font-size keywords and percentages', () {
+      expect(expand('font-size', 'large')[Prop.fontSize]?.px, 18);
+      expect(expand('font-size', '150%')[Prop.fontSize]?.em, 1.5);
+      expect(expand('font-size', '2em')[Prop.fontSize]?.em, 2);
+    });
+
+    test('font-weight and line-height', () {
+      expect(expand('font-weight', 'bold')[Prop.fontWeight]?.number, 700);
+      expect(expand('font-weight', '600')[Prop.fontWeight]?.number, 600);
+      expect(
+        expand('font-weight', 'bolder')[Prop.fontWeight]?.kind,
+        ValueKind.keyword,
+      );
+      expect(
+        expand('line-height', '1.5')[Prop.lineHeight]?.kind,
+        ValueKind.number,
+      );
+      expect(expand('line-height', '24px')[Prop.lineHeight]?.px, 24);
+      expect(expand('line-height', '150%')[Prop.lineHeight]?.number, 1.5);
+    });
+
+    test('colors including currentcolor and opacity clamping', () {
+      expect(expand('color', '#f00')[Prop.color]?.number, 0xFFFF0000);
+      expect(
+        expand('border-top-color', 'currentColor')[Prop.borderTopColor]?.kind,
+        ValueKind.currentColor,
+      );
+      expect(expand('opacity', '2')[Prop.opacity]?.number, 1);
+      expect(expand('opacity', '50%')[Prop.opacity]?.number, 0.5);
+    });
+
+    test('global keywords apply to shorthands too', () {
+      final all = expand('margin', 'inherit');
+      expect(all.length, 4);
+      expect(
+        all.values.every((value) => value.kind == ValueKind.inherit),
+        isTrue,
+      );
+      expect(expand('color', 'initial')[Prop.color]?.kind, ValueKind.initial);
+    });
+  });
+
+  group('shorthands', () {
+    test('margin expands one to four values', () {
+      var values = expand('margin', '1px');
+      expect(values[Prop.marginTop]?.px, 1);
+      expect(values[Prop.marginLeft]?.px, 1);
+      values = expand('margin', '1px 2px');
+      expect(values[Prop.marginTop]?.px, 1);
+      expect(values[Prop.marginRight]?.px, 2);
+      expect(values[Prop.marginBottom]?.px, 1);
+      expect(values[Prop.marginLeft]?.px, 2);
+      values = expand('margin', '1px 2px 3px');
+      expect(values[Prop.marginBottom]?.px, 3);
+      expect(values[Prop.marginLeft]?.px, 2);
+      values = expand('margin', '1px 2px 3px 4px');
+      expect(values[Prop.marginLeft]?.px, 4);
+      values = expand('margin', '0 auto');
+      expect(values[Prop.marginLeft]?.kind, ValueKind.auto);
+      expect(parser.expand('margin', '1px 2px 3px 4px 5px'), isNull);
+    });
+
+    test('padding rejects negatives', () {
+      expect(parser.expand('padding', '-1px'), isNull);
+      expect(expand('padding-inline', '4px 8px')[Prop.paddingRight]?.px, 8);
+    });
+
+    test('border takes width, style and color in any order', () {
+      final values = expand('border', 'solid #00f 2px');
+      for (final side in ['Top', 'Right', 'Bottom', 'Left']) {
+        final width = PropertyTable.idOf('border-${side.toLowerCase()}-width');
+        final style = PropertyTable.idOf('border-${side.toLowerCase()}-style');
+        final color = PropertyTable.idOf('border-${side.toLowerCase()}-color');
+        expect(values[width]?.px, 2);
+        expect(values[style]?.number, Kw.solid);
+        expect(values[color]?.number, 0xFF0000FF);
+      }
+      final single = expand('border-bottom', '1px dashed');
+      expect(single.length, 3);
+      expect(single[Prop.borderBottomStyle]?.number, Kw.dashed);
+      expect(single[Prop.borderBottomColor]?.kind, ValueKind.currentColor);
+      expect(parser.expand('border', '1px bogus red'), isNull);
+    });
+
+    test('border-radius and background', () {
+      final radius = expand('border-radius', '4px 8px');
+      expect(radius[Prop.borderTopLeftRadius]?.px, 4);
+      expect(radius[Prop.borderTopRightRadius]?.px, 8);
+      expect(radius[Prop.borderBottomRightRadius]?.px, 4);
+      expect(
+        expand('border-radius', '50%')[Prop.borderTopLeftRadius]?.percent,
+        50,
+      );
+      expect(
+        expand(
+          'background',
+          'url(a.png) no-repeat #123',
+        )[Prop.backgroundColor]?.number,
+        0xFF112233,
+      );
+      expect(expand('background', 'none')[Prop.backgroundColor]?.number, 0);
+    });
+
+    test('flex forms', () {
+      var values = expand('flex', '1');
+      expect(values[Prop.flexGrow]?.number, 1);
+      expect(values[Prop.flexShrink]?.number, 1);
+      expect(values[Prop.flexBasis]?.percent, 0);
+      values = expand('flex', 'none');
+      expect(values[Prop.flexGrow]?.number, 0);
+      expect(values[Prop.flexShrink]?.number, 0);
+      values = expand('flex', 'auto');
+      expect(values[Prop.flexGrow]?.number, 1);
+      expect(values[Prop.flexBasis]?.kind, ValueKind.auto);
+      values = expand('flex', '2 3 100px');
+      expect(values[Prop.flexGrow]?.number, 2);
+      expect(values[Prop.flexShrink]?.number, 3);
+      expect(values[Prop.flexBasis]?.px, 100);
+      values = expand('flex', '1 200px');
+      expect(values[Prop.flexBasis]?.px, 200);
+      expect(parser.expand('flex', '1 2 3 4'), isNull);
+    });
+
+    test('flex-flow, gap, overflow, text-decoration, list-style', () {
+      var values = expand('flex-flow', 'column wrap');
+      expect(values[Prop.flexDirection]?.number, Kw.column);
+      expect(values[Prop.flexWrap]?.number, Kw.wrap);
+      values = expand('gap', '8px 16px');
+      expect(values[Prop.rowGap]?.px, 8);
+      expect(values[Prop.columnGap]?.px, 16);
+      values = expand('overflow', 'hidden auto');
+      expect(values[Prop.overflowX]?.number, Kw.hidden);
+      expect(values[Prop.overflowY]?.number, Kw.auto);
+      values = expand('text-decoration', 'underline line-through red');
+      expect(
+        values[Prop.textDecorationLine]?.number,
+        DecorationLine.underline | DecorationLine.lineThrough,
+      );
+      expect(
+        expand('text-decoration', 'none')[Prop.textDecorationLine]?.number,
+        0,
+      );
+      expect(
+        expand('list-style', 'square inside')[Prop.listStyleType]?.number,
+        Kw.square,
+      );
+    });
+
+    test('font shorthand', () {
+      final values = expand(
+        'font',
+        'italic bold 14px/1.5 "Helvetica Neue", Arial',
+      );
+      expect(values[Prop.fontStyle]?.number, Kw.italic);
+      expect(values[Prop.fontWeight]?.number, 700);
+      expect(values[Prop.fontSize]?.px, 14);
+      expect(values[Prop.lineHeight]?.number, 1.5);
+      expect(values[Prop.fontFamily]?.kind, ValueKind.atom);
+      expect(parser.expand('font', 'bold'), isNull);
+    });
+
+    test('unknown properties are ignored', () {
+      expect(parser.expand('transition', 'all 1s'), isNull);
+      expect(parser.expand('-webkit-foo', '1'), isNull);
+    });
+  });
+}

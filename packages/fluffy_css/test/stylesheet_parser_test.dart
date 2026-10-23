@@ -1,0 +1,144 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:test/test.dart';
+
+void main() {
+  late StyleSheetParser parser;
+  setUp(() => parser = StyleSheetParser(AtomTable()));
+
+  group('rules', () {
+    test('parses rules, comments and selector lists', () {
+      final sheet = parser.parse('''
+        /* header */
+        a, b > c { color: red; margin: 1px 2px }
+        .x { color: blue }
+      ''');
+      expect(sheet.rules.length, 3);
+      expect(sheet.rules[0].block, same(sheet.rules[1].block));
+      expect(sheet.rules.map((rule) => rule.order), [0, 1, 2]);
+      final colorDecls = sheet.rules[2].block.declarations;
+      expect(colorDecls.single.prop, Prop.color);
+      expect(colorDecls.single.value?.number, 0xFF0000FF);
+      expect(sheet.rules[0].block.declarations.length, 5);
+    });
+
+    test('skips invalid declarations and keeps valid ones', () {
+      final sheet = parser.parse(
+        'p { color: red; bogus: 1; width: ; display: banana; margin: 0 }',
+      );
+      final props = sheet.rules.single.block.declarations
+          .map((d) => d.prop)
+          .toList();
+      expect(props.first, Prop.color);
+      expect(props.length, 5);
+    });
+
+    test('recognizes !important and custom properties', () {
+      final sheet = parser.parse(
+        'p { color: red !important; --accent: #fff; width: var(--w) }',
+      );
+      final declarations = sheet.rules.single.block.declarations;
+      expect(declarations[0].important, isTrue);
+      expect(declarations[1].kind, DeclarationKind.custom);
+      expect(declarations[1].name, '--accent');
+      expect(declarations[2].kind, DeclarationKind.deferred);
+    });
+
+    test('recovers from broken input', () {
+      final sheet = parser.parse('p { color: red } } } q { color: blue ');
+      expect(sheet.rules.length, 2);
+      expect(parser.parse('@@@ { }').rules, isEmpty);
+      expect(() => parser.parse('p { content: "unterminated'), returnsNormally);
+      expect(() => parser.parse('/* never closed'), returnsNormally);
+    });
+
+    test('semicolons inside strings and urls do not split', () {
+      final sheet = parser.parse(
+        'p { background: url("a;b.png") #123; color: red }',
+      );
+      final props = sheet.rules.single.block.declarations;
+      expect(props.first.prop, Prop.backgroundColor);
+      expect(props.last.prop, Prop.color);
+    });
+  });
+
+  group('at-rules', () {
+    test('@media wraps its rules with a condition', () {
+      final sheet = parser.parse('''
+        p { color: red }
+        @media (min-width: 600px) { p { color: blue } .a { color: green } }
+        q { color: pink }
+      ''');
+      expect(sheet.rules.length, 4);
+      expect(sheet.rules[0].media, isEmpty);
+      expect(sheet.rules[1].media.length, 1);
+      expect(sheet.rules[3].media, isEmpty);
+      expect(
+        sheet.rules[1].media.single.matches(const MediaEnvironment(width: 700)),
+        isTrue,
+      );
+      expect(
+        sheet.rules[1].media.single.matches(const MediaEnvironment(width: 500)),
+        isFalse,
+      );
+    });
+
+    test('nested @media conditions all apply', () {
+      final sheet = parser.parse(
+        '@media screen { @media (max-width: 500px) { p { color: red } } }',
+      );
+      expect(sheet.rules.single.media.length, 2);
+    });
+
+    test('@import urls are collected and font-face/keyframes skipped', () {
+      final sheet = parser.parse('''
+        @import url("a.css");
+        @import 'b.css';
+        @charset "utf-8";
+        @font-face { font-family: X; src: url(x.woff) }
+        @keyframes spin { from { opacity: 0 } to { opacity: 1 } }
+        p { color: red }
+      ''');
+      expect(sheet.imports, ['a.css', 'b.css']);
+      expect(sheet.rules.length, 1);
+    });
+
+    test('@supports and @layer contents apply', () {
+      final sheet = parser.parse(
+        '@supports (display: flex) { p { color: red } } @layer base { q { color: blue } }',
+      );
+      expect(sheet.rules.length, 2);
+    });
+  });
+
+  group('media conditions', () {
+    bool test_(String query, MediaEnvironment environment) =>
+        MediaCondition.parse(query).matches(environment);
+
+    test('width, height and color scheme', () {
+      const wide = MediaEnvironment(width: 1000, height: 500);
+      expect(test_('(min-width: 800px)', wide), isTrue);
+      expect(test_('(max-width: 800px)', wide), isFalse);
+      expect(test_('(min-width: 800px) and (max-width: 1200px)', wide), isTrue);
+      expect(test_('screen and (min-height: 400px)', wide), isTrue);
+      expect(test_('print', wide), isFalse);
+      expect(test_('not print', wide), isTrue);
+      expect(test_('(width >= 900px)', wide), isTrue);
+      expect(test_('(orientation: landscape)', wide), isTrue);
+      expect(test_('(prefers-color-scheme: dark)', wide), isFalse);
+      expect(
+        test_(
+          '(prefers-color-scheme: dark)',
+          const MediaEnvironment(prefersDark: true),
+        ),
+        isTrue,
+      );
+      expect(test_('(max-width: 400px), (min-width: 900px)', wide), isTrue);
+      expect(
+        test_('(min-width: 60em)', const MediaEnvironment(width: 1000)),
+        isTrue,
+      );
+      expect(test_('(unknown-feature: 1)', wide), isFalse);
+    });
+  });
+}

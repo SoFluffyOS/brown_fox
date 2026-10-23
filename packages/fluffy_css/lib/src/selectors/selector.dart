@@ -1,0 +1,120 @@
+/// How two compounds relate.
+enum Combinator { descendant, child, adjacent, sibling }
+
+/// Operators of an attribute selector.
+enum AttributeOperator {
+  exists,
+  equals,
+  includes,
+  dashMatch,
+  prefix,
+  suffix,
+  substring,
+}
+
+final class AttributeSelector {
+  const AttributeSelector({
+    required this.name,
+    required this.operator,
+    this.value = '',
+    this.ignoreCase = false,
+  });
+
+  final int name;
+  final AttributeOperator operator;
+  final String value;
+  final bool ignoreCase;
+}
+
+enum PseudoKind {
+  hover,
+  active,
+  focus,
+  firstChild,
+  lastChild,
+  onlyChild,
+  nthChild,
+  nthLastChild,
+  firstOfType,
+  lastOfType,
+  onlyOfType,
+  nthOfType,
+  nthLastOfType,
+  root,
+  empty,
+  not,
+  isMatch,
+  disabled,
+  enabled,
+  checked,
+  link,
+}
+
+final class PseudoSelector {
+  const PseudoSelector(
+    this.kind, {
+    this.stepA = 0,
+    this.offsetB = 0,
+    this.arguments = const [],
+  });
+
+  final PseudoKind kind;
+
+  /// `an+b` of the `nth-*` pseudo-classes.
+  final int stepA;
+  final int offsetB;
+
+  /// The selector list of `:not()` and `:is()`.
+  final List<ComplexSelector> arguments;
+}
+
+/// Simple selectors that must all match one element.
+final class CompoundSelector {
+  const CompoundSelector({
+    this.tag = -1,
+    this.id = 0,
+    this.classes = const [],
+    this.attributes = const [],
+    this.pseudos = const [],
+  });
+
+  /// Tag atom, or `-1` for any.
+  final int tag;
+
+  /// Id atom, or `0` for none.
+  final int id;
+  final List<int> classes;
+  final List<AttributeSelector> attributes;
+  final List<PseudoSelector> pseudos;
+}
+
+/// Compounds joined by combinators, read left to right. `combinators[i]`
+/// joins `compounds[i]` and `compounds[i + 1]`.
+final class ComplexSelector {
+  const ComplexSelector({
+    required this.compounds,
+    required this.combinators,
+    required this.specificity,
+    required this.ancestorMaskLow,
+    required this.ancestorMaskHigh,
+  });
+
+  final List<CompoundSelector> compounds;
+  final List<Combinator> combinators;
+
+  /// `(ids << 20) | (classes << 10) | tags`, each clamped to 10 bits.
+  final int specificity;
+
+  /// Bloom bits every matching element's ancestors must carry.
+  final int ancestorMaskLow;
+  final int ancestorMaskHigh;
+
+  CompoundSelector get subject => compounds.last;
+
+  bool get needsAncestors => ancestorMaskLow != 0 || ancestorMaskHigh != 0;
+
+  bool get usesSiblingCombinator => combinators.any(
+    (combinator) =>
+        combinator == Combinator.adjacent || combinator == Combinator.sibling,
+  );
+}

@@ -1,0 +1,98 @@
+import 'package:fluffy_css/src/parsing/media.dart';
+import 'package:fluffy_css/src/selectors/selectors.dart';
+import 'package:fluffy_css/src/values/values.dart';
+
+enum DeclarationKind {
+  /// A property with its value already parsed.
+  longhand,
+
+  /// A value that uses `var()`, parsed per element once it resolves.
+  deferred,
+
+  /// A `--name` custom property.
+  custom,
+}
+
+final class Declaration {
+  const Declaration.longhand(
+    this.prop,
+    CssValue this.value, {
+    this.important = false,
+  }) : kind = DeclarationKind.longhand,
+       name = '',
+       raw = '';
+
+  const Declaration.deferred(this.name, this.raw, {this.important = false})
+    : kind = DeclarationKind.deferred,
+      prop = -1,
+      value = null;
+
+  const Declaration.custom(this.name, this.raw, {this.important = false})
+    : kind = DeclarationKind.custom,
+      prop = -1,
+      value = null;
+
+  final DeclarationKind kind;
+  final int prop;
+  final CssValue? value;
+
+  /// Property name, or the `--custom` name.
+  final String name;
+  final String raw;
+  final bool important;
+}
+
+/// The declarations of one rule, in source order.
+final class DeclarationBlock {
+  DeclarationBlock(this.declarations)
+    : id = _nextId++,
+      hasCustom = declarations.any(
+        (declaration) => declaration.kind == DeclarationKind.custom,
+      );
+
+  static var _nextId = 0;
+
+  /// Unique per block, so a set of matched blocks has a cheap identity.
+  final int id;
+  final List<Declaration> declarations;
+
+  /// Whether the block defines `--custom` properties, which scope to its
+  /// element's subtree.
+  final bool hasCustom;
+}
+
+/// One selector bound to its block. A comma list makes one rule per selector.
+final class StyleRule {
+  const StyleRule({
+    required this.selector,
+    required this.block,
+    required this.order,
+    required this.media,
+  });
+
+  final ComplexSelector selector;
+  final DeclarationBlock block;
+
+  /// Position in the sheet, the final tie-break of the cascade.
+  final int order;
+
+  /// Conditions that must all hold, or empty.
+  final List<MediaCondition> media;
+}
+
+/// A parsed stylesheet.
+final class StyleSheet {
+  const StyleSheet({
+    required this.rules,
+    required this.imports,
+    required this.hasSiblingCombinators,
+  });
+
+  final List<StyleRule> rules;
+
+  /// `@import` URLs, for a host that resolves linked sheets.
+  final List<String> imports;
+
+  /// Whether any selector looks at siblings, so restyles must reach them.
+  final bool hasSiblingCombinators;
+}

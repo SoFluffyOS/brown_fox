@@ -1,0 +1,122 @@
+import 'dart:typed_data';
+
+import 'package:fluffy_css/src/values/values.dart';
+
+/// The resolved value of every property for one element. Immutable and
+/// shared: elements with equal styles point at the same instance through the
+/// [StylePool]. A length is stored as `percent` of a basis plus `px`.
+final class ComputedStyle {
+  ComputedStyle(
+    this._kinds,
+    this._first,
+    this._second,
+    this.hash,
+    this.layoutKey,
+  );
+
+  final Uint8List _kinds;
+  final Float64List _first;
+  final Float64List _second;
+
+  /// Hash of every value, the pool's lookup key.
+  final int hash;
+
+  /// Hash of the layout-affecting values only: when two styles share it,
+  /// swapping one for the other needs a repaint but no layout.
+  final int layoutKey;
+
+  int kindOf(int prop) => _kinds[prop];
+
+  /// The keyword id, number, ARGB color, atom or flags of [prop].
+  double numberOf(int prop) => _first[prop];
+
+  /// The percentage part of a length.
+  double percentOf(int prop) => _first[prop];
+
+  /// The pixel part of a length.
+  double pxOf(int prop) => _second[prop];
+
+  int keywordOf(int prop) => _first[prop].toInt();
+
+  bool isAuto(int prop) => _kinds[prop] == ValueKind.auto;
+
+  bool isNone(int prop) => _kinds[prop] == ValueKind.none;
+
+  /// Resolves a length against [basis], or [fallback] for `auto` and `none`.
+  double lengthOf(int prop, double basis, {double fallback = 0}) {
+    if (_kinds[prop] != ValueKind.length) return fallback;
+    return _first[prop] * basis / 100 + _second[prop];
+  }
+
+  int get display => keywordOf(Prop.display);
+
+  bool get isDisplayNone => display == Kw.none;
+
+  int get position => keywordOf(Prop.position);
+
+  int get color => _first[Prop.color].toInt();
+
+  int get backgroundColor => _first[Prop.backgroundColor].toInt();
+
+  double get fontSize => _second[Prop.fontSize];
+
+  double get fontWeight => _first[Prop.fontWeight];
+
+  bool get isItalic => keywordOf(Prop.fontStyle) != Kw.normal;
+
+  /// Font family atom, or `-1` for the default.
+  int get fontFamilyAtom => switch (_kinds[Prop.fontFamily] == ValueKind.atom) {
+    true => _first[Prop.fontFamily].toInt(),
+    false => -1,
+  };
+
+  /// Line height in pixels for text of this style.
+  double get lineHeightPx => switch (_kinds[Prop.lineHeight]) {
+    ValueKind.number => _first[Prop.lineHeight] * fontSize,
+    ValueKind.length => _second[Prop.lineHeight],
+    _ => fontSize * 1.2,
+  };
+
+  int get textAlign => keywordOf(Prop.textAlign);
+
+  int get whiteSpace => keywordOf(Prop.whiteSpace);
+
+  int get decorationLine => _first[Prop.textDecorationLine].toInt();
+
+  int get textTransform => keywordOf(Prop.textTransform);
+
+  double get letterSpacing => _second[Prop.letterSpacing];
+
+  double get opacity => _first[Prop.opacity];
+
+  bool get isVisible => keywordOf(Prop.visibility) == Kw.visible;
+
+  int get overflowX => keywordOf(Prop.overflowX);
+
+  int get overflowY => keywordOf(Prop.overflowY);
+
+  bool get clipsContent => overflowX != Kw.visible || overflowY != Kw.visible;
+
+  int get boxSizing => keywordOf(Prop.boxSizing);
+
+  /// Whether this element is out of normal flow.
+  bool get isOutOfFlow => position == Kw.absolute || position == Kw.fixed;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! ComputedStyle) return false;
+    if (hash != other.hash) return false;
+    for (var prop = 0; prop < Prop.count; prop++) {
+      if (_kinds[prop] != other._kinds[prop] ||
+          _first[prop] != other._first[prop] ||
+          _second[prop] != other._second[prop]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => hash;
+}

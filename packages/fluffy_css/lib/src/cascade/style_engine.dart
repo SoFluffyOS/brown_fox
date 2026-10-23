@@ -1,0 +1,665 @@
+import 'dart:typed_data';
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/src/cascade/computed_style.dart';
+import 'package:fluffy_css/src/cascade/rule_index.dart';
+import 'package:fluffy_css/src/cascade/style_pool.dart';
+import 'package:fluffy_css/src/cascade/style_stats.dart';
+import 'package:fluffy_css/src/cascade/user_agent_stylesheet.dart';
+import 'package:fluffy_css/src/parsing/parsing.dart';
+import 'package:fluffy_css/src/selectors/selectors.dart';
+import 'package:fluffy_css/src/values/values.dart';
+
+enum _Mode { none, inherited, all }
+
+final class _SharedStyle {
+  _SharedStyle(
+    this.parentStyleId,
+    this.parentScope,
+    this.blockIds,
+    this.styleId,
+  );
+
+  final int parentStyleId;
+  final Map<int, String> parentScope;
+  final List<int> blockIds;
+  final int styleId;
+}
+
+/// Resolves computed styles for every element of a [DocumentArena] and keeps
+/// them current: a full pass after a sheet changes, an incremental pass that
+/// restyles only dirty subtrees after a script or state change.
+final class StyleEngine {
+  StyleEngine(
+    this.arena, {
+    MediaEnvironment environment = const MediaEnvironment(),
+  }) : _environment = environment,
+       parser = StyleSheetParser(arena.atoms),
+       matcher = SelectorMatcher(arena) {
+    _userAgent = parser.parse(userAgentCss);
+    _nextOrder = _userAgent.rules.length;
+    final initial = pool[pool.initialId];
+    for (var prop = 0; prop < Prop.count; prop++) {
+      _initialKinds[prop] = initial.kindOf(prop);
+      _initialFirst[prop] = initial.numberOf(prop);
+      _initialSecond[prop] = initial.pxOf(prop);
+    }
+  }
+
+  final DocumentArena arena;
+  final StylePool pool = StylePool();
+  final StyleSheetParser parser;
+  final SelectorMatcher matcher;
+  final StyleStats stats = StyleStats();
+
+  late final StyleSheet _userAgent;
+  final List<StyleSheet> _authorSheets = [];
+  var _nextOrder = 0;
+  var _indexStale = true;
+  var _index = RuleIndex();
+  var _hasSiblingCombinators = false;
+  MediaEnvironment _environment;
+  var _rootFontSize = 16.0;
+
+  final Uint8List _kinds = Uint8List(Prop.count);
+  final Float64List _first = Float64List(Prop.count);
+  final Float64List _second = Float64List(Prop.count);
+  final Uint8List _initialKinds = Uint8List(Prop.count);
+  final Float64List _initialFirst = Float64List(Prop.count);
+  final Float64List _initialSecond = Float64List(Prop.count);
+
+  final List<int> _matchKeys = [];
+  final List<DeclarationBlock> _matchBlocks = [];
+  final List<int> _assignedProps = [];
+  final List<CssValue> _assignedValues = [];
+  final List<Map<int, String>?> _scopes = [];
+  final Map<String, DeclarationBlock> _inlineCache = {};
+  final Map<int, _SharedStyle> _shareCache = {};
+  final List<int> _inheritedProps = [
+    for (var prop = 0; prop < Prop.count; prop++)
+      if (PropertyTable.infos[prop].inherited) prop,
+  ];
+  static const Map<int, String> _emptyScope = {};
+
+  MediaEnvironment get environment => _environment;
+
+  /// The computed style of [node].
+  ComputedStyle styleOf(int node) => pool[arena.styleId[node]];
+
+  /// Parses [css] as the next author stylesheet, in source order after the
+  /// ones already added, and returns it.
+  StyleSheet addAuthorSheet(String css) {
+    final sheet = parser.parse(css, firstOrder: _nextOrder);
+    _nextOrder += sheet.rules.length;
+    _authorSheets.add(sheet);
+    _indexStale = true;
+    return sheet;
+  }
+
+  /// Drops every author stylesheet.
+  void clearAuthorSheets() {
+    _authorSheets.clear();
+    _nextOrder = _userAgent.rules.length;
+    _indexStale = true;
+  }
+
+  /// Changes what media queries see. Returns whether styles must be redone.
+  bool setEnvironment(MediaEnvironment environment) {
+    if (environment == _environment) return false;
+    _environment = environment;
+    _index.applyEnvironment(environment);
+    _shareCache.clear();
+    return true;
+  }
+
+  /// Restyles every element.
+  void resolveAll() {
+    _prepare();
+    if (arena.length == 0) return;
+    _visit(0, _Mode.all, 0, 0, pool.initialId);
+    arena.pipelineDirtyMask &= ~DirtyFlags.style;
+  }
+
+  /// Restyles only dirty subtrees. Returns whether any element changed.
+  bool resolveDirty() {
+    if (arena.pipelineDirtyMask & DirtyFlags.style == 0) return false;
+    _prepare();
+    if (arena.length == 0) return false;
+    final before = stats.nodesStyled;
+    _visit(0, _Mode.none, 0, 0, pool.initialId);
+    arena.pipelineDirtyMask &= ~DirtyFlags.style;
+    return stats.nodesStyled != before;
+  }
+
+  void _prepare() {
+    if (_indexStale) _rebuildIndex();
+    while (_scopes.length < arena.length) {
+      _scopes.add(null);
+    }
+  }
+
+  void _rebuildIndex() {
+    final index = RuleIndex();
+    var siblings = _userAgent.hasSiblingCombinators;
+    for (final rule in _userAgent.rules) {
+      index.add(rule, 0);
+    }
+    for (final sheet in _authorSheets) {
+      if (sheet.hasSiblingCombinators) siblings = true;
+      for (final rule in sheet.rules) {
+        index.add(rule, 1);
+      }
+    }
+    index.applyEnvironment(_environment);
+    _index = index;
+    _hasSiblingCombinators = siblings;
+    _indexStale = false;
+    _shareCache.clear();
+  }
+
+  void _visit(
+    int node,
+    _Mode mode,
+    int bloomLow,
+    int bloomHigh,
+    int parentStyleId,
+  ) {
+    final tag = arena.tagAtom[node];
+    final flags = arena.dirtyFlags[node];
+    if (tag == Atoms.text) {
+      arena.styleId[node] = parentStyleId;
+      arena.dirtyFlags[node] = flags & ~DirtyFlags.style;
+      return;
+    }
+    if (tag == Atoms.comment || tag == Atoms.doctype) {
+      arena.dirtyFlags[node] = flags & ~DirtyFlags.style;
+      return;
+    }
+    final isElement = tag != Atoms.document;
+    final explicit = flags & DirtyFlags.style != 0;
+    if (!isElement) {
+      _descend(node, mode, bloomLow, bloomHigh, pool.initialId);
+      return;
+    }
+    final needsStyle = mode != _Mode.none || explicit;
+    if (!needsStyle && flags & DirtyFlags.subtreeStyle == 0) return;
+
+    var styleId = arena.styleId[node];
+    var childMode = mode;
+    if (needsStyle) {
+      final oldId = styleId;
+      styleId = _compute(node, parentStyleId, bloomLow, bloomHigh);
+      arena.styleId[node] = styleId;
+      _flagChange(node, oldId, styleId);
+      childMode = switch ((explicit, mode)) {
+        (true, _) => _Mode.all,
+        (_, _Mode.all) => _Mode.all,
+        _ when styleId != oldId => _Mode.inherited,
+        _ => _Mode.none,
+      };
+      if (explicit && _hasSiblingCombinators) _flagFollowingSiblings(node);
+    }
+    arena.dirtyFlags[node] =
+        arena.dirtyFlags[node] & ~(DirtyFlags.style | DirtyFlags.subtreeStyle);
+
+    var childLow = bloomLow | Bloom.low(tag);
+    var childHigh = bloomHigh | Bloom.high(tag);
+    final idAtom = arena.idAtom[node];
+    if (idAtom != 0) {
+      childLow |= Bloom.low(idAtom);
+      childHigh |= Bloom.high(idAtom);
+    }
+    final classEnd = arena.classStart[node] + arena.classCount[node];
+    for (var index = arena.classStart[node]; index < classEnd; index++) {
+      final atom = arena.classPool[index];
+      childLow |= Bloom.low(atom);
+      childHigh |= Bloom.high(atom);
+    }
+    _descend(node, childMode, childLow, childHigh, styleId);
+  }
+
+  void _descend(
+    int node,
+    _Mode mode,
+    int bloomLow,
+    int bloomHigh,
+    int styleId,
+  ) {
+    var child = arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      _visit(child, mode, bloomLow, bloomHigh, styleId);
+      child = arena.nextSiblingIdx[child];
+    }
+  }
+
+  void _flagFollowingSiblings(int node) {
+    var sibling = arena.nextSiblingIdx[node];
+    while (sibling != DocumentArena.noNode) {
+      arena.dirtyFlags[sibling] |= DirtyFlags.style;
+      sibling = arena.nextSiblingIdx[sibling];
+    }
+  }
+
+  void _flagChange(int node, int oldId, int newId) {
+    if (oldId == newId) return;
+    final oldLayout = pool[oldId].layoutKey;
+    final newLayout = pool[newId].layoutKey;
+    if (oldLayout != newLayout) {
+      arena.markDirty(node, DirtyFlags.layout | DirtyFlags.paint);
+      return;
+    }
+    arena.markDirty(node, DirtyFlags.paint);
+  }
+
+  int _compute(int node, int parentStyleId, int bloomLow, int bloomHigh) {
+    stats.nodesStyled++;
+    final parent = pool[parentStyleId];
+    _gather(node, bloomLow, bloomHigh);
+    final inline = _inlineBlock(node);
+
+    final parentNode = arena.parentIdx[node];
+    final parentScope = switch (parentNode == DocumentArena.noNode) {
+      true => _emptyScope,
+      false => _scopes[parentNode] ?? _emptyScope,
+    };
+    final isRoot = arena.tagAtom[node] == Atoms.html;
+    final shareable = inline == null && !isRoot && !_matchesDefineCustom();
+    var shareKey = 0;
+    if (shareable) {
+      shareKey = _shareKey(parentStyleId);
+      final shared = _shareCache[shareKey];
+      if (shared != null && _isShared(shared, parentStyleId, parentScope)) {
+        stats.styleShares++;
+        _scopes[node] = parentScope;
+        return shared.styleId;
+      }
+    }
+    final scope = _buildScope(parentScope, inline);
+    _scopes[node] = scope;
+    _collectAssignments(scope, inline);
+
+    _kinds.setAll(0, _initialKinds);
+    _first.setAll(0, _initialFirst);
+    _second.setAll(0, _initialSecond);
+    for (final prop in _inheritedProps) {
+      _kinds[prop] = parent.kindOf(prop);
+      _first[prop] = parent.numberOf(prop);
+      _second[prop] = parent.pxOf(prop);
+    }
+    final rootFont = switch (isRoot) {
+      true => 16.0,
+      false => _rootFontSize,
+    };
+    final parentFont = parent.fontSize;
+    for (var index = 0; index < _assignedProps.length; index++) {
+      if (_assignedProps[index] != Prop.fontSize) continue;
+      _assign(
+        _assignedProps[index],
+        _assignedValues[index],
+        parent,
+        parentFont,
+        rootFont,
+      );
+    }
+    final fontSize = _second[Prop.fontSize];
+    for (var index = 0; index < _assignedProps.length; index++) {
+      if (_assignedProps[index] == Prop.fontSize) continue;
+      _assign(
+        _assignedProps[index],
+        _assignedValues[index],
+        parent,
+        fontSize,
+        rootFont,
+      );
+    }
+    _finalize(parent);
+    final id = pool.intern(_kinds, _first, _second);
+    if (isRoot) {
+      final fontSize = pool[id].fontSize;
+      if (fontSize != _rootFontSize) _shareCache.clear();
+      _rootFontSize = fontSize;
+    }
+    if (shareable) {
+      _shareCache[shareKey] = _SharedStyle(
+        parentStyleId,
+        parentScope,
+        List<int>.generate(
+          _matchBlocks.length,
+          (index) => _matchBlocks[index].id,
+        ),
+        id,
+      );
+    }
+    return id;
+  }
+
+  bool _matchesDefineCustom() {
+    for (final block in _matchBlocks) {
+      if (block.hasCustom) return true;
+    }
+    return false;
+  }
+
+  int _shareKey(int parentStyleId) {
+    var hash = parentStyleId + 0x9E3779B1;
+    for (final block in _matchBlocks) {
+      hash = ((hash ^ block.id) * 0x01000193) & 0x7FFFFFFF;
+    }
+    return hash;
+  }
+
+  bool _isShared(
+    _SharedStyle shared,
+    int parentStyleId,
+    Map<int, String> parentScope,
+  ) {
+    if (shared.parentStyleId != parentStyleId) return false;
+    if (!identical(shared.parentScope, parentScope)) return false;
+    if (shared.blockIds.length != _matchBlocks.length) return false;
+    for (var index = 0; index < _matchBlocks.length; index++) {
+      if (shared.blockIds[index] != _matchBlocks[index].id) return false;
+    }
+    return true;
+  }
+
+  void _finalize(ComputedStyle parent) {
+    if (_kinds[Prop.color] == ValueKind.currentColor) {
+      _kinds[Prop.color] = parent.kindOf(Prop.color);
+      _first[Prop.color] = parent.numberOf(Prop.color);
+    }
+    final color = _first[Prop.color];
+    const sides = [
+      (Prop.borderTopColor, Prop.borderTopStyle, Prop.borderTopWidth),
+      (Prop.borderRightColor, Prop.borderRightStyle, Prop.borderRightWidth),
+      (Prop.borderBottomColor, Prop.borderBottomStyle, Prop.borderBottomWidth),
+      (Prop.borderLeftColor, Prop.borderLeftStyle, Prop.borderLeftWidth),
+    ];
+    for (final (colorProp, styleProp, widthProp) in sides) {
+      if (_kinds[colorProp] == ValueKind.currentColor) {
+        _kinds[colorProp] = ValueKind.color;
+        _first[colorProp] = color;
+      }
+      final style = _first[styleProp].toInt();
+      if (style == Kw.none || style == Kw.hidden) {
+        _kinds[widthProp] = ValueKind.length;
+        _first[widthProp] = 0;
+        _second[widthProp] = 0;
+      }
+    }
+    final position = _first[Prop.position].toInt();
+    final outOfFlow = position == Kw.absolute || position == Kw.fixed;
+    if (!outOfFlow) return;
+    final blockified = switch (_first[Prop.display].toInt()) {
+      Kw.inline || Kw.inlineBlock => Kw.block,
+      Kw.inlineFlex => Kw.flex,
+      Kw.inlineGrid => Kw.grid,
+      final other => other,
+    };
+    _first[Prop.display] = blockified * 1.0;
+  }
+
+  void _assign(
+    int prop,
+    CssValue value,
+    ComputedStyle parent,
+    double fontSize,
+    double rootFont,
+  ) {
+    switch (value.kind) {
+      case ValueKind.inherit:
+        _kinds[prop] = parent.kindOf(prop);
+        _first[prop] = parent.numberOf(prop);
+        _second[prop] = parent.pxOf(prop);
+      case ValueKind.initial:
+        _kinds[prop] = _initialKinds[prop];
+        _first[prop] = _initialFirst[prop];
+        _second[prop] = _initialSecond[prop];
+      case ValueKind.unsetKeyword:
+        final inherits = PropertyTable.infos[prop].inherited;
+        _kinds[prop] = switch (inherits) {
+          true => parent.kindOf(prop),
+          false => _initialKinds[prop],
+        };
+        _first[prop] = switch (inherits) {
+          true => parent.numberOf(prop),
+          false => _initialFirst[prop],
+        };
+        _second[prop] = switch (inherits) {
+          true => parent.pxOf(prop),
+          false => _initialSecond[prop],
+        };
+      case ValueKind.length:
+        _kinds[prop] = ValueKind.length;
+        _first[prop] = value.percent;
+        _second[prop] = value.resolvePx(
+          fontSize: fontSize,
+          rootFontSize: rootFont,
+          viewportWidth: _environment.width,
+          viewportHeight: _environment.height,
+        );
+      case ValueKind.keyword:
+        _kinds[prop] = ValueKind.number;
+        if (prop == Prop.fontWeight) {
+          _first[prop] = _relativeWeight(
+            value.number.toInt(),
+            parent.fontWeight,
+          );
+          return;
+        }
+        _kinds[prop] = ValueKind.keyword;
+        _first[prop] = value.number;
+        _second[prop] = 0;
+      default:
+        _kinds[prop] = value.kind;
+        _first[prop] = value.number;
+        _second[prop] = 0;
+    }
+  }
+
+  static double _relativeWeight(int keyword, double inherited) {
+    if (keyword == Kw.bolder) {
+      if (inherited < 350) return 400;
+      if (inherited < 550) return 700;
+      return 900;
+    }
+    if (inherited < 550) return 100;
+    if (inherited < 750) return 400;
+    return 700;
+  }
+
+  DeclarationBlock? _inlineBlock(int node) {
+    final text = arena.attribute(node, Atoms.style);
+    if (text == null || text.isEmpty) return null;
+    if (_inlineCache[text] case final cached?) return cached;
+    if (_inlineCache.length > 1024) _inlineCache.clear();
+    return _inlineCache[text] = parser.parseInline(text);
+  }
+
+  Map<int, String> _buildScope(
+    Map<int, String> parentScope,
+    DeclarationBlock? inline,
+  ) {
+    Map<int, String>? scope;
+    void visit(DeclarationBlock block, bool important) {
+      for (final declaration in block.declarations) {
+        if (declaration.kind != DeclarationKind.custom) continue;
+        if (declaration.important != important) continue;
+        final working = scope ??= Map.of(parentScope);
+        final resolved = _substitute(declaration.raw, working, 0);
+        if (resolved == null) continue;
+        working[arena.atoms.intern(declaration.name)] = resolved;
+      }
+    }
+
+    for (final important in const [false, true]) {
+      for (final block in _matchBlocks) {
+        visit(block, important);
+      }
+      if (inline != null) visit(inline, important);
+    }
+    return scope ?? parentScope;
+  }
+
+  void _collectAssignments(Map<int, String> scope, DeclarationBlock? inline) {
+    _assignedProps.clear();
+    _assignedValues.clear();
+    void visit(DeclarationBlock block, bool important) {
+      for (final declaration in block.declarations) {
+        if (declaration.important != important) continue;
+        switch (declaration.kind) {
+          case DeclarationKind.custom:
+            continue;
+          case DeclarationKind.longhand:
+            final value = declaration.value;
+            if (value == null) continue;
+            _assignedProps.add(declaration.prop);
+            _assignedValues.add(value);
+          case DeclarationKind.deferred:
+            final substituted = _substitute(declaration.raw, scope, 0);
+            if (substituted == null) continue;
+            final expanded = parser.expandResolved(
+              declaration.name,
+              substituted,
+            );
+            if (expanded == null) continue;
+            for (final longhand in expanded) {
+              _assignedProps.add(longhand.prop);
+              _assignedValues.add(longhand.value);
+            }
+        }
+      }
+    }
+
+    for (final important in const [false, true]) {
+      for (final block in _matchBlocks) {
+        visit(block, important);
+      }
+      if (inline != null) visit(inline, important);
+    }
+  }
+
+  /// Replaces `var(--name, fallback)` in [text]; `null` when a variable has
+  /// no value and no fallback.
+  String? _substitute(String text, Map<int, String> scope, int depth) {
+    if (depth > 8) return null;
+    var start = text.indexOf('var(');
+    if (start < 0) return text;
+    final output = StringBuffer();
+    var cursor = 0;
+    while (start >= 0) {
+      output.write(text.substring(cursor, start));
+      final close = _closingParen(text, start + 3);
+      if (close < 0) return null;
+      final inner = text.substring(start + 4, close);
+      final comma = _topLevelComma(inner);
+      final name = switch (comma < 0) {
+        true => inner.trim(),
+        false => inner.substring(0, comma).trim(),
+      };
+      final fallback = switch (comma < 0) {
+        true => null,
+        false => inner.substring(comma + 1).trim(),
+      };
+      final value = scope[arena.atoms.intern(name)];
+      final replacement = switch (value) {
+        final found? => _substitute(found, scope, depth + 1),
+        null => switch (fallback) {
+          final text? => _substitute(text, scope, depth + 1),
+          null => null,
+        },
+      };
+      if (replacement == null) return null;
+      output.write(replacement);
+      cursor = close + 1;
+      start = text.indexOf('var(', cursor);
+    }
+    output.write(text.substring(cursor));
+    return output.toString();
+  }
+
+  static int _closingParen(String text, int open) {
+    var depth = 0;
+    for (var index = open; index < text.length; index++) {
+      switch (text[index]) {
+        case '(':
+          depth++;
+        case ')':
+          depth--;
+          if (depth == 0) return index;
+      }
+    }
+    return -1;
+  }
+
+  static int _topLevelComma(String text) {
+    var depth = 0;
+    for (var index = 0; index < text.length; index++) {
+      switch (text[index]) {
+        case '(':
+          depth++;
+        case ')':
+          depth--;
+        case ',':
+          if (depth == 0) return index;
+      }
+    }
+    return -1;
+  }
+
+  void _gather(int node, int bloomLow, int bloomHigh) {
+    _matchKeys.clear();
+    _matchBlocks.clear();
+    final idAtom = arena.idAtom[node];
+    if (idAtom != 0) _scan(_index.byId[idAtom], node, bloomLow, bloomHigh);
+    final classEnd = arena.classStart[node] + arena.classCount[node];
+    for (var index = arena.classStart[node]; index < classEnd; index++) {
+      _scan(_index.byClass[arena.classPool[index]], node, bloomLow, bloomHigh);
+    }
+    _scan(_index.byTag[arena.tagAtom[node]], node, bloomLow, bloomHigh);
+    _scan(_index.universal, node, bloomLow, bloomHigh);
+    _sortMatches();
+  }
+
+  void _scan(List<IndexedRule>? rules, int node, int bloomLow, int bloomHigh) {
+    if (rules == null) return;
+    for (final entry in rules) {
+      if (!entry.active) continue;
+      stats.candidates++;
+      final selector = entry.rule.selector;
+      final needsAncestors = selector.needsAncestors;
+      if (needsAncestors) {
+        stats.ancestorChecked++;
+        final lowMissing =
+            bloomLow & selector.ancestorMaskLow != selector.ancestorMaskLow;
+        final highMissing =
+            bloomHigh & selector.ancestorMaskHigh != selector.ancestorMaskHigh;
+        if (lowMissing || highMissing) {
+          stats.bloomRejected++;
+          continue;
+        }
+      }
+      stats.fullMatches++;
+      if (needsAncestors) stats.fullMatchesWithAncestors++;
+      if (!matcher.matches(selector, node)) continue;
+      stats.matched++;
+      if (needsAncestors) stats.matchedWithAncestors++;
+      _matchKeys.add(entry.key);
+      _matchBlocks.add(entry.rule.block);
+    }
+  }
+
+  void _sortMatches() {
+    for (var index = 1; index < _matchKeys.length; index++) {
+      final key = _matchKeys[index];
+      final block = _matchBlocks[index];
+      var cursor = index - 1;
+      while (cursor >= 0 && _matchKeys[cursor] > key) {
+        _matchKeys[cursor + 1] = _matchKeys[cursor];
+        _matchBlocks[cursor + 1] = _matchBlocks[cursor];
+        cursor--;
+      }
+      _matchKeys[cursor + 1] = key;
+      _matchBlocks[cursor + 1] = block;
+    }
+  }
+}

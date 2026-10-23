@@ -1,0 +1,312 @@
+import 'package:fluffy_css/src/values/css_color.dart';
+import 'package:fluffy_css/src/values/css_value.dart';
+
+/// Parses single value tokens: lengths, numbers, colors and `calc()`.
+abstract final class ValueParser {
+  static final RegExp _dimension = RegExp(
+    r'^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)([a-zA-Z%]*)$',
+  );
+
+  /// Splits [raw] on top-level whitespace and commas, keeping function calls
+  /// whole and `/` and `,` as their own tokens.
+  static List<String> tokens(String raw) {
+    final result = <String>[];
+    final current = StringBuffer();
+    var depth = 0;
+    String? quote;
+    void flush() {
+      if (current.isEmpty) return;
+      result.add(current.toString());
+      current.clear();
+    }
+
+    for (var index = 0; index < raw.length; index++) {
+      final char = raw[index];
+      if (quote != null) {
+        current.write(char);
+        if (char == quote) quote = null;
+        continue;
+      }
+      switch (char) {
+        case '"' || "'":
+          quote = char;
+          current.write(char);
+        case '(':
+          depth++;
+          current.write(char);
+        case ')':
+          depth--;
+          current.write(char);
+        case ' ' || '\t' || '\n' || '\r' || '\f':
+          if (depth > 0) {
+            current.write(' ');
+            continue;
+          }
+          flush();
+        case ',' || '/':
+          if (depth > 0) {
+            current.write(char);
+            continue;
+          }
+          flush();
+          result.add(char);
+        default:
+          current.write(char);
+      }
+    }
+    flush();
+    return result;
+  }
+
+  /// A length, percentage or `calc()`, or `null`. Unitless zero is a length.
+  static CssValue? length(String token) {
+    final text = token.trim().toLowerCase();
+    if (text.startsWith('calc(') && text.endsWith(')')) {
+      return _calc(text.substring(5, text.length - 1));
+    }
+    final match = _dimension.firstMatch(text);
+    if (match == null) return null;
+    final value = double.tryParse(match.group(1) ?? '');
+    if (value == null) return null;
+    final unit = match.group(2) ?? '';
+    return _dimensionValue(value, unit, allowBare: value == 0);
+  }
+
+  /// A bare number, or `null`.
+  static CssValue? number(String token) {
+    final text = token.trim();
+    final match = _dimension.firstMatch(text);
+    if (match == null || (match.group(2) ?? '').isNotEmpty) return null;
+    final value = double.tryParse(match.group(1) ?? '');
+    if (value == null) return null;
+    return CssValue.number(value);
+  }
+
+  /// A color, including `currentcolor`, or `null`.
+  static CssValue? color(String token) {
+    final text = token.trim().toLowerCase();
+    if (text == 'currentcolor') return CssValue.currentColor;
+    final argb = CssColor.parse(text);
+    if (argb == null) return null;
+    return CssValue.color(argb);
+  }
+
+  static CssValue? _dimensionValue(
+    double value,
+    String unit, {
+    required bool allowBare,
+  }) => switch (unit) {
+    '' when allowBare => const CssValue.px(0),
+    'px' => CssValue.px(value),
+    '%' => CssValue.percent(value),
+    'em' => CssValue(ValueKind.length, em: value),
+    'rem' => CssValue(ValueKind.length, rem: value),
+    'ex' => CssValue(ValueKind.length, em: value * 0.5),
+    'ch' => CssValue(ValueKind.length, em: value * 0.5),
+    'vw' => CssValue(ValueKind.length, vw: value),
+    'vh' => CssValue(ValueKind.length, vh: value),
+    'pt' => CssValue.px(value * 4 / 3),
+    'pc' => CssValue.px(value * 16),
+    'in' => CssValue.px(value * 96),
+    'cm' => CssValue.px(value * 96 / 2.54),
+    'mm' => CssValue.px(value * 96 / 25.4),
+    _ => null,
+  };
+
+  static CssValue? _calc(String expression) {
+    final parser = _CalcParser(expression);
+    final result = parser.parse();
+    if (result == null || result.isScalar) return null;
+    return CssValue(
+      ValueKind.length,
+      percent: result.percent,
+      px: result.px,
+      em: result.em,
+      rem: result.rem,
+      vw: result.vw,
+      vh: result.vh,
+    );
+  }
+}
+
+final class _Linear {
+  const _Linear({
+    this.scalar = 0,
+    this.isScalar = false,
+    this.percent = 0,
+    this.px = 0,
+    this.em = 0,
+    this.rem = 0,
+    this.vw = 0,
+    this.vh = 0,
+  });
+
+  final double scalar;
+  final bool isScalar;
+  final double percent;
+  final double px;
+  final double em;
+  final double rem;
+  final double vw;
+  final double vh;
+
+  _Linear scaled(double factor) => _Linear(
+    percent: percent * factor,
+    px: px * factor,
+    em: em * factor,
+    rem: rem * factor,
+    vw: vw * factor,
+    vh: vh * factor,
+  );
+
+  _Linear plus(_Linear other, double sign) => _Linear(
+    percent: percent + other.percent * sign,
+    px: px + other.px * sign,
+    em: em + other.em * sign,
+    rem: rem + other.rem * sign,
+    vw: vw + other.vw * sign,
+    vh: vh + other.vh * sign,
+  );
+}
+
+/// Recursive descent over `+ - * /`, parentheses, nested `calc()`, numbers
+/// and dimensions. Products of two lengths are rejected.
+final class _CalcParser {
+  _CalcParser(String text) : _text = text.toLowerCase();
+
+  final String _text;
+  var _index = 0;
+  var _failed = false;
+
+  _Linear? parse() {
+    final result = _sum();
+    _skipSpace();
+    if (_failed || _index != _text.length) return null;
+    return result;
+  }
+
+  _Linear _sum() {
+    var left = _product();
+    while (true) {
+      _skipSpace();
+      if (_index >= _text.length) return left;
+      final operator = _text[_index];
+      if (operator != '+' && operator != '-') return left;
+      _index++;
+      final right = _product();
+      if (left.isScalar != right.isScalar) {
+        _failed = true;
+        return left;
+      }
+      final sign = switch (operator) {
+        '+' => 1.0,
+        _ => -1.0,
+      };
+      left = switch (left.isScalar) {
+        true => _Linear(
+          isScalar: true,
+          scalar: left.scalar + right.scalar * sign,
+        ),
+        false => left.plus(right, sign),
+      };
+    }
+  }
+
+  _Linear _product() {
+    var left = _factor();
+    while (true) {
+      _skipSpace();
+      if (_index >= _text.length) return left;
+      final operator = _text[_index];
+      if (operator != '*' && operator != '/') return left;
+      _index++;
+      final right = _factor();
+      left = _combine(left, right, operator);
+    }
+  }
+
+  _Linear _combine(_Linear left, _Linear right, String operator) {
+    if (operator == '*') {
+      if (left.isScalar && right.isScalar) {
+        return _Linear(isScalar: true, scalar: left.scalar * right.scalar);
+      }
+      if (left.isScalar) return right.scaled(left.scalar);
+      if (right.isScalar) return left.scaled(right.scalar);
+      _failed = true;
+      return left;
+    }
+    if (!right.isScalar || right.scalar == 0) {
+      _failed = true;
+      return left;
+    }
+    if (left.isScalar) {
+      return _Linear(isScalar: true, scalar: left.scalar / right.scalar);
+    }
+    return left.scaled(1 / right.scalar);
+  }
+
+  _Linear _factor() {
+    _skipSpace();
+    if (_index >= _text.length) {
+      _failed = true;
+      return const _Linear();
+    }
+    if (_text[_index] == '(') {
+      _index++;
+      final inner = _sum();
+      _skipSpace();
+      if (_index >= _text.length || _text[_index] != ')') {
+        _failed = true;
+        return inner;
+      }
+      _index++;
+      return inner;
+    }
+    if (_text.startsWith('calc(', _index)) {
+      _index += 4;
+      return _factor();
+    }
+    return _dimension();
+  }
+
+  _Linear _dimension() {
+    final start = _index;
+    while (_index < _text.length) {
+      final unit = _text.codeUnitAt(_index);
+      final isDigit = unit >= 0x30 && unit <= 0x39;
+      final isNumberChar = isDigit || unit == 0x2E || unit == 0x25;
+      final isSign = (unit == 0x2B || unit == 0x2D) && _index == start;
+      final isLetter = (unit >= 0x61 && unit <= 0x7A) && _index > start;
+      if (!isNumberChar && !isSign && !isLetter) break;
+      _index++;
+    }
+    final token = _text.substring(start, _index);
+    final isBareNumber = double.tryParse(token) != null;
+    final value = switch (isBareNumber) {
+      true => null,
+      false => ValueParser.length(token),
+    };
+    if (value != null && value.kind == ValueKind.length) {
+      return _Linear(
+        percent: value.percent,
+        px: value.px,
+        em: value.em,
+        rem: value.rem,
+        vw: value.vw,
+        vh: value.vh,
+      );
+    }
+    final number = double.tryParse(token);
+    if (number == null) {
+      _failed = true;
+      return const _Linear();
+    }
+    return _Linear(isScalar: true, scalar: number);
+  }
+
+  void _skipSpace() {
+    while (_index < _text.length && _text[_index] == ' ') {
+      _index++;
+    }
+  }
+}

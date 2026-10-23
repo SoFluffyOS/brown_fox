@@ -1,0 +1,390 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/src/selectors/bloom.dart';
+import 'package:fluffy_css/src/selectors/selector.dart';
+
+/// Parses selector lists. Selectors using unsupported features, such as
+/// pseudo-elements or `:has()`, are dropped; the rest of the list is kept.
+final class SelectorParser {
+  SelectorParser(this.atoms);
+
+  final AtomTable atoms;
+
+  /// The valid selectors of the comma-separated list [text].
+  List<ComplexSelector> parseList(String text) {
+    final result = <ComplexSelector>[];
+    for (final part in _splitTopLevel(text)) {
+      final parsed = _Cursor(this, part.trim()).complex();
+      if (parsed != null) result.add(parsed);
+    }
+    return result;
+  }
+
+  static List<String> _splitTopLevel(String text) {
+    final parts = <String>[];
+    var depth = 0;
+    var start = 0;
+    for (var index = 0; index < text.length; index++) {
+      switch (text[index]) {
+        case '(' || '[':
+          depth++;
+        case ')' || ']':
+          depth--;
+        case ',':
+          if (depth != 0) continue;
+          parts.add(text.substring(start, index));
+          start = index + 1;
+      }
+    }
+    parts.add(text.substring(start));
+    return parts;
+  }
+}
+
+final class _Cursor {
+  _Cursor(this._parser, this._text);
+
+  final SelectorParser _parser;
+  final String _text;
+  var _index = 0;
+  var _specificityIds = 0;
+  var _specificityClasses = 0;
+  var _specificityTags = 0;
+
+  ComplexSelector? complex() {
+    if (_text.isEmpty) return null;
+    final compounds = <CompoundSelector>[];
+    final combinators = <Combinator>[];
+    while (true) {
+      final compound = _compound();
+      if (compound == null) return null;
+      compounds.add(compound);
+      final sawSpace = _skipSpace();
+      if (_index >= _text.length) break;
+      final combinator = _combinator(sawSpace);
+      if (combinator == null) return null;
+      combinators.add(combinator);
+      _skipSpace();
+      if (_index >= _text.length) return null;
+    }
+    var maskLow = 0;
+    var maskHigh = 0;
+    for (var index = compounds.length - 2; index >= 0; index--) {
+      final combinator = combinators[index];
+      final isAncestorLink =
+          combinator == Combinator.descendant || combinator == Combinator.child;
+      if (!isAncestorLink) break;
+      final compound = compounds[index];
+      for (final atom in [
+        if (compound.tag >= 0) compound.tag,
+        if (compound.id != 0) compound.id,
+        ...compound.classes,
+      ]) {
+        maskLow |= Bloom.low(atom);
+        maskHigh |= Bloom.high(atom);
+      }
+    }
+    return ComplexSelector(
+      compounds: compounds,
+      combinators: combinators,
+      specificity: _pack(),
+      ancestorMaskLow: maskLow,
+      ancestorMaskHigh: maskHigh,
+    );
+  }
+
+  int _pack() =>
+      (_specificityIds.clamp(0, 1023) << 20) |
+      (_specificityClasses.clamp(0, 1023) << 10) |
+      _specificityTags.clamp(0, 1023);
+
+  bool _skipSpace() {
+    var skipped = false;
+    while (_index < _text.length && _isSpace(_text.codeUnitAt(_index))) {
+      _index++;
+      skipped = true;
+    }
+    return skipped;
+  }
+
+  Combinator? _combinator(bool sawSpace) {
+    final char = _text[_index];
+    switch (char) {
+      case '>':
+        _index++;
+        return Combinator.child;
+      case '+':
+        _index++;
+        return Combinator.adjacent;
+      case '~':
+        _index++;
+        return Combinator.sibling;
+    }
+    if (sawSpace) return Combinator.descendant;
+    return null;
+  }
+
+  CompoundSelector? _compound() {
+    var tag = -1;
+    var id = 0;
+    final classes = <int>[];
+    final attributes = <AttributeSelector>[];
+    final pseudos = <PseudoSelector>[];
+    var consumed = false;
+    while (_index < _text.length) {
+      final char = _text[_index];
+      if (char == '*') {
+        _index++;
+        consumed = true;
+        continue;
+      }
+      if (char == '#') {
+        _index++;
+        final name = _ident();
+        if (name.isEmpty) return null;
+        id = _parser.atoms.intern(name);
+        _specificityIds++;
+        consumed = true;
+        continue;
+      }
+      if (char == '.') {
+        _index++;
+        final name = _ident();
+        if (name.isEmpty) return null;
+        classes.add(_parser.atoms.intern(name));
+        _specificityClasses++;
+        consumed = true;
+        continue;
+      }
+      if (char == '[') {
+        final attribute = _attribute();
+        if (attribute == null) return null;
+        attributes.add(attribute);
+        _specificityClasses++;
+        consumed = true;
+        continue;
+      }
+      if (char == ':') {
+        final pseudo = _pseudo();
+        if (pseudo == null) return null;
+        pseudos.add(pseudo);
+        consumed = true;
+        continue;
+      }
+      if (_isIdentStart(char.codeUnitAt(0))) {
+        if (consumed) return null;
+        final name = _ident();
+        tag = _parser.atoms.internLower(name);
+        _specificityTags++;
+        consumed = true;
+        continue;
+      }
+      break;
+    }
+    if (!consumed) return null;
+    return CompoundSelector(
+      tag: tag,
+      id: id,
+      classes: classes,
+      attributes: attributes,
+      pseudos: pseudos,
+    );
+  }
+
+  String _ident() {
+    final buffer = StringBuffer();
+    while (_index < _text.length) {
+      final unit = _text.codeUnitAt(_index);
+      if (unit == 0x5C && _index + 1 < _text.length) {
+        buffer.write(_text[_index + 1]);
+        _index += 2;
+        continue;
+      }
+      if (!_isIdentChar(unit)) break;
+      buffer.writeCharCode(unit);
+      _index++;
+    }
+    return buffer.toString();
+  }
+
+  AttributeSelector? _attribute() {
+    final close = _text.indexOf(']', _index);
+    if (close < 0) return null;
+    final inner = _text.substring(_index + 1, close).trim();
+    _index = close + 1;
+    final match = RegExp(
+      r'^([A-Za-z_\-][\w\-:.]*)\s*(?:([~|^$*]?=)\s*(?:"([^"]*)"|'
+      "'([^']*)'"
+      r'|([^\s\]]+))\s*([iIsS])?)?$',
+    ).firstMatch(inner);
+    if (match == null) return null;
+    final name = _parser.atoms.internLower(match.group(1) ?? '');
+    final operatorText = match.group(2);
+    if (operatorText == null) {
+      return AttributeSelector(name: name, operator: AttributeOperator.exists);
+    }
+    final value = match.group(3) ?? match.group(4) ?? match.group(5) ?? '';
+    final flag = (match.group(6) ?? '').toLowerCase();
+    return AttributeSelector(
+      name: name,
+      operator: switch (operatorText) {
+        '=' => AttributeOperator.equals,
+        '~=' => AttributeOperator.includes,
+        '|=' => AttributeOperator.dashMatch,
+        '^=' => AttributeOperator.prefix,
+        r'$=' => AttributeOperator.suffix,
+        _ => AttributeOperator.substring,
+      },
+      value: value,
+      ignoreCase: flag == 'i',
+    );
+  }
+
+  PseudoSelector? _pseudo() {
+    _index++;
+    if (_index < _text.length && _text[_index] == ':') return null;
+    final name = _ident().toLowerCase();
+    String? argument;
+    if (_index < _text.length && _text[_index] == '(') {
+      final close = _matchingParen(_index);
+      if (close < 0) return null;
+      argument = _text.substring(_index + 1, close);
+      _index = close + 1;
+    }
+    _specificityClasses++;
+    switch (name) {
+      case 'hover':
+        return const PseudoSelector(PseudoKind.hover);
+      case 'active':
+        return const PseudoSelector(PseudoKind.active);
+      case 'focus' || 'focus-visible' || 'focus-within':
+        return const PseudoSelector(PseudoKind.focus);
+      case 'first-child':
+        return const PseudoSelector(PseudoKind.firstChild);
+      case 'last-child':
+        return const PseudoSelector(PseudoKind.lastChild);
+      case 'only-child':
+        return const PseudoSelector(PseudoKind.onlyChild);
+      case 'first-of-type':
+        return const PseudoSelector(PseudoKind.firstOfType);
+      case 'last-of-type':
+        return const PseudoSelector(PseudoKind.lastOfType);
+      case 'only-of-type':
+        return const PseudoSelector(PseudoKind.onlyOfType);
+      case 'root':
+        return const PseudoSelector(PseudoKind.root);
+      case 'empty':
+        return const PseudoSelector(PseudoKind.empty);
+      case 'disabled':
+        return const PseudoSelector(PseudoKind.disabled);
+      case 'enabled':
+        return const PseudoSelector(PseudoKind.enabled);
+      case 'checked':
+        return const PseudoSelector(PseudoKind.checked);
+      case 'link' || 'any-link':
+        return const PseudoSelector(PseudoKind.link);
+      case 'nth-child' ||
+          'nth-last-child' ||
+          'nth-of-type' ||
+          'nth-last-of-type':
+        if (argument == null) return null;
+        final step = _nth(argument);
+        if (step == null) return null;
+        return PseudoSelector(
+          switch (name) {
+            'nth-child' => PseudoKind.nthChild,
+            'nth-last-child' => PseudoKind.nthLastChild,
+            'nth-of-type' => PseudoKind.nthOfType,
+            _ => PseudoKind.nthLastOfType,
+          },
+          stepA: step.$1,
+          offsetB: step.$2,
+        );
+      case 'not' || 'is' || 'where' || 'matches':
+        if (argument == null) return null;
+        return _functional(name, argument);
+    }
+    return null;
+  }
+
+  PseudoSelector? _functional(String name, String argument) {
+    _specificityClasses--;
+    final nested = _parser.parseList(argument);
+    if (nested.isEmpty) return null;
+    final strongest = nested.fold<int>(
+      0,
+      (best, selector) => switch (selector.specificity > best) {
+        true => selector.specificity,
+        false => best,
+      },
+    );
+    if (name != 'where') {
+      _specificityIds += strongest >> 20;
+      _specificityClasses += (strongest >> 10) & 1023;
+      _specificityTags += strongest & 1023;
+    }
+    return PseudoSelector(
+      switch (name) {
+        'not' => PseudoKind.not,
+        _ => PseudoKind.isMatch,
+      },
+      arguments: nested,
+    );
+  }
+
+  int _matchingParen(int open) {
+    var depth = 0;
+    for (var index = open; index < _text.length; index++) {
+      switch (_text[index]) {
+        case '(':
+          depth++;
+        case ')':
+          depth--;
+          if (depth == 0) return index;
+      }
+    }
+    return -1;
+  }
+
+  (int, int)? _nth(String argument) {
+    final text = argument.trim().toLowerCase().replaceAll(' ', '');
+    switch (text) {
+      case 'odd':
+        return (2, 1);
+      case 'even':
+        return (2, 0);
+    }
+    final match = RegExp(r'^([+-]?\d*)n([+-]\d+)?$').firstMatch(text);
+    if (match != null) {
+      final stepText = match.group(1) ?? '';
+      final step = switch (stepText) {
+        '' || '+' => 1,
+        '-' => -1,
+        _ => int.tryParse(stepText),
+      };
+      if (step == null) return null;
+      final offset = int.tryParse(match.group(2) ?? '0') ?? 0;
+      return (step, offset);
+    }
+    final fixed = int.tryParse(text);
+    if (fixed == null) return null;
+    return (0, fixed);
+  }
+
+  static bool _isSpace(int unit) =>
+      unit == 0x20 ||
+      unit == 0x09 ||
+      unit == 0x0A ||
+      unit == 0x0D ||
+      unit == 0x0C;
+
+  static bool _isIdentStart(int unit) =>
+      (unit >= 0x41 && unit <= 0x5A) ||
+      (unit >= 0x61 && unit <= 0x7A) ||
+      unit == 0x5F ||
+      unit == 0x2D ||
+      unit == 0x5C ||
+      unit > 0x7F;
+
+  static bool _isIdentChar(int unit) =>
+      _isIdentStart(unit) && unit != 0x5C || (unit >= 0x30 && unit <= 0x39);
+}

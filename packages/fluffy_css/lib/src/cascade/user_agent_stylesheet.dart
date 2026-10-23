@@ -1,0 +1,67 @@
+/// The browser's default styles: block and inline display, margins, headings,
+/// lists, links, form controls and the hidden head.
+const String userAgentCss = '''
+html { display: block; }
+head, link, meta, script, style, title, base, template, noscript, area,
+datalist, param, source, track, [hidden] { display: none; }
+body { display: block; margin: 8px; }
+address, article, aside, blockquote, center, details, dialog, dir, div, dd, dl,
+dt, fieldset, figcaption, figure, footer, form, header, hgroup, main, menu, nav,
+ol, p, pre, section, summary, ul, h1, h2, h3, h4, h5, h6, hr, legend,
+caption { display: block; }
+li { display: list-item; }
+table { display: table; border-spacing: 2px; }
+thead, tbody, tfoot { display: contents; }
+tr { display: table-row; }
+td, th { display: table-cell; padding: 1px; }
+th { font-weight: bold; text-align: center; }
+caption { text-align: center; }
+center { text-align: center; }
+p { margin: 1em 0; }
+h1 { font-size: 2em; margin: 0.67em 0; font-weight: bold; }
+h2 { font-size: 1.5em; margin: 0.83em 0; font-weight: bold; }
+h3 { font-size: 1.17em; margin: 1em 0; font-weight: bold; }
+h4 { margin: 1.33em 0; font-weight: bold; }
+h5 { font-size: 0.83em; margin: 1.67em 0; font-weight: bold; }
+h6 { font-size: 0.67em; margin: 2.33em 0; font-weight: bold; }
+blockquote, figure { margin: 1em 40px; }
+dl { margin: 1em 0; }
+dd { margin-left: 40px; }
+ul, ol, menu, dir { margin: 1em 0; padding-left: 40px; }
+ul { list-style-type: disc; }
+ol { list-style-type: decimal; }
+ul ul, ol ul { list-style-type: circle; }
+ul ul ul, ol ul ul, ul ol ul, ol ol ul { list-style-type: square; }
+ul ul, ul ol, ol ul, ol ol { margin: 0; }
+pre { font-family: Monaspace, monospace; white-space: pre; margin: 1em 0; }
+code, kbd, samp, tt { font-family: Monaspace, monospace; }
+a:link { color: #0000ee; text-decoration-line: underline; cursor: pointer; }
+b, strong { font-weight: bold; }
+i, em, cite, dfn, var, address { font-style: italic; }
+u, ins { text-decoration-line: underline; }
+s, strike, del { text-decoration-line: line-through; }
+small { font-size: smaller; }
+big { font-size: larger; }
+sub { vertical-align: sub; font-size: smaller; }
+sup { vertical-align: super; font-size: smaller; }
+mark { background-color: yellow; color: black; }
+abbr[title] { text-decoration-line: underline; }
+hr { margin: 0.5em 0; border-top: 1px solid #9a9a9a; height: 0; overflow: hidden; }
+fieldset { margin: 0 2px; padding: 0.35em 0.75em 0.625em; border: 1px solid #c0c0c0; }
+legend { padding: 0 2px; }
+img, svg, canvas, video, audio, iframe { display: inline-block; }
+button, input, select, textarea {
+  display: inline-block;
+  font-size: 13.3333px;
+  color: black;
+  cursor: text;
+}
+button, select { cursor: default; text-align: center; }
+button { padding: 1px 6px; border: 1px solid #767676; background-color: #efefef; border-radius: 3px; }
+input, textarea, select { padding: 1px 2px; border: 1px solid #767676; background-color: white; }
+input[type="checkbox"], input[type="radio"] { width: 13px; height: 13px; padding: 0; }
+input[type="submit"], input[type="button"], input[type="reset"] { background-color: #efefef; border-radius: 3px; padding: 1px 6px; text-align: center; cursor: default; }
+textarea { white-space: pre-wrap; font-family: Monaspace, monospace; }
+label { cursor: default; }
+[disabled] { color: #6d6d6d; cursor: default; }
+''';

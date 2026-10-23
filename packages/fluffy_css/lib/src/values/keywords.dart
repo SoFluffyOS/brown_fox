@@ -1,0 +1,219 @@
+/// Keyword values, one id per word across every property, so a computed
+/// keyword is a single integer compared against these constants.
+abstract final class Kw {
+  static const int none = 1;
+  static const int block = 2;
+  static const int inline = 3;
+  static const int inlineBlock = 4;
+  static const int flex = 5;
+  static const int inlineFlex = 6;
+  static const int listItem = 7;
+  static const int table = 8;
+  static const int tableRow = 9;
+  static const int tableCell = 10;
+  static const int grid = 11;
+  static const int inlineGrid = 12;
+  static const int contents = 13;
+  static const int staticPosition = 14;
+  static const int relative = 15;
+  static const int absolute = 16;
+  static const int fixed = 17;
+  static const int sticky = 18;
+  static const int visible = 19;
+  static const int hidden = 20;
+  static const int collapse = 21;
+  static const int scroll = 22;
+  static const int auto = 23;
+  static const int clip = 24;
+  static const int normal = 25;
+  static const int italic = 26;
+  static const int oblique = 27;
+  static const int left = 28;
+  static const int right = 29;
+  static const int center = 30;
+  static const int justify = 31;
+  static const int start = 32;
+  static const int end = 33;
+  static const int uppercase = 34;
+  static const int lowercase = 35;
+  static const int capitalize = 36;
+  static const int nowrap = 37;
+  static const int pre = 38;
+  static const int preWrap = 39;
+  static const int preLine = 40;
+  static const int breakSpaces = 41;
+  static const int solid = 42;
+  static const int dashed = 43;
+  static const int dotted = 44;
+  static const int doubleLine = 45;
+  static const int contentBox = 46;
+  static const int borderBox = 47;
+  static const int row = 48;
+  static const int rowReverse = 49;
+  static const int column = 50;
+  static const int columnReverse = 51;
+  static const int wrap = 52;
+  static const int wrapReverse = 53;
+  static const int flexStart = 54;
+  static const int flexEnd = 55;
+  static const int spaceBetween = 56;
+  static const int spaceAround = 57;
+  static const int spaceEvenly = 58;
+  static const int stretch = 59;
+  static const int baseline = 60;
+  static const int selfStart = 61;
+  static const int selfEnd = 62;
+  static const int defaultCursor = 63;
+  static const int pointer = 64;
+  static const int text = 65;
+  static const int move = 66;
+  static const int notAllowed = 67;
+  static const int grab = 68;
+  static const int crosshair = 69;
+  static const int help = 70;
+  static const int wait = 71;
+  static const int disc = 72;
+  static const int circle = 73;
+  static const int square = 74;
+  static const int decimal = 75;
+  static const int lowerAlpha = 76;
+  static const int upperAlpha = 77;
+  static const int lowerRoman = 78;
+  static const int upperRoman = 79;
+  static const int top = 80;
+  static const int middle = 81;
+  static const int bottom = 82;
+  static const int subscript = 83;
+  static const int superscript = 84;
+  static const int textTop = 85;
+  static const int textBottom = 86;
+  static const int ellipsis = 87;
+  static const int underline = 88;
+  static const int lineThrough = 89;
+  static const int overline = 90;
+  static const int bold = 91;
+  static const int bolder = 92;
+  static const int lighter = 93;
+  static const int xxSmall = 94;
+  static const int xSmall = 95;
+  static const int small = 96;
+  static const int medium = 97;
+  static const int large = 98;
+  static const int xLarge = 99;
+  static const int xxLarge = 100;
+  static const int larger = 101;
+  static const int smaller = 102;
+
+  /// Keyword id by CSS spelling.
+  static const Map<String, int> byName = {
+    'none': none,
+    'block': block,
+    'inline': inline,
+    'inline-block': inlineBlock,
+    'flex': flex,
+    'inline-flex': inlineFlex,
+    'list-item': listItem,
+    'table': table,
+    'table-row': tableRow,
+    'table-cell': tableCell,
+    'grid': grid,
+    'inline-grid': inlineGrid,
+    'contents': contents,
+    'static': staticPosition,
+    'relative': relative,
+    'absolute': absolute,
+    'fixed': fixed,
+    'sticky': sticky,
+    'visible': visible,
+    'hidden': hidden,
+    'collapse': collapse,
+    'scroll': scroll,
+    'auto': auto,
+    'clip': clip,
+    'normal': normal,
+    'italic': italic,
+    'oblique': oblique,
+    'left': left,
+    'right': right,
+    'center': center,
+    'justify': justify,
+    'start': start,
+    'end': end,
+    'uppercase': uppercase,
+    'lowercase': lowercase,
+    'capitalize': capitalize,
+    'nowrap': nowrap,
+    'pre': pre,
+    'pre-wrap': preWrap,
+    'pre-line': preLine,
+    'break-spaces': breakSpaces,
+    'solid': solid,
+    'dashed': dashed,
+    'dotted': dotted,
+    'double': doubleLine,
+    'content-box': contentBox,
+    'border-box': borderBox,
+    'row': row,
+    'row-reverse': rowReverse,
+    'column': column,
+    'column-reverse': columnReverse,
+    'wrap': wrap,
+    'wrap-reverse': wrapReverse,
+    'flex-start': flexStart,
+    'flex-end': flexEnd,
+    'space-between': spaceBetween,
+    'space-around': spaceAround,
+    'space-evenly': spaceEvenly,
+    'stretch': stretch,
+    'baseline': baseline,
+    'self-start': selfStart,
+    'self-end': selfEnd,
+    'default': defaultCursor,
+    'pointer': pointer,
+    'text': text,
+    'move': move,
+    'not-allowed': notAllowed,
+    'grab': grab,
+    'crosshair': crosshair,
+    'help': help,
+    'wait': wait,
+    'disc': disc,
+    'circle': circle,
+    'square': square,
+    'decimal': decimal,
+    'lower-alpha': lowerAlpha,
+    'upper-alpha': upperAlpha,
+    'lower-roman': lowerRoman,
+    'upper-roman': upperRoman,
+    'top': top,
+    'middle': middle,
+    'bottom': bottom,
+    'sub': subscript,
+    'super': superscript,
+    'text-top': textTop,
+    'text-bottom': textBottom,
+    'ellipsis': ellipsis,
+    'underline': underline,
+    'line-through': lineThrough,
+    'overline': overline,
+    'bold': bold,
+    'bolder': bolder,
+    'lighter': lighter,
+    'xx-small': xxSmall,
+    'x-small': xSmall,
+    'small': small,
+    'medium': medium,
+    'large': large,
+    'x-large': xLarge,
+    'xx-large': xxLarge,
+    'larger': larger,
+    'smaller': smaller,
+  };
+
+  static String nameOf(int keyword) {
+    for (final entry in byName.entries) {
+      if (entry.value == keyword) return entry.key;
+    }
+    return '';
+  }
+}

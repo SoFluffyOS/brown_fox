@@ -1,0 +1,86 @@
+/// What a [CssValue] holds.
+abstract final class ValueKind {
+  static const int unset = 0;
+  static const int keyword = 1;
+  static const int number = 2;
+  static const int length = 3;
+  static const int color = 4;
+  static const int auto = 5;
+  static const int none = 6;
+  static const int currentColor = 7;
+  static const int normal = 8;
+  static const int atom = 9;
+  static const int flags = 10;
+  static const int inherit = 11;
+  static const int initial = 12;
+  static const int unsetKeyword = 13;
+}
+
+/// A parsed, unresolved declaration value. Lengths are linear: they hold a
+/// coefficient per unit and resolve to `percent` of a basis plus pixels once
+/// the element's font size and the viewport are known. Built once per
+/// declaration when a stylesheet loads, never per node.
+final class CssValue {
+  const CssValue(
+    this.kind, {
+    this.number = 0,
+    this.percent = 0,
+    this.px = 0,
+    this.em = 0,
+    this.rem = 0,
+    this.vw = 0,
+    this.vh = 0,
+  });
+
+  const CssValue.keyword(int id) : this(ValueKind.keyword, number: id * 1.0);
+
+  const CssValue.number(double value) : this(ValueKind.number, number: value);
+
+  const CssValue.px(double value) : this(ValueKind.length, px: value);
+
+  const CssValue.percent(double value) : this(ValueKind.length, percent: value);
+
+  const CssValue.color(int argb) : this(ValueKind.color, number: argb * 1.0);
+
+  const CssValue.flags(int bits) : this(ValueKind.flags, number: bits * 1.0);
+
+  static const CssValue auto = CssValue(ValueKind.auto);
+  static const CssValue none = CssValue(ValueKind.none);
+  static const CssValue normal = CssValue(ValueKind.normal);
+  static const CssValue currentColor = CssValue(ValueKind.currentColor);
+  static const CssValue inherit = CssValue(ValueKind.inherit);
+  static const CssValue initial = CssValue(ValueKind.initial);
+  static const CssValue unsetKeyword = CssValue(ValueKind.unsetKeyword);
+
+  final int kind;
+
+  /// Keyword id, number, ARGB color, atom id or flag bits, by [kind].
+  final double number;
+
+  final double percent;
+  final double px;
+  final double em;
+  final double rem;
+  final double vw;
+  final double vh;
+
+  /// Whether the value depends on the element, viewport or its parent.
+  bool get isRelative => em != 0 || rem != 0 || vw != 0 || vh != 0;
+
+  /// The pixel part once font sizes and the viewport are known.
+  double resolvePx({
+    required double fontSize,
+    required double rootFontSize,
+    required double viewportWidth,
+    required double viewportHeight,
+  }) =>
+      px +
+      em * fontSize +
+      rem * rootFontSize +
+      vw * viewportWidth / 100 +
+      vh * viewportHeight / 100;
+
+  @override
+  String toString() =>
+      'CssValue($kind, n: $number, %: $percent, px: $px, em: $em, rem: $rem)';
+}
