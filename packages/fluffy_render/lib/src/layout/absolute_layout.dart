@@ -22,29 +22,40 @@ final class AbsoluteLayouter {
   }
 
   void _collect(int node, int container, List<(int, int)> queue) {
-    var child = engine.arena.firstChildIdx[node];
-    while (child != DocumentArena.noNode) {
-      if (engine.arena.isElement(child)) {
-        final style = engine.style(child);
-        if (!style.isDisplayNone) {
-          final position = style.position;
-          final isOutOfFlow = position == Kw.absolute || position == Kw.fixed;
-          if (isOutOfFlow) {
-            final home = switch (position == Kw.fixed) {
-              true => engine.rootElement(),
-              false => container,
-            };
-            queue.add((child, home));
-          }
-          final isContainer = position != Kw.staticPosition;
-          _collect(child, switch (isContainer) {
-            true => child,
-            false => container,
-          }, queue);
-        }
-      }
-      child = engine.arena.nextSiblingIdx[child];
+    final arena = engine.arena;
+    final hasPseudo = arena.pseudoNodes.isNotEmpty;
+    if (hasPseudo) {
+      final before = arena.pseudoOf(node, before: true);
+      if (before != DocumentArena.noNode) _visit(before, container, queue);
     }
+    var child = arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      _visit(child, container, queue);
+      child = arena.nextSiblingIdx[child];
+    }
+    if (!hasPseudo) return;
+    final after = arena.pseudoOf(node, before: false);
+    if (after != DocumentArena.noNode) _visit(after, container, queue);
+  }
+
+  void _visit(int child, int container, List<(int, int)> queue) {
+    if (!engine.arena.isElement(child)) return;
+    final style = engine.style(child);
+    if (style.isDisplayNone) return;
+    final position = style.position;
+    final isOutOfFlow = position == Kw.absolute || position == Kw.fixed;
+    if (isOutOfFlow) {
+      final home = switch (position == Kw.fixed) {
+        true => engine.rootElement(),
+        false => container,
+      };
+      queue.add((child, home));
+    }
+    final isContainer = position != Kw.staticPosition;
+    _collect(child, switch (isContainer) {
+      true => child,
+      false => container,
+    }, queue);
   }
 
   (double, double) _origin(int node) {

@@ -49,6 +49,7 @@ final class _Cursor {
   var _specificityIds = 0;
   var _specificityClasses = 0;
   var _specificityTags = 0;
+  var _pseudoElement = 0;
 
   ComplexSelector? complex() {
     if (_text.isEmpty) return null;
@@ -89,6 +90,7 @@ final class _Cursor {
       specificity: _pack(),
       ancestorMaskLow: maskLow,
       ancestorMaskHigh: maskHigh,
+      pseudoElement: _pseudoElement,
     );
   }
 
@@ -164,6 +166,14 @@ final class _Cursor {
         continue;
       }
       if (char == ':') {
+        final element = _pseudoElementAt();
+        if (element < 0) return null;
+        if (element > 0) {
+          _pseudoElement = element;
+          _specificityTags++;
+          consumed = true;
+          continue;
+        }
         final pseudo = _pseudo();
         if (pseudo == null) return null;
         pseudos.add(pseudo);
@@ -237,6 +247,33 @@ final class _Cursor {
       value: value,
       ignoreCase: flag == 'i',
     );
+  }
+
+  /// Reads `::before`, `::after` or their one-colon forms at the cursor and
+  /// returns the kind; `0` when it is not a pseudo-element, `-1` when it is
+  /// one the engine does not draw.
+  int _pseudoElementAt() {
+    var cursor = _index + 1;
+    final doubled = cursor < _text.length && _text[cursor] == ':';
+    if (doubled) cursor++;
+    var end = cursor;
+    while (end < _text.length && _isIdentChar(_text.codeUnitAt(end))) {
+      end++;
+    }
+    final name = _text.substring(cursor, end).toLowerCase();
+    switch (name) {
+      case 'before' || 'after':
+        _index = end;
+        return switch (name) {
+          'before' => PseudoElement.before,
+          _ => PseudoElement.after,
+        };
+    }
+    if (doubled) return -1;
+    return switch (name) {
+      'first-line' || 'first-letter' => -1,
+      _ => 0,
+    };
   }
 
   PseudoSelector? _pseudo() {

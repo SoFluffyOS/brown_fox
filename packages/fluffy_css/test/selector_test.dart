@@ -23,11 +23,26 @@ void main() {
 
     test('splits lists and drops unsupported selectors', () {
       expect(parser.parseList('a, b, .c').length, 3);
-      expect(parser.parseList('a::before, b').length, 1);
+      expect(parser.parseList('a::before, b').length, 2);
+      expect(parser.parseList('a::marker, b').length, 1);
+      expect(parser.parseList('a::first-line, b').length, 1);
+      expect(parser.parseList('a:first-letter, b').length, 1);
       expect(parser.parseList('a:has(b), c').length, 1);
       expect(parser.parseList('a >').length, 0);
       expect(parser.parseList('').length, 0);
       expect(parser.parseList('a:hover:bogus').length, 0);
+    });
+
+    test('before and after are recorded on the selector', () {
+      expect(
+        parser.parseList('.a::before').single.pseudoElement,
+        PseudoElement.before,
+      );
+      expect(
+        parser.parseList('li:after').single.pseudoElement,
+        PseudoElement.after,
+      );
+      expect(parser.parseList('.a').single.pseudoElement, PseudoElement.none);
     });
 
     test('handles combinators and escapes', () {

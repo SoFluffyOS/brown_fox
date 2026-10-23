@@ -800,7 +800,8 @@ final class BlockLayouter {
       final marginTop = store.marginTop[child];
       final marginBottom = store.marginBottom[child];
       final marginLeft = store.marginLeft[child];
-      if (store.collapsesThrough[child] != 0) {
+      if (store.collapsesThrough[child] != 0 &&
+          clearTo == double.negativeInfinity) {
         addMargin(marginTop);
         addMargin(marginBottom);
         engine.setPosition(

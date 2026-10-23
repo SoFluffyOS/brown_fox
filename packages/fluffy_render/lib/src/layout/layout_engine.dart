@@ -166,6 +166,11 @@ final class LayoutEngine {
   }
 
   void _collect(int node, List<int> into) {
+    final before = switch (arena.pseudoNodes.isEmpty) {
+      true => DocumentArena.noNode,
+      false => arena.pseudoOf(node, before: true),
+    };
+    if (before != DocumentArena.noNode) into.add(before);
     var child = arena.firstChildIdx[node];
     while (child != DocumentArena.noNode) {
       final isText = arena.tagAtom[child] == Atoms.text;
@@ -175,6 +180,9 @@ final class LayoutEngine {
       if (isText || (isElement && !isContents)) into.add(child);
       child = arena.nextSiblingIdx[child];
     }
+    if (arena.pseudoNodes.isEmpty) return;
+    final after = arena.pseudoOf(node, before: false);
+    if (after != DocumentArena.noNode) into.add(after);
   }
 
   FlowKind classify(int node) {

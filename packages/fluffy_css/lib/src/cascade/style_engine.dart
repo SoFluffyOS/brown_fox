@@ -73,6 +73,8 @@ final class StyleEngine {
   var _nextOrder = 0;
   var _indexStale = true;
   var _index = RuleIndex();
+  var _beforeIndex = RuleIndex();
+  var _afterIndex = RuleIndex();
   var _hasSiblingCombinators = false;
   var _stateMask = 0;
   MediaEnvironment _environment;
@@ -154,7 +156,9 @@ final class StyleEngine {
         environment.width != _environment.width ||
         environment.height != _environment.height;
     _environment = environment;
-    final rulesChanged = _index.applyEnvironment(environment);
+    var rulesChanged = _index.applyEnvironment(environment);
+    if (_beforeIndex.applyEnvironment(environment)) rulesChanged = true;
+    if (_afterIndex.applyEnvironment(environment)) rulesChanged = true;
     if (!rulesChanged && !(resized && _usesViewportUnits)) return false;
     _shareCache.clear();
     return true;
@@ -188,25 +192,42 @@ final class StyleEngine {
 
   void _rebuildIndex() {
     final index = RuleIndex();
+    final beforeIndex = RuleIndex();
+    final afterIndex = RuleIndex();
+    void add(StyleRule rule, int origin) {
+      switch (rule.selector.pseudoElement) {
+        case PseudoElement.before:
+          beforeIndex.add(rule, origin);
+        case PseudoElement.after:
+          afterIndex.add(rule, origin);
+        default:
+          index.add(rule, origin);
+      }
+    }
+
     var siblings = _userAgent.hasSiblingCombinators;
     var states = _userAgent.stateMask;
     for (final rule in _userAgent.rules) {
-      index.add(rule, 0);
+      add(rule, 0);
     }
     if (_quirksMode) {
       for (final rule in _quirks.rules) {
-        index.add(rule, 0);
+        add(rule, 0);
       }
     }
     for (final sheet in _authorSheets) {
       if (sheet.hasSiblingCombinators) siblings = true;
       states |= sheet.stateMask;
       for (final rule in sheet.rules) {
-        index.add(rule, 1);
+        add(rule, 1);
       }
     }
     index.applyEnvironment(_environment);
+    beforeIndex.applyEnvironment(_environment);
+    afterIndex.applyEnvironment(_environment);
     _index = index;
+    _beforeIndex = beforeIndex;
+    _afterIndex = afterIndex;
     _hasSiblingCombinators = siblings;
     _stateMask = states;
     _indexStale = false;
@@ -247,6 +268,9 @@ final class StyleEngine {
       styleId = _compute(node, parentStyleId, bloomLow, bloomHigh);
       arena.styleId[node] = styleId;
       _flagChange(node, oldId, styleId);
+      if (_beforeIndex.length + _afterIndex.length > 0) {
+        _syncPseudo(node, styleId, bloomLow, bloomHigh);
+      }
       childMode = switch ((explicit, mode)) {
         (true, _) => _Mode.all,
         (_, _Mode.all) => _Mode.all,
@@ -307,11 +331,169 @@ final class StyleEngine {
     arena.markDirty(node, DirtyFlags.paint);
   }
 
-  int _compute(int node, int parentStyleId, int bloomLow, int bloomHigh) {
+  /// Keeps the generated `::before` and `::after` boxes of [element] in step
+  /// with the rules that match it now.
+  void _syncPseudo(int element, int styleId, int bloomLow, int bloomHigh) {
+    final tag = arena.tagAtom[element];
+    final hasBox =
+        !(tag == Atoms.img ||
+            tag == Atoms.br ||
+            tag == Atoms.hr ||
+            tag == Atoms.input ||
+            tag == Atoms.textarea ||
+            tag == Atoms.select ||
+            tag == Atoms.iframe ||
+            tag == Atoms.video ||
+            tag == Atoms.audio ||
+            tag == Atoms.canvas ||
+            tag == Atoms.svg);
+    for (final kind in const [PseudoElement.before, PseudoElement.after]) {
+      final before = kind == PseudoElement.before;
+      final index = switch (before) {
+        true => _beforeIndex,
+        false => _afterIndex,
+      };
+      var box = arena.pseudoOf(element, before: before);
+      if (index.length == 0 || !hasBox) {
+        if (box != DocumentArena.noNode) _dropPseudo(element, before);
+        continue;
+      }
+      _gather(element, bloomLow, bloomHigh, pseudoKind: kind);
+      if (_matchBlocks.isEmpty) {
+        if (box != DocumentArena.noNode) _dropPseudo(element, before);
+        continue;
+      }
+      final fresh = box == DocumentArena.noNode;
+      if (fresh) box = arena.createPseudo(element, before: before, text: '');
+      final oldId = switch (fresh) {
+        true => pool.initialId,
+        false => arena.styleId[box],
+      };
+      final newId = _compute(
+        box,
+        styleId,
+        bloomLow,
+        bloomHigh,
+        pseudoKind: kind,
+        gathered: true,
+      );
+      final text = _generatedText(element, pool[newId]);
+      if (text == null) {
+        switch (fresh) {
+          case true:
+            arena.setPseudo(
+              element,
+              before: before,
+              pseudo: DocumentArena.noNode,
+            );
+          case false:
+            _dropPseudo(element, before);
+        }
+        continue;
+      }
+      arena.styleId[box] = newId;
+      final content = arena.firstChildIdx[box];
+      arena.styleId[content] = newId;
+      if (arena.textOverrides[content] != text) {
+        arena.textOverrides[content] = text;
+        arena.markDirty(box, DirtyFlags.layout | DirtyFlags.paint);
+      }
+      arena.dirtyFlags[box] &= ~(DirtyFlags.style | DirtyFlags.subtreeStyle);
+      _flagChange(box, oldId, newId);
+      if (fresh) {
+        arena.markDirty(element, DirtyFlags.layout | DirtyFlags.paint);
+      }
+    }
+  }
+
+  void _dropPseudo(int element, bool before) {
+    arena.setPseudo(element, before: before, pseudo: DocumentArena.noNode);
+    arena.markDirty(element, DirtyFlags.layout | DirtyFlags.paint);
+  }
+
+  /// The text of `content` for the generated box, or `null` when there is no
+  /// box (`none` and `normal`).
+  String? _generatedText(int element, ComputedStyle style) {
+    final atom = style.rawAtom(Prop.content);
+    if (atom < 0) return null;
+    final raw = arena.atoms.resolve(atom).trim();
+    final lower = raw.toLowerCase();
+    if (lower == 'none' || lower == 'normal' || lower.isEmpty) return null;
+    final buffer = StringBuffer();
+    for (final token in ValueParser.tokens(raw)) {
+      if (token.startsWith('"') || token.startsWith("'")) {
+        buffer.write(_unescape(token.substring(1, token.length - 1)));
+        continue;
+      }
+      final word = token.toLowerCase();
+      if (word.startsWith('attr(') && word.endsWith(')')) {
+        final name = token.substring(5, token.length - 1).trim();
+        buffer.write(
+          arena.attribute(element, arena.atoms.internLower(name)) ?? '',
+        );
+        continue;
+      }
+      switch (word) {
+        case 'open-quote':
+          buffer.write('\u201C');
+        case 'close-quote':
+          buffer.write('\u201D');
+      }
+    }
+    return buffer.toString();
+  }
+
+  /// Resolves CSS escapes in a `content` string: `\A`, `\201C `, `\"`.
+  String _unescape(String text) {
+    if (!text.contains('\\')) return text;
+    final out = StringBuffer();
+    var index = 0;
+    while (index < text.length) {
+      final char = text[index];
+      if (char != '\\' || index + 1 >= text.length) {
+        out.write(char);
+        index++;
+        continue;
+      }
+      var end = index + 1;
+      while (end < text.length &&
+          end < index + 7 &&
+          RegExp(r'[0-9a-fA-F]').hasMatch(text[end])) {
+        end++;
+      }
+      if (end == index + 1) {
+        out.write(text[index + 1]);
+        index += 2;
+        continue;
+      }
+      final code = int.parse(text.substring(index + 1, end), radix: 16);
+      out.writeCharCode(switch (code == 0 || code > 0x10FFFF) {
+        true => 0xFFFD,
+        false => code,
+      });
+      index = end;
+      if (index < text.length && text[index] == ' ') index++;
+    }
+    return out.toString();
+  }
+
+  int _compute(
+    int node,
+    int parentStyleId,
+    int bloomLow,
+    int bloomHigh, {
+    int pseudoKind = PseudoElement.none,
+    bool gathered = false,
+  }) {
     stats.nodesStyled++;
     final parent = pool[parentStyleId];
-    _gather(node, bloomLow, bloomHigh);
-    final inline = _inlineBlock(node);
+    if (!gathered) {
+      _gather(node, bloomLow, bloomHigh, pseudoKind: pseudoKind);
+    }
+    final inline = switch (pseudoKind) {
+      PseudoElement.none => _inlineBlock(node),
+      _ => null,
+    };
 
     final parentNode = arena.parentIdx[node];
     final parentScope = switch (parentNode == DocumentArena.noNode) {
@@ -326,11 +508,17 @@ final class StyleEngine {
       final shared = _shareCache[shareKey];
       if (shared != null && _isShared(shared, parentStyleId, parentScope)) {
         stats.styleShares++;
+        while (_scopes.length <= node) {
+          _scopes.add(null);
+        }
         _scopes[node] = parentScope;
         return shared.styleId;
       }
     }
     final scope = _buildScope(parentScope, inline);
+    while (_scopes.length <= node) {
+      _scopes.add(null);
+    }
     _scopes[node] = scope;
     _collectAssignments(scope, inline);
 
@@ -690,20 +878,32 @@ final class StyleEngine {
     return -1;
   }
 
-  void _gather(int node, int bloomLow, int bloomHigh) {
+  void _gather(
+    int node,
+    int bloomLow,
+    int bloomHigh, {
+    int pseudoKind = PseudoElement.none,
+  }) {
     _matchKeys.clear();
     _matchBlocks.clear();
+    final index = switch (pseudoKind) {
+      PseudoElement.before => _beforeIndex,
+      PseudoElement.after => _afterIndex,
+      _ => _index,
+    };
     final idAtom = arena.idAtom[node];
-    if (idAtom != 0) _scan(_index.byId[idAtom], node, bloomLow, bloomHigh);
+    if (idAtom != 0) _scan(index.byId[idAtom], node, bloomLow, bloomHigh);
     final classEnd = arena.classStart[node] + arena.classCount[node];
-    for (var index = arena.classStart[node]; index < classEnd; index++) {
-      _scan(_index.byClass[arena.classPool[index]], node, bloomLow, bloomHigh);
+    for (var at = arena.classStart[node]; at < classEnd; at++) {
+      _scan(index.byClass[arena.classPool[at]], node, bloomLow, bloomHigh);
     }
-    _scan(_index.byTag[arena.tagAtom[node]], node, bloomLow, bloomHigh);
-    _scan(_index.universal, node, bloomLow, bloomHigh);
-    if (_hints.cssFor(arena, node) case final css?) {
-      _matchKeys.add(_hintKey);
-      _matchBlocks.add(_hintBlock(css));
+    _scan(index.byTag[arena.tagAtom[node]], node, bloomLow, bloomHigh);
+    _scan(index.universal, node, bloomLow, bloomHigh);
+    if (pseudoKind == PseudoElement.none) {
+      if (_hints.cssFor(arena, node) case final css?) {
+        _matchKeys.add(_hintKey);
+        _matchBlocks.add(_hintBlock(css));
+      }
     }
     _sortMatches();
   }

@@ -276,6 +276,41 @@ final class DocumentArena {
 
   bool isElement(int node) => tagAtom[node] > Atoms.doctype;
 
+  /// Generated `::before` and `::after` boxes by `element * 2 + (0|1)`. They
+  /// are nodes of their own whose parent is the element, but they are not in
+  /// its child list, so scripts and selectors never see them.
+  final Map<int, int> pseudoNodes = {};
+
+  /// Whether [node] is a generated `::before` or `::after` box.
+  bool isPseudo(int node) =>
+      tagAtom[node] == Atoms.pseudoBefore || tagAtom[node] == Atoms.pseudoAfter;
+
+  /// The generated box of [element]: `before` or `after`, or [noNode].
+  int pseudoOf(int element, {required bool before}) =>
+      pseudoNodes[element * 2 + (before ? 0 : 1)] ?? noNode;
+
+  /// Records [pseudo] as the generated box of [element], or forgets it when
+  /// [pseudo] is [noNode].
+  void setPseudo(int element, {required bool before, required int pseudo}) {
+    final key = element * 2 + (before ? 0 : 1);
+    switch (pseudo == noNode) {
+      case true:
+        pseudoNodes.remove(key);
+      case false:
+        pseudoNodes[key] = pseudo;
+    }
+  }
+
+  /// A new generated box for [element] holding [text].
+  int createPseudo(int element, {required bool before, required String text}) {
+    final box = createElement(before ? Atoms.pseudoBefore : Atoms.pseudoAfter);
+    final content = createTextNode(text);
+    appendChild(box, content);
+    parentIdx[box] = element;
+    setPseudo(element, before: before, pseudo: box);
+    return box;
+  }
+
   /// Class names of [node] as atoms. Allocates; hot paths read
   /// [classCount] and [classPool] instead.
   List<int> classAtoms(int node) {

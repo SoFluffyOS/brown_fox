@@ -426,4 +426,57 @@ void main() {
       expect(doc.styleOfId('a').pxOf(Prop.width), 350);
     });
   });
+
+  group('generated content', () {
+    test('::before and ::after become boxes with text and a style', () {
+      final doc = StyledDocument(
+        '<p id="p">mid</p>',
+        extraCss:
+            'p::before { content: "<<"; color: red } p::after { content: attr(id) }',
+      );
+      final p = doc.byId('p');
+      final before = doc.arena.pseudoOf(p, before: true);
+      final after = doc.arena.pseudoOf(p, before: false);
+      expect(before, isNot(DocumentArena.noNode));
+      expect(doc.arena.textContent(before), '<<');
+      expect(doc.styleOf(before).color, 0xFFFF0000);
+      expect(doc.arena.textContent(after), 'p');
+      expect(doc.arena.firstChildIdx[p], isNot(before));
+    });
+
+    test('content none or normal makes no box', () {
+      final doc = StyledDocument(
+        '<p id="p">x</p>',
+        extraCss: 'p::before { content: none } p::after { content: normal }',
+      );
+      final p = doc.byId('p');
+      expect(doc.arena.pseudoOf(p, before: true), DocumentArena.noNode);
+      expect(doc.arena.pseudoOf(p, before: false), DocumentArena.noNode);
+    });
+
+    test('empty content still makes a box and escapes are decoded', () {
+      final doc = StyledDocument(
+        '<div id="d"></div>',
+        extraCss:
+            r'div::before { content: "" } div::after { content: "\201C a\A b" }',
+      );
+      final d = doc.byId('d');
+      final before = doc.arena.pseudoOf(d, before: true);
+      expect(before, isNot(DocumentArena.noNode));
+      expect(doc.arena.textContent(before), '');
+      expect(
+        doc.arena.textContent(doc.arena.pseudoOf(d, before: false)),
+        '\u201Ca\nb',
+      );
+    });
+
+    test('a hover rule adds and removes the box', () {
+      final doc = StyledDocument(
+        '<a id="a">x</a>',
+        extraCss: 'a:hover::after { content: "!" }',
+      );
+      final a = doc.byId('a');
+      expect(doc.arena.pseudoOf(a, before: false), DocumentArena.noNode);
+    });
+  });
 }

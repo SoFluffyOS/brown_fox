@@ -124,6 +124,8 @@ abstract final class Atoms {
   static const int dialog = 116;
   static const int legend = 117;
   static const int optgroup = 118;
+  static const int pseudoBefore = 119;
+  static const int pseudoAfter = 120;
 
   static const List<String> seed = [
     '',
@@ -245,6 +247,8 @@ abstract final class Atoms {
     'dialog',
     'legend',
     'optgroup',
+    '::before',
+    '::after',
   ];
 }
 

@@ -64,9 +64,19 @@ final class HitTester {
     for (var index = candidates.length - 1; index >= 0; index--) {
       final candidate = candidates[index];
       final hit = _test(candidate, viewportX, documentY - candidate.shift);
-      if (hit != DocumentArena.noNode) return hit;
+      if (hit != DocumentArena.noNode) return _owner(hit);
     }
     return DocumentArena.noNode;
+  }
+
+  /// A generated `::before` or `::after` box answers for its element.
+  int _owner(int node) {
+    final arena = engine.arena;
+    var result = node;
+    while (result != DocumentArena.noNode && arena.isPseudo(result)) {
+      result = arena.parentIdx[result];
+    }
+    return result;
   }
 
   void _visit(

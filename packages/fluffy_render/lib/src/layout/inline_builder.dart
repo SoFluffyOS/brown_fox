@@ -111,11 +111,19 @@ final class InlineBuilder {
   }
 
   void _addChildren(int node) {
+    final hasPseudo = _arena.pseudoNodes.isNotEmpty;
+    if (hasPseudo) {
+      final before = _arena.pseudoOf(node, before: true);
+      if (before != DocumentArena.noNode) add(before);
+    }
     var child = _arena.firstChildIdx[node];
     while (child != DocumentArena.noNode) {
       add(child);
       child = _arena.nextSiblingIdx[child];
     }
+    if (!hasPseudo) return;
+    final after = _arena.pseudoOf(node, before: false);
+    if (after != DocumentArena.noNode) add(after);
   }
 
   void _addInline(int node, ComputedStyle style) {

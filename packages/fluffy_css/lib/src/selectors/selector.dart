@@ -97,7 +97,12 @@ final class ComplexSelector {
     required this.specificity,
     required this.ancestorMaskLow,
     required this.ancestorMaskHigh,
+    this.pseudoElement = 0,
   });
+
+  /// `PseudoElement.before` or `PseudoElement.after` when the selector names
+  /// a generated box of its subject; otherwise `0`.
+  final int pseudoElement;
 
   final List<CompoundSelector> compounds;
   final List<Combinator> combinators;
@@ -137,4 +142,11 @@ final class ComplexSelector {
     (combinator) =>
         combinator == Combinator.adjacent || combinator == Combinator.sibling,
   );
+}
+
+/// Which generated box a selector styles.
+abstract final class PseudoElement {
+  static const int none = 0;
+  static const int before = 1;
+  static const int after = 2;
 }
