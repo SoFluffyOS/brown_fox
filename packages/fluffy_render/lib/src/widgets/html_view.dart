@@ -62,6 +62,8 @@ class _HtmlViewState extends State<HtmlView>
   MouseCursor _cursor = SystemMouseCursors.basic;
   var _ownsController = false;
   var _hoverNode = -1;
+  var _tickBase = Duration.zero;
+  var _documentTime = Duration.zero;
 
   @override
   void initState() {
@@ -93,7 +95,10 @@ class _HtmlViewState extends State<HtmlView>
     if (!identical(oldWidget.document, widget.document)) {
       oldWidget.document.removeListener(_documentChanged);
       widget.document.addListener(_documentChanged);
+      _documentTime = Duration.zero;
+      _tickBase = Duration.zero;
       _setUpInteraction();
+      _documentChanged();
     }
     _interaction.onNavigate = widget.onNavigate;
     if (!identical(oldWidget.controller, widget.controller)) {
@@ -113,16 +118,20 @@ class _HtmlViewState extends State<HtmlView>
 
   void _documentChanged() {
     final needsFrame = widget.document.scripts?.needsFrame ?? false;
-    if (needsFrame && !_ticker.isActive) _ticker.start();
+    if (!needsFrame || _ticker.isActive) return;
+    _tickBase = Duration.zero;
+    _ticker.start();
   }
 
   void _onTick(Duration elapsed) {
     final scripts = widget.document.scripts;
-    if (scripts == null) {
+    if (scripts == null || widget.document.isDisposed) {
       _ticker.stop();
       return;
     }
-    scripts.tick(elapsed);
+    _documentTime += elapsed - _tickBase;
+    _tickBase = elapsed;
+    scripts.tick(_documentTime);
     widget.document.notifyChanged();
     if (!scripts.needsFrame) _ticker.stop();
   }

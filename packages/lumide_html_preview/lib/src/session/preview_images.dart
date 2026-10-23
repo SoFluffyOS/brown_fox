@@ -1,0 +1,99 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:lumide_html_preview/src/session/preview_sources.dart';
+
+/// Loads and decodes the images a page shows, keeping each decoded once and
+/// disposing it with the document.
+final class PreviewImages extends ReplacedSizes {
+  PreviewImages({
+    required this.sources,
+    required this.resolver,
+    required this.onLoaded,
+  });
+
+  final PreviewSources sources;
+  final PathResolver resolver;
+
+  /// Called after an image decoded, so the page can lay out again.
+  final void Function() onLoaded;
+
+  /// The document whose `img` elements these are; set after it exists.
+  FluffyDocument? document;
+
+  final Map<String, ui.Image> _decoded = {};
+  final Set<String> _requested = {};
+  var _disposed = false;
+
+  String? _sourceOf(int node) {
+    final current = document;
+    if (current == null) return null;
+    return current.arena.attribute(node, Atoms.srcAttr);
+  }
+
+  @override
+  ui.Size? imageSize(int node) {
+    final image = this.image(node);
+    if (image == null) return null;
+    return ui.Size(image.width.toDouble(), image.height.toDouble());
+  }
+
+  @override
+  ui.Image? image(int node) {
+    final source = _sourceOf(node);
+    if (source == null || source.isEmpty) return null;
+    final ready = _decoded[source];
+    if (ready != null) return ready;
+    if (_requested.add(source)) unawaited(_load(source));
+    return null;
+  }
+
+  Future<void> _load(String source) async {
+    final bytes = _bytesFor(source);
+    if (bytes == null || bytes.isEmpty) return;
+    try {
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      codec.dispose();
+      if (_disposed) {
+        frame.image.dispose();
+        return;
+      }
+      _decoded[source] = frame.image;
+      onLoaded();
+    } on Exception {
+      return;
+    }
+  }
+
+  Uint8List? _bytesFor(String source) {
+    if (source.startsWith('data:')) {
+      final comma = source.indexOf(',');
+      if (comma < 0) return null;
+      final header = source.substring(0, comma);
+      final payload = source.substring(comma + 1);
+      if (header.contains(';base64')) {
+        try {
+          return base64.decode(base64.normalize(payload));
+        } on FormatException {
+          return null;
+        }
+      }
+      return Uint8List.fromList(utf8.encode(Uri.decodeFull(payload)));
+    }
+    if (!resolver.isLocal(source)) return null;
+    return sources.readBytes(resolver.resolve(source));
+  }
+
+  void dispose() {
+    _disposed = true;
+    for (final image in _decoded.values) {
+      image.dispose();
+    }
+    _decoded.clear();
+  }
+}

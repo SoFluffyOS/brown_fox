@@ -57,7 +57,7 @@ final class ScriptRuntime implements ScriptHost {
     events = EventApi(ctx, registry)..install();
     events.dispatchSynthetic = _dispatchSynthetic;
     ctx.document = ctx.wrap(0) as JsDomNode;
-    timers = TimerQueue(vm, _clock);
+    timers = TimerQueue(vm, () => _virtualMs);
     window = WindowApi(ctx, timers, clock: _clock)
       ..runLater = _runLater
       ..computedStyleOf = ((node) => styleApi.computed(node))
@@ -107,6 +107,9 @@ final class ScriptRuntime implements ScriptHost {
 
   /// Resolves `<script src>` to source text, or `null` to skip it.
   String? Function(String src)? resolveScript;
+
+  /// Document time in milliseconds, advanced by the host's [tick].
+  double _virtualMs = 0;
 
   final Set<int> _ranScripts = {};
   final _pendingTasks = 0;
@@ -522,7 +525,9 @@ final class ScriptRuntime implements ScriptHost {
 
   @override
   void tick(Duration now) {
-    final frameTime = _clock();
+    final elapsed = now.inMicroseconds / 1000;
+    if (elapsed > _virtualMs) _virtualMs = elapsed;
+    final frameTime = _virtualMs;
     timers.tick((callback, arguments) {
       _task(callbackBudget, () {
         if (callback is JsFunction) {

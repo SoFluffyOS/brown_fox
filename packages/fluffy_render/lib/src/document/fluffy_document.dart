@@ -185,10 +185,20 @@ final class FluffyDocument extends ChangeNotifier {
   }
 
   /// Tells listeners, such as the render object, that the document changed.
-  void notifyChanged() => notifyListeners();
+  void notifyChanged() {
+    if (_disposed) return;
+    notifyListeners();
+  }
+
+  var _disposed = false;
+
+  /// Whether [dispose] ran.
+  bool get isDisposed => _disposed;
 
   @override
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     scripts?.dispose();
     layout.dispose();
     super.dispose();

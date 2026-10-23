@@ -8,7 +8,7 @@ typedef ReplacedBox = ({double width, double height});
 
 /// Supplies natural sizes for elements whose content is not in the tree, such
 /// as decoded images. The default knows only what attributes say.
-final class ReplacedSizes {
+class ReplacedSizes {
   const ReplacedSizes();
 
   /// Natural size of the image behind [node], once loaded.

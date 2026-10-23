@@ -1,0 +1,350 @@
+import 'dart:async';
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_js/fluffy_js.dart';
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:flutter/foundation.dart';
+import 'package:lumide_html_preview/src/session/preview_host.dart';
+import 'package:lumide_html_preview/src/session/preview_images.dart';
+import 'package:lumide_html_preview/src/session/preview_sources.dart';
+import 'package:path/path.dart' as p;
+
+/// One live preview: a document parsed from an HTML file, styled, scripted
+/// and laid out, with its scroll position, inspector state and the files it
+/// depends on. [reload] replaces the page from new text, keeping the scroll.
+class PreviewSession extends ChangeNotifier {
+  PreviewSession({
+    required this.sources,
+    required this.host,
+    required String entryPath,
+    FontResolver? fonts,
+    Map<String, String>? localStorage,
+  }) : _entryPath = entryPath,
+       _fonts = fonts ?? FontResolver(),
+       _storage = localStorage ?? {},
+       controller = HtmlViewportController();
+
+  final PreviewSources sources;
+  final PreviewHost host;
+  final HtmlViewportController controller;
+  final FontResolver _fonts;
+  final Map<String, String> _storage;
+
+  String _entryPath;
+
+  late FluffyDocument _document;
+  ScriptRuntime? _runtime;
+  PreviewImages? _images;
+  InteractionController? _interaction;
+  var _created = false;
+  var _stylesDirty = false;
+
+  /// Absolute paths the page read, to watch for changes.
+  final Set<String> dependencies = {};
+
+  /// The page's `<title>`, or the file name.
+  String title = '';
+
+  /// Whether the box-model inspector is picking elements.
+  bool inspecting = false;
+
+  /// The element highlighted by the inspector or by the editor cursor.
+  int highlightNode = -1;
+
+  /// Reports a click's source position, when a script-free jump is wanted.
+  void Function(int offset)? onJumpToSource;
+
+  /// The document currently shown.
+  FluffyDocument get document => _document;
+
+  /// Maps source offsets to elements and back.
+  SourceMap get sourceMap =>
+      SourceMap(_document.arena, _document.parsed?.bufferId ?? 0);
+
+  ScriptRuntime? get runtime => _runtime;
+
+  String get entryPath => _entryPath;
+
+  PathResolver get resolver => PathResolver(_entryPath);
+
+  /// Loads [html], the text of the entry file, replacing the current page.
+  void reload(String html, {String? entryPath}) {
+    if (entryPath != null) _entryPath = entryPath;
+    final scroll = controller.scrollY;
+    _disposeCurrent();
+    dependencies.clear();
+    _create(html);
+    controller.updateExtent(
+      controller.contentHeight,
+      controller.viewportHeight,
+    );
+    controller.scrollTo(scroll);
+    notifyListeners();
+  }
+
+  void _create(String html) {
+    final pathResolver = resolver;
+    final images = PreviewImages(
+      sources: sources,
+      resolver: pathResolver,
+      onLoaded: _imageLoaded,
+    );
+    final document = FluffyDocument(fonts: _fonts, replacedSizes: images);
+    images.document = document;
+    _images = images;
+    _document = document;
+    _created = true;
+    document.resolveStyleSheet = (href) => _readText(href, from: _entryPath);
+    document.loadString(html);
+    title = _titleOf(document) ?? p.basename(_entryPath);
+
+    final runtime = ScriptRuntime(
+      arena: document.arena,
+      environment: _SessionEnvironment(this),
+      styles: document.styles,
+      baseUrl: Uri.file(_entryPath).toString(),
+    );
+    _runtime = runtime;
+    document.scripts = runtime;
+    runtime
+      ..onConsole = host.console
+      ..onReport = ((message, {required isError}) =>
+          host.report(message, isError: isError))
+      ..onChanged = document.notifyChanged
+      ..onStyleSheetsChanged = _styleSheetsChanged
+      ..onTitleChanged = _titleChanged
+      ..onFocusRequest = ((node) => _interaction?.focusNode(node))
+      ..onClickRequest = ((node) => _interaction?.clickNode(node))
+      ..onSubmitRequest = ((node) => host.report(
+        'form.submit() is not supported in the preview.',
+        isError: false,
+      ))
+      ..activeElement = (() => _interaction?.focused ?? DocumentArena.noNode)
+      ..hitTest = ((x, y) =>
+          _interaction?.hitTest(x, y, controller.scrollY) ??
+          DocumentArena.noNode)
+      ..resolveScript = ((src) => _readText(src, from: _entryPath));
+    runtime.window
+      ..fetchHandler = _fetch
+      ..onLocalStorageChanged = null;
+    runtime.loadLocalStorage(_storage);
+    final result = document.parsed;
+    if (result != null) runtime.runDocument(result);
+    document.reloadStyles();
+    dependencies
+      ..addAll(
+        document.dependencies.map(
+          (href) => pathResolver.resolve(href, from: _entryPath),
+        ),
+      )
+      ..add(_entryPath);
+  }
+
+  String? _titleOf(FluffyDocument document) {
+    for (final node in document.arena.descendants(document.parsed?.root ?? 0)) {
+      if (document.arena.tagAtom[node] == Atoms.title) {
+        final text = document.arena.textContent(node).trim();
+        if (text.isNotEmpty) return text;
+      }
+    }
+    return null;
+  }
+
+  String? _readText(String reference, {String? from}) {
+    if (!resolver.isLocal(reference)) return null;
+    final path = resolver.resolve(reference, from: from);
+    dependencies.add(path);
+    return sources.readText(path);
+  }
+
+  Future<FetchResponse> _fetch(
+    String url,
+    String method,
+    String? body,
+    Map<String, String> headers,
+  ) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || (uri.hasScheme && uri.scheme != 'file')) {
+      throw const FormatException(
+        'Network requests are not available in the preview',
+      );
+    }
+    final path = switch (uri.scheme == 'file') {
+      true => uri.toFilePath(),
+      false => resolver.resolve(url),
+    };
+    dependencies.add(path);
+    final text = sources.readText(path);
+    if (text == null) {
+      return FetchResponse(
+        status: 404,
+        statusText: 'Not Found',
+        body: '',
+        url: url,
+      );
+    }
+    return FetchResponse(status: 200, statusText: 'OK', body: text, url: url);
+  }
+
+  void _styleSheetsChanged() {
+    if (_stylesDirty) return;
+    _stylesDirty = true;
+    scheduleMicrotask(() {
+      if (!_stylesDirty || !_created) return;
+      _stylesDirty = false;
+      _document.reloadStyles();
+      _document.notifyChanged();
+    });
+  }
+
+  void _titleChanged(String value) {
+    title = value;
+    host.titleChanged(value);
+    notifyListeners();
+  }
+
+  void _imageLoaded() {
+    if (!_created) return;
+    _document.layout.store.invalidateAll();
+    _document.arena.markDirty(
+      _document.layout.rootElement(),
+      DirtyFlags.layout | DirtyFlags.paint,
+    );
+    _document.notifyChanged();
+  }
+
+  void _disposeCurrent() {
+    if (!_created) return;
+    _runtime?.dispose();
+    _runtime = null;
+    _images?.dispose();
+    _images = null;
+    _interaction = null;
+    _document.dispose();
+    _created = false;
+  }
+
+  /// Hooks the interaction controller the view created, for script requests.
+  void attachInteraction(InteractionController interaction) {
+    _interaction = interaction;
+    interaction.onNavigate = _navigate;
+  }
+
+  void _navigate(String href) {
+    if (!resolver.isLocal(href)) {
+      if (href.startsWith('#')) {
+        _scrollToFragment(href.substring(1));
+        return;
+      }
+      host.openExternal(href);
+      return;
+    }
+    final path = resolver.resolve(href);
+    final text = sources.readText(path);
+    if (text == null) {
+      host.report('Cannot open "$href": file not found.', isError: false);
+      return;
+    }
+    reload(text, entryPath: path);
+  }
+
+  void _scrollToFragment(String id) {
+    final atom = _document.arena.atoms.lookup(id);
+    if (atom < 0) return;
+    final node = _document.arena.elementById(atom);
+    if (node == DocumentArena.noNode) return;
+    _document.pump(
+      _document.layout.viewportWidth,
+      _document.layout.viewportHeight,
+    );
+    controller.scrollTo(_document.layout.borderBoxInDocument(node).top);
+  }
+
+  /// Highlights the element at the editor cursor [offset], if any.
+  void highlightSourceOffset(int offset) {
+    if (!_created) return;
+    final node = sourceMap.elementAt(offset);
+    if (node == highlightNode) return;
+    highlightNode = node;
+    notifyListeners();
+  }
+
+  /// Called when the inspector or Ctrl+click picked [node]: reports where it
+  /// lives in the source.
+  void inspectNode(int node) {
+    highlightNode = node;
+    final offset = sourceMap.startOf(node);
+    if (offset >= 0) onJumpToSource?.call(offset);
+    notifyListeners();
+  }
+
+  void setInspecting({required bool value}) {
+    if (inspecting == value) return;
+    inspecting = value;
+    if (!value) highlightNode = -1;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposeCurrent();
+    controller.dispose();
+    super.dispose();
+  }
+}
+
+final class _SessionEnvironment implements DomEnvironment {
+  _SessionEnvironment(this.session);
+
+  final PreviewSession session;
+
+  FluffyDocument get _document => session.document;
+
+  @override
+  double get viewportWidth => _document.layout.viewportWidth;
+
+  @override
+  double get viewportHeight => _document.layout.viewportHeight;
+
+  @override
+  double get scrollY => session.controller.scrollY;
+
+  @override
+  void ensureLayout() => _document.pump(viewportWidth, viewportHeight);
+
+  @override
+  ({double x, double y, double width, double height})? boundingBox(int node) {
+    if (node < 0 ||
+        node >= _document.arena.length ||
+        !_document.arena.isElement(node)) {
+      return null;
+    }
+    final rect = _document.layout.borderBoxInDocument(node);
+    return (x: rect.left, y: rect.top, width: rect.width, height: rect.height);
+  }
+
+  @override
+  void scrollTo(double y) {
+    session.controller.updateExtent(
+      session.controller.contentHeight,
+      session.controller.viewportHeight,
+    );
+    session.controller.scrollTo(y);
+  }
+
+  @override
+  void requestUpdate() => _document.notifyChanged();
+
+  @override
+  void alert(String message) => session.host.alert(message);
+
+  @override
+  bool confirm(String message) => session.host.confirm(message);
+
+  @override
+  String? prompt(String message, String defaultValue) =>
+      session.host.prompt(message, defaultValue);
+
+  @override
+  void navigate(String url) => session._navigate(url);
+}

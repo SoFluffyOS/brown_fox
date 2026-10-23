@@ -17,6 +17,7 @@ dependencies:
     path: ../fluffy_js
   fluffy_render:
     path: ../fluffy_render
+  path: ^1.9.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

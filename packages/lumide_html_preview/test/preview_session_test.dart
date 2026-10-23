@@ -1,0 +1,257 @@
+import 'dart:io';
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lumide_html_preview/lumide_html_preview.dart';
+import 'package:path/path.dart' as p;
+
+void main() {
+  late Directory directory;
+  late FileSystemSources sources;
+  late RecordingPreviewHost host;
+  late String entry;
+
+  setUp(() {
+    directory = Directory.systemTemp.createTempSync('fluffy_preview');
+    sources = FileSystemSources();
+    host = RecordingPreviewHost();
+    entry = p.join(directory.path, 'index.html');
+  });
+
+  tearDown(() => directory.deleteSync(recursive: true));
+
+  String inDirectory(String name) => p.join(directory.path, name);
+
+  void write(String name, String content) {
+    final file = File(p.join(directory.path, name));
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync(content);
+  }
+
+  PreviewSession session() => PreviewSession(
+    sources: sources,
+    host: host,
+    entryPath: entry,
+    fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+  );
+
+  void load(PreviewSession preview, String html) {
+    preview.reload(html);
+    preview.document.pump(400, 300);
+  }
+
+  group('loading', () {
+    test('linked styles, scripts and the title', () {
+      write('app.css', 'p { color: #112233; width: 77px }');
+      write(
+        'app.js',
+        'document.getElementById("p").textContent = "from script"; console.log("loaded", 1);',
+      );
+      final preview = session();
+      load(
+        preview,
+        '<html><head><title>My Page</title><link rel="stylesheet" href="app.css"></head>'
+        '<body><p id="p">x</p><script src="app.js"></script></body></html>',
+      );
+      final document = preview.document;
+      final node = document.byId('p');
+      expect(document.arena.textContent(node), 'from script');
+      expect(document.styles.styleOf(node).color, 0xFF112233);
+      expect(preview.title, 'My Page');
+      expect(host.consoleLines, ['loaded 1']);
+      expect(
+        preview.dependencies,
+        containsAll([entry, inDirectory('app.css'), inDirectory('app.js')]),
+      );
+      preview.dispose();
+    });
+
+    test('unsaved editor buffers win over the disk', () {
+      write('app.css', 'p { color: red }');
+      sources.buffers[inDirectory('app.css')] = 'p { color: blue }';
+      final preview = session();
+      load(preview, '<link rel="stylesheet" href="app.css"><p id="p">x</p>');
+      expect(
+        preview.document.styles.styleOf(preview.document.byId('p')).color,
+        0xFF0000FF,
+      );
+      preview.dispose();
+    });
+
+    test('missing files are skipped without crashing', () {
+      final preview = session();
+      load(
+        preview,
+        '<link rel="stylesheet" href="nope.css"><script src="nope.js"></script><p id="p">x</p>',
+      );
+      expect(preview.document.byId('p'), isNot(DocumentArena.noNode));
+      expect(
+        host.reports.any((message) => message.contains('nope.js')),
+        isTrue,
+      );
+      preview.dispose();
+    });
+
+    test('script errors are reported to the host', () {
+      final preview = session();
+      load(preview, '<script>undefinedFunction();</script><p id="p">x</p>');
+      expect(host.reports.single, contains('undefinedFunction'));
+      preview.dispose();
+    });
+
+    test('reload keeps the scroll position and replaces the page', () {
+      final preview = session();
+      load(preview, '<div style="height:2000px"></div>');
+      preview.controller.updateExtent(2000, 300);
+      preview.controller.scrollTo(500);
+      preview.reload('<div style="height:3000px"></div>');
+      preview.document.pump(400, 300);
+      preview.controller.updateExtent(3000, 300);
+      expect(preview.controller.scrollY, 500);
+      preview.dispose();
+    });
+
+    test('data: and local images decode and size the page', () async {
+      const pixel =
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+      final preview = session();
+      load(
+        preview,
+        '<img id="i" src="data:image/png;base64,$pixel" style="display:block">',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      preview.document.pump(400, 300);
+      expect(preview.document.layout.width(preview.document.byId('i')), 1);
+      preview.dispose();
+    });
+  });
+
+  group('navigation and fetch', () {
+    test(
+      'links to local pages replace the page, external ones go to the host',
+      () {
+        write('other.html', '<title>Other</title><p id="o">other</p>');
+        final preview = session();
+        load(
+          preview,
+          '<a id="a" href="other.html">go</a><a id="b" href="https://example.com/x">ext</a>',
+        );
+        final interaction = InteractionController(preview.document);
+        preview.attachInteraction(interaction);
+        interaction.onNavigate?.call('https://example.com/x');
+        expect(host.opened, ['https://example.com/x']);
+        interaction.onNavigate?.call('other.html');
+        expect(preview.title, 'Other');
+        expect(preview.entryPath, inDirectory('other.html'));
+        preview.dispose();
+      },
+    );
+
+    test('fetch reads local files relative to the page', () async {
+      write('data.json', '{"n": 42}');
+      final preview = session();
+      load(
+        preview,
+        '<script>fetch("data.json").then(r => r.json()).then(d => window.n = d.n);</script>',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(preview.runtime?.vm.globalObject.lookup('n'), 42);
+      preview.dispose();
+    });
+
+    test('fetch of a missing file is a 404', () async {
+      final preview = session();
+      load(
+        preview,
+        '<script>fetch("gone.json").then(r => window.status = r.status + ":" + r.ok);</script>',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(preview.runtime?.vm.globalObject.lookup('status'), '404:false');
+      preview.dispose();
+    });
+  });
+
+  group('inspector', () {
+    test(
+      'cursor offsets highlight elements and picks report their source offset',
+      () {
+        const html = '<div id="a"><p id="p">hello</p></div>';
+        final preview = session();
+        load(preview, html);
+        preview.highlightSourceOffset(html.indexOf('hello'));
+        expect(preview.highlightNode, preview.document.byId('p'));
+        int? jumped;
+        preview.onJumpToSource = (offset) => jumped = offset;
+        preview.inspectNode(preview.document.byId('a'));
+        expect(jumped, 0);
+        preview.dispose();
+      },
+    );
+  });
+
+  group('interactive pages', () {
+    testWidgets('a counter app updates on click', (tester) async {
+      final preview = session();
+      load(
+        preview,
+        '<html><body><div id="n">0</div><button id="inc" style="display:block;width:100px;height:30px">+</button>'
+        '<script>let c = 0; document.getElementById("inc").addEventListener("click", () => { c++; document.getElementById("n").textContent = c; });</script></body></html>',
+      );
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 400,
+              height: 300,
+              child: HtmlPreviewView(session: preview),
+            ),
+          ),
+        ),
+      );
+      final button = preview.document.layout.borderBoxInDocument(
+        preview.document.byId('inc'),
+      );
+      await tester.tapAt(Offset(button.left + 5, button.top + 5));
+      await tester.tapAt(Offset(button.left + 5, button.top + 5));
+      await tester.pump();
+      expect(
+        preview.document.arena.textContent(preview.document.byId('n')),
+        '2',
+      );
+      preview.dispose();
+    });
+
+    testWidgets('timers drive animation while the view is mounted', (
+      tester,
+    ) async {
+      final preview = session();
+      load(
+        preview,
+        '<html><body><div id="n">0</div><script>let i = 0; setInterval(() => { i++; document.getElementById("n").textContent = i; }, 50);</script></body></html>',
+      );
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+            width: 400,
+            height: 300,
+            child: HtmlPreviewView(session: preview),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump(const Duration(milliseconds: 60));
+      final value = int.parse(
+        preview.document.arena.textContent(preview.document.byId('n')),
+      );
+      expect(value, greaterThanOrEqualTo(2));
+      await tester.pumpWidget(const SizedBox());
+      preview.dispose();
+    });
+  });
+}

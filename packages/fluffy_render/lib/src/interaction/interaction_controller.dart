@@ -53,6 +53,22 @@ final class InteractionController {
   int hitTest(double x, double y, double scrollY) =>
       _hits.hitTest(x, y, scrollY: scrollY);
 
+  /// Gives keyboard focus to [node], or clears it for [DocumentArena.noNode].
+  void focusNode(int node) {
+    if (node == DocumentArena.noNode) {
+      _setFocus(DocumentArena.noNode);
+      return;
+    }
+    _setFocus(_focusableAncestor(node));
+  }
+
+  /// Clicks [node] as a script's `element.click()` does.
+  void clickNode(int node) {
+    final click = DomEvent(Atoms.click, node);
+    _dispatch(click);
+    if (!click.defaultPrevented) _defaultAction(node);
+  }
+
   /// Moves the pointer. Returns the cursor keyword of the element below it.
   int pointerMove(double x, double y, double scrollY) {
     final node = hitTest(x, y, scrollY);
