@@ -453,6 +453,8 @@ abstract final class PropertyTable {
         Kw.lowerRoman,
         Kw.upperRoman,
         Kw.none,
+        Kw.disclosureOpen,
+        Kw.disclosureClosed,
       },
     ),
     PropertyInfo(

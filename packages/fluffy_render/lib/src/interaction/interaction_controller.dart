@@ -289,8 +289,31 @@ final class InteractionController {
         _submitFormOf(cursor);
         return;
       }
+      if (tag == Atoms.summary) {
+        _toggleDetails(cursor);
+        return;
+      }
       cursor = arena.parentIdx[cursor];
     }
+  }
+
+  /// Clicking a `<summary>` opens or closes the `<details>` around it.
+  void _toggleDetails(int summary) {
+    final arena = _arena;
+    final details = arena.parentIdx[summary];
+    if (details == DocumentArena.noNode ||
+        arena.tagAtom[details] != Atoms.details) {
+      return;
+    }
+    final open = arena.atoms.intern('open');
+    switch (arena.hasAttribute(details, open)) {
+      case true:
+        arena.removeAttribute(details, open);
+      case false:
+        arena.setAttribute(details, open, '');
+    }
+    arena.markDirty(details, DirtyFlags.style | DirtyFlags.layout | DirtyFlags.paint);
+    document.notifyChanged();
   }
 
   void _activateInput(int input) {

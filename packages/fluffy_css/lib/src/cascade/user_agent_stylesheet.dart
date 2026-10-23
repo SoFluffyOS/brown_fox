@@ -65,6 +65,9 @@ input[type="checkbox"], input[type="radio"] { width: 13px; height: 13px; padding
 input[type="submit"], input[type="button"], input[type="reset"] { background-color: #efefef; border-radius: 3px; padding: 1px 6px; text-align: center; cursor: default; }
 textarea { white-space: pre-wrap; font-family: Monaspace, monospace; }
 label { cursor: default; }
+details > summary:first-of-type { display: list-item; list-style: disclosure-closed inside; cursor: default; }
+details[open] > summary:first-of-type { list-style-type: disclosure-open; }
+details:not([open]) > :not(summary) { display: none; }
 [disabled] { color: #6d6d6d; cursor: default; }
 ''';
 

@@ -400,6 +400,10 @@ final class ControlPainter {
         return '◦';
       case Kw.square:
         return '▪';
+      case Kw.disclosureOpen:
+        return '▾';
+      case Kw.disclosureClosed:
+        return '▸';
     }
     final index = _ordinal(node);
     return switch (type) {

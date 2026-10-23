@@ -126,6 +126,8 @@ abstract final class Kw {
   static const int bevel = 122;
   static const int nonzero = 123;
   static const int evenodd = 124;
+  static const int disclosureOpen = 125;
+  static const int disclosureClosed = 126;
 
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
@@ -195,6 +197,8 @@ abstract final class Kw {
     'bevel': bevel,
     'nonzero': nonzero,
     'evenodd': evenodd,
+    'disclosure-open': disclosureOpen,
+    'disclosure-closed': disclosureClosed,
     'content-box': contentBox,
     'border-box': borderBox,
     'row': row,

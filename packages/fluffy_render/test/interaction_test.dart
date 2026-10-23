@@ -264,4 +264,27 @@ void main() {
       );
     });
   });
+
+  group('details', () {
+    const html =
+        '<details id="d"><summary id="s">title</summary><p id="p">body</p></details>';
+
+    test('a closed details is as tall as its summary', () {
+      final doc = layoutHtml(html);
+      final summary = doc.layout.height(doc.byId('s'));
+      expect(doc.layout.height(doc.byId('d')), summary);
+    });
+
+    test('clicking the summary opens and closes it', () {
+      final doc = layoutHtml(html);
+      final summary = doc.layout.height(doc.byId('s'));
+      final controller = InteractionController(doc);
+      controller.clickNode(doc.byId('s'));
+      doc.pump(400, 600);
+      expect(doc.layout.height(doc.byId('d')), greaterThan(summary));
+      controller.clickNode(doc.byId('s'));
+      doc.pump(400, 600);
+      expect(doc.layout.height(doc.byId('d')), summary);
+    });
+  });
 }
