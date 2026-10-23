@@ -1,0 +1,115 @@
+# CLAUDE.md
+
+Guidance for working in this repository.
+
+## Project Overview
+
+brown_fox is a pure-Dart, data-oriented HTML + CSS + JS engine with no WebView. Its first product is a live preview inside Lumide (`lumide_html_preview`). It is a Dart workspace monorepo; `fluffy_core`, `fluffy_html`, `fluffy_css` and `fluffy_js` are pure Dart, `fluffy_render` and `lumide_html_preview` use Flutter.
+
+Planning docs live in `_internal_docs/` (plan, roadmap, blueprint). That folder is git-ignored and never committed.
+
+## Common Commands
+
+```bash
+dart pub get                                   # from the repo root (workspace)
+dart analyze                                   # whole workspace
+dart fix --apply && dart format .
+cd packages/fluffy_core && dart test           # one pure-Dart package
+cd packages/fluffy_render && flutter test      # Flutter packages
+cd packages/fluffy_html && dart test test/parse_benchmark_test.dart   # milestone benchmarks
+```
+
+## Architecture
+
+| Package | Depends on | Responsibility |
+|---|---|---|
+| `fluffy_core` | nothing | `DocumentArena` (structure of arrays), `AtomTable`, `FenwickTree`, dirty flags, entity decoding, `SourceText` |
+| `fluffy_html` | core | single-pass tokenizer and tree builder writing spans into the arena |
+| `fluffy_css` | core, html | tokenizer, selectors, ancestor Bloom filter cascade, flyweight `StylePool`, user-agent sheet |
+| `fluffy_js` | core, html | Pratt parser, bytecode compiler, fuel-budgeted VM, DOM handle bridge |
+| `fluffy_render` | core, html, css, js | block, inline and flex layout, paragraph LRU, `RenderHtmlViewport`, hit-testing |
+| `lumide_html_preview` | all | Lumide built-in plugin: split pane, unsaved-buffer linker, inspector, console sink |
+
+Dependencies point one way, down the table. `fluffy_core` has zero dependencies and never imports Flutter.
+
+### Data-oriented rules
+
+- A node is an `int` index into `DocumentArena` lanes. Never allocate a heap object per DOM node, layout box or style.
+- Text and attribute values are `(bufferId, start, length)` spans into a `SourceText`. Copy a string only when script mutates it.
+- Names are atoms. Compare tags, classes, ids and property names as integers, never as strings, in hot paths.
+- Raise the narrowest dirty flag: paint-only changes must not trigger layout, style changes must not rebuild unrelated subtrees.
+- Native resources (`ui.Paragraph`) live in a bounded LRU and are disposed on eviction.
+- Parsed nodes are in pre-order (`subtreeSize` is exact while `arena.isLinear`). Script edits link through the child and sibling lanes; code that must stay correct after edits follows those links.
+
+## Code Conventions
+
+**Imports**: always `package:` imports, never relative. Import the barrel, not individual files.
+
+**Barrel exports**: each folder with multiple files has a barrel named after the folder (`parser/parser.dart`). Each package has one public library file at `lib/<package>.dart`.
+
+**Null safety**: never use `!`. Use pattern matching (`if (x case final v?)`) or local promotion with an early return.
+
+**Early returns**: prefer guard clauses over `else`. Keep the main flow flat.
+
+**Switch over ternary**: use `switch` expressions instead of `? :`.
+
+**Dart 3 features**: use records, patterns, sealed types and collection `if`/`for`. Name pattern variables descriptively.
+
+**Logging**: no `print()` in `lib/`. Report through return values, callbacks or a sink the host provides.
+
+**Comments**: explain why, not how. No TODO or placeholder comments. Name boolean conditions with variables instead of commenting them.
+
+**Doc comments**: `///` on public API, short and without buzzwords.
+
+**File size**: small, focused files, one type per responsibility. Split anything that grows large.
+
+**Linting**: `always_use_package_imports`, `prefer_single_quotes`, `prefer_const_constructors`, `prefer_const_declarations`, `unawaited_futures`, `avoid_print`. Trailing commas preserved. `dart analyze` must be clean.
+
+**Dispose**: dispose every controller, listener, subscription and native handle in `dispose()`.
+
+**Flutter packages**: import `flutter/widgets.dart` or `flutter/rendering.dart`, never `flutter/material.dart`. In Lumide-facing UI, use its design tokens (`Spacing.dX`) instead of magic numbers.
+
+**Processes**: inside Lumide, start processes through its `ProcessLauncher`, never `Process.start`.
+
+## Performance Constraints
+
+These are milestones with tests, not aspirations. A change that breaks one is a regression.
+
+| Milestone | Budget |
+|---|---|
+| Parse 10,000 nodes | under 4 ms, zero arena growth |
+| Resolve styles for 10,000 nodes | under 3 ms, 95%+ descendant rejections by Bloom mask |
+| Script click to repaint | under 1 ms |
+| Paragraph pool | at most 256 live `ui.Paragraph` objects |
+
+Run expensive work (parse, cascade, layout) synchronously only within a frame budget; script runs under an opcode fuel budget per tick so an infinite loop cannot freeze the UI.
+
+## Testing
+
+- Every feature ships with tests in the package's `test/`. Fix a bug with a test that fails first.
+- Benchmarks that guard a milestone are tests with a generous but real threshold, warmed up, best of several runs.
+- Prefer tests on real behavior (parse, cascade, run, lay out) over mocks.
+
+## Commits
+
+- Conventional commits: `feat(html): ...`, `fix(css): ...`, `refactor(core): ...`, `test(js): ...`, `docs: ...`, `chore: ...`.
+- One focused commit per completed task or logical change. Never bundle unrelated work. Leave unrelated working-tree edits out.
+- Commit and push after each completed task.
+- Do not add co-author trailers or mention the assistant in commit messages.
+
+## Checklist Before Commit
+
+- `dart analyze` is clean and `dart fix --apply && dart format .` is applied
+- No `!` operator, no `? :`, no needless `else`
+- `const` constructors where possible
+- Package imports and barrel exports only
+- Tests added for new behavior, milestone benchmarks still pass
+- `fluffy_core` still has zero dependencies
+- Docs only where helpful, impactful or breaking
+- The commit holds one logical change
+
+## Lumide Integration
+
+- brown_fox is a git submodule of the Lumide repo; the integration work lives on a separate Lumide branch, rebased on `origin` regularly.
+- Lumide's own rules (see its `CLAUDE.md`) apply to code that lands there: `Spacing.dX` tokens, `context.select` in frames, `ProcessLauncher`, `printLog`, barrels.
+- `lumide_flutter`, `lumide_api` and the other Lumide submodules are not edited from here.
