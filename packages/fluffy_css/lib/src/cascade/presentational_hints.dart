@@ -64,9 +64,9 @@ final class PresentationalHints {
             'border-width:${border}px;border-style:outset;border-color:gray;',
           );
         }
-        if (arena.attribute(node, _align) case final align?) {
-          if (_isCenter(align))
-            out.write('margin-left:auto;margin-right:auto;');
+        final tableAlign = arena.attribute(node, _align);
+        if (tableAlign != null && _isCenter(tableAlign)) {
+          out.write('margin-left:auto;margin-right:auto;');
         }
       case Atoms.td || Atoms.th:
         _length(arena, node, Atoms.width, 'width', out);

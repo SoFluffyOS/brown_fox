@@ -21,6 +21,9 @@ enum Grammar {
   family,
   decorationLine,
   flexBasis,
+
+  /// Kept as the trimmed source text, read by whatever uses the property.
+  raw,
 }
 
 /// One longhand property: its grammar, inheritance and initial value.
@@ -122,8 +125,41 @@ abstract final class Prop {
   static const int borderCollapse = 72;
   static const int float = 73;
   static const int clear = 74;
+  static const int gridTemplateColumns = 75;
+  static const int gridTemplateRows = 76;
+  static const int gridTemplateAreas = 77;
+  static const int gridAutoColumns = 78;
+  static const int gridAutoRows = 79;
+  static const int gridAutoFlow = 80;
+  static const int gridColumnStart = 81;
+  static const int gridColumnEnd = 82;
+  static const int gridRowStart = 83;
+  static const int gridRowEnd = 84;
+  static const int justifyItems = 85;
+  static const int justifySelf = 86;
+  static const int boxShadow = 87;
+  static const int backgroundImage = 88;
+  static const int backgroundPosition = 89;
+  static const int backgroundSize = 90;
+  static const int backgroundRepeat = 91;
+  static const int transform = 92;
+  static const int content = 93;
+  static const int textIndent = 94;
+  static const int textShadow = 95;
+  static const int aspectRatio = 96;
+  static const int objectFit = 97;
+  static const int wordBreak = 98;
+  static const int overflowWrap = 99;
+  static const int outlineWidth = 100;
+  static const int outlineStyle = 101;
+  static const int outlineColor = 102;
+  static const int outlineOffset = 103;
+  static const int textDecorationColor = 104;
+  static const int listStylePosition = 105;
+  static const int transformOrigin = 106;
+  static const int filter = 107;
 
-  static const int count = 75;
+  static const int count = 108;
 }
 
 abstract final class PropertyTable {
@@ -869,6 +905,309 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.none),
       keywords: {Kw.none, Kw.left, Kw.right, Kw.both},
+    ),
+    PropertyInfo(
+      'grid-template-columns',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'grid-template-rows',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'grid-template-areas',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'grid-auto-columns',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'grid-auto-rows',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'grid-auto-flow',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'grid-column-start',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'grid-column-end',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'grid-row-start',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'grid-row-end',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'justify-items',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.normal),
+      keywords: {
+        Kw.normal,
+        Kw.stretch,
+        Kw.flexStart,
+        Kw.flexEnd,
+        Kw.center,
+        Kw.baseline,
+        Kw.start,
+        Kw.end,
+        Kw.selfStart,
+        Kw.selfEnd,
+        Kw.left,
+        Kw.right,
+        Kw.auto,
+      },
+    ),
+    PropertyInfo(
+      'justify-self',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: {
+        Kw.normal,
+        Kw.stretch,
+        Kw.flexStart,
+        Kw.flexEnd,
+        Kw.center,
+        Kw.baseline,
+        Kw.start,
+        Kw.end,
+        Kw.selfStart,
+        Kw.selfEnd,
+        Kw.left,
+        Kw.right,
+        Kw.auto,
+      },
+    ),
+    PropertyInfo(
+      'box-shadow',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'background-image',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'background-position',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'background-size',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'background-repeat',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'transform',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'content',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'text-indent',
+      Grammar.length,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.px(0),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'text-shadow',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'aspect-ratio',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'object-fit',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.fill),
+      keywords: {Kw.fill, Kw.contain, Kw.cover, Kw.none, Kw.scaleDown},
+    ),
+    PropertyInfo(
+      'word-break',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.normal),
+      keywords: {Kw.normal, Kw.breakAll, Kw.keepAll, Kw.breakWord},
+    ),
+    PropertyInfo(
+      'overflow-wrap',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.normal),
+      keywords: {Kw.normal, Kw.breakWord, Kw.anywhere},
+    ),
+    PropertyInfo(
+      'outline-width',
+      Grammar.borderWidth,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.px(3),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'outline-style',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.none),
+      keywords: {
+        Kw.none,
+        Kw.hidden,
+        Kw.solid,
+        Kw.dashed,
+        Kw.dotted,
+        Kw.doubleLine,
+        Kw.groove,
+        Kw.ridge,
+        Kw.inset,
+        Kw.outset,
+      },
+    ),
+    PropertyInfo(
+      'outline-color',
+      Grammar.color,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.currentColor,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'outline-offset',
+      Grammar.length,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.px(0),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'text-decoration-color',
+      Grammar.color,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.currentColor,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'list-style-position',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.outside),
+      keywords: {Kw.inside, Kw.outside},
+    ),
+    PropertyInfo(
+      'transform-origin',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'filter',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
     ),
   ];
 

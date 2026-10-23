@@ -1,0 +1,166 @@
+import 'dart:ui';
+
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Rect box(FluffyDocument doc, String id) =>
+    doc.layout.borderBoxInDocument(doc.byId(id));
+
+FluffyDocument page(String html, {String css = '', double width = 400}) =>
+    layoutHtml(html, css: css, width: width);
+
+void main() {
+  test('fixed and fr columns share the width', () {
+    final doc = page(
+      '<div class="g"><div id="a">a</div><div id="b">b</div><div id="c">c</div></div>',
+      css: '.g { display: grid; grid-template-columns: 100px 1fr 2fr }',
+      width: 400,
+    );
+    expect(box(doc, 'a').left, 0);
+    expect(box(doc, 'a').width, 100);
+    expect(box(doc, 'b').left, 100);
+    expect(box(doc, 'b').width, 100);
+    expect(box(doc, 'c').left, 200);
+    expect(box(doc, 'c').width, 200);
+  });
+
+  test('items wrap to new rows and gaps separate tracks', () {
+    final doc = page(
+      '<div class="g"><div id="a" style="height:20px"></div><div id="b" style="height:20px"></div>'
+      '<div id="c" style="height:30px"></div></div>',
+      css:
+          '.g { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px }',
+      width: 220,
+    );
+    expect(box(doc, 'a').width, 100);
+    expect(box(doc, 'b').left, 120);
+    expect(box(doc, 'c').top, 30);
+    expect(box(doc, 'c').height, 30);
+    expect(doc.layout.borderBoxInDocument(doc.byTag('div')).height, 60);
+  });
+
+  test('named areas place items', () {
+    final doc = page(
+      '<div class="g"><div id="h">h</div><div id="s">s</div><div id="m">m</div></div>',
+      css:
+          '.g { display: grid; grid-template-columns: 100px 1fr; grid-template-rows: 20px 40px;'
+          " grid-template-areas: 'head head' 'side main' }"
+          '#h { grid-area: head } #s { grid-area: side } #m { grid-area: main }',
+      width: 300,
+    );
+    expect(box(doc, 'h'), const Rect.fromLTWH(0, 0, 300, 20));
+    expect(box(doc, 's'), const Rect.fromLTWH(0, 20, 100, 40));
+    expect(box(doc, 'm'), const Rect.fromLTWH(100, 20, 200, 40));
+  });
+
+  test('line numbers and spans place items', () {
+    final doc = page(
+      '<div class="g"><div id="a" style="grid-column: 2 / span 2; grid-row: 2"></div>'
+      '<div id="b" style="grid-column: 1"></div></div>',
+      css:
+          '.g { display: grid; grid-template-columns: repeat(3, 50px); grid-auto-rows: 10px }',
+      width: 300,
+    );
+    expect(box(doc, 'a'), const Rect.fromLTWH(50, 10, 100, 10));
+    expect(box(doc, 'b'), const Rect.fromLTWH(0, 0, 50, 10));
+  });
+
+  test('minmax with auto-fill repeats as many tracks as fit', () {
+    final doc = page(
+      '<div class="g"><div id="a" style="height:10px"></div><div id="b" style="height:10px"></div>'
+      '<div id="c" style="height:10px"></div></div>',
+      css:
+          '.g { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)) }',
+      width: 250,
+    );
+    expect(box(doc, 'a').width, 125);
+    expect(box(doc, 'b').left, 125);
+    expect(box(doc, 'c').top, 10);
+  });
+
+  test('auto-fit collapses empty tracks so items grow', () {
+    final doc = page(
+      '<div class="g"><div id="a" style="height:10px"></div></div>',
+      css:
+          '.g { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)) }',
+      width: 300,
+    );
+    expect(box(doc, 'a').width, 300);
+  });
+
+  test('auto tracks size to content and share leftover space', () {
+    final doc = page(
+      '<div class="g"><div id="a">abcd</div><div id="b">x</div></div>',
+      css: '.g { display: grid; grid-template-columns: auto auto }',
+      width: 200,
+    );
+    expect(box(doc, 'a').width, greaterThanOrEqualTo(40));
+    expect(box(doc, 'a').width + box(doc, 'b').width, 200);
+  });
+
+  test('items stretch to the row height unless aligned', () {
+    final doc = page(
+      '<div class="g"><div id="a" style="height:40px"></div><div id="b"></div>'
+      '<div id="c" style="align-self:center;height:10px"></div></div>',
+      css: '.g { display: grid; grid-template-columns: 1fr 1fr 1fr }',
+      width: 300,
+    );
+    expect(box(doc, 'b').height, 40);
+    expect(box(doc, 'c').top, 15);
+  });
+
+  test('column flow fills down first', () {
+    final doc = page(
+      '<div class="g"><div id="a"></div><div id="b"></div><div id="c"></div></div>',
+      css:
+          '.g { display: grid; grid-template-rows: 10px 10px; grid-auto-flow: column; grid-auto-columns: 50px }',
+      width: 300,
+    );
+    expect(box(doc, 'a').topLeft, Offset.zero);
+    expect(box(doc, 'b').topLeft, const Offset(0, 10));
+    expect(box(doc, 'c').topLeft, const Offset(50, 0));
+  });
+
+  test('justify-content centers the tracks', () {
+    final doc = page(
+      '<div class="g"><div id="a" style="height:10px"></div></div>',
+      css:
+          '.g { display: grid; grid-template-columns: 100px; justify-content: center }',
+      width: 300,
+    );
+    expect(box(doc, 'a').left, 100);
+  });
+
+  test('an inline grid shrinks to its tracks', () {
+    final doc = page(
+      '<span class="g" id="g"><span id="a" style="display:block;width:30px;height:10px"></span>'
+      '<span id="b" style="display:block;width:40px;height:10px"></span></span>',
+      css: '.g { display: inline-grid; grid-template-columns: auto auto }',
+      width: 300,
+    );
+    expect(box(doc, 'g').width, 70);
+  });
+
+  test('the shorthand grid-template reads rows, areas and columns', () {
+    final doc = page(
+      '<div class="g"><div id="a">a</div><div id="b">b</div></div>',
+      css:
+          ".g { display: grid; grid-template: 'a b' 20px / 50px 1fr } #a { grid-area: a } #b { grid-area: b }",
+      width: 200,
+    );
+    expect(box(doc, 'a'), const Rect.fromLTWH(0, 0, 50, 20));
+    expect(box(doc, 'b'), const Rect.fromLTWH(50, 0, 150, 20));
+  });
+
+  test('area names are case sensitive', () {
+    final doc = page(
+      '<div class="g"><div id="a" style="grid-area: pageContent">a</div></div>',
+      css:
+          ".g { display: grid; grid-template-columns: 50px 1fr; grid-template-areas: 'side pageContent' }",
+      width: 200,
+    );
+    expect(box(doc, 'a').left, 50);
+  });
+}
+

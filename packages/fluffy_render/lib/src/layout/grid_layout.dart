@@ -1,0 +1,1460 @@
+import 'dart:math' as math;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/layout_engine.dart';
+
+enum _Size { length, fr, auto, minContent, maxContent }
+
+/// One end of a track size: a length, a flexible `fr` share, or a keyword.
+final class _Bound {
+  const _Bound(this.kind, {this.value, this.number = 0});
+
+  final _Size kind;
+  final CssValue? value;
+  final double number;
+
+  bool get isIntrinsic =>
+      kind == _Size.auto ||
+      kind == _Size.minContent ||
+      kind == _Size.maxContent;
+}
+
+/// A track size as `minmax(min, max)`; plain sizes repeat themselves.
+final class _TrackDef {
+  const _TrackDef(this.min, this.max);
+
+  final _Bound min;
+  final _Bound max;
+
+  static const _TrackDef auto = _TrackDef(
+    _Bound(_Size.auto),
+    _Bound(_Size.auto),
+  );
+}
+
+/// `repeat(auto-fill | auto-fit, ...)` in a template, expanded when the
+/// container's size is known.
+final class _AutoRepeat {
+  _AutoRepeat(this.pattern, this.isFit);
+
+  final List<_TrackDef> pattern;
+  final bool isFit;
+}
+
+/// A parsed `grid-template-columns` or `grid-template-rows`.
+final class _Template {
+  /// Each entry is a [_TrackDef] or the one [_AutoRepeat].
+  final List<Object> entries = [];
+
+  /// Names of the line before each entry, with one more at the end.
+  final List<List<String>> names = [[]];
+}
+
+/// A template expanded to concrete tracks.
+final class _Expanded {
+  final List<_TrackDef> defs = [];
+  final List<List<String>> names = [[]];
+  final List<bool> fits = [];
+}
+
+/// The named areas of `grid-template-areas`, as grid lines starting at 1.
+final class _Areas {
+  final Map<String, (int, int, int, int)> rects = {};
+  var rows = 0;
+  var columns = 0;
+}
+
+/// `grid-row-start` and its siblings.
+final class _Line {
+  const _Line(this.kind, {this.number = 0, this.name = ''});
+
+  /// 0 auto, 1 line number, 2 span, 3 name.
+  final int kind;
+  final int number;
+  final String name;
+
+  static const _Line auto = _Line(0);
+}
+
+final class _GridItem {
+  _GridItem(this.node, this.style, this.metrics, this.order);
+
+  final int node;
+  final ComputedStyle style;
+  final BoxMetrics metrics;
+  final int order;
+
+  int? column;
+  int? row;
+  int columnSpan = 1;
+  int rowSpan = 1;
+
+  double width = 0;
+  double height = 0;
+  double marginLeft = 0;
+  double marginTop = 0;
+  bool stretchesWidth = false;
+  bool stretchesHeight = false;
+}
+
+final class _Track {
+  _Track(this.def);
+
+  final _TrackDef def;
+  double base = 0;
+  double limit = double.infinity;
+  double growth = 0;
+  double fr = 0;
+  double position = 0;
+  bool collapsed = false;
+  bool fit = false;
+  bool used = false;
+
+  double get size => base;
+}
+
+final class _AxisItem {
+  _AxisItem(this.start, this.span, this.minContribution, this.maxContribution);
+
+  final int start;
+  final int span;
+  final double minContribution;
+  final double maxContribution;
+}
+
+/// CSS grid layout: template tracks with `fr`, `minmax()`, `repeat()` and
+/// intrinsic sizes, named areas and lines, auto placement in either flow
+/// direction, gaps, item and content alignment.
+final class GridLayouter {
+  GridLayouter(this.engine);
+
+  final LayoutEngine engine;
+
+  final Map<int, _Template?> _templates = {};
+  final Map<int, _Areas?> _areaCache = {};
+  final Map<int, _Line> _lineCache = {};
+  final Map<int, List<_TrackDef>> _autoTracks = {};
+
+  // ───────────── parsing ─────────────
+
+  String _text(int atom) => engine.arena.atoms.resolve(atom);
+
+  List<String> _split(String text) {
+    final tokens = <String>[];
+    final current = StringBuffer();
+    var depth = 0;
+    var bracket = false;
+    void flush() {
+      if (current.isEmpty) return;
+      tokens.add(current.toString());
+      current.clear();
+    }
+
+    for (var index = 0; index < text.length; index++) {
+      final char = text[index];
+      switch (char) {
+        case '(':
+          depth++;
+          current.write(char);
+        case ')':
+          depth--;
+          current.write(char);
+        case '[':
+          bracket = true;
+          current.write(char);
+        case ']':
+          bracket = false;
+          current.write(char);
+        case ' ' || '\t' || '\n' || '\r':
+          if (depth > 0 || bracket) {
+            current.write(' ');
+            continue;
+          }
+          flush();
+        default:
+          current.write(char);
+      }
+    }
+    flush();
+    return tokens;
+  }
+
+  List<String> _splitCommas(String text) {
+    final parts = <String>[];
+    var depth = 0;
+    var start = 0;
+    for (var index = 0; index < text.length; index++) {
+      switch (text[index]) {
+        case '(':
+          depth++;
+        case ')':
+          depth--;
+        case ',' when depth == 0:
+          parts.add(text.substring(start, index).trim());
+          start = index + 1;
+      }
+    }
+    parts.add(text.substring(start).trim());
+    return parts;
+  }
+
+  _Bound? _bound(String token) {
+    final lower = token.trim().toLowerCase();
+    switch (lower) {
+      case 'auto':
+        return const _Bound(_Size.auto);
+      case 'min-content':
+        return const _Bound(_Size.minContent);
+      case 'max-content':
+        return const _Bound(_Size.maxContent);
+    }
+    if (lower.endsWith('fr')) {
+      final number = double.tryParse(lower.substring(0, lower.length - 2));
+      if (number == null || number < 0) return null;
+      return _Bound(_Size.fr, number: number);
+    }
+    final value = ValueParser.length(lower);
+    if (value == null) return null;
+    return _Bound(_Size.length, value: value);
+  }
+
+  _TrackDef? _trackDef(String token) {
+    final lower = token.trim().toLowerCase();
+    if (lower.startsWith('minmax(') && lower.endsWith(')')) {
+      final args = _splitCommas(lower.substring(7, lower.length - 1));
+      if (args.length != 2) return null;
+      final min = _bound(args[0]);
+      final max = _bound(args[1]);
+      if (min == null || max == null || min.kind == _Size.fr) return null;
+      return _TrackDef(min, max);
+    }
+    if (lower.startsWith('fit-content(') && lower.endsWith(')')) {
+      final limit = _bound(lower.substring(12, lower.length - 1));
+      if (limit == null || limit.kind != _Size.length) return null;
+      return _TrackDef(const _Bound(_Size.auto), limit);
+    }
+    final bound = _bound(lower);
+    if (bound == null) return null;
+    if (bound.kind == _Size.fr) {
+      return _TrackDef(const _Bound(_Size.auto), bound);
+    }
+    return _TrackDef(bound, bound);
+  }
+
+  List<String> _namesOf(String token) => token
+      .substring(1, token.length - 1)
+      .split(RegExp(r'\s+'))
+      .where((name) => name.isNotEmpty)
+      .toList();
+
+  /// Parses a track list into [template]; `false` when it is invalid.
+  bool _parseTracks(String text, _Template template) {
+    var pending = <String>[];
+    for (final token in _split(text)) {
+      if (token.startsWith('[') && token.endsWith(']')) {
+        pending.addAll(_namesOf(token));
+        continue;
+      }
+      final lower = token.toLowerCase();
+      if (lower.startsWith('repeat(') && lower.endsWith(')')) {
+        final args = _splitCommas(lower.substring(7, lower.length - 1));
+        if (args.length != 2) return false;
+        final isAuto = args[0] == 'auto-fill' || args[0] == 'auto-fit';
+        final inner = _Template();
+        if (!_parseTracks(args[1], inner)) return false;
+        if (isAuto) {
+          final defs = [
+            for (final entry in inner.entries)
+              if (entry is _TrackDef) entry,
+          ];
+          if (defs.isEmpty) return false;
+          template.names[template.names.length - 1].addAll(pending);
+          pending = [];
+          template.entries.add(_AutoRepeat(defs, args[0] == 'auto-fit'));
+          template.names.add([]);
+          continue;
+        }
+        final count = int.tryParse(args[0]);
+        if (count == null || count < 1 || count > 1000) return false;
+        for (var time = 0; time < count; time++) {
+          for (var index = 0; index < inner.entries.length; index++) {
+            final names = <String>[
+              ...pending,
+              ...inner.names[index],
+            ];
+            pending = [];
+            template.names[template.names.length - 1].addAll(names);
+            template.entries.add(inner.entries[index]);
+            template.names.add([]);
+          }
+          pending.addAll(inner.names.last);
+        }
+        continue;
+      }
+      final def = _trackDef(token);
+      if (def == null) return false;
+      template.names[template.names.length - 1].addAll(pending);
+      pending = [];
+      template.entries.add(def);
+      template.names.add([]);
+    }
+    template.names[template.names.length - 1].addAll(pending);
+    return true;
+  }
+
+  _Template? _templateOf(int atom) {
+    if (atom < 0) return null;
+    if (_templates.containsKey(atom)) return _templates[atom];
+    final text = _text(atom).trim();
+    _Template? result;
+    if (text.isNotEmpty && text.toLowerCase() != 'none') {
+      final template = _Template();
+      if (_parseTracks(text, template)) result = template;
+    }
+    return _templates[atom] = result;
+  }
+
+  List<_TrackDef> _autoTrackDefs(int atom) {
+    if (atom < 0) return const [_TrackDef.auto];
+    final cached = _autoTracks[atom];
+    if (cached != null) return cached;
+    final template = _Template();
+    final text = _text(atom);
+    final ok = _parseTracks(text, template);
+    final defs = [
+      for (final entry in template.entries)
+        if (entry is _TrackDef) entry,
+    ];
+    return _autoTracks[atom] = switch (ok && defs.isNotEmpty) {
+      true => defs,
+      false => const [_TrackDef.auto],
+    };
+  }
+
+  _Areas? _areasOf(int atom) {
+    if (atom < 0) return null;
+    if (_areaCache.containsKey(atom)) return _areaCache[atom];
+    final text = _text(atom);
+    final rows = RegExp(
+      r'''["']([^"']*)["']''',
+    ).allMatches(text).map((m) => m.group(1) ?? '').toList();
+    _Areas? result;
+    if (rows.isNotEmpty) {
+      final grid = [
+        for (final row in rows)
+          row.trim().split(RegExp(r'\s+')).where((c) => c.isNotEmpty).toList(),
+      ];
+      final width = grid.first.length;
+      if (width > 0 && grid.every((row) => row.length == width)) {
+        final areas = _Areas()
+          ..rows = grid.length
+          ..columns = width;
+        final bounds = <String, List<int>>{};
+        for (var r = 0; r < grid.length; r++) {
+          for (var c = 0; c < width; c++) {
+            final name = grid[r][c];
+            if (name == '.' || name.startsWith('.')) continue;
+            final box = bounds[name];
+            if (box == null) {
+              bounds[name] = [r + 1, c + 1, r + 2, c + 2];
+              continue;
+            }
+            box[0] = math.min(box[0], r + 1);
+            box[1] = math.min(box[1], c + 1);
+            box[2] = math.max(box[2], r + 2);
+            box[3] = math.max(box[3], c + 2);
+          }
+        }
+        for (final entry in bounds.entries) {
+          final box = entry.value;
+          areas.rects[entry.key] = (box[0], box[1], box[2], box[3]);
+        }
+        result = areas;
+      }
+    }
+    return _areaCache[atom] = result;
+  }
+
+  _Line _lineOf(int atom) {
+    if (atom < 0) return _Line.auto;
+    final cached = _lineCache[atom];
+    if (cached != null) return cached;
+    final tokens = _text(atom).trim().split(RegExp(r'\s+'));
+    var line = _Line.auto;
+    final first = tokens.first.toLowerCase();
+    if (tokens.isNotEmpty && first != 'auto') {
+      if (first == 'span') {
+        final count = switch (tokens.length > 1) {
+          true => int.tryParse(tokens[1]) ?? 1,
+          false => 1,
+        };
+        line = _Line(2, number: math.max(1, count));
+      } else if (int.tryParse(first) case final number?) {
+        line = _Line(1, number: number);
+      } else {
+        final nth = switch (tokens.length > 1) {
+          true => int.tryParse(tokens[1]) ?? 1,
+          false => 1,
+        };
+        line = _Line(3, name: tokens.first, number: nth);
+      }
+    }
+    return _lineCache[atom] = line;
+  }
+
+  // ───────────── lengths ─────────────
+
+  double _px(
+    _Bound bound,
+    double? basis,
+    double fontSize,
+  ) {
+    final value = bound.value;
+    if (value == null) return 0;
+    final percentBasis = basis ?? 0;
+    if (value.math case final math?) {
+      return math
+          .resolved(
+            fontSize,
+            engine.rootFontSize,
+            engine.viewportWidth,
+            engine.viewportHeight,
+          )
+          .evaluate(percentBasis);
+    }
+    return value.percent * percentBasis / 100 +
+        value.resolvePx(
+          fontSize: fontSize,
+          rootFontSize: engine.rootFontSize,
+          viewportWidth: engine.viewportWidth,
+          viewportHeight: engine.viewportHeight,
+        );
+  }
+
+  _Expanded _expand(
+    _Template? template,
+    double? available,
+    double gap,
+    double fontSize,
+  ) {
+    final result = _Expanded();
+    if (template == null) return result;
+    var autoCount = 1;
+    for (final entry in template.entries) {
+      if (entry is! _AutoRepeat) continue;
+      var fixedTotal = 0.0;
+      var fixedTracks = 0;
+      for (final other in template.entries) {
+        if (other is _TrackDef) {
+          fixedTotal += _repeatBasis(other, available, fontSize);
+          fixedTracks++;
+        }
+      }
+      var perRepeat = 0.0;
+      for (final def in entry.pattern) {
+        perRepeat += _repeatBasis(def, available, fontSize);
+      }
+      final size = perRepeat + gap * entry.pattern.length;
+      if (available != null && size > 0) {
+        final room = available - fixedTotal - gap * fixedTracks + gap;
+        autoCount = math.max(1, (room / size).floor());
+      }
+    }
+    for (var index = 0; index < template.entries.length; index++) {
+      final entry = template.entries[index];
+      result.names[result.names.length - 1].addAll(template.names[index]);
+      switch (entry) {
+        case _TrackDef():
+          result.defs.add(entry);
+          result.fits.add(false);
+          result.names.add([]);
+        case _AutoRepeat():
+          for (var time = 0; time < autoCount; time++) {
+            for (final def in entry.pattern) {
+              result.defs.add(def);
+              result.fits.add(entry.isFit);
+              result.names.add([]);
+            }
+          }
+      }
+    }
+    result.names[result.names.length - 1].addAll(template.names.last);
+    return result;
+  }
+
+  /// The size a track contributes to an `auto-fill` count: its fixed length,
+  /// or the minimum of a `minmax()`.
+  double _repeatBasis(_TrackDef def, double? available, double fontSize) {
+    if (def.max.kind == _Size.length && def.min.kind == _Size.length) {
+      return _px(def.max, available, fontSize);
+    }
+    if (def.min.kind == _Size.length) return _px(def.min, available, fontSize);
+    if (def.max.kind == _Size.length) return _px(def.max, available, fontSize);
+    return 0;
+  }
+
+  // ───────────── placement ─────────────
+
+  /// Resolves one axis of [item]: a definite 0-based start (or `null`) and a
+  /// span, from its two `grid-*-start/end` lines.
+  (int?, int) _axis(
+    _Line start,
+    _Line end,
+    bool isColumn,
+    _Areas? areas,
+    List<List<String>> names,
+    int explicitCount,
+  ) {
+    int? lineIndex(_Line line, bool isStart) {
+      switch (line.kind) {
+        case 1:
+          final number = line.number;
+          if (number > 0) return number - 1;
+          if (number < 0) return explicitCount + number + 1;
+          return null;
+        case 3:
+          final name = line.name;
+          if (areas != null) {
+            final rect = areas.rects[name];
+            if (rect != null) {
+              final (r0, c0, r1, c1) = rect;
+              return switch ((isColumn, isStart)) {
+                (true, true) => c0 - 1,
+                (true, false) => c1 - 1,
+                (false, true) => r0 - 1,
+                (false, false) => r1 - 1,
+              };
+            }
+            for (final suffix in const ['-start', '-end']) {
+              if (!name.endsWith(suffix)) continue;
+              final base = name.substring(0, name.length - suffix.length);
+              final rect = areas.rects[base];
+              if (rect == null) continue;
+              final (r0, c0, r1, c1) = rect;
+              final atStart = suffix == '-start';
+              return switch ((isColumn, atStart)) {
+                (true, true) => c0 - 1,
+                (true, false) => c1 - 1,
+                (false, true) => r0 - 1,
+                (false, false) => r1 - 1,
+              };
+            }
+          }
+          var seen = 0;
+          for (var index = 0; index < names.length; index++) {
+            if (!names[index].contains(name)) continue;
+            seen++;
+            if (seen == math.max(1, line.number)) return index;
+          }
+          return null;
+      }
+      return null;
+    }
+
+    final startIndex = lineIndex(start, true);
+    final endIndex = lineIndex(end, false);
+    final startSpan = switch (start.kind == 2) {
+      true => start.number,
+      false => 0,
+    };
+    final endSpan = switch (end.kind == 2) {
+      true => end.number,
+      false => 0,
+    };
+    if (startIndex != null && endIndex != null) {
+      final low = math.min(startIndex, endIndex);
+      final high = math.max(startIndex, endIndex);
+      return (low, math.max(1, high - low));
+    }
+    if (startIndex != null) {
+      return (startIndex, math.max(1, endSpan));
+    }
+    if (endIndex != null) {
+      final span = math.max(1, startSpan);
+      return (math.max(0, endIndex - span), span);
+    }
+    final span = math.max(math.max(1, startSpan), endSpan);
+    return (null, span);
+  }
+
+  /// Auto-placement in `grid-auto-flow` order. Returns the number of columns
+  /// and rows the grid ends up with.
+  (int, int) _place(
+    List<_GridItem> items,
+    int explicitColumns,
+    int explicitRows,
+    bool columnFlow,
+    bool dense,
+  ) {
+    int? mainOf(_GridItem item) => switch (columnFlow) {
+      true => item.row,
+      false => item.column,
+    };
+    int? crossOf(_GridItem item) => switch (columnFlow) {
+      true => item.column,
+      false => item.row,
+    };
+    int mainSpanOf(_GridItem item) => switch (columnFlow) {
+      true => item.rowSpan,
+      false => item.columnSpan,
+    };
+    int crossSpanOf(_GridItem item) => switch (columnFlow) {
+      true => item.columnSpan,
+      false => item.rowSpan,
+    };
+    void put(_GridItem item, int main, int cross) {
+      if (columnFlow) {
+        item.row = main;
+        item.column = cross;
+      } else {
+        item.column = main;
+        item.row = cross;
+      }
+    }
+
+    var mainCount = switch (columnFlow) {
+      true => explicitRows,
+      false => explicitColumns,
+    };
+    for (final item in items) {
+      final reach = (mainOf(item) ?? 0) + mainSpanOf(item);
+      mainCount = math.max(mainCount, reach);
+    }
+    mainCount = math.max(1, mainCount);
+
+    final occupied = <List<bool>>[];
+    List<bool> rowAt(int cross) {
+      while (occupied.length <= cross) {
+        occupied.add(List<bool>.filled(mainCount + 64, false, growable: true));
+      }
+      return occupied[cross];
+    }
+
+    bool overlaps(int main, int cross, int mainSpan, int crossSpan) {
+      for (var c = cross; c < cross + crossSpan; c++) {
+        final row = rowAt(c);
+        for (var m = main; m < main + mainSpan; m++) {
+          if (m < row.length && row[m]) return true;
+        }
+      }
+      return false;
+    }
+
+    void mark(int main, int cross, int mainSpan, int crossSpan) {
+      for (var c = cross; c < cross + crossSpan; c++) {
+        final row = rowAt(c);
+        while (row.length < main + mainSpan) {
+          row.add(false);
+        }
+        for (var m = main; m < main + mainSpan; m++) {
+          row[m] = true;
+        }
+      }
+    }
+
+    final pending = <_GridItem>[];
+    final crossFixed = <_GridItem>[];
+    for (final item in items) {
+      final main = mainOf(item);
+      final cross = crossOf(item);
+      if (main != null && cross != null) {
+        mark(main, cross, mainSpanOf(item), crossSpanOf(item));
+        continue;
+      }
+      switch (cross != null) {
+        case true:
+          crossFixed.add(item);
+        case false:
+          pending.add(item);
+      }
+    }
+    final lastEnd = <int, int>{};
+    for (final item in crossFixed) {
+      final cross = crossOf(item) ?? 0;
+      var main = switch (dense) {
+        true => 0,
+        false => lastEnd[cross] ?? 0,
+      };
+      final span = mainSpanOf(item);
+      final crossSpan = crossSpanOf(item);
+      while (overlaps(main, cross, span, crossSpan)) {
+        main++;
+      }
+      put(item, main, cross);
+      mark(main, cross, span, crossSpan);
+      lastEnd[cross] = main + span;
+      mainCount = math.max(mainCount, main + span);
+    }
+    var cursorMain = 0;
+    var cursorCross = 0;
+    for (final item in pending) {
+      final span = mainSpanOf(item);
+      final crossSpan = crossSpanOf(item);
+      if (dense) {
+        cursorMain = 0;
+        cursorCross = 0;
+      }
+      final main = mainOf(item);
+      if (main != null) {
+        if (!dense && main < cursorMain) cursorCross++;
+        cursorMain = main;
+        while (overlaps(cursorMain, cursorCross, span, crossSpan)) {
+          cursorCross++;
+        }
+        put(item, cursorMain, cursorCross);
+        mark(cursorMain, cursorCross, span, crossSpan);
+        continue;
+      }
+      while (true) {
+        if (cursorMain + span > mainCount) {
+          cursorMain = 0;
+          cursorCross++;
+          continue;
+        }
+        if (overlaps(cursorMain, cursorCross, span, crossSpan)) {
+          cursorMain++;
+          continue;
+        }
+        break;
+      }
+      put(item, cursorMain, cursorCross);
+      mark(cursorMain, cursorCross, span, crossSpan);
+    }
+
+    var crossCount = switch (columnFlow) {
+      true => explicitColumns,
+      false => explicitRows,
+    };
+    for (final item in items) {
+      final cross = crossOf(item) ?? 0;
+      crossCount = math.max(crossCount, cross + crossSpanOf(item));
+    }
+    return switch (columnFlow) {
+      true => (crossCount, mainCount),
+      false => (mainCount, crossCount),
+    };
+  }
+
+  // ───────────── sizing ─────────────
+
+  /// Sizes the tracks of one axis. [available] is the space to fill, or
+  /// `null` for intrinsic measurement; [maximize] picks max-content over
+  /// min-content then.
+  void _sizeAxis(
+    List<_Track> tracks,
+    double gap,
+    double? available,
+    List<_AxisItem> items,
+    double fontSize, {
+    required bool stretchAuto,
+    bool maximize = false,
+  }) {
+    final active = [
+      for (final track in tracks)
+        if (!track.collapsed) track,
+    ];
+    final gaps = gap * math.max(0, active.length - 1);
+    for (final track in tracks) {
+      final def = track.def;
+      track.base = switch (def.min.kind) {
+        _Size.length => _px(def.min, available, fontSize),
+        _ => 0,
+      };
+      track.limit = switch (def.max.kind) {
+        _Size.length => _px(def.max, available, fontSize),
+        _ => double.infinity,
+      };
+      track.fr = switch (def.max.kind) {
+        _Size.fr => def.max.number,
+        _ => 0,
+      };
+      track.growth = 0;
+      if (track.limit < track.base) track.limit = track.base;
+    }
+    final sorted = [...items]..sort((a, b) => a.span.compareTo(b.span));
+    for (final item in sorted) {
+      final span = tracks.sublist(item.start, item.start + item.span);
+      if (item.span == 1) {
+        final track = span.first;
+        if (track.collapsed) continue;
+        final def = track.def;
+        if (def.min.isIntrinsic) {
+          final wanted = switch (def.min.kind) {
+            _Size.maxContent => item.maxContribution,
+            _ => item.minContribution,
+          };
+          track.base = math.max(track.base, wanted);
+        }
+        if (def.max.isIntrinsic) {
+          final wanted = switch (def.max.kind) {
+            _Size.minContent => item.minContribution,
+            _ => item.maxContribution,
+          };
+          track.growth = math.max(track.growth, wanted);
+        }
+        if (def.max.kind == _Size.fr && def.min.kind != _Size.length) {
+          track.growth = math.max(track.growth, item.maxContribution);
+        }
+        continue;
+      }
+      if (span.any((track) => track.fr > 0)) continue;
+      final spanGaps = gap * (item.span - 1);
+      final baseSum = span.fold(0.0, (sum, track) => sum + track.base);
+      final extra = item.minContribution - baseSum - spanGaps;
+      if (extra > 0) {
+        final targets = [
+          for (final track in span)
+            if (track.def.min.isIntrinsic && !track.collapsed) track,
+        ];
+        for (final track in targets) {
+          track.base += extra / targets.length;
+        }
+      }
+      final growthSum = span.fold(
+        0.0,
+        (sum, track) => sum + math.max(track.growth, track.base),
+      );
+      final more = item.maxContribution - growthSum - spanGaps;
+      if (more > 0) {
+        final targets = [
+          for (final track in span)
+            if (track.def.max.isIntrinsic && !track.collapsed) track,
+        ];
+        for (final track in targets) {
+          track.growth =
+              math.max(track.growth, track.base) + more / targets.length;
+        }
+      }
+    }
+    for (final track in tracks) {
+      if (track.def.max.isIntrinsic) {
+        track.limit = math.max(track.base, track.growth);
+      } else if (track.limit < track.base) {
+        track.limit = track.base;
+      }
+    }
+
+    final hasFr = tracks.any((track) => track.fr > 0 && !track.collapsed);
+    if (available == null) {
+      if (maximize) {
+        var frSize = 0.0;
+        for (final track in active) {
+          if (track.fr > 0) {
+            frSize = math.max(frSize, track.growth / math.max(track.fr, 1e-9));
+          }
+        }
+        for (final track in active) {
+          if (track.fr > 0) {
+            track.base = math.max(track.base, frSize * track.fr);
+          } else {
+            track.base = math.max(
+              track.base,
+              track.limit.isFinite ? track.limit : track.base,
+            );
+          }
+        }
+      }
+      return;
+    }
+
+    var free = available - gaps;
+    for (final track in active) {
+      free -= track.base;
+    }
+    if (free > 0) {
+      while (true) {
+        final growable = [
+          for (final track in active)
+            if (track.fr == 0 &&
+                track.limit.isFinite &&
+                track.base < track.limit - 0.001)
+              track,
+        ];
+        if (growable.isEmpty || free <= 0.001) break;
+        final share = free / growable.length;
+        var spent = 0.0;
+        for (final track in growable) {
+          final grow = math.min(share, track.limit - track.base);
+          track.base += grow;
+          spent += grow;
+        }
+        free -= spent;
+        if (spent <= 0.0001) break;
+      }
+    }
+    if (hasFr) {
+      var leftover = available - gaps;
+      for (final track in active) {
+        if (track.fr == 0) leftover -= track.base;
+      }
+      final flexible = [
+        for (final track in active)
+          if (track.fr > 0) track,
+      ];
+      final frozen = <_Track>{};
+      var frSize = 0.0;
+      while (true) {
+        var sumFr = 0.0;
+        var remaining = leftover;
+        for (final track in flexible) {
+          if (frozen.contains(track)) {
+            remaining -= track.base;
+          } else {
+            sumFr += track.fr;
+          }
+        }
+        frSize = remaining / math.max(1.0, sumFr);
+        var changed = false;
+        for (final track in flexible) {
+          if (frozen.contains(track)) continue;
+          if (frSize * track.fr < track.base - 0.001) {
+            frozen.add(track);
+            changed = true;
+          }
+        }
+        if (!changed) break;
+      }
+      for (final track in flexible) {
+        if (frozen.contains(track)) continue;
+        track.base = math.max(0.0, frSize * track.fr);
+      }
+      return;
+    }
+    if (free > 0.001 && stretchAuto) {
+      final autos = [
+        for (final track in active)
+          if (track.def.max.kind == _Size.auto) track,
+      ];
+      if (autos.isNotEmpty) {
+        for (final track in autos) {
+          track.base += free / autos.length;
+        }
+      }
+    }
+  }
+
+  /// Offsets and positions the tracks of one axis inside [available],
+  /// applying `justify-content` or `align-content` to leftover space.
+  double _position(
+    List<_Track> tracks,
+    double gap,
+    double? available,
+    int content,
+  ) {
+    final active = [
+      for (final track in tracks)
+        if (!track.collapsed) track,
+    ];
+    var used = gap * math.max(0, active.length - 1);
+    for (final track in active) {
+      used += track.base;
+    }
+    var offset = 0.0;
+    var spacing = 0.0;
+    if (available != null && active.isNotEmpty) {
+      final free = available - used;
+      if (free > 0) {
+        switch (content) {
+          case Kw.center:
+            offset = free / 2;
+          case Kw.flexEnd || Kw.end || Kw.right:
+            offset = free;
+          case Kw.spaceBetween:
+            if (active.length > 1) spacing = free / (active.length - 1);
+          case Kw.spaceAround:
+            spacing = free / active.length;
+            offset = spacing / 2;
+          case Kw.spaceEvenly:
+            spacing = free / (active.length + 1);
+            offset = spacing;
+        }
+      }
+    }
+    var cursor = offset;
+    for (final track in tracks) {
+      if (track.collapsed) {
+        track.position = cursor;
+        continue;
+      }
+      track.position = cursor;
+      cursor += track.base + gap + spacing;
+    }
+    return used;
+  }
+
+  // ───────────── layout ─────────────
+
+  List<_GridItem> _collect(
+    int node,
+    ComputedStyle containerStyle,
+    double width,
+  ) {
+    final items = <_GridItem>[];
+    final floating = <int>[];
+    for (final child in engine.flowChildren(node)) {
+      final kind = engine.classify(child);
+      if (kind == FlowKind.skip) continue;
+      if (kind == FlowKind.outOfFlow) {
+        engine.store.staticX[child] = 0;
+        engine.store.staticY[child] = 0;
+        floating.add(child);
+        continue;
+      }
+      if (engine.arena.tagAtom[child] == Atoms.text) continue;
+      final style = engine.style(child);
+      items.add(
+        _GridItem(
+          child,
+          style,
+          BoxMetrics(style, width),
+          style.numberOf(Prop.order).toInt(),
+        ),
+      );
+    }
+    switch (floating.isEmpty) {
+      case true:
+        engine.store.outOfFlow.remove(node);
+      case false:
+        engine.store.outOfFlow[node] = floating;
+    }
+    final indexed = [for (var i = 0; i < items.length; i++) (i, items[i])];
+    indexed.sort((a, b) {
+      final byOrder = a.$2.order.compareTo(b.$2.order);
+      if (byOrder != 0) return byOrder;
+      return a.$1.compareTo(b.$1);
+    });
+    return [for (final entry in indexed) entry.$2];
+  }
+
+  /// The item's lines on both axes, given the template names and areas.
+  void _resolveLines(
+    List<_GridItem> items,
+    _Areas? areas,
+    _Expanded columns,
+    _Expanded rows,
+    int explicitColumns,
+    int explicitRows,
+  ) {
+    for (final item in items) {
+      final style = item.style;
+      final (column, columnSpan) = _axis(
+        _lineOf(style.rawAtom(Prop.gridColumnStart)),
+        _lineOf(style.rawAtom(Prop.gridColumnEnd)),
+        true,
+        areas,
+        columns.names,
+        explicitColumns,
+      );
+      final (row, rowSpan) = _axis(
+        _lineOf(style.rawAtom(Prop.gridRowStart)),
+        _lineOf(style.rawAtom(Prop.gridRowEnd)),
+        false,
+        areas,
+        rows.names,
+        explicitRows,
+      );
+      item
+        ..column = column
+        ..row = row
+        ..columnSpan = columnSpan
+        ..rowSpan = rowSpan;
+    }
+  }
+
+  List<_Track> _tracks(
+    _Expanded explicit,
+    List<_TrackDef> autoPattern,
+    int total,
+  ) {
+    final tracks = <_Track>[];
+    for (var index = 0; index < total; index++) {
+      switch (index < explicit.defs.length) {
+        case true:
+          tracks.add(
+            _Track(explicit.defs[index])..fit = explicit.fits[index],
+          );
+        case false:
+          final offset = index - explicit.defs.length;
+          tracks.add(_Track(autoPattern[offset % autoPattern.length]));
+      }
+    }
+    return tracks;
+  }
+
+  int _justify(_GridItem item, ComputedStyle container) {
+    final own = item.style.keywordOf(Prop.justifySelf);
+    if (own != Kw.auto) return own;
+    return container.keywordOf(Prop.justifyItems);
+  }
+
+  int _align(_GridItem item, ComputedStyle container) {
+    final own = item.style.keywordOf(Prop.alignSelf);
+    if (own != Kw.auto) return own;
+    return container.keywordOf(Prop.alignItems);
+  }
+
+  bool _isStretch(int alignment, bool isReplaced) {
+    if (isReplaced) return false;
+    return alignment == Kw.stretch || alignment == Kw.normal;
+  }
+
+  double _span(List<_Track> tracks, int start, int span, double gap) {
+    var total = 0.0;
+    var counted = 0;
+    for (var index = start; index < start + span; index++) {
+      if (tracks[index].collapsed) continue;
+      total += tracks[index].base;
+      counted++;
+    }
+    return total + gap * math.max(0, counted - 1);
+  }
+
+  /// Lays out the children of the grid container [node] and returns the
+  /// content height.
+  double layout(
+    int node,
+    double contentWidth,
+    double? definiteHeight,
+    BoxMetrics metrics,
+  ) {
+    final style = engine.style(node);
+    final fontSize = style.fontSize;
+    final columnGap = style.lengthOf(Prop.columnGap, contentWidth);
+    final rowGap = style.lengthOf(Prop.rowGap, definiteHeight ?? 0);
+    final columnTemplate = _templateOf(style.rawAtom(Prop.gridTemplateColumns));
+    final rowTemplate = _templateOf(style.rawAtom(Prop.gridTemplateRows));
+    final areas = _areasOf(style.rawAtom(Prop.gridTemplateAreas));
+    final columns = _expand(columnTemplate, contentWidth, columnGap, fontSize);
+    final rows = _expand(rowTemplate, definiteHeight, rowGap, fontSize);
+    final explicitColumns = math.max(columns.defs.length, areas?.columns ?? 0);
+    final explicitRows = math.max(rows.defs.length, areas?.rows ?? 0);
+
+    final items = _collect(node, style, contentWidth);
+    _resolveLines(items, areas, columns, rows, explicitColumns, explicitRows);
+    final flowText = switch (style.rawAtom(Prop.gridAutoFlow)) {
+      final atom when atom >= 0 => _text(atom).toLowerCase(),
+      _ => 'row',
+    };
+    final (columnCount, rowCount) = _place(
+      items,
+      explicitColumns,
+      explicitRows,
+      flowText.contains('column'),
+      flowText.contains('dense'),
+    );
+    final columnTracks = _tracks(
+      columns,
+      _autoTrackDefs(style.rawAtom(Prop.gridAutoColumns)),
+      columnCount,
+    );
+    final rowTracks = _tracks(
+      rows,
+      _autoTrackDefs(style.rawAtom(Prop.gridAutoRows)),
+      rowCount,
+    );
+    _collapseEmptyFits(columnTracks, items, true);
+    _collapseEmptyFits(rowTracks, items, false);
+
+    for (final item in items) {
+      final align = _align(item, style);
+      final justify = _justify(item, style);
+      final replaced =
+          engine.replaced.measure(engine.arena, item.node, item.style) != null;
+      item
+        ..stretchesWidth =
+            _isStretch(justify, replaced) &&
+            item.style.isAuto(Prop.width) &&
+            !item.metrics.autoMarginLeft &&
+            !item.metrics.autoMarginRight
+        ..stretchesHeight =
+            _isStretch(align, replaced) &&
+            item.style.isAuto(Prop.height) &&
+            !item.metrics.autoMarginTop &&
+            !item.metrics.autoMarginBottom;
+    }
+
+    // Columns first: their sizes come from what the items need across.
+    _sizeAxis(
+      columnTracks,
+      columnGap,
+      contentWidth,
+      [
+        for (final item in items)
+          _AxisItem(
+            item.column ?? 0,
+            item.columnSpan,
+            engine.intrinsic.minContent(item.node) + item.metrics.marginWidth,
+            engine.intrinsic.maxContent(item.node) + item.metrics.marginWidth,
+          ),
+      ],
+      fontSize,
+      stretchAuto: _stretchesTracks(style.keywordOf(Prop.justifyContent)),
+    );
+    _position(
+      columnTracks,
+      columnGap,
+      contentWidth,
+      style.keywordOf(Prop.justifyContent),
+    );
+
+    // Then lay the items out at their column widths to learn their heights.
+    for (final item in items) {
+      final width = _span(
+        columnTracks,
+        item.column ?? 0,
+        item.columnSpan,
+        columnGap,
+      );
+      _layoutItem(item, width, null, definiteHeight);
+    }
+    _sizeAxis(
+      rowTracks,
+      rowGap,
+      definiteHeight,
+      [
+        for (final item in items)
+          _AxisItem(
+            item.row ?? 0,
+            item.rowSpan,
+            item.height + item.marginTop + item.metrics.marginBottom,
+            item.height + item.marginTop + item.metrics.marginBottom,
+          ),
+      ],
+      fontSize,
+      stretchAuto: _stretchesTracks(style.keywordOf(Prop.alignContent)),
+      maximize: definiteHeight == null,
+    );
+    final rowsUsed = _position(
+      rowTracks,
+      rowGap,
+      definiteHeight,
+      style.keywordOf(Prop.alignContent),
+    );
+
+    // Finally place every item in its area, stretching where asked.
+    final paint = <int>[];
+    for (final item in items) {
+      final column = item.column ?? 0;
+      final row = item.row ?? 0;
+      final areaWidth = _span(columnTracks, column, item.columnSpan, columnGap);
+      final areaHeight = _span(rowTracks, row, item.rowSpan, rowGap);
+      final natural = item.height + item.marginTop + item.metrics.marginBottom;
+      if (item.stretchesHeight && (areaHeight - natural).abs() > 0.01) {
+        _layoutItem(item, areaWidth, areaHeight, definiteHeight);
+      }
+      _placeItem(
+        item,
+        style,
+        metrics,
+        columnTracks[column].position,
+        rowTracks[row].position,
+        areaWidth,
+        areaHeight,
+      );
+      paint.add(item.node);
+    }
+    switch (paint.isEmpty) {
+      case true:
+        engine.store.paintItems.remove(node);
+      case false:
+        engine.store.paintItems[node] = paint;
+    }
+    engine.store.runs.remove(node);
+    engine.store.baseline[node] = double.nan;
+    return definiteHeight ?? rowsUsed;
+  }
+
+  bool _stretchesTracks(int content) =>
+      content != Kw.center &&
+      content != Kw.flexEnd &&
+      content != Kw.end &&
+      content != Kw.right &&
+      content != Kw.spaceBetween &&
+      content != Kw.spaceAround &&
+      content != Kw.spaceEvenly;
+
+  void _collapseEmptyFits(
+    List<_Track> tracks,
+    List<_GridItem> items,
+    bool isColumn,
+  ) {
+    if (!tracks.any((track) => track.fit)) return;
+    for (final item in items) {
+      final start = switch (isColumn) {
+        true => item.column ?? 0,
+        false => item.row ?? 0,
+      };
+      final span = switch (isColumn) {
+        true => item.columnSpan,
+        false => item.rowSpan,
+      };
+      for (
+        var index = start;
+        index < start + span && index < tracks.length;
+        index++
+      ) {
+        tracks[index].used = true;
+      }
+    }
+    for (final track in tracks) {
+      if (track.fit && !track.used) track.collapsed = true;
+    }
+  }
+
+  /// Lays out [item] for an area [width] wide, and [height] tall when it is
+  /// being stretched.
+  void _layoutItem(
+    _GridItem item,
+    double width,
+    double? height,
+    double? containerHeight,
+  ) {
+    final metrics = item.metrics;
+    final forcedWidth = switch (item.stretchesWidth) {
+      true => math.max(0.0, width - metrics.marginWidth),
+      false => null,
+    };
+    final forcedHeight = switch ((height, item.stretchesHeight)) {
+      (final value?, true) => math.max(
+        0.0,
+        value - metrics.marginTop - metrics.marginBottom,
+      ),
+      _ => null,
+    };
+    engine.block.layout(
+      item.node,
+      width,
+      forcedWidth: forcedWidth,
+      forcedHeight: forcedHeight,
+      containingHeight: switch (item.style.kindOf(Prop.height) ==
+          ValueKind.length) {
+        true => containerHeight,
+        false => null,
+      },
+      shrinkToFit: !item.stretchesWidth,
+      bfcRoot: true,
+    );
+    final store = engine.store;
+    item
+      ..width = engine.width(item.node)
+      ..height = engine.height(item.node)
+      ..marginLeft = store.marginLeft[item.node]
+      ..marginTop = store.marginTop[item.node];
+  }
+
+  void _placeItem(
+    _GridItem item,
+    ComputedStyle container,
+    BoxMetrics metrics,
+    double columnPosition,
+    double rowPosition,
+    double areaWidth,
+    double areaHeight,
+  ) {
+    final store = engine.store;
+    final node = item.node;
+    final outerWidth = item.width + item.marginLeft + store.marginRight[node];
+    final outerHeight = item.height + item.marginTop + store.marginBottom[node];
+    var x = 0.0;
+    var y = 0.0;
+    final freeWidth = areaWidth - outerWidth;
+    final freeHeight = areaHeight - outerHeight;
+    final box = item.metrics;
+    if (box.autoMarginLeft || box.autoMarginRight) {
+      if (freeWidth > 0) {
+        x = switch ((box.autoMarginLeft, box.autoMarginRight)) {
+          (true, true) => freeWidth / 2,
+          (true, false) => freeWidth,
+          _ => 0,
+        };
+      }
+    } else if (!item.stretchesWidth) {
+      x = switch (_justify(item, container)) {
+        Kw.center => freeWidth / 2,
+        Kw.end || Kw.flexEnd || Kw.selfEnd || Kw.right => freeWidth,
+        _ => 0,
+      };
+    }
+    if (box.autoMarginTop || box.autoMarginBottom) {
+      if (freeHeight > 0) {
+        y = switch ((box.autoMarginTop, box.autoMarginBottom)) {
+          (true, true) => freeHeight / 2,
+          (true, false) => freeHeight,
+          _ => 0,
+        };
+      }
+    } else if (!item.stretchesHeight) {
+      y = switch (_align(item, container)) {
+        Kw.center => freeHeight / 2,
+        Kw.end || Kw.flexEnd || Kw.selfEnd => freeHeight,
+        _ => 0,
+      };
+    }
+    engine.setPosition(
+      node,
+      metrics.contentLeft + columnPosition + math.max(0.0, x) + item.marginLeft,
+      metrics.contentTop + rowPosition + math.max(0.0, y) + item.marginTop,
+    );
+  }
+
+  // ───────────── intrinsic sizes ─────────────
+
+  /// Min-content and max-content widths of the grid container [node].
+  (double, double) intrinsic(int node) {
+    final style = engine.style(node);
+    final fontSize = style.fontSize;
+    final columnGap = style.lengthOf(Prop.columnGap, 0);
+    final columnTemplate = _templateOf(style.rawAtom(Prop.gridTemplateColumns));
+    final rowTemplate = _templateOf(style.rawAtom(Prop.gridTemplateRows));
+    final areas = _areasOf(style.rawAtom(Prop.gridTemplateAreas));
+    final columns = _expand(columnTemplate, null, columnGap, fontSize);
+    final rows = _expand(rowTemplate, null, 0, fontSize);
+    final explicitColumns = math.max(columns.defs.length, areas?.columns ?? 0);
+    final explicitRows = math.max(rows.defs.length, areas?.rows ?? 0);
+    final items = _collect(node, style, 0);
+    if (items.isEmpty) return (0, 0);
+    _resolveLines(items, areas, columns, rows, explicitColumns, explicitRows);
+    final flowText = switch (style.rawAtom(Prop.gridAutoFlow)) {
+      final atom when atom >= 0 => _text(atom).toLowerCase(),
+      _ => 'row',
+    };
+    final (columnCount, _) = _place(
+      items,
+      explicitColumns,
+      explicitRows,
+      flowText.contains('column'),
+      flowText.contains('dense'),
+    );
+    final axisItems = [
+      for (final item in items)
+        _AxisItem(
+          item.column ?? 0,
+          item.columnSpan,
+          engine.intrinsic.minContent(item.node) + item.metrics.marginWidth,
+          engine.intrinsic.maxContent(item.node) + item.metrics.marginWidth,
+        ),
+    ];
+    final autoColumns = _autoTrackDefs(style.rawAtom(Prop.gridAutoColumns));
+    double total({required bool maximize}) {
+      final tracks = _tracks(columns, autoColumns, columnCount);
+      _sizeAxis(
+        tracks,
+        columnGap,
+        null,
+        axisItems,
+        fontSize,
+        stretchAuto: false,
+        maximize: maximize,
+      );
+      var sum = columnGap * math.max(0, tracks.length - 1);
+      for (final track in tracks) {
+        sum += track.base;
+      }
+      return sum;
+    }
+
+    return (total(maximize: false), total(maximize: true));
+  }
+}

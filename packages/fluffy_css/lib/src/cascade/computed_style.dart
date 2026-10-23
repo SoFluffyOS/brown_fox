@@ -46,6 +46,13 @@ final class ComputedStyle {
 
   int keywordOf(int prop) => _first[prop].toInt();
 
+  /// The atom holding the source text of a raw property such as
+  /// `grid-template-columns`, or `-1` when it was never set.
+  int rawAtom(int prop) => switch (_kinds[prop] == ValueKind.atom) {
+    true => _first[prop].toInt(),
+    false => -1,
+  };
+
   bool isAuto(int prop) => _kinds[prop] == ValueKind.auto;
 
   bool isNone(int prop) => _kinds[prop] == ValueKind.none;

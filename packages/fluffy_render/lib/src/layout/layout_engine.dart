@@ -6,6 +6,7 @@ import 'package:fluffy_render/src/layout/absolute_layout.dart';
 import 'package:fluffy_render/src/layout/block_layout.dart';
 import 'package:fluffy_render/src/layout/flex_layout.dart';
 import 'package:fluffy_render/src/layout/float_context.dart';
+import 'package:fluffy_render/src/layout/grid_layout.dart';
 import 'package:fluffy_render/src/layout/inline_layout.dart';
 import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
@@ -35,6 +36,7 @@ final class LayoutEngine {
     flex = FlexLayouter(this);
     table = TableLayouter(this);
     absolute = AbsoluteLayouter(this);
+    grid = GridLayouter(this);
     intrinsic = IntrinsicSizer(this);
   }
 
@@ -50,6 +52,7 @@ final class LayoutEngine {
   late final FlexLayouter flex;
   late final TableLayouter table;
   late final AbsoluteLayouter absolute;
+  late final GridLayouter grid;
   late final IntrinsicSizer intrinsic;
 
   /// The float exclusions of the block formatting context being laid out, or
@@ -60,6 +63,9 @@ final class LayoutEngine {
   /// coordinates of [floats]; the caller sets it before laying a child out.
   double floatX = 0;
   double floatY = 0;
+
+  /// Font size of the root element, for `rem` lengths read at layout time.
+  double rootFontSize = 16;
 
   double viewportWidth = 800;
   double viewportHeight = 600;
@@ -122,6 +128,7 @@ final class LayoutEngine {
     documentWidth = viewportWidth;
     final root = rootElement();
     if (root == DocumentArena.noNode) return 0;
+    rootFontSize = style(root).fontSize;
     block.layout(
       root,
       viewportWidth,

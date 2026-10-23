@@ -83,13 +83,47 @@ final class DeclarationParser {
         'border-bottom-right-radius',
         'border-bottom-left-radius',
       ]),
-      'background' => ids(['background-color']),
+      'background' => ids([
+        'background-color',
+        'background-image',
+        'background-position',
+        'background-size',
+        'background-repeat',
+      ]),
+      'outline' => ids(['outline-width', 'outline-style', 'outline-color']),
+      'grid-column' => ids(['grid-column-start', 'grid-column-end']),
+      'grid-row' => ids(['grid-row-start', 'grid-row-end']),
+      'grid-area' => ids([
+        'grid-row-start',
+        'grid-column-start',
+        'grid-row-end',
+        'grid-column-end',
+      ]),
+      'grid-template' => ids([
+        'grid-template-rows',
+        'grid-template-columns',
+        'grid-template-areas',
+      ]),
+      'grid' => ids([
+        'grid-template-rows',
+        'grid-template-columns',
+        'grid-template-areas',
+        'grid-auto-rows',
+        'grid-auto-columns',
+        'grid-auto-flow',
+      ]),
+      'place-items' => ids(['align-items', 'justify-items']),
+      'place-self' => ids(['align-self', 'justify-self']),
+      'place-content' => ids(['align-content', 'justify-content']),
       'flex' => ids(['flex-grow', 'flex-shrink', 'flex-basis']),
       'flex-flow' => ids(['flex-direction', 'flex-wrap']),
       'gap' => ids(['row-gap', 'column-gap']),
       'overflow' => ids(['overflow-x', 'overflow-y']),
-      'text-decoration' => ids(['text-decoration-line']),
-      'list-style' => ids(['list-style-type']),
+      'text-decoration' => ids([
+        'text-decoration-line',
+        'text-decoration-color',
+      ]),
+      'list-style' => ids(['list-style-type', 'list-style-position']),
       'font' => ids([
         'font-style',
         'font-weight',
@@ -162,8 +196,15 @@ final class DeclarationParser {
       case Grammar.flexBasis:
         if (lower == 'auto' || lower == 'content') return CssValue.auto;
         return _nonNegative(ValueParser.length(text));
+      case Grammar.raw:
+        return _rawValue(text);
     }
   }
+
+  CssValue _rawValue(String text) => CssValue(
+    ValueKind.atom,
+    number: atoms.intern(text.replaceAll(RegExp(r'\s+'), ' ').trim()) * 1.0,
+  );
 
   CssValue? _firstOnly(String text, CssValue? Function(String) parse) {
     final tokens = ValueParser.tokens(text);
@@ -319,9 +360,19 @@ final class DeclarationParser {
       case 'overflow':
         return _overflow(tokens);
       case 'text-decoration':
-        final line = _decorationLine(value.toLowerCase());
-        if (line == null) return null;
-        return [(prop: Prop.textDecorationLine, value: line)];
+        return _textDecoration(tokens);
+      case 'outline':
+        return _outline(tokens);
+      case 'grid-column' || 'grid-row':
+        return _gridLine(property, tokens);
+      case 'grid-area':
+        return _gridArea(tokens);
+      case 'grid-template':
+        return _gridTemplate(value);
+      case 'grid':
+        return _gridShorthand(value);
+      case 'place-items' || 'place-self' || 'place-content':
+        return _place(property, tokens);
       case 'list-style':
         return _listStyle(tokens);
       case 'font':
@@ -502,12 +553,348 @@ final class DeclarationParser {
   }
 
   List<LonghandValue>? _background(List<String> tokens) {
-    CssValue color = const CssValue.color(0x00000000);
+    final layers = <List<String>>[[]];
     for (final token in tokens) {
-      final parsed = ValueParser.color(token);
-      if (parsed != null) color = parsed;
+      if (token == ',') {
+        layers.add([]);
+        continue;
+      }
+      layers.last.add(token);
     }
-    return [(prop: Prop.backgroundColor, value: color)];
+    CssValue color = const CssValue.color(0x00000000);
+    final images = <String>[];
+    final positions = <String>[];
+    final sizes = <String>[];
+    final repeats = <String>[];
+    for (final layer in layers) {
+      var image = 'none';
+      final position = <String>[];
+      final size = <String>[];
+      final repeat = <String>[];
+      var afterSlash = false;
+      for (final token in layer) {
+        final lower = token.toLowerCase();
+        if (token == '/') {
+          afterSlash = true;
+          continue;
+        }
+        if (lower.startsWith('url(') || lower.contains('gradient(')) {
+          image = token;
+          continue;
+        }
+        if (lower == 'none') {
+          image = 'none';
+          continue;
+        }
+        if (ValueParser.color(token) case final parsed?) {
+          color = parsed;
+          continue;
+        }
+        switch (lower) {
+          case 'repeat' ||
+              'no-repeat' ||
+              'repeat-x' ||
+              'repeat-y' ||
+              'space' ||
+              'round':
+            repeat.add(lower);
+          case 'fixed' ||
+              'local' ||
+              'scroll' ||
+              'border-box' ||
+              'padding-box' ||
+              'content-box' ||
+              'text':
+            break;
+          default:
+            if (afterSlash) {
+              size.add(token);
+            } else {
+              position.add(token);
+            }
+        }
+      }
+      images.add(image);
+      positions.add(position.isEmpty ? '0% 0%' : position.join(' '));
+      sizes.add(size.isEmpty ? 'auto' : size.join(' '));
+      repeats.add(repeat.isEmpty ? 'repeat' : repeat.join(' '));
+    }
+    return [
+      (prop: Prop.backgroundColor, value: color),
+      (prop: Prop.backgroundImage, value: _rawValue(images.join(', '))),
+      (prop: Prop.backgroundPosition, value: _rawValue(positions.join(', '))),
+      (prop: Prop.backgroundSize, value: _rawValue(sizes.join(', '))),
+      (prop: Prop.backgroundRepeat, value: _rawValue(repeats.join(', '))),
+    ];
+  }
+
+  List<LonghandValue>? _textDecoration(List<String> tokens) {
+    var bits = 0;
+    CssValue color = CssValue.currentColor;
+    for (final token in tokens) {
+      switch (token.toLowerCase()) {
+        case 'none':
+          bits = 0;
+        case 'underline':
+          bits |= DecorationLine.underline;
+        case 'line-through':
+          bits |= DecorationLine.lineThrough;
+        case 'overline':
+          bits |= DecorationLine.overline;
+        case 'solid' || 'double' || 'dotted' || 'dashed' || 'wavy':
+          break;
+        default:
+          if (ValueParser.color(token) case final parsed?) color = parsed;
+      }
+    }
+    return [
+      (prop: Prop.textDecorationLine, value: CssValue.flags(bits)),
+      (prop: Prop.textDecorationColor, value: color),
+    ];
+  }
+
+  List<LonghandValue>? _outline(List<String> tokens) {
+    CssValue? width;
+    CssValue? style;
+    CssValue? color;
+    for (final token in tokens) {
+      final asWidth = _borderWidth(token.toLowerCase());
+      if (asWidth != null && width == null) {
+        width = asWidth;
+        continue;
+      }
+      final asStyle = _borderStyle(token);
+      if (asStyle != null && style == null) {
+        style = asStyle;
+        continue;
+      }
+      final asColor = ValueParser.color(token);
+      if (asColor != null && color == null) {
+        color = asColor;
+        continue;
+      }
+      return null;
+    }
+    return [
+      (prop: Prop.outlineWidth, value: width ?? const CssValue.px(3)),
+      (
+        prop: Prop.outlineStyle,
+        value: style ?? const CssValue.keyword(Kw.none),
+      ),
+      (prop: Prop.outlineColor, value: color ?? CssValue.currentColor),
+    ];
+  }
+
+  List<LonghandValue>? _gridLine(String property, List<String> tokens) {
+    final slash = tokens.indexOf('/');
+    final start = switch (slash < 0) {
+      true => tokens,
+      false => tokens.sublist(0, slash),
+    };
+    final end = switch (slash < 0) {
+      true => <String>[],
+      false => tokens.sublist(slash + 1),
+    };
+    if (start.isEmpty) return null;
+    final startText = start.join(' ');
+    // `grid-column: span 2` and `grid-column: a` repeat for a named end.
+    final endText = switch (end.isEmpty) {
+      true => switch (start.length == 1 && int.tryParse(start.first) == null) {
+        true => startText,
+        false => 'auto',
+      },
+      false => end.join(' '),
+    };
+    final base = property.substring(5);
+    return [
+      (
+        prop: PropertyTable.idOf('grid-$base-start'),
+        value: _rawValue(startText),
+      ),
+      (prop: PropertyTable.idOf('grid-$base-end'), value: _rawValue(endText)),
+    ];
+  }
+
+  List<LonghandValue>? _gridArea(List<String> tokens) {
+    final parts = <List<String>>[[]];
+    for (final token in tokens) {
+      if (token == '/') {
+        parts.add([]);
+        continue;
+      }
+      parts.last.add(token);
+    }
+    if (parts.any((part) => part.isEmpty) || parts.length > 4) return null;
+    String text(int index) => parts[index].join(' ');
+    final rowStart = text(0);
+    final columnStart = switch (parts.length > 1) {
+      true => text(1),
+      false => rowStart,
+    };
+    final rowEnd = switch (parts.length > 2) {
+      true => text(2),
+      false => switch (parts.length == 1) {
+        true => rowStart,
+        false => 'auto',
+      },
+    };
+    final columnEnd = switch (parts.length > 3) {
+      true => text(3),
+      false => switch (parts.length == 1) {
+        true => rowStart,
+        false => switch (parts.length > 1) {
+          true => columnStart,
+          false => 'auto',
+        },
+      },
+    };
+    return [
+      (prop: Prop.gridRowStart, value: _rawValue(rowStart)),
+      (prop: Prop.gridColumnStart, value: _rawValue(columnStart)),
+      (prop: Prop.gridRowEnd, value: _rawValue(rowEnd)),
+      (prop: Prop.gridColumnEnd, value: _rawValue(columnEnd)),
+    ];
+  }
+
+  /// `rows / columns`, where the rows may be interleaved with area strings.
+  List<LonghandValue>? _gridTemplate(String value) {
+    final slash = _topLevelSlash(value);
+    final rowsText = switch (slash < 0) {
+      true => value,
+      false => value.substring(0, slash),
+    };
+    final columnsText = switch (slash < 0) {
+      true => 'none',
+      false => value.substring(slash + 1).trim(),
+    };
+    final rows = <String>[];
+    final areas = <String>[];
+    final tokens = ValueParser.tokens(rowsText);
+    for (var index = 0; index < tokens.length; index++) {
+      final token = tokens[index];
+      if (token.startsWith('"') || token.startsWith("'")) {
+        areas.add(token);
+        var size = 'auto';
+        if (index + 1 < tokens.length &&
+            !tokens[index + 1].startsWith('"') &&
+            !tokens[index + 1].startsWith("'")) {
+          size = tokens[++index];
+        }
+        rows.add(size);
+        continue;
+      }
+      rows.add(token);
+    }
+    return [
+      (
+        prop: Prop.gridTemplateRows,
+        value: _rawValue(switch (rows.isEmpty) {
+          true => 'none',
+          false => rows.join(' '),
+        }),
+      ),
+      (prop: Prop.gridTemplateColumns, value: _rawValue(columnsText)),
+      (
+        prop: Prop.gridTemplateAreas,
+        value: _rawValue(switch (areas.isEmpty) {
+          true => 'none',
+          false => areas.join(' '),
+        }),
+      ),
+    ];
+  }
+
+  int _topLevelSlash(String value) {
+    var depth = 0;
+    String? quote;
+    for (var index = 0; index < value.length; index++) {
+      final char = value[index];
+      if (quote != null) {
+        if (char == quote) quote = null;
+        continue;
+      }
+      switch (char) {
+        case '"' || "'":
+          quote = char;
+        case '(':
+          depth++;
+        case ')':
+          depth--;
+        case '/' when depth == 0:
+          return index;
+      }
+    }
+    return -1;
+  }
+
+  List<LonghandValue>? _gridShorthand(String value) {
+    final lower = value.toLowerCase();
+    if (!lower.contains('auto-flow')) return _gridTemplate(value);
+    final slash = _topLevelSlash(value);
+    if (slash < 0) return null;
+    final left = value.substring(0, slash).trim();
+    final right = value.substring(slash + 1).trim();
+    final none = _rawValue('none');
+    if (left.toLowerCase().startsWith('auto-flow')) {
+      // auto-flow [dense] <auto rows>? / <template columns>
+      var rest = left.substring(9).trim();
+      var flow = 'row';
+      if (rest.toLowerCase().startsWith('dense')) {
+        flow = 'row dense';
+        rest = rest.substring(5).trim();
+      }
+      return [
+        (prop: Prop.gridTemplateRows, value: none),
+        (prop: Prop.gridTemplateColumns, value: _rawValue(right)),
+        (prop: Prop.gridTemplateAreas, value: none),
+        (
+          prop: Prop.gridAutoRows,
+          value: _rawValue(switch (rest.isEmpty) {
+            true => 'auto',
+            false => rest,
+          }),
+        ),
+        (prop: Prop.gridAutoColumns, value: _rawValue('auto')),
+        (prop: Prop.gridAutoFlow, value: _rawValue(flow)),
+      ];
+    }
+    // <template rows> / auto-flow [dense] <auto columns>?
+    var rest = right.substring(9).trim();
+    var flow = 'column';
+    if (rest.toLowerCase().startsWith('dense')) {
+      flow = 'column dense';
+      rest = rest.substring(5).trim();
+    }
+    return [
+      (prop: Prop.gridTemplateRows, value: _rawValue(left)),
+      (prop: Prop.gridTemplateColumns, value: none),
+      (prop: Prop.gridTemplateAreas, value: none),
+      (prop: Prop.gridAutoRows, value: _rawValue('auto')),
+      (
+        prop: Prop.gridAutoColumns,
+        value: _rawValue(switch (rest.isEmpty) {
+          true => 'auto',
+          false => rest,
+        }),
+      ),
+      (prop: Prop.gridAutoFlow, value: _rawValue(flow)),
+    ];
+  }
+
+  List<LonghandValue>? _place(String property, List<String> tokens) {
+    if (tokens.isEmpty || tokens.length > 2) return null;
+    final (alignName, justifyName) = switch (property) {
+      'place-items' => ('align-items', 'justify-items'),
+      'place-self' => ('align-self', 'justify-self'),
+      _ => ('align-content', 'justify-content'),
+    };
+    final align = _longhand(PropertyTable.idOf(alignName), tokens.first);
+    final justify = _longhand(PropertyTable.idOf(justifyName), tokens.last);
+    if (align == null || justify == null) return null;
+    return [
+      (prop: PropertyTable.idOf(alignName), value: align),
+      (prop: PropertyTable.idOf(justifyName), value: justify),
+    ];
   }
 
   List<LonghandValue>? _flex(List<String> tokens) {
@@ -620,14 +1007,22 @@ final class DeclarationParser {
 
   List<LonghandValue>? _listStyle(List<String> tokens) {
     final allowed = PropertyTable.infos[Prop.listStyleType].keywords;
+    CssValue type = const CssValue.keyword(Kw.disc);
+    CssValue position = const CssValue.keyword(Kw.outside);
     for (final token in tokens) {
       final keyword = Kw.byName[token.toLowerCase()];
-      if (keyword == null || allowed == null || !allowed.contains(keyword)) {
+      if (keyword == null) continue;
+      if (keyword == Kw.inside || keyword == Kw.outside) {
+        position = CssValue.keyword(keyword);
         continue;
       }
-      return [(prop: Prop.listStyleType, value: CssValue.keyword(keyword))];
+      if (allowed == null || !allowed.contains(keyword)) continue;
+      type = CssValue.keyword(keyword);
     }
-    return [(prop: Prop.listStyleType, value: const CssValue.keyword(Kw.disc))];
+    return [
+      (prop: Prop.listStyleType, value: type),
+      (prop: Prop.listStylePosition, value: position),
+    ];
   }
 
   List<LonghandValue>? _font(List<String> tokens) {

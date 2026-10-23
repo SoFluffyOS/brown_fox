@@ -110,6 +110,16 @@ abstract final class Kw {
   static const int inset = 106;
   static const int outset = 107;
   static const int both = 108;
+  static const int breakAll = 109;
+  static const int keepAll = 110;
+  static const int breakWord = 111;
+  static const int anywhere = 112;
+  static const int fill = 113;
+  static const int cover = 114;
+  static const int contain = 115;
+  static const int scaleDown = 116;
+  static const int inside = 117;
+  static const int outside = 118;
 
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
@@ -163,6 +173,16 @@ abstract final class Kw {
     'inset': inset,
     'outset': outset,
     'both': both,
+    'break-all': breakAll,
+    'keep-all': keepAll,
+    'break-word': breakWord,
+    'anywhere': anywhere,
+    'fill': fill,
+    'cover': cover,
+    'contain': contain,
+    'scale-down': scaleDown,
+    'inside': inside,
+    'outside': outside,
     'content-box': contentBox,
     'border-box': borderBox,
     'row': row,

@@ -116,6 +116,9 @@ final class IntrinsicSizer {
     if (display == Kw.flex || display == Kw.inlineFlex) {
       return engine.flex.intrinsic(node);
     }
+    if (display == Kw.grid || display == Kw.inlineGrid) {
+      return engine.grid.intrinsic(node);
+    }
     if (display == Kw.table) return engine.table.intrinsic(node);
     return _flowContent(node);
   }

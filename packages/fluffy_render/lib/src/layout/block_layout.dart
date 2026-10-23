@@ -152,6 +152,7 @@ final class BlockLayouter {
     final display = style.display;
     final isFlex = display == Kw.flex || display == Kw.inlineFlex;
     final isTable = display == Kw.table;
+    final isGrid = display == Kw.grid || display == Kw.inlineGrid;
     final canCollapse =
         !isRoot &&
         !bfcRoot &&
@@ -192,6 +193,14 @@ final class BlockLayouter {
         metrics,
       );
     }
+    if (replaced == null && isGrid) {
+      contentHeight = engine.grid.layout(
+        node,
+        contentWidth,
+        definiteHeight,
+        metrics,
+      );
+    }
     if (replaced == null && isTable) {
       contentHeight = engine.table.layout(
         node,
@@ -200,7 +209,7 @@ final class BlockLayouter {
         metrics,
       );
     }
-    if (replaced == null && !isFlex && !isTable) {
+    if (replaced == null && !isFlex && !isTable && !isGrid) {
       final flow = _flow(
         node,
         contentWidth,
