@@ -6,3 +6,6 @@ pubspec.lock
 .idea/
 .DS_Store
 coverage/
+
+# Private planning docs, never committed
+_internal_docs/
