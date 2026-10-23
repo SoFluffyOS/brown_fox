@@ -389,4 +389,41 @@ void main() {
       expect(doc.styleOf(button).color, 0xFFFF0000);
     });
   });
+
+  group('math functions', () {
+    test('min, max and clamp without percentages resolve to pixels', () {
+      final doc = StyledDocument(
+        '<div id="a" style="width: min(25vw, 350px); padding-left: max(1em, 5px); '
+        'margin-left: clamp(10px, 2vw, 30px)">x</div>',
+        environment: const MediaEnvironment(width: 800, height: 600),
+      );
+      final a = doc.styleOfId('a');
+      expect(a.pxOf(Prop.width), 200);
+      expect(a.pxOf(Prop.paddingLeft), 16);
+      expect(a.pxOf(Prop.marginLeft), 16);
+    });
+
+    test('a percentage inside min waits for the layout basis', () {
+      final doc = StyledDocument(
+        '<div id="a" style="width: min(100%, 600px); max-width: calc(100% - min(20px, 1vw))">x</div>',
+      );
+      final a = doc.styleOfId('a');
+      expect(a.lengthOf(Prop.width, 1000), 600);
+      expect(a.lengthOf(Prop.width, 400), 400);
+      expect(a.percentOf(Prop.width), isNot(0));
+      expect(a.lengthOf(Prop.maxWidth, 1000), 992);
+    });
+
+    test('a resize recomputes viewport math', () {
+      final doc = StyledDocument(
+        '<div id="a" style="width: min(25vw, 350px)">x</div>',
+      );
+      expect(doc.styleOfId('a').pxOf(Prop.width), 200);
+      doc.engine.setEnvironment(
+        const MediaEnvironment(width: 2000, height: 600),
+      );
+      doc.engine.resolveAll();
+      expect(doc.styleOfId('a').pxOf(Prop.width), 350);
+    });
+  });
 }

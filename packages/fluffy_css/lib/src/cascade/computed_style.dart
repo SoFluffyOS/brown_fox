@@ -30,11 +30,19 @@ final class ComputedStyle {
   /// The keyword id, number, ARGB color, atom or flags of [prop].
   double numberOf(int prop) => _first[prop];
 
-  /// The percentage part of a length.
-  double percentOf(int prop) => _first[prop];
+  /// The percentage part of a length; `1` for a `min()`, `max()` or
+  /// `clamp()` that depends on a percentage, so checks for "is a percentage"
+  /// hold.
+  double percentOf(int prop) => switch (_second[prop] == MathRegistry.marker) {
+    true => 1,
+    false => _first[prop],
+  };
 
   /// The pixel part of a length.
-  double pxOf(int prop) => _second[prop];
+  double pxOf(int prop) => switch (_second[prop] == MathRegistry.marker) {
+    true => 0,
+    false => _second[prop],
+  };
 
   int keywordOf(int prop) => _first[prop].toInt();
 
@@ -45,7 +53,11 @@ final class ComputedStyle {
   /// Resolves a length against [basis], or [fallback] for `auto` and `none`.
   double lengthOf(int prop, double basis, {double fallback = 0}) {
     if (_kinds[prop] != ValueKind.length) return fallback;
-    return _first[prop] * basis / 100 + _second[prop];
+    final second = _second[prop];
+    if (second == MathRegistry.marker) {
+      return MathRegistry.evaluate(_first[prop].toInt(), basis);
+    }
+    return _first[prop] * basis / 100 + second;
   }
 
   int get display => keywordOf(Prop.display);

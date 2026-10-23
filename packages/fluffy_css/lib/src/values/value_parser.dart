@@ -1,5 +1,6 @@
 import 'package:fluffy_css/src/values/css_color.dart';
 import 'package:fluffy_css/src/values/css_value.dart';
+import 'package:fluffy_css/src/values/math_expr.dart';
 
 /// Parses single value tokens: lengths, numbers, colors and `calc()`.
 abstract final class ValueParser {
@@ -64,6 +65,7 @@ abstract final class ValueParser {
     if (text.startsWith('calc(') && text.endsWith(')')) {
       return _calc(text.substring(5, text.length - 1));
     }
+    if (_isMathFunction(text)) return _calc(text);
     final match = _dimension.firstMatch(text);
     if (match == null) return null;
     final value = double.tryParse(match.group(1) ?? '');
@@ -113,10 +115,19 @@ abstract final class ValueParser {
     _ => null,
   };
 
+  static bool _isMathFunction(String text) =>
+      text.endsWith(')') &&
+      (text.startsWith('min(') ||
+          text.startsWith('max(') ||
+          text.startsWith('clamp('));
+
   static CssValue? _calc(String expression) {
     final parser = _CalcParser(expression);
     final result = parser.parse();
     if (result == null || result.isScalar) return null;
+    if (result.expr case final expr?) {
+      return CssValue(ValueKind.length, math: expr);
+    }
     return CssValue(
       ValueKind.length,
       percent: result.percent,
@@ -139,7 +150,16 @@ final class _Linear {
     this.rem = 0,
     this.vw = 0,
     this.vh = 0,
+    this.expr,
   });
+
+  /// Set when the value is not linear, because a `min()`, `max()` or
+  /// `clamp()` is in it.
+  final MathExpr? expr;
+
+  MathExpr get asExpression =>
+      expr ??
+      MathLinear(percent: percent, px: px, em: em, rem: rem, vw: vw, vh: vh);
 
   final double scalar;
   final bool isScalar;
@@ -150,7 +170,12 @@ final class _Linear {
   final double vw;
   final double vh;
 
-  _Linear scaled(double factor) => _Linear(
+  _Linear scaled(double factor) => switch (expr) {
+    final inner? => _Linear(expr: MathScale(inner, factor)),
+    null => _scaledLinear(factor),
+  };
+
+  _Linear _scaledLinear(double factor) => _Linear(
     percent: percent * factor,
     px: px * factor,
     em: em * factor,
@@ -159,7 +184,12 @@ final class _Linear {
     vh: vh * factor,
   );
 
-  _Linear plus(_Linear other, double sign) => _Linear(
+  _Linear plus(_Linear other, double sign) {
+    if (expr == null && other.expr == null) return _plusLinear(other, sign);
+    return _Linear(expr: MathSum(asExpression, other.asExpression, sign));
+  }
+
+  _Linear _plusLinear(_Linear other, double sign) => _Linear(
     percent: percent + other.percent * sign,
     px: px + other.px * sign,
     em: em + other.em * sign,
@@ -266,7 +296,40 @@ final class _CalcParser {
       _index += 4;
       return _factor();
     }
+    for (final name in const ['min', 'max', 'clamp']) {
+      if (_text.startsWith('$name(', _index)) {
+        _index += name.length;
+        return _function(name);
+      }
+    }
     return _dimension();
+  }
+
+  _Linear _function(String name) {
+    _index++;
+    final arguments = <MathExpr>[];
+    while (true) {
+      final argument = _sum();
+      if (argument.isScalar) _failed = true;
+      arguments.add(argument.asExpression);
+      _skipSpace();
+      if (_index >= _text.length) {
+        _failed = true;
+        break;
+      }
+      final next = _text[_index++];
+      if (next == ')') break;
+      if (next != ',') {
+        _failed = true;
+        break;
+      }
+    }
+    final valid = switch (name) {
+      'clamp' => arguments.length == 3,
+      _ => arguments.isNotEmpty,
+    };
+    if (!valid) _failed = true;
+    return _Linear(expr: MathFunction(name, arguments));
   }
 
   _Linear _dimension() {

@@ -456,6 +456,25 @@ final class StyleEngine {
     _first[Prop.display] = blockified * 1.0;
   }
 
+  /// A `min()`, `max()` or `clamp()` length: pixels when no percentage is in
+  /// it, otherwise kept as a registered expression for layout to evaluate.
+  void _assignMath(int prop, MathExpr math, double fontSize, double rootFont) {
+    final resolved = math.resolved(
+      fontSize,
+      rootFont,
+      _environment.width,
+      _environment.height,
+    );
+    _kinds[prop] = ValueKind.length;
+    if (!resolved.hasPercent || prop == Prop.fontSize) {
+      _first[prop] = 0;
+      _second[prop] = resolved.evaluate(fontSize);
+      return;
+    }
+    _first[prop] = MathRegistry.register(resolved) * 1.0;
+    _second[prop] = MathRegistry.marker;
+  }
+
   void _assign(
     int prop,
     CssValue value,
@@ -487,7 +506,13 @@ final class StyleEngine {
           false => _initialSecond[prop],
         };
       case ValueKind.length:
-        if (value.vw != 0 || value.vh != 0) _usesViewportUnits = true;
+        if (value.vw != 0 || value.vh != 0 || value.math != null) {
+          _usesViewportUnits = true;
+        }
+        if (value.math case final math?) {
+          _assignMath(prop, math, fontSize, rootFont);
+          return;
+        }
         _kinds[prop] = ValueKind.length;
         _first[prop] = value.percent;
         _second[prop] = value.resolvePx(

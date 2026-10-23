@@ -1,3 +1,5 @@
+import 'package:fluffy_css/src/values/math_expr.dart';
+
 /// What a [CssValue] holds.
 abstract final class ValueKind {
   static const int unset = 0;
@@ -30,6 +32,7 @@ final class CssValue {
     this.rem = 0,
     this.vw = 0,
     this.vh = 0,
+    this.math,
   });
 
   const CssValue.keyword(int id) : this(ValueKind.keyword, number: id * 1.0);
@@ -54,6 +57,9 @@ final class CssValue {
 
   final int kind;
 
+  /// The expression of a length that is not plain linear, such as `min()`.
+  final MathExpr? math;
+
   /// Keyword id, number, ARGB color, atom id or flag bits, by [kind].
   final double number;
 
@@ -65,7 +71,8 @@ final class CssValue {
   final double vh;
 
   /// Whether the value depends on the element, viewport or its parent.
-  bool get isRelative => em != 0 || rem != 0 || vw != 0 || vh != 0;
+  bool get isRelative =>
+      em != 0 || rem != 0 || vw != 0 || vh != 0 || math != null;
 
   /// The pixel part once font sizes and the viewport are known.
   double resolvePx({
