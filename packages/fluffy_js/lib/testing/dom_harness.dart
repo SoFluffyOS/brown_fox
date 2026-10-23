@@ -5,7 +5,11 @@ import 'package:fluffy_js/fluffy_js.dart';
 
 /// A parsed document with a script runtime on a fake clock, no rendering.
 final class DomHarness {
-  DomHarness(String html, {Map<String, String> scripts = const {}}) {
+  DomHarness(
+    String html, {
+    Map<String, String> scripts = const {},
+    String baseUrl = 'about:blank',
+  }) {
     arena = DocumentArena(AtomTable());
     parsed = HtmlParser(arena).parse(StringSourceText(html));
     styles = StyleEngine(arena);
@@ -18,6 +22,7 @@ final class DomHarness {
       environment: environment,
       styles: styles,
       clock: () => now,
+      baseUrl: baseUrl,
     );
     runtime.resolveScript = (src) => scripts[src];
     runtime.onConsole = (level, text) => logs.add(text);

@@ -2,6 +2,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/element_classes.dart';
 import 'package:fluffy_js/src/dom/serializer.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
@@ -28,6 +29,7 @@ final class NodeApi {
     _reflectedProperties(ctx.elementProto);
     _formProperties(ctx.elementProto);
     _layoutProperties(ctx.elementProto);
+    ElementClasses(ctx).install();
     _textMembers(ctx.textProto);
     _documentMembers(ctx.documentProto);
   }
@@ -46,24 +48,8 @@ final class NodeApi {
     }
 
     illegal('Node', ctx.nodeProto);
-    illegal('Element', ctx.elementProto);
-    illegal('HTMLElement', ctx.elementProto);
     illegal('Text', ctx.textProto);
     illegal('Document', ctx.documentProto);
-    for (final name in const [
-      'HTMLInputElement',
-      'HTMLButtonElement',
-      'HTMLDivElement',
-      'HTMLSpanElement',
-      'HTMLAnchorElement',
-      'HTMLFormElement',
-      'HTMLSelectElement',
-      'HTMLTextAreaElement',
-      'HTMLImageElement',
-      'HTMLCanvasElement',
-    ]) {
-      illegal(name, ctx.elementProto);
-    }
   }
 
   // ───────────── helpers ─────────────
@@ -1388,37 +1374,46 @@ final class NodeApi {
     vm.accessor(
       proto,
       'documentElement',
-      (_, _) => ctx.wrap(ctx.documentElement()),
+      (thisValue, _) => ctx.wrap(ctx.documentElement(_self(thisValue))),
     );
-    vm.accessor(proto, 'body', (_, _) => ctx.wrap(ctx.body()));
-    vm.accessor(proto, 'head', (_, _) => ctx.wrap(ctx.head()));
+    vm.accessor(
+      proto,
+      'body',
+      (thisValue, _) => ctx.wrap(ctx.body(_self(thisValue))),
+    );
+    vm.accessor(
+      proto,
+      'head',
+      (thisValue, _) => ctx.wrap(ctx.head(_self(thisValue))),
+    );
     vm.accessor(
       proto,
       'title',
-      (_, _) {
-        for (final node in ctx.elementsUnder(0)) {
+      (thisValue, _) {
+        for (final node in ctx.elementsUnder(_self(thisValue))) {
           if (arena.tagAtom[node] == Atoms.title) {
             return arena.textContent(node).trim();
           }
         }
         return '';
       },
-      (_, args) {
+      (thisValue, args) {
+        final root = _self(thisValue);
         var title = DocumentArena.noNode;
-        for (final node in ctx.elementsUnder(0)) {
+        for (final node in ctx.elementsUnder(root)) {
           if (arena.tagAtom[node] == Atoms.title) {
             title = node;
             break;
           }
         }
         if (title == DocumentArena.noNode) {
-          final head = ctx.head();
+          final head = ctx.head(root);
           if (head == DocumentArena.noNode) return undefined;
           title = arena.createElement(Atoms.title);
           arena.appendChild(head, title);
         }
         _setText(title, _string(args, 0));
-        ctx.onTitleChanged?.call(_string(args, 0));
+        if (root == 0) ctx.onTitleChanged?.call(_string(args, 0));
         return undefined;
       },
     );
@@ -1464,13 +1459,20 @@ final class NodeApi {
     );
     vm.accessor(proto, 'defaultView', (_, _) => vm.globalObject);
     vm.method(proto, 'hasFocus', (_, _) => true);
-    vm.method(proto, 'getElementById', (_, args) {
+    vm.method(proto, 'getElementById', (thisValue, args) {
+      final root = _self(thisValue);
       final id = _string(args, 0);
       final atom = arena.atoms.lookup(id);
       if (atom < 0) return null;
       final node = arena.elementById(atom);
-      if (node == DocumentArena.noNode || !ctx.isConnected(node)) return null;
-      return ctx.wrap(node);
+      if (node == DocumentArena.noNode) return null;
+      if (arena.isInside(node, root)) return ctx.wrap(node);
+      // The index remembers the last element given this id, which may live
+      // in another document or be detached; look in this tree instead.
+      for (final candidate in ctx.elementsUnder(root)) {
+        if (arena.idAtom[candidate] == atom) return ctx.wrap(candidate);
+      }
+      return null;
     }, arity: 1);
     vm.method(proto, 'createElement', (_, args) {
       final name = _string(args, 0).toLowerCase();
@@ -1486,10 +1488,13 @@ final class NodeApi {
       (_, args) => ctx.wrap(arena.createTextNode(_string(args, 0))),
       arity: 1,
     );
-    vm.method(proto, 'createComment', (_, args) {
-      final text = arena.createTextNode(_string(args, 0));
-      return ctx.wrap(text);
-    }, arity: 1);
+    vm.method(
+      proto,
+      'createComment',
+      (_, args) => ctx.wrap(arena.createComment(_string(args, 0))),
+      arity: 1,
+    );
+    _implementation(proto);
     vm.method(
       proto,
       'createDocumentFragment',
@@ -1523,5 +1528,72 @@ final class NodeApi {
     vm.method(proto, 'execCommand', (_, _) => false);
     vm.method(proto, 'write', (_, _) => undefined);
     vm.method(proto, 'close', (_, _) => undefined);
+  }
+
+  /// A new document for `document.implementation` and `DOMParser`: a detached
+  /// `#document` node with `html`, `head` and `body` in the shared arena.
+  int _newDocument(String? title) {
+    final root = arena.createElement(Atoms.document);
+    final html = arena.createElement(Atoms.html);
+    final head = arena.createElement(Atoms.head);
+    arena
+      ..appendChild(root, html)
+      ..appendChild(html, head);
+    if (title != null) {
+      final element = arena.createElement(Atoms.title);
+      arena.appendChild(head, element);
+      if (title.isNotEmpty) {
+        arena.appendChild(element, arena.createTextNode(title));
+      }
+    }
+    arena.appendChild(html, arena.createElement(Atoms.body));
+    return root;
+  }
+
+  void _implementation(JsObject documentProto) {
+    final implementation = vm.newObject();
+    vm.method(implementation, 'createHTMLDocument', (_, args) {
+      final title = switch (argAt(args, 0)) {
+        final value when identical(value, undefined) => null,
+        final value => vm.toStringValue(value),
+      };
+      return ctx.wrap(_newDocument(title));
+    });
+    vm.method(implementation, 'createDocument', (_, _) {
+      return ctx.wrap(arena.createElement(Atoms.document));
+    });
+    vm.method(implementation, 'hasFeature', (_, _) => true);
+    vm.accessor(documentProto, 'implementation', (_, _) => implementation);
+
+    final parserProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    vm.defineConstructor(
+      'DOMParser',
+      parserProto,
+      (_, _) => vm.throwError('TypeError', "Please use the 'new' operator."),
+      (_, target) => JsObject(vm.prototypeFor(target, parserProto)),
+    );
+    vm.method(parserProto, 'parseFromString', (_, args) {
+      final text = _string(args, 0);
+      final type = _string(args, 1);
+      final root = _newDocument(null);
+      switch (type) {
+        case 'text/html':
+          final html = ctx.documentElement(root);
+          arena.clearChildren(html);
+          final fresh = ctx.parser.parse(StringSourceText(text));
+          for (final child in _children(fresh.root)) {
+            arena.appendChild(root, child);
+          }
+          arena.detach(html);
+        default:
+          final element = arena.createElement(
+            arena.atoms.intern('parsererror'),
+          );
+          arena.clearChildren(root);
+          _setInnerHtml(root, text);
+          if (_children(root).isEmpty) arena.appendChild(root, element);
+      }
+      return ctx.wrap(root);
+    }, arity: 2);
   }
 }

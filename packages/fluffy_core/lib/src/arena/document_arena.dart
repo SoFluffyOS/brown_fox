@@ -378,6 +378,15 @@ final class DocumentArena {
     return node;
   }
 
+  /// Creates a detached comment node for script.
+  int createComment(String text) {
+    isLinear = false;
+    structureVersion++;
+    final node = openNode(tag: Atoms.comment);
+    textOverrides[node] = text;
+    return node;
+  }
+
   /// Moves [child] to the end of [parent]'s children.
   void appendChild(int parent, int child) {
     detach(child);

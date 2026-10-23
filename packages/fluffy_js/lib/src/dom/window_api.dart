@@ -7,6 +7,7 @@ import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/style_api.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
+import 'package:fluffy_js/src/dom/url_parts.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -323,17 +324,14 @@ final class WindowApi {
       );
     }
 
-    field('href', (value) => value.toString(), write: ctx.environment.navigate);
-    field('origin', (value) => value.hasAuthority ? value.origin : 'null');
-    field('protocol', (value) => '${value.scheme}:');
-    field(
-      'host',
-      (value) => value.hasPort ? '${value.host}:${value.port}' : value.host,
-    );
+    field('href', UrlParts.href, write: ctx.environment.navigate);
+    field('origin', UrlParts.origin);
+    field('protocol', UrlParts.protocol);
+    field('host', UrlParts.host);
     field('hostname', (value) => value.host);
-    field('port', (value) => value.hasPort ? '${value.port}' : '');
-    field('pathname', (value) => value.path.isEmpty ? '/' : value.path);
-    field('search', (value) => value.hasQuery ? '?${value.query}' : '');
+    field('port', UrlParts.port);
+    field('pathname', UrlParts.pathname);
+    field('search', UrlParts.search);
     field(
       'hash',
       (value) => value.hasFragment ? '#${value.fragment}' : '',
@@ -539,7 +537,8 @@ final class WindowApi {
       } else {
         parsed = Uri.tryParse(text);
       }
-      if (parsed == null || (!parsed.hasScheme && base == null)) {
+      final hasBase = base is String || base is JsUrl;
+      if (parsed == null || (!parsed.hasScheme && !hasBase)) {
         vm.throwError('TypeError', "Failed to construct 'URL': Invalid URL");
       }
       return JsUrl(vm.prototypeFor(target, urlProto), parsed);
@@ -556,21 +555,42 @@ final class WindowApi {
       arity: 1,
     );
     void field(String name, String Function(Uri) read) {
-      vm.accessor(urlProto, name, (thisValue, _) => read(self(thisValue).uri));
+      vm.accessor(
+        urlProto,
+        name,
+        (thisValue, _) => read(self(thisValue).uri),
+        (thisValue, args) {
+          final url = self(thisValue);
+          final value = vm.toStringValue(_arg(args, 0));
+          switch (name) {
+            case 'href':
+              final parsed = Uri.tryParse(value);
+              if (parsed == null || !parsed.hasScheme) {
+                vm.throwError('TypeError', 'Invalid URL');
+              }
+              url.uri = parsed;
+            case 'origin':
+              break;
+            default:
+              final updated = UrlParts.withPart(url.uri, name, value);
+              if (updated != null) url.uri = updated;
+          }
+          return undefined;
+        },
+      );
     }
 
-    field('href', (uri) => uri.toString());
-    field('origin', (uri) => uri.hasAuthority ? uri.origin : 'null');
-    field('protocol', (uri) => '${uri.scheme}:');
-    field('host', (uri) => uri.hasPort ? '${uri.host}:${uri.port}' : uri.host);
+    field('href', UrlParts.href);
+    field('origin', UrlParts.origin);
+    field('protocol', UrlParts.protocol);
+    field('host', UrlParts.host);
     field('hostname', (uri) => uri.host);
-    field('port', (uri) => uri.hasPort ? '${uri.port}' : '');
-    field('pathname', (uri) => uri.path.isEmpty ? '/' : uri.path);
-    field(
-      'search',
-      (uri) => uri.hasQuery && uri.query.isNotEmpty ? '?${uri.query}' : '',
-    );
-    field('hash', (uri) => uri.hasFragment ? '#${uri.fragment}' : '');
+    field('port', UrlParts.port);
+    field('pathname', UrlParts.pathname);
+    field('search', UrlParts.search);
+    field('hash', UrlParts.hash);
+    field('username', UrlParts.username);
+    field('password', UrlParts.password);
     vm.accessor(
       urlProto,
       'searchParams',
@@ -580,13 +600,30 @@ final class WindowApi {
     vm.method(
       urlProto,
       'toString',
-      (thisValue, _) => self(thisValue).uri.toString(),
+      (thisValue, _) => UrlParts.href(self(thisValue).uri),
     );
     vm.method(
       urlProto,
       'toJSON',
-      (thisValue, _) => self(thisValue).uri.toString(),
+      (thisValue, _) => UrlParts.href(self(thisValue).uri),
     );
+    final urlConstructor = vm.globalObject.lookup('URL');
+    if (urlConstructor is JsObject) {
+      vm.method(urlConstructor, 'canParse', (_, args) {
+        try {
+          build(args, urlProto);
+          return true;
+        } on JsThrow {
+          return false;
+        }
+      }, arity: 1);
+      var blobCounter = 0;
+      vm.method(urlConstructor, 'createObjectURL', (_, _) {
+        blobCounter++;
+        return 'blob:${ctx.baseUrl}/$blobCounter';
+      }, arity: 1);
+      vm.method(urlConstructor, 'revokeObjectURL', (_, _) => undefined);
+    }
 
     JsSearchParams params(Object? value) => value as JsSearchParams;
     vm.defineConstructor(
@@ -774,7 +811,7 @@ final class WindowApi {
       }
       return target;
     });
-    final imageProto = ctx.elementProto;
+    final imageProto = ctx.tagProtos[Atoms.img] ?? ctx.htmlElementProto;
     vm.defineConstructor(
       'Image',
       imageProto,
@@ -790,7 +827,7 @@ final class WindowApi {
         return ctx.wrap(node);
       },
     );
-    imageProto.put('constructor', vm.globalObject.lookup('HTMLElement'));
+    imageProto.put('constructor', vm.globalObject.lookup('HTMLImageElement'));
     final abortProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
     vm.defineConstructor(
       'AbortController',

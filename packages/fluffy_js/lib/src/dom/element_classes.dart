@@ -1,0 +1,338 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/url_parts.dart';
+import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/values.dart';
+
+/// The `HTMLAnchorElement`, `SVGElement` and friends: one prototype per kind
+/// of element, chosen from the tag when a node is first wrapped.
+///
+/// Prototypes are shared and made once, so an element costs nothing extra.
+final class ElementClasses {
+  ElementClasses(this.ctx);
+
+  final DomContext ctx;
+
+  Interpreter get vm => ctx.vm;
+  DocumentArena get arena => ctx.arena;
+
+  static const _html = <String, List<String>>{
+    'HTMLAnchorElement': ['a'],
+    'HTMLAreaElement': ['area'],
+    'HTMLAudioElement': ['audio'],
+    'HTMLBaseElement': ['base'],
+    'HTMLBodyElement': ['body'],
+    'HTMLBRElement': ['br'],
+    'HTMLButtonElement': ['button'],
+    'HTMLCanvasElement': ['canvas'],
+    'HTMLDataElement': ['data'],
+    'HTMLDetailsElement': ['details'],
+    'HTMLDialogElement': ['dialog'],
+    'HTMLDivElement': ['div'],
+    'HTMLDListElement': ['dl'],
+    'HTMLEmbedElement': ['embed'],
+    'HTMLFieldSetElement': ['fieldset'],
+    'HTMLFormElement': ['form'],
+    'HTMLHeadElement': ['head'],
+    'HTMLHeadingElement': ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
+    'HTMLHRElement': ['hr'],
+    'HTMLHtmlElement': ['html'],
+    'HTMLIFrameElement': ['iframe'],
+    'HTMLImageElement': ['img'],
+    'HTMLInputElement': ['input'],
+    'HTMLLabelElement': ['label'],
+    'HTMLLegendElement': ['legend'],
+    'HTMLLIElement': ['li'],
+    'HTMLLinkElement': ['link'],
+    'HTMLMapElement': ['map'],
+    'HTMLMetaElement': ['meta'],
+    'HTMLMeterElement': ['meter'],
+    'HTMLModElement': ['ins', 'del'],
+    'HTMLOListElement': ['ol'],
+    'HTMLObjectElement': ['object'],
+    'HTMLOptGroupElement': ['optgroup'],
+    'HTMLOptionElement': ['option'],
+    'HTMLOutputElement': ['output'],
+    'HTMLParagraphElement': ['p'],
+    'HTMLPictureElement': ['picture'],
+    'HTMLPreElement': ['pre'],
+    'HTMLProgressElement': ['progress'],
+    'HTMLQuoteElement': ['blockquote', 'q'],
+    'HTMLScriptElement': ['script'],
+    'HTMLSelectElement': ['select'],
+    'HTMLSlotElement': ['slot'],
+    'HTMLSourceElement': ['source'],
+    'HTMLSpanElement': ['span'],
+    'HTMLStyleElement': ['style'],
+    'HTMLTableCaptionElement': ['caption'],
+    'HTMLTableCellElement': ['td', 'th'],
+    'HTMLTableColElement': ['col', 'colgroup'],
+    'HTMLTableElement': ['table'],
+    'HTMLTableSectionElement': ['thead', 'tbody', 'tfoot'],
+    'HTMLTableRowElement': ['tr'],
+    'HTMLTemplateElement': ['template'],
+    'HTMLTextAreaElement': ['textarea'],
+    'HTMLTimeElement': ['time'],
+    'HTMLTitleElement': ['title'],
+    'HTMLTrackElement': ['track'],
+    'HTMLUListElement': ['ul'],
+    'HTMLVideoElement': ['video'],
+  };
+
+  static const _svg = <String, List<String>>{
+    'SVGSVGElement': ['svg'],
+    'SVGGElement': ['g'],
+    'SVGPathElement': ['path'],
+    'SVGCircleElement': ['circle'],
+    'SVGRectElement': ['rect'],
+    'SVGEllipseElement': ['ellipse'],
+    'SVGLineElement': ['line'],
+    'SVGPolylineElement': ['polyline'],
+    'SVGPolygonElement': ['polygon'],
+    'SVGDefsElement': ['defs'],
+    'SVGUseElement': ['use'],
+    'SVGSymbolElement': ['symbol'],
+    'SVGClipPathElement': ['clippath'],
+    'SVGMaskElement': ['mask'],
+    'SVGPatternElement': ['pattern'],
+    'SVGLinearGradientElement': ['lineargradient'],
+    'SVGRadialGradientElement': ['radialgradient'],
+    'SVGStopElement': ['stop'],
+    'SVGTSpanElement': ['tspan'],
+    'SVGForeignObjectElement': ['foreignobject'],
+    'SVGFilterElement': ['filter'],
+    'SVGMarkerElement': ['marker'],
+  };
+
+  static const _graphics = {
+    'SVGSVGElement',
+    'SVGGElement',
+    'SVGPathElement',
+    'SVGCircleElement',
+    'SVGRectElement',
+    'SVGEllipseElement',
+    'SVGLineElement',
+    'SVGPolylineElement',
+    'SVGPolygonElement',
+    'SVGUseElement',
+    'SVGTSpanElement',
+    'SVGForeignObjectElement',
+  };
+
+  /// `<template>` contents, kept apart from the template's own children.
+  final Map<int, int> _contents = {};
+
+  late final int _fragmentAtom = arena.atoms.intern('#fragment');
+
+  void install() {
+    final elementProto = ctx.elementProto;
+    final htmlProto = ctx.htmlElementProto = JsObject(elementProto)
+      ..hidesFromEnumeration = true;
+    final svgProto = ctx.svgElementProto = JsObject(elementProto)
+      ..hidesFromEnumeration = true;
+    _constructor('Element', elementProto);
+    _constructor('HTMLElement', htmlProto);
+    _constructor('SVGElement', svgProto);
+    final graphics = JsObject(svgProto)..hidesFromEnumeration = true;
+    _constructor('SVGGraphicsElement', graphics);
+    _constructor('HTMLUnknownElement', JsObject(htmlProto));
+    for (final entry in _html.entries) {
+      final proto = JsObject(htmlProto)..hidesFromEnumeration = true;
+      _constructor(entry.key, proto);
+      for (final tag in entry.value) {
+        ctx.tagProtos[arena.atoms.intern(tag)] = proto;
+      }
+    }
+    for (final entry in _svg.entries) {
+      final parent = switch (_graphics.contains(entry.key)) {
+        true => graphics,
+        false => svgProto,
+      };
+      final proto = JsObject(parent)..hidesFromEnumeration = true;
+      _constructor(entry.key, proto);
+      for (final tag in entry.value) {
+        ctx.tagProtos[arena.atoms.intern(tag)] = proto;
+      }
+    }
+    _addressProperties(Atoms.a, 'href');
+    _addressProperties(arena.atoms.intern('area'), 'href');
+    for (final tag in const ['link', 'base']) {
+      _resolved(arena.atoms.intern(tag), 'href');
+    }
+    for (final tag in const [
+      'img',
+      'script',
+      'iframe',
+      'source',
+      'video',
+      'audio',
+      'embed',
+      'track',
+      'input',
+    ]) {
+      _resolved(arena.atoms.intern(tag), 'src');
+    }
+    _template();
+  }
+
+  void _constructor(String name, JsObject proto) {
+    Never illegal() => vm.throwError('TypeError', 'Illegal constructor');
+    final function = vm.makeNative(
+      name,
+      (_, _) => illegal(),
+      construct: (_, _) => illegal(),
+    );
+    function.put('prototype', proto);
+    function.nonEnumerable = {'prototype'};
+    proto.put('constructor', function);
+    proto.nonEnumerable = {...?proto.nonEnumerable, 'constructor'};
+    vm.globalObject.put(name, function);
+  }
+
+  int _self(Object? thisValue) {
+    final node = ctx.unwrap(thisValue);
+    if (node == DocumentArena.noNode) {
+      vm.throwError('TypeError', 'Illegal invocation');
+    }
+    return node;
+  }
+
+  /// `href` or `src` read as the absolute address, set as written.
+  void _resolved(int tag, String property) {
+    final proto = ctx.tagProtos[tag];
+    if (proto == null) return;
+    final base = ctx.elementProto.lookup(property);
+    if (base is! Accessor) return;
+    final atom = arena.atoms.intern(property);
+    vm.accessor(
+      proto,
+      property,
+      (thisValue, _) {
+        final raw = arena.attribute(_self(thisValue), atom) ?? '';
+        if (raw.isEmpty) return raw;
+        return UrlParts.resolve(ctx.baseUrl, raw);
+      },
+      (thisValue, args) {
+        final setter = base.setter;
+        if (setter == null) return undefined;
+        return vm.callFunction(setter, thisValue, args);
+      },
+    );
+  }
+
+  /// `a.href` and the address pieces of `a` and `area`.
+  void _addressProperties(int tag, String property) {
+    final proto = ctx.tagProtos[tag];
+    if (proto == null) return;
+    _resolved(tag, property);
+    final hrefAtom = arena.atoms.intern(property);
+    final setHref = ctx.elementProto.lookup('href');
+
+    Uri? uri(int node) {
+      final raw = arena.attribute(node, hrefAtom) ?? '';
+      final resolved = Uri.tryParse(UrlParts.resolve(ctx.baseUrl, raw));
+      if (resolved == null || !resolved.hasScheme) return null;
+      return resolved;
+    }
+
+    void field(String name, String Function(Uri) read, {bool writable = true}) {
+      vm.accessor(
+        proto,
+        name,
+        (thisValue, _) {
+          final parsed = uri(_self(thisValue));
+          if (parsed == null) {
+            return switch (name) {
+              'protocol' => ':',
+              _ => '',
+            };
+          }
+          return read(parsed);
+        },
+        switch (writable) {
+          false => null,
+          true => (thisValue, args) {
+            final node = _self(thisValue);
+            final current = uri(node);
+            if (current == null) return undefined;
+            final updated = UrlParts.withPart(
+              current,
+              name,
+              vm.toStringValue(argAt(args, 0)),
+            );
+            if (updated == null) return undefined;
+            if (setHref is Accessor && setHref.setter != null) {
+              vm.callFunction(setHref.setter!, thisValue, [
+                UrlParts.href(updated),
+              ]);
+            }
+            return undefined;
+          },
+        },
+      );
+    }
+
+    field('protocol', UrlParts.protocol);
+    field('host', UrlParts.host);
+    field('hostname', (value) => value.host);
+    field('port', UrlParts.port);
+    field('pathname', UrlParts.pathname);
+    field('search', UrlParts.search);
+    field('hash', UrlParts.hash);
+    field('origin', UrlParts.origin, writable: false);
+    field('username', UrlParts.username, writable: false);
+    field('password', UrlParts.password, writable: false);
+    vm.method(proto, 'toString', (thisValue, _) {
+      final raw = arena.attribute(_self(thisValue), hrefAtom) ?? '';
+      return UrlParts.resolve(ctx.baseUrl, raw);
+    });
+  }
+
+  /// `template.content`: the template's children, moved into a fragment the
+  /// first time script asks so they never take part in layout.
+  void _template() {
+    final proto = ctx.tagProtos[arena.atoms.intern('template')];
+    if (proto == null) return;
+    vm.accessor(proto, 'content', (thisValue, _) {
+      final node = _self(thisValue);
+      return ctx.wrap(contentOf(node));
+    });
+    final inner = ctx.elementProto.lookup('innerHTML');
+    if (inner is! Accessor) return;
+    // Markup set on a template belongs to its contents, not to the template.
+    vm.accessor(
+      proto,
+      'innerHTML',
+      (thisValue, _) {
+        final getter = inner.getter;
+        if (getter == null) return '';
+        final fragment = ctx.wrap(contentOf(_self(thisValue)));
+        return vm.callFunction(getter, fragment, const []);
+      },
+      (thisValue, args) {
+        final setter = inner.setter;
+        if (setter == null) return undefined;
+        final fragment = ctx.wrap(contentOf(_self(thisValue)));
+        return vm.callFunction(setter, fragment, args);
+      },
+    );
+  }
+
+  /// The fragment holding the contents of the `<template>` [node].
+  int contentOf(int node) {
+    final existing = _contents[node];
+    if (existing != null) return existing;
+    final fragment = arena.createElement(_fragmentAtom);
+    final children = <int>[];
+    var child = arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      children.add(child);
+      child = arena.nextSiblingIdx[child];
+    }
+    for (final item in children) {
+      arena.appendChild(fragment, item);
+    }
+    return _contents[node] = fragment;
+  }
+}

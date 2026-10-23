@@ -144,6 +144,12 @@ final class DomContext {
 
   late JsObject nodeProto;
   late JsObject elementProto;
+
+  /// `HTMLElement.prototype` and `SVGElement.prototype`, under which each
+  /// tag's own prototype sits in [tagProtos].
+  late JsObject htmlElementProto;
+  late JsObject svgElementProto;
+  final Map<int, JsObject> tagProtos = {};
   late JsObject textProto;
   late JsObject documentProto;
 
@@ -208,7 +214,7 @@ final class DomContext {
     final proto = switch (tag) {
       Atoms.document => documentProto,
       Atoms.text || Atoms.comment => textProto,
-      _ => elementProto,
+      _ => tagProtos[tag] ?? htmlElementProto,
     };
     final wrapper = JsDomNode(proto, node);
     _wrappers[node] = wrapper;
@@ -271,8 +277,8 @@ final class DomContext {
     }
   }
 
-  int documentElement() {
-    var child = arena.firstChildIdx[0];
+  int documentElement([int root = 0]) {
+    var child = arena.firstChildIdx[root];
     while (child != DocumentArena.noNode) {
       if (arena.isElement(child)) return child;
       child = arena.nextSiblingIdx[child];
@@ -290,9 +296,9 @@ final class DomContext {
     return DocumentArena.noNode;
   }
 
-  int body() => _childWithTag(documentElement(), Atoms.body);
+  int body([int root = 0]) => _childWithTag(documentElement(root), Atoms.body);
 
-  int head() => _childWithTag(documentElement(), Atoms.head);
+  int head([int root = 0]) => _childWithTag(documentElement(root), Atoms.head);
 
   String tagName(int node) => arena.atoms.resolve(arena.tagAtom[node]);
 
