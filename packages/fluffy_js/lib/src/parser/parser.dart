@@ -1152,6 +1152,9 @@ final class Parser {
       case TokenType.number:
         _advance();
         return NumberLit(line, token.number);
+      case TokenType.bigint:
+        _advance();
+        return BigIntLit(line, token.bigInt ?? BigInt.zero);
       case TokenType.string:
         _advance();
         return StringLit(line, token.text);

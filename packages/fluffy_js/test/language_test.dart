@@ -1328,4 +1328,44 @@ void main() {
       'function',
     );
   });
+
+  test('functions declared in a loop body see that pass\'s variables', () {
+    expect(
+      value(
+        'const fs = []; for (const n of [1, 2]) { function g() { return n } fs.push(g); } result = fs.map(f => f()).join();',
+      ),
+      '1,2',
+    );
+    expect(
+      value(
+        'const fs = []; for (let id in {a: 1, b: 2}) { let rule = id.toUpperCase(); function w() { return id + rule } fs.push(w); } result = fs.map(f => f()).join();',
+      ),
+      'aA,bB',
+    );
+    expect(
+      value(
+        'const fs = []; for (let i = 0; i < 2; i++) { const v = i * 5; function h() { return v } fs.push(h); } result = fs.map(f => f()).join();',
+      ),
+      '0,5',
+    );
+    expect(
+      value(
+        'function make(u) { const out = []; for (let id in u) { let rule = u[id]; function wrapped(m) { return rule(m) } out.push([id, wrapped]); } return out; } '
+        'result = make({ px: m => "x" + m, py: m => "y" + m }).map(([k, f]) => k + f(1)).join();',
+      ),
+      'pxx1,pyy1',
+    );
+    expect(
+      value(
+        'const fs = []; for (const k of [1, 2]) { function early() { return later } let later = k * 3; fs.push(early); } result = fs.map(f => f()).join();',
+      ),
+      '3,6',
+    );
+    expect(
+      value(
+        'const fs = []; for (const k of [1, 2]) { class C { v() { return k } } fs.push(() => new C().v()); } result = fs.map(f => f()).join();',
+      ),
+      '1,2',
+    );
+  });
 }

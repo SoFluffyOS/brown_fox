@@ -1,5 +1,6 @@
 enum TokenType {
   number,
+  bigint,
   string,
   template,
   identifier,
@@ -19,6 +20,7 @@ final class Token {
     this.end,
     this.line, {
     this.number = 0,
+    this.bigInt,
     this.newlineBefore = false,
     this.template,
     this.flags = '',
@@ -30,6 +32,9 @@ final class Token {
   final int end;
   final int line;
   final num number;
+
+  /// The value of a BigInt literal such as `10n`.
+  final BigInt? bigInt;
 
   /// Whether a line break separates this token from the previous one, which
   /// drives automatic semicolon insertion.

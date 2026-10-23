@@ -105,13 +105,15 @@ extension StringBuiltins on Interpreter {
       final start = toInteger(argAt(args, 1)).clamp(0, value.length);
       return value.indexOf(toStringValue(argAt(args, 0)), start);
     }, arity: 1);
-    method(
-      proto,
-      'lastIndexOf',
-      (thisValue, args) =>
-          text(thisValue).lastIndexOf(toStringValue(argAt(args, 0))),
-      arity: 1,
-    );
+    method(proto, 'lastIndexOf', (thisValue, args) {
+      final value = text(thisValue);
+      final position = toNumber(argAt(args, 1));
+      final start = switch (position.isNaN) {
+        true => value.length,
+        false => position.clamp(0, value.length).toInt(),
+      };
+      return value.lastIndexOf(toStringValue(argAt(args, 0)), start);
+    }, arity: 1);
     method(proto, 'includes', (thisValue, args) {
       final value = text(thisValue);
       final needle = argAt(args, 0);
@@ -172,7 +174,12 @@ extension StringBuiltins on Interpreter {
     method(
       proto,
       'toUpperCase',
-      (thisValue, _) => text(thisValue).toUpperCase(),
+      (thisValue, _) => text(thisValue)
+          .replaceAll('ß', 'SS')
+          .replaceAll('ﬀ', 'FF')
+          .replaceAll('ﬁ', 'FI')
+          .replaceAll('ﬂ', 'FL')
+          .toUpperCase(),
     );
     method(
       proto,

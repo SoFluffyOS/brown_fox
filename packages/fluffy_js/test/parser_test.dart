@@ -155,12 +155,19 @@ void main() {
 
   group('lexer', () {
     test('numbers', () {
-      final tokens = Lexer('1 2.5 .5 0xff 0b101 0o17 1e3 1_000 10n').tokenize();
+      final tokens = Lexer(
+        '1 2.5 .5 0xff 0b101 0o17 1e3 1_000 10n 0xFFn',
+      ).tokenize();
       final values = [
         for (final token in tokens.where((t) => t.type == TokenType.number))
           token.number,
       ];
-      expect(values, [1, 2.5, 0.5, 255, 5, 15, 1000, 1000, 10]);
+      expect(values, [1, 2.5, 0.5, 255, 5, 15, 1000, 1000]);
+      final bigs = [
+        for (final token in tokens.where((t) => t.type == TokenType.bigint))
+          token.bigInt,
+      ];
+      expect(bigs, [BigInt.from(10), BigInt.from(255)]);
     });
 
     test('string escapes', () {

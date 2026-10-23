@@ -414,7 +414,61 @@ final class Compiler {
     }
   }
 
+  /// A function declared in a block is created as the block starts, before
+  /// the block's `let` and `const` variables. When a loop runs the block again
+  /// those variables need fresh cells, or the functions made this time would
+  /// capture last time's.
+  void _resetBlockCells(List<Stmt> body) {
+    if (!body.any((statement) => statement is FunctionDecl)) return;
+    final slots = <int>{};
+    void collect(Pattern? pattern) {
+      switch (pattern) {
+        case PatIdent():
+          final variable = pattern.binding?.variable;
+          if (pattern.binding?.kind == BindingKind.local &&
+              variable != null &&
+              variable.captured) {
+            slots.add(variable.slot);
+          }
+        case PatDefault():
+          collect(pattern.target);
+        case PatArray():
+          pattern.elements.forEach(collect);
+          collect(pattern.rest);
+        case PatObject():
+          for (final property in pattern.properties) {
+            collect(property.value);
+          }
+          collect(pattern.rest);
+        default:
+          break;
+      }
+    }
+
+    for (final statement in body) {
+      switch (statement) {
+        case VarDecl() when statement.kind != VarKind.varKind:
+          for (final declarator in statement.declarations) {
+            collect(declarator.target);
+          }
+        case ClassDecl():
+          final variable = statement.binding?.variable;
+          if (statement.binding?.kind == BindingKind.local &&
+              variable != null &&
+              variable.captured) {
+            slots.add(variable.slot);
+          }
+        default:
+          break;
+      }
+    }
+    for (final slot in slots) {
+      _b.emit1(Op.resetCell, slot, 0);
+    }
+  }
+
   void _blockStatement(List<Stmt> body) {
+    _resetBlockCells(body);
     _hoistFunctions(body);
     for (final statement in body) {
       _statement(statement);
@@ -875,6 +929,8 @@ final class Compiler {
     switch (expression) {
       case NumberLit():
         _number(expression.value);
+      case BigIntLit():
+        _b.emit1(Op.loadConst, _b.constant(expression.value), 1);
       case StringLit():
         _b.emit1(Op.loadConst, _b.constant(expression.value), 1);
       case BoolLit():
@@ -1403,8 +1459,7 @@ final class Compiler {
         }
         if (keepValue || !expression.prefix) _b.emit0(Op.toNumeric, 0);
         if (keepValue && !expression.prefix) _b.emit0(Op.dup, 1);
-        _b.emit1(Op.loadInt, 1, 1);
-        _b.emit0(delta, -1);
+        _b.emit0(delta == Op.add ? Op.inc : Op.dec, 0);
         if (keepValue && expression.prefix) _b.emit0(Op.dup, 1);
         if (binding == null) {
           _b.emit1(Op.storeGlobal, _b.constant(target.name), -1);
@@ -1448,15 +1503,13 @@ final class Compiler {
       final temp = _b.newTemp();
       _b.emit0(Op.dup, 1);
       _b.emit1(Op.storeLocal, temp, -1);
-      _b.emit1(Op.loadInt, 1, 1);
-      _b.emit0(delta, -1);
+      _b.emit0(delta == Op.add ? Op.inc : Op.dec, 0);
       store();
       _b.emit0(Op.pop, -1);
       _b.emit1(Op.loadLocal, temp, 1);
       return;
     }
-    _b.emit1(Op.loadInt, 1, 1);
-    _b.emit0(delta, -1);
+    _b.emit0(delta == Op.add ? Op.inc : Op.dec, 0);
     store();
     if (!keepValue) _b.emit0(Op.pop, -1);
   }

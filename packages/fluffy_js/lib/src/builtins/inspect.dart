@@ -31,6 +31,7 @@ extension Inspect on Interpreter {
     if (value is num) return numberToString(value);
     if (value == null) return 'null';
     if (value is bool) return '$value';
+    if (value is BigInt) return '${value}n';
     if (identical(value, undefined)) return 'undefined';
     if (value is JsProxy) {
       return _inspect(value.target, depth, top, seen, host);

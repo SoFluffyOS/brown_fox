@@ -29,6 +29,12 @@ sealed class Expr extends Node {
   Expr(super.line);
 }
 
+final class BigIntLit extends Expr {
+  BigIntLit(super.line, this.value);
+
+  final BigInt value;
+}
+
 final class NumberLit extends Expr {
   NumberLit(super.line, this.value);
 

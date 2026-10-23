@@ -33,6 +33,9 @@ final class _Observer extends JsObject {
   final List<JsObject> records = [];
   var queued = false;
 
+  /// Whether the page was still being parsed when this was made.
+  var madeWhileParsing = false;
+
   /// `IntersectionObserver` settings.
   List<double> thresholds = const [0];
   List<double> margin = const [0, 0, 0, 0];
@@ -175,6 +178,7 @@ final class ObserverHub {
           options,
         );
         if (kind == _Kind.intersection) _readIntersectionOptions(observer);
+        observer.madeWhileParsing = ctx.readyState == 'loading';
         return observer;
       },
       arity: 1,
@@ -488,6 +492,41 @@ final class ObserverHub {
         observer.records.add(record);
         _queue(observer);
         break;
+      }
+    }
+  }
+
+  /// A script that runs while the page loads watches the rest of the page
+  /// arrive, and browsers tell its mutation observers about every node the
+  /// parser adds afterwards. The tree is already built here, so each such
+  /// observer hears once about the children of what it watches.
+  void deliverParsedContent() {
+    for (final observer in List.of(_observers)) {
+      if (observer.kind != _Kind.mutation || !observer.madeWhileParsing) {
+        continue;
+      }
+      for (final entry in observer.targets.entries) {
+        final options = entry.value;
+        if (options is! _MutationOptions || !options.childList) continue;
+        final arena = ctx.arena;
+        final added = <Object?>[];
+        var child = arena.firstChildIdx[entry.key];
+        while (child != DocumentArena.noNode) {
+          if (arena.isElement(child)) added.add(ctx.wrap(child));
+          child = arena.nextSiblingIdx[child];
+        }
+        if (added.isEmpty) continue;
+        final record = _vm.newObject()
+          ..put('type', 'childList')
+          ..put('target', ctx.wrap(entry.key))
+          ..put('addedNodes', _vm.newArray(added))
+          ..put('removedNodes', _vm.newArray())
+          ..put('previousSibling', null)
+          ..put('nextSibling', null)
+          ..put('attributeName', null)
+          ..put('oldValue', null);
+        observer.records.add(record);
+        _queue(observer);
       }
     }
   }

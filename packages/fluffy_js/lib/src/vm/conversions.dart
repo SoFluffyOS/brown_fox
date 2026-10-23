@@ -23,12 +23,28 @@ final RegExp _numericString = RegExp(
   r'^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$',
 );
 
+/// The binary operators [Conversions.binaryNumeric] applies.
+enum NumericOp {
+  sub,
+  mul,
+  div,
+  mod,
+  pow,
+  bitAnd,
+  bitOr,
+  bitXor,
+  shl,
+  shr,
+  ushr,
+}
+
 extension Conversions on Interpreter {
   bool toBoolean(Object? value) {
     if (value is bool) return value;
     if (value == null || identical(value, undefined)) return false;
     if (value is num) return value != 0 && !value.isNaN;
     if (value is String) return value.isNotEmpty;
+    if (value is BigInt) return value != BigInt.zero;
     return true;
   }
 
@@ -41,6 +57,9 @@ extension Conversions on Interpreter {
     if (value is JsObject) return toNumber(toPrimitive(value, 'number'));
     if (value is JsSymbol) {
       throwError('TypeError', 'Cannot convert a Symbol value to a number');
+    }
+    if (value is BigInt) {
+      throwError('TypeError', 'Cannot convert a BigInt value to a number');
     }
     return double.nan;
   }
@@ -165,6 +184,7 @@ extension Conversions on Interpreter {
       num() => JsHostObject(numberProto, value, kind: 'Number'),
       bool() => JsHostObject(booleanProto, value, kind: 'Boolean'),
       JsSymbol() => JsHostObject(symbolProto, value, kind: 'Symbol'),
+      BigInt() => JsHostObject(bigintProto, value, kind: 'BigInt'),
       _ => newObject(),
     };
     return boxed;
@@ -178,6 +198,7 @@ extension Conversions on Interpreter {
     if (value is String) return 'string';
     if (value is JsFunction) return 'function';
     if (value is JsSymbol) return 'symbol';
+    if (value is BigInt) return 'bigint';
     return 'object';
   }
 
@@ -185,6 +206,7 @@ extension Conversions on Interpreter {
     if (a is num && b is num) return a == b;
     if (a is String && b is String) return a == b;
     if (a is bool && b is bool) return a == b;
+    if (a is BigInt && b is BigInt) return a == b;
     return identical(a, b);
   }
 
@@ -197,6 +219,10 @@ extension Conversions on Interpreter {
     if (a is JsObject && b is JsObject) return identical(a, b);
     if (a is bool) return looseEquals(a ? 1 : 0, b);
     if (b is bool) return looseEquals(a, b ? 1 : 0);
+    if (a is BigInt || b is BigInt) {
+      final order = _compareBig(a, b);
+      return order == 0;
+    }
     if (a is num && b is String) return a == stringToNumber(b);
     if (a is String && b is num) return stringToNumber(a) == b;
     if (a is JsObject) return looseEquals(toPrimitive(a, 'default'), b);
@@ -218,6 +244,11 @@ extension Conversions on Interpreter {
     final left = toPrimitive(a, 'number');
     final right = toPrimitive(b, 'number');
     if (left is String && right is String) return left.compareTo(right) < 0;
+    if (left is BigInt || right is BigInt) {
+      final order = _compareBig(left, right);
+      if (order == null) return null;
+      return order < 0;
+    }
     final x = toNumber(left);
     final y = toNumber(right);
     if (x.isNaN || y.isNaN) return null;
@@ -232,8 +263,135 @@ extension Conversions on Interpreter {
     if (left is String || right is String) {
       return toStringValue(left) + toStringValue(right);
     }
+    if (left is BigInt || right is BigInt) {
+      if (left is BigInt && right is BigInt) return left + right;
+      _mixError();
+    }
     return toNumber(left) + toNumber(right);
   }
+
+  Never _mixError() => throwError(
+    'TypeError',
+    'Cannot mix BigInt and other types, use explicit conversions',
+  );
+
+  /// Compares a BigInt with a number, string or BigInt: -1, 0 or 1, or `null`
+  /// when the other side is NaN or not numeric.
+  int? _compareBig(Object? a, Object? b) {
+    final left = switch (a) {
+      final String text => BigInt.tryParse(text.trim()) ?? double.nan,
+      _ => a,
+    };
+    final right = switch (b) {
+      final String text => BigInt.tryParse(text.trim()) ?? double.nan,
+      _ => b,
+    };
+    if (left is BigInt && right is BigInt) return left.compareTo(right);
+    if (left is BigInt && right is num) return _compareBigNumber(left, right);
+    if (left is num && right is BigInt) {
+      final flipped = _compareBigNumber(right, left);
+      if (flipped == null) return null;
+      return -flipped;
+    }
+    return null;
+  }
+
+  int? _compareBigNumber(BigInt big, num number) {
+    if (number.isNaN) return null;
+    if (number.isInfinite) {
+      return switch (number > 0) {
+        true => -1,
+        false => 1,
+      };
+    }
+    final whole = number.floor();
+    final order = big.compareTo(BigInt.from(whole));
+    if (order != 0) return order;
+    return switch (number > whole) {
+      true => -1,
+      false => 0,
+    };
+  }
+
+  /// The operand of an arithmetic operator: a BigInt stays one, anything
+  /// else becomes a number.
+  Object _numeric(Object? value) {
+    final primitive = toPrimitive(value, 'number');
+    if (primitive is BigInt) return primitive;
+    return toNumber(primitive);
+  }
+
+  /// `-value`, for numbers and BigInts.
+  Object negate(Object? value) {
+    final operand = _numeric(value);
+    if (operand is BigInt) return -operand;
+    return -(operand as num);
+  }
+
+  /// A binary arithmetic or bitwise operator on any two values.
+  Object? binaryNumeric(NumericOp op, Object? a, Object? b) {
+    final left = _numeric(a);
+    final right = _numeric(b);
+    if (left is BigInt || right is BigInt) {
+      if (left is! BigInt || right is! BigInt) _mixError();
+      return _bigArithmetic(op, left, right);
+    }
+    final x = left as num;
+    final y = right as num;
+    return switch (op) {
+      NumericOp.sub => x - y,
+      NumericOp.mul => x * y,
+      NumericOp.div => _divide(x, y),
+      NumericOp.mod => remainder(x, y),
+      NumericOp.pow => power(x, y),
+      NumericOp.bitAnd => toInt32(x) & toInt32(y),
+      NumericOp.bitOr => toInt32(x) | toInt32(y),
+      NumericOp.bitXor => toInt32(x) ^ toInt32(y),
+      NumericOp.shl => _wrap32(toInt32(x) << (toUint32(y) & 31)),
+      NumericOp.shr => toInt32(x) >> (toUint32(y) & 31),
+      NumericOp.ushr => toUint32(x) >> (toUint32(y) & 31),
+    };
+  }
+
+  Object _bigArithmetic(NumericOp op, BigInt x, BigInt y) {
+    switch (op) {
+      case NumericOp.sub:
+        return x - y;
+      case NumericOp.mul:
+        return x * y;
+      case NumericOp.div:
+        if (y == BigInt.zero) throwError('RangeError', 'Division by zero');
+        return x ~/ y;
+      case NumericOp.mod:
+        if (y == BigInt.zero) throwError('RangeError', 'Division by zero');
+        return x.remainder(y);
+      case NumericOp.pow:
+        if (y.isNegative) {
+          throwError('RangeError', 'Exponent must be non-negative');
+        }
+        return x.pow(y.toInt());
+      case NumericOp.bitAnd:
+        return x & y;
+      case NumericOp.bitOr:
+        return x | y;
+      case NumericOp.bitXor:
+        return x ^ y;
+      case NumericOp.shl:
+        return _shiftBig(x, y.toInt());
+      case NumericOp.shr:
+        return _shiftBig(x, -y.toInt());
+      case NumericOp.ushr:
+        throwError(
+          'TypeError',
+          'BigInts have no unsigned right shift, use >> instead',
+        );
+    }
+  }
+
+  BigInt _shiftBig(BigInt value, int by) => switch (by >= 0) {
+    true => value << by,
+    false => value >> -by,
+  };
 
   /// Floating-point remainder with JavaScript's sign rules.
   num remainder(num a, num b) {

@@ -17,6 +17,7 @@ extension PropertyOps on Interpreter {
     if (target is num) return _primitiveProperty(numberProto, target, key);
     if (target is bool) return _primitiveProperty(booleanProto, target, key);
     if (target is JsSymbol) return _primitiveProperty(symbolProto, target, key);
+    if (target is BigInt) return _primitiveProperty(bigintProto, target, key);
     final name = switch (target) {
       null => 'null',
       _ => 'undefined',

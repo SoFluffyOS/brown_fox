@@ -212,6 +212,7 @@ final class Lexer {
     if (previous == null) return true;
     switch (previous.type) {
       case TokenType.number ||
+          TokenType.bigint ||
           TokenType.string ||
           TokenType.template ||
           TokenType.regex:
@@ -291,8 +292,15 @@ final class Lexer {
         _index++;
       }
       final digits = _source.substring(digitsStart, _index).replaceAll('_', '');
+      if (_peek(0) == 0x6E) {
+        _index++;
+        return _bigIntToken(
+          BigInt.tryParse(digits, radix: radix) ?? BigInt.zero,
+          start,
+          newline,
+        );
+      }
       value = (int.tryParse(digits, radix: radix) ?? 0).toDouble();
-      _skipBigIntSuffix();
       return _numberResult(value, start, newline);
     }
     while (_index < _source.length &&
@@ -322,14 +330,23 @@ final class Lexer {
       }
     }
     final text = _source.substring(start, _index).replaceAll('_', '');
+    if (_peek(0) == 0x6E && RegExp(r'^\d+$').hasMatch(text)) {
+      _index++;
+      return _bigIntToken(BigInt.parse(text), start, newline);
+    }
     value = double.tryParse(text) ?? 0;
-    _skipBigIntSuffix();
     return _numberResult(value, start, newline);
   }
 
-  void _skipBigIntSuffix() {
-    if (_peek(0) == 0x6E) _index++;
-  }
+  Token _bigIntToken(BigInt value, int start, bool newline) => Token(
+    TokenType.bigint,
+    _source.substring(start, _index),
+    start,
+    _index,
+    _line,
+    bigInt: value,
+    newlineBefore: newline,
+  );
 
   Token _numberResult(double value, int start, bool newline) {
     final isInteger =

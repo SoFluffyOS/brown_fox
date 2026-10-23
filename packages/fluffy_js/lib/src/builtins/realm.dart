@@ -1,4 +1,5 @@
 import 'package:fluffy_js/src/builtins/array.dart';
+import 'package:fluffy_js/src/builtins/bigint.dart';
 import 'package:fluffy_js/src/builtins/collections.dart';
 import 'package:fluffy_js/src/builtins/core.dart';
 import 'package:fluffy_js/src/builtins/date.dart';
@@ -22,6 +23,7 @@ extension Realm on Interpreter {
     installProxy();
     installString();
     installNumber();
+    installBigInt();
     installJson();
     installRegExp();
     installCollections();

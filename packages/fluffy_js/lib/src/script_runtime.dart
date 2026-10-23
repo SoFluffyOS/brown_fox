@@ -152,6 +152,7 @@ final class ScriptRuntime implements ScriptHost {
     for (final node in parsed.scriptNodes) {
       _runScriptElement(node);
     }
+    observers.deliverParsedContent();
     ctx.readyState = 'interactive';
     _fireDocumentEvent('readystatechange');
     _fireDocumentEvent('DOMContentLoaded');

@@ -122,6 +122,9 @@ abstract final class Op {
   static const int loadArgument = 116;
   static const int yieldValue = 117;
   static const int setProto = 118; // [obj, v] -> obj
+  static const int inc = 119; // [n] -> n + 1 (also for BigInt)
+  static const int dec = 120; // [n] -> n - 1
+  static const int resetCell = 121; // slot: forget a stale cell
 }
 
 /// Flags of [Op.defineMethod].

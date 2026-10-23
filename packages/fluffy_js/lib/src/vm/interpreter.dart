@@ -12,6 +12,38 @@ part 'conversions.dart';
 part 'exec.dart';
 part 'property_ops.dart';
 
+/// Time and call counts per native function, for finding what is slow. Set
+/// [Interpreter.profiler] to collect them.
+final class VmProfiler {
+  final Map<String, int> micros = {};
+  final Map<String, int> calls = {};
+  final Map<String, int> ticks = {};
+
+  void tick(String where) => ticks[where] = (ticks[where] ?? 0) + 1;
+
+  void record(String name, int elapsed) {
+    micros[name] = (micros[name] ?? 0) + elapsed;
+    calls[name] = (calls[name] ?? 0) + 1;
+  }
+
+  /// The busiest loops and calls of script code.
+  List<String> hot([int count = 12]) {
+    final places = ticks.keys.toList()
+      ..sort((a, b) => ticks[b]!.compareTo(ticks[a]!));
+    return [for (final place in places.take(count)) '$place: ${ticks[place]}'];
+  }
+
+  /// The slowest [count] natives as readable lines.
+  List<String> top([int count = 15]) {
+    final names = micros.keys.toList()
+      ..sort((a, b) => micros[b]!.compareTo(micros[a]!));
+    return [
+      for (final name in names.take(count))
+        '$name: ${micros[name]! ~/ 1000} ms in ${calls[name]} calls',
+    ];
+  }
+}
+
 /// One activation of a JavaScript function.
 final class Frame {
   Frame(this.closure, this.base, this.returnSp);
@@ -119,6 +151,7 @@ final class Interpreter {
     regExpProto = JsObject(objectProto)..hidesFromEnumeration = true;
     generatorProto = JsObject(objectProto)..hidesFromEnumeration = true;
     symbolProto = JsObject(objectProto)..hidesFromEnumeration = true;
+    bigintProto = JsObject(objectProto)..hidesFromEnumeration = true;
     globalObject = JsObject(objectProto);
   }
 
@@ -133,6 +166,7 @@ final class Interpreter {
   late final JsObject regExpProto;
   late final JsObject generatorProto;
   late final JsObject symbolProto;
+  late final JsObject bigintProto;
   late final JsObject globalObject;
 
   final Map<String, JsObject> errorProtos = {};
@@ -154,6 +188,9 @@ final class Interpreter {
 
   /// Instructions left before the script is stopped.
   int fuel = 5000000;
+
+  /// Collects native call timings when set.
+  VmProfiler? profiler;
 
   /// Callbacks run after the current task, in order.
   final List<void Function()> microtasks = [];

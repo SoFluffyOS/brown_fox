@@ -651,8 +651,25 @@ final class StyleApi {
     vm.method(
       classListProto,
       'values',
-      (thisValue, _) => vm.newArray(List<Object?>.of(self(thisValue).tokens())),
+      (thisValue, _) =>
+          vm.listIterator(List<Object?>.of(self(thisValue).tokens())),
     );
+    classListProto.put('@@iterator', classListProto.lookup('values'));
+    vm.method(
+      classListProto,
+      'keys',
+      (thisValue, _) => vm.listIterator([
+        for (var index = 0; index < self(thisValue).tokens().length; index++)
+          index,
+      ]),
+    );
+    vm.method(classListProto, 'entries', (thisValue, _) {
+      final tokens = self(thisValue).tokens();
+      return vm.listIterator([
+        for (var index = 0; index < tokens.length; index++)
+          vm.newArray([index, tokens[index]]),
+      ]);
+    });
     vm.accessor(
       classListProto,
       'length',

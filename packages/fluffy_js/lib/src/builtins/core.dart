@@ -840,6 +840,34 @@ extension CoreBuiltins on Interpreter {
           .replaceAll('%2A', '*'),
       arity: 1,
     );
+    method(globalObject, 'escape', (_, args) {
+      final text = toStringValue(argAt(args, 0));
+      final out = StringBuffer();
+      const safe =
+          'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+          '0123456789@*_+-./';
+      for (final unit in text.codeUnits) {
+        if (unit < 128 && safe.contains(String.fromCharCode(unit))) {
+          out.writeCharCode(unit);
+        } else if (unit < 256) {
+          out.write('%${unit.toRadixString(16).toUpperCase().padLeft(2, '0')}');
+        } else {
+          out.write(
+            '%u${unit.toRadixString(16).toUpperCase().padLeft(4, '0')}',
+          );
+        }
+      }
+      return out.toString();
+    }, arity: 1);
+    method(globalObject, 'unescape', (_, args) {
+      final text = toStringValue(argAt(args, 0));
+      return text.replaceAllMapped(
+        RegExp(r'%u([0-9a-fA-F]{4})|%([0-9a-fA-F]{2})'),
+        (match) => String.fromCharCode(
+          int.parse(match.group(1) ?? match.group(2) ?? '0', radix: 16),
+        ),
+      );
+    }, arity: 1);
     method(globalObject, 'decodeURIComponent', (_, args) {
       try {
         return Uri.decodeComponent(toStringValue(argAt(args, 0)));

@@ -433,6 +433,7 @@ final class Resolver {
   void _expression(Expr expression) {
     switch (expression) {
       case NumberLit() ||
+          BigIntLit() ||
           StringLit() ||
           BoolLit() ||
           NullLit() ||

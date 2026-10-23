@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/builtins/proxy.dart';
@@ -132,11 +133,33 @@ extension ArrayBuiltins on Interpreter {
     method(proto, 'lastIndexOf', (thisValue, args) {
       final list = _list(thisValue);
       final target = argAt(args, 0);
-      for (var index = list.length - 1; index >= 0; index--) {
+      var from = list.length - 1;
+      if (args.length > 1) {
+        final position = toInteger(args[1]);
+        from = switch (position < 0) {
+          true => list.length + position,
+          false => math.min(position, list.length - 1),
+        };
+      }
+      for (var index = from; index >= 0; index--) {
         if (strictEquals(list[index], target)) return index;
       }
       return -1;
     }, arity: 1);
+    method(proto, 'copyWithin', (thisValue, args) {
+      final list = _list(thisValue);
+      final target = relativeIndex(argAt(args, 0), list.length, 0);
+      final start = relativeIndex(argAt(args, 1), list.length, 0);
+      final end = relativeIndex(argAt(args, 2), list.length, list.length);
+      final count = math.min(end - start, list.length - target);
+      if (count > 0) {
+        final copy = List<Object?>.of(list.sublist(start, start + count));
+        for (var index = 0; index < count; index++) {
+          list[target + index] = copy[index];
+        }
+      }
+      return thisValue;
+    }, arity: 2);
     method(proto, 'includes', (thisValue, args) {
       final list = _list(thisValue);
       final target = argAt(args, 0);

@@ -19,7 +19,16 @@ extension Calls on Interpreter {
     Object? thisValue,
     List<Object?> args,
   ) {
-    if (function is NativeFunction) return function.call(thisValue, args);
+    if (function is NativeFunction) {
+      final profile = profiler;
+      if (profile == null) return function.call(thisValue, args);
+      final watch = Stopwatch()..start();
+      try {
+        return function.call(thisValue, args);
+      } finally {
+        profile.record(function.name, watch.elapsedMicroseconds);
+      }
+    }
     if (function is JsClosure) return _callClosure(function, thisValue, args);
     if (function is BoundFunction) {
       return callFunction(function.target, function.boundThis, [

@@ -5,19 +5,31 @@ import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
 extension NumberBuiltins on Interpreter {
+  /// `Number(value)`, which unlike the other conversions accepts a BigInt.
+  num _numberFrom(Object? value) {
+    final primitive = toPrimitive(value, 'number');
+    if (primitive is BigInt) {
+      return switch (primitive.bitLength < 53) {
+        true => primitive.toInt(),
+        false => primitive.toDouble(),
+      };
+    }
+    return toNumber(primitive);
+  }
+
   void installNumber() {
     final constructor = defineConstructor(
       'Number',
       numberProto,
       (_, args) => switch (args.isEmpty) {
         true => 0,
-        false => toNumber(args.first),
+        false => _numberFrom(args.first),
       },
       (args, target) => JsHostObject(
         prototypeFor(target, numberProto),
         switch (args.isEmpty) {
           true => 0,
-          false => toNumber(args.first),
+          false => _numberFrom(args.first),
         },
         kind: 'Number',
       ),

@@ -87,6 +87,8 @@ extension Exec on Interpreter {
         case Op.wrapCell:
           final slot = base + code[ip++];
           stack[slot] = Cell(stack[slot]);
+        case Op.resetCell:
+          stack[base + code[ip++]] = undefined;
         case Op.freshCell:
           final slot = base + code[ip++];
           final cell = stack[slot];
@@ -205,6 +207,7 @@ extension Exec on Interpreter {
               !function.template.isAsync &&
               !function.template.isGenerator &&
               function.template.kind != FunctionKindCode.constructor) {
+            profiler?.tick('call ${function.template.name}');
             fuel--;
             if (fuel < 0) throw const FuelExhausted();
             if (fiber.frames.length > 360) {
@@ -332,7 +335,7 @@ extension Exec on Interpreter {
           } else {
             frame.ip = ip;
             fiber.sp = sp;
-            stack[sp - 1] = toNumber(a) - toNumber(b);
+            stack[sp - 1] = binaryNumeric(NumericOp.sub, a, b);
             stack = fiber.stack;
           }
         case Op.mul:
@@ -343,7 +346,7 @@ extension Exec on Interpreter {
           } else {
             frame.ip = ip;
             fiber.sp = sp;
-            stack[sp - 1] = toNumber(a) * toNumber(b);
+            stack[sp - 1] = binaryNumeric(NumericOp.mul, a, b);
             stack = fiber.stack;
           }
         case Op.div:
@@ -351,21 +354,21 @@ extension Exec on Interpreter {
           final a = stack[sp - 1];
           frame.ip = ip;
           fiber.sp = sp;
-          stack[sp - 1] = _divide(toNumber(a), toNumber(b));
+          stack[sp - 1] = binaryNumeric(NumericOp.div, a, b);
           stack = fiber.stack;
         case Op.mod:
           final b = stack[--sp];
           final a = stack[sp - 1];
           frame.ip = ip;
           fiber.sp = sp;
-          stack[sp - 1] = remainder(toNumber(a), toNumber(b));
+          stack[sp - 1] = binaryNumeric(NumericOp.mod, a, b);
           stack = fiber.stack;
         case Op.exp:
           final b = stack[--sp];
           final a = stack[sp - 1];
           frame.ip = ip;
           fiber.sp = sp;
-          stack[sp - 1] = power(toNumber(a), toNumber(b));
+          stack[sp - 1] = binaryNumeric(NumericOp.pow, a, b);
           stack = fiber.stack;
         case Op.eq:
           final b = stack[--sp];
@@ -433,22 +436,64 @@ extension Exec on Interpreter {
           }
         case Op.bitAnd:
           final b = stack[--sp];
-          stack[sp - 1] = toInt32(stack[sp - 1]) & toInt32(b);
+          final a = stack[sp - 1];
+          if (a is int &&
+              b is int &&
+              a == a.toSigned(32) &&
+              b == b.toSigned(32)) {
+            stack[sp - 1] = a & b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = binaryNumeric(NumericOp.bitAnd, a, b);
+            stack = fiber.stack;
+          }
         case Op.bitOr:
           final b = stack[--sp];
-          stack[sp - 1] = toInt32(stack[sp - 1]) | toInt32(b);
+          final a = stack[sp - 1];
+          if (a is int &&
+              b is int &&
+              a == a.toSigned(32) &&
+              b == b.toSigned(32)) {
+            stack[sp - 1] = a | b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = binaryNumeric(NumericOp.bitOr, a, b);
+            stack = fiber.stack;
+          }
         case Op.bitXor:
           final b = stack[--sp];
-          stack[sp - 1] = toInt32(stack[sp - 1]) ^ toInt32(b);
+          final a = stack[sp - 1];
+          if (a is int &&
+              b is int &&
+              a == a.toSigned(32) &&
+              b == b.toSigned(32)) {
+            stack[sp - 1] = a ^ b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = binaryNumeric(NumericOp.bitXor, a, b);
+            stack = fiber.stack;
+          }
         case Op.shl:
           final b = stack[--sp];
-          stack[sp - 1] = _wrap32(toInt32(stack[sp - 1]) << (toUint32(b) & 31));
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = binaryNumeric(NumericOp.shl, stack[sp - 1], b);
+          stack = fiber.stack;
         case Op.shr:
           final b = stack[--sp];
-          stack[sp - 1] = toInt32(stack[sp - 1]) >> (toUint32(b) & 31);
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = binaryNumeric(NumericOp.shr, stack[sp - 1], b);
+          stack = fiber.stack;
         case Op.ushr:
           final b = stack[--sp];
-          stack[sp - 1] = toUint32(stack[sp - 1]) >> (toUint32(b) & 31);
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = binaryNumeric(NumericOp.ushr, stack[sp - 1], b);
+          stack = fiber.stack;
         case Op.inOp:
           final b = stack[--sp];
           frame.ip = ip;
@@ -473,7 +518,7 @@ extension Exec on Interpreter {
           } else {
             frame.ip = ip;
             fiber.sp = sp;
-            stack[sp - 1] = -toNumber(a);
+            stack[sp - 1] = negate(a);
             stack = fiber.stack;
           }
         case Op.pos:
@@ -482,17 +527,51 @@ extension Exec on Interpreter {
           stack[sp - 1] = toNumber(stack[sp - 1]);
           stack = fiber.stack;
         case Op.bitNot:
-          stack[sp - 1] = ~toInt32(stack[sp - 1]);
+          final a = stack[sp - 1];
+          if (a is BigInt) {
+            stack[sp - 1] = ~a;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            final operand = toPrimitive(a, 'number');
+            stack[sp - 1] = switch (operand) {
+              final BigInt big => ~big,
+              _ => ~toInt32(operand),
+            };
+            stack = fiber.stack;
+          }
+        case Op.inc:
+          final a = stack[sp - 1];
+          if (a is num) {
+            stack[sp - 1] = a + 1;
+          } else if (a is BigInt) {
+            stack[sp - 1] = a + BigInt.one;
+          } else {
+            stack[sp - 1] = toNumber(a) + 1;
+          }
+        case Op.dec:
+          final a = stack[sp - 1];
+          if (a is num) {
+            stack[sp - 1] = a - 1;
+          } else if (a is BigInt) {
+            stack[sp - 1] = a - BigInt.one;
+          } else {
+            stack[sp - 1] = toNumber(a) - 1;
+          }
         case Op.typeOf:
           stack[sp - 1] = typeOf(stack[sp - 1]);
         case Op.voidOp:
           stack[sp - 1] = undefined;
         case Op.toNumeric:
           final a = stack[sp - 1];
-          if (a is! num) {
+          if (a is! num && a is! BigInt) {
             frame.ip = ip;
             fiber.sp = sp;
-            stack[sp - 1] = toNumber(a);
+            final primitive = toPrimitive(a, 'number');
+            stack[sp - 1] = switch (primitive) {
+              final BigInt big => big,
+              _ => toNumber(primitive),
+            };
             stack = fiber.stack;
           }
         case Op.toStr:
@@ -506,6 +585,7 @@ extension Exec on Interpreter {
         case Op.jump:
           ip = code[ip];
         case Op.jumpBack:
+          profiler?.tick('loop ${template.name}:${template.lineAt(ip)}');
           fuel--;
           if (fuel < 0) {
             frame.ip = ip;

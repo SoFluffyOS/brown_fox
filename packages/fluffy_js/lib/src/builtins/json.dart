@@ -102,6 +102,9 @@ extension JsonBuiltins on Interpreter {
       };
     }
     if (value is String) return _quote(value);
+    if (value is BigInt) {
+      throwError('TypeError', 'Do not know how to serialize a BigInt');
+    }
     if (identical(value, undefined) || value is JsFunction) return null;
     if (value is! JsObject) return null;
     if (stack.contains(value)) {
