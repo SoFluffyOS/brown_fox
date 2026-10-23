@@ -1,0 +1,245 @@
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+String _items(List<String> styles) => [
+  for (var i = 0; i < styles.length; i++)
+    '<div id="i$i" style="${styles[i]}"></div>',
+].join();
+
+void main() {
+  group('main axis', () {
+    test('items sit side by side in a row', () {
+      final doc = layoutHtml(
+        '<div id="c" style="display:flex">${_items(['width:50px;height:10px', 'width:60px;height:20px', 'width:70px;height:5px'])}</div>',
+      );
+      expect(doc.boxOf('i0').x, 0);
+      expect(doc.boxOf('i1').x, 50);
+      expect(doc.boxOf('i2').x, 110);
+      expect(doc.boxOf('c').height, 20);
+    });
+
+    test('flex-grow shares free space', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;width:300px">${_items(['flex:1;height:10px', 'flex:1;height:10px', 'flex:1;height:10px'])}</div>',
+      );
+      expect(doc.boxOf('i0').width, 100);
+      expect(doc.boxOf('i1').x, 100);
+      expect(doc.boxOf('i2').width, 100);
+    });
+
+    test('grow factors are proportional', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;width:300px">${_items(['flex:1;height:10px', 'flex:2;height:10px'])}</div>',
+      );
+      expect(doc.boxOf('i0').width, 100);
+      expect(doc.boxOf('i1').width, 200);
+    });
+
+    test('grow adds to a base size', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;width:300px">${_items(['width:50px;flex-grow:1;height:10px', 'width:100px;height:10px'])}</div>',
+      );
+      expect(doc.boxOf('i0').width, 200);
+      expect(doc.boxOf('i1').width, 100);
+    });
+
+    test('items shrink when they overflow', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;width:300px">${_items(['width:200px;height:10px', 'width:200px;height:10px'])}</div>',
+      );
+      expect(doc.boxOf('i0').width, 150);
+      expect(doc.boxOf('i1').x, 150);
+    });
+
+    test('flex-shrink: 0 holds the size and overflows', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;width:300px">${_items(['width:200px;height:10px;flex-shrink:0', 'width:200px;height:10px'])}</div>',
+      );
+      expect(doc.boxOf('i0').width, 200);
+      expect(doc.boxOf('i1').width, 100);
+    });
+
+    test('min and max width clamp flexing', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;width:300px">${_items(['flex:1;max-width:50px;height:10px', 'flex:1;height:10px'])}</div>',
+      );
+      expect(doc.boxOf('i0').width, 50);
+      expect(doc.boxOf('i1').width, 250);
+    });
+
+    test('justify-content distributes leftover space', () {
+      String layout(String justify) =>
+          '<div style="display:flex;width:300px;justify-content:$justify">${_items(['width:50px;height:10px', 'width:50px;height:10px'])}</div>';
+      expect(layoutHtml(layout('flex-end')).boxOf('i0').x, 200);
+      expect(layoutHtml(layout('center')).boxOf('i0').x, 100);
+      final between = layoutHtml(layout('space-between'));
+      expect(between.boxOf('i0').x, 0);
+      expect(between.boxOf('i1').x, 250);
+      final around = layoutHtml(layout('space-around'));
+      expect(around.boxOf('i0').x, 50);
+      expect(around.boxOf('i1').x, 200);
+      final evenly = layoutHtml(layout('space-evenly'));
+      expect(evenly.boxOf('i0').x, closeTo(66.67, 0.01));
+    });
+
+    test('gap separates items', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;gap:10px">${_items(['width:50px;height:10px', 'width:50px;height:10px', 'width:50px;height:10px'])}</div>',
+      );
+      expect(doc.boxOf('i1').x, 60);
+      expect(doc.boxOf('i2').x, 120);
+    });
+
+    test('auto margins absorb free space', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;width:300px">${_items(['width:50px;height:10px', 'width:50px;height:10px;margin-left:auto'])}</div>',
+      );
+      expect(doc.boxOf('i1').x, 250);
+    });
+
+    test('row-reverse and order', () {
+      final reverse = layoutHtml(
+        '<div style="display:flex;flex-direction:row-reverse;width:300px">${_items(['width:50px;height:10px', 'width:60px;height:10px'])}</div>',
+      );
+      expect(reverse.boxOf('i0').x, 250);
+      expect(reverse.boxOf('i1').x, 190);
+      final ordered = layoutHtml(
+        '<div style="display:flex">${_items(['width:50px;height:10px;order:2', 'width:60px;height:10px;order:1'])}</div>',
+      );
+      expect(ordered.boxOf('i1').x, 0);
+      expect(ordered.boxOf('i0').x, 60);
+    });
+  });
+
+  group('cross axis', () {
+    test('stretch fills the line by default', () {
+      final doc = layoutHtml(
+        '<div style="display:flex">${_items(['width:50px', 'width:50px;height:30px'])}</div>',
+      );
+      expect(doc.boxOf('i0').height, 30);
+    });
+
+    test('align-items positions items in the line', () {
+      String layout(String align) =>
+          '<div style="display:flex;height:100px;align-items:$align">${_items(['width:50px;height:20px'])}</div>';
+      expect(layoutHtml(layout('flex-start')).boxOf('i0').y, 0);
+      expect(layoutHtml(layout('center')).boxOf('i0').y, 40);
+      expect(layoutHtml(layout('flex-end')).boxOf('i0').y, 80);
+      expect(layoutHtml(layout('stretch')).boxOf('i0').height, 20);
+    });
+
+    test('align-self overrides align-items', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;height:100px;align-items:flex-start">${_items(['width:50px;height:20px;align-self:flex-end'])}</div>',
+      );
+      expect(doc.boxOf('i0').y, 80);
+    });
+
+    test('stretch applies to unspecified heights only', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;height:100px">${_items(['width:50px', 'width:50px;height:20px'])}</div>',
+      );
+      expect(doc.boxOf('i0').height, 100);
+      expect(doc.boxOf('i1').height, 20);
+    });
+  });
+
+  group('wrapping and columns', () {
+    test('wrap starts a new line', () {
+      final doc = layoutHtml(
+        '<div id="c" style="display:flex;flex-wrap:wrap;width:100px">${_items(['width:60px;height:10px', 'width:60px;height:20px', 'width:30px;height:5px'])}</div>',
+      );
+      expect(doc.boxOf('i1').y, 10);
+      expect(doc.boxOf('i1').x, 0);
+      expect(doc.boxOf('i2').x, 60);
+      expect(doc.boxOf('i2').y, 10);
+      expect(doc.boxOf('c').height, 30);
+    });
+
+    test('wrap with gaps', () {
+      final doc = layoutHtml(
+        '<div id="c" style="display:flex;flex-wrap:wrap;width:100px;gap:5px">${_items(['width:60px;height:10px', 'width:60px;height:10px'])}</div>',
+      );
+      expect(doc.boxOf('i1').y, 15);
+      expect(doc.boxOf('c').height, 25);
+    });
+
+    test('column direction stacks and sizes from content', () {
+      final doc = layoutHtml(
+        '<div id="c" style="display:flex;flex-direction:column">${_items(['height:10px', 'height:20px'])}</div>',
+      );
+      expect(doc.boxOf('i0').width, 400);
+      expect(doc.boxOf('i1').y, 10);
+      expect(doc.boxOf('c').height, 30);
+    });
+
+    test('column with a height grows items', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;flex-direction:column;height:100px">${_items(['flex:1', 'flex:3'])}</div>',
+      );
+      expect(doc.boxOf('i0').height, 25);
+      expect(doc.boxOf('i1').height, 75);
+      expect(doc.boxOf('i1').y, 25);
+    });
+
+    test('column align-items center shrinks to content', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;flex-direction:column;align-items:center">${_items(['width:100px;height:10px'])}</div>',
+      );
+      expect(doc.boxOf('i0').x, 150);
+    });
+  });
+
+  group('content', () {
+    test('items with text use their content size', () {
+      final doc = layoutHtml(
+        '<div style="display:flex"><div id="a">abcd</div><div id="b">ef</div></div>',
+      );
+      expect(doc.boxOf('a').width, 40);
+      expect(doc.boxOf('b').x, 40);
+      expect(doc.boxOf('b').width, 20);
+    });
+
+    test('text items do not shrink below their longest word', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;width:60px"><div id="a">abcdef</div><div id="b">gh</div></div>',
+      );
+      expect(doc.boxOf('a').width, greaterThanOrEqualTo(60));
+    });
+
+    test('a flex child with flex: 1 wraps its text', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;width:100px"><div id="a" style="flex:1">aaaa bbbb cccc</div></div>',
+      );
+      expect(doc.boxOf('a').width, 100);
+      expect(doc.boxOf('a').height, 20);
+    });
+
+    test('nested flex containers', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;width:200px"><div id="o" style="flex:1;display:flex;flex-direction:column">'
+        '<div id="x" style="height:10px"></div><div id="y" style="height:15px"></div></div>'
+        '<div id="s" style="width:50px"></div></div>',
+      );
+      expect(doc.boxOf('o').width, 150);
+      expect(doc.boxOf('y').y, 10);
+      expect(doc.boxOf('s').x, 150);
+      expect(doc.boxOf('s').height, 25);
+    });
+
+    test('an inline-flex container sits in a line', () {
+      final doc = layoutHtml(
+        '<div><span id="f" style="display:inline-flex"><span id="a" style="display:block;width:30px;height:10px"></span>'
+        '<span style="display:block;width:20px;height:10px"></span></span></div>',
+      );
+      expect(doc.boxOf('f').width, 50);
+    });
+
+    test('a flex container is a block-level box with margins', () {
+      final doc = layoutHtml(
+        '<div style="height:10px"></div><div id="c" style="display:flex;margin-top:20px"><div style="height:5px;width:5px"></div></div>',
+      );
+      expect(doc.boxOf('c').y, 30);
+    });
+  });
+}

@@ -1,0 +1,583 @@
+import 'dart:math' as math;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/layout/replaced.dart';
+
+typedef _FlowResult = ({
+  double height,
+  double topEscape,
+  double bottomEscape,
+  bool empty,
+  double baseline,
+});
+
+/// Block formatting: sizes a box against its containing block, stacks its
+/// block children with margin collapsing, and hands inline stretches to the
+/// inline layouter. Flex and table containers delegate their contents.
+final class BlockLayouter {
+  BlockLayouter(this.engine);
+
+  final LayoutEngine engine;
+
+  /// Collapses two adjoining margins: the larger of two positives, the more
+  /// negative of two negatives, or their sum when the signs differ.
+  static double collapse(double first, double second) {
+    if (first >= 0 && second >= 0) return math.max(first, second);
+    if (first <= 0 && second <= 0) return math.min(first, second);
+    return first + second;
+  }
+
+  /// Lays out the box of [node] inside a containing block [containingWidth]
+  /// wide. [forcedWidth] and [forcedHeight] are border-box sizes imposed by a
+  /// flex or table parent. [shrinkToFit] sizes an auto width by content, for
+  /// inline-blocks and floats. The box size lands in the arena's lanes, the
+  /// collapsed margins, used horizontal margins and baseline in the store.
+  /// The parent places the box.
+  void layout(
+    int node,
+    double containingWidth, {
+    double? forcedWidth,
+    double? forcedHeight,
+    double? containingHeight,
+    bool shrinkToFit = false,
+    bool isRoot = false,
+    bool bfcRoot = false,
+  }) {
+    final arena = engine.arena;
+    final store = engine.store;
+    final style = engine.style(node);
+    if (style.isDisplayNone) {
+      engine.setSize(node, 0, 0);
+      store.marginTop[node] = 0;
+      store.marginBottom[node] = 0;
+      store.marginLeft[node] = 0;
+      store.marginRight[node] = 0;
+      return;
+    }
+    if (_isCached(
+      node,
+      containingWidth,
+      forcedWidth,
+      forcedHeight,
+      containingHeight,
+      shrinkToFit,
+    )) {
+      return;
+    }
+
+    final metrics = BoxMetrics(style, containingWidth);
+    final isTableBox = style.display == Kw.table;
+    final replaced = engine.replaced.measure(arena, node, style);
+    final borderBox = style.boxSizing == Kw.borderBox;
+    final extraWidth = metrics.extraWidth;
+    final extraHeight = metrics.extraHeight;
+
+    var borderBoxWidth = _borderBoxWidth(
+      node,
+      style,
+      metrics,
+      replaced,
+      containingWidth,
+      forcedWidth,
+      shrinkToFit || style.display == Kw.table,
+      borderBox,
+    );
+    borderBoxWidth = _clampWidth(
+      style,
+      borderBoxWidth,
+      containingWidth,
+      extraWidth,
+      borderBox,
+      forcedWidth == null,
+    );
+    borderBoxWidth = math.max(borderBoxWidth, extraWidth);
+    if (isTableBox && forcedWidth == null) {
+      borderBoxWidth = math.max(
+        borderBoxWidth,
+        engine.intrinsic.contentMinContent(node),
+      );
+    }
+    final contentWidth = borderBoxWidth - extraWidth;
+    _resolveHorizontalMargins(
+      node,
+      metrics,
+      containingWidth,
+      borderBoxWidth,
+      forcedWidth != null || shrinkToFit,
+    );
+
+    final definiteHeight = _definiteContentHeight(
+      style,
+      forcedHeight,
+      containingHeight,
+      replaced,
+      extraHeight,
+      borderBox,
+    );
+
+    final display = style.display;
+    final isFlex = display == Kw.flex || display == Kw.inlineFlex;
+    final isTable = display == Kw.table;
+    final canCollapse =
+        !isRoot &&
+        !bfcRoot &&
+        !shrinkToFit &&
+        replaced == null &&
+        !isFlex &&
+        !isTable &&
+        !style.clipsContent &&
+        !style.isOutOfFlow &&
+        (display == Kw.block || display == Kw.listItem || display == Kw.inline);
+    final heightIsAuto = definiteHeight == null;
+    final minHeightSet =
+        style.kindOf(Prop.minHeight) == ValueKind.length &&
+        (style.pxOf(Prop.minHeight) != 0 ||
+            style.percentOf(Prop.minHeight) != 0);
+    final collapseTop =
+        canCollapse && metrics.borderTop + metrics.paddingTop == 0;
+    final collapseBottom =
+        canCollapse &&
+        heightIsAuto &&
+        !minHeightSet &&
+        metrics.borderBottom + metrics.paddingBottom == 0;
+
+    var contentHeight = 0.0;
+    var topEscape = 0.0;
+    var bottomEscape = 0.0;
+    var empty = false;
+    var baseline = double.nan;
+    _forgetRuns(node);
+    if (replaced != null) {
+      contentHeight = replaced.height;
+    }
+    if (replaced == null && isFlex) {
+      contentHeight = engine.flex.layout(
+        node,
+        contentWidth,
+        definiteHeight,
+        metrics,
+      );
+    }
+    if (replaced == null && isTable) {
+      contentHeight = engine.table.layout(
+        node,
+        contentWidth,
+        definiteHeight,
+        metrics,
+      );
+    }
+    if (replaced == null && !isFlex && !isTable) {
+      final flow = _flow(
+        node,
+        contentWidth,
+        metrics,
+        collapseTop,
+        collapseBottom,
+        definiteHeight,
+      );
+      contentHeight = flow.height;
+      topEscape = flow.topEscape;
+      bottomEscape = flow.bottomEscape;
+      empty = flow.empty;
+      baseline = flow.baseline;
+    }
+    if (isFlex) baseline = store.baseline[node];
+
+    var finalContentHeight = definiteHeight ?? contentHeight;
+    finalContentHeight = _clampHeight(
+      style,
+      finalContentHeight,
+      containingHeight,
+      extraHeight,
+      borderBox,
+    );
+    final borderBoxHeight = finalContentHeight + extraHeight;
+
+    final effectiveTop = switch (collapseTop) {
+      true => collapse(metrics.marginTop, topEscape),
+      false => metrics.marginTop,
+    };
+    final effectiveBottom = switch (collapseBottom) {
+      true => collapse(metrics.marginBottom, bottomEscape),
+      false => metrics.marginBottom,
+    };
+    final throughEmpty =
+        collapseTop && collapseBottom && empty && finalContentHeight == 0;
+
+    engine.setSize(node, borderBoxWidth, borderBoxHeight);
+    store.marginTop[node] = effectiveTop;
+    store.marginBottom[node] = effectiveBottom;
+    store.collapsesThrough[node] = switch (throughEmpty) {
+      true => 1,
+      false => 0,
+    };
+    store.baseline[node] = switch (baseline.isNaN) {
+      true => double.nan,
+      false => baseline + metrics.contentTop,
+    };
+    _applyRelativeOffset(node, style, containingWidth, containingHeight);
+    _remember(
+      node,
+      containingWidth,
+      forcedWidth,
+      forcedHeight,
+      containingHeight,
+      shrinkToFit,
+    );
+    arena.dirtyFlags[node] &= ~DirtyFlags.layout;
+  }
+
+  void _forgetRuns(int node) {
+    final old = engine.store.runs.remove(node);
+    if (old == null) return;
+    for (final run in old) {
+      engine.inline.forget(run);
+    }
+  }
+
+  bool _isCached(
+    int node,
+    double containingWidth,
+    double? forcedWidth,
+    double? forcedHeight,
+    double? containingHeight,
+    bool shrinkToFit,
+  ) {
+    final store = engine.store;
+    if (engine.arena.dirtyFlags[node] & DirtyFlags.layout != 0) return false;
+    final flags = store.cacheFlags[node];
+    if (flags & LayoutStore.cacheValid == 0) return false;
+    final wasShrink = flags & LayoutStore.cacheShrink != 0;
+    if (wasShrink != shrinkToFit) return false;
+    return _same(store.cacheWidth[node], containingWidth) &&
+        _same(store.cacheForcedWidth[node], forcedWidth) &&
+        _same(store.cacheForcedHeight[node], forcedHeight) &&
+        _same(store.cacheContainingHeight[node], containingHeight);
+  }
+
+  void _remember(
+    int node,
+    double containingWidth,
+    double? forcedWidth,
+    double? forcedHeight,
+    double? containingHeight,
+    bool shrinkToFit,
+  ) {
+    final store = engine.store;
+    store.cacheWidth[node] = containingWidth;
+    store.cacheForcedWidth[node] = forcedWidth ?? double.nan;
+    store.cacheForcedHeight[node] = forcedHeight ?? double.nan;
+    store.cacheContainingHeight[node] = containingHeight ?? double.nan;
+    store.cacheFlags[node] =
+        LayoutStore.cacheValid |
+        switch (shrinkToFit) {
+          true => LayoutStore.cacheShrink,
+          false => 0,
+        };
+  }
+
+  static bool _same(double stored, double? wanted) {
+    if (wanted == null) return stored.isNaN;
+    return stored == wanted;
+  }
+
+  double _borderBoxWidth(
+    int node,
+    ComputedStyle style,
+    BoxMetrics metrics,
+    ReplacedBox? replaced,
+    double containingWidth,
+    double? forcedWidth,
+    bool shrinkToFit,
+    bool borderBox,
+  ) {
+    if (forcedWidth != null) return forcedWidth;
+    final extra = metrics.extraWidth;
+    if (style.kindOf(Prop.width) == ValueKind.length) {
+      final specified = style.lengthOf(Prop.width, containingWidth);
+      return switch (borderBox) {
+        true => specified,
+        false => specified + extra,
+      };
+    }
+    if (replaced != null) return replaced.width + extra;
+    if (shrinkToFit) {
+      final available = math.max(0.0, containingWidth - metrics.marginWidth);
+      final maximum = engine.intrinsic.maxContent(node);
+      final minimum = engine.intrinsic.minContent(node);
+      return math.min(math.max(minimum, available), maximum);
+    }
+    return math.max(0.0, containingWidth - metrics.marginWidth);
+  }
+
+  double _clampWidth(
+    ComputedStyle style,
+    double borderBoxWidth,
+    double containingWidth,
+    double extra,
+    bool borderBox,
+    bool applies,
+  ) {
+    if (!applies) return borderBoxWidth;
+    var result = borderBoxWidth;
+    if (style.kindOf(Prop.maxWidth) == ValueKind.length) {
+      final limit = style.lengthOf(Prop.maxWidth, containingWidth);
+      final asBorderBox = switch (borderBox) {
+        true => limit,
+        false => limit + extra,
+      };
+      result = math.min(result, asBorderBox);
+    }
+    if (style.kindOf(Prop.minWidth) == ValueKind.length) {
+      final limit = style.lengthOf(Prop.minWidth, containingWidth);
+      final asBorderBox = switch (borderBox) {
+        true => limit,
+        false => limit + extra,
+      };
+      result = math.max(result, asBorderBox);
+    }
+    return result;
+  }
+
+  void _resolveHorizontalMargins(
+    int node,
+    BoxMetrics metrics,
+    double containingWidth,
+    double borderBoxWidth,
+    bool skipAuto,
+  ) {
+    final store = engine.store;
+    var left = metrics.marginLeft;
+    var right = metrics.marginRight;
+    final free = containingWidth - borderBoxWidth - left - right;
+    final hasAuto = metrics.autoMarginLeft || metrics.autoMarginRight;
+    if (!skipAuto && hasAuto && free > 0) {
+      final both = metrics.autoMarginLeft && metrics.autoMarginRight;
+      left = switch ((both, metrics.autoMarginLeft)) {
+        (true, _) => free / 2,
+        (_, true) => free,
+        _ => left,
+      };
+      right = switch ((both, metrics.autoMarginLeft)) {
+        (true, _) => free / 2,
+        (_, true) => right,
+        _ => free,
+      };
+    }
+    store.marginLeft[node] = left;
+    store.marginRight[node] = right;
+  }
+
+  double? _definiteContentHeight(
+    ComputedStyle style,
+    double? forcedHeight,
+    double? containingHeight,
+    ReplacedBox? replaced,
+    double extraHeight,
+    bool borderBox,
+  ) {
+    if (forcedHeight != null) return math.max(0.0, forcedHeight - extraHeight);
+    if (style.kindOf(Prop.height) != ValueKind.length) return null;
+    final percent = style.percentOf(Prop.height);
+    if (percent != 0 && containingHeight == null) return null;
+    final specified = style.lengthOf(Prop.height, containingHeight ?? 0);
+    final content = switch (borderBox) {
+      true => specified - extraHeight,
+      false => specified,
+    };
+    return math.max(0.0, content);
+  }
+
+  double _clampHeight(
+    ComputedStyle style,
+    double contentHeight,
+    double? containingHeight,
+    double extraHeight,
+    bool borderBox,
+  ) {
+    var result = contentHeight;
+    double? resolve(int prop) {
+      if (style.kindOf(prop) != ValueKind.length) return null;
+      if (style.percentOf(prop) != 0 && containingHeight == null) return null;
+      final value = style.lengthOf(prop, containingHeight ?? 0);
+      return switch (borderBox) {
+        true => value - extraHeight,
+        false => value,
+      };
+    }
+
+    final maximum = resolve(Prop.maxHeight);
+    if (maximum != null) result = math.min(result, maximum);
+    final minimum = resolve(Prop.minHeight);
+    if (minimum != null) result = math.max(result, minimum);
+    return math.max(0.0, result);
+  }
+
+  void _applyRelativeOffset(
+    int node,
+    ComputedStyle style,
+    double containingWidth,
+    double? containingHeight,
+  ) {
+    final store = engine.store;
+    store.offsetX[node] = 0;
+    store.offsetY[node] = 0;
+    if (style.position != Kw.relative && style.position != Kw.sticky) return;
+    double? edge(int prop, double basis) {
+      if (style.kindOf(prop) != ValueKind.length) return null;
+      return style.lengthOf(prop, basis);
+    }
+
+    final left = edge(Prop.left, containingWidth);
+    final right = edge(Prop.right, containingWidth);
+    final top = edge(Prop.top, containingHeight ?? 0);
+    final bottom = edge(Prop.bottom, containingHeight ?? 0);
+    store.offsetX[node] = left ?? -(right ?? 0);
+    store.offsetY[node] = top ?? -(bottom ?? 0);
+  }
+
+  _FlowResult _flow(
+    int node,
+    double contentWidth,
+    BoxMetrics metrics,
+    bool collapseTop,
+    bool collapseBottom,
+    double? definiteHeight,
+  ) {
+    final store = engine.store;
+    final children = engine.flowChildren(node);
+    final runs = <InlineRun>[];
+    var cursor = 0.0;
+    var positive = 0.0;
+    var negative = 0.0;
+    var atTop = true;
+    var topEscape = 0.0;
+    var baseline = double.nan;
+
+    void addMargin(double value) {
+      positive = math.max(positive, value);
+      negative = math.min(negative, value);
+    }
+
+    double takeMargin() {
+      final gap = positive + negative;
+      positive = 0;
+      negative = 0;
+      return gap;
+    }
+
+    void advanceBeforeContent() {
+      final gap = takeMargin();
+      final escapes = atTop && collapseTop;
+      if (escapes) topEscape = gap;
+      if (!escapes) cursor += gap;
+      atTop = false;
+    }
+
+    var index = 0;
+    while (index < children.length) {
+      final child = children[index];
+      final kind = engine.classify(child);
+      if (kind == FlowKind.skip) {
+        index++;
+        continue;
+      }
+      if (kind == FlowKind.outOfFlow) {
+        store.staticX[child] = metrics.contentLeft;
+        store.staticY[child] =
+            metrics.contentTop + cursor + positive + negative;
+        index++;
+        continue;
+      }
+      if (kind == FlowKind.inline) {
+        final items = <int>[];
+        var hasContent = false;
+        while (index < children.length) {
+          final next = children[index];
+          final nextKind = engine.classify(next);
+          if (nextKind == FlowKind.block) break;
+          if (nextKind == FlowKind.outOfFlow) {
+            store.staticX[next] = metrics.contentLeft;
+            store.staticY[next] =
+                metrics.contentTop + cursor + positive + negative;
+            index++;
+            continue;
+          }
+          if (nextKind == FlowKind.inline) {
+            items.add(next);
+            if (!engine.isCollapsibleBlank(next)) hasContent = true;
+          }
+          index++;
+        }
+        if (!hasContent) continue;
+        final run = engine.inline.layoutRun(node, items, contentWidth);
+        if (run == null) continue;
+        advanceBeforeContent();
+        run.x = metrics.contentLeft;
+        run.y = metrics.contentTop + cursor;
+        engine.inline.placeRun(run);
+        if (baseline.isNaN) baseline = cursor + run.baseline;
+        cursor += run.height;
+        runs.add(run);
+        continue;
+      }
+
+      final style = engine.style(child);
+      final childMetricsNeedHeight =
+          style.kindOf(Prop.height) == ValueKind.length;
+      layout(
+        child,
+        contentWidth,
+        containingHeight: switch (childMetricsNeedHeight) {
+          true => definiteHeight,
+          false => null,
+        },
+      );
+      index++;
+      final marginTop = store.marginTop[child];
+      final marginBottom = store.marginBottom[child];
+      final marginLeft = store.marginLeft[child];
+      if (store.collapsesThrough[child] != 0) {
+        addMargin(marginTop);
+        addMargin(marginBottom);
+        engine.setPosition(
+          child,
+          metrics.contentLeft + marginLeft,
+          metrics.contentTop + cursor,
+        );
+        continue;
+      }
+      addMargin(marginTop);
+      advanceBeforeContent();
+      engine.setPosition(
+        child,
+        metrics.contentLeft + marginLeft,
+        metrics.contentTop + cursor,
+      );
+      final childBaseline = store.baseline[child];
+      if (baseline.isNaN && !childBaseline.isNaN) {
+        baseline = cursor + childBaseline;
+      }
+      cursor += engine.height(child);
+      addMargin(marginBottom);
+    }
+    if (runs.isNotEmpty) store.runs[node] = runs;
+    final empty = atTop;
+    var bottomEscape = 0.0;
+    final collapsesThrough = atTop && collapseTop && collapseBottom;
+    if (collapsesThrough) topEscape = takeMargin();
+    if (!collapsesThrough && collapseBottom) bottomEscape = takeMargin();
+    if (!collapsesThrough && !collapseBottom) cursor += takeMargin();
+    return (
+      height: cursor,
+      topEscape: topEscape,
+      bottomEscape: bottomEscape,
+      empty: empty,
+      baseline: baseline,
+    );
+  }
+}

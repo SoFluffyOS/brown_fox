@@ -1,0 +1,181 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/inline_builder.dart';
+import 'package:fluffy_render/src/layout/layout_engine.dart';
+
+/// Content-based widths: the narrowest a box can be without overflowing
+/// (`min-content`) and the width it would take with no wrapping
+/// (`max-content`). Both are border-box widths without margins, computed at
+/// most once per layout pass.
+final class IntrinsicSizer {
+  IntrinsicSizer(this.engine);
+
+  final LayoutEngine engine;
+
+  static const double _unbounded = 100000;
+
+  double maxContent(int node) {
+    _measure(node);
+    return engine.store.maxContent[node];
+  }
+
+  double minContent(int node) {
+    _measure(node);
+    return engine.store.minContent[node];
+  }
+
+  /// Min-content width of [node] from its content alone, ignoring a specified
+  /// `width`: the content-based minimum size of a flex item.
+  double contentMinContent(int node) {
+    final style = engine.style(node);
+    if (style.isDisplayNone) return 0;
+    final replaced = engine.replaced.measure(engine.arena, node, style);
+    final extra = BoxMetrics(style, 0).extraWidth;
+    if (replaced != null) return replaced.width + extra;
+    return _content(node, style).$1 + extra;
+  }
+
+  void _measure(int node) {
+    final store = engine.store;
+    store.ensure(node + 1);
+    if (store.intrinsicStamp[node] == engine.pass + 1) return;
+    store.intrinsicStamp[node] = engine.pass + 1;
+    final style = engine.style(node);
+    if (style.isDisplayNone) {
+      store.minContent[node] = 0;
+      store.maxContent[node] = 0;
+      return;
+    }
+    final metrics = BoxMetrics(style, 0);
+    final extra = metrics.extraWidth;
+    final borderBox = style.boxSizing == Kw.borderBox;
+
+    final replaced = engine.replaced.measure(engine.arena, node, style);
+    var minimum = 0.0;
+    var maximum = 0.0;
+    final hasDefiniteWidth =
+        style.kindOf(Prop.width) == ValueKind.length &&
+        style.percentOf(Prop.width) == 0;
+    if (hasDefiniteWidth) {
+      final specified = style.pxOf(Prop.width);
+      minimum = switch (borderBox) {
+        true => specified,
+        false => specified + extra,
+      };
+      maximum = minimum;
+    }
+    if (!hasDefiniteWidth && replaced != null) {
+      minimum = replaced.width + extra;
+      maximum = minimum;
+    }
+    if (!hasDefiniteWidth && replaced == null) {
+      final content = _content(node, style);
+      minimum = content.$1 + extra;
+      maximum = content.$2 + extra;
+    }
+    (minimum, maximum) = _clamp(style, minimum, maximum, extra, borderBox);
+    store.minContent[node] = math.max(minimum, extra);
+    store.maxContent[node] = math.max(maximum, extra);
+  }
+
+  (double, double) _clamp(
+    ComputedStyle style,
+    double minimum,
+    double maximum,
+    double extra,
+    bool borderBox,
+  ) {
+    var low = minimum;
+    var high = maximum;
+    if (style.kindOf(Prop.maxWidth) == ValueKind.length &&
+        style.percentOf(Prop.maxWidth) == 0) {
+      final limit = switch (borderBox) {
+        true => style.pxOf(Prop.maxWidth),
+        false => style.pxOf(Prop.maxWidth) + extra,
+      };
+      low = math.min(low, limit);
+      high = math.min(high, limit);
+    }
+    if (style.kindOf(Prop.minWidth) == ValueKind.length &&
+        style.percentOf(Prop.minWidth) == 0) {
+      final limit = switch (borderBox) {
+        true => style.pxOf(Prop.minWidth),
+        false => style.pxOf(Prop.minWidth) + extra,
+      };
+      low = math.max(low, limit);
+      high = math.max(high, limit);
+    }
+    return (low, high);
+  }
+
+  (double, double) _content(int node, ComputedStyle style) {
+    final display = style.display;
+    if (display == Kw.flex || display == Kw.inlineFlex) {
+      return engine.flex.intrinsic(node);
+    }
+    if (display == Kw.table) return engine.table.intrinsic(node);
+    return _flowContent(node);
+  }
+
+  (double, double) _flowContent(int node) {
+    var minimum = 0.0;
+    var maximum = 0.0;
+    final children = engine.flowChildren(node);
+    var index = 0;
+    while (index < children.length) {
+      final child = children[index];
+      final kind = engine.classify(child);
+      if (kind == FlowKind.skip || kind == FlowKind.outOfFlow) {
+        index++;
+        continue;
+      }
+      if (kind == FlowKind.block) {
+        final metrics = BoxMetrics(engine.style(child), 0);
+        minimum = math.max(minimum, minContent(child) + metrics.marginWidth);
+        maximum = math.max(maximum, maxContent(child) + metrics.marginWidth);
+        index++;
+        continue;
+      }
+      final items = <int>[];
+      var hasContent = false;
+      while (index < children.length) {
+        final next = children[index];
+        final nextKind = engine.classify(next);
+        if (nextKind == FlowKind.block) break;
+        if (nextKind == FlowKind.inline) {
+          items.add(next);
+          if (!engine.isCollapsibleBlank(next)) hasContent = true;
+        }
+        index++;
+      }
+      if (!hasContent) continue;
+      final (runMin, runMax) = runIntrinsic(node, items);
+      minimum = math.max(minimum, runMin);
+      maximum = math.max(maximum, runMax);
+    }
+    return (minimum, maximum);
+  }
+
+  /// Min-content and max-content widths of a stretch of inline nodes in
+  /// [block].
+  (double, double) runIntrinsic(int block, List<int> items) {
+    final builder = InlineBuilder(
+      engine,
+      blockNode: block,
+      width: _unbounded,
+      mode: AtomicMode.measure,
+    )..addAll(items);
+    if (!builder.hasContent && !builder.hasPendingBreaks) return (0, 0);
+    final paragraph = builder.finish();
+    paragraph.layout(const ui.ParagraphConstraints(width: _unbounded));
+    final result = (
+      paragraph.minIntrinsicWidth.ceilToDouble(),
+      paragraph.maxIntrinsicWidth.ceilToDouble(),
+    );
+    paragraph.dispose();
+    return result;
+  }
+}

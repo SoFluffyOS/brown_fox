@@ -104,6 +104,8 @@ abstract final class Kw {
   static const int larger = 101;
   static const int smaller = 102;
 
+  static const int separate = 103;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'none': none,
@@ -206,6 +208,7 @@ abstract final class Kw {
     'large': large,
     'x-large': xLarge,
     'xx-large': xxLarge,
+    'separate': separate,
     'larger': larger,
     'smaller': smaller,
   };

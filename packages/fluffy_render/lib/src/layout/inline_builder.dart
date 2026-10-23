@@ -1,0 +1,345 @@
+import 'dart:ui' as ui;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/layout/layout_store.dart';
+
+/// How atomic inline boxes get their size while a paragraph is built.
+enum AtomicMode {
+  /// Lay the box out now, shrink-to-fit inside the run's width.
+  layout,
+
+  /// Reuse the size of the last layout.
+  reuse,
+
+  /// Use the box's max-content width, for intrinsic measurement.
+  measure,
+}
+
+/// Builds one `ui.Paragraph` for a stretch of inline-level nodes: applies the
+/// CSS white-space rules, lays out inline element edges and atomic inline
+/// boxes as placeholders, and records which code units belong to which node.
+final class InlineBuilder {
+  InlineBuilder(
+    this.engine, {
+    required this.blockNode,
+    required this.width,
+    required this.mode,
+  }) {
+    final blockStyle = engine.style(blockNode);
+    _blockStyle = blockStyle;
+    final clips =
+        blockStyle.keywordOf(Prop.textOverflow) == Kw.ellipsis &&
+        blockStyle.whiteSpace == Kw.nowrap &&
+        blockStyle.clipsContent;
+    _builder = ui.ParagraphBuilder(
+      engine.text.paragraphStyle(blockStyle, ellipsis: clips),
+    )..pushStyle(engine.text.textStyle(blockStyle));
+  }
+
+  final LayoutEngine engine;
+  final int blockNode;
+  final double width;
+  final AtomicMode mode;
+
+  late final ui.ParagraphBuilder _builder;
+  late final ComputedStyle _blockStyle;
+
+  final List<InlineSpan> spans = [];
+  final List<InlineBoxRange> boxes = [];
+
+  /// Atomic nodes in placeholder order; `-1` marks an edge spacer.
+  final List<int> placeholders = [];
+
+  var _length = 0;
+  var _pendingSpace = false;
+  var _pendingBreaks = 0;
+  var _atLineStart = true;
+  var _capitalizeNext = true;
+
+  /// Whether anything that takes space was added.
+  bool hasContent = false;
+
+  int get length => _length;
+
+  /// Whether a `<br>` or preserved newline is waiting to be emitted.
+  bool get hasPendingBreaks => _pendingBreaks > 0;
+
+  DocumentArena get _arena => engine.arena;
+
+  void addAll(List<int> nodes) {
+    for (final node in nodes) {
+      add(node);
+    }
+  }
+
+  void add(int node) {
+    final tag = _arena.tagAtom[node];
+    if (tag == Atoms.text) {
+      _addText(node);
+      return;
+    }
+    if (!_arena.isElement(node)) return;
+    final style = engine.style(node);
+    if (style.isDisplayNone || style.isOutOfFlow) return;
+    if (tag == Atoms.br) {
+      _pendingSpace = false;
+      _pendingBreaks++;
+      return;
+    }
+    if (_isAtomic(node, style)) {
+      _addAtomic(node, style);
+      return;
+    }
+    if (style.display == Kw.contents) {
+      _addChildren(node);
+      return;
+    }
+    _addInline(node, style);
+  }
+
+  bool _isAtomic(int node, ComputedStyle style) {
+    final display = style.display;
+    if (display == Kw.inlineBlock ||
+        display == Kw.inlineFlex ||
+        display == Kw.inlineGrid) {
+      return true;
+    }
+    return engine.replaced.measure(_arena, node, style) != null;
+  }
+
+  void _addChildren(int node) {
+    var child = _arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      add(child);
+      child = _arena.nextSiblingIdx[child];
+    }
+  }
+
+  void _addInline(int node, ComputedStyle style) {
+    final metrics = BoxMetrics(style, width);
+    final leading =
+        metrics.marginLeft + metrics.borderLeft + metrics.paddingLeft;
+    final trailing =
+        metrics.marginRight + metrics.borderRight + metrics.paddingRight;
+    _builder.pushStyle(engine.text.textStyle(style));
+    if (leading > 0) _spacer(leading);
+    final start = _length;
+    _addChildren(node);
+    final end = _length;
+    if (end > start) boxes.add(InlineBoxRange(node, start, end));
+    if (trailing > 0) _spacer(trailing);
+    _builder.pop();
+  }
+
+  void _spacer(double spacerWidth) {
+    _flushPending();
+    _builder.addPlaceholder(
+      spacerWidth,
+      0.01,
+      ui.PlaceholderAlignment.baseline,
+      baseline: ui.TextBaseline.alphabetic,
+      baselineOffset: 0,
+    );
+    placeholders.add(-1);
+    _length++;
+  }
+
+  void _addAtomic(int node, ComputedStyle style) {
+    _flushPending();
+    final store = engine.store;
+    switch (mode) {
+      case AtomicMode.layout:
+        engine.block.layout(node, width, shrinkToFit: true, bfcRoot: true);
+      case AtomicMode.reuse:
+        break;
+      case AtomicMode.measure:
+        final intrinsic = engine.intrinsic.maxContent(node);
+        final metrics = BoxMetrics(style, width);
+        _builder.addPlaceholder(
+          intrinsic + metrics.marginWidth,
+          engine.fontHeight(style),
+          ui.PlaceholderAlignment.baseline,
+          baseline: ui.TextBaseline.alphabetic,
+          baselineOffset: engine.fontHeight(style),
+        );
+        placeholders.add(node);
+        _length++;
+        _markContent();
+        return;
+    }
+    final boxWidth =
+        engine.width(node) + store.marginLeft[node] + store.marginRight[node];
+    final topMargin = engine.store.marginTop[node];
+    final boxHeight =
+        engine.height(node) + topMargin + engine.store.marginBottom[node];
+    final baseline = store.baseline[node];
+    final offset = switch (baseline.isNaN) {
+      true => boxHeight - engine.store.marginBottom[node],
+      false => topMargin + baseline,
+    };
+    final alignment = switch (style.keywordOf(Prop.verticalAlign)) {
+      Kw.top || Kw.textTop => ui.PlaceholderAlignment.top,
+      Kw.bottom || Kw.textBottom => ui.PlaceholderAlignment.bottom,
+      Kw.middle => ui.PlaceholderAlignment.middle,
+      _ => ui.PlaceholderAlignment.baseline,
+    };
+    _builder.addPlaceholder(
+      boxWidth,
+      boxHeight,
+      alignment,
+      baseline: ui.TextBaseline.alphabetic,
+      baselineOffset: offset,
+    );
+    placeholders.add(node);
+    _length++;
+    _markContent();
+  }
+
+  void _markContent() {
+    hasContent = true;
+    _atLineStart = false;
+    _capitalizeNext = false;
+  }
+
+  /// Whether spaces must be non-breaking: a no-wrap span inside a block that
+  /// wraps. A block that is itself no-wrap is laid out wide enough instead.
+  bool _needsNbsp(int whiteSpace) {
+    final spanNoWrap = whiteSpace == Kw.pre || whiteSpace == Kw.nowrap;
+    if (!spanNoWrap) return false;
+    return !blockNoWrap;
+  }
+
+  /// Whether the block itself never wraps.
+  bool get blockNoWrap =>
+      _blockStyle.whiteSpace == Kw.pre || _blockStyle.whiteSpace == Kw.nowrap;
+
+  void _flushPending() {
+    if (_pendingBreaks > 0) {
+      _emitRaw('\n' * _pendingBreaks);
+      _pendingBreaks = 0;
+      _atLineStart = true;
+      _capitalizeNext = true;
+      _pendingSpace = false;
+      return;
+    }
+    if (!_pendingSpace) return;
+    _pendingSpace = false;
+    if (_atLineStart) return;
+    _emitRaw(switch (_needsNbsp(_blockStyle.whiteSpace)) {
+      true => ' ',
+      false => ' ',
+    });
+  }
+
+  void _emitRaw(String text) {
+    if (text.isEmpty) return;
+    _builder.addText(text);
+    _length += text.length;
+  }
+
+  void _addText(int node) {
+    final style = engine.style(node);
+    final raw = _arena.textOf(node);
+    if (raw.isEmpty) return;
+    final whiteSpace = style.whiteSpace;
+    final preserveSpaces =
+        whiteSpace == Kw.pre ||
+        whiteSpace == Kw.preWrap ||
+        whiteSpace == Kw.breakSpaces;
+    final preserveBreaks = preserveSpaces || whiteSpace == Kw.preLine;
+    final noBreak = _needsNbsp(whiteSpace);
+    final spaceChar = switch (noBreak) {
+      true => '\u00A0',
+      false => ' ',
+    };
+
+    final out = StringBuffer();
+    for (var index = 0; index < raw.length; index++) {
+      final unit = raw.codeUnitAt(index);
+      if (unit == 0x0D) continue;
+      if (unit == 0x0A && preserveBreaks) {
+        _pendingSpace = false;
+        _pendingBreaks++;
+        continue;
+      }
+      final isSpace =
+          unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0C;
+      if (isSpace && !preserveSpaces) {
+        _pendingSpace = true;
+        continue;
+      }
+      _takePending(out, spaceChar);
+      _atLineStart = false;
+      switch (unit) {
+        case 0x09:
+          out.write(spaceChar * 8);
+        case 0x20:
+          out.write(spaceChar);
+        default:
+          out.writeCharCode(unit);
+      }
+    }
+    var text = out.toString();
+    if (text.isEmpty) return;
+    text = _transform(text, style.textTransform);
+    _builder.addText(text);
+    final begin = _length;
+    _length += text.length;
+    spans.add(InlineSpan(node, begin, _length));
+    hasContent = true;
+  }
+
+  void _takePending(StringBuffer out, String spaceChar) {
+    if (_pendingBreaks > 0) {
+      out.write('\n' * _pendingBreaks);
+      _pendingBreaks = 0;
+      _atLineStart = true;
+      _capitalizeNext = true;
+      _pendingSpace = false;
+      return;
+    }
+    if (!_pendingSpace) return;
+    _pendingSpace = false;
+    if (_atLineStart) return;
+    out.write(spaceChar);
+  }
+
+  String _transform(String text, int transform) {
+    switch (transform) {
+      case Kw.uppercase:
+        return text.toUpperCase();
+      case Kw.lowercase:
+        return text.toLowerCase();
+      case Kw.capitalize:
+        final out = StringBuffer();
+        for (var index = 0; index < text.length; index++) {
+          final char = text[index];
+          final isWordChar = char.trim().isNotEmpty && char != ' ';
+          out.write(switch (_capitalizeNext && isWordChar) {
+            true => char.toUpperCase(),
+            false => char,
+          });
+          _capitalizeNext = !isWordChar;
+        }
+        return out.toString();
+    }
+    return text;
+  }
+
+  /// Ends the paragraph, resolving trailing breaks, and builds it.
+  ui.Paragraph finish() {
+    if (_pendingBreaks > 0) {
+      if (!hasContent) {
+        _emitRaw('\u200B');
+        hasContent = true;
+      }
+      final extra = _pendingBreaks - 1;
+      if (extra > 0) _emitRaw('\n' * extra);
+      _pendingBreaks = 0;
+    }
+    return _builder.build();
+  }
+}

@@ -1,0 +1,172 @@
+import 'dart:typed_data';
+
+/// One paragraph of inline content inside a block: consecutive inline-level
+/// children laid out as lines. A block with only block children has none; a
+/// block that mixes both has one per inline stretch.
+final class InlineRun {
+  InlineRun({required this.id, required this.items, required this.block});
+
+  /// Unique key of this run's paragraph in the paragraph pool.
+  final int id;
+
+  /// The block container the run belongs to.
+  final int block;
+
+  /// The run's top-level children, in order.
+  final List<int> items;
+
+  double x = 0;
+  double y = 0;
+  double width = 0;
+
+  /// The width the paragraph was laid out at: the run's width, or the widest
+  /// unbreakable word when that is wider, as CSS overflows rather than breaks
+  /// inside a word.
+  double layoutWidth = 0;
+  double height = 0;
+
+  /// Distance from the run's top to the first baseline.
+  double baseline = 0;
+
+  /// Text nodes with their code-unit range in the paragraph.
+  final List<InlineSpan> spans = [];
+
+  /// Inline elements with the range their content covers.
+  final List<InlineBoxRange> boxes = [];
+
+  /// Atomic inline boxes (inline-block, replaced) in placeholder order.
+  final List<int> atomics = [];
+
+  /// Left and top of each atomic box's margin box inside the run.
+  final List<double> atomicOffsets = [];
+}
+
+/// A text node's slice of a paragraph.
+final class InlineSpan {
+  const InlineSpan(this.node, this.start, this.end);
+
+  final int node;
+  final int start;
+  final int end;
+}
+
+/// An inline element's slice of a paragraph, for backgrounds and hit tests.
+final class InlineBoxRange {
+  const InlineBoxRange(this.node, this.start, this.end);
+
+  final int node;
+  final int start;
+  final int end;
+}
+
+/// Per-node layout state that lives beside the arena's geometry lanes.
+final class LayoutStore {
+  LayoutStore([int capacity = 1024]) {
+    _allocate(capacity);
+  }
+
+  int _capacity = 0;
+
+  /// Margins after collapsing through the box's own edges, which is what its
+  /// parent uses to place it.
+  late Float32List marginTop;
+  late Float32List marginBottom;
+  late Float32List marginLeft;
+  late Float32List marginRight;
+
+  /// Distance from the border box top to the first line's baseline, or NaN.
+  late Float32List baseline;
+
+  /// `position: relative` shift, applied at paint and hit-test time only.
+  late Float32List offsetX;
+  late Float32List offsetY;
+
+  /// The inputs of the last layout, so an unchanged box is not laid out again.
+  late Float32List cacheWidth;
+  late Float32List cacheForcedWidth;
+  late Float32List cacheForcedHeight;
+  late Float32List cacheContainingHeight;
+  late Uint8List cacheFlags;
+
+  /// Whether the box's margins collapsed through it (empty block).
+  late Uint8List collapsesThrough;
+
+  /// Intrinsic widths of the border box, valid for [intrinsicStamp].
+  late Float32List minContent;
+  late Float32List maxContent;
+  late Int32List intrinsicStamp;
+
+  /// Inline runs by block container.
+  final Map<int, List<InlineRun>> runs = {};
+
+  /// Positions of floating-free "static" placement for out-of-flow boxes.
+  late Float32List staticX;
+  late Float32List staticY;
+
+  static const int cacheValid = 1;
+  static const int cacheShrink = 2;
+
+  var _nextRunId = 0;
+
+  int nextRunId() => _nextRunId++;
+
+  /// Grows every lane to hold [count] nodes.
+  void ensure(int count) {
+    if (count <= _capacity) return;
+    var next = _capacity * 2;
+    while (next < count) {
+      next *= 2;
+    }
+    final old = _capacity;
+    marginTop = _grow(marginTop, next, old);
+    marginBottom = _grow(marginBottom, next, old);
+    marginLeft = _grow(marginLeft, next, old);
+    marginRight = _grow(marginRight, next, old);
+    baseline = _grow(baseline, next, old);
+    offsetX = _grow(offsetX, next, old);
+    offsetY = _grow(offsetY, next, old);
+    cacheWidth = _grow(cacheWidth, next, old);
+    cacheForcedWidth = _grow(cacheForcedWidth, next, old);
+    cacheForcedHeight = _grow(cacheForcedHeight, next, old);
+    cacheContainingHeight = _grow(cacheContainingHeight, next, old);
+    minContent = _grow(minContent, next, old);
+    maxContent = _grow(maxContent, next, old);
+    staticX = _grow(staticX, next, old);
+    staticY = _grow(staticY, next, old);
+    cacheFlags = Uint8List(next)..setRange(0, old, cacheFlags);
+    collapsesThrough = Uint8List(next)..setRange(0, old, collapsesThrough);
+    intrinsicStamp = Int32List(next)..setRange(0, old, intrinsicStamp);
+    _capacity = next;
+    baseline.fillRange(old, next, double.nan);
+  }
+
+  /// Marks every cached layout stale.
+  void invalidateAll() {
+    cacheFlags.fillRange(0, cacheFlags.length, 0);
+  }
+
+  void _allocate(int capacity) {
+    _capacity = capacity;
+    marginTop = Float32List(capacity);
+    marginBottom = Float32List(capacity);
+    marginLeft = Float32List(capacity);
+    marginRight = Float32List(capacity);
+    baseline = Float32List(capacity)..fillRange(0, capacity, double.nan);
+    offsetX = Float32List(capacity);
+    offsetY = Float32List(capacity);
+    cacheWidth = Float32List(capacity);
+    cacheForcedWidth = Float32List(capacity);
+    cacheForcedHeight = Float32List(capacity);
+    cacheContainingHeight = Float32List(capacity);
+    cacheFlags = Uint8List(capacity);
+    collapsesThrough = Uint8List(capacity);
+    minContent = Float32List(capacity);
+    maxContent = Float32List(capacity);
+    intrinsicStamp = Int32List(capacity);
+    staticX = Float32List(capacity);
+    staticY = Float32List(capacity);
+  }
+
+  static Float32List _grow(Float32List lane, int capacity, int used) =>
+      Float32List(capacity)..setRange(0, used, lane);
+}

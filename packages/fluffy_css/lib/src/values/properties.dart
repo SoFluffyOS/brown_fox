@@ -118,7 +118,10 @@ abstract final class Prop {
   static const int pointerEvents = 69;
   static const int textOverflow = 70;
 
-  static const int count = 71;
+  static const int borderSpacing = 71;
+  static const int borderCollapse = 72;
+
+  static const int count = 73;
 }
 
 abstract final class PropertyTable {
@@ -629,7 +632,7 @@ abstract final class PropertyTable {
       Grammar.lengthAuto,
       inherited: false,
       affectsLayout: true,
-      initial: CssValue.px(0),
+      initial: CssValue.auto,
       keywords: null,
     ),
     PropertyInfo(
@@ -637,7 +640,7 @@ abstract final class PropertyTable {
       Grammar.lengthAuto,
       inherited: false,
       affectsLayout: true,
-      initial: CssValue.px(0),
+      initial: CssValue.auto,
       keywords: null,
     ),
     PropertyInfo(
@@ -817,6 +820,21 @@ abstract final class PropertyTable {
       affectsLayout: false,
       initial: CssValue.keyword(Kw.clip),
       keywords: {Kw.clip, Kw.ellipsis},
+    ),
+    PropertyInfo(
+      'border-spacing',
+      Grammar.lengthNonNegative,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.px(0),
+    ),
+    PropertyInfo(
+      'border-collapse',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.separate),
+      keywords: {Kw.separate, Kw.collapse},
     ),
   ];
 

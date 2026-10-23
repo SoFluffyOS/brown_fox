@@ -94,6 +94,7 @@ void main() {
         'border-bottom-right-radius',
       );
       expect(PropertyTable.infos[Prop.textOverflow].name, 'text-overflow');
+      expect(PropertyTable.infos[Prop.borderCollapse].name, 'border-collapse');
       expect(PropertyTable.infos.length, Prop.count);
       for (var id = 0; id < Prop.count; id++) {
         expect(PropertyTable.idOf(PropertyTable.infos[id].name), id);

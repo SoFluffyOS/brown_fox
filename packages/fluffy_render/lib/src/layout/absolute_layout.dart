@@ -1,0 +1,187 @@
+import 'dart:math' as math;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/layout_engine.dart';
+
+/// Positions `absolute` and `fixed` boxes against their containing block:
+/// the padding box of the nearest positioned ancestor, or the viewport.
+final class AbsoluteLayouter {
+  AbsoluteLayouter(this.engine);
+
+  final LayoutEngine engine;
+
+  /// Lays out every out-of-flow box under [root], parents before children.
+  void layoutAll(int root) {
+    final queue = <(int, int)>[];
+    _collect(root, root, queue);
+    for (final (node, container) in queue) {
+      _layout(node, container, root);
+    }
+  }
+
+  void _collect(int node, int container, List<(int, int)> queue) {
+    var child = engine.arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      if (engine.arena.isElement(child)) {
+        final style = engine.style(child);
+        if (!style.isDisplayNone) {
+          final position = style.position;
+          final isOutOfFlow = position == Kw.absolute || position == Kw.fixed;
+          if (isOutOfFlow) {
+            final home = switch (position == Kw.fixed) {
+              true => engine.rootElement(),
+              false => container,
+            };
+            queue.add((child, home));
+          }
+          final isContainer = position != Kw.staticPosition;
+          _collect(child, switch (isContainer) {
+            true => child,
+            false => container,
+          }, queue);
+        }
+      }
+      child = engine.arena.nextSiblingIdx[child];
+    }
+  }
+
+  (double, double) _origin(int node) {
+    var x = 0.0;
+    var y = 0.0;
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && engine.arena.isElement(cursor)) {
+      x += engine.x(cursor);
+      y += engine.y(cursor);
+      cursor = engine.arena.parentIdx[cursor];
+    }
+    return (x, y);
+  }
+
+  void _layout(int node, int container, int root) {
+    final arena = engine.arena;
+    final store = engine.store;
+    final style = engine.style(node);
+    final isViewport = container == root;
+    final containerStyle = engine.style(container);
+    final containerMetrics = BoxMetrics(containerStyle, 0);
+    final (containerX, containerY) = switch (isViewport) {
+      true => (0.0, 0.0),
+      false => _origin(container),
+    };
+    final paddingLeft = switch (isViewport) {
+      true => 0.0,
+      false => containerMetrics.borderLeft,
+    };
+    final paddingTop = switch (isViewport) {
+      true => 0.0,
+      false => containerMetrics.borderTop,
+    };
+    final blockWidth = switch (isViewport) {
+      true => engine.viewportWidth,
+      false =>
+        engine.width(container) -
+            containerMetrics.borderLeft -
+            containerMetrics.borderRight,
+    };
+    final blockHeight = switch (isViewport) {
+      true => engine.viewportHeight,
+      false =>
+        engine.height(container) -
+            containerMetrics.borderTop -
+            containerMetrics.borderBottom,
+    };
+
+    double? edge(int prop, double basis) {
+      if (style.kindOf(prop) != ValueKind.length) return null;
+      return style.lengthOf(prop, basis);
+    }
+
+    final left = edge(Prop.left, blockWidth);
+    final right = edge(Prop.right, blockWidth);
+    final top = edge(Prop.top, blockHeight);
+    final bottom = edge(Prop.bottom, blockHeight);
+    final metrics = BoxMetrics(style, blockWidth);
+    final extra = metrics.extraWidth;
+
+    double? forcedWidth;
+    if (style.kindOf(Prop.width) != ValueKind.length) {
+      if (left != null && right != null) {
+        forcedWidth = math.max(
+          0.0,
+          blockWidth - left - right - metrics.marginWidth,
+        );
+      }
+    }
+    double? forcedHeight;
+    if (style.kindOf(Prop.height) != ValueKind.length) {
+      if (top != null && bottom != null) {
+        forcedHeight = math.max(
+          0.0,
+          blockHeight - top - bottom - metrics.marginHeight,
+        );
+      }
+    }
+    final shrink =
+        forcedWidth == null &&
+        style.kindOf(Prop.width) != ValueKind.length &&
+        style.kindOf(Prop.width) != ValueKind.auto;
+    engine.block.layout(
+      node,
+      blockWidth,
+      forcedWidth: forcedWidth,
+      forcedHeight: forcedHeight,
+      containingHeight: blockHeight,
+      shrinkToFit:
+          style.kindOf(Prop.width) == ValueKind.auto && forcedWidth == null,
+      bfcRoot: true,
+    );
+    if (shrink) {
+      engine.block.layout(
+        node,
+        blockWidth,
+        containingHeight: blockHeight,
+        bfcRoot: true,
+      );
+    }
+    final width = engine.width(node);
+    final height = engine.height(node);
+    final marginLeft = store.marginLeft[node];
+    final marginTop = switch (metrics.autoMarginTop) {
+      true => 0.0,
+      false => metrics.marginTop,
+    };
+    final parent = arena.parentIdx[node];
+    final (parentX, parentY) = _origin(parent);
+    final staticX = parentX + store.staticX[node];
+    final staticY = parentY + store.staticY[node];
+
+    final absoluteX = switch ((left, right)) {
+      (final value?, _) => containerX + paddingLeft + value + marginLeft,
+      (null, final value?) =>
+        containerX +
+            paddingLeft +
+            blockWidth -
+            value -
+            metrics.marginRight -
+            width,
+      _ => staticX + marginLeft,
+    };
+    final absoluteY = switch ((top, bottom)) {
+      (final value?, _) => containerY + paddingTop + value + marginTop,
+      (null, final value?) =>
+        containerY +
+            paddingTop +
+            blockHeight -
+            value -
+            metrics.marginBottom -
+            height,
+      _ => staticY + marginTop,
+    };
+    engine.setPosition(node, absoluteX - parentX, absoluteY - parentY);
+    store.offsetX[node] = 0;
+    store.offsetY[node] = 0;
+    if (extra < 0) return;
+  }
+}

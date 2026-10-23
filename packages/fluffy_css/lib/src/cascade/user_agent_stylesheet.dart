@@ -10,7 +10,7 @@ dt, fieldset, figcaption, figure, footer, form, header, hgroup, main, menu, nav,
 ol, p, pre, section, summary, ul, h1, h2, h3, h4, h5, h6, hr, legend,
 caption { display: block; }
 li { display: list-item; }
-table { display: table; border-spacing: 2px; }
+table { display: table; border-spacing: 2px; border-collapse: separate; }
 thead, tbody, tfoot { display: contents; }
 tr { display: table-row; }
 td, th { display: table-cell; padding: 1px; }

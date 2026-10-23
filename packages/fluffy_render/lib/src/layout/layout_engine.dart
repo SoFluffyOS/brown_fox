@@ -1,0 +1,212 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/absolute_layout.dart';
+import 'package:fluffy_render/src/layout/block_layout.dart';
+import 'package:fluffy_render/src/layout/flex_layout.dart';
+import 'package:fluffy_render/src/layout/inline_layout.dart';
+import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
+import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/layout/replaced.dart';
+import 'package:fluffy_render/src/layout/table_layout.dart';
+import 'package:fluffy_render/src/text/text.dart';
+
+/// How a child takes part in its parent's formatting context.
+enum FlowKind { skip, block, inline, outOfFlow }
+
+/// Lays out a styled arena: block flow with margin collapsing, inline text
+/// through `dart:ui` paragraphs, flexbox, tables and absolute positioning.
+/// Results are written to the arena's geometry lanes, relative to the parent's
+/// border box, so an unchanged subtree is reused as it is.
+final class LayoutEngine {
+  LayoutEngine({
+    required this.arena,
+    required this.styles,
+    required FontResolver fonts,
+    ParagraphPool? paragraphs,
+    ReplacedSizes? replacedSizes,
+  }) : text = TextStyleBuilder(arena.atoms, fonts),
+       paragraphs = paragraphs ?? ParagraphPool(),
+       replaced = replacedSizes ?? const ReplacedSizes() {
+    block = BlockLayouter(this);
+    inline = InlineLayouter(this);
+    flex = FlexLayouter(this);
+    table = TableLayouter(this);
+    absolute = AbsoluteLayouter(this);
+    intrinsic = IntrinsicSizer(this);
+  }
+
+  final DocumentArena arena;
+  final StyleEngine styles;
+  final TextStyleBuilder text;
+  final ParagraphPool paragraphs;
+  final ReplacedSizes replaced;
+  final LayoutStore store = LayoutStore();
+
+  late final BlockLayouter block;
+  late final InlineLayouter inline;
+  late final FlexLayouter flex;
+  late final TableLayouter table;
+  late final AbsoluteLayouter absolute;
+  late final IntrinsicSizer intrinsic;
+
+  double viewportWidth = 800;
+  double viewportHeight = 600;
+
+  /// Counts layout passes; intrinsic sizes are valid within one.
+  int pass = 0;
+
+  /// Height of the document after the last layout, margins included.
+  double documentHeight = 0;
+
+  /// Width of the widest box after the last layout.
+  double documentWidth = 0;
+
+  ComputedStyle style(int node) => styles.styleOf(node);
+
+  /// The height of one line of text in [style].
+  double fontHeight(ComputedStyle style) => style.lineHeightPx;
+
+  double x(int node) => arena.layoutBoxes[node * 4];
+  double y(int node) => arena.layoutBoxes[node * 4 + 1];
+  double width(int node) => arena.layoutBoxes[node * 4 + 2];
+  double height(int node) => arena.layoutBoxes[node * 4 + 3];
+
+  void setPosition(int node, double x, double y) {
+    arena.layoutBoxes[node * 4] = x;
+    arena.layoutBoxes[node * 4 + 1] = y;
+  }
+
+  void setSize(int node, double width, double height) {
+    arena.layoutBoxes[node * 4 + 2] = width;
+    arena.layoutBoxes[node * 4 + 3] = height;
+  }
+
+  /// Lays out the whole document for a viewport and returns the content
+  /// height. Boxes whose inputs did not change keep their previous layout.
+  double layoutDocument(double viewportWidth, double viewportHeight) {
+    if (viewportWidth != this.viewportWidth ||
+        viewportHeight != this.viewportHeight) {
+      store.invalidateAll();
+    }
+    this.viewportWidth = viewportWidth;
+    this.viewportHeight = viewportHeight;
+    store.ensure(arena.length);
+    pass++;
+    documentHeight = 0;
+    documentWidth = viewportWidth;
+    final root = rootElement();
+    if (root == DocumentArena.noNode) return 0;
+    block.layout(
+      root,
+      viewportWidth,
+      containingHeight: viewportHeight,
+      isRoot: true,
+    );
+    setPosition(root, 0, 0);
+    store.offsetX[root] = 0;
+    store.offsetY[root] = 0;
+    absolute.layoutAll(root);
+    final topMargin = store.marginTop[root];
+    final bottomMargin = store.marginBottom[root];
+    documentHeight = topMargin + height(root) + bottomMargin;
+    if (width(root) > documentWidth) documentWidth = width(root);
+    return documentHeight;
+  }
+
+  /// The `html` element, or the first element under the document.
+  int rootElement() {
+    if (arena.length == 0) return DocumentArena.noNode;
+    var child = arena.firstChildIdx[0];
+    while (child != DocumentArena.noNode) {
+      if (arena.isElement(child)) return child;
+      child = arena.nextSiblingIdx[child];
+    }
+    return DocumentArena.noNode;
+  }
+
+  /// Children of [node] in order, with `display: contents` elements replaced
+  /// by their own children.
+  List<int> flowChildren(int node) {
+    final result = <int>[];
+    _collect(node, result);
+    return result;
+  }
+
+  void _collect(int node, List<int> into) {
+    var child = arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      final isText = arena.tagAtom[child] == Atoms.text;
+      final isElement = arena.isElement(child);
+      final isContents = isElement && style(child).display == Kw.contents;
+      if (isContents) _collect(child, into);
+      if (isText || (isElement && !isContents)) into.add(child);
+      child = arena.nextSiblingIdx[child];
+    }
+  }
+
+  FlowKind classify(int node) {
+    final tag = arena.tagAtom[node];
+    if (tag == Atoms.text) return FlowKind.inline;
+    if (!arena.isElement(node)) return FlowKind.skip;
+    final computed = style(node);
+    if (computed.isDisplayNone) return FlowKind.skip;
+    if (computed.isOutOfFlow) return FlowKind.outOfFlow;
+    return switch (computed.display) {
+      Kw.inline => switch (_hasBlockDescendant(node)) {
+        true => FlowKind.block,
+        false => FlowKind.inline,
+      },
+      Kw.inlineBlock || Kw.inlineFlex || Kw.inlineGrid => FlowKind.inline,
+      _ => FlowKind.block,
+    };
+  }
+
+  bool _hasBlockDescendant(int node) {
+    var child = arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      if (arena.isElement(child)) {
+        final computed = style(child);
+        if (!computed.isDisplayNone && !computed.isOutOfFlow) {
+          final display = computed.display;
+          final inlineLevel =
+              display == Kw.inline ||
+              display == Kw.inlineBlock ||
+              display == Kw.inlineFlex ||
+              display == Kw.inlineGrid;
+          if (!inlineLevel) return true;
+          if (display == Kw.inline && _hasBlockDescendant(child)) return true;
+        }
+      }
+      child = arena.nextSiblingIdx[child];
+    }
+    return false;
+  }
+
+  /// Whether [node] is a text node holding only collapsible whitespace.
+  bool isCollapsibleBlank(int node) {
+    if (arena.tagAtom[node] != Atoms.text) return false;
+    final computed = style(node);
+    final keepsSpace = switch (computed.whiteSpace) {
+      Kw.pre || Kw.preWrap || Kw.breakSpaces => true,
+      _ => false,
+    };
+    if (keepsSpace) return false;
+    final text = arena.textOf(node);
+    for (var index = 0; index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      final isSpace =
+          unit == 0x20 ||
+          unit == 0x09 ||
+          unit == 0x0A ||
+          unit == 0x0D ||
+          unit == 0x0C;
+      if (!isSpace) return false;
+    }
+    return true;
+  }
+
+  /// Releases native resources.
+  void dispose() {
+    paragraphs.clear();
+  }
+}

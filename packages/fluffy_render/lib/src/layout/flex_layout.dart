@@ -1,0 +1,901 @@
+import 'dart:math' as math;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/layout/layout_store.dart';
+
+final class _Item {
+  _Item(this.node, this.style, this.metrics);
+
+  final int node;
+  final ComputedStyle style;
+  final BoxMetrics metrics;
+
+  /// Set for a bare text child, laid out as an anonymous block.
+  InlineRun? run;
+  List<int> textItems = const [];
+
+  int order = 0;
+  double grow = 0;
+  double shrink = 1;
+
+  /// Border-box sizes along the main axis.
+  double basis = 0;
+  double minMain = 0;
+  double maxMain = double.infinity;
+  double hypothetical = 0;
+  double target = 0;
+  bool frozen = false;
+
+  double mainMarginStart = 0;
+  double mainMarginEnd = 0;
+  double crossMarginStart = 0;
+  double crossMarginEnd = 0;
+  bool autoMainStart = false;
+  bool autoMainEnd = false;
+  bool autoCrossStart = false;
+  bool autoCrossEnd = false;
+
+  double cross = 0;
+  double baseline = double.nan;
+  double mainPosition = 0;
+  double crossPosition = 0;
+  int alignSelf = Kw.auto;
+
+  double get outerHypothetical =>
+      hypothetical + mainMarginStart + mainMarginEnd;
+  double get outerTarget => target + mainMarginStart + mainMarginEnd;
+  double get outerCross => cross + crossMarginStart + crossMarginEnd;
+}
+
+final class _Line {
+  final List<_Item> items = [];
+  double cross = 0;
+  double crossPosition = 0;
+  double maxBaseline = 0;
+}
+
+/// Flexbox layout: lines, flexible lengths with min and max clamping, cross
+/// alignment, `justify-content`, `align-content`, gaps, `order` and
+/// reversed directions.
+final class FlexLayouter {
+  FlexLayouter(this.engine);
+
+  final LayoutEngine engine;
+
+  /// Min-content and max-content widths of the flex container [node].
+  (double, double) intrinsic(int node) {
+    final style = engine.style(node);
+    final isRow = _isRow(style);
+    final wraps = style.keywordOf(Prop.flexWrap) != Kw.nowrap;
+    var minimum = 0.0;
+    var maximum = 0.0;
+    var count = 0;
+    final gap = switch (isRow) {
+      true => style.lengthOf(Prop.columnGap, 0),
+      false => 0.0,
+    };
+    for (final child in engine.flowChildren(node)) {
+      final kind = engine.classify(child);
+      if (kind == FlowKind.skip || kind == FlowKind.outOfFlow) continue;
+      if (engine.arena.tagAtom[child] == Atoms.text &&
+          engine.isCollapsibleBlank(child)) {
+        continue;
+      }
+      final isText = engine.arena.tagAtom[child] == Atoms.text;
+      final (childMin, childMax) = switch (isText) {
+        true => engine.intrinsic.runIntrinsic(node, [child]),
+        false => _elementIntrinsic(child),
+      };
+      count++;
+      if (isRow) {
+        maximum += childMax;
+        minimum = switch (wraps) {
+          true => math.max(minimum, childMin),
+          false => minimum + childMin,
+        };
+        continue;
+      }
+      maximum = math.max(maximum, childMax);
+      minimum = math.max(minimum, childMin);
+    }
+    if (isRow && count > 1) {
+      maximum += gap * (count - 1);
+      if (!wraps) minimum += gap * (count - 1);
+    }
+    return (minimum, maximum);
+  }
+
+  (double, double) _elementIntrinsic(int child) {
+    final metrics = BoxMetrics(engine.style(child), 0);
+    return (
+      engine.intrinsic.minContent(child) + metrics.marginWidth,
+      engine.intrinsic.maxContent(child) + metrics.marginWidth,
+    );
+  }
+
+  bool _isRow(ComputedStyle style) {
+    final direction = style.keywordOf(Prop.flexDirection);
+    return direction == Kw.row || direction == Kw.rowReverse;
+  }
+
+  /// Lays out the children of the flex container [node] and returns the
+  /// content height. [definiteHeight] is the container's content height when
+  /// it is specified.
+  double layout(
+    int node,
+    double contentWidth,
+    double? definiteHeight,
+    BoxMetrics metrics,
+  ) {
+    final style = engine.style(node);
+    final isRow = _isRow(style);
+    final direction = style.keywordOf(Prop.flexDirection);
+    final reverse = direction == Kw.rowReverse || direction == Kw.columnReverse;
+    final wraps = style.keywordOf(Prop.flexWrap) != Kw.nowrap;
+    final wrapReverse = style.keywordOf(Prop.flexWrap) == Kw.wrapReverse;
+    final mainGap = style.lengthOf(
+      switch (isRow) {
+        true => Prop.columnGap,
+        false => Prop.rowGap,
+      },
+      contentWidth,
+    );
+    final crossGap = style.lengthOf(
+      switch (isRow) {
+        true => Prop.rowGap,
+        false => Prop.columnGap,
+      },
+      contentWidth,
+    );
+    final containerMain = switch (isRow) {
+      true => contentWidth,
+      false => definiteHeight ?? double.infinity,
+    };
+    final containerCross = switch (isRow) {
+      true => definiteHeight,
+      false => contentWidth,
+    };
+
+    final items = _collect(node, style, contentWidth, isRow);
+    final lines = _breakLines(items, containerMain, mainGap, wraps);
+    for (final line in lines) {
+      _resolveFlexibleLengths(line, containerMain, mainGap);
+    }
+    for (final line in lines) {
+      for (final item in line.items) {
+        _layoutItem(item, node, contentWidth, isRow, containerCross, style);
+      }
+    }
+    _lineCrossSizes(lines, containerCross, wraps);
+    _alignContent(lines, containerCross, crossGap, style, wrapReverse);
+    for (final line in lines) {
+      _stretch(line, contentWidth, isRow);
+      _positionLine(
+        line,
+        node,
+        style,
+        metrics,
+        isRow,
+        reverse,
+        containerMain,
+        mainGap,
+      );
+    }
+    _assignRuns(node, lines);
+
+    var crossTotal = 0.0;
+    for (var index = 0; index < lines.length; index++) {
+      crossTotal += lines[index].cross;
+      if (index > 0) crossTotal += crossGap;
+    }
+    var mainTotal = 0.0;
+    for (final line in lines) {
+      var lineMain = 0.0;
+      for (var index = 0; index < line.items.length; index++) {
+        lineMain += line.items[index].outerTarget;
+        if (index > 0) lineMain += mainGap;
+      }
+      mainTotal = math.max(mainTotal, lineMain);
+    }
+    _recordBaseline(node, lines, metrics, isRow);
+    return switch (isRow) {
+      true => definiteHeight ?? crossTotal,
+      false => definiteHeight ?? mainTotal,
+    };
+  }
+
+  List<_Item> _collect(
+    int node,
+    ComputedStyle containerStyle,
+    double contentWidth,
+    bool isRow,
+  ) {
+    final arena = engine.arena;
+    final items = <_Item>[];
+    for (final child in engine.flowChildren(node)) {
+      final kind = engine.classify(child);
+      if (kind == FlowKind.skip) continue;
+      if (kind == FlowKind.outOfFlow) {
+        engine.store.staticX[child] = 0;
+        engine.store.staticY[child] = 0;
+        continue;
+      }
+      final isText = arena.tagAtom[child] == Atoms.text;
+      if (isText && engine.isCollapsibleBlank(child)) continue;
+      final style = switch (isText) {
+        true => containerStyle,
+        false => engine.style(child),
+      };
+      final metrics = switch (isText) {
+        true => BoxMetrics(_blank, contentWidth),
+        false => BoxMetrics(style, contentWidth),
+      };
+      final item = _Item(child, style, metrics);
+      if (isText) item.textItems = [child];
+      if (!isText) {
+        item.order = style.numberOf(Prop.order).toInt();
+        item.grow = style.numberOf(Prop.flexGrow);
+        item.shrink = style.numberOf(Prop.flexShrink);
+        item.alignSelf = style.keywordOf(Prop.alignSelf);
+      }
+      item.mainMarginStart = switch (isRow) {
+        true => metrics.marginLeft,
+        false => metrics.marginTop,
+      };
+      item.mainMarginEnd = switch (isRow) {
+        true => metrics.marginRight,
+        false => metrics.marginBottom,
+      };
+      item.crossMarginStart = switch (isRow) {
+        true => metrics.marginTop,
+        false => metrics.marginLeft,
+      };
+      item.crossMarginEnd = switch (isRow) {
+        true => metrics.marginBottom,
+        false => metrics.marginRight,
+      };
+      item.autoMainStart = switch (isRow) {
+        true => metrics.autoMarginLeft,
+        false => metrics.autoMarginTop,
+      };
+      item.autoMainEnd = switch (isRow) {
+        true => metrics.autoMarginRight,
+        false => metrics.autoMarginBottom,
+      };
+      item.autoCrossStart = switch (isRow) {
+        true => metrics.autoMarginTop,
+        false => metrics.autoMarginLeft,
+      };
+      item.autoCrossEnd = switch (isRow) {
+        true => metrics.autoMarginBottom,
+        false => metrics.autoMarginRight,
+      };
+      items.add(item);
+    }
+    for (final item in items) {
+      _sizeMain(item, contentWidth, isRow, containerStyle);
+    }
+    final indexed = [for (var i = 0; i < items.length; i++) (i, items[i])];
+    indexed.sort((a, b) {
+      final byOrder = a.$2.order.compareTo(b.$2.order);
+      if (byOrder != 0) return byOrder;
+      return a.$1.compareTo(b.$1);
+    });
+    return [for (final entry in indexed) entry.$2];
+  }
+
+  static final ComputedStyle _blank = _makeBlank();
+
+  static ComputedStyle _makeBlank() {
+    final pool = StylePool();
+    return pool[pool.initialId];
+  }
+
+  void _sizeMain(
+    _Item item,
+    double contentWidth,
+    bool isRow,
+    ComputedStyle containerStyle,
+  ) {
+    final style = item.style;
+    final metrics = item.metrics;
+    final borderBox = style.boxSizing == Kw.borderBox;
+    final extra = switch (isRow) {
+      true => metrics.extraWidth,
+      false => metrics.extraHeight,
+    };
+    final sizeProp = switch (isRow) {
+      true => Prop.width,
+      false => Prop.height,
+    };
+    final minProp = switch (isRow) {
+      true => Prop.minWidth,
+      false => Prop.minHeight,
+    };
+    final maxProp = switch (isRow) {
+      true => Prop.maxWidth,
+      false => Prop.maxHeight,
+    };
+    final basisBasis = switch (isRow) {
+      true => contentWidth,
+      false => 0.0,
+    };
+
+    double toBorderBox(double value) => switch (borderBox) {
+      true => value,
+      false => value + extra,
+    };
+
+    var basis = double.nan;
+    final isText = item.textItems.isNotEmpty;
+    final hasBasisLength =
+        !isText && style.kindOf(Prop.flexBasis) == ValueKind.length;
+    final hasSize =
+        !isText &&
+        !hasBasisLength &&
+        style.kindOf(sizeProp) == ValueKind.length &&
+        (isRow || style.percentOf(sizeProp) == 0);
+    if (hasBasisLength) {
+      basis = toBorderBox(style.lengthOf(Prop.flexBasis, basisBasis));
+    }
+    if (hasSize) basis = toBorderBox(style.lengthOf(sizeProp, basisBasis));
+    if (basis.isNaN) {
+      basis = switch (isRow) {
+        true => _contentMain(item, contentWidth),
+        false => double.nan,
+      };
+    }
+    item.basis = basis;
+
+    var minimum = 0.0;
+    final hasMin = !isText && style.kindOf(minProp) == ValueKind.length;
+    final contentMin = !hasMin && isRow && !isText && !style.clipsContent;
+    if (hasMin) minimum = toBorderBox(style.lengthOf(minProp, basisBasis));
+    if (contentMin) {
+      final content = engine.intrinsic.contentMinContent(item.node);
+      final specified = switch (style.kindOf(sizeProp) == ValueKind.length) {
+        true => toBorderBox(style.lengthOf(sizeProp, basisBasis)),
+        false => double.infinity,
+      };
+      minimum = math.min(content, specified);
+    }
+    item.minMain = minimum;
+    if (!isText && style.kindOf(maxProp) == ValueKind.length) {
+      item.maxMain = toBorderBox(style.lengthOf(maxProp, basisBasis));
+    }
+    if (!basis.isNaN) {
+      item.hypothetical = math.min(math.max(basis, item.minMain), item.maxMain);
+    }
+  }
+
+  double _contentMain(_Item item, double contentWidth) {
+    if (item.textItems.isNotEmpty) {
+      final (_, maximum) = engine.intrinsic.runIntrinsic(
+        engine.arena.parentIdx[item.node],
+        item.textItems,
+      );
+      return math.min(maximum, contentWidth);
+    }
+    return engine.intrinsic.maxContent(item.node);
+  }
+
+  List<_Line> _breakLines(
+    List<_Item> items,
+    double containerMain,
+    double mainGap,
+    bool wraps,
+  ) {
+    final lines = <_Line>[];
+    var line = _Line();
+    var used = 0.0;
+    for (final item in items) {
+      final size = switch (item.hypothetical.isNaN) {
+        true => 0.0,
+        false => item.outerHypothetical,
+      };
+      final gap = switch (line.items.isEmpty) {
+        true => 0.0,
+        false => mainGap,
+      };
+      final overflows = used + gap + size > containerMain + 0.001;
+      if (wraps && overflows && line.items.isNotEmpty) {
+        lines.add(line);
+        line = _Line();
+        used = 0;
+      }
+      used += switch (line.items.isEmpty) {
+        true => size,
+        false => mainGap + size,
+      };
+      line.items.add(item);
+    }
+    if (line.items.isNotEmpty || lines.isEmpty) lines.add(line);
+    return lines;
+  }
+
+  void _resolveFlexibleLengths(
+    _Line line,
+    double containerMain,
+    double mainGap,
+  ) {
+    final items = line.items;
+    final gaps = mainGap * math.max(0, items.length - 1);
+    if (containerMain.isInfinite) {
+      for (final item in items) {
+        item.target = switch (item.hypothetical.isNaN) {
+          true => 0.0,
+          false => item.hypothetical,
+        };
+        item.frozen = true;
+      }
+      return;
+    }
+    var hypotheticalSum = gaps;
+    for (final item in items) {
+      hypotheticalSum += item.outerHypothetical;
+    }
+    final growing = containerMain - hypotheticalSum > 0;
+    for (final item in items) {
+      final factor = switch (growing) {
+        true => item.grow,
+        false => item.shrink,
+      };
+      final basisBeyond = switch (growing) {
+        true => item.basis > item.hypothetical,
+        false => item.basis < item.hypothetical,
+      };
+      item.frozen = factor == 0 || basisBeyond;
+      item.target = switch (item.frozen) {
+        true => item.hypothetical,
+        false => item.basis,
+      };
+    }
+    final initialFree = containerMain - gaps - _frozenAndBasisSum(items);
+    for (var guard = 0; guard < 64; guard++) {
+      if (items.every((item) => item.frozen)) break;
+      var free = containerMain - gaps;
+      for (final item in items) {
+        free -= switch (item.frozen) {
+          true => item.outerTarget,
+          false => item.basis + item.mainMarginStart + item.mainMarginEnd,
+        };
+      }
+      var factorSum = 0.0;
+      var scaledSum = 0.0;
+      for (final item in items) {
+        if (item.frozen) continue;
+        factorSum += switch (growing) {
+          true => item.grow,
+          false => item.shrink,
+        };
+        scaledSum += item.shrink * item.basis;
+      }
+      if (growing && factorSum < 1) {
+        final scaled = initialFree * factorSum;
+        if (scaled.abs() < free.abs()) free = scaled;
+      }
+      for (final item in items) {
+        if (item.frozen) continue;
+        if (growing) {
+          item.target = item.basis + free * (item.grow / factorSum);
+          continue;
+        }
+        final share = switch (scaledSum == 0) {
+          true => 0.0,
+          false => item.shrink * item.basis / scaledSum,
+        };
+        item.target = item.basis + free * share;
+      }
+      var violation = 0.0;
+      final clamped = <_Item, double>{};
+      for (final item in items) {
+        if (item.frozen) continue;
+        final value = math.min(
+          math.max(item.target, item.minMain),
+          item.maxMain,
+        );
+        violation += value - item.target;
+        clamped[item] = value;
+      }
+      for (final entry in clamped.entries) {
+        final item = entry.key;
+        final wasMin = entry.value > item.target;
+        final wasMax = entry.value < item.target;
+        item.target = entry.value;
+        final freeze =
+            violation == 0 ||
+            (violation > 0 && wasMin) ||
+            (violation < 0 && wasMax);
+        if (freeze) item.frozen = true;
+      }
+    }
+  }
+
+  double _frozenAndBasisSum(List<_Item> items) {
+    var sum = 0.0;
+    for (final item in items) {
+      sum += switch (item.frozen) {
+        true => item.outerTarget,
+        false => item.basis + item.mainMarginStart + item.mainMarginEnd,
+      };
+    }
+    return sum;
+  }
+
+  void _layoutItem(
+    _Item item,
+    int container,
+    double contentWidth,
+    bool isRow,
+    double? containerCross,
+    ComputedStyle containerStyle,
+  ) {
+    if (item.textItems.isNotEmpty) {
+      final width = switch (isRow) {
+        true => item.target,
+        false => contentWidth,
+      };
+      final run = engine.inline.layoutRun(container, item.textItems, width);
+      item.run = run;
+      item.cross = switch (isRow) {
+        true => run?.height ?? 0,
+        false => width,
+      };
+      if (!isRow) item.target = run?.height ?? 0;
+      item.baseline = switch (run) {
+        final value? => value.baseline,
+        null => double.nan,
+      };
+      return;
+    }
+    final node = item.node;
+    final style = item.style;
+    final alignment = _align(item, containerStyle);
+    if (isRow) {
+      final stretches =
+          alignment == Kw.stretch &&
+          style.isAuto(Prop.height) &&
+          !item.autoCrossStart &&
+          !item.autoCrossEnd;
+      final forcedHeight = switch ((stretches, containerCross)) {
+        (true, final cross?) => math.max(
+          0.0,
+          cross - item.crossMarginStart - item.crossMarginEnd,
+        ),
+        _ => null,
+      };
+      engine.block.layout(
+        node,
+        contentWidth,
+        forcedWidth: item.target,
+        forcedHeight: forcedHeight,
+        bfcRoot: true,
+      );
+      item.cross = engine.height(node);
+      item.baseline = engine.store.baseline[node];
+      return;
+    }
+    final stretch =
+        alignment == Kw.stretch &&
+        style.isAuto(Prop.width) &&
+        !item.autoCrossStart &&
+        !item.autoCrossEnd;
+    final crossWidth =
+        contentWidth - item.crossMarginStart - item.crossMarginEnd;
+    if (item.basis.isNaN) {
+      engine.block.layout(
+        node,
+        contentWidth,
+        forcedWidth: switch (stretch) {
+          true => crossWidth,
+          false => null,
+        },
+        shrinkToFit: !stretch,
+        bfcRoot: true,
+      );
+      item.basis = engine.height(node);
+      item.hypothetical = math.min(
+        math.max(item.basis, item.minMain),
+        item.maxMain,
+      );
+      item.target = item.hypothetical;
+    }
+    engine.block.layout(
+      node,
+      contentWidth,
+      forcedWidth: switch (stretch) {
+        true => math.max(0.0, crossWidth),
+        false => null,
+      },
+      forcedHeight: item.target,
+      shrinkToFit: !stretch,
+      bfcRoot: true,
+    );
+    item.cross = engine.width(node);
+    item.baseline = engine.store.baseline[node];
+  }
+
+  int _align(_Item item, ComputedStyle containerStyle) {
+    if (item.textItems.isNotEmpty) return Kw.flexStart;
+    final own = item.alignSelf;
+    if (own != Kw.auto) return own;
+    return containerStyle.keywordOf(Prop.alignItems);
+  }
+
+  void _lineCrossSizes(List<_Line> lines, double? containerCross, bool wraps) {
+    for (final line in lines) {
+      var cross = 0.0;
+      var ascent = 0.0;
+      var descent = 0.0;
+      var hasBaseline = false;
+      for (final item in line.items) {
+        cross = math.max(cross, item.outerCross);
+        final alignment = _alignOf(item);
+        if (alignment == Kw.baseline && !item.baseline.isNaN) {
+          hasBaseline = true;
+          ascent = math.max(ascent, item.crossMarginStart + item.baseline);
+          descent = math.max(
+            descent,
+            item.cross - item.baseline + item.crossMarginEnd,
+          );
+        }
+      }
+      if (hasBaseline) cross = math.max(cross, ascent + descent);
+      line.maxBaseline = ascent;
+      line.cross = cross;
+    }
+    if (!wraps && lines.length == 1 && containerCross != null) {
+      lines.first.cross = containerCross;
+    }
+  }
+
+  int _alignOf(_Item item) {
+    if (item.textItems.isNotEmpty) return Kw.flexStart;
+    return switch (item.alignSelf == Kw.auto) {
+      true => _containerAlign,
+      false => item.alignSelf,
+    };
+  }
+
+  int _containerAlign = Kw.stretch;
+
+  void _alignContent(
+    List<_Line> lines,
+    double? containerCross,
+    double crossGap,
+    ComputedStyle style,
+    bool wrapReverse,
+  ) {
+    _containerAlign = style.keywordOf(Prop.alignItems);
+    var used = 0.0;
+    for (var index = 0; index < lines.length; index++) {
+      used += lines[index].cross;
+      if (index > 0) used += crossGap;
+    }
+    var offset = 0.0;
+    var spacing = 0.0;
+    if (containerCross != null && lines.isNotEmpty) {
+      final free = containerCross - used;
+      final content = style.keywordOf(Prop.alignContent);
+      final multi = lines.length > 1;
+      if (multi || style.keywordOf(Prop.flexWrap) != Kw.nowrap) {
+        switch (content) {
+          case Kw.stretch:
+            if (free > 0) {
+              final extra = free / lines.length;
+              for (final line in lines) {
+                line.cross += extra;
+              }
+            }
+          case Kw.flexEnd || Kw.end:
+            offset = free;
+          case Kw.center:
+            offset = free / 2;
+          case Kw.spaceBetween:
+            if (free > 0 && lines.length > 1) {
+              spacing = free / (lines.length - 1);
+            }
+          case Kw.spaceAround:
+            if (free > 0) {
+              spacing = free / lines.length;
+              offset = spacing / 2;
+            }
+          case Kw.spaceEvenly:
+            if (free > 0) {
+              spacing = free / (lines.length + 1);
+              offset = spacing;
+            }
+        }
+      }
+    }
+    var cursor = offset;
+    for (final line in lines) {
+      line.crossPosition = cursor;
+      cursor += line.cross + crossGap + spacing;
+    }
+    if (wrapReverse) {
+      final total = switch (containerCross) {
+        final value? => value,
+        null => used,
+      };
+      for (final line in lines) {
+        line.crossPosition = total - line.crossPosition - line.cross;
+      }
+    }
+  }
+
+  void _stretch(_Line line, double contentWidth, bool isRow) {
+    for (final item in line.items) {
+      if (item.textItems.isNotEmpty) continue;
+      if (_alignOf(item) != Kw.stretch) continue;
+      if (item.autoCrossStart || item.autoCrossEnd) continue;
+      final available =
+          line.cross - item.crossMarginStart - item.crossMarginEnd;
+      if (isRow) {
+        if (!item.style.isAuto(Prop.height)) continue;
+        if ((item.cross - available).abs() < 0.001) continue;
+        engine.block.layout(
+          item.node,
+          contentWidth,
+          forcedWidth: item.target,
+          forcedHeight: math.max(0.0, available),
+          bfcRoot: true,
+        );
+        item.cross = engine.height(item.node);
+        continue;
+      }
+      if (!item.style.isAuto(Prop.width)) continue;
+      if ((item.cross - available).abs() < 0.001) continue;
+      engine.block.layout(
+        item.node,
+        contentWidth,
+        forcedWidth: math.max(0.0, available),
+        forcedHeight: item.target,
+        bfcRoot: true,
+      );
+      item.cross = engine.width(item.node);
+    }
+  }
+
+  void _positionLine(
+    _Line line,
+    int node,
+    ComputedStyle style,
+    BoxMetrics metrics,
+    bool isRow,
+    bool reverse,
+    double containerMain,
+    double mainGap,
+  ) {
+    final items = line.items;
+    var used = mainGap * math.max(0, items.length - 1);
+    var autoMargins = 0;
+    for (final item in items) {
+      used += item.outerTarget;
+      if (item.autoMainStart) autoMargins++;
+      if (item.autoMainEnd) autoMargins++;
+    }
+    final free = switch (containerMain.isInfinite) {
+      true => 0.0,
+      false => containerMain - used,
+    };
+    var offset = 0.0;
+    var spacing = 0.0;
+    var autoShare = 0.0;
+    if (autoMargins > 0 && free > 0) autoShare = free / autoMargins;
+    final distributes = autoMargins == 0 && free > 0;
+    if (distributes) {
+      final justify = style.keywordOf(Prop.justifyContent);
+      switch (justify) {
+        case Kw.flexEnd || Kw.end || Kw.right:
+          offset = free;
+        case Kw.center:
+          offset = free / 2;
+        case Kw.spaceBetween:
+          if (items.length > 1) spacing = free / (items.length - 1);
+        case Kw.spaceAround:
+          spacing = free / items.length;
+          offset = spacing / 2;
+        case Kw.spaceEvenly:
+          spacing = free / (items.length + 1);
+          offset = spacing;
+      }
+    }
+    var cursor = offset;
+    for (final item in items) {
+      if (item.autoMainStart) cursor += autoShare;
+      item.mainPosition = cursor + item.mainMarginStart;
+      cursor += item.outerTarget + mainGap + spacing;
+      if (item.autoMainEnd) cursor += autoShare;
+    }
+    final mainEnd = switch (containerMain.isInfinite) {
+      true => used,
+      false => containerMain,
+    };
+    for (final item in items) {
+      final start = switch (reverse) {
+        true => mainEnd - item.mainPosition - item.target,
+        false => item.mainPosition,
+      };
+      final alignment = _alignOf(item);
+      final slack = line.cross - item.outerCross;
+      var crossOffset = item.crossMarginStart;
+      final autoCentered =
+          item.autoCrossStart && item.autoCrossEnd && slack > 0;
+      final autoStart = !autoCentered && item.autoCrossStart && slack > 0;
+      if (autoCentered) crossOffset += slack / 2;
+      if (autoStart) crossOffset += slack;
+      if (!autoCentered && !autoStart) {
+        switch (alignment) {
+          case Kw.flexEnd || Kw.end || Kw.selfEnd:
+            crossOffset += slack;
+          case Kw.center:
+            crossOffset += slack / 2;
+          case Kw.baseline:
+            if (!item.baseline.isNaN) {
+              crossOffset = line.maxBaseline - item.baseline;
+            }
+        }
+      }
+      item.crossPosition = line.crossPosition + crossOffset;
+      _place(item, node, metrics, isRow, start);
+    }
+  }
+
+  void _place(
+    _Item item,
+    int container,
+    BoxMetrics metrics,
+    bool isRow,
+    double mainStart,
+  ) {
+    final x = switch (isRow) {
+      true => metrics.contentLeft + mainStart,
+      false => metrics.contentLeft + item.crossPosition,
+    };
+    final y = switch (isRow) {
+      true => metrics.contentTop + item.crossPosition,
+      false => metrics.contentTop + mainStart,
+    };
+    final run = item.run;
+    if (run != null) {
+      run.x = x;
+      run.y = y;
+      engine.inline.placeRun(run);
+      return;
+    }
+    if (item.textItems.isNotEmpty) return;
+    engine.setPosition(item.node, x, y);
+  }
+
+  void _assignRuns(int node, List<_Line> lines) {
+    final runs = <InlineRun>[];
+    for (final line in lines) {
+      for (final item in line.items) {
+        final run = item.run;
+        if (run != null) runs.add(run);
+      }
+    }
+    if (runs.isNotEmpty) engine.store.runs[node] = runs;
+  }
+
+  void _recordBaseline(
+    int node,
+    List<_Line> lines,
+    BoxMetrics metrics,
+    bool isRow,
+  ) {
+    engine.store.baseline[node] = double.nan;
+    if (lines.isEmpty || lines.first.items.isEmpty) return;
+    final item = lines.first.items.first;
+    if (item.baseline.isNaN) return;
+    final top = switch (item.run) {
+      final run? => run.y,
+      null => engine.y(item.node),
+    };
+    engine.store.baseline[node] = top - metrics.contentTop + item.baseline;
+  }
+}
