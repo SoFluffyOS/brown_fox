@@ -296,6 +296,27 @@ void main() {
       preview.dispose();
     });
 
+    test('a WOFF2 @font-face is unpacked and registered', () async {
+      File(p.join(directory.path, 'face.woff2')).writeAsBytesSync(
+        File('test/fixtures/inter-cyrillic.woff2').readAsBytesSync(),
+      );
+      final fonts = FontResolver(sansSerif: 'Ahem');
+      final preview = PreviewSession(
+        sources: sources,
+        host: host,
+        entryPath: entry,
+        fonts: fonts,
+      );
+      load(
+        preview,
+        '<html><head><style>@font-face { font-family: Packed; '
+        'src: url(face.woff2) format("woff2") }</style></head><body>x</body></html>',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(fonts.resolve('Packed').family, startsWith('fx'));
+      preview.dispose();
+    });
+
     test('a font that cannot be read leaves the name alone', () async {
       final fonts = FontResolver(sansSerif: 'Ahem');
       final preview = PreviewSession(

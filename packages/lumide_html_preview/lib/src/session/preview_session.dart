@@ -8,6 +8,7 @@ import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/foundation.dart';
 import 'package:lumide_html_preview/src/canvas/canvas2d.dart';
+import 'package:lumide_html_preview/src/fonts/woff2.dart';
 import 'package:lumide_html_preview/src/session/preview_host.dart';
 import 'package:lumide_html_preview/src/session/preview_images.dart';
 import 'package:lumide_html_preview/src/session/preview_sources.dart';
@@ -344,8 +345,14 @@ class PreviewSession extends ChangeNotifier {
         _fonts.alias(face.family, family);
         return;
       }
-      final bytes = await _fontBytes(source.url);
+      var bytes = await _fontBytes(source.url);
       if (bytes == null || bytes.isEmpty || !_created) continue;
+      // The engine reads TrueType and OpenType; WOFF2 is unpacked first.
+      if (isWoff2(bytes)) {
+        final unpacked = woff2ToSfnt(bytes);
+        if (unpacked == null) continue;
+        bytes = unpacked;
+      }
       try {
         await ui.loadFontFromList(bytes, fontFamily: family);
       } on Exception {
