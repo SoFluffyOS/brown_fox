@@ -171,6 +171,13 @@ final class DomContext {
   /// Called after a node is attached to the document, for dynamic scripts.
   void Function(int node)? onNodeInserted;
 
+  /// Makes the rendering context of a `<canvas>` for `getContext(type)`.
+  Object? Function(int node, String type)? onGetContext;
+
+  /// Called when an image's `src` is set from script, so the host can load it
+  /// and fire `load` or `error`.
+  void Function(int node, String source)? onImageSource;
+
   /// Called when `document.title` is set.
   void Function(String title)? onTitleChanged;
 

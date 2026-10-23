@@ -410,6 +410,25 @@ final class HtmlPainter {
     }
   }
 
+  /// Draws what scripts painted on a `<canvas>`, scaled from its drawing
+  /// buffer to the box it occupies.
+  void _paintCanvas(ui.Canvas canvas, int node, ui.Rect content) {
+    final layer = _engine.replaced.canvasLayer(node);
+    if (layer == null) return;
+    final picture = layer.snapshot();
+    if (picture == null) return;
+    final bufferWidth = layer.bufferWidth;
+    final bufferHeight = layer.bufferHeight;
+    if (bufferWidth <= 0 || bufferHeight <= 0) return;
+    // The drawing is its own layer, so a `clearRect` or an erasing blend mode
+    // cuts into the canvas and not into the page behind it.
+    canvas.saveLayer(content, ui.Paint());
+    canvas.translate(content.left, content.top);
+    canvas.scale(content.width / bufferWidth, content.height / bufferHeight);
+    canvas.drawPicture(picture);
+    canvas.restore();
+  }
+
   bool _isStackingContext(ComputedStyle style) {
     if (style.rawAtom(Prop.transform) >= 0 &&
         _engine.arena.atoms.resolve(style.rawAtom(Prop.transform)) != 'none') {
@@ -633,8 +652,13 @@ final class HtmlPainter {
       width - metrics.extraWidth,
       height - metrics.extraHeight,
     );
-    if (arena.atoms.resolve(arena.tagAtom[node]) == 'svg') {
+    final name = arena.atoms.resolve(arena.tagAtom[node]);
+    if (name == 'svg') {
       _svg.paint(canvas, node, content);
+      return;
+    }
+    if (name == 'canvas') {
+      _paintCanvas(canvas, node, content);
       return;
     }
     if (arena.tagAtom[node] != Atoms.img) return;

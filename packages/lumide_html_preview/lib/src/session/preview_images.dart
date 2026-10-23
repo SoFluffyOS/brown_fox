@@ -34,7 +34,10 @@ final class PreviewImages extends ReplacedSizes {
 
   final Map<String, ui.Image> _decoded = {};
   final Map<String, SvgImage> _vectors = {};
-  final Set<String> _requested = {};
+  final Map<String, Future<bool>> _loads = {};
+
+  /// Where a script's `<canvas>` drawings come from; set by the session.
+  CanvasLayer? Function(int node)? canvasLayerOf;
   var _disposed = false;
 
   String? _sourceOf(int node) {
@@ -75,12 +78,9 @@ final class PreviewImages extends ReplacedSizes {
     if (url.isEmpty || !_isSvg(url)) return null;
     final ready = _vectors[url];
     if (ready != null) return ready;
-    if (_requested.add(url)) {
-      unawaited(_load(url));
-      // Parsing an SVG needs no waiting, so it is ready already.
-      return _vectors[url];
-    }
-    return null;
+    unawaited(_ensureLoaded(url));
+    // Parsing an SVG needs no waiting, so it is ready already.
+    return _vectors[url];
   }
 
   @override
@@ -89,7 +89,7 @@ final class PreviewImages extends ReplacedSizes {
     if (source == null || source.isEmpty || _isSvg(source)) return null;
     final ready = _decoded[source];
     if (ready != null) return ready;
-    if (_requested.add(source)) unawaited(_load(source));
+    unawaited(_ensureLoaded(source));
     return null;
   }
 
@@ -98,7 +98,7 @@ final class PreviewImages extends ReplacedSizes {
     if (url.isEmpty || _isSvg(url)) return null;
     final ready = _decoded[url];
     if (ready != null) return ready;
-    if (_requested.add(url)) unawaited(_load(url));
+    unawaited(_ensureLoaded(url));
     return null;
   }
 
@@ -111,28 +111,43 @@ final class PreviewImages extends ReplacedSizes {
     return null;
   }
 
-  Future<void> _load(String source) async {
+  /// Starts loading [source] once, and tells whether it ended up usable.
+  Future<bool> _ensureLoaded(String source) {
+    if (_decoded.containsKey(source) || _vectors.containsKey(source)) {
+      return Future.value(true);
+    }
+    return _loads.putIfAbsent(source, () => _load(source));
+  }
+
+  /// Completes when [source] has loaded: `true` if it can be drawn.
+  Future<bool> whenLoaded(String source) => _ensureLoaded(source);
+
+  /// The canvas surface of [node], for `<canvas>` elements scripts draw on.
+  @override
+  CanvasLayer? canvasLayer(int node) => canvasLayerOf?.call(node);
+
+  Future<bool> _load(String source) async {
     final url = _remoteUrl(source);
     Uint8List? bytes;
     var fromNetwork = false;
     if (url != null) {
       final fetched = remote;
-      if (fetched == null) return;
+      if (fetched == null) return false;
       bytes = await fetched.fetch(url);
       fromNetwork = true;
     } else {
       bytes = _bytesFor(source);
     }
-    if (bytes == null || bytes.isEmpty || _disposed) return;
+    if (bytes == null || bytes.isEmpty || _disposed) return false;
     if (_isSvg(source)) {
       final vector = SvgImage.parse(
         utf8.decode(bytes, allowMalformed: true),
         _fonts,
       );
-      if (vector == null || _disposed) return;
+      if (vector == null || _disposed) return false;
       _vectors[source] = vector;
       if (fromNetwork) onLoaded();
-      return;
+      return true;
     }
     try {
       final codec = await ui.instantiateImageCodec(bytes);
@@ -140,12 +155,13 @@ final class PreviewImages extends ReplacedSizes {
       codec.dispose();
       if (_disposed) {
         frame.image.dispose();
-        return;
+        return false;
       }
       _decoded[source] = frame.image;
       onLoaded();
+      return true;
     } on Exception {
-      return;
+      return false;
     }
   }
 

@@ -7,6 +7,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/foundation.dart';
+import 'package:lumide_html_preview/src/canvas/canvas2d.dart';
 import 'package:lumide_html_preview/src/session/preview_host.dart';
 import 'package:lumide_html_preview/src/session/preview_images.dart';
 import 'package:lumide_html_preview/src/session/preview_sources.dart';
@@ -46,6 +47,7 @@ class PreviewSession extends ChangeNotifier {
 
   late FluffyDocument _document;
   ScriptRuntime? _runtime;
+  Canvas2dBackend? _canvases;
   PreviewImages? _images;
   InteractionController? _interaction;
   var _created = false;
@@ -143,6 +145,26 @@ class PreviewSession extends ChangeNotifier {
     runtime.window
       ..fetchHandler = _fetch
       ..onLocalStorageChanged = null;
+    final canvases = Canvas2dBackend(
+      runtime: runtime,
+      fonts: _fonts,
+      images: images,
+      requestPaint: document.notifyChanged,
+    )..install();
+    _canvases = canvases;
+    images.canvasLayerOf = canvases.surfaceOf;
+    runtime.onImageSource = (node, source) {
+      final loading = images.whenLoaded(source);
+      unawaited(
+        loading.then((ok) {
+          if (!_created || _runtime != runtime) return;
+          runtime.fireEvent(node, switch (ok) {
+            true => 'load',
+            false => 'error',
+          });
+        }),
+      );
+    };
     runtime.loadLocalStorage(_storage);
     final result = document.parsed;
     if (result != null) runtime.runDocument(result);
@@ -362,6 +384,8 @@ class PreviewSession extends ChangeNotifier {
 
   void _disposeCurrent() {
     if (!_created) return;
+    _canvases?.dispose();
+    _canvases = null;
     _runtime?.dispose();
     _runtime = null;
     _images?.dispose();

@@ -5,6 +5,17 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/svg/svg_geometry.dart';
 import 'package:fluffy_render/src/svg/svg_image.dart';
 
+/// What a `<canvas>` shows: the picture its scripts drew, at the size of its
+/// drawing buffer.
+abstract interface class CanvasLayer {
+  /// The drawing so far, or `null` when nothing was drawn.
+  ui.Picture? snapshot();
+
+  /// The size of the drawing buffer, from the element's `width` and `height`.
+  int get bufferWidth;
+  int get bufferHeight;
+}
+
 /// The content size of a replaced element.
 ///
 /// [ratio] says the width and height belong together: when CSS sets only one
@@ -21,6 +32,9 @@ class ReplacedSizes {
 
   /// The decoded image behind [node], once loaded, for painting.
   ui.Image? image(int node) => null;
+
+  /// The drawing surface of a `<canvas>` element, if a script asked for one.
+  CanvasLayer? canvasLayer(int node) => null;
 
   /// The vector image behind an `<img>` whose source is an SVG file.
   SvgImage? svgImage(int node) => null;
@@ -52,7 +66,11 @@ class ReplacedSizes {
     switch (name) {
       case 'svg':
         return svgBox(arena, node, attributeWidth, attributeHeight);
-      case 'canvas' || 'video' || 'iframe' || 'audio' || 'embed':
+      case 'canvas':
+        final width = attributeWidth ?? 300;
+        final height = attributeHeight ?? 150;
+        return (width: width, height: height, ratio: true);
+      case 'video' || 'iframe' || 'audio' || 'embed':
         return (
           width: attributeWidth ?? 300,
           height: attributeHeight ?? 150,

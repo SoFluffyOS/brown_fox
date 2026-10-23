@@ -43,6 +43,8 @@ final class ScriptRuntime implements ScriptHost {
     )..baseUrl = baseUrl;
     ctx.onMutation = () => onChanged?.call();
     ctx.onStyleSheetsChanged = () => onStyleSheetsChanged?.call();
+    ctx.onGetContext = (node, type) => onGetContext?.call(node, type);
+    ctx.onImageSource = (node, source) => onImageSource?.call(node, source);
     ctx.onFocus = (node) => onFocusRequest?.call(node);
     ctx.onClick = (node) => onClickRequest?.call(node);
     ctx.onSubmit = (node) => onSubmitRequest?.call(node);
@@ -73,7 +75,16 @@ final class ScriptRuntime implements ScriptHost {
     observers = ObserverHub(ctx, _clock)
       ..runTask = ((body) => _task(callbackBudget, body, name: 'observer'))
       ..install();
-    arena.onMutation = observers.onArenaMutation;
+    arena.onMutation = (kind, target, related, name, oldValue) {
+      observers.onArenaMutation(kind, target, related, name, oldValue);
+      final isImageSource =
+          kind == DocumentArena.mutationAttribute &&
+          name == Atoms.srcAttr &&
+          arena.tagAtom[target] == Atoms.img;
+      if (isImageSource) {
+        onImageSource?.call(target, arena.attribute(target, name) ?? '');
+      }
+    };
     vm.hostInspector = _inspectHost;
   }
 
@@ -102,6 +113,13 @@ final class ScriptRuntime implements ScriptHost {
 
   /// Called when a script changed the document.
   void Function()? onChanged;
+
+  /// Makes the rendering context of a `<canvas>` for `getContext(type)`;
+  /// `null` for a type the host does not draw.
+  Object? Function(int node, String type)? onGetContext;
+
+  /// Called when script sets an image's `src`.
+  void Function(int node, String source)? onImageSource;
 
   void Function()? onStyleSheetsChanged;
   void Function(int node)? onFocusRequest;
@@ -409,6 +427,14 @@ final class ScriptRuntime implements ScriptHost {
       report('SyntaxError in inline handler: ${error.message}', isError: true);
       return null;
     }
+  }
+
+  /// Fires a non-bubbling event at [node], such as an image's `load`.
+  void fireEvent(int node, String type) {
+    if (arena.stateFlags[node] & StateFlags.hasListener == 0) return;
+    final event = DomEvent(arena.atoms.intern(type), node, bubbles: false)
+      ..currentTarget = node;
+    invokeListeners(event);
   }
 
   void _dispatchSynthetic(JsEvent event, int target) {

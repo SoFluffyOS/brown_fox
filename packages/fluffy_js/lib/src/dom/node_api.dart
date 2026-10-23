@@ -732,6 +732,13 @@ final class NodeApi {
       ctx.onClick?.call(_self(thisValue));
       return undefined;
     });
+    vm.method(proto, 'getContext', (thisValue, args) {
+      final node = _self(thisValue);
+      if (arena.tagAtom[node] != _atom('canvas')) return null;
+      final type = vm.toStringValue(argAt(args, 0));
+      return ctx.onGetContext?.call(node, type);
+    }, arity: 1);
+    vm.method(proto, 'toDataURL', (thisValue, _) => 'data:image/png;base64,');
     vm.method(proto, 'scrollIntoView', (thisValue, _) {
       ctx.environment.ensureLayout();
       final box = ctx.environment.boundingBox(_self(thisValue));
@@ -952,12 +959,16 @@ final class NodeApi {
         proto,
         entry.key,
         (thisValue, _) {
-          final raw = arena.attribute(_self(thisValue), _atom(entry.value));
+          final node = _self(thisValue);
+          final raw = arena.attribute(node, _atom(entry.value));
+          final isCanvas = arena.tagAtom[node] == _atom('canvas');
           return switch (int.tryParse(raw ?? '')) {
             final int value => value,
             null => switch (entry.key) {
               'tabIndex' => -1,
               'colSpan' || 'rowSpan' => 1,
+              'width' when isCanvas => 300,
+              'height' when isCanvas => 150,
               _ => 0,
             },
           };
