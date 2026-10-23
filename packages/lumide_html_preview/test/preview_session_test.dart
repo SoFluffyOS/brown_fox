@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -275,4 +278,118 @@ void main() {
       );
     });
   });
+
+  group('remote resources', () {
+    PreviewSession remoteSession(Map<String, String> files) => PreviewSession(
+      sources: sources,
+      host: host,
+      entryPath: entry,
+      fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+      remote: _FakeFetcher(files),
+    );
+
+    test(
+      'a stylesheet and a script from a CDN apply after they arrive',
+      () async {
+        final preview = remoteSession({
+          'https://cdn.example/site.css': 'p { color: #112233; width: 80px }',
+          'https://cdn.example/site.js':
+              'document.getElementById("p").textContent = "scripted";',
+        });
+        load(
+          preview,
+          '<html><head><link rel="stylesheet" href="https://cdn.example/site.css">'
+          '</head><body><p id="p">plain</p>'
+          '<script src="https://cdn.example/site.js"></script></body></html>',
+        );
+        final node = preview.document.byId('p');
+        expect(preview.document.arena.textContent(node), 'plain');
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        preview.document.pump(400, 300);
+        final after = preview.document.byId('p');
+        expect(preview.document.arena.textContent(after), 'scripted');
+        expect(preview.document.styles.styleOf(after).color, 0xFF112233);
+        preview.dispose();
+      },
+    );
+
+    test('url() and @import inside a remote sheet resolve against it', () async {
+      final preview = remoteSession({
+        'https://cdn.example/css/main.css':
+            '@import "extra.css"; p { background: url(img/a.png) }',
+        'https://cdn.example/css/extra.css': 'p { width: 90px }',
+      });
+      load(
+        preview,
+        '<html><head><link rel="stylesheet" href="https://cdn.example/css/main.css">'
+        '</head><body><p id="p">x</p></body></html>',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      preview.document.pump(400, 300);
+      final node = preview.document.byId('p');
+      expect(preview.document.layout.width(node), 90);
+      final atom = preview.document.styles
+          .styleOf(node)
+          .rawAtom(Prop.backgroundImage);
+      expect(
+        preview.document.arena.atoms.resolve(atom),
+        contains('https://cdn.example/css/img/a.png'),
+      );
+      preview.dispose();
+    });
+
+    test('without a fetcher remote files are simply left out', () {
+      final preview = session();
+      load(
+        preview,
+        '<html><head><link rel="stylesheet" href="https://cdn.example/site.css">'
+        '</head><body><p id="p">x</p></body></html>',
+      );
+      expect(
+        preview.document.arena.textContent(preview.document.byId('p')),
+        'x',
+      );
+    });
+
+    test('fetch() reaches the network through the fetcher', () async {
+      final preview = remoteSession({'https://api.example/data': 'hello'});
+      load(
+        preview,
+        '<html><body><script>fetch("https://api.example/data")'
+        '.then(r => r.text()).then(t => console.log("got " + t));</script></body></html>',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      preview.runtime?.tick(const Duration(milliseconds: 16));
+      expect(host.consoleLines, contains('got hello'));
+      preview.dispose();
+    });
+  });
+}
+
+final class _FakeFetcher implements RemoteFetcher {
+  _FakeFetcher(this.files);
+
+  final Map<String, String> files;
+
+  @override
+  Future<RemoteResponse?> fetch(
+    Uri url, {
+    String method = 'GET',
+    String? body,
+    Map<String, String> headers = const {},
+  }) async {
+    final content = files[url.toString()];
+    if (content == null) {
+      return RemoteResponse(
+        status: 404,
+        bytes: Uint8List(0),
+        url: url.toString(),
+      );
+    }
+    return RemoteResponse(
+      status: 200,
+      bytes: Uint8List.fromList(utf8.encode(content)),
+      url: url.toString(),
+    );
+  }
 }

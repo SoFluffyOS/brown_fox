@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:lumide_html_preview/src/session/preview_sources.dart';
+import 'package:lumide_html_preview/src/session/remote_resources.dart';
 
 /// Loads and decodes the images a page shows, keeping each decoded once and
 /// disposing it with the document.
@@ -15,10 +16,14 @@ final class PreviewImages extends ReplacedSizes {
     required this.resolver,
     required this.onLoaded,
     FontResolver? fonts,
+    this.remote,
   }) : _fonts = fonts ?? FontResolver();
 
   final FontResolver _fonts;
   final PreviewSources sources;
+
+  /// Where images at web addresses come from, or `null` to leave them out.
+  final RemoteResources? remote;
   final PathResolver resolver;
 
   /// Called after an image decoded, so the page can lay out again.
@@ -97,9 +102,28 @@ final class PreviewImages extends ReplacedSizes {
     return null;
   }
 
+  static String? _remoteUrl(String source) {
+    final lower = source.toLowerCase();
+    if (lower.startsWith('http://') || lower.startsWith('https://')) {
+      return source;
+    }
+    if (lower.startsWith('//')) return 'https:$source';
+    return null;
+  }
+
   Future<void> _load(String source) async {
-    final bytes = _bytesFor(source);
-    if (bytes == null || bytes.isEmpty) return;
+    final url = _remoteUrl(source);
+    Uint8List? bytes;
+    var fromNetwork = false;
+    if (url != null) {
+      final fetched = remote;
+      if (fetched == null) return;
+      bytes = await fetched.fetch(url);
+      fromNetwork = true;
+    } else {
+      bytes = _bytesFor(source);
+    }
+    if (bytes == null || bytes.isEmpty || _disposed) return;
     if (_isSvg(source)) {
       final vector = SvgImage.parse(
         utf8.decode(bytes, allowMalformed: true),
@@ -107,6 +131,7 @@ final class PreviewImages extends ReplacedSizes {
       );
       if (vector == null || _disposed) return;
       _vectors[source] = vector;
+      if (fromNetwork) onLoaded();
       return;
     }
     try {

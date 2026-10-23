@@ -138,8 +138,14 @@ final class FluffyDocument extends ChangeNotifier {
   /// the page rather than to the sheet's own folder.
   String _absolutizeUrls(String css, String? source) {
     if (source == null || !css.contains('url(')) return css;
+    final remote = RegExp(r'^https?://[^/]+', caseSensitive: false);
+    final origin = remote.firstMatch(source)?.group(0);
     return css.replaceAllMapped(_cssUrl, (match) {
       final url = (match.group(2) ?? '').trim();
+      // A root-relative address in a remote sheet means that site's root.
+      if (origin != null && url.startsWith('/') && !url.startsWith('//')) {
+        return 'url("$origin$url")';
+      }
       final keep =
           url.startsWith('data:') ||
           url.startsWith('#') ||

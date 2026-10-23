@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_js/fluffy_js.dart';
@@ -7,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:lumide_html_preview/src/session/preview_host.dart';
 import 'package:lumide_html_preview/src/session/preview_images.dart';
 import 'package:lumide_html_preview/src/session/preview_sources.dart';
+import 'package:lumide_html_preview/src/session/remote_resources.dart';
 import 'package:path/path.dart' as p;
 
 /// One live preview: a document parsed from an HTML file, styled, scripted
@@ -19,10 +21,15 @@ class PreviewSession extends ChangeNotifier {
     required String entryPath,
     FontResolver? fonts,
     Map<String, String>? localStorage,
+    RemoteFetcher? remote,
   }) : _entryPath = entryPath,
        _fonts = fonts ?? FontResolver(),
        _storage = localStorage ?? {},
-       controller = HtmlViewportController();
+       controller = HtmlViewportController() {
+    if (remote != null) {
+      _remote = RemoteResources(fetcher: remote, onArrived: _remoteArrived);
+    }
+  }
 
   final PreviewSources sources;
   final PreviewHost host;
@@ -31,6 +38,9 @@ class PreviewSession extends ChangeNotifier {
   final Map<String, String> _storage;
 
   String _entryPath;
+  RemoteResources? _remote;
+  String _lastHtml = '';
+  Timer? _remoteTimer;
 
   late FluffyDocument _document;
   ScriptRuntime? _runtime;
@@ -70,6 +80,7 @@ class PreviewSession extends ChangeNotifier {
   /// Loads [html], the text of the entry file, replacing the current page.
   void reload(String html, {String? entryPath}) {
     if (entryPath != null) _entryPath = entryPath;
+    _lastHtml = html;
     final scroll = controller.scrollY;
     _disposeCurrent();
     dependencies.clear();
@@ -89,6 +100,7 @@ class PreviewSession extends ChangeNotifier {
       resolver: pathResolver,
       onLoaded: _imageLoaded,
       fonts: _fonts,
+      remote: _remote,
     );
     final document = FluffyDocument(fonts: _fonts, replacedSizes: images);
     images.document = document;
@@ -151,7 +163,47 @@ class PreviewSession extends ChangeNotifier {
     return null;
   }
 
+  /// The web address [reference] stands for, or `null` for a local file.
+  /// References inside a remote style sheet resolve against its address.
+  String? _remoteUrl(String reference, String? from) {
+    final lower = reference.toLowerCase();
+    if (lower.startsWith('http://') || lower.startsWith('https://')) {
+      return reference;
+    }
+    if (lower.startsWith('//')) return 'https:$reference';
+    if (lower.startsWith('data:') || lower.startsWith('#')) return null;
+    final base = from;
+    if (base == null) return null;
+    final lowerBase = base.toLowerCase();
+    if (!lowerBase.startsWith('http://') && !lowerBase.startsWith('https://')) {
+      return null;
+    }
+    if (reference.contains(':')) return null;
+    return Uri.parse(base).resolve(reference).toString();
+  }
+
+  String? _remoteText(String url) {
+    final remote = _remote;
+    if (remote == null) return null;
+    final text = remote.textIfDone(url);
+    if (text == null) remote.request(url);
+    return text;
+  }
+
+  /// Something finished downloading: load the page again once the burst of
+  /// arrivals settles, so scripts and styles that were missing now run.
+  void _remoteArrived() {
+    if (!_created) return;
+    _remoteTimer?.cancel();
+    _remoteTimer = Timer(const Duration(milliseconds: 80), () {
+      if (!_created) return;
+      reload(_lastHtml);
+    });
+  }
+
   String? _readText(String reference, {String? from}) {
+    final remoteUrl = _remoteUrl(reference, from);
+    if (remoteUrl != null) return _remoteText(remoteUrl);
     if (!resolver.isLocal(reference)) return null;
     final path = resolver.resolve(reference, from: from);
     dependencies.add(path);
@@ -165,6 +217,34 @@ class PreviewSession extends ChangeNotifier {
     Map<String, String> headers,
   ) async {
     final uri = Uri.tryParse(url);
+    final remoteUrl = _remoteUrl(url, null);
+    if (remoteUrl != null) {
+      final remote = _remote;
+      final target = Uri.tryParse(remoteUrl);
+      if (remote == null || target == null) {
+        throw const FormatException(
+          'Network requests are not available in the preview',
+        );
+      }
+      final response = await remote.fetcher.fetch(
+        target,
+        method: method,
+        body: body,
+        headers: headers,
+      );
+      if (response == null) {
+        throw const FormatException('Network request failed');
+      }
+      return FetchResponse(
+        status: response.status,
+        statusText: switch (response.isOk) {
+          true => 'OK',
+          false => 'Error',
+        },
+        body: utf8.decode(response.bytes, allowMalformed: true),
+        url: response.url,
+      );
+    }
     if (uri == null || (uri.hasScheme && uri.scheme != 'file')) {
       throw const FormatException(
         'Network requests are not available in the preview',
@@ -288,6 +368,8 @@ class PreviewSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    _remoteTimer?.cancel();
+    _remote?.dispose();
     _disposeCurrent();
     controller.dispose();
     super.dispose();
