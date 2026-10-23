@@ -63,12 +63,77 @@ final class Parser {
   final List<bool> _asyncStack = [false];
   final List<bool> _generatorStack = [false];
 
+  /// What the module being parsed collects, or `null` for a script.
+  _ModuleBuilder? _module;
+
+  /// Length of [_asyncStack] outside every function, where a module's
+  /// top-level `await` lives.
+  var _asyncBase = 1;
+
   Program parseProgram() {
     final body = <Stmt>[];
     while (!_atEnd) {
       body.add(_statement());
     }
     return Program(body);
+  }
+
+  /// Parses [_source] as an ES module.
+  ModuleUnit parseModule() {
+    final builder = _module = _ModuleBuilder();
+    _asyncStack
+      ..clear()
+      ..add(true);
+    final body = <Stmt>[];
+    while (!_atEnd) {
+      body.add(_statement());
+    }
+    const line = 1;
+    final prologue = <Stmt>[...builder.hostDeclarations];
+    for (final (exported, local) in builder.exports) {
+      prologue.add(
+        ExprStmt(
+          line,
+          Call(line, Ident(line, '*export'), [
+            StringLit(line, exported),
+            FunctionExpr(
+              line,
+              FunctionNode(
+                name: '',
+                params: [],
+                body: [],
+                kind: FunctionKind.arrow,
+                expressionBody: Ident(line, local),
+                line: line,
+              ),
+            ),
+          ]),
+        ),
+      );
+    }
+    final isAsync = builder.usesAwait;
+    // A module without top-level await is a generator: the first `next` sets
+    // up its exports, the second runs it, so a cycle can see hoisted exports.
+    if (!isAsync) prologue.add(ExprStmt(line, Yield(line, null)));
+    final function = FunctionNode(
+      name: 'module',
+      params: [
+        for (final name in const [
+          '*export',
+          '*import',
+          '*dynamicImport',
+          '*meta',
+        ])
+          PatIdent(line, name),
+      ],
+      body: [...prologue, ...body],
+      kind: FunctionKind.normal,
+      isAsync: isAsync,
+      isGenerator: !isAsync,
+      sourceEnd: _source.length,
+      line: line,
+    )..importAliases = builder.aliases;
+    return ModuleUnit(function, builder.requests, builder.reExports, isAsync);
   }
 
   // ───────────── token helpers ─────────────
@@ -115,7 +180,7 @@ final class Parser {
     return _advance();
   }
 
-  JsSyntaxError _fail(String message) =>
+  Never _fail(String message) =>
       throw JsSyntaxError(message, _current.line, offset: _current.start);
 
   String _describe(Token token) => switch (token.type) {
@@ -189,8 +254,18 @@ final class Parser {
             _advance();
             _semicolon();
             return Empty(line);
-          case 'import' || 'export':
-            _fail('Modules are not supported');
+          case 'import':
+            final next = _peekToken();
+            if (next.isPunct('(') || next.isPunct('.')) break;
+            if (_module == null) {
+              _fail('Cannot use import statement outside a module');
+            }
+            return _importDeclaration();
+          case 'export':
+            if (_module == null) {
+              _fail('Unexpected token export');
+            }
+            return _exportDeclaration();
         }
       case TokenType.identifier:
         if (token.text == 'let' && _letStartsDeclaration()) {
@@ -216,6 +291,186 @@ final class Parser {
     final expression = _expression();
     _semicolon();
     return ExprStmt(line, expression);
+  }
+
+  // ───────────── modules ─────────────
+
+  /// A name in an import or export list: an identifier, keyword or string.
+  String _moduleName() {
+    if (_current.type == TokenType.string) return _advance().text;
+    return _identifierName();
+  }
+
+  Stmt _importDeclaration() {
+    final module = _module;
+    if (module == null) _fail('Cannot use import statement outside a module');
+    final line = _advance().line;
+    if (_current.type == TokenType.string) {
+      module.request(_advance().text);
+      _semicolon();
+      return Empty(line);
+    }
+    String? defaultName;
+    String? namespaceName;
+    final named = <(String, String)>[];
+    if (_current.type == TokenType.identifier) {
+      defaultName = _advance().text;
+      _eatPunct(',');
+    }
+    if (_eatPunct('*')) {
+      if (!_isIdent('as')) _fail("Expected 'as'");
+      _advance();
+      namespaceName = _identifierName();
+    } else if (_eatPunct('{')) {
+      while (!_isPunct('}')) {
+        final imported = _moduleName();
+        var local = imported;
+        if (_isIdent('as')) {
+          _advance();
+          local = _identifierName();
+        }
+        named.add((imported, local));
+        if (!_isPunct('}')) _expectPunct(',');
+      }
+      _expectPunct('}');
+    }
+    if (!_isIdent('from')) _fail("Expected 'from'");
+    _advance();
+    if (_current.type != TokenType.string) _fail('Expected a module specifier');
+    final request = _advance().text;
+    _semicolon();
+    final host = '*imp${module.hosts++}';
+    module.request(request);
+    module.hostDeclarations.add(
+      VarDecl(line, VarKind.constKind, [
+        Declarator(
+          PatIdent(line, host),
+          Call(line, Ident(line, '*import'), [StringLit(line, request)]),
+        ),
+      ]),
+    );
+    if (defaultName != null) {
+      module.aliases.add(ImportAlias(defaultName, host, 'default'));
+    }
+    if (namespaceName != null) {
+      module.aliases.add(ImportAlias(namespaceName, host, '*'));
+    }
+    for (final (imported, local) in named) {
+      module.aliases.add(ImportAlias(local, host, imported));
+    }
+    return Empty(line);
+  }
+
+  void _patternNames(Pattern? pattern, List<String> names) {
+    switch (pattern) {
+      case PatIdent():
+        names.add(pattern.name);
+      case PatDefault():
+        _patternNames(pattern.target, names);
+      case PatArray():
+        for (final element in pattern.elements) {
+          _patternNames(element, names);
+        }
+        _patternNames(pattern.rest, names);
+      case PatObject():
+        for (final property in pattern.properties) {
+          _patternNames(property.value, names);
+        }
+        _patternNames(pattern.rest, names);
+      default:
+        break;
+    }
+  }
+
+  Stmt _exportDeclaration() {
+    final module = _module;
+    if (module == null) _fail('Unexpected token export');
+    final line = _advance().line;
+    if (_isKeyword('default')) {
+      _advance();
+      final isAsyncFunction =
+          _isIdent('async') &&
+          _peekToken().isKeyword('function') &&
+          !_peekToken().newlineBefore;
+      if (_isKeyword('function') || isAsyncFunction) {
+        if (isAsyncFunction) _advance();
+        final node = _functionNode(isAsync: isAsyncFunction);
+        if (node.name.isEmpty) node.name = '*default';
+        node.isDeclaration = true;
+        module.exports.add(('default', node.name));
+        return FunctionDecl(line, node);
+      }
+      if (_isKeyword('class')) {
+        final node = _classNode();
+        if (node.name.isEmpty) node.name = '*default';
+        module.exports.add(('default', node.name));
+        return ClassDecl(line, node);
+      }
+      final value = _assignment();
+      _semicolon();
+      module.exports.add(('default', '*default'));
+      return VarDecl(line, VarKind.constKind, [
+        Declarator(PatIdent(line, '*default'), value),
+      ]);
+    }
+    if (_eatPunct('*')) {
+      var exported = '*';
+      if (_isIdent('as')) {
+        _advance();
+        exported = _moduleName();
+      }
+      if (!_isIdent('from')) _fail("Expected 'from'");
+      _advance();
+      final request = _advance().text;
+      _semicolon();
+      module.request(request);
+      module.reExports.add(ReExport(exported, '*', request));
+      return Empty(line);
+    }
+    if (_eatPunct('{')) {
+      final pairs = <(String, String)>[];
+      while (!_isPunct('}')) {
+        final local = _moduleName();
+        var exported = local;
+        if (_isIdent('as')) {
+          _advance();
+          exported = _moduleName();
+        }
+        pairs.add((exported, local));
+        if (!_isPunct('}')) _expectPunct(',');
+      }
+      _expectPunct('}');
+      if (_isIdent('from')) {
+        _advance();
+        final request = _advance().text;
+        module.request(request);
+        for (final (exported, local) in pairs) {
+          module.reExports.add(ReExport(exported, local, request));
+        }
+      } else {
+        module.exports.addAll(pairs);
+      }
+      _semicolon();
+      return Empty(line);
+    }
+    final declaration = _statement();
+    final names = <String>[];
+    switch (declaration) {
+      case VarDecl():
+        for (final declarator in declaration.declarations) {
+          _patternNames(declarator.target, names);
+        }
+      case FunctionDecl():
+        names.add(declaration.function.name);
+      case ClassDecl():
+        names.add(declaration.classNode.name);
+      default:
+        _fail('Unexpected export');
+    }
+    for (final name in names) {
+      module.exports.add((name, name));
+    }
+    return declaration;
   }
 
   bool _letStartsDeclaration() {
@@ -988,6 +1243,7 @@ final class Parser {
         token.text == 'await' &&
         _asyncStack.last) {
       _advance();
+      if (_asyncStack.length == _asyncBase) _module?.usesAwait = true;
       return Await(line, _unary());
     }
     return _postfix();
@@ -1139,7 +1395,12 @@ final class Parser {
   Expr _subExpression(List<Token> tokens) {
     final parser = Parser._tokens(_source, tokens)
       .._asyncStack.add(_asyncStack.last)
-      .._generatorStack.add(_generatorStack.last);
+      .._generatorStack.add(_generatorStack.last)
+      .._module = _module
+      .._asyncBase = switch (_asyncStack.length == _asyncBase) {
+        true => 2,
+        false => 3,
+      };
     final expression = parser._expression();
     if (!parser._atEnd) parser._fail('Unexpected token in template expression');
     return expression;
@@ -1197,6 +1458,16 @@ final class Parser {
           case 'super':
             _advance();
             return SuperExpr(line);
+          case 'import':
+            _advance();
+            if (_isPunct('(')) {
+              return Call(line, Ident(line, '*dynamicImport'), _arguments());
+            }
+            if (_eatPunct('.')) {
+              if (_identifierName() != 'meta') _fail("Expected 'meta'");
+              return Ident(line, '*meta');
+            }
+            _fail("Unexpected token 'import'");
         }
       case TokenType.punctuator:
         switch (token.text) {
@@ -1359,5 +1630,20 @@ final class Parser {
       return false;
     }
     return true;
+  }
+}
+
+/// What a module collects while it is parsed.
+final class _ModuleBuilder {
+  final List<String> requests = [];
+  final List<ImportAlias> aliases = [];
+  final List<(String, String)> exports = [];
+  final List<ReExport> reExports = [];
+  final List<Stmt> hostDeclarations = [];
+  var hosts = 0;
+  var usesAwait = false;
+
+  void request(String specifier) {
+    if (!requests.contains(specifier)) requests.add(specifier);
   }
 }

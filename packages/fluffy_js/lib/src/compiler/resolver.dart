@@ -226,6 +226,20 @@ final class Resolver {
   Binding? _lookup(_FuncContext context, String name) {
     final local = context.find(name);
     if (local != null) {
+      final host = local.importHost;
+      if (host != null) {
+        // An imported name reads the exporting module's namespace each time,
+        // so it follows the exporter's later changes.
+        final holder = _lookup(context, host);
+        if (holder == null) return null;
+        return Binding(
+          holder.kind,
+          holder.index,
+          isConst: true,
+          variable: holder.variable,
+          importKey: local.importKey,
+        );
+      }
       return Binding(
         BindingKind.local,
         local.slot,
@@ -246,7 +260,12 @@ final class Resolver {
     final fromLocal = outer.kind == BindingKind.local;
     if (fromLocal) outer.variable?.captured = true;
     final index = context.addCapture(fromLocal, outer.index);
-    return Binding(BindingKind.upvalue, index, isConst: outer.isConst);
+    return Binding(
+      BindingKind.upvalue,
+      index,
+      isConst: outer.isConst,
+      importKey: outer.importKey,
+    );
   }
 
   Binding _implicitVar(_FuncContext context, String name) {
@@ -551,6 +570,12 @@ final class Resolver {
     }
     for (final param in node.params) {
       _bindParamDefaults(param);
+    }
+    for (final alias in node.importAliases ?? const <ImportAlias>[]) {
+      final variable = context.declare(alias.local, isConst: true);
+      variable
+        ..importHost = alias.host
+        ..importKey = alias.key;
     }
     _hoistVars(node.body);
     _declareBlockNames(node.body, hoistFunctions: true);

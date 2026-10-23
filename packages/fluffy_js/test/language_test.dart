@@ -1087,7 +1087,7 @@ void main() {
   test('RegExp reports every flag', () {
     expect(
       value(
-        "const r = /a/gimsuy; result = [r.global, r.ignoreCase, r.multiline, r.dotAll, r.unicode, r.sticky].join();",
+        'const r = /a/gimsuy; result = [r.global, r.ignoreCase, r.multiline, r.dotAll, r.unicode, r.sticky].join();',
       ),
       'true,true,true,true,true,true',
     );
@@ -1101,7 +1101,7 @@ void main() {
         value(r"result = `a${'}'}b${/[}`]/.test('}') ? 1 : 0}c`;"),
         'a}b1c',
       );
-      expect(value(r"result = `${1 /* } */ + 1}${`n${2}`}`;"), '2n2');
+      expect(value(r'result = `${1 /* } */ + 1}${`n${2}`}`;'), '2n2');
       expect(
         value(r"result = `${ {a: 1}.a }${[1,2].map(x => `<${x}>`).join('')}`;"),
         '1<1><2>',

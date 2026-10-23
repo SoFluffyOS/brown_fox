@@ -3,9 +3,19 @@ enum BindingKind { local, upvalue, global }
 
 /// A resolved variable reference, filled in by the resolver.
 final class Binding {
-  Binding(this.kind, this.index, {this.isConst = false, this.variable});
+  Binding(
+    this.kind,
+    this.index, {
+    this.isConst = false,
+    this.variable,
+    this.importKey,
+  });
 
   final BindingKind kind;
+
+  /// For a module import: the exported name read from the namespace this
+  /// binding holds, or `*` when the binding is the namespace itself.
+  final String? importKey;
 
   /// Local slot, upvalue index, or `-1` for a global.
   final int index;
@@ -493,6 +503,9 @@ final class FunctionNode {
     this.line = 0,
   });
 
+  /// For a module's wrapper function: the names its imports declare.
+  List<ImportAlias>? importAliases;
+
   String name;
   final List<Pattern> params;
   final List<Stmt> body;
@@ -542,7 +555,7 @@ final class ClassNode {
   /// The inner binding of a named class expression, for the class body.
   VarInfo? selfVar;
 
-  final String name;
+  String name;
   final Expr? superClass;
   final List<ClassMember> members;
   final int line;
@@ -568,6 +581,11 @@ final class VarInfo {
   final int slot;
   final bool isConst;
 
+  /// For an imported name: the hidden variable holding the exporting module's
+  /// namespace and the key to read from it.
+  String? importHost;
+  String? importKey;
+
   /// Whether an inner function captures it, so it lives in a cell.
   bool captured = false;
 }
@@ -590,4 +608,46 @@ final class FunctionInfo {
 
   /// Names of top-level `var` declarations in a script, which are globals.
   final List<String> globalVars = [];
+}
+
+/// One name an `import` declaration brings in. [host] is the hidden variable
+/// that holds the module's namespace; [key] is the export read from it, or
+/// `*` for `import * as name`.
+final class ImportAlias {
+  const ImportAlias(this.local, this.host, this.key);
+
+  final String local;
+  final String host;
+  final String key;
+}
+
+/// An `export ... from` that forwards names of another module.
+final class ReExport {
+  const ReExport(this.exported, this.imported, this.request);
+
+  /// The name this module exports, or `*` for `export * from`.
+  final String exported;
+
+  /// The name read from the other module, or `*` for its whole namespace.
+  final String imported;
+
+  /// The specifier as written.
+  final String request;
+}
+
+/// A parsed ES module: a wrapper function plus what the loader needs.
+final class ModuleUnit {
+  ModuleUnit(this.function, this.requests, this.reExports, this.isAsync);
+
+  /// Takes `*export`, `*import`, `*dynamicImport` and `*meta`; as a generator
+  /// it runs its exports setup on the first `next` and its body on the second.
+  final FunctionNode function;
+
+  /// Specifiers of every module this one imports from, once each, in order.
+  final List<String> requests;
+  final List<ReExport> reExports;
+
+  /// Whether the body uses top-level `await`, which makes it an async
+  /// function without a link step.
+  final bool isAsync;
 }

@@ -1,0 +1,378 @@
+import 'dart:convert';
+
+import 'package:fluffy_js/src/ast/ast.dart';
+import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/lexer/lexer_export.dart';
+import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/values.dart';
+
+/// One loaded ES module.
+final class ModuleRecord {
+  ModuleRecord(this.url, this.namespace);
+
+  final String url;
+
+  /// What `import * as ns` gives: a frozen-looking object of live getters.
+  final JsObject namespace;
+  final Map<String, ModuleRecord> dependencies = {};
+
+  /// 0 linking, 1 linked, 2 evaluating, 3 evaluated, 4 failed.
+  var state = 0;
+  Object? error;
+
+  JsGenerator? _generator;
+  JsClosure? _asyncBody;
+  List<Object?> _arguments = const [];
+
+  /// The promise of an async module (or one that waited for one).
+  JsPromise? done;
+}
+
+/// Loads ES modules for a page: it parses and links each module and the ones
+/// it imports, runs them dependencies first, and answers dynamic `import()`.
+///
+/// A module without top-level `await` compiles to a generator. Linking runs
+/// its first step, which creates its exports and hoists its functions, so a
+/// cycle sees the other side's functions. Evaluating runs the rest.
+final class ModuleLoader {
+  ModuleLoader(this.vm, this.baseUrl, this.read);
+
+  final Interpreter vm;
+
+  /// The page's address, for `import.meta.url`.
+  final String Function() baseUrl;
+
+  /// Source text of the module at a resolved specifier, or `null`.
+  final String? Function(String url) read;
+
+  final Map<String, ModuleRecord> _records = {};
+
+  /// `<script type="importmap">` entries for bare specifiers.
+  final Map<String, String> importMap = {};
+
+  /// Reads an import map script's JSON.
+  void addImportMap(String json) {
+    try {
+      final decoded = jsonDecode(json);
+      if (decoded is! Map) return;
+      final imports = decoded['imports'];
+      if (imports is! Map) return;
+      imports.forEach((key, value) {
+        if (key is String && value is String) importMap[key] = value;
+      });
+    } on FormatException {
+      return;
+    }
+  }
+
+  String resolve(String specifier, String from) {
+    final mapped = _mapped(specifier);
+    if (mapped != null) {
+      final absolute = Uri.tryParse(mapped);
+      if (absolute != null && absolute.hasScheme) return mapped;
+      return Uri.parse(from).resolve(mapped).toString();
+    }
+    final isRelative =
+        specifier.startsWith('./') ||
+        specifier.startsWith('../') ||
+        specifier.startsWith('/');
+    final parsed = Uri.tryParse(specifier);
+    if (!isRelative && !(parsed?.hasScheme ?? false)) {
+      throw JsThrow(
+        vm.makeError(
+          'TypeError',
+          'Failed to resolve module specifier "$specifier". Relative '
+              'references must start with "/", "./" or "../".',
+        ),
+      );
+    }
+    return Uri.parse(from).resolve(specifier).toString();
+  }
+
+  String? _mapped(String specifier) {
+    final exact = importMap[specifier];
+    if (exact != null) return exact;
+    String? best;
+    for (final key in importMap.keys) {
+      if (key.endsWith('/') && specifier.startsWith(key)) {
+        if (best == null || key.length > best.length) best = key;
+      }
+    }
+    if (best == null) return null;
+    return '${importMap[best]}${specifier.substring(best.length)}';
+  }
+
+  /// Runs the module [source] known as [url], with its imports.
+  Object? runSource(String url, String source) {
+    final existing = _records[url];
+    if (existing != null) return _finish(existing);
+    final record = _link(url, source);
+    return _finish(record);
+  }
+
+  /// Loads, links and runs the module at [url].
+  Object? run(String url) => _finish(_link(url, null));
+
+  Object? _finish(ModuleRecord record) {
+    final promise = _evaluate(record);
+    if (record.state == 4) throw JsThrow(record.error);
+    return promise;
+  }
+
+  ModuleRecord _link(String url, String? given) {
+    final existing = _records[url];
+    if (existing != null) {
+      if (existing.state == 4) throw JsThrow(existing.error);
+      return existing;
+    }
+    final source = given ?? read(url);
+    if (source == null) {
+      throw JsThrow(
+        vm.makeError('TypeError', 'Failed to fetch module "$url"'),
+      );
+    }
+    final ModuleUnit unit;
+    try {
+      unit = vm.parseModule(source);
+    } on JsSyntaxError catch (error) {
+      throw JsThrow(
+        vm.makeError(
+          'SyntaxError',
+          '${error.message} (line ${error.line}) in $url',
+        ),
+      );
+    }
+    final namespace = JsObject(null)
+      ..put('@@toStringTag', 'Module')
+      ..nonEnumerable = {'@@toStringTag'};
+    final record = ModuleRecord(url, namespace);
+    _records[url] = record;
+    try {
+      for (final request in unit.requests) {
+        final target = resolve(request, url);
+        record.dependencies[request] = _link(target, null);
+      }
+      for (final reExport in unit.reExports) {
+        _forward(record, reExport);
+      }
+      final closure = vm.instantiateModule(unit, source);
+      record._arguments = [
+        vm.makeNative('export', (_, args) {
+          final name = vm.toStringValue(argAt(args, 0));
+          final getter = argAt(args, 1);
+          if (getter is JsFunction) {
+            namespace.put(name, Accessor(getter: getter));
+          }
+          return undefined;
+        }, arity: 2),
+        vm.makeNative('import', (_, args) {
+          final dependency =
+              record.dependencies[vm.toStringValue(argAt(args, 0))];
+          if (dependency == null) {
+            vm.throwError('TypeError', 'Module was not linked');
+          }
+          return dependency.namespace;
+        }, arity: 1),
+        vm.makeNative(
+          'dynamicImport',
+          (_, args) => dynamicImport(vm.toStringValue(argAt(args, 0)), url),
+          arity: 1,
+        ),
+        _metaFor(url),
+      ];
+      if (unit.isAsync) {
+        record._asyncBody = closure;
+      } else {
+        final generator = vm.callFunction(
+          closure,
+          undefined,
+          record._arguments,
+        );
+        if (generator is JsGenerator) {
+          record._generator = generator;
+          vm.resumeGenerator(generator, undefined, 0);
+        }
+      }
+      record.state = 1;
+      return record;
+    } on JsThrow catch (thrown) {
+      record
+        ..state = 4
+        ..error = thrown.value;
+      rethrow;
+    }
+  }
+
+  JsObject _metaFor(String url) {
+    final meta = JsObject(null);
+    final absolute = switch (Uri.tryParse(url)) {
+      final Uri parsed when parsed.hasScheme => url,
+      _ => Uri.tryParse(baseUrl())?.resolve(url).toString() ?? url,
+    };
+    meta.put('url', absolute);
+    return meta;
+  }
+
+  /// `export { a as b } from`, `export * from` and `export * as n from`.
+  void _forward(ModuleRecord record, ReExport reExport) {
+    final source = record.dependencies[reExport.request];
+    if (source == null) return;
+    if (reExport.exported == '*') {
+      // Everything the other module exports except its default, forwarded
+      // as the other module defines it.
+      final names = source.namespace.props?.keys.toList() ?? const <String>[];
+      for (final name in names) {
+        if (name == 'default' || name.startsWith('@@')) continue;
+        if (record.namespace.props?.containsKey(name) ?? false) continue;
+        _forwardName(record, name, source, name);
+      }
+      return;
+    }
+    if (reExport.imported == '*') {
+      final namespace = source.namespace;
+      record.namespace.put(
+        reExport.exported,
+        Accessor(
+          getter: vm.makeNative('get', (_, _) => namespace),
+        ),
+      );
+      return;
+    }
+    _forwardName(record, reExport.exported, source, reExport.imported);
+  }
+
+  void _forwardName(
+    ModuleRecord record,
+    String exported,
+    ModuleRecord source,
+    String imported,
+  ) {
+    record.namespace.put(
+      exported,
+      Accessor(
+        getter: vm.makeNative(
+          'get',
+          (_, _) => vm.getProp(source.namespace, imported),
+        ),
+      ),
+    );
+  }
+
+  /// Runs [record] after the modules it imports. Returns a promise when it
+  /// or something it imports uses top-level `await`.
+  JsPromise? _evaluate(ModuleRecord record) {
+    if (record.state >= 2) return record.done;
+    record.state = 2;
+    final waits = <JsPromise>[];
+    for (final dependency in record.dependencies.values) {
+      final pending = _evaluate(dependency);
+      if (dependency.state == 4) {
+        record
+          ..state = 4
+          ..error = dependency.error;
+        throw JsThrow(dependency.error);
+      }
+      if (pending != null && pending.state == 0) waits.add(pending);
+    }
+
+    Object? body() {
+      try {
+        final generator = record._generator;
+        if (generator != null) {
+          vm.resumeGenerator(generator, undefined, 0);
+          return null;
+        }
+        final async = record._asyncBody;
+        if (async != null) {
+          return vm.callFunction(async, undefined, record._arguments);
+        }
+        return null;
+      } on JsThrow catch (thrown) {
+        record
+          ..state = 4
+          ..error = thrown.value;
+        rethrow;
+      }
+    }
+
+    if (waits.isEmpty) {
+      final result = body();
+      record.state = 3;
+      if (result is JsPromise) {
+        record.done = result;
+        return result;
+      }
+      return null;
+    }
+    final promise = vm.newPromise();
+    record.done = promise;
+    var remaining = waits.length;
+    for (final wait in waits) {
+      vm.promiseThen(
+        wait,
+        vm.makeNative('', (_, _) {
+          remaining--;
+          if (remaining > 0) return undefined;
+          try {
+            final result = body();
+            record.state = 3;
+            if (result is JsPromise) {
+              vm.promiseThen(
+                result,
+                vm.makeNative('', (_, _) {
+                  vm.resolvePromise(promise, undefined);
+                  return undefined;
+                }),
+                vm.makeNative('', (_, args) {
+                  vm.rejectPromise(promise, argAt(args, 0));
+                  return undefined;
+                }),
+              );
+            } else {
+              vm.resolvePromise(promise, undefined);
+            }
+          } on JsThrow catch (thrown) {
+            vm.rejectPromise(promise, thrown.value);
+          }
+          return undefined;
+        }),
+        vm.makeNative('', (_, args) {
+          record
+            ..state = 4
+            ..error = argAt(args, 0);
+          vm.rejectPromise(promise, argAt(args, 0));
+          return undefined;
+        }),
+      );
+    }
+    return promise;
+  }
+
+  /// `import(specifier)` from the module at [from].
+  JsPromise dynamicImport(String specifier, String from) {
+    final result = vm.newPromise();
+    try {
+      final record = _link(resolve(specifier, from), null);
+      final pending = _evaluate(record);
+      if (record.state == 4) throw JsThrow(record.error);
+      if (pending != null && pending.state == 0) {
+        vm.promiseThen(
+          pending,
+          vm.makeNative('', (_, _) {
+            vm.resolvePromise(result, record.namespace);
+            return undefined;
+          }),
+          vm.makeNative('', (_, args) {
+            vm.rejectPromise(result, argAt(args, 0));
+            return undefined;
+          }),
+        );
+      } else {
+        vm.resolvePromise(result, record.namespace);
+      }
+    } on JsThrow catch (thrown) {
+      vm.rejectPromise(result, thrown.value);
+    }
+    return result;
+  }
+}

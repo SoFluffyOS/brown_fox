@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:fluffy_js/src/ast/ast.dart';
 import 'package:fluffy_js/src/builtins/regexp.dart';
 import 'package:fluffy_js/src/compiler/compiler.dart';
 import 'package:fluffy_js/src/compiler/opcodes.dart';
@@ -214,6 +215,35 @@ final class Interpreter {
   FunctionTemplate compile(String source) {
     final program = Parser(source).parseProgram();
     return Compiler(source).compileProgram(program);
+  }
+
+  /// Parses [source] as an ES module.
+  ModuleUnit parseModule(String source) => Parser(source).parseModule();
+
+  /// The module's wrapper function, ready to call with its four helpers.
+  JsClosure instantiateModule(ModuleUnit unit, String source) {
+    const line = 1;
+    final program = Program([
+      ExprStmt(
+        line,
+        Assign(
+          line,
+          '=',
+          PatExpr(line, Member(line, Ident(line, 'globalThis'), '*module')),
+          FunctionExpr(line, unit.function),
+        ),
+      ),
+    ]);
+    final template = Compiler(source).compileProgram(program);
+    callFunction(
+      JsClosure(functionProto, template, const []),
+      globalObject,
+      const [],
+    );
+    final made = globalObject.lookup('*module');
+    globalObject.props?.remove('*module');
+    if (made is JsClosure) return made;
+    throwError('TypeError', 'Could not create the module function');
   }
 
   /// Runs [source] as a script in the global scope and returns its value.

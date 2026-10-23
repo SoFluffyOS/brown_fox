@@ -10,6 +10,7 @@ import 'package:fluffy_js/src/dom/style_api.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
 import 'package:fluffy_js/src/dom/window_api.dart';
 import 'package:fluffy_js/src/lexer/lexer_export.dart';
+import 'package:fluffy_js/src/module_loader.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -86,6 +87,26 @@ final class ScriptRuntime implements ScriptHost {
       }
     };
     vm.hostInspector = _inspectHost;
+    modules = ModuleLoader(
+      vm,
+      () => ctx.baseUrl,
+      (url) => resolveScript?.call(url),
+    );
+    vm.globalObject.put(
+      '*dynamicImport',
+      vm.makeNative(
+        'import',
+        (_, args) => modules.dynamicImport(
+          vm.toStringValue(args.isEmpty ? undefined : args.first),
+          '',
+        ),
+        arity: 1,
+      ),
+    );
+    vm.globalObject.nonEnumerable = {
+      ...?vm.globalObject.nonEnumerable,
+      '*dynamicImport',
+    };
   }
 
   final DocumentArena arena;
@@ -104,6 +125,10 @@ final class ScriptRuntime implements ScriptHost {
   late final TimerQueue timers;
   late final WindowApi window;
   late final ObserverHub observers;
+
+  /// Loads `<script type="module">` code and what it imports.
+  late final ModuleLoader modules;
+  var _inlineModules = 0;
 
   /// Receives `console.*` output.
   void Function(String level, String text)? onConsole;
@@ -149,9 +174,23 @@ final class ScriptRuntime implements ScriptHost {
   void runDocument(HtmlParseResult parsed) {
     ctx.readyState = 'loading';
     _attachInlineHandlers();
+    final deferred = <int>[];
     for (final node in parsed.scriptNodes) {
+      final type = (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
+      if (type == 'importmap') {
+        modules.addImportMap(arena.textContent(node));
+      }
+    }
+    for (final node in parsed.scriptNodes) {
+      final type = (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
+      if (type == 'module') {
+        deferred.add(node);
+        continue;
+      }
       _runScriptElement(node);
     }
+    // Module scripts wait until the page is parsed, then run in order.
+    deferred.forEach(_runModuleElement);
     observers.deliverParsedContent();
     ctx.readyState = 'interactive';
     _fireDocumentEvent('readystatechange');
@@ -161,11 +200,28 @@ final class ScriptRuntime implements ScriptHost {
     _fireWindowEvent('load');
   }
 
+  void _runModuleElement(int node) {
+    if (!_ranScripts.add(node)) return;
+    final src = arena.attribute(node, Atoms.srcAttr);
+    if (src != null) {
+      _task(scriptBudget, () => modules.run(src), name: src);
+      return;
+    }
+    final text = arena.textContent(node);
+    if (text.trim().isEmpty) return;
+    final name = 'inline-module-${++_inlineModules}.js';
+    _task(scriptBudget, () => modules.runSource(name, text), name: name);
+  }
+
   void _runScriptElement(int node) {
     if (!_ranScripts.add(node)) return;
     final type = (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
-    final isScript =
-        type.isEmpty || type.contains('javascript') || type == 'module';
+    if (type == 'module') {
+      _ranScripts.remove(node);
+      _runModuleElement(node);
+      return;
+    }
+    final isScript = type.isEmpty || type.contains('javascript');
     if (!isScript) return;
     final src = arena.attribute(node, Atoms.srcAttr);
     String? code;

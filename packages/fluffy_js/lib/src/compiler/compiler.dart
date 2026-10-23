@@ -338,6 +338,10 @@ final class Compiler {
       case BindingKind.global:
         _b.emit1(Op.loadGlobal, _b.constant(name), 1);
     }
+    final key = binding.importKey;
+    if (key != null && key != '*') {
+      _b.emit1(Op.getProp, _b.constant(key), 0);
+    }
   }
 
   /// Pops the top of the stack into [binding].
