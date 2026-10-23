@@ -1,0 +1,16 @@
+name: brown_fox_workspace
+publish_to: none
+
+environment:
+  sdk: ^3.10.0
+
+workspace:
+  - packages/fluffy_core
+  - packages/fluffy_html
+  - packages/fluffy_css
+  - packages/fluffy_js
+  - packages/fluffy_render
+  - packages/lumide_html_preview
+
+dev_dependencies:
+  lints: ^6.0.0
