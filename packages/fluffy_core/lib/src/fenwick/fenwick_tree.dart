@@ -92,7 +92,10 @@ final class FenwickTree {
   }
 
   void _grow() {
-    final snapshot = List<double>.generate(_length, (index) => _values[index + 1]);
+    final snapshot = List<double>.generate(
+      _length,
+      (index) => _values[index + 1],
+    );
     _capacity = _capacity * 2;
     _tree = Float64List(_capacity + 1);
     _values = Float64List(_capacity + 1);

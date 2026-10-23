@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+
+import 'package:fluffy_core/src/source/source.dart';
+
 /// Atoms seeded into every [AtomTable] at a fixed id, so the tokenizer, the
 /// cascade and the script VM can compare them as integer constants.
 abstract final class Atoms {
@@ -69,6 +73,57 @@ abstract final class Atoms {
   static const int height = 65;
   static const int name = 66;
   static const int length = 67;
+  static const int section = 68;
+  static const int article = 69;
+  static const int aside = 70;
+  static const int nav = 71;
+  static const int header = 72;
+  static const int footer = 73;
+  static const int main = 74;
+  static const int blockquote = 75;
+  static const int dl = 76;
+  static const int dt = 77;
+  static const int dd = 78;
+  static const int fieldset = 79;
+  static const int figure = 80;
+  static const int figcaption = 81;
+  static const int address = 82;
+  static const int details = 83;
+  static const int summary = 84;
+  static const int thead = 85;
+  static const int tbody = 86;
+  static const int tfoot = 87;
+  static const int caption = 88;
+  static const int col = 89;
+  static const int colgroup = 90;
+  static const int em = 91;
+  static const int strong = 92;
+  static const int b = 93;
+  static const int i = 94;
+  static const int u = 95;
+  static const int small = 96;
+  static const int sub = 97;
+  static const int sup = 98;
+  static const int mark = 99;
+  static const int abbr = 100;
+  static const int area = 101;
+  static const int embed = 102;
+  static const int source = 103;
+  static const int track = 104;
+  static const int wbr = 105;
+  static const int param = 106;
+  static const int center = 107;
+  static const int canvas = 108;
+  static const int svg = 109;
+  static const int iframe = 110;
+  static const int video = 111;
+  static const int audio = 112;
+  static const int noscript = 113;
+  static const int template = 114;
+  static const int menu = 115;
+  static const int dialog = 116;
+  static const int legend = 117;
+  static const int optgroup = 118;
 
   static const List<String> seed = [
     '',
@@ -139,6 +194,57 @@ abstract final class Atoms {
     'height',
     'name',
     'length',
+    'section',
+    'article',
+    'aside',
+    'nav',
+    'header',
+    'footer',
+    'main',
+    'blockquote',
+    'dl',
+    'dt',
+    'dd',
+    'fieldset',
+    'figure',
+    'figcaption',
+    'address',
+    'details',
+    'summary',
+    'thead',
+    'tbody',
+    'tfoot',
+    'caption',
+    'col',
+    'colgroup',
+    'em',
+    'strong',
+    'b',
+    'i',
+    'u',
+    'small',
+    'sub',
+    'sup',
+    'mark',
+    'abbr',
+    'area',
+    'embed',
+    'source',
+    'track',
+    'wbr',
+    'param',
+    'center',
+    'canvas',
+    'svg',
+    'iframe',
+    'video',
+    'audio',
+    'noscript',
+    'template',
+    'menu',
+    'dialog',
+    'legend',
+    'optgroup',
   ];
 }
 
@@ -153,6 +259,8 @@ final class AtomTable {
 
   final Map<String, int> _ids = {};
   final List<String> _names = [];
+  Int32List _slots = Int32List(512)..fillRange(0, 512, -1);
+  int _slotMask = 511;
 
   /// Number of interned atoms.
   int get length => _names.length;
@@ -169,14 +277,76 @@ final class AtomTable {
   /// ASCII-lowercases [name] first, for HTML tag and attribute names.
   int internLower(String name) => intern(_asciiLower(name));
 
+  /// Interns the lowercased text in `[start, end)` of [source] without
+  /// allocating when the name is already known.
+  int internSliceLower(SourceText source, int start, int end) {
+    var hash = _fnvBasis;
+    for (var index = start; index < end; index++) {
+      hash = _mix(hash, _lower(source.codeUnitAt(index)));
+    }
+    var slot = hash & _slotMask;
+    while (true) {
+      final candidate = _slots[slot];
+      if (candidate < 0) break;
+      if (_matches(_names[candidate], source, start, end)) return candidate;
+      slot = (slot + 1) & _slotMask;
+    }
+    return intern(_asciiLower(source.slice(start, end)));
+  }
+
   String resolve(int atom) => _names[atom];
 
   int _register(String name) {
     final id = _names.length;
     _names.add(name);
     _ids.putIfAbsent(name, () => id);
+    _insertSlot(id);
+    if (_names.length * 2 > _slots.length) _growSlots();
     return _ids[name] ?? id;
   }
+
+  void _insertSlot(int id) {
+    var hash = _fnvBasis;
+    final name = _names[id];
+    for (var index = 0; index < name.length; index++) {
+      hash = _mix(hash, name.codeUnitAt(index));
+    }
+    var slot = hash & _slotMask;
+    while (_slots[slot] >= 0) {
+      if (_names[_slots[slot]] == name) return;
+      slot = (slot + 1) & _slotMask;
+    }
+    _slots[slot] = id;
+  }
+
+  void _growSlots() {
+    final size = _slots.length * 2;
+    _slots = Int32List(size)..fillRange(0, size, -1);
+    _slotMask = size - 1;
+    for (var id = 0; id < _names.length; id++) {
+      _insertSlot(id);
+    }
+  }
+
+  static bool _matches(String name, SourceText source, int start, int end) {
+    if (name.length != end - start) return false;
+    for (var index = 0; index < name.length; index++) {
+      if (name.codeUnitAt(index) != _lower(source.codeUnitAt(start + index))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static const int _fnvBasis = 0x811C9DC5;
+
+  static int _mix(int hash, int unit) =>
+      ((hash ^ unit) * 0x01000193) & 0x7FFFFFFF;
+
+  static int _lower(int unit) => switch (unit >= 0x41 && unit <= 0x5A) {
+    true => unit + 0x20,
+    false => unit,
+  };
 
   static String _asciiLower(String name) {
     var needsLowering = false;
@@ -190,11 +360,7 @@ final class AtomTable {
     if (!needsLowering) return name;
     final buffer = StringBuffer();
     for (var index = 0; index < name.length; index++) {
-      final unit = name.codeUnitAt(index);
-      buffer.writeCharCode(switch (unit >= 0x41 && unit <= 0x5A) {
-        true => unit + 0x20,
-        false => unit,
-      });
+      buffer.writeCharCode(_lower(name.codeUnitAt(index)));
     }
     return buffer.toString();
   }

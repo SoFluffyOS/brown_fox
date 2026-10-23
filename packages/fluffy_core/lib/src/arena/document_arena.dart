@@ -530,7 +530,8 @@ final class DocumentArena {
     firstAttr = _grown32(firstAttr, next);
     dirtyFlags = Uint8List(next)..setRange(0, _capacity, dirtyFlags);
     stateFlags = Uint8List(next)..setRange(0, _capacity, stateFlags);
-    layoutBoxes = Float32List(next * 4)..setRange(0, _capacity * 4, layoutBoxes);
+    layoutBoxes = Float32List(next * 4)
+      ..setRange(0, _capacity * 4, layoutBoxes);
     scrollOffsets = Float32List(next * 2)
       ..setRange(0, _capacity * 2, scrollOffsets);
     _capacity = next;

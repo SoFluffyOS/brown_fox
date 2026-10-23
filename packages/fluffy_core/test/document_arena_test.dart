@@ -71,7 +71,13 @@ void main() {
       final arena = build('x');
       final root = arena.openNode(tag: Atoms.document);
       final el = arena.openNode(tag: Atoms.div, parent: root);
-      arena.addAttribute(el, name: Atoms.classAttr, buffer: 0, start: 0, length: 1);
+      arena.addAttribute(
+        el,
+        name: Atoms.classAttr,
+        buffer: 0,
+        start: 0,
+        length: 1,
+      );
       arena.setAttribute(el, Atoms.classAttr, 'one two');
       expect(arena.classAtoms(el).length, 2);
       arena.setAttribute(el, Atoms.hrefAttr, '/x');
@@ -104,10 +110,28 @@ void main() {
       final arena = build('Hi <3 there');
       final root = arena.openNode(tag: Atoms.document);
       final div = arena.openNode(tag: Atoms.div, parent: root);
-      arena.addLeaf(tag: Atoms.text, parent: div, buffer: 0, start: 0, length: 3);
-      arena.addLeaf(tag: Atoms.comment, parent: div, buffer: 0, start: 3, length: 2);
+      arena.addLeaf(
+        tag: Atoms.text,
+        parent: div,
+        buffer: 0,
+        start: 0,
+        length: 3,
+      );
+      arena.addLeaf(
+        tag: Atoms.comment,
+        parent: div,
+        buffer: 0,
+        start: 3,
+        length: 2,
+      );
       final span = arena.openNode(tag: Atoms.span, parent: div);
-      arena.addLeaf(tag: Atoms.text, parent: span, buffer: 0, start: 5, length: 6);
+      arena.addLeaf(
+        tag: Atoms.text,
+        parent: span,
+        buffer: 0,
+        start: 5,
+        length: 6,
+      );
       expect(arena.textContent(div), 'Hi  there');
     });
 

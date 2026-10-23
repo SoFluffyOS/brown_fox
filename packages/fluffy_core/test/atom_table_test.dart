@@ -2,6 +2,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:test/test.dart';
 
 void main() {
+  sliceTests();
   group('AtomTable', () {
     test('seeded atoms match their constants', () {
       final table = AtomTable();
@@ -29,6 +30,40 @@ void main() {
       expect(table.internLower('DIV'), Atoms.div);
       expect(table.internLower('Div'), Atoms.div);
       expect(table.internLower('div'), Atoms.div);
+    });
+  });
+}
+
+void sliceTests() {
+  group('AtomTable.internSliceLower', () {
+    test('finds known names without a string and lowercases', () {
+      final table = AtomTable();
+      const source = StringSourceText('xx<DIV class=a>');
+      expect(table.internSliceLower(source, 3, 6), Atoms.div);
+      expect(table.internSliceLower(source, 7, 12), Atoms.classAttr);
+    });
+
+    test('interns unknown names once', () {
+      final table = AtomTable();
+      const source = StringSourceText('my-Widget my-widget');
+      final first = table.internSliceLower(source, 0, 9);
+      expect(table.resolve(first), 'my-widget');
+      expect(table.internSliceLower(source, 10, 19), first);
+    });
+
+    test('survives growth past the initial slot table', () {
+      final table = AtomTable();
+      final ids = <int>[];
+      for (var index = 0; index < 3000; index++) {
+        ids.add(table.intern('name-$index'));
+      }
+      for (var index = 0; index < 3000; index += 97) {
+        final text = 'NAME-$index';
+        expect(
+          table.internSliceLower(StringSourceText(text), 0, text.length),
+          ids[index],
+        );
+      }
     });
   });
 }

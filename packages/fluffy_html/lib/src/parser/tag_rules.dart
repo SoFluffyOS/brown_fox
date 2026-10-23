@@ -1,0 +1,120 @@
+import 'package:fluffy_core/fluffy_core.dart';
+
+/// Which tags close which, mirroring the HTML5 tree builder's common cases.
+abstract final class TagRules {
+  static bool isVoid(int tag) => switch (tag) {
+    Atoms.area ||
+    Atoms.base ||
+    Atoms.br ||
+    Atoms.col ||
+    Atoms.embed ||
+    Atoms.hr ||
+    Atoms.img ||
+    Atoms.input ||
+    Atoms.link ||
+    Atoms.meta ||
+    Atoms.source ||
+    Atoms.track ||
+    Atoms.wbr ||
+    Atoms.param => true,
+    _ => false,
+  };
+
+  /// Content is raw text up to the matching end tag.
+  static bool isRawText(int tag) => switch (tag) {
+    Atoms.script || Atoms.style => true,
+    _ => false,
+  };
+
+  /// Content is text with character references, no child elements.
+  static bool isEscapableRawText(int tag) => switch (tag) {
+    Atoms.title || Atoms.textarea => true,
+    _ => false,
+  };
+
+  static bool isHeadContent(int tag) => switch (tag) {
+    Atoms.title ||
+    Atoms.style ||
+    Atoms.script ||
+    Atoms.link ||
+    Atoms.meta ||
+    Atoms.base => true,
+    _ => false,
+  };
+
+  /// Whether a start tag [incoming] closes an open `<p>`.
+  static bool closesParagraph(int incoming) => switch (incoming) {
+    Atoms.p ||
+    Atoms.div ||
+    Atoms.ul ||
+    Atoms.ol ||
+    Atoms.li ||
+    Atoms.h1 ||
+    Atoms.h2 ||
+    Atoms.h3 ||
+    Atoms.h4 ||
+    Atoms.h5 ||
+    Atoms.h6 ||
+    Atoms.pre ||
+    Atoms.table ||
+    Atoms.form ||
+    Atoms.hr ||
+    Atoms.blockquote ||
+    Atoms.section ||
+    Atoms.article ||
+    Atoms.aside ||
+    Atoms.nav ||
+    Atoms.header ||
+    Atoms.footer ||
+    Atoms.main ||
+    Atoms.dl ||
+    Atoms.fieldset ||
+    Atoms.figure ||
+    Atoms.address ||
+    Atoms.details => true,
+    _ => false,
+  };
+
+  /// Whether a start tag [incoming] ends the open element [open].
+  static bool impliedEndCloses(int incoming, int open) => switch (incoming) {
+    Atoms.li => open == Atoms.li,
+    Atoms.dt || Atoms.dd => open == Atoms.dt || open == Atoms.dd,
+    Atoms.td || Atoms.th => open == Atoms.td || open == Atoms.th,
+    Atoms.tr => open == Atoms.tr,
+    Atoms.tbody || Atoms.thead || Atoms.tfoot =>
+      open == Atoms.tbody || open == Atoms.thead || open == Atoms.tfoot,
+    Atoms.option ||
+    Atoms.optgroup => open == Atoms.option || open == Atoms.optgroup,
+    _ => false,
+  };
+
+  /// Whether the search for an element [incoming] ends must stop at [open].
+  static bool impliedEndStops(int incoming, int open) => switch (incoming) {
+    Atoms.li => open == Atoms.ul || open == Atoms.ol,
+    Atoms.dt || Atoms.dd => open == Atoms.dl,
+    Atoms.td || Atoms.th => open == Atoms.tr || open == Atoms.table,
+    Atoms.tr ||
+    Atoms.tbody ||
+    Atoms.thead ||
+    Atoms.tfoot => open == Atoms.table,
+    Atoms.option || Atoms.optgroup => open == Atoms.select,
+    _ => false,
+  };
+
+  static bool isTableStructure(int tag) => switch (tag) {
+    Atoms.table ||
+    Atoms.tbody ||
+    Atoms.thead ||
+    Atoms.tfoot ||
+    Atoms.tr ||
+    Atoms.td ||
+    Atoms.th => true,
+    _ => false,
+  };
+
+  /// Elements an end tag search must not cross.
+  static bool isScopeBoundary(int tag) => switch (tag) {
+    Atoms.table || Atoms.td || Atoms.th || Atoms.html || Atoms.body => true,
+    _ => false,
+  };
+}

@@ -1,0 +1,269 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_html/fluffy_html.dart';
+import 'package:test/test.dart';
+
+import 'support/dump.dart';
+
+void main() {
+  group('skeleton', () {
+    test('wraps loose content in html, head and body', () {
+      final (arena, result) = parseHtml('<div>hi</div>');
+      expect(
+        dump(arena, result.root),
+        '#document(html(head()body(div("hi"))))',
+      );
+    });
+
+    test('keeps an explicit document and moves head content to head', () {
+      final (arena, result) = parseHtml(
+        '<!DOCTYPE html><html><head><title>T</title><style>p{}</style></head>'
+        '<body class="x"><p>a</p></body></html>',
+      );
+      expect(
+        dump(arena, result.root),
+        '#document(<!doctype>html(head(title("T")style("p{}"))body.x(p("a"))))',
+      );
+      expect(result.styleNodes.length, 1);
+    });
+
+    test('puts text-only input in the body', () {
+      expect(dumpBody('hello'), 'body("hello")');
+    });
+
+    test('head tags without html still land in head', () {
+      final (arena, result) = parseHtml('<title>x</title><p>y');
+      expect(
+        dump(arena, result.root),
+        '#document(html(head(title("x"))body(p("y"))))',
+      );
+    });
+
+    test('a duplicate body merges instead of nesting', () {
+      expect(
+        dumpBody('<body><p>a</p><body class="late"><p>b</p>'),
+        'body.late(p("a")p("b"))',
+      );
+    });
+
+    test('content after </body> stays in the body', () {
+      expect(dumpBody('<body><p>a</p></body><p>b</p>'), 'body(p("a")p("b"))');
+    });
+  });
+
+  group('elements and attributes', () {
+    test('parses quoted, unquoted and bare attributes', () {
+      final (arena, _) = parseHtml(
+        '<input id=a class="b c" disabled data-x=\'1\' value=x>',
+      );
+      final input = arena
+          .descendants(0)
+          .firstWhere(
+            (node) => arena.tagAtom[node] == Atoms.input,
+          );
+      expect(arena.attribute(input, Atoms.idAttr), 'a');
+      expect(arena.attribute(input, Atoms.classAttr), 'b c');
+      expect(arena.hasAttribute(input, Atoms.disabled), isTrue);
+      expect(arena.attribute(input, Atoms.disabled), '');
+      expect(arena.attribute(input, arena.atoms.intern('data-x')), '1');
+      expect(arena.attribute(input, Atoms.valueAttr), 'x');
+    });
+
+    test('lowercases tag and attribute names', () {
+      expect(
+        dumpBody('<DIV ID="A"><SPAN>x</SPAN></DIV>'),
+        'body(div#A(span("x")))',
+      );
+    });
+
+    test('void elements do not swallow siblings', () {
+      expect(
+        dumpBody('<p>a<br>b<img src=x>c</p>'),
+        'body(p("a"br()"b"img()"c"))',
+      );
+    });
+
+    test('self-closing syntax closes non-void elements', () {
+      expect(dumpBody('<div/><span>x</span>'), 'body(div()span("x"))');
+    });
+
+    test('decodes entities lazily in text and attributes', () {
+      expect(
+        dumpBody('<p title="a&amp;b">1 &lt; 2 &amp; 3</p>'),
+        'body(p("1 < 2 & 3"))',
+      );
+      final (arena, _) = parseHtml('<p title="a&amp;b">x</p>');
+      final p = arena
+          .descendants(0)
+          .firstWhere((n) => arena.tagAtom[n] == Atoms.p);
+      expect(arena.attribute(p, arena.atoms.intern('title')), 'a&b');
+    });
+
+    test('an attribute value may contain > inside quotes', () {
+      expect(dumpBody('<div title="a>b">x</div>'), 'body(div("x"))');
+    });
+  });
+
+  group('implied end tags', () {
+    test('p is closed by block elements', () {
+      expect(dumpBody('<p>a<div>b</div>'), 'body(p("a")div("b"))');
+      expect(dumpBody('<p>a<p>b'), 'body(p("a")p("b"))');
+    });
+
+    test('li closes the previous li, even through inline elements', () {
+      expect(dumpBody('<ul><li>a<li>b</ul>'), 'body(ul(li("a")li("b")))');
+      expect(dumpBody('<ul><li><b>a<li>b</ul>'), 'body(ul(li(b("a"))li("b")))');
+    });
+
+    test('nested lists keep their own items', () {
+      expect(
+        dumpBody('<ul><li>a<ul><li>b</ul><li>c</ul>'),
+        'body(ul(li("a"ul(li("b")))li("c")))',
+      );
+    });
+
+    test('table cells and rows close each other', () {
+      expect(
+        dumpBody('<table><tr><td>a<td>b<tr><td>c</table>'),
+        'body(table(tr(td("a")td("b"))tr(td("c"))))',
+      );
+    });
+
+    test('stray end tags are ignored', () {
+      expect(dumpBody('<div>a</span></div>b'), 'body(div("a")"b")');
+      expect(dumpBody('a</p>b'), 'body("a""b")');
+    });
+
+    test('an end tag closes intermediate open elements', () {
+      expect(dumpBody('<div><b><i>x</div>y'), 'body(div(b(i("x")))"y")');
+    });
+
+    test('an end tag does not cross a table cell', () {
+      expect(
+        dumpBody('<div><table><tr><td>x</div>y</td></tr></table></div>'),
+        'body(div(table(tr(td("x""y")))))',
+      );
+    });
+  });
+
+  group('raw text, comments and markup', () {
+    test('script and style content is not parsed as tags', () {
+      final (arena, result) = parseHtml(
+        '<script>if (a < b && c > d) { x = "</p>" }</script><style>a > b {}</style>',
+      );
+      expect(result.scriptNodes.length, 1);
+      expect(result.styleNodes.length, 1);
+      final script = result.scriptNodes.first;
+      expect(arena.textContent(script), 'if (a < b && c > d) { x = "</p>" }');
+      expect(arena.textContent(result.styleNodes.first), 'a > b {}');
+    });
+
+    test('script end tag matches case-insensitively', () {
+      final (arena, result) = parseHtml(
+        '<SCRIPT>var a = 1;</ScRiPt><p>after</p>',
+      );
+      expect(arena.textContent(result.scriptNodes.first), 'var a = 1;');
+      expect(
+        dumpBody('<p>x</p><SCRIPT>1</SCRIPT><p>after</p>'),
+        'body(p("x")script("1")p("after"))',
+      );
+    });
+
+    test('textarea and title keep entities but not tags', () {
+      expect(
+        dumpBody('<textarea><b>&amp;</b></textarea>'),
+        'body(textarea("<b>&</b>"))',
+      );
+    });
+
+    test('comments are kept and doctype is recorded', () {
+      expect(dumpBody('<div><!-- hi -->x</div>'), 'body(div(<!-- hi -->"x"))');
+    });
+
+    test('a lone < is text', () {
+      expect(dumpBody('<p>1 < 2 and 3 <4</p>'), 'body(p("1 < 2 and 3 <4"))');
+    });
+
+    test('unterminated input does not throw', () {
+      for (final html in [
+        '<div',
+        '<div class="x',
+        '<!-- never closed',
+        '<script>never closed',
+        '</',
+        '<',
+        '<!',
+        '<div attr=',
+      ]) {
+        expect(() => parseHtml(html), returnsNormally, reason: html);
+      }
+    });
+
+    test('link and script elements are reported in order', () {
+      final (arena, result) = parseHtml(
+        '<link rel="stylesheet" href="a.css"><script src="a.js"></script><script>1</script>',
+      );
+      expect(result.linkNodes.length, 1);
+      expect(result.scriptNodes.length, 2);
+      expect(arena.attribute(result.linkNodes.first, Atoms.hrefAttr), 'a.css');
+      expect(arena.attribute(result.scriptNodes.first, Atoms.srcAttr), 'a.js');
+    });
+  });
+
+  group('arena invariants', () {
+    test('subtree sizes and source spans are consistent', () {
+      const html =
+          '<!DOCTYPE html><html><head><title>t</title></head><body>'
+          '<div id="a"><p>one</p><p>two <b>x</b></p></div><ul><li>a<li>b</ul>'
+          '</body></html>';
+      final (arena, result) = parseHtml(html, capacity: 4);
+      expect(arena.isLinear, isTrue);
+      expect(arena.subtreeSize[result.root], arena.length);
+      for (var node = 0; node < arena.length; node++) {
+        var counted = 1;
+        for (
+          var child = arena.firstChildIdx[node];
+          child != -1;
+          child = arena.nextSiblingIdx[child]
+        ) {
+          counted += arena.subtreeSize[child];
+        }
+        expect(arena.subtreeSize[node], counted, reason: 'node $node');
+        final parent = arena.parentIdx[node];
+        if (parent != -1) expect(parent < node, isTrue);
+      }
+      final bodyText = arena
+          .descendants(result.root)
+          .where(
+            (node) => arena.tagAtom[node] == Atoms.text,
+          );
+      for (final text in bodyText) {
+        final start = arena.sourceStart[text];
+        expect(
+          html.substring(start, start + arena.sourceLength[text]),
+          arena.rawText(text),
+        );
+      }
+    });
+
+    test('text nodes point at their source without copying', () {
+      const html = '<p>hello</p>';
+      final (arena, _) = parseHtml(html);
+      final text = arena
+          .descendants(0)
+          .firstWhere((n) => arena.tagAtom[n] == Atoms.text);
+      expect(arena.sourceStart[text], 3);
+      expect(arena.sourceLength[text], 5);
+      expect(arena.textOverrides, isEmpty);
+    });
+
+    test('reparsing after reset reuses the arena', () {
+      final arena = DocumentArena(AtomTable());
+      final parser = HtmlParser(arena);
+      parser.parse(const StringSourceText('<p>a</p>'));
+      final first = arena.length;
+      arena.reset();
+      parser.parse(const StringSourceText('<p>a</p>'));
+      expect(arena.length, first);
+    });
+  });
+}
