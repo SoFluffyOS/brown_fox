@@ -1,0 +1,68 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:fluffy_render/fluffy_render.dart';
+
+/// A rendered document as RGBA pixels.
+final class Pixels {
+  Pixels(this.width, this.height, this.bytes);
+
+  final int width;
+  final int height;
+  final ByteData bytes;
+
+  /// The color at `(x, y)` as `0xAARRGGBB`.
+  int at(int x, int y) {
+    final offset = (y * width + x) * 4;
+    final red = bytes.getUint8(offset);
+    final green = bytes.getUint8(offset + 1);
+    final blue = bytes.getUint8(offset + 2);
+    final alpha = bytes.getUint8(offset + 3);
+    return (alpha << 24) | (red << 16) | (green << 8) | blue;
+  }
+
+  /// Number of pixels in the box that differ from [background].
+  int inkIn(
+    int left,
+    int top,
+    int right,
+    int bottom, {
+    int background = 0xFFFFFFFF,
+  }) {
+    var count = 0;
+    for (var y = top; y < bottom; y++) {
+      for (var x = left; x < right; x++) {
+        if (at(x, y) != background) count++;
+      }
+    }
+    return count;
+  }
+}
+
+/// Paints [document] at [scrollY] into an image of [width] by [height] on a
+/// white page and reads the pixels back.
+Future<Pixels> renderPixels(
+  FluffyDocument document, {
+  required int width,
+  required int height,
+  double scrollY = 0,
+}) async {
+  document.pump(width.toDouble(), height.toDouble());
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder);
+  canvas.drawRect(
+    ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+    ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+  );
+  canvas.translate(0, -scrollY);
+  HtmlPainter(document).paint(
+    canvas,
+    ui.Rect.fromLTWH(0, scrollY, width.toDouble(), height.toDouble()),
+  );
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(width, height);
+  final data = await image.toByteData();
+  image.dispose();
+  picture.dispose();
+  return Pixels(width, height, data ?? ByteData(0));
+}

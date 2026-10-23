@@ -220,6 +220,7 @@ final class BlockLayouter {
       false => baseline + metrics.contentTop,
     };
     _applyRelativeOffset(node, style, containingWidth, containingHeight);
+    _recordOverflow(node, style.clipsContent);
     _remember(
       node,
       containingWidth,
@@ -230,6 +231,69 @@ final class BlockLayouter {
     );
     arena.dirtyFlags[node] &= ~DirtyFlags.layout;
   }
+
+  void _recordItems(int node, List<int> items, List<int> floating) {
+    final store = engine.store;
+    switch (items.isEmpty) {
+      case true:
+        store.paintItems.remove(node);
+      case false:
+        store.paintItems[node] = items;
+    }
+    switch (floating.isEmpty) {
+      case true:
+        store.outOfFlow.remove(node);
+      case false:
+        store.outOfFlow[node] = floating;
+    }
+  }
+
+  /// Records how far the content of [node] reaches past its border box.
+  void _recordOverflow(int node, bool clips) {
+    final store = engine.store;
+    var right = engine.width(node);
+    var bottom = engine.height(node);
+    if (!clips) {
+      final items = store.paintItems[node];
+      if (items != null) {
+        for (final item in items) {
+          if (item >= 0) {
+            right = math.max(right, _extentRight(item));
+            bottom = math.max(bottom, _extentBottom(item));
+            continue;
+          }
+          final run = store.runs[node]?[-1 - item];
+          if (run == null) continue;
+          right = math.max(right, run.x + run.layoutWidth);
+          bottom = math.max(bottom, run.y + run.height);
+          for (final atomic in run.atomics) {
+            right = math.max(right, _extentRight(atomic));
+            bottom = math.max(bottom, _extentBottom(atomic));
+          }
+        }
+      }
+      final floating = store.outOfFlow[node];
+      if (floating != null) {
+        for (final child in floating) {
+          if (engine.style(child).position == Kw.fixed) continue;
+          right = math.max(right, _extentRight(child));
+          bottom = math.max(bottom, _extentBottom(child));
+        }
+      }
+    }
+    store.overflowRight[node] = right;
+    store.overflowBottom[node] = bottom;
+  }
+
+  double _extentRight(int child) =>
+      engine.x(child) +
+      engine.store.offsetX[child] +
+      math.max(engine.width(child), engine.store.overflowRight[child]);
+
+  double _extentBottom(int child) =>
+      engine.y(child) +
+      engine.store.offsetY[child] +
+      math.max(engine.height(child), engine.store.overflowBottom[child]);
 
   void _forgetRuns(int node) {
     final old = engine.store.runs.remove(node);
@@ -451,6 +515,8 @@ final class BlockLayouter {
     final store = engine.store;
     final children = engine.flowChildren(node);
     final runs = <InlineRun>[];
+    final paintList = <int>[];
+    final floating = <int>[];
     var cursor = 0.0;
     var positive = 0.0;
     var negative = 0.0;
@@ -490,6 +556,7 @@ final class BlockLayouter {
         store.staticX[child] = metrics.contentLeft;
         store.staticY[child] =
             metrics.contentTop + cursor + positive + negative;
+        floating.add(child);
         index++;
         continue;
       }
@@ -504,6 +571,7 @@ final class BlockLayouter {
             store.staticX[next] = metrics.contentLeft;
             store.staticY[next] =
                 metrics.contentTop + cursor + positive + negative;
+            floating.add(next);
             index++;
             continue;
           }
@@ -522,6 +590,7 @@ final class BlockLayouter {
         engine.inline.placeRun(run);
         if (baseline.isNaN) baseline = cursor + run.baseline;
         cursor += run.height;
+        paintList.add(-1 - runs.length);
         runs.add(run);
         continue;
       }
@@ -549,6 +618,7 @@ final class BlockLayouter {
           metrics.contentLeft + marginLeft,
           metrics.contentTop + cursor,
         );
+        paintList.add(child);
         continue;
       }
       addMargin(marginTop);
@@ -563,9 +633,11 @@ final class BlockLayouter {
         baseline = cursor + childBaseline;
       }
       cursor += engine.height(child);
+      paintList.add(child);
       addMargin(marginBottom);
     }
     if (runs.isNotEmpty) store.runs[node] = runs;
+    _recordItems(node, paintList, floating);
     final empty = atTop;
     var bottomEscape = 0.0;
     final collapsesThrough = atTop && collapseTop && collapseBottom;

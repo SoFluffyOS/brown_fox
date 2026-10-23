@@ -215,12 +215,14 @@ final class FlexLayouter {
   ) {
     final arena = engine.arena;
     final items = <_Item>[];
+    final floating = <int>[];
     for (final child in engine.flowChildren(node)) {
       final kind = engine.classify(child);
       if (kind == FlowKind.skip) continue;
       if (kind == FlowKind.outOfFlow) {
         engine.store.staticX[child] = 0;
         engine.store.staticY[child] = 0;
+        floating.add(child);
         continue;
       }
       final isText = arena.tagAtom[child] == Atoms.text;
@@ -277,6 +279,12 @@ final class FlexLayouter {
     }
     for (final item in items) {
       _sizeMain(item, contentWidth, isRow, containerStyle);
+    }
+    switch (floating.isEmpty) {
+      case true:
+        engine.store.outOfFlow.remove(node);
+      case false:
+        engine.store.outOfFlow[node] = floating;
     }
     final indexed = [for (var i = 0; i < items.length; i++) (i, items[i])];
     indexed.sort((a, b) {
@@ -873,13 +881,24 @@ final class FlexLayouter {
 
   void _assignRuns(int node, List<_Line> lines) {
     final runs = <InlineRun>[];
+    final paint = <int>[];
     for (final line in lines) {
       for (final item in line.items) {
         final run = item.run;
-        if (run != null) runs.add(run);
+        if (run == null && item.textItems.isEmpty) paint.add(item.node);
+        if (run == null) continue;
+        paint.add(-1 - runs.length);
+        runs.add(run);
       }
     }
-    if (runs.isNotEmpty) engine.store.runs[node] = runs;
+    final store = engine.store;
+    if (runs.isNotEmpty) store.runs[node] = runs;
+    switch (paint.isEmpty) {
+      case true:
+        store.paintItems.remove(node);
+      case false:
+        store.paintItems[node] = paint;
+    }
   }
 
   void _recordBaseline(

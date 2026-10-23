@@ -111,6 +111,26 @@ final class ComplexSelector {
 
   CompoundSelector get subject => compounds.last;
 
+  /// Bits of the interaction states this selector reads: 1 hover, 2 active,
+  /// 4 focus.
+  int get stateMask {
+    var mask = 0;
+    for (final compound in compounds) {
+      for (final pseudo in compound.pseudos) {
+        mask |= switch (pseudo.kind) {
+          PseudoKind.hover => 1,
+          PseudoKind.active => 2,
+          PseudoKind.focus => 4,
+          _ => 0,
+        };
+        for (final argument in pseudo.arguments) {
+          mask |= argument.stateMask;
+        }
+      }
+    }
+    return mask;
+  }
+
   bool get needsAncestors => ancestorMaskLow != 0 || ancestorMaskHigh != 0;
 
   bool get usesSiblingCombinator => combinators.any(

@@ -1,0 +1,162 @@
+import 'dart:ui';
+
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Future<Pixels> render(
+  String html, {
+  String css = '',
+  int width = 200,
+  int height = 100,
+  double scrollY = 0,
+}) async {
+  final doc = layoutHtml(
+    html,
+    css: css,
+    width: width.toDouble(),
+    height: height.toDouble(),
+  );
+  return renderPixels(doc, width: width, height: height, scrollY: scrollY);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('backgrounds and borders', () {
+    test('a background fills its box', () async {
+      final px = await render(
+        '<div style="margin:10px 20px;width:50px;height:30px;background:#ff0000"></div>',
+      );
+      expect(px.at(30, 20), 0xFFFF0000);
+      expect(px.at(69, 39), 0xFFFF0000);
+      expect(px.at(15, 20), 0xFFFFFFFF);
+      expect(px.at(30, 45), 0xFFFFFFFF);
+    });
+
+    test('the body background paints the whole canvas', () async {
+      final px = await render('<p>x</p>', css: 'body { background: #00ff00 }');
+      expect(px.at(5, 5), 0xFF00FF00);
+      expect(px.at(190, 95), 0xFF00FF00);
+    });
+
+    test('borders draw around the box', () async {
+      final px = await render(
+        '<div style="margin:10px;width:30px;height:20px;border:4px solid #0000ff"></div>',
+      );
+      expect(px.at(12, 25), 0xFF0000FF);
+      expect(px.at(25, 11), 0xFF0000FF);
+      expect(px.at(25, 25), 0xFFFFFFFF);
+    });
+
+    test('rounded corners leave the corner transparent', () async {
+      final px = await render(
+        '<div style="width:40px;height:40px;background:#000;border-radius:20px"></div>',
+      );
+      expect(px.at(20, 20), 0xFF000000);
+      expect(px.at(1, 1), 0xFFFFFFFF);
+    });
+
+    test('opacity blends with the page', () async {
+      final px = await render(
+        '<div style="width:40px;height:40px;background:#000;opacity:0.5"></div>',
+      );
+      final color = px.at(20, 20);
+      final red = (color >> 16) & 0xFF;
+      expect(red, inInclusiveRange(120, 135));
+    });
+  });
+
+  group('content', () {
+    test('text leaves ink', () async {
+      final px = await render('<p style="margin:0;font-size:20px">HHHH</p>');
+      expect(px.inkIn(0, 0, 100, 20), greaterThan(100));
+      expect(px.inkIn(120, 40, 200, 100), 0);
+    });
+
+    test('hidden overflow clips children', () async {
+      final px = await render(
+        '<div style="width:20px;height:20px;overflow:hidden"><div style="width:100px;height:100px;background:#f00"></div></div>',
+      );
+      expect(px.at(10, 10), 0xFFFF0000);
+      expect(px.at(40, 10), 0xFFFFFFFF);
+    });
+
+    test('visibility hidden hides the box but not visible children', () async {
+      final px = await render(
+        '<div style="width:40px;height:40px;background:#f00;visibility:hidden"><div style="width:10px;height:10px;background:#00f;visibility:visible"></div></div>',
+      );
+      expect(px.at(30, 30), 0xFFFFFFFF);
+      expect(px.at(5, 5), 0xFF0000FF);
+    });
+
+    test('inline element backgrounds paint behind text', () async {
+      final px = await render(
+        '<span style="background:#ff0">aaaa</span>',
+        css: 'body { font-size: 20px } html { font-size: 20px }',
+      );
+      expect(px.at(40, 10), isNot(0xFFFFFFFF));
+    });
+
+    test('list markers appear left of items', () async {
+      final px = await render(
+        '<ul style="margin:0;padding-left:40px"><li style="font-size:20px">item</li></ul>',
+      );
+      expect(px.inkIn(10, 0, 38, 25), greaterThan(5));
+    });
+
+    test('checkboxes and inputs draw their controls', () async {
+      final px = await render(
+        '<input type="checkbox" checked style="margin:0">',
+      );
+      expect(px.at(3, 3), 0xFF0075FF);
+    });
+  });
+
+  group('stacking', () {
+    test('absolute boxes paint over normal flow', () async {
+      final px = await render(
+        '<div style="width:100px;height:100px;background:#f00"></div>'
+        '<div style="position:absolute;left:10px;top:10px;width:20px;height:20px;background:#00f"></div>',
+      );
+      expect(px.at(15, 15), 0xFF0000FF);
+      expect(px.at(50, 50), 0xFFFF0000);
+    });
+
+    test('z-index orders positioned boxes', () async {
+      final px = await render(
+        '<div style="position:absolute;left:0;top:0;width:50px;height:50px;background:#f00;z-index:2"></div>'
+        '<div style="position:absolute;left:0;top:0;width:50px;height:50px;background:#00f;z-index:1"></div>',
+      );
+      expect(px.at(10, 10), 0xFFFF0000);
+    });
+
+    test('fixed boxes stay put while scrolling', () async {
+      final doc = layoutHtml(
+        '<div style="height:1000px"></div><div style="position:fixed;left:0;top:0;width:30px;height:30px;background:#f00"></div>',
+        width: 200,
+        height: 100,
+      );
+      final px = await renderPixels(doc, width: 200, height: 100, scrollY: 300);
+      expect(px.at(10, 10), 0xFFFF0000);
+    });
+  });
+
+  group('culling', () {
+    test('only the visible part of a long document is painted', () async {
+      final rows = [
+        for (var i = 0; i < 2000; i++) '<div style="height:20px">row $i</div>',
+      ].join();
+      final doc = layoutHtml(rows, width: 200, height: 100);
+      await renderPixels(doc, width: 200, height: 100, scrollY: 20000);
+      final painter = HtmlPainter(doc);
+      painter.paint(
+        _blackhole(),
+        const Rect.fromLTWH(0, 20000, 200, 100),
+      );
+      expect(painter.boxesPainted, lessThan(30));
+    });
+  });
+}
+
+Canvas _blackhole() => Canvas(PictureRecorder());

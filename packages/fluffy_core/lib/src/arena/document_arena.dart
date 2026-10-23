@@ -442,12 +442,15 @@ final class DocumentArena {
   void addEventListener(int node, int eventAtom, int closureId) {
     final key = listenerKey(node, eventAtom);
     eventListeners.putIfAbsent(key, () => []).add(closureId);
-    dirtyFlags[node] |= DirtyFlags.hasEventListener;
+    stateFlags[node] |= StateFlags.hasListener;
   }
 
   void removeEventListener(int node, int eventAtom, int closureId) {
     final key = listenerKey(node, eventAtom);
-    eventListeners[key]?.remove(closureId);
+    final listeners = eventListeners[key];
+    if (listeners == null) return;
+    listeners.remove(closureId);
+    if (listeners.isEmpty) eventListeners.remove(key);
   }
 
   List<int> listenersOf(int node, int eventAtom) =>

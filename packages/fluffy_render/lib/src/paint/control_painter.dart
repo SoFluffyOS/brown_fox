@@ -1,0 +1,475 @@
+import 'dart:ui' as ui;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/layout.dart';
+
+/// Paints the inside of form controls: text fields, buttons, checkboxes,
+/// radios, selects, ranges and textareas.
+final class ControlPainter {
+  ControlPainter(this.engine);
+
+  final LayoutEngine engine;
+
+  static const int _controlKeyBase = 0x20000000;
+  static const int _markerKeyBase = 0x40000000;
+
+  final Map<int, (String, int, double)> _signatures = {};
+  final ui.Paint _paint = ui.Paint();
+  final ui.Paint _stroke = ui.Paint()..style = ui.PaintingStyle.stroke;
+
+  /// Whether [node] is a control this painter draws the inside of.
+  bool paints(int node) => switch (engine.arena.tagAtom[node]) {
+    Atoms.input || Atoms.select || Atoms.textarea => true,
+    _ => false,
+  };
+
+  /// Paints [node] with its border box at `(x, y)`, [w] by [h].
+  void paint(
+    ui.Canvas canvas,
+    int node,
+    double x,
+    double y,
+    double w,
+    double h,
+  ) {
+    final arena = engine.arena;
+    final style = engine.style(node);
+    final metrics = BoxMetrics(style, w);
+    final left = x + metrics.contentLeft;
+    final top = y + metrics.contentTop;
+    final width = w - metrics.extraWidth;
+    final height = h - metrics.extraHeight;
+    switch (arena.tagAtom[node]) {
+      case Atoms.input:
+        _input(canvas, node, style, left, top, width, height);
+      case Atoms.select:
+        _select(canvas, node, style, left, top, width, height);
+      case Atoms.textarea:
+        _text(
+          canvas,
+          node,
+          style,
+          arena.textContent(node),
+          left,
+          top,
+          width,
+          ui.TextAlign.left,
+          wrap: true,
+        );
+    }
+  }
+
+  void _input(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    double left,
+    double top,
+    double width,
+    double height,
+  ) {
+    final arena = engine.arena;
+    final type = (arena.attribute(node, Atoms.typeAttr) ?? 'text')
+        .toLowerCase();
+    switch (type) {
+      case 'hidden':
+        return;
+      case 'checkbox':
+        _checkbox(canvas, node, style, left, top, width, height);
+      case 'radio':
+        _radio(canvas, node, style, left, top, width, height);
+      case 'range':
+        _range(canvas, left, top, width, height);
+      case 'submit' || 'button' || 'reset':
+        final label =
+            arena.attribute(node, Atoms.valueAttr) ??
+            switch (type) {
+              'submit' => 'Submit',
+              'reset' => 'Reset',
+              _ => '',
+            };
+        _text(
+          canvas,
+          node,
+          style,
+          label,
+          left,
+          top,
+          width,
+          ui.TextAlign.center,
+          centerVertically: height,
+        );
+      default:
+        final value = arena.attribute(node, Atoms.valueAttr) ?? '';
+        final placeholder =
+            arena.attribute(node, arena.atoms.intern('placeholder')) ?? '';
+        final shown = switch (type) {
+          'password' => '•' * value.length,
+          _ => value,
+        };
+        if (shown.isEmpty && placeholder.isNotEmpty) {
+          _text(
+            canvas,
+            node,
+            style,
+            placeholder,
+            left,
+            top,
+            width,
+            ui.TextAlign.left,
+            colorOverride: 0xFF757575,
+            centerVertically: height,
+          );
+          _caret(canvas, node, style, left, top, height, 0);
+          return;
+        }
+        final drawn = _text(
+          canvas,
+          node,
+          style,
+          shown,
+          left,
+          top,
+          width,
+          ui.TextAlign.left,
+          centerVertically: height,
+        );
+        _caret(canvas, node, style, left, top, height, drawn);
+    }
+  }
+
+  void _checkbox(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    double left,
+    double top,
+    double width,
+    double height,
+  ) {
+    final checked = engine.arena.hasAttribute(node, Atoms.checked);
+    final rect = ui.RRect.fromRectAndRadius(
+      ui.Rect.fromLTWH(left, top, width, height),
+      const ui.Radius.circular(2),
+    );
+    _paint.color = ui.Color(switch (checked) {
+      true => 0xFF0075FF,
+      false => 0xFFFFFFFF,
+    });
+    canvas.drawRRect(rect, _paint);
+    _stroke
+      ..color = const ui.Color(0xFF767676)
+      ..strokeWidth = 1;
+    canvas.drawRRect(rect.deflate(0.5), _stroke);
+    if (!checked) return;
+    _stroke
+      ..color = const ui.Color(0xFFFFFFFF)
+      ..strokeWidth = 2
+      ..strokeCap = ui.StrokeCap.round;
+    final path = ui.Path()
+      ..moveTo(left + width * 0.22, top + height * 0.52)
+      ..lineTo(left + width * 0.42, top + height * 0.72)
+      ..lineTo(left + width * 0.78, top + height * 0.3);
+    canvas.drawPath(path, _stroke);
+    _stroke.strokeCap = ui.StrokeCap.butt;
+  }
+
+  void _radio(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    double left,
+    double top,
+    double width,
+    double height,
+  ) {
+    final checked = engine.arena.hasAttribute(node, Atoms.checked);
+    final center = ui.Offset(left + width / 2, top + height / 2);
+    final radius = width / 2;
+    _paint.color = const ui.Color(0xFFFFFFFF);
+    canvas.drawCircle(center, radius, _paint);
+    _stroke
+      ..color = switch (checked) {
+        true => const ui.Color(0xFF0075FF),
+        false => const ui.Color(0xFF767676),
+      }
+      ..strokeWidth = 1;
+    canvas.drawCircle(center, radius - 0.5, _stroke);
+    if (!checked) return;
+    _paint.color = const ui.Color(0xFF0075FF);
+    canvas.drawCircle(center, radius * 0.5, _paint);
+  }
+
+  void _range(
+    ui.Canvas canvas,
+    double left,
+    double top,
+    double width,
+    double height,
+  ) {
+    final middle = top + height / 2;
+    _paint.color = const ui.Color(0xFFBBBBBB);
+    canvas.drawRRect(
+      ui.RRect.fromRectAndRadius(
+        ui.Rect.fromLTWH(left, middle - 2, width, 4),
+        const ui.Radius.circular(2),
+      ),
+      _paint,
+    );
+    _paint.color = const ui.Color(0xFF0075FF);
+    canvas.drawCircle(ui.Offset(left + width / 2, middle), 7, _paint);
+  }
+
+  void _select(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    double left,
+    double top,
+    double width,
+    double height,
+  ) {
+    final label = _selectedLabel(node);
+    _text(
+      canvas,
+      node,
+      style,
+      label,
+      left,
+      top,
+      width - 16,
+      ui.TextAlign.left,
+      centerVertically: height,
+    );
+    _stroke
+      ..color = ui.Color(style.color)
+      ..strokeWidth = 1.5;
+    final cx = left + width - 8;
+    final cy = top + height / 2;
+    final path = ui.Path()
+      ..moveTo(cx - 3.5, cy - 1.5)
+      ..lineTo(cx, cy + 2)
+      ..lineTo(cx + 3.5, cy - 1.5);
+    canvas.drawPath(path, _stroke);
+  }
+
+  String _selectedLabel(int node) {
+    final arena = engine.arena;
+    var first = '';
+    var seenFirst = false;
+    for (final option in arena.descendants(node)) {
+      if (arena.tagAtom[option] != Atoms.option) continue;
+      final label = arena.textContent(option).trim();
+      if (!seenFirst) {
+        first = label;
+        seenFirst = true;
+      }
+      if (arena.hasAttribute(option, arena.atoms.intern('selected'))) {
+        return label;
+      }
+    }
+    return first;
+  }
+
+  /// Draws the text cursor at the end of a focused field's text.
+  void _caret(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    double left,
+    double top,
+    double height,
+    double textWidth,
+  ) {
+    if (engine.arena.stateFlags[node] & StateFlags.focus == 0) return;
+    final lineHeight = style.fontSize * 1.15;
+    final y = top + (height - lineHeight) / 2;
+    _stroke
+      ..color = ui.Color(style.color)
+      ..strokeWidth = 1;
+    final x = left + textWidth + 0.5;
+    canvas.drawLine(ui.Offset(x, y), ui.Offset(x, y + lineHeight), _stroke);
+  }
+
+  double _text(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    String text,
+    double left,
+    double top,
+    double width,
+    ui.TextAlign align, {
+    int? colorOverride,
+    bool wrap = false,
+    double? centerVertically,
+  }) {
+    if (text.isEmpty) return 0;
+    final key = _controlKeyBase + node;
+    final signature = (text, engine.arena.styleId[node], width);
+    var paragraph = engine.paragraphs[key];
+    if (paragraph == null || _signatures[key] != signature) {
+      final builder =
+          ui.ParagraphBuilder(
+              ui.ParagraphStyle(
+                textAlign: align,
+                textDirection: ui.TextDirection.ltr,
+                fontSize: style.fontSize,
+                maxLines: switch (wrap) {
+                  true => null,
+                  false => 1,
+                },
+                ellipsis: switch (wrap) {
+                  true => null,
+                  false => '…',
+                },
+              ),
+            )
+            ..pushStyle(
+              engine.text.textStyle(style, colorOverride: colorOverride),
+            )
+            ..addText(text);
+      paragraph = builder.build()
+        ..layout(ui.ParagraphConstraints(width: width));
+      engine.paragraphs.put(key, paragraph);
+      _signatures[key] = signature;
+    }
+    final offset = switch (centerVertically) {
+      final height? => (height - paragraph.height) / 2,
+      null => 0.0,
+    };
+    canvas.save();
+    canvas.clipRect(
+      ui.Rect.fromLTWH(
+        left,
+        top,
+        width,
+        centerVertically ?? paragraph.height + 1,
+      ),
+    );
+    canvas.drawParagraph(paragraph, ui.Offset(left, top + offset));
+    canvas.restore();
+    return paragraph.longestLine;
+  }
+
+  /// Draws a list marker for [node], whose border box starts at `(x, y)`.
+  void paintMarker(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    double x,
+    double y,
+  ) {
+    final baseline = engine.store.baseline[node];
+    if (baseline.isNaN) return;
+    final marker = _markerText(node, style);
+    if (marker.isEmpty) return;
+    final key = _markerKeyBase + node;
+    final signature = (marker, engine.arena.styleId[node], 0.0);
+    var paragraph = engine.paragraphs[key];
+    if (paragraph == null || _signatures[key] != signature) {
+      final builder =
+          ui.ParagraphBuilder(
+              ui.ParagraphStyle(
+                textDirection: ui.TextDirection.ltr,
+                fontSize: style.fontSize,
+              ),
+            )
+            ..pushStyle(engine.text.textStyle(style))
+            ..addText(marker);
+      paragraph = builder.build()
+        ..layout(const ui.ParagraphConstraints(width: 1000));
+      engine.paragraphs.put(key, paragraph);
+      _signatures[key] = signature;
+    }
+    final gap = style.fontSize * 0.5;
+    final left = x - paragraph.longestLine - gap;
+    final top = y + baseline - paragraph.alphabeticBaseline;
+    canvas.drawParagraph(paragraph, ui.Offset(left, top));
+  }
+
+  String _markerText(int node, ComputedStyle style) {
+    final type = style.keywordOf(Prop.listStyleType);
+    switch (type) {
+      case Kw.none:
+        return '';
+      case Kw.disc:
+        return '•';
+      case Kw.circle:
+        return '◦';
+      case Kw.square:
+        return '▪';
+    }
+    final index = _ordinal(node);
+    return switch (type) {
+      Kw.lowerAlpha => '${_alpha(index, false)}.',
+      Kw.upperAlpha => '${_alpha(index, true)}.',
+      Kw.lowerRoman => '${_roman(index).toLowerCase()}.',
+      Kw.upperRoman => '${_roman(index)}.',
+      _ => '$index.',
+    };
+  }
+
+  int _ordinal(int node) {
+    final arena = engine.arena;
+    final parent = arena.parentIdx[node];
+    var start = 1;
+    if (parent != DocumentArena.noNode) {
+      final startText = arena.attribute(parent, arena.atoms.intern('start'));
+      start = int.tryParse(startText ?? '') ?? 1;
+    }
+    var count = 0;
+    var cursor = arena.prevSiblingIdx[node];
+    while (cursor != DocumentArena.noNode) {
+      if (arena.isElement(cursor) &&
+          engine.style(cursor).display == Kw.listItem) {
+        count++;
+      }
+      cursor = arena.prevSiblingIdx[cursor];
+    }
+    return start + count;
+  }
+
+  static String _alpha(int index, bool upper) {
+    var value = index;
+    final buffer = StringBuffer();
+    while (value > 0) {
+      value--;
+      buffer.write(String.fromCharCode(0x61 + value % 26));
+      value ~/= 26;
+    }
+    final text = buffer.toString().split('').reversed.join();
+    return switch (upper) {
+      true => text.toUpperCase(),
+      false => text,
+    };
+  }
+
+  static String _roman(int index) {
+    const numerals = [
+      (1000, 'M'),
+      (900, 'CM'),
+      (500, 'D'),
+      (400, 'CD'),
+      (100, 'C'),
+      (90, 'XC'),
+      (50, 'L'),
+      (40, 'XL'),
+      (10, 'X'),
+      (9, 'IX'),
+      (5, 'V'),
+      (4, 'IV'),
+      (1, 'I'),
+    ];
+    var value = index;
+    final buffer = StringBuffer();
+    for (final (amount, symbol) in numerals) {
+      while (value >= amount) {
+        buffer.write(symbol);
+        value -= amount;
+      }
+    }
+    return buffer.toString();
+  }
+}

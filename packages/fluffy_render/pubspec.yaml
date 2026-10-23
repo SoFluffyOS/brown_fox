@@ -13,8 +13,6 @@ dependencies:
     path: ../fluffy_css
   fluffy_html:
     path: ../fluffy_html
-  fluffy_js:
-    path: ../fluffy_js
 dev_dependencies:
   flutter_test:
     sdk: flutter

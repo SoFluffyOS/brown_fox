@@ -1,13 +1,15 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
+import 'package:fluffy_render/src/interaction/script_host.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/text/text.dart';
+import 'package:flutter/foundation.dart';
 
 /// A document from parse to layout: the arena, its style engine and its
 /// layout engine, reloaded and re-laid-out as the source or the viewport
 /// changes.
-final class FluffyDocument {
+final class FluffyDocument extends ChangeNotifier {
   FluffyDocument({
     FontResolver? fonts,
     ReplacedSizes? replacedSizes,
@@ -26,6 +28,9 @@ final class FluffyDocument {
   late StyleEngine styles;
   late LayoutEngine layout;
   HtmlParseResult? parsed;
+
+  /// The script engine, if the host attached one.
+  ScriptHost? scripts;
 
   /// Extra author stylesheets added after the document's own, such as linked
   /// files the host resolved.
@@ -116,5 +121,13 @@ final class FluffyDocument {
     return DocumentArena.noNode;
   }
 
-  void dispose() => layout.dispose();
+  /// Tells listeners, such as the render object, that the document changed.
+  void notifyChanged() => notifyListeners();
+
+  @override
+  void dispose() {
+    scripts?.dispose();
+    layout.dispose();
+    super.dispose();
+  }
 }

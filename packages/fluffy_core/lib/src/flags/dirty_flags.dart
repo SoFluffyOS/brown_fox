@@ -11,9 +11,6 @@ abstract final class DirtyFlags {
   /// Repaint only, no layout work.
   static const int paint = 0x04;
 
-  /// The node has at least one event listener.
-  static const int hasEventListener = 0x08;
-
   /// A descendant has [style] set, so a restyle must look below this node.
   static const int subtreeStyle = 0x10;
 
@@ -26,4 +23,7 @@ abstract final class StateFlags {
   static const int hover = 0x01;
   static const int active = 0x02;
   static const int focus = 0x04;
+
+  /// The node has at least one event listener.
+  static const int hasListener = 0x08;
 }

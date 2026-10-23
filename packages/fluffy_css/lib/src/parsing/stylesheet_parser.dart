@@ -21,6 +21,7 @@ final class StyleSheetParser {
   var _rules = <StyleRule>[];
   var _imports = <String>[];
   var _hasSibling = false;
+  var _stateMask = 0;
 
   /// Parses [css]; rule order starts at [firstOrder] so several sheets of
   /// one origin keep a global source order.
@@ -31,11 +32,13 @@ final class StyleSheetParser {
     _rules = [];
     _imports = [];
     _hasSibling = false;
+    _stateMask = 0;
     _rulesUntil(const [], endOfBlock: false);
     return StyleSheet(
       rules: _rules,
       imports: _imports,
       hasSiblingCombinators: _hasSibling,
+      stateMask: _stateMask,
     );
   }
 
@@ -129,6 +132,7 @@ final class StyleSheetParser {
     );
     for (final selector in selectors) {
       if (selector.usesSiblingCombinator) _hasSibling = true;
+      _stateMask |= selector.stateMask;
       _rules.add(
         StyleRule(
           selector: selector,

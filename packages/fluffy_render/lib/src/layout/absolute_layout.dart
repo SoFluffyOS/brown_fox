@@ -183,5 +183,33 @@ final class AbsoluteLayouter {
     store.offsetX[node] = 0;
     store.offsetY[node] = 0;
     if (extra < 0) return;
+    if (style.position != Kw.fixed) _extendAncestors(node);
+  }
+
+  /// Grows the overflow extents of the ancestors of [node] to include it,
+  /// stopping at a box that clips its content.
+  void _extendAncestors(int node) {
+    final store = engine.store;
+    var right =
+        engine.x(node) +
+        math.max(engine.width(node), store.overflowRight[node]);
+    var bottom =
+        engine.y(node) +
+        math.max(engine.height(node), store.overflowBottom[node]);
+    var cursor = engine.arena.parentIdx[node];
+    while (cursor != DocumentArena.noNode && engine.arena.isElement(cursor)) {
+      if (engine.style(cursor).clipsContent) return;
+      store.overflowRight[cursor] = math.max(
+        store.overflowRight[cursor],
+        right,
+      );
+      store.overflowBottom[cursor] = math.max(
+        store.overflowBottom[cursor],
+        bottom,
+      );
+      right += engine.x(cursor) + store.offsetX[cursor];
+      bottom += engine.y(cursor) + store.offsetY[cursor];
+      cursor = engine.arena.parentIdx[cursor];
+    }
   }
 }

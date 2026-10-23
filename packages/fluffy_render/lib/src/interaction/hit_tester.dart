@@ -1,0 +1,262 @@
+import 'dart:math' as math;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/layout.dart';
+
+final class _Candidate {
+  const _Candidate.box(
+    this.node,
+    this.x,
+    this.y,
+    this.width,
+    this.height,
+    this.shift,
+  ) : run = null,
+      parent = DocumentArena.noNode;
+
+  const _Candidate.run(this.run, this.parent, this.x, this.y, this.shift)
+    : node = DocumentArena.noNode,
+      width = 0,
+      height = 0;
+
+  /// How far the candidate's coordinates sit above document space: the
+  /// scroll offset inside a fixed subtree, zero elsewhere.
+  final double shift;
+
+  final int node;
+  final InlineRun? run;
+  final int parent;
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+}
+
+final class _Deferred {
+  const _Deferred(this.node, this.x, this.y, this.z, this.order);
+
+  final int node;
+  final double x;
+  final double y;
+  final int z;
+  final int order;
+}
+
+/// Finds the element under a point by walking the document in paint order and
+/// answering with the last painted thing that contains it. Subtrees whose
+/// extent excludes the point are never entered.
+final class HitTester {
+  HitTester(this.engine);
+
+  final LayoutEngine engine;
+
+  /// The element at [viewportX], [viewportY] for a document scrolled by
+  /// [scrollY], or [DocumentArena.noNode].
+  int hitTest(double viewportX, double viewportY, {double scrollY = 0}) {
+    final root = engine.rootElement();
+    if (root == DocumentArena.noNode) return DocumentArena.noNode;
+    final documentY = viewportY + scrollY;
+    final candidates = <_Candidate>[];
+    final context = <_Deferred>[];
+    _visit(root, 0, 0, viewportX, documentY, scrollY, 0, candidates, context);
+    _flush(candidates, context, viewportX, documentY, scrollY);
+    for (var index = candidates.length - 1; index >= 0; index--) {
+      final candidate = candidates[index];
+      final hit = _test(candidate, viewportX, documentY - candidate.shift);
+      if (hit != DocumentArena.noNode) return hit;
+    }
+    return DocumentArena.noNode;
+  }
+
+  void _visit(
+    int node,
+    double parentX,
+    double parentY,
+    double px,
+    double py,
+    double scrollY,
+    double shift,
+    List<_Candidate> candidates,
+    List<_Deferred> context,
+  ) {
+    final style = engine.style(node);
+    if (style.isDisplayNone) return;
+    final store = engine.store;
+    final x = parentX + engine.x(node) + store.offsetX[node];
+    final y = parentY + engine.y(node) + store.offsetY[node];
+    final width = engine.width(node);
+    final height = engine.height(node);
+    final right = math.max(width, store.overflowRight[node]);
+    final bottom = math.max(height, store.overflowBottom[node]);
+    if (px < x || py < y || px > x + right || py > y + bottom) return;
+
+    final stacking = _isStacking(style);
+    final clips = style.clipsContent;
+    final flushesHere =
+        stacking || (clips && style.position != Kw.staticPosition);
+    final local = switch (flushesHere) {
+      true => <_Deferred>[],
+      false => context,
+    };
+    candidates.add(_Candidate.box(node, x, y, width, height, shift));
+    final insideBox = px >= x && py >= y && px <= x + width && py <= y + height;
+    if (clips && !insideBox) return;
+
+    final items = store.paintItems[node];
+    final runs = store.runs[node];
+    if (items != null) {
+      for (final item in items) {
+        if (item < 0) {
+          final run = runs?[-1 - item];
+          if (run == null) continue;
+          candidates.add(_Candidate.run(run, node, x, y, shift));
+          for (final atomic in run.atomics) {
+            _visit(atomic, x, y, px, py, scrollY, shift, candidates, local);
+          }
+          continue;
+        }
+        final childStyle = engine.style(item);
+        final positioned = childStyle.position != Kw.staticPosition;
+        if (positioned && childStyle.kindOf(Prop.zIndex) == ValueKind.number) {
+          _defer(local, item, x, y);
+          continue;
+        }
+        _visit(item, x, y, px, py, scrollY, shift, candidates, local);
+      }
+    }
+    final floating = store.outOfFlow[node];
+    if (floating != null) {
+      for (final child in floating) {
+        _defer(local, child, x, y);
+      }
+    }
+    if (flushesHere) _flush(candidates, local, px, py, scrollY);
+  }
+
+  bool _isStacking(ComputedStyle style) {
+    if (style.opacity < 1) return true;
+    if (style.position == Kw.staticPosition) return false;
+    return style.kindOf(Prop.zIndex) == ValueKind.number;
+  }
+
+  void _defer(List<_Deferred> context, int node, double x, double y) {
+    final style = engine.style(node);
+    if (style.isDisplayNone) return;
+    final z = switch (style.kindOf(Prop.zIndex)) {
+      ValueKind.number => style.numberOf(Prop.zIndex).toInt(),
+      _ => 0,
+    };
+    context.add(_Deferred(node, x, y, z, context.length));
+  }
+
+  void _flush(
+    List<_Candidate> candidates,
+    List<_Deferred> context,
+    double px,
+    double py,
+    double scrollY,
+  ) {
+    if (context.isEmpty) return;
+    context.sort((a, b) {
+      final byZ = a.z.compareTo(b.z);
+      if (byZ != 0) return byZ;
+      return a.order.compareTo(b.order);
+    });
+    for (var index = 0; index < context.length; index++) {
+      final item = context[index];
+      final fixed = engine.style(item.node).position == Kw.fixed;
+      if (fixed) {
+        _visit(
+          item.node,
+          0,
+          0,
+          px,
+          py - scrollY,
+          scrollY,
+          scrollY,
+          candidates,
+          context,
+        );
+        continue;
+      }
+      _visit(
+        item.node,
+        item.x,
+        item.y,
+        px,
+        py,
+        scrollY,
+        0,
+        candidates,
+        context,
+      );
+    }
+    context.clear();
+  }
+
+  int _test(_Candidate candidate, double px, double py) {
+    final run = candidate.run;
+    if (run != null) {
+      return _testRun(run, candidate.parent, candidate.x, candidate.y, px, py);
+    }
+    final node = candidate.node;
+    final style = engine.style(node);
+    if (!style.isVisible) return DocumentArena.noNode;
+    if (style.keywordOf(Prop.pointerEvents) == Kw.none) {
+      return DocumentArena.noNode;
+    }
+    final inside =
+        px >= candidate.x &&
+        py >= candidate.y &&
+        px <= candidate.x + candidate.width &&
+        py <= candidate.y + candidate.height;
+    if (!inside) return DocumentArena.noNode;
+    return node;
+  }
+
+  int _testRun(
+    InlineRun run,
+    int block,
+    double originX,
+    double originY,
+    double px,
+    double py,
+  ) {
+    final left = originX + run.x;
+    final top = originY + run.y;
+    final outside =
+        px < left ||
+        py < top ||
+        px > left + run.layoutWidth ||
+        py > top + run.height;
+    if (outside) return DocumentArena.noNode;
+    final paragraph = engine.inline.paragraphFor(run);
+    final localX = px - left;
+    final localY = py - top;
+    bool within(int start, int end) {
+      for (final rect in paragraph.getBoxesForRange(start, end)) {
+        final inside =
+            localX >= rect.left &&
+            localX <= rect.right &&
+            localY >= rect.top &&
+            localY <= rect.bottom;
+        if (inside) return true;
+      }
+      return false;
+    }
+
+    for (final box in run.boxes) {
+      if (within(box.start, box.end)) return box.node;
+    }
+    for (final span in run.spans) {
+      if (!within(span.start, span.end)) continue;
+      final parent = engine.arena.parentIdx[span.node];
+      return switch (parent == DocumentArena.noNode) {
+        true => block,
+        false => parent,
+      };
+    }
+    return DocumentArena.noNode;
+  }
+}

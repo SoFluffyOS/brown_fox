@@ -58,6 +58,7 @@ final class StyleEngine {
   var _indexStale = true;
   var _index = RuleIndex();
   var _hasSiblingCombinators = false;
+  var _stateMask = 0;
   MediaEnvironment _environment;
   var _rootFontSize = 16.0;
 
@@ -82,6 +83,24 @@ final class StyleEngine {
   static const Map<int, String> _emptyScope = {};
 
   MediaEnvironment get environment => _environment;
+
+  /// Whether any rule reads `:hover`.
+  bool get usesHover {
+    _prepare();
+    return _stateMask & 1 != 0;
+  }
+
+  /// Whether any rule reads `:active`.
+  bool get usesActive {
+    _prepare();
+    return _stateMask & 2 != 0;
+  }
+
+  /// Whether any rule reads `:focus`.
+  bool get usesFocus {
+    _prepare();
+    return _stateMask & 4 != 0;
+  }
 
   /// The computed style of [node].
   ComputedStyle styleOf(int node) => pool[arena.styleId[node]];
@@ -141,11 +160,13 @@ final class StyleEngine {
   void _rebuildIndex() {
     final index = RuleIndex();
     var siblings = _userAgent.hasSiblingCombinators;
+    var states = _userAgent.stateMask;
     for (final rule in _userAgent.rules) {
       index.add(rule, 0);
     }
     for (final sheet in _authorSheets) {
       if (sheet.hasSiblingCombinators) siblings = true;
+      states |= sheet.stateMask;
       for (final rule in sheet.rules) {
         index.add(rule, 1);
       }
@@ -153,6 +174,7 @@ final class StyleEngine {
     index.applyEnvironment(_environment);
     _index = index;
     _hasSiblingCombinators = siblings;
+    _stateMask = states;
     _indexStale = false;
     _shareCache.clear();
   }

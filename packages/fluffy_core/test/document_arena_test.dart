@@ -159,7 +159,7 @@ void main() {
       arena.addEventListener(el, Atoms.click, 9);
       expect(arena.listenersOf(el, Atoms.click), [7, 9]);
       expect(arena.listenersOf(root, Atoms.click), isEmpty);
-      expect(arena.dirtyFlags[el] & DirtyFlags.hasEventListener, isNonZero);
+      expect(arena.stateFlags[el] & StateFlags.hasListener, isNonZero);
       arena.removeEventListener(el, Atoms.click, 7);
       expect(arena.listenersOf(el, Atoms.click), [9]);
     });

@@ -1,0 +1,110 @@
+import 'package:fluffy_render/src/document/document.dart';
+import 'package:fluffy_render/src/paint/html_painter.dart';
+import 'package:fluffy_render/src/widgets/viewport_controller.dart';
+import 'package:flutter/rendering.dart';
+
+/// Shows a [FluffyDocument]: lays it out for the box it is given, paints the
+/// visible part at the controller's scroll offset, and draws a scrollbar.
+/// A dirty document asks for a relayout; only dirty boxes are laid out again.
+class RenderHtmlViewport extends RenderBox {
+  RenderHtmlViewport({
+    required FluffyDocument document,
+    required HtmlViewportController controller,
+  }) : _document = document,
+       _controller = controller,
+       _painter = HtmlPainter(document);
+
+  FluffyDocument _document;
+  HtmlViewportController _controller;
+  HtmlPainter _painter;
+
+  final Paint _thumb = Paint();
+
+  FluffyDocument get document => _document;
+
+  set document(FluffyDocument value) {
+    if (identical(value, _document)) return;
+    if (attached) _document.removeListener(_documentChanged);
+    _document = value;
+    _painter = HtmlPainter(value);
+    if (attached) value.addListener(_documentChanged);
+    markNeedsLayout();
+  }
+
+  HtmlViewportController get controller => _controller;
+
+  set controller(HtmlViewportController value) {
+    if (identical(value, _controller)) return;
+    if (attached) _controller.removeListener(markNeedsPaint);
+    _controller = value;
+    if (attached) value.addListener(markNeedsPaint);
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _document.addListener(_documentChanged);
+    _controller.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _document.removeListener(_documentChanged);
+    _controller.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  void _documentChanged() => markNeedsLayout();
+
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  bool hitTestSelf(Offset position) => true;
+
+  @override
+  void performLayout() {
+    final height = _document.pump(size.width, size.height);
+    _controller.updateExtent(height, size.height);
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final canvas = context.canvas;
+    final scrollY = _controller.scrollY;
+    canvas.save();
+    canvas.clipRect(offset & size);
+    canvas.translate(offset.dx, offset.dy - scrollY);
+    _painter.paint(canvas, Rect.fromLTWH(0, scrollY, size.width, size.height));
+    canvas.restore();
+    _paintScrollbar(canvas, offset);
+  }
+
+  void _paintScrollbar(Canvas canvas, Offset offset) {
+    final maxScroll = _controller.maxScroll;
+    if (maxScroll <= 0) return;
+    final track = size.height;
+    final content = _controller.contentHeight;
+    final thumbHeight = (track * track / content).clamp(24.0, track);
+    final travel = track - thumbHeight;
+    final top = travel * (_controller.scrollY / maxScroll);
+    _thumb.color = const Color(0x66808080);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(
+          offset.dx + size.width - 8,
+          offset.dy + top + 2,
+          6,
+          thumbHeight - 4,
+        ),
+        const Radius.circular(3),
+      ),
+      _thumb,
+    );
+  }
+}

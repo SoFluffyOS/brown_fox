@@ -3,5 +3,8 @@
 library;
 
 export 'package:fluffy_render/src/document/document.dart';
+export 'package:fluffy_render/src/interaction/interaction.dart';
 export 'package:fluffy_render/src/layout/layout.dart';
+export 'package:fluffy_render/src/paint/paint.dart';
 export 'package:fluffy_render/src/text/text.dart';
+export 'package:fluffy_render/src/widgets/widgets.dart';

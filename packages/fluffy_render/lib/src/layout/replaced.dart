@@ -14,6 +14,9 @@ final class ReplacedSizes {
   /// Natural size of the image behind [node], once loaded.
   ui.Size? imageSize(int node) => null;
 
+  /// The decoded image behind [node], once loaded, for painting.
+  ui.Image? image(int node) => null;
+
   /// The content size of [node] if it is a replaced or form-control element,
   /// otherwise `null`.
   ReplacedBox? measure(DocumentArena arena, int node, ComputedStyle style) {

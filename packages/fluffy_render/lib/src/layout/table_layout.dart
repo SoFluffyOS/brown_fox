@@ -164,6 +164,17 @@ final class TableLayouter {
     final others = <int>[];
     final rows = _rows(node, captions, others);
     final columns = _measureColumns(rows);
+    final paint = <int>[
+      ...captions,
+      for (final row in rows) row.node,
+      ...others,
+    ];
+    switch (paint.isEmpty) {
+      case true:
+        engine.store.paintItems.remove(node);
+      case false:
+        engine.store.paintItems[node] = paint;
+    }
     final available = contentWidth - spacing * (columns.length + 1);
     final widths = _distribute(columns, available);
 
@@ -280,6 +291,9 @@ final class TableLayouter {
     store.marginRight[row.node] = 0;
     store.offsetX[row.node] = 0;
     store.offsetY[row.node] = 0;
+    store.overflowRight[row.node] = rowWidth;
+    store.overflowBottom[row.node] = rowHeight;
+    store.paintItems[row.node] = [for (final cell in row.cells) cell.node];
     engine.arena.dirtyFlags[row.node] &= ~DirtyFlags.layout;
   }
 }

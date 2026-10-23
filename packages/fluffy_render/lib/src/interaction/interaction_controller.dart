@@ -1,0 +1,414 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/document/document.dart';
+import 'package:fluffy_render/src/interaction/hit_tester.dart';
+
+/// Turns pointer and keyboard input into DOM events, interaction state for
+/// `:hover`, `:active` and `:focus`, and the browser's default actions: link
+/// navigation, checkbox and radio toggling, label forwarding, form submission
+/// and basic text entry.
+final class InteractionController {
+  InteractionController(this.document, {this.onNavigate}) {
+    final atoms = document.arena.atoms;
+    _mouseMove = atoms.intern('mousemove');
+    _input = atoms.intern('input');
+    _focus = atoms.intern('focus');
+    _blur = atoms.intern('blur');
+    _keyUp = atoms.intern('keyup');
+    _mouseEnter = atoms.intern('mouseenter');
+    _mouseLeave = atoms.intern('mouseleave');
+    _name = atoms.intern('name');
+    _for = atoms.intern('for');
+  }
+
+  final FluffyDocument document;
+
+  /// Called with the `href` of a clicked link.
+  void Function(String href)? onNavigate;
+
+  late final int _mouseMove;
+  late final int _input;
+  late final int _focus;
+  late final int _blur;
+  late final int _keyUp;
+  late final int _mouseEnter;
+  late final int _mouseLeave;
+  late final int _name;
+  late final int _for;
+
+  var _hovered = DocumentArena.noNode;
+  var _pressed = DocumentArena.noNode;
+  var _focused = DocumentArena.noNode;
+
+  DocumentArena get _arena => document.arena;
+
+  HitTester get _hits => HitTester(document.layout);
+
+  /// The element with keyboard focus.
+  int get focused => _focused;
+
+  /// The element under the pointer.
+  int get hovered => _hovered;
+
+  int hitTest(double x, double y, double scrollY) =>
+      _hits.hitTest(x, y, scrollY: scrollY);
+
+  /// Moves the pointer. Returns the cursor keyword of the element below it.
+  int pointerMove(double x, double y, double scrollY) {
+    final node = hitTest(x, y, scrollY);
+    _setHover(node, x, y);
+    if (node == DocumentArena.noNode) return Kw.auto;
+    _dispatch(DomEvent(_mouseMove, node, clientX: x, clientY: y));
+    return document.styles.styleOf(node).keywordOf(Prop.cursor);
+  }
+
+  void pointerLeave() => _setHover(DocumentArena.noNode, 0, 0);
+
+  void pointerDown(double x, double y, double scrollY, {int button = 0}) {
+    final node = hitTest(x, y, scrollY);
+    _pressed = node;
+    if (node == DocumentArena.noNode) {
+      _setFocus(DocumentArena.noNode);
+      return;
+    }
+    _setActive(node, true);
+    _setFocus(_focusableAncestor(node));
+    _dispatch(
+      DomEvent(
+        _arena.atoms.intern('mousedown'),
+        node,
+        clientX: x,
+        clientY: y,
+        button: button,
+      ),
+    );
+  }
+
+  void pointerUp(double x, double y, double scrollY, {int button = 0}) {
+    final node = hitTest(x, y, scrollY);
+    final pressed = _pressed;
+    _pressed = DocumentArena.noNode;
+    if (pressed != DocumentArena.noNode) _setActive(pressed, false);
+    if (node == DocumentArena.noNode) return;
+    _dispatch(
+      DomEvent(
+        _arena.atoms.intern('mouseup'),
+        node,
+        clientX: x,
+        clientY: y,
+        button: button,
+      ),
+    );
+    if (pressed == DocumentArena.noNode || button != 0) return;
+    final target = _commonAncestor(pressed, node);
+    if (target == DocumentArena.noNode) return;
+    final click = DomEvent(
+      Atoms.click,
+      target,
+      clientX: x,
+      clientY: y,
+      button: button,
+    );
+    _dispatch(click);
+    if (!click.defaultPrevented) _defaultAction(target);
+  }
+
+  /// A key press: dispatches `keydown`, then edits the focused text field.
+  void keyDown(String key, {String? character}) {
+    final target = switch (_focused == DocumentArena.noNode) {
+      true => document.byTag('body'),
+      false => _focused,
+    };
+    if (target == DocumentArena.noNode) return;
+    final event = DomEvent(Atoms.keydown, target, key: key);
+    _dispatch(event);
+    if (!event.defaultPrevented) _edit(key, character);
+    _dispatch(DomEvent(_keyUp, target, key: key));
+  }
+
+  void _setHover(int node, double x, double y) {
+    if (node == _hovered) return;
+    final previous = _chain(_hovered);
+    final next = _chain(node);
+    final old = _hovered;
+    _hovered = node;
+    var changed = false;
+    for (final element in previous) {
+      if (next.contains(element)) continue;
+      _arena.stateFlags[element] &= ~StateFlags.hover;
+      _markState(element, document.styles.usesHover);
+      changed = true;
+    }
+    for (final element in next) {
+      if (previous.contains(element)) continue;
+      _arena.stateFlags[element] |= StateFlags.hover;
+      _markState(element, document.styles.usesHover);
+      changed = true;
+    }
+    if (old != DocumentArena.noNode) {
+      _dispatch(DomEvent(Atoms.mouseout, old, clientX: x, clientY: y));
+      _dispatch(
+        DomEvent(_mouseLeave, old, clientX: x, clientY: y, bubbles: false),
+      );
+    }
+    if (node != DocumentArena.noNode) {
+      _dispatch(DomEvent(Atoms.mouseover, node, clientX: x, clientY: y));
+      _dispatch(
+        DomEvent(_mouseEnter, node, clientX: x, clientY: y, bubbles: false),
+      );
+    }
+    if (changed) document.notifyChanged();
+  }
+
+  void _setActive(int node, bool active) {
+    for (final element in _chain(node)) {
+      switch (active) {
+        case true:
+          _arena.stateFlags[element] |= StateFlags.active;
+        case false:
+          _arena.stateFlags[element] &= ~StateFlags.active;
+      }
+      _markState(element, document.styles.usesActive);
+    }
+    document.notifyChanged();
+  }
+
+  void _setFocus(int node) {
+    if (node == _focused) return;
+    final old = _focused;
+    _focused = node;
+    if (old != DocumentArena.noNode) {
+      _arena.stateFlags[old] &= ~StateFlags.focus;
+      _markState(old, document.styles.usesFocus);
+      _dispatch(DomEvent(_blur, old, bubbles: false));
+    }
+    if (node != DocumentArena.noNode) {
+      _arena.stateFlags[node] |= StateFlags.focus;
+      _markState(node, document.styles.usesFocus);
+      _dispatch(DomEvent(_focus, node, bubbles: false));
+    }
+    document.notifyChanged();
+  }
+
+  void _markState(int node, bool usesState) {
+    if (usesState) _arena.markDirty(node, DirtyFlags.style);
+    _arena.markDirty(node, DirtyFlags.paint);
+  }
+
+  List<int> _chain(int node) {
+    final chain = <int>[];
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      chain.add(cursor);
+      cursor = _arena.parentIdx[cursor];
+    }
+    return chain;
+  }
+
+  int _commonAncestor(int first, int second) {
+    final firstChain = _chain(first);
+    var cursor = second;
+    while (cursor != DocumentArena.noNode) {
+      if (firstChain.contains(cursor)) return cursor;
+      cursor = _arena.parentIdx[cursor];
+    }
+    return DocumentArena.noNode;
+  }
+
+  int _focusableAncestor(int node) {
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      final tag = _arena.tagAtom[cursor];
+      final focusable =
+          tag == Atoms.input ||
+          tag == Atoms.textarea ||
+          tag == Atoms.select ||
+          tag == Atoms.button ||
+          (tag == Atoms.a && _arena.hasAttribute(cursor, Atoms.hrefAttr)) ||
+          _arena.hasAttribute(cursor, _arena.atoms.intern('tabindex'));
+      if (focusable) return cursor;
+      cursor = _arena.parentIdx[cursor];
+    }
+    return DocumentArena.noNode;
+  }
+
+  /// Delivers [event] to the script engine along its bubbling path.
+  void _dispatch(DomEvent event) {
+    final host = document.scripts;
+    if (host == null) return;
+    var cursor = event.target;
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      event.currentTarget = cursor;
+      if (_arena.stateFlags[cursor] & StateFlags.hasListener != 0) {
+        host.invokeListeners(event);
+      }
+      if (event.propagationStopped || !event.bubbles) break;
+      cursor = _arena.parentIdx[cursor];
+    }
+    document.notifyChanged();
+  }
+
+  void _defaultAction(int target) {
+    final arena = _arena;
+    var cursor = target;
+    while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
+      final tag = arena.tagAtom[cursor];
+      if (tag == Atoms.a) {
+        final href = arena.attribute(cursor, Atoms.hrefAttr);
+        if (href != null) onNavigate?.call(href);
+        return;
+      }
+      if (tag == Atoms.input) {
+        _activateInput(cursor);
+        return;
+      }
+      if (tag == Atoms.label) {
+        _activateLabel(cursor);
+        return;
+      }
+      if (tag == Atoms.button) {
+        _submitFormOf(cursor);
+        return;
+      }
+      cursor = arena.parentIdx[cursor];
+    }
+  }
+
+  void _activateInput(int input) {
+    final arena = _arena;
+    final type = (arena.attribute(input, Atoms.typeAttr) ?? 'text')
+        .toLowerCase();
+    switch (type) {
+      case 'checkbox':
+        final wasChecked = arena.hasAttribute(input, Atoms.checked);
+        if (wasChecked) arena.removeAttribute(input, Atoms.checked);
+        if (!wasChecked) arena.setAttribute(input, Atoms.checked, '');
+        _dispatch(DomEvent(Atoms.change, input));
+      case 'radio':
+        _checkRadio(input);
+        _dispatch(DomEvent(Atoms.change, input));
+      case 'submit' || 'image':
+        _submitFormOf(input);
+    }
+    document.notifyChanged();
+  }
+
+  void _checkRadio(int radio) {
+    final arena = _arena;
+    final name = arena.attribute(radio, _name);
+    if (name != null && name.isNotEmpty) {
+      final scope = _formOf(radio);
+      final base = switch (scope == DocumentArena.noNode) {
+        true => 0,
+        false => scope,
+      };
+      for (final other in arena.descendants(base)) {
+        if (other == radio || arena.tagAtom[other] != Atoms.input) continue;
+        final sameGroup =
+            (arena.attribute(other, Atoms.typeAttr) ?? '').toLowerCase() ==
+                'radio' &&
+            arena.attribute(other, _name) == name;
+        if (sameGroup) arena.removeAttribute(other, Atoms.checked);
+      }
+    }
+    arena.setAttribute(radio, Atoms.checked, '');
+  }
+
+  void _activateLabel(int label) {
+    final arena = _arena;
+    final targetId = arena.attribute(label, _for);
+    var control = DocumentArena.noNode;
+    if (targetId != null) {
+      control = arena.elementById(arena.atoms.intern(targetId));
+    }
+    if (control == DocumentArena.noNode) {
+      for (final node in arena.descendants(label)) {
+        if (arena.tagAtom[node] == Atoms.input) {
+          control = node;
+          break;
+        }
+      }
+    }
+    if (control == DocumentArena.noNode) return;
+    final click = DomEvent(Atoms.click, control);
+    _dispatch(click);
+    if (click.defaultPrevented) return;
+    _setFocus(control);
+    _activateInput(control);
+  }
+
+  int _formOf(int node) {
+    var cursor = _arena.parentIdx[node];
+    while (cursor != DocumentArena.noNode) {
+      if (_arena.tagAtom[cursor] == Atoms.form) return cursor;
+      cursor = _arena.parentIdx[cursor];
+    }
+    return DocumentArena.noNode;
+  }
+
+  void _submitFormOf(int control) {
+    final form = _formOf(control);
+    if (form == DocumentArena.noNode) return;
+    final type = (_arena.attribute(control, Atoms.typeAttr) ?? 'submit')
+        .toLowerCase();
+    if (type == 'button' || type == 'reset') return;
+    _dispatch(DomEvent(Atoms.submit, form));
+  }
+
+  void _edit(String key, String? character) {
+    final node = _focused;
+    if (node == DocumentArena.noNode) return;
+    final arena = _arena;
+    final tag = arena.tagAtom[node];
+    final isTextarea = tag == Atoms.textarea;
+    final isField = tag == Atoms.input && _isTextType(node);
+    if (!isTextarea && !isField) return;
+    var value = switch (isTextarea) {
+      true => arena.textContent(node),
+      false => arena.attribute(node, Atoms.valueAttr) ?? '',
+    };
+    final before = value;
+    switch (key) {
+      case 'Backspace':
+        if (value.isNotEmpty) value = value.substring(0, value.length - 1);
+      case 'Enter':
+        if (isTextarea) value = '$value\n';
+        if (isField) _submitFormOf(node);
+      default:
+        if (character != null &&
+            character.isNotEmpty &&
+            character.codeUnitAt(0) >= 0x20) {
+          value = '$value$character';
+        }
+    }
+    if (value == before) return;
+    _setValue(node, value);
+    _dispatch(DomEvent(_input, node));
+  }
+
+  bool _isTextType(int input) {
+    final type = (_arena.attribute(input, Atoms.typeAttr) ?? 'text')
+        .toLowerCase();
+    return switch (type) {
+      'text' ||
+      'search' ||
+      'email' ||
+      'url' ||
+      'tel' ||
+      'password' ||
+      'number' => true,
+      _ => false,
+    };
+  }
+
+  void _setValue(int node, String value) {
+    final arena = _arena;
+    if (arena.tagAtom[node] != Atoms.textarea) {
+      arena.setAttribute(node, Atoms.valueAttr, value);
+      return;
+    }
+    arena.clearChildren(node);
+    final text = arena.createTextNode(value);
+    arena.appendChild(node, text);
+  }
+}

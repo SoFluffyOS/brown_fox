@@ -4,6 +4,7 @@ library;
 
 export 'package:fluffy_core/src/arena/arena.dart';
 export 'package:fluffy_core/src/atoms/atoms.dart';
+export 'package:fluffy_core/src/events/events.dart';
 export 'package:fluffy_core/src/fenwick/fenwick.dart';
 export 'package:fluffy_core/src/flags/flags.dart';
 export 'package:fluffy_core/src/source/source.dart';

@@ -86,9 +86,13 @@ final class StyleSheet {
     required this.rules,
     required this.imports,
     required this.hasSiblingCombinators,
+    this.stateMask = 0,
   });
 
   final List<StyleRule> rules;
+
+  /// Interaction states the rules read: 1 hover, 2 active, 4 focus.
+  final int stateMask;
 
   /// `@import` URLs, for a host that resolves linked sheets.
   final List<String> imports;

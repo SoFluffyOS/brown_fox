@@ -1,0 +1,398 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/document/document.dart';
+import 'package:fluffy_render/src/layout/layout.dart';
+import 'package:fluffy_render/src/paint/box_decoration.dart';
+import 'package:fluffy_render/src/paint/control_painter.dart';
+
+final class _Deferred {
+  const _Deferred(this.node, this.originX, this.originY, this.z, this.order);
+
+  final int node;
+  final double originX;
+  final double originY;
+  final int z;
+  final int order;
+}
+
+final class _Context {
+  final List<_Deferred> deferred = [];
+}
+
+/// Paints a laid-out document: backgrounds, borders, text, list markers,
+/// replaced content and form controls, in CSS stacking order. Subtrees outside
+/// the visible rectangle are skipped using the overflow extents recorded at
+/// layout time, and long child lists are searched rather than walked.
+final class HtmlPainter {
+  HtmlPainter(this.document) : _controls = ControlPainter(document.layout);
+
+  final FluffyDocument document;
+  final ControlPainter _controls;
+  final BoxDecorationPainter _decoration = BoxDecorationPainter();
+  final ui.Paint _layerPaint = ui.Paint();
+  final ui.Paint _imagePaint = ui.Paint();
+
+  LayoutEngine get _engine => document.layout;
+
+  /// Boxes painted in the last frame, for tests and profiling.
+  int boxesPainted = 0;
+
+  double _scrollY = 0;
+
+  /// Paints the document for the document-space rectangle [visible].
+  void paint(ui.Canvas canvas, ui.Rect visible) {
+    boxesPainted = 0;
+    _scrollY = visible.top;
+    final root = _engine.rootElement();
+    if (root == DocumentArena.noNode) return;
+    final canvasColor = _canvasBackground(root);
+    if (canvasColor >> 24 != 0) {
+      _layerPaint.color = ui.Color(canvasColor);
+      canvas.drawRect(visible, _layerPaint);
+    }
+    final context = _Context();
+    _paintBox(canvas, root, 0, 0, visible, context, isRoot: true);
+    _flush(canvas, context, visible);
+  }
+
+  int _canvasBackground(int root) {
+    final rootColor = _engine.style(root).backgroundColor;
+    if (rootColor >> 24 != 0) return rootColor;
+    final body = document.byTag('body');
+    if (body == DocumentArena.noNode) return 0;
+    return _engine.style(body).backgroundColor;
+  }
+
+  bool _backgroundPropagated(int node, int root) {
+    final rootColor = _engine.style(root).backgroundColor;
+    if (rootColor >> 24 != 0) return node == root;
+    final tag = _engine.arena.tagAtom[node];
+    return tag == Atoms.body;
+  }
+
+  void _paintBox(
+    ui.Canvas canvas,
+    int node,
+    double parentX,
+    double parentY,
+    ui.Rect visible,
+    _Context context, {
+    bool isRoot = false,
+  }) {
+    final engine = _engine;
+    final style = engine.style(node);
+    if (style.isDisplayNone) return;
+    final store = engine.store;
+    final x = parentX + engine.x(node) + store.offsetX[node];
+    final y = parentY + engine.y(node) + store.offsetY[node];
+    final width = engine.width(node);
+    final height = engine.height(node);
+    final extentRight = math.max(width, store.overflowRight[node]);
+    final extentBottom = math.max(height, store.overflowBottom[node]);
+    final culled =
+        x > visible.right ||
+        y > visible.bottom ||
+        x + extentRight < visible.left ||
+        y + extentBottom < visible.top;
+    if (culled) return;
+    boxesPainted++;
+
+    final opacity = style.opacity;
+    final layered = opacity < 1;
+    if (layered) {
+      _layerPaint.color = ui.Color.fromRGBO(0, 0, 0, opacity);
+      canvas.saveLayer(
+        ui.Rect.fromLTWH(x, y, extentRight, extentBottom),
+        _layerPaint,
+      );
+    }
+    final inner = _Context();
+    final stackingContext = _isStackingContext(style);
+    final clips = style.clipsContent;
+    final flushesHere =
+        stackingContext || (clips && style.position != Kw.staticPosition);
+    final active = switch (flushesHere) {
+      true => inner,
+      false => context,
+    };
+
+    final visibleBox = style.isVisible;
+    final rounded = _decoration.roundedBox(style, x, y, width, height);
+    final propagated = _backgroundPropagated(node, engine.rootElement());
+    if (visibleBox) {
+      if (!propagated) _decoration.paintBackground(canvas, style, rounded);
+      _decoration.paintBorders(canvas, style, rounded);
+      if (style.display == Kw.listItem) {
+        _controls.paintMarker(canvas, node, style, x, y);
+      }
+    }
+    if (clips) {
+      canvas.save();
+      final metrics = BoxMetrics(style, width);
+      final padding = ui.Rect.fromLTRB(
+        x + metrics.borderLeft,
+        y + metrics.borderTop,
+        x + width - metrics.borderRight,
+        y + height - metrics.borderBottom,
+      );
+      final hasRadius =
+          rounded.tlRadius != ui.Radius.zero ||
+          rounded.trRadius != ui.Radius.zero ||
+          rounded.brRadius != ui.Radius.zero ||
+          rounded.blRadius != ui.Radius.zero;
+      switch (hasRadius) {
+        case true:
+          canvas.clipRRect(rounded, doAntiAlias: true);
+        case false:
+          canvas.clipRect(padding);
+      }
+    }
+    if (visibleBox) _paintReplaced(canvas, node, style, x, y, width, height);
+    _paintChildren(canvas, node, x, y, visible, active);
+    final floating = store.outOfFlow[node];
+    if (floating != null) {
+      for (final child in floating) {
+        _defer(active, child, x, y);
+      }
+    }
+    if (flushesHere) _flush(canvas, inner, visible);
+    if (clips) canvas.restore();
+    if (layered) canvas.restore();
+    if (isRoot) return;
+  }
+
+  bool _isStackingContext(ComputedStyle style) {
+    if (style.opacity < 1) return true;
+    if (style.position == Kw.staticPosition) return false;
+    return style.kindOf(Prop.zIndex) == ValueKind.number;
+  }
+
+  int _zIndex(ComputedStyle style) => switch (style.kindOf(Prop.zIndex)) {
+    ValueKind.number => style.numberOf(Prop.zIndex).toInt(),
+    _ => 0,
+  };
+
+  void _defer(_Context context, int node, double originX, double originY) {
+    final style = _engine.style(node);
+    if (style.isDisplayNone) return;
+    context.deferred.add(
+      _Deferred(
+        node,
+        originX,
+        originY,
+        _zIndex(style),
+        context.deferred.length,
+      ),
+    );
+  }
+
+  void _flush(ui.Canvas canvas, _Context context, ui.Rect visible) {
+    final list = context.deferred;
+    if (list.isEmpty) return;
+    list.sort((a, b) {
+      final byZ = a.z.compareTo(b.z);
+      if (byZ != 0) return byZ;
+      return a.order.compareTo(b.order);
+    });
+    for (var index = 0; index < list.length; index++) {
+      final item = list[index];
+      final style = _engine.style(item.node);
+      if (style.position == Kw.fixed) {
+        canvas.save();
+        canvas.translate(0, _scrollY);
+        _paintBox(
+          canvas,
+          item.node,
+          0,
+          0,
+          visible.shift(ui.Offset(0, -_scrollY)),
+          context,
+        );
+        canvas.restore();
+        continue;
+      }
+      _paintBox(
+        canvas,
+        item.node,
+        item.originX,
+        item.originY,
+        visible,
+        context,
+      );
+    }
+    list.clear();
+  }
+
+  void _paintChildren(
+    ui.Canvas canvas,
+    int node,
+    double x,
+    double y,
+    ui.Rect visible,
+    _Context context,
+  ) {
+    final store = _engine.store;
+    final items = store.paintItems[node];
+    if (items == null) return;
+    final runs = store.runs[node];
+    var start = 0;
+    if (items.length > 48) start = _firstVisible(items, runs, y, visible.top);
+    for (var index = start; index < items.length; index++) {
+      final item = items[index];
+      if (item < 0) {
+        final run = runs?[-1 - item];
+        if (run == null) continue;
+        if (y + run.y > visible.bottom) break;
+        _paintRun(canvas, node, run, x, y, visible, context);
+        continue;
+      }
+      final top = y + _engine.y(item);
+      if (top > visible.bottom && _engine.store.offsetY[item] == 0) break;
+      final style = _engine.style(item);
+      final positioned = style.position != Kw.staticPosition;
+      if (positioned && style.kindOf(Prop.zIndex) == ValueKind.number) {
+        _defer(context, item, x, y);
+        continue;
+      }
+      _paintBox(canvas, item, x, y, visible, context);
+    }
+  }
+
+  int _firstVisible(
+    List<int> items,
+    List<InlineRun>? runs,
+    double originY,
+    double top,
+  ) {
+    var low = 0;
+    var high = items.length;
+    while (low < high) {
+      final middle = (low + high) >> 1;
+      final item = items[middle];
+      final bottom = switch (item < 0) {
+        true => switch (runs?[-1 - item]) {
+          final run? => originY + run.y + run.height,
+          null => originY,
+        },
+        false => originY + _engine.y(item) + _engine.height(item),
+      };
+      if (bottom < top) {
+        low = middle + 1;
+        continue;
+      }
+      high = middle;
+    }
+    return math.max(0, low - 8);
+  }
+
+  void _paintRun(
+    ui.Canvas canvas,
+    int node,
+    InlineRun run,
+    double x,
+    double y,
+    ui.Rect visible,
+    _Context context,
+  ) {
+    final left = x + run.x;
+    final top = y + run.y;
+    if (top > visible.bottom || top + run.height < visible.top) return;
+    final paragraph = _engine.inline.paragraphFor(run);
+    for (final box in run.boxes) {
+      _paintInlineBox(canvas, paragraph, box, left, top);
+    }
+    canvas.drawParagraph(paragraph, ui.Offset(left, top));
+    for (final atomic in run.atomics) {
+      _paintBox(canvas, atomic, x, y, visible, context);
+    }
+  }
+
+  void _paintInlineBox(
+    ui.Canvas canvas,
+    ui.Paragraph paragraph,
+    InlineBoxRange box,
+    double left,
+    double top,
+  ) {
+    final style = _engine.style(box.node);
+    if (!style.isVisible) return;
+    final hasBackground = style.backgroundColor >> 24 != 0;
+    final hasBorder =
+        style.pxOf(Prop.borderTopWidth) +
+            style.pxOf(Prop.borderRightWidth) +
+            style.pxOf(Prop.borderBottomWidth) +
+            style.pxOf(Prop.borderLeftWidth) >
+        0;
+    if (!hasBackground && !hasBorder) return;
+    final boxes = paragraph.getBoxesForRange(box.start, box.end);
+    if (boxes.isEmpty) return;
+    final metrics = BoxMetrics(style, 0);
+    for (var index = 0; index < boxes.length; index++) {
+      final textBox = boxes[index];
+      final isFirst = index == 0;
+      final isLast = index == boxes.length - 1;
+      final rect = ui.Rect.fromLTRB(
+        left +
+            textBox.left -
+            switch (isFirst) {
+              true => metrics.paddingLeft + metrics.borderLeft,
+              false => 0.0,
+            },
+        top + textBox.top - metrics.paddingTop - metrics.borderTop,
+        left +
+            textBox.right +
+            switch (isLast) {
+              true => metrics.paddingRight + metrics.borderRight,
+              false => 0.0,
+            },
+        top + textBox.bottom + metrics.paddingBottom + metrics.borderBottom,
+      );
+      final rounded = _decoration.roundedBox(
+        style,
+        rect.left,
+        rect.top,
+        rect.width,
+        rect.height,
+      );
+      _decoration.paintBackground(canvas, style, rounded);
+      _decoration.paintBorders(canvas, style, rounded);
+    }
+  }
+
+  void _paintReplaced(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    double x,
+    double y,
+    double width,
+    double height,
+  ) {
+    final arena = _engine.arena;
+    if (_controls.paints(node)) {
+      _controls.paint(canvas, node, x, y, width, height);
+      return;
+    }
+    if (arena.tagAtom[node] != Atoms.img) return;
+    final image = _engine.replaced.image(node);
+    if (image == null) return;
+    final metrics = BoxMetrics(style, width);
+    final target = ui.Rect.fromLTWH(
+      x + metrics.contentLeft,
+      y + metrics.contentTop,
+      width - metrics.extraWidth,
+      height - metrics.extraHeight,
+    );
+    final source = ui.Rect.fromLTWH(
+      0,
+      0,
+      image.width.toDouble(),
+      image.height.toDouble(),
+    );
+    _imagePaint.filterQuality = ui.FilterQuality.medium;
+    canvas.drawImageRect(image, source, target, _imagePaint);
+  }
+}

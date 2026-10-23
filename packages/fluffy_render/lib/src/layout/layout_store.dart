@@ -99,6 +99,18 @@ final class LayoutStore {
   /// Inline runs by block container.
   final Map<int, List<InlineRun>> runs = {};
 
+  /// What a box paints, in order: child node ids, and `-1 - index` for an
+  /// entry of [runs]. Only in-flow content, so positions are non-decreasing.
+  final Map<int, List<int>> paintItems = {};
+
+  /// Absolutely positioned and fixed children, in tree order.
+  final Map<int, List<int>> outOfFlow = {};
+
+  /// How far a box's own content reaches past its border box, relative to
+  /// its top-left, for culling. Equal to the size when nothing overflows.
+  late Float32List overflowRight;
+  late Float32List overflowBottom;
+
   /// Positions of floating-free "static" placement for out-of-flow boxes.
   late Float32List staticX;
   late Float32List staticY;
@@ -132,6 +144,8 @@ final class LayoutStore {
     minContent = _grow(minContent, next, old);
     maxContent = _grow(maxContent, next, old);
     staticX = _grow(staticX, next, old);
+    overflowRight = _grow(overflowRight, next, old);
+    overflowBottom = _grow(overflowBottom, next, old);
     staticY = _grow(staticY, next, old);
     cacheFlags = Uint8List(next)..setRange(0, old, cacheFlags);
     collapsesThrough = Uint8List(next)..setRange(0, old, collapsesThrough);
@@ -164,6 +178,8 @@ final class LayoutStore {
     maxContent = Float32List(capacity);
     intrinsicStamp = Int32List(capacity);
     staticX = Float32List(capacity);
+    overflowRight = Float32List(capacity);
+    overflowBottom = Float32List(capacity);
     staticY = Float32List(capacity);
   }
 
