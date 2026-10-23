@@ -684,6 +684,23 @@ final class HtmlPainter {
       return;
     }
     if (arena.tagAtom[node] != Atoms.img) return;
+    final rounded = _decoration.roundedBox(style, x, y, width, height);
+    final clipped = !rounded.isRect;
+    if (clipped) {
+      canvas
+        ..save()
+        ..clipRRect(rounded);
+    }
+    _paintImage(canvas, node, style, content);
+    if (clipped) canvas.restore();
+  }
+
+  void _paintImage(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    ui.Rect content,
+  ) {
     final vector = _engine.replaced.svgImage(node);
     if (vector != null) {
       vector.paint(canvas, content);

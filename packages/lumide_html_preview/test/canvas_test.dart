@@ -160,4 +160,17 @@ void main() {
     );
     expect(host.consoleLines.single, 'null null');
   });
+
+  test('an image is clipped to its border radius', () async {
+    session.reload(
+      '<html><body style="margin:0"><img id="i" width="40" height="40" '
+      'style="display:block;border-radius:20px" '
+      'src=\'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/></svg>\'>'
+      '</body></html>',
+    );
+    final document = session.document..pump(200, 100);
+    final px = await renderPixels(document, width: 200, height: 100);
+    expect(px.at(20, 20), 0xFFFF0000);
+    expect(px.at(1, 1), 0xFFFFFFFF);
+  });
 }
