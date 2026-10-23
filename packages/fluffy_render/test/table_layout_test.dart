@@ -138,4 +138,18 @@ void main() {
       closeTo(75, 0.5),
     );
   });
+
+  test('table cells without a row element share an anonymous row', () {
+    final doc = layoutHtml(
+      '<div style="display:table;width:200px"><div id="a" style="display:table-cell">aa</div>'
+      '<div id="b" style="display:table-cell;text-align:right">bb</div></div>',
+      css: reset,
+      width: 200,
+    );
+    final a = doc.layout.borderBoxInDocument(doc.byId('a'));
+    final b = doc.layout.borderBoxInDocument(doc.byId('b'));
+    expect(a.top, b.top);
+    expect(b.left, greaterThan(a.left));
+    expect(a.width + b.width, closeTo(200, 0.5));
+  });
 }

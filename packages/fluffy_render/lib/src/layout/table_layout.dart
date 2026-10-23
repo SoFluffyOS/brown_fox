@@ -35,11 +35,23 @@ final class TableLayouter {
 
   List<_Row> _rows(int table, List<int> captions, List<int> others) {
     final rows = <_Row>[];
+    final pending = <int>[];
+    void flushCells() {
+      if (pending.isEmpty) return;
+      rows.add(_anonymousRow(List<int>.of(pending)));
+      pending.clear();
+    }
+
     for (final child in engine.flowChildren(table)) {
       final kind = engine.classify(child);
       if (kind == FlowKind.skip || kind == FlowKind.outOfFlow) continue;
       if (!engine.arena.isElement(child)) continue;
       final display = engine.style(child).display;
+      if (display == Kw.tableCell) {
+        pending.add(child);
+        continue;
+      }
+      flushCells();
       if (display == Kw.tableRow) {
         rows.add(_buildRow(child));
         continue;
@@ -52,8 +64,19 @@ final class TableLayouter {
       }
       others.add(child);
     }
+    flushCells();
     _assignColumns(rows);
     return rows;
+  }
+
+  /// A row made of cells that sit straight in the table with no row element,
+  /// as CSS does for them.
+  _Row _anonymousRow(List<int> cells) {
+    final row = _Row(DocumentArena.noNode);
+    for (final child in cells) {
+      row.cells.add(_cellOf(child));
+    }
+    return row;
   }
 
   /// Gives every cell its first free column, skipping the columns held by
@@ -87,19 +110,23 @@ final class TableLayouter {
       final kind = engine.classify(child);
       if (kind == FlowKind.skip || kind == FlowKind.outOfFlow) continue;
       if (!engine.arena.isElement(child)) continue;
-      final spanText = engine.arena.attribute(
-        child,
-        engine.arena.atoms.intern('colspan'),
-      );
-      final span = (int.tryParse(spanText ?? '') ?? 1).clamp(1, 1000);
-      final rowSpanText = engine.arena.attribute(
-        child,
-        engine.arena.atoms.intern('rowspan'),
-      );
-      final rowSpan = (int.tryParse(rowSpanText ?? '') ?? 1).clamp(1, 1000);
-      row.cells.add(_Cell(child, span, rowSpan));
+      row.cells.add(_cellOf(child));
     }
     return row;
+  }
+
+  _Cell _cellOf(int child) {
+    final spanText = engine.arena.attribute(
+      child,
+      engine.arena.atoms.intern('colspan'),
+    );
+    final span = (int.tryParse(spanText ?? '') ?? 1).clamp(1, 1000);
+    final rowSpanText = engine.arena.attribute(
+      child,
+      engine.arena.atoms.intern('rowspan'),
+    );
+    final rowSpan = (int.tryParse(rowSpanText ?? '') ?? 1).clamp(1, 1000);
+    return _Cell(child, span, rowSpan);
   }
 
   double _spacing(ComputedStyle style) {
@@ -198,7 +225,11 @@ final class TableLayouter {
     final columns = _measureColumns(rows);
     final paint = <int>[
       ...captions,
-      for (final row in rows) row.node,
+      for (final row in rows)
+        if (row.node != DocumentArena.noNode)
+          row.node
+        else
+          for (final cell in row.cells) cell.node,
       ...others,
     ];
     switch (paint.isEmpty) {
@@ -361,10 +392,12 @@ final class TableLayouter {
         cell.natural = engine.height(cell.node);
         if (cell.rowSpan == 1) height = math.max(height, cell.natural);
       }
-      final style = engine.style(row.node);
-      if (style.kindOf(Prop.height) == ValueKind.length &&
-          style.percentOf(Prop.height) == 0) {
-        height = math.max(height, style.pxOf(Prop.height));
+      if (row.node != DocumentArena.noNode) {
+        final style = engine.style(row.node);
+        if (style.kindOf(Prop.height) == ValueKind.length &&
+            style.percentOf(Prop.height) == 0) {
+          height = math.max(height, style.pxOf(Prop.height));
+        }
       }
       row.height = height;
     }
@@ -437,9 +470,20 @@ final class TableLayouter {
       for (var column = 0; column < cell.column; column++) {
         left += widths[column] + spacing;
       }
-      engine.setPosition(cell.node, left, 0);
+      switch (row.node == DocumentArena.noNode) {
+        case true:
+          // Cells without a row element sit straight in the table box.
+          engine.setPosition(
+            cell.node,
+            tableMetrics.contentLeft + left,
+            tableMetrics.contentTop + top,
+          );
+        case false:
+          engine.setPosition(cell.node, left, 0);
+      }
       reach = math.max(reach, height);
     }
+    if (row.node == DocumentArena.noNode) return;
     final rowWidth = contentWidth;
     engine.setSize(row.node, rowWidth, row.height);
     engine.setPosition(

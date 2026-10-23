@@ -60,6 +60,7 @@ button, input, select, textarea {
 button, select { cursor: default; text-align: center; }
 button { padding: 1px 6px; border: 1px solid #767676; background-color: #efefef; border-radius: 3px; }
 input, textarea, select { padding: 1px 2px; border: 1px solid #767676; background-color: white; }
+input[type="hidden"] { display: none; }
 input[type="checkbox"], input[type="radio"] { width: 13px; height: 13px; padding: 0; }
 input[type="submit"], input[type="button"], input[type="reset"] { background-color: #efefef; border-radius: 3px; padding: 1px 6px; text-align: center; cursor: default; }
 textarea { white-space: pre-wrap; font-family: Monaspace, monospace; }
