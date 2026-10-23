@@ -153,12 +153,25 @@ extension CoreBuiltins on Interpreter {
       }
       return target;
     }, arity: 2);
+    method(constructor, 'getOwnPropertySymbols', (_, args) {
+      final target = argAt(args, 0);
+      if (target is! JsObject) return newArray();
+      return arrayOf([
+        for (final key in target.props?.keys ?? const <String>[])
+          if (key.startsWith('@@') && symbolsByKey[key] != null)
+            symbolsByKey[key],
+      ]);
+    }, arity: 1);
     method(constructor, 'getOwnPropertyNames', (_, args) {
       final target = argAt(args, 0);
       if (target is! JsObject) return newArray();
       final names = <String>[...target.ownKeys()];
       for (final key in target.props?.keys ?? const <String>[]) {
-        if (!names.contains(key) && !key.startsWith('\u0000')) names.add(key);
+        if (!names.contains(key) &&
+            !key.startsWith('\u0000') &&
+            !key.startsWith('@@')) {
+          names.add(key);
+        }
       }
       if (target is JsArray) names.add('length');
       return arrayOf(names);
@@ -464,8 +477,8 @@ extension CoreBuiltins on Interpreter {
       final shown = toStringValue(getProp(error, 'name'));
       final text = toStringValue(getProp(error, 'message'));
       error.put('stack', switch (text.isEmpty) {
-        true => shown,
-        false => '$shown: $text',
+        true => '$shown${stackTrace()}',
+        false => '$shown: $text${stackTrace()}',
       });
       error.nonEnumerable = {'message', 'stack', 'cause'};
       return error;
@@ -510,26 +523,75 @@ extension CoreBuiltins on Interpreter {
   };
 
   void _installSymbol() {
-    var counter = 0;
-    final symbol = makeNative('Symbol', (_, args) {
-      counter++;
-      final description = switch (argAt(args, 0)) {
-        final String text => text,
-        _ => '',
-      };
-      return '@@$description#$counter';
-    });
-    symbol.put('iterator', '@@iterator');
-    symbol.put('asyncIterator', '@@asyncIterator');
-    symbol.put('hasInstance', '@@hasInstance');
-    symbol.put('toPrimitive', '@@toPrimitive');
-    symbol.put('toStringTag', '@@toStringTag');
-    final registry = <String, String>{};
+    final symbol = defineConstructor(
+      'Symbol',
+      symbolProto,
+      (_, args) {
+        final description = switch (argAt(args, 0)) {
+          final Object? v when identical(v, undefined) => null,
+          final v => toStringValue(v),
+        };
+        return symbolFor(description);
+      },
+      (_, _) => throwError('TypeError', 'Symbol is not a constructor'),
+    );
+    for (final name in const [
+      'iterator',
+      'asyncIterator',
+      'hasInstance',
+      'toPrimitive',
+      'toStringTag',
+      'species',
+      'isConcatSpreadable',
+      'match',
+      'matchAll',
+      'replace',
+      'search',
+      'split',
+      'unscopables',
+    ]) {
+      symbol.put(name, symbolFor('Symbol.$name', key: '@@$name'));
+    }
+    final registered = <String, JsSymbol>{};
     method(symbol, 'for', (_, args) {
-      final key = toStringValue(argAt(args, 0));
-      return registry.putIfAbsent(key, () => '@@for:$key');
-    });
-    globalObject.put('Symbol', symbol);
+      final text = toStringValue(argAt(args, 0));
+      return registered.putIfAbsent(
+        text,
+        () => symbolFor(text, key: '@@for:$text'),
+      );
+    }, arity: 1);
+    method(symbol, 'keyFor', (_, args) {
+      final value = argAt(args, 0);
+      if (value is! JsSymbol) {
+        throwError('TypeError', '${describe(value)} is not a symbol');
+      }
+      for (final entry in registered.entries) {
+        if (identical(entry.value, value)) return entry.key;
+      }
+      return undefined;
+    }, arity: 1);
+    JsSymbol thisSymbol(Object? value) => switch (value) {
+      final JsSymbol found => found,
+      JsHostObject(data: final JsSymbol found) => found,
+      _ => throwError('TypeError', 'Receiver is not a symbol'),
+    };
+    method(
+      symbolProto,
+      'toString',
+      (thisValue, _) => thisSymbol(thisValue).toString(),
+    );
+    method(symbolProto, 'valueOf', (thisValue, _) => thisSymbol(thisValue));
+    accessor(
+      symbolProto,
+      'description',
+      (thisValue, _) => thisSymbol(thisValue).description ?? undefined,
+    );
+    method(
+      symbolProto,
+      '@@toPrimitive',
+      (thisValue, _) => thisSymbol(thisValue),
+    );
+    symbolProto.put('@@toStringTag', 'Symbol');
   }
 
   // ───────────── Math ─────────────

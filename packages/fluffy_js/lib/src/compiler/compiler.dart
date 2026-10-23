@@ -1101,6 +1101,12 @@ final class Compiler {
       }
       final key = (property.key as StringLit).value;
       _expression(property.value);
+      // `__proto__: value` in a literal sets the prototype and makes no
+      // property of its own.
+      if (key == '__proto__' && !isAccessor && !property.shorthand) {
+        _b.emit0(Op.setProto, -1);
+        continue;
+      }
       if (isAccessor) {
         _b.emit2(Op.initAccessor, _b.constant(key), kind, -1);
       } else {

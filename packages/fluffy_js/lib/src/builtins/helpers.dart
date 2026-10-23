@@ -67,4 +67,27 @@ extension BuiltinHelpers on Interpreter {
     if (number > length) return length;
     return number;
   }
+
+  /// An iterator object over [items], with `next` and `Symbol.iterator`, as
+  /// `values()`, `keys()` and `entries()` return.
+  JsObject listIterator(List<Object?> items) {
+    final iterator = JsObject(objectProto);
+    var position = 0;
+    method(iterator, 'next', (_, _) {
+      final result = newObject();
+      if (position >= items.length) {
+        result
+          ..put('value', undefined)
+          ..put('done', true);
+      } else {
+        result
+          ..put('value', items[position++])
+          ..put('done', false);
+      }
+      return result;
+    });
+    method(iterator, '@@iterator', (thisValue, _) => thisValue);
+    iterator.nonEnumerable = {'next', '@@iterator'};
+    return iterator;
+  }
 }

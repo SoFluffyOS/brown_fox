@@ -1,3 +1,4 @@
+import 'package:fluffy_js/src/builtins/typed_arrays.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -78,6 +79,13 @@ extension Inspect on Interpreter {
           _inspect(item, depth - 1, false, seen, host),
       ];
       result = _wrap('[', ']', items, value.list.length > 6);
+    } else if (value is JsTypedArray) {
+      final items = [for (final item in value.view) numberToString(item)];
+      result =
+          '${value.kind.jsName}(${value.length}) '
+          '${_wrap('[', ']', items, value.length > 6)}';
+    } else if (value is JsArrayBuffer) {
+      result = 'ArrayBuffer { byteLength: ${value.data.length} }';
     } else if (value is JsMap) {
       final items = [
         for (final entry in value.entries.entries)

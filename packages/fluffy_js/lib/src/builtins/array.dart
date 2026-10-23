@@ -236,18 +236,19 @@ extension ArrayBuiltins on Interpreter {
     method(
       proto,
       'keys',
-      (thisValue, _) => newArray([
+      (thisValue, _) => listIterator([
         for (var index = 0; index < _list(thisValue).length; index++) index,
       ]),
     );
     method(
       proto,
       'values',
-      (thisValue, _) => newArray(List<Object?>.of(_list(thisValue))),
+      (thisValue, _) => listIterator(List<Object?>.of(_list(thisValue))),
     );
+    proto.put('@@iterator', proto.lookup('values'));
     method(proto, 'entries', (thisValue, _) {
       final list = _list(thisValue);
-      return newArray([
+      return listIterator([
         for (var index = 0; index < list.length; index++)
           newArray([index, list[index]]),
       ]);

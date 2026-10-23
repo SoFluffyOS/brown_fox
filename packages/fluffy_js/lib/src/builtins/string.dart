@@ -11,9 +11,6 @@ extension StringBuiltins on Interpreter {
       (_, args) {
         if (args.isEmpty) return '';
         final value = args.first;
-        if (value is String && value.startsWith('@@')) {
-          return 'Symbol(${value.substring(2).split('#').first})';
-        }
         return toStringValue(value);
       },
       (args, target) => JsHostObject(
@@ -26,6 +23,10 @@ extension StringBuiltins on Interpreter {
       ),
       arity: 1,
     );
+    method(stringProto, '@@iterator', (thisValue, _) {
+      final text = toStringValue(thisValue);
+      return listIterator(text.runes.map(String.fromCharCode).toList());
+    });
     method(
       constructor,
       'fromCharCode',

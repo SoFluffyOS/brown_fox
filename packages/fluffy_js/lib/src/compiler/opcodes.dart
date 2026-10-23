@@ -121,6 +121,7 @@ abstract final class Op {
   static const int declareGlobal = 115; // k
   static const int loadArgument = 116;
   static const int yieldValue = 117;
+  static const int setProto = 118; // [obj, v] -> obj
 }
 
 /// Flags of [Op.defineMethod].

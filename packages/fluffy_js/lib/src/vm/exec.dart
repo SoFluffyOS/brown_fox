@@ -573,6 +573,14 @@ extension Exec on Interpreter {
           final items = stack.sublist(sp - count, sp);
           sp -= count;
           stack[sp++] = JsArray(arrayProto, items);
+        case Op.setProto:
+          final prototype = stack[--sp];
+          final owner = stack[sp - 1] as JsObject;
+          if (prototype is JsObject) {
+            owner.proto = prototype;
+          } else if (prototype == null) {
+            owner.proto = null;
+          }
         case Op.initProp:
           final key = constants[code[ip++]] as String;
           final value = stack[--sp];

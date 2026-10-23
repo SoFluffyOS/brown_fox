@@ -16,6 +16,7 @@ extension PropertyOps on Interpreter {
     if (target is String) return _stringProperty(target, key);
     if (target is num) return _primitiveProperty(numberProto, target, key);
     if (target is bool) return _primitiveProperty(booleanProto, target, key);
+    if (target is JsSymbol) return _primitiveProperty(symbolProto, target, key);
     final name = switch (target) {
       null => 'null',
       _ => 'undefined',

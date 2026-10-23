@@ -6,6 +6,7 @@ import 'package:fluffy_js/src/builtins/json.dart';
 import 'package:fluffy_js/src/builtins/number.dart';
 import 'package:fluffy_js/src/builtins/regexp.dart';
 import 'package:fluffy_js/src/builtins/string.dart';
+import 'package:fluffy_js/src/builtins/typed_arrays.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -16,6 +17,7 @@ extension Realm on Interpreter {
   void installBuiltins() {
     installCore();
     installArray();
+    installTypedArrays();
     installString();
     installNumber();
     installJson();

@@ -306,7 +306,10 @@ final class _Woff2 {
           flags,
           glyphs,
           instructions,
-          hasBox ? bboxes : null,
+          switch (hasBox) {
+            true => bboxes,
+            false => null,
+          },
           overlaps,
         );
       } else {

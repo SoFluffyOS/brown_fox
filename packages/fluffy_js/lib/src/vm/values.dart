@@ -10,6 +10,18 @@ final class JsUndefined {
 
 const JsUndefined undefined = JsUndefined._();
 
+/// A symbol. Symbol-keyed properties are stored under its [key], a string
+/// that starts with `@@` so it never clashes with a normal property name.
+final class JsSymbol {
+  const JsSymbol(this.description, this.key);
+
+  final String? description;
+  final String key;
+
+  @override
+  String toString() => 'Symbol(${description ?? ''})';
+}
+
 /// A heap box for a variable that an inner function captures.
 final class Cell {
   Cell(this.value);
@@ -109,12 +121,12 @@ class JsObject {
       }
     }
     if (!hasIndex) {
-      return map.keys.where((key) => !key.startsWith('\u0000')).toList();
+      return map.keys.where((key) => !_isHidden(key)).toList();
     }
     final indices = <int>[];
     final names = <String>[];
     for (final key in map.keys) {
-      if (key.startsWith('\u0000')) continue;
+      if (_isHidden(key)) continue;
       if (_isIndexKey(key)) {
         indices.add(int.parse(key));
       } else {
@@ -123,6 +135,14 @@ class JsObject {
     }
     indices.sort();
     return [for (final index in indices) '$index', ...names];
+  }
+
+  /// Internal slots and symbol-keyed properties are not string keys.
+  static bool _isHidden(String key) {
+    if (key.isEmpty) return false;
+    final first = key.codeUnitAt(0);
+    if (first == 0) return true;
+    return first == 0x40 && key.length > 1 && key.codeUnitAt(1) == 0x40;
   }
 
   static bool _isIndexKey(String key) {

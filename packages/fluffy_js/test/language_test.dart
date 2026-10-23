@@ -271,7 +271,7 @@ void main() {
         value(
           'result = [typeof 1, typeof "s", typeof {}, typeof null, typeof undefined, typeof (() => 1), typeof Symbol()].join();',
         ),
-        'number,string,object,object,undefined,function,string',
+        'number,string,object,object,undefined,function,symbol',
       );
       expect(
         value(
@@ -1180,5 +1180,114 @@ void main() {
       ),
       '7|s|s',
     );
+  });
+
+  group('symbols and iterators', () {
+    test('a symbol is a unique primitive', () {
+      expect(
+        value(
+          'const a = Symbol("x"); result = typeof a + "," + (a === a) + "," + (a === Symbol("x"));',
+        ),
+        'symbol,true,false',
+      );
+      expect(
+        value(
+          'result = Symbol("desc").description + "," + Symbol().description;',
+        ),
+        'desc,undefined',
+      );
+      expect(
+        value('result = String(Symbol("s")) + "," + Symbol("t").toString();'),
+        'Symbol(s),Symbol(t)',
+      );
+      expect(value('result = Symbol.for("k") === Symbol.for("k");'), true);
+      expect(
+        value(
+          'result = Symbol.keyFor(Symbol.for("k")) + "," + Symbol.keyFor(Symbol("k"));',
+        ),
+        'k,undefined',
+      );
+      expect(value('result = typeof Symbol.iterator;'), 'symbol');
+      expect(
+        value(
+          'try { new Symbol(); result = "no"; } catch (e) { result = e.name; }',
+        ),
+        'TypeError',
+      );
+    });
+
+    test('symbol keys are not string keys', () {
+      expect(
+        value(
+          'const s = Symbol("k"); const o = { a: 1, [s]: 2 }; '
+          'result = Object.keys(o).join() + "," + o[s] + "," + Object.getOwnPropertySymbols(o).length + "," + JSON.stringify(o);',
+        ),
+        'a,2,1,{"a":1}',
+      );
+      expect(
+        value(
+          'const s = Symbol(); const o = {}; o[s] = 1; let n = 0; for (const k in o) n++; result = n + "," + (s in o);',
+        ),
+        '0,true',
+      );
+    });
+
+    test('built-in collections are iterable through Symbol.iterator', () {
+      expect(
+        value(
+          'const it = [1, 2][Symbol.iterator](); result = it.next().value + "," + it.next().value + "," + it.next().done;',
+        ),
+        '1,2,true',
+      );
+      expect(
+        value(
+          'const it = new Map([["a", 1]]).entries(); const v = it.next().value; result = v[0] + v[1];',
+        ),
+        'a1',
+      );
+      expect(
+        value('const it = new Set([5]).values(); result = it.next().value;'),
+        5,
+      );
+      expect(
+        value(
+          'const it = "ab"[Symbol.iterator](); result = it.next().value + it.next().value;',
+        ),
+        'ab',
+      );
+      expect(
+        value(
+          'result = typeof [][Symbol.iterator] + typeof new Map()[Symbol.iterator];',
+        ),
+        'functionfunction',
+      );
+      expect(
+        value(
+          'result = [...[1, 2].keys()].join() + [...[1, 2].entries()].join("|");',
+        ),
+        '0,10,1|1,2',
+      );
+      expect(
+        value('result = Array.from(new Map([[1, 2]]).keys()).join();'),
+        '1',
+      );
+    });
+
+    test('a custom iterable works with for-of and spread', () {
+      expect(
+        value(
+          'const o = { *[Symbol.iterator]() { yield 1; yield 2; } }; '
+          'let s = 0; for (const v of o) s += v; result = s + "," + [...o].join();',
+        ),
+        '3,1,2',
+      );
+      expect(
+        value(
+          'const o = { [Symbol.iterator]() { let i = 0; return { next: () => ({ done: i >= 2, value: i++ }) }; } }; '
+          'result = [...o].join();',
+        ),
+        '0,1',
+      );
+    });
   });
 }

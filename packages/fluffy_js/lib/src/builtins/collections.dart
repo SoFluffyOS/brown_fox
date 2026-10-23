@@ -91,23 +91,24 @@ extension CollectionBuiltins on Interpreter {
     method(
       proto,
       'keys',
-      (thisValue, _) => newArray([
+      (thisValue, _) => listIterator([
         for (final key in self(thisValue).entries.keys) _unkey(key),
       ]),
     );
     method(
       proto,
       'values',
-      (thisValue, _) => newArray(self(thisValue).entries.values.toList()),
+      (thisValue, _) => listIterator(self(thisValue).entries.values.toList()),
     );
     method(
       proto,
       'entries',
-      (thisValue, _) => newArray([
+      (thisValue, _) => listIterator([
         for (final entry in self(thisValue).entries.entries)
           newArray([_unkey(entry.key), entry.value]),
       ]),
     );
+    proto.put('@@iterator', proto.lookup('entries'));
   }
 
   Object? _missingToUndefined(JsMap map, Object? key) {
@@ -173,19 +174,16 @@ extension CollectionBuiltins on Interpreter {
     method(
       proto,
       'values',
-      (thisValue, _) =>
-          newArray([for (final item in self(thisValue).items) _unkey(item)]),
+      (thisValue, _) => listIterator([
+        for (final item in self(thisValue).items) _unkey(item),
+      ]),
     );
-    method(
-      proto,
-      'keys',
-      (thisValue, _) =>
-          newArray([for (final item in self(thisValue).items) _unkey(item)]),
-    );
+    proto.put('@@iterator', proto.lookup('values'));
+    proto.put('keys', proto.lookup('values'));
     method(
       proto,
       'entries',
-      (thisValue, _) => newArray([
+      (thisValue, _) => listIterator([
         for (final item in self(thisValue).items)
           newArray([_unkey(item), _unkey(item)]),
       ]),

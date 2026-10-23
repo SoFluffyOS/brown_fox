@@ -118,6 +118,7 @@ final class Interpreter {
     promiseProto = JsObject(objectProto)..hidesFromEnumeration = true;
     regExpProto = JsObject(objectProto)..hidesFromEnumeration = true;
     generatorProto = JsObject(objectProto)..hidesFromEnumeration = true;
+    symbolProto = JsObject(objectProto)..hidesFromEnumeration = true;
     globalObject = JsObject(objectProto);
   }
 
@@ -131,9 +132,23 @@ final class Interpreter {
   late final JsObject promiseProto;
   late final JsObject regExpProto;
   late final JsObject generatorProto;
+  late final JsObject symbolProto;
   late final JsObject globalObject;
 
   final Map<String, JsObject> errorProtos = {};
+
+  /// Every symbol by the key its properties are stored under.
+  final Map<String, JsSymbol> symbolsByKey = {};
+  var _symbolCounter = 0;
+
+  /// A new unique symbol, or the one registered under [key].
+  JsSymbol symbolFor(String? description, {String? key}) {
+    final storedKey = key ?? '@@${description ?? ''}#${++_symbolCounter}';
+    return symbolsByKey.putIfAbsent(
+      storedKey,
+      () => JsSymbol(description, storedKey),
+    );
+  }
 
   final Fiber mainFiber = Fiber();
 
@@ -235,8 +250,28 @@ final class Interpreter {
     final error = JsErrorObject(proto);
     error.put('message', message);
     error.nonEnumerable = {'message', 'stack'};
-    error.put('stack', '$type: $message');
+    error.put('stack', '$type: $message${stackTrace()}');
     return error;
+  }
+
+  /// The active calls, newest first, as `stack` lists them.
+  String stackTrace() {
+    final frames = mainFiber.frames;
+    final out = StringBuffer();
+    for (
+      var index = frames.length - 1, shown = 0;
+      index >= 0 && shown < 10;
+      index--, shown++
+    ) {
+      final frame = frames[index];
+      final template = frame.closure.template;
+      final name = switch (template.name.isEmpty) {
+        true => '<anonymous>',
+        false => template.name,
+      };
+      out.write('\n    at $name (line ${template.lineAt(frame.ip)})');
+    }
+    return out.toString();
   }
 
   /// Throws a JavaScript error of [type].

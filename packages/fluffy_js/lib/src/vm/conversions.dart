@@ -39,6 +39,9 @@ extension Conversions on Interpreter {
     if (value is bool) return value ? 1 : 0;
     if (value is String) return stringToNumber(value);
     if (value is JsObject) return toNumber(toPrimitive(value, 'number'));
+    if (value is JsSymbol) {
+      throwError('TypeError', 'Cannot convert a Symbol value to a number');
+    }
     return double.nan;
   }
 
@@ -118,6 +121,12 @@ extension Conversions on Interpreter {
   String toPropertyKey(Object? value) {
     if (value is String) return value;
     if (value is int) return value.toString();
+    if (value is JsSymbol) return value.key;
+    if (value is JsObject) {
+      final primitive = toPrimitive(value, 'string');
+      if (primitive is JsSymbol) return primitive.key;
+      return toStringValue(primitive);
+    }
     return toStringValue(value);
   }
 
@@ -155,6 +164,7 @@ extension Conversions on Interpreter {
       String() => JsHostObject(stringProto, value, kind: 'String'),
       num() => JsHostObject(numberProto, value, kind: 'Number'),
       bool() => JsHostObject(booleanProto, value, kind: 'Boolean'),
+      JsSymbol() => JsHostObject(symbolProto, value, kind: 'Symbol'),
       _ => newObject(),
     };
     return boxed;
@@ -167,6 +177,7 @@ extension Conversions on Interpreter {
     if (value is num) return 'number';
     if (value is String) return 'string';
     if (value is JsFunction) return 'function';
+    if (value is JsSymbol) return 'symbol';
     return 'object';
   }
 
