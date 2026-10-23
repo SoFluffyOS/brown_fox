@@ -135,6 +135,15 @@ final class HitTester {
     final insideBox = px >= x && py >= y && px <= x + width && py <= y + height;
     if (clips && !insideBox) return;
 
+    // Inside a scrolled box the content sits that far from where it is laid
+    // out, so the pointer is moved the other way for everything below it.
+    var childPx = px;
+    var childPy = py;
+    if (clips && !_propagates(node)) {
+      final scroll = engine.scrollOf(node);
+      childPx += scroll.dx;
+      childPy += scroll.dy;
+    }
     final items = store.paintItems[node];
     final runs = store.runs[node];
     if (items != null) {
@@ -142,9 +151,21 @@ final class HitTester {
         if (item < 0) {
           final run = runs?[-1 - item];
           if (run == null) continue;
-          candidates.add(_Candidate.run(run, node, x, y, shift, px, py));
+          candidates.add(
+            _Candidate.run(run, node, x, y, shift, childPx, childPy),
+          );
           for (final atomic in run.atomics) {
-            _visit(atomic, x, y, px, py, scrollY, shift, candidates, local);
+            _visit(
+              atomic,
+              x,
+              y,
+              childPx,
+              childPy,
+              scrollY,
+              shift,
+              candidates,
+              local,
+            );
           }
           continue;
         }
@@ -154,7 +175,17 @@ final class HitTester {
           _defer(local, item, x, y);
           continue;
         }
-        _visit(item, x, y, px, py, scrollY, shift, candidates, local);
+        _visit(
+          item,
+          x,
+          y,
+          childPx,
+          childPy,
+          scrollY,
+          shift,
+          candidates,
+          local,
+        );
       }
     }
     final floating = store.outOfFlow[node];
@@ -211,6 +242,11 @@ final class HitTester {
         .multiply(matrix)
         .multiply(Affine.translate(-(x + originX), -(y + originY)));
     return forward.inverse();
+  }
+
+  bool _propagates(int node) {
+    final tag = engine.arena.tagAtom[node];
+    return tag == Atoms.html || tag == Atoms.body;
   }
 
   bool _isStacking(ComputedStyle style) {

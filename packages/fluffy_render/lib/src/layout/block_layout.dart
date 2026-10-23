@@ -333,36 +333,43 @@ final class BlockLayouter {
     final store = engine.store;
     var right = engine.width(node);
     var bottom = engine.height(node);
-    if (!clips) {
-      final items = store.paintItems[node];
-      if (items != null) {
-        for (final item in items) {
-          if (item >= 0) {
-            right = math.max(right, _extentRight(item));
-            bottom = math.max(bottom, _extentBottom(item));
-            continue;
-          }
-          final run = store.runs[node]?[-1 - item];
-          if (run == null) continue;
-          right = math.max(right, run.x + run.layoutWidth);
-          bottom = math.max(bottom, run.y + run.height);
-          for (final atomic in run.atomics) {
-            right = math.max(right, _extentRight(atomic));
-            bottom = math.max(bottom, _extentBottom(atomic));
-          }
+    final items = store.paintItems[node];
+    if (items != null) {
+      for (final item in items) {
+        if (item >= 0) {
+          right = math.max(right, _extentRight(item));
+          bottom = math.max(bottom, _extentBottom(item));
+          continue;
         }
-      }
-      final floating = store.outOfFlow[node];
-      if (floating != null) {
-        for (final child in floating) {
-          if (engine.style(child).position == Kw.fixed) continue;
-          right = math.max(right, _extentRight(child));
-          bottom = math.max(bottom, _extentBottom(child));
+        final run = store.runs[node]?[-1 - item];
+        if (run == null) continue;
+        right = math.max(right, run.x + run.layoutWidth);
+        bottom = math.max(bottom, run.y + run.height);
+        for (final atomic in run.atomics) {
+          right = math.max(right, _extentRight(atomic));
+          bottom = math.max(bottom, _extentBottom(atomic));
         }
       }
     }
-    store.overflowRight[node] = right;
-    store.overflowBottom[node] = bottom;
+    final floating = store.outOfFlow[node];
+    if (floating != null) {
+      for (final child in floating) {
+        if (engine.style(child).position == Kw.fixed) continue;
+        right = math.max(right, _extentRight(child));
+        bottom = math.max(bottom, _extentBottom(child));
+      }
+    }
+    store.contentRight[node] = right;
+    store.contentBottom[node] = bottom;
+    // A clipping box shows nothing past its own edge to the parent's culling.
+    store.overflowRight[node] = switch (clips) {
+      true => engine.width(node),
+      false => right,
+    };
+    store.overflowBottom[node] = switch (clips) {
+      true => engine.height(node),
+      false => bottom,
+    };
   }
 
   double _extentRight(int child) =>

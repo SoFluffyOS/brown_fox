@@ -217,7 +217,16 @@ class _HtmlViewState extends State<HtmlView>
     if (event is! PointerScrollEvent) return;
     GestureBinding.instance.pointerSignalResolver.register(event, (resolved) {
       if (resolved is PointerScrollEvent) {
-        _controller.scrollBy(resolved.scrollDelta.dy);
+        final delta = resolved.scrollDelta;
+        final position = resolved.localPosition;
+        final moved = _interaction.wheel(
+          position.dx,
+          position.dy,
+          _controller.scrollY,
+          delta.dx,
+          delta.dy,
+        );
+        if (!moved) _controller.scrollBy(delta.dy);
       }
     });
   }

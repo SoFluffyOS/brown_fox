@@ -254,4 +254,25 @@ void main() {
       preview.dispose();
     });
   });
+
+  group('scroll containers', () {
+    test('scripts read and set the scroll position of a box', () {
+      final preview = session();
+      load(
+        preview,
+        '<html><body style="margin:0"><div id="b" style="width:100px;height:50px;overflow:auto">'
+        '<div style="height:200px"></div></div>'
+        '<script>const b = document.getElementById("b");'
+        'console.log(b.scrollHeight, b.clientHeight, b.scrollTop);'
+        'b.scrollTop = 60; console.log(b.scrollTop);'
+        'b.scrollBy(0, 500); console.log(b.scrollTop);'
+        'b.scrollTo({top: 10}); console.log(b.scrollTop);</script></body></html>',
+      );
+      expect(host.consoleLines, ['200 50 0', '60', '150', '10']);
+      expect(
+        preview.document.layout.scrollOf(preview.document.byId('b')).dy,
+        10,
+      );
+    });
+  });
 }

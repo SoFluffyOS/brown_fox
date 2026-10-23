@@ -1,9 +1,11 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/absolute_layout.dart';
 import 'package:fluffy_render/src/layout/block_layout.dart';
+import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/flex_layout.dart';
 import 'package:fluffy_render/src/layout/float_context.dart';
 import 'package:fluffy_render/src/layout/grid_layout.dart';
@@ -67,6 +69,50 @@ final class LayoutEngine {
   /// Font size of the root element, for `rem` lengths read at layout time.
   double rootFontSize = 16;
 
+  /// Scroll positions of boxes with `overflow: auto | scroll | hidden`.
+  final Map<int, ui.Offset> scrollOffsets = {};
+
+  /// How far [node] can scroll: its content's reach past its padding box.
+  ui.Offset maxScroll(int node) {
+    final style = this.style(node);
+    final metrics = BoxMetrics(style, width(node));
+    final clientWidth = width(node) - metrics.borderLeft - metrics.borderRight;
+    final clientHeight =
+        height(node) - metrics.borderTop - metrics.borderBottom;
+    final scrollWidth = store.contentRight[node] - metrics.borderLeft;
+    final scrollHeight = store.contentBottom[node] - metrics.borderTop;
+    return ui.Offset(
+      math.max(0, scrollWidth - clientWidth),
+      math.max(0, scrollHeight - clientHeight),
+    );
+  }
+
+  /// The scroll position of [node], kept inside what it can scroll.
+  ui.Offset scrollOf(int node) {
+    final stored = scrollOffsets[node];
+    if (stored == null) return ui.Offset.zero;
+    final range = maxScroll(node);
+    return ui.Offset(
+      stored.dx.clamp(0.0, range.dx),
+      stored.dy.clamp(0.0, range.dy),
+    );
+  }
+
+  /// Moves [node]'s scroll position; returns whether it changed.
+  bool setScroll(int node, double x, double y) {
+    final range = maxScroll(node);
+    final next = ui.Offset(x.clamp(0.0, range.dx), y.clamp(0.0, range.dy));
+    final before = scrollOf(node);
+    if (next == before) return false;
+    switch (next == ui.Offset.zero) {
+      case true:
+        scrollOffsets.remove(node);
+      case false:
+        scrollOffsets[node] = next;
+    }
+    return true;
+  }
+
   double viewportWidth = 800;
   double viewportHeight = 600;
 
@@ -109,6 +155,12 @@ final class LayoutEngine {
       left += x(cursor) + store.offsetX[cursor];
       top += y(cursor) + store.offsetY[cursor];
       cursor = arena.parentIdx[cursor];
+      // Content inside a scrolled box has moved the other way.
+      if (cursor != DocumentArena.noNode && scrollOffsets.containsKey(cursor)) {
+        final scroll = scrollOf(cursor);
+        left -= scroll.dx;
+        top -= scroll.dy;
+      }
     }
     return ui.Rect.fromLTWH(left, top, width(node), height(node));
   }

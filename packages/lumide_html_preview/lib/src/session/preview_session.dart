@@ -337,6 +337,47 @@ final class _SessionEnvironment implements DomEnvironment {
   void requestUpdate() => _document.notifyChanged();
 
   @override
+  ({
+    double left,
+    double top,
+    double width,
+    double height,
+    double clientWidth,
+    double clientHeight,
+  })?
+  elementScroll(int node) {
+    final engine = _document.layout;
+    if (!_document.arena.isElement(node)) return null;
+    if (!engine.style(node).clipsContent) return null;
+    final box = engine.borderBoxInDocument(node);
+    final metrics = BoxMetrics(engine.style(node), box.width);
+    final clientWidth = box.width - metrics.borderLeft - metrics.borderRight;
+    final clientHeight = box.height - metrics.borderTop - metrics.borderBottom;
+    final range = engine.maxScroll(node);
+    final scroll = engine.scrollOf(node);
+    return (
+      left: scroll.dx,
+      top: scroll.dy,
+      width: clientWidth + range.dx,
+      height: clientHeight + range.dy,
+      clientWidth: clientWidth,
+      clientHeight: clientHeight,
+    );
+  }
+
+  @override
+  void scrollElementTo(int node, {double? left, double? top}) {
+    final engine = _document.layout;
+    final current = engine.scrollOf(node);
+    final moved = engine.setScroll(
+      node,
+      left ?? current.dx,
+      top ?? current.dy,
+    );
+    if (moved) _document.notifyChanged();
+  }
+
+  @override
   void alert(String message) => session.host.alert(message);
 
   @override

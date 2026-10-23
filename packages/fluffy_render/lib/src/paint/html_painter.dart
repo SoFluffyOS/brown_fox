@@ -235,14 +235,32 @@ final class HtmlPainter {
       }
     }
     if (visibleBox) _paintReplaced(canvas, node, style, x, y, width, height);
-    _paintChildren(canvas, node, x, y, area, active);
+    // A scroll container moves its content under its own clip.
+    final scroll = switch (clips && !_propagatesOverflow(node)) {
+      true => engine.scrollOf(node),
+      false => ui.Offset.zero,
+    };
+    final scrolled = scroll != ui.Offset.zero;
+    if (scrolled) {
+      canvas.save();
+      canvas.translate(-scroll.dx, -scroll.dy);
+    }
+    final contentArea = switch (scrolled) {
+      true => area.shift(scroll),
+      false => area,
+    };
+    _paintChildren(canvas, node, x, y, contentArea, active);
     final floating = store.outOfFlow[node];
     if (floating != null) {
       for (final child in floating) {
         _defer(active, child, x, y);
       }
     }
-    if (flushesHere) _flush(canvas, inner, area);
+    if (flushesHere) _flush(canvas, inner, contentArea);
+    if (scrolled) canvas.restore();
+    if (clips && !_propagatesOverflow(node)) {
+      _paintScrollbars(canvas, node, style, x, y, width, height, scroll);
+    }
     if (clips) canvas.restore();
     if (masked) {
       _backgrounds.paintMask(canvas, style, rounded, _lookupImage, _lookupSvg);
@@ -319,6 +337,77 @@ final class HtmlPainter {
       };
     }
     return (axis(xWord, width), axis(yWord, height));
+  }
+
+  /// The root and the body hand their `overflow` to the viewport, which the
+  /// view scrolls itself.
+  bool _propagatesOverflow(int node) {
+    final tag = _engine.arena.tagAtom[node];
+    return tag == Atoms.html || tag == Atoms.body;
+  }
+
+  /// Thin overlay scrollbars on a box whose content overflows.
+  void _paintScrollbars(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    double x,
+    double y,
+    double width,
+    double height,
+    ui.Offset scroll,
+  ) {
+    final overflowX = style.overflowX;
+    final overflowY = style.overflowY;
+    final showX = overflowX == Kw.auto || overflowX == Kw.scroll;
+    final showY = overflowY == Kw.auto || overflowY == Kw.scroll;
+    if (!showX && !showY) return;
+    final range = _engine.maxScroll(node);
+    final metrics = BoxMetrics(style, width);
+    final left = x + metrics.borderLeft;
+    final top = y + metrics.borderTop;
+    final clientWidth = width - metrics.borderLeft - metrics.borderRight;
+    final clientHeight = height - metrics.borderTop - metrics.borderBottom;
+    const thickness = 6.0;
+    const margin = 2.0;
+    const minimum = 24.0;
+    _layerPaint.color = const ui.Color(0x66000000);
+    if (showY && range.dy > 0 && clientHeight > 0) {
+      final total = clientHeight + range.dy;
+      final length = math.max(minimum, clientHeight * clientHeight / total);
+      final travel = clientHeight - length - 2 * margin;
+      final offset = margin + travel * scroll.dy / range.dy;
+      canvas.drawRRect(
+        ui.RRect.fromRectAndRadius(
+          ui.Rect.fromLTWH(
+            left + clientWidth - thickness - margin,
+            top + offset,
+            thickness,
+            length - 2 * margin,
+          ),
+          const ui.Radius.circular(thickness / 2),
+        ),
+        _layerPaint,
+      );
+    }
+    if (showX && range.dx > 0 && clientWidth > 0) {
+      final total = clientWidth + range.dx;
+      final length = math.max(minimum, clientWidth * clientWidth / total);
+      final travel = clientWidth - length - 2 * margin;
+      final offset = margin + travel * scroll.dx / range.dx;
+      canvas.drawRRect(
+        ui.RRect.fromRectAndRadius(
+          ui.Rect.fromLTWH(
+            left + offset,
+            top + clientHeight - thickness - margin,
+            length - 2 * margin,
+            thickness,
+          ),
+          const ui.Radius.circular(thickness / 2),
+        ),
+        _layerPaint,
+      );
+    }
   }
 
   bool _isStackingContext(ComputedStyle style) {

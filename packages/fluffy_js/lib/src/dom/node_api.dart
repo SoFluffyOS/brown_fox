@@ -1159,6 +1159,103 @@ final class NodeApi {
       return pick(box).round();
     }
 
+    bool isViewportNode(int node) =>
+        node == ctx.documentElement() || node == ctx.body();
+
+    num scrollMetric(
+      int node,
+      double Function(
+        ({
+          double left,
+          double top,
+          double width,
+          double height,
+          double clientWidth,
+          double clientHeight,
+        })
+        scroll,
+      )
+      pick,
+      double Function(({double x, double y, double width, double height}) box)
+      fallback,
+    ) {
+      ctx.environment.ensureLayout();
+      final scroll = ctx.environment.elementScroll(node);
+      if (scroll != null) return pick(scroll).round();
+      return read(node, fallback);
+    }
+
+    vm.accessor(
+      proto,
+      'clientWidth',
+      (thisValue, _) => scrollMetric(
+        _self(thisValue),
+        (scroll) => scroll.clientWidth,
+        (box) => box.width,
+      ),
+    );
+    vm.accessor(
+      proto,
+      'clientHeight',
+      (thisValue, _) => scrollMetric(
+        _self(thisValue),
+        (scroll) => scroll.clientHeight,
+        (box) => box.height,
+      ),
+    );
+    vm.accessor(
+      proto,
+      'scrollWidth',
+      (thisValue, _) => scrollMetric(
+        _self(thisValue),
+        (scroll) => scroll.width,
+        (box) => box.width,
+      ),
+    );
+    vm.accessor(
+      proto,
+      'scrollHeight',
+      (thisValue, _) => scrollMetric(
+        _self(thisValue),
+        (scroll) => scroll.height,
+        (box) => box.height,
+      ),
+    );
+    vm.accessor(
+      proto,
+      'scrollTop',
+      (thisValue, _) {
+        final node = _self(thisValue);
+        if (isViewportNode(node)) return ctx.environment.scrollY;
+        return ctx.environment.elementScroll(node)?.top ?? 0;
+      },
+      (thisValue, args) {
+        final node = _self(thisValue);
+        final value = vm.toNumber(argAt(args, 0)).toDouble();
+        if (isViewportNode(node)) {
+          ctx.environment.scrollTo(value);
+        } else {
+          ctx.environment.scrollElementTo(node, top: value);
+        }
+        return undefined;
+      },
+    );
+    vm.accessor(
+      proto,
+      'scrollLeft',
+      (thisValue, _) =>
+          ctx.environment.elementScroll(_self(thisValue))?.left ?? 0,
+      (thisValue, args) {
+        final node = _self(thisValue);
+        if (!isViewportNode(node)) {
+          ctx.environment.scrollElementTo(
+            node,
+            left: vm.toNumber(argAt(args, 0)).toDouble(),
+          );
+        }
+        return undefined;
+      },
+    );
     vm.accessor(
       proto,
       'offsetWidth',
@@ -1181,45 +1278,6 @@ final class NodeApi {
     );
     vm.accessor(
       proto,
-      'clientWidth',
-      (thisValue, _) => read(_self(thisValue), (box) => box.width),
-    );
-    vm.accessor(
-      proto,
-      'clientHeight',
-      (thisValue, _) => read(_self(thisValue), (box) => box.height),
-    );
-    vm.accessor(
-      proto,
-      'scrollWidth',
-      (thisValue, _) => read(_self(thisValue), (box) => box.width),
-    );
-    vm.accessor(
-      proto,
-      'scrollHeight',
-      (thisValue, _) => read(_self(thisValue), (box) => box.height),
-    );
-    vm.accessor(
-      proto,
-      'scrollTop',
-      (thisValue, _) {
-        final node = _self(thisValue);
-        if (node == ctx.documentElement() || node == ctx.body()) {
-          return ctx.environment.scrollY;
-        }
-        return 0;
-      },
-      (thisValue, args) {
-        final node = _self(thisValue);
-        if (node == ctx.documentElement() || node == ctx.body()) {
-          ctx.environment.scrollTo(vm.toNumber(argAt(args, 0)).toDouble());
-        }
-        return undefined;
-      },
-    );
-    vm.accessor(proto, 'scrollLeft', (_, _) => 0, (_, _) => undefined);
-    vm.accessor(
-      proto,
       'offsetParent',
       (thisValue, _) => ctx.wrap(arena.parentIdx[_self(thisValue)]),
     );
@@ -1230,9 +1288,56 @@ final class NodeApi {
         _ => argAt(args, 1),
       };
       final node = _self(thisValue);
-      if (node == ctx.documentElement() || node == ctx.body()) {
+      final leftValue = switch (first) {
+        final JsObject options => vm.getProp(options, 'left'),
+        _ => first,
+      };
+      if (isViewportNode(node)) {
         ctx.environment.scrollTo(vm.toNumber(top).toDouble());
+      } else {
+        ctx.environment.scrollElementTo(
+          node,
+          left: switch (leftValue) {
+            JsUndefined() => null,
+            final value => vm.toNumber(value).toDouble(),
+          },
+          top: switch (top) {
+            JsUndefined() => null,
+            final value => vm.toNumber(value).toDouble(),
+          },
+        );
       }
+      return undefined;
+    });
+    vm.method(proto, 'scrollBy', (thisValue, args) {
+      final first = argAt(args, 0);
+      final dx = switch (first) {
+        final JsObject options => vm.toNumber(vm.getProp(options, 'left')),
+        _ => vm.toNumber(first),
+      };
+      final dy = switch (first) {
+        final JsObject options => vm.toNumber(vm.getProp(options, 'top')),
+        _ => vm.toNumber(argAt(args, 1)),
+      };
+      final node = _self(thisValue);
+      final deltaX = switch (dx.isNaN) {
+        true => 0.0,
+        false => dx.toDouble(),
+      };
+      final deltaY = switch (dy.isNaN) {
+        true => 0.0,
+        false => dy.toDouble(),
+      };
+      if (isViewportNode(node)) {
+        ctx.environment.scrollTo(ctx.environment.scrollY + deltaY);
+        return undefined;
+      }
+      final current = ctx.environment.elementScroll(node);
+      ctx.environment.scrollElementTo(
+        node,
+        left: (current?.left ?? 0) + deltaX,
+        top: (current?.top ?? 0) + deltaY,
+      );
       return undefined;
     });
   }

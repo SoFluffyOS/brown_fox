@@ -69,6 +69,37 @@ final class InteractionController {
     if (!click.defaultPrevented) _defaultAction(node);
   }
 
+  /// Scrolls the innermost box under the pointer that can move by [dx] and
+  /// [dy]. Returns whether one did, so the page scrolls only when none does.
+  bool wheel(double x, double y, double scrollY, double dx, double dy) {
+    final engine = document.layout;
+    var cursor = hitTest(x, y, scrollY);
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      final tag = _arena.tagAtom[cursor];
+      if (tag == Atoms.html || tag == Atoms.body) return false;
+      final style = engine.style(cursor);
+      final canX = style.overflowX == Kw.auto || style.overflowX == Kw.scroll;
+      final canY = style.overflowY == Kw.auto || style.overflowY == Kw.scroll;
+      if (canX || canY) {
+        final current = engine.scrollOf(cursor);
+        final nextX = switch (canX) {
+          true => current.dx + dx,
+          false => current.dx,
+        };
+        final nextY = switch (canY) {
+          true => current.dy + dy,
+          false => current.dy,
+        };
+        if (engine.setScroll(cursor, nextX, nextY)) {
+          document.notifyChanged();
+          return true;
+        }
+      }
+      cursor = _arena.parentIdx[cursor];
+    }
+    return false;
+  }
+
   /// Moves the pointer. Returns the cursor keyword of the element below it.
   int pointerMove(double x, double y, double scrollY) {
     final node = hitTest(x, y, scrollY);

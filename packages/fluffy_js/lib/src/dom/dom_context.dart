@@ -33,6 +33,21 @@ abstract interface class DomEnvironment {
 
   void scrollTo(double y);
 
+  /// The scroll state of the element box [node], or `null` when it is not
+  /// laid out.
+  ({
+    double left,
+    double top,
+    double width,
+    double height,
+    double clientWidth,
+    double clientHeight,
+  })?
+  elementScroll(int node);
+
+  /// Scrolls the element box [node]; a `null` coordinate is left as it is.
+  void scrollElementTo(int node, {double? left, double? top});
+
   /// Asks the host to repaint soon.
   void requestUpdate();
 
@@ -65,6 +80,20 @@ final class HeadlessEnvironment implements DomEnvironment {
 
   @override
   void ensureLayout() {}
+
+  @override
+  ({
+    double left,
+    double top,
+    double width,
+    double height,
+    double clientWidth,
+    double clientHeight,
+  })?
+  elementScroll(int node) => null;
+
+  @override
+  void scrollElementTo(int node, {double? left, double? top}) {}
 
   @override
   ({double x, double y, double width, double height})? boundingBox(int node) =>

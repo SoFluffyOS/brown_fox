@@ -111,6 +111,11 @@ final class LayoutStore {
   late Float32List overflowRight;
   late Float32List overflowBottom;
 
+  /// How far the content of a box reaches, relative to its border box and
+  /// whether it clips or not: the extent a scroll container can scroll over.
+  late Float32List contentRight;
+  late Float32List contentBottom;
+
   /// Positions of floating-free "static" placement for out-of-flow boxes.
   late Float32List staticX;
   late Float32List staticY;
@@ -146,6 +151,8 @@ final class LayoutStore {
     staticX = _grow(staticX, next, old);
     overflowRight = _grow(overflowRight, next, old);
     overflowBottom = _grow(overflowBottom, next, old);
+    contentRight = _grow(contentRight, next, old);
+    contentBottom = _grow(contentBottom, next, old);
     staticY = _grow(staticY, next, old);
     cacheFlags = Uint8List(next)..setRange(0, old, cacheFlags);
     collapsesThrough = Uint8List(next)..setRange(0, old, collapsesThrough);
@@ -180,6 +187,8 @@ final class LayoutStore {
     staticX = Float32List(capacity);
     overflowRight = Float32List(capacity);
     overflowBottom = Float32List(capacity);
+    contentRight = Float32List(capacity);
+    contentBottom = Float32List(capacity);
     staticY = Float32List(capacity);
   }
 
