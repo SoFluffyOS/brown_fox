@@ -258,6 +258,62 @@ void main() {
     });
   });
 
+  group('web fonts', () {
+    const system =
+        '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf';
+
+    test('an @font-face file loads under a namespaced family', () async {
+      final font = File(system);
+      if (!font.existsSync()) {
+        markTestSkipped('no system font to use');
+        return;
+      }
+      write('mine.ttf', '');
+      File(p.join(directory.path, 'mine.ttf')).writeAsBytesSync(
+        font.readAsBytesSync(),
+      );
+      final fonts = FontResolver(
+        sansSerif: 'Ahem',
+        monospace: 'Ahem',
+        serif: 'Ahem',
+      );
+      final preview = PreviewSession(
+        sources: sources,
+        host: host,
+        entryPath: entry,
+        fonts: fonts,
+      );
+      load(
+        preview,
+        '<html><head><style>@font-face { font-family: "My Face"; src: url(mine.ttf) format("truetype") } '
+        'p { font-family: "My Face", sans-serif }</style></head><body><p id="p">hello</p></body></html>',
+      );
+      expect(fonts.resolve('"My Face"').family, 'My Face');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final family = fonts.resolve('My Face').family;
+      expect(family, startsWith('fx'));
+      expect(family, endsWith('_My Face'));
+      preview.dispose();
+    });
+
+    test('a font that cannot be read leaves the name alone', () async {
+      final fonts = FontResolver(sansSerif: 'Ahem');
+      final preview = PreviewSession(
+        sources: sources,
+        host: host,
+        entryPath: entry,
+        fonts: fonts,
+      );
+      load(
+        preview,
+        '<html><head><style>@font-face { font-family: Gone; src: url(missing.ttf) }</style></head><body>x</body></html>',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(fonts.resolve('Gone').family, 'Gone');
+      preview.dispose();
+    });
+  });
+
   group('scroll containers', () {
     test('scripts read and set the scroll position of a box', () {
       final preview = session();

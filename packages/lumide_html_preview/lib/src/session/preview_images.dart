@@ -150,20 +150,7 @@ final class PreviewImages extends ReplacedSizes {
   }
 
   Uint8List? _bytesFor(String source) {
-    if (source.startsWith('data:')) {
-      final comma = source.indexOf(',');
-      if (comma < 0) return null;
-      final header = source.substring(0, comma);
-      final payload = source.substring(comma + 1);
-      if (header.contains(';base64')) {
-        try {
-          return base64.decode(base64.normalize(payload));
-        } on FormatException {
-          return null;
-        }
-      }
-      return Uint8List.fromList(utf8.encode(Uri.decodeFull(payload)));
-    }
+    if (source.startsWith('data:')) return decodeDataUri(source);
     if (!resolver.isLocal(source)) return null;
     return sources.readBytes(resolver.resolve(source));
   }
@@ -175,4 +162,20 @@ final class PreviewImages extends ReplacedSizes {
     }
     _decoded.clear();
   }
+}
+
+/// The bytes inside a `data:` address, or `null` when it is malformed.
+Uint8List? decodeDataUri(String source) {
+  final comma = source.indexOf(',');
+  if (comma < 0) return null;
+  final header = source.substring(0, comma);
+  final payload = source.substring(comma + 1);
+  if (header.contains(';base64')) {
+    try {
+      return base64.decode(base64.normalize(payload));
+    } on FormatException {
+      return null;
+    }
+  }
+  return Uint8List.fromList(utf8.encode(Uri.decodeFull(payload)));
 }

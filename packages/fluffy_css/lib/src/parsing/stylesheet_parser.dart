@@ -20,6 +20,7 @@ final class StyleSheetParser {
   var _order = 0;
   var _rules = <StyleRule>[];
   var _imports = <String>[];
+  var _fontFaces = <FontFaceRule>[];
   var _hasSibling = false;
   var _stateMask = 0;
 
@@ -31,6 +32,7 @@ final class StyleSheetParser {
     _order = firstOrder;
     _rules = [];
     _imports = [];
+    _fontFaces = [];
     _hasSibling = false;
     _stateMask = 0;
     _rulesUntil(const [], endOfBlock: false);
@@ -39,6 +41,7 @@ final class StyleSheetParser {
       imports: _imports,
       hasSiblingCombinators: _hasSibling,
       stateMask: _stateMask,
+      fontFaces: _fontFaces,
     );
   }
 
@@ -94,9 +97,68 @@ final class StyleSheetParser {
         ], endOfBlock: true);
       case 'supports' || 'layer' || 'document' || 'scope':
         _rulesUntil(media, endOfBlock: true);
+      case 'font-face':
+        final bodyStart = _index;
+        _skipBlock();
+        final bodyEnd = switch (_index > bodyStart &&
+            _text[_index - 1] == '}') {
+          true => _index - 1,
+          false => _index,
+        };
+        _recordFontFace(_text.substring(bodyStart, bodyEnd));
       default:
         _skipBlock();
     }
+  }
+
+  void _recordFontFace(String body) {
+    String? family;
+    var weight = 400.0;
+    var italic = false;
+    final sources = <FontSource>[];
+    for (final part in _splitDeclarations(body)) {
+      final colon = part.indexOf(':');
+      if (colon < 0) continue;
+      final name = part.substring(0, colon).trim().toLowerCase();
+      final value = part.substring(colon + 1).trim();
+      switch (name) {
+        case 'font-family':
+          family = value.replaceAll('"', '').replaceAll("'", '').trim();
+        case 'font-weight':
+          final lower = value.toLowerCase();
+          weight = switch (lower) {
+            'bold' => 700,
+            'normal' => 400,
+            _ => double.tryParse(lower.split(RegExp(r'\s+')).first) ?? 400,
+          };
+        case 'font-style':
+          italic =
+              value.toLowerCase().startsWith('italic') ||
+              value.toLowerCase().startsWith('oblique');
+        case 'src':
+          for (final match in RegExp(
+            r'''url\(\s*["']?([^"')]+)["']?\s*\)(?:\s*format\(\s*["']?([^"')]+)["']?\s*\))?''',
+            caseSensitive: false,
+          ).allMatches(value)) {
+            sources.add(
+              FontSource(
+                (match.group(1) ?? '').trim(),
+                (match.group(2) ?? '').trim().toLowerCase(),
+              ),
+            );
+          }
+      }
+    }
+    final name = family;
+    if (name == null || name.isEmpty || sources.isEmpty) return;
+    _fontFaces.add(
+      FontFaceRule(
+        family: name,
+        sources: sources,
+        weight: weight,
+        italic: italic,
+      ),
+    );
   }
 
   void _recordImport(String prelude) {

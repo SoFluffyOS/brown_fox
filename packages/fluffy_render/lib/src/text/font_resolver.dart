@@ -15,9 +15,9 @@ final class FontResolver {
     this.sansSerif,
     this.serif = 'serif',
     this.fallbacks = const [],
-    this.aliases = const {},
+    Map<String, String> aliases = const {},
     this.installed,
-  });
+  }) : aliases = Map.of(aliases);
 
   /// Family used for the `monospace` generic.
   final String monospace;
@@ -32,6 +32,13 @@ final class FontResolver {
   /// Family names that stand for another family, by lower-case name, such as
   /// `arial` for a metric-compatible font the host has.
   final Map<String, String> aliases;
+
+  /// Makes the lower-case family [name] stand for [family], for fonts a page
+  /// defines with `@font-face`.
+  void alias(String name, String family) {
+    aliases[name.toLowerCase()] = family;
+    _cache.clear();
+  }
 
   /// Lower-case names of the families the host really has. When set, a name
   /// that is neither installed nor aliased is skipped, so the next family in

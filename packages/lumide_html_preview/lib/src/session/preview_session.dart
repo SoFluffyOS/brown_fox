@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/foundation.dart';
@@ -109,6 +111,7 @@ class PreviewSession extends ChangeNotifier {
     _created = true;
     document.resolveStyleSheet = (href) => _readText(href, from: _entryPath);
     document.loadString(html);
+    _loadFontFaces(document.fontFaces);
     title = _titleOf(document) ?? p.basename(_entryPath);
 
     final runtime = ScriptRuntime(
@@ -292,6 +295,69 @@ class PreviewSession extends ChangeNotifier {
       DirtyFlags.layout | DirtyFlags.paint,
     );
     _document.notifyChanged();
+  }
+
+  /// Fonts already handed to the engine, by namespaced family and address.
+  /// The engine cannot forget a font, so each is registered once.
+  static final Set<String> _registeredFonts = {};
+
+  /// Registers the page's `@font-face` fonts under names of its own, so a
+  /// page can never replace a family the IDE itself uses, and maps the names
+  /// the page's CSS uses onto them once the files have loaded.
+  void _loadFontFaces(List<FontFaceRule> faces) {
+    if (faces.isEmpty) return;
+    final namespace = 'fx${_entryPath.hashCode.toRadixString(16)}_';
+    for (final face in faces) {
+      final family = '$namespace${face.family}';
+      unawaited(_registerFont(face, family));
+    }
+  }
+
+  Future<void> _registerFont(FontFaceRule face, String family) async {
+    final candidates = [...face.sources]
+      ..sort((a, b) => _fontRank(a).compareTo(_fontRank(b)));
+    for (final source in candidates) {
+      final key = '$family|${source.url}';
+      if (_registeredFonts.contains(key)) {
+        _fonts.alias(face.family, family);
+        return;
+      }
+      final bytes = await _fontBytes(source.url);
+      if (bytes == null || bytes.isEmpty || !_created) continue;
+      try {
+        await ui.loadFontFromList(bytes, fontFamily: family);
+      } on Exception {
+        continue;
+      }
+      _registeredFonts.add(key);
+      _fonts.alias(face.family, family);
+      _imageLoaded();
+      return;
+    }
+  }
+
+  /// True font files first: the engine reads TrueType and OpenType.
+  int _fontRank(FontSource source) {
+    final lower = source.url.toLowerCase().split(RegExp(r'[?#]')).first;
+    final isSfnt =
+        source.format == 'truetype' ||
+        source.format == 'opentype' ||
+        lower.endsWith('.ttf') ||
+        lower.endsWith('.otf');
+    return switch (isSfnt) {
+      true => 0,
+      false => 1,
+    };
+  }
+
+  Future<Uint8List?> _fontBytes(String reference) async {
+    if (reference.startsWith('data:')) return decodeDataUri(reference);
+    final remoteUrl = _remoteUrl(reference, null);
+    if (remoteUrl != null) return _remote?.fetch(remoteUrl);
+    if (!resolver.isLocal(reference)) return null;
+    final path = resolver.resolve(reference);
+    dependencies.add(path);
+    return sources.readBytes(path);
   }
 
   void _disposeCurrent() {

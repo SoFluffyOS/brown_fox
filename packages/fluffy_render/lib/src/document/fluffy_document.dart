@@ -35,6 +35,9 @@ final class FluffyDocument extends ChangeNotifier {
   /// files the host resolved.
   final List<String> extraSheets = [];
 
+  /// The `@font-face` rules of the sheets read so far.
+  final List<FontFaceRule> fontFaces = [];
+
   var _laidOut = false;
 
   void _create() {
@@ -72,6 +75,7 @@ final class FluffyDocument extends ChangeNotifier {
     final result = parsed;
     if (result == null) return;
     styles.quirksMode = result.quirksMode;
+    fontFaces.clear();
     for (final node in arena.descendants(result.root)) {
       final tag = arena.tagAtom[node];
       if (tag == Atoms.style) {
@@ -95,7 +99,7 @@ final class FluffyDocument extends ChangeNotifier {
       );
     }
     for (final css in extraSheets) {
-      styles.addAuthorSheet(css);
+      fontFaces.addAll(styles.addAuthorSheet(css).fontFaces);
     }
   }
 
@@ -127,7 +131,8 @@ final class FluffyDocument extends ChangeNotifier {
       true => css,
       false => '@media $mediaText { $css }',
     };
-    styles.addAuthorSheet(wrapped);
+    final sheet = styles.addAuthorSheet(wrapped);
+    fontFaces.addAll(sheet.fontFaces);
   }
 
   static final RegExp _cssUrl = RegExp(

@@ -101,7 +101,12 @@ final class DeclarationParser {
         'background-repeat',
       ]),
       'outline' => ids(['outline-width', 'outline-style', 'outline-color']),
-      'mask' => ids(['mask-image', 'mask-position', 'mask-size', 'mask-repeat']),
+      'mask' => ids([
+        'mask-image',
+        'mask-position',
+        'mask-size',
+        'mask-repeat',
+      ]),
       'grid-column' => ids(['grid-column-start', 'grid-column-end']),
       'grid-row' => ids(['grid-row-start', 'grid-row-end']),
       'grid-area' => ids([

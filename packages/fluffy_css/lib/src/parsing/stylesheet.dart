@@ -80,6 +80,32 @@ final class StyleRule {
   final List<MediaCondition> media;
 }
 
+/// One `src` entry of an `@font-face`: where the font is and what format it
+/// says it is in.
+final class FontSource {
+  const FontSource(this.url, this.format);
+
+  final String url;
+
+  /// The lower-case `format()` hint, or an empty string.
+  final String format;
+}
+
+/// An `@font-face` rule: a family name a page defines from font files.
+final class FontFaceRule {
+  const FontFaceRule({
+    required this.family,
+    required this.sources,
+    this.weight = 400,
+    this.italic = false,
+  });
+
+  final String family;
+  final List<FontSource> sources;
+  final double weight;
+  final bool italic;
+}
+
 /// A parsed stylesheet.
 final class StyleSheet {
   const StyleSheet({
@@ -87,7 +113,11 @@ final class StyleSheet {
     required this.imports,
     required this.hasSiblingCombinators,
     this.stateMask = 0,
+    this.fontFaces = const [],
   });
+
+  /// The `@font-face` rules, in source order.
+  final List<FontFaceRule> fontFaces;
 
   final List<StyleRule> rules;
 

@@ -141,4 +141,35 @@ void main() {
       expect(test_('(unknown-feature: 1)', wide), isFalse);
     });
   });
+
+  group('font faces', () {
+    test('@font-face rules keep family, sources, weight and style', () {
+      final sheet = parser.parse('''
+        @font-face {
+          font-family: "My Font";
+          src: url(fonts/a.woff2) format("woff2"), url('fonts/a.ttf') format('truetype');
+          font-weight: 700;
+          font-style: italic;
+        }
+        @font-face { font-family: Plain; src: url(p.otf) }
+        @font-face { font-family: Broken }
+        p { color: red }
+      ''');
+      expect(sheet.fontFaces.length, 2);
+      final first = sheet.fontFaces.first;
+      expect(first.family, 'My Font');
+      expect(first.weight, 700);
+      expect(first.italic, isTrue);
+      expect(first.sources.map((source) => source.url), [
+        'fonts/a.woff2',
+        'fonts/a.ttf',
+      ]);
+      expect(first.sources.map((source) => source.format), [
+        'woff2',
+        'truetype',
+      ]);
+      expect(sheet.fontFaces.last.family, 'Plain');
+      expect(sheet.rules.length, 1);
+    });
+  });
 }
