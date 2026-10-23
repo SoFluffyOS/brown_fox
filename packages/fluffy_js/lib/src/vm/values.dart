@@ -352,7 +352,7 @@ final class JsClosure extends JsFunction {
   @override
   bool get isConstructor => switch (template.kind) {
     FunctionKindCode.normal ||
-    FunctionKindCode.constructor => !template.isAsync,
+    FunctionKindCode.constructor => !template.isAsync && !template.isGenerator,
     _ => false,
   };
 }

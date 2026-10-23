@@ -61,6 +61,7 @@ final class Parser {
   var _position = 0;
   var _noIn = false;
   final List<bool> _asyncStack = [false];
+  final List<bool> _generatorStack = [false];
 
   Program parseProgram() {
     final body = <Stmt>[];
@@ -587,8 +588,10 @@ final class Parser {
       _fail('Function statements require a name');
     }
     _asyncStack.add(isAsync);
+    _generatorStack.add(isGenerator);
     final params = _parameters();
     final body = _functionBody();
+    _generatorStack.removeLast();
     _asyncStack.removeLast();
     return FunctionNode(
       name: name,
@@ -680,7 +683,7 @@ final class Parser {
         _ => MemberKind.setter,
       };
     }
-    _eatPunct('*');
+    final starred = _eatPunct('*');
     final keyLine = _current.line;
     var computed = false;
     Expr key;
@@ -713,6 +716,7 @@ final class Parser {
           _ => FunctionKind.method,
         },
         isAsync,
+        isGenerator: starred,
       );
       return ClassMember(
         key: key,
@@ -737,11 +741,18 @@ final class Parser {
     );
   }
 
-  FunctionNode _methodFunction(String name, FunctionKind kind, bool isAsync) {
+  FunctionNode _methodFunction(
+    String name,
+    FunctionKind kind,
+    bool isAsync, {
+    bool isGenerator = false,
+  }) {
     final start = _current;
     _asyncStack.add(isAsync);
+    _generatorStack.add(isGenerator);
     final params = _parameters();
     final body = _functionBody();
+    _generatorStack.removeLast();
     _asyncStack.removeLast();
     return FunctionNode(
       name: name,
@@ -749,6 +760,7 @@ final class Parser {
       body: body,
       kind: kind,
       isAsync: isAsync,
+      isGenerator: isGenerator,
       sourceStart: start.start,
       sourceEnd: _tokens[_position - 1].end,
       line: start.line,
@@ -770,6 +782,11 @@ final class Parser {
 
   Expr _assignment() {
     final line = _current.line;
+    if (_current.type == TokenType.identifier &&
+        _current.text == 'yield' &&
+        _generatorStack.last) {
+      return _yield();
+    }
     final arrow = _tryArrow();
     if (arrow != null) return arrow;
     final left = _conditional();
@@ -786,6 +803,24 @@ final class Parser {
     final valid = left is Ident || left is Member || left is Index;
     if (!valid) throw JsSyntaxError('Invalid assignment target', line);
     return Assign(line, token.text, left, right);
+  }
+
+  Expr _yield() {
+    final line = _advance().line;
+    var delegate = false;
+    if (!_current.newlineBefore && _isPunct('*')) {
+      _advance();
+      delegate = true;
+    }
+    final next = _current;
+    final ends =
+        _atEnd ||
+        (next.newlineBefore && !delegate) ||
+        (next.type == TokenType.punctuator &&
+            const {')', ']', '}', ',', ';', ':'}.contains(next.text));
+    Expr? argument;
+    if (!ends) argument = _assignment();
+    return Yield(line, argument, delegate: delegate);
   }
 
   Expr? _tryArrow() {
@@ -821,6 +856,7 @@ final class Parser {
     }
     _expectPunct('=>');
     _asyncStack.add(isAsync);
+    _generatorStack.add(false);
     FunctionNode function;
     if (_isPunct('{')) {
       final body = _functionBody();
@@ -850,6 +886,7 @@ final class Parser {
         line: line,
       );
     }
+    _generatorStack.removeLast();
     _asyncStack.removeLast();
     return FunctionExpr(line, function);
   }
@@ -1092,7 +1129,8 @@ final class Parser {
 
   Expr _subExpression(List<Token> tokens) {
     final parser = Parser._tokens(_source, tokens)
-      .._asyncStack.add(_asyncStack.last);
+      .._asyncStack.add(_asyncStack.last)
+      .._generatorStack.add(_generatorStack.last);
     final expression = parser._expression();
     if (!parser._atEnd) parser._fail('Unexpected token in template expression');
     return expression;
@@ -1230,7 +1268,7 @@ final class Parser {
         _ => PropertyKind.setter,
       };
     }
-    _eatPunct('*');
+    final starred = _eatPunct('*');
     var computed = false;
     Expr key;
     String keyName = '';
@@ -1279,7 +1317,12 @@ final class Parser {
         PropertyKind.setter => FunctionKind.setter,
         PropertyKind.init => FunctionKind.method,
       };
-      final function = _methodFunction(keyName, kind, isAsync);
+      final function = _methodFunction(
+        keyName,
+        kind,
+        isAsync,
+        isGenerator: starred,
+      );
       return ObjectProperty(
         key: key,
         value: FunctionExpr(keyLine, function),

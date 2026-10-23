@@ -241,6 +241,14 @@ final class Await extends Expr {
   final Expr argument;
 }
 
+/// `yield value` or `yield* iterable` inside a generator.
+final class Yield extends Expr {
+  Yield(super.line, this.argument, {this.delegate = false});
+
+  final Expr? argument;
+  final bool delegate;
+}
+
 /// Marks a rest parameter inside a [PatDefault].
 final class RestMarker extends Expr {
   RestMarker(super.line);

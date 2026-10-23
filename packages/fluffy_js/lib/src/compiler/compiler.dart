@@ -144,6 +144,7 @@ final class Compiler {
       paramCount: 0,
       restIndex: -1,
       isAsync: false,
+      isGenerator: false,
       sourceText: '',
     );
     return template;
@@ -155,6 +156,7 @@ final class Compiler {
     required int paramCount,
     required int restIndex,
     required bool isAsync,
+    required bool isGenerator,
     required String sourceText,
   }) {
     final builder = _b;
@@ -172,6 +174,7 @@ final class Compiler {
       ],
       kind: kind,
       isAsync: isAsync,
+      isGenerator: isGenerator,
       usesArguments: builder.info.usesArguments,
       restIndex: restIndex,
       lines: Int32List.fromList(builder.lines),
@@ -213,6 +216,7 @@ final class Compiler {
       paramCount: paramCount,
       restIndex: restIndex,
       isAsync: node.isAsync,
+      isGenerator: node.isGenerator,
       sourceText: _slice(node.sourceStart, node.sourceEnd),
     );
     _b = outer;
@@ -948,9 +952,38 @@ final class Compiler {
       case Await():
         _expression(expression.argument);
         _b.emit0(Op.await, 0);
+      case Yield():
+        _yield(expression);
       case RestMarker():
         break;
     }
+  }
+
+  void _yield(Yield expression) {
+    final argument = expression.argument;
+    if (!expression.delegate) {
+      switch (argument) {
+        case final value?:
+          _expression(value);
+        case null:
+          _b.emit0(Op.loadUndef, 1);
+      }
+      _b.emit0(Op.yieldValue, 0);
+      return;
+    }
+    // yield* walks the iterable and yields each item in turn.
+    final base = _b.depth;
+    if (argument != null) _expression(argument);
+    _b.emit0(Op.forOfInit, 0);
+    final start = _b.code.length;
+    final exit = _b.jump(Op.forOfNext, 1);
+    _b.emit0(Op.yieldValue, 0);
+    _b.emit0(Op.pop, -1);
+    _b.emit1(Op.jumpBack, start, 0);
+    _b.patchHere(exit);
+    _b.emit0(Op.pop, -1);
+    _b.emit0(Op.loadUndef, 1);
+    _b.depth = base + 1;
   }
 
   void _number(num value) {

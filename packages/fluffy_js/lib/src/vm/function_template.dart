@@ -34,6 +34,7 @@ final class FunctionTemplate {
     required this.captures,
     required this.kind,
     required this.isAsync,
+    required this.isGenerator,
     required this.usesArguments,
     required this.restIndex,
     required this.lines,
@@ -52,6 +53,7 @@ final class FunctionTemplate {
   final List<CaptureDescriptor> captures;
   final FunctionKindCode kind;
   final bool isAsync;
+  final bool isGenerator;
   final bool usesArguments;
 
   /// Slot receiving the rest array, or `-1`.

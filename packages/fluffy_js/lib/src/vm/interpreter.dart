@@ -59,6 +59,9 @@ final class Fiber {
   /// The promise an async function settles, for suspended fibers.
   JsPromise? promise;
 
+  /// The value a generator fiber last yielded.
+  Object? yielded;
+
   void ensure(int needed) {
     if (needed <= stack.length) return;
     var next = stack.length * 2;
@@ -71,6 +74,19 @@ final class Fiber {
     }
     stack = grown;
   }
+}
+
+/// A generator object: a suspended fiber that runs a step at a time.
+final class JsGenerator extends JsObject {
+  JsGenerator(super.proto, this.fiber);
+
+  final Fiber fiber;
+
+  /// 0 not started, 1 suspended at a yield, 2 running, 3 finished.
+  var state = 0;
+
+  @override
+  String get className => 'Generator';
 }
 
 /// A promise: pending, fulfilled or rejected, with reactions to run.
@@ -101,6 +117,7 @@ final class Interpreter {
     errorProto = JsObject(objectProto)..hidesFromEnumeration = true;
     promiseProto = JsObject(objectProto)..hidesFromEnumeration = true;
     regExpProto = JsObject(objectProto)..hidesFromEnumeration = true;
+    generatorProto = JsObject(objectProto)..hidesFromEnumeration = true;
     globalObject = JsObject(objectProto);
   }
 
@@ -113,6 +130,7 @@ final class Interpreter {
   late final JsObject errorProto;
   late final JsObject promiseProto;
   late final JsObject regExpProto;
+  late final JsObject generatorProto;
   late final JsObject globalObject;
 
   final Map<String, JsObject> errorProtos = {};

@@ -505,6 +505,9 @@ final class Resolver {
         expression.expressions.forEach(_expression);
       case Await():
         _expression(expression.argument);
+      case Yield():
+        final argument = expression.argument;
+        if (argument != null) _expression(argument);
     }
   }
 

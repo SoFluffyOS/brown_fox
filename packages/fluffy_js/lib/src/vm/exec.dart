@@ -203,6 +203,7 @@ extension Exec on Interpreter {
           frame.ip = ip;
           if (function is JsClosure &&
               !function.template.isAsync &&
+              !function.template.isGenerator &&
               function.template.kind != FunctionKindCode.constructor) {
             fuel--;
             if (fuel < 0) throw const FuelExhausted();
@@ -771,6 +772,11 @@ extension Exec on Interpreter {
           fiber.sp = sp - 1;
           final value = stack[--sp];
           return _await(fiber, value);
+        case Op.yieldValue:
+          frame.ip = ip;
+          fiber.sp = sp - 1;
+          fiber.yielded = stack[--sp];
+          return _suspended;
         case Op.throwConstAssign:
           frame.ip = ip;
           fiber.sp = sp;

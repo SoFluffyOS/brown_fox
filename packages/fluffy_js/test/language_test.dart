@@ -980,4 +980,86 @@ void main() {
       }
     });
   });
+
+  group('generators', () {
+    test('yield produces values one at a time', () {
+      expect(
+        value(
+          'function* g() { yield 1; yield 2; yield 3; } '
+          'const it = g(); const out = []; '
+          'for (let r = it.next(); !r.done; r = it.next()) out.push(r.value); '
+          'result = out.join();',
+        ),
+        '1,2,3',
+      );
+    });
+
+    test('for-of, spread and Array.from drive generators', () {
+      expect(
+        value(
+          'function* g() { yield "a"; yield "b"; } '
+          'const seen = []; for (const x of g()) seen.push(x); '
+          'result = seen.join() + [...g()].join("") + Array.from(g()).length;',
+        ),
+        'a,bab2',
+      );
+    });
+
+    test('next passes a value back into the generator', () {
+      expect(
+        value(
+          'function* g() { const a = yield 1; const b = yield a * 2; return a + b; } '
+          'const it = g(); it.next(); const r2 = it.next(10); const r3 = it.next(5); '
+          'result = [r2.value, r3.value, r3.done].join();',
+        ),
+        '20,15,true',
+      );
+    });
+
+    test('yield* delegates to another iterable', () {
+      expect(
+        value(
+          'function* inner() { yield 2; yield 3; } '
+          'function* outer() { yield 1; yield* inner(); yield* [4, 5]; } '
+          'result = [...outer()].join();',
+        ),
+        '1,2,3,4,5',
+      );
+    });
+
+    test('generators work as methods and keep their loop state', () {
+      expect(
+        value(
+          'class Box { constructor(n) { this.n = n; } *items() { for (let i = 0; i < this.n; i++) yield i * i; } } '
+          'const o = { *evens() { yield 0; yield 2; } }; '
+          'result = [...new Box(4).items()].join() + "|" + [...o.evens()].join();',
+        ),
+        '0,1,4,9|0,2',
+      );
+    });
+
+    test('return and throw end a generator', () {
+      expect(
+        value(
+          'function* g() { try { yield 1; yield 2; } catch (e) { yield "caught " + e; } } '
+          'const a = g(); a.next(); const t = a.throw("x"); '
+          'const b = g(); b.next(); const r = b.return(9); const after = b.next(); '
+          'result = [t.value, r.value, r.done, after.done].join();',
+        ),
+        'caught x,9,true,true',
+      );
+    });
+
+    test('an infinite generator can be taken from lazily', () {
+      expect(
+        value(
+          'function* nat() { let n = 0; while (true) yield n++; } '
+          'const it = nat(); const first = []; '
+          'for (let i = 0; i < 4; i++) first.push(it.next().value); '
+          'result = first.join();',
+        ),
+        '0,1,2,3',
+      );
+    });
+  });
 }

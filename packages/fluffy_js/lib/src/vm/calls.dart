@@ -98,6 +98,7 @@ extension Calls on Interpreter {
   }) {
     final template = closure.template;
     if (template.isAsync) return _callAsync(closure, thisValue, args);
+    if (template.isGenerator) return _callGenerator(closure, thisValue, args);
     if (template.kind == FunctionKindCode.constructor && !isConstruct) {
       throwError(
         'TypeError',
@@ -333,6 +334,74 @@ extension Calls on Interpreter {
       return;
     }
     target.put(key, function);
+  }
+
+  // ───────────── generators ─────────────
+
+  Object? _callGenerator(
+    JsClosure closure,
+    Object? thisValue,
+    List<Object?> args,
+  ) {
+    final fiber = Fiber(256);
+    final body = JsClosure(closure.proto, closure.template, closure.upvalues)
+      ..home = closure.home;
+    _pushEntryFrame(fiber, body, thisValue, args, null);
+    return JsGenerator(generatorProto, fiber);
+  }
+
+  JsObject _iterResult(Object? value, {required bool done}) {
+    final result = newObject();
+    result.put('value', value);
+    result.put('done', done);
+    return result;
+  }
+
+  /// Runs a generator to its next `yield`. [mode] is 0 for `next`, 1 for
+  /// `throw` and 2 for `return`.
+  Object? resumeGenerator(JsGenerator generator, Object? value, int mode) {
+    if (generator.state == 2) {
+      throwError('TypeError', 'Generator is already running');
+    }
+    if (generator.state == 3 || (generator.state == 0 && mode != 0)) {
+      generator.state = 3;
+      if (mode == 1) throw JsThrow(value);
+      return _iterResult(switch (mode == 2) {
+        true => value,
+        false => undefined,
+      }, done: true);
+    }
+    final fiber = generator.fiber;
+    final started = generator.state == 1;
+    generator.state = 2;
+    try {
+      if (started) {
+        switch (mode) {
+          case 0:
+            fiber.ensure(fiber.sp + 2);
+            fiber.stack[fiber.sp++] = value;
+          case 1:
+            if (!_unwind(fiber, value, 0)) {
+              generator.state = 3;
+              throw JsThrow(value);
+            }
+          default:
+            generator.state = 3;
+            _discardFrames(fiber, 0);
+            return _iterResult(value, done: true);
+        }
+      }
+      final result = _run(fiber, 0);
+      if (identical(result, _suspended)) {
+        generator.state = 1;
+        return _iterResult(fiber.yielded, done: false);
+      }
+      generator.state = 3;
+      return _iterResult(result, done: true);
+    } on JsThrow {
+      generator.state = 3;
+      rethrow;
+    }
   }
 
   // ───────────── async functions ─────────────
