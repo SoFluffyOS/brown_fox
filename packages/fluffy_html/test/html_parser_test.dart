@@ -1,8 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_html/fluffy_html.dart';
+import 'package:fluffy_html/testing/testing.dart';
 import 'package:test/test.dart';
-
-import 'support/dump.dart';
 
 void main() {
   group('skeleton', () {

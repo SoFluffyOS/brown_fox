@@ -174,15 +174,7 @@ final class DocumentArena {
     attrBuffer[slot] = buffer;
     attrStart[slot] = start;
     attrLength[slot] = length;
-    if (firstAttr[node] == noNode) {
-      firstAttr[node] = slot;
-    } else {
-      var last = firstAttr[node];
-      while (attrNext[last] != noNode) {
-        last = attrNext[last];
-      }
-      attrNext[last] = slot;
-    }
+    _linkAttribute(node, slot);
     _indexAttribute(node, name, slot);
     return slot;
   }
@@ -234,15 +226,7 @@ final class DocumentArena {
   void removeAttribute(int node, int name) {
     final slot = findAttribute(node, name);
     if (slot == noNode) return;
-    if (firstAttr[node] == slot) {
-      firstAttr[node] = attrNext[slot];
-    } else {
-      var previous = firstAttr[node];
-      while (attrNext[previous] != slot) {
-        previous = attrNext[previous];
-      }
-      attrNext[previous] = attrNext[slot];
-    }
+    _unlinkAttribute(node, slot);
     attrOverrides.remove(slot);
     if (name == Atoms.idAttr) idAtom[node] = Atoms.none;
     markDirty(node, DirtyFlags.all);
@@ -454,6 +438,30 @@ final class DocumentArena {
     if (node == null) return noNode;
     if (idAtom[node] != idValue) return noNode;
     return node;
+  }
+
+  void _linkAttribute(int node, int slot) {
+    if (firstAttr[node] == noNode) {
+      firstAttr[node] = slot;
+      return;
+    }
+    var last = firstAttr[node];
+    while (attrNext[last] != noNode) {
+      last = attrNext[last];
+    }
+    attrNext[last] = slot;
+  }
+
+  void _unlinkAttribute(int node, int slot) {
+    if (firstAttr[node] == slot) {
+      firstAttr[node] = attrNext[slot];
+      return;
+    }
+    var previous = firstAttr[node];
+    while (attrNext[previous] != slot) {
+      previous = attrNext[previous];
+    }
+    attrNext[previous] = attrNext[slot];
   }
 
   void _indexAttribute(int node, int name, int slot) {
