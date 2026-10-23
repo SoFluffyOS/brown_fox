@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/builtins/inspect.dart';
+import 'package:fluffy_js/src/lexer/token.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -311,13 +312,35 @@ extension CoreBuiltins on Interpreter {
   // ───────────── Function ─────────────
 
   void _installFunction() {
+    // `new Function(a, b, body)` compiles in the global scope.
+    Object? create(List<Object?> args) {
+      final params = [
+        for (var index = 0; index < args.length - 1; index++)
+          toStringValue(args[index]),
+      ].join(',');
+      final body = switch (args.isEmpty) {
+        true => '',
+        false => toStringValue(args.last),
+      };
+      try {
+        runScript(
+          'globalThis.__fluffyFunction = (function anonymous($params\n) '
+          '{\n$body\n});',
+        );
+      } on JsSyntaxError catch (error) {
+        throwError('SyntaxError', error.message);
+      }
+      final made = getProp(globalObject, '__fluffyFunction');
+      globalObject.put('__fluffyFunction', undefined);
+      return made;
+    }
+
     final constructor = defineConstructor(
       'Function',
       functionProto,
-      (_, _) =>
-          throwError('EvalError', 'Function constructor is not supported'),
-      (_, _) =>
-          throwError('EvalError', 'Function constructor is not supported'),
+      (_, args) => create(args),
+      (args, _) => create(args),
+      arity: 1,
     );
     constructor.proto = functionProto;
     method(functionProto, 'call', (thisValue, args) {

@@ -76,6 +76,19 @@ extension RegExpBuiltins on Interpreter {
       'multiline',
       (thisValue, _) => _regexp(thisValue).flags.contains('m'),
     );
+    for (final (name, flag) in const [
+      ('dotAll', 's'),
+      ('unicode', 'u'),
+      ('sticky', 'y'),
+      ('hasIndices', 'd'),
+      ('unicodeSets', 'v'),
+    ]) {
+      accessor(
+        regExpProto,
+        name,
+        (thisValue, _) => _regexp(thisValue).flags.contains(flag),
+      );
+    }
   }
 
   JsRegExp _regexp(Object? value) {

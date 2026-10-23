@@ -910,11 +910,19 @@ final class FlexLayouter {
     engine.store.baseline[node] = double.nan;
     if (lines.isEmpty || lines.first.items.isEmpty) return;
     final item = lines.first.items.first;
-    if (item.baseline.isNaN) return;
     final top = switch (item.run) {
       final run? => run.y,
       null => engine.y(item.node),
     };
-    engine.store.baseline[node] = top - metrics.contentTop + item.baseline;
+    // An item with no baseline of its own gives its bottom edge, as the
+    // flexbox spec synthesizes it.
+    final inItem = switch (item.baseline.isNaN) {
+      true => switch (item.run) {
+        final run? => run.height,
+        null => engine.height(item.node),
+      },
+      false => item.baseline,
+    };
+    engine.store.baseline[node] = top - metrics.contentTop + inItem;
   }
 }

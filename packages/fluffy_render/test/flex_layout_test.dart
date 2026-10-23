@@ -242,4 +242,14 @@ void main() {
       expect(doc.boxOf('c').y, 30);
     });
   });
+
+  test('an inline-flex box takes its baseline from the first item bottom', () {
+    final doc = layoutHtml(
+      '<!DOCTYPE html><div id="c"><span style="display:inline-flex;padding-bottom:10px">'
+      '<span style="display:block;width:20px;height:20px"></span></span></div>',
+    );
+    // The baseline sits at the icon bottom, so 10px hang below it and the
+    // text strut adds nothing.
+    expect(doc.rect('c')[3], 30);
+  });
 }

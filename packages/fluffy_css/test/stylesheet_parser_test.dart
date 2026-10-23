@@ -156,6 +156,17 @@ void main() {
       );
       expect(test_('(max-width: 100px) or (min-width: 900px)', wide), isTrue);
       expect(test_('(min-resolution: 2dppx)', wide), isFalse);
+      expect(
+        test_('screen and (max-width:calc(1120px - 1px))', wide),
+        isTrue,
+      );
+      expect(
+        test_(
+          'screen and (max-width:calc(1120px - 1px))',
+          const MediaEnvironment(width: 1200),
+        ),
+        isFalse,
+      );
     });
   });
 

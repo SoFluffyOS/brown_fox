@@ -13,6 +13,7 @@ final class FontResolver {
   FontResolver({
     this.monospace = 'monospace',
     this.sansSerif,
+    this.systemUi,
     this.serif = 'serif',
     this.fallbacks = const [],
     Map<String, String> aliases = const {},
@@ -24,6 +25,10 @@ final class FontResolver {
 
   /// Family for `sans-serif` and `system-ui`; `null` is the platform default.
   final String? sansSerif;
+
+  /// Family for `system-ui` and the platform UI names; `null` uses
+  /// [sansSerif].
+  final String? systemUi;
   final String serif;
 
   /// Extra fallbacks appended to every list, such as an emoji font.
@@ -77,6 +82,12 @@ final class FontResolver {
   String _map(String name) {
     final lower = name.toLowerCase();
     final mapped = _generic(name);
+    // Platform UI font names exist only where the host says they do.
+    if (lower == '-apple-system' || lower == 'blinkmacsystemfont') {
+      final available = installed;
+      if (available != null && !available.contains(lower)) return '';
+      return mapped;
+    }
     if (_genericNames.contains(lower)) return mapped;
     if (aliases.isEmpty && installed == null) return mapped;
     if (aliases[lower] case final alias?) return alias;
@@ -101,11 +112,11 @@ final class FontResolver {
   String _generic(String name) => switch (name.toLowerCase()) {
     'monospace' || 'ui-monospace' || 'monaspace' => monospace,
     'serif' || 'ui-serif' => serif,
-    'sans-serif' ||
+    'sans-serif' => sansSerif ?? '',
     'system-ui' ||
     'ui-sans-serif' ||
     '-apple-system' ||
-    'blinkmacsystemfont' => sansSerif ?? '',
+    'blinkmacsystemfont' => systemUi ?? sansSerif ?? '',
     _ => name,
   };
 }

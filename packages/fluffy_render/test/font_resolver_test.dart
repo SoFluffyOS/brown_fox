@@ -30,4 +30,20 @@ void main() {
     expect(resolver.resolve(null).family, 'Serif');
     expect(resolver.resolve('').family, 'Serif');
   });
+
+  test('platform UI names are skipped when the host lacks them', () {
+    final resolver = FontResolver(
+      sansSerif: 'Sans',
+      installed: {'liberation sans'},
+      aliases: {'helvetica': 'Liberation Sans'},
+    );
+    expect(
+      resolver.resolve('-apple-system, BlinkMacSystemFont, helvetica').family,
+      'Liberation Sans',
+    );
+    expect(
+      FontResolver(sansSerif: 'Sans').resolve('-apple-system, Arial').family,
+      'Sans',
+    );
+  });
 }

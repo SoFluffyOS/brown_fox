@@ -89,6 +89,7 @@ void main() {
         },
         fonts: FontResolver(
           sansSerif: 'LiberationSans',
+          systemUi: 'NotoSans',
           serif: 'LiberationSerif',
           monospace: 'DejaVuMono',
           fallbacks: const ['NotoSans', 'NotoEmoji'],
@@ -145,6 +146,15 @@ void main() {
       if (env['SHOT_FULL'] == '1') {
         height = document.layout.documentHeight.clamp(height, 8000).toDouble();
         document.pump(width, height);
+      }
+      final probe = env['SHOT_JS'];
+      if (probe != null) session.runtime?.runScript(probe, name: 'probe');
+      if (env['SHOT_ROOT'] == '1') {
+        final arena = document.arena;
+        for (var node = 0; node < arena.length; node++) {
+          if (arena.tagAtom[node] != Atoms.html) continue;
+          stdout.writeln('ROOT ${arena.attribute(node, Atoms.classAttr)}');
+        }
       }
       if (env['SHOT_IMAGES'] == '1') {
         final arena = document.arena;
@@ -207,10 +217,10 @@ void main() {
         'docHeight=${document.layout.documentHeight.round()} '
         'paragraphs=${document.layout.paragraphs.length}',
       );
-      for (final line in host.consoleLines.take(10)) {
+      for (final line in host.consoleLines.take(40)) {
         stdout.writeln('CONSOLE $line');
       }
-      for (final line in host.reports.take(10)) {
+      for (final line in host.reports.take(40)) {
         stdout.writeln('REPORT $line');
       }
       session.dispose();

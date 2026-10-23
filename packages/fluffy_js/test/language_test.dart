@@ -1062,4 +1062,35 @@ void main() {
       );
     });
   });
+
+  test('the Function constructor compiles in the global scope', () {
+    expect(value("result = new Function('a', 'b', 'return a * b')(6, 7);"), 42);
+    expect(value("result = Function('return 3')();"), 3);
+    expect(value("result = new Function('a, b', 'return a + b')(1, 2);"), 3);
+    expect(
+      value(
+        "result = (function(){ try { new Function('var = ;'); return 'ok'; } catch (e) { return e.name; } }());",
+      ),
+      'SyntaxError',
+    );
+  });
+
+  test('syntax a feature test might probe is accepted', () {
+    expect(
+      value(
+        "result = (function(){ try { new Function('try { async function* x() {} } catch {}'); return true; } catch (e) { return false; } }());",
+      ),
+      true,
+    );
+  });
+
+  test('RegExp reports every flag', () {
+    expect(
+      value(
+        "const r = /a/gimsuy; result = [r.global, r.ignoreCase, r.multiline, r.dotAll, r.unicode, r.sticky].join();",
+      ),
+      'true,true,true,true,true,true',
+    );
+    expect(value('result = /./.dotAll;'), false);
+  });
 }
