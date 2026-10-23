@@ -1,0 +1,229 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/src/values/css_color.dart';
+
+/// The styling old HTML attributes ask for, as CSS the cascade treats like an
+/// author rule of zero specificity: `bgcolor`, `width`, `align`, `valign`,
+/// `cellpadding`, `cellspacing`, `border`, `nowrap`, `text`, and `<font>`.
+final class PresentationalHints {
+  PresentationalHints(AtomTable atoms)
+    : _bgcolor = atoms.intern('bgcolor'),
+      _align = atoms.intern('align'),
+      _valign = atoms.intern('valign'),
+      _cellpadding = atoms.intern('cellpadding'),
+      _cellspacing = atoms.intern('cellspacing'),
+      _border = atoms.intern('border'),
+      _nowrap = atoms.intern('nowrap'),
+      _text = atoms.intern('text'),
+      _colorAttr = atoms.intern('color'),
+      _face = atoms.intern('face'),
+      _size = atoms.intern('size'),
+      _font = atoms.intern('font'),
+      _tbody = atoms.intern('tbody'),
+      _thead = atoms.intern('thead'),
+      _tfoot = atoms.intern('tfoot'),
+      _caption = atoms.intern('caption');
+
+  final int _bgcolor;
+  final int _align;
+  final int _valign;
+  final int _cellpadding;
+  final int _cellspacing;
+  final int _border;
+  final int _nowrap;
+  final int _text;
+  final int _colorAttr;
+  final int _face;
+  final int _size;
+  final int _font;
+  final int _tbody;
+  final int _thead;
+  final int _tfoot;
+  final int _caption;
+
+  static final RegExp _dimension = RegExp(r'^\s*(\d+(?:\.\d+)?)\s*(%?)');
+  static final RegExp _bareHex = RegExp(r'^[0-9a-fA-F]{6}$');
+
+  /// The declarations for [node], or `null` when its attributes ask for none.
+  String? cssFor(DocumentArena arena, int node) {
+    if (arena.firstAttr[node] == DocumentArena.noNode) return null;
+    final tag = arena.tagAtom[node];
+    final out = StringBuffer();
+    switch (tag) {
+      case Atoms.body:
+        _color(arena, node, _bgcolor, 'background-color', out);
+        _color(arena, node, _text, 'color', out);
+      case Atoms.table:
+        _length(arena, node, Atoms.width, 'width', out);
+        _length(arena, node, Atoms.height, 'height', out);
+        _color(arena, node, _bgcolor, 'background-color', out);
+        if (_number(arena, node, _cellspacing) case final spacing?) {
+          out.write('border-spacing:${spacing}px;');
+        }
+        if (_number(arena, node, _border) case final border? when border > 0) {
+          out.write(
+            'border-width:${border}px;border-style:outset;border-color:gray;',
+          );
+        }
+        if (arena.attribute(node, _align) case final align?) {
+          if (_isCenter(align))
+            out.write('margin-left:auto;margin-right:auto;');
+        }
+      case Atoms.td || Atoms.th:
+        _length(arena, node, Atoms.width, 'width', out);
+        _length(arena, node, Atoms.height, 'height', out);
+        _color(arena, node, _bgcolor, 'background-color', out);
+        _textAlign(arena, node, out);
+        _verticalAlign(arena, node, out);
+        if (arena.attribute(node, _nowrap) != null) {
+          out.write('white-space:nowrap;');
+        }
+        final table = _tableOf(arena, node);
+        if (table != DocumentArena.noNode) {
+          if (_number(arena, table, _cellpadding) case final padding?) {
+            out.write('padding:${padding}px;');
+          }
+          if (_number(arena, table, _border) case final border?
+              when border > 0) {
+            out.write('border:1px inset gray;');
+          }
+        }
+      case Atoms.tr:
+        _color(arena, node, _bgcolor, 'background-color', out);
+        _textAlign(arena, node, out);
+        _verticalAlign(arena, node, out);
+      case Atoms.hr:
+        _length(arena, node, Atoms.width, 'width', out);
+      case Atoms.div ||
+          Atoms.p ||
+          Atoms.h1 ||
+          Atoms.h2 ||
+          Atoms.h3 ||
+          Atoms.h4 ||
+          Atoms.h5 ||
+          Atoms.h6:
+        _textAlign(arena, node, out);
+      default:
+        if (tag == _tbody || tag == _thead || tag == _tfoot) {
+          _color(arena, node, _bgcolor, 'background-color', out);
+          _textAlign(arena, node, out);
+          _verticalAlign(arena, node, out);
+        } else if (tag == _caption) {
+          _textAlign(arena, node, out);
+        } else if (tag == _font) {
+          _color(arena, node, _colorAttr, 'color', out);
+          if (arena.attribute(node, _face) case final face?
+              when face.isNotEmpty) {
+            out.write('font-family:${face.replaceAll(';', '')};');
+          }
+          if (arena.attribute(node, _size) case final size?) {
+            final keyword = _fontSize(size);
+            if (keyword != null) out.write('font-size:$keyword;');
+          }
+        }
+    }
+    return switch (out.isEmpty) {
+      true => null,
+      false => out.toString(),
+    };
+  }
+
+  int _tableOf(DocumentArena arena, int cell) {
+    var node = arena.parentIdx[cell];
+    while (node != DocumentArena.noNode) {
+      final tag = arena.tagAtom[node];
+      if (tag == Atoms.table) return node;
+      if (tag != Atoms.tr && tag != _tbody && tag != _thead && tag != _tfoot) {
+        return DocumentArena.noNode;
+      }
+      node = arena.parentIdx[node];
+    }
+    return DocumentArena.noNode;
+  }
+
+  void _color(
+    DocumentArena arena,
+    int node,
+    int attribute,
+    String property,
+    StringBuffer out,
+  ) {
+    final raw = arena.attribute(node, attribute)?.trim();
+    if (raw == null || raw.isEmpty) return;
+    final value = switch (_bareHex.hasMatch(raw)) {
+      true => '#$raw',
+      false => raw,
+    };
+    if (CssColor.parse(value) == null) return;
+    out.write('$property:$value;');
+  }
+
+  void _length(
+    DocumentArena arena,
+    int node,
+    int attribute,
+    String property,
+    StringBuffer out,
+  ) {
+    final raw = arena.attribute(node, attribute);
+    if (raw == null) return;
+    final match = _dimension.firstMatch(raw);
+    if (match == null) return;
+    final unit = switch (match.group(2) == '%') {
+      true => '%',
+      false => 'px',
+    };
+    out.write('$property:${match.group(1)}$unit;');
+  }
+
+  int? _number(DocumentArena arena, int node, int attribute) {
+    final raw = arena.attribute(node, attribute);
+    if (raw == null) return null;
+    final match = _dimension.firstMatch(raw);
+    if (match == null) return null;
+    return double.parse(match.group(1) ?? '0').round();
+  }
+
+  bool _isCenter(String value) {
+    final lower = value.trim().toLowerCase();
+    return lower == 'center' || lower == 'middle';
+  }
+
+  void _textAlign(DocumentArena arena, int node, StringBuffer out) {
+    final raw = arena.attribute(node, _align)?.trim().toLowerCase();
+    if (raw == null) return;
+    switch (raw) {
+      case 'left' || 'right' || 'center' || 'justify':
+        out.write('text-align:$raw;');
+      case 'middle':
+        out.write('text-align:center;');
+    }
+  }
+
+  void _verticalAlign(DocumentArena arena, int node, StringBuffer out) {
+    final raw = arena.attribute(node, _valign)?.trim().toLowerCase();
+    if (raw == null) return;
+    switch (raw) {
+      case 'top' || 'middle' || 'bottom' || 'baseline':
+        out.write('vertical-align:$raw;');
+    }
+  }
+
+  String? _fontSize(String raw) {
+    final text = raw.trim();
+    final number = int.tryParse(text.replaceFirst('+', ''));
+    if (number == null) return null;
+    final level = switch (text.startsWith('+') || text.startsWith('-')) {
+      true => 3 + number,
+      false => number,
+    };
+    return switch (level.clamp(1, 7)) {
+      1 => 'x-small',
+      2 => 'small',
+      3 => 'medium',
+      4 => 'large',
+      5 => 'x-large',
+      6 => 'xx-large',
+      _ => 'xxx-large',
+    };
+  }
+}

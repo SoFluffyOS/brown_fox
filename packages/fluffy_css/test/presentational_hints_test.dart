@@ -1,0 +1,54 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_css/testing/testing.dart';
+import 'package:test/test.dart';
+
+void main() {
+  test('bgcolor and text color the body, with or without a hash', () {
+    final doc = StyledDocument(
+      '<body bgcolor="#f6f6ef" text="336699">x</body>',
+    );
+    final body = doc.styleOf(doc.byTag('body'));
+    expect(body.pxOf(Prop.marginTop), 8);
+    expect(body.backgroundColor, 0xFFF6F6EF);
+    expect(body.color, 0xFF336699);
+  });
+
+  test('table width, cellspacing, cellpadding and border', () {
+    final doc = StyledDocument(
+      '<table id="t" width="85%" cellspacing="0" cellpadding="3" border="2">'
+      '<tr><td id="c" width="30" valign="top" align="right" nowrap>x</td></tr></table>',
+    );
+    final table = doc.styleOfId('t');
+    expect(table.numberOf(Prop.width), 85);
+    expect(table.pxOf(Prop.borderTopWidth), 2);
+    final cell = doc.styleOfId('c');
+    expect(cell.pxOf(Prop.paddingTop), 3);
+    expect(cell.pxOf(Prop.width), 30);
+    expect(cell.pxOf(Prop.borderTopWidth), 1);
+    expect(cell.textAlign, Kw.right);
+    expect(cell.whiteSpace, Kw.nowrap);
+  });
+
+  test('author rules beat attribute hints', () {
+    final doc = StyledDocument(
+      '<table><tr><td id="c" bgcolor="red">x</td></tr></table>',
+      extraCss: 'td { background-color: blue }',
+    );
+    expect(doc.styleOfId('c').backgroundColor, 0xFF0000FF);
+  });
+
+  test('font element color, face and size', () {
+    final doc = StyledDocument(
+      '<font id="f" color="red" face="Arial" size="5">x</font>',
+    );
+    final font = doc.styleOfId('f');
+    expect(font.color, 0xFFFF0000);
+    expect(font.fontSize, 24);
+  });
+
+  test('align on a div sets text-align', () {
+    final doc = StyledDocument('<div id="d" align="center">x</div>');
+    expect(doc.styleOfId('d').textAlign, Kw.center);
+  });
+}

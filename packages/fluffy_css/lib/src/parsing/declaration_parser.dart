@@ -213,6 +213,8 @@ final class DeclarationParser {
         return const CssValue.px(24);
       case 'xx-large':
         return const CssValue.px(32);
+      case 'xxx-large':
+        return const CssValue.px(48);
       case 'larger':
         return const CssValue(ValueKind.length, em: 1.2);
       case 'smaller':
@@ -426,6 +428,10 @@ final class DeclarationParser {
       Kw.dashed,
       Kw.dotted,
       Kw.doubleLine,
+      Kw.groove,
+      Kw.ridge,
+      Kw.inset,
+      Kw.outset,
     };
     if (!allowed.contains(keyword)) return null;
     return CssValue.keyword(keyword);

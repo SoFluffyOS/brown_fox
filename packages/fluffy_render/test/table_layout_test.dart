@@ -1,5 +1,11 @@
-import 'package:fluffy_render/testing/testing.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_render/testing/testing.dart' as harness;
 import 'package:flutter_test/flutter_test.dart';
+
+/// Tables are laid out in standards mode here; quirks mode has its own test.
+FluffyDocument layoutHtml(String html, {String css = '', double width = 400}) =>
+    harness.layoutHtml('<!doctype html>$html', css: css, width: width);
 
 void main() {
   const reset = 'table { border-spacing: 0 } td, th { padding: 0 }';
@@ -69,5 +75,15 @@ void main() {
       css: reset,
     );
     expect(doc.boxOf('h').width, 20);
+  });
+
+  test('quirks mode resets what tables inherit, standards mode keeps it', () {
+    const css = 'body { font-size: 20px; text-align: right }';
+    const table = '<table><tr><td id="c">x</td></tr></table>';
+    final standards = harness.layoutHtml('<!doctype html>$table', css: css);
+    final quirks = harness.layoutHtml(table, css: css);
+    expect(standards.styles.styleOf(standards.byId('c')).fontSize, 20);
+    expect(quirks.styles.styleOf(quirks.byId('c')).fontSize, 16);
+    expect(quirks.styles.styleOf(quirks.byId('c')).textAlign, Kw.start);
   });
 }

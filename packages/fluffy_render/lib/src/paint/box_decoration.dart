@@ -131,9 +131,11 @@ final class BoxDecorationPainter {
     final right = widths[1];
     final bottom = widths[2];
     final left = widths[3];
-    _fill.color = ui.Color(color);
     final width = widths[side];
-    if (lineStyle == Kw.solid || lineStyle == Kw.doubleLine) {
+    final shaded = _bevelColor(lineStyle, side, color);
+    _fill.color = ui.Color(shaded);
+    final isBevel = shaded != color || _isBevel(lineStyle);
+    if (isBevel || lineStyle == Kw.solid || lineStyle == Kw.doubleLine) {
       final path = ui.Path();
       switch (side) {
         case 0:
@@ -162,7 +164,7 @@ final class BoxDecorationPainter {
             ..lineTo(rect.left + left, rect.top + top);
       }
       path.close();
-      if (lineStyle == Kw.solid || width < 3) {
+      if (isBevel || lineStyle == Kw.solid || width < 3) {
         canvas.drawPath(path, _fill);
         return;
       }
@@ -187,6 +189,34 @@ final class BoxDecorationPainter {
     };
     final (start, end) = _centerLine(rect, widths, side);
     _dashedLine(canvas, start, end, dash, gap, round: isDotted);
+  }
+
+  static bool _isBevel(int lineStyle) =>
+      lineStyle == Kw.inset ||
+      lineStyle == Kw.outset ||
+      lineStyle == Kw.groove ||
+      lineStyle == Kw.ridge;
+
+  /// The color of one side of an inset, outset, groove or ridge border: the
+  /// lit sides keep the color and the others are darkened the way browsers
+  /// do. Groove and ridge are drawn as inset and outset.
+  static int _bevelColor(int lineStyle, int side, int color) {
+    if (!_isBevel(lineStyle)) return color;
+    final raised = lineStyle == Kw.outset || lineStyle == Kw.ridge;
+    final lit = side == 0 || side == 3;
+    if (lit == raised) return color;
+    final red = (color >> 16) & 0xFF;
+    final green = (color >> 8) & 0xFF;
+    final blue = color & 0xFF;
+    final peak = math.max(red, math.max(green, blue));
+    if (peak == 0) return 0xFF545454;
+    final value = peak / 255;
+    final scale = math.max(0.0, (value - 0.33) / value);
+    int channel(int component) => (component * scale).round();
+    return (color & 0xFF000000) |
+        (channel(red) << 16) |
+        (channel(green) << 8) |
+        channel(blue);
   }
 
   void _strokeSideLine(

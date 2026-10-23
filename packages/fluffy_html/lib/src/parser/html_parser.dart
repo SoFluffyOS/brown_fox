@@ -54,7 +54,29 @@ final class HtmlParser {
       styleNodes: _styleNodes,
       scriptNodes: _scriptNodes,
       linkNodes: _linkNodes,
+      quirksMode: _isQuirks(),
     );
+  }
+
+  /// Quirks mode: no doctype, or one of the legacy ones that browsers treat
+  /// as no doctype (HTML 2.0, 3.2, 4.0, and 4.01 without a system id).
+  bool _isQuirks() {
+    final first = arena.firstChildIdx[_root];
+    if (first == DocumentArena.noNode ||
+        arena.tagAtom[first] != Atoms.doctype) {
+      return true;
+    }
+    final start = arena.sourceStart[first];
+    final text = _source
+        .slice(start, start + arena.sourceLength[first])
+        .toLowerCase();
+    if (!text.contains('public')) return false;
+    final legacy = RegExp(
+      r'-//(w3c|ietf)//dtd html (2\.0|3\.2|4\.0)(?![0-9])|-//w3o//dtd w3 html',
+    );
+    if (legacy.hasMatch(text)) return true;
+    final loose = RegExp(r'dtd html 4\.01 (transitional|frameset)');
+    return loose.hasMatch(text) && !text.contains('http://');
   }
 
   /// Parses [source] as the children of [context], an existing element, the

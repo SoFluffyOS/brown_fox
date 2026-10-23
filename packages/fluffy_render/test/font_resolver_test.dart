@@ -1,0 +1,26 @@
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('every name is trusted without an installed set', () {
+    final resolver = FontResolver(sansSerif: 'Sans');
+    final font = resolver.resolve('Verdana, Geneva, sans-serif');
+    expect(font.family, 'Verdana');
+    expect(font.fallbacks, ['Geneva', 'Sans']);
+  });
+
+  test('names that are not installed are skipped like a browser does', () {
+    final resolver = FontResolver(
+      sansSerif: 'Sans',
+      installed: {'liberation sans'},
+      aliases: {'arial': 'Liberation Sans'},
+    );
+    expect(
+      resolver.resolve('Verdana, Arial, sans-serif').family,
+      'Liberation Sans',
+    );
+    expect(resolver.resolve('Verdana, Geneva').family, 'Sans');
+    expect(resolver.resolve('Verdana, sans-serif').family, 'Sans');
+    expect(resolver.resolve('"Liberation Sans"').family, 'Liberation Sans');
+  });
+}

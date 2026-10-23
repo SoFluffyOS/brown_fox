@@ -15,6 +15,8 @@ final class FontResolver {
     this.sansSerif,
     this.serif = 'serif',
     this.fallbacks = const [],
+    this.aliases = const {},
+    this.installed,
   });
 
   /// Family used for the `monospace` generic.
@@ -26,6 +28,16 @@ final class FontResolver {
 
   /// Extra fallbacks appended to every list, such as an emoji font.
   final List<String> fallbacks;
+
+  /// Family names that stand for another family, by lower-case name, such as
+  /// `arial` for a metric-compatible font the host has.
+  final Map<String, String> aliases;
+
+  /// Lower-case names of the families the host really has. When set, a name
+  /// that is neither installed nor aliased is skipped, so the next family in
+  /// the CSS list is used, as a browser does, instead of the engine's
+  /// last-resort font. `null` trusts every name.
+  final Set<String>? installed;
 
   final Map<String, ResolvedFont> _cache = {};
 
@@ -52,7 +64,31 @@ final class FontResolver {
     return ResolvedFont(real.first, [...real.skip(1), ...fallbacks]);
   }
 
-  String _map(String name) => switch (name.toLowerCase()) {
+  String _map(String name) {
+    final lower = name.toLowerCase();
+    final mapped = _generic(name);
+    if (_genericNames.contains(lower)) return mapped;
+    if (aliases.isEmpty && installed == null) return mapped;
+    if (aliases[lower] case final alias?) return alias;
+    final available = installed;
+    if (available == null || available.contains(lower)) return mapped;
+    return '';
+  }
+
+  static const _genericNames = {
+    'monospace',
+    'ui-monospace',
+    'monaspace',
+    'serif',
+    'ui-serif',
+    'sans-serif',
+    'system-ui',
+    'ui-sans-serif',
+    '-apple-system',
+    'blinkmacsystemfont',
+  };
+
+  String _generic(String name) => switch (name.toLowerCase()) {
     'monospace' || 'ui-monospace' || 'monaspace' => monospace,
     'serif' || 'ui-serif' => serif,
     'sans-serif' ||

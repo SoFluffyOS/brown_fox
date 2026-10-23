@@ -71,6 +71,7 @@ final class FluffyDocument extends ChangeNotifier {
   void _applySheets() {
     final result = parsed;
     if (result == null) return;
+    styles.quirksMode = result.quirksMode;
     for (final node in arena.descendants(result.root)) {
       final tag = arena.tagAtom[node];
       if (tag == Atoms.style) {

@@ -105,6 +105,10 @@ abstract final class Kw {
   static const int smaller = 102;
 
   static const int separate = 103;
+  static const int groove = 104;
+  static const int ridge = 105;
+  static const int inset = 106;
+  static const int outset = 107;
 
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
@@ -153,6 +157,10 @@ abstract final class Kw {
     'dashed': dashed,
     'dotted': dotted,
     'double': doubleLine,
+    'groove': groove,
+    'ridge': ridge,
+    'inset': inset,
+    'outset': outset,
     'content-box': contentBox,
     'border-box': borderBox,
     'row': row,

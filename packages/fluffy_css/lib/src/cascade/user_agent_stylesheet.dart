@@ -65,3 +65,9 @@ textarea { white-space: pre-wrap; font-family: Monaspace, monospace; }
 label { cursor: default; }
 [disabled] { color: #6d6d6d; cursor: default; }
 ''';
+
+/// What browsers add for pages without a modern doctype: tables do not inherit
+/// text settings from their surroundings.
+const String quirksCss = '''
+table { font-weight: initial; font-style: initial; font-size: initial; line-height: initial; white-space: initial; text-align: initial; }
+''';

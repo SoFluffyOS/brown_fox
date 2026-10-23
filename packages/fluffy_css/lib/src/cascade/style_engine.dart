@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/cascade/computed_style.dart';
+import 'package:fluffy_css/src/cascade/presentational_hints.dart';
 import 'package:fluffy_css/src/cascade/rule_index.dart';
 import 'package:fluffy_css/src/cascade/style_pool.dart';
 import 'package:fluffy_css/src/cascade/style_stats.dart';
@@ -37,7 +38,8 @@ final class StyleEngine {
        parser = StyleSheetParser(arena.atoms),
        matcher = SelectorMatcher(arena) {
     _userAgent = parser.parse(userAgentCss);
-    _nextOrder = _userAgent.rules.length;
+    _quirks = parser.parse(quirksCss, firstOrder: _userAgent.rules.length);
+    _nextOrder = _userAgent.rules.length + _quirks.rules.length;
     final initial = pool[pool.initialId];
     for (var prop = 0; prop < Prop.count; prop++) {
       _initialKinds[prop] = initial.kindOf(prop);
@@ -53,6 +55,20 @@ final class StyleEngine {
   final StyleStats stats = StyleStats();
 
   late final StyleSheet _userAgent;
+  late final StyleSheet _quirks;
+  late final PresentationalHints _hints = PresentationalHints(arena.atoms);
+  final Map<String, DeclarationBlock> _hintCache = {};
+  var _quirksMode = false;
+
+  /// Whether the page is laid out with the old compatibility rules.
+  bool get quirksMode => _quirksMode;
+
+  set quirksMode(bool value) {
+    if (_quirksMode == value) return;
+    _quirksMode = value;
+    _indexStale = true;
+  }
+
   final List<StyleSheet> _authorSheets = [];
   var _nextOrder = 0;
   var _indexStale = true;
@@ -118,7 +134,7 @@ final class StyleEngine {
   /// Drops every author stylesheet.
   void clearAuthorSheets() {
     _authorSheets.clear();
-    _nextOrder = _userAgent.rules.length;
+    _nextOrder = _userAgent.rules.length + _quirks.rules.length;
     _indexStale = true;
   }
 
@@ -173,6 +189,11 @@ final class StyleEngine {
     var states = _userAgent.stateMask;
     for (final rule in _userAgent.rules) {
       index.add(rule, 0);
+    }
+    if (_quirksMode) {
+      for (final rule in _quirks.rules) {
+        index.add(rule, 0);
+      }
     }
     for (final sheet in _authorSheets) {
       if (sheet.hasSiblingCombinators) siblings = true;
@@ -650,7 +671,20 @@ final class StyleEngine {
     }
     _scan(_index.byTag[arena.tagAtom[node]], node, bloomLow, bloomHigh);
     _scan(_index.universal, node, bloomLow, bloomHigh);
+    if (_hints.cssFor(arena, node) case final css?) {
+      _matchKeys.add(_hintKey);
+      _matchBlocks.add(_hintBlock(css));
+    }
     _sortMatches();
+  }
+
+  /// Presentational hints sort after every user agent rule and before every
+  /// author rule.
+  static const int _hintKey = (1 << 52) - 1;
+
+  DeclarationBlock _hintBlock(String css) {
+    if (_hintCache[css] case final cached?) return cached;
+    return _hintCache[css] = parser.parseInline(css);
   }
 
   void _scan(List<IndexedRule>? rules, int node, int bloomLow, int bloomHigh) {

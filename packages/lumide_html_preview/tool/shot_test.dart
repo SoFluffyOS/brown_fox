@@ -29,6 +29,16 @@ const _fontDirs = {
     '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',
     '/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf',
   ],
+  'LiberationSans': [
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf',
+  ],
+  'LiberationMono': [
+    '/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf',
+  ],
   'NotoEmoji': ['/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf'],
 };
 
@@ -70,6 +80,18 @@ void main() {
           serif: 'LiberationSerif',
           monospace: 'DejaVuMono',
           fallbacks: const ['NotoSans', 'NotoEmoji'],
+          aliases: const {
+            'arial': 'LiberationSans',
+            'helvetica': 'LiberationSans',
+            'liberation sans': 'LiberationSans',
+            'times new roman': 'LiberationSerif',
+            'times': 'LiberationSerif',
+            'courier new': 'LiberationMono',
+            'courier': 'LiberationMono',
+            'dejavu sans mono': 'DejaVuMono',
+            'noto sans': 'NotoSans',
+          },
+          installed: const {'notosans', 'liberationserif', 'dejavumono'},
         ),
       );
       final stopwatch = Stopwatch()..start();

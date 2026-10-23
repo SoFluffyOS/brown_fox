@@ -500,6 +500,10 @@ abstract final class PropertyTable {
         Kw.dashed,
         Kw.dotted,
         Kw.doubleLine,
+        Kw.groove,
+        Kw.ridge,
+        Kw.inset,
+        Kw.outset,
       },
     ),
     PropertyInfo(
@@ -515,6 +519,10 @@ abstract final class PropertyTable {
         Kw.dashed,
         Kw.dotted,
         Kw.doubleLine,
+        Kw.groove,
+        Kw.ridge,
+        Kw.inset,
+        Kw.outset,
       },
     ),
     PropertyInfo(
@@ -530,6 +538,10 @@ abstract final class PropertyTable {
         Kw.dashed,
         Kw.dotted,
         Kw.doubleLine,
+        Kw.groove,
+        Kw.ridge,
+        Kw.inset,
+        Kw.outset,
       },
     ),
     PropertyInfo(
@@ -545,6 +557,10 @@ abstract final class PropertyTable {
         Kw.dashed,
         Kw.dotted,
         Kw.doubleLine,
+        Kw.groove,
+        Kw.ridge,
+        Kw.inset,
+        Kw.outset,
       },
     ),
     PropertyInfo(
