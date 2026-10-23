@@ -1,0 +1,563 @@
+import 'dart:typed_data';
+
+import 'package:fluffy_core/src/atoms/atoms.dart';
+import 'package:fluffy_core/src/flags/flags.dart';
+import 'package:fluffy_core/src/source/source.dart';
+import 'package:fluffy_core/src/text/text.dart';
+
+/// The whole document as parallel typed arrays, one slot per node. A node is
+/// an `int` index; nothing is allocated per node, and [reset] recycles the
+/// lanes in O(1).
+///
+/// Nodes made by the parser are laid out in pre-order, so [subtreeSize] lets
+/// a walk skip a subtree with `i += subtreeSize[i]` while [isLinear] holds.
+/// Script edits link nodes through the child and sibling lanes instead, and
+/// clear [isLinear]; walks that must stay correct follow those links.
+final class DocumentArena {
+  DocumentArena(this.atoms, {int capacity = 1024}) : _capacity = capacity {
+    _allocateLanes(capacity);
+  }
+
+  static const int noNode = -1;
+  static const int noBuffer = -1;
+
+  final AtomTable atoms;
+  final List<SourceText> _sources = [];
+
+  int _capacity;
+  int _length = 0;
+  int _attrCapacity = 0;
+  int _attrLength = 0;
+
+  /// Whether node order still equals pre-order, so [subtreeSize] is exact.
+  bool isLinear = true;
+
+  /// Union of every dirty flag raised since the last [clearDirty].
+  int pipelineDirtyMask = DirtyFlags.clean;
+
+  /// Bumped on every tree edit, so caches can tell when to rebuild.
+  int structureVersion = 0;
+
+  late Int32List tagAtom;
+  late Int32List idAtom;
+  late Int32List parentIdx;
+  late Int32List firstChildIdx;
+  late Int32List lastChildIdx;
+  late Int32List nextSiblingIdx;
+  late Int32List prevSiblingIdx;
+  late Int32List subtreeSize;
+  late Int32List bufferId;
+  late Int32List sourceStart;
+  late Int32List sourceLength;
+  late Int32List styleId;
+  late Int32List inlineStyleId;
+  late Int32List firstAttr;
+  late Uint8List dirtyFlags;
+  late Uint8List stateFlags;
+  late Float32List layoutBoxes;
+  late Float32List scrollOffsets;
+
+  late Int32List attrName;
+  late Int32List attrNext;
+  late Int32List attrBuffer;
+  late Int32List attrStart;
+  late Int32List attrLength;
+
+  final Map<int, int> idIndex = {};
+  final Map<int, String> textOverrides = {};
+  final Map<int, String> attrOverrides = {};
+  final Map<int, List<int>> eventListeners = {};
+
+  int get length => _length;
+
+  int get capacity => _capacity;
+
+  int get attrCount => _attrLength;
+
+  /// Registers a source buffer and returns its id for spans.
+  int registerSource(SourceText source) {
+    _sources.add(source);
+    return _sources.length - 1;
+  }
+
+  SourceText? sourceOf(int id) {
+    if (id < 0 || id >= _sources.length) return null;
+    return _sources[id];
+  }
+
+  /// Forgets every node, keeping lane memory, in O(1) for the lanes.
+  void reset() {
+    _length = 0;
+    _attrLength = 0;
+    isLinear = true;
+    pipelineDirtyMask = DirtyFlags.clean;
+    structureVersion++;
+    idIndex.clear();
+    textOverrides.clear();
+    attrOverrides.clear();
+    eventListeners.clear();
+    _sources.clear();
+  }
+
+  /// Appends a node under [parent] (or as a root when [parent] is
+  /// [noNode]) and returns its index. Call [closeNode] once its children
+  /// are added so [subtreeSize] is exact.
+  int openNode({
+    required int tag,
+    int parent = noNode,
+    int buffer = noBuffer,
+    int start = 0,
+    int length = 0,
+  }) {
+    if (_length == _capacity) _growNodes();
+    final node = _length++;
+    tagAtom[node] = tag;
+    idAtom[node] = Atoms.none;
+    parentIdx[node] = parent;
+    firstChildIdx[node] = noNode;
+    lastChildIdx[node] = noNode;
+    nextSiblingIdx[node] = noNode;
+    prevSiblingIdx[node] = noNode;
+    subtreeSize[node] = 1;
+    bufferId[node] = buffer;
+    sourceStart[node] = start;
+    sourceLength[node] = length;
+    styleId[node] = 0;
+    inlineStyleId[node] = -1;
+    firstAttr[node] = noNode;
+    dirtyFlags[node] = DirtyFlags.all;
+    stateFlags[node] = StateFlags.none;
+    final box = node * 4;
+    layoutBoxes[box] = 0;
+    layoutBoxes[box + 1] = 0;
+    layoutBoxes[box + 2] = 0;
+    layoutBoxes[box + 3] = 0;
+    scrollOffsets[node * 2] = 0;
+    scrollOffsets[node * 2 + 1] = 0;
+    pipelineDirtyMask |= DirtyFlags.all;
+    if (parent != noNode) _linkLast(parent, node);
+    return node;
+  }
+
+  /// Seals a node made by the parser: its subtree ends at the arena's end.
+  void closeNode(int node) {
+    subtreeSize[node] = _length - node;
+  }
+
+  /// Adds a leaf (text or comment) in one call.
+  int addLeaf({
+    required int tag,
+    required int parent,
+    required int buffer,
+    required int start,
+    required int length,
+  }) => openNode(
+    tag: tag,
+    parent: parent,
+    buffer: buffer,
+    start: start,
+    length: length,
+  );
+
+  /// Appends an attribute to [node]; its value is a slice of a source buffer.
+  int addAttribute(
+    int node, {
+    required int name,
+    required int buffer,
+    required int start,
+    required int length,
+  }) {
+    if (_attrLength == _attrCapacity) _growAttrs();
+    final slot = _attrLength++;
+    attrName[slot] = name;
+    attrNext[slot] = noNode;
+    attrBuffer[slot] = buffer;
+    attrStart[slot] = start;
+    attrLength[slot] = length;
+    if (firstAttr[node] == noNode) {
+      firstAttr[node] = slot;
+    } else {
+      var last = firstAttr[node];
+      while (attrNext[last] != noNode) {
+        last = attrNext[last];
+      }
+      attrNext[last] = slot;
+    }
+    _indexAttribute(node, name, slot);
+    return slot;
+  }
+
+  /// The slot of [node]'s attribute [name], or [noNode].
+  int findAttribute(int node, int name) {
+    var slot = firstAttr[node];
+    while (slot != noNode) {
+      if (attrName[slot] == name) return slot;
+      slot = attrNext[slot];
+    }
+    return noNode;
+  }
+
+  bool hasAttribute(int node, int name) => findAttribute(node, name) != noNode;
+
+  /// The decoded value of [node]'s attribute [name], or `null`.
+  String? attribute(int node, int name) {
+    final slot = findAttribute(node, name);
+    if (slot == noNode) return null;
+    return attributeAt(slot);
+  }
+
+  String attributeAt(int slot) {
+    if (attrOverrides[slot] case final override?) return override;
+    final source = sourceOf(attrBuffer[slot]);
+    if (source == null) return '';
+    final start = attrStart[slot];
+    return decodeHtmlEntities(source.slice(start, start + attrLength[slot]));
+  }
+
+  /// Sets or adds an attribute value from script.
+  void setAttribute(int node, int name, String value) {
+    var slot = findAttribute(node, name);
+    if (slot == noNode) {
+      slot = addAttribute(
+        node,
+        name: name,
+        buffer: noBuffer,
+        start: 0,
+        length: 0,
+      );
+    }
+    attrOverrides[slot] = value;
+    _indexAttribute(node, name, slot);
+    markDirty(node, DirtyFlags.all);
+  }
+
+  void removeAttribute(int node, int name) {
+    final slot = findAttribute(node, name);
+    if (slot == noNode) return;
+    if (firstAttr[node] == slot) {
+      firstAttr[node] = attrNext[slot];
+    } else {
+      var previous = firstAttr[node];
+      while (attrNext[previous] != slot) {
+        previous = attrNext[previous];
+      }
+      attrNext[previous] = attrNext[slot];
+    }
+    attrOverrides.remove(slot);
+    if (name == Atoms.idAttr) idAtom[node] = Atoms.none;
+    markDirty(node, DirtyFlags.all);
+  }
+
+  /// The raw, undecoded text slice of a text or comment node's source.
+  String rawText(int node) {
+    final source = sourceOf(bufferId[node]);
+    if (source == null) return '';
+    final start = sourceStart[node];
+    return source.slice(start, start + sourceLength[node]);
+  }
+
+  /// The decoded text of a text node, honouring script edits.
+  String textOf(int node) {
+    if (textOverrides[node] case final override?) return override;
+    return decodeHtmlEntities(rawText(node));
+  }
+
+  /// All descendant text joined, as `textContent` reads it.
+  String textContent(int node) {
+    if (tagAtom[node] == Atoms.text) return textOf(node);
+    final buffer = StringBuffer();
+    _collectText(node, buffer);
+    return buffer.toString();
+  }
+
+  bool isElement(int node) => tagAtom[node] > Atoms.doctype;
+
+  /// Class names of [node] as atoms, from its `class` attribute.
+  List<int> classAtoms(int node) {
+    final value = attribute(node, Atoms.classAttr);
+    if (value == null || value.isEmpty) return const [];
+    final result = <int>[];
+    for (final name in value.split(_whitespace)) {
+      if (name.isEmpty) continue;
+      result.add(atoms.intern(name));
+    }
+    return result;
+  }
+
+  static final RegExp _whitespace = RegExp(r'[ \t\r\n\f]+');
+
+  /// Creates a detached element for script, outside the parsed order.
+  int createElement(int tag) {
+    isLinear = false;
+    structureVersion++;
+    return openNode(tag: tag);
+  }
+
+  /// Creates a detached text node for script.
+  int createTextNode(String text) {
+    isLinear = false;
+    structureVersion++;
+    final node = openNode(tag: Atoms.text);
+    textOverrides[node] = text;
+    return node;
+  }
+
+  /// Moves [child] to the end of [parent]'s children.
+  void appendChild(int parent, int child) {
+    detach(child);
+    isLinear = false;
+    structureVersion++;
+    parentIdx[child] = parent;
+    _linkLast(parent, child);
+    markDirty(parent, DirtyFlags.all);
+    markDirty(child, DirtyFlags.all);
+  }
+
+  /// Moves [child] before [reference] under [parent]; at the end if
+  /// [reference] is [noNode].
+  void insertBefore(int parent, int child, int reference) {
+    if (reference == noNode) return appendChild(parent, child);
+    detach(child);
+    isLinear = false;
+    structureVersion++;
+    final previous = prevSiblingIdx[reference];
+    parentIdx[child] = parent;
+    prevSiblingIdx[child] = previous;
+    nextSiblingIdx[child] = reference;
+    prevSiblingIdx[reference] = child;
+    switch (previous == noNode) {
+      case true:
+        firstChildIdx[parent] = child;
+      case false:
+        nextSiblingIdx[previous] = child;
+    }
+    markDirty(parent, DirtyFlags.all);
+    markDirty(child, DirtyFlags.all);
+  }
+
+  /// Unlinks [node] from its parent. Its slot stays until [reset].
+  void detach(int node) {
+    final parent = parentIdx[node];
+    if (parent == noNode) return;
+    final previous = prevSiblingIdx[node];
+    final next = nextSiblingIdx[node];
+    switch (previous == noNode) {
+      case true:
+        firstChildIdx[parent] = next;
+      case false:
+        nextSiblingIdx[previous] = next;
+    }
+    switch (next == noNode) {
+      case true:
+        lastChildIdx[parent] = previous;
+      case false:
+        prevSiblingIdx[next] = previous;
+    }
+    parentIdx[node] = noNode;
+    prevSiblingIdx[node] = noNode;
+    nextSiblingIdx[node] = noNode;
+    isLinear = false;
+    structureVersion++;
+    markDirty(parent, DirtyFlags.all);
+  }
+
+  /// Removes every child of [node].
+  void clearChildren(int node) {
+    var child = firstChildIdx[node];
+    while (child != noNode) {
+      final next = nextSiblingIdx[child];
+      parentIdx[child] = noNode;
+      prevSiblingIdx[child] = noNode;
+      nextSiblingIdx[child] = noNode;
+      child = next;
+    }
+    firstChildIdx[node] = noNode;
+    lastChildIdx[node] = noNode;
+    isLinear = false;
+    structureVersion++;
+    markDirty(node, DirtyFlags.all);
+  }
+
+  /// Number of children of [node].
+  int childCount(int node) {
+    var count = 0;
+    var child = firstChildIdx[node];
+    while (child != noNode) {
+      count++;
+      child = nextSiblingIdx[child];
+    }
+    return count;
+  }
+
+  /// Whether [node] is [ancestor] or lies under it.
+  bool isInside(int node, int ancestor) {
+    var cursor = node;
+    while (cursor != noNode) {
+      if (cursor == ancestor) return true;
+      cursor = parentIdx[cursor];
+    }
+    return false;
+  }
+
+  /// Raises [flag] on [node] and on the pipeline.
+  void markDirty(int node, int flag) {
+    dirtyFlags[node] |= flag;
+    pipelineDirtyMask |= flag;
+  }
+
+  /// Raises [flag] on [node] and every ancestor, for work that must reach
+  /// the root such as a layout change.
+  void markDirtyUp(int node, int flag) {
+    var cursor = node;
+    while (cursor != noNode) {
+      dirtyFlags[cursor] |= flag;
+      cursor = parentIdx[cursor];
+    }
+    pipelineDirtyMask |= flag;
+  }
+
+  void clearDirty() {
+    dirtyFlags.fillRange(0, _length, DirtyFlags.clean);
+    pipelineDirtyMask = DirtyFlags.clean;
+  }
+
+  void addEventListener(int node, int eventAtom, int closureId) {
+    final key = listenerKey(node, eventAtom);
+    eventListeners.putIfAbsent(key, () => []).add(closureId);
+    dirtyFlags[node] |= DirtyFlags.hasEventListener;
+  }
+
+  void removeEventListener(int node, int eventAtom, int closureId) {
+    final key = listenerKey(node, eventAtom);
+    eventListeners[key]?.remove(closureId);
+  }
+
+  List<int> listenersOf(int node, int eventAtom) =>
+      eventListeners[listenerKey(node, eventAtom)] ?? const [];
+
+  static int listenerKey(int node, int eventAtom) =>
+      (node << 24) | (eventAtom & 0xFFFFFF);
+
+  /// Depth-first descendants of [node] in document order, by links.
+  Iterable<int> descendants(int node) sync* {
+    var child = firstChildIdx[node];
+    while (child != noNode) {
+      yield child;
+      yield* descendants(child);
+      child = nextSiblingIdx[child];
+    }
+  }
+
+  /// The first node whose id attribute atom is [idValue], if attached.
+  int elementById(int idValue) {
+    final node = idIndex[idValue];
+    if (node == null) return noNode;
+    if (idAtom[node] != idValue) return noNode;
+    return node;
+  }
+
+  void _indexAttribute(int node, int name, int slot) {
+    if (name != Atoms.idAttr) return;
+    final value = atoms.intern(attributeAt(slot));
+    idAtom[node] = value;
+    idIndex[value] = node;
+  }
+
+  void _collectText(int node, StringBuffer buffer) {
+    var child = firstChildIdx[node];
+    while (child != noNode) {
+      switch (tagAtom[child]) {
+        case Atoms.text:
+          buffer.write(textOf(child));
+        case Atoms.comment:
+          break;
+        default:
+          _collectText(child, buffer);
+      }
+      child = nextSiblingIdx[child];
+    }
+  }
+
+  void _linkLast(int parent, int node) {
+    final last = lastChildIdx[parent];
+    prevSiblingIdx[node] = last;
+    nextSiblingIdx[node] = noNode;
+    switch (last == noNode) {
+      case true:
+        firstChildIdx[parent] = node;
+      case false:
+        nextSiblingIdx[last] = node;
+    }
+    lastChildIdx[parent] = node;
+  }
+
+  void _allocateLanes(int capacity) {
+    tagAtom = Int32List(capacity);
+    idAtom = Int32List(capacity);
+    parentIdx = Int32List(capacity);
+    firstChildIdx = Int32List(capacity);
+    lastChildIdx = Int32List(capacity);
+    nextSiblingIdx = Int32List(capacity);
+    prevSiblingIdx = Int32List(capacity);
+    subtreeSize = Int32List(capacity);
+    bufferId = Int32List(capacity);
+    sourceStart = Int32List(capacity);
+    sourceLength = Int32List(capacity);
+    styleId = Int32List(capacity);
+    inlineStyleId = Int32List(capacity);
+    firstAttr = Int32List(capacity);
+    dirtyFlags = Uint8List(capacity);
+    stateFlags = Uint8List(capacity);
+    layoutBoxes = Float32List(capacity * 4);
+    scrollOffsets = Float32List(capacity * 2);
+  }
+
+  void _growNodes() {
+    final next = _capacity * 2;
+    tagAtom = _grown32(tagAtom, next);
+    idAtom = _grown32(idAtom, next);
+    parentIdx = _grown32(parentIdx, next);
+    firstChildIdx = _grown32(firstChildIdx, next);
+    lastChildIdx = _grown32(lastChildIdx, next);
+    nextSiblingIdx = _grown32(nextSiblingIdx, next);
+    prevSiblingIdx = _grown32(prevSiblingIdx, next);
+    subtreeSize = _grown32(subtreeSize, next);
+    bufferId = _grown32(bufferId, next);
+    sourceStart = _grown32(sourceStart, next);
+    sourceLength = _grown32(sourceLength, next);
+    styleId = _grown32(styleId, next);
+    inlineStyleId = _grown32(inlineStyleId, next);
+    firstAttr = _grown32(firstAttr, next);
+    dirtyFlags = Uint8List(next)..setRange(0, _capacity, dirtyFlags);
+    stateFlags = Uint8List(next)..setRange(0, _capacity, stateFlags);
+    layoutBoxes = Float32List(next * 4)..setRange(0, _capacity * 4, layoutBoxes);
+    scrollOffsets = Float32List(next * 2)
+      ..setRange(0, _capacity * 2, scrollOffsets);
+    _capacity = next;
+  }
+
+  void _growAttrs() {
+    final next = switch (_attrCapacity == 0) {
+      true => 256,
+      false => _attrCapacity * 2,
+    };
+    switch (_attrCapacity == 0) {
+      case true:
+        attrName = Int32List(next);
+        attrNext = Int32List(next);
+        attrBuffer = Int32List(next);
+        attrStart = Int32List(next);
+        attrLength = Int32List(next);
+      case false:
+        attrName = _grown32(attrName, next);
+        attrNext = _grown32(attrNext, next);
+        attrBuffer = _grown32(attrBuffer, next);
+        attrStart = _grown32(attrStart, next);
+        attrLength = _grown32(attrLength, next);
+    }
+    _attrCapacity = next;
+  }
+
+  static Int32List _grown32(Int32List lane, int capacity) =>
+      Int32List(capacity)..setRange(0, lane.length, lane);
+}
