@@ -51,7 +51,10 @@ final class FontResolver {
   /// Resolves a raw family list like `"Helvetica Neue", Arial, sans-serif`.
   ResolvedFont resolve(String? cssList) {
     if (cssList == null || cssList.isEmpty) {
-      return ResolvedFont(sansSerif, fallbacks);
+      return _cache.putIfAbsent(
+        '',
+        () => ResolvedFont(_map('serif'), fallbacks),
+      );
     }
     return _cache.putIfAbsent(cssList, () => _build(cssList));
   }

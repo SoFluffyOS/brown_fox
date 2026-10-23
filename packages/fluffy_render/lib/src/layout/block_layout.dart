@@ -466,10 +466,23 @@ final class BlockLayouter {
       final available = math.max(0.0, containingWidth - metrics.marginWidth);
       final maximum = engine.intrinsic.maxContent(node);
       final minimum = engine.intrinsic.minContent(node);
-      return math.min(math.max(minimum, available), maximum);
+      // Percent padding counts as nothing in intrinsic sizes but takes its
+      // share of the containing block when the box is laid out.
+      final grown = switch (_hasPercentPadding(style)) {
+        true => math.max(
+          0.0,
+          metrics.extraWidth - BoxMetrics(style, 0).extraWidth,
+        ),
+        false => 0.0,
+      };
+      return math.min(math.max(minimum, available - grown), maximum) + grown;
     }
     return math.max(0.0, containingWidth - metrics.marginWidth);
   }
+
+  static bool _hasPercentPadding(ComputedStyle style) =>
+      style.percentOf(Prop.paddingLeft) != 0 ||
+      style.percentOf(Prop.paddingRight) != 0;
 
   double _clampWidth(
     ComputedStyle style,

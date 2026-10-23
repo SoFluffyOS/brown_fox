@@ -296,4 +296,13 @@ void main() {
       expect(doc.boxOf('a').width, 200);
     });
   });
+
+  test('percent padding adds to a shrink-to-fit box instead of eating it', () {
+    final doc = layoutHtml(
+      '<div style="width:200px"><div id="a" style="display:inline-block;padding:0 10%">'
+      '<div style="width:50px;height:10px"></div></div></div>',
+    );
+    // Padding is 10% of the 200px containing block on each side.
+    expect(doc.rect('a')[2], 90);
+  });
 }

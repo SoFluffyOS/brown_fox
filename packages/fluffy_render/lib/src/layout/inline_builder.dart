@@ -65,6 +65,10 @@ final class InlineBuilder {
 
   var _length = 0;
   var _pendingSpace = false;
+
+  /// Whether the last thing emitted was a collapsed space, so whitespace that
+  /// follows it, even in the next inline box, adds nothing.
+  var _afterSpace = false;
   var _pendingBreaks = 0;
   var _atLineStart = true;
   var _capitalizeNext = true;
@@ -142,6 +146,9 @@ final class InlineBuilder {
         metrics.marginLeft + metrics.borderLeft + metrics.paddingLeft;
     final trailing =
         metrics.marginRight + metrics.borderRight + metrics.paddingRight;
+    // A collapsed space belongs to the text that produced it, not to the
+    // inline box that follows, so it is neither underlined nor tinted by it.
+    if (_pendingSpace && _pendingBreaks == 0) _flushPending();
     _builder.pushStyle(engine.text.textStyle(style));
     if (leading > 0) _spacer(leading);
     final start = _length;
@@ -219,6 +226,7 @@ final class InlineBuilder {
   void _markContent() {
     hasContent = true;
     _atLineStart = false;
+    _afterSpace = false;
     _capitalizeNext = false;
   }
 
@@ -239,6 +247,7 @@ final class InlineBuilder {
       _emitRaw('\n' * _pendingBreaks);
       _pendingBreaks = 0;
       _atLineStart = true;
+      _afterSpace = false;
       _capitalizeNext = true;
       _pendingSpace = false;
       return;
@@ -246,8 +255,9 @@ final class InlineBuilder {
     if (!_pendingSpace) return;
     _pendingSpace = false;
     if (_atLineStart) return;
+    _afterSpace = true;
     _emitRaw(switch (_needsNbsp(_blockStyle.whiteSpace)) {
-      true => ' ',
+      true => '\u00A0',
       false => ' ',
     });
   }
@@ -286,11 +296,12 @@ final class InlineBuilder {
       final isSpace =
           unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0C;
       if (isSpace && !preserveSpaces) {
-        _pendingSpace = true;
+        if (!_afterSpace) _pendingSpace = true;
         continue;
       }
       _takePending(out, spaceChar);
       _atLineStart = false;
+      _afterSpace = false;
       switch (unit) {
         case 0x09:
           out.write(spaceChar * 8);
@@ -340,6 +351,7 @@ final class InlineBuilder {
       out.write('\n' * _pendingBreaks);
       _pendingBreaks = 0;
       _atLineStart = true;
+      _afterSpace = false;
       _capitalizeNext = true;
       _pendingSpace = false;
       return;

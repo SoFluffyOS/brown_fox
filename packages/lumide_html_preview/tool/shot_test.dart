@@ -6,6 +6,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -114,6 +115,24 @@ void main() {
       if (env['SHOT_FULL'] == '1') {
         height = document.layout.documentHeight.clamp(height, 8000).toDouble();
         document.pump(width, height);
+      }
+      final dumpIds = env['SHOT_BOXES'];
+      if (dumpIds != null) {
+        final wanted = dumpIds.split(',');
+        final arena = document.arena;
+        for (var node = 0; node < arena.length; node++) {
+          if (!arena.isElement(node)) continue;
+          final id = arena.attribute(node, Atoms.idAttr) ?? '';
+          if (!wanted.contains(id)) continue;
+          final box = document.layout.borderBoxInDocument(node);
+          final intrinsic = document.layout.intrinsic;
+          stdout.writeln(
+            'BOX #$id [${box.left.round()},${box.top.round()} '
+            '${box.width.round()}x${box.height.round()}] '
+            'min=${intrinsic.minContent(node).round()} '
+            'max=${intrinsic.maxContent(node).round()}',
+          );
+        }
       }
       final recorder = ui.PictureRecorder();
       final canvas = ui.Canvas(recorder);

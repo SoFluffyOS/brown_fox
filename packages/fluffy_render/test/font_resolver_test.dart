@@ -23,4 +23,10 @@ void main() {
     expect(resolver.resolve('Verdana, sans-serif').family, 'Sans');
     expect(resolver.resolve('"Liberation Sans"').family, 'Liberation Sans');
   });
+
+  test('a page that names no family gets the serif default of browsers', () {
+    final resolver = FontResolver(sansSerif: 'Sans', serif: 'Serif');
+    expect(resolver.resolve(null).family, 'Serif');
+    expect(resolver.resolve('').family, 'Serif');
+  });
 }

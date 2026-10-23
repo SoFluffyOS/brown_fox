@@ -65,4 +65,15 @@ void main() {
     );
     expect(doc.layout.borderBoxInDocument(doc.byId('p')).width, greaterThan(0));
   });
+
+  test('a space collapsed across an inline boundary stays outside the box', () {
+    final doc = layoutHtml(
+      '<p id="p"><span>a</span>\n   <a id="l">\n   b</a></p>',
+      css: 'p { margin: 0 }',
+    );
+    final run = doc.layout.store.runs[doc.byId('p')]!.first;
+    final box = run.boxes.firstWhere((range) => range.node == doc.byId('l'));
+    expect(box.end - box.start, 1);
+    expect(box.start, 2);
+  });
 }
