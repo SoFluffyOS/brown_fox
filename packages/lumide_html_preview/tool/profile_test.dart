@@ -22,6 +22,7 @@ void main() {
       final width = double.parse(env['PROFILE_W'] ?? '1280');
       final height = double.parse(env['PROFILE_H'] ?? '900');
       final source = File(html).readAsStringSync();
+      final rssBefore = ProcessInfo.currentRss;
       final watch = Stopwatch()..start();
       final scratch = DocumentArena(AtomTable());
       HtmlParser(scratch).parse(StringSourceText(source));
@@ -77,7 +78,8 @@ void main() {
         'layout=${layoutMs}ms paint=${paintMs}ms resizeLayout=${resizeMs}ms '
         'idlePump=${idleMs.toStringAsFixed(2)}ms '
         'docHeight=${document.layout.documentHeight.round()} '
-        'paragraphs=${document.layout.paragraphs.length}',
+        'paragraphs=${document.layout.paragraphs.length} '
+        'rssGrowth=${((ProcessInfo.currentRss - rssBefore) / 1048576).toStringAsFixed(0)}MB',
       );
       session.dispose();
     });

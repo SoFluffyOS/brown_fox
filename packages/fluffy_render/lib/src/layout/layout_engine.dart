@@ -113,6 +113,33 @@ final class LayoutEngine {
     return true;
   }
 
+  /// How far a `position: sticky` box is pushed to stay at its `top` or
+  /// `bottom` inset from the viewport while its parent is in view. [top] and
+  /// [height] are its box in document space, [parentTop] and [parentBottom]
+  /// the box it may not leave, and [scrollY] the viewport's position.
+  double stickyShift(
+    int node, {
+    required double top,
+    required double height,
+    required double parentTop,
+    required double parentBottom,
+    required double scrollY,
+  }) {
+    final style = this.style(node);
+    if (style.position != Kw.sticky) return 0;
+    var shift = 0.0;
+    if (style.kindOf(Prop.top) == ValueKind.length) {
+      final inset = style.lengthOf(Prop.top, viewportHeight);
+      shift = math.max(0.0, scrollY + inset - top);
+    } else if (style.kindOf(Prop.bottom) == ValueKind.length) {
+      final inset = style.lengthOf(Prop.bottom, viewportHeight);
+      shift = math.min(0.0, scrollY + viewportHeight - inset - (top + height));
+    }
+    final below = math.max(0.0, parentBottom - (top + height));
+    final above = math.min(0.0, parentTop - top);
+    return shift.clamp(above, below);
+  }
+
   double viewportWidth = 800;
   double viewportHeight = 600;
 

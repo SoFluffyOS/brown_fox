@@ -583,7 +583,7 @@ final class BlockLayouter {
     final store = engine.store;
     store.offsetX[node] = 0;
     store.offsetY[node] = 0;
-    if (style.position != Kw.relative && style.position != Kw.sticky) return;
+    if (style.position != Kw.relative) return;
     double? edge(int prop, double basis) {
       if (style.kindOf(prop) != ValueKind.length) return null;
       return style.lengthOf(prop, basis);

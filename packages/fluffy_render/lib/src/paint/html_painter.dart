@@ -133,19 +133,25 @@ final class HtmlPainter {
     if (style.isDisplayNone) return;
     final store = engine.store;
     final x = parentX + engine.x(node) + store.offsetX[node];
-    final y = parentY + engine.y(node) + store.offsetY[node];
     final width = engine.width(node);
     final height = engine.height(node);
+    final nominalY = parentY + engine.y(node) + store.offsetY[node];
+    final sticky = style.position == Kw.sticky;
+    final y = switch (sticky) {
+      true => nominalY + _stickyShift(node, nominalY, height, parentY),
+      false => nominalY,
+    };
     final extentRight = math.max(width, store.overflowRight[node]);
     final extentBottom = math.max(height, store.overflowBottom[node]);
     final transform = _transformOf(style, x, y, width, height);
     // Inside a transformed box the visible rectangle no longer applies.
-    final area = switch (transform == null) {
+    final area = switch (transform == null && !sticky) {
       true => visible,
       false => const ui.Rect.fromLTRB(-1e9, -1e9, 1e9, 1e9),
     };
     final culled =
         transform == null &&
+        !sticky &&
         (x > visible.right ||
             y > visible.bottom ||
             x + extentRight < visible.left ||
@@ -427,6 +433,22 @@ final class HtmlPainter {
     canvas.scale(content.width / bufferWidth, content.height / bufferHeight);
     canvas.drawPicture(picture);
     canvas.restore();
+  }
+
+  double _stickyShift(int node, double top, double height, double parentTop) {
+    final parent = _engine.arena.parentIdx[node];
+    final parentHeight = switch (parent == DocumentArena.noNode) {
+      true => double.infinity,
+      false => _engine.height(parent),
+    };
+    return _engine.stickyShift(
+      node,
+      top: top,
+      height: height,
+      parentTop: parentTop,
+      parentBottom: parentTop + parentHeight,
+      scrollY: _scrollY,
+    );
   }
 
   bool _isStackingContext(ComputedStyle style) {
