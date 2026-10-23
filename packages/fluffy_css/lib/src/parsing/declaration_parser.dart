@@ -16,7 +16,17 @@ final class DeclarationParser {
   /// The longhands for `name: raw`, or `null` when the property is unknown or
   /// the value is invalid, in which case the declaration is ignored.
   List<LonghandValue>? expand(String name, String raw) {
-    final property = name.trim().toLowerCase();
+    var property = name.trim().toLowerCase();
+    // Vendor-prefixed spellings of properties the engine knows.
+    if (property.startsWith('-webkit-') &&
+        (property.startsWith('-webkit-mask') ||
+            property == '-webkit-box-shadow' ||
+            property == '-webkit-transform' ||
+            property == '-webkit-border-radius' ||
+            property == '-webkit-flex' ||
+            property == '-webkit-box-sizing')) {
+      property = property.substring(8);
+    }
     final value = raw.trim();
     if (value.isEmpty) return null;
     final global = value.toLowerCase();
@@ -91,6 +101,7 @@ final class DeclarationParser {
         'background-repeat',
       ]),
       'outline' => ids(['outline-width', 'outline-style', 'outline-color']),
+      'mask' => ids(['mask-image', 'mask-position', 'mask-size', 'mask-repeat']),
       'grid-column' => ids(['grid-column-start', 'grid-column-end']),
       'grid-row' => ids(['grid-row-start', 'grid-row-end']),
       'grid-area' => ids([
@@ -370,6 +381,8 @@ final class DeclarationParser {
         return _radius(tokens);
       case 'background':
         return _background(tokens);
+      case 'mask':
+        return _mask(tokens);
       case 'flex':
         return _flex(tokens);
       case 'flex-flow':
@@ -644,6 +657,25 @@ final class DeclarationParser {
       (prop: Prop.backgroundPosition, value: _rawValue(positions.join(', '))),
       (prop: Prop.backgroundSize, value: _rawValue(sizes.join(', '))),
       (prop: Prop.backgroundRepeat, value: _rawValue(repeats.join(', '))),
+    ];
+  }
+
+  /// `mask`: the image layers of `background`, without a color.
+  List<LonghandValue>? _mask(List<String> tokens) {
+    final layers = _background(tokens);
+    if (layers == null) return null;
+    LonghandValue pick(int from, int to) {
+      for (final layer in layers) {
+        if (layer.prop == from) return (prop: to, value: layer.value);
+      }
+      return (prop: to, value: CssValue.none);
+    }
+
+    return [
+      pick(Prop.backgroundImage, Prop.maskImage),
+      pick(Prop.backgroundPosition, Prop.maskPosition),
+      pick(Prop.backgroundSize, Prop.maskSize),
+      pick(Prop.backgroundRepeat, Prop.maskRepeat),
     ];
   }
 

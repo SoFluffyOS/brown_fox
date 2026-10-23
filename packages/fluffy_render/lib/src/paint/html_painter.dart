@@ -154,6 +154,13 @@ final class HtmlPainter {
         _layerPaint,
       );
     }
+    final masked = _backgrounds.hasMask(style);
+    if (masked) {
+      canvas.saveLayer(
+        ui.Rect.fromLTWH(x, y, extentRight, extentBottom),
+        _layerPaint..color = const ui.Color(0xFF000000),
+      );
+    }
     final inner = _Context();
     final stackingContext = _isStackingContext(style);
     final clips = style.clipsContent;
@@ -225,6 +232,10 @@ final class HtmlPainter {
     }
     if (flushesHere) _flush(canvas, inner, visible);
     if (clips) canvas.restore();
+    if (masked) {
+      _backgrounds.paintMask(canvas, style, rounded, _lookupImage, _lookupSvg);
+      canvas.restore();
+    }
     if (visibleBox) _backgrounds.paintOutline(canvas, style, rounded);
     if (layered) canvas.restore();
     if (isRoot) return;

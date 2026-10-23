@@ -34,6 +34,15 @@ int red(int color) => (color >> 16) & 0xFF;
 int green(int color) => (color >> 8) & 0xFF;
 int blue(int color) => color & 0xFF;
 
+final class _OneSvg extends ReplacedSizes {
+  const _OneSvg(this.vector);
+
+  final SvgImage vector;
+
+  @override
+  SvgImage? svgForUrl(String url) => vector;
+}
+
 final class _OneImage extends ReplacedSizes {
   _OneImage(this.picture);
 
@@ -228,5 +237,41 @@ void main() {
     );
     expect(red(px.at(2, 90)), greaterThan(200));
     expect(blue(px.at(197, 90)), greaterThan(200));
+  });
+
+  group('masks', () {
+    test('a gradient mask fades the element out', () async {
+      final px = await render(
+        '<div style="width:100px;height:20px;background:#ff0000;'
+        '-webkit-mask-image:linear-gradient(to right, #000000, transparent)"></div>',
+      );
+      expect(px.at(2, 10) & 0xFF, lessThan(80));
+      expect(px.at(97, 10), nearColor(0xFFFFFFFF));
+    });
+
+    test('an svg mask cuts a shape out of a solid color', () async {
+      final doc = FluffyDocument(
+        fonts: FontResolver(
+          sansSerif: 'Ahem',
+          monospace: 'Ahem',
+          serif: 'Ahem',
+        ),
+        replacedSizes: _OneSvg(
+          SvgImage.parse(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="5" height="10"/></svg>',
+            FontResolver(),
+          )!,
+        ),
+      );
+      doc.extraSheets.add('html { font-size: 10px } body { margin: 0 }');
+      doc.loadString(
+        '<div style="width:40px;height:40px;background:#0000ff;'
+        'mask-image:url(m.svg);mask-size:40px 40px;mask-repeat:no-repeat"></div>',
+      );
+      doc.pump(200, 100);
+      final px = await renderPixels(doc, width: 200, height: 100);
+      expect(px.at(10, 20), nearColor(0xFF0000FF));
+      expect(px.at(30, 20), nearColor(0xFFFFFFFF));
+    });
   });
 }

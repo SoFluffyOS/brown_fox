@@ -70,7 +70,11 @@ final class PreviewImages extends ReplacedSizes {
     if (url.isEmpty || !_isSvg(url)) return null;
     final ready = _vectors[url];
     if (ready != null) return ready;
-    if (_requested.add(url)) unawaited(_load(url));
+    if (_requested.add(url)) {
+      unawaited(_load(url));
+      // Parsing an SVG needs no waiting, so it is ready already.
+      return _vectors[url];
+    }
     return null;
   }
 
@@ -103,7 +107,6 @@ final class PreviewImages extends ReplacedSizes {
       );
       if (vector == null || _disposed) return;
       _vectors[source] = vector;
-      onLoaded();
       return;
     }
     try {

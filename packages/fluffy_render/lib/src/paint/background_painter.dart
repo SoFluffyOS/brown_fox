@@ -483,14 +483,70 @@ final class BackgroundPainter {
     ui.Rect origin,
     ImageLookup lookup,
     SvgLookup svgLookup,
+  ) => _paintLayers(
+    canvas,
+    style,
+    clip,
+    origin,
+    lookup,
+    svgLookup,
+    Prop.backgroundImage,
+    Prop.backgroundSize,
+    Prop.backgroundPosition,
+    Prop.backgroundRepeat,
+  );
+
+  /// Whether [style] has a `mask-image` to apply.
+  bool hasMask(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.maskImage);
+    if (atom < 0) return false;
+    return _layersOf(atom).any((layer) => layer.kind != _Kind.none);
+  }
+
+  /// Draws the mask layers into the current layer with `dstIn`, so only what
+  /// the mask covers stays visible.
+  void paintMask(
+    ui.Canvas canvas,
+    ComputedStyle style,
+    ui.RRect box,
+    ImageLookup lookup,
+    SvgLookup svgLookup,
   ) {
-    final atom = style.rawAtom(Prop.backgroundImage);
+    canvas.saveLayer(box.outerRect, ui.Paint()..blendMode = ui.BlendMode.dstIn);
+    _paintLayers(
+      canvas,
+      style,
+      box,
+      box.outerRect,
+      lookup,
+      svgLookup,
+      Prop.maskImage,
+      Prop.maskSize,
+      Prop.maskPosition,
+      Prop.maskRepeat,
+    );
+    canvas.restore();
+  }
+
+  void _paintLayers(
+    ui.Canvas canvas,
+    ComputedStyle style,
+    ui.RRect clip,
+    ui.Rect origin,
+    ImageLookup lookup,
+    SvgLookup svgLookup,
+    int imageProp,
+    int sizeProp,
+    int positionProp,
+    int repeatProp,
+  ) {
+    final atom = style.rawAtom(imageProp);
     if (atom < 0) return;
     final layers = _layersOf(atom);
     if (layers.isEmpty) return;
-    final sizes = _perLayer(style.rawAtom(Prop.backgroundSize));
-    final positions = _perLayer(style.rawAtom(Prop.backgroundPosition));
-    final repeats = _perLayer(style.rawAtom(Prop.backgroundRepeat));
+    final sizes = _perLayer(style.rawAtom(sizeProp));
+    final positions = _perLayer(style.rawAtom(positionProp));
+    final repeats = _perLayer(style.rawAtom(repeatProp));
     canvas.save();
     canvas.clipRRect(clip, doAntiAlias: true);
     for (var index = layers.length - 1; index >= 0; index--) {

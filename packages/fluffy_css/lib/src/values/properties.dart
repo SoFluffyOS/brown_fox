@@ -180,8 +180,12 @@ abstract final class Prop {
   static const int stopOpacity = 121;
   static const int textAnchor = 122;
   static const int clipPath = 123;
+  static const int maskImage = 124;
+  static const int maskPosition = 125;
+  static const int maskSize = 126;
+  static const int maskRepeat = 127;
 
-  static const int count = 124;
+  static const int count = 128;
 }
 
 abstract final class PropertyTable {
@@ -1353,6 +1357,38 @@ abstract final class PropertyTable {
     ),
     PropertyInfo(
       'clip-path',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'mask-image',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'mask-position',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'mask-size',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'mask-repeat',
       Grammar.raw,
       inherited: false,
       affectsLayout: false,
