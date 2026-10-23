@@ -7,6 +7,23 @@ String show(String source) => JsHarness().show(source);
 Object? value(String source) => JsHarness().run(source);
 
 void main() {
+  test('a hoisted function sees a let declared after it in the same block', () {
+    expect(
+      value(
+        'function run() { { function get() { return later; } let later = 7; '
+        'return get(); } } result = run();',
+      ),
+      7,
+    );
+    expect(
+      value(
+        '(() => { function a() { return b + 1; } const b = 1; '
+        'result = a(); })();',
+      ),
+      2,
+    );
+  });
+
   group('variables and scope', () {
     test('let and const are block scoped, var is function scoped', () {
       expect(

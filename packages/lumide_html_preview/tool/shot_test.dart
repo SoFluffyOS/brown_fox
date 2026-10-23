@@ -76,7 +76,7 @@ void main() {
         host: host,
         entryPath: html,
         fonts: FontResolver(
-          sansSerif: 'NotoSans',
+          sansSerif: 'LiberationSans',
           serif: 'LiberationSerif',
           monospace: 'DejaVuMono',
           fallbacks: const ['NotoSans', 'NotoEmoji'],
@@ -91,7 +91,7 @@ void main() {
             'dejavu sans mono': 'DejaVuMono',
             'noto sans': 'NotoSans',
           },
-          installed: const {'notosans', 'liberationserif', 'dejavumono'},
+          installed: const {'notosans', 'liberationsans', 'liberationserif', 'dejavumono'},
         ),
       );
       final stopwatch = Stopwatch()..start();

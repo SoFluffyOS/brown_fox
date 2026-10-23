@@ -15,6 +15,10 @@ final class Cell {
   Cell(this.value);
 
   Object? value;
+
+  /// Whether a closure captured this cell before its `let`, `const` or class
+  /// declaration ran, which then fills it instead of replacing it.
+  bool pending = false;
 }
 
 /// A getter/setter pair stored as a property value.

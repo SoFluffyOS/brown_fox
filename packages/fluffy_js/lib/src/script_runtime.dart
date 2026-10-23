@@ -112,7 +112,6 @@ final class ScriptRuntime implements ScriptHost {
   double _virtualMs = 0;
 
   final Set<int> _ranScripts = {};
-  final _pendingTasks = 0;
 
   // ───────────── running scripts ─────────────
 
@@ -477,6 +476,9 @@ final class ScriptRuntime implements ScriptHost {
         'Script stopped: it ran too long without yielding ($name).',
         isError: true,
       );
+    } on Error catch (error) {
+      // A bug in the engine must not take the page down with it.
+      report('Internal engine error in $name: $error', isError: true);
     } finally {
       vm.fuel = saved;
     }

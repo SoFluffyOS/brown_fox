@@ -76,7 +76,14 @@ extension Exec on Interpreter {
         case Op.storeCell:
           (stack[base + code[ip++]] as Cell).value = stack[--sp];
         case Op.initCell:
-          stack[base + code[ip++]] = Cell(stack[--sp]);
+          final slot = base + code[ip++];
+          final existing = stack[slot];
+          if (existing is Cell && existing.pending) {
+            existing.pending = false;
+            existing.value = stack[--sp];
+          } else {
+            stack[slot] = Cell(stack[--sp]);
+          }
         case Op.wrapCell:
           final slot = base + code[ip++];
           stack[slot] = Cell(stack[slot]);
@@ -808,7 +815,16 @@ extension Exec on Interpreter {
     for (final capture in captures) {
       switch (capture.fromParentLocal) {
         case true:
-          cells.add(stack[base + capture.index] as Cell);
+          final slot = base + capture.index;
+          final held = stack[slot];
+          if (held is Cell) {
+            cells.add(held);
+            continue;
+          }
+          // A hoisted function reached a variable declared further down.
+          final early = Cell(held)..pending = true;
+          stack[slot] = early;
+          cells.add(early);
         case false:
           cells.add(frame.closure.upvalues[capture.index]);
       }
