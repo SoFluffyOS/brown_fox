@@ -166,7 +166,16 @@ final Object missing = Object();
 
 /// A dense array.
 final class JsArray extends JsObject {
-  JsArray(super.proto, [List<Object?>? items]) : list = items ?? <Object?>[];
+  JsArray(super.proto, [List<Object?>? items])
+    : list = switch (items) {
+        null => <Object?>[],
+        // A list typed more narrowly (a `List<String>`) would reject the
+        // values a script later pushes, so it is copied into a wide one.
+        _ when items.runtimeType == _wideList => items,
+        _ => List<Object?>.of(items),
+      };
+
+  static final Type _wideList = <Object?>[].runtimeType;
 
   final List<Object?> list;
 

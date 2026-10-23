@@ -624,6 +624,9 @@ final class Parser {
   }
 
   List<Stmt> _functionBody() {
+    // `in` is an operator again inside a function written in a `for` header.
+    final savedNoIn = _noIn;
+    _noIn = false;
     _expectPunct('{');
     final body = <Stmt>[];
     while (!_isPunct('}')) {
@@ -631,6 +634,7 @@ final class Parser {
       body.add(_statement());
     }
     _advance();
+    _noIn = savedNoIn;
     return body;
   }
 

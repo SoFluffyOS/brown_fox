@@ -217,7 +217,9 @@ final class Lexer {
           TokenType.regex:
         return false;
       case TokenType.identifier:
-        return false;
+        // `yield /re/` and `await /re/` take an operand; after any other name
+        // a slash divides.
+        return previous.text == 'yield' || previous.text == 'await';
       case TokenType.keyword:
         return switch (previous.text) {
           'this' || 'super' || 'null' || 'true' || 'false' => false,
@@ -368,11 +370,13 @@ final class Lexer {
         _escape(buffer);
         continue;
       }
-      if (unit == 0x0A) throw JsSyntaxError('Unterminated string', _line);
+      if (unit == 0x0A) {
+        throw JsSyntaxError('Unterminated string', _line, offset: _index);
+      }
       buffer.writeCharCode(unit);
       _index++;
     }
-    throw JsSyntaxError('Unterminated string', _line);
+    throw JsSyntaxError('Unterminated string', _line, offset: _index);
   }
 
   void _escape(StringBuffer buffer) {
@@ -451,7 +455,7 @@ final class Lexer {
       cooked.writeCharCode(unit);
       _index++;
     }
-    throw JsSyntaxError('Unterminated template', _line);
+    throw JsSyntaxError('Unterminated template', _line, offset: _index);
   }
 
   /// Tokenizes a `${...}` expression in place, up to its closing brace, so
@@ -463,7 +467,11 @@ final class Lexer {
     while (true) {
       final token = _next(tokens.isEmpty ? null : tokens.last);
       if (token.type == TokenType.eof) {
-        throw JsSyntaxError('Unterminated template expression', _line);
+        throw JsSyntaxError(
+          'Unterminated template expression',
+          _line,
+          offset: _index,
+        );
       }
       if (token.type == TokenType.punctuator) {
         if (token.text == '{') {

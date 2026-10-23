@@ -1290,4 +1290,42 @@ void main() {
       );
     });
   });
+
+  test('arrays from built-ins accept any value later', () {
+    expect(
+      value('const k = Object.keys({ a: 1 }); k.push(2); result = k.join();'),
+      'a,2',
+    );
+    expect(
+      value(
+        'const k = Object.getOwnPropertyNames({ a: 1 }); k.push(5); result = k.length;',
+      ),
+      2,
+    );
+    expect(
+      value('const k = "a-b".split("-"); k.push(3); result = k.join();'),
+      'a,b,3',
+    );
+  });
+
+  test('in works inside functions written in a for header', () {
+    expect(
+      value(
+        'let seen; for (var f = function (o) { return "a" in o; }, k = 0; k < 1; k++) seen = f({ a: 1 }); result = seen;',
+      ),
+      true,
+    );
+    expect(
+      value(
+        'const g = function* () { yield /x/.test("x") }; result = g().next().value;',
+      ),
+      true,
+    );
+    expect(
+      value(
+        'async function f() { return await /x/.test("x") } let r; f().then(v => r = v); result = typeof f;',
+      ),
+      'function',
+    );
+  });
 }
