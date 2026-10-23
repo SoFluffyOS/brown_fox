@@ -13,7 +13,8 @@ li { display: list-item; }
 table { display: table; border-spacing: 2px; border-collapse: separate; }
 thead, tbody, tfoot { display: contents; }
 tr { display: table-row; }
-td, th { display: table-cell; padding: 1px; }
+td, th { display: table-cell; padding: 1px; vertical-align: inherit; }
+tbody, thead, tfoot, tr { vertical-align: middle; }
 th { font-weight: bold; text-align: center; }
 caption { text-align: center; }
 center { text-align: center; }

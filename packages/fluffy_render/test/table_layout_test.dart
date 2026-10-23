@@ -86,4 +86,56 @@ void main() {
     expect(quirks.styles.styleOf(quirks.byId('c')).fontSize, 16);
     expect(quirks.styles.styleOf(quirks.byId('c')).textAlign, Kw.start);
   });
+
+  test('a row height sets the row, even with no cell content', () {
+    final doc = layoutHtml(
+      '<table><tr id="r" style="height:25px"><td></td></tr><tr><td id="c">x</td></tr></table>',
+      css: reset,
+    );
+    final row = doc.layout.borderBoxInDocument(doc.byId('r'));
+    expect(row.height, 25);
+    expect(doc.layout.borderBoxInDocument(doc.byId('c')).top, 25);
+  });
+
+  test('rowspan cells push later cells over and grow the rows', () {
+    final doc = layoutHtml(
+      '<table><tr><td id="a" rowspan="2" style="height:40px">a</td><td id="b">b</td></tr>'
+      '<tr><td id="c">c</td></tr></table>',
+      css: reset,
+    );
+    final a = doc.layout.borderBoxInDocument(doc.byId('a'));
+    final b = doc.layout.borderBoxInDocument(doc.byId('b'));
+    final c = doc.layout.borderBoxInDocument(doc.byId('c'));
+    expect(a.height, 40);
+    expect(c.left, b.left);
+    expect(c.top, greaterThan(b.top));
+    expect(c.bottom, closeTo(a.bottom, 0.5));
+  });
+
+  test(
+    'cell content is centered vertically by default and valign overrides',
+    () {
+      final doc = layoutHtml(
+        '<table><tr><td style="height:60px">tall</td><td id="m">mid</td>'
+        '<td id="t" valign="top">top</td></tr></table>',
+        css: reset,
+      );
+      final middle = doc.layout.store.runs[doc.byId('m')]!.first;
+      final top = doc.layout.store.runs[doc.byId('t')]!.first;
+      expect(top.y, 0);
+      expect(middle.y, greaterThan(15));
+    },
+  );
+
+  test('percent columns take their share of the table', () {
+    final doc = layoutHtml(
+      '<table style="width:300px"><tr><td id="a" width="25%">a</td><td id="b">b</td></tr></table>',
+      css: reset,
+      width: 300,
+    );
+    expect(
+      doc.layout.borderBoxInDocument(doc.byId('a')).width,
+      closeTo(75, 0.5),
+    );
+  });
 }

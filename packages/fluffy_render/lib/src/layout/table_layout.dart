@@ -6,13 +6,16 @@ import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 
 final class _Cell {
-  _Cell(this.node, this.column, this.span);
+  _Cell(this.node, this.span, this.rowSpan);
 
   final int node;
-  final int column;
   final int span;
+  final int rowSpan;
+  int column = 0;
   double minimum = 0;
   double maximum = 0;
+  double natural = 0;
+  double width = 0;
 }
 
 final class _Row {
@@ -49,12 +52,37 @@ final class TableLayouter {
       }
       others.add(child);
     }
+    _assignColumns(rows);
     return rows;
+  }
+
+  /// Gives every cell its first free column, skipping the columns held by
+  /// cells that reach down from rows above through `rowspan`.
+  void _assignColumns(List<_Row> rows) {
+    final held = <int, Set<int>>{};
+    for (var rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+      final taken = held[rowIndex] ?? <int>{};
+      var column = 0;
+      for (final cell in rows[rowIndex].cells) {
+        while (taken.contains(column)) {
+          column++;
+        }
+        cell.column = column;
+        if (cell.rowSpan > 1) {
+          for (var below = 1; below < cell.rowSpan; below++) {
+            final reach = held.putIfAbsent(rowIndex + below, () => <int>{});
+            for (var span = 0; span < cell.span; span++) {
+              reach.add(column + span);
+            }
+          }
+        }
+        column += cell.span;
+      }
+    }
   }
 
   _Row _buildRow(int node) {
     final row = _Row(node);
-    var column = 0;
     for (final child in engine.flowChildren(node)) {
       final kind = engine.classify(child);
       if (kind == FlowKind.skip || kind == FlowKind.outOfFlow) continue;
@@ -64,8 +92,12 @@ final class TableLayouter {
         engine.arena.atoms.intern('colspan'),
       );
       final span = (int.tryParse(spanText ?? '') ?? 1).clamp(1, 1000);
-      row.cells.add(_Cell(child, column, span));
-      column += span;
+      final rowSpanText = engine.arena.attribute(
+        child,
+        engine.arena.atoms.intern('rowspan'),
+      );
+      final rowSpan = (int.tryParse(rowSpanText ?? '') ?? 1).clamp(1, 1000);
+      row.cells.add(_Cell(child, span, rowSpan));
     }
     return row;
   }
@@ -176,7 +208,11 @@ final class TableLayouter {
         engine.store.paintItems[node] = paint;
     }
     final available = contentWidth - spacing * (columns.length + 1);
-    final widths = _distribute(columns, available);
+    final widths = _distribute(
+      columns,
+      available,
+      _percents(rows, columns.length),
+    );
 
     var cursor = 0.0;
     for (final caption in captions) {
@@ -192,10 +228,7 @@ final class TableLayouter {
           engine.store.marginBottom[caption];
     }
     cursor += spacing;
-    for (final row in rows) {
-      _layoutRow(row, widths, spacing, contentWidth, metrics, cursor);
-      cursor += row.height + spacing;
-    }
+    cursor = _layoutRows(rows, widths, spacing, contentWidth, metrics, cursor);
     for (final other in others) {
       engine.block.layout(other, contentWidth, bfcRoot: true);
       engine.setPosition(
@@ -209,7 +242,62 @@ final class TableLayouter {
     return math.max(0.0, cursor);
   }
 
-  List<double> _distribute(List<(double, double)> columns, double available) {
+  /// The percentage width each column asks for through its cells, or 0.
+  List<double> _percents(List<_Row> rows, int count) {
+    final percents = List<double>.filled(count, 0);
+    for (final row in rows) {
+      for (final cell in row.cells) {
+        if (cell.span != 1) continue;
+        final style = engine.style(cell.node);
+        if (style.kindOf(Prop.width) != ValueKind.length) continue;
+        final percent = style.percentOf(Prop.width);
+        if (percent <= 0) continue;
+        percents[cell.column] = math.max(percents[cell.column], percent);
+      }
+    }
+    return percents;
+  }
+
+  List<double> _distribute(
+    List<(double, double)> columns,
+    double available,
+    List<double> percents,
+  ) {
+    final asked = percents.fold(0.0, (sum, value) => sum + value);
+    if (asked > 0 && columns.isNotEmpty) {
+      final scale = switch (asked > 100) {
+        true => 100 / asked,
+        false => 1.0,
+      };
+      final fixed = <int, double>{};
+      var used = 0.0;
+      for (var index = 0; index < columns.length; index++) {
+        if (percents[index] <= 0) continue;
+        final width = math.max(
+          columns[index].$1,
+          available * percents[index] * scale / 100,
+        );
+        fixed[index] = width;
+        used += width;
+      }
+      final rest = <(double, double)>[
+        for (var index = 0; index < columns.length; index++)
+          if (!fixed.containsKey(index)) columns[index],
+      ];
+      final shared = _distribute(
+        rest,
+        math.max(0.0, available - used),
+        const [],
+      );
+      var next = 0;
+      return [
+        for (var index = 0; index < columns.length; index++)
+          switch (fixed[index]) {
+            final width? => width,
+            null => shared[next++],
+          },
+      ];
+    }
     var sumMin = 0.0;
     var sumMax = 0.0;
     for (final column in columns) {
@@ -240,45 +328,120 @@ final class TableLayouter {
     ];
   }
 
-  void _layoutRow(
-    _Row row,
+  double _cellWidth(_Cell cell, List<double> widths, double spacing) {
+    var width = spacing * (cell.span - 1);
+    for (var index = cell.column; index < cell.column + cell.span; index++) {
+      width += widths[index];
+    }
+    return width;
+  }
+
+  /// Sizes every row, then places the cells. Rows first take the height of
+  /// their tallest single-row cell and any `height` of their own; cells that
+  /// span rows then grow the last row they cover when they need more room.
+  /// Returns where the next content starts.
+  double _layoutRows(
+    List<_Row> rows,
     List<double> widths,
     double spacing,
     double contentWidth,
     BoxMetrics tableMetrics,
     double top,
   ) {
-    var rowHeight = 0.0;
-    final cellWidths = <double>[];
-    for (final cell in row.cells) {
-      var width = spacing * (cell.span - 1);
-      for (var index = cell.column; index < cell.column + cell.span; index++) {
-        width += widths[index];
-      }
-      cellWidths.add(width);
-      engine.block.layout(cell.node, width, forcedWidth: width, bfcRoot: true);
-      rowHeight = math.max(rowHeight, engine.height(cell.node));
-    }
-    for (var index = 0; index < row.cells.length; index++) {
-      final cell = row.cells[index];
-      if ((engine.height(cell.node) - rowHeight).abs() > 0.001) {
+    for (final row in rows) {
+      var height = 0.0;
+      for (final cell in row.cells) {
+        cell.width = _cellWidth(cell, widths, spacing);
         engine.block.layout(
           cell.node,
-          cellWidths[index],
-          forcedWidth: cellWidths[index],
-          forcedHeight: rowHeight,
+          cell.width,
+          forcedWidth: cell.width,
           bfcRoot: true,
         );
+        cell.natural = engine.height(cell.node);
+        if (cell.rowSpan == 1) height = math.max(height, cell.natural);
+      }
+      final style = engine.style(row.node);
+      if (style.kindOf(Prop.height) == ValueKind.length &&
+          style.percentOf(Prop.height) == 0) {
+        height = math.max(height, style.pxOf(Prop.height));
+      }
+      row.height = height;
+    }
+    for (var index = 0; index < rows.length; index++) {
+      for (final cell in rows[index].cells) {
+        if (cell.rowSpan == 1) continue;
+        final last = math.min(rows.length - 1, index + cell.rowSpan - 1);
+        var total = spacing * (last - index);
+        for (var row = index; row <= last; row++) {
+          total += rows[row].height;
+        }
+        if (cell.natural > total) rows[last].height += cell.natural - total;
+      }
+    }
+    var cursor = top;
+    for (var index = 0; index < rows.length; index++) {
+      final row = rows[index];
+      _placeRow(
+        rows,
+        index,
+        widths,
+        spacing,
+        contentWidth,
+        tableMetrics,
+        cursor,
+      );
+      cursor += row.height + spacing;
+    }
+    return cursor;
+  }
+
+  void _placeRow(
+    List<_Row> rows,
+    int index,
+    List<double> widths,
+    double spacing,
+    double contentWidth,
+    BoxMetrics tableMetrics,
+    double top,
+  ) {
+    final row = rows[index];
+    var reach = row.height;
+    for (final cell in row.cells) {
+      final last = math.min(rows.length - 1, index + cell.rowSpan - 1);
+      var height = row.height;
+      for (var below = index + 1; below <= last; below++) {
+        height += spacing + rows[below].height;
+      }
+      if ((cell.natural - height).abs() > 0.001) {
+        engine.block.layout(
+          cell.node,
+          cell.width,
+          forcedWidth: cell.width,
+          forcedHeight: height,
+          bfcRoot: true,
+        );
+        final free = height - cell.natural;
+        final shift = switch (engine
+            .style(cell.node)
+            .keywordOf(
+              Prop.verticalAlign,
+            )) {
+          Kw.middle => free / 2,
+          Kw.bottom => free,
+          _ => 0.0,
+        };
+        if (shift > 0) _shiftContent(cell.node, shift);
       }
       var left = spacing;
       for (var column = 0; column < cell.column; column++) {
         left += widths[column] + spacing;
       }
       engine.setPosition(cell.node, left, 0);
+      reach = math.max(reach, height);
     }
-    row.height = rowHeight;
     final rowWidth = contentWidth;
-    engine.setSize(row.node, rowWidth, rowHeight);
+    engine.setSize(row.node, rowWidth, row.height);
     engine.setPosition(
       row.node,
       tableMetrics.contentLeft,
@@ -292,8 +455,31 @@ final class TableLayouter {
     store.offsetX[row.node] = 0;
     store.offsetY[row.node] = 0;
     store.overflowRight[row.node] = rowWidth;
-    store.overflowBottom[row.node] = rowHeight;
+    store.overflowBottom[row.node] = reach;
     store.paintItems[row.node] = [for (final cell in row.cells) cell.node];
     engine.arena.dirtyFlags[row.node] &= ~DirtyFlags.layout;
+  }
+
+  /// Moves everything a cell lays out down by [shift], for `vertical-align`.
+  void _shiftContent(int cell, double shift) {
+    final store = engine.store;
+    final items = store.paintItems[cell];
+    if (items != null) {
+      for (final item in items) {
+        if (item >= 0) {
+          engine.setPosition(item, engine.x(item), engine.y(item) + shift);
+          continue;
+        }
+        final run = store.runs[cell]?[-1 - item];
+        if (run == null) continue;
+        run.y += shift;
+        engine.inline.placeRun(run);
+      }
+    }
+    final floating = store.outOfFlow[cell];
+    if (floating == null) return;
+    for (final child in floating) {
+      store.staticY[child] += shift;
+    }
   }
 }
