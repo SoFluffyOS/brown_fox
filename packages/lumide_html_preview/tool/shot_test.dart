@@ -91,7 +91,12 @@ void main() {
             'dejavu sans mono': 'DejaVuMono',
             'noto sans': 'NotoSans',
           },
-          installed: const {'notosans', 'liberationsans', 'liberationserif', 'dejavumono'},
+          installed: const {
+            'notosans',
+            'liberationsans',
+            'liberationserif',
+            'dejavumono',
+          },
         ),
       );
       final stopwatch = Stopwatch()..start();
@@ -118,12 +123,16 @@ void main() {
         ui.Paint()..color = const ui.Color(0xFFFFFFFF),
       );
       final paintWatch = Stopwatch()..start();
-      HtmlPainter(document).paint(canvas, ui.Rect.fromLTWH(0, 0, width, height));
+      HtmlPainter(
+        document,
+      ).paint(canvas, ui.Rect.fromLTWH(0, 0, width, height));
       final paintMs = paintWatch.elapsedMilliseconds;
       final picture = recorder.endRecording();
       final image = await picture.toImage(width.round(), height.round());
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
-      File(out).writeAsBytesSync(Uint8List.sublistView(data!.buffer.asUint8List()));
+      File(
+        out,
+      ).writeAsBytesSync(Uint8List.sublistView(data!.buffer.asUint8List()));
       stdout.writeln(
         'SHOT nodes=${document.arena.length} parse+script=${parseMs}ms '
         'settle=${layoutMs}ms paint=${paintMs}ms '

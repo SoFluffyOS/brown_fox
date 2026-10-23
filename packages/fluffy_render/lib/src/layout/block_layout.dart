@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/float_context.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
@@ -58,16 +59,45 @@ final class BlockLayouter {
       store.marginRight[node] = 0;
       return;
     }
-    if (_isCached(
-      node,
-      containingWidth,
-      forcedWidth,
-      forcedHeight,
-      containingHeight,
-      shrinkToFit,
-    )) {
+    // With floats on the page, a block that shares its context with others
+    // is laid out again every pass, since floats before it change its lines.
+    final floatsOn = engine.styles.usesFloats;
+    final display0 = style.display;
+    final isBfc =
+        floatsOn &&
+        (isRoot ||
+            bfcRoot ||
+            shrinkToFit ||
+            forcedWidth != null ||
+            style.clipsContent ||
+            style.isOutOfFlow ||
+            style.isFloat ||
+            (display0 != Kw.block &&
+                display0 != Kw.listItem &&
+                display0 != Kw.inline));
+    if ((!floatsOn || isBfc) &&
+        _isCached(
+          node,
+          containingWidth,
+          forcedWidth,
+          forcedHeight,
+          containingHeight,
+          shrinkToFit,
+        )) {
       return;
     }
+    final savedFloats = engine.floats;
+    final savedFloatX = engine.floatX;
+    final savedFloatY = engine.floatY;
+    if (isBfc) {
+      engine.floats = FloatContext();
+      engine.floatX = 0;
+      engine.floatY = 0;
+    }
+    final ownFloats = switch (isBfc) {
+      true => engine.floats,
+      false => null,
+    };
 
     final metrics = BoxMetrics(style, containingWidth);
     final isTableBox = style.display == Kw.table;
@@ -186,6 +216,18 @@ final class BlockLayouter {
       baseline = flow.baseline;
     }
     if (isFlex) baseline = store.baseline[node];
+    if (isBfc) {
+      engine.floats = savedFloats;
+      engine.floatX = savedFloatX;
+      engine.floatY = savedFloatY;
+    }
+    if (ownFloats != null && !ownFloats.isEmpty && definiteHeight == null) {
+      // A block that forms its own context contains its floats.
+      contentHeight = math.max(
+        contentHeight,
+        ownFloats.bottom - metrics.contentTop,
+      );
+    }
 
     var finalContentHeight = definiteHeight ?? contentHeight;
     finalContentHeight = _clampHeight(
@@ -513,10 +555,15 @@ final class BlockLayouter {
     double? definiteHeight,
   ) {
     final store = engine.store;
+    final floats = engine.floats;
+    final originX = engine.floatX;
+    final originY = engine.floatY;
+    final blockStyle = engine.style(node);
     final children = engine.flowChildren(node);
     final runs = <InlineRun>[];
     final paintList = <int>[];
     final floating = <int>[];
+    final floatItems = <int>[];
     var cursor = 0.0;
     var positive = 0.0;
     var negative = 0.0;
@@ -544,6 +591,61 @@ final class BlockLayouter {
       atTop = false;
     }
 
+    // Where the next in-flow content would start, in the float context's
+    // coordinates, with the margins now waiting to be applied.
+    double bandTop([double extraMargin = 0]) {
+      final p = math.max(positive, extraMargin);
+      final n = math.min(negative, extraMargin);
+      final gap = switch (atTop && collapseTop) {
+        true => 0.0,
+        false => p + n,
+      };
+      return originY + metrics.contentTop + cursor + gap;
+    }
+
+    final minX = originX + metrics.contentLeft;
+    final maxX = minX + contentWidth;
+
+    void placeFloat(int child) {
+      final context = floats;
+      if (context == null) return;
+      layout(child, contentWidth, shrinkToFit: true, bfcRoot: true);
+      engine.floatX = originX;
+      engine.floatY = originY;
+      final style = engine.style(child);
+      final marginLeft = store.marginLeft[child];
+      final marginTop = store.marginTop[child];
+      final outerWidth =
+          engine.width(child) + marginLeft + store.marginRight[child];
+      final outerHeight =
+          engine.height(child) + marginTop + store.marginBottom[child];
+      var top = bandTop();
+      final clear = style.clearSide;
+      if (clear != Kw.none) top = math.max(top, context.clearBottom(clear));
+      final isLeft = style.floatSide == Kw.left;
+      final (x, y) = context.place(
+        top: top,
+        width: outerWidth,
+        height: outerHeight,
+        isLeft: isLeft,
+        minX: minX,
+        maxX: maxX,
+      );
+      context.add(
+        left: x,
+        top: y,
+        right: x + outerWidth,
+        bottom: y + outerHeight,
+        isLeft: isLeft,
+      );
+      engine.setPosition(
+        child,
+        x - originX + marginLeft,
+        y - originY + marginTop,
+      );
+      floatItems.add(child);
+    }
+
     var index = 0;
     while (index < children.length) {
       final child = children[index];
@@ -557,6 +659,11 @@ final class BlockLayouter {
         store.staticY[child] =
             metrics.contentTop + cursor + positive + negative;
         floating.add(child);
+        index++;
+        continue;
+      }
+      if (kind == FlowKind.floated) {
+        placeFloat(child);
         index++;
         continue;
       }
@@ -575,6 +682,11 @@ final class BlockLayouter {
             index++;
             continue;
           }
+          if (nextKind == FlowKind.floated) {
+            placeFloat(next);
+            index++;
+            continue;
+          }
           if (nextKind == FlowKind.inline) {
             items.add(next);
             if (!engine.isCollapsibleBlank(next)) hasContent = true;
@@ -582,10 +694,52 @@ final class BlockLayouter {
           index++;
         }
         if (!hasContent) continue;
-        final run = engine.inline.layoutRun(node, items, contentWidth);
+        final startTop = bandTop();
+        var run = engine.inline.layoutRun(node, items, contentWidth);
+        var runOffset = 0.0;
+        var shift = 0.0;
+        final context = floats;
+        if (run != null && context != null && !context.isEmpty) {
+          // Lines beside a float are shortened; a line with no room for even
+          // one word moves below the float.
+          var top = startTop;
+          var guard = 0;
+          while (true) {
+            final (left, right) = context.span(
+              top,
+              engine.fontHeight(blockStyle),
+              minX,
+              maxX,
+            );
+            final available = right - left;
+            runOffset = left - minX;
+            final current = run;
+            if (current == null) break;
+            if (available >= contentWidth) {
+              if (guard > 0) {
+                engine.inline.forget(current);
+                run = engine.inline.layoutRun(node, items, contentWidth);
+              }
+              break;
+            }
+            engine.inline.forget(current);
+            run = engine.inline.layoutRun(node, items, math.max(available, 0));
+            final narrow = run;
+            if (narrow == null) break;
+            final overflows = narrow.layoutWidth > available + 0.5;
+            final next = switch (overflows) {
+              true => context.nextBottomBelow(top),
+              false => null,
+            };
+            if (next == null || guard++ > 8) break;
+            top = next;
+          }
+          shift = top - startTop;
+        }
         if (run == null) continue;
         advanceBeforeContent();
-        run.x = metrics.contentLeft;
+        cursor += shift;
+        run.x = metrics.contentLeft + runOffset;
         run.y = metrics.contentTop + cursor;
         engine.inline.placeRun(run);
         if (baseline.isNaN) baseline = cursor + run.baseline;
@@ -598,14 +752,41 @@ final class BlockLayouter {
       final style = engine.style(child);
       final childMetricsNeedHeight =
           style.kindOf(Prop.height) == ValueKind.length;
+      var childContaining = contentWidth;
+      var shiftX = 0.0;
+      var clearTo = double.negativeInfinity;
+      if (floats != null) {
+        final childBox = BoxMetrics(style, contentWidth);
+        final estimate = bandTop(childBox.marginTop);
+        final clear = style.clearSide;
+        if (clear != Kw.none) clearTo = floats.clearBottom(clear);
+        final top = math.max(estimate, clearTo);
+        final display = style.display;
+        final formsContext =
+            style.clipsContent ||
+            (display != Kw.block &&
+                display != Kw.listItem &&
+                display != Kw.inline);
+        if (formsContext && !floats.isEmpty) {
+          final (left, right) = floats.span(top, 1, minX, maxX);
+          if (right - left < contentWidth) {
+            childContaining = math.max(0.0, right - left);
+            shiftX = left - minX;
+          }
+        }
+        engine.floatX = minX + shiftX + childBox.marginLeft;
+        engine.floatY = top;
+      }
       layout(
         child,
-        contentWidth,
+        childContaining,
         containingHeight: switch (childMetricsNeedHeight) {
           true => definiteHeight,
           false => null,
         },
       );
+      engine.floatX = originX;
+      engine.floatY = originY;
       index++;
       final marginTop = store.marginTop[child];
       final marginBottom = store.marginBottom[child];
@@ -615,7 +796,7 @@ final class BlockLayouter {
         addMargin(marginBottom);
         engine.setPosition(
           child,
-          metrics.contentLeft + marginLeft,
+          metrics.contentLeft + shiftX + marginLeft,
           metrics.contentTop + cursor,
         );
         paintList.add(child);
@@ -623,9 +804,12 @@ final class BlockLayouter {
       }
       addMargin(marginTop);
       advanceBeforeContent();
+      if (clearTo > double.negativeInfinity) {
+        cursor = math.max(cursor, clearTo - originY - metrics.contentTop);
+      }
       engine.setPosition(
         child,
-        metrics.contentLeft + marginLeft,
+        metrics.contentLeft + shiftX + marginLeft,
         metrics.contentTop + cursor,
       );
       final childBaseline = store.baseline[child];
@@ -637,6 +821,7 @@ final class BlockLayouter {
       addMargin(marginBottom);
     }
     if (runs.isNotEmpty) store.runs[node] = runs;
+    paintList.addAll(floatItems);
     _recordItems(node, paintList, floating);
     final empty = atTop;
     var bottomEscape = 0.0;

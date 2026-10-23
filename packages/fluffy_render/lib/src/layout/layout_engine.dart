@@ -5,6 +5,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/absolute_layout.dart';
 import 'package:fluffy_render/src/layout/block_layout.dart';
 import 'package:fluffy_render/src/layout/flex_layout.dart';
+import 'package:fluffy_render/src/layout/float_context.dart';
 import 'package:fluffy_render/src/layout/inline_layout.dart';
 import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
@@ -13,7 +14,7 @@ import 'package:fluffy_render/src/layout/table_layout.dart';
 import 'package:fluffy_render/src/text/text.dart';
 
 /// How a child takes part in its parent's formatting context.
-enum FlowKind { skip, block, inline, outOfFlow }
+enum FlowKind { skip, block, inline, outOfFlow, floated }
 
 /// Lays out a styled arena: block flow with margin collapsing, inline text
 /// through `dart:ui` paragraphs, flexbox, tables and absolute positioning.
@@ -50,6 +51,15 @@ final class LayoutEngine {
   late final TableLayouter table;
   late final AbsoluteLayouter absolute;
   late final IntrinsicSizer intrinsic;
+
+  /// The float exclusions of the block formatting context being laid out, or
+  /// `null` when the page has no floats.
+  FloatContext? floats;
+
+  /// Where the border box of the block being laid out sits in the
+  /// coordinates of [floats]; the caller sets it before laying a child out.
+  double floatX = 0;
+  double floatY = 0;
 
   double viewportWidth = 800;
   double viewportHeight = 600;
@@ -167,6 +177,7 @@ final class LayoutEngine {
     final computed = style(node);
     if (computed.isDisplayNone) return FlowKind.skip;
     if (computed.isOutOfFlow) return FlowKind.outOfFlow;
+    if (computed.isFloat) return FlowKind.floated;
     return switch (computed.display) {
       Kw.inline => switch (_hasBlockDescendant(node)) {
         true => FlowKind.block,

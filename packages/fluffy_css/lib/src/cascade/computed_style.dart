@@ -102,6 +102,15 @@ final class ComputedStyle {
   /// Whether this element is out of normal flow.
   bool get isOutOfFlow => position == Kw.absolute || position == Kw.fixed;
 
+  /// `Kw.left`, `Kw.right` or `Kw.none` for `float`.
+  int get floatSide => keywordOf(Prop.float);
+
+  /// Whether this element floats; an out-of-flow box never does.
+  bool get isFloat => floatSide != Kw.none && !isOutOfFlow;
+
+  /// `Kw.left`, `Kw.right`, `Kw.both` or `Kw.none` for `clear`.
+  int get clearSide => keywordOf(Prop.clear);
+
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;

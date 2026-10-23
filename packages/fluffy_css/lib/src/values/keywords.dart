@@ -109,6 +109,7 @@ abstract final class Kw {
   static const int ridge = 105;
   static const int inset = 106;
   static const int outset = 107;
+  static const int both = 108;
 
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
@@ -161,6 +162,7 @@ abstract final class Kw {
     'ridge': ridge,
     'inset': inset,
     'outset': outset,
+    'both': both,
     'content-box': contentBox,
     'border-box': borderBox,
     'row': row,

@@ -138,6 +138,9 @@ final class StyleEngine {
     _indexStale = true;
   }
 
+  /// Whether any element floats, so layout must track float exclusions.
+  bool usesFloats = false;
+
   /// Whether any resolved length used `vw` or `vh`, so a viewport resize
   /// changes computed values.
   var _usesViewportUnits = false;
@@ -441,7 +444,9 @@ final class StyleEngine {
     }
     final position = _first[Prop.position].toInt();
     final outOfFlow = position == Kw.absolute || position == Kw.fixed;
-    if (!outOfFlow) return;
+    final floated = !outOfFlow && _first[Prop.float].toInt() != Kw.none;
+    if (floated) usesFloats = true;
+    if (!outOfFlow && !floated) return;
     final blockified = switch (_first[Prop.display].toInt()) {
       Kw.inline || Kw.inlineBlock => Kw.block,
       Kw.inlineFlex => Kw.flex,

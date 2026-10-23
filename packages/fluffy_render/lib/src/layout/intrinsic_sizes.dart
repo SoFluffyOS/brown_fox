@@ -123,6 +123,7 @@ final class IntrinsicSizer {
   (double, double) _flowContent(int node) {
     var minimum = 0.0;
     var maximum = 0.0;
+    var floatRun = 0.0;
     final children = engine.flowChildren(node);
     var index = 0;
     while (index < children.length) {
@@ -132,19 +133,29 @@ final class IntrinsicSizer {
         index++;
         continue;
       }
-      if (kind == FlowKind.block) {
+      if (kind == FlowKind.block || kind == FlowKind.floated) {
         final metrics = BoxMetrics(engine.style(child), 0);
         minimum = math.max(minimum, minContent(child) + metrics.marginWidth);
-        maximum = math.max(maximum, maxContent(child) + metrics.marginWidth);
+        final width = maxContent(child) + metrics.marginWidth;
+        // Floats sit side by side, so their widths add up.
+        switch (kind == FlowKind.floated) {
+          case true:
+            floatRun += width;
+            maximum = math.max(maximum, floatRun);
+          case false:
+            floatRun = 0;
+            maximum = math.max(maximum, width);
+        }
         index++;
         continue;
       }
+      floatRun = 0;
       final items = <int>[];
       var hasContent = false;
       while (index < children.length) {
         final next = children[index];
         final nextKind = engine.classify(next);
-        if (nextKind == FlowKind.block) break;
+        if (nextKind == FlowKind.block || nextKind == FlowKind.floated) break;
         if (nextKind == FlowKind.inline) {
           items.add(next);
           if (!engine.isCollapsibleBlank(next)) hasContent = true;

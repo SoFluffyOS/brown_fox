@@ -120,8 +120,10 @@ abstract final class Prop {
 
   static const int borderSpacing = 71;
   static const int borderCollapse = 72;
+  static const int float = 73;
+  static const int clear = 74;
 
-  static const int count = 73;
+  static const int count = 75;
 }
 
 abstract final class PropertyTable {
@@ -851,6 +853,22 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.separate),
       keywords: {Kw.separate, Kw.collapse},
+    ),
+    PropertyInfo(
+      'float',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.none),
+      keywords: {Kw.none, Kw.left, Kw.right},
+    ),
+    PropertyInfo(
+      'clear',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.none),
+      keywords: {Kw.none, Kw.left, Kw.right, Kw.both},
     ),
   ];
 

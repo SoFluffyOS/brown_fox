@@ -1,0 +1,116 @@
+import 'dart:ui';
+import 'package:fluffy_css/fluffy_css.dart';
+
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Rect box(FluffyDocument doc, String id) =>
+    doc.layout.borderBoxInDocument(doc.byId(id));
+
+void main() {
+  const css = '.l { float: left } .r { float: right } p { margin: 0 }';
+
+  test('a left float sits at the left edge and takes its own size', () {
+    final doc = layoutHtml(
+      '<div class="l" id="f" style="width:50px;height:30px"></div><p id="p">x</p>',
+      css: css,
+    );
+    expect(box(doc, 'f'), const Rect.fromLTWH(0, 0, 50, 30));
+  });
+
+  test('a right float sits at the right edge', () {
+    final doc = layoutHtml(
+      '<div class="r" id="f" style="width:50px;height:30px"></div><p>x</p>',
+      css: css,
+      width: 300,
+    );
+    expect(box(doc, 'f'), const Rect.fromLTWH(250, 0, 50, 30));
+  });
+
+  test('a float without a width shrinks to its content', () {
+    final doc = layoutHtml('<div class="l" id="f">abcd</div>', css: css);
+    expect(box(doc, 'f').width, 40);
+  });
+
+  test('floats line up side by side and wrap when the row is full', () {
+    final doc = layoutHtml(
+      '<div class="l" id="a" style="width:100px;height:20px"></div>'
+      '<div class="l" id="b" style="width:100px;height:20px"></div>'
+      '<div class="l" id="c" style="width:100px;height:20px"></div>',
+      css: css,
+      width: 250,
+    );
+    expect(box(doc, 'b').left, 100);
+    expect(box(doc, 'c').left, 0);
+    expect(box(doc, 'c').top, 20);
+  });
+
+  test('text beside a float starts after it and returns below it', () {
+    final doc = layoutHtml(
+      '<div class="l" style="width:100px;height:10px"></div>'
+      '<p id="p">aaaa bbbb</p><p id="q">cccc</p>',
+      css: css,
+      width: 300,
+    );
+    final first = doc.layout.store.runs[doc.byId('p')]!.first;
+    expect(first.x, 100);
+    expect(first.y, 0);
+  });
+
+  test('a block that wraps around a float keeps its own box', () {
+    final doc = layoutHtml(
+      '<div class="l" style="width:100px;height:50px"></div><p id="p">hi</p>',
+      css: css,
+    );
+    expect(box(doc, 'p').left, 0);
+    expect(box(doc, 'p').width, 400);
+  });
+
+  test('a parent does not contain its floats unless it clips', () {
+    final doc = layoutHtml(
+      '<div id="a"><div class="l" style="width:10px;height:40px"></div></div>'
+      '<div id="b" style="overflow:hidden"><div class="l" style="width:10px;height:40px"></div></div>',
+      css: css,
+    );
+    expect(box(doc, 'a').height, 0);
+    expect(box(doc, 'b').height, 40);
+  });
+
+  test('clear moves a block below the floats', () {
+    final doc = layoutHtml(
+      '<div class="l" style="width:10px;height:40px"></div>'
+      '<div id="c" style="clear:both;height:5px"></div>',
+      css: css,
+    );
+    expect(box(doc, 'c').top, 40);
+  });
+
+  test('a clipping block beside a float is narrowed and moved over', () {
+    final doc = layoutHtml(
+      '<div class="l" style="width:100px;height:50px"></div>'
+      '<div id="m" style="overflow:hidden;height:20px"></div>',
+      css: css,
+      width: 300,
+    );
+    final m = box(doc, 'm');
+    expect(m.left, 100);
+    expect(m.width, 200);
+  });
+
+  test('a float inside a floated container stays inside it', () {
+    final doc = layoutHtml(
+      '<div class="l" id="outer"><div class="l" style="width:30px;height:20px"></div>'
+      '<div class="l" style="width:30px;height:20px"></div></div>',
+      css: css,
+    );
+    expect(box(doc, 'outer').width, 60);
+    expect(box(doc, 'outer').height, 20);
+  });
+
+  test('the float property needs no restyle path to blockify inline boxes', () {
+    final doc = layoutHtml('<span class="l" id="s">ab</span>', css: css);
+    expect(doc.styles.styleOf(doc.byId('s')).display, Kw.block);
+    expect(box(doc, 's').width, 20);
+  });
+}

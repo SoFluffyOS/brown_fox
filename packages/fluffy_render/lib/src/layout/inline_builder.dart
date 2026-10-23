@@ -83,7 +83,7 @@ final class InlineBuilder {
     }
     if (!_arena.isElement(node)) return;
     final style = engine.style(node);
-    if (style.isDisplayNone || style.isOutOfFlow) return;
+    if (style.isDisplayNone || style.isOutOfFlow || style.isFloat) return;
     if (tag == Atoms.br) {
       _pendingSpace = false;
       _pendingBreaks++;
