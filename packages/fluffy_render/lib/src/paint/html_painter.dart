@@ -5,6 +5,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
+import 'package:fluffy_render/src/paint/background_painter.dart';
 import 'package:fluffy_render/src/paint/box_decoration.dart';
 import 'package:fluffy_render/src/paint/control_painter.dart';
 
@@ -27,10 +28,13 @@ final class _Context {
 /// the visible rectangle are skipped using the overflow extents recorded at
 /// layout time, and long child lists are searched rather than walked.
 final class HtmlPainter {
-  HtmlPainter(this.document) : _controls = ControlPainter(document.layout);
+  HtmlPainter(this.document)
+    : _controls = ControlPainter(document.layout),
+      _backgrounds = BackgroundPainter(document.arena.atoms);
 
   final FluffyDocument document;
   final ControlPainter _controls;
+  final BackgroundPainter _backgrounds;
   final BoxDecorationPainter _decoration = BoxDecorationPainter();
   final ui.Paint _layerPaint = ui.Paint();
   final ui.Paint _imagePaint = ui.Paint();
@@ -48,30 +52,60 @@ final class HtmlPainter {
     _scrollY = visible.top;
     final root = _engine.rootElement();
     if (root == DocumentArena.noNode) return;
-    final canvasColor = _canvasBackground(root);
+    _backgroundSource = _canvasSource(root);
+    final canvasColor = _canvasBackground();
     if (canvasColor >> 24 != 0) {
       _layerPaint.color = ui.Color(canvasColor);
       canvas.drawRect(visible, _layerPaint);
     }
+    _paintCanvasImages(canvas, root, visible);
     final context = _Context();
     _paintBox(canvas, root, 0, 0, visible, context, isRoot: true);
     _flush(canvas, context, visible);
   }
 
-  int _canvasBackground(int root) {
-    final rootColor = _engine.style(root).backgroundColor;
-    if (rootColor >> 24 != 0) return rootColor;
+  /// The element whose background covers the whole canvas: the root, or the
+  /// body when the root has none.
+  int _canvasSource(int root) {
+    final rootStyle = _engine.style(root);
+    if (rootStyle.backgroundColor >> 24 != 0 ||
+        _backgrounds.hasImages(rootStyle)) {
+      return root;
+    }
     final body = document.byTag('body');
-    if (body == DocumentArena.noNode) return 0;
-    return _engine.style(body).backgroundColor;
+    if (body == DocumentArena.noNode) return root;
+    return body;
   }
 
-  bool _backgroundPropagated(int node, int root) {
-    final rootColor = _engine.style(root).backgroundColor;
-    if (rootColor >> 24 != 0) return node == root;
-    final tag = _engine.arena.tagAtom[node];
-    return tag == Atoms.body;
+  var _backgroundSource = DocumentArena.noNode;
+
+  int _canvasBackground() {
+    if (_backgroundSource == DocumentArena.noNode) return 0;
+    return _engine.style(_backgroundSource).backgroundColor;
   }
+
+  void _paintCanvasImages(ui.Canvas canvas, int root, ui.Rect visible) {
+    if (_backgroundSource == DocumentArena.noNode) return;
+    final style = _engine.style(_backgroundSource);
+    if (!_backgrounds.hasImages(style)) return;
+    final rootBox = ui.Rect.fromLTWH(
+      0,
+      0,
+      math.max(_engine.width(root), visible.width),
+      math.max(_engine.height(root), visible.height),
+    );
+    _backgrounds.paintImages(
+      canvas,
+      style,
+      ui.RRect.fromRectAndRadius(visible, ui.Radius.zero),
+      rootBox,
+      _lookupImage,
+    );
+  }
+
+  ui.Image? _lookupImage(String url) => _engine.replaced.imageForUrl(url);
+
+  bool _backgroundPropagated(int node) => node == _backgroundSource;
 
   void _paintBox(
     ui.Canvas canvas,
@@ -121,9 +155,28 @@ final class HtmlPainter {
 
     final visibleBox = style.isVisible;
     final rounded = _decoration.roundedBox(style, x, y, width, height);
-    final propagated = _backgroundPropagated(node, engine.rootElement());
+    final propagated = _backgroundPropagated(node);
     if (visibleBox) {
-      if (!propagated) _decoration.paintBackground(canvas, style, rounded);
+      if (!propagated) {
+        _backgrounds.paintShadows(canvas, style, rounded);
+        _decoration.paintBackground(canvas, style, rounded);
+        if (_backgrounds.hasImages(style)) {
+          final box = BoxMetrics(style, width);
+          _backgrounds.paintImages(
+            canvas,
+            style,
+            rounded,
+            ui.Rect.fromLTRB(
+              x + box.borderLeft,
+              y + box.borderTop,
+              x + width - box.borderRight,
+              y + height - box.borderBottom,
+            ),
+            _lookupImage,
+          );
+        }
+        _backgrounds.paintInsetShadows(canvas, style, rounded);
+      }
       _decoration.paintBorders(canvas, style, rounded);
       if (style.display == Kw.listItem) {
         _controls.paintMarker(canvas, node, style, x, y);
@@ -160,6 +213,7 @@ final class HtmlPainter {
     }
     if (flushesHere) _flush(canvas, inner, visible);
     if (clips) canvas.restore();
+    if (visibleBox) _backgrounds.paintOutline(canvas, style, rounded);
     if (layered) canvas.restore();
     if (isRoot) return;
   }

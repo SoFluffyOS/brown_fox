@@ -17,6 +17,9 @@ class ReplacedSizes {
   /// The decoded image behind [node], once loaded, for painting.
   ui.Image? image(int node) => null;
 
+  /// The decoded image at a CSS `url()`, once loaded, for backgrounds.
+  ui.Image? imageForUrl(String url) => null;
+
   /// The content size of [node] if it is a replaced or form-control element,
   /// otherwise `null`.
   ReplacedBox? measure(DocumentArena arena, int node, ComputedStyle style) {

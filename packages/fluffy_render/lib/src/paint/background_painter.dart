@@ -1,0 +1,1052 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+
+/// Looks up a decoded image for a CSS `url()`, or `null` while it loads.
+typedef ImageLookup = ui.Image? Function(String url);
+
+/// One stop of a gradient: a color and where it sits, as a fraction of the
+/// gradient line or, when [fraction] is `null`, in pixels or unset.
+final class _Stop {
+  _Stop(this.color);
+
+  int color;
+  double? fraction;
+  double? pixels;
+}
+
+enum _Kind { none, url, linear, radial, conic }
+
+/// One `background-image` layer.
+final class _Layer {
+  _Layer(this.kind);
+
+  final _Kind kind;
+  String url = '';
+  var repeating = false;
+  final List<_Stop> stops = [];
+
+  /// Linear: an angle in degrees, or a corner as `(sx, sy)` of `-1 | 1`.
+  double angle = 180;
+  (int, int)? corner;
+
+  /// Radial and conic: shape and size keywords, and the center as two
+  /// position tokens.
+  var circle = false;
+  var sizeKeyword = 'farthest-corner';
+  List<String> explicitRadius = const [];
+  List<String> center = const ['50%', '50%'];
+  double from = 0;
+}
+
+/// Gradient stops ready for the engine, and how far past the ends of the
+/// gradient line they reach.
+final class _Resolved {
+  _Resolved(this.colors, this.stops, this.lo, this.hi);
+
+  final List<ui.Color> colors;
+  final List<double> stops;
+  final double lo;
+  final double hi;
+}
+
+/// A `box-shadow` entry.
+final class _Shadow {
+  _Shadow({
+    required this.dx,
+    required this.dy,
+    required this.blur,
+    required this.spread,
+    required this.color,
+    required this.inset,
+  });
+
+  final double dx;
+  final double dy;
+  final double blur;
+  final double spread;
+  final int color;
+  final bool inset;
+}
+
+/// Painting that needs the parsed forms of `background-image`, `box-shadow`
+/// and the sizing properties around them. Each raw value is parsed once and
+/// remembered by its atom.
+final class BackgroundPainter {
+  BackgroundPainter(this.atoms);
+
+  final AtomTable atoms;
+
+  final Map<int, List<_Layer>> _layerCache = {};
+  final Map<int, List<_Shadow>> _shadowCache = {};
+  final ui.Paint _paint = ui.Paint();
+
+  // ───────────── parsing helpers ─────────────
+
+  List<String> _commas(String text) {
+    final parts = <String>[];
+    var depth = 0;
+    var start = 0;
+    for (var index = 0; index < text.length; index++) {
+      switch (text[index]) {
+        case '(':
+          depth++;
+        case ')':
+          depth--;
+        case ',' when depth == 0:
+          parts.add(text.substring(start, index).trim());
+          start = index + 1;
+      }
+    }
+    final tail = text.substring(start).trim();
+    if (tail.isNotEmpty || parts.isNotEmpty) parts.add(tail);
+    return parts;
+  }
+
+  List<String> _words(String text) => ValueParser.tokens(text);
+
+  int? _color(String token, int current) {
+    final lower = token.trim().toLowerCase();
+    if (lower == 'currentcolor') return current;
+    if (lower == 'transparent') return 0x00000000;
+    return CssColor.parse(lower);
+  }
+
+  List<_Layer> _layersOf(int atom) {
+    final cached = _layerCache[atom];
+    if (cached != null) return cached;
+    final text = atoms.resolve(atom).trim();
+    final result = <_Layer>[];
+    if (text.toLowerCase() != 'none') {
+      for (final part in _commas(text)) {
+        result.add(_parseLayer(part));
+      }
+    }
+    return _layerCache[atom] = result;
+  }
+
+  _Layer _parseLayer(String text) {
+    final lower = text.toLowerCase();
+    if (lower.startsWith('url(')) {
+      var inner = text.substring(4, text.length - 1).trim();
+      if (inner.length >= 2 &&
+          (inner.startsWith('"') || inner.startsWith("'"))) {
+        inner = inner.substring(1, inner.length - 1);
+      }
+      return _Layer(_Kind.url)..url = inner;
+    }
+    final open = text.indexOf('(');
+    if (open < 0 || !text.endsWith(')')) return _Layer(_Kind.none);
+    final name = lower.substring(0, open);
+    final args = _commas(text.substring(open + 1, text.length - 1));
+    final repeating = name.startsWith('repeating-');
+    final base = switch (repeating) {
+      true => name.substring(10),
+      false => name,
+    };
+    switch (base) {
+      case 'linear-gradient':
+        return _parseLinear(args, repeating);
+      case 'radial-gradient':
+        return _parseRadial(args, repeating);
+      case 'conic-gradient':
+        return _parseConic(args);
+    }
+    return _Layer(_Kind.none);
+  }
+
+  void _readStops(_Layer layer, List<String> args) {
+    for (final arg in args) {
+      final words = _words(arg);
+      if (words.isEmpty) continue;
+      final color = _color(words.first, 0xFF000000);
+      if (color == null) continue;
+      final positions = words.skip(1).toList();
+      if (positions.isEmpty) {
+        layer.stops.add(_Stop(color));
+        continue;
+      }
+      for (final position in positions) {
+        final stop = _Stop(color);
+        final lower = position.toLowerCase();
+        if (lower.endsWith('%')) {
+          stop.fraction =
+              (double.tryParse(lower.substring(0, lower.length - 1)) ?? 0) /
+              100;
+        } else if (ValueParser.length(lower) case final value?) {
+          stop.pixels = value.px;
+        } else if (lower.endsWith('deg')) {
+          stop.fraction =
+              (double.tryParse(lower.substring(0, lower.length - 3)) ?? 0) /
+              360;
+        }
+        layer.stops.add(stop);
+      }
+    }
+  }
+
+  _Layer _parseLinear(List<String> args, bool repeating) {
+    final layer = _Layer(_Kind.linear)..repeating = repeating;
+    var rest = args;
+    if (args.isNotEmpty) {
+      final first = args.first.toLowerCase().trim();
+      if (first.startsWith('to ')) {
+        final words = first.substring(3).split(RegExp(r'\s+'));
+        var sx = 0;
+        var sy = 0;
+        for (final word in words) {
+          switch (word) {
+            case 'left':
+              sx = -1;
+            case 'right':
+              sx = 1;
+            case 'top':
+              sy = -1;
+            case 'bottom':
+              sy = 1;
+          }
+        }
+        if (sx != 0 && sy != 0) {
+          layer.corner = (sx, sy);
+        } else {
+          layer.angle = switch ((sx, sy)) {
+            (0, -1) => 0,
+            (1, 0) => 90,
+            (0, 1) => 180,
+            (-1, 0) => 270,
+            _ => 180,
+          };
+        }
+        rest = args.sublist(1);
+      } else if (RegExp(r'^[+-]?[\d.]+(deg|grad|rad|turn)$').hasMatch(first)) {
+        layer.angle = _angle(first);
+        rest = args.sublist(1);
+      }
+    }
+    _readStops(layer, rest);
+    return layer;
+  }
+
+  double _angle(String text) {
+    final number = double.tryParse(
+      text.replaceAll(RegExp(r'[a-z]+$'), ''),
+    );
+    if (number == null) return 180;
+    if (text.endsWith('grad')) return number * 0.9;
+    if (text.endsWith('rad')) return number * 180 / math.pi;
+    if (text.endsWith('turn')) return number * 360;
+    return number;
+  }
+
+  _Layer _parseRadial(List<String> args, bool repeating) {
+    final layer = _Layer(_Kind.radial)..repeating = repeating;
+    var rest = args;
+    if (args.isNotEmpty) {
+      final first = args.first.toLowerCase().trim();
+      final looksLikeSetup =
+          first.startsWith('circle') ||
+          first.startsWith('ellipse') ||
+          first.contains(' at ') ||
+          first.startsWith('at ') ||
+          first.startsWith('closest-') ||
+          first.startsWith('farthest-') ||
+          RegExp(r'^[\d.]+(px|%|em|rem)').hasMatch(first);
+      if (looksLikeSetup) {
+        rest = args.sublist(1);
+        var shape = first;
+        final at = first.indexOf('at ');
+        if (at >= 0) {
+          layer.center = _words(first.substring(at + 3));
+          shape = first.substring(0, at);
+        }
+        for (final word in _words(shape)) {
+          switch (word) {
+            case 'circle':
+              layer.circle = true;
+            case 'ellipse':
+              layer.circle = false;
+            case 'closest-side' ||
+                'closest-corner' ||
+                'farthest-side' ||
+                'farthest-corner':
+              layer.sizeKeyword = word;
+            default:
+              layer.explicitRadius = [...layer.explicitRadius, word];
+          }
+        }
+        if (layer.explicitRadius.length == 1) layer.circle = true;
+      }
+    }
+    _readStops(layer, rest);
+    return layer;
+  }
+
+  _Layer _parseConic(List<String> args) {
+    final layer = _Layer(_Kind.conic);
+    var rest = args;
+    if (args.isNotEmpty) {
+      final first = args.first.toLowerCase().trim();
+      if (first.startsWith('from ') ||
+          first.contains(' at ') ||
+          first.startsWith('at ')) {
+        rest = args.sublist(1);
+        final fromMatch = RegExp(
+          r'from\s+([+-]?[\d.]+[a-z]+)',
+        ).firstMatch(first);
+        final fromText = fromMatch?.group(1);
+        if (fromText != null) layer.from = _angle(fromText);
+        final at = first.indexOf('at ');
+        if (at >= 0) layer.center = _words(first.substring(at + 3));
+      }
+    }
+    _readStops(layer, rest);
+    return layer;
+  }
+
+  List<_Shadow> _shadowsOf(int atom, int currentColor) {
+    final cached = _shadowCache[atom];
+    if (cached != null) return cached;
+    final text = atoms.resolve(atom).trim();
+    final result = <_Shadow>[];
+    if (text.toLowerCase() != 'none') {
+      for (final part in _commas(text)) {
+        var inset = false;
+        final lengths = <double>[];
+        var color = currentColor;
+        for (final word in _words(part)) {
+          final lower = word.toLowerCase();
+          if (lower == 'inset') {
+            inset = true;
+            continue;
+          }
+          if (ValueParser.length(lower) case final value?) {
+            lengths.add(value.px + value.em * 16);
+            continue;
+          }
+          if (_color(word, currentColor) case final parsed?) color = parsed;
+        }
+        if (lengths.length < 2) continue;
+        result.add(
+          _Shadow(
+            dx: lengths[0],
+            dy: lengths[1],
+            blur: math.max(0, lengths.length > 2 ? lengths[2] : 0),
+            spread: lengths.length > 3 ? lengths[3] : 0,
+            color: color,
+            inset: inset,
+          ),
+        );
+      }
+    }
+    return _shadowCache[atom] = result;
+  }
+
+  // ───────────── shadows ─────────────
+
+  /// Outer shadows, painted before the background and never inside the box.
+  void paintShadows(ui.Canvas canvas, ComputedStyle style, ui.RRect box) {
+    final atom = style.rawAtom(Prop.boxShadow);
+    if (atom < 0) return;
+    final shadows = _shadowsOf(atom, style.color);
+    for (var index = shadows.length - 1; index >= 0; index--) {
+      final shadow = shadows[index];
+      if (shadow.inset || shadow.color >> 24 == 0) continue;
+      final spread = shadow.spread;
+      final shape = _grow(box, spread).shift(ui.Offset(shadow.dx, shadow.dy));
+      final outside = ui.Path()
+        ..fillType = ui.PathFillType.evenOdd
+        ..addRect(
+          shape.outerRect
+              .inflate(shadow.blur + 2)
+              .expandToInclude(box.outerRect.inflate(2)),
+        )
+        ..addRRect(box);
+      canvas.save();
+      canvas.clipPath(outside);
+      _paint
+        ..color = ui.Color(shadow.color)
+        ..maskFilter = switch (shadow.blur > 0) {
+          true => ui.MaskFilter.blur(ui.BlurStyle.normal, shadow.blur / 2),
+          false => null,
+        };
+      canvas.drawRRect(shape, _paint);
+      _paint.maskFilter = null;
+      canvas.restore();
+    }
+  }
+
+  /// Inset shadows, painted over the background and under the content.
+  void paintInsetShadows(ui.Canvas canvas, ComputedStyle style, ui.RRect box) {
+    final atom = style.rawAtom(Prop.boxShadow);
+    if (atom < 0) return;
+    final shadows = _shadowsOf(atom, style.color);
+    for (var index = shadows.length - 1; index >= 0; index--) {
+      final shadow = shadows[index];
+      if (!shadow.inset || shadow.color >> 24 == 0) continue;
+      final hole = _grow(box, -shadow.spread).shift(
+        ui.Offset(shadow.dx, shadow.dy),
+      );
+      final outer = box.outerRect.inflate(
+        shadow.blur + shadow.dx.abs() + shadow.dy.abs() + 40,
+      );
+      final frame = ui.Path()
+        ..fillType = ui.PathFillType.evenOdd
+        ..addRect(outer)
+        ..addRRect(hole);
+      canvas.save();
+      canvas.clipRRect(box);
+      _paint
+        ..color = ui.Color(shadow.color)
+        ..maskFilter = switch (shadow.blur > 0) {
+          true => ui.MaskFilter.blur(ui.BlurStyle.normal, shadow.blur / 2),
+          false => null,
+        };
+      canvas.drawPath(frame, _paint);
+      _paint.maskFilter = null;
+      canvas.restore();
+    }
+  }
+
+  ui.RRect _grow(ui.RRect box, double amount) {
+    if (amount == 0) return box;
+    double radius(double value) => math.max(0, value + amount);
+    final rect = box.outerRect.inflate(amount);
+    if (rect.width <= 0 || rect.height <= 0) {
+      return ui.RRect.fromRectAndRadius(
+        ui.Rect.fromCenter(center: rect.center, width: 0, height: 0),
+        ui.Radius.zero,
+      );
+    }
+    return ui.RRect.fromRectAndCorners(
+      rect,
+      topLeft: ui.Radius.elliptical(
+        radius(box.tlRadiusX),
+        radius(box.tlRadiusY),
+      ),
+      topRight: ui.Radius.elliptical(
+        radius(box.trRadiusX),
+        radius(box.trRadiusY),
+      ),
+      bottomRight: ui.Radius.elliptical(
+        radius(box.brRadiusX),
+        radius(box.brRadiusY),
+      ),
+      bottomLeft: ui.Radius.elliptical(
+        radius(box.blRadiusX),
+        radius(box.blRadiusY),
+      ),
+    );
+  }
+
+  // ───────────── outline ─────────────
+
+  void paintOutline(ui.Canvas canvas, ComputedStyle style, ui.RRect box) {
+    final lineStyle = style.keywordOf(Prop.outlineStyle);
+    if (lineStyle == Kw.none || lineStyle == Kw.hidden) return;
+    final width = style.pxOf(Prop.outlineWidth);
+    if (width <= 0) return;
+    var color = style.numberOf(Prop.outlineColor).toInt();
+    if (style.kindOf(Prop.outlineColor) == ValueKind.currentColor) {
+      color = style.color;
+    }
+    final offset = style.pxOf(Prop.outlineOffset);
+    final inner = _grow(box, offset);
+    final outer = _grow(box, offset + width);
+    _paint
+      ..color = ui.Color(color)
+      ..maskFilter = null;
+    canvas.drawDRRect(outer, inner, _paint);
+  }
+
+  // ───────────── background images ─────────────
+
+  /// Whether [style] has any `background-image` to draw.
+  bool hasImages(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.backgroundImage);
+    if (atom < 0) return false;
+    return _layersOf(atom).any((layer) => layer.kind != _Kind.none);
+  }
+
+
+  /// Paints the `background-image` layers of [style] inside the padding box
+  /// [origin], clipped to the border box [clip], last layer first.
+  void paintImages(
+    ui.Canvas canvas,
+    ComputedStyle style,
+    ui.RRect clip,
+    ui.Rect origin,
+    ImageLookup lookup,
+  ) {
+    final atom = style.rawAtom(Prop.backgroundImage);
+    if (atom < 0) return;
+    final layers = _layersOf(atom);
+    if (layers.isEmpty) return;
+    final sizes = _perLayer(style.rawAtom(Prop.backgroundSize));
+    final positions = _perLayer(style.rawAtom(Prop.backgroundPosition));
+    final repeats = _perLayer(style.rawAtom(Prop.backgroundRepeat));
+    canvas.save();
+    canvas.clipRRect(clip, doAntiAlias: true);
+    for (var index = layers.length - 1; index >= 0; index--) {
+      final layer = layers[index];
+      final size = _at(sizes, index, 'auto');
+      final position = _at(positions, index, '0% 0%');
+      final repeat = _at(repeats, index, 'repeat');
+      switch (layer.kind) {
+        case _Kind.none:
+          break;
+        case _Kind.url:
+          final image = lookup(layer.url);
+          if (image != null) {
+            _paintImage(
+              canvas,
+              image,
+              origin,
+              clip.outerRect,
+              size,
+              position,
+              repeat,
+            );
+          }
+        case _Kind.linear || _Kind.radial || _Kind.conic:
+          _paintGradient(
+            canvas,
+            layer,
+            style.color,
+            origin,
+            clip.outerRect,
+            size,
+            position,
+            repeat,
+          );
+      }
+    }
+    canvas.restore();
+  }
+
+  List<String> _perLayer(int atom) {
+    if (atom < 0) return const [];
+    return _commas(atoms.resolve(atom));
+  }
+
+  String _at(List<String> list, int index, String fallback) {
+    if (list.isEmpty) return fallback;
+    return list[index % list.length];
+  }
+
+  /// Resolves one length or percentage of a size or position against
+  /// [available]; `null` for `auto`.
+  double? _measure(String token, double available) {
+    final lower = token.toLowerCase();
+    if (lower == 'auto') return null;
+    final value = ValueParser.length(lower);
+    if (value == null) return null;
+    return value.percent * available / 100 +
+        value.px +
+        value.em * 16 +
+        value.rem * 16;
+  }
+
+  (double, double) _tileSize(
+    String size,
+    ui.Rect origin,
+    double? naturalWidth,
+    double? naturalHeight,
+  ) {
+    final lower = size.toLowerCase().trim();
+    final width = origin.width;
+    final height = origin.height;
+    if (naturalWidth != null && naturalHeight != null) {
+      if (lower == 'cover' || lower == 'contain') {
+        final scaleX = width / naturalWidth;
+        final scaleY = height / naturalHeight;
+        final scale = switch (lower == 'cover') {
+          true => math.max(scaleX, scaleY),
+          false => math.min(scaleX, scaleY),
+        };
+        return (naturalWidth * scale, naturalHeight * scale);
+      }
+    }
+    final words = _words(lower);
+    final sizeWidth = switch (words.isNotEmpty) {
+      true => _measure(words[0], width),
+      false => null,
+    };
+    final sizeHeight = switch (words.length > 1) {
+      true => _measure(words[1], height),
+      false => null,
+    };
+    if (naturalWidth == null || naturalHeight == null) {
+      return (sizeWidth ?? width, sizeHeight ?? height);
+    }
+    if (sizeWidth != null && sizeHeight != null) return (sizeWidth, sizeHeight);
+    if (sizeWidth != null) {
+      return (sizeWidth, sizeWidth * naturalHeight / naturalWidth);
+    }
+    if (sizeHeight != null) {
+      return (sizeHeight * naturalWidth / naturalHeight, sizeHeight);
+    }
+    return (naturalWidth, naturalHeight);
+  }
+
+  (double, double) _offset(
+    String position,
+    ui.Rect origin,
+    double tileW,
+    double tileH,
+  ) {
+    final words = _words(position.toLowerCase());
+    double axis(
+      List<String> tokens,
+      double room,
+      Set<String> startNames,
+      Set<String> endNames,
+    ) {
+      // `left 10px`, `right 10px`, `center`, `25%`, `10px`.
+      var value = room * 0.5;
+      for (var index = 0; index < tokens.length; index++) {
+        final token = tokens[index];
+        if (token == 'center') {
+          value = room * 0.5;
+        } else if (startNames.contains(token)) {
+          value = 0;
+          if (index + 1 < tokens.length) {
+            final offset = _measure(tokens[index + 1], room);
+            if (offset != null) value = offset;
+          }
+        } else if (endNames.contains(token)) {
+          value = room;
+          if (index + 1 < tokens.length) {
+            final offset = _measure(tokens[index + 1], room);
+            if (offset != null) value = room - offset;
+          }
+        } else if (index == 0 || tokens[index - 1] == 'center') {
+          final measured = _measure(token, room);
+          if (measured != null) value = measured;
+        }
+      }
+      return value;
+    }
+
+    final roomX = origin.width - tileW;
+    final roomY = origin.height - tileH;
+    final xTokens = <String>[];
+    final yTokens = <String>[];
+    if (words.length == 1) {
+      final only = words.first;
+      switch (only) {
+        case 'top' || 'bottom':
+          yTokens.add(only);
+        default:
+          xTokens.add(only);
+      }
+    } else if (words.length == 2 &&
+        !{'top', 'bottom'}.contains(words[0]) &&
+        !{'left', 'right'}.contains(words[1])) {
+      xTokens.add(words[0]);
+      yTokens.add(words[1]);
+    } else {
+      // Keyword forms in any order: group each keyword with its offset.
+      var index = 0;
+      while (index < words.length) {
+        final word = words[index];
+        final isVertical = word == 'top' || word == 'bottom';
+        final isHorizontal = word == 'left' || word == 'right';
+        final group = switch (isVertical) {
+          true => yTokens,
+          false => xTokens,
+        };
+        group.add(word);
+        if ((isVertical || isHorizontal) &&
+            index + 1 < words.length &&
+            ValueParser.length(words[index + 1]) != null) {
+          group.add(words[index + 1]);
+          index++;
+        }
+        index++;
+      }
+    }
+    return (
+      axis(xTokens, roomX, const {'left'}, const {'right'}),
+      axis(yTokens, roomY, const {'top'}, const {'bottom'}),
+    );
+  }
+
+  void _paintImage(
+    ui.Canvas canvas,
+    ui.Image image,
+    ui.Rect origin,
+    ui.Rect clip,
+    String size,
+    String position,
+    String repeat,
+  ) {
+    final naturalWidth = image.width.toDouble();
+    final naturalHeight = image.height.toDouble();
+    final (tileW, tileH) = _tileSize(size, origin, naturalWidth, naturalHeight);
+    if (tileW <= 0 || tileH <= 0) return;
+    final (offsetX, offsetY) = _offset(position, origin, tileW, tileH);
+    final left = origin.left + offsetX;
+    final top = origin.top + offsetY;
+    final words = _words(repeat.toLowerCase());
+    final repeatX = switch (words.first) {
+      'repeat' || 'repeat-x' || 'space' || 'round' => true,
+      _ => false,
+    };
+    final repeatY = switch (words.length > 1 ? words[1] : words.first) {
+      'repeat' || 'repeat-y' || 'space' || 'round' => true,
+      _ => false,
+    };
+    _paint
+      ..color = const ui.Color(0xFFFFFFFF)
+      ..filterQuality = ui.FilterQuality.medium
+      ..maskFilter = null;
+    if (!repeatX && !repeatY) {
+      canvas.drawImageRect(
+        image,
+        ui.Rect.fromLTWH(0, 0, naturalWidth, naturalHeight),
+        ui.Rect.fromLTWH(left, top, tileW, tileH),
+        _paint,
+      );
+      return;
+    }
+    final matrix = Float64List.fromList([
+      tileW / naturalWidth,
+      0,
+      0,
+      0,
+      0,
+      tileH / naturalHeight,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      left,
+      top,
+      0,
+      1,
+    ]);
+    _paint.shader = ui.ImageShader(
+      image,
+      switch (repeatX) {
+        true => ui.TileMode.repeated,
+        false => ui.TileMode.decal,
+      },
+      switch (repeatY) {
+        true => ui.TileMode.repeated,
+        false => ui.TileMode.decal,
+      },
+      matrix,
+      filterQuality: ui.FilterQuality.medium,
+    );
+    canvas.drawRect(clip, _paint);
+    _paint.shader = null;
+  }
+
+  // ───────────── gradients ─────────────
+
+  /// Stop colors and positions along a line [length] long, normalised to
+  /// 0..1 over the range `lo..hi` of the original line. A range wider than
+  /// 0..1 means the stops reach past the ends, so the caller stretches the
+  /// line to match.
+  _Resolved? _resolveStops(_Layer layer, double length, int current) {
+    final stops = layer.stops;
+    if (stops.isEmpty) return null;
+    if (stops.length == 1) {
+      final color = ui.Color(stops.first.color);
+      return _Resolved([color, color], [0, 1], 0, 1);
+    }
+    final positions = <double?>[
+      for (final stop in stops)
+        switch ((stop.fraction, stop.pixels)) {
+          (final fraction?, _) => fraction,
+          (_, final pixels?) when length > 0 => pixels / length,
+          _ => null,
+        },
+    ];
+    positions[0] ??= 0;
+    positions[positions.length - 1] ??= 1;
+    var index = 0;
+    while (index < positions.length) {
+      if (positions[index] != null) {
+        index++;
+        continue;
+      }
+      final before = index - 1;
+      var after = index;
+      while (positions[after] == null) {
+        after++;
+      }
+      final low = positions[before] ?? 0;
+      final high = positions[after] ?? 1;
+      final count = after - before;
+      for (var gap = before + 1; gap < after; gap++) {
+        positions[gap] = low + (high - low) * (gap - before) / count;
+      }
+      index = after;
+    }
+    final ordered = <double>[];
+    var highest = double.negativeInfinity;
+    for (final position in positions) {
+      highest = math.max(highest, position ?? 0);
+      ordered.add(highest);
+    }
+    final colors = [for (final stop in stops) stop.color];
+    // `transparent` fades through its neighbour's color, not through black.
+    for (var at = 0; at < colors.length; at++) {
+      if (colors[at] >> 24 != 0) continue;
+      var neighbour = -1;
+      if (at + 1 < colors.length && colors[at + 1] >> 24 != 0) {
+        neighbour = at + 1;
+      }
+      if (neighbour < 0 && at > 0 && colors[at - 1] >> 24 != 0) {
+        neighbour = at - 1;
+      }
+      if (neighbour >= 0) colors[at] = colors[neighbour] & 0x00FFFFFF;
+    }
+    final first = ordered.first;
+    final last = ordered.last;
+    var lo = math.min(first, 0.0);
+    var hi = math.max(last, 1.0);
+    if (layer.repeating && last > first) {
+      lo = first;
+      hi = last;
+    }
+    if (hi - lo < 1e-6) hi = lo + 1e-6;
+    return _Resolved(
+      [for (final color in colors) ui.Color(color)],
+      [for (final position in ordered) (position - lo) / (hi - lo)],
+      lo,
+      hi,
+    );
+  }
+
+  void _paintGradient(
+    ui.Canvas canvas,
+    _Layer layer,
+    int currentColor,
+    ui.Rect origin,
+    ui.Rect clip,
+    String size,
+    String position,
+    String repeat,
+  ) {
+    final (tileW, tileH) = _tileSize(size, origin, null, null);
+    if (tileW <= 0 || tileH <= 0) return;
+    final (offsetX, offsetY) = _offset(position, origin, tileW, tileH);
+    final tile = ui.Rect.fromLTWH(
+      origin.left + offsetX,
+      origin.top + offsetY,
+      tileW,
+      tileH,
+    );
+    final repeats =
+        !repeat.toLowerCase().contains('no-repeat') &&
+        (tileW < origin.width - 0.5 || tileH < origin.height - 0.5);
+    final shader = _gradientShader(layer, tile, currentColor);
+    if (shader == null) return;
+    _paint
+      ..shader = shader
+      ..color = const ui.Color(0xFFFFFFFF)
+      ..maskFilter = null;
+    if (!repeats) {
+      canvas.drawRect(tile.intersect(clip.inflate(1)), _paint);
+      _paint.shader = null;
+      return;
+    }
+    // Tiled gradients: draw each visible tile.
+    final startX = tile.left - ((tile.left - clip.left) / tileW).ceil() * tileW;
+    final startY = tile.top - ((tile.top - clip.top) / tileH).ceil() * tileH;
+    var count = 0;
+    for (var y = startY; y < clip.bottom && count < 4000; y += tileH) {
+      for (var x = startX; x < clip.right && count < 4000; x += tileW) {
+        count++;
+        final cell = ui.Rect.fromLTWH(x, y, tileW, tileH);
+        final cellShader = _gradientShader(layer, cell, currentColor);
+        if (cellShader == null) continue;
+        _paint.shader = cellShader;
+        canvas.drawRect(cell, _paint);
+      }
+    }
+    _paint.shader = null;
+  }
+
+  ui.Shader? _gradientShader(_Layer layer, ui.Rect box, int currentColor) {
+    switch (layer.kind) {
+      case _Kind.linear:
+        return _linearShader(layer, box, currentColor);
+      case _Kind.radial:
+        return _radialShader(layer, box, currentColor);
+      case _Kind.conic:
+        return _conicShader(layer, box, currentColor);
+      default:
+        return null;
+    }
+  }
+
+  ui.Shader? _linearShader(_Layer layer, ui.Rect box, int currentColor) {
+    final w = box.width;
+    final h = box.height;
+    double dx;
+    double dy;
+    final corner = layer.corner;
+    if (corner != null) {
+      final (sx, sy) = corner;
+      final length = math.sqrt(h * h + w * w);
+      dx = sx * h / length;
+      dy = sy * w / length;
+    } else {
+      final radians = layer.angle * math.pi / 180;
+      dx = math.sin(radians);
+      dy = -math.cos(radians);
+    }
+    final length = (w * dx).abs() + (h * dy).abs();
+    final resolved = _resolveStops(layer, length, currentColor);
+    if (resolved == null || length <= 0) return null;
+    final center = box.center;
+    final startX = center.dx - dx * length / 2;
+    final startY = center.dy - dy * length / 2;
+    final start = ui.Offset(
+      startX + dx * length * resolved.lo,
+      startY + dy * length * resolved.lo,
+    );
+    final end = ui.Offset(
+      startX + dx * length * resolved.hi,
+      startY + dy * length * resolved.hi,
+    );
+    return ui.Gradient.linear(
+      start,
+      end,
+      resolved.colors,
+      resolved.stops,
+      switch (layer.repeating) {
+        true => ui.TileMode.repeated,
+        false => ui.TileMode.clamp,
+      },
+    );
+  }
+
+  ui.Offset _centerOf(List<String> tokens, ui.Rect box) {
+    final x =
+        _measure(
+          tokens.isNotEmpty ? _keywordPercent(tokens[0]) : '50%',
+          box.width,
+        ) ??
+        box.width / 2;
+    final y =
+        _measure(
+          tokens.length > 1 ? _keywordPercent(tokens[1]) : '50%',
+          box.height,
+        ) ??
+        box.height / 2;
+    return ui.Offset(box.left + x, box.top + y);
+  }
+
+  String _keywordPercent(String token) => switch (token) {
+    'left' || 'top' => '0%',
+    'right' || 'bottom' => '100%',
+    'center' => '50%',
+    _ => token,
+  };
+
+  ui.Shader? _radialShader(_Layer layer, ui.Rect box, int currentColor) {
+    final center = _centerOf(layer.center, box);
+    final left = center.dx - box.left;
+    final top = center.dy - box.top;
+    final right = box.width - left;
+    final bottom = box.height - top;
+    double rx;
+    double ry;
+    final explicit = layer.explicitRadius;
+    if (explicit.isNotEmpty) {
+      rx = _measure(explicit[0], box.width) ?? box.width / 2;
+      ry = switch (explicit.length > 1) {
+        true => _measure(explicit[1], box.height) ?? rx,
+        false => rx,
+      };
+    } else {
+      switch (layer.sizeKeyword) {
+        case 'closest-side':
+          rx = math.min(left.abs(), right.abs());
+          ry = math.min(top.abs(), bottom.abs());
+          if (layer.circle) rx = ry = math.min(rx, ry);
+        case 'farthest-side':
+          rx = math.max(left.abs(), right.abs());
+          ry = math.max(top.abs(), bottom.abs());
+          if (layer.circle) rx = ry = math.max(rx, ry);
+        case 'closest-corner':
+          final cx = math.min(left.abs(), right.abs());
+          final cy = math.min(top.abs(), bottom.abs());
+          if (layer.circle) {
+            rx = ry = math.sqrt(cx * cx + cy * cy);
+          } else {
+            rx = cx * math.sqrt2;
+            ry = cy * math.sqrt2;
+          }
+        default:
+          final fx = math.max(left.abs(), right.abs());
+          final fy = math.max(top.abs(), bottom.abs());
+          if (layer.circle) {
+            rx = ry = math.sqrt(fx * fx + fy * fy);
+          } else {
+            rx = fx * math.sqrt2;
+            ry = fy * math.sqrt2;
+          }
+      }
+    }
+    if (rx <= 0 || ry <= 0) return null;
+    final resolved = _resolveStops(layer, rx, currentColor);
+    if (resolved == null) return null;
+    rx *= resolved.hi;
+    ry *= resolved.hi;
+    final squash = ry / rx;
+    final matrix = Float64List.fromList([
+      1,
+      0,
+      0,
+      0,
+      0,
+      squash,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      center.dy * (1 - squash),
+      0,
+      1,
+    ]);
+    return ui.Gradient.radial(
+      center,
+      rx,
+      resolved.colors,
+      resolved.stops,
+      switch (layer.repeating) {
+        true => ui.TileMode.repeated,
+        false => ui.TileMode.clamp,
+      },
+      matrix,
+    );
+  }
+
+  ui.Shader? _conicShader(_Layer layer, ui.Rect box, int currentColor) {
+    final center = _centerOf(layer.center, box);
+    final resolved = _resolveStops(layer, 1, currentColor);
+    if (resolved == null) return null;
+    final start = layer.from * math.pi / 180 - math.pi / 2;
+    return ui.Gradient.sweep(
+      center,
+      resolved.colors,
+      resolved.stops,
+      ui.TileMode.clamp,
+      start,
+      start + 2 * math.pi,
+    );
+  }
+}

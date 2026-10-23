@@ -52,6 +52,15 @@ final class PreviewImages extends ReplacedSizes {
     return null;
   }
 
+  @override
+  ui.Image? imageForUrl(String url) {
+    if (url.isEmpty) return null;
+    final ready = _decoded[url];
+    if (ready != null) return ready;
+    if (_requested.add(url)) unawaited(_load(url));
+    return null;
+  }
+
   Future<void> _load(String source) async {
     final bytes = _bytesFor(source);
     if (bytes == null || bytes.isEmpty) return;

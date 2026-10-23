@@ -119,6 +119,7 @@ final class FluffyDocument extends ChangeNotifier {
         }
       }
     }
+    css = _absolutizeUrls(css, source);
     final mediaText = media?.trim();
     final wrapped = switch (mediaText == null ||
         mediaText.isEmpty ||
@@ -127,6 +128,26 @@ final class FluffyDocument extends ChangeNotifier {
       false => '@media $mediaText { $css }',
     };
     styles.addAuthorSheet(wrapped);
+  }
+
+  static final RegExp _cssUrl = RegExp(
+    r'''url\(\s*(["']?)([^"')]+)\1\s*\)''',
+  );
+
+  /// Rewrites `url()` references in a linked sheet so they are relative to
+  /// the page rather than to the sheet's own folder.
+  String _absolutizeUrls(String css, String? source) {
+    if (source == null || !css.contains('url(')) return css;
+    return css.replaceAllMapped(_cssUrl, (match) {
+      final url = (match.group(2) ?? '').trim();
+      final keep =
+          url.startsWith('data:') ||
+          url.startsWith('#') ||
+          url.startsWith('/') ||
+          url.contains(':');
+      if (keep) return match.group(0) ?? '';
+      return 'url("${_relativeTo(source, url)}")';
+    });
   }
 
   String _relativeTo(String? source, String url) {

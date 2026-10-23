@@ -1,0 +1,232 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Future<Pixels> render(
+  String html, {
+  String css = '',
+  int width = 200,
+  int height = 100,
+}) async {
+  final doc = layoutHtml(
+    html,
+    css: css,
+    width: width.toDouble(),
+    height: height.toDouble(),
+  );
+  return renderPixels(doc, width: width, height: height);
+}
+
+Matcher nearColor(int expected) => predicate<int>((actual) {
+  for (final shift in const [16, 8, 0]) {
+    final a = (actual >> shift) & 0xFF;
+    final e = (expected >> shift) & 0xFF;
+    if ((a - e).abs() > 24) return false;
+  }
+  return true;
+}, 'is close to ${expected.toRadixString(16)}');
+
+int red(int color) => (color >> 16) & 0xFF;
+int green(int color) => (color >> 8) & 0xFF;
+int blue(int color) => color & 0xFF;
+
+final class _OneImage extends ReplacedSizes {
+  _OneImage(this.picture);
+
+  final ui.Image picture;
+
+  @override
+  ui.Image? imageForUrl(String url) => picture;
+}
+
+Future<ui.Image> quadrants() {
+  final completer = Completer<ui.Image>();
+  final bytes = Uint8List.fromList([
+    255,
+    0,
+    0,
+    255,
+    0,
+    255,
+    0,
+    255,
+    0,
+    0,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+  ]);
+  ui.decodeImageFromPixels(
+    bytes,
+    2,
+    2,
+    ui.PixelFormat.rgba8888,
+    completer.complete,
+  );
+  return completer.future;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('background images', () {
+    Future<Pixels> paint(ui.Image image, String style) async {
+      final doc = FluffyDocument(
+        fonts: FontResolver(
+          sansSerif: 'Ahem',
+          monospace: 'Ahem',
+          serif: 'Ahem',
+        ),
+        replacedSizes: _OneImage(image),
+      );
+      doc.extraSheets.add('html { font-size: 10px } body { margin: 0 }');
+      doc.loadString('<div style="width:80px;height:80px;$style"></div>');
+      doc.pump(200, 100);
+      return renderPixels(doc, width: 200, height: 100);
+    }
+
+    test(
+      'background-size stretches an image and no-repeat draws it once',
+      () async {
+        final image = await quadrants();
+        final px = await paint(
+          image,
+          'background: url(a.png) no-repeat; background-size: 40px 40px',
+        );
+        expect(px.at(10, 10), nearColor(0xFFFF0000));
+        expect(px.at(30, 10), nearColor(0xFF00FF00));
+        expect(px.at(10, 30), nearColor(0xFF0000FF));
+        expect(px.at(60, 10), nearColor(0xFFFFFFFF));
+      },
+    );
+
+    test('repeat tiles the image across the box', () async {
+      final image = await quadrants();
+      final px = await paint(
+        image,
+        'background-image: url(a.png); background-size: 40px 40px',
+      );
+      expect(px.at(50, 10), nearColor(0xFFFF0000));
+      expect(px.at(70, 70), nearColor(0xFFFFFFFF));
+    });
+
+    test('position centers the image and cover fills the box', () async {
+      final image = await quadrants();
+      final centered = await paint(
+        image,
+        'background: url(a.png) no-repeat center; background-size: 20px 20px',
+      );
+      expect(centered.at(35, 35), nearColor(0xFFFF0000));
+      expect(centered.at(10, 10), nearColor(0xFFFFFFFF));
+      final cover = await paint(
+        image,
+        'background: url(a.png) no-repeat; background-size: cover',
+      );
+      expect(cover.at(10, 10), nearColor(0xFFFF0000));
+      expect(cover.at(70, 70), nearColor(0xFFFFFFFF));
+    });
+  });
+
+  group('gradients', () {
+    test(
+      'a horizontal linear gradient runs from the first color to the last',
+      () async {
+        final px = await render(
+          '<div style="width:100px;height:20px;background:linear-gradient(to right, #ff0000, #0000ff)"></div>',
+        );
+        expect(red(px.at(2, 10)), greaterThan(230));
+        expect(blue(px.at(2, 10)), lessThan(25));
+        expect(blue(px.at(97, 10)), greaterThan(230));
+        expect(red(px.at(97, 10)), lessThan(25));
+        final middle = px.at(50, 10);
+        expect(red(middle), closeTo(128, 12));
+        expect(blue(middle), closeTo(128, 12));
+      },
+    );
+
+    test('an angle and hard color stops make bands', () async {
+      final px = await render(
+        '<div style="width:100px;height:20px;background:linear-gradient(90deg, #ff0000 50%, #00ff00 50%)"></div>',
+      );
+      expect(px.at(20, 10), 0xFFFF0000);
+      expect(px.at(80, 10), 0xFF00FF00);
+    });
+
+    test('a vertical gradient defaults to top to bottom', () async {
+      final px = await render(
+        '<div style="width:40px;height:100px;background:linear-gradient(#000000, #ffffff)"></div>',
+      );
+      expect(red(px.at(10, 2)), lessThan(20));
+      expect(red(px.at(10, 97)), greaterThan(235));
+    });
+
+    test('a radial gradient is centered', () async {
+      final px = await render(
+        '<div style="width:100px;height:100px;background:radial-gradient(circle, #ffffff, #000000)"></div>',
+      );
+      expect(red(px.at(50, 50)), greaterThan(225));
+      expect(red(px.at(2, 2)), lessThan(40));
+    });
+
+    test('transparent stops do not darken the fade', () async {
+      final px = await render(
+        '<div style="width:100px;height:20px;background:linear-gradient(to right, transparent, #ff0000)"></div>',
+      );
+      final middle = px.at(50, 10);
+      expect(red(middle), greaterThan(240));
+      expect(green(middle), greaterThan(110));
+    });
+  });
+
+  group('shadows and outlines', () {
+    test('an outer shadow paints outside the box and not under it', () async {
+      final px = await render(
+        '<div style="margin:30px;width:40px;height:20px;background:#ffffff;box-shadow:0 0 0 10px #ff0000"></div>',
+      );
+      expect(px.at(60, 40), 0xFFFFFFFF);
+      expect(px.at(25, 40), 0xFFFF0000);
+      expect(px.at(5, 5), 0xFFFFFFFF);
+    });
+
+    test('a blurred shadow fades out', () async {
+      final px = await render(
+        '<div style="margin:40px;width:40px;height:20px;background:#ffffff;box-shadow:0 0 20px #000000"></div>',
+      );
+      final near = px.at(37, 50);
+      final far = px.at(15, 50);
+      expect(red(near), lessThan(red(far)));
+    });
+
+    test('an inset shadow paints inside the box', () async {
+      final px = await render(
+        '<div style="margin:20px;width:60px;height:40px;background:#ffffff;box-shadow:inset 0 0 0 5px #0000ff"></div>',
+      );
+      expect(px.at(22, 40), 0xFF0000FF);
+      expect(px.at(50, 40), 0xFFFFFFFF);
+    });
+
+    test('an outline sits outside the border box', () async {
+      final px = await render(
+        '<div style="margin:20px;width:40px;height:20px;outline:4px solid #00ff00"></div>',
+      );
+      expect(px.at(18, 30), 0xFF00FF00);
+      expect(px.at(30, 30), 0xFFFFFFFF);
+    });
+  });
+
+  test('a body gradient paints the whole canvas', () async {
+    final px = await render(
+      '<p>x</p>',
+      css: 'body { background: linear-gradient(to right, #ff0000, #0000ff) }',
+    );
+    expect(red(px.at(2, 90)), greaterThan(200));
+    expect(blue(px.at(197, 90)), greaterThan(200));
+  });
+}
