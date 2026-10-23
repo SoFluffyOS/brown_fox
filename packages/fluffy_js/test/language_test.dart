@@ -1093,4 +1093,92 @@ void main() {
     );
     expect(value('result = /./.dotAll;'), false);
   });
+
+  test(
+    'template expressions may hold regexes, strings, comments and templates',
+    () {
+      expect(
+        value(r"result = `a${'}'}b${/[}`]/.test('}') ? 1 : 0}c`;"),
+        'a}b1c',
+      );
+      expect(value(r"result = `${1 /* } */ + 1}${`n${2}`}`;"), '2n2');
+      expect(
+        value(r"result = `${ {a: 1}.a }${[1,2].map(x => `<${x}>`).join('')}`;"),
+        '1<1><2>',
+      );
+      expect(value(r"result = `x${'a' + `b${'}'}`}y`;"), 'xab}y');
+    },
+  );
+
+  test('a slash after the head of if, for and while starts a regex', () {
+    expect(
+      value(
+        'let n = 0; for (const s of ["a", "b"]) /a/.test(s) ? n += 1 : n += 10; '
+        'if (n) /x/.test("x") && (n += 100); while (n < 0) /y/.test("y"); result = n;',
+      ),
+      111,
+    );
+    // After a call's closing paren a slash is still division.
+    expect(value('function f() { return 8 } result = f() / 2 / 2;'), 2);
+  });
+
+  test('new.target is the constructor that new was applied to', () {
+    expect(
+      value(
+        'function F() { return new.target === F } '
+        'result = [new F() instanceof F, F()].join();',
+      ),
+      'true,false',
+    );
+    expect(
+      value(
+        'class A { constructor() { this.kind = new.target.name } } '
+        'class B extends A {} result = new A().kind + new B().kind;',
+      ),
+      'AB',
+    );
+  });
+
+  test('recent array, object and promise helpers', () {
+    expect(
+      value('result = [3, 1, 2].toSorted().join() + [3, 1, 2].join();'),
+      '1,2,33,1,2',
+    );
+    expect(
+      value('const a = [1, 2, 3]; result = a.toReversed().join() + a.join();'),
+      '3,2,11,2,3',
+    );
+    expect(value('result = [1, 2, 3, 4].toSpliced(1, 2, 9).join();'), '1,9,4');
+    expect(value('result = [1, 2, 3].with(1, 7).join();'), '1,7,3');
+    expect(
+      value(
+        'result = Object.groupBy([1, 2, 3, 4], n => n % 2 ? "odd" : "even").odd.join();',
+      ),
+      '1,3',
+    );
+    expect(
+      value(
+        'const d = Object.getOwnPropertyDescriptors({ a: 1, get b() { return 2 } }); '
+        'result = d.a.value + "," + typeof d.b.get;',
+      ),
+      '1,function',
+    );
+    expect(
+      value(
+        'const r = Promise.withResolvers(); let got = 0; r.promise.then(v => got = v); r.resolve(5); '
+        'result = typeof r.reject;',
+      ),
+      'function',
+    );
+  });
+
+  test('Symbol.toPrimitive controls conversion', () {
+    expect(
+      value(
+        'const o = { [Symbol.toPrimitive](hint) { return hint === "number" ? 7 : "s"; } }; '
+        r'result = (+o) + "|" + `${o}` + "|" + (o + "");',
+      ),
+      '7|s|s',
+    );
+  });
 }

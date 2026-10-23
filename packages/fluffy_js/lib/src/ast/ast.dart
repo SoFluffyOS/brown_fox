@@ -93,6 +93,11 @@ final class ThisExpr extends Expr {
   Binding? binding;
 }
 
+/// `new.target`.
+final class NewTargetExpr extends Expr {
+  NewTargetExpr(super.line);
+}
+
 final class SuperExpr extends Expr {
   SuperExpr(super.line);
 }
@@ -482,7 +487,7 @@ final class FunctionNode {
     this.line = 0,
   });
 
-  final String name;
+  String name;
   final List<Pattern> params;
   final List<Stmt> body;
   final FunctionKind kind;

@@ -61,10 +61,13 @@ final class TemplateParts {
 
 /// A syntax error with its position.
 final class JsSyntaxError implements Exception {
-  JsSyntaxError(this.message, this.line);
+  JsSyntaxError(this.message, this.line, {this.offset = -1});
 
   final String message;
   final int line;
+
+  /// Character offset of the problem in the source, or -1 when unknown.
+  final int offset;
 
   @override
   String toString() => 'SyntaxError: $message (line $line)';

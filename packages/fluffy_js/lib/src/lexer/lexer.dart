@@ -109,6 +109,8 @@ final class Lexer {
   var _index = 0;
   var _line = 1;
   var _newline = false;
+  final List<bool> _parenHeads = [];
+  var _closedHead = false;
 
   /// Tokenizes the whole source, ending with an `eof` token.
   List<Token> tokenize() {
@@ -146,7 +148,7 @@ final class Lexer {
       final regex = _regexToken(start, newline);
       if (regex != null) return regex;
     }
-    return _punctuator(start, newline);
+    return _punctuator(start, newline, previous);
   }
 
   int _peek(int offset) {
@@ -223,7 +225,8 @@ final class Lexer {
         };
       case TokenType.punctuator:
         return switch (previous.text) {
-          ')' || ']' || '}' || '++' || '--' => false,
+          ')' => _closedHead,
+          ']' || '}' || '++' || '--' => false,
           _ => true,
         };
       case TokenType.eof:
@@ -435,11 +438,7 @@ final class Lexer {
         raws.add(_source.substring(rawStart, _index));
         cooked = StringBuffer();
         _index += 2;
-        final expressionStart = _index;
-        _skipBalanced();
-        final inner = _source.substring(expressionStart, _index);
-        _index++;
-        expressions.add(Lexer(inner, line: _line).tokenize());
+        expressions.add(_expressionTokens());
         rawStart = _index;
         continue;
       }
@@ -455,50 +454,31 @@ final class Lexer {
     throw JsSyntaxError('Unterminated template', _line);
   }
 
-  void _skipBalanced() {
-    var depth = 1;
-    while (_index < _source.length) {
-      final unit = _source.codeUnitAt(_index);
-      if (unit == 0x7B) depth++;
-      if (unit == 0x7D) {
-        depth--;
-        if (depth == 0) return;
+  /// Tokenizes a `${...}` expression in place, up to its closing brace, so
+  /// strings, regular expressions, comments and nested templates all lex the
+  /// way they do anywhere else.
+  List<Token> _expressionTokens() {
+    final tokens = <Token>[];
+    var depth = 0;
+    while (true) {
+      final token = _next(tokens.isEmpty ? null : tokens.last);
+      if (token.type == TokenType.eof) {
+        throw JsSyntaxError('Unterminated template expression', _line);
       }
-      if (unit == 0x22 || unit == 0x27) {
-        _index++;
-        while (_index < _source.length && _source.codeUnitAt(_index) != unit) {
-          if (_source.codeUnitAt(_index) == 0x5C) _index++;
-          _index++;
+      if (token.type == TokenType.punctuator) {
+        if (token.text == '{') {
+          depth++;
+        } else if (token.text == '}') {
+          if (depth == 0) {
+            tokens.add(
+              Token(TokenType.eof, '', token.start, token.start, _line),
+            );
+            return tokens;
+          }
+          depth--;
         }
       }
-      if (unit == 0x60) {
-        _index++;
-        _skipTemplateBody();
-        continue;
-      }
-      _index++;
-    }
-    throw JsSyntaxError('Unterminated template expression', _line);
-  }
-
-  void _skipTemplateBody() {
-    while (_index < _source.length) {
-      final unit = _source.codeUnitAt(_index);
-      if (unit == 0x60) {
-        _index++;
-        return;
-      }
-      if (unit == 0x5C) {
-        _index += 2;
-        continue;
-      }
-      if (unit == 0x24 && _peek(1) == 0x7B) {
-        _index += 2;
-        _skipBalanced();
-        _index++;
-        continue;
-      }
-      _index++;
+      tokens.add(token);
     }
   }
 
@@ -538,10 +518,22 @@ final class Lexer {
     );
   }
 
-  Token _punctuator(int start, bool newline) {
+  Token _punctuator(int start, bool newline, Token? previous) {
     for (final candidate in _punctuators) {
       if (!_source.startsWith(candidate, _index)) continue;
       if (candidate == '?.' && _isDigit(_peek(2))) continue;
+      if (candidate == '(') {
+        // A `)` that closes `if (...)`, `for (...)`, `while (...)` or
+        // `with (...)` is followed by a statement, so a `/` there starts a
+        // regular expression.
+        _parenHeads.add(
+          previous != null &&
+              previous.type == TokenType.keyword &&
+              const {'if', 'for', 'while', 'with'}.contains(previous.text),
+        );
+      } else if (candidate == ')') {
+        _closedHead = _parenHeads.isNotEmpty && _parenHeads.removeLast();
+      }
       _index += candidate.length;
       return Token(
         TokenType.punctuator,
@@ -552,7 +544,11 @@ final class Lexer {
         newlineBefore: newline,
       );
     }
-    throw JsSyntaxError("Unexpected character '${_source[_index]}'", _line);
+    throw JsSyntaxError(
+      "Unexpected character '${_source[_index]}'",
+      _line,
+      offset: _index,
+    );
   }
 
   static bool _isDigit(int unit) => unit >= 0x30 && unit <= 0x39;

@@ -239,6 +239,25 @@ extension CollectionBuiltins on Interpreter {
       },
       arity: 1,
     );
+    method(constructor, 'withResolvers', (_, _) {
+      final promise = newPromise();
+      final result = newObject()..put('promise', promise);
+      result.put(
+        'resolve',
+        makeNative('resolve', (_, values) {
+          resolvePromise(promise, argAt(values, 0));
+          return undefined;
+        }, arity: 1),
+      );
+      result.put(
+        'reject',
+        makeNative('reject', (_, values) {
+          rejectPromise(promise, argAt(values, 0));
+          return undefined;
+        }, arity: 1),
+      );
+      return result;
+    });
     method(
       constructor,
       'resolve',

@@ -153,6 +153,28 @@ extension ArrayBuiltins on Interpreter {
       if (index < 0 || index >= list.length) return undefined;
       return list[index];
     }, arity: 1);
+    method(proto, 'toReversed', (thisValue, _) {
+      return newArray(List<Object?>.of(_list(thisValue).reversed));
+    });
+    method(proto, 'toSorted', (thisValue, args) {
+      final copy = newArray(List<Object?>.of(_list(thisValue)));
+      return callFunction(getProp(proto, 'sort'), copy, args);
+    }, arity: 1);
+    method(proto, 'toSpliced', (thisValue, args) {
+      final copy = newArray(List<Object?>.of(_list(thisValue)));
+      callFunction(getProp(proto, 'splice'), copy, args);
+      return copy;
+    }, arity: 2);
+    method(proto, 'with', (thisValue, args) {
+      final list = List<Object?>.of(_list(thisValue));
+      var index = toInteger(argAt(args, 0));
+      if (index < 0) index += list.length;
+      if (index < 0 || index >= list.length) {
+        throwError('RangeError', 'Invalid index : ${argAt(args, 0)}');
+      }
+      list[index] = argAt(args, 1);
+      return newArray(list);
+    }, arity: 2);
     method(proto, 'fill', (thisValue, args) {
       final list = _list(thisValue);
       final start = relativeIndex(argAt(args, 1), list.length, 0);

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:fluffy_js/src/builtins/collections.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/builtins/inspect.dart';
 import 'package:fluffy_js/src/lexer/token.dart';
@@ -182,6 +183,42 @@ extension CoreBuiltins on Interpreter {
       );
       descriptor.put('configurable', !target.frozen);
       return descriptor;
+    }, arity: 2);
+    method(constructor, 'getOwnPropertyDescriptors', (_, args) {
+      final target = argAt(args, 0);
+      final result = newObject();
+      if (target is! JsObject) return result;
+      final describe = getProp(constructor, 'getOwnPropertyDescriptor');
+      final names = <String>[...target.ownKeys()];
+      for (final key in target.props?.keys ?? const <String>[]) {
+        if (!names.contains(key) && !key.startsWith('\u0000')) names.add(key);
+      }
+      for (final key in names) {
+        final descriptor = callFunction(describe, undefined, [target, key]);
+        if (descriptor is JsObject) result.put(key, descriptor);
+      }
+      return result;
+    }, arity: 1);
+    method(constructor, 'groupBy', (_, args) {
+      final result = JsObject(null);
+      final callback = argAt(args, 1);
+      if (callback is! JsFunction) {
+        throwError('TypeError', 'callback is not a function');
+      }
+      var index = 0;
+      for (final item in listFromIterable(argAt(args, 0))) {
+        final key = toPropertyKey(
+          callFunction(callback, undefined, [item, index++]),
+        );
+        final bucket = result.lookup(key);
+        switch (bucket) {
+          case final JsArray list:
+            list.list.add(item);
+          default:
+            result.put(key, newArray([item]));
+        }
+      }
+      return result;
     }, arity: 2);
     method(constructor, 'fromEntries', (_, args) {
       final result = newObject();

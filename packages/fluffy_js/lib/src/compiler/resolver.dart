@@ -438,6 +438,7 @@ final class Resolver {
           NullLit() ||
           RegexLit() ||
           RestMarker() ||
+          NewTargetExpr() ||
           SuperExpr():
         break;
       case TemplateLit():
@@ -609,7 +610,13 @@ final class Resolver {
     for (final member in node.members) {
       if (member.computed) _expression(member.key);
       final function = member.function;
-      if (function != null) _function(function);
+      if (function != null) {
+        // The class constructor is the class, so it carries the class name.
+        if (member.kind == MemberKind.constructor && node.name.isNotEmpty) {
+          function.name = node.name;
+        }
+        _function(function);
+      }
       final value = member.value;
       if (value != null) _fieldInitializer(value);
     }

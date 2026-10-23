@@ -116,7 +116,7 @@ final class Parser {
   }
 
   JsSyntaxError _fail(String message) =>
-      throw JsSyntaxError(message, _current.line);
+      throw JsSyntaxError(message, _current.line, offset: _current.start);
 
   String _describe(Token token) => switch (token.type) {
     TokenType.eof => 'end of input',
@@ -1079,6 +1079,11 @@ final class Parser {
 
   Expr _newExpression() {
     final line = _advance().line;
+    if (_isPunct('.')) {
+      _advance();
+      if (_identifierName() != 'target') _fail("Expected 'target'");
+      return NewTargetExpr(line);
+    }
     Expr callee;
     if (_isKeyword('new')) {
       callee = _newExpression();
@@ -1204,7 +1209,11 @@ final class Parser {
       case TokenType.eof:
         break;
     }
-    throw JsSyntaxError("Unexpected token '${_describe(token)}'", line);
+    throw JsSyntaxError(
+      "Unexpected token '${_describe(token)}'",
+      line,
+      offset: token.start,
+    );
   }
 
   Expr _arrayLiteral() {

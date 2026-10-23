@@ -123,6 +123,12 @@ extension Conversions on Interpreter {
 
   Object? toPrimitive(Object? value, String hint) {
     if (value is! JsObject) return value;
+    final custom = getProp(value, '@@toPrimitive');
+    if (custom is JsFunction) {
+      final result = callFunction(custom, value, [hint]);
+      if (result is! JsObject) return result;
+      throwError('TypeError', 'Cannot convert object to primitive value');
+    }
     final order = switch (hint) {
       'string' => const ['toString', 'valueOf'],
       _ => const ['valueOf', 'toString'],

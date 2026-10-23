@@ -900,6 +900,8 @@ final class Compiler {
         } else {
           _loadBinding(binding, 'this');
         }
+      case NewTargetExpr():
+        _b.emit0(Op.newTarget, 1);
       case SuperExpr():
         throw JsSyntaxError("'super' keyword unexpected here", expression.line);
       case ArrayLit():
