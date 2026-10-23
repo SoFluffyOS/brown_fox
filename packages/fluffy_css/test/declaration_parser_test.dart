@@ -237,4 +237,28 @@ void main() {
       expect(raw(values, Prop.transitionTimingFunction), 'ease-in-out, ease');
     });
   });
+
+  group('logical properties', () {
+    test('flow-relative names map to the physical sides', () {
+      expect(expand('margin-inline-start', '7px')[Prop.marginLeft]?.px, 7);
+      expect(expand('padding-block-end', '3px')[Prop.paddingBottom]?.px, 3);
+      expect(expand('inset-inline-end', '2px')[Prop.right]?.px, 2);
+      expect(expand('inline-size', '50px')[Prop.width]?.px, 50);
+      expect(expand('min-block-size', '9px')[Prop.minHeight]?.px, 9);
+      expect(
+        expand('border-inline-start-width', '4px')[Prop.borderLeftWidth]?.px,
+        4,
+      );
+    });
+
+    test('inline and block shorthands cover both sides', () {
+      final inset = expand('inset-block', '1px 2px');
+      expect(inset[Prop.top]?.px, 1);
+      expect(inset[Prop.bottom]?.px, 2);
+      final border = expand('border-inline', '2px solid red');
+      expect(border[Prop.borderLeftWidth]?.px, 2);
+      expect(border[Prop.borderRightWidth]?.px, 2);
+      expect(border.containsKey(Prop.borderTopWidth), isFalse);
+    });
+  });
 }

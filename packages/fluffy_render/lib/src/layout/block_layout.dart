@@ -331,8 +331,11 @@ final class BlockLayouter {
   /// Records how far the content of [node] reaches past its border box.
   void _recordOverflow(int node, bool clips) {
     final store = engine.store;
-    var right = engine.width(node);
-    var bottom = engine.height(node);
+    // Content is measured against the padding box, so a border alone never
+    // makes a box scrollable.
+    final edges = BoxMetrics(engine.style(node), engine.width(node));
+    var right = engine.width(node) - edges.borderRight;
+    var bottom = engine.height(node) - edges.borderBottom;
     final items = store.paintItems[node];
     if (items != null) {
       for (final item in items) {

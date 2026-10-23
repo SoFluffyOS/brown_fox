@@ -13,6 +13,45 @@ final class DeclarationParser {
 
   static const Set<String> _globals = {'inherit', 'initial', 'unset'};
 
+  /// Flow-relative properties in the horizontal, left-to-right writing mode
+  /// the engine lays out.
+  static const Map<String, String> _logical = {
+    'margin-inline-start': 'margin-left',
+    'margin-inline-end': 'margin-right',
+    'margin-block-start': 'margin-top',
+    'margin-block-end': 'margin-bottom',
+    'padding-inline-start': 'padding-left',
+    'padding-inline-end': 'padding-right',
+    'padding-block-start': 'padding-top',
+    'padding-block-end': 'padding-bottom',
+    'inset-inline-start': 'left',
+    'inset-inline-end': 'right',
+    'inset-block-start': 'top',
+    'inset-block-end': 'bottom',
+    'border-inline-start': 'border-left',
+    'border-inline-end': 'border-right',
+    'border-block-start': 'border-top',
+    'border-block-end': 'border-bottom',
+    'border-inline-start-width': 'border-left-width',
+    'border-inline-end-width': 'border-right-width',
+    'border-block-start-width': 'border-top-width',
+    'border-block-end-width': 'border-bottom-width',
+    'border-inline-start-style': 'border-left-style',
+    'border-inline-end-style': 'border-right-style',
+    'border-block-start-style': 'border-top-style',
+    'border-block-end-style': 'border-bottom-style',
+    'border-inline-start-color': 'border-left-color',
+    'border-inline-end-color': 'border-right-color',
+    'border-block-start-color': 'border-top-color',
+    'border-block-end-color': 'border-bottom-color',
+    'inline-size': 'width',
+    'block-size': 'height',
+    'min-inline-size': 'min-width',
+    'max-inline-size': 'max-width',
+    'min-block-size': 'min-height',
+    'max-block-size': 'max-height',
+  };
+
   /// The longhands for `name: raw`, or `null` when the property is unknown or
   /// the value is invalid, in which case the declaration is ignored.
   List<LonghandValue>? expand(String name, String raw) {
@@ -27,6 +66,7 @@ final class DeclarationParser {
             property == '-webkit-box-sizing')) {
       property = property.substring(8);
     }
+    property = _logical[property] ?? property;
     final value = raw.trim();
     if (value.isEmpty) return null;
     final global = value.toLowerCase();
@@ -67,6 +107,22 @@ final class DeclarationParser {
       'padding' => ids([for (final s in sides) 'padding-$s']),
       'inset' => ids(sides),
       'margin-inline' => ids(['margin-left', 'margin-right']),
+      'inset-inline' => ids(['left', 'right']),
+      'inset-block' => ids(['top', 'bottom']),
+      'border-inline' => ids([
+        for (final s in const ['left', 'right']) ...[
+          'border-$s-width',
+          'border-$s-style',
+          'border-$s-color',
+        ],
+      ]),
+      'border-block' => ids([
+        for (final s in const ['top', 'bottom']) ...[
+          'border-$s-width',
+          'border-$s-style',
+          'border-$s-color',
+        ],
+      ]),
       'margin-block' => ids(['margin-top', 'margin-bottom']),
       'padding-inline' => ids(['padding-left', 'padding-right']),
       'padding-block' => ids(['padding-top', 'padding-bottom']),
@@ -390,6 +446,14 @@ final class DeclarationParser {
         return _box(property, tokens);
       case 'margin-inline' || 'padding-inline':
         return _pair(property, ['left', 'right'], tokens);
+      case 'inset-inline':
+        return _insetPair('left', 'right', tokens);
+      case 'inset-block':
+        return _insetPair('top', 'bottom', tokens);
+      case 'border-inline':
+        return _border(['left', 'right'], tokens);
+      case 'border-block':
+        return _border(['top', 'bottom'], tokens);
       case 'margin-block' || 'padding-block':
         return _pair(property, ['top', 'bottom'], tokens);
       case 'border-width' || 'border-style' || 'border-color':
@@ -477,6 +541,28 @@ final class DeclarationParser {
     return [
       for (var index = 0; index < 4; index++)
         (prop: ids[index], value: values[index]),
+    ];
+  }
+
+  List<LonghandValue>? _insetPair(
+    String first,
+    String second,
+    List<String> tokens,
+  ) {
+    if (tokens.isEmpty || tokens.length > 2) return null;
+    final values = [
+      for (final token in tokens)
+        switch (token.toLowerCase()) {
+          'auto' => CssValue.auto,
+          _ => ValueParser.length(token),
+        },
+    ];
+    final head = values.first;
+    final tail = values.last;
+    if (head == null || tail == null) return null;
+    return [
+      (prop: PropertyTable.idOf(first), value: head),
+      (prop: PropertyTable.idOf(second), value: tail),
     ];
   }
 

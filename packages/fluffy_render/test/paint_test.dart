@@ -157,6 +157,16 @@ void main() {
       expect(painter.boxesPainted, lessThan(30));
     });
   });
+
+  test('hidden inline text keeps its space but is not drawn', () async {
+    final px = await render(
+      '<p style="margin:0;font-size:20px">X<span style="visibility:hidden">X</span>'
+      '<span style="visibility:hidden"><b style="visibility:visible">X</b></span></p>',
+    );
+    expect(px.at(10, 10), 0xFF000000);
+    expect(px.at(30, 10), 0xFFFFFFFF);
+    expect(px.at(50, 10), 0xFF000000);
+  });
 }
 
 Canvas _blackhole() => Canvas(PictureRecorder());

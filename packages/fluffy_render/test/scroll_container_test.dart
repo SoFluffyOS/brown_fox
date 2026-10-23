@@ -19,6 +19,17 @@ void main() {
     expect(range.dx, 0);
   });
 
+  test('a border alone does not make a box scrollable', () {
+    final doc = layoutHtml(
+      '<pre id="box" style="margin:0;border:2px solid red;overflow:auto">hi</pre>',
+      width: 200,
+      height: 100,
+    );
+    final range = doc.layout.maxScroll(doc.byId('box'));
+    expect(range.dx, 0);
+    expect(range.dy, 0);
+  });
+
   test('scrolling clamps to the content', () {
     final doc = layoutHtml(html, width: 200, height: 100);
     final box = doc.byId('box');

@@ -123,14 +123,23 @@ void main() {
         for (var node = 0; node < arena.length; node++) {
           if (!arena.isElement(node)) continue;
           final id = arena.attribute(node, Atoms.idAttr) ?? '';
-          if (!wanted.contains(id)) continue;
+          final tag = arena.atoms.resolve(arena.tagAtom[node]);
+          final classes = (arena.attribute(node, Atoms.classAttr) ?? '').split(
+            ' ',
+          );
+          final hit =
+              wanted.contains(id) ||
+              wanted.contains(tag) ||
+              classes.any((name) => wanted.contains('.$name'));
+          if (!hit) continue;
           final box = document.layout.borderBoxInDocument(node);
           final intrinsic = document.layout.intrinsic;
           stdout.writeln(
-            'BOX #$id [${box.left.round()},${box.top.round()} '
+            'BOX $tag#$id.${classes.join('.')} [${box.left.round()},${box.top.round()} '
             '${box.width.round()}x${box.height.round()}] '
             'min=${intrinsic.minContent(node).round()} '
-            'max=${intrinsic.maxContent(node).round()}',
+            'max=${intrinsic.maxContent(node).round()} '
+            'scroll=${document.layout.maxScroll(node)}',
           );
         }
       }

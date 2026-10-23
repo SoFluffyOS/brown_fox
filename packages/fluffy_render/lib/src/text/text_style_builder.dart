@@ -79,8 +79,13 @@ final class TextStyleBuilder {
   ui.TextStyle textStyle(ComputedStyle style, {int? colorOverride}) {
     final font = fonts.resolve(_familyList(style));
     final lineHeight = _heightMultiplier(style);
+    // Hidden text still takes its space, so it is drawn invisibly.
+    final hidden = !style.isVisible;
     return ui.TextStyle(
-      color: ui.Color(colorOverride ?? style.color),
+      color: ui.Color(switch (hidden) {
+        true => 0x00000000,
+        false => colorOverride ?? style.color,
+      }),
       fontSize: style.fontSize,
       fontWeight: weight(style.fontWeight),
       fontStyle: switch (style.isItalic) {
@@ -96,14 +101,20 @@ final class TextStyleBuilder {
       height: lineHeight,
       leadingDistribution: ui.TextLeadingDistribution.even,
       textBaseline: ui.TextBaseline.alphabetic,
-      decoration: decoration(style.decorationLine),
+      decoration: decoration(switch (hidden) {
+        true => 0,
+        false => style.decorationLine,
+      }),
       decorationColor: ui.Color(
         switch (style.kindOf(Prop.textDecorationColor)) {
           ValueKind.color => style.numberOf(Prop.textDecorationColor).toInt(),
           _ => colorOverride ?? style.color,
         },
       ),
-      shadows: _shadowsOf(style),
+      shadows: switch (hidden) {
+        true => null,
+        false => _shadowsOf(style),
+      },
     );
   }
 
