@@ -225,8 +225,32 @@ final class DocumentArena {
     return decodeHtmlEntities(source.slice(start, start + attrLength[slot]));
   }
 
+  /// Told about changes scripts can observe, after they happen: the kind
+  /// (a `mutation*` constant), the node changed, a related node (the child
+  /// added or removed), the attribute name atom, and an attribute's old value.
+  void Function(int kind, int target, int related, int name, String? oldValue)?
+  onMutation;
+
+  static const int mutationChildAdded = 1;
+  static const int mutationChildRemoved = 2;
+  static const int mutationAttribute = 3;
+
+  void _mutated(int kind, int target, int related, int name, [String? old]) {
+    final listener = onMutation;
+    if (listener == null) return;
+    if (tagAtom[target] == Atoms.pseudoBefore ||
+        tagAtom[target] == Atoms.pseudoAfter) {
+      return;
+    }
+    listener(kind, target, related, name, old);
+  }
+
   /// Sets or adds an attribute value from script.
   void setAttribute(int node, int name, String value) {
+    final oldValue = switch (onMutation == null) {
+      true => null,
+      false => attribute(node, name),
+    };
     var slot = findAttribute(node, name);
     if (slot == noNode) {
       slot = addAttribute(
@@ -240,16 +264,22 @@ final class DocumentArena {
     attrOverrides[slot] = value;
     _indexAttribute(node, name, slot);
     markDirty(node, DirtyFlags.all);
+    _mutated(mutationAttribute, node, noNode, name, oldValue);
   }
 
   void removeAttribute(int node, int name) {
     final slot = findAttribute(node, name);
     if (slot == noNode) return;
+    final oldValue = switch (onMutation == null) {
+      true => null,
+      false => attributeAt(slot),
+    };
     _unlinkAttribute(node, slot);
     attrOverrides.remove(slot);
     if (name == Atoms.idAttr) idAtom[node] = Atoms.none;
     if (name == Atoms.classAttr) classCount[node] = 0;
     markDirty(node, DirtyFlags.all);
+    _mutated(mutationAttribute, node, noNode, name, oldValue);
   }
 
   /// The raw, undecoded text slice of a text or comment node's source.
@@ -357,6 +387,7 @@ final class DocumentArena {
     _linkLast(parent, child);
     markDirty(parent, DirtyFlags.all);
     markDirty(child, DirtyFlags.all);
+    _mutated(mutationChildAdded, parent, child, 0);
   }
 
   /// Moves [child] before [reference] under [parent]; at the end if
@@ -379,6 +410,7 @@ final class DocumentArena {
     }
     markDirty(parent, DirtyFlags.all);
     markDirty(child, DirtyFlags.all);
+    _mutated(mutationChildAdded, parent, child, 0);
   }
 
   /// Unlinks [node] from its parent. Its slot stays until [reset].
@@ -405,6 +437,7 @@ final class DocumentArena {
     isLinear = false;
     structureVersion++;
     markDirty(parent, DirtyFlags.all);
+    _mutated(mutationChildRemoved, parent, node, 0);
   }
 
   /// Removes every child of [node].
@@ -412,6 +445,7 @@ final class DocumentArena {
     var child = firstChildIdx[node];
     while (child != noNode) {
       final next = nextSiblingIdx[child];
+      _mutated(mutationChildRemoved, node, child, 0);
       parentIdx[child] = noNode;
       prevSiblingIdx[child] = noNode;
       nextSiblingIdx[child] = noNode;

@@ -714,12 +714,7 @@ final class WindowApi {
   }
 
   void _stubs() {
-    for (final name in const [
-      'MutationObserver',
-      'ResizeObserver',
-      'IntersectionObserver',
-      'PerformanceObserver',
-    ]) {
+    for (final name in const ['PerformanceObserver']) {
       final proto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
       for (final method in const [
         'observe',

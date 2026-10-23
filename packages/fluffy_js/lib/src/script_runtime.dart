@@ -5,6 +5,7 @@ import 'package:fluffy_js/src/builtins/builtins.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
 import 'package:fluffy_js/src/dom/node_api.dart';
+import 'package:fluffy_js/src/dom/observers.dart';
 import 'package:fluffy_js/src/dom/style_api.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
 import 'package:fluffy_js/src/dom/window_api.dart';
@@ -69,6 +70,10 @@ final class ScriptRuntime implements ScriptHost {
           ))
       ..install();
     _windowHandlers();
+    observers = ObserverHub(ctx, _clock)
+      ..runTask = ((body) => _task(callbackBudget, body, name: 'observer'))
+      ..install();
+    arena.onMutation = observers.onArenaMutation;
     vm.hostInspector = _inspectHost;
   }
 
@@ -87,6 +92,7 @@ final class ScriptRuntime implements ScriptHost {
   late final EventApi events;
   late final TimerQueue timers;
   late final WindowApi window;
+  late final ObserverHub observers;
 
   /// Receives `console.*` output.
   void Function(String level, String text)? onConsole;
@@ -523,7 +529,7 @@ final class ScriptRuntime implements ScriptHost {
   // ───────────── host interface ─────────────
 
   @override
-  bool get needsFrame => timers.hasWork;
+  bool get needsFrame => timers.hasWork || observers.hasWork;
 
   @override
   void tick(Duration now) {
@@ -537,10 +543,12 @@ final class ScriptRuntime implements ScriptHost {
         }
       }, name: 'timer');
     }, frameTime);
+    observers.check();
   }
 
   @override
   void dispose() {
+    arena.onMutation = null;
     timers.clearAll();
   }
 

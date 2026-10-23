@@ -95,9 +95,13 @@ final class HeadlessEnvironment implements DomEnvironment {
   @override
   void scrollElementTo(int node, {double? left, double? top}) {}
 
+  /// Boxes tests give to nodes, in document coordinates.
+  final Map<int, ({double x, double y, double width, double height})> boxes =
+      {};
+
   @override
   ({double x, double y, double width, double height})? boundingBox(int node) =>
-      null;
+      boxes[node];
 
   @override
   void scrollTo(double y) => scrollY = y;

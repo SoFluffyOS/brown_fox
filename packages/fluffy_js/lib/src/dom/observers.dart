@@ -1,0 +1,568 @@
+import 'dart:math' as math;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/values.dart';
+
+enum _Kind { mutation, resize, intersection }
+
+final class _Intersect {
+  bool? intersecting;
+  int thresholdIndex = -1;
+}
+
+final class _Size {
+  _Size(this.width, this.height);
+
+  double width;
+  double height;
+}
+
+/// One `MutationObserver`, `ResizeObserver` or `IntersectionObserver`.
+final class _Observer extends JsObject {
+  _Observer(super.proto, this.kind, this.callback, this.options);
+
+  final _Kind kind;
+  final JsFunction callback;
+  final JsObject? options;
+
+  /// Observed nodes, each with its per-target state or options.
+  final Map<int, Object> targets = {};
+  final List<JsObject> records = [];
+  var queued = false;
+
+  /// `IntersectionObserver` settings.
+  List<double> thresholds = const [0];
+  List<double> margin = const [0, 0, 0, 0];
+  var marginIsPercent = const [false, false, false, false];
+  int rootNode = DocumentArena.noNode;
+
+  @override
+  String get className => switch (kind) {
+    _Kind.mutation => 'MutationObserver',
+    _Kind.resize => 'ResizeObserver',
+    _Kind.intersection => 'IntersectionObserver',
+  };
+}
+
+final class _MutationOptions {
+  _MutationOptions({
+    required this.childList,
+    required this.attributes,
+    required this.subtree,
+    required this.oldValue,
+    required this.filter,
+  });
+
+  final bool childList;
+  final bool attributes;
+  final bool subtree;
+  final bool oldValue;
+  final Set<String>? filter;
+}
+
+/// The three observer APIs. Resize and intersection observers read the
+/// layout when the page ticks; mutation observers hear about changes from
+/// the arena and deliver their records as a microtask.
+final class ObserverHub {
+  ObserverHub(this.ctx, this.clock);
+
+  final DomContext ctx;
+  final double Function() clock;
+  final List<_Observer> _observers = [];
+
+  /// Runs a callback as a script task, with its budget and error reports.
+  void Function(void Function() body)? runTask;
+
+  Interpreter get _vm => ctx.vm;
+
+  var _layoutKey = '';
+  var _changes = 0;
+
+  /// Whether something still needs the page to tick: a resize or
+  /// intersection observer is watching.
+  bool get hasWork => _observers.any(
+    (observer) =>
+        observer.kind != _Kind.mutation && observer.targets.isNotEmpty,
+  );
+
+  // ───────────── installing ─────────────
+
+  void install() {
+    for (final kind in _Kind.values) {
+      _define(kind);
+    }
+  }
+
+  void _define(_Kind kind) {
+    final name = switch (kind) {
+      _Kind.mutation => 'MutationObserver',
+      _Kind.resize => 'ResizeObserver',
+      _Kind.intersection => 'IntersectionObserver',
+    };
+    final proto = JsObject(_vm.objectProto)..hidesFromEnumeration = true;
+    _Observer self(Object? thisValue) {
+      if (thisValue is _Observer && thisValue.kind == kind) return thisValue;
+      _vm.throwError('TypeError', 'Illegal invocation');
+    }
+
+    _vm.method(proto, 'observe', (thisValue, args) {
+      final observer = self(thisValue);
+      final node = ctx.unwrap(args.isEmpty ? undefined : args.first);
+      if (node == DocumentArena.noNode) {
+        _vm.throwError('TypeError', "Failed to execute 'observe': not a Node");
+      }
+      final options = switch (args.length > 1 ? args[1] : undefined) {
+        final JsObject object => object,
+        _ => null,
+      };
+      switch (kind) {
+        case _Kind.mutation:
+          observer.targets[node] = _mutationOptions(options);
+        case _Kind.resize:
+          observer.targets.putIfAbsent(node, () => _Size(0, 0));
+        case _Kind.intersection:
+          observer.targets.putIfAbsent(node, _Intersect.new);
+      }
+      if (!_observers.contains(observer)) _observers.add(observer);
+      _layoutKey = '';
+      return undefined;
+    }, arity: 1);
+    _vm.method(proto, 'unobserve', (thisValue, args) {
+      final observer = self(thisValue);
+      final node = ctx.unwrap(args.isEmpty ? undefined : args.first);
+      observer.targets.remove(node);
+      return undefined;
+    }, arity: 1);
+    _vm.method(proto, 'disconnect', (thisValue, _) {
+      final observer = self(thisValue);
+      observer.targets.clear();
+      observer.records.clear();
+      _observers.remove(observer);
+      return undefined;
+    });
+    _vm.method(proto, 'takeRecords', (thisValue, _) {
+      final observer = self(thisValue);
+      final taken = List<Object?>.of(observer.records);
+      observer.records.clear();
+      return _vm.newArray(taken);
+    });
+    _vm.defineConstructor(
+      name,
+      proto,
+      (_, _) => _vm.throwError(
+        'TypeError',
+        "Failed to construct '$name': use 'new'.",
+      ),
+      (args, target) {
+        final callback = args.isEmpty ? undefined : args.first;
+        if (callback is! JsFunction) {
+          _vm.throwError(
+            'TypeError',
+            "Failed to construct '$name': the callback is not a function.",
+          );
+        }
+        final options = switch (args.length > 1 ? args[1] : undefined) {
+          final JsObject object => object,
+          _ => null,
+        };
+        final observer = _Observer(
+          _vm.prototypeFor(target, proto),
+          kind,
+          callback,
+          options,
+        );
+        if (kind == _Kind.intersection) _readIntersectionOptions(observer);
+        return observer;
+      },
+      arity: 1,
+    );
+  }
+
+  _MutationOptions _mutationOptions(JsObject? options) {
+    bool flag(String name) => switch (options) {
+      final JsObject object => _vm.toBoolean(_vm.getProp(object, name)),
+      null => false,
+    };
+    Set<String>? filter;
+    if (options != null) {
+      final list = _vm.getProp(options, 'attributeFilter');
+      if (list is JsArray) {
+        filter = {for (final item in list.list) _vm.toStringValue(item)};
+      }
+    }
+    final attributes =
+        flag('attributes') || flag('attributeOldValue') || filter != null;
+    final characterData = flag('characterData');
+    return _MutationOptions(
+      childList: flag('childList'),
+      attributes: attributes || (!flag('childList') && !characterData),
+      subtree: flag('subtree'),
+      oldValue: flag('attributeOldValue'),
+      filter: filter,
+    );
+  }
+
+  void _readIntersectionOptions(_Observer observer) {
+    final options = observer.options;
+    if (options == null) return;
+    final threshold = _vm.getProp(options, 'threshold');
+    switch (threshold) {
+      case final JsArray list:
+        observer.thresholds = [
+          for (final item in list.list)
+            _vm.toNumber(item).toDouble().clamp(0.0, 1.0),
+        ]..sort();
+        if (observer.thresholds.isEmpty) observer.thresholds = const [0];
+      case JsUndefined():
+        break;
+      default:
+        observer.thresholds = [
+          _vm.toNumber(threshold).toDouble().clamp(0.0, 1.0),
+        ];
+    }
+    final margin = _vm.getProp(options, 'rootMargin');
+    if (margin is String) {
+      final parts = margin.trim().split(RegExp(r'\s+'));
+      double value(String part) =>
+          double.tryParse(part.replaceAll(RegExp(r'[^0-9.+-]'), '')) ?? 0;
+      bool percent(String part) => part.endsWith('%');
+      List<double> values;
+      List<bool> percents;
+      switch (parts.length) {
+        case 1:
+          values = [for (var i = 0; i < 4; i++) value(parts[0])];
+          percents = [for (var i = 0; i < 4; i++) percent(parts[0])];
+        case 2:
+          values = [
+            value(parts[0]),
+            value(parts[1]),
+            value(parts[0]),
+            value(parts[1]),
+          ];
+          percents = [
+            percent(parts[0]),
+            percent(parts[1]),
+            percent(parts[0]),
+            percent(parts[1]),
+          ];
+        case 3:
+          values = [
+            value(parts[0]),
+            value(parts[1]),
+            value(parts[2]),
+            value(parts[1]),
+          ];
+          percents = [
+            percent(parts[0]),
+            percent(parts[1]),
+            percent(parts[2]),
+            percent(parts[1]),
+          ];
+        default:
+          values = [
+            for (var i = 0; i < 4; i++)
+              value(parts[math.min(i, parts.length - 1)]),
+          ];
+          percents = [
+            for (var i = 0; i < 4; i++)
+              percent(parts[math.min(i, parts.length - 1)]),
+          ];
+      }
+      observer.margin = values;
+      observer.marginIsPercent = percents;
+    }
+    final root = _vm.getProp(options, 'root');
+    if (root is JsObject) observer.rootNode = ctx.unwrap(root);
+  }
+
+  // ───────────── layout observers ─────────────
+
+  /// Runs resize and intersection observers when the page's geometry may
+  /// have changed since the last check.
+  void check() {
+    final watching = _observers
+        .where(
+          (observer) =>
+              observer.kind != _Kind.mutation && observer.targets.isNotEmpty,
+        )
+        .toList();
+    if (watching.isEmpty) return;
+    final environment = ctx.environment;
+    final key =
+        '${environment.scrollY}|${environment.viewportWidth}|'
+        '${environment.viewportHeight}|${ctx.arena.structureVersion}|'
+        '$_changes|${_observers.length}|'
+        '${watching.fold<int>(0, (sum, o) => sum + o.targets.length)}';
+    if (key == _layoutKey) return;
+    _layoutKey = key;
+    environment.ensureLayout();
+    for (final observer in watching) {
+      final entries = <Object?>[];
+      switch (observer.kind) {
+        case _Kind.resize:
+          _checkResize(observer, entries);
+        case _Kind.intersection:
+          _checkIntersection(observer, entries);
+        case _Kind.mutation:
+          break;
+      }
+      if (entries.isNotEmpty) _deliver(observer, entries);
+    }
+  }
+
+  JsObject _rect(double x, double y, double width, double height) {
+    final rect = _vm.newObject();
+    rect.put('x', x);
+    rect.put('y', y);
+    rect.put('width', width);
+    rect.put('height', height);
+    rect.put('top', y);
+    rect.put('left', x);
+    rect.put('right', x + width);
+    rect.put('bottom', y + height);
+    return rect;
+  }
+
+  void _checkResize(_Observer observer, List<Object?> entries) {
+    for (final entry in observer.targets.entries.toList()) {
+      final state = entry.value;
+      if (state is! _Size) continue;
+      final box = ctx.environment.boundingBox(entry.key);
+      final width = box?.width ?? 0;
+      final height = box?.height ?? 0;
+      if (width == state.width && height == state.height) continue;
+      state
+        ..width = width
+        ..height = height;
+      final result = _vm.newObject();
+      result.put('target', ctx.wrap(entry.key));
+      result.put('contentRect', _rect(0, 0, width, height));
+      JsObject size() {
+        final item = _vm.newObject();
+        item.put('inlineSize', width);
+        item.put('blockSize', height);
+        return item;
+      }
+
+      result.put('borderBoxSize', _vm.newArray([size()]));
+      result.put('contentBoxSize', _vm.newArray([size()]));
+      result.put('devicePixelContentBoxSize', _vm.newArray([size()]));
+      entries.add(result);
+    }
+  }
+
+  void _checkIntersection(_Observer observer, List<Object?> entries) {
+    final environment = ctx.environment;
+    var rootLeft = 0.0;
+    var rootTop = environment.scrollY;
+    var rootWidth = environment.viewportWidth;
+    var rootHeight = environment.viewportHeight;
+    if (observer.rootNode != DocumentArena.noNode) {
+      final rootBox = environment.boundingBox(observer.rootNode);
+      if (rootBox != null) {
+        rootLeft = rootBox.x;
+        rootTop = rootBox.y;
+        rootWidth = rootBox.width;
+        rootHeight = rootBox.height;
+      }
+    }
+    double grow(int side, double basis) =>
+        switch (observer.marginIsPercent[side]) {
+          true => observer.margin[side] * basis / 100,
+          false => observer.margin[side],
+        };
+    final top = rootTop - grow(0, rootHeight);
+    final right = rootLeft + rootWidth + grow(1, rootWidth);
+    final bottom = rootTop + rootHeight + grow(2, rootHeight);
+    final left = rootLeft - grow(3, rootWidth);
+    for (final entry in observer.targets.entries.toList()) {
+      final state = entry.value;
+      if (state is! _Intersect) continue;
+      final box = environment.boundingBox(entry.key);
+      final x = box?.x ?? 0;
+      final y = box?.y ?? 0;
+      final width = box?.width ?? 0;
+      final height = box?.height ?? 0;
+      final overlapLeft = math.max(left, x);
+      final overlapTop = math.max(top, y);
+      final overlapRight = math.min(right, x + width);
+      final overlapBottom = math.min(bottom, y + height);
+      final overlapWidth = overlapRight - overlapLeft;
+      final overlapHeight = overlapBottom - overlapTop;
+      final touches = overlapWidth >= 0 && overlapHeight >= 0;
+      final area = width * height;
+      final ratio = switch ((touches, area > 0)) {
+        (true, true) => (overlapWidth * overlapHeight / area).clamp(0.0, 1.0),
+        (true, false) => 1.0,
+        _ => 0.0,
+      };
+      final intersecting = touches && (area == 0 || ratio > 0);
+      var index = 0;
+      for (final threshold in observer.thresholds) {
+        if (ratio >= threshold && (intersecting || threshold > 0)) index++;
+      }
+      if (!intersecting) index = 0;
+      if (state.intersecting == intersecting && state.thresholdIndex == index) {
+        continue;
+      }
+      state
+        ..intersecting = intersecting
+        ..thresholdIndex = index;
+      final scroll = environment.scrollY;
+      final result = _vm.newObject();
+      result.put('time', clock());
+      result.put('target', ctx.wrap(entry.key));
+      result.put('isIntersecting', intersecting);
+      result.put('intersectionRatio', ratio);
+      result.put('boundingClientRect', _rect(x, y - scroll, width, height));
+      result.put(
+        'intersectionRect',
+        switch (touches) {
+          true => _rect(
+            overlapLeft,
+            overlapTop - scroll,
+            math.max(0, overlapWidth),
+            math.max(0, overlapHeight),
+          ),
+          false => _rect(0, 0, 0, 0),
+        },
+      );
+      result.put(
+        'rootBounds',
+        _rect(left, top - scroll, right - left, bottom - top),
+      );
+      entries.add(result);
+    }
+  }
+
+  void _deliver(_Observer observer, List<Object?> entries) {
+    final task = runTask;
+    void call() {
+      _vm.callFunction(observer.callback, observer, [
+        _vm.newArray(entries),
+        observer,
+      ]);
+    }
+
+    switch (task) {
+      case final run?:
+        run(call);
+      case null:
+        call();
+    }
+  }
+
+  // ───────────── mutations ─────────────
+
+  /// Hears the arena's changes and queues records for matching observers.
+  void onArenaMutation(
+    int kind,
+    int target,
+    int related,
+    int name,
+    String? oldValue,
+  ) {
+    _changes++;
+    if (_observers.isEmpty) return;
+    for (final observer in _observers) {
+      if (observer.kind != _Kind.mutation) continue;
+      for (final entry in observer.targets.entries) {
+        final options = entry.value;
+        if (options is! _MutationOptions) continue;
+        final direct = entry.key == target;
+        if (!direct && !(options.subtree && _within(target, entry.key))) {
+          continue;
+        }
+        final record = _recordFor(
+          kind,
+          target,
+          related,
+          name,
+          oldValue,
+          options,
+        );
+        if (record == null) continue;
+        observer.records.add(record);
+        _queue(observer);
+        break;
+      }
+    }
+  }
+
+  bool _within(int node, int ancestor) {
+    var cursor = ctx.arena.parentIdx[node];
+    while (cursor != DocumentArena.noNode) {
+      if (cursor == ancestor) return true;
+      cursor = ctx.arena.parentIdx[cursor];
+    }
+    return false;
+  }
+
+  JsObject? _recordFor(
+    int kind,
+    int target,
+    int related,
+    int name,
+    String? oldValue,
+    _MutationOptions options,
+  ) {
+    final record = _vm.newObject();
+    record.put('target', ctx.wrap(target));
+    switch (kind) {
+      case DocumentArena.mutationAttribute:
+        if (!options.attributes) return null;
+        final attribute = ctx.arena.atoms.resolve(name);
+        final filter = options.filter;
+        if (filter != null && !filter.contains(attribute)) return null;
+        record.put('type', 'attributes');
+        record.put('attributeName', attribute);
+        record.put('attributeNamespace', null);
+        record.put(
+          'oldValue',
+          switch (options.oldValue) {
+            true => oldValue,
+            false => null,
+          },
+        );
+        record.put('addedNodes', _vm.newArray());
+        record.put('removedNodes', _vm.newArray());
+      default:
+        if (!options.childList) return null;
+        record.put('type', 'childList');
+        final nodes = _vm.newArray([ctx.wrap(related)]);
+        final empty = _vm.newArray();
+        final added = kind == DocumentArena.mutationChildAdded;
+        record.put('addedNodes', switch (added) {
+          true => nodes,
+          false => empty,
+        });
+        record.put('removedNodes', switch (added) {
+          true => empty,
+          false => nodes,
+        });
+        record.put(
+          'previousSibling',
+          ctx.wrap(ctx.arena.prevSiblingIdx[related]),
+        );
+        record.put('nextSibling', ctx.wrap(ctx.arena.nextSiblingIdx[related]));
+        record.put('attributeName', null);
+        record.put('oldValue', null);
+    }
+    return record;
+  }
+
+  void _queue(_Observer observer) {
+    if (observer.queued) return;
+    observer.queued = true;
+    _vm.microtasks.add(() {
+      observer.queued = false;
+      if (observer.records.isEmpty) return;
+      final records = List<Object?>.of(observer.records);
+      observer.records.clear();
+      _deliver(observer, records);
+    });
+  }
+}
