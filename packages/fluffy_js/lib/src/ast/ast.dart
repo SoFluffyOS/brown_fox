@@ -1,0 +1,574 @@
+/// How a name resolves once scopes are analysed.
+enum BindingKind { local, upvalue, global }
+
+/// A resolved variable reference, filled in by the resolver.
+final class Binding {
+  Binding(this.kind, this.index, {this.isConst = false, this.variable});
+
+  final BindingKind kind;
+
+  /// Local slot, upvalue index, or `-1` for a global.
+  final int index;
+  final bool isConst;
+
+  /// The declaration, for locals, so codegen can read whether it is captured.
+  final VarInfo? variable;
+
+  bool get isCell => kind == BindingKind.local && (variable?.captured ?? false);
+}
+
+sealed class Node {
+  Node(this.line);
+
+  final int line;
+}
+
+// ───────────────────────────── expressions ─────────────────────────────
+
+sealed class Expr extends Node {
+  Expr(super.line);
+}
+
+final class NumberLit extends Expr {
+  NumberLit(super.line, this.value);
+
+  final num value;
+}
+
+final class StringLit extends Expr {
+  StringLit(super.line, this.value);
+
+  final String value;
+}
+
+final class BoolLit extends Expr {
+  BoolLit(super.line, this.value);
+
+  final bool value;
+}
+
+final class NullLit extends Expr {
+  NullLit(super.line);
+}
+
+final class RegexLit extends Expr {
+  RegexLit(super.line, this.pattern, this.flags);
+
+  final String pattern;
+  final String flags;
+}
+
+final class TemplateLit extends Expr {
+  TemplateLit(super.line, this.strings, this.expressions);
+
+  final List<String> strings;
+  final List<Expr> expressions;
+}
+
+final class TaggedTemplate extends Expr {
+  TaggedTemplate(
+    super.line,
+    this.tag,
+    this.strings,
+    this.raws,
+    this.expressions,
+  );
+
+  final Expr tag;
+  final List<String> strings;
+  final List<String> raws;
+  final List<Expr> expressions;
+}
+
+final class Ident extends Expr {
+  Ident(super.line, this.name);
+
+  final String name;
+  Binding? binding;
+}
+
+final class ThisExpr extends Expr {
+  ThisExpr(super.line);
+
+  Binding? binding;
+}
+
+final class SuperExpr extends Expr {
+  SuperExpr(super.line);
+}
+
+final class ArrayLit extends Expr {
+  ArrayLit(super.line, this.elements);
+
+  /// `null` marks a hole.
+  final List<Expr?> elements;
+}
+
+final class SpreadElement extends Expr {
+  SpreadElement(super.line, this.argument);
+
+  final Expr argument;
+}
+
+final class ObjectProperty {
+  ObjectProperty({
+    required this.key,
+    required this.value,
+    this.computed = false,
+    this.shorthand = false,
+    this.kind = PropertyKind.init,
+    this.spread = false,
+  });
+
+  /// A [StringLit] key, or any expression when [computed].
+  final Expr key;
+  final Expr value;
+  final bool computed;
+  final bool shorthand;
+  final PropertyKind kind;
+  final bool spread;
+}
+
+enum PropertyKind { init, getter, setter }
+
+final class ObjectLit extends Expr {
+  ObjectLit(super.line, this.properties);
+
+  final List<ObjectProperty> properties;
+}
+
+final class FunctionExpr extends Expr {
+  FunctionExpr(super.line, this.function);
+
+  final FunctionNode function;
+}
+
+final class ClassExpr extends Expr {
+  ClassExpr(super.line, this.classNode);
+
+  final ClassNode classNode;
+}
+
+final class Unary extends Expr {
+  Unary(super.line, this.operator, this.argument);
+
+  final String operator;
+  final Expr argument;
+}
+
+final class Update extends Expr {
+  Update(super.line, this.operator, this.prefix, this.argument);
+
+  final String operator;
+  final bool prefix;
+  final Expr argument;
+}
+
+final class Binary extends Expr {
+  Binary(super.line, this.operator, this.left, this.right);
+
+  final String operator;
+  final Expr left;
+  final Expr right;
+}
+
+final class Logical extends Expr {
+  Logical(super.line, this.operator, this.left, this.right);
+
+  final String operator;
+  final Expr left;
+  final Expr right;
+}
+
+final class Assign extends Expr {
+  Assign(super.line, this.operator, this.target, this.value);
+
+  final String operator;
+
+  /// A [Pattern] for `=`, an [Expr] target for compound operators.
+  final Object target;
+  final Expr value;
+}
+
+final class Conditional extends Expr {
+  Conditional(super.line, this.test, this.consequent, this.alternate);
+
+  final Expr test;
+  final Expr consequent;
+  final Expr alternate;
+}
+
+final class Call extends Expr {
+  Call(super.line, this.callee, this.arguments, {this.optional = false});
+
+  final Expr callee;
+  final List<Expr> arguments;
+  final bool optional;
+}
+
+final class New extends Expr {
+  New(super.line, this.callee, this.arguments);
+
+  final Expr callee;
+  final List<Expr> arguments;
+}
+
+final class Member extends Expr {
+  Member(super.line, this.object, this.property, {this.optional = false});
+
+  final Expr object;
+  final String property;
+  final bool optional;
+}
+
+final class Index extends Expr {
+  Index(super.line, this.object, this.index, {this.optional = false});
+
+  final Expr object;
+  final Expr index;
+  final bool optional;
+}
+
+final class Sequence extends Expr {
+  Sequence(super.line, this.expressions);
+
+  final List<Expr> expressions;
+}
+
+final class Await extends Expr {
+  Await(super.line, this.argument);
+
+  final Expr argument;
+}
+
+/// Marks a rest parameter inside a [PatDefault].
+final class RestMarker extends Expr {
+  RestMarker(super.line);
+}
+
+// ───────────────────────────── patterns ─────────────────────────────
+
+sealed class Pattern extends Node {
+  Pattern(super.line);
+}
+
+final class PatIdent extends Pattern {
+  PatIdent(super.line, this.name);
+
+  final String name;
+  Binding? binding;
+}
+
+/// An assignment target that is a member expression.
+final class PatExpr extends Pattern {
+  PatExpr(super.line, this.expression);
+
+  final Expr expression;
+}
+
+final class PatDefault extends Pattern {
+  PatDefault(super.line, this.target, this.defaultValue);
+
+  final Pattern target;
+  final Expr defaultValue;
+}
+
+final class PatArray extends Pattern {
+  PatArray(super.line, this.elements, this.rest);
+
+  final List<Pattern?> elements;
+  final Pattern? rest;
+}
+
+final class PatProperty {
+  const PatProperty(this.key, this.computed, this.value);
+
+  final Expr key;
+  final bool computed;
+  final Pattern value;
+}
+
+final class PatObject extends Pattern {
+  PatObject(super.line, this.properties, this.rest);
+
+  final List<PatProperty> properties;
+  final Pattern? rest;
+}
+
+// ───────────────────────────── statements ─────────────────────────────
+
+sealed class Stmt extends Node {
+  Stmt(super.line);
+}
+
+final class ExprStmt extends Stmt {
+  ExprStmt(super.line, this.expression);
+
+  final Expr expression;
+}
+
+enum VarKind { varKind, letKind, constKind }
+
+final class Declarator {
+  const Declarator(this.target, this.init);
+
+  final Pattern target;
+  final Expr? init;
+}
+
+final class VarDecl extends Stmt {
+  VarDecl(super.line, this.kind, this.declarations);
+
+  final VarKind kind;
+  final List<Declarator> declarations;
+}
+
+final class FunctionDecl extends Stmt {
+  FunctionDecl(super.line, this.function);
+
+  final FunctionNode function;
+  Binding? binding;
+}
+
+final class ClassDecl extends Stmt {
+  ClassDecl(super.line, this.classNode);
+
+  final ClassNode classNode;
+  Binding? binding;
+}
+
+final class Return extends Stmt {
+  Return(super.line, this.argument);
+
+  final Expr? argument;
+}
+
+final class If extends Stmt {
+  If(super.line, this.test, this.consequent, this.alternate);
+
+  final Expr test;
+  final Stmt consequent;
+  final Stmt? alternate;
+}
+
+final class For extends Stmt {
+  For(super.line, this.init, this.test, this.update, this.body);
+
+  /// A [VarDecl], an [ExprStmt] or `null`.
+  final Stmt? init;
+  final Expr? test;
+  final Expr? update;
+  final Stmt body;
+}
+
+final class ForIn extends Stmt {
+  ForIn(
+    super.line,
+    this.declaration,
+    this.target,
+    this.object,
+    this.body, {
+    required this.isOf,
+  });
+
+  final VarKind? declaration;
+  final Pattern target;
+  final Expr object;
+  final Stmt body;
+  final bool isOf;
+}
+
+final class While extends Stmt {
+  While(super.line, this.test, this.body);
+
+  final Expr test;
+  final Stmt body;
+}
+
+final class DoWhile extends Stmt {
+  DoWhile(super.line, this.body, this.test);
+
+  final Stmt body;
+  final Expr test;
+}
+
+final class Break extends Stmt {
+  Break(super.line, this.label);
+
+  final String? label;
+}
+
+final class Continue extends Stmt {
+  Continue(super.line, this.label);
+
+  final String? label;
+}
+
+final class Throw extends Stmt {
+  Throw(super.line, this.argument);
+
+  final Expr argument;
+}
+
+final class Try extends Stmt {
+  Try(super.line, this.block, this.catchParam, this.handler, this.finalizer);
+
+  final Block block;
+  final Pattern? catchParam;
+  final Block? handler;
+  final Block? finalizer;
+}
+
+final class SwitchCase {
+  const SwitchCase(this.test, this.body);
+
+  /// `null` for `default`.
+  final Expr? test;
+  final List<Stmt> body;
+}
+
+final class Switch extends Stmt {
+  Switch(super.line, this.discriminant, this.cases);
+
+  final Expr discriminant;
+  final List<SwitchCase> cases;
+}
+
+final class Block extends Stmt {
+  Block(super.line, this.body);
+
+  final List<Stmt> body;
+}
+
+final class Labeled extends Stmt {
+  Labeled(super.line, this.label, this.body);
+
+  final String label;
+  final Stmt body;
+}
+
+final class Empty extends Stmt {
+  Empty(super.line);
+}
+
+// ───────────────────────────── functions & classes ─────────────────────────────
+
+enum FunctionKind { normal, arrow, method, getter, setter, constructor }
+
+final class FunctionNode {
+  FunctionInfo? info;
+
+  /// Whether the function came from a declaration statement.
+  bool isDeclaration = false;
+
+  FunctionNode({
+    required this.name,
+    required this.params,
+    required this.body,
+    required this.kind,
+    this.isAsync = false,
+    this.isGenerator = false,
+    this.expressionBody,
+    this.sourceStart = 0,
+    this.sourceEnd = 0,
+    this.line = 0,
+  });
+
+  final String name;
+  final List<Pattern> params;
+  final List<Stmt> body;
+  final FunctionKind kind;
+  final bool isAsync;
+  final bool isGenerator;
+
+  /// The expression of a concise arrow body.
+  final Expr? expressionBody;
+  final int sourceStart;
+  final int sourceEnd;
+  final int line;
+
+  bool get isArrow => kind == FunctionKind.arrow;
+}
+
+enum MemberKind { method, getter, setter, field, constructor }
+
+final class ClassMember {
+  const ClassMember({
+    required this.key,
+    required this.computed,
+    required this.isStatic,
+    required this.kind,
+    this.function,
+    this.value,
+  });
+
+  final Expr key;
+  final bool computed;
+  final bool isStatic;
+  final MemberKind kind;
+  final FunctionNode? function;
+
+  /// A field's initializer.
+  final Expr? value;
+}
+
+final class ClassNode {
+  ClassNode({
+    required this.name,
+    required this.superClass,
+    required this.members,
+    this.line = 0,
+  });
+
+  /// The inner binding of a named class expression, for the class body.
+  VarInfo? selfVar;
+
+  final String name;
+  final Expr? superClass;
+  final List<ClassMember> members;
+  final int line;
+}
+
+/// A whole script.
+final class Program {
+  Program(this.body);
+
+  final List<Stmt> body;
+  FunctionInfo? info;
+}
+
+/// Whether [pattern] is a rest parameter produced by the parser.
+bool isRestParameter(Pattern pattern) =>
+    pattern is PatDefault && pattern.defaultValue is RestMarker;
+
+/// A declared variable, shared by every reference to it.
+final class VarInfo {
+  VarInfo(this.name, this.slot, {this.isConst = false});
+
+  final String name;
+  final int slot;
+  final bool isConst;
+
+  /// Whether an inner function captures it, so it lives in a cell.
+  bool captured = false;
+}
+
+/// Per-function facts the resolver collects for the compiler.
+final class FunctionInfo {
+  /// Upvalues: `(fromParentLocal, index)` in capture order.
+  final List<(bool, int)> captures = [];
+  var localCount = 0;
+  var usesArguments = false;
+  VarInfo? thisVar;
+  VarInfo? argumentsVar;
+  VarInfo? selfVar;
+
+  /// Slots of parameters, in order.
+  final List<VarInfo> paramVars = [];
+
+  /// `var` and function-scope variables needing a cell at entry.
+  final List<VarInfo> hoisted = [];
+
+  /// Names of top-level `var` declarations in a script, which are globals.
+  final List<String> globalVars = [];
+}

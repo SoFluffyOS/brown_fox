@@ -1,4 +1,4 @@
-import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_core/src/events/dom_event.dart';
 
 /// What the document needs from a script engine: event delivery, and a clock
 /// for timers and animation frames. The widget drives [tick] while

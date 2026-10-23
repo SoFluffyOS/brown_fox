@@ -1,0 +1,231 @@
+import 'dart:math' as math;
+
+import 'package:fluffy_js/src/builtins/regexp.dart';
+import 'package:fluffy_js/src/compiler/compiler.dart';
+import 'package:fluffy_js/src/compiler/opcodes.dart';
+import 'package:fluffy_js/src/parser/parser_export.dart';
+import 'package:fluffy_js/src/vm/function_template.dart';
+import 'package:fluffy_js/src/vm/values.dart';
+
+part 'calls.dart';
+part 'conversions.dart';
+part 'exec.dart';
+part 'property_ops.dart';
+
+/// One activation of a JavaScript function.
+final class Frame {
+  Frame(this.closure, this.base, this.returnSp);
+
+  final JsClosure closure;
+
+  /// Stack index of local slot 0.
+  final int base;
+
+  /// Where the result is stored when the frame returns.
+  final int returnSp;
+
+  int ip = 0;
+  Object? thisValue;
+  JsObject? newTarget;
+  List<Object?>? arguments;
+
+  /// Whether the frame returns when it finishes, to a Dart caller.
+  bool isEntry = false;
+
+  /// Whether it runs under `new`, which fixes up the result.
+  bool isConstruct = false;
+}
+
+final class _Handler {
+  const _Handler(this.frameDepth, this.catchIp, this.sp);
+
+  final int frameDepth;
+  final int catchIp;
+  final int sp;
+}
+
+/// An execution context with its own operand stack. Scripts and event
+/// handlers share the main fiber; each `async` call gets one of its own so it
+/// can suspend at `await`.
+final class Fiber {
+  Fiber([int capacity = 1024])
+    : stack = List<Object?>.filled(capacity, undefined);
+
+  List<Object?> stack;
+  var sp = 0;
+  final List<Frame> frames = [];
+  final List<_Handler> handlers = [];
+
+  /// The promise an async function settles, for suspended fibers.
+  JsPromise? promise;
+
+  void ensure(int needed) {
+    if (needed <= stack.length) return;
+    var next = stack.length * 2;
+    while (next < needed) {
+      next *= 2;
+    }
+    final grown = List<Object?>.filled(next, undefined);
+    for (var index = 0; index < sp; index++) {
+      grown[index] = stack[index];
+    }
+    stack = grown;
+  }
+}
+
+/// A promise: pending, fulfilled or rejected, with reactions to run.
+final class JsPromise extends JsObject {
+  JsPromise(super.proto);
+
+  /// 0 pending, 1 fulfilled, 2 rejected.
+  var state = 0;
+  Object? value;
+  var handled = false;
+  final List<void Function()> onFulfilled = [];
+  final List<void Function()> onRejected = [];
+
+  @override
+  String get className => 'Promise';
+}
+
+/// The JavaScript virtual machine: realm objects, fibers, and the operations
+/// the instruction loop and built-ins share.
+final class Interpreter {
+  Interpreter() {
+    objectProto = JsObject()..hidesFromEnumeration = true;
+    functionProto = JsObject(objectProto)..hidesFromEnumeration = true;
+    arrayProto = JsObject(objectProto)..hidesFromEnumeration = true;
+    stringProto = JsObject(objectProto)..hidesFromEnumeration = true;
+    numberProto = JsObject(objectProto)..hidesFromEnumeration = true;
+    booleanProto = JsObject(objectProto)..hidesFromEnumeration = true;
+    errorProto = JsObject(objectProto)..hidesFromEnumeration = true;
+    promiseProto = JsObject(objectProto)..hidesFromEnumeration = true;
+    regExpProto = JsObject(objectProto)..hidesFromEnumeration = true;
+    globalObject = JsObject(objectProto);
+  }
+
+  late final JsObject objectProto;
+  late final JsObject functionProto;
+  late final JsObject arrayProto;
+  late final JsObject stringProto;
+  late final JsObject numberProto;
+  late final JsObject booleanProto;
+  late final JsObject errorProto;
+  late final JsObject promiseProto;
+  late final JsObject regExpProto;
+  late final JsObject globalObject;
+
+  final Map<String, JsObject> errorProtos = {};
+
+  final Fiber mainFiber = Fiber();
+
+  /// Instructions left before the script is stopped.
+  int fuel = 5000000;
+
+  /// Callbacks run after the current task, in order.
+  final List<void Function()> microtasks = [];
+
+  /// Receives `console.*` output as `(level, text)`.
+  void Function(String level, String text)? onConsole;
+
+  /// Describes host objects (DOM nodes) for `console.log`.
+  String? Function(JsObject object)? hostInspector;
+
+  /// Receives promise rejections nobody handled.
+  void Function(Object? reason)? onUnhandledRejection;
+
+  int _depth = 0;
+
+  static const int maxCallDepth = 400;
+
+  // ───────────── running code ─────────────
+
+  /// Compiles [source] as a script.
+  FunctionTemplate compile(String source) {
+    final program = Parser(source).parseProgram();
+    return Compiler(source).compileProgram(program);
+  }
+
+  /// Runs [source] as a script in the global scope and returns its value.
+  Object? runScript(String source) {
+    final template = compile(source);
+    final closure = JsClosure(functionProto, template, const []);
+    return callFunction(closure, globalObject, const []);
+  }
+
+  /// Runs queued microtasks until none are left.
+  void runMicrotasks() {
+    var guard = 0;
+    while (microtasks.isNotEmpty && guard < 100000) {
+      final task = microtasks.removeAt(0);
+      task();
+      guard++;
+    }
+  }
+
+  // ───────────── object factories ─────────────
+
+  JsObject newObject() => JsObject(objectProto);
+
+  JsArray newArray([List<Object?>? items]) => JsArray(arrayProto, items);
+
+  NativeFunction makeNative(
+    String name,
+    NativeCall call, {
+    int arity = 0,
+    NativeConstruct? construct,
+  }) => NativeFunction(
+    functionProto,
+    name,
+    call,
+    arity: arity,
+    construct: construct,
+  );
+
+  /// Defines a method on [target].
+  void method(JsObject target, String name, NativeCall call, {int arity = 0}) {
+    target.put(name, makeNative(name, call, arity: arity));
+  }
+
+  /// Defines a getter (and optional setter) on [target].
+  void accessor(
+    JsObject target,
+    String name,
+    NativeCall getter, [
+    NativeCall? setter,
+  ]) {
+    target.put(
+      name,
+      Accessor(
+        getter: makeNative('get $name', getter),
+        setter: switch (setter) {
+          final call? => makeNative('set $name', call, arity: 1),
+          null => null,
+        },
+      ),
+    );
+  }
+
+  /// An error of [type] (`TypeError`, ...), ready to throw.
+  JsErrorObject makeError(String type, String message) {
+    final proto = errorProtos[type] ?? errorProto;
+    final error = JsErrorObject(proto);
+    error.put('message', message);
+    error.nonEnumerable = {'message', 'stack'};
+    error.put('stack', '$type: $message');
+    return error;
+  }
+
+  /// Throws a JavaScript error of [type].
+  Never throwError(String type, String message) {
+    throw JsThrow(makeError(type, '$message${_whereSuffix()}'));
+  }
+
+  Frame? get currentFrame {
+    final frames = mainFiber.frames;
+    if (frames.isEmpty) return null;
+    return frames.last;
+  }
+
+  String _whereSuffix() => '';
+}

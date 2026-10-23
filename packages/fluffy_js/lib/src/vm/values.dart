@@ -1,0 +1,433 @@
+import 'package:fluffy_js/src/vm/function_template.dart';
+
+/// The `undefined` value. JavaScript `null` is Dart `null`.
+final class JsUndefined {
+  const JsUndefined._();
+
+  @override
+  String toString() => 'undefined';
+}
+
+const JsUndefined undefined = JsUndefined._();
+
+/// A heap box for a variable that an inner function captures.
+final class Cell {
+  Cell(this.value);
+
+  Object? value;
+}
+
+/// A getter/setter pair stored as a property value.
+final class Accessor {
+  Accessor({this.getter, this.setter});
+
+  JsFunction? getter;
+  JsFunction? setter;
+}
+
+/// An ordinary object: properties keyed by name, with a prototype.
+class JsObject {
+  JsObject([this.proto]);
+
+  JsObject? proto;
+
+  /// Own properties; values may be an [Accessor]. Created on first write.
+  Map<String, Object?>? props;
+
+  bool extensible = true;
+  bool frozen = false;
+
+  /// Built-in and class prototypes: their methods are not enumerated by
+  /// `for...in`.
+  bool hidesFromEnumeration = false;
+
+  /// Own properties hidden from enumeration (`defineProperty`).
+  Set<String>? nonEnumerable;
+
+  /// What `Object.prototype.toString` reports.
+  String get className => 'Object';
+
+  /// The own property [key], or `null`; use [hasOwn] to tell a stored `null`
+  /// from a missing property.
+  Object? getOwn(String key) => props?[key];
+
+  bool hasOwn(String key) {
+    final map = props;
+    if (map == null) return false;
+    return map.containsKey(key);
+  }
+
+  /// Finds [key] on this object or its prototypes. Returns [_missing] when
+  /// absent so a stored `null` is distinguishable.
+  Object? lookup(String key) {
+    JsObject? cursor = this;
+    while (cursor != null) {
+      final map = cursor.props;
+      if (map != null) {
+        final value = map[key];
+        if (value != null || map.containsKey(key)) return value;
+      }
+      cursor = cursor.proto;
+    }
+    return missing;
+  }
+
+  void put(String key, Object? value) {
+    (props ??= <String, Object?>{})[key] = value;
+  }
+
+  bool delete(String key) {
+    if (frozen) return false;
+    props?.remove(key);
+    return true;
+  }
+
+  /// Own enumerable string keys in insertion order, integer keys first.
+  List<String> ownKeys() {
+    final map = props;
+    if (map == null) return const [];
+    final hidden = nonEnumerable;
+    if (hidden != null) {
+      return [
+        for (final key in _orderedKeys(map))
+          if (!hidden.contains(key)) key,
+      ];
+    }
+    return _orderedKeys(map);
+  }
+
+  List<String> _orderedKeys(Map<String, Object?> map) {
+    var hasIndex = false;
+    for (final key in map.keys) {
+      if (_isIndexKey(key)) {
+        hasIndex = true;
+        break;
+      }
+    }
+    if (!hasIndex) {
+      return map.keys.where((key) => !key.startsWith('\u0000')).toList();
+    }
+    final indices = <int>[];
+    final names = <String>[];
+    for (final key in map.keys) {
+      if (key.startsWith('\u0000')) continue;
+      if (_isIndexKey(key)) {
+        indices.add(int.parse(key));
+      } else {
+        names.add(key);
+      }
+    }
+    indices.sort();
+    return [for (final index in indices) '$index', ...names];
+  }
+
+  static bool _isIndexKey(String key) {
+    if (key.isEmpty || key.length > 9) return false;
+    final first = key.codeUnitAt(0);
+    if (first == 0x30) return key.length == 1;
+    for (var index = 0; index < key.length; index++) {
+      final unit = key.codeUnitAt(index);
+      if (unit < 0x30 || unit > 0x39) return false;
+    }
+    return true;
+  }
+}
+
+/// Marker for "no such property" in [JsObject.lookup].
+final Object missing = Object();
+
+/// A dense array.
+final class JsArray extends JsObject {
+  JsArray(super.proto, [List<Object?>? items]) : list = items ?? <Object?>[];
+
+  final List<Object?> list;
+
+  @override
+  String get className => 'Array';
+
+  @override
+  Object? lookup(String key) {
+    final index = _arrayIndex(key);
+    if (index >= 0) {
+      if (index < list.length) return list[index];
+      return missing;
+    }
+    if (key == 'length') return list.length;
+    return super.lookup(key);
+  }
+
+  @override
+  void put(String key, Object? value) {
+    final index = _arrayIndex(key);
+    if (index >= 0) {
+      setIndex(index, value);
+      return;
+    }
+    if (key == 'length') {
+      resize(switch (value) {
+        final num number => number.toInt(),
+        _ => 0,
+      });
+      return;
+    }
+    super.put(key, value);
+  }
+
+  @override
+  bool delete(String key) {
+    final index = _arrayIndex(key);
+    if (index >= 0 && index < list.length) {
+      list[index] = undefined;
+      return true;
+    }
+    return super.delete(key);
+  }
+
+  void setIndex(int index, Object? value) {
+    if (index < list.length) {
+      list[index] = value;
+      return;
+    }
+    while (list.length < index) {
+      list.add(undefined);
+    }
+    list.add(value);
+  }
+
+  void resize(int length) {
+    if (length < list.length) {
+      list.removeRange(length, list.length);
+      return;
+    }
+    while (list.length < length) {
+      list.add(undefined);
+    }
+  }
+
+  static int _arrayIndex(String key) {
+    if (key.isEmpty || key.length > 9) return -1;
+    final first = key.codeUnitAt(0);
+    if (first < 0x30 || first > 0x39) return -1;
+    if (first == 0x30 && key.length > 1) return -1;
+    var value = 0;
+    for (var index = 0; index < key.length; index++) {
+      final unit = key.codeUnitAt(index);
+      if (unit < 0x30 || unit > 0x39) return -1;
+      value = value * 10 + (unit - 0x30);
+    }
+    return value;
+  }
+
+  @override
+  List<String> ownKeys() => [
+    for (var index = 0; index < list.length; index++) '$index',
+    ...super.ownKeys(),
+  ];
+
+  @override
+  bool hasOwn(String key) {
+    final index = _arrayIndex(key);
+    if (index >= 0) return index < list.length;
+    return key == 'length' || super.hasOwn(key);
+  }
+}
+
+/// Anything callable.
+abstract class JsFunction extends JsObject {
+  JsFunction(super.proto);
+
+  /// Declared parameter count, reported as `length`.
+  int get arity => 0;
+
+  @override
+  Object? lookup(String key) {
+    final own = props?[key];
+    if (own != null || (props?.containsKey(key) ?? false)) return own;
+    switch (key) {
+      case 'name':
+        return name;
+      case 'length':
+        return arity;
+      case 'prototype':
+        final created = createPrototype();
+        if (created != null) {
+          put('prototype', created);
+          nonEnumerable = {...?nonEnumerable, 'prototype'};
+          return created;
+        }
+    }
+    return super.lookup(key);
+  }
+
+  /// The lazily created `prototype` object of an ordinary function.
+  JsObject? createPrototype() => null;
+
+  String get name;
+
+  @override
+  String get className => 'Function';
+
+  /// Whether `new` may call this function.
+  bool get isConstructor => true;
+}
+
+/// Signature of a built-in function.
+typedef NativeCall = Object? Function(Object? thisValue, List<Object?> args);
+
+/// Signature of a built-in constructor, which also receives `new.target`.
+typedef NativeConstruct =
+    Object? Function(List<Object?> args, JsObject newTarget);
+
+final class NativeFunction extends JsFunction {
+  NativeFunction(
+    super.proto,
+    this.name,
+    this.call, {
+    this.arity = 0,
+    this.construct,
+  });
+
+  @override
+  final String name;
+  final NativeCall call;
+  @override
+  final int arity;
+  final NativeConstruct? construct;
+
+  @override
+  bool get isConstructor => construct != null;
+}
+
+final class BoundFunction extends JsFunction {
+  BoundFunction(super.proto, this.target, this.boundThis, this.boundArgs);
+
+  final JsFunction target;
+  final Object? boundThis;
+  final List<Object?> boundArgs;
+
+  @override
+  String get name => 'bound ${target.name}';
+}
+
+/// A function written in JavaScript: a template plus the cells it captured.
+final class JsClosure extends JsFunction {
+  JsClosure(super.proto, this.template, this.upvalues);
+
+  final FunctionTemplate template;
+  final List<Cell> upvalues;
+
+  /// The object `super` looks up from, for methods.
+  JsObject? home;
+
+  /// Runs instance field initializers, for class constructors.
+  List<(String, JsClosure?)>? fields;
+
+  /// Whether this is a derived class constructor.
+  bool isDerived = false;
+
+  /// The parent class constructor.
+  JsFunction? parentClass;
+
+  @override
+  String get name => template.name;
+
+  @override
+  int get arity => template.paramCount;
+
+  @override
+  JsObject? createPrototype() {
+    if (!isConstructor || template.kind == FunctionKindCode.constructor) {
+      return null;
+    }
+    final prototype = JsObject(proto?.proto);
+    prototype.put('constructor', this);
+    prototype.nonEnumerable = {'constructor'};
+    return prototype;
+  }
+
+  @override
+  bool get isConstructor => switch (template.kind) {
+    FunctionKindCode.normal ||
+    FunctionKindCode.constructor => !template.isAsync,
+    _ => false,
+  };
+}
+
+/// A thrown JavaScript value travelling through Dart frames.
+final class JsThrow implements Exception {
+  JsThrow(this.value);
+
+  final Object? value;
+
+  @override
+  String toString() => 'JsThrow($value)';
+}
+
+/// The script ran out of its instruction budget.
+final class FuelExhausted implements Exception {
+  const FuelExhausted();
+
+  @override
+  String toString() => 'Script took too long';
+}
+
+/// An error object: `Error` and its subclasses.
+final class JsErrorObject extends JsObject {
+  JsErrorObject(super.proto);
+
+  @override
+  String get className => 'Error';
+}
+
+/// Boxed primitive wrappers and other host objects use this to carry data.
+final class JsHostObject extends JsObject {
+  JsHostObject(super.proto, this.data, {this.kind = 'Object'});
+
+  final Object? data;
+  final String kind;
+
+  @override
+  String get className => kind;
+}
+
+final class JsRegExp extends JsObject {
+  JsRegExp(super.proto, this.source, this.flags, this.regExp);
+
+  final String source;
+  final String flags;
+  final RegExp regExp;
+
+  bool get isGlobal => flags.contains('g');
+
+  bool get isSticky => flags.contains('y');
+
+  @override
+  String get className => 'RegExp';
+}
+
+final class JsMap extends JsObject {
+  JsMap(super.proto);
+
+  final Map<Object?, Object?> entries = {};
+
+  @override
+  String get className => 'Map';
+}
+
+final class JsSet extends JsObject {
+  JsSet(super.proto);
+
+  final Set<Object?> items = {};
+
+  @override
+  String get className => 'Set';
+}
+
+final class JsDate extends JsObject {
+  JsDate(super.proto, this.millis);
+
+  double millis;
+
+  @override
+  String get className => 'Date';
+}

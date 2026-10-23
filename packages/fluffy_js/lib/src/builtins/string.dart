@@ -1,0 +1,512 @@
+import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/builtins/regexp.dart';
+import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/values.dart';
+
+extension StringBuiltins on Interpreter {
+  void installString() {
+    final constructor = defineConstructor(
+      'String',
+      stringProto,
+      (_, args) {
+        if (args.isEmpty) return '';
+        final value = args.first;
+        if (value is String && value.startsWith('@@')) {
+          return 'Symbol(${value.substring(2).split('#').first})';
+        }
+        return toStringValue(value);
+      },
+      (args, target) => JsHostObject(
+        prototypeFor(target, stringProto),
+        switch (args.isEmpty) {
+          true => '',
+          false => toStringValue(args.first),
+        },
+        kind: 'String',
+      ),
+      arity: 1,
+    );
+    method(
+      constructor,
+      'fromCharCode',
+      (_, args) => String.fromCharCodes([
+        for (final code in args) toUint32(code) & 0xFFFF,
+      ]),
+      arity: 1,
+    );
+    method(
+      constructor,
+      'fromCodePoint',
+      (_, args) =>
+          String.fromCharCodes([for (final code in args) toInteger(code)]),
+      arity: 1,
+    );
+    method(constructor, 'raw', (_, args) {
+      final strings = argAt(args, 0);
+      final raw = getProp(strings, 'raw');
+      final parts = listFrom(raw);
+      final buffer = StringBuffer();
+      for (var index = 0; index < parts.length; index++) {
+        buffer.write(toStringValue(parts[index]));
+        if (index + 1 < parts.length && index + 1 < args.length) {
+          buffer.write(toStringValue(args[index + 1]));
+        }
+      }
+      return buffer.toString();
+    });
+
+    final proto = stringProto;
+    String text(Object? thisValue) {
+      if (thisValue is String) return thisValue;
+      if (thisValue is JsHostObject && thisValue.data is String) {
+        return thisValue.data as String;
+      }
+      if (isNullish(thisValue)) {
+        throwError(
+          'TypeError',
+          'String.prototype method called on null or undefined',
+        );
+      }
+      return toStringValue(thisValue);
+    }
+
+    method(proto, 'toString', (thisValue, _) => text(thisValue));
+    method(proto, 'valueOf', (thisValue, _) => text(thisValue));
+    method(proto, 'charAt', (thisValue, args) {
+      final value = text(thisValue);
+      final index = toInteger(argAt(args, 0));
+      if (index < 0 || index >= value.length) return '';
+      return value[index];
+    }, arity: 1);
+    method(proto, 'charCodeAt', (thisValue, args) {
+      final value = text(thisValue);
+      final index = toInteger(argAt(args, 0));
+      if (index < 0 || index >= value.length) return double.nan;
+      return value.codeUnitAt(index);
+    }, arity: 1);
+    method(proto, 'codePointAt', (thisValue, args) {
+      final value = text(thisValue);
+      final index = toInteger(argAt(args, 0));
+      if (index < 0 || index >= value.length) return undefined;
+      return value.runes.length == value.length
+          ? value.codeUnitAt(index)
+          : String.fromCharCodes(value.codeUnits.sublist(index)).runes.first;
+    }, arity: 1);
+    method(proto, 'at', (thisValue, args) {
+      final value = text(thisValue);
+      var index = toInteger(argAt(args, 0));
+      if (index < 0) index += value.length;
+      if (index < 0 || index >= value.length) return undefined;
+      return value[index];
+    }, arity: 1);
+    method(proto, 'indexOf', (thisValue, args) {
+      final value = text(thisValue);
+      final start = toInteger(argAt(args, 1)).clamp(0, value.length);
+      return value.indexOf(toStringValue(argAt(args, 0)), start);
+    }, arity: 1);
+    method(
+      proto,
+      'lastIndexOf',
+      (thisValue, args) =>
+          text(thisValue).lastIndexOf(toStringValue(argAt(args, 0))),
+      arity: 1,
+    );
+    method(proto, 'includes', (thisValue, args) {
+      final value = text(thisValue);
+      final needle = argAt(args, 0);
+      if (needle is JsRegExp) {
+        throwError(
+          'TypeError',
+          'First argument to String.prototype.includes must not be a regular expression',
+        );
+      }
+      return value.indexOf(
+            toStringValue(needle),
+            toInteger(argAt(args, 1)).clamp(0, value.length),
+          ) >=
+          0;
+    }, arity: 1);
+    method(proto, 'startsWith', (thisValue, args) {
+      final value = text(thisValue);
+      return value.startsWith(
+        toStringValue(argAt(args, 0)),
+        toInteger(argAt(args, 1)).clamp(0, value.length),
+      );
+    }, arity: 1);
+    method(proto, 'endsWith', (thisValue, args) {
+      final value = text(thisValue);
+      final end = relativeIndex(argAt(args, 1), value.length, value.length);
+      return value.substring(0, end).endsWith(toStringValue(argAt(args, 0)));
+    }, arity: 1);
+    method(proto, 'slice', (thisValue, args) {
+      final value = text(thisValue);
+      final start = relativeIndex(argAt(args, 0), value.length, 0);
+      final end = relativeIndex(argAt(args, 1), value.length, value.length);
+      if (start >= end) return '';
+      return value.substring(start, end);
+    }, arity: 2);
+    method(proto, 'substring', (thisValue, args) {
+      final value = text(thisValue);
+      var start = toInteger(argAt(args, 0)).clamp(0, value.length);
+      var end = switch (argAt(args, 1)) {
+        final Object? v when identical(v, undefined) => value.length,
+        final v => toInteger(v).clamp(0, value.length),
+      };
+      if (start > end) {
+        final swap = start;
+        start = end;
+        end = swap;
+      }
+      return value.substring(start, end);
+    }, arity: 2);
+    method(proto, 'substr', (thisValue, args) {
+      final value = text(thisValue);
+      final start = relativeIndex(argAt(args, 0), value.length, 0);
+      final length = switch (argAt(args, 1)) {
+        final Object? v when identical(v, undefined) => value.length - start,
+        final v => toInteger(v).clamp(0, value.length - start),
+      };
+      return value.substring(start, start + length);
+    }, arity: 2);
+    method(
+      proto,
+      'toUpperCase',
+      (thisValue, _) => text(thisValue).toUpperCase(),
+    );
+    method(
+      proto,
+      'toLowerCase',
+      (thisValue, _) => text(thisValue).toLowerCase(),
+    );
+    method(
+      proto,
+      'toLocaleUpperCase',
+      (thisValue, _) => text(thisValue).toUpperCase(),
+    );
+    method(
+      proto,
+      'toLocaleLowerCase',
+      (thisValue, _) => text(thisValue).toLowerCase(),
+    );
+    method(proto, 'trim', (thisValue, _) => text(thisValue).trim());
+    method(proto, 'trimStart', (thisValue, _) => text(thisValue).trimLeft());
+    method(proto, 'trimEnd', (thisValue, _) => text(thisValue).trimRight());
+    method(
+      proto,
+      'padStart',
+      (thisValue, args) => _pad(text(thisValue), args, atStart: true),
+      arity: 2,
+    );
+    method(
+      proto,
+      'padEnd',
+      (thisValue, args) => _pad(text(thisValue), args, atStart: false),
+      arity: 2,
+    );
+    method(proto, 'repeat', (thisValue, args) {
+      final count = toInteger(argAt(args, 0));
+      if (count < 0) throwError('RangeError', 'Invalid count value');
+      return text(thisValue) * count;
+    }, arity: 1);
+    method(
+      proto,
+      'concat',
+      (thisValue, args) => text(thisValue) + args.map(toStringValue).join(),
+      arity: 1,
+    );
+    method(proto, 'localeCompare', (thisValue, args) {
+      final result = text(thisValue).compareTo(toStringValue(argAt(args, 0)));
+      return result.sign;
+    }, arity: 1);
+    method(proto, 'normalize', (thisValue, _) => text(thisValue));
+    method(proto, 'split', (thisValue, args) {
+      final value = text(thisValue);
+      final separator = argAt(args, 0);
+      final limit = switch (argAt(args, 1)) {
+        final Object? v when identical(v, undefined) => 0x7FFFFFFF,
+        final v => toUint32(v),
+      };
+      List<String> parts;
+      if (identical(separator, undefined)) {
+        parts = [value];
+      } else if (separator is JsRegExp) {
+        parts = _splitRegExp(value, separator);
+      } else {
+        final text = toStringValue(separator);
+        parts = switch (text.isEmpty) {
+          true => value.split(''),
+          false => value.split(text),
+        };
+      }
+      if (parts.length > limit) parts = parts.sublist(0, limit);
+      return newArray(List<Object?>.of(parts));
+    }, arity: 2);
+    method(
+      proto,
+      'replace',
+      (thisValue, args) =>
+          _replace(text(thisValue), argAt(args, 0), argAt(args, 1), all: false),
+      arity: 2,
+    );
+    method(
+      proto,
+      'replaceAll',
+      (thisValue, args) =>
+          _replace(text(thisValue), argAt(args, 0), argAt(args, 1), all: true),
+      arity: 2,
+    );
+    method(proto, 'match', (thisValue, args) {
+      final value = text(thisValue);
+      final pattern = argAt(args, 0);
+      final regexp = switch (pattern) {
+        final JsRegExp existing => existing,
+        _ => makeRegExp(toStringValue(pattern), ''),
+      };
+      if (regexp.isGlobal) {
+        final matches = regexp.regExp
+            .allMatches(value)
+            .map((match) => match.group(0))
+            .toList();
+        if (matches.isEmpty) return null;
+        return newArray(List<Object?>.of(matches));
+      }
+      final match = regexp.regExp.firstMatch(value);
+      if (match == null) return null;
+      return matchResult(match, value);
+    }, arity: 1);
+    method(proto, 'matchAll', (thisValue, args) {
+      final value = text(thisValue);
+      final pattern = argAt(args, 0);
+      final regexp = switch (pattern) {
+        final JsRegExp existing => existing,
+        _ => makeRegExp(toStringValue(pattern), 'g'),
+      };
+      return newArray([
+        for (final match in regexp.regExp.allMatches(value))
+          matchResult(match, value),
+      ]);
+    }, arity: 1);
+    method(proto, 'search', (thisValue, args) {
+      final value = text(thisValue);
+      final pattern = argAt(args, 0);
+      final regexp = switch (pattern) {
+        final JsRegExp existing => existing,
+        _ => makeRegExp(toStringValue(pattern), ''),
+      };
+      final match = regexp.regExp.firstMatch(value);
+      return match?.start ?? -1;
+    }, arity: 1);
+    for (final tag in const ['anchor', 'big', 'bold']) {
+      stringProto.nonEnumerable = {...?stringProto.nonEnumerable, tag};
+    }
+  }
+
+  String _pad(String value, List<Object?> args, {required bool atStart}) {
+    final length = toInteger(argAt(args, 0));
+    final filler = switch (argAt(args, 1)) {
+      final Object? v when identical(v, undefined) => ' ',
+      final v => toStringValue(v),
+    };
+    if (length <= value.length || filler.isEmpty) return value;
+    final needed = length - value.length;
+    final repeated = filler * (needed ~/ filler.length + 1);
+    final padding = repeated.substring(0, needed);
+    return switch (atStart) {
+      true => '$padding$value',
+      false => '$value$padding',
+    };
+  }
+
+  List<String> _splitRegExp(String value, JsRegExp regexp) {
+    if (value.isEmpty) {
+      return switch (regexp.regExp.hasMatch(value)) {
+        true => <String>[],
+        false => [value],
+      };
+    }
+    final parts = <String>[];
+    var last = 0;
+    for (final match in regexp.regExp.allMatches(value)) {
+      if (match.end == match.start &&
+          (match.start == 0 || match.start >= value.length)) {
+        continue;
+      }
+      if (match.end == last && match.start == last && match.start == 0) {
+        continue;
+      }
+      parts.add(value.substring(last, match.start));
+      for (var group = 1; group <= match.groupCount; group++) {
+        parts.add(match.group(group) ?? '');
+      }
+      last = match.end;
+    }
+    parts.add(value.substring(last));
+    return parts;
+  }
+
+  String _replace(
+    String value,
+    Object? pattern,
+    Object? replacement, {
+    required bool all,
+  }) {
+    if (pattern is JsRegExp) {
+      final global = pattern.isGlobal;
+      var count = 0;
+      return value.replaceAllMapped(pattern.regExp, (match) {
+        count++;
+        if (!global && count > 1) return match.group(0) ?? '';
+        return _replacement(match, value, replacement);
+      });
+    }
+    final needle = toStringValue(pattern);
+    final buffer = StringBuffer();
+    var cursor = 0;
+    while (true) {
+      final index = value.indexOf(needle, cursor);
+      if (index < 0 || (needle.isEmpty && index > value.length)) break;
+      buffer.write(value.substring(cursor, index));
+      buffer.write(_literalReplacement(value, needle, index, replacement));
+      cursor = index + needle.length;
+      if (!all) break;
+      if (needle.isEmpty) {
+        if (cursor >= value.length) {
+          cursor = value.length + 1;
+          break;
+        }
+        buffer.write(value[cursor]);
+        cursor++;
+      }
+    }
+    if (cursor <= value.length) buffer.write(value.substring(cursor));
+    return buffer.toString();
+  }
+
+  String _literalReplacement(
+    String value,
+    String needle,
+    int index,
+    Object? replacement,
+  ) {
+    if (replacement is JsFunction) {
+      return toStringValue(
+        callFunction(replacement, undefined, [needle, index, value]),
+      );
+    }
+    return _expand(toStringValue(replacement), needle, value, index, const []);
+  }
+
+  String _replacement(Match match, String value, Object? replacement) {
+    if (replacement is JsFunction) {
+      final groups = [
+        for (var group = 0; group <= match.groupCount; group++)
+          match.group(group) ?? undefined,
+      ];
+      final arguments = [...groups, match.start, value];
+      if (match is RegExpMatch && match.groupNames.isNotEmpty) {
+        final named = newObject();
+        for (final name in match.groupNames) {
+          named.put(name, match.namedGroup(name) ?? undefined);
+        }
+        arguments.add(named);
+      }
+      return toStringValue(callFunction(replacement, undefined, arguments));
+    }
+    return _expand(
+      toStringValue(replacement),
+      match.group(0) ?? '',
+      value,
+      match.start,
+      [
+        for (var group = 1; group <= match.groupCount; group++)
+          match.group(group),
+      ],
+      match: match,
+    );
+  }
+
+  String _expand(
+    String template,
+    String matched,
+    String value,
+    int position,
+    List<String?> groups, {
+    Match? match,
+  }) {
+    if (!template.contains(r'$')) return template;
+    final buffer = StringBuffer();
+    for (var index = 0; index < template.length; index++) {
+      final char = template[index];
+      if (char != r'$' || index + 1 >= template.length) {
+        buffer.write(char);
+        continue;
+      }
+      final next = template[index + 1];
+      if (next == r'$') {
+        buffer.write(r'$');
+        index++;
+      } else if (next == '&') {
+        buffer.write(matched);
+        index++;
+      } else if (next == '`') {
+        buffer.write(value.substring(0, position));
+        index++;
+      } else if (next == "'") {
+        buffer.write(value.substring(position + matched.length));
+        index++;
+      } else if (next.codeUnitAt(0) >= 0x31 && next.codeUnitAt(0) <= 0x39) {
+        var number = next.codeUnitAt(0) - 0x30;
+        var consumed = 1;
+        if (index + 2 < template.length) {
+          final second = template.codeUnitAt(index + 2);
+          if (second >= 0x30 &&
+              second <= 0x39 &&
+              number * 10 + (second - 0x30) <= groups.length) {
+            number = number * 10 + (second - 0x30);
+            consumed = 2;
+          }
+        }
+        if (number <= groups.length) {
+          buffer.write(groups[number - 1] ?? '');
+          index += consumed;
+        } else {
+          buffer.write(char);
+        }
+      } else if (next == '<' && match is RegExpMatch) {
+        final close = template.indexOf('>', index);
+        if (close > 0) {
+          buffer.write(
+            match.namedGroup(template.substring(index + 2, close)) ?? '',
+          );
+          index = close;
+        } else {
+          buffer.write(char);
+        }
+      } else {
+        buffer.write(char);
+      }
+    }
+    return buffer.toString();
+  }
+
+  /// The array `exec` and `match` return for a regex match.
+  JsArray matchResult(Match match, String input) {
+    final items = <Object?>[
+      for (var group = 0; group <= match.groupCount; group++)
+        match.group(group) ?? undefined,
+    ];
+    final result = newArray(items);
+    result.put('index', match.start);
+    result.put('input', input);
+    if (match is RegExpMatch && match.groupNames.isNotEmpty) {
+      final groups = newObject();
+      for (final name in match.groupNames) {
+        groups.put(name, match.namedGroup(name) ?? undefined);
+      }
+      result.put('groups', groups);
+    } else {
+      result.put('groups', undefined);
+    }
+    return result;
+  }
+}

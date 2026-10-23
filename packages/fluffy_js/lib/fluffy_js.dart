@@ -1,0 +1,11 @@
+/// A small JavaScript engine for live previews: parser, bytecode compiler and
+/// VM with a DOM bridge over the fluffy arena.
+library;
+
+export 'package:fluffy_js/src/ast/ast.dart';
+export 'package:fluffy_js/src/builtins/builtins.dart';
+export 'package:fluffy_js/src/lexer/lexer_export.dart';
+export 'package:fluffy_js/src/parser/parser_export.dart';
+export 'package:fluffy_js/src/vm/function_template.dart';
+export 'package:fluffy_js/src/vm/interpreter.dart';
+export 'package:fluffy_js/src/vm/values.dart';

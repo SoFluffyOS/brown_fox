@@ -1,0 +1,975 @@
+part of 'interpreter.dart';
+
+/// Iterates the keys of `for...in`.
+final class _KeyIterator {
+  _KeyIterator(this.target, this.keys);
+
+  final Object? target;
+  final List<String> keys;
+  var index = 0;
+}
+
+/// Iterates the values of `for...of` and spreads.
+final class _ValueIterator {
+  _ValueIterator.array(JsArray array)
+    : array = array,
+      text = null,
+      items = null,
+      protocol = null;
+
+  _ValueIterator.text(String this.text)
+    : array = null,
+      items = null,
+      protocol = null;
+
+  _ValueIterator.list(List<Object?> this.items)
+    : array = null,
+      text = null,
+      protocol = null;
+
+  _ValueIterator.protocol(JsObject this.protocol)
+    : array = null,
+      text = null,
+      items = null;
+
+  final JsArray? array;
+  final String? text;
+  final List<Object?>? items;
+  final JsObject? protocol;
+  var index = 0;
+}
+
+final Object _iterationDone = Object();
+
+extension Exec on Interpreter {
+  Object? _exec(Fiber fiber, int stopDepth) {
+    var frame = fiber.frames.last;
+    var template = frame.closure.template;
+    var code = template.code;
+    var constants = template.constants;
+    var ip = frame.ip;
+    var base = frame.base;
+    var stack = fiber.stack;
+    var sp = fiber.sp;
+
+    while (true) {
+      final op = code[ip++];
+      switch (op) {
+        case Op.loadConst:
+          stack[sp++] = constants[code[ip++]];
+        case Op.loadUndef:
+          stack[sp++] = undefined;
+        case Op.loadNull:
+          stack[sp++] = null;
+        case Op.loadTrue:
+          stack[sp++] = true;
+        case Op.loadFalse:
+          stack[sp++] = false;
+        case Op.loadInt:
+          stack[sp++] = code[ip++];
+        case Op.loadLocal:
+          stack[sp++] = stack[base + code[ip++]];
+        case Op.storeLocal:
+          stack[base + code[ip++]] = stack[--sp];
+        case Op.loadCell:
+          stack[sp++] = (stack[base + code[ip++]] as Cell).value;
+        case Op.storeCell:
+          (stack[base + code[ip++]] as Cell).value = stack[--sp];
+        case Op.initCell:
+          stack[base + code[ip++]] = Cell(stack[--sp]);
+        case Op.wrapCell:
+          final slot = base + code[ip++];
+          stack[slot] = Cell(stack[slot]);
+        case Op.freshCell:
+          final slot = base + code[ip++];
+          final cell = stack[slot];
+          if (cell is Cell) stack[slot] = Cell(cell.value);
+        case Op.loadUpval:
+          stack[sp++] = frame.closure.upvalues[code[ip++]].value;
+        case Op.storeUpval:
+          frame.closure.upvalues[code[ip++]].value = stack[--sp];
+        case Op.loadGlobal:
+          final name = constants[code[ip++]] as String;
+          frame.ip = ip;
+          fiber.sp = sp;
+          final value = globalObject.lookup(name);
+          if (identical(value, missing)) {
+            throwError('ReferenceError', '$name is not defined');
+          }
+          if (value is Accessor) {
+            final getter = value.getter;
+            stack[sp++] = switch (getter) {
+              null => undefined,
+              _ => callFunction(getter, globalObject, const []),
+            };
+            stack = fiber.stack;
+          } else {
+            stack[sp++] = value;
+          }
+        case Op.storeGlobal:
+          final name = constants[code[ip++]] as String;
+          frame.ip = ip;
+          fiber.sp = sp - 1;
+          setProp(globalObject, name, stack[--sp]);
+          stack = fiber.stack;
+        case Op.defineGlobal:
+          globalObject.put(constants[code[ip++]] as String, stack[--sp]);
+        case Op.declareGlobal:
+          final name = constants[code[ip++]] as String;
+          if (!globalObject.hasOwn(name)) globalObject.put(name, undefined);
+        case Op.typeofGlobal:
+          final name = constants[code[ip++]] as String;
+          final value = globalObject.lookup(name);
+          stack[sp++] = switch (identical(value, missing)) {
+            true => 'undefined',
+            false => typeOf(value),
+          };
+        case Op.loadThis:
+          stack[sp++] = frame.thisValue;
+        case Op.initThis:
+          stack[base + code[ip++]] = frame.thisValue;
+        case Op.initArguments:
+          stack[base + code[ip++]] = newArray(
+            List<Object?>.of(frame.arguments ?? const []),
+          );
+        case Op.loadCallee:
+          stack[sp++] = frame.closure;
+        case Op.getProp:
+          final key = constants[code[ip++]] as String;
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = getProp(stack[sp - 1], key);
+          stack = fiber.stack;
+        case Op.setProp:
+          final key = constants[code[ip++]] as String;
+          frame.ip = ip;
+          fiber.sp = sp;
+          final value = stack[--sp];
+          final target = stack[--sp];
+          setProp(target, key, value);
+          stack = fiber.stack;
+          stack[sp++] = value;
+        case Op.getElem:
+          frame.ip = ip;
+          fiber.sp = sp;
+          final key = stack[--sp];
+          stack[sp - 1] = getElem(stack[sp - 1], key);
+          stack = fiber.stack;
+        case Op.setElem:
+          frame.ip = ip;
+          fiber.sp = sp;
+          final value = stack[--sp];
+          final key = stack[--sp];
+          final target = stack[--sp];
+          setElem(target, key, value);
+          stack = fiber.stack;
+          stack[sp++] = value;
+        case Op.deleteProp:
+          final key = constants[code[ip++]] as String;
+          stack[sp - 1] = deleteProp(stack[sp - 1], key);
+        case Op.deleteElem:
+          final key = stack[--sp];
+          stack[sp - 1] = deleteProp(stack[sp - 1], toPropertyKey(key));
+        case Op.getMethod:
+          final key = constants[code[ip++]] as String;
+          frame.ip = ip;
+          fiber.sp = sp;
+          final target = stack[sp - 1];
+          final function = getProp(target, key);
+          stack = fiber.stack;
+          stack[sp - 1] = function;
+          stack[sp++] = target;
+        case Op.getMethodElem:
+          frame.ip = ip;
+          fiber.sp = sp;
+          final key = stack[--sp];
+          final target = stack[sp - 1];
+          final function = getElem(target, key);
+          stack = fiber.stack;
+          stack[sp - 1] = function;
+          stack[sp++] = target;
+        case Op.call:
+          final argc = code[ip++];
+          final nameIndex = code[ip++];
+          final functionIndex = sp - argc - 2;
+          final function = stack[functionIndex];
+          frame.ip = ip;
+          if (function is JsClosure &&
+              !function.template.isAsync &&
+              function.template.kind != FunctionKindCode.constructor) {
+            fuel--;
+            if (fuel < 0) throw const FuelExhausted();
+            if (fiber.frames.length > 360) {
+              fiber.sp = sp;
+              throwError('RangeError', 'Maximum call stack size exceeded');
+            }
+            final callee = function.template;
+            final newBase = functionIndex + 2;
+            fiber.sp = sp;
+            fiber.ensure(newBase + callee.localCount + callee.maxStack + 16);
+            stack = fiber.stack;
+            final next = Frame(function, newBase, functionIndex)
+              ..thisValue = _boundThis(callee, stack[functionIndex + 1]);
+            _initFrame(fiber, next, argc, null);
+            fiber.frames.add(next);
+            frame = next;
+            template = callee;
+            code = callee.code;
+            constants = callee.constants;
+            ip = 0;
+            base = newBase;
+            sp = fiber.sp;
+            continue;
+          }
+          fiber.sp = sp;
+          final args = stack.sublist(sp - argc, sp);
+          final thisValue = stack[functionIndex + 1];
+          sp = functionIndex;
+          fiber.sp = sp;
+          if (function is! JsFunction) {
+            final name = constants[nameIndex] as String;
+            throwError('TypeError', '$name is not a function');
+          }
+          final result = callFunction(function, thisValue, args);
+          stack = fiber.stack;
+          stack[sp++] = result;
+        case Op.callSpread:
+          final nameIndex = code[ip++];
+          frame.ip = ip;
+          final list = (stack[--sp] as JsArray).list;
+          final thisValue = stack[--sp];
+          final function = stack[--sp];
+          fiber.sp = sp;
+          if (function is! JsFunction) {
+            throwError(
+              'TypeError',
+              '${constants[nameIndex]} is not a function',
+            );
+          }
+          final result = callFunction(
+            function,
+            thisValue,
+            List<Object?>.of(list),
+          );
+          stack = fiber.stack;
+          stack[sp++] = result;
+        case Op.newOp:
+          final argc = code[ip++];
+          frame.ip = ip;
+          final args = stack.sublist(sp - argc, sp);
+          sp -= argc;
+          final function = stack[--sp];
+          fiber.sp = sp;
+          fuel--;
+          if (fuel < 0) throw const FuelExhausted();
+          final result = construct(function, args);
+          stack = fiber.stack;
+          stack[sp++] = result;
+        case Op.newSpread:
+          frame.ip = ip;
+          final list = (stack[--sp] as JsArray).list;
+          final function = stack[--sp];
+          fiber.sp = sp;
+          final result = construct(function, List<Object?>.of(list));
+          stack = fiber.stack;
+          stack[sp++] = result;
+        case Op.superCall:
+          final argc = code[ip++];
+          frame.ip = ip;
+          final args = stack.sublist(sp - argc, sp);
+          sp -= argc;
+          fiber.sp = sp;
+          final instance = _superConstruct(frame, args);
+          stack = fiber.stack;
+          stack[sp++] = instance;
+        case Op.superCallSpread:
+          frame.ip = ip;
+          final list = (stack[--sp] as JsArray).list;
+          fiber.sp = sp;
+          final instance = _superConstruct(frame, List<Object?>.of(list));
+          stack = fiber.stack;
+          stack[sp++] = instance;
+        case Op.superGet:
+          final key = constants[code[ip++]] as String;
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp++] = _superLookup(frame, key);
+          stack = fiber.stack;
+        case Op.superGetMethod:
+          final key = constants[code[ip++]] as String;
+          frame.ip = ip;
+          fiber.sp = sp;
+          final function = _superLookup(frame, key);
+          stack = fiber.stack;
+          stack[sp++] = function;
+          stack[sp++] = frame.thisValue;
+        case Op.add:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is num && b is num) {
+            stack[sp - 1] = a + b;
+          } else if (a is String && b is String) {
+            stack[sp - 1] = a + b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = add(a, b);
+            stack = fiber.stack;
+          }
+        case Op.sub:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is num && b is num) {
+            stack[sp - 1] = a - b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = toNumber(a) - toNumber(b);
+            stack = fiber.stack;
+          }
+        case Op.mul:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is num && b is num) {
+            stack[sp - 1] = a * b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = toNumber(a) * toNumber(b);
+            stack = fiber.stack;
+          }
+        case Op.div:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = _divide(toNumber(a), toNumber(b));
+          stack = fiber.stack;
+        case Op.mod:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = remainder(toNumber(a), toNumber(b));
+          stack = fiber.stack;
+        case Op.exp:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = power(toNumber(a), toNumber(b));
+          stack = fiber.stack;
+        case Op.eq:
+          final b = stack[--sp];
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = looseEquals(stack[sp - 1], b);
+          stack = fiber.stack;
+        case Op.ne:
+          final b = stack[--sp];
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = !looseEquals(stack[sp - 1], b);
+          stack = fiber.stack;
+        case Op.seq:
+          final b = stack[--sp];
+          stack[sp - 1] = strictEquals(stack[sp - 1], b);
+        case Op.sne:
+          final b = stack[--sp];
+          stack[sp - 1] = !strictEquals(stack[sp - 1], b);
+        case Op.lt:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is num && b is num) {
+            stack[sp - 1] = a < b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = lessThan(a, b) ?? false;
+            stack = fiber.stack;
+          }
+        case Op.gt:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is num && b is num) {
+            stack[sp - 1] = a > b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = lessThan(b, a) ?? false;
+            stack = fiber.stack;
+          }
+        case Op.le:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is num && b is num) {
+            stack[sp - 1] = a <= b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            final result = lessThan(b, a);
+            stack[sp - 1] = result == false;
+            stack = fiber.stack;
+          }
+        case Op.ge:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is num && b is num) {
+            stack[sp - 1] = a >= b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            final result = lessThan(a, b);
+            stack[sp - 1] = result == false;
+            stack = fiber.stack;
+          }
+        case Op.bitAnd:
+          final b = stack[--sp];
+          stack[sp - 1] = toInt32(stack[sp - 1]) & toInt32(b);
+        case Op.bitOr:
+          final b = stack[--sp];
+          stack[sp - 1] = toInt32(stack[sp - 1]) | toInt32(b);
+        case Op.bitXor:
+          final b = stack[--sp];
+          stack[sp - 1] = toInt32(stack[sp - 1]) ^ toInt32(b);
+        case Op.shl:
+          final b = stack[--sp];
+          stack[sp - 1] = _wrap32(toInt32(stack[sp - 1]) << (toUint32(b) & 31));
+        case Op.shr:
+          final b = stack[--sp];
+          stack[sp - 1] = toInt32(stack[sp - 1]) >> (toUint32(b) & 31);
+        case Op.ushr:
+          final b = stack[--sp];
+          stack[sp - 1] = toUint32(stack[sp - 1]) >> (toUint32(b) & 31);
+        case Op.inOp:
+          final b = stack[--sp];
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = hasProperty(b, toPropertyKey(stack[sp - 1]));
+          stack = fiber.stack;
+        case Op.instanceOf:
+          final b = stack[--sp];
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = instanceOf(stack[sp - 1], b);
+          stack = fiber.stack;
+        case Op.not:
+          stack[sp - 1] = !toBoolean(stack[sp - 1]);
+        case Op.neg:
+          final a = stack[sp - 1];
+          if (a is num) {
+            stack[sp - 1] = switch (a) {
+              0 => -0.0,
+              _ => -a,
+            };
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = -toNumber(a);
+            stack = fiber.stack;
+          }
+        case Op.pos:
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = toNumber(stack[sp - 1]);
+          stack = fiber.stack;
+        case Op.bitNot:
+          stack[sp - 1] = ~toInt32(stack[sp - 1]);
+        case Op.typeOf:
+          stack[sp - 1] = typeOf(stack[sp - 1]);
+        case Op.voidOp:
+          stack[sp - 1] = undefined;
+        case Op.toNumeric:
+          final a = stack[sp - 1];
+          if (a is! num) {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = toNumber(a);
+            stack = fiber.stack;
+          }
+        case Op.toStr:
+          final a = stack[sp - 1];
+          if (a is! String) {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = toStringValue(a);
+            stack = fiber.stack;
+          }
+        case Op.jump:
+          ip = code[ip];
+        case Op.jumpBack:
+          fuel--;
+          if (fuel < 0) {
+            frame.ip = ip;
+            fiber.sp = sp;
+            throw const FuelExhausted();
+          }
+          ip = code[ip];
+        case Op.jumpIfFalse:
+          final target = code[ip++];
+          if (!toBoolean(stack[--sp])) ip = target;
+        case Op.jumpIfTrue:
+          final target = code[ip++];
+          if (toBoolean(stack[--sp])) ip = target;
+        case Op.jumpIfFalseKeep:
+          final target = code[ip++];
+          if (!toBoolean(stack[sp - 1])) {
+            ip = target;
+          } else {
+            sp--;
+          }
+        case Op.jumpIfTrueKeep:
+          final target = code[ip++];
+          if (toBoolean(stack[sp - 1])) {
+            ip = target;
+          } else {
+            sp--;
+          }
+        case Op.jumpIfNotNullishKeep:
+          final target = code[ip++];
+          final value = stack[sp - 1];
+          if (value != null && !identical(value, undefined)) {
+            ip = target;
+          } else {
+            sp--;
+          }
+        case Op.jumpIfNullish:
+          final target = code[ip++];
+          final value = stack[--sp];
+          if (value == null || identical(value, undefined)) ip = target;
+        case Op.jumpIfNotUndefinedKeep:
+          final target = code[ip++];
+          if (!identical(stack[sp - 1], undefined)) ip = target;
+        case Op.pop:
+          sp--;
+        case Op.dup:
+          stack[sp] = stack[sp - 1];
+          sp++;
+        case Op.dup2:
+          stack[sp] = stack[sp - 2];
+          stack[sp + 1] = stack[sp - 1];
+          sp += 2;
+        case Op.swap:
+          final top = stack[sp - 1];
+          stack[sp - 1] = stack[sp - 2];
+          stack[sp - 2] = top;
+        case Op.rot3:
+          final a = stack[sp - 3];
+          stack[sp - 3] = stack[sp - 2];
+          stack[sp - 2] = stack[sp - 1];
+          stack[sp - 1] = a;
+        case Op.newObject:
+          stack[sp++] = JsObject(objectProto);
+        case Op.newArray:
+          final count = code[ip++];
+          final items = stack.sublist(sp - count, sp);
+          sp -= count;
+          stack[sp++] = JsArray(arrayProto, items);
+        case Op.initProp:
+          final key = constants[code[ip++]] as String;
+          final value = stack[--sp];
+          final target = stack[sp - 1] as JsObject;
+          if (value is JsClosure &&
+              value.template.kind == FunctionKindCode.method) {
+            value.home = target;
+          }
+          target.put(key, value);
+        case Op.initElem:
+          final value = stack[--sp];
+          final key = stack[--sp];
+          frame.ip = ip;
+          fiber.sp = sp;
+          final target = stack[sp - 1] as JsObject;
+          target.put(toPropertyKey(key), value);
+        case Op.initAccessor:
+          final key = constants[code[ip++]] as String;
+          final kind = code[ip++];
+          final function = stack[--sp];
+          _defineAccessor(stack[sp - 1] as JsObject, key, function, kind);
+        case Op.initAccessorElem:
+          final kind = code[ip++];
+          final function = stack[--sp];
+          final key = stack[--sp];
+          frame.ip = ip;
+          fiber.sp = sp;
+          _defineAccessor(
+            stack[sp - 1] as JsObject,
+            toPropertyKey(key),
+            function,
+            kind,
+          );
+        case Op.arrayPush:
+          final value = stack[--sp];
+          (stack[sp - 1] as JsArray).list.add(value);
+        case Op.arraySpread:
+          frame.ip = ip;
+          fiber.sp = sp;
+          final source = stack[--sp];
+          final target = (stack[sp - 1] as JsArray).list;
+          _iterateInto(source, target);
+          stack = fiber.stack;
+        case Op.objectSpread:
+          frame.ip = ip;
+          fiber.sp = sp;
+          final source = stack[--sp];
+          _copyProperties(stack[sp - 1] as JsObject, source);
+          stack = fiber.stack;
+        case Op.closure:
+          final child = template.functions[code[ip++]];
+          stack[sp++] = _makeClosure(child, frame, stack, base);
+        case Op.classCreate:
+          final functionIndex = code[ip++];
+          final hasSuper = code[ip++] == 1;
+          frame.ip = ip;
+          fiber.sp = sp;
+          JsFunction? parent;
+          if (hasSuper) {
+            final value = stack[--sp];
+            if (value != null && value is! JsFunction) {
+              throwError(
+                'TypeError',
+                'Class extends value ${describe(value)} is not a constructor or null',
+              );
+            }
+            parent = value as JsFunction?;
+          }
+          final constructor = _makeClosure(
+            template.functions[functionIndex],
+            frame,
+            stack,
+            base,
+          );
+          stack[sp++] = _makeClass(constructor, parent, hasSuper);
+        case Op.defineMethod:
+          final key = constants[code[ip++]] as String;
+          final flags = code[ip++];
+          final function = stack[--sp];
+          frame.ip = ip;
+          fiber.sp = sp;
+          _defineMethod(stack[sp - 1] as JsObject, key, function, flags);
+          stack = fiber.stack;
+        case Op.defineMethodElem:
+          final flags = code[ip++];
+          final function = stack[--sp];
+          final key = stack[--sp];
+          frame.ip = ip;
+          fiber.sp = sp;
+          _defineMethod(
+            stack[sp - 1] as JsObject,
+            toPropertyKey(key),
+            function,
+            flags,
+          );
+        case Op.returnOp:
+          final value = stack[--sp];
+          final finished = fiber.frames.removeLast();
+          if (finished.isEntry) {
+            fiber.sp = finished.returnSp;
+            return value;
+          }
+          sp = finished.returnSp;
+          stack[sp++] = value;
+          frame = fiber.frames.last;
+          template = frame.closure.template;
+          code = template.code;
+          constants = template.constants;
+          ip = frame.ip;
+          base = frame.base;
+        case Op.throwOp:
+          frame.ip = ip;
+          fiber.sp = sp;
+          throw JsThrow(stack[--sp]);
+        case Op.tryBegin:
+          fiber.handlers.add(_Handler(fiber.frames.length, code[ip++], sp));
+        case Op.tryEnd:
+          fiber.handlers.removeLast();
+        case Op.forInInit:
+          frame.ip = ip;
+          fiber.sp = sp;
+          final target = stack[sp - 1];
+          stack[sp - 1] = _KeyIterator(target, _forInKeys(target));
+        case Op.forInNext:
+          final exit = code[ip++];
+          final iterator = stack[sp - 1] as _KeyIterator;
+          var found = false;
+          while (iterator.index < iterator.keys.length) {
+            final key = iterator.keys[iterator.index++];
+            final target = iterator.target;
+            final present = switch (target) {
+              final JsObject object => !identical(object.lookup(key), missing),
+              _ => true,
+            };
+            if (!present) continue;
+            stack[sp++] = key;
+            found = true;
+            break;
+          }
+          if (!found) ip = exit;
+        case Op.forOfInit:
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = _makeIterator(stack[sp - 1]);
+          stack = fiber.stack;
+        case Op.forOfNext:
+          final exit = code[ip++];
+          frame.ip = ip;
+          fiber.sp = sp;
+          final iterator = stack[sp - 1] as _ValueIterator;
+          final step = _iteratorNext(iterator);
+          stack = fiber.stack;
+          if (identical(step, _iterationDone)) {
+            ip = exit;
+          } else {
+            stack[sp++] = step;
+          }
+        case Op.iterToArray:
+          frame.ip = ip;
+          fiber.sp = sp;
+          final source = stack[sp - 1];
+          if (source is! JsArray) {
+            final items = <Object?>[];
+            _iterateInto(source, items);
+            stack[sp - 1] = JsArray(arrayProto, items);
+          }
+          stack = fiber.stack;
+        case Op.arraySliceFrom:
+          final start = code[ip++];
+          final source = stack[sp - 1] as JsArray;
+          final list = source.list;
+          stack[sp - 1] = JsArray(
+            arrayProto,
+            switch (start >= list.length) {
+              true => <Object?>[],
+              false => list.sublist(start),
+            },
+          );
+        case Op.objectRest:
+          final excluded = (stack[--sp] as JsArray).list;
+          final source = stack[sp - 1];
+          final result = JsObject(objectProto);
+          if (source is JsObject) {
+            for (final key in source.ownKeys()) {
+              if (excluded.contains(key)) continue;
+              result.put(key, getProp(source, key));
+            }
+          }
+          stack[sp - 1] = result;
+        case Op.regex:
+          final parts = constants[code[ip++]] as List<Object?>;
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp++] = makeRegExp(parts[0] as String, parts[1] as String);
+        case Op.await:
+          frame.ip = ip;
+          fiber.sp = sp - 1;
+          final value = stack[--sp];
+          return _await(fiber, value);
+        case Op.throwConstAssign:
+          frame.ip = ip;
+          fiber.sp = sp;
+          throwError('TypeError', 'Assignment to constant variable.');
+        case Op.templateObject:
+          final parts = constants[code[ip++]] as List<Object?>;
+          final strings = (parts[0] as List<String>);
+          final raws = (parts[1] as List<String>);
+          final array = JsArray(arrayProto, List<Object?>.of(strings));
+          array.put('raw', JsArray(arrayProto, List<Object?>.of(raws)));
+          stack[sp++] = array;
+        case Op.throwError:
+          frame.ip = ip;
+          fiber.sp = sp;
+          throwError('Error', constants[code[ip++]] as String);
+        case Op.newTarget:
+          stack[sp++] = frame.newTarget ?? undefined;
+        case Op.nop:
+          break;
+        default:
+          throw StateError('Unknown opcode $op at ${ip - 1}');
+      }
+    }
+  }
+
+  Object? _divide(num a, num b) {
+    if (a is int && b is int && b != 0) {
+      if (a % b == 0) return a ~/ b;
+      return a / b;
+    }
+    return a / b;
+  }
+
+  JsClosure _makeClosure(
+    FunctionTemplate child,
+    Frame frame,
+    List<Object?> stack,
+    int base,
+  ) {
+    final captures = child.captures;
+    final cells = <Cell>[];
+    for (final capture in captures) {
+      switch (capture.fromParentLocal) {
+        case true:
+          cells.add(stack[base + capture.index] as Cell);
+        case false:
+          cells.add(frame.closure.upvalues[capture.index]);
+      }
+    }
+    final closure = JsClosure(functionProto, child, cells);
+    if (child.kind == FunctionKindCode.arrow) closure.home = frame.closure.home;
+    return closure;
+  }
+
+  void _defineAccessor(
+    JsObject target,
+    String key,
+    Object? function,
+    int kind,
+  ) {
+    final existing = target.props?[key];
+    final accessor = switch (existing) {
+      final Accessor current => current,
+      _ => Accessor(),
+    };
+    if (function is JsClosure) function.home = target;
+    if (function is JsFunction) {
+      switch (kind) {
+        case 1:
+          accessor.getter = function;
+        default:
+          accessor.setter = function;
+      }
+    }
+    target.put(key, accessor);
+  }
+
+  Object? _superConstruct(Frame frame, List<Object?> args) {
+    final closure = frame.closure;
+    final parent = closure.parentClass;
+    if (parent == null) {
+      throwError('SyntaxError', "'super' keyword unexpected here");
+    }
+    final newTarget = frame.newTarget ?? closure;
+    final instance = construct(parent, args, newTarget);
+    frame.thisValue = instance;
+    if (instance is JsObject) _runFieldInitializers(closure, instance);
+    return instance;
+  }
+
+  Object? _superLookup(Frame frame, String key) {
+    final home = frame.closure.home;
+    final parent = home?.proto;
+    if (parent == null) return undefined;
+    final value = parent.lookup(key);
+    if (identical(value, missing)) return undefined;
+    if (value is Accessor) {
+      final getter = value.getter;
+      if (getter == null) return undefined;
+      return callFunction(getter, frame.thisValue, const []);
+    }
+    return value;
+  }
+
+  List<String> _forInKeys(Object? target) {
+    if (target is String) {
+      return [for (var index = 0; index < target.length; index++) '$index'];
+    }
+    if (target is! JsObject) return const [];
+    final keys = <String>[];
+    final seen = <String>{};
+    JsObject? cursor = target;
+    while (cursor != null) {
+      if (!cursor.hidesFromEnumeration) {
+        for (final key in cursor.ownKeys()) {
+          if (seen.add(key)) keys.add(key);
+        }
+      }
+      cursor = cursor.proto;
+    }
+    return keys;
+  }
+
+  _ValueIterator _makeIterator(Object? source) {
+    if (source is JsArray) return _ValueIterator.array(source);
+    if (source is String) return _ValueIterator.text(source);
+    if (source is JsMap) {
+      return _ValueIterator.list([
+        for (final entry in source.entries.entries)
+          JsArray(arrayProto, [entry.key, entry.value]),
+      ]);
+    }
+    if (source is JsSet) return _ValueIterator.list(source.items.toList());
+    if (source is JsObject) {
+      final factory = source.lookup('@@iterator');
+      if (factory is JsFunction) {
+        final iterator = callFunction(factory, source, const []);
+        if (iterator is JsObject) return _ValueIterator.protocol(iterator);
+      }
+      if (source.lookup('next') is JsFunction) {
+        return _ValueIterator.protocol(source);
+      }
+    }
+    throwError('TypeError', '${describe(source)} is not iterable');
+  }
+
+  Object? _iteratorNext(_ValueIterator iterator) {
+    final array = iterator.array;
+    if (array != null) {
+      if (iterator.index >= array.list.length) return _iterationDone;
+      return array.list[iterator.index++];
+    }
+    final text = iterator.text;
+    if (text != null) {
+      if (iterator.index >= text.length) return _iterationDone;
+      final unit = text.codeUnitAt(iterator.index);
+      final isHigh =
+          unit >= 0xD800 && unit <= 0xDBFF && iterator.index + 1 < text.length;
+      final length = switch (isHigh) {
+        true => 2,
+        false => 1,
+      };
+      final piece = text.substring(iterator.index, iterator.index + length);
+      iterator.index += length;
+      return piece;
+    }
+    final items = iterator.items;
+    if (items != null) {
+      if (iterator.index >= items.length) return _iterationDone;
+      return items[iterator.index++];
+    }
+    final protocol = iterator.protocol;
+    if (protocol == null) return _iterationDone;
+    final step = callFunction(getProp(protocol, 'next'), protocol, const []);
+    if (step is! JsObject) {
+      throwError('TypeError', 'Iterator result is not an object');
+    }
+    if (toBoolean(getProp(step, 'done'))) return _iterationDone;
+    return getProp(step, 'value');
+  }
+
+  /// Appends every value [source] iterates to [target].
+  void _iterateInto(Object? source, List<Object?> target) {
+    if (source is JsArray) {
+      target.addAll(source.list);
+      return;
+    }
+    final iterator = _makeIterator(source);
+    while (true) {
+      final value = _iteratorNext(iterator);
+      if (identical(value, _iterationDone)) return;
+      target.add(value);
+    }
+  }
+
+  void _copyProperties(JsObject target, Object? source) {
+    if (source == null || identical(source, undefined)) return;
+    if (source is String) {
+      for (var index = 0; index < source.length; index++) {
+        target.put('$index', source[index]);
+      }
+      return;
+    }
+    if (source is! JsObject) return;
+    for (final key in source.ownKeys()) {
+      target.put(key, getProp(source, key));
+    }
+  }
+}

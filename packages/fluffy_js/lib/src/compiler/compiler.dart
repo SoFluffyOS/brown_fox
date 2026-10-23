@@ -1,0 +1,1747 @@
+import 'dart:typed_data';
+
+import 'package:fluffy_js/src/ast/ast.dart';
+import 'package:fluffy_js/src/compiler/opcodes.dart';
+import 'package:fluffy_js/src/compiler/resolver.dart';
+import 'package:fluffy_js/src/lexer/lexer_export.dart';
+import 'package:fluffy_js/src/vm/function_template.dart';
+
+final class _Loop {
+  _Loop(this.labels, this.tryDepth, this.isLoop);
+
+  final List<String> labels;
+  final int tryDepth;
+  final bool isLoop;
+  final List<int> breakJumps = [];
+  final List<int> continueJumps = [];
+
+  /// A labeled non-loop statement, which only a labeled `break` targets.
+  bool isLabeledBlock = false;
+
+  /// Values this loop keeps on the stack across iterations, popped on break.
+  int keptValues = 0;
+}
+
+final class _TryEntry {
+  _TryEntry({required this.hasHandler, this.finalizer});
+
+  final bool hasHandler;
+  final Block? finalizer;
+}
+
+final class _Builder {
+  _Builder(this.info, this.kind, this.name, this.source);
+
+  final FunctionInfo info;
+  final FunctionKindCode kind;
+  final String name;
+  final String source;
+
+  final List<int> code = [];
+  final List<Object?> constants = [];
+  final Map<Object, int> _constIndex = {};
+  final List<FunctionTemplate> functions = [];
+  final List<int> lines = [];
+  final List<_Loop> loops = [];
+  final List<_TryEntry> tries = [];
+  var depth = 0;
+  var maxDepth = 0;
+  var temps = 0;
+  var lastLine = -1;
+
+  int get localCount => info.localCount + temps;
+
+  int newTemp() => info.localCount + temps++;
+
+  void adjust(int delta) {
+    depth += delta;
+    if (depth > maxDepth) maxDepth = depth;
+  }
+
+  void emit0(int op, int delta) {
+    code.add(op);
+    adjust(delta);
+  }
+
+  void emit1(int op, int a, int delta) {
+    code.add(op);
+    code.add(a);
+    adjust(delta);
+  }
+
+  void emit2(int op, int a, int b, int delta) {
+    code.add(op);
+    code.add(a);
+    code.add(b);
+    adjust(delta);
+  }
+
+  /// Emits a forward jump and returns the position of its target operand.
+  int jump(int op, int delta) {
+    code.add(op);
+    code.add(0);
+    adjust(delta);
+    return code.length - 1;
+  }
+
+  void patchHere(int position) {
+    code[position] = code.length;
+  }
+
+  int constant(Object? value) {
+    final key = switch (value) {
+      String() => 's:$value',
+      int() => 'i:$value',
+      double() => 'd:$value',
+      _ => null,
+    };
+    if (key != null) {
+      final existing = _constIndex[key];
+      if (existing != null) return existing;
+      constants.add(value);
+      return _constIndex[key] = constants.length - 1;
+    }
+    constants.add(value);
+    return constants.length - 1;
+  }
+
+  void markLine(int line) {
+    if (line == lastLine || line <= 0) return;
+    lastLine = line;
+    lines
+      ..add(code.length)
+      ..add(line);
+  }
+}
+
+/// Compiles resolved ASTs into [FunctionTemplate]s.
+final class Compiler {
+  Compiler(this._source);
+
+  final String _source;
+  final Resolver _resolver = Resolver();
+  late _Builder _b;
+
+  /// Compiles [program] as a script function.
+  FunctionTemplate compileProgram(Program program) {
+    _resolver.resolveProgram(program);
+    final info = program.info;
+    if (info == null) throw StateError('unresolved program');
+    _b = _Builder(info, FunctionKindCode.script, 'script', _source);
+    for (final name in info.globalVars) {
+      _b.emit1(Op.declareGlobal, _b.constant(name), 0);
+    }
+    _prologue(info, hoistedBody: program.body, node: null);
+    _hoistFunctions(program.body);
+    for (final statement in program.body) {
+      _statement(statement);
+    }
+    _b.emit0(Op.loadUndef, 1);
+    _b.emit0(Op.returnOp, -1);
+    final template = _finish(
+      name: 'script',
+      kind: FunctionKindCode.script,
+      paramCount: 0,
+      restIndex: -1,
+      isAsync: false,
+      sourceText: '',
+    );
+    return template;
+  }
+
+  FunctionTemplate _finish({
+    required String name,
+    required FunctionKindCode kind,
+    required int paramCount,
+    required int restIndex,
+    required bool isAsync,
+    required String sourceText,
+  }) {
+    final builder = _b;
+    return FunctionTemplate(
+      name: name,
+      code: Int32List.fromList(builder.code),
+      constants: List.unmodifiable(builder.constants),
+      functions: List.unmodifiable(builder.functions),
+      paramCount: paramCount,
+      localCount: builder.localCount,
+      maxStack: builder.maxDepth + 8,
+      captures: [
+        for (final (fromLocal, index) in builder.info.captures)
+          CaptureDescriptor(fromParentLocal: fromLocal, index: index),
+      ],
+      kind: kind,
+      isAsync: isAsync,
+      usesArguments: builder.info.usesArguments,
+      restIndex: restIndex,
+      lines: Int32List.fromList(builder.lines),
+      source: sourceText,
+    );
+  }
+
+  // ───────────── functions ─────────────
+
+  int _compileFunction(FunctionNode node, {FunctionKindCode? overrideKind}) {
+    final info = node.info;
+    if (info == null) throw StateError('unresolved function ${node.name}');
+    final outer = _b;
+    final kind = overrideKind ?? _kindOf(node);
+    _b = _Builder(info, kind, node.name, _source);
+    var restIndex = -1;
+    var paramCount = node.params.length;
+    if (node.params.isNotEmpty && isRestParameter(node.params.last)) {
+      paramCount--;
+      restIndex = info.paramVars[paramCount].slot;
+    }
+    _prologue(info, hoistedBody: node.body, node: node);
+    final expression = node.expressionBody;
+    if (expression != null) {
+      _b.markLine(node.line);
+      _expression(expression);
+      _b.emit0(Op.returnOp, -1);
+    } else {
+      _hoistFunctions(node.body);
+      for (final statement in node.body) {
+        _statement(statement);
+      }
+      _b.emit0(Op.loadUndef, 1);
+      _b.emit0(Op.returnOp, -1);
+    }
+    final template = _finish(
+      name: node.name,
+      kind: kind,
+      paramCount: paramCount,
+      restIndex: restIndex,
+      isAsync: node.isAsync,
+      sourceText: _slice(node.sourceStart, node.sourceEnd),
+    );
+    _b = outer;
+    _b.functions.add(template);
+    return _b.functions.length - 1;
+  }
+
+  FunctionKindCode _kindOf(FunctionNode node) => switch (node.kind) {
+    FunctionKind.normal => FunctionKindCode.normal,
+    FunctionKind.arrow => FunctionKindCode.arrow,
+    FunctionKind.method => FunctionKindCode.method,
+    FunctionKind.getter => FunctionKindCode.getter,
+    FunctionKind.setter => FunctionKindCode.setter,
+    FunctionKind.constructor => FunctionKindCode.constructor,
+  };
+
+  String _slice(int start, int end) {
+    if (end <= start || end > _source.length) return '';
+    return _source.substring(start, end);
+  }
+
+  void _prologue(
+    FunctionInfo info, {
+    required List<Stmt> hoistedBody,
+    required FunctionNode? node,
+  }) {
+    final thisVar = info.thisVar;
+    if (thisVar != null) {
+      _b.emit1(Op.initThis, thisVar.slot, 0);
+      if (thisVar.captured) _b.emit1(Op.wrapCell, thisVar.slot, 0);
+    }
+    final argumentsVar = info.argumentsVar;
+    if (argumentsVar != null) {
+      _b.emit1(Op.initArguments, argumentsVar.slot, 0);
+      if (argumentsVar.captured) _b.emit1(Op.wrapCell, argumentsVar.slot, 0);
+    }
+    final selfVar = info.selfVar;
+    if (selfVar != null) {
+      _b.emit0(Op.loadCallee, 1);
+      _storeVar(selfVar, isInit: true);
+    }
+    if (node != null) _parameterSetup(node, info);
+    for (final variable in info.hoisted) {
+      if (!variable.captured) continue;
+      _b.emit0(Op.loadUndef, 1);
+      _b.emit1(Op.initCell, variable.slot, -1);
+    }
+  }
+
+  void _parameterSetup(FunctionNode node, FunctionInfo info) {
+    for (final variable in info.paramVars) {
+      if (variable.captured) _b.emit1(Op.wrapCell, variable.slot, 0);
+    }
+    for (var index = 0; index < node.params.length; index++) {
+      final param = node.params[index];
+      final variable = info.paramVars[index];
+      if (isRestParameter(param)) {
+        _destructureParameter(param as PatDefault, variable, skipDefault: true);
+        continue;
+      }
+      _destructureParameter(param, variable);
+    }
+  }
+
+  void _destructureParameter(
+    Pattern param,
+    VarInfo variable, {
+    bool skipDefault = false,
+  }) {
+    var target = param;
+    if (param is PatDefault) {
+      target = param.target;
+      if (!skipDefault) {
+        _loadVar(variable);
+        final done = _b.jump(Op.jumpIfNotUndefinedKeep, 0);
+        _b.emit0(Op.pop, -1);
+        _expression(param.defaultValue);
+        _b.patchHere(done);
+        _storeVar(variable, isInit: false);
+      }
+    }
+    if (target is PatIdent) return;
+    _loadVar(variable);
+    _assignPattern(target, declare: true);
+  }
+
+  void _hoistFunctions(List<Stmt> body) {
+    for (final statement in body) {
+      if (statement is! FunctionDecl) continue;
+      final index = _compileFunction(statement.function);
+      _b.emit1(Op.closure, index, 1);
+      final binding = statement.binding;
+      if (binding != null) {
+        _storeBinding(binding, statement.function.name, isInit: true);
+      }
+    }
+  }
+
+  // ───────────── variables ─────────────
+
+  void _loadVar(VarInfo variable) {
+    _b.emit1(variable.captured ? Op.loadCell : Op.loadLocal, variable.slot, 1);
+  }
+
+  void _storeVar(VarInfo variable, {required bool isInit}) {
+    if (variable.captured) {
+      _b.emit1(isInit ? Op.initCell : Op.storeCell, variable.slot, -1);
+      return;
+    }
+    _b.emit1(Op.storeLocal, variable.slot, -1);
+  }
+
+  void _loadBinding(Binding binding, String name) {
+    switch (binding.kind) {
+      case BindingKind.local:
+        _b.emit1(binding.isCell ? Op.loadCell : Op.loadLocal, binding.index, 1);
+      case BindingKind.upvalue:
+        _b.emit1(Op.loadUpval, binding.index, 1);
+      case BindingKind.global:
+        _b.emit1(Op.loadGlobal, _b.constant(name), 1);
+    }
+  }
+
+  /// Pops the top of the stack into [binding].
+  void _storeBinding(Binding binding, String name, {required bool isInit}) {
+    if (binding.isConst && !isInit) {
+      _b.emit1(Op.throwConstAssign, _b.constant(name), 0);
+      _b.emit0(Op.pop, -1);
+      return;
+    }
+    switch (binding.kind) {
+      case BindingKind.local:
+        if (binding.isCell) {
+          _b.emit1(isInit ? Op.initCell : Op.storeCell, binding.index, -1);
+          return;
+        }
+        _b.emit1(Op.storeLocal, binding.index, -1);
+      case BindingKind.upvalue:
+        _b.emit1(Op.storeUpval, binding.index, -1);
+      case BindingKind.global:
+        _b.emit1(
+          isInit ? Op.defineGlobal : Op.storeGlobal,
+          _b.constant(name),
+          -1,
+        );
+    }
+  }
+
+  // ───────────── statements ─────────────
+
+  void _statement(Stmt statement) {
+    _b.markLine(statement.line);
+    switch (statement) {
+      case ExprStmt():
+        _discard(statement.expression);
+      case VarDecl():
+        _varDecl(statement);
+      case FunctionDecl():
+        break;
+      case ClassDecl():
+        _class(statement.classNode);
+        final binding = statement.binding;
+        if (binding != null) {
+          _storeBinding(binding, statement.classNode.name, isInit: true);
+        }
+      case Return():
+        _return(statement);
+      case If():
+        _if(statement);
+      case For():
+        _for(statement, const []);
+      case ForIn():
+        _forIn(statement, const []);
+      case While():
+        _while(statement, const []);
+      case DoWhile():
+        _doWhile(statement, const []);
+      case Break():
+        _breakContinue(statement.label, isBreak: true);
+      case Continue():
+        _breakContinue(statement.label, isBreak: false);
+      case Throw():
+        _expression(statement.argument);
+        _b.emit0(Op.throwOp, -1);
+      case Try():
+        _try(statement);
+      case Switch():
+        _switch(statement, const []);
+      case Block():
+        _blockStatement(statement.body);
+      case Labeled():
+        _labeled(statement);
+      case Empty():
+        break;
+    }
+  }
+
+  void _blockStatement(List<Stmt> body) {
+    _hoistFunctions(body);
+    for (final statement in body) {
+      _statement(statement);
+    }
+  }
+
+  void _labeled(Labeled statement) {
+    final labels = <String>[statement.label];
+    var inner = statement.body;
+    while (inner is Labeled) {
+      labels.add(inner.label);
+      inner = inner.body;
+    }
+    switch (inner) {
+      case For():
+        _for(inner, labels);
+      case ForIn():
+        _forIn(inner, labels);
+      case While():
+        _while(inner, labels);
+      case DoWhile():
+        _doWhile(inner, labels);
+      case Switch():
+        _switch(inner, labels);
+      default:
+        final loop = _Loop(labels, _b.tries.length, false)
+          ..isLabeledBlock = true;
+        _b.loops.add(loop);
+        _statement(inner);
+        _b.loops.removeLast();
+        for (final jump in loop.breakJumps) {
+          _b.patchHere(jump);
+        }
+    }
+  }
+
+  void _varDecl(VarDecl statement) {
+    for (final declarator in statement.declarations) {
+      final init = declarator.init;
+      final isVar = statement.kind == VarKind.varKind;
+      final target = declarator.target;
+      if (init == null && isVar) continue;
+      if (init == null) {
+        _b.emit0(Op.loadUndef, 1);
+      } else {
+        _expression(init);
+      }
+      _assignPattern(target, declare: !isVar);
+    }
+  }
+
+  void _return(Return statement) {
+    final argument = statement.argument;
+    if (argument == null) {
+      _b.emit0(Op.loadUndef, 1);
+    } else {
+      _expression(argument);
+    }
+    final hasFinalizer = _b.tries.any(
+      (entry) => entry.finalizer != null || entry.hasHandler,
+    );
+    if (!hasFinalizer) {
+      _b.emit0(Op.returnOp, -1);
+      return;
+    }
+    final temp = _b.newTemp();
+    _b.emit1(Op.storeLocal, temp, -1);
+    _unwindTries(0);
+    _b.emit1(Op.loadLocal, temp, 1);
+    _b.emit0(Op.returnOp, -1);
+  }
+
+  /// Leaves every try block above [depth], running finalizers on the way out.
+  void _unwindTries(int depth) {
+    final saved = List<_TryEntry>.of(_b.tries);
+    for (var index = saved.length - 1; index >= depth; index--) {
+      final entry = saved[index];
+      if (entry.hasHandler) _b.emit0(Op.tryEnd, 0);
+      _b.tries.removeLast();
+      final finalizer = entry.finalizer;
+      if (finalizer != null) _blockStatement(finalizer.body);
+    }
+    _b.tries
+      ..clear()
+      ..addAll(saved);
+  }
+
+  void _if(If statement) {
+    _expression(statement.test);
+    final elseJump = _b.jump(Op.jumpIfFalse, -1);
+    _statement(statement.consequent);
+    final alternate = statement.alternate;
+    if (alternate == null) {
+      _b.patchHere(elseJump);
+      return;
+    }
+    final endJump = _b.jump(Op.jump, 0);
+    _b.patchHere(elseJump);
+    _statement(alternate);
+    _b.patchHere(endJump);
+  }
+
+  _Loop _enterLoop(List<String> labels, {bool isLoop = true}) {
+    final loop = _Loop(labels, _b.tries.length, isLoop);
+    _b.loops.add(loop);
+    return loop;
+  }
+
+  void _while(While statement, List<String> labels) {
+    final loop = _enterLoop(labels);
+    final start = _b.code.length;
+    _expression(statement.test);
+    final exit = _b.jump(Op.jumpIfFalse, -1);
+    _statement(statement.body);
+    for (final jump in loop.continueJumps) {
+      _b.code[jump] = start;
+    }
+    _b.emit1(Op.jumpBack, start, 0);
+    _b.patchHere(exit);
+    _exitLoop(loop);
+  }
+
+  void _doWhile(DoWhile statement, List<String> labels) {
+    final loop = _enterLoop(labels);
+    final start = _b.code.length;
+    _statement(statement.body);
+    for (final jump in loop.continueJumps) {
+      _b.patchHere(jump);
+    }
+    _expression(statement.test);
+    final exit = _b.jump(Op.jumpIfFalse, -1);
+    _b.emit1(Op.jumpBack, start, 0);
+    _b.patchHere(exit);
+    _exitLoop(loop);
+  }
+
+  void _for(For statement, List<String> labels) {
+    final init = statement.init;
+    final perIteration = <VarInfo>[];
+    if (init != null) {
+      _statement(init);
+      if (init is VarDecl && init.kind != VarKind.varKind) {
+        for (final declarator in init.declarations) {
+          _collectCapturedLets(declarator.target, perIteration);
+        }
+      }
+    }
+    final loop = _enterLoop(labels);
+    final start = _b.code.length;
+    int? exit;
+    final test = statement.test;
+    if (test != null) {
+      _expression(test);
+      exit = _b.jump(Op.jumpIfFalse, -1);
+    }
+    _statement(statement.body);
+    for (final jump in loop.continueJumps) {
+      _b.patchHere(jump);
+    }
+    for (final variable in perIteration) {
+      _b.emit1(Op.freshCell, variable.slot, 0);
+    }
+    final update = statement.update;
+    if (update != null) _discard(update);
+    _b.emit1(Op.jumpBack, start, 0);
+    if (exit != null) _b.patchHere(exit);
+    _exitLoop(loop);
+  }
+
+  void _collectCapturedLets(Pattern pattern, List<VarInfo> out) {
+    switch (pattern) {
+      case PatIdent():
+        final variable = pattern.binding?.variable;
+        if (variable != null && variable.captured) out.add(variable);
+      case PatDefault():
+        _collectCapturedLets(pattern.target, out);
+      case PatArray():
+        for (final element in pattern.elements) {
+          if (element != null) _collectCapturedLets(element, out);
+        }
+        final rest = pattern.rest;
+        if (rest != null) _collectCapturedLets(rest, out);
+      case PatObject():
+        for (final property in pattern.properties) {
+          _collectCapturedLets(property.value, out);
+        }
+        final rest = pattern.rest;
+        if (rest != null) _collectCapturedLets(rest, out);
+      case PatExpr():
+        break;
+    }
+  }
+
+  void _exitLoop(_Loop loop) {
+    _b.loops.removeLast();
+    for (final jump in loop.breakJumps) {
+      _b.patchHere(jump);
+    }
+  }
+
+  void _forIn(ForIn statement, List<String> labels) {
+    _expression(statement.object);
+    _b.emit0(statement.isOf ? Op.forOfInit : Op.forInInit, 0);
+    final loop = _enterLoop(labels);
+    loop.keptValues = 1;
+    final start = _b.code.length;
+    final exit = _b.jump(statement.isOf ? Op.forOfNext : Op.forInNext, 1);
+    final isVar = statement.declaration == VarKind.varKind;
+    final declare = statement.declaration != null && !isVar;
+    _assignPattern(statement.target, declare: declare);
+    _statement(statement.body);
+    for (final jump in loop.continueJumps) {
+      _b.code[jump] = start;
+    }
+    _b.emit1(Op.jumpBack, start, 0);
+    _b.patchHere(exit);
+    _b.depth -= 1;
+    _b.loops.removeLast();
+    for (final jump in loop.breakJumps) {
+      _b.patchHere(jump);
+    }
+    _b.emit0(Op.pop, -1);
+  }
+
+  void _breakContinue(String? label, {required bool isBreak}) {
+    _Loop? target;
+    for (var index = _b.loops.length - 1; index >= 0; index--) {
+      final loop = _b.loops[index];
+      final matches = switch (label) {
+        final name? => loop.labels.contains(name),
+        null => switch (isBreak) {
+          true => !loop.isLabeledBlock,
+          false => loop.isLoop,
+        },
+      };
+      if (!matches) continue;
+      if (!isBreak && !loop.isLoop) continue;
+      target = loop;
+      break;
+    }
+    if (target == null) {
+      throw JsSyntaxError(
+        'Illegal ${isBreak ? 'break' : 'continue'} statement',
+        0,
+      );
+    }
+    _unwindTries(target.tryDepth);
+    final jump = _b.jump(Op.jump, 0);
+    switch (isBreak) {
+      case true:
+        target.breakJumps.add(jump);
+      case false:
+        target.continueJumps.add(jump);
+    }
+  }
+
+  void _try(Try statement) {
+    final finalizer = statement.finalizer;
+    final handler = statement.handler;
+    int? finalizerJump;
+    if (finalizer != null) {
+      finalizerJump = _b.jump(Op.tryBegin, 0);
+      _b.tries.add(_TryEntry(hasHandler: true, finalizer: finalizer));
+    }
+    if (handler != null) {
+      final catchJump = _b.jump(Op.tryBegin, 0);
+      _b.tries.add(_TryEntry(hasHandler: true));
+      final depthBefore = _b.depth;
+      _statement(statement.block);
+      _b.emit0(Op.tryEnd, 0);
+      _b.tries.removeLast();
+      final afterCatch = _b.jump(Op.jump, 0);
+      _b.patchHere(catchJump);
+      _b.depth = depthBefore + 1;
+      final param = statement.catchParam;
+      if (param == null) {
+        _b.emit0(Op.pop, -1);
+      } else {
+        _assignPattern(param, declare: true);
+      }
+      _statement(handler);
+      _b.patchHere(afterCatch);
+    } else {
+      _statement(statement.block);
+    }
+    if (finalizer == null) return;
+    _b.emit0(Op.tryEnd, 0);
+    _b.tries.removeLast();
+    _statement(finalizer);
+    final end = _b.jump(Op.jump, 0);
+    final fin = finalizerJump;
+    if (fin != null) _b.patchHere(fin);
+    _b.depth += 1;
+    final temp = _b.newTemp();
+    _b.emit1(Op.storeLocal, temp, -1);
+    _statement(finalizer);
+    _b.emit1(Op.loadLocal, temp, 1);
+    _b.emit0(Op.throwOp, -1);
+    _b.patchHere(end);
+  }
+
+  void _switch(Switch statement, List<String> labels) {
+    _expression(statement.discriminant);
+    final temp = _b.newTemp();
+    _b.emit1(Op.storeLocal, temp, -1);
+    final loop = _enterLoop(labels, isLoop: false);
+    final caseJumps = <int>[];
+    int? defaultIndex;
+    for (var index = 0; index < statement.cases.length; index++) {
+      final switchCase = statement.cases[index];
+      final test = switchCase.test;
+      if (test == null) {
+        defaultIndex = index;
+        caseJumps.add(-1);
+        continue;
+      }
+      _b.emit1(Op.loadLocal, temp, 1);
+      _expression(test);
+      _b.emit0(Op.seq, -1);
+      caseJumps.add(_b.jump(Op.jumpIfTrue, -1));
+    }
+    final fallthrough = _b.jump(Op.jump, 0);
+    final bodyStarts = <int>[];
+    for (final switchCase in statement.cases) {
+      bodyStarts.add(_b.code.length);
+      _blockStatement(switchCase.body);
+    }
+    for (var index = 0; index < caseJumps.length; index++) {
+      if (caseJumps[index] >= 0) _b.code[caseJumps[index]] = bodyStarts[index];
+    }
+    switch (defaultIndex) {
+      case final int found:
+        _b.code[fallthrough] = bodyStarts[found];
+      case null:
+        _b.patchHere(fallthrough);
+    }
+    _b.loops.removeLast();
+    for (final jump in loop.breakJumps) {
+      _b.patchHere(jump);
+    }
+  }
+
+  // ───────────── patterns ─────────────
+
+  /// Consumes the value on top of the stack, binding or assigning it.
+  void _assignPattern(Pattern pattern, {required bool declare}) {
+    switch (pattern) {
+      case PatIdent():
+        final binding = pattern.binding;
+        if (binding == null) {
+          _b.emit0(Op.pop, -1);
+          return;
+        }
+        _storeBinding(binding, pattern.name, isInit: declare);
+      case PatExpr():
+        _assignToExpression(pattern.expression);
+      case PatDefault():
+        final done = _b.jump(Op.jumpIfNotUndefinedKeep, 0);
+        _b.emit0(Op.pop, -1);
+        _expression(pattern.defaultValue);
+        _b.patchHere(done);
+        _assignPattern(pattern.target, declare: declare);
+      case PatArray():
+        _b.emit0(Op.iterToArray, 0);
+        for (var index = 0; index < pattern.elements.length; index++) {
+          final element = pattern.elements[index];
+          if (element == null) continue;
+          _b.emit0(Op.dup, 1);
+          _b.emit1(Op.loadInt, index, 1);
+          _b.emit0(Op.getElem, -1);
+          _assignPattern(element, declare: declare);
+        }
+        final rest = pattern.rest;
+        if (rest != null) {
+          _b.emit0(Op.dup, 1);
+          _b.emit1(Op.arraySliceFrom, pattern.elements.length, 0);
+          _assignPattern(rest, declare: declare);
+        }
+        _b.emit0(Op.pop, -1);
+      case PatObject():
+        for (final property in pattern.properties) {
+          _b.emit0(Op.dup, 1);
+          _loadPropertyOf(property.key, property.computed);
+          _assignPattern(property.value, declare: declare);
+        }
+        final rest = pattern.rest;
+        if (rest != null) {
+          _b.emit0(Op.dup, 1);
+          _b.emit1(Op.newArray, 0, 1);
+          for (final property in pattern.properties) {
+            _propertyKey(property.key, property.computed);
+            _b.emit0(Op.arrayPush, -1);
+          }
+          _b.emit0(Op.objectRest, -1);
+          _assignPattern(rest, declare: declare);
+        }
+        _b.emit0(Op.pop, -1);
+    }
+  }
+
+  /// With an object on the stack, replaces it by its property.
+  void _loadPropertyOf(Expr key, bool computed) {
+    if (!computed && key is StringLit) {
+      _b.emit1(Op.getProp, _b.constant(key.value), 0);
+      return;
+    }
+    _expression(key);
+    _b.emit0(Op.getElem, -1);
+  }
+
+  void _propertyKey(Expr key, bool computed) {
+    if (!computed && key is StringLit) {
+      _b.emit1(Op.loadConst, _b.constant(key.value), 1);
+      return;
+    }
+    _expression(key);
+  }
+
+  /// Stores the value on top of the stack into a member expression target.
+  void _assignToExpression(Expr target) {
+    switch (target) {
+      case Member():
+        _expression(target.object);
+        _b.emit0(Op.swap, 0);
+        _b.emit1(Op.setProp, _b.constant(target.property), -1);
+        _b.emit0(Op.pop, -1);
+      case Index():
+        _expression(target.object);
+        _expression(target.index);
+        _b.emit0(Op.rot3, 0);
+        _b.emit0(Op.setElem, -2);
+        _b.emit0(Op.pop, -1);
+      default:
+        throw JsSyntaxError('Invalid assignment target', target.line);
+    }
+  }
+
+  // ───────────── expressions ─────────────
+
+  /// Compiles [expression] and drops its value.
+  void _discard(Expr expression) {
+    switch (expression) {
+      case Assign():
+        _assign(expression, keepValue: false);
+      case Update():
+        _update(expression, keepValue: false);
+      case Sequence():
+        for (final inner in expression.expressions) {
+          _discard(inner);
+        }
+      default:
+        _expression(expression);
+        _b.emit0(Op.pop, -1);
+    }
+  }
+
+  void _expression(Expr expression) {
+    switch (expression) {
+      case NumberLit():
+        _number(expression.value);
+      case StringLit():
+        _b.emit1(Op.loadConst, _b.constant(expression.value), 1);
+      case BoolLit():
+        _b.emit0(expression.value ? Op.loadTrue : Op.loadFalse, 1);
+      case NullLit():
+        _b.emit0(Op.loadNull, 1);
+      case RegexLit():
+        _b.emit1(
+          Op.regex,
+          _b.constant([expression.pattern, expression.flags]),
+          1,
+        );
+      case TemplateLit():
+        _template(expression);
+      case TaggedTemplate():
+        _taggedTemplate(expression);
+      case Ident():
+        _identifier(expression);
+      case ThisExpr():
+        final binding = expression.binding;
+        if (binding == null) {
+          _b.emit0(Op.loadThis, 1);
+        } else {
+          _loadBinding(binding, 'this');
+        }
+      case SuperExpr():
+        throw JsSyntaxError("'super' keyword unexpected here", expression.line);
+      case ArrayLit():
+        _arrayLiteral(expression);
+      case SpreadElement():
+        throw JsSyntaxError('Unexpected spread', expression.line);
+      case ObjectLit():
+        _objectLiteral(expression);
+      case FunctionExpr():
+        final index = _compileFunction(expression.function);
+        _b.emit1(Op.closure, index, 1);
+      case ClassExpr():
+        _class(expression.classNode);
+      case Unary():
+        _unary(expression);
+      case Update():
+        _update(expression, keepValue: true);
+      case Binary():
+        _expression(expression.left);
+        _expression(expression.right);
+        _b.emit0(_binaryOp(expression.operator), -1);
+      case Logical():
+        _logical(expression);
+      case Assign():
+        _assign(expression, keepValue: true);
+      case Conditional():
+        _expression(expression.test);
+        final elseJump = _b.jump(Op.jumpIfFalse, -1);
+        final base = _b.depth;
+        _expression(expression.consequent);
+        final end = _b.jump(Op.jump, 0);
+        _b.depth = base;
+        _b.patchHere(elseJump);
+        _expression(expression.alternate);
+        _b.patchHere(end);
+      case Call() || Member() || Index():
+        _chain(expression);
+      case New():
+        _new(expression);
+      case Sequence():
+        for (var index = 0; index < expression.expressions.length; index++) {
+          final last = index == expression.expressions.length - 1;
+          switch (last) {
+            case true:
+              _expression(expression.expressions[index]);
+            case false:
+              _discard(expression.expressions[index]);
+          }
+        }
+      case Await():
+        _expression(expression.argument);
+        _b.emit0(Op.await, 0);
+      case RestMarker():
+        break;
+    }
+  }
+
+  void _number(num value) {
+    if (value is int && value >= -0x40000000 && value <= 0x3FFFFFFF) {
+      _b.emit1(Op.loadInt, value, 1);
+      return;
+    }
+    _b.emit1(Op.loadConst, _b.constant(value), 1);
+  }
+
+  void _identifier(Ident expression) {
+    final binding = expression.binding;
+    if (expression.name == 'undefined' &&
+        (binding == null || binding.kind == BindingKind.global)) {
+      _b.emit0(Op.loadUndef, 1);
+      return;
+    }
+    if (binding == null) {
+      _b.emit1(Op.loadGlobal, _b.constant(expression.name), 1);
+      return;
+    }
+    _loadBinding(binding, expression.name);
+  }
+
+  void _template(TemplateLit expression) {
+    _b.emit1(Op.loadConst, _b.constant(expression.strings.first), 1);
+    for (var index = 0; index < expression.expressions.length; index++) {
+      _expression(expression.expressions[index]);
+      _b.emit0(Op.toStr, 0);
+      _b.emit0(Op.add, -1);
+      final text = expression.strings[index + 1];
+      if (text.isEmpty) continue;
+      _b.emit1(Op.loadConst, _b.constant(text), 1);
+      _b.emit0(Op.add, -1);
+    }
+  }
+
+  void _taggedTemplate(TaggedTemplate expression) {
+    _callee(expression.tag);
+    _b.emit1(
+      Op.templateObject,
+      _b.constant([expression.strings, expression.raws]),
+      1,
+    );
+    for (final inner in expression.expressions) {
+      _expression(inner);
+    }
+    _b.emit2(
+      Op.call,
+      expression.expressions.length + 1,
+      _b.constant('tag'),
+      -(expression.expressions.length + 2),
+    );
+  }
+
+  void _arrayLiteral(ArrayLit expression) {
+    final hasSpread = expression.elements.any(
+      (element) => element is SpreadElement,
+    );
+    if (!hasSpread) {
+      for (final element in expression.elements) {
+        if (element == null) {
+          _b.emit0(Op.loadUndef, 1);
+        } else {
+          _expression(element);
+        }
+      }
+      _b.emit1(
+        Op.newArray,
+        expression.elements.length,
+        1 - expression.elements.length,
+      );
+      return;
+    }
+    _b.emit1(Op.newArray, 0, 1);
+    for (final element in expression.elements) {
+      switch (element) {
+        case null:
+          _b.emit0(Op.loadUndef, 1);
+          _b.emit0(Op.arrayPush, -1);
+        case SpreadElement():
+          _expression(element.argument);
+          _b.emit0(Op.arraySpread, -1);
+        default:
+          _expression(element);
+          _b.emit0(Op.arrayPush, -1);
+      }
+    }
+  }
+
+  void _objectLiteral(ObjectLit expression) {
+    _b.emit0(Op.newObject, 1);
+    for (final property in expression.properties) {
+      if (property.spread) {
+        _expression(property.value);
+        _b.emit0(Op.objectSpread, -1);
+        continue;
+      }
+      final isAccessor = property.kind != PropertyKind.init;
+      final kind = switch (property.kind) {
+        PropertyKind.getter => 1,
+        _ => 2,
+      };
+      if (property.computed) {
+        _expression(property.key);
+        _expression(property.value);
+        if (isAccessor) {
+          _b.emit1(Op.initAccessorElem, kind, -2);
+        } else {
+          _b.emit0(Op.initElem, -2);
+        }
+        continue;
+      }
+      final key = (property.key as StringLit).value;
+      _expression(property.value);
+      if (isAccessor) {
+        _b.emit2(Op.initAccessor, _b.constant(key), kind, -1);
+      } else {
+        _b.emit1(Op.initProp, _b.constant(key), -1);
+      }
+    }
+  }
+
+  void _unary(Unary expression) {
+    final operand = expression.argument;
+    switch (expression.operator) {
+      case 'typeof':
+        if (operand is Ident &&
+            (operand.binding == null ||
+                operand.binding?.kind == BindingKind.global)) {
+          _b.emit1(Op.typeofGlobal, _b.constant(operand.name), 1);
+          return;
+        }
+        _expression(operand);
+        _b.emit0(Op.typeOf, 0);
+      case 'delete':
+        switch (operand) {
+          case Member():
+            _expression(operand.object);
+            _b.emit1(Op.deleteProp, _b.constant(operand.property), 0);
+          case Index():
+            _expression(operand.object);
+            _expression(operand.index);
+            _b.emit0(Op.deleteElem, -1);
+          default:
+            _expression(operand);
+            _b.emit0(Op.pop, -1);
+            _b.emit0(Op.loadTrue, 1);
+        }
+      case 'void':
+        _expression(operand);
+        _b.emit0(Op.voidOp, 0);
+      case '!':
+        _expression(operand);
+        _b.emit0(Op.not, 0);
+      case '-':
+        if (operand is NumberLit) {
+          _number(-operand.value);
+          return;
+        }
+        _expression(operand);
+        _b.emit0(Op.neg, 0);
+      case '+':
+        _expression(operand);
+        _b.emit0(Op.pos, 0);
+      case '~':
+        _expression(operand);
+        _b.emit0(Op.bitNot, 0);
+    }
+  }
+
+  int _binaryOp(String operator) => switch (operator) {
+    '+' => Op.add,
+    '-' => Op.sub,
+    '*' => Op.mul,
+    '/' => Op.div,
+    '%' => Op.mod,
+    '**' => Op.exp,
+    '==' => Op.eq,
+    '!=' => Op.ne,
+    '===' => Op.seq,
+    '!==' => Op.sne,
+    '<' => Op.lt,
+    '<=' => Op.le,
+    '>' => Op.gt,
+    '>=' => Op.ge,
+    '&' => Op.bitAnd,
+    '|' => Op.bitOr,
+    '^' => Op.bitXor,
+    '<<' => Op.shl,
+    '>>' => Op.shr,
+    '>>>' => Op.ushr,
+    'in' => Op.inOp,
+    'instanceof' => Op.instanceOf,
+    _ => throw JsSyntaxError('Unknown operator $operator', 0),
+  };
+
+  void _logical(Logical expression) {
+    _expression(expression.left);
+    final op = switch (expression.operator) {
+      '&&' => Op.jumpIfFalseKeep,
+      '||' => Op.jumpIfTrueKeep,
+      _ => Op.jumpIfNotNullishKeep,
+    };
+    final end = _b.jump(op, -1);
+    _expression(expression.right);
+    _b.patchHere(end);
+  }
+
+  // ───────────── assignment ─────────────
+
+  void _assign(Assign expression, {required bool keepValue}) {
+    final target = expression.target;
+    final operator = expression.operator;
+    if (operator == '=') {
+      _simpleAssign(target as Pattern, expression.value, keepValue: keepValue);
+      return;
+    }
+    final isLogical =
+        operator == '&&=' || operator == '||=' || operator == '??=';
+    switch (target) {
+      case Ident():
+        _compoundIdent(target, expression, isLogical, keepValue);
+      case Member():
+        _compoundMember(target, expression, isLogical, keepValue);
+      case Index():
+        _compoundIndex(target, expression, isLogical, keepValue);
+      default:
+        throw JsSyntaxError('Invalid assignment target', expression.line);
+    }
+  }
+
+  void _simpleAssign(Pattern target, Expr value, {required bool keepValue}) {
+    switch (target) {
+      case PatIdent():
+        _expression(value);
+        if (keepValue) _b.emit0(Op.dup, 1);
+        final binding = target.binding;
+        if (binding == null) {
+          _b.emit1(Op.storeGlobal, _b.constant(target.name), -1);
+          return;
+        }
+        _storeBinding(binding, target.name, isInit: false);
+      case PatExpr():
+        final expression = target.expression;
+        switch (expression) {
+          case Member():
+            _expression(expression.object);
+            _expression(value);
+            _b.emit1(Op.setProp, _b.constant(expression.property), -1);
+          case Index():
+            _expression(expression.object);
+            _expression(expression.index);
+            _expression(value);
+            _b.emit0(Op.setElem, -2);
+          default:
+            throw JsSyntaxError('Invalid assignment target', target.line);
+        }
+        if (!keepValue) _b.emit0(Op.pop, -1);
+      default:
+        _expression(value);
+        if (keepValue) _b.emit0(Op.dup, 1);
+        _assignPattern(target, declare: false);
+    }
+  }
+
+  void _compoundIdent(
+    Ident target,
+    Assign expression,
+    bool isLogical,
+    bool keepValue,
+  ) {
+    final binding = target.binding;
+    void load() {
+      switch (binding) {
+        case null:
+          _b.emit1(Op.loadGlobal, _b.constant(target.name), 1);
+        case final bound:
+          _loadBinding(bound, target.name);
+      }
+    }
+
+    void store() {
+      switch (binding) {
+        case null:
+          _b.emit1(Op.storeGlobal, _b.constant(target.name), -1);
+        case final bound:
+          _storeBinding(bound, target.name, isInit: false);
+      }
+    }
+
+    load();
+    if (isLogical) {
+      final skip = _b.jump(_logicalJump(expression.operator), -1);
+      _expression(expression.value);
+      if (keepValue) {
+        _b.emit0(Op.dup, 1);
+        store();
+        _b.patchHere(skip);
+        return;
+      }
+      store();
+      final done = _b.jump(Op.jump, 0);
+      _b.depth += 1;
+      _b.patchHere(skip);
+      _b.emit0(Op.pop, -1);
+      _b.patchHere(done);
+      return;
+    }
+    _expression(expression.value);
+    _b.emit0(
+      _binaryOp(
+        expression.operator.substring(0, expression.operator.length - 1),
+      ),
+      -1,
+    );
+    if (keepValue) _b.emit0(Op.dup, 1);
+    store();
+  }
+
+  int _logicalJump(String operator) => switch (operator) {
+    '&&=' => Op.jumpIfFalseKeep,
+    '||=' => Op.jumpIfTrueKeep,
+    _ => Op.jumpIfNotNullishKeep,
+  };
+
+  void _compoundMember(
+    Member target,
+    Assign expression,
+    bool isLogical,
+    bool keepValue,
+  ) {
+    _expression(target.object);
+    _b.emit0(Op.dup, 1);
+    _b.emit1(Op.getProp, _b.constant(target.property), 0);
+    if (isLogical) {
+      final end = _b.jump(_logicalJump(expression.operator), -1);
+      _expression(expression.value);
+      _b.emit1(Op.setProp, _b.constant(target.property), -1);
+      final done = _b.jump(Op.jump, 0);
+      _b.depth += 1;
+      _b.patchHere(end);
+      _b.emit0(Op.swap, 0);
+      _b.emit0(Op.pop, -1);
+      _b.patchHere(done);
+      if (!keepValue) _b.emit0(Op.pop, -1);
+      return;
+    }
+    _expression(expression.value);
+    _b.emit0(
+      _binaryOp(
+        expression.operator.substring(0, expression.operator.length - 1),
+      ),
+      -1,
+    );
+    _b.emit1(Op.setProp, _b.constant(target.property), -1);
+    if (!keepValue) _b.emit0(Op.pop, -1);
+  }
+
+  void _compoundIndex(
+    Index target,
+    Assign expression,
+    bool isLogical,
+    bool keepValue,
+  ) {
+    _expression(target.object);
+    _expression(target.index);
+    _b.emit0(Op.dup2, 2);
+    _b.emit0(Op.getElem, -1);
+    if (isLogical) {
+      final end = _b.jump(_logicalJump(expression.operator), -1);
+      _expression(expression.value);
+      _b.emit0(Op.setElem, -2);
+      final done = _b.jump(Op.jump, 0);
+      _b.depth += 2;
+      _b.patchHere(end);
+      _b.emit0(Op.swap, 0);
+      _b.emit0(Op.pop, -1);
+      _b.emit0(Op.swap, 0);
+      _b.emit0(Op.pop, -1);
+      _b.patchHere(done);
+      if (!keepValue) _b.emit0(Op.pop, -1);
+      return;
+    }
+    _expression(expression.value);
+    _b.emit0(
+      _binaryOp(
+        expression.operator.substring(0, expression.operator.length - 1),
+      ),
+      -1,
+    );
+    _b.emit0(Op.setElem, -2);
+    if (!keepValue) _b.emit0(Op.pop, -1);
+  }
+
+  void _update(Update expression, {required bool keepValue}) {
+    final target = expression.argument;
+    final delta = switch (expression.operator) {
+      '++' => Op.add,
+      _ => Op.sub,
+    };
+    switch (target) {
+      case Ident():
+        final binding = target.binding;
+        if (binding == null) {
+          _b.emit1(Op.loadGlobal, _b.constant(target.name), 1);
+        } else {
+          _loadBinding(binding, target.name);
+        }
+        if (keepValue || !expression.prefix) _b.emit0(Op.toNumeric, 0);
+        if (keepValue && !expression.prefix) _b.emit0(Op.dup, 1);
+        _b.emit1(Op.loadInt, 1, 1);
+        _b.emit0(delta, -1);
+        if (keepValue && expression.prefix) _b.emit0(Op.dup, 1);
+        if (binding == null) {
+          _b.emit1(Op.storeGlobal, _b.constant(target.name), -1);
+        } else {
+          _storeBinding(binding, target.name, isInit: false);
+        }
+      case Member():
+        _expression(target.object);
+        _b.emit0(Op.dup, 1);
+        _b.emit1(Op.getProp, _b.constant(target.property), 0);
+        _updateRest(
+          delta,
+          expression,
+          keepValue,
+          () => _b.emit1(Op.setProp, _b.constant(target.property), -1),
+        );
+      case Index():
+        _expression(target.object);
+        _expression(target.index);
+        _b.emit0(Op.dup2, 2);
+        _b.emit0(Op.getElem, -1);
+        _updateRest(
+          delta,
+          expression,
+          keepValue,
+          () => _b.emit0(Op.setElem, -2),
+        );
+      default:
+        throw JsSyntaxError('Invalid update target', expression.line);
+    }
+  }
+
+  void _updateRest(
+    int delta,
+    Update expression,
+    bool keepValue,
+    void Function() store,
+  ) {
+    _b.emit0(Op.toNumeric, 0);
+    if (keepValue && !expression.prefix) {
+      final temp = _b.newTemp();
+      _b.emit0(Op.dup, 1);
+      _b.emit1(Op.storeLocal, temp, -1);
+      _b.emit1(Op.loadInt, 1, 1);
+      _b.emit0(delta, -1);
+      store();
+      _b.emit0(Op.pop, -1);
+      _b.emit1(Op.loadLocal, temp, 1);
+      return;
+    }
+    _b.emit1(Op.loadInt, 1, 1);
+    _b.emit0(delta, -1);
+    store();
+    if (!keepValue) _b.emit0(Op.pop, -1);
+  }
+
+  // ───────────── calls and member chains ─────────────
+
+  bool _hasOptional(Expr expression) {
+    var cursor = expression;
+    while (true) {
+      switch (cursor) {
+        case Member():
+          if (cursor.optional) return true;
+          cursor = cursor.object;
+        case Index():
+          if (cursor.optional) return true;
+          cursor = cursor.object;
+        case Call():
+          if (cursor.optional) return true;
+          cursor = cursor.callee;
+        default:
+          return false;
+      }
+    }
+  }
+
+  void _chain(Expr expression) {
+    if (!_hasOptional(expression)) {
+      _chainNode(expression, null);
+      return;
+    }
+    final base = _b.depth;
+    final stubs = <(int, int)>[];
+    _chainNode(expression, (jump, depth) => stubs.add((jump, depth - base)));
+    final resultDepth = _b.depth;
+    final endJumps = <int>[_b.jump(Op.jump, 0)];
+    for (final (jump, extra) in stubs) {
+      _b.patchHere(jump);
+      _b.depth = base + extra;
+      for (var index = 0; index < extra; index++) {
+        _b.emit0(Op.pop, -1);
+      }
+      _b.emit0(Op.loadUndef, 1);
+      endJumps.add(_b.jump(Op.jump, 0));
+    }
+    for (final jump in endJumps) {
+      _b.patchHere(jump);
+    }
+    _b.depth = resultDepth;
+  }
+
+  void _chainNode(Expr expression, void Function(int, int)? onNullish) {
+    switch (expression) {
+      case Member():
+        if (expression.object is SuperExpr) {
+          _b.emit1(Op.superGet, _b.constant(expression.property), 1);
+          return;
+        }
+        _chainObject(expression.object, onNullish);
+        if (expression.optional) _nullishCheck(onNullish);
+        _b.emit1(Op.getProp, _b.constant(expression.property), 0);
+      case Index():
+        _chainObject(expression.object, onNullish);
+        if (expression.optional) _nullishCheck(onNullish);
+        _expression(expression.index);
+        _b.emit0(Op.getElem, -1);
+      case Call():
+        _callChain(expression, onNullish);
+      default:
+        _expression(expression);
+    }
+  }
+
+  void _chainObject(Expr object, void Function(int, int)? onNullish) {
+    switch (object) {
+      case Member() || Index() || Call():
+        _chainNode(object, onNullish);
+      default:
+        _expression(object);
+    }
+  }
+
+  void _nullishCheck(void Function(int, int)? onNullish) {
+    _b.emit0(Op.dup, 1);
+    final jump = _b.jump(Op.jumpIfNullish, -1);
+    onNullish?.call(jump, _b.depth);
+  }
+
+  /// Pushes `[fn, this]` for a callee expression.
+  void _callee(Expr callee, [void Function(int, int)? onNullish]) {
+    switch (callee) {
+      case Member():
+        if (callee.object is SuperExpr) {
+          _b.emit1(Op.superGetMethod, _b.constant(callee.property), 2);
+          return;
+        }
+        _chainObject(callee.object, onNullish);
+        if (callee.optional) _nullishCheck(onNullish);
+        _b.emit1(Op.getMethod, _b.constant(callee.property), 1);
+      case Index():
+        _chainObject(callee.object, onNullish);
+        if (callee.optional) _nullishCheck(onNullish);
+        _expression(callee.index);
+        _b.emit0(Op.getMethodElem, 0);
+      default:
+        _chainObject(callee, onNullish);
+        _b.emit0(Op.loadUndef, 1);
+    }
+  }
+
+  void _callChain(Call expression, void Function(int, int)? onNullish) {
+    final callee = expression.callee;
+    if (callee is SuperExpr) {
+      _superCall(expression);
+      return;
+    }
+    _b.markLine(expression.line);
+    _callee(callee, onNullish);
+    if (expression.optional) {
+      _b.emit0(Op.swap, 0);
+      _nullishCheck(onNullish);
+      _b.emit0(Op.swap, 0);
+    }
+    _arguments(
+      expression.arguments,
+      spreadOp: Op.callSpread,
+      plainOp: Op.call,
+      nameIndex: _b.constant(_describe(callee)),
+    );
+  }
+
+  String _describe(Expr expression) => switch (expression) {
+    Ident() => expression.name,
+    ThisExpr() => 'this',
+    Member() => '${_describe(expression.object)}.${expression.property}',
+    Index() => '${_describe(expression.object)}[...]',
+    Call() => '${_describe(expression.callee)}(...)',
+    _ => 'expression',
+  };
+
+  void _arguments(
+    List<Expr> arguments, {
+    required int spreadOp,
+    required int plainOp,
+    required int nameIndex,
+    int implicit = 2,
+  }) {
+    final hasSpread = arguments.any((argument) => argument is SpreadElement);
+    if (!hasSpread) {
+      for (final argument in arguments) {
+        _expression(argument);
+      }
+      _b.emit2(
+        plainOp,
+        arguments.length,
+        nameIndex,
+        -(arguments.length + implicit) + 1,
+      );
+      return;
+    }
+    _b.emit1(Op.newArray, 0, 1);
+    for (final argument in arguments) {
+      if (argument is SpreadElement) {
+        _expression(argument.argument);
+        _b.emit0(Op.arraySpread, -1);
+      } else {
+        _expression(argument);
+        _b.emit0(Op.arrayPush, -1);
+      }
+    }
+    _b.emit1(spreadOp, nameIndex, -(implicit + 1) + 1);
+  }
+
+  void _superCall(Call expression) {
+    final hasSpread = expression.arguments.any(
+      (argument) => argument is SpreadElement,
+    );
+    if (!hasSpread) {
+      for (final argument in expression.arguments) {
+        _expression(argument);
+      }
+      _b.emit1(
+        Op.superCall,
+        expression.arguments.length,
+        1 - expression.arguments.length,
+      );
+      return;
+    }
+    _b.emit1(Op.newArray, 0, 1);
+    for (final argument in expression.arguments) {
+      if (argument is SpreadElement) {
+        _expression(argument.argument);
+        _b.emit0(Op.arraySpread, -1);
+      } else {
+        _expression(argument);
+        _b.emit0(Op.arrayPush, -1);
+      }
+    }
+    _b.emit0(Op.superCallSpread, 0);
+  }
+
+  void _new(New expression) {
+    _expression(expression.callee);
+    final hasSpread = expression.arguments.any(
+      (argument) => argument is SpreadElement,
+    );
+    if (!hasSpread) {
+      for (final argument in expression.arguments) {
+        _expression(argument);
+      }
+      _b.emit1(
+        Op.newOp,
+        expression.arguments.length,
+        -expression.arguments.length,
+      );
+      return;
+    }
+    _b.emit1(Op.newArray, 0, 1);
+    for (final argument in expression.arguments) {
+      if (argument is SpreadElement) {
+        _expression(argument.argument);
+        _b.emit0(Op.arraySpread, -1);
+      } else {
+        _expression(argument);
+        _b.emit0(Op.arrayPush, -1);
+      }
+    }
+    _b.emit0(Op.newSpread, -1);
+  }
+
+  // ───────────── classes ─────────────
+
+  void _class(ClassNode node) {
+    final superClass = node.superClass;
+    ClassMember? constructor;
+    for (final member in node.members) {
+      if (member.kind == MemberKind.constructor) constructor = member;
+    }
+    final constructorNode = constructor?.function;
+    if (constructorNode == null) throw StateError('class without constructor');
+    if (superClass != null) _expression(superClass);
+    final constructorIndex = _compileFunction(
+      constructorNode,
+      overrideKind: FunctionKindCode.constructor,
+    );
+    _b.emit2(
+      Op.classCreate,
+      constructorIndex,
+      switch (superClass != null) {
+        true => 1,
+        false => 0,
+      },
+      switch (superClass != null) {
+        true => 0,
+        false => 1,
+      },
+    );
+    final selfVar = node.selfVar;
+    if (selfVar != null) {
+      _b.emit0(Op.dup, 1);
+      _storeVar(selfVar, isInit: true);
+    }
+    for (final member in node.members) {
+      switch (member.kind) {
+        case MemberKind.constructor:
+          continue;
+        case MemberKind.field:
+          _classField(member);
+        default:
+          _classMethod(member);
+      }
+    }
+  }
+
+  void _classMethod(ClassMember member) {
+    final function = member.function;
+    if (function == null) return;
+    var flags = 0;
+    if (member.isStatic) flags |= MethodFlags.isStatic;
+    if (member.kind == MemberKind.getter) flags |= MethodFlags.getter;
+    if (member.kind == MemberKind.setter) flags |= MethodFlags.setter;
+    final index = _compileFunction(function);
+    if (member.computed) {
+      _expression(member.key);
+      _b.emit1(Op.closure, index, 1);
+      _b.emit1(Op.defineMethodElem, flags, -2);
+      return;
+    }
+    _b.emit1(Op.closure, index, 1);
+    _b.emit2(
+      Op.defineMethod,
+      _b.constant((member.key as StringLit).value),
+      flags,
+      -1,
+    );
+  }
+
+  void _classField(ClassMember member) {
+    if (member.computed) {
+      throw JsSyntaxError(
+        'Computed class field names are not supported',
+        member.key.line,
+      );
+    }
+    final key = (member.key as StringLit).value;
+    final flags = switch (member.isStatic) {
+      true => MethodFlags.isStatic | MethodFlags.field,
+      false => MethodFlags.field,
+    };
+    final value = member.value;
+    if (value == null) {
+      _b.emit0(Op.loadUndef, 1);
+      _b.emit2(Op.defineMethod, _b.constant(key), flags, -1);
+      return;
+    }
+    final info = _resolver.fieldInfos[value];
+    if (info == null) throw StateError('field info missing');
+    final node = FunctionNode(
+      name: key,
+      params: const [],
+      body: const [],
+      kind: FunctionKind.method,
+      expressionBody: value,
+      line: value.line,
+    )..info = info;
+    final index = _compileFunction(node);
+    _b.emit1(Op.closure, index, 1);
+    _b.emit2(Op.defineMethod, _b.constant(key), flags, -1);
+  }
+}

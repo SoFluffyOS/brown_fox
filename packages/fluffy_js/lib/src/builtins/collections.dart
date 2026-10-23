@@ -1,0 +1,415 @@
+import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/values.dart';
+
+final Object _nanKey = Object();
+
+Object? _key(Object? value) {
+  if (value is num && value.isNaN) return _nanKey;
+  if (value is double &&
+      value == value.truncateToDouble() &&
+      value.abs() < 9007199254740992) {
+    return value.toInt();
+  }
+  return value;
+}
+
+Object? _unkey(Object? value) => identical(value, _nanKey) ? double.nan : value;
+
+extension CollectionBuiltins on Interpreter {
+  void installCollections() {
+    _installMap('Map');
+    _installMap('WeakMap');
+    _installSet('Set');
+    _installSet('WeakSet');
+  }
+
+  void _installMap(String name) {
+    final proto = JsObject(objectProto)..hidesFromEnumeration = true;
+    defineConstructor(
+      name,
+      proto,
+      (_, _) => throwError('TypeError', "Constructor $name requires 'new'"),
+      (args, target) {
+        final map = JsMap(prototypeFor(target, proto));
+        final initial = argAt(args, 0);
+        if (!isNullish(initial)) {
+          for (final entry in listFromIterable(initial)) {
+            map.entries[_key(getElem(entry, 0))] = getElem(entry, 1);
+          }
+        }
+        return map;
+      },
+    );
+    JsMap self(Object? value) {
+      if (value is JsMap) return value;
+      throwError('TypeError', 'Method called on incompatible receiver');
+    }
+
+    method(
+      proto,
+      'get',
+      (thisValue, args) =>
+          self(thisValue).entries[_key(argAt(args, 0))] ??
+          _missingToUndefined(self(thisValue), argAt(args, 0)),
+      arity: 1,
+    );
+    method(proto, 'set', (thisValue, args) {
+      self(thisValue).entries[_key(argAt(args, 0))] = argAt(args, 1);
+      return thisValue;
+    }, arity: 2);
+    method(
+      proto,
+      'has',
+      (thisValue, args) =>
+          self(thisValue).entries.containsKey(_key(argAt(args, 0))),
+      arity: 1,
+    );
+    method(proto, 'delete', (thisValue, args) {
+      final map = self(thisValue);
+      final key = _key(argAt(args, 0));
+      final had = map.entries.containsKey(key);
+      map.entries.remove(key);
+      return had;
+    }, arity: 1);
+    method(proto, 'clear', (thisValue, _) {
+      self(thisValue).entries.clear();
+      return undefined;
+    });
+    accessor(proto, 'size', (thisValue, _) => self(thisValue).entries.length);
+    method(proto, 'forEach', (thisValue, args) {
+      final callback = argAt(args, 0);
+      for (final entry in List.of(self(thisValue).entries.entries)) {
+        callFunction(callback, argAt(args, 1), [
+          entry.value,
+          _unkey(entry.key),
+          thisValue,
+        ]);
+      }
+      return undefined;
+    }, arity: 1);
+    method(
+      proto,
+      'keys',
+      (thisValue, _) => newArray([
+        for (final key in self(thisValue).entries.keys) _unkey(key),
+      ]),
+    );
+    method(
+      proto,
+      'values',
+      (thisValue, _) => newArray(self(thisValue).entries.values.toList()),
+    );
+    method(
+      proto,
+      'entries',
+      (thisValue, _) => newArray([
+        for (final entry in self(thisValue).entries.entries)
+          newArray([_unkey(entry.key), entry.value]),
+      ]),
+    );
+  }
+
+  Object? _missingToUndefined(JsMap map, Object? key) {
+    final normalized = _key(key);
+    if (map.entries.containsKey(normalized)) return map.entries[normalized];
+    return undefined;
+  }
+
+  void _installSet(String name) {
+    final proto = JsObject(objectProto)..hidesFromEnumeration = true;
+    defineConstructor(
+      name,
+      proto,
+      (_, _) => throwError('TypeError', "Constructor $name requires 'new'"),
+      (args, target) {
+        final set = JsSet(prototypeFor(target, proto));
+        final initial = argAt(args, 0);
+        if (!isNullish(initial)) {
+          for (final item in listFromIterable(initial)) {
+            set.items.add(_key(item));
+          }
+        }
+        return set;
+      },
+    );
+    JsSet self(Object? value) {
+      if (value is JsSet) return value;
+      throwError('TypeError', 'Method called on incompatible receiver');
+    }
+
+    method(proto, 'add', (thisValue, args) {
+      self(thisValue).items.add(_key(argAt(args, 0)));
+      return thisValue;
+    }, arity: 1);
+    method(
+      proto,
+      'has',
+      (thisValue, args) => self(thisValue).items.contains(_key(argAt(args, 0))),
+      arity: 1,
+    );
+    method(
+      proto,
+      'delete',
+      (thisValue, args) => self(thisValue).items.remove(_key(argAt(args, 0))),
+      arity: 1,
+    );
+    method(proto, 'clear', (thisValue, _) {
+      self(thisValue).items.clear();
+      return undefined;
+    });
+    accessor(proto, 'size', (thisValue, _) => self(thisValue).items.length);
+    method(proto, 'forEach', (thisValue, args) {
+      final callback = argAt(args, 0);
+      for (final item in self(thisValue).items.toList()) {
+        callFunction(callback, argAt(args, 1), [
+          _unkey(item),
+          _unkey(item),
+          thisValue,
+        ]);
+      }
+      return undefined;
+    }, arity: 1);
+    method(
+      proto,
+      'values',
+      (thisValue, _) =>
+          newArray([for (final item in self(thisValue).items) _unkey(item)]),
+    );
+    method(
+      proto,
+      'keys',
+      (thisValue, _) =>
+          newArray([for (final item in self(thisValue).items) _unkey(item)]),
+    );
+    method(
+      proto,
+      'entries',
+      (thisValue, _) => newArray([
+        for (final item in self(thisValue).items)
+          newArray([_unkey(item), _unkey(item)]),
+      ]),
+    );
+  }
+
+  /// Values of an iterable or array-like for constructors.
+  List<Object?> listFromIterable(Object? source) {
+    if (source is JsArray) return source.list;
+    if (source is String) return source.split('');
+    if (source is JsSet) return [for (final item in source.items) _unkey(item)];
+    if (source is JsMap) {
+      return [
+        for (final entry in source.entries.entries)
+          newArray([_unkey(entry.key), entry.value]),
+      ];
+    }
+    return listFrom(source);
+  }
+
+  // ───────────── Promise ─────────────
+
+  void installPromise() {
+    final constructor = defineConstructor(
+      'Promise',
+      promiseProto,
+      (_, _) => throwError(
+        'TypeError',
+        "Promise constructor cannot be invoked without 'new'",
+      ),
+      (args, target) {
+        final executor = argAt(args, 0);
+        if (executor is! JsFunction) {
+          throwError('TypeError', 'Promise resolver is not a function');
+        }
+        final promise = JsPromise(prototypeFor(target, promiseProto));
+        final resolve = makeNative('resolve', (_, values) {
+          resolvePromise(promise, argAt(values, 0));
+          return undefined;
+        }, arity: 1);
+        final reject = makeNative('reject', (_, values) {
+          rejectPromise(promise, argAt(values, 0));
+          return undefined;
+        }, arity: 1);
+        try {
+          callFunction(executor, undefined, [resolve, reject]);
+        } on JsThrow catch (thrown) {
+          rejectPromise(promise, thrown.value);
+        }
+        return promise;
+      },
+      arity: 1,
+    );
+    method(
+      constructor,
+      'resolve',
+      (_, args) => promiseResolveValue(argAt(args, 0)),
+      arity: 1,
+    );
+    method(constructor, 'reject', (_, args) {
+      final promise = newPromise();
+      rejectPromise(promise, argAt(args, 0));
+      return promise;
+    }, arity: 1);
+    method(
+      constructor,
+      'all',
+      (_, args) => _combine(listFromIterable(argAt(args, 0)), _Mode.all),
+      arity: 1,
+    );
+    method(
+      constructor,
+      'allSettled',
+      (_, args) => _combine(listFromIterable(argAt(args, 0)), _Mode.allSettled),
+      arity: 1,
+    );
+    method(
+      constructor,
+      'any',
+      (_, args) => _combine(listFromIterable(argAt(args, 0)), _Mode.any),
+      arity: 1,
+    );
+    method(constructor, 'race', (_, args) {
+      final result = newPromise();
+      for (final item in listFromIterable(argAt(args, 0))) {
+        final promise = promiseResolveValue(item);
+        promiseThen(
+          promise,
+          makeNative('', (_, values) {
+            resolvePromise(result, argAt(values, 0));
+            return undefined;
+          }),
+          makeNative('', (_, values) {
+            rejectPromise(result, argAt(values, 0));
+            return undefined;
+          }),
+        );
+      }
+      return result;
+    }, arity: 1);
+    method(promiseProto, 'then', (thisValue, args) {
+      if (thisValue is! JsPromise) {
+        throwError(
+          'TypeError',
+          'Promise.prototype.then called on incompatible receiver',
+        );
+      }
+      return promiseThen(thisValue, argAt(args, 0), argAt(args, 1));
+    }, arity: 2);
+    method(promiseProto, 'catch', (thisValue, args) {
+      if (thisValue is! JsPromise) {
+        throwError(
+          'TypeError',
+          'Promise.prototype.catch called on incompatible receiver',
+        );
+      }
+      return promiseThen(thisValue, undefined, argAt(args, 0));
+    }, arity: 1);
+    method(promiseProto, 'finally', (thisValue, args) {
+      if (thisValue is! JsPromise) {
+        throwError(
+          'TypeError',
+          'Promise.prototype.finally called on incompatible receiver',
+        );
+      }
+      final callback = argAt(args, 0);
+      if (callback is! JsFunction) {
+        return promiseThen(thisValue, callback, callback);
+      }
+      return promiseThen(
+        thisValue,
+        makeNative('', (_, values) {
+          final result = callFunction(callback, undefined, const []);
+          final wait = promiseResolveValue(result);
+          return promiseThen(
+            wait,
+            makeNative('', (_, _) => argAt(values, 0)),
+            undefined,
+          );
+        }),
+        makeNative('', (_, values) {
+          final result = callFunction(callback, undefined, const []);
+          final wait = promiseResolveValue(result);
+          return promiseThen(
+            wait,
+            makeNative('', (_, _) => throw JsThrow(argAt(values, 0))),
+            undefined,
+          );
+        }),
+      );
+    }, arity: 1);
+  }
+
+  JsPromise _combine(List<Object?> items, _Mode mode) {
+    final result = newPromise();
+    if (items.isEmpty) {
+      switch (mode) {
+        case _Mode.any:
+          rejectPromise(
+            result,
+            makeError('Error', 'All promises were rejected'),
+          );
+        default:
+          resolvePromise(result, newArray());
+      }
+      return result;
+    }
+    final values = List<Object?>.filled(items.length, undefined);
+    var remaining = items.length;
+    for (var index = 0; index < items.length; index++) {
+      final position = index;
+      final promise = promiseResolveValue(items[index]);
+      promiseThen(
+        promise,
+        makeNative('', (_, args) {
+          final value = argAt(args, 0);
+          switch (mode) {
+            case _Mode.all:
+              values[position] = value;
+            case _Mode.allSettled:
+              final record = newObject();
+              record.put('status', 'fulfilled');
+              record.put('value', value);
+              values[position] = record;
+            case _Mode.any:
+              resolvePromise(result, value);
+              return undefined;
+          }
+          remaining--;
+          if (remaining == 0) resolvePromise(result, newArray(values));
+          return undefined;
+        }),
+        makeNative('', (_, args) {
+          final reason = argAt(args, 0);
+          switch (mode) {
+            case _Mode.all:
+              rejectPromise(result, reason);
+              return undefined;
+            case _Mode.allSettled:
+              final record = newObject();
+              record.put('status', 'rejected');
+              record.put('reason', reason);
+              values[position] = record;
+            case _Mode.any:
+              values[position] = reason;
+          }
+          remaining--;
+          if (remaining == 0) {
+            switch (mode) {
+              case _Mode.any:
+                rejectPromise(
+                  result,
+                  makeError('Error', 'All promises were rejected'),
+                );
+              default:
+                resolvePromise(result, newArray(values));
+            }
+          }
+          return undefined;
+        }),
+      );
+    }
+    return result;
+  }
+}
+
+enum _Mode { all, allSettled, any }

@@ -1,0 +1,1304 @@
+import 'package:fluffy_js/src/ast/ast.dart';
+import 'package:fluffy_js/src/lexer/lexer_export.dart';
+
+const Map<String, int> _binaryPrecedence = {
+  '??': 1,
+  '||': 2,
+  '&&': 3,
+  '|': 4,
+  '^': 5,
+  '&': 6,
+  '==': 7,
+  '!=': 7,
+  '===': 7,
+  '!==': 7,
+  '<': 8,
+  '>': 8,
+  '<=': 8,
+  '>=': 8,
+  'instanceof': 8,
+  'in': 8,
+  '<<': 9,
+  '>>': 9,
+  '>>>': 9,
+  '+': 10,
+  '-': 10,
+  '*': 11,
+  '/': 11,
+  '%': 11,
+  '**': 12,
+};
+
+const Set<String> _assignmentOperators = {
+  '=',
+  '+=',
+  '-=',
+  '*=',
+  '/=',
+  '%=',
+  '**=',
+  '<<=',
+  '>>=',
+  '>>>=',
+  '&=',
+  '|=',
+  '^=',
+  '&&=',
+  '||=',
+  '??=',
+};
+
+/// A recursive-descent parser with precedence climbing for expressions.
+final class Parser {
+  Parser(this._source) {
+    _tokens = Lexer(_source).tokenize();
+  }
+
+  Parser._tokens(this._source, List<Token> tokens) : _tokens = tokens;
+
+  final String _source;
+  late List<Token> _tokens;
+  var _position = 0;
+  var _noIn = false;
+  final List<bool> _asyncStack = [false];
+
+  Program parseProgram() {
+    final body = <Stmt>[];
+    while (!_atEnd) {
+      body.add(_statement());
+    }
+    return Program(body);
+  }
+
+  // ───────────── token helpers ─────────────
+
+  Token get _current => _tokens[_position];
+
+  bool get _atEnd => _current.type == TokenType.eof;
+
+  Token _peekToken([int offset = 1]) {
+    final index = _position + offset;
+    if (index >= _tokens.length) return _tokens.last;
+    return _tokens[index];
+  }
+
+  Token _advance() {
+    final token = _current;
+    if (!_atEnd) _position++;
+    return token;
+  }
+
+  bool _isPunct(String value) => _current.isPunct(value);
+
+  bool _isKeyword(String value) => _current.isKeyword(value);
+
+  bool _isIdent(String value) =>
+      _current.type == TokenType.identifier && _current.text == value;
+
+  bool _eatPunct(String value) {
+    if (!_isPunct(value)) return false;
+    _advance();
+    return true;
+  }
+
+  bool _eatKeyword(String value) {
+    if (!_isKeyword(value)) return false;
+    _advance();
+    return true;
+  }
+
+  Token _expectPunct(String value) {
+    if (!_isPunct(value)) {
+      _fail("Expected '$value' but found '${_describe(_current)}'");
+    }
+    return _advance();
+  }
+
+  JsSyntaxError _fail(String message) =>
+      throw JsSyntaxError(message, _current.line);
+
+  String _describe(Token token) => switch (token.type) {
+    TokenType.eof => 'end of input',
+    _ => token.text,
+  };
+
+  void _semicolon() {
+    if (_eatPunct(';')) return;
+    final ok = _isPunct('}') || _atEnd || _current.newlineBefore;
+    if (!ok) _fail("Unexpected token '${_describe(_current)}'");
+  }
+
+  String _identifierName() {
+    final token = _current;
+    final allowed =
+        token.type == TokenType.identifier || token.type == TokenType.keyword;
+    if (!allowed) _fail('Expected identifier but found ${_describe(token)}');
+    _advance();
+    return token.text;
+  }
+
+  String _bindingName() {
+    final token = _current;
+    if (token.type != TokenType.identifier) {
+      _fail('Expected identifier but found ${_describe(token)}');
+    }
+    _advance();
+    return token.text;
+  }
+
+  // ───────────── statements ─────────────
+
+  Stmt _statement() {
+    final token = _current;
+    final line = token.line;
+    switch (token.type) {
+      case TokenType.punctuator:
+        if (token.text == '{') return _block();
+        if (token.text == ';') {
+          _advance();
+          return Empty(line);
+        }
+      case TokenType.keyword:
+        switch (token.text) {
+          case 'var' || 'const':
+            return _variableStatement(line);
+          case 'function':
+            return FunctionDecl(line, _functionNode(isDeclaration: true));
+          case 'class':
+            return ClassDecl(line, _classNode(isDeclaration: true));
+          case 'if':
+            return _ifStatement();
+          case 'for':
+            return _forStatement();
+          case 'while':
+            return _whileStatement();
+          case 'do':
+            return _doWhileStatement();
+          case 'return':
+            return _returnStatement();
+          case 'break' || 'continue':
+            return _jumpStatement();
+          case 'throw':
+            return _throwStatement();
+          case 'try':
+            return _tryStatement();
+          case 'switch':
+            return _switchStatement();
+          case 'debugger':
+            _advance();
+            _semicolon();
+            return Empty(line);
+          case 'import' || 'export':
+            _fail('Modules are not supported');
+        }
+      case TokenType.identifier:
+        if (token.text == 'let' && _letStartsDeclaration()) {
+          return _variableStatement(line);
+        }
+        if (token.text == 'async' &&
+            _peekToken().isKeyword('function') &&
+            !_peekToken().newlineBefore) {
+          _advance();
+          return FunctionDecl(
+            line,
+            _functionNode(isDeclaration: true, isAsync: true),
+          );
+        }
+        if (_peekToken().isPunct(':')) {
+          final label = _advance().text;
+          _advance();
+          return Labeled(line, label, _statement());
+        }
+      default:
+        break;
+    }
+    final expression = _expression();
+    _semicolon();
+    return ExprStmt(line, expression);
+  }
+
+  bool _letStartsDeclaration() {
+    final next = _peekToken();
+    if (next.type == TokenType.identifier) return true;
+    return next.isPunct('[') || next.isPunct('{');
+  }
+
+  Block _block() {
+    final line = _current.line;
+    _expectPunct('{');
+    final body = <Stmt>[];
+    while (!_isPunct('}')) {
+      if (_atEnd) _fail("Expected '}'");
+      body.add(_statement());
+    }
+    _advance();
+    return Block(line, body);
+  }
+
+  VarDecl _variableStatement(int line) {
+    final declaration = _variableDeclaration(line);
+    _semicolon();
+    return declaration;
+  }
+
+  VarDecl _variableDeclaration(int line) {
+    final keyword = _advance().text;
+    final kind = switch (keyword) {
+      'var' => VarKind.varKind,
+      'const' => VarKind.constKind,
+      _ => VarKind.letKind,
+    };
+    final declarations = <Declarator>[];
+    do {
+      final target = _bindingPattern();
+      Expr? init;
+      if (_eatPunct('=')) init = _assignment();
+      declarations.add(Declarator(target, init));
+    } while (_eatPunct(','));
+    return VarDecl(line, kind, declarations);
+  }
+
+  Stmt _ifStatement() {
+    final line = _advance().line;
+    _expectPunct('(');
+    final test = _expression();
+    _expectPunct(')');
+    final consequent = _statement();
+    Stmt? alternate;
+    if (_eatKeyword('else')) alternate = _statement();
+    return If(line, test, consequent, alternate);
+  }
+
+  Stmt _whileStatement() {
+    final line = _advance().line;
+    _expectPunct('(');
+    final test = _expression();
+    _expectPunct(')');
+    return While(line, test, _statement());
+  }
+
+  Stmt _doWhileStatement() {
+    final line = _advance().line;
+    final body = _statement();
+    if (!_eatKeyword('while')) _fail("Expected 'while'");
+    _expectPunct('(');
+    final test = _expression();
+    _expectPunct(')');
+    _eatPunct(';');
+    return DoWhile(line, body, test);
+  }
+
+  Stmt _forStatement() {
+    final line = _advance().line;
+    if (_isIdent('await')) _fail('for await is not supported');
+    _expectPunct('(');
+    Stmt? init;
+    if (_isPunct(';')) {
+      _advance();
+      return _forRest(line, null);
+    }
+    final startsDeclaration =
+        _isKeyword('var') ||
+        _isKeyword('const') ||
+        (_isIdent('let') && _letStartsDeclaration());
+    if (startsDeclaration) {
+      final keyword = _current.text;
+      final kind = switch (keyword) {
+        'var' => VarKind.varKind,
+        'const' => VarKind.constKind,
+        _ => VarKind.letKind,
+      };
+      final saved = _position;
+      _advance();
+      final target = _bindingPattern();
+      if (_isIdent('of') || _isKeyword('in')) {
+        final isOf = _isIdent('of');
+        _advance();
+        final object = switch (isOf) {
+          true => _assignment(),
+          false => _expression(),
+        };
+        _expectPunct(')');
+        return ForIn(line, kind, target, object, _statement(), isOf: isOf);
+      }
+      _position = saved;
+      _noIn = true;
+      init = _variableDeclaration(line);
+      _noIn = false;
+      _expectPunct(';');
+      return _forRest(line, init);
+    }
+    _noIn = true;
+    final expression = _expression();
+    _noIn = false;
+    if (_isIdent('of') || _isKeyword('in')) {
+      final isOf = _isIdent('of');
+      _advance();
+      final object = switch (isOf) {
+        true => _assignment(),
+        false => _expression(),
+      };
+      _expectPunct(')');
+      return ForIn(
+        line,
+        null,
+        _toPattern(expression),
+        object,
+        _statement(),
+        isOf: isOf,
+      );
+    }
+    _expectPunct(';');
+    init = ExprStmt(line, expression);
+    return _forRest(line, init);
+  }
+
+  Stmt _forRest(int line, Stmt? init) {
+    Expr? test;
+    if (!_isPunct(';')) test = _expression();
+    _expectPunct(';');
+    Expr? update;
+    if (!_isPunct(')')) update = _expression();
+    _expectPunct(')');
+    return For(line, init, test, update, _statement());
+  }
+
+  Stmt _returnStatement() {
+    final line = _advance().line;
+    Expr? argument;
+    final hasArgument =
+        !_isPunct(';') && !_isPunct('}') && !_atEnd && !_current.newlineBefore;
+    if (hasArgument) argument = _expression();
+    _semicolon();
+    return Return(line, argument);
+  }
+
+  Stmt _jumpStatement() {
+    final token = _advance();
+    String? label;
+    final hasLabel =
+        _current.type == TokenType.identifier && !_current.newlineBefore;
+    if (hasLabel) label = _advance().text;
+    _semicolon();
+    return switch (token.text) {
+      'break' => Break(token.line, label),
+      _ => Continue(token.line, label),
+    };
+  }
+
+  Stmt _throwStatement() {
+    final line = _advance().line;
+    if (_current.newlineBefore) _fail('Illegal newline after throw');
+    final argument = _expression();
+    _semicolon();
+    return Throw(line, argument);
+  }
+
+  Stmt _tryStatement() {
+    final line = _advance().line;
+    final block = _block();
+    Pattern? param;
+    Block? handler;
+    Block? finalizer;
+    if (_eatKeyword('catch')) {
+      if (_eatPunct('(')) {
+        param = _bindingPattern();
+        _expectPunct(')');
+      }
+      handler = _block();
+    }
+    if (_eatKeyword('finally')) finalizer = _block();
+    if (handler == null && finalizer == null) {
+      _fail('Missing catch or finally after try');
+    }
+    return Try(line, block, param, handler, finalizer);
+  }
+
+  Stmt _switchStatement() {
+    final line = _advance().line;
+    _expectPunct('(');
+    final discriminant = _expression();
+    _expectPunct(')');
+    _expectPunct('{');
+    final cases = <SwitchCase>[];
+    while (!_isPunct('}')) {
+      Expr? test;
+      if (_eatKeyword('case')) {
+        test = _expression();
+      } else if (!_eatKeyword('default')) {
+        _fail("Expected 'case' or 'default'");
+      }
+      _expectPunct(':');
+      final body = <Stmt>[];
+      while (!_isPunct('}') && !_isKeyword('case') && !_isKeyword('default')) {
+        body.add(_statement());
+      }
+      cases.add(SwitchCase(test, body));
+    }
+    _advance();
+    return Switch(line, discriminant, cases);
+  }
+
+  // ───────────── patterns ─────────────
+
+  Pattern _bindingPattern() {
+    final line = _current.line;
+    if (_isPunct('[')) return _arrayPattern();
+    if (_isPunct('{')) return _objectPattern();
+    return PatIdent(line, _bindingName());
+  }
+
+  Pattern _bindingElement() {
+    final line = _current.line;
+    final target = _bindingPattern();
+    if (_eatPunct('=')) return PatDefault(line, target, _assignment());
+    return target;
+  }
+
+  Pattern _arrayPattern() {
+    final line = _advance().line;
+    final elements = <Pattern?>[];
+    Pattern? rest;
+    while (!_isPunct(']')) {
+      if (_isPunct(',')) {
+        _advance();
+        elements.add(null);
+        continue;
+      }
+      if (_eatPunct('...')) {
+        rest = _bindingPattern();
+        break;
+      }
+      elements.add(_bindingElement());
+      if (!_isPunct(']')) _expectPunct(',');
+    }
+    _expectPunct(']');
+    return PatArray(line, elements, rest);
+  }
+
+  Pattern _objectPattern() {
+    final line = _advance().line;
+    final properties = <PatProperty>[];
+    Pattern? rest;
+    while (!_isPunct('}')) {
+      if (_eatPunct('...')) {
+        rest = _bindingPattern();
+        break;
+      }
+      final keyLine = _current.line;
+      var computed = false;
+      Expr key;
+      if (_eatPunct('[')) {
+        computed = true;
+        key = _assignment();
+        _expectPunct(']');
+      } else if (_current.type == TokenType.string) {
+        key = StringLit(keyLine, _advance().text);
+      } else if (_current.type == TokenType.number) {
+        key = StringLit(keyLine, _numberKey(_advance()));
+      } else {
+        key = StringLit(keyLine, _identifierName());
+      }
+      Pattern value;
+      if (_eatPunct(':')) {
+        value = _bindingElement();
+      } else {
+        final name = (key as StringLit).value;
+        Pattern target = PatIdent(keyLine, name);
+        if (_eatPunct('=')) target = PatDefault(keyLine, target, _assignment());
+        value = target;
+      }
+      properties.add(PatProperty(key, computed, value));
+      if (!_isPunct('}')) _expectPunct(',');
+    }
+    _expectPunct('}');
+    return PatObject(line, properties, rest);
+  }
+
+  String _numberKey(Token token) {
+    final value = token.number;
+    if (value is int) return value.toString();
+    return value.toString();
+  }
+
+  Pattern _toPattern(Expr expression) {
+    final line = expression.line;
+    switch (expression) {
+      case Ident():
+        return PatIdent(line, expression.name);
+      case Member() || Index():
+        return PatExpr(line, expression);
+      case Assign():
+        if (expression.operator != '=') break;
+        final target = expression.target;
+        if (target is Pattern) {
+          return PatDefault(line, target, expression.value);
+        }
+      case ArrayLit():
+        final elements = <Pattern?>[];
+        Pattern? rest;
+        for (final element in expression.elements) {
+          if (element == null) {
+            elements.add(null);
+            continue;
+          }
+          if (element is SpreadElement) {
+            rest = _toPattern(element.argument);
+            continue;
+          }
+          elements.add(_toPattern(element));
+        }
+        return PatArray(line, elements, rest);
+      case ObjectLit():
+        final properties = <PatProperty>[];
+        Pattern? rest;
+        for (final property in expression.properties) {
+          if (property.spread) {
+            rest = _toPattern(property.value);
+            continue;
+          }
+          properties.add(
+            PatProperty(
+              property.key,
+              property.computed,
+              _toPattern(property.value),
+            ),
+          );
+        }
+        return PatObject(line, properties, rest);
+      default:
+        break;
+    }
+    throw JsSyntaxError('Invalid assignment target', line);
+  }
+
+  // ───────────── functions & classes ─────────────
+
+  FunctionNode _functionNode({
+    bool isDeclaration = false,
+    bool isAsync = false,
+  }) {
+    final startToken = _current;
+    _advance();
+    final isGenerator = _eatPunct('*');
+    var name = '';
+    if (_current.type == TokenType.identifier) name = _advance().text;
+    if (isDeclaration && name.isEmpty) {
+      _fail('Function statements require a name');
+    }
+    _asyncStack.add(isAsync);
+    final params = _parameters();
+    final body = _functionBody();
+    _asyncStack.removeLast();
+    return FunctionNode(
+      name: name,
+      params: params,
+      body: body,
+      kind: FunctionKind.normal,
+      isAsync: isAsync,
+      isGenerator: isGenerator,
+      sourceStart: startToken.start,
+      sourceEnd: _tokens[_position - 1].end,
+      line: startToken.line,
+    )..isDeclaration = isDeclaration;
+  }
+
+  List<Pattern> _parameters() {
+    _expectPunct('(');
+    final params = <Pattern>[];
+    while (!_isPunct(')')) {
+      final line = _current.line;
+      if (_eatPunct('...')) {
+        final target = _bindingPattern();
+        params.add(PatDefault(line, target, RestMarker(line)));
+        break;
+      }
+      params.add(_bindingElement());
+      if (!_isPunct(')')) _expectPunct(',');
+    }
+    _expectPunct(')');
+    return params;
+  }
+
+  List<Stmt> _functionBody() {
+    _expectPunct('{');
+    final body = <Stmt>[];
+    while (!_isPunct('}')) {
+      if (_atEnd) _fail("Expected '}'");
+      body.add(_statement());
+    }
+    _advance();
+    return body;
+  }
+
+  ClassNode _classNode({bool isDeclaration = false}) {
+    final line = _advance().line;
+    var name = '';
+    if (_current.type == TokenType.identifier) name = _advance().text;
+    if (isDeclaration && name.isEmpty) _fail('Class statements require a name');
+    Expr? superClass;
+    if (_eatKeyword('extends')) superClass = _leftHandSide();
+    _expectPunct('{');
+    final members = <ClassMember>[];
+    while (!_isPunct('}')) {
+      if (_eatPunct(';')) continue;
+      members.add(_classMember());
+    }
+    _advance();
+    return ClassNode(
+      name: name,
+      superClass: superClass,
+      members: members,
+      line: line,
+    );
+  }
+
+  ClassMember _classMember() {
+    var isStatic = false;
+    var isAsync = false;
+    var kind = MemberKind.method;
+    if (_isIdent('static') &&
+        !_peekToken().isPunct('(') &&
+        !_peekToken().isPunct('=')) {
+      _advance();
+      isStatic = true;
+    }
+    if (_isIdent('async') &&
+        !_peekToken().isPunct('(') &&
+        !_peekToken().isPunct('=') &&
+        !_peekToken().newlineBefore) {
+      _advance();
+      isAsync = true;
+    }
+    if ((_isIdent('get') || _isIdent('set')) &&
+        !_peekToken().isPunct('(') &&
+        !_peekToken().isPunct('=') &&
+        !_peekToken().isPunct(';') &&
+        !_peekToken().isPunct('}')) {
+      kind = switch (_advance().text) {
+        'get' => MemberKind.getter,
+        _ => MemberKind.setter,
+      };
+    }
+    _eatPunct('*');
+    final keyLine = _current.line;
+    var computed = false;
+    Expr key;
+    if (_eatPunct('[')) {
+      computed = true;
+      key = _assignment();
+      _expectPunct(']');
+    } else if (_current.type == TokenType.string) {
+      key = StringLit(keyLine, _advance().text);
+    } else if (_current.type == TokenType.number) {
+      key = StringLit(keyLine, _numberKey(_advance()));
+    } else if (_isPunct('#')) {
+      _advance();
+      key = StringLit(keyLine, '#${_identifierName()}');
+    } else {
+      key = StringLit(keyLine, _identifierName());
+    }
+    if (_isPunct('(')) {
+      final isConstructor =
+          !isStatic &&
+          !computed &&
+          key is StringLit &&
+          key.value == 'constructor';
+      final function = _methodFunction(
+        key is StringLit ? key.value : '',
+        switch ((isConstructor, kind)) {
+          (true, _) => FunctionKind.constructor,
+          (_, MemberKind.getter) => FunctionKind.getter,
+          (_, MemberKind.setter) => FunctionKind.setter,
+          _ => FunctionKind.method,
+        },
+        isAsync,
+      );
+      return ClassMember(
+        key: key,
+        computed: computed,
+        isStatic: isStatic,
+        kind: switch (isConstructor) {
+          true => MemberKind.constructor,
+          false => kind,
+        },
+        function: function,
+      );
+    }
+    Expr? value;
+    if (_eatPunct('=')) value = _assignment();
+    _semicolon();
+    return ClassMember(
+      key: key,
+      computed: computed,
+      isStatic: isStatic,
+      kind: MemberKind.field,
+      value: value,
+    );
+  }
+
+  FunctionNode _methodFunction(String name, FunctionKind kind, bool isAsync) {
+    final start = _current;
+    _asyncStack.add(isAsync);
+    final params = _parameters();
+    final body = _functionBody();
+    _asyncStack.removeLast();
+    return FunctionNode(
+      name: name,
+      params: params,
+      body: body,
+      kind: kind,
+      isAsync: isAsync,
+      sourceStart: start.start,
+      sourceEnd: _tokens[_position - 1].end,
+      line: start.line,
+    );
+  }
+
+  // ───────────── expressions ─────────────
+
+  Expr _expression() {
+    final line = _current.line;
+    final first = _assignment();
+    if (!_isPunct(',')) return first;
+    final expressions = [first];
+    while (_eatPunct(',')) {
+      expressions.add(_assignment());
+    }
+    return Sequence(line, expressions);
+  }
+
+  Expr _assignment() {
+    final line = _current.line;
+    final arrow = _tryArrow();
+    if (arrow != null) return arrow;
+    final left = _conditional();
+    final token = _current;
+    if (token.type != TokenType.punctuator ||
+        !_assignmentOperators.contains(token.text)) {
+      return left;
+    }
+    _advance();
+    final right = _assignment();
+    if (token.text == '=') {
+      return Assign(line, '=', _toPattern(left), right);
+    }
+    final valid = left is Ident || left is Member || left is Index;
+    if (!valid) throw JsSyntaxError('Invalid assignment target', line);
+    return Assign(line, token.text, left, right);
+  }
+
+  Expr? _tryArrow() {
+    final token = _current;
+    var isAsync = false;
+    var offset = 0;
+    if (token.type == TokenType.identifier &&
+        token.text == 'async' &&
+        !_peekToken().newlineBefore) {
+      final next = _peekToken();
+      final startsArrow =
+          (next.type == TokenType.identifier && _peekToken(2).isPunct('=>')) ||
+          (next.isPunct('(') && _parenFollowedByArrow(1));
+      if (startsArrow) {
+        isAsync = true;
+        offset = 1;
+      }
+    }
+    final head = _peekToken(offset);
+    final isSingle =
+        head.type == TokenType.identifier &&
+        _peekToken(offset + 1).isPunct('=>');
+    final isParen = head.isPunct('(') && _parenFollowedByArrow(offset);
+    if (!isSingle && !isParen) return null;
+    final start = token;
+    if (isAsync) _advance();
+    final line = _current.line;
+    List<Pattern> params;
+    if (isSingle) {
+      params = [PatIdent(line, _advance().text)];
+    } else {
+      params = _parameters();
+    }
+    _expectPunct('=>');
+    _asyncStack.add(isAsync);
+    FunctionNode function;
+    if (_isPunct('{')) {
+      final body = _functionBody();
+      function = FunctionNode(
+        name: '',
+        params: params,
+        body: body,
+        kind: FunctionKind.arrow,
+        isAsync: isAsync,
+        sourceStart: start.start,
+        sourceEnd: _tokens[_position - 1].end,
+        line: line,
+      );
+    } else {
+      final savedNoIn = _noIn;
+      final expression = _assignment();
+      _noIn = savedNoIn;
+      function = FunctionNode(
+        name: '',
+        params: params,
+        body: const [],
+        kind: FunctionKind.arrow,
+        isAsync: isAsync,
+        expressionBody: expression,
+        sourceStart: start.start,
+        sourceEnd: _tokens[_position - 1].end,
+        line: line,
+      );
+    }
+    _asyncStack.removeLast();
+    return FunctionExpr(line, function);
+  }
+
+  bool _parenFollowedByArrow(int offset) {
+    var depth = 0;
+    var index = _position + offset;
+    while (index < _tokens.length) {
+      final token = _tokens[index];
+      if (token.type == TokenType.eof) return false;
+      if (token.type == TokenType.punctuator) {
+        switch (token.text) {
+          case '(' || '[' || '{':
+            depth++;
+          case ')' || ']' || '}':
+            depth--;
+            if (depth == 0) {
+              final next = index + 1;
+              return next < _tokens.length && _tokens[next].isPunct('=>');
+            }
+        }
+      }
+      index++;
+    }
+    return false;
+  }
+
+  Expr _conditional() {
+    final line = _current.line;
+    final test = _binary(0);
+    if (!_isPunct('?')) return test;
+    _advance();
+    final savedNoIn = _noIn;
+    _noIn = false;
+    final consequent = _assignment();
+    _noIn = savedNoIn;
+    _expectPunct(':');
+    final alternate = _assignment();
+    return Conditional(line, test, consequent, alternate);
+  }
+
+  int _precedenceOfCurrent() {
+    final token = _current;
+    if (token.type == TokenType.punctuator) {
+      return _binaryPrecedence[token.text] ?? -1;
+    }
+    if (token.type == TokenType.keyword) {
+      if (token.text == 'instanceof') return 8;
+      if (token.text == 'in' && !_noIn) return 8;
+    }
+    return -1;
+  }
+
+  Expr _binary(int minimum) {
+    var left = _unary();
+    while (true) {
+      final precedence = _precedenceOfCurrent();
+      if (precedence < 0 || precedence < minimum) return left;
+      final operator = _current.text;
+      final line = _current.line;
+      _advance();
+      final rightMinimum = switch (operator) {
+        '**' => precedence,
+        _ => precedence + 1,
+      };
+      final right = _binary(rightMinimum);
+      left = switch (operator) {
+        '&&' || '||' || '??' => Logical(line, operator, left, right),
+        _ => Binary(line, operator, left, right),
+      };
+    }
+  }
+
+  Expr _unary() {
+    final token = _current;
+    final line = token.line;
+    if (token.type == TokenType.punctuator) {
+      switch (token.text) {
+        case '!' || '-' || '+' || '~':
+          _advance();
+          return Unary(line, token.text, _unary());
+        case '++' || '--':
+          _advance();
+          return Update(line, token.text, true, _unary());
+      }
+    }
+    if (token.type == TokenType.keyword) {
+      switch (token.text) {
+        case 'typeof' || 'void' || 'delete':
+          _advance();
+          return Unary(line, token.text, _unary());
+      }
+    }
+    if (token.type == TokenType.identifier &&
+        token.text == 'await' &&
+        _asyncStack.last) {
+      _advance();
+      return Await(line, _unary());
+    }
+    return _postfix();
+  }
+
+  Expr _postfix() {
+    final expression = _leftHandSide();
+    final token = _current;
+    final isUpdate =
+        token.type == TokenType.punctuator &&
+        (token.text == '++' || token.text == '--') &&
+        !token.newlineBefore;
+    if (!isUpdate) return expression;
+    _advance();
+    return Update(token.line, token.text, false, expression);
+  }
+
+  Expr _leftHandSide() {
+    var expression = switch (_isKeyword('new')) {
+      true => _newExpression(),
+      false => _primary(),
+    };
+    while (true) {
+      final token = _current;
+      final line = token.line;
+      if (token.isPunct('.')) {
+        _advance();
+        var name = '';
+        if (_isPunct('#')) {
+          _advance();
+          name = '#${_identifierName()}';
+        } else {
+          name = _identifierName();
+        }
+        expression = Member(line, expression, name);
+        continue;
+      }
+      if (token.isPunct('?.')) {
+        _advance();
+        if (_isPunct('(')) {
+          expression = Call(line, expression, _arguments(), optional: true);
+          continue;
+        }
+        if (_eatPunct('[')) {
+          final index = _expressionAllowingIn();
+          _expectPunct(']');
+          expression = Index(line, expression, index, optional: true);
+          continue;
+        }
+        expression = Member(
+          line,
+          expression,
+          _identifierName(),
+          optional: true,
+        );
+        continue;
+      }
+      if (token.isPunct('[')) {
+        _advance();
+        final index = _expressionAllowingIn();
+        _expectPunct(']');
+        expression = Index(line, expression, index);
+        continue;
+      }
+      if (token.isPunct('(')) {
+        expression = Call(line, expression, _arguments());
+        continue;
+      }
+      if (token.type == TokenType.template) {
+        _advance();
+        final parts = token.template;
+        if (parts == null) return expression;
+        expression = TaggedTemplate(
+          line,
+          expression,
+          parts.strings,
+          parts.raws,
+          [for (final tokens in parts.expressions) _subExpression(tokens)],
+        );
+        continue;
+      }
+      return expression;
+    }
+  }
+
+  Expr _expressionAllowingIn() {
+    final saved = _noIn;
+    _noIn = false;
+    final expression = _expression();
+    _noIn = saved;
+    return expression;
+  }
+
+  Expr _newExpression() {
+    final line = _advance().line;
+    Expr callee;
+    if (_isKeyword('new')) {
+      callee = _newExpression();
+    } else {
+      callee = _primary();
+    }
+    while (true) {
+      final token = _current;
+      if (token.isPunct('.')) {
+        _advance();
+        callee = Member(token.line, callee, _identifierName());
+        continue;
+      }
+      if (token.isPunct('[')) {
+        _advance();
+        final index = _expressionAllowingIn();
+        _expectPunct(']');
+        callee = Index(token.line, callee, index);
+        continue;
+      }
+      break;
+    }
+    final arguments = switch (_isPunct('(')) {
+      true => _arguments(),
+      false => <Expr>[],
+    };
+    return New(line, callee, arguments);
+  }
+
+  List<Expr> _arguments() {
+    _expectPunct('(');
+    final saved = _noIn;
+    _noIn = false;
+    final arguments = <Expr>[];
+    while (!_isPunct(')')) {
+      final line = _current.line;
+      if (_eatPunct('...')) {
+        arguments.add(SpreadElement(line, _assignment()));
+      } else {
+        arguments.add(_assignment());
+      }
+      if (!_isPunct(')')) _expectPunct(',');
+    }
+    _advance();
+    _noIn = saved;
+    return arguments;
+  }
+
+  Expr _subExpression(List<Token> tokens) {
+    final parser = Parser._tokens(_source, tokens)
+      .._asyncStack.add(_asyncStack.last);
+    final expression = parser._expression();
+    if (!parser._atEnd) parser._fail('Unexpected token in template expression');
+    return expression;
+  }
+
+  Expr _primary() {
+    final token = _current;
+    final line = token.line;
+    switch (token.type) {
+      case TokenType.number:
+        _advance();
+        return NumberLit(line, token.number);
+      case TokenType.string:
+        _advance();
+        return StringLit(line, token.text);
+      case TokenType.template:
+        _advance();
+        final parts = token.template;
+        if (parts == null) return StringLit(line, '');
+        return TemplateLit(
+          line,
+          parts.strings,
+          [for (final tokens in parts.expressions) _subExpression(tokens)],
+        );
+      case TokenType.regex:
+        _advance();
+        return RegexLit(line, token.text, token.flags);
+      case TokenType.identifier:
+        if (token.text == 'async' &&
+            _peekToken().isKeyword('function') &&
+            !_peekToken().newlineBefore) {
+          _advance();
+          return FunctionExpr(line, _functionNode(isAsync: true));
+        }
+        _advance();
+        return Ident(line, token.text);
+      case TokenType.keyword:
+        switch (token.text) {
+          case 'this':
+            _advance();
+            return ThisExpr(line);
+          case 'null':
+            _advance();
+            return NullLit(line);
+          case 'true' || 'false':
+            _advance();
+            return BoolLit(line, token.text == 'true');
+          case 'function':
+            return FunctionExpr(line, _functionNode());
+          case 'class':
+            return ClassExpr(line, _classNode());
+          case 'super':
+            _advance();
+            return SuperExpr(line);
+        }
+      case TokenType.punctuator:
+        switch (token.text) {
+          case '(':
+            _advance();
+            final saved = _noIn;
+            _noIn = false;
+            final expression = _expression();
+            _noIn = saved;
+            _expectPunct(')');
+            return expression;
+          case '[':
+            return _arrayLiteral();
+          case '{':
+            return _objectLiteral();
+        }
+      case TokenType.eof:
+        break;
+    }
+    throw JsSyntaxError("Unexpected token '${_describe(token)}'", line);
+  }
+
+  Expr _arrayLiteral() {
+    final line = _advance().line;
+    final saved = _noIn;
+    _noIn = false;
+    final elements = <Expr?>[];
+    while (!_isPunct(']')) {
+      if (_isPunct(',')) {
+        _advance();
+        elements.add(null);
+        continue;
+      }
+      final elementLine = _current.line;
+      if (_eatPunct('...')) {
+        elements.add(SpreadElement(elementLine, _assignment()));
+      } else {
+        elements.add(_assignment());
+      }
+      if (!_isPunct(']')) _expectPunct(',');
+    }
+    _advance();
+    _noIn = saved;
+    return ArrayLit(line, elements);
+  }
+
+  Expr _objectLiteral() {
+    final line = _advance().line;
+    final saved = _noIn;
+    _noIn = false;
+    final properties = <ObjectProperty>[];
+    while (!_isPunct('}')) {
+      properties.add(_objectProperty());
+      if (!_isPunct('}')) _expectPunct(',');
+    }
+    _advance();
+    _noIn = saved;
+    return ObjectLit(line, properties);
+  }
+
+  ObjectProperty _objectProperty() {
+    final keyLine = _current.line;
+    if (_eatPunct('...')) {
+      final argument = _assignment();
+      return ObjectProperty(
+        key: StringLit(keyLine, ''),
+        value: argument,
+        spread: true,
+      );
+    }
+    var isAsync = false;
+    var accessor = PropertyKind.init;
+    if (_isIdent('async') && _startsMethodKey(_peekToken())) {
+      _advance();
+      isAsync = true;
+    }
+    if ((_isIdent('get') || _isIdent('set')) &&
+        _startsMethodKey(_peekToken())) {
+      accessor = switch (_advance().text) {
+        'get' => PropertyKind.getter,
+        _ => PropertyKind.setter,
+      };
+    }
+    _eatPunct('*');
+    var computed = false;
+    Expr key;
+    String keyName = '';
+    if (_eatPunct('[')) {
+      computed = true;
+      key = _assignment();
+      _expectPunct(']');
+    } else if (_current.type == TokenType.string) {
+      keyName = _advance().text;
+      key = StringLit(keyLine, keyName);
+    } else if (_current.type == TokenType.number) {
+      keyName = _numberKey(_advance());
+      key = StringLit(keyLine, keyName);
+    } else {
+      final identifier = _current;
+      keyName = _identifierName();
+      key = StringLit(keyLine, keyName);
+      final isShorthand =
+          !_isPunct(':') &&
+          !_isPunct('(') &&
+          accessor == PropertyKind.init &&
+          !isAsync;
+      if (isShorthand) {
+        if (identifier.type != TokenType.identifier) {
+          throw JsSyntaxError(
+            'Unexpected keyword in shorthand property',
+            keyLine,
+          );
+        }
+        Expr value = Ident(keyLine, keyName);
+        if (_isPunct('=')) {
+          _advance();
+          value = Assign(
+            keyLine,
+            '=',
+            PatIdent(keyLine, keyName),
+            _assignment(),
+          );
+        }
+        return ObjectProperty(key: key, value: value, shorthand: true);
+      }
+    }
+    if (_isPunct('(')) {
+      final kind = switch (accessor) {
+        PropertyKind.getter => FunctionKind.getter,
+        PropertyKind.setter => FunctionKind.setter,
+        PropertyKind.init => FunctionKind.method,
+      };
+      final function = _methodFunction(keyName, kind, isAsync);
+      return ObjectProperty(
+        key: key,
+        value: FunctionExpr(keyLine, function),
+        computed: computed,
+        kind: accessor,
+      );
+    }
+    _expectPunct(':');
+    return ObjectProperty(key: key, value: _assignment(), computed: computed);
+  }
+
+  bool _startsMethodKey(Token next) {
+    if (next.isPunct(',') ||
+        next.isPunct(':') ||
+        next.isPunct('(') ||
+        next.isPunct('}') ||
+        next.isPunct('=')) {
+      return false;
+    }
+    return true;
+  }
+}

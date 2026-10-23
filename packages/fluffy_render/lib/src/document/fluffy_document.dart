@@ -1,7 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
-import 'package:fluffy_render/src/interaction/script_host.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/text/text.dart';
 import 'package:flutter/foundation.dart';

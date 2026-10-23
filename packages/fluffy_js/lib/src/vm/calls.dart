@@ -1,0 +1,532 @@
+part of 'interpreter.dart';
+
+/// Result of an `await` that parked the fiber.
+final Object _suspended = Object();
+
+extension Calls on Interpreter {
+  /// A readable description of [value] for error messages.
+  String describe(Object? value) {
+    if (value is JsFunction) return 'function ${value.name}';
+    if (value is String) return '"$value"';
+    if (value is JsArray) return 'array';
+    if (value is JsObject) return 'object';
+    return toStringValue(value);
+  }
+
+  /// Calls [function] with `this` set to [thisValue].
+  Object? callFunction(
+    Object? function,
+    Object? thisValue,
+    List<Object?> args,
+  ) {
+    if (function is NativeFunction) return function.call(thisValue, args);
+    if (function is JsClosure) return _callClosure(function, thisValue, args);
+    if (function is BoundFunction) {
+      return callFunction(function.target, function.boundThis, [
+        ...function.boundArgs,
+        ...args,
+      ]);
+    }
+    throwError('TypeError', '${describe(function)} is not a function');
+  }
+
+  /// Calls [function] as a constructor, `new function(...args)`.
+  Object? construct(
+    Object? function,
+    List<Object?> args, [
+    JsObject? newTarget,
+  ]) {
+    if (function is NativeFunction) {
+      final native = function.construct;
+      if (native == null) {
+        throwError('TypeError', '${function.name} is not a constructor');
+      }
+      return native(args, newTarget ?? function);
+    }
+    if (function is BoundFunction) {
+      return construct(function.target, [
+        ...function.boundArgs,
+        ...args,
+      ], newTarget);
+    }
+    if (function is! JsClosure || !function.isConstructor) {
+      throwError('TypeError', '${describe(function)} is not a constructor');
+    }
+    final target = newTarget ?? function;
+    JsObject? instance;
+    if (!function.isDerived) {
+      final prototype = getProp(target, 'prototype');
+      instance = JsObject(switch (prototype) {
+        final JsObject proto => proto,
+        _ => objectProto,
+      });
+      _runFieldInitializers(function, instance);
+    }
+    final result = _callClosure(
+      function,
+      instance,
+      args,
+      newTarget: target,
+      isConstruct: true,
+    );
+    if (result is JsObject) return result;
+    if (instance != null) return instance;
+    throwError(
+      'ReferenceError',
+      "Must call super constructor in derived class before accessing 'this'",
+    );
+  }
+
+  void _runFieldInitializers(JsClosure owner, JsObject instance) {
+    final fields = owner.fields;
+    if (fields == null) return;
+    for (final (key, initializer) in fields) {
+      final value = switch (initializer) {
+        final JsClosure closure => callFunction(closure, instance, const []),
+        null => undefined,
+      };
+      instance.put(key, value);
+    }
+  }
+
+  Object? _callClosure(
+    JsClosure closure,
+    Object? thisValue,
+    List<Object?> args, {
+    JsObject? newTarget,
+    bool isConstruct = false,
+  }) {
+    final template = closure.template;
+    if (template.isAsync) return _callAsync(closure, thisValue, args);
+    if (template.kind == FunctionKindCode.constructor && !isConstruct) {
+      throwError(
+        'TypeError',
+        "Class constructor ${closure.name} cannot be invoked without 'new'",
+      );
+    }
+    if (_depth >= Interpreter.maxCallDepth) {
+      _depth = 0;
+      throwError('RangeError', 'Maximum call stack size exceeded');
+    }
+    _depth++;
+    try {
+      final fiber = mainFiber;
+      final stopDepth = fiber.frames.length;
+      final savedSp = fiber.sp;
+      final frame = _pushEntryFrame(fiber, closure, thisValue, args, newTarget);
+      frame.isConstruct = isConstruct;
+      try {
+        final result = _run(fiber, stopDepth);
+        if (isConstruct && result is! JsObject) return frame.thisValue;
+        return result;
+      } finally {
+        fiber.sp = savedSp;
+      }
+    } finally {
+      _depth--;
+    }
+  }
+
+  Frame _pushEntryFrame(
+    Fiber fiber,
+    JsClosure closure,
+    Object? thisValue,
+    List<Object?> args,
+    JsObject? newTarget,
+  ) {
+    final template = closure.template;
+    final base = fiber.sp;
+    fiber.ensure(
+      base + args.length + template.localCount + template.maxStack + 16,
+    );
+    final stack = fiber.stack;
+    final count = args.length;
+    for (var index = 0; index < count; index++) {
+      stack[base + index] = args[index];
+    }
+    final frame = Frame(closure, base, base)
+      ..isEntry = true
+      ..newTarget = newTarget
+      ..thisValue = _boundThis(template, thisValue);
+    _initFrame(fiber, frame, count, args);
+    fiber.frames.add(frame);
+    return frame;
+  }
+
+  Object? _boundThis(FunctionTemplate template, Object? thisValue) {
+    if (template.kind != FunctionKindCode.normal) return thisValue;
+    if (thisValue == null || identical(thisValue, undefined)) {
+      return globalObject;
+    }
+    return thisValue;
+  }
+
+  /// Lays out the locals of a new frame whose [argc] arguments already sit at
+  /// its base, and moves the stack top past them.
+  void _initFrame(Fiber fiber, Frame frame, int argc, List<Object?>? original) {
+    final template = frame.closure.template;
+    final base = frame.base;
+    final stack = fiber.stack;
+    final params = template.paramCount;
+    if (template.usesArguments) {
+      frame.arguments = original ?? stack.sublist(base, base + argc);
+    }
+    List<Object?>? extras;
+    if (template.restIndex >= 0 && argc > params) {
+      extras = stack.sublist(base + params, base + argc);
+    }
+    final from = switch (argc < params) {
+      true => base + argc,
+      false => base + params,
+    };
+    final end = base + template.localCount;
+    for (var index = from; index < end; index++) {
+      stack[index] = undefined;
+    }
+    if (template.restIndex >= 0) {
+      stack[base + template.restIndex] = newArray(extras ?? <Object?>[]);
+    }
+    fiber.sp = end;
+  }
+
+  /// Runs [fiber] until the frame stack falls back to [stopDepth], returning
+  /// the value of the frame that finished, or [_suspended].
+  Object? _run(Fiber fiber, int stopDepth) {
+    while (true) {
+      try {
+        return _exec(fiber, stopDepth);
+      } on JsThrow catch (thrown) {
+        if (_unwind(fiber, thrown.value, stopDepth)) continue;
+        _discardFrames(fiber, stopDepth);
+        rethrow;
+      } on FuelExhausted {
+        _discardFrames(fiber, stopDepth);
+        rethrow;
+      } on RangeError catch (error) {
+        final wrapped = makeError('RangeError', error.toString());
+        if (_unwind(fiber, wrapped, stopDepth)) continue;
+        _discardFrames(fiber, stopDepth);
+        throw JsThrow(wrapped);
+      } on StackOverflowError {
+        final wrapped = makeError(
+          'RangeError',
+          'Maximum call stack size exceeded',
+        );
+        if (_unwind(fiber, wrapped, stopDepth)) continue;
+        _discardFrames(fiber, stopDepth);
+        throw JsThrow(wrapped);
+      }
+    }
+  }
+
+  void _discardFrames(Fiber fiber, int stopDepth) {
+    while (fiber.frames.length > stopDepth) {
+      fiber.frames.removeLast();
+    }
+    while (fiber.handlers.isNotEmpty &&
+        fiber.handlers.last.frameDepth > stopDepth) {
+      fiber.handlers.removeLast();
+    }
+  }
+
+  bool _unwind(Fiber fiber, Object? exception, int stopDepth) {
+    if (fiber.handlers.isEmpty) return false;
+    final handler = fiber.handlers.last;
+    if (handler.frameDepth <= stopDepth) return false;
+    fiber.handlers.removeLast();
+    while (fiber.frames.length > handler.frameDepth) {
+      fiber.frames.removeLast();
+    }
+    fiber.sp = handler.sp;
+    fiber.ensure(fiber.sp + 4);
+    fiber.stack[fiber.sp++] = exception;
+    fiber.frames.last.ip = handler.catchIp;
+    return true;
+  }
+
+  // ───────────── classes ─────────────
+
+  JsClosure _makeClass(
+    JsClosure constructor,
+    JsFunction? parent,
+    bool hasSuper,
+  ) {
+    JsObject? parentProto = objectProto;
+    if (hasSuper) {
+      if (parent == null) {
+        parentProto = null;
+      } else {
+        final proto = getProp(parent, 'prototype');
+        if (proto is! JsObject) {
+          throwError(
+            'TypeError',
+            'Class extends value does not have a valid prototype property',
+          );
+        }
+        parentProto = proto;
+        constructor.proto = parent;
+      }
+    }
+    final prototype = JsObject(parentProto)..hidesFromEnumeration = true;
+    constructor.put('prototype', prototype);
+    constructor.nonEnumerable = {'prototype'};
+    prototype.put('constructor', constructor);
+    constructor.home = prototype;
+    constructor.isDerived = hasSuper;
+    constructor.parentClass = parent;
+    constructor.fields = [];
+    return constructor;
+  }
+
+  void _defineMethod(
+    JsObject classObject,
+    String key,
+    Object? function,
+    int flags,
+  ) {
+    final isStatic = flags & MethodFlags.isStatic != 0;
+    final target = switch (isStatic) {
+      true => classObject,
+      false => switch (classObject.lookup('prototype')) {
+        final JsObject proto => proto,
+        _ => classObject,
+      },
+    };
+    if (flags & MethodFlags.field != 0) {
+      if (isStatic) {
+        final value = switch (function) {
+          final JsClosure closure => callFunction(
+            closure,
+            classObject,
+            const [],
+          ),
+          _ => function,
+        };
+        classObject.put(key, value);
+        return;
+      }
+      if (classObject is JsClosure) {
+        final initializer = switch (function) {
+          final JsClosure closure => closure,
+          _ => null,
+        };
+        classObject.fields?.add((key, initializer));
+      }
+      return;
+    }
+    if (function is JsClosure) function.home = target;
+    if (flags & (MethodFlags.getter | MethodFlags.setter) != 0) {
+      final existing = target.props?[key];
+      final accessor = switch (existing) {
+        final Accessor current => current,
+        _ => Accessor(),
+      };
+      if (function is JsFunction) {
+        switch (flags & MethodFlags.getter != 0) {
+          case true:
+            accessor.getter = function;
+          case false:
+            accessor.setter = function;
+        }
+      }
+      target.put(key, accessor);
+      return;
+    }
+    target.put(key, function);
+  }
+
+  // ───────────── async functions ─────────────
+
+  JsPromise newPromise() => JsPromise(promiseProto);
+
+  Object? _callAsync(JsClosure closure, Object? thisValue, List<Object?> args) {
+    final promise = newPromise();
+    final fiber = Fiber(256)..promise = promise;
+    final async = JsClosure(closure.proto, closure.template, closure.upvalues)
+      ..home = closure.home;
+    _pushEntryFrame(fiber, async, thisValue, args, null);
+    _drive(fiber, promise, null, resume: false, isThrow: false);
+    return promise;
+  }
+
+  void _drive(
+    Fiber fiber,
+    JsPromise promise,
+    Object? value, {
+    required bool resume,
+    required bool isThrow,
+  }) {
+    try {
+      if (resume && isThrow) {
+        if (!_unwind(fiber, value, 0)) {
+          rejectPromise(promise, value);
+          return;
+        }
+      }
+      if (resume && !isThrow) {
+        fiber.ensure(fiber.sp + 2);
+        fiber.stack[fiber.sp++] = value;
+      }
+      final result = _run(fiber, 0);
+      if (identical(result, _suspended)) return;
+      resolvePromise(promise, result);
+    } on JsThrow catch (thrown) {
+      rejectPromise(promise, thrown.value);
+    }
+  }
+
+  /// Parks the running async fiber on [value].
+  Object? _await(Fiber fiber, Object? value) {
+    final promise = fiber.promise;
+    if (promise == null) {
+      throwError('SyntaxError', 'await is only valid in async functions');
+    }
+    final awaited = promiseResolveValue(value);
+    _subscribe(
+      awaited,
+      (result) => _drive(fiber, promise, result, resume: true, isThrow: false),
+      (reason) => _drive(fiber, promise, reason, resume: true, isThrow: true),
+    );
+    return _suspended;
+  }
+
+  // ───────────── promises ─────────────
+
+  JsPromise promiseResolveValue(Object? value) {
+    if (value is JsPromise) return value;
+    final promise = newPromise();
+    resolvePromise(promise, value);
+    return promise;
+  }
+
+  void resolvePromise(JsPromise promise, Object? value) {
+    if (promise.state != 0) return;
+    if (identical(value, promise)) {
+      rejectPromise(
+        promise,
+        makeError('TypeError', 'Chaining cycle detected for promise'),
+      );
+      return;
+    }
+    if (value is JsObject) {
+      Object? then;
+      try {
+        then = getProp(value, 'then');
+      } on JsThrow catch (thrown) {
+        rejectPromise(promise, thrown.value);
+        return;
+      }
+      if (then is JsFunction) {
+        microtasks.add(() {
+          var called = false;
+          final resolve = makeNative('resolve', (_, args) {
+            if (called) return undefined;
+            called = true;
+            resolvePromise(promise, switch (args.isEmpty) {
+              true => undefined,
+              false => args.first,
+            });
+            return undefined;
+          });
+          final reject = makeNative('reject', (_, args) {
+            if (called) return undefined;
+            called = true;
+            rejectPromise(promise, switch (args.isEmpty) {
+              true => undefined,
+              false => args.first,
+            });
+            return undefined;
+          });
+          try {
+            callFunction(then, value, [resolve, reject]);
+          } on JsThrow catch (thrown) {
+            if (!called) {
+              called = true;
+              rejectPromise(promise, thrown.value);
+            }
+          }
+        });
+        return;
+      }
+    }
+    promise.state = 1;
+    promise.value = value;
+    final reactions = List<void Function()>.of(promise.onFulfilled);
+    promise.onFulfilled.clear();
+    promise.onRejected.clear();
+    microtasks.addAll(reactions);
+  }
+
+  void rejectPromise(JsPromise promise, Object? reason) {
+    if (promise.state != 0) return;
+    promise.state = 2;
+    promise.value = reason;
+    final reactions = List<void Function()>.of(promise.onRejected);
+    promise.onFulfilled.clear();
+    promise.onRejected.clear();
+    microtasks.addAll(reactions);
+    if (reactions.isEmpty && !promise.handled) {
+      microtasks.add(() {
+        if (!promise.handled) onUnhandledRejection?.call(reason);
+      });
+    }
+  }
+
+  void _subscribe(
+    JsPromise promise,
+    void Function(Object? value) onValue,
+    void Function(Object? reason) onReason,
+  ) {
+    promise.handled = true;
+    switch (promise.state) {
+      case 0:
+        promise.onFulfilled.add(() => onValue(promise.value));
+        promise.onRejected.add(() => onReason(promise.value));
+      case 1:
+        microtasks.add(() => onValue(promise.value));
+      default:
+        microtasks.add(() => onReason(promise.value));
+    }
+  }
+
+  /// `promise.then(onFulfilled, onRejected)` returning the derived promise.
+  JsPromise promiseThen(
+    JsPromise promise,
+    Object? onFulfilled,
+    Object? onRejected,
+  ) {
+    final derived = newPromise();
+    _subscribe(
+      promise,
+      (value) {
+        if (onFulfilled is! JsFunction) {
+          resolvePromise(derived, value);
+          return;
+        }
+        try {
+          resolvePromise(
+            derived,
+            callFunction(onFulfilled, undefined, [value]),
+          );
+        } on JsThrow catch (thrown) {
+          rejectPromise(derived, thrown.value);
+        }
+      },
+      (reason) {
+        if (onRejected is! JsFunction) {
+          rejectPromise(derived, reason);
+          return;
+        }
+        try {
+          resolvePromise(
+            derived,
+            callFunction(onRejected, undefined, [reason]),
+          );
+        } on JsThrow catch (thrown) {
+          rejectPromise(derived, thrown.value);
+        }
+      },
+    );
+    return derived;
+  }
+}

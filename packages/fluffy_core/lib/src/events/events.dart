@@ -1,1 +1,2 @@
 export 'package:fluffy_core/src/events/dom_event.dart';
+export 'package:fluffy_core/src/events/script_host.dart';

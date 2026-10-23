@@ -1,0 +1,674 @@
+import 'package:fluffy_js/src/ast/ast.dart';
+
+final class _Scope {
+  final Map<String, VarInfo> vars = {};
+}
+
+final class _FuncContext {
+  _FuncContext(
+    this.parent,
+    this.info, {
+    required this.isArrow,
+    required this.isScript,
+  });
+
+  final _FuncContext? parent;
+  final FunctionInfo info;
+  final bool isArrow;
+  final bool isScript;
+  final List<_Scope> scopes = [];
+  final Map<(bool, int), int> _captureIndex = {};
+
+  /// Index in [scopes] of the scope holding parameters and `var`s.
+  var functionScope = 0;
+
+  /// Whether the innermost scope is the script's outermost, whose
+  /// declarations are global.
+  bool get atGlobalScope => isScript && scopes.length == 1;
+
+  VarInfo? find(String name) {
+    for (var index = scopes.length - 1; index >= 0; index--) {
+      final found = scopes[index].vars[name];
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  VarInfo declare(String name, {bool isConst = false, int scopeIndex = -1}) {
+    final scope = switch (scopeIndex < 0) {
+      true => scopes.last,
+      false => scopes[scopeIndex],
+    };
+    final existing = scope.vars[name];
+    if (existing != null) return existing;
+    final variable = VarInfo(name, info.localCount++, isConst: isConst);
+    scope.vars[name] = variable;
+    return variable;
+  }
+
+  int addCapture(bool fromParentLocal, int index) {
+    final key = (fromParentLocal, index);
+    final existing = _captureIndex[key];
+    if (existing != null) return existing;
+    final created = info.captures.length;
+    info.captures.add(key);
+    _captureIndex[key] = created;
+    return created;
+  }
+}
+
+/// Resolves every name to a local slot, an upvalue or a global, marks the
+/// locals that closures capture, and hoists `var` and function declarations.
+final class Resolver {
+  late _FuncContext _context;
+
+  void resolveProgram(Program program) {
+    final info = FunctionInfo();
+    program.info = info;
+    _context = _FuncContext(null, info, isArrow: false, isScript: true);
+    _context.scopes.add(_Scope());
+    _hoistVars(program.body);
+    _declareBlockNames(program.body, hoistFunctions: true);
+    for (final statement in program.body) {
+      _statement(statement);
+    }
+  }
+
+  // ───────────── declarations ─────────────
+
+  void _hoistVars(List<Stmt> body) {
+    for (final statement in body) {
+      _hoistStatement(statement);
+    }
+  }
+
+  void _hoistStatement(Stmt statement) {
+    switch (statement) {
+      case VarDecl() when statement.kind == VarKind.varKind:
+        for (final declarator in statement.declarations) {
+          _hoistPattern(declarator.target);
+        }
+      case If():
+        _hoistStatement(statement.consequent);
+        final alternate = statement.alternate;
+        if (alternate != null) _hoistStatement(alternate);
+      case For():
+        final init = statement.init;
+        if (init != null) _hoistStatement(init);
+        _hoistStatement(statement.body);
+      case ForIn():
+        if (statement.declaration == VarKind.varKind) {
+          _hoistPattern(statement.target);
+        }
+        _hoistStatement(statement.body);
+      case While():
+        _hoistStatement(statement.body);
+      case DoWhile():
+        _hoistStatement(statement.body);
+      case Try():
+        _hoistStatement(statement.block);
+        final handler = statement.handler;
+        if (handler != null) _hoistStatement(handler);
+        final finalizer = statement.finalizer;
+        if (finalizer != null) _hoistStatement(finalizer);
+      case Switch():
+        for (final switchCase in statement.cases) {
+          _hoistVars(switchCase.body);
+        }
+      case Block():
+        _hoistVars(statement.body);
+      case Labeled():
+        _hoistStatement(statement.body);
+      default:
+        break;
+    }
+  }
+
+  void _hoistPattern(Pattern pattern) {
+    switch (pattern) {
+      case PatIdent():
+        _declareVar(pattern.name);
+      case PatDefault():
+        _hoistPattern(pattern.target);
+      case PatArray():
+        for (final element in pattern.elements) {
+          if (element != null) _hoistPattern(element);
+        }
+        final rest = pattern.rest;
+        if (rest != null) _hoistPattern(rest);
+      case PatObject():
+        for (final property in pattern.properties) {
+          _hoistPattern(property.value);
+        }
+        final rest = pattern.rest;
+        if (rest != null) _hoistPattern(rest);
+      case PatExpr():
+        break;
+    }
+  }
+
+  void _declareVar(String name) {
+    if (_context.isScript) {
+      if (!_context.info.globalVars.contains(name)) {
+        _context.info.globalVars.add(name);
+      }
+      return;
+    }
+    final scope = _context.scopes[_context.functionScope];
+    if (scope.vars.containsKey(name)) return;
+    final variable = _context.declare(name, scopeIndex: _context.functionScope);
+    _context.info.hoisted.add(variable);
+  }
+
+  void _declareBlockNames(List<Stmt> body, {required bool hoistFunctions}) {
+    for (final statement in body) {
+      switch (statement) {
+        case VarDecl() when statement.kind != VarKind.varKind:
+          for (final declarator in statement.declarations) {
+            _declarePattern(
+              declarator.target,
+              isConst: statement.kind == VarKind.constKind,
+            );
+          }
+        case FunctionDecl():
+          final binding = _declareName(statement.function.name, isConst: false);
+          statement.binding = binding;
+        case ClassDecl():
+          statement.binding = _declareName(
+            statement.classNode.name,
+            isConst: false,
+          );
+        default:
+          break;
+      }
+    }
+  }
+
+  Binding _declareName(String name, {required bool isConst}) {
+    if (_context.atGlobalScope) return Binding(BindingKind.global, -1);
+    final variable = _context.declare(name, isConst: isConst);
+    return Binding(
+      BindingKind.local,
+      variable.slot,
+      isConst: isConst,
+      variable: variable,
+    );
+  }
+
+  void _declarePattern(Pattern pattern, {required bool isConst}) {
+    switch (pattern) {
+      case PatIdent():
+        pattern.binding = _declareName(pattern.name, isConst: isConst);
+      case PatDefault():
+        _declarePattern(pattern.target, isConst: isConst);
+      case PatArray():
+        for (final element in pattern.elements) {
+          if (element != null) _declarePattern(element, isConst: isConst);
+        }
+        final rest = pattern.rest;
+        if (rest != null) _declarePattern(rest, isConst: isConst);
+      case PatObject():
+        for (final property in pattern.properties) {
+          _declarePattern(property.value, isConst: isConst);
+        }
+        final rest = pattern.rest;
+        if (rest != null) _declarePattern(rest, isConst: isConst);
+      case PatExpr():
+        break;
+    }
+  }
+
+  // ───────────── lookup ─────────────
+
+  Binding _lookupName(String name) =>
+      _lookup(_context, name) ?? Binding(BindingKind.global, -1);
+
+  Binding? _lookup(_FuncContext context, String name) {
+    final local = context.find(name);
+    if (local != null) {
+      return Binding(
+        BindingKind.local,
+        local.slot,
+        isConst: local.isConst,
+        variable: local,
+      );
+    }
+    if (name == 'this' && !context.isArrow) {
+      return _implicitVar(context, 'this');
+    }
+    if (name == 'arguments' && !context.isArrow && !context.isScript) {
+      return _implicitVar(context, 'arguments');
+    }
+    final parent = context.parent;
+    if (parent == null) return null;
+    final outer = _lookup(parent, name);
+    if (outer == null) return null;
+    final fromLocal = outer.kind == BindingKind.local;
+    if (fromLocal) outer.variable?.captured = true;
+    final index = context.addCapture(fromLocal, outer.index);
+    return Binding(BindingKind.upvalue, index, isConst: outer.isConst);
+  }
+
+  Binding _implicitVar(_FuncContext context, String name) {
+    final scopeIndex = switch (context.scopes.length > 1 &&
+        context.info.selfVar != null) {
+      true => 1,
+      false => 0,
+    };
+    final variable = context.declare(name, scopeIndex: scopeIndex);
+    switch (name) {
+      case 'this':
+        context.info.thisVar = variable;
+      default:
+        context.info.argumentsVar = variable;
+        context.info.usesArguments = true;
+    }
+    return Binding(BindingKind.local, variable.slot, variable: variable);
+  }
+
+  // ───────────── statements ─────────────
+
+  void _block(List<Stmt> body, {bool hoistFunctions = true}) {
+    _context.scopes.add(_Scope());
+    _declareBlockNames(body, hoistFunctions: hoistFunctions);
+    for (final statement in body) {
+      _statement(statement);
+    }
+    _context.scopes.removeLast();
+  }
+
+  void _statement(Stmt statement) {
+    switch (statement) {
+      case ExprStmt():
+        _expression(statement.expression);
+      case VarDecl():
+        for (final declarator in statement.declarations) {
+          final init = declarator.init;
+          if (init != null) _expression(init);
+          _bindDeclarator(declarator.target, statement.kind);
+        }
+      case FunctionDecl():
+        _function(statement.function);
+      case ClassDecl():
+        _class(statement.classNode);
+      case Return():
+        final argument = statement.argument;
+        if (argument != null) _expression(argument);
+      case If():
+        _expression(statement.test);
+        _statement(statement.consequent);
+        final alternate = statement.alternate;
+        if (alternate != null) _statement(alternate);
+      case For():
+        _context.scopes.add(_Scope());
+        final init = statement.init;
+        if (init is VarDecl && init.kind != VarKind.varKind) {
+          _declareBlockNames([init], hoistFunctions: false);
+        }
+        if (init != null) _statement(init);
+        final test = statement.test;
+        if (test != null) _expression(test);
+        final update = statement.update;
+        if (update != null) _expression(update);
+        _statement(statement.body);
+        _context.scopes.removeLast();
+      case ForIn():
+        _expression(statement.object);
+        _context.scopes.add(_Scope());
+        final declaration = statement.declaration;
+        switch (declaration) {
+          case null:
+            _resolveTarget(statement.target);
+          case VarKind.varKind:
+            _bindDeclarator(statement.target, declaration);
+          default:
+            _declarePattern(
+              statement.target,
+              isConst: declaration == VarKind.constKind,
+            );
+            _bindDeclarator(statement.target, declaration);
+        }
+        _statement(statement.body);
+        _context.scopes.removeLast();
+      case While():
+        _expression(statement.test);
+        _statement(statement.body);
+      case DoWhile():
+        _statement(statement.body);
+        _expression(statement.test);
+      case Throw():
+        _expression(statement.argument);
+      case Try():
+        _statement(statement.block);
+        final handler = statement.handler;
+        if (handler != null) {
+          _context.scopes.add(_Scope());
+          final param = statement.catchParam;
+          if (param != null) {
+            _declarePattern(param, isConst: false);
+            _bindDeclarator(param, VarKind.letKind);
+          }
+          _statement(handler);
+          _context.scopes.removeLast();
+        }
+        final finalizer = statement.finalizer;
+        if (finalizer != null) _statement(finalizer);
+      case Switch():
+        _expression(statement.discriminant);
+        _context.scopes.add(_Scope());
+        for (final switchCase in statement.cases) {
+          _declareBlockNames(switchCase.body, hoistFunctions: true);
+        }
+        for (final switchCase in statement.cases) {
+          final test = switchCase.test;
+          if (test != null) _expression(test);
+          for (final inner in switchCase.body) {
+            _statement(inner);
+          }
+        }
+        _context.scopes.removeLast();
+      case Block():
+        _block(statement.body);
+      case Labeled():
+        _statement(statement.body);
+      case Break() || Continue() || Empty():
+        break;
+    }
+  }
+
+  /// Resolves the pattern's names after declaration, and visits defaults and
+  /// computed keys.
+  void _bindDeclarator(Pattern pattern, VarKind kind) {
+    switch (pattern) {
+      case PatIdent():
+        pattern.binding ??= _lookupName(pattern.name);
+      case PatDefault():
+        _expression(pattern.defaultValue);
+        _bindDeclarator(pattern.target, kind);
+      case PatArray():
+        for (final element in pattern.elements) {
+          if (element != null) _bindDeclarator(element, kind);
+        }
+        final rest = pattern.rest;
+        if (rest != null) _bindDeclarator(rest, kind);
+      case PatObject():
+        for (final property in pattern.properties) {
+          if (property.computed) _expression(property.key);
+          _bindDeclarator(property.value, kind);
+        }
+        final rest = pattern.rest;
+        if (rest != null) _bindDeclarator(rest, kind);
+      case PatExpr():
+        _expression(pattern.expression);
+    }
+  }
+
+  void _resolveTarget(Pattern pattern) {
+    switch (pattern) {
+      case PatIdent():
+        pattern.binding = _lookupName(pattern.name);
+      case PatDefault():
+        _expression(pattern.defaultValue);
+        _resolveTarget(pattern.target);
+      case PatArray():
+        for (final element in pattern.elements) {
+          if (element != null) _resolveTarget(element);
+        }
+        final rest = pattern.rest;
+        if (rest != null) _resolveTarget(rest);
+      case PatObject():
+        for (final property in pattern.properties) {
+          if (property.computed) _expression(property.key);
+          _resolveTarget(property.value);
+        }
+        final rest = pattern.rest;
+        if (rest != null) _resolveTarget(rest);
+      case PatExpr():
+        _expression(pattern.expression);
+    }
+  }
+
+  // ───────────── expressions ─────────────
+
+  void _expression(Expr expression) {
+    switch (expression) {
+      case NumberLit() ||
+          StringLit() ||
+          BoolLit() ||
+          NullLit() ||
+          RegexLit() ||
+          RestMarker() ||
+          SuperExpr():
+        break;
+      case TemplateLit():
+        expression.expressions.forEach(_expression);
+      case TaggedTemplate():
+        _expression(expression.tag);
+        expression.expressions.forEach(_expression);
+      case Ident():
+        expression.binding = _lookupName(expression.name);
+      case ThisExpr():
+        expression.binding = switch (_context.isArrow) {
+          true => _lookupName('this'),
+          false => null,
+        };
+      case ArrayLit():
+        for (final element in expression.elements) {
+          if (element != null) _expression(element);
+        }
+      case SpreadElement():
+        _expression(expression.argument);
+      case ObjectLit():
+        for (final property in expression.properties) {
+          if (property.computed) _expression(property.key);
+          _expression(property.value);
+        }
+      case FunctionExpr():
+        _function(expression.function);
+      case ClassExpr():
+        _class(expression.classNode);
+      case Unary():
+        _expression(expression.argument);
+      case Update():
+        _expression(expression.argument);
+      case Binary():
+        _expression(expression.left);
+        _expression(expression.right);
+      case Logical():
+        _expression(expression.left);
+        _expression(expression.right);
+      case Assign():
+        final target = expression.target;
+        switch (target) {
+          case Pattern():
+            _resolveTarget(target);
+          case Expr():
+            _expression(target);
+        }
+        _expression(expression.value);
+      case Conditional():
+        _expression(expression.test);
+        _expression(expression.consequent);
+        _expression(expression.alternate);
+      case Call():
+        _expression(expression.callee);
+        expression.arguments.forEach(_expression);
+      case New():
+        _expression(expression.callee);
+        expression.arguments.forEach(_expression);
+      case Member():
+        _expression(expression.object);
+      case Index():
+        _expression(expression.object);
+        _expression(expression.index);
+      case Sequence():
+        expression.expressions.forEach(_expression);
+      case Await():
+        _expression(expression.argument);
+    }
+  }
+
+  // ───────────── functions & classes ─────────────
+
+  void _function(FunctionNode node) {
+    final info = FunctionInfo();
+    node.info = info;
+    final context = _FuncContext(
+      _context,
+      info,
+      isArrow: node.isArrow,
+      isScript: false,
+    );
+    final previous = _context;
+    _context = context;
+
+    final isExpressionWithName =
+        node.name.isNotEmpty &&
+        node.kind == FunctionKind.normal &&
+        !node.isDeclaration;
+    context.scopes.add(_Scope());
+    if (isExpressionWithName) {
+      context.scopes.add(_Scope());
+      context.functionScope = 1;
+    }
+    for (final param in node.params) {
+      _declareParam(param, info);
+    }
+    if (isExpressionWithName) {
+      info.selfVar = context.declare(node.name, scopeIndex: 0);
+    }
+    for (final param in node.params) {
+      final target = switch (param) {
+        PatDefault() => param.target,
+        _ => param,
+      };
+      if (target is! PatIdent) _declarePattern(target, isConst: false);
+    }
+    for (final param in node.params) {
+      _bindParamDefaults(param);
+    }
+    _hoistVars(node.body);
+    _declareBlockNames(node.body, hoistFunctions: true);
+    for (final statement in node.body) {
+      _statement(statement);
+    }
+    final expression = node.expressionBody;
+    if (expression != null) _expression(expression);
+
+    _context = previous;
+  }
+
+  void _declareParam(Pattern param, FunctionInfo info) {
+    final target = switch (param) {
+      PatDefault() => param.target,
+      _ => param,
+    };
+    if (target is PatIdent) {
+      final variable = _context.declare(
+        target.name,
+        scopeIndex: _context.functionScope,
+      );
+      target.binding = Binding(
+        BindingKind.local,
+        variable.slot,
+        variable: variable,
+      );
+      info.paramVars.add(variable);
+      return;
+    }
+    final scratch = _context.declare(
+      '\u0000param${info.paramVars.length}',
+      scopeIndex: _context.functionScope,
+    );
+    info.paramVars.add(scratch);
+  }
+
+  void _bindParamDefaults(Pattern param) {
+    switch (param) {
+      case PatDefault():
+        if (param.defaultValue is! RestMarker) _expression(param.defaultValue);
+        _bindDeclarator(param.target, VarKind.letKind);
+      default:
+        _bindDeclarator(param, VarKind.letKind);
+    }
+  }
+
+  void _class(ClassNode node) {
+    _ensureConstructor(node);
+    final superClass = node.superClass;
+    if (superClass != null) _expression(superClass);
+    _context.scopes.add(_Scope());
+    if (node.name.isNotEmpty &&
+        !_context.atGlobalScope &&
+        _context.find(node.name) == null) {
+      node.selfVar = _context.declare(node.name);
+    }
+    for (final member in node.members) {
+      if (member.computed) _expression(member.key);
+      final function = member.function;
+      if (function != null) _function(function);
+      final value = member.value;
+      if (value != null) _fieldInitializer(value);
+    }
+    _context.scopes.removeLast();
+  }
+
+  /// Adds the implicit constructor a class without one has.
+  void _ensureConstructor(ClassNode node) {
+    final has = node.members.any(
+      (member) => member.kind == MemberKind.constructor,
+    );
+    if (has) return;
+    final line = node.line;
+    final derived = node.superClass != null;
+    final params = <Pattern>[];
+    final body = <Stmt>[];
+    if (derived) {
+      params.add(PatDefault(line, PatIdent(line, 'args'), RestMarker(line)));
+      body.add(
+        ExprStmt(
+          line,
+          Call(line, SuperExpr(line), [
+            SpreadElement(line, Ident(line, 'args')),
+          ]),
+        ),
+      );
+    }
+    final function = FunctionNode(
+      name: node.name,
+      params: params,
+      body: body,
+      kind: FunctionKind.constructor,
+      line: line,
+    );
+    node.members.insert(
+      0,
+      ClassMember(
+        key: StringLit(line, 'constructor'),
+        computed: false,
+        isStatic: false,
+        kind: MemberKind.constructor,
+        function: function,
+      ),
+    );
+  }
+
+  void _fieldInitializer(Expr value) {
+    final info = FunctionInfo();
+    final context = _FuncContext(
+      _context,
+      info,
+      isArrow: false,
+      isScript: false,
+    );
+    final previous = _context;
+    _context = context;
+    context.scopes.add(_Scope());
+    _expression(value);
+    fieldInfos[value] = info;
+    _context = previous;
+  }
+
+  /// Info for class field initializer expressions, which compile as methods.
+  final Map<Expr, FunctionInfo> fieldInfos = {};
+}

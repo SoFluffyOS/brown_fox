@@ -1,0 +1,483 @@
+import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/values.dart';
+
+extension ArrayBuiltins on Interpreter {
+  void installArray() {
+    final constructor = defineConstructor(
+      'Array',
+      arrayProto,
+      (_, args) => _makeArray(args, arrayProto),
+      (args, target) => _makeArray(args, prototypeFor(target, arrayProto)),
+      arity: 1,
+    );
+    method(
+      constructor,
+      'isArray',
+      (_, args) => argAt(args, 0) is JsArray,
+      arity: 1,
+    );
+    method(constructor, 'of', (_, args) => newArray(List<Object?>.of(args)));
+    method(constructor, 'from', (_, args) {
+      final source = argAt(args, 0);
+      final mapper = argAt(args, 1);
+      var items = <Object?>[];
+      if (source is JsArray ||
+          source is String ||
+          source is JsMap ||
+          source is JsSet ||
+          (source is JsObject && source.lookup('@@iterator') is JsFunction)) {
+        items = _spreadInto(source, <Object?>[]);
+      } else if (source is JsObject) {
+        items = List<Object?>.of(listFrom(source));
+      }
+      if (mapper is JsFunction) {
+        items = [
+          for (var index = 0; index < items.length; index++)
+            callFunction(mapper, undefined, [items[index], index]),
+        ];
+      }
+      return newArray(items);
+    }, arity: 1);
+
+    final proto = arrayProto;
+    method(proto, 'push', (thisValue, args) {
+      final list = _list(thisValue);
+      list.addAll(args);
+      return list.length;
+    }, arity: 1);
+    method(proto, 'pop', (thisValue, _) {
+      final list = _list(thisValue);
+      if (list.isEmpty) return undefined;
+      return list.removeLast();
+    });
+    method(proto, 'shift', (thisValue, _) {
+      final list = _list(thisValue);
+      if (list.isEmpty) return undefined;
+      return list.removeAt(0);
+    });
+    method(proto, 'unshift', (thisValue, args) {
+      final list = _list(thisValue);
+      list.insertAll(0, args);
+      return list.length;
+    }, arity: 1);
+    method(proto, 'slice', (thisValue, args) {
+      final list = _list(thisValue);
+      final start = relativeIndex(argAt(args, 0), list.length, 0);
+      final end = relativeIndex(argAt(args, 1), list.length, list.length);
+      if (start >= end) return newArray();
+      return newArray(list.sublist(start, end));
+    }, arity: 2);
+    method(proto, 'splice', (thisValue, args) {
+      final list = _list(thisValue);
+      final start = relativeIndex(argAt(args, 0), list.length, 0);
+      final removeCount = switch (args.length) {
+        0 => 0,
+        1 => list.length - start,
+        _ => toInteger(args[1]).clamp(0, list.length - start),
+      };
+      final removed = list.sublist(start, start + removeCount);
+      list.replaceRange(start, start + removeCount, args.skip(2));
+      return newArray(removed);
+    }, arity: 2);
+    method(proto, 'concat', (thisValue, args) {
+      final result = List<Object?>.of(_list(thisValue));
+      for (final argument in args) {
+        if (argument is JsArray) {
+          result.addAll(argument.list);
+        } else {
+          result.add(argument);
+        }
+      }
+      return newArray(result);
+    }, arity: 1);
+    method(proto, 'join', (thisValue, args) {
+      final separator = switch (argAt(args, 0)) {
+        final String text => text,
+        final Object? value when identical(value, undefined) => ',',
+        final value => toStringValue(value),
+      };
+      return _list(thisValue)
+          .map((item) => isNullish(item) ? '' : toStringValue(item))
+          .join(separator);
+    }, arity: 1);
+    method(proto, 'toString', (thisValue, _) {
+      return _list(
+        thisValue,
+      ).map((item) => isNullish(item) ? '' : toStringValue(item)).join(',');
+    });
+    method(proto, 'reverse', (thisValue, _) {
+      final list = _list(thisValue);
+      final reversed = list.reversed.toList();
+      list
+        ..clear()
+        ..addAll(reversed);
+      return thisValue;
+    });
+    method(proto, 'indexOf', (thisValue, args) {
+      final list = _list(thisValue);
+      final target = argAt(args, 0);
+      for (
+        var index = relativeIndex(argAt(args, 1), list.length, 0);
+        index < list.length;
+        index++
+      ) {
+        if (strictEquals(list[index], target)) return index;
+      }
+      return -1;
+    }, arity: 1);
+    method(proto, 'lastIndexOf', (thisValue, args) {
+      final list = _list(thisValue);
+      final target = argAt(args, 0);
+      for (var index = list.length - 1; index >= 0; index--) {
+        if (strictEquals(list[index], target)) return index;
+      }
+      return -1;
+    }, arity: 1);
+    method(proto, 'includes', (thisValue, args) {
+      final list = _list(thisValue);
+      final target = argAt(args, 0);
+      for (
+        var index = relativeIndex(argAt(args, 1), list.length, 0);
+        index < list.length;
+        index++
+      ) {
+        if (sameValueZero(list[index], target)) return true;
+      }
+      return false;
+    }, arity: 1);
+    method(proto, 'at', (thisValue, args) {
+      final list = _list(thisValue);
+      var index = toInteger(argAt(args, 0));
+      if (index < 0) index += list.length;
+      if (index < 0 || index >= list.length) return undefined;
+      return list[index];
+    }, arity: 1);
+    method(proto, 'fill', (thisValue, args) {
+      final list = _list(thisValue);
+      final start = relativeIndex(argAt(args, 1), list.length, 0);
+      final end = relativeIndex(argAt(args, 2), list.length, list.length);
+      for (var index = start; index < end; index++) {
+        list[index] = argAt(args, 0);
+      }
+      return thisValue;
+    }, arity: 1);
+
+    _iterating(proto);
+    method(proto, 'sort', (thisValue, args) {
+      final list = _list(thisValue);
+      final comparator = argAt(args, 0);
+      final sorted = List<Object?>.of(list);
+      final withoutUndefined = sorted
+          .where((item) => !identical(item, undefined))
+          .toList();
+      final undefinedCount = sorted.length - withoutUndefined.length;
+      _mergeSort(withoutUndefined, (a, b) {
+        if (comparator is JsFunction) {
+          final result = toNumber(callFunction(comparator, undefined, [a, b]));
+          if (result.isNaN) return 0;
+          return result.sign.toInt();
+        }
+        return toStringValue(a).compareTo(toStringValue(b));
+      });
+      list
+        ..clear()
+        ..addAll(withoutUndefined)
+        ..addAll(List.filled(undefinedCount, undefined));
+      return thisValue;
+    }, arity: 1);
+    method(proto, 'flat', (thisValue, args) {
+      final depth = switch (argAt(args, 0)) {
+        final Object? value when identical(value, undefined) => 1,
+        final value => toInteger(value),
+      };
+      return newArray(_flatten(_list(thisValue), depth));
+    });
+    method(proto, 'flatMap', (thisValue, args) {
+      final callback = _callable(argAt(args, 0));
+      final list = _list(thisValue);
+      final result = <Object?>[];
+      for (var index = 0; index < list.length; index++) {
+        final mapped = callFunction(callback, argAt(args, 1), [
+          list[index],
+          index,
+          thisValue,
+        ]);
+        if (mapped is JsArray) {
+          result.addAll(mapped.list);
+        } else {
+          result.add(mapped);
+        }
+      }
+      return newArray(result);
+    }, arity: 1);
+    method(
+      proto,
+      'keys',
+      (thisValue, _) => newArray([
+        for (var index = 0; index < _list(thisValue).length; index++) index,
+      ]),
+    );
+    method(
+      proto,
+      'values',
+      (thisValue, _) => newArray(List<Object?>.of(_list(thisValue))),
+    );
+    method(proto, 'entries', (thisValue, _) {
+      final list = _list(thisValue);
+      return newArray([
+        for (var index = 0; index < list.length; index++)
+          newArray([index, list[index]]),
+      ]);
+    });
+  }
+
+  JsArray _makeArray(List<Object?> args, JsObject proto) {
+    if (args.length == 1 && args.first is num) {
+      final length = args.first as num;
+      if (length < 0 || length != length.truncate()) {
+        throwError('RangeError', 'Invalid array length');
+      }
+      return JsArray(
+        proto,
+        List<Object?>.filled(length.toInt(), undefined, growable: true),
+      );
+    }
+    return JsArray(proto, List<Object?>.of(args));
+  }
+
+  List<Object?> _list(Object? thisValue) {
+    if (thisValue is JsArray) return thisValue.list;
+    if (thisValue is JsObject) return List<Object?>.of(listFrom(thisValue));
+    throwError('TypeError', 'Array method called on incompatible receiver');
+  }
+
+  JsFunction _callable(Object? value) {
+    if (value is JsFunction) return value;
+    throwError('TypeError', '${describe(value)} is not a function');
+  }
+
+  List<Object?> _spreadInto(Object? source, List<Object?> sink) {
+    if (source is JsArray) return List<Object?>.of(source.list);
+    if (source is String) return source.runes.map(String.fromCharCode).toList();
+    if (source is JsMap) {
+      return [
+        for (final entry in source.entries.entries)
+          newArray([entry.key, entry.value]),
+      ];
+    }
+    if (source is JsSet) return source.items.toList();
+    if (source is JsObject) {
+      final factory = source.lookup('@@iterator');
+      if (factory is JsFunction) {
+        final iterator = callFunction(factory, source, const []);
+        final result = <Object?>[];
+        while (true) {
+          final step = callFunction(
+            getProp(iterator, 'next'),
+            iterator,
+            const [],
+          );
+          if (toBoolean(getProp(step, 'done'))) return result;
+          result.add(getProp(step, 'value'));
+        }
+      }
+    }
+    return sink;
+  }
+
+  void _iterating(JsObject proto) {
+    void iterate(
+      String name,
+      Object? Function(
+        List<Object?> list,
+        JsFunction callback,
+        Object? thisArg,
+        Object? self,
+      )
+      body,
+    ) {
+      method(proto, name, (thisValue, args) {
+        return body(
+          _list(thisValue),
+          _callable(argAt(args, 0)),
+          argAt(args, 1),
+          thisValue,
+        );
+      }, arity: 1);
+    }
+
+    iterate('forEach', (list, callback, thisArg, self) {
+      for (var index = 0; index < list.length; index++) {
+        callFunction(callback, thisArg, [list[index], index, self]);
+      }
+      return undefined;
+    });
+    iterate('map', (list, callback, thisArg, self) {
+      final result = <Object?>[];
+      for (var index = 0; index < list.length; index++) {
+        result.add(callFunction(callback, thisArg, [list[index], index, self]));
+      }
+      return newArray(result);
+    });
+    iterate('filter', (list, callback, thisArg, self) {
+      final result = <Object?>[];
+      for (var index = 0; index < list.length; index++) {
+        final item = list[index];
+        if (toBoolean(callFunction(callback, thisArg, [item, index, self]))) {
+          result.add(item);
+        }
+      }
+      return newArray(result);
+    });
+    iterate('find', (list, callback, thisArg, self) {
+      for (var index = 0; index < list.length; index++) {
+        final item = list[index];
+        if (toBoolean(callFunction(callback, thisArg, [item, index, self]))) {
+          return item;
+        }
+      }
+      return undefined;
+    });
+    iterate('findIndex', (list, callback, thisArg, self) {
+      for (var index = 0; index < list.length; index++) {
+        if (toBoolean(
+          callFunction(callback, thisArg, [list[index], index, self]),
+        )) {
+          return index;
+        }
+      }
+      return -1;
+    });
+    iterate('findLast', (list, callback, thisArg, self) {
+      for (var index = list.length - 1; index >= 0; index--) {
+        final item = list[index];
+        if (toBoolean(callFunction(callback, thisArg, [item, index, self]))) {
+          return item;
+        }
+      }
+      return undefined;
+    });
+    iterate('findLastIndex', (list, callback, thisArg, self) {
+      for (var index = list.length - 1; index >= 0; index--) {
+        if (toBoolean(
+          callFunction(callback, thisArg, [list[index], index, self]),
+        )) {
+          return index;
+        }
+      }
+      return -1;
+    });
+    iterate('some', (list, callback, thisArg, self) {
+      for (var index = 0; index < list.length; index++) {
+        if (toBoolean(
+          callFunction(callback, thisArg, [list[index], index, self]),
+        )) {
+          return true;
+        }
+      }
+      return false;
+    });
+    iterate('every', (list, callback, thisArg, self) {
+      for (var index = 0; index < list.length; index++) {
+        if (!toBoolean(
+          callFunction(callback, thisArg, [list[index], index, self]),
+        )) {
+          return false;
+        }
+      }
+      return true;
+    });
+    method(proto, 'reduce', (thisValue, args) {
+      final list = _list(thisValue);
+      final callback = _callable(argAt(args, 0));
+      var index = 0;
+      Object? accumulator;
+      if (args.length > 1) {
+        accumulator = args[1];
+      } else {
+        if (list.isEmpty) {
+          throwError(
+            'TypeError',
+            'Reduce of empty array with no initial value',
+          );
+        }
+        accumulator = list[0];
+        index = 1;
+      }
+      for (; index < list.length; index++) {
+        accumulator = callFunction(callback, undefined, [
+          accumulator,
+          list[index],
+          index,
+          thisValue,
+        ]);
+      }
+      return accumulator;
+    }, arity: 1);
+    method(proto, 'reduceRight', (thisValue, args) {
+      final list = _list(thisValue);
+      final callback = _callable(argAt(args, 0));
+      var index = list.length - 1;
+      Object? accumulator;
+      if (args.length > 1) {
+        accumulator = args[1];
+      } else {
+        if (list.isEmpty) {
+          throwError(
+            'TypeError',
+            'Reduce of empty array with no initial value',
+          );
+        }
+        accumulator = list[index--];
+      }
+      for (; index >= 0; index--) {
+        accumulator = callFunction(callback, undefined, [
+          accumulator,
+          list[index],
+          index,
+          thisValue,
+        ]);
+      }
+      return accumulator;
+    }, arity: 1);
+  }
+
+  List<Object?> _flatten(List<Object?> list, int depth) {
+    final result = <Object?>[];
+    for (final item in list) {
+      if (item is JsArray && depth > 0) {
+        result.addAll(_flatten(item.list, depth - 1));
+      } else {
+        result.add(item);
+      }
+    }
+    return result;
+  }
+
+  /// A stable sort, as `Array.prototype.sort` requires.
+  void _mergeSort(List<Object?> items, int Function(Object?, Object?) compare) {
+    if (items.length < 2) return;
+    final middle = items.length ~/ 2;
+    final left = items.sublist(0, middle);
+    final right = items.sublist(middle);
+    _mergeSort(left, compare);
+    _mergeSort(right, compare);
+    var i = 0;
+    var j = 0;
+    var k = 0;
+    while (i < left.length && j < right.length) {
+      if (compare(left[i], right[j]) <= 0) {
+        items[k++] = left[i++];
+      } else {
+        items[k++] = right[j++];
+      }
+    }
+    while (i < left.length) {
+      items[k++] = left[i++];
+    }
+    while (j < right.length) {
+      items[k++] = right[j++];
+    }
+  }
+}
