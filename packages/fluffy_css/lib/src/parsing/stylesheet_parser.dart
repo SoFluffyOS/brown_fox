@@ -21,6 +21,7 @@ final class StyleSheetParser {
   var _rules = <StyleRule>[];
   var _imports = <String>[];
   var _fontFaces = <FontFaceRule>[];
+  var _keyframes = <String, List<Keyframe>>{};
   var _hasSibling = false;
   var _stateMask = 0;
 
@@ -33,6 +34,7 @@ final class StyleSheetParser {
     _rules = [];
     _imports = [];
     _fontFaces = [];
+    _keyframes = {};
     _hasSibling = false;
     _stateMask = 0;
     _rulesUntil(const [], endOfBlock: false);
@@ -42,6 +44,7 @@ final class StyleSheetParser {
       hasSiblingCombinators: _hasSibling,
       stateMask: _stateMask,
       fontFaces: _fontFaces,
+      keyframes: _keyframes,
     );
   }
 
@@ -97,6 +100,15 @@ final class StyleSheetParser {
         ], endOfBlock: true);
       case 'supports' || 'layer' || 'document' || 'scope':
         _rulesUntil(media, endOfBlock: true);
+      case 'keyframes' || '-webkit-keyframes':
+        final bodyStart = _index;
+        _skipBlock();
+        final bodyEnd = switch (_index > bodyStart &&
+            _text[_index - 1] == '}') {
+          true => _index - 1,
+          false => _index,
+        };
+        _recordKeyframes(prelude, _text.substring(bodyStart, bodyEnd));
       case 'font-face':
         final bodyStart = _index;
         _skipBlock();
@@ -109,6 +121,44 @@ final class StyleSheetParser {
       default:
         _skipBlock();
     }
+  }
+
+  void _recordKeyframes(String name, String body) {
+    final cleaned = name.trim().replaceAll('"', '').replaceAll("'", '');
+    if (cleaned.isEmpty) return;
+    final frames = <Keyframe>[];
+    var cursor = 0;
+    while (cursor < body.length) {
+      final open = body.indexOf('{', cursor);
+      if (open < 0) break;
+      var depth = 1;
+      var close = open + 1;
+      while (close < body.length && depth > 0) {
+        if (body[close] == '{') depth++;
+        if (body[close] == '}') depth--;
+        close++;
+      }
+      final selectors = body.substring(cursor, open).trim().toLowerCase();
+      final declarations = _declarationList(
+        body.substring(open + 1, close - 1),
+      );
+      for (final part in selectors.split(',')) {
+        final stop = part.trim();
+        final offset = switch (stop) {
+          'from' => 0.0,
+          'to' => 1.0,
+          _ when stop.endsWith('%') =>
+            (double.tryParse(stop.substring(0, stop.length - 1)) ?? -1) / 100,
+          _ => -1.0,
+        };
+        if (offset < 0 || offset > 1) continue;
+        frames.add(Keyframe(offset, declarations));
+      }
+      cursor = close;
+    }
+    if (frames.isEmpty) return;
+    frames.sort((a, b) => a.offset.compareTo(b.offset));
+    _keyframes[cleaned] = frames;
   }
 
   void _recordFontFace(String body) {

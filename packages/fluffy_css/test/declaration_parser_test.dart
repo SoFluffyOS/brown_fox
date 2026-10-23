@@ -3,7 +3,8 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:test/test.dart';
 
 void main() {
-  final parser = DeclarationParser(AtomTable());
+  final atoms = AtomTable();
+  final parser = DeclarationParser(atoms);
 
   Map<int, CssValue> expand(String name, String value) {
     final result = parser.expand(name, value);
@@ -190,8 +191,50 @@ void main() {
     });
 
     test('unknown properties are ignored', () {
-      expect(parser.expand('transition', 'all 1s'), isNull);
+      expect(parser.expand('scroll-snap-type', 'x mandatory'), isNull);
       expect(parser.expand('-webkit-foo', '1'), isNull);
+    });
+  });
+
+  group('animation shorthands', () {
+    String raw(List<LonghandValue> values, int prop) {
+      final value = values.firstWhere((v) => v.prop == prop).value;
+      return atoms.resolve(value.number.toInt());
+    }
+
+    test('animation splits into longhand lists', () {
+      final values = parser.expand(
+        'animation',
+        'spin 2s linear 0.5s infinite alternate both',
+      )!;
+      expect(raw(values, Prop.animationName), 'spin');
+      expect(raw(values, Prop.animationDuration), '2s');
+      expect(raw(values, Prop.animationDelay), '0.5s');
+      expect(raw(values, Prop.animationTimingFunction), 'linear');
+      expect(raw(values, Prop.animationIterationCount), 'infinite');
+      expect(raw(values, Prop.animationDirection), 'alternate');
+      expect(raw(values, Prop.animationFillMode), 'both');
+    });
+
+    test('several animations keep their order', () {
+      final values = parser.expand(
+        'animation',
+        'a 1s ease-in, b 3s cubic-bezier(0.1, 0.7, 1, 0.1) 1s 2',
+      )!;
+      expect(raw(values, Prop.animationName), 'a, b');
+      expect(raw(values, Prop.animationDuration), '1s, 3s');
+      expect(raw(values, Prop.animationIterationCount), '1, 2');
+    });
+
+    test('transition keeps properties, times and timing', () {
+      final values = parser.expand(
+        'transition',
+        'opacity 0.3s ease-in-out 0.1s, transform 1s',
+      )!;
+      expect(raw(values, Prop.transitionProperty), 'opacity, transform');
+      expect(raw(values, Prop.transitionDuration), '0.3s, 1s');
+      expect(raw(values, Prop.transitionDelay), '0.1s, 0s');
+      expect(raw(values, Prop.transitionTimingFunction), 'ease-in-out, ease');
     });
   });
 }

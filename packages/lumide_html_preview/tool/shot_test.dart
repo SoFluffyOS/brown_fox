@@ -4,7 +4,6 @@
 //   SHOT_W     viewport width        SHOT_H    viewport height
 //   SHOT_FULL  1 to render the whole page height (capped at 8000)
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_render/fluffy_render.dart';

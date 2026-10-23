@@ -1,4 +1,3 @@
-import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_css/testing/testing.dart';
 import 'package:test/test.dart';

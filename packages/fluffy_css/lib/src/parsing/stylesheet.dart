@@ -80,6 +80,15 @@ final class StyleRule {
   final List<MediaCondition> media;
 }
 
+/// One stop of an `@keyframes` rule: how far along it is, from 0 to 1, and
+/// the declarations it sets.
+final class Keyframe {
+  const Keyframe(this.offset, this.declarations);
+
+  final double offset;
+  final List<Declaration> declarations;
+}
+
 /// One `src` entry of an `@font-face`: where the font is and what format it
 /// says it is in.
 final class FontSource {
@@ -114,7 +123,11 @@ final class StyleSheet {
     required this.hasSiblingCombinators,
     this.stateMask = 0,
     this.fontFaces = const [],
+    this.keyframes = const {},
   });
+
+  /// The `@keyframes` rules by name; a later rule replaces an earlier one.
+  final Map<String, List<Keyframe>> keyframes;
 
   /// The `@font-face` rules, in source order.
   final List<FontFaceRule> fontFaces;

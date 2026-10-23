@@ -184,8 +184,20 @@ abstract final class Prop {
   static const int maskPosition = 125;
   static const int maskSize = 126;
   static const int maskRepeat = 127;
+  static const int animationName = 128;
+  static const int animationDuration = 129;
+  static const int animationTimingFunction = 130;
+  static const int animationDelay = 131;
+  static const int animationIterationCount = 132;
+  static const int animationDirection = 133;
+  static const int animationFillMode = 134;
+  static const int animationPlayState = 135;
+  static const int transitionProperty = 136;
+  static const int transitionDuration = 137;
+  static const int transitionTimingFunction = 138;
+  static const int transitionDelay = 139;
 
-  static const int count = 128;
+  static const int count = 140;
 }
 
 abstract final class PropertyTable {
@@ -1391,6 +1403,102 @@ abstract final class PropertyTable {
     ),
     PropertyInfo(
       'mask-repeat',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'animation-name',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'animation-duration',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'animation-timing-function',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'animation-delay',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'animation-iteration-count',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'animation-direction',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'animation-fill-mode',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'animation-play-state',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'transition-property',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'transition-duration',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'transition-timing-function',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'transition-delay',
       Grammar.raw,
       inherited: false,
       affectsLayout: false,

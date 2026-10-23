@@ -40,7 +40,11 @@ void main() {
         sources: FileSystemSources(),
         host: RecordingPreviewHost(),
         entryPath: html,
-        fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+        fonts: FontResolver(
+          sansSerif: 'Ahem',
+          monospace: 'Ahem',
+          serif: 'Ahem',
+        ),
       );
       session.reload(source);
       final loadMs = watch.elapsedMilliseconds;

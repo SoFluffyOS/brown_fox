@@ -116,24 +116,34 @@ class _HtmlViewState extends State<HtmlView>
     super.dispose();
   }
 
+  bool get _needsFrame =>
+      (widget.document.scripts?.needsFrame ?? false) ||
+      widget.document.animations.active;
+
+  void _wake() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _documentChanged();
+    });
+  }
+
   void _documentChanged() {
-    final needsFrame = widget.document.scripts?.needsFrame ?? false;
-    if (!needsFrame || _ticker.isActive) return;
+    widget.document.animations.onActive = _wake;
+    if (!_needsFrame || _ticker.isActive) return;
     _tickBase = Duration.zero;
     _ticker.start();
   }
 
   void _onTick(Duration elapsed) {
-    final scripts = widget.document.scripts;
-    if (scripts == null || widget.document.isDisposed) {
+    if (widget.document.isDisposed) {
       _ticker.stop();
       return;
     }
     _documentTime += elapsed - _tickBase;
     _tickBase = elapsed;
-    scripts.tick(_documentTime);
+    widget.document.scripts?.tick(_documentTime);
+    widget.document.animations.tick(_documentTime.inMicroseconds / 1000);
     widget.document.notifyChanged();
-    if (!scripts.needsFrame) _ticker.stop();
+    if (!_needsFrame) _ticker.stop();
   }
 
   bool get _inspecting =>

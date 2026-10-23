@@ -2,6 +2,7 @@
 /// and table layout over `dart:ui` paragraphs, painting and hit-testing.
 library;
 
+export 'package:fluffy_render/src/animation/animation_engine.dart';
 export 'package:fluffy_render/src/document/document.dart';
 export 'package:fluffy_render/src/interaction/interaction.dart';
 export 'package:fluffy_render/src/layout/layout.dart';

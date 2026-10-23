@@ -1,6 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
+import 'package:fluffy_render/src/animation/animation_engine.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/text/text.dart';
 import 'package:flutter/foundation.dart';
@@ -40,8 +41,12 @@ final class FluffyDocument extends ChangeNotifier {
 
   var _laidOut = false;
 
+  /// CSS transitions and animations of the loaded page.
+  late AnimationEngine animations;
+
   void _create() {
     styles = StyleEngine(arena, environment: _environment);
+    animations = AnimationEngine(this);
     layout = LayoutEngine(
       arena: arena,
       styles: styles,
@@ -58,6 +63,7 @@ final class FluffyDocument extends ChangeNotifier {
     _create();
     _applySheets();
     styles.resolveAll();
+    if (animations.afterStyle()) styles.resolveDirty();
     _laidOut = false;
   }
 
@@ -174,6 +180,7 @@ final class FluffyDocument extends ChangeNotifier {
     styles.clearAuthorSheets();
     _applySheets();
     styles.resolveAll();
+    if (animations.afterStyle()) styles.resolveDirty();
     layout.store.invalidateAll();
     _laidOut = false;
   }
@@ -199,7 +206,12 @@ final class FluffyDocument extends ChangeNotifier {
         ),
       );
     }
-    final styleChanged = styles.resolveDirty();
+    var styleChanged = styles.resolveDirty();
+    // Transitions and animations the pass above started take hold before
+    // anything is laid out or painted.
+    if (animations.afterStyle()) {
+      styleChanged = styles.resolveDirty() || styleChanged;
+    }
     final needsLayout =
         !_laidOut ||
         styleChanged ||
@@ -242,6 +254,7 @@ final class FluffyDocument extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     scripts?.dispose();
+    animations.dispose();
     layout.dispose();
     super.dispose();
   }

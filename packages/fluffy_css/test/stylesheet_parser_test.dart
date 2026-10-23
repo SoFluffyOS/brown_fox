@@ -172,4 +172,23 @@ void main() {
       expect(sheet.rules.length, 1);
     });
   });
+
+  group('keyframes', () {
+    test('@keyframes collects stops by offset and keeps the declarations', () {
+      final sheet = parser.parse('''
+        @keyframes fade {
+          from { opacity: 0 }
+          50%, 75% { opacity: 0.5; margin-left: 4px }
+          to { opacity: 1 }
+        }
+        @-webkit-keyframes old { 0% { opacity: 0 } 100% { opacity: 1 } }
+        p { color: red }
+      ''');
+      final fade = sheet.keyframes['fade']!;
+      expect(fade.map((frame) => frame.offset), [0, 0.5, 0.75, 1]);
+      expect(fade[1].declarations.length, 2);
+      expect(sheet.keyframes['old']!.length, 2);
+      expect(sheet.rules.length, 1);
+    });
+  });
 }

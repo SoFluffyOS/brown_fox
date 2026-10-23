@@ -70,6 +70,7 @@ final class StyleEngine {
   }
 
   final List<StyleSheet> _authorSheets = [];
+  final Set<int> _everStyled = {};
   var _nextOrder = 0;
   var _indexStale = true;
   var _index = RuleIndex();
@@ -127,6 +128,7 @@ final class StyleEngine {
   /// ones already added, and returns it.
   StyleSheet addAuthorSheet(String css) {
     final sheet = parser.parse(css, firstOrder: _nextOrder);
+    keyframes.addAll(sheet.keyframes);
     _nextOrder += sheet.rules.length;
     _authorSheets.add(sheet);
     _indexStale = true;
@@ -136,9 +138,26 @@ final class StyleEngine {
   /// Drops every author stylesheet.
   void clearAuthorSheets() {
     _authorSheets.clear();
+    keyframes.clear();
     _nextOrder = _userAgent.rules.length + _quirks.rules.length;
     _indexStale = true;
   }
+
+  /// The `@keyframes` rules of the author sheets, by name.
+  final Map<String, List<Keyframe>> keyframes = {};
+
+  /// Values an animation sets on nodes right now, applied after everything
+  /// but `!important` declarations.
+  final Map<int, DeclarationBlock> animationOverrides = {};
+
+  /// For nodes an animation overrides: the style they would have without
+  /// the override, so a class change under a running animation is seen.
+  final Map<int, int> baseStyleId = {};
+
+  /// Told after a node was styled: its old and new style ids, and whether it
+  /// had never been styled before. Animations start from here.
+  void Function(int node, int oldStyleId, int newStyleId, bool isFirst)?
+  onStyleChanged;
 
   /// Whether any element floats, so layout must track float exclusions.
   bool usesFloats = false;
@@ -265,9 +284,14 @@ final class StyleEngine {
     var childMode = mode;
     if (needsStyle) {
       final oldId = styleId;
+      final isFirst = !_everStyled.contains(node);
       styleId = _compute(node, parentStyleId, bloomLow, bloomHigh);
       arena.styleId[node] = styleId;
       _flagChange(node, oldId, styleId);
+      if (onStyleChanged != null) {
+        _everStyled.add(node);
+        onStyleChanged?.call(node, oldId, styleId, isFirst);
+      }
       if (_beforeIndex.length + _afterIndex.length > 0) {
         _syncPseudo(node, styleId, bloomLow, bloomHigh);
       }
@@ -484,6 +508,7 @@ final class StyleEngine {
     int bloomHigh, {
     int pseudoKind = PseudoElement.none,
     bool gathered = false,
+    bool plain = false,
   }) {
     stats.nodesStyled++;
     final parent = pool[parentStyleId];
@@ -494,6 +519,25 @@ final class StyleEngine {
       PseudoElement.none => _inlineBlock(node),
       _ => null,
     };
+    final animated = switch ((pseudoKind, plain)) {
+      (PseudoElement.none, false) => animationOverrides[node],
+      _ => null,
+    };
+    if (!plain && pseudoKind == PseudoElement.none) {
+      switch (animated) {
+        case null:
+          if (baseStyleId.isNotEmpty) baseStyleId.remove(node);
+        case _:
+          baseStyleId[node] = _compute(
+            node,
+            parentStyleId,
+            bloomLow,
+            bloomHigh,
+            gathered: true,
+            plain: true,
+          );
+      }
+    }
 
     final parentNode = arena.parentIdx[node];
     final parentScope = switch (parentNode == DocumentArena.noNode) {
@@ -501,7 +545,11 @@ final class StyleEngine {
       false => _scopes[parentNode] ?? _emptyScope,
     };
     final isRoot = arena.tagAtom[node] == Atoms.html;
-    final shareable = inline == null && !isRoot && !_matchesDefineCustom();
+    final shareable =
+        inline == null &&
+        animated == null &&
+        !isRoot &&
+        !_matchesDefineCustom();
     var shareKey = 0;
     if (shareable) {
       shareKey = _shareKey(parentStyleId);
@@ -515,12 +563,12 @@ final class StyleEngine {
         return shared.styleId;
       }
     }
-    final scope = _buildScope(parentScope, inline);
+    final scope = _buildScope(parentScope, inline, animated);
     while (_scopes.length <= node) {
       _scopes.add(null);
     }
     _scopes[node] = scope;
-    _collectAssignments(scope, inline);
+    _collectAssignments(scope, inline, animated);
 
     _kinds.setAll(0, _initialKinds);
     _first.setAll(0, _initialFirst);
@@ -750,6 +798,7 @@ final class StyleEngine {
   Map<int, String> _buildScope(
     Map<int, String> parentScope,
     DeclarationBlock? inline,
+    DeclarationBlock? animated,
   ) {
     Map<int, String>? scope;
     void visit(DeclarationBlock block, bool important) {
@@ -768,11 +817,16 @@ final class StyleEngine {
         visit(block, important);
       }
       if (inline != null) visit(inline, important);
+      if (animated != null && !important) visit(animated, important);
     }
     return scope ?? parentScope;
   }
 
-  void _collectAssignments(Map<int, String> scope, DeclarationBlock? inline) {
+  void _collectAssignments(
+    Map<int, String> scope,
+    DeclarationBlock? inline,
+    DeclarationBlock? animated,
+  ) {
     _assignedProps.clear();
     _assignedValues.clear();
     void visit(DeclarationBlock block, bool important) {
@@ -807,6 +861,7 @@ final class StyleEngine {
         visit(block, important);
       }
       if (inline != null) visit(inline, important);
+      if (animated != null && !important) visit(animated, important);
     }
   }
 

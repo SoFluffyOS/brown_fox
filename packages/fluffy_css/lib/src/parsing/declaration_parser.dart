@@ -107,6 +107,22 @@ final class DeclarationParser {
         'mask-size',
         'mask-repeat',
       ]),
+      'animation' => ids([
+        'animation-name',
+        'animation-duration',
+        'animation-timing-function',
+        'animation-delay',
+        'animation-iteration-count',
+        'animation-direction',
+        'animation-fill-mode',
+        'animation-play-state',
+      ]),
+      'transition' => ids([
+        'transition-property',
+        'transition-duration',
+        'transition-timing-function',
+        'transition-delay',
+      ]),
       'grid-column' => ids(['grid-column-start', 'grid-column-end']),
       'grid-row' => ids(['grid-row-start', 'grid-row-end']),
       'grid-area' => ids([
@@ -388,6 +404,10 @@ final class DeclarationParser {
         return _background(tokens);
       case 'mask':
         return _mask(tokens);
+      case 'animation':
+        return _animation(tokens);
+      case 'transition':
+        return _transition(tokens);
       case 'flex':
         return _flex(tokens);
       case 'flex-flow':
@@ -662,6 +682,137 @@ final class DeclarationParser {
       (prop: Prop.backgroundPosition, value: _rawValue(positions.join(', '))),
       (prop: Prop.backgroundSize, value: _rawValue(sizes.join(', '))),
       (prop: Prop.backgroundRepeat, value: _rawValue(repeats.join(', '))),
+    ];
+  }
+
+  static final RegExp _timeToken = RegExp(
+    r'^[+-]?(?:\d+\.?\d*|\.\d+)m?s$',
+  );
+  static const Set<String> _timingKeywords = {
+    'linear',
+    'ease',
+    'ease-in',
+    'ease-out',
+    'ease-in-out',
+    'step-start',
+    'step-end',
+  };
+
+  List<List<String>> _layersOf(List<String> tokens) {
+    final layers = <List<String>>[[]];
+    for (final token in tokens) {
+      if (token == ',') {
+        layers.add([]);
+        continue;
+      }
+      layers.last.add(token);
+    }
+    return layers;
+  }
+
+  bool _isTiming(String lower) =>
+      _timingKeywords.contains(lower) ||
+      lower.startsWith('cubic-bezier(') ||
+      lower.startsWith('steps(');
+
+  /// `animation`: one layer per comma, each longhand a comma list.
+  List<LonghandValue>? _animation(List<String> tokens) {
+    const directions = {'normal', 'reverse', 'alternate', 'alternate-reverse'};
+    const fills = {'forwards', 'backwards', 'both'};
+    const states = {'running', 'paused'};
+    final names = <String>[];
+    final durations = <String>[];
+    final timings = <String>[];
+    final delays = <String>[];
+    final counts = <String>[];
+    final dirs = <String>[];
+    final fillModes = <String>[];
+    final playStates = <String>[];
+    for (final layer in _layersOf(tokens)) {
+      if (layer.isEmpty) return null;
+      var name = 'none';
+      final times = <String>[];
+      var timing = 'ease';
+      var count = '1';
+      var direction = 'normal';
+      var fill = 'none';
+      var state = 'running';
+      for (final token in layer) {
+        final lower = token.toLowerCase();
+        if (_timeToken.hasMatch(lower)) {
+          times.add(lower);
+        } else if (_isTiming(lower)) {
+          timing = lower;
+        } else if (lower == 'infinite' || double.tryParse(lower) != null) {
+          count = lower;
+        } else if (directions.contains(lower)) {
+          direction = lower;
+        } else if (states.contains(lower)) {
+          state = lower;
+        } else if (fills.contains(lower)) {
+          fill = lower;
+        } else {
+          name = token;
+        }
+      }
+      names.add(name);
+      durations.add(times.isNotEmpty ? times[0] : '0s');
+      delays.add(times.length > 1 ? times[1] : '0s');
+      timings.add(timing);
+      counts.add(count);
+      dirs.add(direction);
+      fillModes.add(fill);
+      playStates.add(state);
+    }
+    return [
+      (prop: Prop.animationName, value: _rawValue(names.join(', '))),
+      (prop: Prop.animationDuration, value: _rawValue(durations.join(', '))),
+      (
+        prop: Prop.animationTimingFunction,
+        value: _rawValue(timings.join(', ')),
+      ),
+      (prop: Prop.animationDelay, value: _rawValue(delays.join(', '))),
+      (prop: Prop.animationIterationCount, value: _rawValue(counts.join(', '))),
+      (prop: Prop.animationDirection, value: _rawValue(dirs.join(', '))),
+      (prop: Prop.animationFillMode, value: _rawValue(fillModes.join(', '))),
+      (prop: Prop.animationPlayState, value: _rawValue(playStates.join(', '))),
+    ];
+  }
+
+  /// `transition`: one layer per comma, each longhand a comma list.
+  List<LonghandValue>? _transition(List<String> tokens) {
+    final properties = <String>[];
+    final durations = <String>[];
+    final timings = <String>[];
+    final delays = <String>[];
+    for (final layer in _layersOf(tokens)) {
+      if (layer.isEmpty) return null;
+      var property = 'all';
+      final times = <String>[];
+      var timing = 'ease';
+      for (final token in layer) {
+        final lower = token.toLowerCase();
+        if (_timeToken.hasMatch(lower)) {
+          times.add(lower);
+        } else if (_isTiming(lower)) {
+          timing = lower;
+        } else {
+          property = lower;
+        }
+      }
+      properties.add(property);
+      durations.add(times.isNotEmpty ? times[0] : '0s');
+      delays.add(times.length > 1 ? times[1] : '0s');
+      timings.add(timing);
+    }
+    return [
+      (prop: Prop.transitionProperty, value: _rawValue(properties.join(', '))),
+      (prop: Prop.transitionDuration, value: _rawValue(durations.join(', '))),
+      (
+        prop: Prop.transitionTimingFunction,
+        value: _rawValue(timings.join(', ')),
+      ),
+      (prop: Prop.transitionDelay, value: _rawValue(delays.join(', '))),
     ];
   }
 
