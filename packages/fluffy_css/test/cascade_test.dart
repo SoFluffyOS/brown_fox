@@ -213,6 +213,32 @@ void main() {
       expect(doc.styleOfId('p').pxOf(Prop.marginLeft), 7);
     });
 
+    test('initial makes var() fall back, the space toggle trick', () {
+      final doc = StyledDocument(
+        '<p id="p">x</p>',
+        extraCss:
+            ':root { --light: initial; --toggle: var(--light) red; --c: var(--toggle, blue) } '
+            '#p { color: var(--c) }',
+      );
+      expect(doc.styleOfId('p').color, 0xFF0000FF);
+      final dark = StyledDocument(
+        '<p id="p">x</p>',
+        extraCss:
+            ':root { --light: ; --toggle: var(--light) red; --c: var(--toggle, blue) } '
+            '#p { color: var(--c) }',
+      );
+      expect(dark.styleOfId('p').color, 0xFFFF0000);
+    });
+
+    test('inherit keeps the parent value of a custom property', () {
+      final doc = StyledDocument(
+        '<div id="a"><p id="p">x</p></div>',
+        extraCss:
+            ':root { --w: 3px } #a { --w: 9px } p { --w: inherit; margin-left: var(--w) }',
+      );
+      expect(doc.styleOfId('p').pxOf(Prop.marginLeft), 9);
+    });
+
     test('variables in a cycle are invalid', () {
       final doc = StyledDocument(
         '<p id="p">x</p>',

@@ -275,11 +275,14 @@ final class StyleSheetParser {
         important = true;
         value = value.substring(0, bang).trim();
       }
-      if (value.isEmpty || name.isEmpty) continue;
+      if (name.isEmpty) continue;
       if (name.startsWith('--')) {
+        // An empty value is valid for a custom property: it substitutes as
+        // nothing, which the `--toggle: ;` trick relies on.
         result.add(Declaration.custom(name, value, important: important));
         continue;
       }
+      if (value.isEmpty) continue;
       if (value.contains('var(')) {
         result.add(
           Declaration.deferred(name.toLowerCase(), value, important: important),

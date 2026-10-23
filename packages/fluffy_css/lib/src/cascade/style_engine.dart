@@ -828,7 +828,19 @@ final class StyleEngine {
       final text = declared[atom];
       if (text == null || done.contains(atom)) return working[atom];
       if (!visiting.add(atom)) return null;
-      final value = _substitute(text, resolve, 0);
+      // Custom properties inherit, so `inherit` and `unset` keep the parent's
+      // value, and `initial` is the guaranteed-invalid value that makes a
+      // `var()` fall back.
+      final keyword = text.trim().toLowerCase();
+      final String? value;
+      switch (keyword) {
+        case 'initial':
+          value = null;
+        case 'inherit' || 'unset':
+          value = parentScope[atom];
+        default:
+          value = _substitute(text, resolve, 0);
+      }
       visiting.remove(atom);
       done.add(atom);
       switch (value) {

@@ -106,4 +106,37 @@ void main() {
       }
     });
   });
+
+  group('perceptual colors', () {
+    int channel(int argb, int shift) => (argb >> shift) & 0xFF;
+
+    void expectNear(String text, int red, int green, int blue) {
+      final value = CssColor.parse(text);
+      expect(value, isNotNull, reason: text);
+      expect(channel(value!, 16), closeTo(red, 2), reason: '$text red');
+      expect(channel(value, 8), closeTo(green, 2), reason: '$text green');
+      expect(channel(value, 0), closeTo(blue, 2), reason: '$text blue');
+    }
+
+    test('oklch and oklab', () {
+      expectNear('oklch(62.8% 0.2577 29.23deg)', 255, 0, 0);
+      expectNear('oklch(100% 0 0)', 255, 255, 255);
+      expectNear('oklab(0 0 0)', 0, 0, 0);
+      expectNear('oklab(97% 0 0)', 245, 245, 245);
+      expect(CssColor.parse('oklch(50% 0.1 120 / 50%)')! >> 24, 128);
+    });
+
+    test('lab and lch', () {
+      expectNear('lab(54.29% 80.8 69.89)', 255, 0, 0);
+      expectNear('lch(54.29% 106.8 40.85)', 255, 0, 0);
+      expectNear('lab(100% 0 0)', 255, 255, 255);
+    });
+
+    test('the color function', () {
+      expectNear('color(srgb 1 0.5 0)', 255, 128, 0);
+      expectNear('color(srgb-linear 1 1 1)', 255, 255, 255);
+      expectNear('color(display-p3 1 1 1)', 255, 255, 255);
+      expect(CssColor.parse('color(rec2020 1 0 0)'), isNull);
+    });
+  });
 }

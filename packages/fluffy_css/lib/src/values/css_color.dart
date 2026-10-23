@@ -19,6 +19,11 @@ abstract final class CssColor {
       'rgb' || 'rgba' => _rgb(inner),
       'hsl' || 'hsla' => _hsl(inner),
       'hwb' => _hwb(inner),
+      'oklab' => _oklab(inner, polar: false),
+      'oklch' => _oklab(inner, polar: true),
+      'lab' => _lab(inner, polar: false),
+      'lch' => _lab(inner, polar: true),
+      'color' => _colorFunction(inner),
       'light-dark' => parse(_topLevelArguments(inner).first),
       'color-mix' => _mix(inner),
       _ => null,
@@ -105,6 +110,184 @@ abstract final class CssColor {
     }
 
     return argb(255, channel(16), channel(8), channel(0));
+  }
+
+  // ───────────── perceptual color spaces ─────────────
+
+  /// A component as a number: a percentage is [percentBase] at 100%.
+  static double? _component(String part, double percentBase) {
+    if (part == 'none') return 0;
+    if (part.endsWith('%')) {
+      final percent = double.tryParse(part.substring(0, part.length - 1));
+      if (percent == null) return null;
+      return percent / 100 * percentBase;
+    }
+    return double.tryParse(part);
+  }
+
+  /// A hue in degrees from a number or a number with a unit.
+  static double? _hue(String part) {
+    if (part == 'none') return 0;
+    for (final (unit, factor) in const [
+      ('deg', 1.0),
+      ('grad', 0.9),
+      ('rad', 180 / math.pi),
+      ('turn', 360.0),
+    ]) {
+      if (part.endsWith(unit)) {
+        final number = double.tryParse(
+          part.substring(0, part.length - unit.length),
+        );
+        if (number == null) return null;
+        return number * factor;
+      }
+    }
+    return double.tryParse(part);
+  }
+
+  static int? _oklab(String inner, {required bool polar}) {
+    final parts = _components(inner);
+    if (parts.length < 3) return null;
+    final lightness = _component(parts[0], 1);
+    var first = _component(parts[1], 0.4);
+    var second = switch (polar) {
+      true => _hue(parts[2]),
+      false => _component(parts[2], 0.4),
+    };
+    final alpha = _alpha(parts.skip(3).toList());
+    if (lightness == null || first == null || second == null || alpha == null) {
+      return null;
+    }
+    if (polar) {
+      final chroma = first;
+      final angle = second * math.pi / 180;
+      first = chroma * math.cos(angle);
+      second = chroma * math.sin(angle);
+    }
+    final l = (lightness + 0.3963377774 * first + 0.2158037573 * second);
+    final m = (lightness - 0.1055613458 * first - 0.0638541728 * second);
+    final n = (lightness - 0.0894841775 * first - 1.2914855480 * second);
+    final cl = l * l * l;
+    final cm = m * m * m;
+    final cn = n * n * n;
+    return _linearRgb(
+      4.0767416621 * cl - 3.3077115913 * cm + 0.2309699292 * cn,
+      -1.2684380046 * cl + 2.6097574011 * cm - 0.3413193965 * cn,
+      -0.0041960863 * cl - 0.7034186147 * cm + 1.7076147010 * cn,
+      alpha,
+    );
+  }
+
+  static int? _lab(String inner, {required bool polar}) {
+    final parts = _components(inner);
+    if (parts.length < 3) return null;
+    final lightness = _component(parts[0], 100);
+    var first = _component(parts[1], switch (polar) {
+      true => 150,
+      false => 125,
+    });
+    var second = switch (polar) {
+      true => _hue(parts[2]),
+      false => _component(parts[2], 125),
+    };
+    final alpha = _alpha(parts.skip(3).toList());
+    if (lightness == null || first == null || second == null || alpha == null) {
+      return null;
+    }
+    if (polar) {
+      final chroma = first;
+      final angle = second * math.pi / 180;
+      first = chroma * math.cos(angle);
+      second = chroma * math.sin(angle);
+    }
+    const epsilon = 216 / 24389;
+    const kappa = 24389 / 27;
+    final fy = (lightness + 16) / 116;
+    final fx = first / 500 + fy;
+    final fz = fy - second / 200;
+    final xr = switch (fx * fx * fx > epsilon) {
+      true => fx * fx * fx,
+      false => (116 * fx - 16) / kappa,
+    };
+    final yr = switch (lightness > kappa * epsilon) {
+      true => fy * fy * fy,
+      false => lightness / kappa,
+    };
+    final zr = switch (fz * fz * fz > epsilon) {
+      true => fz * fz * fz,
+      false => (116 * fz - 16) / kappa,
+    };
+    // D50 white point, then to linear sRGB.
+    final x = xr * 0.96422;
+    final y = yr;
+    final z = zr * 0.82521;
+    return _linearRgb(
+      3.1338561 * x - 1.6168667 * y - 0.4906146 * z,
+      -0.9787684 * x + 1.9161415 * y + 0.0334540 * z,
+      0.0719453 * x - 0.2289914 * y + 1.4052427 * z,
+      alpha,
+    );
+  }
+
+  static int? _colorFunction(String inner) {
+    final parts = _components(inner);
+    if (parts.length < 4) return null;
+    final space = parts.first;
+    final values = <double>[];
+    for (final part in parts.skip(1).take(3)) {
+      final value = _component(part, 1);
+      if (value == null) return null;
+      values.add(value);
+    }
+    final alpha = _alpha(parts.skip(4).toList());
+    if (alpha == null) return null;
+    switch (space) {
+      case 'srgb':
+        return argb(
+          alpha,
+          _byte(values[0]),
+          _byte(values[1]),
+          _byte(values[2]),
+        );
+      case 'srgb-linear':
+        return _linearRgb(values[0], values[1], values[2], alpha);
+      case 'display-p3':
+        final r = _decode(values[0]);
+        final g = _decode(values[1]);
+        final b = _decode(values[2]);
+        final x = 0.4865709486 * r + 0.2656676932 * g + 0.1982172852 * b;
+        final y = 0.2289745641 * r + 0.6917385218 * g + 0.0792869141 * b;
+        final z = 0.0451133819 * g + 1.0439443689 * b;
+        return _linearRgb(
+          3.2409699419 * x - 1.5373831776 * y - 0.4986107603 * z,
+          -0.9692436363 * x + 1.8759675015 * y + 0.0415550574 * z,
+          0.0556300797 * x - 0.2039769589 * y + 1.0569715142 * z,
+          alpha,
+        );
+    }
+    return null;
+  }
+
+  static double _decode(double value) => switch (value.abs() <= 0.04045) {
+    true => value / 12.92,
+    false =>
+      math.pow((value.abs() + 0.055) / 1.055, 2.4).toDouble() * value.sign,
+  };
+
+  static int _byte(double value) => (value * 255).round().clamp(0, 255);
+
+  /// Gamma encodes linear sRGB and clips it to the gamut.
+  static int _linearRgb(double r, double g, double b, int alpha) {
+    int encode(double linear) {
+      final clipped = linear.clamp(0.0, 1.0);
+      final encoded = switch (clipped <= 0.0031308) {
+        true => 12.92 * clipped,
+        false => 1.055 * math.pow(clipped, 1 / 2.4) - 0.055,
+      };
+      return _byte(encoded);
+    }
+
+    return argb(alpha, encode(r), encode(g), encode(b));
   }
 
   static int argb(int alpha, int red, int green, int blue) =>
