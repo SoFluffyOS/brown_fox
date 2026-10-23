@@ -4,8 +4,13 @@ library;
 
 export 'package:fluffy_js/src/ast/ast.dart';
 export 'package:fluffy_js/src/builtins/builtins.dart';
+export 'package:fluffy_js/src/dom/dom_context.dart'
+    show DomEnvironment, HeadlessEnvironment, JsDomNode;
+export 'package:fluffy_js/src/dom/window_api.dart'
+    show FetchHandler, FetchResponse;
 export 'package:fluffy_js/src/lexer/lexer_export.dart';
 export 'package:fluffy_js/src/parser/parser_export.dart';
+export 'package:fluffy_js/src/script_runtime.dart';
 export 'package:fluffy_js/src/vm/function_template.dart';
 export 'package:fluffy_js/src/vm/interpreter.dart';
 export 'package:fluffy_js/src/vm/values.dart';

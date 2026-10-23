@@ -208,7 +208,12 @@ final class Interpreter {
 
   /// An error of [type] (`TypeError`, ...), ready to throw.
   JsErrorObject makeError(String type, String message) {
-    final proto = errorProtos[type] ?? errorProto;
+    var proto = errorProtos[type];
+    if (proto == null) {
+      proto = JsObject(errorProto)..hidesFromEnumeration = true;
+      proto.put('name', type);
+      errorProtos[type] = proto;
+    }
     final error = JsErrorObject(proto);
     error.put('message', message);
     error.nonEnumerable = {'message', 'stack'};

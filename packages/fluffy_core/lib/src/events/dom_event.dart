@@ -36,4 +36,8 @@ final class DomEvent {
 abstract interface class EventHost {
   /// Calls every listener of [event]'s type on `event.currentTarget`.
   void invokeListeners(DomEvent event);
+
+  /// Calls the listeners registered on `window` for [event]'s type, after
+  /// the event bubbled through the document.
+  void invokeWindowListeners(DomEvent event);
 }

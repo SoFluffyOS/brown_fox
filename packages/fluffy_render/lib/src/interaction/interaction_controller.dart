@@ -237,13 +237,16 @@ final class InteractionController {
     final host = document.scripts;
     if (host == null) return;
     var cursor = event.target;
-    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+    while (cursor != DocumentArena.noNode) {
       event.currentTarget = cursor;
       if (_arena.stateFlags[cursor] & StateFlags.hasListener != 0) {
         host.invokeListeners(event);
       }
       if (event.propagationStopped || !event.bubbles) break;
       cursor = _arena.parentIdx[cursor];
+    }
+    if (!event.propagationStopped && event.bubbles) {
+      host.invokeWindowListeners(event);
     }
     document.notifyChanged();
   }

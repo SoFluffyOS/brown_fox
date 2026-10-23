@@ -45,8 +45,76 @@ final class HtmlParser {
     _root = arena.openNode(tag: Atoms.document, buffer: _buffer);
     _push(_root, Atoms.document);
 
+    _scan();
+    _flushText(_scanStart, _length);
+    _closeAll();
+    return HtmlParseResult(
+      root: _root,
+      bufferId: _buffer,
+      styleNodes: _styleNodes,
+      scriptNodes: _scriptNodes,
+      linkNodes: _linkNodes,
+    );
+  }
+
+  /// Parses [source] as the children of [context], an existing element, the
+  /// way `innerHTML` does: no `html`, `head` or `body` is made. Returns the
+  /// new top-level nodes. The arena stops being linear.
+  List<int> parseFragment(SourceText source, int context) {
+    _source = source;
+    _buffer = arena.registerSource(source);
+    _length = source.length;
+    _depth = 0;
+    _mode = _Mode.inBody;
+    _html = _head = DocumentArena.noNode;
+    _body = context;
+    _styleNodes = [];
+    _scriptNodes = [];
+    _linkNodes = [];
+    _root = context;
+    final firstNew = arena.length;
+    final before = _lastChild(context);
+    _push(context, arena.tagAtom[context]);
+    _scan();
+    _flushText(_scanStart, _length);
+    while (_depth > 1) {
+      _depth--;
+      arena.closeNode(_stack[_depth]);
+    }
+    _depth = 0;
+    arena.isLinear = false;
+    arena.structureVersion++;
+    final created = <int>[];
+    var child = switch (before == DocumentArena.noNode) {
+      true => arena.firstChildIdx[context],
+      false => arena.nextSiblingIdx[before],
+    };
+    while (child != DocumentArena.noNode) {
+      created.add(child);
+      child = arena.nextSiblingIdx[child];
+    }
+    if (firstNew > arena.length) return const [];
+    return created;
+  }
+
+  int _lastChild(int node) => arena.lastChildIdx[node];
+
+  /// The scripts and styles found by the last fragment parse.
+  HtmlParseResult get fragmentResult => HtmlParseResult(
+    root: _root,
+    bufferId: _buffer,
+    styleNodes: _styleNodes,
+    scriptNodes: _scriptNodes,
+    linkNodes: _linkNodes,
+  );
+
+  var _scanStart = 0;
+
+  /// Tokenizes the source, building nodes, and leaves the unflushed text
+  /// start in [_scanStart].
+  void _scan() {
     var index = 0;
-    var textStart = 0;
+    _scanStart = 0;
     while (index < _length) {
       if (_source.codeUnitAt(index) != _lt) {
         index++;
@@ -68,23 +136,14 @@ final class HtmlParser {
         index++;
         continue;
       }
-      _flushText(textStart, index);
+      _flushText(_scanStart, index);
       index = switch ((startsTag, startsEnd)) {
         (true, _) => _startTag(index),
         (_, true) => _endTag(index),
         _ => _markup(index),
       };
-      textStart = index;
+      _scanStart = index;
     }
-    _flushText(textStart, _length);
-    _closeAll();
-    return HtmlParseResult(
-      root: _root,
-      bufferId: _buffer,
-      styleNodes: _styleNodes,
-      scriptNodes: _scriptNodes,
-      linkNodes: _linkNodes,
-    );
   }
 
   int _startTag(int lessThan) {

@@ -1,0 +1,548 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_html/fluffy_html.dart';
+import 'package:fluffy_js/src/builtins/builtins.dart';
+import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/event_api.dart';
+import 'package:fluffy_js/src/dom/node_api.dart';
+import 'package:fluffy_js/src/dom/style_api.dart';
+import 'package:fluffy_js/src/dom/timers.dart';
+import 'package:fluffy_js/src/dom/window_api.dart';
+import 'package:fluffy_js/src/lexer/lexer_export.dart';
+import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/values.dart';
+
+/// The page's script environment: an interpreter with the DOM, events,
+/// timers and browser globals bound to a fluffy arena. It is the document's
+/// [ScriptHost]: it delivers events to listeners and runs timers when the
+/// widget ticks it.
+final class ScriptRuntime implements ScriptHost {
+  ScriptRuntime({
+    required this.arena,
+    required this.environment,
+    this.styles,
+    double Function()? clock,
+    this.scriptBudget = 30000000,
+    this.callbackBudget = 6000000,
+    String baseUrl = 'about:blank',
+  }) {
+    final stopwatch = Stopwatch()..start();
+    _clock = clock ?? (() => stopwatch.elapsedMicroseconds / 1000);
+    vm = Interpreter()..installBuiltins();
+    vm.onConsole = _console;
+    vm.onUnhandledRejection = (reason) => report(
+      'Uncaught (in promise) ${_describeError(reason)}',
+      isError: true,
+    );
+    ctx = DomContext(
+      vm: vm,
+      arena: arena,
+      environment: environment,
+      styles: styles,
+    )..baseUrl = baseUrl;
+    ctx.onMutation = () => onChanged?.call();
+    ctx.onStyleSheetsChanged = () => onStyleSheetsChanged?.call();
+    ctx.onFocus = (node) => onFocusRequest?.call(node);
+    ctx.onClick = (node) => onClickRequest?.call(node);
+    ctx.onSubmit = (node) => onSubmitRequest?.call(node);
+    ctx.onTitleChanged = (title) => onTitleChanged?.call(title);
+    ctx.onNodeInserted = _nodeInserted;
+    ctx.onInlineHandler = _markInlineHandler;
+    ctx.activeElement = () => activeElement?.call() ?? DocumentArena.noNode;
+    ctx.hitTest = (x, y) => hitTest?.call(x, y) ?? DocumentArena.noNode;
+
+    NodeApi(ctx).install();
+    final styleApi = StyleApi(ctx)..install();
+    registry = ListenerRegistry(ctx);
+    events = EventApi(ctx, registry)..install();
+    events.dispatchSynthetic = _dispatchSynthetic;
+    ctx.document = ctx.wrap(0) as JsDomNode;
+    timers = TimerQueue(vm, _clock);
+    window = WindowApi(ctx, timers, clock: _clock)
+      ..runLater = _runLater
+      ..computedStyleOf = ((node) => styleApi.computed(node))
+      ..mediaEnvironment = (() =>
+          styles?.environment ??
+          MediaEnvironment(
+            width: environment.viewportWidth,
+            height: environment.viewportHeight,
+          ))
+      ..install();
+    _windowHandlers();
+    vm.hostInspector = _inspectHost;
+  }
+
+  final DocumentArena arena;
+  final DomEnvironment environment;
+  final StyleEngine? styles;
+
+  /// Instruction budget for a script run, and for each callback.
+  final int scriptBudget;
+  final int callbackBudget;
+
+  late final double Function() _clock;
+  late final Interpreter vm;
+  late final DomContext ctx;
+  late final ListenerRegistry registry;
+  late final EventApi events;
+  late final TimerQueue timers;
+  late final WindowApi window;
+
+  /// Receives `console.*` output.
+  void Function(String level, String text)? onConsole;
+
+  /// Receives uncaught errors and warnings as readable messages.
+  void Function(String message, {required bool isError})? onReport;
+
+  /// Called when a script changed the document.
+  void Function()? onChanged;
+
+  void Function()? onStyleSheetsChanged;
+  void Function(int node)? onFocusRequest;
+  void Function(int node)? onClickRequest;
+  void Function(int node)? onSubmitRequest;
+  void Function(String title)? onTitleChanged;
+  int Function()? activeElement;
+  int Function(double x, double y)? hitTest;
+
+  /// Resolves `<script src>` to source text, or `null` to skip it.
+  String? Function(String src)? resolveScript;
+
+  final Set<int> _ranScripts = {};
+  final _pendingTasks = 0;
+
+  // ───────────── running scripts ─────────────
+
+  /// Runs [source] as a script, reporting errors instead of throwing.
+  void runScript(String source, {String name = 'script'}) {
+    _task(scriptBudget, () => vm.runScript(source), name: name);
+  }
+
+  /// Runs the scripts of a parsed document in order, then fires
+  /// `DOMContentLoaded` and `load`.
+  void runDocument(HtmlParseResult parsed) {
+    ctx.readyState = 'loading';
+    _attachInlineHandlers();
+    for (final node in parsed.scriptNodes) {
+      _runScriptElement(node);
+    }
+    ctx.readyState = 'interactive';
+    _fireDocumentEvent('readystatechange');
+    _fireDocumentEvent('DOMContentLoaded');
+    ctx.readyState = 'complete';
+    _fireDocumentEvent('readystatechange');
+    _fireWindowEvent('load');
+  }
+
+  void _runScriptElement(int node) {
+    if (!_ranScripts.add(node)) return;
+    final type = (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
+    final isScript =
+        type.isEmpty || type.contains('javascript') || type == 'module';
+    if (!isScript) return;
+    final src = arena.attribute(node, Atoms.srcAttr);
+    String? code;
+    if (src != null) {
+      code = resolveScript?.call(src);
+      if (code == null) {
+        report('Could not load script "$src"', isError: false);
+        return;
+      }
+    } else {
+      code = arena.textContent(node);
+    }
+    if (code.trim().isEmpty) return;
+    runScript(code, name: src ?? 'inline script');
+  }
+
+  void _nodeInserted(int node) {
+    if (arena.tagAtom[node] == Atoms.script) {
+      _runScriptElement(node);
+      return;
+    }
+    for (final inner in ctx.elementsUnder(node)) {
+      if (arena.tagAtom[inner] == Atoms.script) _runScriptElement(inner);
+    }
+    _attachInlineHandlersUnder(node);
+  }
+
+  void _fireDocumentEvent(String type) {
+    final event = DomEvent(arena.atoms.intern(type), 0, bubbles: false);
+    invokeListeners(event);
+    _task(callbackBudget, () => vm.runMicrotasks(), name: type);
+  }
+
+  void _fireWindowEvent(String type) {
+    final event = DomEvent(arena.atoms.intern(type), 0, bubbles: false);
+    invokeWindowListeners(event);
+  }
+
+  /// Tells scripts the viewport size changed.
+  void notifyResize() => _fireWindowEvent('resize');
+
+  /// Tells scripts the page scrolled.
+  void notifyScroll() {
+    final event = DomEvent(arena.atoms.intern('scroll'), 0, bubbles: false);
+    invokeListeners(event);
+    invokeWindowListeners(event);
+  }
+
+  // ───────────── events ─────────────
+
+  void _attachInlineHandlers() => _attachInlineHandlersUnder(0);
+
+  void _attachInlineHandlersUnder(int root) {
+    void visit(int node) {
+      var slot = arena.firstAttr[node];
+      while (slot != DocumentArena.noNode) {
+        final name = arena.atoms.resolve(arena.attrName[slot]);
+        if (name.startsWith('on') && name.length > 2) {
+          _markInlineHandler(node, name.substring(2));
+        }
+        slot = arena.attrNext[slot];
+      }
+    }
+
+    if (arena.isElement(root)) visit(root);
+    for (final node in ctx.elementsUnder(root)) {
+      visit(node);
+    }
+  }
+
+  void _markInlineHandler(int node, String eventName) {
+    final atom = arena.atoms.intern(eventName);
+    if (arena
+        .listenersOf(node, atom)
+        .contains(ListenerRegistry.inlineAttributeId)) {
+      return;
+    }
+    arena.addEventListener(node, atom, ListenerRegistry.inlineAttributeId);
+  }
+
+  JsEvent? _lastEvent;
+  DomEvent? _lastSource;
+
+  JsEvent _eventFor(DomEvent source) {
+    if (identical(_lastSource, source)) {
+      final cached = _lastEvent;
+      if (cached != null) return cached;
+    }
+    final type = arena.atoms.resolve(source.type);
+    final proto = switch (type) {
+      'click' ||
+      'dblclick' ||
+      'contextmenu' ||
+      'mousedown' ||
+      'mouseup' ||
+      'mousemove' ||
+      'mouseover' ||
+      'mouseout' ||
+      'mouseenter' ||
+      'mouseleave' => events.mouseProto,
+      'keydown' || 'keyup' || 'keypress' => events.keyboardProto,
+      _ => events.eventProto,
+    };
+    final event =
+        JsEvent(proto, type, bubbles: source.bubbles, cancelable: true)
+          ..target = source.target
+          ..currentTarget = source.target;
+    event.put('\u0000trusted', true);
+    event.nonEnumerable = {'\u0000trusted'};
+    if (proto == events.mouseProto) {
+      event.put('clientX', source.clientX);
+      event.put('clientY', source.clientY);
+      event.put('x', source.clientX);
+      event.put('y', source.clientY);
+      event.put('pageX', source.clientX);
+      event.put('pageY', source.clientY + environment.scrollY);
+      event.put('screenX', source.clientX);
+      event.put('screenY', source.clientY);
+      event.put('offsetX', source.clientX);
+      event.put('offsetY', source.clientY);
+      event.put('button', source.button);
+      event.put('buttons', 0);
+      event.put('detail', 1);
+      for (final modifier in const [
+        'ctrlKey',
+        'shiftKey',
+        'altKey',
+        'metaKey',
+      ]) {
+        event.put(modifier, false);
+      }
+    }
+    if (proto == events.keyboardProto) {
+      event.put('key', source.key);
+      event.put('code', _codeFor(source.key));
+      final keyCode = _keyCode(source.key);
+      event.put('keyCode', keyCode);
+      event.put('which', keyCode);
+      event.put('repeat', false);
+      for (final modifier in const [
+        'ctrlKey',
+        'shiftKey',
+        'altKey',
+        'metaKey',
+      ]) {
+        event.put(modifier, false);
+      }
+    }
+    _lastSource = source;
+    _lastEvent = event;
+    return event;
+  }
+
+  String _codeFor(String key) {
+    if (key.length == 1) {
+      final unit = key.toUpperCase().codeUnitAt(0);
+      if (unit >= 0x41 && unit <= 0x5A) return 'Key${key.toUpperCase()}';
+      if (unit >= 0x30 && unit <= 0x39) return 'Digit$key';
+      if (key == ' ') return 'Space';
+    }
+    return key;
+  }
+
+  int _keyCode(String key) {
+    switch (key) {
+      case 'Backspace':
+        return 8;
+      case 'Tab':
+        return 9;
+      case 'Enter':
+        return 13;
+      case 'Escape':
+        return 27;
+      case ' ':
+        return 32;
+      case 'ArrowLeft':
+        return 37;
+      case 'ArrowUp':
+        return 38;
+      case 'ArrowRight':
+        return 39;
+      case 'ArrowDown':
+        return 40;
+    }
+    if (key.length == 1) return key.toUpperCase().codeUnitAt(0);
+    return 0;
+  }
+
+  @override
+  void invokeListeners(DomEvent event) {
+    final node = event.currentTarget;
+    final jsEvent = _eventFor(event);
+    jsEvent.currentTarget = node;
+    final callbacks = registry.callbacksFor(node, event.type);
+    for (final (callback, inline) in callbacks) {
+      _task(callbackBudget, () {
+        if (inline) {
+          _runInlineHandler(node, arena.atoms.resolve(event.type), jsEvent);
+          return;
+        }
+        _callListener(callback, ctx.wrap(node), jsEvent);
+      }, name: 'event handler');
+      if (jsEvent.defaultPrevented) event.defaultPrevented = true;
+      if (jsEvent.propagationStopped) event.propagationStopped = true;
+      if (jsEvent.immediateStopped) break;
+    }
+  }
+
+  @override
+  void invokeWindowListeners(DomEvent event) {
+    final type = arena.atoms.resolve(event.type);
+    final callbacks = registry.windowCallbacks(type);
+    if (callbacks.isEmpty) return;
+    final jsEvent = _eventFor(event);
+    jsEvent.currentTarget = DocumentArena.noNode;
+    for (final callback in callbacks) {
+      _task(
+        callbackBudget,
+        () => _callListener(callback, vm.globalObject, jsEvent),
+        name: 'event handler',
+      );
+      if (jsEvent.defaultPrevented) event.defaultPrevented = true;
+      if (jsEvent.immediateStopped) break;
+    }
+  }
+
+  void _callListener(Object? callback, Object? thisValue, JsEvent event) {
+    if (callback is JsFunction) {
+      vm.callFunction(callback, thisValue, [event]);
+      return;
+    }
+    if (callback is JsObject) {
+      final handle = vm.getProp(callback, 'handleEvent');
+      if (handle is JsFunction) vm.callFunction(handle, callback, [event]);
+    }
+  }
+
+  final Map<(int, String), JsFunction?> _inlineCache = {};
+
+  void _runInlineHandler(int node, String type, JsEvent event) {
+    final code = arena.attribute(node, arena.atoms.intern('on$type'));
+    if (code == null) return;
+    final key = (node, code);
+    var handler = _inlineCache[key];
+    if (handler == null && !_inlineCache.containsKey(key)) {
+      handler = _compileInline(code);
+      _inlineCache[key] = handler;
+    }
+    if (handler == null) return;
+    vm.callFunction(handler, ctx.wrap(node), [event]);
+  }
+
+  JsFunction? _compileInline(String code) {
+    try {
+      vm.runScript('globalThis.__fluffyInline = function(event) {\n$code\n};');
+      final value = vm.globalObject.lookup('__fluffyInline');
+      vm.globalObject.delete('__fluffyInline');
+      return value is JsFunction ? value : null;
+    } on JsSyntaxError catch (error) {
+      report('SyntaxError in inline handler: ${error.message}', isError: true);
+      return null;
+    }
+  }
+
+  void _dispatchSynthetic(JsEvent event, int target) {
+    final source = DomEvent(
+      arena.atoms.intern(event.type),
+      target,
+      bubbles: event.bubbles,
+    );
+    _lastSource = source;
+    _lastEvent = event;
+    var cursor = target;
+    while (cursor != DocumentArena.noNode) {
+      source.currentTarget = cursor;
+      event.currentTarget = cursor;
+      if (arena.stateFlags[cursor] & StateFlags.hasListener != 0) {
+        invokeListeners(source);
+      }
+      if (event.propagationStopped || !event.bubbles) break;
+      cursor = arena.parentIdx[cursor];
+    }
+    if (!event.propagationStopped && event.bubbles) {
+      invokeWindowListeners(source);
+    }
+    event.defaultPrevented = event.defaultPrevented || source.defaultPrevented;
+  }
+
+  void _windowHandlers() {
+    for (final name in const [
+      'load',
+      'resize',
+      'scroll',
+      'error',
+      'keydown',
+      'keyup',
+      'click',
+      'beforeunload',
+      'popstate',
+      'hashchange',
+      'message',
+    ]) {
+      Object? current;
+      vm.accessor(vm.globalObject, 'on$name', (_, _) => current, (_, args) {
+        if (current != null) registry.removeWindow(name, current);
+        current = switch (args.isEmpty) {
+          true => null,
+          false => args.first,
+        };
+        if (current is JsFunction) registry.addWindow(name, current);
+        return undefined;
+      });
+    }
+  }
+
+  // ───────────── tasks, timers, reporting ─────────────
+
+  void _task(int budget, void Function() body, {String name = 'script'}) {
+    final saved = vm.fuel;
+    vm.fuel = budget;
+    try {
+      body();
+      vm.runMicrotasks();
+    } on JsThrow catch (error) {
+      report('Uncaught ${_describeError(error.value)}', isError: true);
+    } on JsSyntaxError catch (error) {
+      report(
+        'SyntaxError: ${error.message} (line ${error.line}) in $name',
+        isError: true,
+      );
+    } on FuelExhausted {
+      report(
+        'Script stopped: it ran too long without yielding ($name).',
+        isError: true,
+      );
+    } finally {
+      vm.fuel = saved;
+    }
+  }
+
+  void _runLater(void Function() action) {
+    _task(callbackBudget, action, name: 'async result');
+    onChanged?.call();
+  }
+
+  String _describeError(Object? value) {
+    if (value is JsErrorObject) {
+      final stack = value.lookup('stack');
+      if (stack is String && stack.isNotEmpty) return stack;
+    }
+    return vm.inspect(value, top: false);
+  }
+
+  /// Sends a message to the host and the console.
+  void report(String message, {required bool isError}) {
+    onReport?.call(message, isError: isError);
+    _console(isError ? 'error' : 'warn', message);
+  }
+
+  void _console(String level, String text) => onConsole?.call(level, text);
+
+  String? _inspectHost(JsObject object) {
+    if (object is! JsDomNode) return null;
+    final node = object.id;
+    final tag = arena.tagAtom[node];
+    if (tag == Atoms.text) return '#text "${arena.textOf(node)}"';
+    if (tag == Atoms.document) return '#document';
+    final buffer = StringBuffer('<${ctx.tagName(node)}');
+    final id = arena.attribute(node, Atoms.idAttr);
+    if (id != null) buffer.write(' id="$id"');
+    final cls = arena.attribute(node, Atoms.classAttr);
+    if (cls != null) buffer.write(' class="$cls"');
+    buffer.write('>');
+    return buffer.toString();
+  }
+
+  // ───────────── host interface ─────────────
+
+  @override
+  bool get needsFrame => timers.hasWork;
+
+  @override
+  void tick(Duration now) {
+    final frameTime = _clock();
+    timers.tick((callback, arguments) {
+      _task(callbackBudget, () {
+        if (callback is JsFunction) {
+          vm.callFunction(callback, vm.globalObject, arguments);
+        }
+      }, name: 'timer');
+    }, frameTime);
+  }
+
+  @override
+  void dispose() {
+    timers.clearAll();
+  }
+
+  /// Loads persisted `localStorage` contents.
+  void loadLocalStorage(Map<String, String> items) {
+    window.local
+      ..clear()
+      ..addAll(items);
+  }
+
+  Map<String, String> get localStorageItems => window.local;
+}

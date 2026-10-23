@@ -1,0 +1,1411 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/serializer.dart';
+import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/values.dart';
+
+/// Installs `Node`, `Element`, `Text` and `Document` on the interpreter.
+final class NodeApi {
+  NodeApi(this.ctx);
+
+  final DomContext ctx;
+
+  Interpreter get vm => ctx.vm;
+  DocumentArena get arena => ctx.arena;
+
+  late final int _fragmentAtom = arena.atoms.intern('#fragment');
+
+  void install() {
+    ctx.nodeProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    ctx.elementProto = JsObject(ctx.nodeProto)..hidesFromEnumeration = true;
+    ctx.textProto = JsObject(ctx.nodeProto)..hidesFromEnumeration = true;
+    ctx.documentProto = JsObject(ctx.nodeProto)..hidesFromEnumeration = true;
+    _constructors();
+    _nodeMembers(ctx.nodeProto);
+    _elementMembers(ctx.elementProto);
+    _reflectedProperties(ctx.elementProto);
+    _formProperties(ctx.elementProto);
+    _layoutProperties(ctx.elementProto);
+    _textMembers(ctx.textProto);
+    _documentMembers(ctx.documentProto);
+  }
+
+  void _constructors() {
+    NativeFunction illegal(String name, JsObject proto) {
+      final function = vm.makeNative(
+        name,
+        (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+        construct: (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      );
+      function.put('prototype', proto);
+      proto.put('constructor', function);
+      vm.globalObject.put(name, function);
+      return function;
+    }
+
+    illegal('Node', ctx.nodeProto);
+    illegal('Element', ctx.elementProto);
+    illegal('HTMLElement', ctx.elementProto);
+    illegal('Text', ctx.textProto);
+    illegal('Document', ctx.documentProto);
+    for (final name in const [
+      'HTMLInputElement',
+      'HTMLButtonElement',
+      'HTMLDivElement',
+      'HTMLSpanElement',
+      'HTMLAnchorElement',
+      'HTMLFormElement',
+      'HTMLSelectElement',
+      'HTMLTextAreaElement',
+      'HTMLImageElement',
+      'HTMLCanvasElement',
+    ]) {
+      illegal(name, ctx.elementProto);
+    }
+  }
+
+  // ───────────── helpers ─────────────
+
+  int _self(Object? thisValue) {
+    final node = ctx.unwrap(thisValue);
+    if (node == DocumentArena.noNode) {
+      vm.throwError('TypeError', 'Illegal invocation');
+    }
+    return node;
+  }
+
+  int _atom(String name) => arena.atoms.internLower(name);
+
+  String _string(List<Object?> args, int index) =>
+      vm.toStringValue(argAt(args, index));
+
+  void _changed() => ctx.changed();
+
+  bool _isStyleElement(int node) {
+    if (!arena.isElement(node)) return false;
+    final tag = arena.tagAtom[node];
+    if (tag == Atoms.style) return true;
+    if (tag != Atoms.link) return false;
+    return (arena.attribute(node, Atoms.relAttr) ?? '').toLowerCase().contains(
+      'stylesheet',
+    );
+  }
+
+  bool _affectsStyleSheets(int node) {
+    if (_isStyleElement(node)) return true;
+    for (final inner in ctx.elementsUnder(node)) {
+      if (_isStyleElement(inner)) return true;
+    }
+    return false;
+  }
+
+  void _noteMutation(int node) {
+    if (_affectsStyleSheets(node)) ctx.onStyleSheetsChanged?.call();
+    _changed();
+  }
+
+  void _checkCycle(int parent, int child) {
+    if (arena.isInside(parent, child)) {
+      vm.throwError(
+        'HierarchyRequestError',
+        'The new child element contains the parent.',
+      );
+    }
+  }
+
+  List<int> _moveTargets(int node) {
+    if (arena.tagAtom[node] != _fragmentAtom) return [node];
+    final children = <int>[];
+    var child = arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      children.add(child);
+      child = arena.nextSiblingIdx[child];
+    }
+    return children;
+  }
+
+  int _toNode(Object? value) {
+    final node = ctx.unwrap(value);
+    if (node != DocumentArena.noNode) return node;
+    final text = arena.createTextNode(vm.toStringValue(value));
+    return text;
+  }
+
+  Object? _append(int parent, int child) {
+    _checkCycle(parent, child);
+    for (final node in _moveTargets(child)) {
+      arena.appendChild(parent, node);
+      _noteMutation(node);
+      _announce(node);
+    }
+    return ctx.wrap(child);
+  }
+
+  void _announce(int node) {
+    if (!ctx.isConnected(node)) return;
+    ctx.onNodeInserted?.call(node);
+  }
+
+  void _insertBefore(int parent, int child, int reference) {
+    _checkCycle(parent, child);
+    for (final node in _moveTargets(child)) {
+      arena.insertBefore(parent, node, reference);
+      _noteMutation(node);
+      _announce(node);
+    }
+  }
+
+  int _firstElementChild(int node) {
+    var child = arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode && !arena.isElement(child)) {
+      child = arena.nextSiblingIdx[child];
+    }
+    return child;
+  }
+
+  int _lastElementChild(int node) {
+    var child = arena.lastChildIdx[node];
+    while (child != DocumentArena.noNode && !arena.isElement(child)) {
+      child = arena.prevSiblingIdx[child];
+    }
+    return child;
+  }
+
+  int _nextElement(int node) {
+    var next = arena.nextSiblingIdx[node];
+    while (next != DocumentArena.noNode && !arena.isElement(next)) {
+      next = arena.nextSiblingIdx[next];
+    }
+    return next;
+  }
+
+  int _previousElement(int node) {
+    var previous = arena.prevSiblingIdx[node];
+    while (previous != DocumentArena.noNode && !arena.isElement(previous)) {
+      previous = arena.prevSiblingIdx[previous];
+    }
+    return previous;
+  }
+
+  List<int> _children(int node) {
+    final result = <int>[];
+    var child = arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      result.add(child);
+      child = arena.nextSiblingIdx[child];
+    }
+    return result;
+  }
+
+  List<int> _elementChildren(int node) => [
+    for (final child in _children(node))
+      if (arena.isElement(child)) child,
+  ];
+
+  void _setText(int node, String text) {
+    final tag = arena.tagAtom[node];
+    if (tag == Atoms.text || tag == Atoms.comment) {
+      arena.textOverrides[node] = text;
+      arena.markDirty(node, DirtyFlags.all);
+      final parent = arena.parentIdx[node];
+      if (parent != DocumentArena.noNode) {
+        arena.markDirty(parent, DirtyFlags.all);
+      }
+      _noteMutation(node);
+      return;
+    }
+    final hadStyle = _affectsStyleSheets(node) || _isStyleElement(node);
+    arena.clearChildren(node);
+    if (text.isNotEmpty) {
+      final created = arena.createTextNode(text);
+      arena.appendChild(node, created);
+    }
+    if (hadStyle || _isStyleElement(node)) ctx.onStyleSheetsChanged?.call();
+    _changed();
+  }
+
+  String _textContent(int node) {
+    final tag = arena.tagAtom[node];
+    if (tag == Atoms.comment) {
+      return arena.textOverrides[node] ?? arena.rawText(node);
+    }
+    if (tag == Atoms.document) return '';
+    return arena.textContent(node);
+  }
+
+  void _setInnerHtml(int node, String html) {
+    final hadStyle = _affectsStyleSheets(node);
+    arena.clearChildren(node);
+    ctx.parser.parseFragment(StringSourceText(html), node);
+    arena.markDirty(node, DirtyFlags.all);
+    for (final child in _children(node)) {
+      arena.markDirty(child, DirtyFlags.all);
+    }
+    if (hadStyle || _affectsStyleSheets(node)) ctx.onStyleSheetsChanged?.call();
+    _changed();
+  }
+
+  int _cloneNode(int node, bool deep) {
+    final tag = arena.tagAtom[node];
+    if (tag == Atoms.text || tag == Atoms.comment) {
+      final text = arena.createTextNode(arena.textOf(node));
+      if (tag == Atoms.comment) return text;
+      return text;
+    }
+    final copy = arena.createElement(tag);
+    var slot = arena.firstAttr[node];
+    while (slot != DocumentArena.noNode) {
+      arena.setAttribute(copy, arena.attrName[slot], arena.attributeAt(slot));
+      slot = arena.attrNext[slot];
+    }
+    if (!deep) return copy;
+    for (final child in _children(node)) {
+      arena.appendChild(copy, _cloneNode(child, true));
+    }
+    return copy;
+  }
+
+  // ───────────── Node ─────────────
+
+  void _nodeMembers(JsObject proto) {
+    vm.accessor(proto, 'nodeType', (thisValue, _) {
+      final node = _self(thisValue);
+      return switch (arena.tagAtom[node]) {
+        Atoms.text => 3,
+        Atoms.comment => 8,
+        Atoms.document => 9,
+        Atoms.doctype => 10,
+        _ => switch (arena.tagAtom[node] == _fragmentAtom) {
+          true => 11,
+          false => 1,
+        },
+      };
+    });
+    vm.accessor(proto, 'nodeName', (thisValue, _) {
+      final node = _self(thisValue);
+      return switch (arena.tagAtom[node]) {
+        Atoms.text => '#text',
+        Atoms.comment => '#comment',
+        Atoms.document => '#document',
+        _ => ctx.tagName(node).toUpperCase(),
+      };
+    });
+    vm.accessor(
+      proto,
+      'nodeValue',
+      (thisValue, _) {
+        final node = _self(thisValue);
+        final tag = arena.tagAtom[node];
+        if (tag == Atoms.text || tag == Atoms.comment) {
+          return _textContent(node);
+        }
+        return null;
+      },
+      (thisValue, args) {
+        _setText(_self(thisValue), _string(args, 0));
+        return undefined;
+      },
+    );
+    vm.accessor(
+      proto,
+      'parentNode',
+      (thisValue, _) => ctx.wrap(arena.parentIdx[_self(thisValue)]),
+    );
+    vm.accessor(proto, 'parentElement', (thisValue, _) {
+      final parent = arena.parentIdx[_self(thisValue)];
+      if (parent == DocumentArena.noNode || !arena.isElement(parent)) {
+        return null;
+      }
+      return ctx.wrap(parent);
+    });
+    vm.accessor(
+      proto,
+      'firstChild',
+      (thisValue, _) => ctx.wrap(arena.firstChildIdx[_self(thisValue)]),
+    );
+    vm.accessor(
+      proto,
+      'lastChild',
+      (thisValue, _) => ctx.wrap(arena.lastChildIdx[_self(thisValue)]),
+    );
+    vm.accessor(
+      proto,
+      'nextSibling',
+      (thisValue, _) => ctx.wrap(arena.nextSiblingIdx[_self(thisValue)]),
+    );
+    vm.accessor(
+      proto,
+      'previousSibling',
+      (thisValue, _) => ctx.wrap(arena.prevSiblingIdx[_self(thisValue)]),
+    );
+    vm.accessor(
+      proto,
+      'childNodes',
+      (thisValue, _) => ctx.arrayOfNodes(_children(_self(thisValue))),
+    );
+    vm.accessor(proto, 'ownerDocument', (_, _) => ctx.wrap(0));
+    vm.accessor(
+      proto,
+      'isConnected',
+      (thisValue, _) => ctx.isConnected(_self(thisValue)),
+    );
+    vm.accessor(
+      proto,
+      'textContent',
+      (thisValue, _) => _textContent(_self(thisValue)),
+      (thisValue, args) {
+        _setText(_self(thisValue), switch (argAt(args, 0)) {
+          null => '',
+          final value => vm.toStringValue(value),
+        });
+        return undefined;
+      },
+    );
+    vm.method(
+      proto,
+      'appendChild',
+      (thisValue, args) =>
+          _append(_self(thisValue), ctx.requireNode(argAt(args, 0))),
+      arity: 1,
+    );
+    vm.method(proto, 'removeChild', (thisValue, args) {
+      final parent = _self(thisValue);
+      final child = ctx.requireNode(argAt(args, 0));
+      if (arena.parentIdx[child] != parent) {
+        vm.throwError(
+          'NotFoundError',
+          'The node to be removed is not a child of this node.',
+        );
+      }
+      arena.detach(child);
+      _noteMutation(child);
+      return ctx.wrap(child);
+    }, arity: 1);
+    vm.method(proto, 'insertBefore', (thisValue, args) {
+      final parent = _self(thisValue);
+      final child = ctx.requireNode(argAt(args, 0));
+      final reference = switch (argAt(args, 1)) {
+        null => DocumentArena.noNode,
+        final value when identical(value, undefined) => DocumentArena.noNode,
+        final value => ctx.requireNode(value),
+      };
+      if (reference != DocumentArena.noNode &&
+          arena.parentIdx[reference] != parent) {
+        vm.throwError(
+          'NotFoundError',
+          'The node before which the new node is to be inserted is not a child of this node.',
+        );
+      }
+      _insertBefore(parent, child, reference);
+      return ctx.wrap(child);
+    }, arity: 2);
+    vm.method(proto, 'replaceChild', (thisValue, args) {
+      final parent = _self(thisValue);
+      final replacement = ctx.requireNode(argAt(args, 0));
+      final old = ctx.requireNode(argAt(args, 1));
+      if (arena.parentIdx[old] != parent) {
+        vm.throwError(
+          'NotFoundError',
+          'The node to be replaced is not a child of this node.',
+        );
+      }
+      _insertBefore(parent, replacement, old);
+      arena.detach(old);
+      _noteMutation(old);
+      return ctx.wrap(old);
+    }, arity: 2);
+    vm.method(
+      proto,
+      'cloneNode',
+      (thisValue, args) =>
+          ctx.wrap(_cloneNode(_self(thisValue), vm.toBoolean(argAt(args, 0)))),
+      arity: 1,
+    );
+    vm.method(proto, 'contains', (thisValue, args) {
+      final other = ctx.unwrap(argAt(args, 0));
+      if (other == DocumentArena.noNode) return false;
+      return arena.isInside(other, _self(thisValue));
+    }, arity: 1);
+    vm.method(
+      proto,
+      'hasChildNodes',
+      (thisValue, _) =>
+          arena.firstChildIdx[_self(thisValue)] != DocumentArena.noNode,
+    );
+    vm.method(proto, 'normalize', (_, _) => undefined);
+    vm.method(
+      proto,
+      'isSameNode',
+      (thisValue, args) => ctx.unwrap(argAt(args, 0)) == _self(thisValue),
+      arity: 1,
+    );
+    vm.method(proto, 'compareDocumentPosition', (thisValue, args) {
+      final a = _self(thisValue);
+      final b = ctx.requireNode(argAt(args, 0));
+      if (a == b) return 0;
+      if (arena.isInside(b, a)) return 20;
+      if (arena.isInside(a, b)) return 10;
+      return 4;
+    }, arity: 1);
+  }
+
+  // ───────────── Element ─────────────
+
+  void _elementMembers(JsObject proto) {
+    vm.accessor(
+      proto,
+      'tagName',
+      (thisValue, _) => ctx.tagName(_self(thisValue)).toUpperCase(),
+    );
+    vm.accessor(
+      proto,
+      'localName',
+      (thisValue, _) => ctx.tagName(_self(thisValue)),
+    );
+    vm.accessor(
+      proto,
+      'children',
+      (thisValue, _) => ctx.arrayOfNodes(_elementChildren(_self(thisValue))),
+    );
+    vm.accessor(
+      proto,
+      'childElementCount',
+      (thisValue, _) => _elementChildren(_self(thisValue)).length,
+    );
+    vm.accessor(
+      proto,
+      'firstElementChild',
+      (thisValue, _) => ctx.wrap(_firstElementChild(_self(thisValue))),
+    );
+    vm.accessor(
+      proto,
+      'lastElementChild',
+      (thisValue, _) => ctx.wrap(_lastElementChild(_self(thisValue))),
+    );
+    vm.accessor(
+      proto,
+      'nextElementSibling',
+      (thisValue, _) => ctx.wrap(_nextElement(_self(thisValue))),
+    );
+    vm.accessor(
+      proto,
+      'previousElementSibling',
+      (thisValue, _) => ctx.wrap(_previousElement(_self(thisValue))),
+    );
+    vm.accessor(
+      proto,
+      'innerHTML',
+      (thisValue, _) => HtmlSerializer.inner(arena, _self(thisValue)),
+      (thisValue, args) {
+        _setInnerHtml(_self(thisValue), switch (argAt(args, 0)) {
+          null => '',
+          final value => vm.toStringValue(value),
+        });
+        return undefined;
+      },
+    );
+    vm.accessor(
+      proto,
+      'outerHTML',
+      (thisValue, _) => HtmlSerializer.outer(arena, _self(thisValue)),
+      (thisValue, args) {
+        final node = _self(thisValue);
+        final parent = arena.parentIdx[node];
+        if (parent == DocumentArena.noNode) return undefined;
+        _insertHtml(node, 'beforebegin', _string(args, 0));
+        arena.detach(node);
+        _changed();
+        return undefined;
+      },
+    );
+    vm.accessor(
+      proto,
+      'innerText',
+      (thisValue, _) => _innerText(_self(thisValue)),
+      (thisValue, args) {
+        _setText(_self(thisValue), _string(args, 0));
+        return undefined;
+      },
+    );
+
+    vm.method(
+      proto,
+      'getAttribute',
+      (thisValue, args) =>
+          arena.attribute(_self(thisValue), _atom(_string(args, 0))),
+      arity: 1,
+    );
+    vm.method(proto, 'setAttribute', (thisValue, args) {
+      final node = _self(thisValue);
+      final name = _string(args, 0).toLowerCase();
+      final value = _string(args, 1);
+      arena.setAttribute(node, arena.atoms.intern(name), value);
+      _afterAttribute(node, name);
+      return undefined;
+    }, arity: 2);
+    vm.method(proto, 'removeAttribute', (thisValue, args) {
+      final node = _self(thisValue);
+      final name = _string(args, 0).toLowerCase();
+      arena.removeAttribute(node, arena.atoms.intern(name));
+      _afterAttribute(node, name);
+      return undefined;
+    }, arity: 1);
+    vm.method(
+      proto,
+      'hasAttribute',
+      (thisValue, args) =>
+          arena.hasAttribute(_self(thisValue), _atom(_string(args, 0))),
+      arity: 1,
+    );
+    vm.method(
+      proto,
+      'hasAttributes',
+      (thisValue, _) =>
+          arena.firstAttr[_self(thisValue)] != DocumentArena.noNode,
+    );
+    vm.method(proto, 'toggleAttribute', (thisValue, args) {
+      final node = _self(thisValue);
+      final atom = _atom(_string(args, 0));
+      final force = argAt(args, 1);
+      final has = arena.hasAttribute(node, atom);
+      final want = switch (force) {
+        final value when identical(value, undefined) => !has,
+        final value => vm.toBoolean(value),
+      };
+      if (want && !has) arena.setAttribute(node, atom, '');
+      if (!want && has) arena.removeAttribute(node, atom);
+      _changed();
+      return want;
+    }, arity: 1);
+    vm.method(proto, 'getAttributeNames', (thisValue, _) {
+      final names = <Object?>[];
+      var slot = arena.firstAttr[_self(thisValue)];
+      while (slot != DocumentArena.noNode) {
+        names.add(arena.atoms.resolve(arena.attrName[slot]));
+        slot = arena.attrNext[slot];
+      }
+      return vm.newArray(names);
+    });
+
+    vm.method(proto, 'querySelector', (thisValue, args) {
+      final list = ctx.parseSelector(_string(args, 0));
+      for (final node in ctx.elementsUnder(_self(thisValue))) {
+        if (ctx.matches(node, list)) return ctx.wrap(node);
+      }
+      return null;
+    }, arity: 1);
+    vm.method(proto, 'querySelectorAll', (thisValue, args) {
+      final list = ctx.parseSelector(_string(args, 0));
+      return ctx.arrayOfNodes([
+        for (final node in ctx.elementsUnder(_self(thisValue)))
+          if (ctx.matches(node, list)) node,
+      ]);
+    }, arity: 1);
+    vm.method(
+      proto,
+      'matches',
+      (thisValue, args) =>
+          ctx.matches(_self(thisValue), ctx.parseSelector(_string(args, 0))),
+      arity: 1,
+    );
+    vm.method(proto, 'closest', (thisValue, args) {
+      final list = ctx.parseSelector(_string(args, 0));
+      var cursor = _self(thisValue);
+      while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
+        if (ctx.matches(cursor, list)) return ctx.wrap(cursor);
+        cursor = arena.parentIdx[cursor];
+      }
+      return null;
+    }, arity: 1);
+    vm.method(proto, 'getElementsByTagName', (thisValue, args) {
+      final name = _string(args, 0).toLowerCase();
+      final all = name == '*';
+      final atom = arena.atoms.lookup(name);
+      return ctx.arrayOfNodes([
+        for (final node in ctx.elementsUnder(_self(thisValue)))
+          if (all || arena.tagAtom[node] == atom) node,
+      ]);
+    }, arity: 1);
+    vm.method(proto, 'getElementsByClassName', (thisValue, args) {
+      final wanted = [
+        for (final name in _string(args, 0).split(RegExp(r'\s+')))
+          if (name.isNotEmpty) arena.atoms.intern(name),
+      ];
+      return ctx.arrayOfNodes([
+        for (final node in ctx.elementsUnder(_self(thisValue)))
+          if (wanted.every((atom) => arena.hasClass(node, atom))) node,
+      ]);
+    }, arity: 1);
+
+    vm.method(proto, 'append', (thisValue, args) {
+      final parent = _self(thisValue);
+      for (final value in args) {
+        _append(parent, _toNode(value));
+      }
+      return undefined;
+    });
+    vm.method(proto, 'prepend', (thisValue, args) {
+      final parent = _self(thisValue);
+      final first = arena.firstChildIdx[parent];
+      for (final value in args) {
+        _insertBefore(parent, _toNode(value), first);
+      }
+      return undefined;
+    });
+    vm.method(proto, 'before', (thisValue, args) {
+      final node = _self(thisValue);
+      final parent = arena.parentIdx[node];
+      if (parent == DocumentArena.noNode) return undefined;
+      for (final value in args) {
+        _insertBefore(parent, _toNode(value), node);
+      }
+      return undefined;
+    });
+    vm.method(proto, 'after', (thisValue, args) {
+      final node = _self(thisValue);
+      final parent = arena.parentIdx[node];
+      if (parent == DocumentArena.noNode) return undefined;
+      final next = arena.nextSiblingIdx[node];
+      for (final value in args) {
+        _insertBefore(parent, _toNode(value), next);
+      }
+      return undefined;
+    });
+    vm.method(proto, 'remove', (thisValue, _) {
+      final node = _self(thisValue);
+      if (arena.parentIdx[node] == DocumentArena.noNode) return undefined;
+      arena.detach(node);
+      _noteMutation(node);
+      return undefined;
+    });
+    vm.method(proto, 'replaceWith', (thisValue, args) {
+      final node = _self(thisValue);
+      final parent = arena.parentIdx[node];
+      if (parent == DocumentArena.noNode) return undefined;
+      for (final value in args) {
+        _insertBefore(parent, _toNode(value), node);
+      }
+      arena.detach(node);
+      _noteMutation(node);
+      return undefined;
+    });
+    vm.method(proto, 'replaceChildren', (thisValue, args) {
+      final node = _self(thisValue);
+      arena.clearChildren(node);
+      for (final value in args) {
+        _append(node, _toNode(value));
+      }
+      _changed();
+      return undefined;
+    });
+    vm.method(proto, 'insertAdjacentHTML', (thisValue, args) {
+      _insertHtml(
+        _self(thisValue),
+        _string(args, 0).toLowerCase(),
+        _string(args, 1),
+      );
+      return undefined;
+    }, arity: 2);
+    vm.method(proto, 'insertAdjacentText', (thisValue, args) {
+      final node = _self(thisValue);
+      final text = arena.createTextNode(_string(args, 1));
+      _adjacent(node, _string(args, 0).toLowerCase(), text);
+      return undefined;
+    }, arity: 2);
+    vm.method(proto, 'insertAdjacentElement', (thisValue, args) {
+      final node = _self(thisValue);
+      final element = ctx.requireNode(argAt(args, 1));
+      _adjacent(node, _string(args, 0).toLowerCase(), element);
+      return ctx.wrap(element);
+    }, arity: 2);
+    vm.method(proto, 'focus', (thisValue, _) {
+      ctx.onFocus?.call(_self(thisValue));
+      return undefined;
+    });
+    vm.method(proto, 'blur', (thisValue, _) {
+      ctx.onFocus?.call(DocumentArena.noNode);
+      return undefined;
+    });
+    vm.method(proto, 'click', (thisValue, _) {
+      ctx.onClick?.call(_self(thisValue));
+      return undefined;
+    });
+    vm.method(proto, 'scrollIntoView', (thisValue, _) {
+      ctx.environment.ensureLayout();
+      final box = ctx.environment.boundingBox(_self(thisValue));
+      if (box != null) ctx.environment.scrollTo(box.y);
+      return undefined;
+    });
+    vm.method(
+      proto,
+      'getBoundingClientRect',
+      (thisValue, _) => _rect(_self(thisValue)),
+    );
+    vm.method(
+      proto,
+      'getClientRects',
+      (thisValue, _) => vm.newArray([_rect(_self(thisValue))]),
+    );
+  }
+
+  void _afterAttribute(int node, String name) {
+    if (name == 'class' || name == 'style' || name == 'id') {
+      _changed();
+      return;
+    }
+    if (name.startsWith('on') && name.length > 2) {
+      ctx.onInlineHandler?.call(node, name.substring(2));
+    }
+    if (name == 'rel' || name == 'href') {
+      if (_isStyleElement(node)) ctx.onStyleSheetsChanged?.call();
+    }
+    _changed();
+  }
+
+  void _adjacent(int node, String position, int child) {
+    switch (position) {
+      case 'beforebegin':
+        final parent = arena.parentIdx[node];
+        if (parent != DocumentArena.noNode) _insertBefore(parent, child, node);
+      case 'afterbegin':
+        _insertBefore(node, child, arena.firstChildIdx[node]);
+      case 'beforeend':
+        _append(node, child);
+      case 'afterend':
+        final parent = arena.parentIdx[node];
+        if (parent != DocumentArena.noNode) {
+          _insertBefore(parent, child, arena.nextSiblingIdx[node]);
+        }
+      default:
+        vm.throwError(
+          'SyntaxError',
+          "The value provided ('$position') is not one of 'beforebegin', 'afterbegin', 'beforeend', or 'afterend'.",
+        );
+    }
+  }
+
+  void _insertHtml(int node, String position, String html) {
+    final holder = arena.createElement(Atoms.div);
+    ctx.parser.parseFragment(StringSourceText(html), holder);
+    final moving = _children(holder);
+    for (final child in moving) {
+      arena.detach(child);
+      _adjacent(node, position, child);
+    }
+  }
+
+  String _innerText(int node) {
+    final buffer = StringBuffer();
+    void walk(int current) {
+      var child = arena.firstChildIdx[current];
+      while (child != DocumentArena.noNode) {
+        final tag = arena.tagAtom[child];
+        if (tag == Atoms.text) {
+          buffer.write(arena.textOf(child));
+        } else if (tag == Atoms.br) {
+          buffer.write('\n');
+        } else if (arena.isElement(child) &&
+            tag != Atoms.script &&
+            tag != Atoms.style) {
+          final style = ctx.styles?.styleOf(child);
+          final hidden = style != null && style.isDisplayNone;
+          if (!hidden) {
+            final block = style != null && style.display == Kw.block;
+            if (block &&
+                buffer.isNotEmpty &&
+                !buffer.toString().endsWith('\n')) {
+              buffer.write('\n');
+            }
+            walk(child);
+            if (block && !buffer.toString().endsWith('\n')) buffer.write('\n');
+          }
+        }
+        child = arena.nextSiblingIdx[child];
+      }
+    }
+
+    walk(node);
+    return buffer.toString().replaceAll(RegExp(r'[ \t]+\n'), '\n').trim();
+  }
+
+  JsObject _rect(int node) {
+    ctx.environment.ensureLayout();
+    final box = ctx.environment.boundingBox(node);
+    final scroll = ctx.environment.scrollY;
+    final x = box?.x ?? 0;
+    final y = (box?.y ?? 0) - scroll;
+    final width = box?.width ?? 0;
+    final height = box?.height ?? 0;
+    final rect = vm.newObject();
+    rect.put('x', x);
+    rect.put('y', y);
+    rect.put('width', width);
+    rect.put('height', height);
+    rect.put('top', y);
+    rect.put('left', x);
+    rect.put('right', x + width);
+    rect.put('bottom', y + height);
+    return rect;
+  }
+
+  // ───────────── reflected properties ─────────────
+
+  void _reflectedProperties(JsObject proto) {
+    void string(String property, String attribute) {
+      vm.accessor(
+        proto,
+        property,
+        (thisValue, _) =>
+            arena.attribute(_self(thisValue), _atom(attribute)) ?? '',
+        (thisValue, args) {
+          final node = _self(thisValue);
+          arena.setAttribute(
+            node,
+            arena.atoms.intern(attribute),
+            _string(args, 0),
+          );
+          _afterAttribute(node, attribute);
+          return undefined;
+        },
+      );
+    }
+
+    void boolean(String property, String attribute) {
+      vm.accessor(
+        proto,
+        property,
+        (thisValue, _) =>
+            arena.hasAttribute(_self(thisValue), _atom(attribute)),
+        (thisValue, args) {
+          final node = _self(thisValue);
+          final atom = arena.atoms.intern(attribute);
+          switch (vm.toBoolean(argAt(args, 0))) {
+            case true:
+              if (!arena.hasAttribute(node, atom)) {
+                arena.setAttribute(node, atom, '');
+              }
+            case false:
+              arena.removeAttribute(node, atom);
+          }
+          _changed();
+          return undefined;
+        },
+      );
+    }
+
+    string('id', 'id');
+    string('className', 'class');
+    for (final entry in const {
+      'title': 'title',
+      'lang': 'lang',
+      'dir': 'dir',
+      'href': 'href',
+      'src': 'src',
+      'alt': 'alt',
+      'name': 'name',
+      'placeholder': 'placeholder',
+      'htmlFor': 'for',
+      'rel': 'rel',
+      'target': 'target',
+      'action': 'action',
+      'method': 'method',
+      'type': 'type',
+      'min': 'min',
+      'max': 'max',
+      'step': 'step',
+      'pattern': 'pattern',
+      'role': 'role',
+      'accept': 'accept',
+      'autocomplete': 'autocomplete',
+      'content': 'content',
+    }.entries) {
+      string(entry.key, entry.value);
+    }
+    for (final entry in const {
+      'hidden': 'hidden',
+      'disabled': 'disabled',
+      'readOnly': 'readonly',
+      'required': 'required',
+      'multiple': 'multiple',
+      'autofocus': 'autofocus',
+      'selected': 'selected',
+      'open': 'open',
+      'draggable': 'draggable',
+      'contentEditable': 'contenteditable',
+    }.entries) {
+      boolean(entry.key, entry.value);
+    }
+    for (final entry in const {
+      'tabIndex': 'tabindex',
+      'colSpan': 'colspan',
+      'rowSpan': 'rowspan',
+      'maxLength': 'maxlength',
+      'width': 'width',
+      'height': 'height',
+      'size': 'size',
+      'cols': 'cols',
+      'rows': 'rows',
+    }.entries) {
+      vm.accessor(
+        proto,
+        entry.key,
+        (thisValue, _) {
+          final raw = arena.attribute(_self(thisValue), _atom(entry.value));
+          return switch (int.tryParse(raw ?? '')) {
+            final int value => value,
+            null => switch (entry.key) {
+              'tabIndex' => -1,
+              'colSpan' || 'rowSpan' => 1,
+              _ => 0,
+            },
+          };
+        },
+        (thisValue, args) {
+          final node = _self(thisValue);
+          arena.setAttribute(
+            node,
+            arena.atoms.intern(entry.value),
+            _string(args, 0),
+          );
+          _changed();
+          return undefined;
+        },
+      );
+    }
+  }
+
+  void _formProperties(JsObject proto) {
+    vm.accessor(
+      proto,
+      'value',
+      (thisValue, _) {
+        final node = _self(thisValue);
+        final tag = arena.tagAtom[node];
+        if (tag == Atoms.textarea) return arena.textContent(node);
+        if (tag == Atoms.select) return _selectValue(node);
+        final value = arena.attribute(node, Atoms.valueAttr);
+        if (value != null) return value;
+        if (tag == Atoms.li || tag == Atoms.button || tag == Atoms.option) {
+          return switch (tag) {
+            Atoms.option => arena.textContent(node).trim(),
+            _ => '',
+          };
+        }
+        return switch ((arena.attribute(node, Atoms.typeAttr) ?? '')
+            .toLowerCase()) {
+          'checkbox' || 'radio' => 'on',
+          _ => '',
+        };
+      },
+      (thisValue, args) {
+        final node = _self(thisValue);
+        final text = switch (argAt(args, 0)) {
+          null => '',
+          final value => vm.toStringValue(value),
+        };
+        final tag = arena.tagAtom[node];
+        if (tag == Atoms.textarea) {
+          _setText(node, text);
+          return undefined;
+        }
+        if (tag == Atoms.select) {
+          _setSelectValue(node, text);
+          return undefined;
+        }
+        arena.setAttribute(node, Atoms.valueAttr, text);
+        _changed();
+        return undefined;
+      },
+    );
+    vm.accessor(
+      proto,
+      'checked',
+      (thisValue, _) => arena.hasAttribute(_self(thisValue), Atoms.checked),
+      (thisValue, args) {
+        final node = _self(thisValue);
+        final want = vm.toBoolean(argAt(args, 0));
+        final has = arena.hasAttribute(node, Atoms.checked);
+        if (want && !has) arena.setAttribute(node, Atoms.checked, '');
+        if (!want && has) arena.removeAttribute(node, Atoms.checked);
+        _changed();
+        return undefined;
+      },
+    );
+    vm.accessor(
+      proto,
+      'defaultValue',
+      (thisValue, _) =>
+          arena.attribute(_self(thisValue), Atoms.valueAttr) ?? '',
+    );
+    vm.accessor(
+      proto,
+      'selectedIndex',
+      (thisValue, _) {
+        final options = _options(_self(thisValue));
+        for (var index = 0; index < options.length; index++) {
+          if (arena.hasAttribute(options[index], _atom('selected'))) {
+            return index;
+          }
+        }
+        return switch (options.isEmpty) {
+          true => -1,
+          false => 0,
+        };
+      },
+      (thisValue, args) {
+        final node = _self(thisValue);
+        final options = _options(node);
+        final wanted = vm.toInteger(argAt(args, 0));
+        final selected = _atom('selected');
+        for (var index = 0; index < options.length; index++) {
+          if (index == wanted) {
+            arena.setAttribute(options[index], selected, '');
+          } else {
+            arena.removeAttribute(options[index], selected);
+          }
+        }
+        _changed();
+        return undefined;
+      },
+    );
+    vm.accessor(
+      proto,
+      'options',
+      (thisValue, _) => ctx.arrayOfNodes(_options(_self(thisValue))),
+    );
+    vm.accessor(proto, 'form', (thisValue, _) {
+      var cursor = arena.parentIdx[_self(thisValue)];
+      while (cursor != DocumentArena.noNode) {
+        if (arena.tagAtom[cursor] == Atoms.form) return ctx.wrap(cursor);
+        cursor = arena.parentIdx[cursor];
+      }
+      return null;
+    });
+    vm.accessor(proto, 'elements', (thisValue, _) {
+      return ctx.arrayOfNodes([
+        for (final node in ctx.elementsUnder(_self(thisValue)))
+          if (const [
+            Atoms.input,
+            Atoms.select,
+            Atoms.textarea,
+            Atoms.button,
+          ].contains(arena.tagAtom[node]))
+            node,
+      ]);
+    });
+    vm.method(proto, 'submit', (thisValue, _) {
+      ctx.onSubmit?.call(_self(thisValue));
+      return undefined;
+    });
+    vm.method(proto, 'reset', (thisValue, _) {
+      for (final node in ctx.elementsUnder(_self(thisValue))) {
+        if (arena.tagAtom[node] == Atoms.input) {
+          arena.removeAttribute(node, Atoms.valueAttr);
+        }
+      }
+      _changed();
+      return undefined;
+    });
+    vm.method(proto, 'select', (_, _) => undefined);
+    vm.method(proto, 'setSelectionRange', (_, _) => undefined);
+  }
+
+  List<int> _options(int select) => [
+    for (final node in ctx.elementsUnder(select))
+      if (arena.tagAtom[node] == Atoms.option) node,
+  ];
+
+  String _selectValue(int select) {
+    final options = _options(select);
+    if (options.isEmpty) return '';
+    final selected = _atom('selected');
+    var chosen = options.first;
+    for (final option in options) {
+      if (arena.hasAttribute(option, selected)) {
+        chosen = option;
+        break;
+      }
+    }
+    return arena.attribute(chosen, Atoms.valueAttr) ??
+        arena.textContent(chosen).trim();
+  }
+
+  void _setSelectValue(int select, String value) {
+    final selected = _atom('selected');
+    for (final option in _options(select)) {
+      final optionValue =
+          arena.attribute(option, Atoms.valueAttr) ??
+          arena.textContent(option).trim();
+      if (optionValue == value) {
+        arena.setAttribute(option, selected, '');
+      } else {
+        arena.removeAttribute(option, selected);
+      }
+    }
+    _changed();
+  }
+
+  void _layoutProperties(JsObject proto) {
+    num read(
+      int node,
+      double Function(({double x, double y, double width, double height}) box)
+      pick,
+    ) {
+      ctx.environment.ensureLayout();
+      final box = ctx.environment.boundingBox(node);
+      if (box == null) return 0;
+      return pick(box).round();
+    }
+
+    vm.accessor(
+      proto,
+      'offsetWidth',
+      (thisValue, _) => read(_self(thisValue), (box) => box.width),
+    );
+    vm.accessor(
+      proto,
+      'offsetHeight',
+      (thisValue, _) => read(_self(thisValue), (box) => box.height),
+    );
+    vm.accessor(
+      proto,
+      'offsetTop',
+      (thisValue, _) => read(_self(thisValue), (box) => box.y),
+    );
+    vm.accessor(
+      proto,
+      'offsetLeft',
+      (thisValue, _) => read(_self(thisValue), (box) => box.x),
+    );
+    vm.accessor(
+      proto,
+      'clientWidth',
+      (thisValue, _) => read(_self(thisValue), (box) => box.width),
+    );
+    vm.accessor(
+      proto,
+      'clientHeight',
+      (thisValue, _) => read(_self(thisValue), (box) => box.height),
+    );
+    vm.accessor(
+      proto,
+      'scrollWidth',
+      (thisValue, _) => read(_self(thisValue), (box) => box.width),
+    );
+    vm.accessor(
+      proto,
+      'scrollHeight',
+      (thisValue, _) => read(_self(thisValue), (box) => box.height),
+    );
+    vm.accessor(
+      proto,
+      'scrollTop',
+      (thisValue, _) {
+        final node = _self(thisValue);
+        if (node == ctx.documentElement() || node == ctx.body()) {
+          return ctx.environment.scrollY;
+        }
+        return 0;
+      },
+      (thisValue, args) {
+        final node = _self(thisValue);
+        if (node == ctx.documentElement() || node == ctx.body()) {
+          ctx.environment.scrollTo(vm.toNumber(argAt(args, 0)).toDouble());
+        }
+        return undefined;
+      },
+    );
+    vm.accessor(proto, 'scrollLeft', (_, _) => 0, (_, _) => undefined);
+    vm.accessor(
+      proto,
+      'offsetParent',
+      (thisValue, _) => ctx.wrap(arena.parentIdx[_self(thisValue)]),
+    );
+    vm.method(proto, 'scrollTo', (thisValue, args) {
+      final first = argAt(args, 0);
+      final top = switch (first) {
+        final JsObject options => vm.getProp(options, 'top'),
+        _ => argAt(args, 1),
+      };
+      final node = _self(thisValue);
+      if (node == ctx.documentElement() || node == ctx.body()) {
+        ctx.environment.scrollTo(vm.toNumber(top).toDouble());
+      }
+      return undefined;
+    });
+  }
+
+  // ───────────── Text and comments ─────────────
+
+  void _textMembers(JsObject proto) {
+    for (final name in const ['data', 'wholeText']) {
+      vm.accessor(
+        proto,
+        name,
+        (thisValue, _) => _textContent(_self(thisValue)),
+        (thisValue, args) {
+          _setText(_self(thisValue), _string(args, 0));
+          return undefined;
+        },
+      );
+    }
+    vm.accessor(
+      proto,
+      'length',
+      (thisValue, _) => _textContent(_self(thisValue)).length,
+    );
+    vm.method(proto, 'remove', (thisValue, _) {
+      final node = _self(thisValue);
+      if (arena.parentIdx[node] != DocumentArena.noNode) {
+        arena.detach(node);
+        _changed();
+      }
+      return undefined;
+    });
+  }
+
+  // ───────────── Document ─────────────
+
+  void _documentMembers(JsObject proto) {
+    vm.accessor(
+      proto,
+      'documentElement',
+      (_, _) => ctx.wrap(ctx.documentElement()),
+    );
+    vm.accessor(proto, 'body', (_, _) => ctx.wrap(ctx.body()));
+    vm.accessor(proto, 'head', (_, _) => ctx.wrap(ctx.head()));
+    vm.accessor(
+      proto,
+      'title',
+      (_, _) {
+        for (final node in ctx.elementsUnder(0)) {
+          if (arena.tagAtom[node] == Atoms.title) {
+            return arena.textContent(node).trim();
+          }
+        }
+        return '';
+      },
+      (_, args) {
+        var title = DocumentArena.noNode;
+        for (final node in ctx.elementsUnder(0)) {
+          if (arena.tagAtom[node] == Atoms.title) {
+            title = node;
+            break;
+          }
+        }
+        if (title == DocumentArena.noNode) {
+          final head = ctx.head();
+          if (head == DocumentArena.noNode) return undefined;
+          title = arena.createElement(Atoms.title);
+          arena.appendChild(head, title);
+        }
+        _setText(title, _string(args, 0));
+        ctx.onTitleChanged?.call(_string(args, 0));
+        return undefined;
+      },
+    );
+    vm.accessor(proto, 'readyState', (_, _) => ctx.readyState);
+    vm.accessor(
+      proto,
+      'activeElement',
+      (_, _) => ctx.wrap(switch (ctx.activeElement?.call()) {
+        final int node when node != DocumentArena.noNode => node,
+        _ => ctx.body(),
+      }),
+    );
+    vm.accessor(
+      proto,
+      'cookie',
+      (_, _) => ctx.cookies.entries
+          .map((entry) => '${entry.key}=${entry.value}')
+          .join('; '),
+      (_, args) {
+        final pair = _string(args, 0).split(';').first;
+        final equals = pair.indexOf('=');
+        if (equals > 0) {
+          ctx.cookies[pair.substring(0, equals).trim()] = pair
+              .substring(equals + 1)
+              .trim();
+        }
+        return undefined;
+      },
+    );
+    vm.accessor(proto, 'URL', (_, _) => ctx.baseUrl);
+    vm.accessor(
+      proto,
+      'forms',
+      (_, _) => ctx.arrayOfNodes([
+        for (final node in ctx.elementsUnder(0))
+          if (arena.tagAtom[node] == Atoms.form) node,
+      ]),
+    );
+    vm.accessor(
+      proto,
+      'scrollingElement',
+      (_, _) => ctx.wrap(ctx.documentElement()),
+    );
+    vm.accessor(proto, 'defaultView', (_, _) => vm.globalObject);
+    vm.method(proto, 'hasFocus', (_, _) => true);
+    vm.method(proto, 'getElementById', (_, args) {
+      final id = _string(args, 0);
+      final atom = arena.atoms.lookup(id);
+      if (atom < 0) return null;
+      final node = arena.elementById(atom);
+      if (node == DocumentArena.noNode || !ctx.isConnected(node)) return null;
+      return ctx.wrap(node);
+    }, arity: 1);
+    vm.method(proto, 'createElement', (_, args) {
+      final name = _string(args, 0).toLowerCase();
+      return ctx.wrap(arena.createElement(arena.atoms.intern(name)));
+    }, arity: 1);
+    vm.method(proto, 'createElementNS', (_, args) {
+      final name = _string(args, 1).toLowerCase();
+      return ctx.wrap(arena.createElement(arena.atoms.intern(name)));
+    }, arity: 2);
+    vm.method(
+      proto,
+      'createTextNode',
+      (_, args) => ctx.wrap(arena.createTextNode(_string(args, 0))),
+      arity: 1,
+    );
+    vm.method(proto, 'createComment', (_, args) {
+      final text = arena.createTextNode(_string(args, 0));
+      return ctx.wrap(text);
+    }, arity: 1);
+    vm.method(
+      proto,
+      'createDocumentFragment',
+      (_, _) => ctx.wrap(arena.createElement(_fragmentAtom)),
+    );
+    for (final name in const [
+      'querySelector',
+      'querySelectorAll',
+      'getElementsByTagName',
+      'getElementsByClassName',
+      'append',
+      'prepend',
+    ]) {
+      proto.put(name, ctx.elementProto.lookup(name));
+    }
+    vm.method(proto, 'elementFromPoint', (_, args) {
+      final node = ctx.hitTest?.call(
+        vm.toNumber(argAt(args, 0)).toDouble(),
+        vm.toNumber(argAt(args, 1)).toDouble(),
+      );
+      if (node == null || node == DocumentArena.noNode) return null;
+      return ctx.wrap(node);
+    }, arity: 2);
+    vm.method(
+      proto,
+      'createEvent',
+      (_, args) => ctx.createEvent?.call(_string(args, 0)),
+      arity: 1,
+    );
+    vm.method(proto, 'getSelection', (_, _) => null);
+    vm.method(proto, 'execCommand', (_, _) => false);
+    vm.method(proto, 'write', (_, _) => undefined);
+    vm.method(proto, 'close', (_, _) => undefined);
+  }
+}

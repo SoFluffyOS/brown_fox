@@ -1,0 +1,261 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_html/fluffy_html.dart';
+import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/values.dart';
+
+/// A JavaScript view of one arena node. The node is only an integer; the
+/// wrapper is created the first time a script touches it and then reused, so
+/// `===` between two lookups of the same element holds.
+final class JsDomNode extends JsObject {
+  JsDomNode(super.proto, this.id);
+
+  /// The arena index.
+  int id;
+
+  @override
+  String get className => 'HTMLElement';
+}
+
+/// What the script engine needs to know about the page it runs in.
+abstract interface class DomEnvironment {
+  double get viewportWidth;
+
+  double get viewportHeight;
+
+  double get scrollY;
+
+  /// Brings layout up to date, for synchronous layout reads.
+  void ensureLayout();
+
+  /// The border box of [node] in document coordinates, if laid out.
+  ({double x, double y, double width, double height})? boundingBox(int node);
+
+  void scrollTo(double y);
+
+  /// Asks the host to repaint soon.
+  void requestUpdate();
+
+  /// Blocking dialogs: `alert`, `confirm`, `prompt`.
+  void alert(String message);
+
+  bool confirm(String message);
+
+  String? prompt(String message, String defaultValue);
+
+  /// Navigates, for `location.href = ...` and `window.open`.
+  void navigate(String url);
+}
+
+/// A [DomEnvironment] with fixed values, for tests and headless runs.
+final class HeadlessEnvironment implements DomEnvironment {
+  HeadlessEnvironment({this.viewportWidth = 800, this.viewportHeight = 600});
+
+  @override
+  double viewportWidth;
+
+  @override
+  double viewportHeight;
+
+  @override
+  double scrollY = 0;
+
+  final List<String> alerts = [];
+  final List<String> navigations = [];
+
+  @override
+  void ensureLayout() {}
+
+  @override
+  ({double x, double y, double width, double height})? boundingBox(int node) =>
+      null;
+
+  @override
+  void scrollTo(double y) => scrollY = y;
+
+  @override
+  void requestUpdate() {}
+
+  @override
+  void alert(String message) => alerts.add(message);
+
+  @override
+  bool confirm(String message) => true;
+
+  @override
+  String? prompt(String message, String defaultValue) => defaultValue;
+
+  @override
+  void navigate(String url) => navigations.add(url);
+}
+
+/// Shared state of the DOM bindings.
+final class DomContext {
+  DomContext({
+    required this.vm,
+    required this.arena,
+    required this.environment,
+    this.styles,
+    HtmlParser? parser,
+  }) : parser = parser ?? HtmlParser(arena),
+       selectors = SelectorParser(arena.atoms),
+       matcher = SelectorMatcher(arena);
+
+  final Interpreter vm;
+  final DocumentArena arena;
+  final DomEnvironment environment;
+  final StyleEngine? styles;
+  final HtmlParser parser;
+  final SelectorParser selectors;
+  final SelectorMatcher matcher;
+
+  late JsObject nodeProto;
+  late JsObject elementProto;
+  late JsObject textProto;
+  late JsObject documentProto;
+
+  final Map<int, JsDomNode> _wrappers = {};
+  final Map<String, List<ComplexSelector>> _selectorCache = {};
+
+  /// Called whenever a script changes the document.
+  void Function()? onMutation;
+
+  /// Called when `<style>` or stylesheet `<link>` content changed.
+  void Function()? onStyleSheetsChanged;
+
+  /// Called when a script gives or takes focus; `noNode` clears it.
+  void Function(int node)? onFocus;
+
+  /// Called for `element.click()`.
+  void Function(int node)? onClick;
+
+  /// Called for `form.submit()`.
+  void Function(int node)? onSubmit;
+
+  /// Called when `onclick`-style attributes appear.
+  void Function(int node, String eventName)? onInlineHandler;
+
+  /// Called after a node is attached to the document, for dynamic scripts.
+  void Function(int node)? onNodeInserted;
+
+  /// Called when `document.title` is set.
+  void Function(String title)? onTitleChanged;
+
+  /// The focused element, for `document.activeElement`.
+  int Function()? activeElement;
+
+  /// Element under a viewport point, for `document.elementFromPoint`.
+  int Function(double x, double y)? hitTest;
+
+  /// Makes an event object for `document.createEvent`.
+  Object? Function(String type)? createEvent;
+
+  /// The `document` wrapper, set once the DOM is installed.
+  late JsDomNode document;
+
+  final Map<String, String> cookies = {};
+  var baseUrl = 'about:blank';
+  var readyState = 'loading';
+
+  AtomTable get atoms => arena.atoms;
+
+  /// The JavaScript object for [node], or `null` for no node.
+  Object? wrap(int node) {
+    if (node == DocumentArena.noNode) return null;
+    final existing = _wrappers[node];
+    if (existing != null) return existing;
+    final tag = arena.tagAtom[node];
+    final proto = switch (tag) {
+      Atoms.document => documentProto,
+      Atoms.text || Atoms.comment => textProto,
+      _ => elementProto,
+    };
+    final wrapper = JsDomNode(proto, node);
+    _wrappers[node] = wrapper;
+    return wrapper;
+  }
+
+  /// The arena node behind a script value, or [DocumentArena.noNode].
+  int unwrap(Object? value) {
+    if (value is JsDomNode) return value.id;
+    return DocumentArena.noNode;
+  }
+
+  int requireNode(Object? value, [String what = 'argument']) {
+    final node = unwrap(value);
+    if (node == DocumentArena.noNode) {
+      vm.throwError(
+        'TypeError',
+        "Failed to execute: parameter 1 is not of type 'Node'.",
+      );
+    }
+    return node;
+  }
+
+  List<ComplexSelector> parseSelector(String text) {
+    final cached = _selectorCache[text];
+    if (cached != null) return cached;
+    final parsed = selectors.parseList(text);
+    if (parsed.isEmpty) {
+      vm.throwError('SyntaxError', "'$text' is not a valid selector.");
+    }
+    if (_selectorCache.length > 512) _selectorCache.clear();
+    return _selectorCache[text] = parsed;
+  }
+
+  bool matches(int node, List<ComplexSelector> list) {
+    for (final selector in list) {
+      if (matcher.matches(selector, node)) return true;
+    }
+    return false;
+  }
+
+  /// Marks the document changed and tells the host.
+  void changed() {
+    onMutation?.call();
+    environment.requestUpdate();
+  }
+
+  /// Whether [node] is attached to the document.
+  bool isConnected(int node) => arena.isInside(node, 0);
+
+  /// Elements under [root] in document order.
+  Iterable<int> elementsUnder(int root) sync* {
+    var child = arena.firstChildIdx[root];
+    while (child != DocumentArena.noNode) {
+      if (arena.isElement(child)) {
+        yield child;
+        yield* elementsUnder(child);
+      }
+      child = arena.nextSiblingIdx[child];
+    }
+  }
+
+  int documentElement() {
+    var child = arena.firstChildIdx[0];
+    while (child != DocumentArena.noNode) {
+      if (arena.isElement(child)) return child;
+      child = arena.nextSiblingIdx[child];
+    }
+    return DocumentArena.noNode;
+  }
+
+  int _childWithTag(int parent, int tag) {
+    if (parent == DocumentArena.noNode) return DocumentArena.noNode;
+    var child = arena.firstChildIdx[parent];
+    while (child != DocumentArena.noNode) {
+      if (arena.tagAtom[child] == tag) return child;
+      child = arena.nextSiblingIdx[child];
+    }
+    return DocumentArena.noNode;
+  }
+
+  int body() => _childWithTag(documentElement(), Atoms.body);
+
+  int head() => _childWithTag(documentElement(), Atoms.head);
+
+  String tagName(int node) => arena.atoms.resolve(arena.tagAtom[node]);
+
+  JsArray arrayOfNodes(Iterable<int> nodes) =>
+      vm.newArray([for (final node in nodes) wrap(node)]);
+}

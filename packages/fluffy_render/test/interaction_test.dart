@@ -19,6 +19,9 @@ final class _RecordingHost implements ScriptHost {
   void dispose() {}
 
   @override
+  void invokeWindowListeners(DomEvent event) {}
+
+  @override
   void invokeListeners(DomEvent event) {
     final name = atoms.resolve(event.type);
     log.add('$name@${event.currentTarget}');
