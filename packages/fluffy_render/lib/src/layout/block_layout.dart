@@ -243,6 +243,12 @@ final class BlockLayouter {
       );
     }
 
+    if (replaced == null && definiteHeight == null && !isTable) {
+      final ratio = _aspectRatio(style);
+      if (ratio != null) {
+        contentHeight = math.max(contentHeight, contentWidth / ratio);
+      }
+    }
     var finalContentHeight = definiteHeight ?? contentHeight;
     finalContentHeight = _clampHeight(
       style,
@@ -286,6 +292,24 @@ final class BlockLayouter {
       shrinkToFit,
     );
     arena.dirtyFlags[node] &= ~DirtyFlags.layout;
+  }
+
+  /// The width over height of `aspect-ratio`, or `null` for `auto`.
+  double? _aspectRatio(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.aspectRatio);
+    if (atom < 0) return null;
+    final text = engine.arena.atoms.resolve(atom).toLowerCase();
+    final numbers = RegExp(r'[\d.]+')
+        .allMatches(text)
+        .map((match) => double.tryParse(match.group(0) ?? ''))
+        .toList();
+    if (numbers.isEmpty) return null;
+    final first = numbers.first;
+    if (first == null || first <= 0) return null;
+    if (numbers.length == 1) return first;
+    final second = numbers[1];
+    if (second == null || second <= 0) return null;
+    return first / second;
   }
 
   void _recordItems(int node, List<int> items, List<int> floating) {
@@ -715,7 +739,17 @@ final class BlockLayouter {
         }
         if (!hasContent) continue;
         final startTop = bandTop();
-        var run = engine.inline.layoutRun(node, items, contentWidth);
+        final isFirstRun = runs.isEmpty && paintList.isEmpty;
+        final indent = switch (isFirstRun) {
+          true => blockStyle.lengthOf(Prop.textIndent, contentWidth),
+          false => 0.0,
+        };
+        var run = engine.inline.layoutRun(
+          node,
+          items,
+          contentWidth,
+          indent: indent,
+        );
         var runOffset = 0.0;
         var shift = 0.0;
         final context = floats;
@@ -738,12 +772,22 @@ final class BlockLayouter {
             if (available >= contentWidth) {
               if (guard > 0) {
                 engine.inline.forget(current);
-                run = engine.inline.layoutRun(node, items, contentWidth);
+                run = engine.inline.layoutRun(
+                  node,
+                  items,
+                  contentWidth,
+                  indent: indent,
+                );
               }
               break;
             }
             engine.inline.forget(current);
-            run = engine.inline.layoutRun(node, items, math.max(available, 0));
+            run = engine.inline.layoutRun(
+              node,
+              items,
+              math.max(available, 0),
+              indent: indent,
+            );
             final narrow = run;
             if (narrow == null) break;
             final overflows = narrow.layoutWidth > available + 0.5;

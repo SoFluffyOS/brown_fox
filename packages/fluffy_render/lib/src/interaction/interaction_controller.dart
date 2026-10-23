@@ -312,7 +312,10 @@ final class InteractionController {
       case false:
         arena.setAttribute(details, open, '');
     }
-    arena.markDirty(details, DirtyFlags.style | DirtyFlags.layout | DirtyFlags.paint);
+    arena.markDirty(
+      details,
+      DirtyFlags.style | DirtyFlags.layout | DirtyFlags.paint,
+    );
     document.notifyChanged();
   }
 

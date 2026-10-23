@@ -1,0 +1,68 @@
+import 'dart:ui' as ui;
+
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  ui.Paragraph paragraphOf(FluffyDocument doc, String id) {
+    final run = doc.layout.store.runs[doc.byId(id)]!.first;
+    return doc.layout.inline.paragraphFor(run);
+  }
+
+  test('text-indent shifts the first line only', () {
+    final doc = layoutHtml(
+      '<p id="p">aaaa bbbb cccc</p>',
+      css: 'p { margin: 0; width: 100px; text-indent: 30px }',
+    );
+    final paragraph = paragraphOf(doc, 'p');
+    final lines = paragraph.computeLineMetrics();
+    expect(lines.first.left, 0);
+    final spacer = paragraph.getBoxesForPlaceholders().first;
+    expect(spacer.right - spacer.left, 30);
+    expect(lines.length, greaterThan(1));
+  });
+
+  test('word-break: break-all lets a word wrap anywhere', () {
+    final doc = layoutHtml(
+      '<p id="p">abcdefghijklmnop</p>',
+      css: 'p { margin: 0; width: 60px; word-break: break-all }',
+    );
+    expect(paragraphOf(doc, 'p').computeLineMetrics().length, greaterThan(1));
+    expect(doc.layout.borderBoxInDocument(doc.byId('p')).width, 60);
+  });
+
+  test('overflow-wrap: break-word keeps a long word inside the line', () {
+    final doc = layoutHtml(
+      '<p id="p">abcdefghijklmnopqrstuvwxyz</p>',
+      css: 'p { margin: 0; width: 80px; overflow-wrap: break-word }',
+    );
+    final run = doc.layout.store.runs[doc.byId('p')]!.first;
+    expect(run.layoutWidth, lessThanOrEqualTo(80));
+    expect(paragraphOf(doc, 'p').computeLineMetrics().length, greaterThan(1));
+  });
+
+  test('aspect-ratio sets the height from the width', () {
+    final doc = layoutHtml(
+      '<div id="d"></div>',
+      css: '#d { width: 160px; aspect-ratio: 16 / 9 }',
+    );
+    expect(doc.layout.borderBoxInDocument(doc.byId('d')).height, 90);
+    final square = layoutHtml(
+      '<div id="d"></div>',
+      css: '#d { width: 50px; aspect-ratio: 1 }',
+    );
+    expect(square.layout.borderBoxInDocument(square.byId('d')).height, 50);
+  });
+
+  test('text-shadow and decoration color are accepted', () {
+    final doc = layoutHtml(
+      '<p id="p">hello</p>',
+      css:
+          'p { text-shadow: 1px 2px 3px rgba(0,0,0,.5), 0 0 2px red; text-decoration: underline wavy #f00 }',
+    );
+    expect(doc.layout.borderBoxInDocument(doc.byId('p')).width, greaterThan(0));
+  });
+}

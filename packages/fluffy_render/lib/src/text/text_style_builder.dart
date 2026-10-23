@@ -6,10 +6,75 @@ import 'package:fluffy_render/src/text/font_resolver.dart';
 
 /// Turns computed styles into the `dart:ui` text styles paragraphs need.
 final class TextStyleBuilder {
-  const TextStyleBuilder(this.atoms, this.fonts);
+  TextStyleBuilder(this.atoms, this.fonts);
 
   final AtomTable atoms;
   final FontResolver fonts;
+  final Map<int, List<ui.Shadow>> _shadows = {};
+
+  /// The shadows of `text-shadow`, parsed once per value.
+  List<ui.Shadow>? _shadowsOf(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.textShadow);
+    if (atom < 0) return null;
+    final cached = _shadows[atom];
+    if (cached != null) {
+      return switch (cached.isEmpty) {
+        true => null,
+        false => cached,
+      };
+    }
+    final text = atoms.resolve(atom).trim();
+    final result = <ui.Shadow>[];
+    if (text.toLowerCase() != 'none') {
+      for (final part in _splitCommas(text)) {
+        final lengths = <double>[];
+        var color = style.color;
+        for (final word in ValueParser.tokens(part)) {
+          if (ValueParser.length(word.toLowerCase()) case final value?) {
+            lengths.add(value.px + value.em * style.fontSize);
+            continue;
+          }
+          final parsed = CssColor.parse(word.toLowerCase());
+          if (parsed != null) color = parsed;
+        }
+        if (lengths.length < 2) continue;
+        result.add(
+          ui.Shadow(
+            color: ui.Color(color),
+            offset: ui.Offset(lengths[0], lengths[1]),
+            blurRadius: switch (lengths.length > 2) {
+              true => lengths[2],
+              false => 0,
+            },
+          ),
+        );
+      }
+    }
+    _shadows[atom] = result;
+    return switch (result.isEmpty) {
+      true => null,
+      false => result,
+    };
+  }
+
+  static List<String> _splitCommas(String text) {
+    final parts = <String>[];
+    var depth = 0;
+    var start = 0;
+    for (var index = 0; index < text.length; index++) {
+      switch (text[index]) {
+        case '(':
+          depth++;
+        case ')':
+          depth--;
+        case ',' when depth == 0:
+          parts.add(text.substring(start, index));
+          start = index + 1;
+      }
+    }
+    parts.add(text.substring(start));
+    return parts;
+  }
 
   ui.TextStyle textStyle(ComputedStyle style, {int? colorOverride}) {
     final font = fonts.resolve(_familyList(style));
@@ -32,7 +97,13 @@ final class TextStyleBuilder {
       leadingDistribution: ui.TextLeadingDistribution.even,
       textBaseline: ui.TextBaseline.alphabetic,
       decoration: decoration(style.decorationLine),
-      decorationColor: ui.Color(style.color),
+      decorationColor: ui.Color(
+        switch (style.kindOf(Prop.textDecorationColor)) {
+          ValueKind.color => style.numberOf(Prop.textDecorationColor).toInt(),
+          _ => colorOverride ?? style.color,
+        },
+      ),
+      shadows: _shadowsOf(style),
     );
   }
 

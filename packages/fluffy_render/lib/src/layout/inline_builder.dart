@@ -27,6 +27,8 @@ final class InlineBuilder {
     required this.blockNode,
     required this.width,
     required this.mode,
+    this.indent = 0,
+    this.breakLongWords = false,
   }) {
     final blockStyle = engine.style(blockNode);
     _blockStyle = blockStyle;
@@ -37,12 +39,20 @@ final class InlineBuilder {
     _builder = ui.ParagraphBuilder(
       engine.text.paragraphStyle(blockStyle, ellipsis: clips),
     )..pushStyle(engine.text.textStyle(blockStyle));
+    if (indent > 0) _spacer(indent);
   }
 
   final LayoutEngine engine;
   final int blockNode;
   final double width;
   final AtomicMode mode;
+
+  /// The `text-indent` of the first line, as leading space.
+  final double indent;
+
+  /// Whether words too long for the line may break anywhere, for
+  /// `overflow-wrap` and `word-break`.
+  final bool breakLongWords;
 
   late final ui.ParagraphBuilder _builder;
   late final ComputedStyle _blockStyle;
@@ -293,11 +303,36 @@ final class InlineBuilder {
     var text = out.toString();
     if (text.isEmpty) return;
     text = _transform(text, style.textTransform);
+    text = _withBreaks(text, style);
     _builder.addText(text);
     final begin = _length;
     _length += text.length;
     spans.add(InlineSpan(node, begin, _length));
     hasContent = true;
+  }
+
+  /// Adds break opportunities inside words for `word-break: break-all` and,
+  /// when the paragraph is being laid out a second time because a word did
+  /// not fit, for `overflow-wrap: break-word`.
+  String _withBreaks(String text, ComputedStyle style) {
+    final breakAll = style.keywordOf(Prop.wordBreak) == Kw.breakAll;
+    if (!breakAll && !breakLongWords) return text;
+    final out = StringBuffer();
+    var run = 0;
+    for (var index = 0; index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      final isSpace = unit == 0x20 || unit == 0x0A || unit == 0x00A0;
+      out.writeCharCode(unit);
+      if (isSpace) {
+        run = 0;
+        continue;
+      }
+      run++;
+      final isHighSurrogate = unit >= 0xD800 && unit <= 0xDBFF;
+      if (isHighSurrogate) continue;
+      if (breakAll || run >= 6) out.write('\u200B');
+    }
+    return out.toString();
   }
 
   void _takePending(StringBuffer out, String spaceChar) {

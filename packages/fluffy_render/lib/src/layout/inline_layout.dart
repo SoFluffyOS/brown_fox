@@ -1,5 +1,7 @@
 import 'dart:ui' as ui;
 
+import 'package:fluffy_css/fluffy_css.dart';
+
 import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
@@ -13,21 +15,41 @@ final class InlineLayouter {
 
   /// Builds and lays out the paragraph for [items] inside the block [block],
   /// [width] wide, or returns `null` when nothing in it takes space.
-  InlineRun? layoutRun(int block, List<int> items, double width) {
+  InlineRun? layoutRun(
+    int block,
+    List<int> items,
+    double width, {
+    double indent = 0,
+  }) {
     final run = InlineRun(
       id: engine.store.nextRunId(),
       items: items,
       block: block,
     );
-    final builder = InlineBuilder(
+    var builder = InlineBuilder(
       engine,
       blockNode: block,
       width: width,
       mode: AtomicMode.layout,
+      indent: indent,
     )..addAll(items);
     if (!builder.hasContent && !builder.hasPendingBreaks) return null;
-    final paragraph = builder.finish();
-    final layoutWidth = _layoutWidth(paragraph, width, builder.blockNoWrap);
+    var paragraph = builder.finish();
+    var layoutWidth = _layoutWidth(paragraph, width, builder.blockNoWrap);
+    if (layoutWidth > width + 0.5 && _mayBreakWords(block)) {
+      // A word is wider than the line: lay it out again with break points.
+      paragraph.dispose();
+      builder = InlineBuilder(
+        engine,
+        blockNode: block,
+        width: width,
+        mode: AtomicMode.layout,
+        indent: indent,
+        breakLongWords: true,
+      )..addAll(items);
+      paragraph = builder.finish();
+      layoutWidth = _layoutWidth(paragraph, width, builder.blockNoWrap);
+    }
     run.width = width;
     run.layoutWidth = layoutWidth;
     run.height = paragraph.height;
@@ -41,6 +63,12 @@ final class InlineLayouter {
     _recordPlaceholders(run, builder, paragraph);
     engine.paragraphs.put(run.id, paragraph);
     return run;
+  }
+
+  bool _mayBreakWords(int block) {
+    final style = engine.style(block);
+    return style.keywordOf(Prop.overflowWrap) != Kw.normal ||
+        style.keywordOf(Prop.wordBreak) == Kw.breakWord;
   }
 
   /// Lays [paragraph] out at [width], or at the widest unbreakable word if
