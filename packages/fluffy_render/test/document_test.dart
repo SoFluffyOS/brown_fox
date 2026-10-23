@@ -57,4 +57,24 @@ void main() {
     doc.reloadStyles();
     expect(doc.styles.styleOf(doc.byId('p')).color, 0xFF000000);
   });
+
+  test('the pumped viewport drives vh units and media queries', () {
+    final doc = make(
+      '<style>body { padding-top: 25vh } @media (max-width: 500px) { p { color: red } }</style><p id="p">x</p>',
+    );
+    doc.pump(800, 400);
+    expect(doc.layout.borderBoxInDocument(doc.byId('p')).top, 110);
+    expect(doc.styles.styleOf(doc.byId('p')).color, 0xFF000000);
+    doc.pump(400, 200);
+    expect(doc.layout.borderBoxInDocument(doc.byId('p')).top, 60);
+    expect(doc.styles.styleOf(doc.byId('p')).color, 0xFFFF0000);
+  });
+
+  test('a resize that touches no media rule or viewport unit keeps styles', () {
+    final doc = make('<style>p { color: red }</style><p id="p">x</p>');
+    doc.pump(800, 600);
+    final before = doc.styles.stats.nodesStyled;
+    doc.pump(700, 500);
+    expect(doc.styles.stats.nodesStyled, before);
+  });
 }

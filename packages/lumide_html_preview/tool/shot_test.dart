@@ -1,0 +1,120 @@
+// Renders a saved page with the engine into a PNG, for comparing against a
+// regular browser. Run through `tool/compare.sh`, which sets the variables:
+//   SHOT_HTML  path of the page      SHOT_OUT  PNG to write
+//   SHOT_W     viewport width        SHOT_H    viewport height
+//   SHOT_FULL  1 to render the whole page height (capped at 8000)
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lumide_html_preview/lumide_html_preview.dart';
+
+const _fontDirs = {
+  'NotoSans': [
+    '/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf',
+    '/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf',
+    '/usr/share/fonts/truetype/noto/NotoSans-Italic.ttf',
+    '/usr/share/fonts/truetype/noto/NotoSans-BoldItalic.ttf',
+  ],
+  'LiberationSerif': [
+    '/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSerif-Italic.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSerif-BoldItalic.ttf',
+  ],
+  'DejaVuMono': [
+    '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf',
+  ],
+  'NotoEmoji': ['/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf'],
+};
+
+Future<void> _loadFonts() async {
+  for (final entry in _fontDirs.entries) {
+    final loader = FontLoader(entry.key);
+    for (final path in entry.value) {
+      final file = File(path);
+      if (!file.existsSync()) continue;
+      final bytes = file.readAsBytesSync();
+      loader.addFont(Future.value(ByteData.sublistView(bytes)));
+    }
+    await loader.load();
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final env = Platform.environment;
+  final html = env['SHOT_HTML'];
+  final out = env['SHOT_OUT'];
+
+  testWidgets('render the page', (tester) async {
+    if (html == null || out == null) {
+      markTestSkipped('SHOT_HTML and SHOT_OUT are not set');
+      return;
+    }
+    final width = double.parse(env['SHOT_W'] ?? '1280');
+    var height = double.parse(env['SHOT_H'] ?? '800');
+    await tester.runAsync(() async {
+      await _loadFonts();
+      final host = RecordingPreviewHost();
+      final session = PreviewSession(
+        sources: FileSystemSources(),
+        host: host,
+        entryPath: html,
+        fonts: FontResolver(
+          sansSerif: 'NotoSans',
+          serif: 'LiberationSerif',
+          monospace: 'DejaVuMono',
+          fallbacks: const ['NotoSans', 'NotoEmoji'],
+        ),
+      );
+      final stopwatch = Stopwatch()..start();
+      session.reload(File(html).readAsStringSync());
+      final parseMs = stopwatch.elapsedMilliseconds;
+      final document = session.document;
+      session.runtime?.tick(const Duration(milliseconds: 100));
+      document.pump(width, height);
+      // Let images decode and timers run, then lay out again.
+      for (var step = 0; step < 5; step++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        session.runtime?.tick(const Duration(milliseconds: 200));
+        document.pump(width, height);
+      }
+      final layoutMs = stopwatch.elapsedMilliseconds - parseMs;
+      if (env['SHOT_FULL'] == '1') {
+        height = document.layout.documentHeight.clamp(height, 8000).toDouble();
+        document.pump(width, height);
+      }
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      canvas.drawRect(
+        ui.Rect.fromLTWH(0, 0, width, height),
+        ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+      );
+      final paintWatch = Stopwatch()..start();
+      HtmlPainter(document).paint(canvas, ui.Rect.fromLTWH(0, 0, width, height));
+      final paintMs = paintWatch.elapsedMilliseconds;
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(width.round(), height.round());
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      File(out).writeAsBytesSync(Uint8List.sublistView(data!.buffer.asUint8List()));
+      stdout.writeln(
+        'SHOT nodes=${document.arena.length} parse+script=${parseMs}ms '
+        'settle=${layoutMs}ms paint=${paintMs}ms '
+        'docHeight=${document.layout.documentHeight.round()} '
+        'paragraphs=${document.layout.paragraphs.length}',
+      );
+      for (final line in host.consoleLines.take(10)) {
+        stdout.writeln('CONSOLE $line');
+      }
+      for (final line in host.reports.take(10)) {
+        stdout.writeln('REPORT $line');
+      }
+      session.dispose();
+    });
+  });
+}

@@ -157,6 +157,15 @@ final class FluffyDocument extends ChangeNotifier {
   /// Brings styles and layout up to date for a viewport and returns the
   /// document height. Does nothing when nothing changed.
   double pump(double width, double height) {
+    if (width != _environment.width || height != _environment.height) {
+      setEnvironment(
+        MediaEnvironment(
+          width: width,
+          height: height,
+          prefersDark: _environment.prefersDark,
+        ),
+      );
+    }
     final styleChanged = styles.resolveDirty();
     final needsLayout =
         !_laidOut ||

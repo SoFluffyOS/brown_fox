@@ -18,8 +18,93 @@ abstract final class CssColor {
     return switch (name) {
       'rgb' || 'rgba' => _rgb(inner),
       'hsl' || 'hsla' => _hsl(inner),
+      'hwb' => _hwb(inner),
+      'light-dark' => parse(_topLevelArguments(inner).first),
+      'color-mix' => _mix(inner),
       _ => null,
     };
+  }
+
+  /// Splits [inner] on commas outside parentheses.
+  static List<String> _topLevelArguments(String inner) {
+    final parts = <String>[];
+    var depth = 0;
+    var start = 0;
+    for (var index = 0; index < inner.length; index++) {
+      switch (inner.codeUnitAt(index)) {
+        case 0x28:
+          depth++;
+        case 0x29:
+          depth--;
+        case 0x2C when depth == 0:
+          parts.add(inner.substring(start, index).trim());
+          start = index + 1;
+      }
+    }
+    parts.add(inner.substring(start).trim());
+    return parts;
+  }
+
+  /// `color-mix(in srgb, a 30%, b)`, mixed in sRGB whatever the space named.
+  static int? _mix(String inner) {
+    final arguments = _topLevelArguments(inner);
+    if (arguments.length != 3 || !arguments.first.startsWith('in ')) {
+      return null;
+    }
+    final first = _weighted(arguments[1]);
+    final second = _weighted(arguments[2]);
+    if (first == null || second == null) return null;
+    var firstShare = first.$2;
+    var secondShare = second.$2;
+    if (firstShare == null && secondShare == null) {
+      firstShare = 50;
+      secondShare = 50;
+    }
+    firstShare ??= 100 - secondShare!;
+    secondShare ??= 100 - firstShare;
+    final total = firstShare + secondShare;
+    if (total <= 0) return null;
+    final mix = firstShare / total;
+    int channel(int shift) =>
+        (((first.$1 >> shift) & 0xFF) * mix +
+                ((second.$1 >> shift) & 0xFF) * (1 - mix))
+            .round();
+    final alpha = channel(24);
+    return argb(alpha, channel(16), channel(8), channel(0));
+  }
+
+  static (int, double?)? _weighted(String text) {
+    final match = RegExp(r'^(.*?)(?:\s+(\d+(?:\.\d+)?)%)?$').firstMatch(text);
+    if (match == null) return null;
+    final color = parse(match.group(1) ?? '');
+    if (color == null) return null;
+    return (color, double.tryParse(match.group(2) ?? ''));
+  }
+
+  static int? _hwb(String inner) {
+    final parts = _components(inner);
+    if (parts.length < 3) return null;
+    final hue = double.tryParse(parts[0].replaceAll('deg', ''));
+    final white = double.tryParse(parts[1].replaceAll('%', ''));
+    final black = double.tryParse(parts[2].replaceAll('%', ''));
+    if (hue == null || white == null || black == null) return null;
+    var whiteShare = white / 100;
+    var blackShare = black / 100;
+    final sum = whiteShare + blackShare;
+    if (sum > 1) {
+      whiteShare /= sum;
+      blackShare /= sum;
+    }
+    final pure = _hsl('${hue}deg 100% 50%');
+    if (pure == null) return null;
+    int channel(int shift) {
+      final base = ((pure >> shift) & 0xFF) / 255;
+      return ((base * (1 - whiteShare - blackShare) + whiteShare) * 255)
+          .round()
+          .clamp(0, 255);
+    }
+
+    return argb(255, channel(16), channel(8), channel(0));
   }
 
   static int argb(int alpha, int red, int green, int blue) =>

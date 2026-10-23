@@ -16,6 +16,11 @@ void main() {
       expect(CssColor.parse('rgba(0,0,0,0.5)'), 0x80000000);
       expect(CssColor.parse('hsl(120, 100%, 50%)'), 0xFF00FF00);
       expect(CssColor.parse('hsl(0 0% 100%)'), 0xFFFFFFFF);
+      expect(CssColor.parse('hwb(120 0% 0%)'), 0xFF00FF00);
+      expect(CssColor.parse('light-dark(#eee, #222)'), 0xFFEEEEEE);
+      expect(CssColor.parse('light-dark(rgb(1, 2, 3), #222)'), 0xFF010203);
+      expect(CssColor.parse('color-mix(in srgb, #000 50%, #fff)'), 0xFF808080);
+      expect(CssColor.parse('color-mix(in srgb, red, blue)'), 0xFF800080);
     });
 
     test('rejects nonsense', () {

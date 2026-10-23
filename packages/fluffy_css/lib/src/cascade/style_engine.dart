@@ -122,11 +122,21 @@ final class StyleEngine {
     _indexStale = true;
   }
 
-  /// Changes what media queries see. Returns whether styles must be redone.
+  /// Whether any resolved length used `vw` or `vh`, so a viewport resize
+  /// changes computed values.
+  var _usesViewportUnits = false;
+
+  /// Changes what media queries and viewport units see. Returns whether
+  /// styles must be redone: a resize that flips no media rule and meets no
+  /// viewport unit costs nothing.
   bool setEnvironment(MediaEnvironment environment) {
     if (environment == _environment) return false;
+    final resized =
+        environment.width != _environment.width ||
+        environment.height != _environment.height;
     _environment = environment;
-    _index.applyEnvironment(environment);
+    final rulesChanged = _index.applyEnvironment(environment);
+    if (!rulesChanged && !(resized && _usesViewportUnits)) return false;
     _shareCache.clear();
     return true;
   }
@@ -451,6 +461,7 @@ final class StyleEngine {
           false => _initialSecond[prop],
         };
       case ValueKind.length:
+        if (value.vw != 0 || value.vh != 0) _usesViewportUnits = true;
         _kinds[prop] = ValueKind.length;
         _first[prop] = value.percent;
         _second[prop] = value.resolvePx(

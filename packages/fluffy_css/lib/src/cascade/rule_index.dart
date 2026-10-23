@@ -49,12 +49,18 @@ final class RuleIndex {
     universal.add(entry);
   }
 
-  /// Re-evaluates every rule's media conditions.
-  void applyEnvironment(MediaEnvironment environment) {
+  /// Re-evaluates every rule's media conditions and returns whether any rule
+  /// switched on or off.
+  bool applyEnvironment(MediaEnvironment environment) {
+    var changed = false;
     for (final entry in _all) {
-      entry.active = entry.rule.media.every(
+      final active = entry.rule.media.every(
         (condition) => condition.matches(environment),
       );
+      if (active == entry.active) continue;
+      entry.active = active;
+      changed = true;
     }
+    return changed;
   }
 }
