@@ -71,10 +71,22 @@ void main() {
     await tester.runAsync(() async {
       await _loadFonts();
       final host = RecordingPreviewHost();
+      final network = env['SHOT_NET'] != '0';
+      if (network) HttpOverrides.global = null;
+      if (env['SHOT_DEBUG_NET'] == '1') {
+        final r = await HttpRemoteFetcher().fetch(
+          Uri.parse('https://s.turbifycdn.com/aah/paulgraham/bel-7.gif'),
+        );
+        stdout.writeln('NETTEST ${r?.status} ${r?.bytes.length}');
+      }
       final session = PreviewSession(
         sources: FileSystemSources(),
         host: host,
         entryPath: html,
+        remote: switch (network) {
+          true => HttpRemoteFetcher(),
+          false => null,
+        },
         fonts: FontResolver(
           sansSerif: 'LiberationSans',
           serif: 'LiberationSerif',
@@ -102,19 +114,48 @@ void main() {
       final stopwatch = Stopwatch()..start();
       session.reload(File(html).readAsStringSync());
       final parseMs = stopwatch.elapsedMilliseconds;
-      final document = session.document;
       session.runtime?.tick(const Duration(milliseconds: 100));
-      document.pump(width, height);
+      session.document.pump(width, height);
       // Let images decode and timers run, then lay out again.
-      for (var step = 0; step < 5; step++) {
+      final settleSteps = switch (network) {
+        true => 100,
+        false => 5,
+      };
+      var quiet = 0;
+      var lastShape = '';
+      for (var step = 0; step < settleSteps; step++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
         session.runtime?.tick(const Duration(milliseconds: 200));
-        document.pump(width, height);
+        final current = session.document..pump(width, height);
+        // Network pages settle when nothing changes for a while.
+        final shape =
+            '${identityHashCode(current)} ${current.arena.length} '
+            '${current.layout.documentHeight} '
+            '${current.layout.paragraphs.length}';
+        quiet = switch (shape == lastShape) {
+          true => quiet + 1,
+          false => 0,
+        };
+        lastShape = shape;
+        if (network && quiet >= 15) break;
       }
+      // A reload while settling swaps the document, so read it afresh.
+      final document = session.document;
       final layoutMs = stopwatch.elapsedMilliseconds - parseMs;
       if (env['SHOT_FULL'] == '1') {
         height = document.layout.documentHeight.clamp(height, 8000).toDouble();
         document.pump(width, height);
+      }
+      if (env['SHOT_IMAGES'] == '1') {
+        final arena = document.arena;
+        for (var node = 0; node < arena.length; node++) {
+          if (arena.tagAtom[node] != Atoms.img) continue;
+          stdout.writeln(
+            'IMG ${arena.attribute(node, Atoms.srcAttr)} '
+            'w=${document.layout.width(node)} '
+            'loaded=${document.layout.replaced.image(node) != null}',
+          );
+        }
       }
       final dumpIds = env['SHOT_BOXES'];
       if (dumpIds != null) {

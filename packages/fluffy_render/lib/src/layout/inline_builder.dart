@@ -29,6 +29,7 @@ final class InlineBuilder {
     required this.mode,
     this.indent = 0,
     this.breakLongWords = false,
+    List<int> items = const [],
   }) {
     final blockStyle = engine.style(blockNode);
     _blockStyle = blockStyle;
@@ -36,10 +37,44 @@ final class InlineBuilder {
         blockStyle.keywordOf(Prop.textOverflow) == Kw.ellipsis &&
         blockStyle.whiteSpace == Kw.nowrap &&
         blockStyle.clipsContent;
+    // Quirks mode lets a line of nothing but images ignore the text strut.
+    final strut = !(engine.styles.quirksMode && _holdsOnlyImages(items));
     _builder = ui.ParagraphBuilder(
-      engine.text.paragraphStyle(blockStyle, ellipsis: clips),
+      engine.text.paragraphStyle(blockStyle, ellipsis: clips, strut: strut),
     )..pushStyle(engine.text.textStyle(blockStyle));
     if (indent > 0) _spacer(indent);
+  }
+
+  /// Whether [nodes] hold atomic boxes and blank text but no words or breaks.
+  bool _holdsOnlyImages(List<int> nodes) {
+    var atomics = 0;
+    bool onlyImages(int node) {
+      final arena = engine.arena;
+      if (arena.tagAtom[node] == Atoms.text) {
+        return arena.textOf(node).trim().isEmpty;
+      }
+      if (!arena.isElement(node)) return true;
+      final style = engine.style(node);
+      if (style.isDisplayNone || style.isOutOfFlow || style.isFloat) {
+        return true;
+      }
+      if (arena.tagAtom[node] == Atoms.br) return false;
+      if (_isAtomic(node, style)) {
+        atomics++;
+        return true;
+      }
+      var child = arena.firstChildIdx[node];
+      while (child != DocumentArena.noNode) {
+        if (!onlyImages(child)) return false;
+        child = arena.nextSiblingIdx[child];
+      }
+      return true;
+    }
+
+    for (final node in nodes) {
+      if (!onlyImages(node)) return false;
+    }
+    return atomics > 0;
   }
 
   final LayoutEngine engine;
@@ -183,6 +218,7 @@ final class InlineBuilder {
       case AtomicMode.measure:
         final intrinsic = engine.intrinsic.maxContent(node);
         final metrics = BoxMetrics(style, width);
+        _undecorated();
         _builder.addPlaceholder(
           intrinsic + metrics.marginWidth,
           engine.fontHeight(style),
@@ -190,6 +226,7 @@ final class InlineBuilder {
           baseline: ui.TextBaseline.alphabetic,
           baselineOffset: engine.fontHeight(style),
         );
+        _builder.pop();
         placeholders.add(node);
         _length++;
         _markContent();
@@ -211,6 +248,7 @@ final class InlineBuilder {
       Kw.middle => ui.PlaceholderAlignment.middle,
       _ => ui.PlaceholderAlignment.baseline,
     };
+    _undecorated();
     _builder.addPlaceholder(
       boxWidth,
       boxHeight,
@@ -218,10 +256,16 @@ final class InlineBuilder {
       baseline: ui.TextBaseline.alphabetic,
       baselineOffset: offset,
     );
+    _builder.pop();
     placeholders.add(node);
     _length++;
     _markContent();
   }
+
+  /// Text decorations do not reach atomic inline boxes, so an image inside a
+  /// link is not underlined.
+  void _undecorated() =>
+      _builder.pushStyle(ui.TextStyle(decoration: ui.TextDecoration.none));
 
   void _markContent() {
     hasContent = true;
@@ -244,7 +288,7 @@ final class InlineBuilder {
 
   void _flushPending() {
     if (_pendingBreaks > 0) {
-      _emitRaw('\n' * _pendingBreaks);
+      _emitRaw(_lineBreaks(_pendingBreaks));
       _pendingBreaks = 0;
       _atLineStart = true;
       _afterSpace = false;
@@ -260,6 +304,26 @@ final class InlineBuilder {
       true => '\u00A0',
       false => ' ',
     });
+  }
+
+  /// [count] line breaks where every empty line in between holds a zero-width
+  /// space, so it is as tall as a line of text and not as tall as the image
+  /// above it.
+  static String _lineBreaks(int count) {
+    final out = StringBuffer('\n');
+    for (var index = 1; index < count; index++) {
+      out.write('\u200B\n');
+    }
+    return out.toString();
+  }
+
+  /// [count] empty lines after the last line of content.
+  static String _emptyLines(int count) {
+    final out = StringBuffer();
+    for (var index = 0; index < count; index++) {
+      out.write('\n\u200B');
+    }
+    return out.toString();
   }
 
   void _emitRaw(String text) {
@@ -348,7 +412,7 @@ final class InlineBuilder {
 
   void _takePending(StringBuffer out, String spaceChar) {
     if (_pendingBreaks > 0) {
-      out.write('\n' * _pendingBreaks);
+      out.write(_lineBreaks(_pendingBreaks));
       _pendingBreaks = 0;
       _atLineStart = true;
       _afterSpace = false;
@@ -392,7 +456,7 @@ final class InlineBuilder {
         hasContent = true;
       }
       final extra = _pendingBreaks - 1;
-      if (extra > 0) _emitRaw('\n' * extra);
+      if (extra > 0) _emitRaw(_emptyLines(extra));
       _pendingBreaks = 0;
     }
     return _builder.build();

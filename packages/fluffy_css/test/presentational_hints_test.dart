@@ -29,6 +29,13 @@ void main() {
     expect(cell.whiteSpace, Kw.nowrap);
   });
 
+  test('a cell without attributes still takes the table cellpadding', () {
+    final doc = StyledDocument(
+      '<table cellpadding="0"><tr><td id="c">x</td></tr></table>',
+    );
+    expect(doc.styleOfId('c').pxOf(Prop.paddingLeft), 0);
+  });
+
   test('author rules beat attribute hints', () {
     final doc = StyledDocument(
       '<table><tr><td id="c" bgcolor="red">x</td></tr></table>',

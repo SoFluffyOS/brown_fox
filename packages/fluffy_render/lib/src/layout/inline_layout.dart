@@ -32,6 +32,7 @@ final class InlineLayouter {
       width: width,
       mode: AtomicMode.layout,
       indent: indent,
+      items: items,
     )..addAll(items);
     if (!builder.hasContent && !builder.hasPendingBreaks) return null;
     var paragraph = builder.finish();
@@ -46,6 +47,7 @@ final class InlineLayouter {
         mode: AtomicMode.layout,
         indent: indent,
         breakLongWords: true,
+        items: items,
       )..addAll(items);
       paragraph = builder.finish();
       layoutWidth = _layoutWidth(paragraph, width, builder.blockNoWrap);
@@ -123,6 +125,7 @@ final class InlineLayouter {
       blockNode: run.block,
       width: run.width,
       mode: AtomicMode.reuse,
+      items: run.items,
     )..addAll(run.items);
     final paragraph = builder.finish();
     paragraph.layout(ui.ParagraphConstraints(width: run.layoutWidth));

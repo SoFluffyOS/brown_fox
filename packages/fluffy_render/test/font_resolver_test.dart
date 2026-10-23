@@ -19,7 +19,8 @@ void main() {
       resolver.resolve('Verdana, Arial, sans-serif').family,
       'Liberation Sans',
     );
-    expect(resolver.resolve('Verdana, Geneva').family, 'Sans');
+    // No generic family and nothing installed: the browser default, serif.
+    expect(resolver.resolve('Verdana, Geneva').family, 'serif');
     expect(resolver.resolve('Verdana, sans-serif').family, 'Sans');
     expect(resolver.resolve('"Liberation Sans"').family, 'Liberation Sans');
   });

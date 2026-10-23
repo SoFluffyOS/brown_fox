@@ -70,7 +70,7 @@ final class FontResolver {
       for (final name in names)
         if (name.isNotEmpty) name,
     ];
-    if (real.isEmpty) return ResolvedFont(sansSerif, fallbacks);
+    if (real.isEmpty) return ResolvedFont(_map('serif'), fallbacks);
     return ResolvedFont(real.first, [...real.skip(1), ...fallbacks]);
   }
 

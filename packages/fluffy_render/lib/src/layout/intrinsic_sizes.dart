@@ -181,6 +181,7 @@ final class IntrinsicSizer {
       blockNode: block,
       width: _unbounded,
       mode: AtomicMode.measure,
+      items: items,
     )..addAll(items);
     if (!builder.hasContent && !builder.hasPendingBreaks) return (0, 0);
     final paragraph = builder.finish();

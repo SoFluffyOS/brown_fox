@@ -245,7 +245,7 @@ void main() {
 
     test('inline-blocks wrap onto new lines', () {
       final doc = layoutHtml(
-        '<div id="d" style="width:100px"><span style="display:inline-block;width:60px;height:10px"></span>'
+        '<!DOCTYPE html><div id="d" style="width:100px"><span style="display:inline-block;width:60px;height:10px"></span>'
         '<span style="display:inline-block;width:60px;height:10px"></span></div>',
       );
       expect(doc.boxOf('d').height, closeTo(25, 2));

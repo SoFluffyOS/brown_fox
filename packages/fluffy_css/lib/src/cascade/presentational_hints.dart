@@ -102,8 +102,11 @@ final class PresentationalHints {
 
   /// The declarations for [node], or `null` when its attributes ask for none.
   String? cssFor(DocumentArena arena, int node) {
-    if (arena.firstAttr[node] == DocumentArena.noNode) return null;
     final tag = arena.tagAtom[node];
+    // A cell with no attributes of its own still takes the table's
+    // `cellpadding` and `border`.
+    final isCell = tag == Atoms.td || tag == Atoms.th;
+    if (arena.firstAttr[node] == DocumentArena.noNode && !isCell) return null;
     final out = StringBuffer();
     switch (tag) {
       case Atoms.body:

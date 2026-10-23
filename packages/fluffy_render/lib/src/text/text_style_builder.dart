@@ -137,11 +137,18 @@ final class TextStyleBuilder {
   ui.ParagraphStyle paragraphStyle(
     ComputedStyle style, {
     bool ellipsis = false,
+    bool strut = true,
   }) => ui.ParagraphStyle(
     textAlign: textAlign(style.textAlign),
     textDirection: ui.TextDirection.ltr,
-    fontSize: style.fontSize,
-    strutStyle: strut(style),
+    fontSize: switch (strut) {
+      true => style.fontSize,
+      false => 0.01,
+    },
+    strutStyle: switch (strut) {
+      true => this.strut(style),
+      false => null,
+    },
     maxLines: switch (ellipsis) {
       true => 1,
       false => null,
