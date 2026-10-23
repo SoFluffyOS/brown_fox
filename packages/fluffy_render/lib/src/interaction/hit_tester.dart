@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
+import 'package:fluffy_render/src/svg/svg_transform.dart';
 
 final class _Candidate {
   const _Candidate.box(
@@ -12,13 +13,27 @@ final class _Candidate {
     this.width,
     this.height,
     this.shift,
+    this.pointerX,
+    this.pointerY,
   ) : run = null,
       parent = DocumentArena.noNode;
 
-  const _Candidate.run(this.run, this.parent, this.x, this.y, this.shift)
-    : node = DocumentArena.noNode,
+  const _Candidate.run(
+    this.run,
+    this.parent,
+    this.x,
+    this.y,
+    this.shift,
+    this.pointerX,
+    this.pointerY,
+  ) : node = DocumentArena.noNode,
       width = 0,
       height = 0;
+
+  /// The pointer in this candidate's own space: transformed boxes see it
+  /// through the inverse of their transform.
+  final double pointerX;
+  final double pointerY;
 
   /// How far the candidate's coordinates sit above document space: the
   /// scroll offset inside a fixed subtree, zero elsewhere.
@@ -63,7 +78,7 @@ final class HitTester {
     _flush(candidates, context, viewportX, documentY, scrollY);
     for (var index = candidates.length - 1; index >= 0; index--) {
       final candidate = candidates[index];
-      final hit = _test(candidate, viewportX, documentY - candidate.shift);
+      final hit = _test(candidate, candidate.pointerX, candidate.pointerY);
       if (hit != DocumentArena.noNode) return _owner(hit);
     }
     return DocumentArena.noNode;
@@ -99,6 +114,13 @@ final class HitTester {
     final height = engine.height(node);
     final right = math.max(width, store.overflowRight[node]);
     final bottom = math.max(height, store.overflowBottom[node]);
+    // A transformed box tests the pointer in its own untransformed space.
+    final inverse = _inverseTransform(style, x, y, width, height);
+    if (inverse != null) {
+      final (localX, localY) = inverse.apply(px, py);
+      px = localX;
+      py = localY;
+    }
     if (px < x || py < y || px > x + right || py > y + bottom) return;
 
     final stacking = _isStacking(style);
@@ -109,7 +131,7 @@ final class HitTester {
       true => <_Deferred>[],
       false => context,
     };
-    candidates.add(_Candidate.box(node, x, y, width, height, shift));
+    candidates.add(_Candidate.box(node, x, y, width, height, shift, px, py));
     final insideBox = px >= x && py >= y && px <= x + width && py <= y + height;
     if (clips && !insideBox) return;
 
@@ -120,7 +142,7 @@ final class HitTester {
         if (item < 0) {
           final run = runs?[-1 - item];
           if (run == null) continue;
-          candidates.add(_Candidate.run(run, node, x, y, shift));
+          candidates.add(_Candidate.run(run, node, x, y, shift, px, py));
           for (final atomic in run.atomics) {
             _visit(atomic, x, y, px, py, scrollY, shift, candidates, local);
           }
@@ -144,7 +166,55 @@ final class HitTester {
     if (flushesHere) _flush(candidates, local, px, py, scrollY);
   }
 
+  Affine? _inverseTransform(
+    ComputedStyle style,
+    double x,
+    double y,
+    double width,
+    double height,
+  ) {
+    final atom = style.rawAtom(Prop.transform);
+    if (atom < 0) return null;
+    final atoms = engine.arena.atoms;
+    final text = atoms.resolve(atom);
+    if (text.toLowerCase() == 'none') return null;
+    final matrix = Affine.parse(
+      text,
+      width: width,
+      height: height,
+      fontSize: style.fontSize,
+    );
+    if (matrix.isIdentity) return null;
+    var originX = width / 2;
+    var originY = height / 2;
+    final originAtom = style.rawAtom(Prop.transformOrigin);
+    if (originAtom >= 0) {
+      final words = atoms
+          .resolve(originAtom)
+          .toLowerCase()
+          .split(RegExp(r'\s+'))
+          .where((word) => word.isNotEmpty)
+          .toList();
+      double axis(String word, double size) => switch (word) {
+        'left' || 'top' => 0,
+        'right' || 'bottom' => size,
+        'center' => size / 2,
+        _ => switch (ValueParser.length(word)) {
+          final value? => value.percent * size / 100 + value.px,
+          null => size / 2,
+        },
+      };
+      if (words.isNotEmpty) originX = axis(words[0], width);
+      if (words.length > 1) originY = axis(words[1], height);
+    }
+    final forward = Affine.translate(x + originX, y + originY)
+        .multiply(matrix)
+        .multiply(Affine.translate(-(x + originX), -(y + originY)));
+    return forward.inverse();
+  }
+
   bool _isStacking(ComputedStyle style) {
+    if (style.rawAtom(Prop.transform) >= 0) return true;
     if (style.opacity < 1) return true;
     if (style.position == Kw.staticPosition) return false;
     return style.kindOf(Prop.zIndex) == ValueKind.number;

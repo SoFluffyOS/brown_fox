@@ -28,6 +28,20 @@ final class Affine {
     b * other.e + d * other.f + f,
   );
 
+  /// The transform that undoes this one, or `null` when it is singular.
+  Affine? inverse() {
+    final determinant = a * d - b * c;
+    if (determinant.abs() < 1e-12) return null;
+    return Affine(
+      d / determinant,
+      -b / determinant,
+      -c / determinant,
+      a / determinant,
+      (c * f - d * e) / determinant,
+      (b * e - a * f) / determinant,
+    );
+  }
+
   (double, double) apply(double x, double y) =>
       (a * x + c * y + e, b * x + d * y + f);
 
@@ -65,7 +79,12 @@ final class Affine {
   /// Parses an SVG `transform` attribute or a CSS `transform` value:
   /// `translate()`, `scale()`, `rotate()`, `skewX()`, `skewY()`, `matrix()`
   /// and the CSS axis forms. Unknown functions are skipped.
-  static Affine parse(String text) {
+  static Affine parse(
+    String text, {
+    double width = 0,
+    double height = 0,
+    double fontSize = 16,
+  }) {
     var result = identity;
     final pattern = RegExp(r'([a-zA-Z0-9]+)\s*\(([^)]*)\)');
     for (final match in pattern.allMatches(text)) {
@@ -78,10 +97,36 @@ final class Affine {
         return _number(arguments[index]);
       }
 
+      // Lengths in translate: percentages are of the box, em of the font.
+      double length(int index, double basis) {
+        if (index >= arguments.length) return 0;
+        final token = arguments[index];
+        if (token.endsWith('%')) {
+          return (double.tryParse(token.substring(0, token.length - 1)) ?? 0) *
+              basis /
+              100;
+        }
+        if (token.endsWith('rem') || token.endsWith('em')) {
+          final digits = token.replaceAll(RegExp(r'r?em$'), '');
+          return (double.tryParse(digits) ?? 0) * fontSize;
+        }
+        return _number(token);
+      }
+
       final step = switch (name) {
-        'translate' => translate(value(0), value(1)),
-        'translatex' => translate(value(0), 0),
-        'translatey' => translate(0, value(0)),
+        'translate' => translate(length(0, width), length(1, height)),
+        'translate3d' => translate(length(0, width), length(1, height)),
+        'translatex' => translate(length(0, width), 0),
+        'translatey' => translate(0, length(0, height)),
+        'scale3d' => scale(value(0, 1), value(1, 1)),
+        'matrix3d' => Affine(
+          value(0, 1),
+          value(1),
+          value(4),
+          value(5, 1),
+          value(12),
+          value(13),
+        ),
         'scale' => scale(value(0, 1), value(1, value(0, 1))),
         'scalex' => scale(value(0, 1), 1),
         'scaley' => scale(1, value(0, 1)),

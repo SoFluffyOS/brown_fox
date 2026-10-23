@@ -10,6 +10,7 @@ import 'package:fluffy_render/src/paint/box_decoration.dart';
 import 'package:fluffy_render/src/paint/control_painter.dart';
 import 'package:fluffy_render/src/svg/svg_image.dart';
 import 'package:fluffy_render/src/svg/svg_renderer.dart';
+import 'package:fluffy_render/src/svg/svg_transform.dart';
 
 final class _Deferred {
   const _Deferred(this.node, this.originX, this.originY, this.z, this.order);
@@ -137,14 +138,25 @@ final class HtmlPainter {
     final height = engine.height(node);
     final extentRight = math.max(width, store.overflowRight[node]);
     final extentBottom = math.max(height, store.overflowBottom[node]);
+    final transform = _transformOf(style, x, y, width, height);
+    // Inside a transformed box the visible rectangle no longer applies.
+    final area = switch (transform == null) {
+      true => visible,
+      false => const ui.Rect.fromLTRB(-1e9, -1e9, 1e9, 1e9),
+    };
     final culled =
-        x > visible.right ||
-        y > visible.bottom ||
-        x + extentRight < visible.left ||
-        y + extentBottom < visible.top;
+        transform == null &&
+        (x > visible.right ||
+            y > visible.bottom ||
+            x + extentRight < visible.left ||
+            y + extentBottom < visible.top);
     if (culled) return;
     boxesPainted++;
 
+    if (transform != null) {
+      canvas.save();
+      canvas.transform(transform.toMatrix4());
+    }
     final opacity = style.opacity;
     final layered = opacity < 1;
     if (layered) {
@@ -223,14 +235,14 @@ final class HtmlPainter {
       }
     }
     if (visibleBox) _paintReplaced(canvas, node, style, x, y, width, height);
-    _paintChildren(canvas, node, x, y, visible, active);
+    _paintChildren(canvas, node, x, y, area, active);
     final floating = store.outOfFlow[node];
     if (floating != null) {
       for (final child in floating) {
         _defer(active, child, x, y);
       }
     }
-    if (flushesHere) _flush(canvas, inner, visible);
+    if (flushesHere) _flush(canvas, inner, area);
     if (clips) canvas.restore();
     if (masked) {
       _backgrounds.paintMask(canvas, style, rounded, _lookupImage, _lookupSvg);
@@ -238,10 +250,82 @@ final class HtmlPainter {
     }
     if (visibleBox) _backgrounds.paintOutline(canvas, style, rounded);
     if (layered) canvas.restore();
+    if (transform != null) canvas.restore();
     if (isRoot) return;
   }
 
+  /// The transform of a box about its `transform-origin`, in document space,
+  /// or `null` when it has none.
+  Affine? _transformOf(
+    ComputedStyle style,
+    double x,
+    double y,
+    double width,
+    double height,
+  ) {
+    final atom = style.rawAtom(Prop.transform);
+    if (atom < 0) return null;
+    final text = _engine.arena.atoms.resolve(atom);
+    if (text.toLowerCase() == 'none') return null;
+    final matrix = Affine.parse(
+      text,
+      width: width,
+      height: height,
+      fontSize: style.fontSize,
+    );
+    if (matrix.isIdentity) return null;
+    final (originX, originY) = _originOf(style, width, height);
+    return Affine.translate(x + originX, y + originY)
+        .multiply(matrix)
+        .multiply(Affine.translate(-(x + originX), -(y + originY)));
+  }
+
+  (double, double) _originOf(ComputedStyle style, double width, double height) {
+    final atom = style.rawAtom(Prop.transformOrigin);
+    if (atom < 0) return (width / 2, height / 2);
+    final words = _engine.arena.atoms
+        .resolve(atom)
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .toList();
+    double axis(String word, double size) => switch (word) {
+      'left' || 'top' => 0,
+      'right' || 'bottom' => size,
+      'center' => size / 2,
+      _ => switch (ValueParser.length(word)) {
+        final value? => value.percent * size / 100 + value.px,
+        null => size / 2,
+      },
+    };
+    var xWord = 'center';
+    var yWord = 'center';
+    if (words.length == 1) {
+      switch (words.first) {
+        case 'top' || 'bottom':
+          yWord = words.first;
+        default:
+          xWord = words.first;
+      }
+    } else if (words.length >= 2) {
+      final verticalFirst = words[0] == 'top' || words[0] == 'bottom';
+      xWord = switch (verticalFirst) {
+        true => words[1],
+        false => words[0],
+      };
+      yWord = switch (verticalFirst) {
+        true => words[0],
+        false => words[1],
+      };
+    }
+    return (axis(xWord, width), axis(yWord, height));
+  }
+
   bool _isStackingContext(ComputedStyle style) {
+    if (style.rawAtom(Prop.transform) >= 0 &&
+        _engine.arena.atoms.resolve(style.rawAtom(Prop.transform)) != 'none') {
+      return true;
+    }
     if (style.opacity < 1) return true;
     if (style.position == Kw.staticPosition) return false;
     return style.kindOf(Prop.zIndex) == ValueKind.number;
