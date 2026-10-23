@@ -1,3 +1,4 @@
 export 'package:fluffy_render/src/paint/box_decoration.dart';
+export 'package:fluffy_render/src/paint/box_overlay.dart';
 export 'package:fluffy_render/src/paint/control_painter.dart';
 export 'package:fluffy_render/src/paint/html_painter.dart';

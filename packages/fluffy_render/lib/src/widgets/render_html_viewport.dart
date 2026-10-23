@@ -1,4 +1,5 @@
 import 'package:fluffy_render/src/document/document.dart';
+import 'package:fluffy_render/src/paint/box_overlay.dart';
 import 'package:fluffy_render/src/paint/html_painter.dart';
 import 'package:fluffy_render/src/widgets/viewport_controller.dart';
 import 'package:flutter/rendering.dart';
@@ -10,7 +11,9 @@ class RenderHtmlViewport extends RenderBox {
   RenderHtmlViewport({
     required FluffyDocument document,
     required HtmlViewportController controller,
+    int highlightNode = -1,
   }) : _document = document,
+       _highlightNode = highlightNode,
        _controller = controller,
        _painter = HtmlPainter(document);
 
@@ -19,6 +22,17 @@ class RenderHtmlViewport extends RenderBox {
   HtmlPainter _painter;
 
   final Paint _thumb = Paint();
+  final BoxModelOverlay _overlay = BoxModelOverlay();
+  int _highlightNode;
+
+  /// The element whose box model is drawn over the page, or `-1`.
+  int get highlightNode => _highlightNode;
+
+  set highlightNode(int value) {
+    if (value == _highlightNode) return;
+    _highlightNode = value;
+    markNeedsPaint();
+  }
 
   FluffyDocument get document => _document;
 
@@ -80,7 +94,9 @@ class RenderHtmlViewport extends RenderBox {
     canvas.save();
     canvas.clipRect(offset & size);
     canvas.translate(offset.dx, offset.dy - scrollY);
-    _painter.paint(canvas, Rect.fromLTWH(0, scrollY, size.width, size.height));
+    final visible = Rect.fromLTWH(0, scrollY, size.width, size.height);
+    _painter.paint(canvas, visible);
+    _overlay.paint(canvas, _document, _highlightNode, visible);
     canvas.restore();
     _paintScrollbar(canvas, offset);
   }

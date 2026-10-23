@@ -61,18 +61,82 @@ final class FluffyDocument extends ChangeNotifier {
   /// Convenience for [load] over a string.
   void loadString(String html) => load(StringSourceText(html));
 
+  /// Reads a stylesheet the document links or imports, by its `href` or
+  /// `@import` URL. Return `null` to skip it.
+  String? Function(String href)? resolveStyleSheet;
+
+  /// Every stylesheet `href` read so far, so a host can watch those files.
+  final Set<String> dependencies = {};
+
   void _applySheets() {
     final result = parsed;
     if (result == null) return;
-    for (final node in result.styleNodes) {
-      styles.addAuthorSheet(arena.textContent(node));
+    for (final node in arena.descendants(result.root)) {
+      final tag = arena.tagAtom[node];
+      if (tag == Atoms.style) {
+        _addSheet(
+          arena.textContent(node),
+          arena.attribute(node, arena.atoms.intern('media')),
+        );
+        continue;
+      }
+      if (tag != Atoms.link) continue;
+      final rel = (arena.attribute(node, Atoms.relAttr) ?? '').toLowerCase();
+      if (!rel.split(RegExp(r'\s+')).contains('stylesheet')) continue;
+      final href = arena.attribute(node, Atoms.hrefAttr);
+      if (href == null) continue;
+      final css = _readSheet(href);
+      if (css == null) continue;
+      _addSheet(
+        css,
+        arena.attribute(node, arena.atoms.intern('media')),
+        source: href,
+      );
     }
     for (final css in extraSheets) {
       styles.addAuthorSheet(css);
     }
   }
 
-  /// Re-reads the `<style>` elements and extra sheets and restyles everything.
+  String? _readSheet(String href) {
+    dependencies.add(href);
+    return resolveStyleSheet?.call(href);
+  }
+
+  void _addSheet(String css, String? media, {String? source, int depth = 0}) {
+    if (depth < 4 && css.contains('@import')) {
+      final imports = styles.parser.parse(css).imports;
+      for (final url in imports) {
+        final imported = _readSheet(_relativeTo(source, url));
+        if (imported != null) {
+          _addSheet(
+            imported,
+            null,
+            source: _relativeTo(source, url),
+            depth: depth + 1,
+          );
+        }
+      }
+    }
+    final mediaText = media?.trim();
+    final wrapped = switch (mediaText == null ||
+        mediaText.isEmpty ||
+        mediaText == 'all') {
+      true => css,
+      false => '@media $mediaText { $css }',
+    };
+    styles.addAuthorSheet(wrapped);
+  }
+
+  String _relativeTo(String? source, String url) {
+    if (source == null || url.startsWith('/') || url.contains(':')) return url;
+    final slash = source.lastIndexOf('/');
+    if (slash < 0) return url;
+    return '${source.substring(0, slash + 1)}$url';
+  }
+
+  /// Re-reads the style elements, linked sheets and extra sheets, and
+  /// restyles everything.
   void reloadStyles() {
     styles.clearAuthorSheets();
     _applySheets();

@@ -154,6 +154,7 @@ final class HtmlParser {
     }
     final tag = arena.atoms.internSliceLower(_source, nameStart, cursor);
 
+    _tagStart = lessThan;
     final existing = switch (tag) {
       Atoms.html => _html,
       Atoms.head => _head,
@@ -189,6 +190,7 @@ final class HtmlParser {
     }
     if (isDuplicate) return cursor;
     arena.sourceLength[node] = cursor - lessThan;
+    arena.sourceEnd[node] = cursor;
     _enter(node, tag, selfClosing: selfClosing);
     return switch (_isContentOpaque(tag, selfClosing)) {
       true => _opaqueContent(node, tag, cursor),
@@ -232,7 +234,7 @@ final class HtmlParser {
         length: contentEnd - contentStart,
       );
     }
-    _popTo(tag);
+    _popTo(tag, after: after, before: contentEnd);
     return after;
   }
 
@@ -253,11 +255,11 @@ final class HtmlParser {
     if (tag == Atoms.body || tag == Atoms.html) return after;
     if (tag == Atoms.head) {
       if (_mode == _Mode.inHead) _mode = _Mode.afterHead;
-      _popTo(Atoms.head);
+      _popTo(Atoms.head, after: after, before: lessThan);
       return after;
     }
     if (tag == Atoms.p && !_isOpen(Atoms.p)) return after;
-    _popTo(tag);
+    _popTo(tag, after: after, before: lessThan);
     return after;
   }
 
@@ -407,19 +409,25 @@ final class HtmlParser {
       return _head;
     }
     _ensureBody();
-    if (TagRules.closesParagraph(tag) && _isOpen(Atoms.p)) _popTo(Atoms.p);
+    if (TagRules.closesParagraph(tag) && _isOpen(Atoms.p)) {
+      _popTo(Atoms.p, after: _tagStart, before: _tagStart);
+    }
     _closeImplied(tag);
     return _stack[_depth - 1];
   }
+
+  var _tagStart = 0;
 
   void _closeImplied(int incoming) {
     for (var depth = _depth - 1; depth > 0; depth--) {
       final open = _tags[depth];
       if (TagRules.impliedEndCloses(incoming, open)) {
+        arena.pendingEnd = _tagStart;
         while (_depth > depth) {
           _depth--;
           arena.closeNode(_stack[_depth]);
         }
+        arena.pendingEnd = -1;
         return;
       }
       if (TagRules.impliedEndStops(incoming, open)) return;
@@ -540,7 +548,9 @@ final class HtmlParser {
     return false;
   }
 
-  void _popTo(int tag) {
+  /// Closes elements down to the nearest open [tag]. The target ends at
+  /// [after], the elements it implicitly closed at [before].
+  void _popTo(int tag, {int after = -1, int before = -1}) {
     final crossesCells = TagRules.isTableStructure(tag);
     var depth = _depth - 1;
     while (depth > 0 && _tags[depth] != tag) {
@@ -555,15 +565,22 @@ final class HtmlParser {
     if (depth <= 0) return;
     while (_depth > depth) {
       _depth--;
+      arena.pendingEnd = switch (_depth == depth) {
+        true => after,
+        false => before,
+      };
       arena.closeNode(_stack[_depth]);
     }
+    arena.pendingEnd = -1;
   }
 
   void _closeAll() {
+    arena.pendingEnd = _length;
     while (_depth > 0) {
       _depth--;
       arena.closeNode(_stack[_depth]);
     }
+    arena.pendingEnd = -1;
   }
 
   int _indexOf(int unit, int from) {

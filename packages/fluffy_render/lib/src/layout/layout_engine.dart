@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/absolute_layout.dart';
@@ -79,6 +81,20 @@ final class LayoutEngine {
   void setSize(int node, double width, double height) {
     arena.layoutBoxes[node * 4 + 2] = width;
     arena.layoutBoxes[node * 4 + 3] = height;
+  }
+
+  /// The border box of [node] in document coordinates, including
+  /// `position: relative` shifts along the way.
+  ui.Rect borderBoxInDocument(int node) {
+    var left = 0.0;
+    var top = 0.0;
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
+      left += x(cursor) + store.offsetX[cursor];
+      top += y(cursor) + store.offsetY[cursor];
+      cursor = arena.parentIdx[cursor];
+    }
+    return ui.Rect.fromLTWH(left, top, width(node), height(node));
   }
 
   /// Lays out the whole document for a viewport and returns the content

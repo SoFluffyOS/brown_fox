@@ -18,6 +18,10 @@ class HtmlView extends StatefulWidget {
     this.controller,
     this.onNavigate,
     this.onInteraction,
+    this.highlightNode = -1,
+    this.inspectMode = false,
+    this.onInspect,
+    this.onHoverNode,
     super.key,
   });
 
@@ -31,6 +35,20 @@ class HtmlView extends StatefulWidget {
   /// reach hit testing and focus.
   final void Function(InteractionController controller)? onInteraction;
 
+  /// The element whose box model is drawn over the page, or `-1`.
+  final int highlightNode;
+
+  /// While true, pointer moves highlight elements and a click reports the
+  /// element instead of clicking it.
+  final bool inspectMode;
+
+  /// Called with the element a Ctrl or Cmd click, or an inspect-mode click,
+  /// landed on: a host jumps to its source.
+  final void Function(int node)? onInspect;
+
+  /// Called as the pointer moves over elements in inspect mode.
+  final void Function(int node)? onHoverNode;
+
   @override
   State<HtmlView> createState() => _HtmlViewState();
 }
@@ -43,6 +61,7 @@ class _HtmlViewState extends State<HtmlView>
   final FocusNode _focus = FocusNode(debugLabel: 'HtmlView');
   MouseCursor _cursor = SystemMouseCursors.basic;
   var _ownsController = false;
+  var _hoverNode = -1;
 
   @override
   void initState() {
@@ -108,7 +127,24 @@ class _HtmlViewState extends State<HtmlView>
     if (!scripts.needsFrame) _ticker.stop();
   }
 
+  bool get _inspecting =>
+      widget.inspectMode ||
+      HardwareKeyboard.instance.isControlPressed ||
+      HardwareKeyboard.instance.isMetaPressed;
+
   void _hover(PointerEvent event) {
+    if (widget.inspectMode) {
+      final node = _interaction.hitTest(
+        event.localPosition.dx,
+        event.localPosition.dy,
+        _controller.scrollY,
+      );
+      if (node != _hoverNode) {
+        setState(() => _hoverNode = node);
+        widget.onHoverNode?.call(node);
+      }
+      return;
+    }
     final kw = _interaction.pointerMove(
       event.localPosition.dx,
       event.localPosition.dy,
@@ -132,6 +168,15 @@ class _HtmlViewState extends State<HtmlView>
 
   void _down(PointerDownEvent event) {
     _focus.requestFocus();
+    if (_inspecting) {
+      final node = _interaction.hitTest(
+        event.localPosition.dx,
+        event.localPosition.dy,
+        _controller.scrollY,
+      );
+      if (node != DocumentArena.noNode) widget.onInspect?.call(node);
+      return;
+    }
     _interaction.pointerDown(
       event.localPosition.dx,
       event.localPosition.dy,
@@ -141,6 +186,7 @@ class _HtmlViewState extends State<HtmlView>
   }
 
   void _up(PointerUpEvent event) {
+    if (_inspecting) return;
     _interaction.pointerUp(
       event.localPosition.dx,
       event.localPosition.dy,
@@ -232,6 +278,10 @@ class _HtmlViewState extends State<HtmlView>
         child: _HtmlViewport(
           document: widget.document,
           controller: _controller,
+          highlightNode: switch (widget.inspectMode) {
+            true => _hoverNode,
+            false => widget.highlightNode,
+          },
         ),
       ),
     ),
@@ -239,14 +289,23 @@ class _HtmlViewState extends State<HtmlView>
 }
 
 class _HtmlViewport extends LeafRenderObjectWidget {
-  const _HtmlViewport({required this.document, required this.controller});
+  const _HtmlViewport({
+    required this.document,
+    required this.controller,
+    required this.highlightNode,
+  });
 
   final FluffyDocument document;
   final HtmlViewportController controller;
+  final int highlightNode;
 
   @override
   RenderHtmlViewport createRenderObject(BuildContext context) =>
-      RenderHtmlViewport(document: document, controller: controller);
+      RenderHtmlViewport(
+        document: document,
+        controller: controller,
+        highlightNode: highlightNode,
+      );
 
   @override
   void updateRenderObject(
@@ -255,6 +314,7 @@ class _HtmlViewport extends LeafRenderObjectWidget {
   ) {
     renderObject
       ..document = document
-      ..controller = controller;
+      ..controller = controller
+      ..highlightNode = highlightNode;
   }
 }

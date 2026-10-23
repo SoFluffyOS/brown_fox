@@ -4,6 +4,7 @@ import 'package:fluffy_html/testing/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
+  sourceEndTests();
   group('skeleton', () {
     test('wraps loose content in html, head and body', () {
       final (arena, result) = parseHtml('<div>hi</div>');
@@ -264,5 +265,61 @@ void main() {
       parser.parse(const StringSourceText('<p>a</p>'));
       expect(arena.length, first);
     });
+  });
+}
+
+void sourceEndTests() {
+  group('source ends', () {
+    test('elements end after their closing tag', () {
+      const html = '<div id="a"><p>one</p><span>two</span></div>tail';
+      final (arena, result) = parseHtml(html);
+      final div = arena
+          .descendants(result.root)
+          .firstWhere((n) => arena.tagAtom[n] == Atoms.div);
+      expect(
+        html.substring(arena.sourceStart[div], arena.sourceEnd[div]),
+        '<div id="a"><p>one</p><span>two</span></div>',
+      );
+      final p = arena
+          .descendants(result.root)
+          .firstWhere((n) => arena.tagAtom[n] == Atoms.p);
+      expect(
+        html.substring(arena.sourceStart[p], arena.sourceEnd[p]),
+        '<p>one</p>',
+      );
+    });
+
+    test(
+      'void elements end after the tag and implied ends stop at the next tag',
+      () {
+        const html = '<ul><li>a<li>b</ul><br>';
+        final (arena, result) = parseHtml(html);
+        final items = arena
+            .descendants(result.root)
+            .where((n) => arena.tagAtom[n] == Atoms.li)
+            .toList();
+        expect(
+          html.substring(
+            arena.sourceStart[items[0]],
+            arena.sourceEnd[items[0]],
+          ),
+          '<li>a',
+        );
+        expect(
+          html.substring(
+            arena.sourceStart[items[1]],
+            arena.sourceEnd[items[1]],
+          ),
+          '<li>b',
+        );
+        final br = arena
+            .descendants(result.root)
+            .firstWhere((n) => arena.tagAtom[n] == Atoms.br);
+        expect(
+          html.substring(arena.sourceStart[br], arena.sourceEnd[br]),
+          '<br>',
+        );
+      },
+    );
   });
 }

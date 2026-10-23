@@ -35,6 +35,9 @@ final class DocumentArena {
   /// Union of every dirty flag raised since the last [clearDirty].
   int pipelineDirtyMask = DirtyFlags.clean;
 
+  /// End offset the next [closeNode] records, or `-1` to keep the default.
+  int pendingEnd = -1;
+
   /// Bumped on every tree edit, so caches can tell when to rebuild.
   int structureVersion = 0;
 
@@ -49,6 +52,9 @@ final class DocumentArena {
   late Int32List bufferId;
   late Int32List sourceStart;
   late Int32List sourceLength;
+
+  /// End of the node's source text, past its closing tag for elements.
+  late Int32List sourceEnd;
   late Int32List styleId;
   late Int32List inlineStyleId;
   late Int32List firstAttr;
@@ -97,6 +103,7 @@ final class DocumentArena {
     _length = 0;
     _attrLength = 0;
     _classPoolLength = 0;
+    pendingEnd = -1;
     isLinear = true;
     pipelineDirtyMask = DirtyFlags.clean;
     structureVersion++;
@@ -130,6 +137,7 @@ final class DocumentArena {
     bufferId[node] = buffer;
     sourceStart[node] = start;
     sourceLength[node] = length;
+    sourceEnd[node] = start + length;
     styleId[node] = 0;
     inlineStyleId[node] = -1;
     firstAttr[node] = noNode;
@@ -152,6 +160,7 @@ final class DocumentArena {
   /// Seals a node made by the parser: its subtree ends at the arena's end.
   void closeNode(int node) {
     subtreeSize[node] = _length - node;
+    if (pendingEnd >= 0) sourceEnd[node] = pendingEnd;
   }
 
   /// Adds a leaf (text or comment) in one call.
@@ -632,6 +641,7 @@ final class DocumentArena {
     bufferId = Int32List(capacity);
     sourceStart = Int32List(capacity);
     sourceLength = Int32List(capacity);
+    sourceEnd = Int32List(capacity);
     styleId = Int32List(capacity);
     inlineStyleId = Int32List(capacity);
     firstAttr = Int32List(capacity);
@@ -656,6 +666,7 @@ final class DocumentArena {
     bufferId = _grown32(bufferId, next);
     sourceStart = _grown32(sourceStart, next);
     sourceLength = _grown32(sourceLength, next);
+    sourceEnd = _grown32(sourceEnd, next);
     styleId = _grown32(styleId, next);
     inlineStyleId = _grown32(inlineStyleId, next);
     firstAttr = _grown32(firstAttr, next);
