@@ -120,6 +120,7 @@ final class StyleSheet {
   const StyleSheet({
     required this.rules,
     required this.imports,
+    this.importMedia = const [],
     required this.hasSiblingCombinators,
     this.stateMask = 0,
     this.fontFaces = const [],
@@ -139,6 +140,9 @@ final class StyleSheet {
 
   /// `@import` URLs, for a host that resolves linked sheets.
   final List<String> imports;
+
+  /// The media query that follows each of [imports], or an empty string.
+  final List<String> importMedia;
 
   /// Whether any selector looks at siblings, so restyles must reach them.
   final bool hasSiblingCombinators;

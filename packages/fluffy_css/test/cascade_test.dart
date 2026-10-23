@@ -202,6 +202,26 @@ void main() {
       expect(style.pxOf(Prop.marginTop), 3);
     });
 
+    test('a variable may name one that is declared later', () {
+      final doc = StyledDocument(
+        '<p id="p">x</p>',
+        extraCss:
+            ':root { --c: rgb(var(--base) / var(--alpha)); --base: 0 0 255; --alpha: 100%; --d: var(--e, 1px); --e: 7px } '
+            '#p { color: var(--c); margin-left: var(--d) }',
+      );
+      expect(doc.styleOfId('p').color, 0xFF0000FF);
+      expect(doc.styleOfId('p').pxOf(Prop.marginLeft), 7);
+    });
+
+    test('variables in a cycle are invalid', () {
+      final doc = StyledDocument(
+        '<p id="p">x</p>',
+        extraCss:
+            ':root { --a: var(--b); --b: var(--a) } #p { color: red; color: var(--a) }',
+      );
+      expect(doc.styleOfId('p').color, 0xFFFF0000);
+    });
+
     test('an unresolved variable drops the declaration', () {
       final doc = StyledDocument(
         '<p id="p">x</p>',

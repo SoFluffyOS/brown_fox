@@ -77,4 +77,18 @@ void main() {
     doc.pump(700, 500);
     expect(doc.styles.stats.nodesStyled, before);
   });
+
+  test('@import with a media query only applies when it matches', () {
+    final doc = make(
+      '<html><head><link rel="stylesheet" href="main.css"></head><body><p id="p">x</p></body></html>',
+      files: {
+        'main.css':
+            '@import url("light.css"); @import url("dark.css") (prefers-color-scheme: dark);',
+        'light.css': 'p { width: 11px }',
+        'dark.css': 'p { width: 22px }',
+      },
+    );
+    doc.pump(400, 300);
+    expect(doc.layout.width(doc.byId('p')), 11);
+  });
 }

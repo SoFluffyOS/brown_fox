@@ -46,11 +46,11 @@ final class MediaCondition {
 }
 
 final class _Query {
-  const _Query(this.negated, this.typeMatches, this.features);
+  const _Query(this.negated, this.typeMatches, this.condition);
 
   final bool negated;
   final bool typeMatches;
-  final List<_Feature> features;
+  final bool Function(MediaEnvironment) condition;
 
   static _Query? parse(String text) {
     if (text.isEmpty) return null;
@@ -68,21 +68,75 @@ final class _Query {
       typeMatches = type == 'all' || type == 'screen';
       rest = rest.substring(typeMatch.end);
     }
-    final features = <_Feature>[];
-    for (final match in RegExp(r'\(([^)]*)\)').allMatches(rest)) {
-      features.add(_Feature.parse((match.group(1) ?? '').trim()));
-    }
-    return _Query(negated, typeMatches, features);
+    return _Query(negated, typeMatches, _condition(rest.trim()));
   }
 
   bool matches(MediaEnvironment environment) {
-    final result =
-        typeMatches &&
-        features.every((feature) => feature.matches(environment));
+    final result = typeMatches && condition(environment);
     return switch (negated) {
       true => !result,
       false => result,
     };
+  }
+
+  /// Parses `(a) and (b)`, `(a) or (b)`, `not (a)` and nested forms of them.
+  static bool Function(MediaEnvironment) _condition(String text) {
+    final terms = <bool Function(MediaEnvironment)>[];
+    var isOr = false;
+    var negate = false;
+    var index = 0;
+    while (index < text.length) {
+      final unit = text[index];
+      if (unit == ' ') {
+        index++;
+        continue;
+      }
+      if (unit == '(') {
+        var depth = 0;
+        var end = index;
+        while (end < text.length) {
+          if (text[end] == '(') depth++;
+          if (text[end] == ')') {
+            depth--;
+            if (depth == 0) break;
+          }
+          end++;
+        }
+        final inner = text.substring(index + 1, end.clamp(0, text.length));
+        final term = _term(inner.trim());
+        terms.add(switch (negate) {
+          true => (environment) => !term(environment),
+          false => term,
+        });
+        negate = false;
+        index = end + 1;
+        continue;
+      }
+      var end = index;
+      while (end < text.length && text[end] != ' ' && text[end] != '(') {
+        end++;
+      }
+      switch (text.substring(index, end)) {
+        case 'or':
+          isOr = true;
+        case 'not':
+          negate = true;
+      }
+      index = end;
+    }
+    if (terms.isEmpty) return (_) => true;
+    return (environment) => switch (isOr) {
+      true => terms.any((term) => term(environment)),
+      false => terms.every((term) => term(environment)),
+    };
+  }
+
+  static bool Function(MediaEnvironment) _term(String inner) {
+    if (inner.startsWith('(') || inner.startsWith('not ')) {
+      return _condition(inner);
+    }
+    final feature = _Feature.parse(inner);
+    return feature.matches;
   }
 }
 
@@ -156,10 +210,38 @@ final class _Feature {
         );
       case 'hover' || 'any-hover':
         return _Feature((_) => value == 'hover');
-      case 'prefers-reduced-motion':
+      case 'prefers-reduced-motion' || 'prefers-contrast':
         return _Feature((_) => value == 'no-preference');
+      case 'forced-colors':
+        return _Feature((_) => value == 'none');
+      case 'scripting':
+        return _Feature((_) => value == 'enabled');
+      case 'display-mode':
+        return _Feature((_) => value == 'browser');
+      case 'min-resolution' || '-webkit-min-device-pixel-ratio':
+        final limit = _resolution(value);
+        return _Feature((_) => limit != null && limit <= 1);
+      case 'max-resolution' || '-webkit-max-device-pixel-ratio':
+        final limit = _resolution(value);
+        return _Feature((_) => limit != null && limit >= 1);
+      case 'resolution':
+        final limit = _resolution(value);
+        return _Feature((_) => limit == 1);
     }
     return const _Feature(_never);
+  }
+
+  /// A resolution in dots per CSS pixel; the preview is always 1.
+  static double? _resolution(String value) {
+    final match = RegExp(r'^([0-9.]+)\s*(dppx|x|dpi|dpcm)?$').firstMatch(value);
+    if (match == null) return null;
+    final number = double.tryParse(match.group(1) ?? '');
+    if (number == null) return null;
+    return switch (match.group(2)) {
+      'dpi' => number / 96,
+      'dpcm' => number / 37.795,
+      _ => number,
+    };
   }
 
   static bool _always(MediaEnvironment _) => true;

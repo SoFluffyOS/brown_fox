@@ -800,15 +800,12 @@ final class StyleEngine {
     DeclarationBlock? inline,
     DeclarationBlock? animated,
   ) {
-    Map<int, String>? scope;
+    Map<int, String>? own;
     void visit(DeclarationBlock block, bool important) {
       for (final declaration in block.declarations) {
         if (declaration.kind != DeclarationKind.custom) continue;
         if (declaration.important != important) continue;
-        final working = scope ??= Map.of(parentScope);
-        final resolved = _substitute(declaration.raw, working, 0);
-        if (resolved == null) continue;
-        working[arena.atoms.intern(declaration.name)] = resolved;
+        (own ??= {})[arena.atoms.intern(declaration.name)] = declaration.raw;
       }
     }
 
@@ -819,7 +816,34 @@ final class StyleEngine {
       if (inline != null) visit(inline, important);
       if (animated != null && !important) visit(animated, important);
     }
-    return scope ?? parentScope;
+    final declared = own;
+    if (declared == null) return parentScope;
+
+    // A custom property may name one declared later, even in another sheet,
+    // so each is resolved on demand; a cycle leaves it invalid.
+    final working = Map.of(parentScope);
+    final done = <int>{};
+    final visiting = <int>{};
+    String? resolve(int atom) {
+      final text = declared[atom];
+      if (text == null || done.contains(atom)) return working[atom];
+      if (!visiting.add(atom)) return null;
+      final value = _substitute(text, resolve, 0);
+      visiting.remove(atom);
+      done.add(atom);
+      switch (value) {
+        case final found?:
+          working[atom] = found;
+        case null:
+          working.remove(atom);
+      }
+      return value;
+    }
+
+    for (final atom in declared.keys) {
+      resolve(atom);
+    }
+    return working;
   }
 
   void _collectAssignments(
@@ -841,7 +865,11 @@ final class StyleEngine {
             _assignedProps.add(declaration.prop);
             _assignedValues.add(value);
           case DeclarationKind.deferred:
-            final substituted = _substitute(declaration.raw, scope, 0);
+            final substituted = _substitute(
+              declaration.raw,
+              (atom) => scope[atom],
+              0,
+            );
             if (substituted == null) continue;
             final expanded = parser.expandResolved(
               declaration.name,
@@ -867,7 +895,11 @@ final class StyleEngine {
 
   /// Replaces `var(--name, fallback)` in [text]; `null` when a variable has
   /// no value and no fallback.
-  String? _substitute(String text, Map<int, String> scope, int depth) {
+  String? _substitute(
+    String text,
+    String? Function(int atom) lookup,
+    int depth,
+  ) {
     if (depth > 8) return null;
     var start = text.indexOf('var(');
     if (start < 0) return text;
@@ -887,11 +919,11 @@ final class StyleEngine {
         true => null,
         false => inner.substring(comma + 1).trim(),
       };
-      final value = scope[arena.atoms.intern(name)];
+      final value = lookup(arena.atoms.intern(name));
       final replacement = switch (value) {
-        final found? => _substitute(found, scope, depth + 1),
+        final found? => _substitute(found, lookup, depth + 1),
         null => switch (fallback) {
-          final text? => _substitute(text, scope, depth + 1),
+          final text? => _substitute(text, lookup, depth + 1),
           null => null,
         },
       };

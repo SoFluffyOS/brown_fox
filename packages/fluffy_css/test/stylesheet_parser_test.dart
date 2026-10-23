@@ -139,6 +139,23 @@ void main() {
         isTrue,
       );
       expect(test_('(unknown-feature: 1)', wide), isFalse);
+      expect(test_('not (min-width: 2000px)', wide), isTrue);
+      expect(
+        test_(
+          '(not (prefers-color-scheme: dark)) and (prefers-contrast: more)',
+          wide,
+        ),
+        isFalse,
+      );
+      expect(
+        test_(
+          '(prefers-color-scheme: dark) and (not (prefers-contrast: more))',
+          const MediaEnvironment(prefersDark: true),
+        ),
+        isTrue,
+      );
+      expect(test_('(max-width: 100px) or (min-width: 900px)', wide), isTrue);
+      expect(test_('(min-resolution: 2dppx)', wide), isFalse);
     });
   });
 

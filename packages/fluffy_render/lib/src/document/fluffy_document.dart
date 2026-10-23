@@ -85,10 +85,9 @@ final class FluffyDocument extends ChangeNotifier {
     for (final node in arena.descendants(result.root)) {
       final tag = arena.tagAtom[node];
       if (tag == Atoms.style) {
-        _addSheet(
-          arena.textContent(node),
-          arena.attribute(node, arena.atoms.intern('media')),
-        );
+        _addSheet(arena.textContent(node), [
+          arena.attribute(node, arena.atoms.intern('media')) ?? '',
+        ]);
         continue;
       }
       if (tag != Atoms.link) continue;
@@ -98,11 +97,9 @@ final class FluffyDocument extends ChangeNotifier {
       if (href == null) continue;
       final css = _readSheet(href);
       if (css == null) continue;
-      _addSheet(
-        css,
-        arena.attribute(node, arena.atoms.intern('media')),
-        source: href,
-      );
+      _addSheet(css, [
+        arena.attribute(node, arena.atoms.intern('media')) ?? '',
+      ], source: href);
     }
     for (final css in extraSheets) {
       fontFaces.addAll(styles.addAuthorSheet(css).fontFaces);
@@ -114,15 +111,23 @@ final class FluffyDocument extends ChangeNotifier {
     return resolveStyleSheet?.call(href);
   }
 
-  void _addSheet(String css, String? media, {String? source, int depth = 0}) {
+  void _addSheet(
+    String css,
+    List<String> medias, {
+    String? source,
+    int depth = 0,
+  }) {
     if (depth < 4 && css.contains('@import')) {
-      final imports = styles.parser.parse(css).imports;
-      for (final url in imports) {
+      final parsedSheet = styles.parser.parse(css);
+      final imports = parsedSheet.imports;
+      final conditions = parsedSheet.importMedia;
+      for (var index = 0; index < imports.length; index++) {
+        final url = imports[index];
         final imported = _readSheet(_relativeTo(source, url));
         if (imported != null) {
           _addSheet(
             imported,
-            null,
+            [...medias, conditions[index]],
             source: _relativeTo(source, url),
             depth: depth + 1,
           );
@@ -130,13 +135,12 @@ final class FluffyDocument extends ChangeNotifier {
       }
     }
     css = _absolutizeUrls(css, source);
-    final mediaText = media?.trim();
-    final wrapped = switch (mediaText == null ||
-        mediaText.isEmpty ||
-        mediaText == 'all') {
-      true => css,
-      false => '@media $mediaText { $css }',
-    };
+    var wrapped = css;
+    for (final media in medias.reversed) {
+      final text = media.trim();
+      if (text.isEmpty || text == 'all') continue;
+      wrapped = '@media $text { $wrapped }';
+    }
     final sheet = styles.addAuthorSheet(wrapped);
     fontFaces.addAll(sheet.fontFaces);
   }

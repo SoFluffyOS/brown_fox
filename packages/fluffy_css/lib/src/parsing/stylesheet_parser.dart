@@ -20,6 +20,7 @@ final class StyleSheetParser {
   var _order = 0;
   var _rules = <StyleRule>[];
   var _imports = <String>[];
+  var _importMedia = <String>[];
   var _fontFaces = <FontFaceRule>[];
   var _keyframes = <String, List<Keyframe>>{};
   var _hasSibling = false;
@@ -33,6 +34,7 @@ final class StyleSheetParser {
     _order = firstOrder;
     _rules = [];
     _imports = [];
+    _importMedia = [];
     _fontFaces = [];
     _keyframes = {};
     _hasSibling = false;
@@ -41,6 +43,7 @@ final class StyleSheetParser {
     return StyleSheet(
       rules: _rules,
       imports: _imports,
+      importMedia: _importMedia,
       hasSiblingCombinators: _hasSibling,
       stateMask: _stateMask,
       fontFaces: _fontFaces,
@@ -217,7 +220,9 @@ final class StyleSheetParser {
     ).firstMatch(prelude);
     if (match == null) return;
     final url = match.group(1) ?? match.group(2);
-    if (url != null) _imports.add(url);
+    if (url == null) return;
+    _imports.add(url);
+    _importMedia.add(prelude.substring(match.end).trim());
   }
 
   void _qualifiedRule(List<MediaCondition> media) {
