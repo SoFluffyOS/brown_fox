@@ -414,12 +414,12 @@ final class Compiler {
     }
   }
 
-  /// A function declared in a block is created as the block starts, before
-  /// the block's `let` and `const` variables. When a loop runs the block again
-  /// those variables need fresh cells, or the functions made this time would
-  /// capture last time's.
+  /// A closure made before a later `let` or `const` of its block runs (a
+  /// hoisted function, or `let f = () => later, later = 1`) captures that
+  /// variable's cell early. When a loop runs the block again the variables
+  /// need fresh cells, or the closures made this time would capture last
+  /// time's.
   void _resetBlockCells(List<Stmt> body) {
-    if (!body.any((statement) => statement is FunctionDecl)) return;
     final slots = <int>{};
     void collect(Pattern? pattern) {
       switch (pattern) {

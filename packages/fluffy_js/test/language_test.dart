@@ -1368,4 +1368,21 @@ void main() {
       '1,2',
     );
   });
+
+  test('a closure made before a later let in the same statement is per pass', () {
+    expect(
+      value(
+        'const out = []; for (const id of ["a", "b"]) { let S = function () { return k + id }, k = id.toUpperCase(); out.push(S); } '
+        'result = out.map(f => f()).join();',
+      ),
+      'Aa,Bb',
+    );
+    expect(
+      value(
+        'const out = []; for (let i = 0; i < 2; i++) { const get = () => value; const value = i * 7; out.push(get); } '
+        'result = out.map(f => f()).join();',
+      ),
+      '0,7',
+    );
+  });
 }
