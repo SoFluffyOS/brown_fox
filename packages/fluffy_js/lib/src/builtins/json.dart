@@ -1,4 +1,5 @@
 import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/builtins/proxy.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -110,13 +111,17 @@ extension JsonBuiltins on Interpreter {
     final inner = '$current$indent';
     final parts = <String>[];
     String result;
-    if (value is JsArray) {
-      for (var index = 0; index < value.list.length; index++) {
+    if (value is JsArray || unwrapProxy(value) is JsArray) {
+      final length = switch (value) {
+        final JsArray array => array.list.length,
+        _ => toInteger(getProp(value, 'length')),
+      };
+      for (var index = 0; index < length; index++) {
         parts.add(
           _stringify(
                 value,
                 '$index',
-                value.list[index],
+                getElem(value, index),
                 indent,
                 inner,
                 allowed,

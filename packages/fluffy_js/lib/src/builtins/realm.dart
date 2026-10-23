@@ -4,6 +4,7 @@ import 'package:fluffy_js/src/builtins/core.dart';
 import 'package:fluffy_js/src/builtins/date.dart';
 import 'package:fluffy_js/src/builtins/json.dart';
 import 'package:fluffy_js/src/builtins/number.dart';
+import 'package:fluffy_js/src/builtins/proxy.dart';
 import 'package:fluffy_js/src/builtins/regexp.dart';
 import 'package:fluffy_js/src/builtins/string.dart';
 import 'package:fluffy_js/src/builtins/typed_arrays.dart';
@@ -18,6 +19,7 @@ extension Realm on Interpreter {
     installCore();
     installArray();
     installTypedArrays();
+    installProxy();
     installString();
     installNumber();
     installJson();

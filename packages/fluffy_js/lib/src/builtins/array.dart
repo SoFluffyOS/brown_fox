@@ -1,4 +1,7 @@
+import 'dart:collection';
+
 import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/builtins/proxy.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -14,7 +17,7 @@ extension ArrayBuiltins on Interpreter {
     method(
       constructor,
       'isArray',
-      (_, args) => argAt(args, 0) is JsArray,
+      (_, args) => unwrapProxy(argAt(args, 0)) is JsArray,
       arity: 1,
     );
     method(constructor, 'of', (_, args) => newArray(List<Object?>.of(args)));
@@ -271,6 +274,9 @@ extension ArrayBuiltins on Interpreter {
 
   List<Object?> _list(Object? thisValue) {
     if (thisValue is JsArray) return thisValue.list;
+    // A proxy is read and written through its own operations, so traps see
+    // what `push` and friends do.
+    if (thisValue is JsProxy) return _ObjectList(this, thisValue);
     if (thisValue is JsObject) return List<Object?>.of(listFrom(thisValue));
     throwError('TypeError', 'Array method called on incompatible receiver');
   }
@@ -503,4 +509,27 @@ extension ArrayBuiltins on Interpreter {
       items[k++] = right[j++];
     }
   }
+}
+
+/// An object seen as a list: element reads and writes go through the
+/// interpreter, so a proxy's traps run.
+final class _ObjectList extends ListBase<Object?> {
+  _ObjectList(this._interpreter, this._object);
+
+  final Interpreter _interpreter;
+  final JsObject _object;
+
+  @override
+  int get length =>
+      _interpreter.toInteger(_interpreter.getProp(_object, 'length'));
+
+  @override
+  set length(int value) => _interpreter.setProp(_object, 'length', value);
+
+  @override
+  Object? operator [](int index) => _interpreter.getElem(_object, index);
+
+  @override
+  void operator []=(int index, Object? value) =>
+      _interpreter.setElem(_object, index, value);
 }

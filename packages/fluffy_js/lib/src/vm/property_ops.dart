@@ -128,7 +128,7 @@ extension PropertyOps on Interpreter {
         "Cannot use 'in' operator to search for '$key' in a primitive",
       );
     }
-    return !identical(target.lookup(key), missing);
+    return target.has(key);
   }
 
   bool instanceOf(Object? value, Object? constructor) {

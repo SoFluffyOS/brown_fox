@@ -1,3 +1,4 @@
+import 'package:fluffy_js/src/builtins/proxy.dart';
 import 'package:fluffy_js/src/builtins/typed_arrays.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
@@ -31,6 +32,9 @@ extension Inspect on Interpreter {
     if (value == null) return 'null';
     if (value is bool) return '$value';
     if (identical(value, undefined)) return 'undefined';
+    if (value is JsProxy) {
+      return _inspect(value.target, depth, top, seen, host);
+    }
     if (value is! JsObject) return '$value';
     if (seen.contains(value)) return '[Circular]';
     if (value is JsFunction) {

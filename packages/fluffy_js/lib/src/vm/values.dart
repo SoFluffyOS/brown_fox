@@ -92,6 +92,10 @@ class JsObject {
     (props ??= <String, Object?>{})[key] = value;
   }
 
+  /// Whether [key] is a property of this object or its prototypes, which
+  /// `in` asks. Proxies answer it from their `has` trap.
+  bool has(String key) => !identical(lookup(key), missing);
+
   bool delete(String key) {
     if (frozen) return false;
     props?.remove(key);
@@ -302,7 +306,7 @@ typedef NativeCall = Object? Function(Object? thisValue, List<Object?> args);
 typedef NativeConstruct =
     Object? Function(List<Object?> args, JsObject newTarget);
 
-final class NativeFunction extends JsFunction {
+class NativeFunction extends JsFunction {
   NativeFunction(
     super.proto,
     this.name,
