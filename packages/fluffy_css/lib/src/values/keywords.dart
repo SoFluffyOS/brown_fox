@@ -120,6 +120,12 @@ abstract final class Kw {
   static const int scaleDown = 116;
   static const int inside = 117;
   static const int outside = 118;
+  static const int butt = 119;
+  static const int roundCap = 120;
+  static const int miter = 121;
+  static const int bevel = 122;
+  static const int nonzero = 123;
+  static const int evenodd = 124;
 
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
@@ -183,6 +189,12 @@ abstract final class Kw {
     'scale-down': scaleDown,
     'inside': inside,
     'outside': outside,
+    'butt': butt,
+    'round': roundCap,
+    'miter': miter,
+    'bevel': bevel,
+    'nonzero': nonzero,
+    'evenodd': evenodd,
     'content-box': contentBox,
     'border-box': borderBox,
     'row': row,

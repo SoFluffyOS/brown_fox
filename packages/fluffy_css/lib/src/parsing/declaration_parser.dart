@@ -198,7 +198,26 @@ final class DeclarationParser {
         return _nonNegative(ValueParser.length(text));
       case Grammar.raw:
         return _rawValue(text);
+      case Grammar.paint:
+        return _paint(text);
+      case Grammar.svgLength:
+        return _svgLength(text);
     }
+  }
+
+  CssValue? _paint(String text) {
+    final lower = text.toLowerCase();
+    if (lower == 'none') return CssValue.none;
+    if (lower == 'currentcolor') return CssValue.currentColor;
+    if (lower.startsWith('url(')) return _rawValue(text);
+    return ValueParser.color(text);
+  }
+
+  CssValue? _svgLength(String text) {
+    final lower = text.toLowerCase();
+    final bare = double.tryParse(lower);
+    if (bare != null) return CssValue.px(bare);
+    return _firstOnly(lower, (token) => ValueParser.length(token));
   }
 
   CssValue _rawValue(String text) => CssValue(

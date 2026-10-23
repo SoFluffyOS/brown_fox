@@ -1,0 +1,815 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/svg/svg_path.dart';
+import 'package:fluffy_render/src/svg/svg_transform.dart';
+import 'package:fluffy_render/src/text/text.dart';
+
+/// Draws the SVG elements of a styled arena onto a canvas: shapes and paths,
+/// groups with transforms, opacity and clip paths, linear and radial
+/// gradients, `use` and `symbol`, and plain text. Colors and strokes come
+/// from the cascade, so classes, `<style>` and inheritance all apply.
+final class SvgRenderer {
+  SvgRenderer({required this.arena, required this.styles, this.text});
+
+  final DocumentArena arena;
+  final StyleEngine styles;
+  final TextStyleBuilder? text;
+
+  final Map<int, (String, ui.Path)> _paths = {};
+  int _depth = 0;
+
+  late final AtomTable _atoms = arena.atoms;
+  late final int _viewBox = _atoms.intern('viewbox');
+  late final int _preserve = _atoms.intern('preserveaspectratio');
+  late final int _x = _atoms.intern('x');
+  late final int _y = _atoms.intern('y');
+  late final int _width = _atoms.intern('width');
+  late final int _height = _atoms.intern('height');
+  late final int _cx = _atoms.intern('cx');
+  late final int _cy = _atoms.intern('cy');
+  late final int _r = _atoms.intern('r');
+  late final int _rx = _atoms.intern('rx');
+  late final int _ry = _atoms.intern('ry');
+  late final int _x1 = _atoms.intern('x1');
+  late final int _y1 = _atoms.intern('y1');
+  late final int _x2 = _atoms.intern('x2');
+  late final int _y2 = _atoms.intern('y2');
+  late final int _points = _atoms.intern('points');
+  late final int _d = _atoms.intern('d');
+  late final int _transform = _atoms.intern('transform');
+  late final int _href = _atoms.intern('href');
+  late final int _xlinkHref = _atoms.intern('xlink:href');
+  late final int _offset = _atoms.intern('offset');
+  late final int _units = _atoms.intern('gradientunits');
+  late final int _gradientTransform = _atoms.intern('gradienttransform');
+  late final int _spread = _atoms.intern('spreadmethod');
+  late final int _fx = _atoms.intern('fx');
+  late final int _fy = _atoms.intern('fy');
+
+  /// Paints the `<svg>` element [svg] into [dest].
+  void paint(ui.Canvas canvas, int svg, ui.Rect dest) {
+    if (dest.width <= 0 || dest.height <= 0) return;
+    canvas.save();
+    canvas.clipRect(dest);
+    final box = _box(svg);
+    var width = dest.width;
+    var height = dest.height;
+    if (box != null) {
+      final (minX, minY, boxWidth, boxHeight) = box;
+      final (align, slice) = _aspect(svg);
+      var scaleX = dest.width / boxWidth;
+      var scaleY = dest.height / boxHeight;
+      if (align != null) {
+        final scale = switch (slice) {
+          true => math.max(scaleX, scaleY),
+          false => math.min(scaleX, scaleY),
+        };
+        scaleX = scale;
+        scaleY = scale;
+      }
+      final spareX = dest.width - boxWidth * scaleX;
+      final spareY = dest.height - boxHeight * scaleY;
+      final offsetX = switch (align) {
+        (final horizontal, _)? => spareX * horizontal,
+        null => 0.0,
+      };
+      final offsetY = switch (align) {
+        (_, final vertical)? => spareY * vertical,
+        null => 0.0,
+      };
+      canvas.translate(dest.left + offsetX, dest.top + offsetY);
+      canvas.scale(scaleX, scaleY);
+      canvas.translate(-minX, -minY);
+      width = boxWidth;
+      height = boxHeight;
+    } else {
+      canvas.translate(dest.left, dest.top);
+    }
+    _viewportWidth = width;
+    _viewportHeight = height;
+    _depth = 0;
+    _children(canvas, svg);
+    canvas.restore();
+  }
+
+  double _viewportWidth = 100;
+  double _viewportHeight = 100;
+
+  (double, double, double, double)? _box(int svg) {
+    final raw = arena.attribute(svg, _viewBox);
+    if (raw == null) return null;
+    final parts = raw
+        .trim()
+        .split(RegExp(r'[\s,]+'))
+        .map(double.tryParse)
+        .toList();
+    if (parts.length != 4) return null;
+    final minX = parts[0];
+    final minY = parts[1];
+    final width = parts[2];
+    final height = parts[3];
+    if (minX == null || minY == null || width == null || height == null) {
+      return null;
+    }
+    if (width <= 0 || height <= 0) return null;
+    return (minX, minY, width, height);
+  }
+
+  /// The `preserveAspectRatio` of [svg]: the horizontal and vertical
+  /// alignment as 0, 0.5 or 1 (or `null` for `none`), and whether to slice.
+  ((double, double)?, bool) _aspect(int svg) {
+    final raw = (arena.attribute(svg, _preserve) ?? 'xMidYMid meet').trim();
+    final words = raw.split(RegExp(r'\s+'));
+    var align = words.first.toLowerCase();
+    if (align == 'defer' && words.length > 1) align = words[1].toLowerCase();
+    final slice = words.contains('slice');
+    if (align == 'none') return (null, slice);
+    double horizontal() => switch (true) {
+      _ when align.contains('xmin') => 0.0,
+      _ when align.contains('xmax') => 1.0,
+      _ => 0.5,
+    };
+    double vertical() => switch (true) {
+      _ when align.contains('ymin') => 0.0,
+      _ when align.contains('ymax') => 1.0,
+      _ => 0.5,
+    };
+    return ((horizontal(), vertical()), slice);
+  }
+
+  void _children(ui.Canvas canvas, int node) {
+    var child = arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      _element(canvas, child);
+      child = arena.nextSiblingIdx[child];
+    }
+  }
+
+  static const Set<String> _hidden = {
+    'defs',
+    'symbol',
+    'lineargradient',
+    'radialgradient',
+    'clippath',
+    'mask',
+    'pattern',
+    'marker',
+    'style',
+    'title',
+    'desc',
+    'metadata',
+    'filter',
+    'script',
+    'stop',
+  };
+
+  void _element(ui.Canvas canvas, int node) {
+    if (!arena.isElement(node)) return;
+    final name = _atoms.resolve(arena.tagAtom[node]);
+    if (_hidden.contains(name)) return;
+    final style = styles.styleOf(node);
+    if (style.isDisplayNone) return;
+    if (_depth > 24) return;
+    _depth++;
+    canvas.save();
+    final matrix = _matrixOf(node, style);
+    if (!matrix.isIdentity) canvas.transform(matrix.toMatrix4());
+    final clip = style.rawAtom(Prop.clipPath);
+    if (clip >= 0) _clip(canvas, _atoms.resolve(clip));
+    final opacity = style.opacity;
+    final layered = opacity < 1;
+    if (layered) {
+      canvas.saveLayer(
+        null,
+        ui.Paint()..color = ui.Color.fromRGBO(0, 0, 0, opacity),
+      );
+    }
+    final visible = style.isVisible;
+    switch (name) {
+      case 'g' || 'a' || 'switch':
+        _children(canvas, node);
+      case 'svg':
+        _nested(canvas, node);
+      case 'use':
+        _use(canvas, node);
+      case 'path':
+        if (visible) _drawShape(canvas, node, style, _pathOf(node));
+      case 'rect':
+        if (visible) _drawShape(canvas, node, style, _rect(node));
+      case 'circle':
+        if (visible) _drawShape(canvas, node, style, _circle(node));
+      case 'ellipse':
+        if (visible) _drawShape(canvas, node, style, _ellipse(node));
+      case 'line':
+        if (visible) _drawShape(canvas, node, style, _line(node));
+      case 'polyline':
+        if (visible) _drawShape(canvas, node, style, _poly(node, close: false));
+      case 'polygon':
+        if (visible) _drawShape(canvas, node, style, _poly(node, close: true));
+      case 'text':
+        if (visible) _drawText(canvas, node, style);
+    }
+    if (layered) canvas.restore();
+    canvas.restore();
+    _depth--;
+  }
+
+  Affine _matrixOf(int node, ComputedStyle style) {
+    final attribute = arena.attribute(node, _transform);
+    if (attribute != null && attribute.trim().isNotEmpty) {
+      return Affine.parse(attribute);
+    }
+    final atom = style.rawAtom(Prop.transform);
+    if (atom >= 0) {
+      final text = _atoms.resolve(atom);
+      if (text.toLowerCase() != 'none') return Affine.parse(text);
+    }
+    return Affine.identity;
+  }
+
+  // ───────────── lengths ─────────────
+
+  double _length(int node, int attribute, double basis, [double fallback = 0]) {
+    final raw = arena.attribute(node, attribute);
+    if (raw == null) return fallback;
+    return _parseLength(raw, basis, fallback);
+  }
+
+  double _parseLength(String raw, double basis, [double fallback = 0]) {
+    final match = RegExp(
+      r'^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-z%]*)',
+    ).firstMatch(raw);
+    if (match == null) return fallback;
+    final number = double.tryParse(match.group(1) ?? '');
+    if (number == null) return fallback;
+    return switch (match.group(2)) {
+      '%' => number * basis / 100,
+      'em' => number * 16,
+      'rem' => number * 16,
+      'pt' => number * 4 / 3,
+      'pc' => number * 16,
+      'in' => number * 96,
+      'cm' => number * 96 / 2.54,
+      'mm' => number * 96 / 25.4,
+      _ => number,
+    };
+  }
+
+  // ───────────── shapes ─────────────
+
+  ui.Path _pathOf(int node) {
+    final data = arena.attribute(node, _d) ?? '';
+    final cached = _paths[node];
+    if (cached != null && cached.$1 == data) return cached.$2;
+    final path = SvgPathParser.parse(data);
+    _paths[node] = (data, path);
+    return path;
+  }
+
+  ui.Path _rect(int node) {
+    final x = _length(node, _x, _viewportWidth);
+    final y = _length(node, _y, _viewportHeight);
+    final width = _length(node, _width, _viewportWidth);
+    final height = _length(node, _height, _viewportHeight);
+    var rx = _length(node, _rx, _viewportWidth, -1);
+    var ry = _length(node, _ry, _viewportHeight, -1);
+    if (rx < 0 && ry < 0) {
+      rx = 0;
+      ry = 0;
+    } else if (rx < 0) {
+      rx = ry;
+    } else if (ry < 0) {
+      ry = rx;
+    }
+    rx = math.min(rx, width / 2);
+    ry = math.min(ry, height / 2);
+    final rect = ui.Rect.fromLTWH(
+      x,
+      y,
+      math.max(0, width),
+      math.max(0, height),
+    );
+    return ui.Path()..addRRect(
+      ui.RRect.fromRectAndRadius(rect, ui.Radius.elliptical(rx, ry)),
+    );
+  }
+
+  ui.Path _circle(int node) {
+    final radius = _length(
+      node,
+      _r,
+      math.sqrt(
+        (_viewportWidth * _viewportWidth + _viewportHeight * _viewportHeight) /
+            2,
+      ),
+    );
+    return ui.Path()..addOval(
+      ui.Rect.fromCircle(
+        center: ui.Offset(
+          _length(node, _cx, _viewportWidth),
+          _length(node, _cy, _viewportHeight),
+        ),
+        radius: radius,
+      ),
+    );
+  }
+
+  ui.Path _ellipse(int node) {
+    var rx = _length(node, _rx, _viewportWidth, -1);
+    var ry = _length(node, _ry, _viewportHeight, -1);
+    if (rx < 0) rx = ry;
+    if (ry < 0) ry = rx;
+    return ui.Path()..addOval(
+      ui.Rect.fromCenter(
+        center: ui.Offset(
+          _length(node, _cx, _viewportWidth),
+          _length(node, _cy, _viewportHeight),
+        ),
+        width: math.max(0, rx) * 2,
+        height: math.max(0, ry) * 2,
+      ),
+    );
+  }
+
+  ui.Path _line(int node) => ui.Path()
+    ..moveTo(
+      _length(node, _x1, _viewportWidth),
+      _length(node, _y1, _viewportHeight),
+    )
+    ..lineTo(
+      _length(node, _x2, _viewportWidth),
+      _length(node, _y2, _viewportHeight),
+    );
+
+  ui.Path _poly(int node, {required bool close}) {
+    final path = ui.Path();
+    final numbers = RegExp(r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?')
+        .allMatches(arena.attribute(node, _points) ?? '')
+        .map((m) => double.tryParse(m.group(0) ?? '') ?? 0)
+        .toList();
+    for (var index = 0; index + 1 < numbers.length; index += 2) {
+      switch (index == 0) {
+        case true:
+          path.moveTo(numbers[0], numbers[1]);
+        case false:
+          path.lineTo(numbers[index], numbers[index + 1]);
+      }
+    }
+    if (close) path.close();
+    return path;
+  }
+
+  void _drawShape(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    ui.Path path,
+  ) {
+    final bounds = path.getBounds();
+    final fill = _paintFor(
+      style,
+      Prop.fill,
+      style.numberOf(Prop.fillOpacity),
+      bounds,
+    );
+    if (fill != null) {
+      path.fillType = switch (style.keywordOf(Prop.fillRule) == Kw.evenodd) {
+        true => ui.PathFillType.evenOdd,
+        false => ui.PathFillType.nonZero,
+      };
+      canvas.drawPath(path, fill);
+    }
+    final width = style.pxOf(Prop.strokeWidth);
+    if (width <= 0) return;
+    final stroke = _paintFor(
+      style,
+      Prop.stroke,
+      style.numberOf(Prop.strokeOpacity),
+      bounds,
+    );
+    if (stroke == null) return;
+    stroke
+      ..style = ui.PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeCap = switch (style.keywordOf(Prop.strokeLinecap)) {
+        Kw.roundCap => ui.StrokeCap.round,
+        Kw.square => ui.StrokeCap.square,
+        _ => ui.StrokeCap.butt,
+      }
+      ..strokeJoin = switch (style.keywordOf(Prop.strokeLinejoin)) {
+        Kw.roundCap => ui.StrokeJoin.round,
+        Kw.bevel => ui.StrokeJoin.bevel,
+        _ => ui.StrokeJoin.miter,
+      }
+      ..strokeMiterLimit = style.numberOf(Prop.strokeMiterlimit);
+    final dashes = _dashes(style);
+    canvas.drawPath(
+      switch (dashes) {
+        final list? => _dashed(path, list, style.pxOf(Prop.strokeDashoffset)),
+        null => path,
+      },
+      stroke,
+    );
+  }
+
+  List<double>? _dashes(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.strokeDasharray);
+    if (atom < 0) return null;
+    final text = _atoms.resolve(atom).trim();
+    if (text.isEmpty || text.toLowerCase() == 'none') return null;
+    final values = [
+      for (final part in text.split(RegExp(r'[\s,]+')))
+        if (part.isNotEmpty) _parseLength(part, _viewportWidth),
+    ];
+    if (values.isEmpty || values.any((value) => value < 0)) return null;
+    if (values.every((value) => value == 0)) return null;
+    return switch (values.length.isOdd) {
+      true => [...values, ...values],
+      false => values,
+    };
+  }
+
+  ui.Path _dashed(ui.Path source, List<double> pattern, double offset) {
+    final result = ui.Path();
+    final total = pattern.fold(0.0, (sum, value) => sum + value);
+    if (total <= 0) return source;
+    for (final metric in source.computeMetrics()) {
+      var distance = -(offset % total);
+      var index = 0;
+      var guard = 0;
+      while (distance < metric.length && guard++ < 20000) {
+        final length = pattern[index % pattern.length];
+        if (index.isEven) {
+          final start = math.max(0.0, distance);
+          final end = math.min(metric.length, distance + length);
+          if (end > start) {
+            final piece = metric.extractPath(start, end);
+            result.addPath(piece, ui.Offset.zero);
+          }
+        }
+        distance += length;
+        index++;
+      }
+    }
+    return result;
+  }
+
+  // ───────────── paint servers ─────────────
+
+  ui.Paint? _paintFor(
+    ComputedStyle style,
+    int prop,
+    double opacity,
+    ui.Rect bounds,
+  ) {
+    final paint = ui.Paint()..isAntiAlias = true;
+    switch (style.kindOf(prop)) {
+      case ValueKind.color:
+        return paint
+          ..color = _withOpacity(style.numberOf(prop).toInt(), opacity);
+      case ValueKind.currentColor:
+        return paint..color = _withOpacity(style.color, opacity);
+      case ValueKind.atom:
+        final reference = _atoms.resolve(style.numberOf(prop).toInt());
+        final match = RegExp(
+          r'''url\(\s*["']?#([^"')\s]+)["']?\s*\)\s*(.*)$''',
+        ).firstMatch(reference);
+        if (match == null) return null;
+        final target = arena.elementById(_atoms.intern(match.group(1) ?? ''));
+        if (target != DocumentArena.noNode) {
+          final shader = _shaderFor(target, bounds, opacity);
+          if (shader != null) return paint..shader = shader;
+        }
+        final fallback = (match.group(2) ?? '').trim();
+        if (fallback.isEmpty || fallback.toLowerCase() == 'none') return null;
+        final color = CssColor.parse(fallback.toLowerCase());
+        if (color == null) return null;
+        return paint..color = _withOpacity(color, opacity);
+      default:
+        return null;
+    }
+  }
+
+  ui.Color _withOpacity(int argb, double opacity) {
+    final alpha = (((argb >> 24) & 0xFF) * opacity.clamp(0.0, 1.0)).round();
+    return ui.Color((alpha << 24) | (argb & 0x00FFFFFF));
+  }
+
+  String? _hrefOf(int node) =>
+      arena.attribute(node, _href) ?? arena.attribute(node, _xlinkHref);
+
+  int _referenced(int node) {
+    final href = _hrefOf(node);
+    if (href == null || !href.startsWith('#')) return DocumentArena.noNode;
+    return arena.elementById(_atoms.intern(href.substring(1)));
+  }
+
+  /// A gradient attribute, following `href` chains to inherit it.
+  String? _gradientAttribute(int node, int attribute) {
+    var current = node;
+    for (var hop = 0; hop < 8 && current != DocumentArena.noNode; hop++) {
+      final value = arena.attribute(current, attribute);
+      if (value != null) return value;
+      current = _referenced(current);
+    }
+    return null;
+  }
+
+  List<(double, int)>? _stopsOf(int node) {
+    var current = node;
+    for (var hop = 0; hop < 8 && current != DocumentArena.noNode; hop++) {
+      final stops = <(double, int)>[];
+      var child = arena.firstChildIdx[current];
+      var last = 0.0;
+      while (child != DocumentArena.noNode) {
+        if (arena.isElement(child) &&
+            _atoms.resolve(arena.tagAtom[child]) == 'stop') {
+          final style = styles.styleOf(child);
+          final raw = arena.attribute(child, _offset) ?? '0';
+          var offset = _parseLength(raw, 1);
+          if (raw.trim().endsWith('%')) offset = _parseLength(raw, 1);
+          offset = offset.clamp(0.0, 1.0);
+          if (offset < last) offset = last;
+          last = offset;
+          var color = style.numberOf(Prop.stopColor).toInt();
+          if (style.kindOf(Prop.stopColor) == ValueKind.currentColor) {
+            color = style.color;
+          }
+          stops.add((
+            offset,
+            _withOpacity(color, style.numberOf(Prop.stopOpacity)).toARGB32(),
+          ));
+        }
+        child = arena.nextSiblingIdx[child];
+      }
+      if (stops.isNotEmpty) return stops;
+      current = _referenced(current);
+    }
+    return null;
+  }
+
+  ui.Shader? _shaderFor(int element, ui.Rect bounds, double opacity) {
+    final name = _atoms.resolve(arena.tagAtom[element]);
+    if (name != 'lineargradient' && name != 'radialgradient') return null;
+    final stops = _stopsOf(element);
+    if (stops == null) return null;
+    if (stops.length == 1) {
+      return ui.Gradient.linear(
+        ui.Offset.zero,
+        const ui.Offset(1, 0),
+        [ui.Color(stops.first.$2), ui.Color(stops.first.$2)],
+        [0, 1],
+      );
+    }
+    final boxUnits =
+        (_gradientAttribute(element, _units) ?? 'objectBoundingBox')
+            .toLowerCase() !=
+        'userspaceonuse';
+    if (boxUnits && (bounds.width <= 0 || bounds.height <= 0)) return null;
+    double coordinate(int attribute, double fallbackFraction, double basis) {
+      final raw = _gradientAttribute(element, attribute);
+      if (raw == null) return fallbackFraction * basis;
+      final percent = raw.trim().endsWith('%');
+      final value = _parseLength(raw, 1);
+      return switch ((boxUnits, percent)) {
+        (true, true) => value,
+        (true, false) => value,
+        (false, true) => value * basis,
+        (false, false) => _parseLength(raw, basis),
+      };
+    }
+
+    final unitX = switch (boxUnits) {
+      true => 1.0,
+      false => _viewportWidth,
+    };
+    final unitY = switch (boxUnits) {
+      true => 1.0,
+      false => _viewportHeight,
+    };
+    var matrix = switch (boxUnits) {
+      true => Affine.translate(
+        bounds.left,
+        bounds.top,
+      ).multiply(Affine.scale(bounds.width, bounds.height)),
+      false => Affine.identity,
+    };
+    final extra = _gradientAttribute(element, _gradientTransform);
+    if (extra != null) matrix = matrix.multiply(Affine.parse(extra));
+    final tile = switch ((_gradientAttribute(element, _spread) ?? 'pad')
+        .toLowerCase()) {
+      'reflect' => ui.TileMode.mirror,
+      'repeat' => ui.TileMode.repeated,
+      _ => ui.TileMode.clamp,
+    };
+    final colors = [for (final stop in stops) ui.Color(stop.$2)];
+    final positions = [for (final stop in stops) stop.$1];
+    if (name == 'lineargradient') {
+      return ui.Gradient.linear(
+        ui.Offset(coordinate(_x1, 0, unitX), coordinate(_y1, 0, unitY)),
+        ui.Offset(coordinate(_x2, 1, unitX), coordinate(_y2, 0, unitY)),
+        colors,
+        positions,
+        tile,
+        matrix.toMatrix4(),
+      );
+    }
+    final cx = coordinate(_cx, 0.5, unitX);
+    final cy = coordinate(_cy, 0.5, unitY);
+    final radius = coordinate(
+      _r,
+      0.5,
+      math.sqrt((unitX * unitX + unitY * unitY) / 2),
+    );
+    final focalX = coordinate(_fx, 0, unitX);
+    final focalY = coordinate(_fy, 0, unitY);
+    final hasFocal =
+        _gradientAttribute(element, _fx) != null ||
+        _gradientAttribute(element, _fy) != null;
+    return ui.Gradient.radial(
+      ui.Offset(cx, cy),
+      radius,
+      colors,
+      positions,
+      tile,
+      matrix.toMatrix4(),
+      switch (hasFocal) {
+        true => ui.Offset(
+          _gradientAttribute(element, _fx) == null ? cx : focalX,
+          _gradientAttribute(element, _fy) == null ? cy : focalY,
+        ),
+        false => null,
+      },
+    );
+  }
+
+  // ───────────── clip paths ─────────────
+
+  void _clip(ui.Canvas canvas, String reference) {
+    final match = RegExp(
+      r'''url\(\s*["']?#([^"')\s]+)["']?\s*\)''',
+    ).firstMatch(reference);
+    if (match == null) return;
+    final target = arena.elementById(_atoms.intern(match.group(1) ?? ''));
+    if (target == DocumentArena.noNode) return;
+    if (_atoms.resolve(arena.tagAtom[target]) != 'clippath') return;
+    ui.Path? union;
+    var child = arena.firstChildIdx[target];
+    while (child != DocumentArena.noNode) {
+      if (arena.isElement(child)) {
+        final path = _shapePath(child);
+        if (path != null) {
+          final style = styles.styleOf(child);
+          final matrix = _matrixOf(child, style);
+          final moved = switch (matrix.isIdentity) {
+            true => path,
+            false => path.transform(matrix.toMatrix4()),
+          };
+          moved.fillType = switch (style.keywordOf(Prop.clipRule) ==
+              Kw.evenodd) {
+            true => ui.PathFillType.evenOdd,
+            false => ui.PathFillType.nonZero,
+          };
+          union = switch (union) {
+            final existing? => ui.Path.combine(
+              ui.PathOperation.union,
+              existing,
+              moved,
+            ),
+            null => moved,
+          };
+        }
+      }
+      child = arena.nextSiblingIdx[child];
+    }
+    if (union != null) canvas.clipPath(union);
+  }
+
+  ui.Path? _shapePath(int node) =>
+      switch (_atoms.resolve(arena.tagAtom[node])) {
+        'path' => _pathOf(node),
+        'rect' => _rect(node),
+        'circle' => _circle(node),
+        'ellipse' => _ellipse(node),
+        'polygon' => _poly(node, close: true),
+        'polyline' => _poly(node, close: false),
+        _ => null,
+      };
+
+  // ───────────── structure ─────────────
+
+  void _nested(ui.Canvas canvas, int node) {
+    final x = _length(node, _x, _viewportWidth);
+    final y = _length(node, _y, _viewportHeight);
+    final box = _box(node);
+    final width = _length(
+      node,
+      _width,
+      _viewportWidth,
+      box?.$3 ?? _viewportWidth,
+    );
+    final height = _length(
+      node,
+      _height,
+      _viewportHeight,
+      box?.$4 ?? _viewportHeight,
+    );
+    final savedWidth = _viewportWidth;
+    final savedHeight = _viewportHeight;
+    canvas.save();
+    canvas.translate(x, y);
+    if (box != null) {
+      final (minX, minY, boxWidth, boxHeight) = box;
+      final scale = math.min(width / boxWidth, height / boxHeight);
+      canvas.scale(scale, scale);
+      canvas.translate(-minX, -minY);
+      _viewportWidth = boxWidth;
+      _viewportHeight = boxHeight;
+    }
+    _children(canvas, node);
+    canvas.restore();
+    _viewportWidth = savedWidth;
+    _viewportHeight = savedHeight;
+  }
+
+  void _use(ui.Canvas canvas, int node) {
+    final target = _referenced(node);
+    if (target == DocumentArena.noNode) return;
+    final x = _length(node, _x, _viewportWidth);
+    final y = _length(node, _y, _viewportHeight);
+    canvas.save();
+    canvas.translate(x, y);
+    final name = _atoms.resolve(arena.tagAtom[target]);
+    if (name == 'symbol') {
+      final box = _box(target);
+      final width = _length(
+        node,
+        _width,
+        _viewportWidth,
+        box?.$3 ?? _viewportWidth,
+      );
+      final height = _length(
+        node,
+        _height,
+        _viewportHeight,
+        box?.$4 ?? _viewportHeight,
+      );
+      if (box != null) {
+        final (minX, minY, boxWidth, boxHeight) = box;
+        final scale = math.min(width / boxWidth, height / boxHeight);
+        canvas.scale(scale, scale);
+        canvas.translate(-minX, -minY);
+      }
+      _children(canvas, target);
+    } else {
+      _element(canvas, target);
+    }
+    canvas.restore();
+  }
+
+  // ───────────── text ─────────────
+
+  void _drawText(ui.Canvas canvas, int node, ComputedStyle style) {
+    final builder = text;
+    if (builder == null) return;
+    final content = arena
+        .textContent(node)
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (content.isEmpty) return;
+    var color = 0xFF000000;
+    switch (style.kindOf(Prop.fill)) {
+      case ValueKind.color:
+        color = style.numberOf(Prop.fill).toInt();
+      case ValueKind.currentColor:
+        color = style.color;
+      case ValueKind.none:
+        return;
+    }
+    color = _withOpacity(color, style.numberOf(Prop.fillOpacity)).toARGB32();
+    final paragraphBuilder =
+        ui.ParagraphBuilder(
+            ui.ParagraphStyle(textDirection: ui.TextDirection.ltr),
+          )
+          ..pushStyle(builder.textStyle(style, colorOverride: color))
+          ..addText(content);
+    final paragraph = paragraphBuilder.build()
+      ..layout(const ui.ParagraphConstraints(width: 100000));
+    final x = _length(node, _x, _viewportWidth);
+    final y = _length(node, _y, _viewportHeight);
+    final width = paragraph.longestLine;
+    final shift = switch (style.keywordOf(Prop.textAnchor)) {
+      Kw.middle => width / 2,
+      Kw.end => width,
+      _ => 0.0,
+    };
+    canvas.drawParagraph(
+      paragraph,
+      ui.Offset(x - shift, y - paragraph.alphabeticBaseline),
+    );
+    paragraph.dispose();
+  }
+}

@@ -22,6 +22,12 @@ enum Grammar {
   decorationLine,
   flexBasis,
 
+  /// `none`, a color, `currentcolor` or a `url()` reference, for SVG.
+  paint,
+
+  /// A length that may also be a bare number, in SVG user units.
+  svgLength,
+
   /// Kept as the trimmed source text, read by whatever uses the property.
   raw,
 }
@@ -158,8 +164,24 @@ abstract final class Prop {
   static const int listStylePosition = 105;
   static const int transformOrigin = 106;
   static const int filter = 107;
+  static const int fill = 108;
+  static const int stroke = 109;
+  static const int strokeWidth = 110;
+  static const int strokeLinecap = 111;
+  static const int strokeLinejoin = 112;
+  static const int strokeMiterlimit = 113;
+  static const int strokeDasharray = 114;
+  static const int strokeDashoffset = 115;
+  static const int fillOpacity = 116;
+  static const int strokeOpacity = 117;
+  static const int fillRule = 118;
+  static const int clipRule = 119;
+  static const int stopColor = 120;
+  static const int stopOpacity = 121;
+  static const int textAnchor = 122;
+  static const int clipPath = 123;
 
-  static const int count = 108;
+  static const int count = 124;
 }
 
 abstract final class PropertyTable {
@@ -1203,6 +1225,134 @@ abstract final class PropertyTable {
     ),
     PropertyInfo(
       'filter',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'fill',
+      Grammar.paint,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.color(0xFF000000),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'stroke',
+      Grammar.paint,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'stroke-width',
+      Grammar.svgLength,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.px(1),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'stroke-linecap',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.butt),
+      keywords: {Kw.butt, Kw.roundCap, Kw.square},
+    ),
+    PropertyInfo(
+      'stroke-linejoin',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.miter),
+      keywords: {Kw.miter, Kw.roundCap, Kw.bevel},
+    ),
+    PropertyInfo(
+      'stroke-miterlimit',
+      Grammar.number,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.number(4),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'stroke-dasharray',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'stroke-dashoffset',
+      Grammar.svgLength,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.px(0),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'fill-opacity',
+      Grammar.opacity,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.number(1),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'stroke-opacity',
+      Grammar.opacity,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.number(1),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'fill-rule',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.nonzero),
+      keywords: {Kw.nonzero, Kw.evenodd},
+    ),
+    PropertyInfo(
+      'clip-rule',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.nonzero),
+      keywords: {Kw.nonzero, Kw.evenodd},
+    ),
+    PropertyInfo(
+      'stop-color',
+      Grammar.color,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.color(0xFF000000),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'stop-opacity',
+      Grammar.opacity,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.number(1),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'text-anchor',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.start),
+      keywords: {Kw.start, Kw.middle, Kw.end},
+    ),
+    PropertyInfo(
+      'clip-path',
       Grammar.raw,
       inherited: false,
       affectsLayout: false,

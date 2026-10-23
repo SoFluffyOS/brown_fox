@@ -106,6 +106,15 @@ final class BlockLayouter {
     final extraWidth = metrics.extraWidth;
     final extraHeight = metrics.extraHeight;
 
+    final definiteHeight = _definiteContentHeight(
+      style,
+      forcedHeight,
+      containingHeight,
+      replaced,
+      extraHeight,
+      borderBox,
+    );
+
     var borderBoxWidth = _borderBoxWidth(
       node,
       style,
@@ -115,6 +124,7 @@ final class BlockLayouter {
       forcedWidth,
       shrinkToFit || style.display == Kw.table,
       borderBox,
+      definiteHeight,
     );
     borderBoxWidth = _clampWidth(
       style,
@@ -138,15 +148,6 @@ final class BlockLayouter {
       containingWidth,
       borderBoxWidth,
       forcedWidth != null || shrinkToFit,
-    );
-
-    final definiteHeight = _definiteContentHeight(
-      style,
-      forcedHeight,
-      containingHeight,
-      replaced,
-      extraHeight,
-      borderBox,
     );
 
     final display = style.display;
@@ -183,7 +184,11 @@ final class BlockLayouter {
     var baseline = double.nan;
     _forgetRuns(node);
     if (replaced != null) {
-      contentHeight = replaced.height;
+      // A replaced box keeps its proportions when CSS changes only its width.
+      contentHeight = switch (replaced.ratio && replaced.width > 0) {
+        true => contentWidth * replaced.height / replaced.width,
+        false => replaced.height,
+      };
     }
     if (replaced == null && isFlex) {
       contentHeight = engine.flex.layout(
@@ -409,6 +414,7 @@ final class BlockLayouter {
     double? forcedWidth,
     bool shrinkToFit,
     bool borderBox,
+    double? definiteHeight,
   ) {
     if (forcedWidth != null) return forcedWidth;
     final extra = metrics.extraWidth;
@@ -419,7 +425,12 @@ final class BlockLayouter {
         false => specified + extra,
       };
     }
-    if (replaced != null) return replaced.width + extra;
+    if (replaced != null) {
+      if (replaced.ratio && definiteHeight != null && replaced.height > 0) {
+        return definiteHeight * replaced.width / replaced.height + extra;
+      }
+      return replaced.width + extra;
+    }
     if (shrinkToFit) {
       final available = math.max(0.0, containingWidth - metrics.marginWidth);
       final maximum = engine.intrinsic.maxContent(node);

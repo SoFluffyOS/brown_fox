@@ -14,8 +14,10 @@ final class PreviewImages extends ReplacedSizes {
     required this.sources,
     required this.resolver,
     required this.onLoaded,
-  });
+    FontResolver? fonts,
+  }) : _fonts = fonts ?? FontResolver();
 
+  final FontResolver _fonts;
   final PreviewSources sources;
   final PathResolver resolver;
 
@@ -26,6 +28,7 @@ final class PreviewImages extends ReplacedSizes {
   FluffyDocument? document;
 
   final Map<String, ui.Image> _decoded = {};
+  final Map<String, SvgImage> _vectors = {};
   final Set<String> _requested = {};
   var _disposed = false;
 
@@ -37,15 +40,44 @@ final class PreviewImages extends ReplacedSizes {
 
   @override
   ui.Size? imageSize(int node) {
+    final vector = svgImage(node);
+    if (vector != null) return ui.Size(vector.width, vector.height);
     final image = this.image(node);
     if (image == null) return null;
     return ui.Size(image.width.toDouble(), image.height.toDouble());
   }
 
+  static bool _isSvg(String source) {
+    final lower = source.toLowerCase();
+    if (lower.startsWith('data:image/svg')) return true;
+    final cut = lower.indexOf(RegExp(r'[?#]'));
+    final path = switch (cut < 0) {
+      true => lower,
+      false => lower.substring(0, cut),
+    };
+    return path.endsWith('.svg');
+  }
+
+  @override
+  SvgImage? svgImage(int node) {
+    final source = _sourceOf(node);
+    if (source == null || source.isEmpty || !_isSvg(source)) return null;
+    return svgForUrl(source);
+  }
+
+  @override
+  SvgImage? svgForUrl(String url) {
+    if (url.isEmpty || !_isSvg(url)) return null;
+    final ready = _vectors[url];
+    if (ready != null) return ready;
+    if (_requested.add(url)) unawaited(_load(url));
+    return null;
+  }
+
   @override
   ui.Image? image(int node) {
     final source = _sourceOf(node);
-    if (source == null || source.isEmpty) return null;
+    if (source == null || source.isEmpty || _isSvg(source)) return null;
     final ready = _decoded[source];
     if (ready != null) return ready;
     if (_requested.add(source)) unawaited(_load(source));
@@ -54,7 +86,7 @@ final class PreviewImages extends ReplacedSizes {
 
   @override
   ui.Image? imageForUrl(String url) {
-    if (url.isEmpty) return null;
+    if (url.isEmpty || _isSvg(url)) return null;
     final ready = _decoded[url];
     if (ready != null) return ready;
     if (_requested.add(url)) unawaited(_load(url));
@@ -64,6 +96,16 @@ final class PreviewImages extends ReplacedSizes {
   Future<void> _load(String source) async {
     final bytes = _bytesFor(source);
     if (bytes == null || bytes.isEmpty) return;
+    if (_isSvg(source)) {
+      final vector = SvgImage.parse(
+        utf8.decode(bytes, allowMalformed: true),
+        _fonts,
+      );
+      if (vector == null || _disposed) return;
+      _vectors[source] = vector;
+      onLoaded();
+      return;
+    }
     try {
       final codec = await ui.instantiateImageCodec(bytes);
       final frame = await codec.getNextFrame();

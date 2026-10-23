@@ -88,6 +88,7 @@ class PreviewSession extends ChangeNotifier {
       sources: sources,
       resolver: pathResolver,
       onLoaded: _imageLoaded,
+      fonts: _fonts,
     );
     final document = FluffyDocument(fonts: _fonts, replacedSizes: images);
     images.document = document;

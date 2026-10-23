@@ -21,7 +21,62 @@ final class PresentationalHints {
       _tbody = atoms.intern('tbody'),
       _thead = atoms.intern('thead'),
       _tfoot = atoms.intern('tfoot'),
-      _caption = atoms.intern('caption');
+      _caption = atoms.intern('caption'),
+      _svgTags = {
+        for (final name in const [
+          'svg',
+          'g',
+          'path',
+          'circle',
+          'ellipse',
+          'rect',
+          'line',
+          'polyline',
+          'polygon',
+          'use',
+          'text',
+          'tspan',
+          'symbol',
+          'lineargradient',
+          'radialgradient',
+          'stop',
+          'clippath',
+          'mask',
+          'image',
+          'defs',
+          'marker',
+        ])
+          atoms.intern(name),
+      },
+      _svgAttributes = [
+        for (final name in const [
+          'fill',
+          'stroke',
+          'stroke-width',
+          'stroke-linecap',
+          'stroke-linejoin',
+          'stroke-miterlimit',
+          'stroke-dasharray',
+          'stroke-dashoffset',
+          'fill-opacity',
+          'stroke-opacity',
+          'fill-rule',
+          'clip-rule',
+          'opacity',
+          'stop-color',
+          'stop-opacity',
+          'text-anchor',
+          'clip-path',
+          'font-size',
+          'font-family',
+          'font-weight',
+          'font-style',
+          'display',
+          'visibility',
+          'color',
+        ])
+          (name, atoms.intern(name)),
+      ];
 
   final int _bgcolor;
   final int _align;
@@ -39,6 +94,8 @@ final class PresentationalHints {
   final int _thead;
   final int _tfoot;
   final int _caption;
+  final Set<int> _svgTags;
+  final List<(String, int)> _svgAttributes;
 
   static final RegExp _dimension = RegExp(r'^\s*(\d+(?:\.\d+)?)\s*(%?)');
   static final RegExp _bareHex = RegExp(r'^[0-9a-fA-F]{6}$');
@@ -103,7 +160,13 @@ final class PresentationalHints {
           Atoms.h6:
         _textAlign(arena, node, out);
       default:
-        if (tag == _tbody || tag == _thead || tag == _tfoot) {
+        if (_svgTags.contains(tag)) {
+          for (final (name, atom) in _svgAttributes) {
+            final value = arena.attribute(node, atom);
+            if (value == null || value.isEmpty) continue;
+            out.write('$name:${value.replaceAll(';', '')};');
+          }
+        } else if (tag == _tbody || tag == _thead || tag == _tfoot) {
           _color(arena, node, _bgcolor, 'background-color', out);
           _textAlign(arena, node, out);
           _verticalAlign(arena, node, out);

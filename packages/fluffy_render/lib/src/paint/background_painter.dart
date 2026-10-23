@@ -4,9 +4,13 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/svg/svg_image.dart';
 
 /// Looks up a decoded image for a CSS `url()`, or `null` while it loads.
 typedef ImageLookup = ui.Image? Function(String url);
+
+/// Looks up a parsed SVG file for a CSS `url()`, or `null`.
+typedef SvgLookup = SvgImage? Function(String url);
 
 /// One stop of a gradient: a color and where it sits, as a fraction of the
 /// gradient line or, when [fraction] is `null`, in pixels or unset.
@@ -470,7 +474,6 @@ final class BackgroundPainter {
     return _layersOf(atom).any((layer) => layer.kind != _Kind.none);
   }
 
-
   /// Paints the `background-image` layers of [style] inside the padding box
   /// [origin], clipped to the border box [clip], last layer first.
   void paintImages(
@@ -479,6 +482,7 @@ final class BackgroundPainter {
     ui.RRect clip,
     ui.Rect origin,
     ImageLookup lookup,
+    SvgLookup svgLookup,
   ) {
     final atom = style.rawAtom(Prop.backgroundImage);
     if (atom < 0) return;
@@ -498,6 +502,19 @@ final class BackgroundPainter {
         case _Kind.none:
           break;
         case _Kind.url:
+          final vector = svgLookup(layer.url);
+          if (vector != null) {
+            _paintVector(
+              canvas,
+              vector,
+              origin,
+              clip.outerRect,
+              size,
+              position,
+              repeat,
+            );
+            break;
+          }
           final image = lookup(layer.url);
           if (image != null) {
             _paintImage(
@@ -672,6 +689,50 @@ final class BackgroundPainter {
       axis(xTokens, roomX, const {'left'}, const {'right'}),
       axis(yTokens, roomY, const {'top'}, const {'bottom'}),
     );
+  }
+
+  void _paintVector(
+    ui.Canvas canvas,
+    SvgImage vector,
+    ui.Rect origin,
+    ui.Rect clip,
+    String size,
+    String position,
+    String repeat,
+  ) {
+    final (tileW, tileH) = _tileSize(size, origin, vector.width, vector.height);
+    if (tileW <= 0 || tileH <= 0) return;
+    final (offsetX, offsetY) = _offset(position, origin, tileW, tileH);
+    final left = origin.left + offsetX;
+    final top = origin.top + offsetY;
+    final words = _words(repeat.toLowerCase());
+    final repeatX = switch (words.first) {
+      'repeat' || 'repeat-x' || 'space' || 'round' => true,
+      _ => false,
+    };
+    final repeatY = switch (words.length > 1 ? words[1] : words.first) {
+      'repeat' || 'repeat-y' || 'space' || 'round' => true,
+      _ => false,
+    };
+    final startX = switch (repeatX) {
+      true => left - ((left - clip.left) / tileW).ceil() * tileW,
+      false => left,
+    };
+    final startY = switch (repeatY) {
+      true => top - ((top - clip.top) / tileH).ceil() * tileH,
+      false => top,
+    };
+    var count = 0;
+    for (var y = startY; count < 400; y += tileH) {
+      if (y >= clip.bottom) break;
+      for (var x = startX; count < 400; x += tileW) {
+        if (x >= clip.right) break;
+        count++;
+        vector.paint(canvas, ui.Rect.fromLTWH(x, y, tileW, tileH));
+        if (!repeatX) break;
+      }
+      if (!repeatY) break;
+    }
   }
 
   void _paintImage(

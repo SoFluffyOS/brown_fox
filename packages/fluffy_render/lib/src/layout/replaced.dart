@@ -2,9 +2,14 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/svg/svg_geometry.dart';
+import 'package:fluffy_render/src/svg/svg_image.dart';
 
 /// The content size of a replaced element.
-typedef ReplacedBox = ({double width, double height});
+///
+/// [ratio] says the width and height belong together: when CSS sets only one
+/// of them the other follows, as for images.
+typedef ReplacedBox = ({double width, double height, bool ratio});
 
 /// Supplies natural sizes for elements whose content is not in the tree, such
 /// as decoded images. The default knows only what attributes say.
@@ -16,6 +21,12 @@ class ReplacedSizes {
 
   /// The decoded image behind [node], once loaded, for painting.
   ui.Image? image(int node) => null;
+
+  /// The vector image behind an `<img>` whose source is an SVG file.
+  SvgImage? svgImage(int node) => null;
+
+  /// The vector image at a CSS `url()` that names an SVG file.
+  SvgImage? svgForUrl(String url) => null;
 
   /// The decoded image at a CSS `url()`, once loaded, for backgrounds.
   ui.Image? imageForUrl(String url) => null;
@@ -35,12 +46,18 @@ class ReplacedSizes {
         return _textarea(arena, node, style);
       case Atoms.select:
         final fontSize = style.fontSize;
-        return (width: fontSize * 8, height: fontSize * 1.2);
+        return (width: fontSize * 8, height: fontSize * 1.2, ratio: false);
     }
     final name = arena.atoms.resolve(tag);
     switch (name) {
-      case 'canvas' || 'video' || 'iframe' || 'audio' || 'svg' || 'embed':
-        return (width: attributeWidth ?? 300, height: attributeHeight ?? 150);
+      case 'svg':
+        return svgBox(arena, node, attributeWidth, attributeHeight);
+      case 'canvas' || 'video' || 'iframe' || 'audio' || 'embed':
+        return (
+          width: attributeWidth ?? 300,
+          height: attributeHeight ?? 150,
+          ratio: false,
+        );
     }
     return null;
   }
@@ -53,23 +70,28 @@ class ReplacedSizes {
     final natural = imageSize(node);
     final naturalWidth = natural?.width;
     final naturalHeight = natural?.height;
+    final known =
+        naturalWidth != null &&
+        naturalHeight != null &&
+        naturalWidth > 0 &&
+        naturalHeight > 0;
     switch ((attributeWidth, attributeHeight)) {
       case (final width?, final height?):
-        return (width: width, height: height);
+        return (width: width, height: height, ratio: true);
       case (final width?, null):
-        final ratio = switch ((naturalWidth, naturalHeight)) {
-          (final nw?, final nh?) when nw > 0 => nh / nw,
-          _ => 1.0,
+        final ratio = switch (known) {
+          true => (naturalHeight ?? 0) / (naturalWidth ?? 1),
+          false => 1.0,
         };
-        return (width: width, height: width * ratio);
+        return (width: width, height: width * ratio, ratio: known);
       case (null, final height?):
-        final ratio = switch ((naturalWidth, naturalHeight)) {
-          (final nw?, final nh?) when nh > 0 => nw / nh,
-          _ => 1.0,
+        final ratio = switch (known) {
+          true => (naturalWidth ?? 0) / (naturalHeight ?? 1),
+          false => 1.0,
         };
-        return (width: height * ratio, height: height);
+        return (width: height * ratio, height: height, ratio: known);
     }
-    return (width: naturalWidth ?? 0, height: naturalHeight ?? 0);
+    return (width: naturalWidth ?? 0, height: naturalHeight ?? 0, ratio: known);
   }
 
   ReplacedBox? _input(
@@ -84,9 +106,9 @@ class ReplacedSizes {
     final fontSize = style.fontSize;
     switch (type) {
       case 'hidden':
-        return (width: 0, height: 0);
+        return (width: 0, height: 0, ratio: false);
       case 'checkbox' || 'radio':
-        return (width: 13, height: 13);
+        return (width: 13, height: 13, ratio: false);
       case 'submit' || 'button' || 'reset':
         final label =
             arena.attribute(node, Atoms.valueAttr) ??
@@ -95,11 +117,15 @@ class ReplacedSizes {
               'reset' => 'Reset',
               _ => '',
             };
-        return (width: label.length * fontSize * 0.55, height: fontSize * 1.15);
+        return (
+          width: label.length * fontSize * 0.55,
+          height: fontSize * 1.15,
+          ratio: false,
+        );
       case 'range':
-        return (width: 129, height: 16);
+        return (width: 129, height: 16, ratio: false);
       case 'color':
-        return (width: 50, height: 27);
+        return (width: 50, height: 27, ratio: false);
       case 'image':
         return _image(node, attributeWidth, attributeHeight);
     }
@@ -109,6 +135,7 @@ class ReplacedSizes {
     return (
       width: attributeWidth ?? size * fontSize * 0.574,
       height: fontSize * 1.15,
+      ratio: false,
     );
   }
 
@@ -120,7 +147,42 @@ class ReplacedSizes {
         int.tryParse(arena.attribute(node, arena.atoms.intern('rows')) ?? '') ??
         2;
     final fontSize = style.fontSize;
-    return (width: cols * fontSize * 0.55, height: rows * fontSize * 1.15);
+    return (
+      width: cols * fontSize * 0.55,
+      height: rows * fontSize * 1.15,
+      ratio: false,
+    );
+  }
+
+  /// The size of an inline `<svg>`: its `width` and `height` attributes, or
+  /// the shape of its `viewBox`, or 300 by 150.
+  ReplacedBox svgBox(
+    DocumentArena arena,
+    int node,
+    double? attributeWidth,
+    double? attributeHeight,
+  ) {
+    final viewBox = svgViewBox(arena, node);
+    final ratio = switch (viewBox) {
+      (final width, final height) when width > 0 && height > 0 =>
+        width / height,
+      _ => null,
+    };
+    switch ((attributeWidth, attributeHeight, ratio)) {
+      case (final width?, final height?, _):
+        return (width: width, height: height, ratio: true);
+      case (final width?, null, final shape?):
+        return (width: width, height: width / shape, ratio: true);
+      case (null, final height?, final shape?):
+        return (width: height * shape, height: height, ratio: true);
+      case (final width?, null, null):
+        return (width: width, height: 150, ratio: false);
+      case (null, final height?, null):
+        return (width: 300, height: height, ratio: false);
+      case (null, null, final shape?):
+        return (width: 300, height: 300 / shape, ratio: true);
+    }
+    return (width: 300, height: 150, ratio: false);
   }
 
   static double? _pixels(DocumentArena arena, int node, int attribute) {

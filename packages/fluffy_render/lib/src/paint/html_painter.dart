@@ -8,6 +8,8 @@ import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/paint/background_painter.dart';
 import 'package:fluffy_render/src/paint/box_decoration.dart';
 import 'package:fluffy_render/src/paint/control_painter.dart';
+import 'package:fluffy_render/src/svg/svg_image.dart';
+import 'package:fluffy_render/src/svg/svg_renderer.dart';
 
 final class _Deferred {
   const _Deferred(this.node, this.originX, this.originY, this.z, this.order);
@@ -30,11 +32,17 @@ final class _Context {
 final class HtmlPainter {
   HtmlPainter(this.document)
     : _controls = ControlPainter(document.layout),
-      _backgrounds = BackgroundPainter(document.arena.atoms);
+      _backgrounds = BackgroundPainter(document.arena.atoms),
+      _svg = SvgRenderer(
+        arena: document.arena,
+        styles: document.styles,
+        text: document.layout.text,
+      );
 
   final FluffyDocument document;
   final ControlPainter _controls;
   final BackgroundPainter _backgrounds;
+  final SvgRenderer _svg;
   final BoxDecorationPainter _decoration = BoxDecorationPainter();
   final ui.Paint _layerPaint = ui.Paint();
   final ui.Paint _imagePaint = ui.Paint();
@@ -100,10 +108,13 @@ final class HtmlPainter {
       ui.RRect.fromRectAndRadius(visible, ui.Radius.zero),
       rootBox,
       _lookupImage,
+      _lookupSvg,
     );
   }
 
   ui.Image? _lookupImage(String url) => _engine.replaced.imageForUrl(url);
+
+  SvgImage? _lookupSvg(String url) => _engine.replaced.svgForUrl(url);
 
   bool _backgroundPropagated(int node) => node == _backgroundSource;
 
@@ -173,6 +184,7 @@ final class HtmlPainter {
               y + height - box.borderBottom,
             ),
             _lookupImage,
+            _lookupSvg,
           );
         }
         _backgrounds.paintInsetShadows(canvas, style, rounded);
@@ -430,22 +442,56 @@ final class HtmlPainter {
       _controls.paint(canvas, node, x, y, width, height);
       return;
     }
-    if (arena.tagAtom[node] != Atoms.img) return;
-    final image = _engine.replaced.image(node);
-    if (image == null) return;
     final metrics = BoxMetrics(style, width);
-    final target = ui.Rect.fromLTWH(
+    final content = ui.Rect.fromLTWH(
       x + metrics.contentLeft,
       y + metrics.contentTop,
       width - metrics.extraWidth,
       height - metrics.extraHeight,
     );
-    final source = ui.Rect.fromLTWH(
-      0,
-      0,
-      image.width.toDouble(),
-      image.height.toDouble(),
-    );
+    if (arena.atoms.resolve(arena.tagAtom[node]) == 'svg') {
+      _svg.paint(canvas, node, content);
+      return;
+    }
+    if (arena.tagAtom[node] != Atoms.img) return;
+    final vector = _engine.replaced.svgImage(node);
+    if (vector != null) {
+      vector.paint(canvas, content);
+      return;
+    }
+    final image = _engine.replaced.image(node);
+    if (image == null) return;
+    final naturalWidth = image.width.toDouble();
+    final naturalHeight = image.height.toDouble();
+    var target = content;
+    var source = ui.Rect.fromLTWH(0, 0, naturalWidth, naturalHeight);
+    final fit = style.keywordOf(Prop.objectFit);
+    if (fit != Kw.fill && naturalWidth > 0 && naturalHeight > 0) {
+      final scaleX = content.width / naturalWidth;
+      final scaleY = content.height / naturalHeight;
+      final scale = switch (fit) {
+        Kw.contain => math.min(scaleX, scaleY),
+        Kw.cover => math.max(scaleX, scaleY),
+        Kw.scaleDown => math.min(1.0, math.min(scaleX, scaleY)),
+        _ => 1.0,
+      };
+      final drawWidth = naturalWidth * scale;
+      final drawHeight = naturalHeight * scale;
+      final placed = ui.Rect.fromLTWH(
+        content.left + (content.width - drawWidth) / 2,
+        content.top + (content.height - drawHeight) / 2,
+        drawWidth,
+        drawHeight,
+      );
+      // Parts of the image outside the box are cut away, not squeezed.
+      target = placed.intersect(content);
+      source = ui.Rect.fromLTWH(
+        (target.left - placed.left) / scale,
+        (target.top - placed.top) / scale,
+        target.width / scale,
+        target.height / scale,
+      );
+    }
     _imagePaint.filterQuality = ui.FilterQuality.medium;
     canvas.drawImageRect(image, source, target, _imagePaint);
   }
