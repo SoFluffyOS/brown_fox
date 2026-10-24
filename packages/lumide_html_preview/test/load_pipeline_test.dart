@@ -297,6 +297,45 @@ void main() {
     });
   });
 
+  group('web fonts', () {
+    test('only a font something is styled with is fetched', () async {
+      session =
+          open({
+            'https://site.example/used.woff2': Uint8List(8),
+            'https://site.example/unused.woff2': Uint8List(8),
+          })..reload(
+            '<style>@font-face { font-family: Used; src: url(used.woff2) }'
+            '@font-face { font-family: Unused; src: url(unused.woff2) }'
+            'p { font-family: Used, serif }</style><p>text</p>',
+          );
+      fetcher
+        ..release('https://site.example/used.woff2')
+        ..release('https://site.example/unused.woff2');
+      await _tick(60);
+      expect(fetcher.requested, contains('https://site.example/used.woff2'));
+      expect(
+        fetcher.requested,
+        isNot(contains('https://site.example/unused.woff2')),
+      );
+    });
+
+    test('a font a script starts using is fetched once it shows', () async {
+      session =
+          open({
+            'https://site.example/later.woff2': Uint8List(8),
+          })..reload(
+            '<style>@font-face { font-family: Later; src: url(later.woff2) }'
+            '.x { font-family: Later }</style><p id="p">text</p>'
+            '<script>document.getElementById("p").className = "x"</script>',
+          );
+      session.document.pump(400, 300);
+      // The first paint is where the page checks again.
+      session.document.markPainted();
+      await _tick(40);
+      expect(fetcher.requested, contains('https://site.example/later.woff2'));
+    });
+  });
+
   group('script engine', () {
     test('a page with nothing to run starts without one', () {
       session = open({})..reload('<p id="p">text</p>');

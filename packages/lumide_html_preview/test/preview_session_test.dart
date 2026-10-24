@@ -311,7 +311,8 @@ void main() {
       load(
         preview,
         '<html><head><style>@font-face { font-family: Packed; '
-        'src: url(face.woff2) format("woff2") }</style></head><body>x</body></html>',
+        'src: url(face.woff2) format("woff2") } p { font-family: Packed }'
+        '</style></head><body><p>x</p></body></html>',
       );
       await Future<void>.delayed(const Duration(milliseconds: 300));
       expect(fonts.resolve('Packed').family, startsWith('fx'));

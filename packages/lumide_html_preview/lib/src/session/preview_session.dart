@@ -366,6 +366,8 @@ class PreviewSession extends ChangeNotifier {
     }
     staged.document.onFirstPaint = () {
       trace.firstPaintAt = clock.elapsed;
+      // Script and layout have run; their elements may use more fonts.
+      _loadUsedFonts();
       _report(LoadMilestone.firstPaint, trace);
     };
     notifyListeners();
@@ -400,6 +402,7 @@ class PreviewSession extends ChangeNotifier {
       return;
     }
     if (destination == 'style') _styleSheetsChanged();
+    _loadUsedFonts();
     _checkSettled();
   }
 
@@ -410,7 +413,7 @@ class PreviewSession extends ChangeNotifier {
     final document = staged.document;
     final pathResolver = resolver;
     document.applyStyles();
-    _loadFontFaces(document.fontFaces);
+    _queueFontFaces(document.fontFaces);
     if (_pageNeedsScripts(document)) _startScripts(staged.trace);
     // The sheets were applied when the document loaded; only a script that
     // changed one needs them read again.
@@ -854,6 +857,7 @@ class PreviewSession extends ChangeNotifier {
         ..addAll(scripts.adoptedScopedText());
     }
     _document.reloadStyles();
+    _queueFontFaces(_document.fontFaces);
   }
 
   void _titleChanged(String value) {
@@ -883,6 +887,46 @@ class PreviewSession extends ChangeNotifier {
   /// Fonts already handed to the engine, by namespaced family and address.
   /// The engine cannot forget a font, so each is registered once.
   static final Set<String> _registeredFonts = {};
+
+  /// `@font-face` rules whose family no element has used yet. A font is
+  /// fetched only once something is styled with it, as in a browser, so a
+  /// page that declares twenty weights pays for the two it shows.
+  List<FontFaceRule> _waitingFaces = [];
+  final Set<int> _familyListsSeen = {};
+  final Set<String> _familiesUsed = {};
+  var _stylesSeen = 0;
+
+  void _queueFontFaces(List<FontFaceRule> faces) {
+    _waitingFaces = [...faces];
+    _familyListsSeen.clear();
+    _familiesUsed.clear();
+    _stylesSeen = 0;
+    _loadUsedFonts();
+  }
+
+  /// Starts the fonts of the waiting faces that some computed style names.
+  void _loadUsedFonts() {
+    if (_waitingFaces.isEmpty || !_created) return;
+    final engine = _document.styles;
+    final atoms = _document.arena.atoms;
+    final pool = engine.pool;
+    for (var id = _stylesSeen; id < pool.length; id++) {
+      final atom = pool[id].fontFamilyAtom;
+      if (atom < 0 || !_familyListsSeen.add(atom)) continue;
+      for (final raw in atoms.resolve(atom).split(',')) {
+        final name = raw.trim().replaceAll('"', '').replaceAll("'", '');
+        if (name.isNotEmpty) _familiesUsed.add(name.toLowerCase());
+      }
+    }
+    _stylesSeen = pool.length;
+    final due = [
+      for (final face in _waitingFaces)
+        if (_familiesUsed.contains(face.family.toLowerCase())) face,
+    ];
+    if (due.isEmpty) return;
+    _waitingFaces.removeWhere(due.contains);
+    _loadFontFaces(due);
+  }
 
   /// Registers the page's `@font-face` fonts under names of its own, so a
   /// page can never replace a family the IDE itself uses, and maps the names
