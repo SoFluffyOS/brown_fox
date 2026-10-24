@@ -412,7 +412,9 @@ final class DeclarationParser {
     if (lower.endsWith('%')) {
       final percent = double.tryParse(lower.substring(0, lower.length - 1));
       if (percent == null || percent < 0) return null;
-      return CssValue.number(percent / 100);
+      // A percentage is a length of the element's own font size, and
+      // descendants inherit that length, not the percentage.
+      return CssValue(ValueKind.length, em: percent / 100);
     }
     return _nonNegative(ValueParser.length(lower));
   }

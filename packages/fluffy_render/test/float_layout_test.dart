@@ -113,4 +113,14 @@ void main() {
     expect(doc.styles.styleOf(doc.byId('s')).display, Kw.block);
     expect(box(doc, 's').width, 20);
   });
+
+  test('a block holding only floats keeps its top margin', () {
+    final doc = layoutHtml(
+      '<div style="height:20px"></div>'
+      '<section style="margin:30px 0"><div id="f" style="float:left;width:10px;height:10px"></div></section>'
+      '<div id="after" style="clear:both;height:5px"></div>',
+    );
+    // The float sits below the section's 30px top margin.
+    expect(box(doc, 'f').top, 50);
+  });
 }

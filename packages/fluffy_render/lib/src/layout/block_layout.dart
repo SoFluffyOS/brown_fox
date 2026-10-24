@@ -911,7 +911,9 @@ final class BlockLayouter {
     if (runs.isNotEmpty) store.runs[node] = runs;
     paintList.addAll(floatItems);
     _recordItems(node, paintList, floating);
-    final empty = atTop;
+    // A float needs a position, which settles the margins above it, so a
+    // block holding floats does not collapse through.
+    final empty = atTop && floatItems.isEmpty;
     var bottomEscape = 0.0;
     final collapsesThrough = atTop && collapseTop && collapseBottom;
     if (collapsesThrough) topEscape = takeMargin();

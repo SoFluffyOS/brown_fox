@@ -536,4 +536,14 @@ void main() {
       expect(style.opacity, 0.25);
     });
   });
+
+  group('percentage line-height', () {
+    test('is a length that children inherit as is', () {
+      final doc = StyledDocument(
+        '<div id="p" style="font-size:20px;line-height:150%"><span id="c" style="font-size:40px">x</span></div>',
+      );
+      expect(doc.styleOfId('p').lineHeightPx, 30);
+      expect(doc.styleOfId('c').lineHeightPx, 30);
+    });
+  });
 }

@@ -47,7 +47,7 @@ void main() {
         ValueKind.number,
       );
       expect(expand('line-height', '24px')[Prop.lineHeight]?.px, 24);
-      expect(expand('line-height', '150%')[Prop.lineHeight]?.number, 1.5);
+      expect(expand('line-height', '150%')[Prop.lineHeight]?.em, 1.5);
     });
 
     test('colors including currentcolor and opacity clamping', () {
