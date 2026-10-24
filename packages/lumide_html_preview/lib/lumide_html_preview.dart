@@ -14,6 +14,7 @@ export 'package:lumide_html_preview/src/session/preview_host.dart';
 export 'package:lumide_html_preview/src/session/preview_images.dart';
 export 'package:lumide_html_preview/src/session/preview_session.dart';
 export 'package:lumide_html_preview/src/session/preview_sources.dart';
+export 'package:lumide_html_preview/src/session/process_caches.dart';
 export 'package:lumide_html_preview/src/session/remote_fetcher.dart';
 export 'package:lumide_html_preview/src/session/remote_resources.dart';
 export 'package:lumide_html_preview/src/session/remote_stream.dart';
