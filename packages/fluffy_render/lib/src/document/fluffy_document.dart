@@ -364,18 +364,17 @@ final class FluffyDocument extends ChangeNotifier {
       );
     }
     final clock = Stopwatch()..start();
-    var styleChanged = styles.resolveDirty();
+    // A restyle raises the layout flag itself where a value layout reads
+    // changed, so a change only painting shows needs no layout pass.
+    styles.resolveDirty();
     // Transitions and animations the pass above started take hold before
     // anything is laid out or painted.
-    if (animations.afterStyle()) {
-      styleChanged = styles.resolveDirty() || styleChanged;
-    }
+    if (animations.afterStyle()) styles.resolveDirty();
     styleMicros += clock.elapsedMicroseconds;
     final layoutClock = Stopwatch()..start();
     final wanted = visibleBottom ?? double.infinity;
     final needsLayout =
         !_laidOut ||
-        styleChanged ||
         arena.pipelineDirtyMask & DirtyFlags.layout != 0 ||
         width != layout.viewportWidth ||
         height != layout.viewportHeight ||

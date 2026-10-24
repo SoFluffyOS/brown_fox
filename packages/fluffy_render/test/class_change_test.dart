@@ -1,4 +1,5 @@
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/testing/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -18,6 +19,19 @@ void main() {
     doc.pump(300, 600);
     expect(doc.layout.blocksLaidOut, before);
     expect(doc.arena.dirtyFlags[doc.byId('a')] & DirtyFlags.paint, isNonZero);
+  });
+
+  test('a class that only paints starts no layout pass at all', () {
+    final doc = layoutHtml(html, css: css, width: 300);
+    final passes = doc.layout.pass;
+    final classAtom = doc.arena.atoms.intern('class');
+    doc.arena.setAttribute(doc.byId('a'), classAtom, 'row hot');
+    doc.pump(300, 600);
+    expect(doc.layout.pass, passes);
+    expect(
+      doc.styles.styleOf(doc.byId('a')).numberOf(Prop.borderTopColor).toInt(),
+      0xFFCC9900,
+    );
   });
 
   test('a class that changes the size still moves what follows', () {
