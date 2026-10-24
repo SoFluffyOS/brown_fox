@@ -5,6 +5,7 @@ import 'package:fluffy_js/src/ast/ast.dart';
 import 'package:fluffy_js/src/builtins/regexp.dart';
 import 'package:fluffy_js/src/compiler/compiler.dart';
 import 'package:fluffy_js/src/compiler/opcodes.dart';
+import 'package:fluffy_js/src/lexer/lexer_export.dart';
 import 'package:fluffy_js/src/parser/parser_export.dart';
 import 'package:fluffy_js/src/vm/collection_keys.dart';
 import 'package:fluffy_js/src/vm/function_template.dart';
@@ -283,14 +284,28 @@ final class Interpreter {
 
   // ───────────── running code ─────────────
 
-  /// Compiles [source] as a script.
-  FunctionTemplate compile(String source) {
-    final program = Parser(source).parseProgram();
+  /// Function bodies shorter than this many characters are parsed when the
+  /// script is, not when the function is first called.
+  int lazyBodyThreshold = defaultLazyBodyThreshold;
+
+  /// Compiles [source] as a script. With [lazy], large function bodies are
+  /// parsed and compiled when first called, so a syntax error inside one
+  /// surfaces then rather than here.
+  FunctionTemplate compile(String source, {bool lazy = true}) {
+    final program = Parser(
+      source,
+      lazy: lazy,
+      lazyThreshold: lazyBodyThreshold,
+    ).parseProgram();
     return Compiler(source).compileProgram(program);
   }
 
   /// Parses [source] as an ES module.
-  ModuleUnit parseModule(String source) => Parser(source).parseModule();
+  ModuleUnit parseModule(String source) => Parser(
+    source,
+    lazy: true,
+    lazyThreshold: lazyBodyThreshold,
+  ).parseModule();
 
   /// The module's wrapper function, ready to call with its four helpers.
   JsClosure instantiateModule(ModuleUnit unit, String source) {
@@ -319,8 +334,8 @@ final class Interpreter {
   }
 
   /// Runs [source] as a script in the global scope and returns its value.
-  Object? runScript(String source) {
-    final template = compile(source);
+  Object? runScript(String source, {bool lazy = true}) {
+    final template = compile(source, lazy: lazy);
     final closure = JsClosure(functionProto, template, const []);
     return callFunction(closure, globalObject, const []);
   }

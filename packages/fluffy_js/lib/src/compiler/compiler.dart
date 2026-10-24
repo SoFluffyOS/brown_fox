@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:fluffy_js/src/ast/ast.dart';
 import 'package:fluffy_js/src/compiler/append_pattern.dart';
+import 'package:fluffy_js/src/compiler/lazy_function.dart';
 import 'package:fluffy_js/src/compiler/opcodes.dart';
 import 'package:fluffy_js/src/compiler/resolver.dart';
 import 'package:fluffy_js/src/lexer/lexer_export.dart';
@@ -157,16 +158,16 @@ final class Compiler {
       _b.emit1(Op.loadLocal, kept, 1);
     }
     _b.emit0(Op.returnOp, -1);
-    final template = _finish(
+    return _finish(
       name: 'script',
       kind: FunctionKindCode.script,
       paramCount: 0,
       restIndex: -1,
       isAsync: false,
       isGenerator: false,
-      sourceText: '',
+      sourceStart: 0,
+      sourceEnd: 0,
     );
-    return template;
   }
 
   FunctionTemplate _finish({
@@ -177,7 +178,8 @@ final class Compiler {
     required int restIndex,
     required bool isAsync,
     required bool isGenerator,
-    required String sourceText,
+    required int sourceStart,
+    required int sourceEnd,
   }) {
     final builder = _b;
     return FunctionTemplate(
@@ -199,7 +201,9 @@ final class Compiler {
       usesArguments: builder.info.usesArguments,
       restIndex: restIndex,
       lines: Int32List.fromList(builder.lines),
-      source: sourceText,
+      sourceBase: _source,
+      sourceStart: sourceStart,
+      sourceEnd: sourceEnd,
     );
   }
 
@@ -208,12 +212,75 @@ final class Compiler {
   int _compileFunction(FunctionNode node, {FunctionKindCode? overrideKind}) {
     final info = node.info;
     if (info == null) throw StateError('unresolved function ${node.name}');
-    final outer = _b;
     final kind = overrideKind ?? _kindOf(node);
     final name = switch (node.name.isEmpty) {
       true => node.inferredName,
       false => node.name,
     };
+    final FunctionTemplate template;
+    if (node.lazy case final lazy?) {
+      template = _pendingTemplate(node, lazy, info, kind, name);
+    } else {
+      final outer = _b;
+      template = _emitFunction(node, info, kind, name);
+      _b = outer;
+    }
+    _b.functions.add(template);
+    return _b.functions.length - 1;
+  }
+
+  /// A template for a function whose body was skipped by the parser; it is
+  /// parsed, resolved and compiled when the function is first called.
+  FunctionTemplate _pendingTemplate(
+    FunctionNode node,
+    LazyBody lazy,
+    FunctionInfo info,
+    FunctionKindCode kind,
+    String name,
+  ) {
+    var paramCount = node.params.length;
+    if (node.params.isNotEmpty && isRestParameter(node.params.last)) {
+      paramCount--;
+    }
+    return FunctionTemplate.pending(
+      name: name,
+      paramCount: paramCount,
+      length: node.params.takeWhile((param) => param is! PatDefault).length,
+      captures: [
+        for (final (fromLocal, index) in info.captures)
+          CaptureDescriptor(fromParentLocal: fromLocal, index: index),
+      ],
+      kind: kind,
+      isAsync: node.isAsync,
+      isGenerator: node.isGenerator,
+      sourceBase: _source,
+      sourceStart: node.sourceStart,
+      sourceEnd: node.sourceEnd,
+      pending: LazyFunction(node, kind, name),
+    );
+  }
+
+  /// Compiles the function whose body [node] now holds, for a template that
+  /// waited for its first call.
+  void compileLazy(
+    FunctionNode node,
+    FunctionKindCode kind,
+    String name,
+    FunctionTemplate template,
+  ) {
+    _resolver.resolveLazy(node);
+    final info = node.info;
+    if (info == null) throw StateError('unresolved function ${node.name}');
+    template.adopt(_emitFunction(node, info, kind, name));
+  }
+
+  /// Emits the code of [node] into a fresh builder, which stays current.
+  FunctionTemplate _emitFunction(
+    FunctionNode node,
+    FunctionInfo info,
+    FunctionKindCode kind,
+    String name,
+  ) {
     _b = _Builder(info, kind, name, _source);
     var restIndex = -1;
     var paramCount = node.params.length;
@@ -238,7 +305,7 @@ final class Compiler {
       _b.emit0(Op.loadUndef, 1);
       _b.emit0(Op.returnOp, -1);
     }
-    final template = _finish(
+    return _finish(
       name: name,
       kind: kind,
       paramCount: paramCount,
@@ -246,11 +313,9 @@ final class Compiler {
       restIndex: restIndex,
       isAsync: node.isAsync,
       isGenerator: node.isGenerator,
-      sourceText: _slice(node.sourceStart, node.sourceEnd),
+      sourceStart: node.sourceStart,
+      sourceEnd: node.sourceEnd,
     );
-    _b = outer;
-    _b.functions.add(template);
-    return _b.functions.length - 1;
   }
 
   FunctionKindCode _kindOf(FunctionNode node) => switch (node.kind) {
@@ -261,11 +326,6 @@ final class Compiler {
     FunctionKind.setter => FunctionKindCode.setter,
     FunctionKind.constructor => FunctionKindCode.constructor,
   };
-
-  String _slice(int start, int end) {
-    if (end <= start || end > _source.length) return '';
-    return _source.substring(start, end);
-  }
 
   void _prologue(
     FunctionInfo info, {
@@ -1719,8 +1779,17 @@ final class Compiler {
     if (binding != null && (binding.isConst || binding.importKey != null)) {
       return false;
     }
-    return !isNumericExpr(expression.value);
+    return _mayHoldRope(binding) && !isNumericExpr(expression.value);
   }
+
+  /// Whether readers of the variable behind [binding] flatten ropes. An
+  /// outer variable of a function compiled on its first call was not marked
+  /// when the code that reads it was compiled, so appending to it must not
+  /// leave a rope behind.
+  bool _mayHoldRope(Binding? binding) =>
+      binding == null ||
+      binding.kind != BindingKind.upvalue ||
+      binding.appendsText;
 
   /// `target = target + a + b` as appends to a rope, when the result is
   /// unused. Returns whether it emitted them.
@@ -1734,6 +1803,7 @@ final class Compiler {
     if (binding != null && (binding.isConst || binding.importKey != null)) {
       return false;
     }
+    if (!_mayHoldRope(binding)) return false;
     final pieces = selfAppendPieces(target, value, allowCalls: isPlainLocal);
     if (pieces == null || isNumericExpr(pieces.first)) return false;
     switch (target) {

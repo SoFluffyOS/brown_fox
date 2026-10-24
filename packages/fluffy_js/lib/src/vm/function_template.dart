@@ -23,6 +23,15 @@ final class CaptureDescriptor {
   final int index;
 }
 
+/// Work a template defers until its function is first called, such as parsing
+/// and compiling a body the parser skipped.
+abstract interface class PendingCode {
+  /// Fills [template] with its code.
+  void compileInto(FunctionTemplate template);
+}
+
+final Int32List _noCode = Int32List(0);
+
 /// Compiled code for one function.
 final class FunctionTemplate {
   FunctionTemplate({
@@ -40,14 +49,46 @@ final class FunctionTemplate {
     required this.usesArguments,
     required this.restIndex,
     required this.lines,
-    required this.source,
+    required String sourceBase,
+    required int sourceStart,
+    required int sourceEnd,
     int? length,
-  }) : length = length ?? paramCount;
+  }) : length = length ?? paramCount,
+       _sourceBase = sourceBase,
+       _sourceStart = sourceStart,
+       _sourceEnd = sourceEnd;
+
+  /// A template whose code [pending] produces on the first call. What a
+  /// caller needs before that, such as arity and captures, is known.
+  FunctionTemplate.pending({
+    required this.name,
+    required this.paramCount,
+    required this.length,
+    required this.captures,
+    required this.kind,
+    required this.isAsync,
+    required this.isGenerator,
+    required String sourceBase,
+    required int sourceStart,
+    required int sourceEnd,
+    required PendingCode pending,
+  }) : _sourceBase = sourceBase,
+       _sourceStart = sourceStart,
+       _sourceEnd = sourceEnd,
+       _pending = pending,
+       code = _noCode,
+       constants = const [],
+       functions = const [],
+       localCount = 0,
+       maxStack = 0,
+       usesArguments = false,
+       restIndex = -1,
+       lines = _noCode;
 
   final String name;
-  final Int32List code;
-  final List<Object?> constants;
-  final List<FunctionTemplate> functions;
+  Int32List code;
+  List<Object?> constants;
+  List<FunctionTemplate> functions;
 
   /// Slots 0..paramCount-1 hold arguments on entry.
   final int paramCount;
@@ -55,22 +96,59 @@ final class FunctionTemplate {
   /// What `Function.prototype.length` reports: parameters before the first
   /// default or rest parameter.
   final int length;
-  final int localCount;
-  final int maxStack;
+  int localCount;
+  int maxStack;
   final List<CaptureDescriptor> captures;
   final FunctionKindCode kind;
   final bool isAsync;
   final bool isGenerator;
-  final bool usesArguments;
+  bool usesArguments;
 
   /// Slot receiving the rest array, or `-1`.
-  final int restIndex;
+  int restIndex;
 
   /// `(ip, line)` pairs, ascending by ip, for error messages.
-  final Int32List lines;
+  Int32List lines;
+
+  final String _sourceBase;
+  final int _sourceStart;
+  final int _sourceEnd;
+  PendingCode? _pending;
 
   /// The function's source text, for `toString`.
-  final String source;
+  String get source =>
+      switch (_sourceEnd > _sourceStart && _sourceEnd <= _sourceBase.length) {
+        true => _sourceBase.substring(_sourceStart, _sourceEnd),
+        false => '',
+      };
+
+  /// Whether the code still has to be produced before the first call.
+  bool get isPending => _pending != null;
+
+  /// Produces the code of a pending template. A failure leaves it pending.
+  void ensureCompiled() {
+    final pending = _pending;
+    if (pending == null) return;
+    _pending = null;
+    try {
+      pending.compileInto(this);
+    } catch (_) {
+      _pending = pending;
+      rethrow;
+    }
+  }
+
+  /// Takes the compiled parts of [built], which describes the same function.
+  void adopt(FunctionTemplate built) {
+    code = built.code;
+    constants = built.constants;
+    functions = built.functions;
+    localCount = built.localCount;
+    maxStack = built.maxStack;
+    usesArguments = built.usesArguments;
+    restIndex = built.restIndex;
+    lines = built.lines;
+  }
 
   /// Global slots found so far, by the constant index of the name.
   late final List<GlobalSlot?> globalSlots = List<GlobalSlot?>.filled(
@@ -80,7 +158,7 @@ final class FunctionTemplate {
 
   /// The strings array of each tagged template site, by constant index, so
   /// one site hands its tag the same object every time.
-  final Map<int, Object?> templateObjects = {};
+  late final Map<int, Object?> templateObjects = {};
 
   int lineAt(int ip) {
     var line = 0;

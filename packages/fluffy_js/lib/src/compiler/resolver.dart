@@ -24,6 +24,11 @@ final class _FuncContext {
   final List<_Scope> scopes = [];
   final Map<(bool, int), int> _captureIndex = {};
 
+  /// For the root context of a function compiled on its first call: how
+  /// each outer variable it may use looks from inside, fixed when the parent
+  /// was resolved.
+  Map<String, Binding>? frozen;
+
   /// Index in [scopes] of the scope holding parameters and `var`s.
   var functionScope = 0;
 
@@ -334,7 +339,7 @@ final class Resolver {
       return _implicitVar(context, 'arguments');
     }
     final parent = context.parent;
-    if (parent == null) return null;
+    if (parent == null) return context.frozen?[name];
     final outer = _lookup(parent, name);
     if (outer == null) return null;
     final fromLocal = outer.kind == BindingKind.local;
@@ -565,7 +570,9 @@ final class Resolver {
   }
 
   void _markAppendsText(Binding? binding) {
-    (binding?.variable ?? binding?.origin)?.appendsText = true;
+    final variable = binding?.variable ?? binding?.origin;
+    if (variable == null || _sealed.contains(variable)) return;
+    variable.appendsText = true;
   }
 
   void _resolveTarget(Pattern pattern) {
@@ -720,6 +727,10 @@ final class Resolver {
   // ───────────── functions & classes ─────────────
 
   void _function(FunctionNode node) {
+    if (node.lazy case final lazy?) {
+      _lazyFunction(node, lazy);
+      return;
+    }
     final info = FunctionInfo();
     node.info = info;
     final context = _FuncContext(
@@ -730,7 +741,91 @@ final class Resolver {
     );
     final previous = _context;
     _context = context;
+    _functionBody(node, info, context);
+    _context = previous;
+  }
 
+  /// Works out which outer variables a function whose body was skipped may
+  /// use, so the enclosing function keeps them in cells and the closure can
+  /// capture them. A name the body mentions counts, whether or not a local
+  /// declaration inside it hides the outer one: that costs a cell at worst.
+  void _lazyFunction(FunctionNode node, LazyBody lazy) {
+    final info = FunctionInfo();
+    node.info = info;
+    final context = _FuncContext(
+      _context,
+      info,
+      isArrow: node.isArrow,
+      isScript: false,
+    );
+    final names = <String>[];
+    final bindings = <Binding>[];
+    void capture(String name) {
+      final binding = _lookup(context, name);
+      if (binding == null || binding.kind != BindingKind.upvalue) return;
+      names.add(name);
+      bindings.add(binding);
+    }
+
+    for (final name in lazy.names ?? const <String>[]) {
+      switch (name) {
+        case 'this' || 'arguments':
+          if (node.isArrow) capture(name);
+        case 'import':
+          capture('*dynamicImport');
+          capture('*meta');
+          capture('*import');
+        default:
+          capture(name);
+      }
+    }
+    // The enclosing code is compiled before this body ever runs, so a
+    // variable it may append to has to be marked now.
+    for (final target in lazy.appendTargets ?? const <String>[]) {
+      final index = names.indexOf(target);
+      if (index >= 0) _markAppendsText(bindings[index]);
+    }
+    lazy
+      ..names = null
+      ..appendTargets = null
+      ..captureNames = names
+      ..captureBindings = bindings;
+  }
+
+  /// Resolves a function that was skipped at parse time, once its body has
+  /// been parsed. Outer names come from the bindings fixed earlier.
+  void resolveLazy(FunctionNode node) {
+    final lazy = node.lazy;
+    final info = node.info;
+    if (lazy == null || info == null) {
+      throw StateError('function ${node.name} was not skipped');
+    }
+    final frozen = <String, Binding>{};
+    for (var index = 0; index < lazy.captureNames.length; index++) {
+      final binding = lazy.captureBindings[index];
+      frozen[lazy.captureNames[index]] = binding;
+      final origin = binding.variable ?? binding.origin;
+      if (origin != null) _sealed.add(origin);
+    }
+    final context = _FuncContext(
+      null,
+      info,
+      isArrow: node.isArrow,
+      isScript: false,
+    )..frozen = frozen;
+    _context = context;
+    _functionBody(node, info, context);
+  }
+
+  /// Variables of enclosing functions, whose code is already compiled, so a
+  /// later function cannot change how they are read.
+  final Set<VarInfo> _sealed = Set.identity();
+
+  void _functionBody(
+    FunctionNode node,
+    FunctionInfo info,
+    _FuncContext context,
+  ) {
     final isExpressionWithName =
         node.name.isNotEmpty &&
         node.kind == FunctionKind.normal &&
@@ -769,8 +864,6 @@ final class Resolver {
     }
     final expression = node.expressionBody;
     if (expression != null) _expression(expression);
-
-    _context = previous;
   }
 
   void _declareParam(Pattern param, FunctionInfo info) {

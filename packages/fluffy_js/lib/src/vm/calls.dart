@@ -140,6 +140,16 @@ extension Calls on Interpreter {
     }
   }
 
+  /// Produces the code of a function whose body was left unparsed. A syntax
+  /// error that only shows now reaches the script as a `SyntaxError`.
+  void _compileLazily(FunctionTemplate template) {
+    try {
+      template.ensureCompiled();
+    } on JsSyntaxError catch (error) {
+      throwError('SyntaxError', error.message);
+    }
+  }
+
   Frame _pushEntryFrame(
     Fiber fiber,
     JsClosure closure,
@@ -148,6 +158,7 @@ extension Calls on Interpreter {
     JsObject? newTarget,
   ) {
     final template = closure.template;
+    if (template.isPending) _compileLazily(template);
     final base = fiber.sp;
     fiber.ensure(
       base + args.length + template.localCount + template.maxStack + 16,

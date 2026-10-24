@@ -588,6 +588,7 @@ extension CoreBuiltins on Interpreter {
         runScript(
           'globalThis.__fluffyFunction = ($keyword anonymous($params\n) '
           '{\n$body\n});',
+          lazy: false,
         );
       } on JsSyntaxError catch (error) {
         throwError('SyntaxError', error.message);

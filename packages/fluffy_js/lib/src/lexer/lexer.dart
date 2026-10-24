@@ -26,7 +26,10 @@ typedef LexerMark = (int index, int line, TokenType type, String text);
 
 /// What [Lexer.skipBlock] learned about the text it passed over.
 final class SkippedBlock {
-  SkippedBlock(this.names, this.end, this.endLine);
+  SkippedBlock(this.names, this.end, this.endLine, this.appendTargets);
+
+  /// Names that `name += ...` or `name = name + ...` appears to append to.
+  final List<String> appendTargets;
 
   /// The distinct identifiers the block mentions, other than property names
   /// after a dot, plus `this` when it appears.
@@ -60,7 +63,6 @@ final class Lexer {
   var _closedHead = false;
   var _prevType = TokenType.eof;
   var _prevText = '';
-  var _stamp = 0;
 
   /// Where the next token starts, once trivia is skipped by a scan.
   int get index => _index;
@@ -104,24 +106,49 @@ final class Lexer {
   SkippedBlock skipBlock() {
     var depth = 1;
     final found = <String>[];
+    final appended = <String>[];
     _collected = found;
-    _collectStamp = ++_stamp;
+    _collectStamp = _names.newStamp();
+    // The last three tokens, to spot `x += ...` and `x = x + ...`.
+    var last = '';
+    var lastIsName = false;
+    var lastIsMember = false;
+    var before = '';
+    var beforeIsName = false;
+    var earlier = '';
     try {
       while (true) {
         _scan(false);
+        final text = _prevText;
+        final isName = _prevType == TokenType.identifier;
         switch (_prevType) {
           case TokenType.eof:
             throw JsSyntaxError("Expected '}'", _line, offset: _index);
           case TokenType.punctuator:
-            if (identical(_prevText, '{')) {
+            if (identical(text, '{')) {
               depth++;
-            } else if (identical(_prevText, '}')) {
+            } else if (identical(text, '}')) {
               depth--;
-              if (depth == 0) return SkippedBlock(found, _index, _line);
+              if (depth == 0) {
+                return SkippedBlock(found, _index, _line, appended);
+              }
+            } else if (lastIsName && !lastIsMember) {
+              final selfAppend =
+                  identical(text, '+') &&
+                  identical(before, '=') &&
+                  beforeIsName &&
+                  identical(earlier, last);
+              if (identical(text, '+=') || selfAppend) appended.add(last);
             }
           default:
             break;
         }
+        earlier = before;
+        before = last;
+        beforeIsName = lastIsName;
+        last = text;
+        lastIsName = isName;
+        lastIsMember = isName && _memberAccess;
       }
     } finally {
       _collected = null;
@@ -131,6 +158,10 @@ final class Lexer {
   /// Where a skip gathers the names it sees, or null when not skipping.
   List<String>? _collected;
   var _collectStamp = 0;
+
+  /// Whether the identifier last scanned followed a dot, so it names a
+  /// property rather than a variable. Kept only while skipping.
+  var _memberAccess = false;
 
   Token? _scan(bool build) {
     _skipTrivia();
@@ -301,14 +332,14 @@ final class Lexer {
       hash = (hash * 31 + unit) & 0x3fffffff;
       index++;
     }
-    final int slot;
-    if (escaped) {
-      _index = start;
-      slot = _names.intern(_escapedIdentifier());
-    } else {
-      _index = index;
-      slot = _names.find(source, start, index, hash);
-    }
+    _index = switch (escaped) {
+      true => start,
+      false => index,
+    };
+    final slot = switch (escaped) {
+      true => _names.intern(_escapedIdentifier()),
+      false => _names.find(source, start, index, hash),
+    };
     final text = _names.nameAt(slot);
     final reserved = _names.isReserved(slot);
     final type = switch (reserved) {
@@ -317,11 +348,13 @@ final class Lexer {
     };
     final collected = _collected;
     if (collected != null) {
+      final member =
+          _prevType == TokenType.punctuator &&
+          (identical(_prevText, '.') || identical(_prevText, '?.'));
+      _memberAccess = member;
       final wanted = switch (reserved) {
         true => identical(text, 'this') || identical(text, 'import'),
-        false =>
-          !(_prevType == TokenType.punctuator &&
-              (identical(_prevText, '.') || identical(_prevText, '?.'))),
+        false => !member,
       };
       if (wanted && _names.firstSight(slot, _collectStamp)) {
         collected.add(text);
@@ -671,10 +704,11 @@ final class Lexer {
           cooked = StringBuffer();
         }
         _index += 2;
-        if (build) {
-          expressions.add(_expressionTokens());
-        } else {
-          _skipExpression();
+        switch (build) {
+          case true:
+            expressions.add(_expressionTokens());
+          case false:
+            _skipExpression();
         }
         rawStart = _index;
         continue;

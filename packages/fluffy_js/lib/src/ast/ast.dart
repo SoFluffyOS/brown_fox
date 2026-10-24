@@ -1,3 +1,5 @@
+import 'package:fluffy_js/src/lexer/name_table.dart';
+
 /// How a name resolves once scopes are analysed.
 enum BindingKind { local, upvalue, global }
 
@@ -541,6 +543,9 @@ enum FunctionKind { normal, arrow, method, getter, setter, constructor }
 final class FunctionNode {
   FunctionInfo? info;
 
+  /// The body, when it was skipped at parse time and awaits its first call.
+  LazyBody? lazy;
+
   /// Whether the function came from a declaration statement.
   bool isDeclaration = false;
 
@@ -566,7 +571,9 @@ final class FunctionNode {
   /// `const f = () => {}`. It is not a binding.
   String inferredName = '';
   final List<Pattern> params;
-  final List<Stmt> body;
+
+  /// The statements of the body; empty while [lazy] holds the body unparsed.
+  List<Stmt> body;
   final FunctionKind kind;
   final bool isAsync;
   final bool isGenerator;
@@ -578,6 +585,47 @@ final class FunctionNode {
   final int line;
 
   bool get isArrow => kind == FunctionKind.arrow;
+}
+
+/// The text and names a function parsed later needs.
+final class LazyScript {
+  LazyScript(this.source, this.names);
+
+  final String source;
+  final NameTable names;
+}
+
+/// A function body the parser skipped. [start] is the offset of its opening
+/// brace and [line] the line it is on, which is where a later parse begins.
+final class LazyBody {
+  LazyBody(
+    this.script,
+    this.start,
+    this.line,
+    this.names,
+    this.appendTargets,
+    this.threshold,
+  );
+
+  final LazyScript script;
+  final int start;
+  final int line;
+
+  /// The size below which functions inside this body are parsed at once.
+  final int threshold;
+
+  /// The identifiers the body and the parameters mention, until the resolver
+  /// has turned them into captures.
+  List<String>? names;
+
+  /// Names the body seems to build strings in with `+=`, which the enclosing
+  /// function must then read flat.
+  List<String>? appendTargets;
+
+  /// The outer variables the body may use, with the binding each has from
+  /// the function's point of view.
+  List<String> captureNames = const [];
+  List<Binding> captureBindings = const [];
 }
 
 enum MemberKind { method, getter, setter, field, constructor, staticBlock }

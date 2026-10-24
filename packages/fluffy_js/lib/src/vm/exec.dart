@@ -327,6 +327,7 @@ extension Exec on Interpreter {
               throwError('RangeError', 'Maximum call stack size exceeded');
             }
             final callee = function.template;
+            if (callee.isPending) _compileLazily(callee);
             final newBase = functionIndex + 2;
             fiber.sp = sp;
             fiber.ensure(newBase + callee.localCount + callee.maxStack + 16);

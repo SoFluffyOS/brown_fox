@@ -84,6 +84,11 @@ final class NameTable {
   /// Whether [slot] holds a reserved word.
   bool isReserved(int slot) => _reserved[slot] != 0;
 
+  var _lastStamp = 0;
+
+  /// A stamp no earlier [firstSight] call used, to start a fresh pass.
+  int newStamp() => ++_lastStamp;
+
   /// Marks [slot] as seen under [stamp] and reports whether it was new.
   bool firstSight(int slot, int stamp) {
     if (_stamps[slot] == stamp) return false;

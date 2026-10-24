@@ -48,20 +48,86 @@ const Set<String> _assignmentOperators = {
   '??=',
 };
 
+/// Function bodies shorter than this many characters are parsed at once
+/// instead of being skipped for later, since skipping and reparsing them
+/// would cost more than it saves.
+const int defaultLazyBodyThreshold = 96;
+
 /// A recursive-descent parser with precedence climbing for expressions.
+///
+/// Tokens are lexed on demand. With [lazy] set, the body of a large function
+/// is skipped without being parsed and parsed when the function is first
+/// called, so code a page never runs costs a scan instead of a full parse.
 final class Parser {
-  Parser(this._source) {
-    _tokens = Lexer(_source).tokenize();
+  Parser(
+    this._source, {
+    bool lazy = false,
+    int lazyThreshold = defaultLazyBodyThreshold,
+    NameTable? names,
+  }) : _lazy = lazy,
+       _lazyThreshold = lazyThreshold,
+       _lexer = Lexer(_source, names: names),
+       _tokens = [] {
+    _cur = _lexNext();
   }
 
-  Parser._tokens(this._source, List<Token> tokens) : _tokens = tokens;
+  Parser._tokens(this._source, List<Token> tokens)
+    : _lazy = false,
+      _lazyThreshold = 0,
+      _lexer = null,
+      _tokens = tokens {
+    _cur = tokens[0];
+  }
+
+  Parser._body(
+    LazyScript script,
+    FunctionNode node,
+    LazyBody body,
+    int threshold,
+  ) : _source = script.source,
+      _lazy = true,
+      _lazyThreshold = threshold,
+      _script = script,
+      _lexer = Lexer(
+        script.source,
+        line: body.line,
+        start: body.start,
+        names: script.names,
+      ),
+      _tokens = [] {
+    _cur = _lexNext();
+    _asyncStack
+      ..clear()
+      ..add(node.isAsync);
+    _generatorStack
+      ..clear()
+      ..add(node.isGenerator);
+    _asyncBase = 1;
+  }
+
+  /// Parses the skipped body of [node] that [Parser.lazy] left unparsed.
+  static List<Stmt> parseLazyBody(FunctionNode node) {
+    final body = node.lazy;
+    if (body == null) return node.body;
+    final parser = Parser._body(body.script, node, body, body.threshold);
+    return parser._blockStatements();
+  }
 
   final String _source;
-  late List<Token> _tokens;
+  final bool _lazy;
+  final int _lazyThreshold;
+  final Lexer? _lexer;
+  final List<Token> _tokens;
+  late Token _cur;
   var _position = 0;
+
+  /// End offset of the token before the current one.
+  var _prevEnd = 0;
   var _noIn = false;
+  var _withDepth = 0;
   final List<bool> _asyncStack = [false];
   final List<bool> _generatorStack = [false];
+  LazyScript? _script;
 
   /// What the module being parsed collects, or `null` for a script.
   _ModuleBuilder? _module;
@@ -138,20 +204,49 @@ final class Parser {
 
   // ───────────── token helpers ─────────────
 
-  Token get _current => _tokens[_position];
+  Token get _current => _cur;
 
-  bool get _atEnd => _current.type == TokenType.eof;
+  bool get _atEnd => _cur.type == TokenType.eof;
 
-  Token _peekToken([int offset = 1]) {
-    final index = _position + offset;
-    if (index >= _tokens.length) return _tokens.last;
+  Token _lexNext() {
+    final lexer = _lexer;
+    if (lexer == null) return _tokens.last;
+    final token = lexer.next();
+    _tokens.add(token);
+    return token;
+  }
+
+  Token _tokenAt(int index) {
+    while (_tokens.length <= index) {
+      if (_tokens.last.type == TokenType.eof || _lexer == null) {
+        return _tokens.last;
+      }
+      _lexNext();
+    }
     return _tokens[index];
   }
 
+  Token _peekToken([int offset = 1]) => _tokenAt(_position + offset);
+
   Token _advance() {
-    final token = _current;
-    if (!_atEnd) _position++;
+    final token = _cur;
+    if (token.type == TokenType.eof) return token;
+    _prevEnd = token.end;
+    _position++;
+    _cur = switch (_position < _tokens.length) {
+      true => _tokens[_position],
+      false => _lexNext(),
+    };
     return token;
+  }
+
+  void _seek(int position) {
+    _position = position;
+    _cur = _tokens[position];
+    _prevEnd = switch (position > 0) {
+      true => _tokens[position - 1].end,
+      false => 0,
+    };
   }
 
   bool _isPunct(String value) => _current.isPunct(value);
@@ -535,7 +630,9 @@ final class Parser {
     _expectPunct('(');
     final object = _expression();
     _expectPunct(')');
+    _withDepth++;
     final body = _statement();
+    _withDepth--;
     return With(line, object, body, '*with${++_withCount}');
   }
 
@@ -689,7 +786,7 @@ final class Parser {
         _expectPunct(')');
         return ForIn(line, kind, target, object, _statement(), isOf: isOf);
       }
-      _position = saved;
+      _seek(saved);
       _noIn = true;
       init = _variableDeclaration(line);
       _noIn = false;
@@ -947,6 +1044,10 @@ final class Parser {
     bool isAsync = false,
   }) {
     final startToken = _current;
+    final startPosition = switch (isAsync) {
+      true => _position - 1,
+      false => _position,
+    };
     _advance();
     final isGenerator = _eatPunct('*');
     var name = '';
@@ -956,21 +1057,27 @@ final class Parser {
     }
     _asyncStack.add(isAsync);
     _generatorStack.add(isGenerator);
+    final paramsFrom = _position;
     final params = _parameters();
-    final body = _functionBody();
+    final (body, lazy) = _functionBody(
+      from: paramsFrom,
+      eager: !isDeclaration && _isLikelyIife(startPosition),
+    );
     _generatorStack.removeLast();
     _asyncStack.removeLast();
     return FunctionNode(
-      name: name,
-      params: params,
-      body: body,
-      kind: FunctionKind.normal,
-      isAsync: isAsync,
-      isGenerator: isGenerator,
-      sourceStart: startToken.start,
-      sourceEnd: _tokens[_position - 1].end,
-      line: startToken.line,
-    )..isDeclaration = isDeclaration;
+        name: name,
+        params: params,
+        body: body,
+        kind: FunctionKind.normal,
+        isAsync: isAsync,
+        isGenerator: isGenerator,
+        sourceStart: startToken.start,
+        sourceEnd: _prevEnd,
+        line: startToken.line,
+      )
+      ..isDeclaration = isDeclaration
+      ..lazy = lazy;
   }
 
   List<Pattern> _parameters() {
@@ -990,10 +1097,29 @@ final class Parser {
     return params;
   }
 
-  List<Stmt> _functionBody() {
+  /// Parses a function body, or skips it when it is large and [eager] does
+  /// not ask for it now. [from] is the token index where the parameters
+  /// start, so names in default values count as captured too.
+  (List<Stmt>, LazyBody?) _functionBody({
+    required int from,
+    bool eager = false,
+  }) {
     // `in` is an operator again inside a function written in a `for` header.
     final savedNoIn = _noIn;
     _noIn = false;
+    final lazy = switch (eager) {
+      true => null,
+      false => _skipBody(from),
+    };
+    final body = switch (lazy) {
+      null => _blockStatements(),
+      _ => const <Stmt>[],
+    };
+    _noIn = savedNoIn;
+    return (body, lazy);
+  }
+
+  List<Stmt> _blockStatements() {
     _expectPunct('{');
     final body = <Stmt>[];
     while (!_isPunct('}')) {
@@ -1001,8 +1127,75 @@ final class Parser {
       body.add(_statement());
     }
     _advance();
-    _noIn = savedNoIn;
     return body;
+  }
+
+  /// Passes over the body at the current `{` without parsing it, recording
+  /// what a later parse needs. Returns null, leaving the parser where it was,
+  /// when the body should be parsed now.
+  LazyBody? _skipBody(int from) {
+    final lexer = _lexer;
+    if (lexer == null || !_lazy || _withDepth > 0) return null;
+    final lookedAhead = _tokens.length != _position + 1;
+    if (lookedAhead || !_isPunct('{')) return null;
+    for (var index = from; index < _position; index++) {
+      final token = _tokens[index];
+      if (token.type == TokenType.identifier && token.text == 'eval') {
+        return null;
+      }
+    }
+    final open = _cur;
+    final mark = lexer.mark();
+    final skipped = lexer.skipBlock();
+    final names = skipped.names;
+    final tooSmall = skipped.end - open.start < _lazyThreshold;
+    if (tooSmall || names.contains('eval')) {
+      lexer.reset(mark);
+      return null;
+    }
+    for (var index = from; index < _position; index++) {
+      final token = _tokens[index];
+      final isName =
+          token.type == TokenType.identifier ||
+          (token.type == TokenType.keyword && identical(token.text, 'this'));
+      if (isName && !names.contains(token.text)) names.add(token.text);
+    }
+    _prevEnd = skipped.end;
+    _position++;
+    _cur = _lexNext();
+    final script = _script ??= LazyScript(_source, lexer.names);
+    return LazyBody(
+      script,
+      open.start,
+      open.line,
+      names,
+      skipped.appendTargets,
+      _lazyThreshold,
+    );
+  }
+
+  /// Whether the function starting at token [start] is written the way an
+  /// immediately invoked one is, `(function () {...})()` or `!function ...`,
+  /// so its body will run at once and skipping it would only add work.
+  bool _isLikelyIife(int start) {
+    if (start < 1) return false;
+    final before = _tokens[start - 1];
+    if (before.type == TokenType.keyword) return identical(before.text, 'void');
+    if (before.type != TokenType.punctuator) return false;
+    if (before.isPunct('!') ||
+        before.isPunct('+') ||
+        before.isPunct('-') ||
+        before.isPunct('~')) {
+      return true;
+    }
+    if (!before.isPunct('(')) return false;
+    if (start < 2) return true;
+    final outer = _tokens[start - 2];
+    return switch (outer.type) {
+      TokenType.identifier => false,
+      TokenType.punctuator => !(outer.isPunct(')') || outer.isPunct(']')),
+      _ => true,
+    };
   }
 
   ClassNode _classNode({bool isDeclaration = false}) {
@@ -1026,7 +1219,7 @@ final class Parser {
       members: members,
       line: line,
       sourceStart: startToken.start,
-      sourceEnd: _tokens[_position - 1].end,
+      sourceEnd: _prevEnd,
     );
   }
 
@@ -1122,7 +1315,7 @@ final class Parser {
     final start = _current;
     _asyncStack.add(false);
     _generatorStack.add(false);
-    final body = _functionBody();
+    final (body, _) = _functionBody(from: _position, eager: true);
     _generatorStack.removeLast();
     _asyncStack.removeLast();
     return ClassMember(
@@ -1136,7 +1329,7 @@ final class Parser {
         body: body,
         kind: FunctionKind.method,
         sourceStart: start.start,
-        sourceEnd: _tokens[_position - 1].end,
+        sourceEnd: _prevEnd,
         line: start.line,
       ),
     );
@@ -1151,8 +1344,9 @@ final class Parser {
     final start = _current;
     _asyncStack.add(isAsync);
     _generatorStack.add(isGenerator);
+    final paramsFrom = _position;
     final params = _parameters();
-    final body = _functionBody();
+    final (body, lazy) = _functionBody(from: paramsFrom);
     _generatorStack.removeLast();
     _asyncStack.removeLast();
     return FunctionNode(
@@ -1163,9 +1357,9 @@ final class Parser {
       isAsync: isAsync,
       isGenerator: isGenerator,
       sourceStart: start.start,
-      sourceEnd: _tokens[_position - 1].end,
+      sourceEnd: _prevEnd,
       line: start.line,
-    );
+    )..lazy = lazy;
   }
 
   // ───────────── expressions ─────────────
@@ -1252,8 +1446,10 @@ final class Parser {
     final isParen = head.isPunct('(') && _parenFollowedByArrow(offset);
     if (!isSingle && !isParen) return null;
     final start = token;
+    final startPosition = _position;
     if (isAsync) _advance();
     final line = _current.line;
+    final paramsFrom = _position;
     List<Pattern> params;
     if (isSingle) {
       params = [PatIdent(line, _advance().text)];
@@ -1265,7 +1461,10 @@ final class Parser {
     _generatorStack.add(false);
     FunctionNode function;
     if (_isPunct('{')) {
-      final body = _functionBody();
+      final (body, lazy) = _functionBody(
+        from: paramsFrom,
+        eager: _isLikelyIife(startPosition),
+      );
       function = FunctionNode(
         name: '',
         params: params,
@@ -1273,9 +1472,9 @@ final class Parser {
         kind: FunctionKind.arrow,
         isAsync: isAsync,
         sourceStart: start.start,
-        sourceEnd: _tokens[_position - 1].end,
+        sourceEnd: _prevEnd,
         line: line,
-      );
+      )..lazy = lazy;
     } else {
       final savedNoIn = _noIn;
       final expression = _assignment();
@@ -1288,7 +1487,7 @@ final class Parser {
         isAsync: isAsync,
         expressionBody: expression,
         sourceStart: start.start,
-        sourceEnd: _tokens[_position - 1].end,
+        sourceEnd: _prevEnd,
         line: line,
       );
     }
@@ -1297,27 +1496,44 @@ final class Parser {
     return FunctionExpr(line, function);
   }
 
+  /// Whether the `(` at [offset] opens an arrow function's parameters.
   bool _parenFollowedByArrow(int offset) {
+    // Most parenthesized expressions cannot be a parameter list from their
+    // first tokens, which spares scanning to the matching paren.
+    final first = _peekToken(offset + 1);
+    final startsParams = switch (first.type) {
+      TokenType.identifier => switch (_peekToken(offset + 2)) {
+        final next =>
+          next.isPunct(',') || next.isPunct(')') || next.isPunct('='),
+      },
+      TokenType.punctuator =>
+        first.isPunct(')') ||
+            first.isPunct('[') ||
+            first.isPunct('{') ||
+            first.isPunct('...'),
+      _ => false,
+    };
+    if (!startsParams) return false;
     var depth = 0;
     var index = _position + offset;
-    while (index < _tokens.length) {
-      final token = _tokens[index];
+    while (true) {
+      final token = _tokenAt(index);
       if (token.type == TokenType.eof) return false;
       if (token.type == TokenType.punctuator) {
-        switch (token.text) {
-          case '(' || '[' || '{':
-            depth++;
-          case ')' || ']' || '}':
-            depth--;
-            if (depth == 0) {
-              final next = index + 1;
-              return next < _tokens.length && _tokens[next].isPunct('=>');
-            }
+        final text = token.text;
+        if (identical(text, '(') ||
+            identical(text, '[') ||
+            identical(text, '{')) {
+          depth++;
+        } else if (identical(text, ')') ||
+            identical(text, ']') ||
+            identical(text, '}')) {
+          depth--;
+          if (depth == 0) return _tokenAt(index + 1).isPunct('=>');
         }
       }
       index++;
     }
-    return false;
   }
 
   Expr _conditional() {
