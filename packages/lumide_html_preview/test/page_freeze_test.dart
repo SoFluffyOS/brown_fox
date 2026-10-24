@@ -110,6 +110,13 @@ void main() {
     expect(frozen.single.key, 2);
   });
 
+  test('a page renamed after a fragment link is kept under its new key', () {
+    show(_tall('One'), _first, 1);
+    session.pageKey = 5;
+    show(_tall('Two'), _second, 2);
+    expect(frozen.single.key, 5);
+  });
+
   test('a reload of the same page is not kept', () {
     show(_tall('One'), _first, 1);
     show(_tall('One again'), _first, 1);

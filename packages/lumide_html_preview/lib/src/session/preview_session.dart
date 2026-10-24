@@ -83,6 +83,13 @@ class PreviewSession extends ChangeNotifier {
 
   /// The key the page on screen was loaded with, and what it showed as.
   Object? _pageKey;
+
+  /// The key of the page on screen, which a frozen page carries.
+  Object? get pageKey => _pageKey;
+
+  /// Renames the page on screen, as a fragment link that adds a history
+  /// entry for the same document does.
+  set pageKey(Object? key) => _pageKey = key;
   String _shownEntryPath = '';
   String _shownTitle = '';
   String? _shownFavicon;
