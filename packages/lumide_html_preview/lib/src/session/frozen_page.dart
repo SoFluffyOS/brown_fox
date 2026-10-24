@@ -42,11 +42,16 @@ final class FrozenPage {
   /// What the arena, styles and layout hold per node, a rough figure.
   static const nodeBytes = 320;
 
+  /// What the objects a script builds hold per character of its source, a
+  /// rough figure: a framework of a megabyte keeps some megabytes alive.
+  static const scriptCharBytes = 8;
+
   /// Roughly how many bytes keeping the page costs, for a host's budget.
   int get bytes {
     final scripts = switch (runtime) {
+      final ScriptRuntime engine =>
+        runtimeBytes + engine.vm.scriptChars * scriptCharBytes,
       null => 0,
-      _ => runtimeBytes,
     };
     return document.arena.length * nodeBytes + images.decodedBytes + scripts;
   }

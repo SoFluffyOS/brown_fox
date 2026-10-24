@@ -88,7 +88,14 @@ void main() {
     expect(kept.scrollY, 700);
     expect(kept.runtime?.isFrozen, isTrue);
     expect(kept.document.layout.paragraphs.length, 0);
-    expect(kept.bytes, greaterThan(FrozenPage.runtimeBytes));
+    final scriptChars = kept.runtime?.vm.scriptChars ?? 0;
+    expect(scriptChars, greaterThan(100));
+    expect(
+      kept.bytes,
+      greaterThan(
+        FrozenPage.runtimeBytes + scriptChars * FrozenPage.scriptCharBytes,
+      ),
+    );
     expect(host.consoleLines, [
       'show /one.html false 1',
       'hide /one.html true',
