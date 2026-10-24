@@ -147,7 +147,7 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
     );
     window = WindowApi(ctx, timers, eventTargets, clock: _clock)
       ..runLater = _runLater
-      ..computedStyleOf = ((node) => styleApi.computed(node))
+      ..computedStyleOf = styleApi.computed
       ..mediaEnvironment = (() =>
           styles?.environment ??
           MediaEnvironment(

@@ -479,12 +479,48 @@ final class JsDataset extends JsObject {
 
 /// The result of `getComputedStyle`.
 final class JsComputedStyle extends JsObject {
-  JsComputedStyle(super.proto, this.ctx, this.node) {
+  JsComputedStyle(super.proto, this.ctx, this.node, {this.pseudo = ''}) {
     propShape = Shape.exotic;
   }
 
   final DomContext ctx;
   final int node;
+
+  /// `::before`, `::after`, or empty for the element itself.
+  final String pseudo;
+
+  /// Every longhand, in the order `item()` lists them.
+  static final List<String> names = [
+    for (final info in PropertyTable.infos)
+      if (!info.name.startsWith('-')) info.name,
+  ]..sort();
+
+  @override
+  void put(String key, Object? value) {
+    final kebab = kebabCase(key);
+    final isProperty =
+        PropertyTable.idOf(kebab) >= 0 || _shorthands.contains(kebab);
+    if (isProperty || key == 'cssText') {
+      ctx.vm.throwDomError(
+        'NoModificationAllowedError',
+        "Failed to set the '$key' property on 'CSSStyleDeclaration': These "
+            "styles are computed, and therefore the '$key' property is "
+            'read-only.',
+      );
+    }
+    super.put(key, value);
+  }
+
+  /// The generated box this declaration describes, or the element.
+  int get _target {
+    final before = switch (pseudo) {
+      '::before' || ':before' => true,
+      '::after' || ':after' => false,
+      _ => null,
+    };
+    if (before == null) return node;
+    return ctx.arena.pseudoOf(node, before: before);
+  }
 
   @override
   Object? lookup(String key) {
@@ -499,7 +535,25 @@ final class JsComputedStyle extends JsObject {
   String value(String kebab) {
     final styles = ctx.styles;
     if (styles == null || ctx.arena.length <= node) return '';
-    final computed = styles.styleOf(node);
+    // Styles a script just changed apply before it reads them back. The host
+    // brings them up to date with layout; without one, restyle here.
+    ctx.environment.ensureLayout();
+    if (ctx.arena.pipelineDirtyMask & DirtyFlags.style != 0) {
+      styles.resolveDirty();
+    }
+    // A detached element has no computed style in browsers.
+    if (!ctx.isConnected(node)) return '';
+    final target = _target;
+    if (pseudo.isNotEmpty && kebab == 'content') {
+      if (target == DocumentArena.noNode) return 'none';
+      final text = ctx.arena.textContent(target);
+      return '"${text.replaceAll(r'\\', r'\\\\').replaceAll('"', r'\"')}"';
+    }
+    final styled = switch (target == DocumentArena.noNode) {
+      true => node,
+      false => target,
+    };
+    final computed = styles.styleOf(styled);
     if (kebab == 'width' || kebab == 'height') {
       ctx.environment.ensureLayout();
       final box = ctx.environment.boundingBox(node);
@@ -629,10 +683,41 @@ final class StyleApi {
     }
     _styleMembers();
     _classListMembers();
+    JsComputedStyle computedSelf(Object? value) {
+      if (value is JsComputedStyle) return value;
+      vm.throwError('TypeError', 'Illegal invocation');
+    }
+
     vm.method1(computedProto, 'getPropertyValue', (thisValue, first) {
-      final self = thisValue as JsComputedStyle;
-      return self.value(vm.toStringValue(first).toLowerCase());
+      return computedSelf(
+        thisValue,
+      ).value(vm.toStringValue(first).toLowerCase());
     }, arity: 1);
+    vm.accessor(computedProto, 'length', (thisValue, _) {
+      computedSelf(thisValue);
+      return JsComputedStyle.names.length;
+    });
+    vm.method1(computedProto, 'item', (thisValue, first) {
+      computedSelf(thisValue);
+      final index = vm.toInteger(first);
+      final names = JsComputedStyle.names;
+      if (index < 0 || index >= names.length) return '';
+      return names[index];
+    }, arity: 1);
+    vm.method1(computedProto, 'getPropertyPriority', (_, _) => '', arity: 1);
+    vm.accessor(computedProto, 'cssText', (_, _) => '');
+    vm.accessor(computedProto, 'parentRule', (_, _) => null);
+    for (final name in const ['setProperty', 'removeProperty']) {
+      vm.method(computedProto, name, (thisValue, args) {
+        computedSelf(thisValue);
+        vm.throwDomError(
+          'NoModificationAllowedError',
+          "Failed to execute '$name' on 'CSSStyleDeclaration': These styles "
+              "are computed, and therefore the '${vm.toStringValue(argAt(args, 0))}' "
+              'property is read-only.',
+        );
+      }, arity: 1);
+    }
 
     final element = ctx.elementProto;
     vm.accessor(
@@ -698,8 +783,8 @@ final class StyleApi {
     });
   }
 
-  JsComputedStyle computed(int node) =>
-      JsComputedStyle(computedProto, ctx, node);
+  JsComputedStyle computed(int node, [String pseudo = '']) =>
+      JsComputedStyle(computedProto, ctx, node, pseudo: pseudo.toLowerCase());
 
   void _styleMembers() {
     JsStyleBase self(Object? value) {

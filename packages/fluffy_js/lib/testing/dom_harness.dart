@@ -28,6 +28,7 @@ final class DomHarness {
     runtime.onConsole = (level, text) => logs.add(text);
     runtime.onReport = (message, {required isError}) => reports.add(message);
     runtime.onChanged = () => mutations++;
+    runtime.onStyleSheetsChanged = _reloadStyleSheets;
     arena.clearDirty();
   }
 
@@ -42,6 +43,22 @@ final class DomHarness {
   var mutations = 0;
 
   Interpreter get vm => runtime.vm;
+
+  /// Reads every `<style>` again after a script changed one, at once, the
+  /// way a host does before its next frame.
+  void _reloadStyleSheets() {
+    runtime.flushStyleSheets();
+    styles.clearAuthorSheets();
+    for (var node = 0; node < arena.length; node++) {
+      final isStyle =
+          arena.isElement(node) &&
+          arena.tagAtom[node] == Atoms.style &&
+          arena.isInside(node, 0);
+      if (isStyle) styles.addAuthorSheet(arena.textContent(node));
+    }
+    runtime.adoptedStyleText().forEach(styles.addAuthorSheet);
+    styles.resolveAll();
+  }
 
   /// Runs the document's own scripts, then its load events.
   DomHarness load() {

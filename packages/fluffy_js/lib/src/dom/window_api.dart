@@ -141,7 +141,7 @@ final class WindowApi {
   MediaEnvironment Function()? mediaEnvironment;
 
   /// Computed style objects, created by the style API.
-  JsObject Function(int node)? computedStyleOf;
+  JsObject Function(int node, String pseudo)? computedStyleOf;
 
   late final JsObject storageProto = JsObject(vm.objectProto)
     ..hidesFromEnumeration = true;
@@ -214,7 +214,11 @@ final class WindowApi {
     });
     vm.method(window, 'getComputedStyle', (_, args) {
       final node = ctx.requireNode(_arg(args, 0));
-      return computedStyleOf?.call(node) ?? vm.newObject();
+      final pseudo = switch (_arg(args, 1)) {
+        final String text => text,
+        _ => '',
+      };
+      return computedStyleOf?.call(node, pseudo) ?? vm.newObject();
     });
     vm.method(window, 'focus', (_, _) => undefined);
     vm.method(window, 'blur', (_, _) => undefined);
