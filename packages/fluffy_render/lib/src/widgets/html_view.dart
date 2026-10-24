@@ -102,6 +102,14 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   late HtmlViewportController _controller;
   late InteractionController _interaction;
   late Ticker _ticker;
+  late Ticker _autoScroll;
+  Offset? _dragAt;
+  var _autoScrolled = Duration.zero;
+
+  /// How far past the edge the pointer must be for a selection drag to
+  /// scroll at the fastest, and how fast that is, in pixels a second.
+  static const double _autoScrollReach = 100;
+  static const double _autoScrollSpeed = 1200;
   late final ScrollGestures _gestures = ScrollGestures(
     vsync: this,
     scrollAt: _scrollAt,
@@ -151,6 +159,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     _setUpController();
     _setUpInteraction();
     _ticker = createTicker(_onTick);
+    _autoScroll = createTicker(_autoScrollTick);
     widget.document.addListener(_documentChanged);
     _focus.addListener(_focusChanged);
     _controller.addListener(_syncTextInput);
@@ -209,6 +218,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     _ticker.dispose();
     _gestures.dispose();
     _smooth.dispose();
+    _autoScroll.dispose();
     _focus.removeListener(_focusChanged);
     _focus.dispose();
     _controller
@@ -575,9 +585,54 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
         event.kind == PointerDeviceKind.touch && _gestures.touchMove(event);
     if (scrolls) return;
     _hover(event);
+    _dragAt = event.localPosition;
+    final dragging =
+        event.kind != PointerDeviceKind.touch &&
+        _interaction.isDraggingSelection;
+    if (dragging && _pastEdge(event.localPosition) != 0) {
+      if (!_autoScroll.isActive) {
+        _autoScrolled = Duration.zero;
+        _autoScroll.start();
+      }
+    }
+  }
+
+  /// How far the pointer is above (negative) or below the view, or `0`.
+  double _pastEdge(Offset position) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return 0;
+    final height = box.size.height;
+    return switch (position.dy) {
+      < 0 => position.dy,
+      final y when y > height => y - height,
+      _ => 0,
+    };
+  }
+
+  /// Scrolls while a selection is dragged past the top or bottom of the
+  /// view, faster the farther the pointer is, extending the selection.
+  void _autoScrollTick(Duration elapsed) {
+    final at = _dragAt;
+    final over = switch (at) {
+      final position? => _pastEdge(position),
+      null => 0.0,
+    };
+    if (at == null || over == 0 || !_interaction.isDraggingSelection) {
+      _autoScroll.stop();
+      return;
+    }
+    final seconds = (elapsed - _autoScrolled).inMicroseconds / 1e6;
+    _autoScrolled = elapsed;
+    final share = (over.abs() / _autoScrollReach).clamp(0.1, 1.0);
+    final step = over.sign * share * _autoScrollSpeed * seconds;
+    _controller.scrollBy(step / _controller.zoom);
+    final zoom = _controller.zoom;
+    _interaction.pointerMove(at.dx / zoom, at.dy / zoom, _controller.scrollY);
   }
 
   void _up(PointerUpEvent event) {
+    _autoScroll.stop();
+    _dragAt = null;
     final scrolled =
         event.kind == PointerDeviceKind.touch && _gestures.touchUp(event);
     if (scrolled) {

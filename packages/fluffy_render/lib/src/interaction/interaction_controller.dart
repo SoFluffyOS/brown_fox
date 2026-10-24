@@ -71,6 +71,10 @@ final class InteractionController {
 
   var _selectsText = false;
 
+  /// Whether a press is dragging out a selection, on the page or in a field,
+  /// which scrolls the view when the pointer leaves it.
+  bool get isDraggingSelection => _selectsText || _dragsField;
+
   /// Called with the `href` of a clicked link.
   void Function(String href)? onNavigate;
 

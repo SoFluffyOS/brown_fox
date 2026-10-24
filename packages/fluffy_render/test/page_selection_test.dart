@@ -2,6 +2,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:fluffy_render/testing/testing.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -164,6 +165,59 @@ void main() {
       );
       return interaction;
     }
+
+    testWidgets('dragging a selection past the bottom scrolls the page', (
+      tester,
+    ) async {
+      final document = FluffyDocument(
+        fonts: FontResolver(
+          sansSerif: 'Ahem',
+          monospace: 'Ahem',
+          serif: 'Ahem',
+        ),
+      );
+      document.extraSheets.add('html { font-size: 10px } body { margin: 0 }');
+      document.loadString(
+        [
+          for (var line = 0; line < 60; line++)
+            '<p style="margin:0">line $line</p>',
+        ].join(),
+      );
+      final view = HtmlViewportController();
+      late InteractionController interaction;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 300,
+              height: 100,
+              child: HtmlView(
+                document: document,
+                controller: view,
+                onInteraction: (controller) => interaction = controller,
+              ),
+            ),
+          ),
+        ),
+      );
+      final mouse = await tester.startGesture(
+        const Offset(1, 5),
+        kind: PointerDeviceKind.mouse,
+      );
+      await mouse.moveTo(const Offset(40, 150));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(view.scrollY, greaterThan(100));
+      final lines = interaction.selection.text.split('\n');
+      expect(lines.length, greaterThan(15));
+      await mouse.up();
+      final stopped = view.scrollY;
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(view.scrollY, stopped);
+    });
 
     testWidgets(
       'select all and copy put the page text on the clipboard',
