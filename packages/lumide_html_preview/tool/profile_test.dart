@@ -104,9 +104,13 @@ double _best(int runs, void Function() body) {
 
 int _lastBoxes = 0;
 
+/// One painter per document, as the viewport keeps, so what it caches
+/// between frames shows in the numbers.
+final Expando<HtmlPainter> _painters = Expando('painters');
+
 void _paint(FluffyDocument document, double width, double top, double height) {
   final recorder = ui.PictureRecorder();
-  final painter = HtmlPainter(document);
+  final painter = _painters[document] ??= HtmlPainter(document);
   painter.paint(
     ui.Canvas(recorder),
     ui.Rect.fromLTWH(0, top, width, height),

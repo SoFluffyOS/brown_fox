@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/paint/shader_cache.dart';
 import 'package:fluffy_render/src/svg/svg_image.dart';
 
 /// Looks up a decoded image for a CSS `url()`, or `null` while it loads.
@@ -83,6 +84,9 @@ final class BackgroundPainter {
   BackgroundPainter(this.atoms);
 
   final AtomTable atoms;
+
+  /// Gradient shaders reused from frame to frame.
+  final ShaderCache shaders = ShaderCache();
 
   final Map<int, List<_Layer>> _layerCache = {};
   final Map<int, List<_Shadow>> _shadowCache = {};
@@ -991,29 +995,49 @@ final class BackgroundPainter {
     final repeats =
         !repeat.toLowerCase().contains('no-repeat') &&
         (tileW < origin.width - 0.5 || tileH < origin.height - 0.5);
-    final shader = _gradientShader(layer, tile, currentColor);
+    // Built at the origin and moved by the canvas, so it survives scrolling
+    // and serves every tile of a repeating background.
+    final shader = shaders.lookup(
+      layer,
+      tileW,
+      tileH,
+      currentColor,
+      () => _gradientShader(
+        layer,
+        ui.Rect.fromLTWH(0, 0, tileW, tileH),
+        currentColor,
+      ),
+    );
     if (shader == null) return;
     _paint
       ..shader = shader
       ..color = const ui.Color(0xFFFFFFFF)
       ..maskFilter = null;
     if (!repeats) {
-      canvas.drawRect(tile.intersect(clip.inflate(1)), _paint);
+      canvas
+        ..save()
+        ..translate(tile.left, tile.top)
+        ..drawRect(
+          tile.intersect(clip.inflate(1)).shift(-tile.topLeft),
+          _paint,
+        )
+        ..restore();
       _paint.shader = null;
       return;
     }
     // Tiled gradients: draw each visible tile.
     final startX = tile.left - ((tile.left - clip.left) / tileW).ceil() * tileW;
     final startY = tile.top - ((tile.top - clip.top) / tileH).ceil() * tileH;
+    final cell = ui.Rect.fromLTWH(0, 0, tileW, tileH);
     var count = 0;
     for (var y = startY; y < clip.bottom && count < 4000; y += tileH) {
       for (var x = startX; x < clip.right && count < 4000; x += tileW) {
         count++;
-        final cell = ui.Rect.fromLTWH(x, y, tileW, tileH);
-        final cellShader = _gradientShader(layer, cell, currentColor);
-        if (cellShader == null) continue;
-        _paint.shader = cellShader;
-        canvas.drawRect(cell, _paint);
+        canvas
+          ..save()
+          ..translate(x, y)
+          ..drawRect(cell, _paint)
+          ..restore();
       }
     }
     _paint.shader = null;

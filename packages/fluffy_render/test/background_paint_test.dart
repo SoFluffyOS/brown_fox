@@ -468,6 +468,44 @@ void main() {
       },
     );
   });
+
+  test(
+    'a painter that keeps gradient shaders draws the same at any scroll',
+    () async {
+      final doc = layoutHtml(
+        '<div style="height:300px;background:linear-gradient(#f00,#00f)"></div>'
+        '<div style="height:300px;background:radial-gradient(#0f0,#000)"></div>',
+        width: 200,
+        height: 100,
+      );
+      final kept = HtmlPainter(doc);
+      Future<ByteData?> frame(HtmlPainter painter, double scroll) async {
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder)
+          ..drawRect(
+            const ui.Rect.fromLTWH(0, 0, 200, 100),
+            ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+          )
+          ..translate(0, -scroll);
+        painter.paint(canvas, ui.Rect.fromLTWH(0, scroll, 200, 100));
+        final image = await recorder.endRecording().toImage(200, 100);
+        final data = await image.toByteData();
+        image.dispose();
+        return data;
+      }
+
+      for (final scroll in [0.0, 40.0, 250.0, 40.0, 0.0]) {
+        final reused = await frame(kept, scroll);
+        final fresh = await frame(HtmlPainter(doc), scroll);
+        expect(
+          reused?.buffer.asUint8List(),
+          fresh?.buffer.asUint8List(),
+          reason: 'scroll $scroll',
+        );
+      }
+      kept.dispose();
+    },
+  );
 }
 
 bool green1(int c) => ((c >> 8) & 0xFF) > 200 && ((c >> 16) & 0xFF) < 60;

@@ -40,6 +40,7 @@ class RenderHtmlViewport extends RenderBox {
     if (identical(value, _document)) return;
     if (attached) _document.removeListener(_documentChanged);
     _document = value;
+    _painter.dispose();
     _painter = HtmlPainter(value);
     if (attached) value.addListener(_documentChanged);
     markNeedsLayout();
@@ -67,6 +68,12 @@ class RenderHtmlViewport extends RenderBox {
     _document.removeListener(_documentChanged);
     _controller.removeListener(markNeedsPaint);
     super.detach();
+  }
+
+  @override
+  void dispose() {
+    _painter.dispose();
+    super.dispose();
   }
 
   void _documentChanged() => markNeedsLayout();

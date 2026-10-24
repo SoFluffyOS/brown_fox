@@ -58,6 +58,11 @@ final class HtmlPainter {
 
   LayoutEngine get _engine => document.layout;
 
+  /// Releases the shaders the painter kept between frames.
+  void dispose() {
+    _backgrounds.shaders.clear();
+  }
+
   /// Boxes painted in the last frame, for tests and profiling.
   int boxesPainted = 0;
 

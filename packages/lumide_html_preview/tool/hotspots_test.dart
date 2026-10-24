@@ -57,9 +57,10 @@ void main() {
       }
       var counter = 0;
       var pumpMicros = 0;
+      final painter = HtmlPainter(document);
       void paint(double top) {
         final recorder = ui.PictureRecorder();
-        HtmlPainter(document).paint(
+        painter.paint(
           ui.Canvas(recorder),
           ui.Rect.fromLTWH(0, top, width, height),
         );
