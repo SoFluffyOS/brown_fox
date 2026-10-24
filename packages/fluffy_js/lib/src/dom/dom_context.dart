@@ -198,6 +198,10 @@ final class DomContext {
   /// Page time in milliseconds.
   double Function()? now;
 
+  /// Reads a script file the host can serve, for `Worker` and
+  /// `importScripts`; `null` when it cannot.
+  String? Function(String url)? loadScript;
+
   /// Runs [action] as its own task after [delay] milliseconds of page time.
   void Function(void Function() action, int delay)? schedule;
 

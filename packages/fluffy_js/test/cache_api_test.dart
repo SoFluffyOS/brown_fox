@@ -11,9 +11,13 @@ Future<String> run(String source, {List<String>? requested}) async {
   dom.runtime.window.fetchHandler = (url, method, body, headers) async {
     requested?.add(url);
     if (url.contains('/ok/')) {
-      return FetchResponse(status: 200, statusText: 'OK', body: 'body of $url');
+      return FetchResponse(
+        status: 200,
+        statusText: 'OK',
+        body: 'body of $url',
+      );
     }
-    return FetchResponse(status: 404, statusText: 'Not Found', body: '');
+    return const FetchResponse(status: 404, statusText: 'Not Found', body: '');
   };
   dom.run('globalThis.log = [];\n$source');
   for (var round = 0; round < 10; round++) {

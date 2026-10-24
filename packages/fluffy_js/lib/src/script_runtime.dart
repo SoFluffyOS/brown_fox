@@ -100,6 +100,7 @@ final class ScriptRuntime implements ScriptHost {
     ctx.document = ctx.wrap(0) as JsDomNode;
     timers = TimerQueue(vm, () => _virtualMs);
     ctx.now = () => _virtualMs;
+    ctx.loadScript = (url) => resolveScript?.call(url);
     ctx.schedule = (action, delay) => timers.setTimeout(
       vm.makeNative('', (_, _) {
         _task(callbackBudget, action, name: 'async result');
