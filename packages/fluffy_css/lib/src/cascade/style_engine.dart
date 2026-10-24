@@ -14,6 +14,7 @@ import 'package:fluffy_css/src/cascade/relation_contexts.dart';
 import 'package:fluffy_css/src/cascade/rule_index.dart';
 import 'package:fluffy_css/src/cascade/rule_set.dart';
 import 'package:fluffy_css/src/cascade/scope_matcher.dart';
+import 'package:fluffy_css/src/cascade/scope_memo.dart';
 import 'package:fluffy_css/src/cascade/shared_user_agent.dart';
 import 'package:fluffy_css/src/cascade/stable_rules.dart';
 import 'package:fluffy_css/src/cascade/style_pool.dart';
@@ -47,10 +48,14 @@ final class _SharedStyle {
     this.blockIds,
     this.inlineId,
     this.styleId,
+    this.scope,
   );
 
   final int parentStyleId;
   final Map<int, String> parentScope;
+
+  /// The custom property scope the shared style was computed with.
+  final Map<int, String> scope;
   final List<int> blockIds;
 
   /// The id of the `style` attribute's block, or `-1`.
@@ -185,6 +190,7 @@ final class StyleEngine {
   final List<Map<int, String>?> _scopes = [];
   final Map<String, DeclarationBlock> _inlineCache = {};
   final Map<int, _SharedStyle> _shareCache = {};
+  final ScopeMemo _scopeMemo = ScopeMemo();
   final List<int> _inheritedProps = [
     for (var prop = 0; prop < Prop.count; prop++)
       if (PropertyTable.infos[prop].inherited) prop,
@@ -531,6 +537,7 @@ final class StyleEngine {
     arena.controls.restylesAncestors = states & 8 != 0;
     _indexStale = false;
     _shareCache.clear();
+    _scopeMemo.clear();
   }
 
   void _forgetChains() {
@@ -925,12 +932,9 @@ final class StyleEngine {
       false => _scopes[parentNode] ?? _emptyScope,
     };
     final isRoot = arena.tagAtom[node] == Atoms.html;
-    final shareable =
-        (inline == null || !inline.hasCustom) &&
-        animated == null &&
-        !isRoot &&
-        !parentScope.containsKey(_dirtyScope) &&
-        !_matchesDefineCustom();
+    // The custom property scope follows from the parent's scope and the
+    // blocks, so a style computed with one is shared along with it.
+    final shareable = animated == null && !isRoot;
     var shareKey = 0;
     if (shareable) {
       shareKey = _shareKey(parentStyleId, inline);
@@ -941,11 +945,11 @@ final class StyleEngine {
         while (_scopes.length <= node) {
           _scopes.add(null);
         }
-        _scopes[node] = parentScope;
+        _scopes[node] = shared.scope;
         return shared.styleId;
       }
     }
-    final scope = _buildScope(parentScope, inline, animated);
+    final scope = _scopeFor(parentScope, inline, animated);
     while (_scopes.length <= node) {
       _scopes.add(null);
     }
@@ -1005,16 +1009,36 @@ final class StyleEngine {
         ),
         inline?.id ?? -1,
         id,
+        scope,
       );
     }
     return id;
   }
 
-  bool _matchesDefineCustom() {
-    for (final block in _matchBlocks) {
-      if (block.hasCustom) return true;
+  /// The scope of custom properties for the element being computed, built
+  /// once for each parent scope and set of blocks that declare any.
+  Map<int, String> _scopeFor(
+    Map<int, String> parentScope,
+    DeclarationBlock? inline,
+    DeclarationBlock? animated,
+  ) {
+    final declares =
+        (inline != null && inline.hasCustom) ||
+        _matchBlocks.any((block) => block.hasCustom);
+    final dirtyParent = parentScope.containsKey(_dirtyScope);
+    if (!declares && !dirtyParent) return parentScope;
+    if (animated != null) return _buildScope(parentScope, inline, animated);
+    final inlineId = switch (inline) {
+      final block? when block.hasCustom => block.id,
+      _ => -1,
+    };
+    if (_scopeMemo.find(parentScope, _matchBlocks, inlineId)
+        case final known?) {
+      return known;
     }
-    return false;
+    final built = _buildScope(parentScope, inline, null);
+    _scopeMemo.remember(parentScope, _matchBlocks, inlineId, built);
+    return built;
   }
 
   int _shareKey(int parentStyleId, DeclarationBlock? inline) {
@@ -1351,10 +1375,7 @@ final class StyleEngine {
               0,
             );
             if (substituted == null) continue;
-            final expanded = parser.expandResolved(
-              declaration.name,
-              substituted,
-            );
+            final expanded = _expand(declaration, substituted);
             if (expanded == null) continue;
             for (final longhand in expanded) {
               _assignedProps.add(longhand.prop);
@@ -1372,6 +1393,24 @@ final class StyleEngine {
       if (animated != null && !important) visit(animated, important);
     }
   }
+
+  /// The longhands [declaration] sets once its `var()`s resolved to
+  /// [substituted], parsed once for each text it resolves to.
+  List<LonghandValue>? _expand(Declaration declaration, String substituted) {
+    final known = _expansions[declaration] ??= {};
+    if (known.containsKey(substituted)) return known[substituted];
+    if (_expansionCount >= _expansionLimit) {
+      _expansions.clear();
+      _expansionCount = 0;
+    }
+    _expansionCount++;
+    return (_expansions[declaration] ??= {})[substituted] = parser
+        .expandResolved(declaration.name, substituted);
+  }
+
+  final Map<Declaration, Map<String, List<LonghandValue>?>> _expansions = {};
+  var _expansionCount = 0;
+  static const int _expansionLimit = 8192;
 
   /// Replaces `var(--name, fallback)` in [text]; `null` when a variable has
   /// no value and no fallback.
