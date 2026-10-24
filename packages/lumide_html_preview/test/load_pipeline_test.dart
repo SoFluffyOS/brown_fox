@@ -297,6 +297,31 @@ void main() {
     });
   });
 
+  group('script engine', () {
+    test('a page with nothing to run starts without one', () {
+      session = open({})..reload('<p id="p">text</p>');
+      expect(session.document.scripts, isNull);
+    });
+
+    test('asking for it builds it, and scripts then run', () {
+      session = open({})..reload('<p id="p">text</p>');
+      final runtime = session.runtime;
+      expect(runtime, isNotNull);
+      expect(session.document.scripts, same(runtime));
+      runtime?.runScript(
+        'console.log("late " + document.getElementById("p").tagName)',
+      );
+      expect(host.consoleLines, ['late P']);
+    });
+
+    test('a script element or an inline handler brings it at once', () {
+      session = open({})..reload('<script>console.log(1)</script>');
+      expect(session.document.scripts, isNotNull);
+      session.reload('<button onclick="x()">b</button>');
+      expect(session.document.scripts, isNotNull);
+    });
+  });
+
   group('navigation', () {
     test('a new page does not keep the files of the last one', () async {
       session = open({'https://site.example/a.css': 'p { color: red }'})

@@ -130,7 +130,14 @@ class PreviewSession extends ChangeNotifier {
   SourceMap get sourceMap =>
       SourceMap(_document.arena, _document.parsed?.bufferId ?? 0);
 
-  ScriptRuntime? get runtime => _runtime;
+  /// The page's script engine. A page with no script and no inline handler
+  /// starts without one; asking for it builds it then.
+  ScriptRuntime? get runtime {
+    if (_created && _runtime == null) _startScripts(_traceOrNew());
+    return _runtime;
+  }
+
+  LoadTrace _traceOrNew() => _trace ?? LoadTrace(_entryPath);
 
   String get entryPath => _entryPath;
 
@@ -396,10 +403,42 @@ class PreviewSession extends ChangeNotifier {
   /// is in.
   void _create(StagedPage staged) {
     final document = staged.document;
-    final images = staged.images;
     final pathResolver = resolver;
     document.applyStyles();
     _loadFontFaces(document.fontFaces);
+    if (_pageNeedsScripts(document)) _startScripts(staged.trace);
+    // The sheets were applied when the document loaded; only a script that
+    // changed one needs them read again.
+    if (_stylesDirty) _applySheetChanges();
+    if (isRemoteDocument) return;
+    dependencies
+      ..addAll(
+        document.dependencies.map(
+          (href) => pathResolver.resolve(href, from: _entryPath),
+        ),
+      )
+      ..add(_entryPath);
+  }
+
+  /// Whether the page can do anything with a script engine: it has a script
+  /// element, or an attribute named like an inline handler. An atom that only
+  /// looks like one costs an engine that was not needed.
+  bool _pageNeedsScripts(FluffyDocument document) {
+    if (document.parsed?.scriptNodes.isNotEmpty ?? false) return true;
+    final atoms = document.arena.atoms;
+    for (var atom = 0; atom < atoms.length; atom++) {
+      final name = atoms.resolve(atom);
+      if (name.length > 2 && name.startsWith('on')) return true;
+    }
+    return false;
+  }
+
+  /// Builds the script engine and the canvas backend for the page and runs
+  /// its scripts.
+  void _startScripts(LoadTrace trace) {
+    final document = _document;
+    final images = _images;
+    if (images == null) return;
     final scriptClock = Stopwatch()..start();
     final runtime = ScriptRuntime(
       arena: document.arena,
@@ -428,7 +467,7 @@ class PreviewSession extends ChangeNotifier {
           DocumentArena.noNode)
       ..resolveScript = ((src) =>
           _readText(src, from: _baseUrl, destination: 'script'))
-      ..loadScriptAsync = _scriptLoader(staged.trace, runtime)
+      ..loadScriptAsync = _scriptLoader(trace, runtime)
       ..cookieReader = _readCookies
       ..cookieWriter = _writeCookie;
     runtime.window
@@ -463,18 +502,7 @@ class PreviewSession extends ChangeNotifier {
     runtime.loadLocalStorage(_storage);
     final result = document.parsed;
     if (result != null) runtime.runDocument(result);
-    staged.trace.script += scriptClock.elapsed;
-    // The sheets were applied when the document loaded; only a script that
-    // changed one needs them read again.
-    if (_stylesDirty) _applySheetChanges();
-    if (isRemoteDocument) return;
-    dependencies
-      ..addAll(
-        document.dependencies.map(
-          (href) => pathResolver.resolve(href, from: _entryPath),
-        ),
-      )
-      ..add(_entryPath);
+    trace.script += scriptClock.elapsed;
   }
 
   /// How a script that is not at hand is fetched: through the page's file
