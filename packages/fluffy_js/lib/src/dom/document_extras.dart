@@ -208,8 +208,8 @@ final class DocumentExtras {
       final count = vm.toNumber(argAt(args, 1)).toInt();
       return text.substring(start, (start + count).clamp(start, text.length));
     }, arity: 2);
-    vm.method(proto, 'appendData', (thisValue, args) {
-      set(thisValue, data(thisValue) + _string(args, 0));
+    vm.method1(proto, 'appendData', (thisValue, first) {
+      set(thisValue, data(thisValue) + vm.toStringValue(first));
       return undefined;
     }, arity: 1);
     vm.method(proto, 'insertData', (thisValue, args) {
@@ -312,8 +312,8 @@ final class DocumentExtras {
     );
     vm.accessor(ctx.fragmentProto, 'nodeType', (_, _) => 11);
     vm.accessor(ctx.fragmentProto, 'nodeName', (_, _) => '#document-fragment');
-    vm.method(ctx.fragmentProto, 'getElementById', (thisValue, args) {
-      final id = arena.atoms.lookup(_string(args, 0));
+    vm.method1(ctx.fragmentProto, 'getElementById', (thisValue, first) {
+      final id = arena.atoms.lookup(vm.toStringValue(first));
       if (id < 0) return null;
       for (final node in ctx.elementsUnder(_self(thisValue))) {
         if (arena.idAtom[node] == id) return ctx.wrap(node);
@@ -527,8 +527,8 @@ final class DocumentExtras {
     );
     vm.accessor(proto, 'plugins', (_, _) => vm.newArray([]));
     vm.accessor(proto, 'all', (_, _) => _collect((_) => true));
-    vm.method(proto, 'getElementsByName', (_, args) {
-      final name = _string(args, 0);
+    vm.method1(proto, 'getElementsByName', (_, first) {
+      final name = vm.toStringValue(first);
       return ctx.liveNodeList(() {
         final atom = arena.atoms.lookup('name');
         return _select(
@@ -560,13 +560,13 @@ final class DocumentExtras {
       if (arena.parentIdx[node] != DocumentArena.noNode) arena.detach(node);
       return ctx.wrap(node);
     }, arity: 1);
-    vm.method(
+    vm.method1(
       proto,
       'createAttribute',
-      (_, args) => JsAttr(
+      (_, first) => JsAttr(
         attrProto,
         DocumentArena.noNode,
-        _string(args, 0).toLowerCase(),
+        vm.toStringValue(first).toLowerCase(),
       ),
       arity: 1,
     );
@@ -580,17 +580,19 @@ final class DocumentExtras {
       ),
       arity: 2,
     );
-    vm.method(
+    vm.method1(
       proto,
       'createCDATASection',
-      (_, args) => ctx.wrap(arena.createTextNode(_string(args, 0))),
+      (_, first) => ctx.wrap(arena.createTextNode(vm.toStringValue(first))),
       arity: 1,
     );
-    vm.method(
+    vm.method2(
       proto,
       'createProcessingInstruction',
-      (_, args) => ctx.wrap(
-        arena.createComment('${_string(args, 0)} ${_string(args, 1)}'),
+      (_, first, second) => ctx.wrap(
+        arena.createComment(
+          '${vm.toStringValue(first)} ${vm.toStringValue(second)}',
+        ),
       ),
       arity: 2,
     );
@@ -671,16 +673,16 @@ final class DocumentExtras {
       if (index < 0 || index >= list.length) return null;
       return list[index];
     }, arity: 1);
-    vm.method(attributeMapProto, 'getNamedItem', (thisValue, args) {
-      final name = _string(args, 0).toLowerCase();
+    vm.method1(attributeMapProto, 'getNamedItem', (thisValue, first) {
+      final name = vm.toStringValue(first).toLowerCase();
       for (final item in map(thisValue).attributes()) {
         if (item is JsAttr && item.name == name) return item;
       }
       return null;
     }, arity: 1);
-    vm.method(attributeMapProto, 'removeNamedItem', (thisValue, args) {
+    vm.method1(attributeMapProto, 'removeNamedItem', (thisValue, first) {
       final owner = map(thisValue).owner;
-      final name = _string(args, 0).toLowerCase();
+      final name = vm.toStringValue(first).toLowerCase();
       final attr = attrOf(owner, name);
       final value = _attrValue(attr);
       arena.removeAttribute(owner, arena.atoms.intern(name));
@@ -698,9 +700,9 @@ final class DocumentExtras {
       (thisValue, _) => vm.listIterator(map(thisValue).attributes()),
     );
 
-    vm.method(element, 'getAttributeNode', (thisValue, args) {
+    vm.method1(element, 'getAttributeNode', (thisValue, first) {
       final id = _self(thisValue);
-      final name = _string(args, 0).toLowerCase();
+      final name = vm.toStringValue(first).toLowerCase();
       final atom = arena.atoms.lookup(name);
       if (atom < 0 || !arena.hasAttribute(id, atom)) return null;
       return attrOf(id, name);

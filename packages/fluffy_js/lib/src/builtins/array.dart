@@ -55,11 +55,21 @@ extension ArrayBuiltins on Interpreter {
     }, arity: 1);
 
     final proto = arrayProto;
-    method(proto, 'push', (thisValue, args) {
-      final list = _mutable(thisValue);
-      list.addAll(args);
-      return list.length;
-    }, arity: 1);
+    method(
+      proto,
+      'push',
+      (thisValue, args) {
+        final list = _mutable(thisValue);
+        list.addAll(args);
+        return list.length;
+      },
+      arity: 1,
+      call1: (thisValue, first) {
+        final list = _mutable(thisValue);
+        list.add(first);
+        return list.length;
+      },
+    );
     method(proto, 'pop', (thisValue, _) {
       final list = _mutable(thisValue);
       if (list.isEmpty) return undefined;

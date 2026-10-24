@@ -561,33 +561,33 @@ final class NodeApi {
       },
     );
 
-    vm.method(
+    vm.method1(
       proto,
       'getAttribute',
-      (thisValue, args) =>
-          arena.attribute(_self(thisValue), _atom(_string(args, 0))),
+      (thisValue, first) =>
+          arena.attribute(_self(thisValue), _atom(vm.toStringValue(first))),
       arity: 1,
     );
-    vm.method(proto, 'setAttribute', (thisValue, args) {
+    vm.method2(proto, 'setAttribute', (thisValue, first, second) {
       final node = _self(thisValue);
-      final name = _string(args, 0).toLowerCase();
-      final value = _string(args, 1);
+      final name = vm.toStringValue(first).toLowerCase();
+      final value = vm.toStringValue(second);
       arena.setAttribute(node, arena.atoms.intern(name), value);
       _afterAttribute(node, name);
       return undefined;
     }, arity: 2);
-    vm.method(proto, 'removeAttribute', (thisValue, args) {
+    vm.method1(proto, 'removeAttribute', (thisValue, first) {
       final node = _self(thisValue);
-      final name = _string(args, 0).toLowerCase();
+      final name = vm.toStringValue(first).toLowerCase();
       arena.removeAttribute(node, arena.atoms.intern(name));
       _afterAttribute(node, name);
       return undefined;
     }, arity: 1);
-    vm.method(
+    vm.method1(
       proto,
       'hasAttribute',
-      (thisValue, args) =>
-          arena.hasAttribute(_self(thisValue), _atom(_string(args, 0))),
+      (thisValue, first) =>
+          arena.hasAttribute(_self(thisValue), _atom(vm.toStringValue(first))),
       arity: 1,
     );
     vm.method(
@@ -596,10 +596,10 @@ final class NodeApi {
       (thisValue, _) =>
           arena.firstAttr[_self(thisValue)] != DocumentArena.noNode,
     );
-    vm.method(proto, 'toggleAttribute', (thisValue, args) {
+    vm.method2(proto, 'toggleAttribute', (thisValue, first, second) {
       final node = _self(thisValue);
-      final atom = _atom(_string(args, 0));
-      final force = argAt(args, 1);
+      final atom = _atom(vm.toStringValue(first));
+      final force = second;
       final has = arena.hasAttribute(node, atom);
       final want = switch (force) {
         final value when identical(value, undefined) => !has,
@@ -620,34 +620,34 @@ final class NodeApi {
       return vm.newArray(names);
     });
 
-    vm.method(proto, 'querySelector', (thisValue, args) {
-      final list = ctx.parseSelector(_string(args, 0));
+    vm.method1(proto, 'querySelector', (thisValue, first) {
+      final list = ctx.parseSelector(vm.toStringValue(first));
       final scope = _self(thisValue);
       for (final node in ctx.elementsUnder(scope)) {
         if (ctx.matches(node, list, scope: scope)) return ctx.wrap(node);
       }
       return null;
     }, arity: 1);
-    vm.method(proto, 'querySelectorAll', (thisValue, args) {
-      final list = ctx.parseSelector(_string(args, 0));
+    vm.method1(proto, 'querySelectorAll', (thisValue, first) {
+      final list = ctx.parseSelector(vm.toStringValue(first));
       final scope = _self(thisValue);
       return ctx.nodeList([
         for (final node in ctx.elementsUnder(scope))
           if (ctx.matches(node, list, scope: scope)) node,
       ]);
     }, arity: 1);
-    vm.method(
+    vm.method1(
       proto,
       'matches',
-      (thisValue, args) => ctx.matches(
+      (thisValue, first) => ctx.matches(
         _self(thisValue),
-        ctx.parseSelector(_string(args, 0)),
+        ctx.parseSelector(vm.toStringValue(first)),
         scope: _self(thisValue),
       ),
       arity: 1,
     );
-    vm.method(proto, 'closest', (thisValue, args) {
-      final list = ctx.parseSelector(_string(args, 0));
+    vm.method1(proto, 'closest', (thisValue, first) {
+      final list = ctx.parseSelector(vm.toStringValue(first));
       final scope = _self(thisValue);
       var cursor = scope;
       while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
@@ -656,8 +656,8 @@ final class NodeApi {
       }
       return null;
     }, arity: 1);
-    vm.method(proto, 'getElementsByTagName', (thisValue, args) {
-      final name = _string(args, 0).toLowerCase();
+    vm.method1(proto, 'getElementsByTagName', (thisValue, first) {
+      final name = vm.toStringValue(first).toLowerCase();
       final all = name == '*';
       final atom = arena.atoms.lookup(name);
       final scope = _self(thisValue);
@@ -668,9 +668,9 @@ final class NodeApi {
         ],
       );
     }, arity: 1);
-    vm.method(proto, 'getElementsByClassName', (thisValue, args) {
+    vm.method1(proto, 'getElementsByClassName', (thisValue, first) {
       final wanted = [
-        for (final name in _string(args, 0).split(RegExp(r'\s+')))
+        for (final name in vm.toStringValue(first).split(RegExp(r'\s+')))
           if (name.isNotEmpty) arena.atoms.intern(name),
       ];
       final scope = _self(thisValue);
@@ -743,24 +743,24 @@ final class NodeApi {
       _changed();
       return undefined;
     });
-    vm.method(proto, 'insertAdjacentHTML', (thisValue, args) {
+    vm.method2(proto, 'insertAdjacentHTML', (thisValue, first, second) {
       _insertHtml(
         _self(thisValue),
-        _string(args, 0).toLowerCase(),
-        _string(args, 1),
+        vm.toStringValue(first).toLowerCase(),
+        vm.toStringValue(second),
       );
       return undefined;
     }, arity: 2);
-    vm.method(proto, 'insertAdjacentText', (thisValue, args) {
+    vm.method2(proto, 'insertAdjacentText', (thisValue, first, second) {
       final node = _self(thisValue);
-      final text = arena.createTextNode(_string(args, 1));
-      _adjacent(node, _string(args, 0).toLowerCase(), text);
+      final text = arena.createTextNode(vm.toStringValue(second));
+      _adjacent(node, vm.toStringValue(first).toLowerCase(), text);
       return undefined;
     }, arity: 2);
-    vm.method(proto, 'insertAdjacentElement', (thisValue, args) {
+    vm.method2(proto, 'insertAdjacentElement', (thisValue, first, second) {
       final node = _self(thisValue);
-      final element = ctx.requireNode(argAt(args, 1));
-      _adjacent(node, _string(args, 0).toLowerCase(), element);
+      final element = ctx.requireNode(second);
+      _adjacent(node, vm.toStringValue(first).toLowerCase(), element);
       return ctx.wrap(element);
     }, arity: 2);
     vm.method(proto, 'focus', (thisValue, _) {
@@ -1545,9 +1545,9 @@ final class NodeApi {
     );
     vm.accessor(proto, 'defaultView', (_, _) => vm.globalObject);
     vm.method(proto, 'hasFocus', (_, _) => true);
-    vm.method(proto, 'getElementById', (thisValue, args) {
+    vm.method1(proto, 'getElementById', (thisValue, first) {
       final root = _self(thisValue);
-      final id = _string(args, 0);
+      final id = vm.toStringValue(first);
       final atom = arena.atoms.lookup(id);
       if (atom < 0) return null;
       final node = arena.elementById(atom);
@@ -1560,8 +1560,8 @@ final class NodeApi {
       }
       return null;
     }, arity: 1);
-    vm.method(proto, 'createElement', (_, args) {
-      final name = _string(args, 0).toLowerCase();
+    vm.method1(proto, 'createElement', (_, first) {
+      final name = vm.toStringValue(first).toLowerCase();
       final tag = arena.atoms.intern(name);
       return ctx.createCustom(tag) ?? ctx.wrap(arena.createElement(tag));
     }, arity: 1);
@@ -1569,16 +1569,16 @@ final class NodeApi {
       final name = _string(args, 1).toLowerCase();
       return ctx.wrap(arena.createElement(arena.atoms.intern(name)));
     }, arity: 2);
-    vm.method(
+    vm.method1(
       proto,
       'createTextNode',
-      (_, args) => ctx.wrap(arena.createTextNode(_string(args, 0))),
+      (_, first) => ctx.wrap(arena.createTextNode(vm.toStringValue(first))),
       arity: 1,
     );
-    vm.method(
+    vm.method1(
       proto,
       'createComment',
-      (_, args) => ctx.wrap(arena.createComment(_string(args, 0))),
+      (_, first) => ctx.wrap(arena.createComment(vm.toStringValue(first))),
       arity: 1,
     );
     _implementation(proto);
@@ -1605,10 +1605,10 @@ final class NodeApi {
       if (node == null || node == DocumentArena.noNode) return null;
       return ctx.wrap(node);
     }, arity: 2);
-    vm.method(
+    vm.method1(
       proto,
       'createEvent',
-      (_, args) => ctx.createEvent?.call(_string(args, 0)),
+      (_, first) => ctx.createEvent?.call(vm.toStringValue(first)),
       arity: 1,
     );
     vm.method(proto, 'execCommand', (_, _) => false);
@@ -1658,9 +1658,9 @@ final class NodeApi {
       (_, _) => vm.throwError('TypeError', "Please use the 'new' operator."),
       (_, target) => JsObject(vm.prototypeFor(target, parserProto)),
     );
-    vm.method(parserProto, 'parseFromString', (_, args) {
-      final text = _string(args, 0);
-      final type = _string(args, 1);
+    vm.method2(parserProto, 'parseFromString', (_, first, second) {
+      final text = vm.toStringValue(first);
+      final type = vm.toStringValue(second);
       final root = _newDocument(null);
       switch (type) {
         case 'text/html':
