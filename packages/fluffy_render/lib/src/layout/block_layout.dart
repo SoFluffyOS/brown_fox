@@ -463,6 +463,9 @@ final class BlockLayouter {
       if (replaced.ratio && definiteHeight != null && replaced.height > 0) {
         return definiteHeight * replaced.width / replaced.height + extra;
       }
+      if (engine.replaced.fillsContainer(engine.arena, node)) {
+        return math.max(0.0, containingWidth - metrics.marginWidth);
+      }
       return replaced.width + extra;
     }
     if (shrinkToFit) {

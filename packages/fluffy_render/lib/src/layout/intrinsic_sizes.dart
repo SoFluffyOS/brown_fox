@@ -70,6 +70,8 @@ final class IntrinsicSizer {
     if (!hasDefiniteWidth && replaced != null) {
       minimum = replaced.width + extra;
       maximum = minimum;
+      // Its width follows the container, so it can shrink to nothing.
+      if (engine.replaced.fillsContainer(engine.arena, node)) minimum = extra;
     }
     if (!hasDefiniteWidth && replaced == null) {
       final content = _content(node, style);

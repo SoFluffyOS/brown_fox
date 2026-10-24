@@ -176,6 +176,18 @@ class ReplacedSizes {
     );
   }
 
+  /// Whether [node] is an inline `<svg>` that has a `viewBox` but no size of
+  /// its own, which then fills the width of its container.
+  bool fillsContainer(DocumentArena arena, int node) {
+    if (arena.atoms.resolve(arena.tagAtom[node]) != 'svg') return false;
+    if (_pixels(arena, node, Atoms.width) != null) return false;
+    if (_pixels(arena, node, Atoms.height) != null) return false;
+    return switch (svgViewBox(arena, node)) {
+      (final width, final height) => width > 0 && height > 0,
+      _ => false,
+    };
+  }
+
   /// The size of an inline `<svg>`: its `width` and `height` attributes, or
   /// the shape of its `viewBox`, or 300 by 150.
   ReplacedBox svgBox(
