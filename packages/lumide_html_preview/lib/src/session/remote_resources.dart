@@ -140,6 +140,14 @@ final class RemoteResources {
     return utf8.decode(bytes, allowMalformed: true);
   }
 
+  /// Records [bytes] as the content of [url], for a file the host already
+  /// downloaded, so the page does not fetch it a second time.
+  void seed(String url, Uint8List bytes) {
+    if (_disposed) return;
+    _done[url] = bytes;
+    _requests[url] = Future.value(bytes);
+  }
+
   /// Whether [url] was asked for already.
   bool wasRequested(String url) => _requests.containsKey(url);
 

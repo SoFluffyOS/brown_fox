@@ -159,6 +159,29 @@ void main() {
       expect(host.consoleLines, isNot(contains(startsWith('leak'))));
     });
 
+    test('a seeded file is not fetched again', () async {
+      final fetched = _RecordingFetcher({});
+      final preview =
+          PreviewSession(
+            sources: FileSystemSources(),
+            host: host,
+            entryPath: _pageUrl,
+            remote: fetched,
+          )..seedResource(
+            'https://site.example/s.css',
+            Uint8List.fromList(utf8.encode('#p { width: 51px }')),
+          );
+      addTearDown(preview.dispose);
+      preview.reload(
+        '<link rel="stylesheet" href="/s.css"><p id="p"></p>',
+      );
+      preview.document.pump(400, 300);
+      await settle(preview);
+      final style = preview.document.styles.styleOf(preview.document.byId('p'));
+      expect(style.pxOf(Prop.width), 51);
+      expect(fetched.requested, isEmpty);
+    });
+
     test('the page title reaches the host when the document loads', () {
       final preview = open('<title>Guide</title><p>x</p>', {});
       addTearDown(preview.dispose);

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -118,6 +119,10 @@ class PreviewSession extends ChangeNotifier {
     controller.scrollTo(scroll);
     notifyListeners();
   }
+
+  /// Gives the page a file the host already downloaded, such as the picture
+  /// that is the whole document, so it is not fetched again.
+  void seedResource(String url, Uint8List bytes) => _remote?.seed(url, bytes);
 
   void _create(String html) {
     final pathResolver = resolver;
