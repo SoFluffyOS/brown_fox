@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/text/font_resolver.dart';
+import 'package:fluffy_render/src/text/line_spacing.dart';
 
 /// Turns computed styles into the `dart:ui` text styles paragraphs need.
 final class TextStyleBuilder {
@@ -12,6 +13,7 @@ final class TextStyleBuilder {
   final AtomTable atoms;
   final FontResolver fonts;
   final Map<int, List<ui.Shadow>> _shadows = {};
+  final LineSpacing _spacing = LineSpacing();
   final Map<ComputedStyle, ui.TextStyle> _decorated = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _plain = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _small = HashMap.identity();
@@ -34,6 +36,7 @@ final class TextStyleBuilder {
     _decorated.clear();
     _plain.clear();
     _small.clear();
+    _spacing.clear();
   }
 
   /// Small capitals: no font here carries them, so the capital letters are
@@ -133,7 +136,7 @@ final class TextStyleBuilder {
     // A shrunken run (small-caps) keeps its natural height: the block's strut
     // sets the line, and a run with the line height scaled up would stand on
     // a different baseline and grow the line.
-    final lineHeight = switch (_heightMultiplier(style)) {
+    final lineHeight = switch (_heightMultiplier(style, font.family)) {
       final multiplier? when scale == 1 => multiplier,
       _ => null,
     };
@@ -187,7 +190,7 @@ final class TextStyleBuilder {
         false => font.fallbacks,
       },
       fontSize: style.fontSize,
-      height: _heightMultiplier(style),
+      height: _heightMultiplier(style, font.family),
       leading: 0,
       leadingDistribution: ui.TextLeadingDistribution.even,
       forceStrutHeight: false,
@@ -225,13 +228,13 @@ final class TextStyleBuilder {
     return atoms.resolve(atom);
   }
 
-  double? _heightMultiplier(ComputedStyle style) {
+  double? _heightMultiplier(ComputedStyle style, String? family) {
     final fontSize = style.fontSize;
     if (fontSize <= 0) return null;
     return switch (style.kindOf(Prop.lineHeight)) {
       ValueKind.number => style.numberOf(Prop.lineHeight),
       ValueKind.length => style.pxOf(Prop.lineHeight) / fontSize,
-      _ => null,
+      _ => _spacing.browserMultiplier(family, fontSize),
     };
   }
 
