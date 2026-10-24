@@ -21,6 +21,7 @@ import 'package:fluffy_js/src/dom/messaging_api.dart';
 import 'package:fluffy_js/src/dom/navigator_api.dart';
 import 'package:fluffy_js/src/dom/network_api.dart';
 import 'package:fluffy_js/src/dom/node_api.dart';
+import 'package:fluffy_js/src/dom/node_constants.dart';
 import 'package:fluffy_js/src/dom/observers.dart';
 import 'package:fluffy_js/src/dom/performance_api.dart';
 import 'package:fluffy_js/src/dom/range_api.dart';
@@ -198,6 +199,7 @@ final class ScriptRuntime implements ScriptHost {
       ...?vm.globalObject.nonEnumerable,
       '*dynamicImport',
     };
+    NodeConstants(ctx).install();
   }
 
   final DocumentArena arena;
