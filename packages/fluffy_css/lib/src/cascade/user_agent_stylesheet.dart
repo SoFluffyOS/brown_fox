@@ -54,7 +54,14 @@ legend { padding: 0 2px; }
 img, svg, canvas, video, audio, iframe { display: inline-block; }
 button, input, select, textarea {
   display: inline-block;
+  font-family: sans-serif;
   font-size: 13.3333px;
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-transform: none;
+  text-indent: 0;
   color: black;
   cursor: text;
 }

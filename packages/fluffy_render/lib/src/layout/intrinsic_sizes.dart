@@ -32,7 +32,7 @@ final class IntrinsicSizer {
   double contentMinContent(int node) {
     final style = engine.style(node);
     if (style.isDisplayNone) return 0;
-    final replaced = engine.replaced.measure(engine.arena, node, style);
+    final replaced = engine.measureReplaced(node, style);
     final extra = BoxMetrics(style, 0).extraWidth;
     if (replaced != null) return replaced.width + extra;
     return _content(node, style).$1 + extra;
@@ -53,7 +53,7 @@ final class IntrinsicSizer {
     final extra = metrics.extraWidth;
     final borderBox = style.boxSizing == Kw.borderBox;
 
-    final replaced = engine.replaced.measure(engine.arena, node, style);
+    final replaced = engine.measureReplaced(node, style);
     var minimum = 0.0;
     var maximum = 0.0;
     final hasDefiniteWidth =

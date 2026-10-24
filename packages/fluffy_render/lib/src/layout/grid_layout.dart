@@ -1160,8 +1160,7 @@ final class GridLayouter {
     for (final item in items) {
       final align = _align(item, style);
       final justify = _justify(item, style);
-      final replaced =
-          engine.replaced.measure(engine.arena, item.node, item.style) != null;
+      final replaced = engine.measureReplaced(item.node, item.style) != null;
       item
         ..stretchesWidth =
             _isStretch(justify, replaced) &&

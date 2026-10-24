@@ -101,7 +101,7 @@ final class BlockLayouter {
 
     final metrics = BoxMetrics(style, containingWidth);
     final isTableBox = style.display == Kw.table;
-    final replaced = engine.replaced.measure(arena, node, style);
+    final replaced = engine.measureReplaced(node, style);
     final borderBox = style.boxSizing == Kw.borderBox;
     final extraWidth = metrics.extraWidth;
     final extraHeight = metrics.extraHeight;

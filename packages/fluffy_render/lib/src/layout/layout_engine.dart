@@ -57,6 +57,46 @@ final class LayoutEngine {
   late final GridLayouter grid;
   late final IntrinsicSizer intrinsic;
 
+  final Map<(String, int), double> _labelWidths = {};
+
+  /// The content size of a replaced or form-control element. A `<select>` is
+  /// as wide as its widest option plus room for the arrow.
+  ReplacedBox? measureReplaced(int node, ComputedStyle style) {
+    final box = replaced.measure(arena, node, style);
+    if (box == null || arena.tagAtom[node] != Atoms.select) return box;
+    var widest = 0.0;
+    for (final option in arena.descendants(node)) {
+      if (arena.tagAtom[option] != Atoms.option) continue;
+      final label = arena
+          .textContent(option)
+          .trim()
+          .replaceAll(RegExp(r'\s+'), ' ');
+      final key = (label, arena.styleId[node]);
+      var width = _labelWidths[key];
+      if (width == null) {
+        final paragraph =
+            (ui.ParagraphBuilder(
+                    ui.ParagraphStyle(textDirection: ui.TextDirection.ltr),
+                  )
+                  ..pushStyle(text.textStyle(style))
+                  ..addText(label))
+                .build()
+              ..layout(const ui.ParagraphConstraints(width: 100000));
+        width = paragraph.longestLine;
+        paragraph.dispose();
+        if (_labelWidths.length > 256) _labelWidths.clear();
+        _labelWidths[key] = width;
+      }
+      if (width > widest) widest = width;
+    }
+    final fontSize = style.fontSize;
+    return (
+      width: widest + 17 * (fontSize / 13.3333),
+      height: fontSize * 1.15,
+      ratio: false,
+    );
+  }
+
   /// The float exclusions of the block formatting context being laid out, or
   /// `null` when the page has no floats.
   FloatContext? floats;

@@ -35,6 +35,13 @@ final class PreviewImages extends ReplacedSizes {
   final Map<String, ui.Image> _decoded = {};
   final Map<String, SvgImage> _vectors = {};
   final Map<String, Future<bool>> _loads = {};
+  final Set<String> _failed = {};
+
+  @override
+  bool isBroken(int node) {
+    final source = _sourceOf(node);
+    return source != null && _failed.contains(source);
+  }
 
   /// Where a script's `<canvas>` drawings come from; set by the session.
   CanvasLayer? Function(int node)? canvasLayerOf;
@@ -116,7 +123,17 @@ final class PreviewImages extends ReplacedSizes {
     if (_decoded.containsKey(source) || _vectors.containsKey(source)) {
       return Future.value(true);
     }
-    return _loads.putIfAbsent(source, () => _load(source));
+    return _loads.putIfAbsent(source, () => _loadOrFail(source));
+  }
+
+  Future<bool> _loadOrFail(String source) async {
+    final ok = await _load(source);
+    if (!ok && !_disposed) {
+      _failed.add(source);
+      // The alt text takes the place of the missing picture.
+      onLoaded();
+    }
+    return ok;
   }
 
   /// Completes when [source] has loaded: `true` if it can be drawn.

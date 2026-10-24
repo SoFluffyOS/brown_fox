@@ -138,6 +138,10 @@ final class InlineBuilder {
       _pendingBreaks++;
       return;
     }
+    if (tag == Atoms.img && _isBrokenWithAlt(node)) {
+      _addAlt(node, style);
+      return;
+    }
     if (_isAtomic(node, style)) {
       _addAtomic(node, style);
       return;
@@ -149,6 +153,42 @@ final class InlineBuilder {
     _addInline(node, style);
   }
 
+  bool _isBrokenWithAlt(int node) {
+    if (!engine.replaced.isBroken(node)) return false;
+    if ((_arena.attribute(node, _alt) ?? '').trim().isEmpty) return false;
+    // With a size of its own the box keeps that size instead.
+    return !_arena.hasAttribute(node, Atoms.width) &&
+        !_arena.hasAttribute(node, Atoms.height);
+  }
+
+  late final int _alt = _arena.atoms.intern('alt');
+
+  /// A picture that did not load, shown as a 16px icon slot and its `alt`.
+  void _addAlt(int node, ComputedStyle style) {
+    final alt = (_arena.attribute(node, _alt) ?? '').trim().replaceAll(
+      RegExp(r'\s+'),
+      ' ',
+    );
+    if (_pendingSpace && _pendingBreaks == 0) _flushPending();
+    // The text belongs to the surrounding inline box, so it is underlined
+    // and tinted like the link around it.
+    final parent = _arena.flatParent(node);
+    final shown = switch (parent == DocumentArena.noNode) {
+      true => style,
+      false => engine.style(parent),
+    };
+    _builder.pushStyle(engine.text.textStyle(shown));
+    _spacer(16);
+    _builder.addText(alt);
+    final begin = _length;
+    _length += alt.length;
+    spans.add(InlineSpan(node, begin, _length));
+    hasContent = true;
+    _atLineStart = false;
+    _afterSpace = false;
+    _builder.pop();
+  }
+
   bool _isAtomic(int node, ComputedStyle style) {
     final display = style.display;
     if (display == Kw.inlineBlock ||
@@ -156,7 +196,7 @@ final class InlineBuilder {
         display == Kw.inlineGrid) {
       return true;
     }
-    return engine.replaced.measure(_arena, node, style) != null;
+    return engine.measureReplaced(node, style) != null;
   }
 
   void _addChildren(int node) {

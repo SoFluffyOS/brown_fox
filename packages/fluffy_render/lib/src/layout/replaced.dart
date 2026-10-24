@@ -33,6 +33,10 @@ class ReplacedSizes {
   /// The decoded image behind [node], once loaded, for painting.
   ui.Image? image(int node) => null;
 
+  /// Whether loading the image behind [node] failed, so a browser shows its
+  /// `alt` text instead.
+  bool isBroken(int node) => false;
+
   /// The drawing surface of a `<canvas>` element, if a script asked for one.
   CanvasLayer? canvasLayer(int node) => null;
 

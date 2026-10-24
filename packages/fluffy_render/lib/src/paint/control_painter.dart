@@ -363,6 +363,11 @@ final class ControlPainter {
   ) {
     final baseline = engine.store.baseline[node];
     if (baseline.isNaN) return;
+    final type = style.keywordOf(Prop.listStyleType);
+    if (type == Kw.disc || type == Kw.circle || type == Kw.square) {
+      _paintSymbol(canvas, type, style, x, y + baseline);
+      return;
+    }
     final marker = _markerText(node, style);
     if (marker.isEmpty) return;
     final key = _markerKeyBase + node;
@@ -387,6 +392,38 @@ final class ControlPainter {
     final left = x - paragraph.longestLine - gap;
     final top = y + baseline - paragraph.alphabeticBaseline;
     canvas.drawParagraph(paragraph, ui.Offset(left, top));
+  }
+
+  /// Draws a bullet the way browsers do, as a shape sized from the font's
+  /// ascent rather than a glyph: its width is about a third of the ascent,
+  /// half an ascent above the baseline, set one em left of the content.
+  void _paintSymbol(
+    ui.Canvas canvas,
+    int type,
+    ComputedStyle style,
+    double x,
+    double baseline,
+  ) {
+    final ascent = (style.fontSize * 0.891).roundToDouble();
+    final size = (((ascent * 2 ~/ 3) + 1) ~/ 2).toDouble();
+    if (size <= 0) return;
+    final left = x - style.fontSize;
+    final top = baseline - (ascent ~/ 2);
+    final rect = ui.Rect.fromLTWH(left, top, size, size);
+    final paint = ui.Paint()
+      ..color = ui.Color(style.color)
+      ..isAntiAlias = true;
+    switch (type) {
+      case Kw.disc:
+        canvas.drawOval(rect, paint);
+      case Kw.circle:
+        paint
+          ..style = ui.PaintingStyle.stroke
+          ..strokeWidth = 1;
+        canvas.drawOval(rect.deflate(0.5), paint);
+      default:
+        canvas.drawRect(rect, paint);
+    }
   }
 
   String _markerText(int node, ComputedStyle style) {

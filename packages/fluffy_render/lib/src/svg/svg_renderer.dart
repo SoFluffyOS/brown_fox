@@ -701,33 +701,55 @@ final class SvgRenderer {
 
   // ───────────── structure ─────────────
 
+  /// Maps the viewBox [box] of [node] onto a [width] by [height] viewport at
+  /// the origin, honouring `preserveAspectRatio`.
+  void _fit(
+    ui.Canvas canvas,
+    int node,
+    (double, double, double, double) box,
+    double width,
+    double height,
+  ) {
+    final (minX, minY, boxWidth, boxHeight) = box;
+    final (align, slice) = _aspect(node);
+    var scaleX = width / boxWidth;
+    var scaleY = height / boxHeight;
+    if (align != null) {
+      final scale = switch (slice) {
+        true => math.max(scaleX, scaleY),
+        false => math.min(scaleX, scaleY),
+      };
+      scaleX = scale;
+      scaleY = scale;
+    }
+    final offsetX = switch (align) {
+      (final horizontal, _)? => (width - boxWidth * scaleX) * horizontal,
+      null => 0.0,
+    };
+    final offsetY = switch (align) {
+      (_, final vertical)? => (height - boxHeight * scaleY) * vertical,
+      null => 0.0,
+    };
+    canvas.translate(offsetX, offsetY);
+    canvas.scale(scaleX, scaleY);
+    canvas.translate(-minX, -minY);
+  }
+
   void _nested(ui.Canvas canvas, int node) {
     final x = _length(node, _x, _viewportWidth);
     final y = _length(node, _y, _viewportHeight);
     final box = _box(node);
-    final width = _length(
-      node,
-      _width,
-      _viewportWidth,
-      box?.$3 ?? _viewportWidth,
-    );
-    final height = _length(
-      node,
-      _height,
-      _viewportHeight,
-      box?.$4 ?? _viewportHeight,
-    );
+    // Without a size an inner `<svg>` fills its parent's viewport.
+    final width = _length(node, _width, _viewportWidth, _viewportWidth);
+    final height = _length(node, _height, _viewportHeight, _viewportHeight);
     final savedWidth = _viewportWidth;
     final savedHeight = _viewportHeight;
     canvas.save();
     canvas.translate(x, y);
     if (box != null) {
-      final (minX, minY, boxWidth, boxHeight) = box;
-      final scale = math.min(width / boxWidth, height / boxHeight);
-      canvas.scale(scale, scale);
-      canvas.translate(-minX, -minY);
-      _viewportWidth = boxWidth;
-      _viewportHeight = boxHeight;
+      _fit(canvas, node, box, width, height);
+      _viewportWidth = box.$3;
+      _viewportHeight = box.$4;
     }
     _children(canvas, node);
     canvas.restore();
@@ -745,25 +767,19 @@ final class SvgRenderer {
     final name = _atoms.resolve(arena.tagAtom[target]);
     if (name == 'symbol') {
       final box = _box(target);
-      final width = _length(
-        node,
-        _width,
-        _viewportWidth,
-        box?.$3 ?? _viewportWidth,
-      );
-      final height = _length(
-        node,
-        _height,
-        _viewportHeight,
-        box?.$4 ?? _viewportHeight,
-      );
+      // `width` and `height` of the `<use>` default to the whole viewport.
+      final width = _length(node, _width, _viewportWidth, _viewportWidth);
+      final height = _length(node, _height, _viewportHeight, _viewportHeight);
+      final savedWidth = _viewportWidth;
+      final savedHeight = _viewportHeight;
       if (box != null) {
-        final (minX, minY, boxWidth, boxHeight) = box;
-        final scale = math.min(width / boxWidth, height / boxHeight);
-        canvas.scale(scale, scale);
-        canvas.translate(-minX, -minY);
+        _fit(canvas, target, box, width, height);
+        _viewportWidth = box.$3;
+        _viewportHeight = box.$4;
       }
       _children(canvas, target);
+      _viewportWidth = savedWidth;
+      _viewportHeight = savedHeight;
     } else {
       _element(canvas, target);
     }
