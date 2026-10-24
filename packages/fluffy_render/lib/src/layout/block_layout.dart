@@ -904,9 +904,18 @@ final class BlockLayouter {
         continue;
       }
       addMargin(marginTop);
-      advanceBeforeContent();
-      if (clearTo > double.negativeInfinity) {
+      // Clearance replaces the margin above the box and keeps it from
+      // collapsing with the margin of its parent.
+      final naturalTop =
+          originY + metrics.contentTop + cursor + positive + negative;
+      final hasClearance =
+          clearTo > double.negativeInfinity && clearTo > naturalTop;
+      if (hasClearance) {
+        cursor += takeMargin();
+        atTop = false;
         cursor = math.max(cursor, clearTo - originY - metrics.contentTop);
+      } else {
+        advanceBeforeContent();
       }
       engine.setPosition(
         child,

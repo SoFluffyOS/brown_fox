@@ -123,4 +123,23 @@ void main() {
     // The float sits below the section's 30px top margin.
     expect(box(doc, 'f').top, 50);
   });
+
+  test('clearance puts the border edge at the float bottom, margin or not', () {
+    final doc = layoutHtml(
+      '<div id="w"><div class="l" style="width:50px;height:50px;margin-bottom:20px"></div>'
+      '<p id="p" style="clear:both;margin-top:10px;height:5px"></p></div>',
+      css: css,
+    );
+    expect(box(doc, 'p').top, 70);
+    expect(box(doc, 'w').top, 0);
+  });
+
+  test('a clear that needs no clearance keeps the margin', () {
+    final doc = layoutHtml(
+      '<div class="l" style="width:50px;height:20px"></div>'
+      '<p id="p" style="clear:both;margin-top:30px;height:5px"></p>',
+      css: css,
+    );
+    expect(box(doc, 'p').top, 30);
+  });
 }
