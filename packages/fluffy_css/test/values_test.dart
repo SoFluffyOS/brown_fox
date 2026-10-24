@@ -21,6 +21,15 @@ void main() {
       expect(CssColor.parse('light-dark(rgb(1, 2, 3), #222)'), 0xFF010203);
       expect(CssColor.parse('color-mix(in srgb, #000 50%, #fff)'), 0xFF808080);
       expect(CssColor.parse('color-mix(in srgb, red, blue)'), 0xFF800080);
+      // Mixing with transparent keeps the hue and lowers only the alpha.
+      expect(
+        CssColor.parse('color-mix(in oklab, #fff 10%, transparent)'),
+        0x1AFFFFFF,
+      );
+      expect(
+        CssColor.parse('color-mix(in srgb, #ff0000 50%, transparent)'),
+        0x80FF0000,
+      );
     });
 
     test('rejects nonsense', () {

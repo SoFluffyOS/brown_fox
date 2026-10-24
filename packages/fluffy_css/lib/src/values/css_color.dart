@@ -70,12 +70,19 @@ abstract final class CssColor {
     final total = firstShare + secondShare;
     if (total <= 0) return null;
     final mix = firstShare / total;
+    // Colors mix with their alpha premultiplied, so mixing with transparent
+    // fades a color without turning it gray.
+    final firstAlpha = ((first.$1 >> 24) & 0xFF) / 255;
+    final secondAlpha = ((second.$1 >> 24) & 0xFF) / 255;
+    final alpha = firstAlpha * mix + secondAlpha * (1 - mix);
+    if (alpha <= 0) return 0;
     int channel(int shift) =>
-        (((first.$1 >> shift) & 0xFF) * mix +
-                ((second.$1 >> shift) & 0xFF) * (1 - mix))
-            .round();
-    final alpha = channel(24);
-    return argb(alpha, channel(16), channel(8), channel(0));
+        ((((first.$1 >> shift) & 0xFF) * firstAlpha * mix +
+                    ((second.$1 >> shift) & 0xFF) * secondAlpha * (1 - mix)) /
+                alpha)
+            .round()
+            .clamp(0, 255);
+    return argb((alpha * 255).round(), channel(16), channel(8), channel(0));
   }
 
   static (int, double?)? _weighted(String text) {
