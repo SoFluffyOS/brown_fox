@@ -69,6 +69,8 @@ final class DeclarationParser {
             property == '-webkit-box-sizing')) {
       property = property.substring(8);
     }
+    // Text painted by the fill colour is the text colour for this engine.
+    if (property == '-webkit-text-fill-color') property = 'color';
     property = _logical[property] ?? property;
     final value = raw.trim();
     if (value.isEmpty) return null;

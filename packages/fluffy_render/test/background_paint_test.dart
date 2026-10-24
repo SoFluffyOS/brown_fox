@@ -390,6 +390,32 @@ void main() {
       // The text itself is not also painted in its own colour.
       expect(black, lessThan(10));
     });
+
+    test(
+      'prefixed gradient with a transparent fill colour clips to text',
+      () async {
+        final pixels = await render(
+          '<p style="margin:0;font-size:60px;font-weight:900"><span style="color: #000; -webkit-text-fill-color: transparent; background: -webkit-linear-gradient(0deg, #00ff00, #0000ff); -webkit-background-clip: text">MMMM</span></p>',
+          width: 240,
+          height: 80,
+        );
+        var greenish = 0;
+        var bluish = 0;
+        var black = 0;
+        for (var y = 0; y < 58; y++) {
+          for (var x = 0; x < 240; x++) {
+            final c = pixels.at(x, y);
+            if (c == 0xFFFFFFFF || c >> 24 != 0xFF) continue;
+            if (x < 60 && green(c) > 150 && blue(c) < 100) greenish++;
+            if (x > 180 && blue(c) > 150 && green(c) < 100) bluish++;
+            if (red(c) < 30 && green(c) < 30 && blue(c) < 30) black++;
+          }
+        }
+        expect(greenish, greaterThan(300));
+        expect(bluish, greaterThan(300));
+        expect(black, lessThan(20));
+      },
+    );
   });
 }
 

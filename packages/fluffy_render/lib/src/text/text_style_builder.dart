@@ -76,6 +76,19 @@ final class TextStyleBuilder {
     return parts;
   }
 
+  /// Text that only serves as a mask for `background-clip: text` is painted
+  /// opaque so its shapes can cut the background out.
+  int _glyphColor(ComputedStyle style) {
+    if (style.color >> 24 != 0) return style.color;
+    final atom = style.rawAtom(Prop.backgroundClip);
+    if (atom < 0) return style.color;
+    final clipsToText = atoms.resolve(atom).trim().toLowerCase() == 'text';
+    return switch (clipsToText) {
+      true => 0xFF000000,
+      false => style.color,
+    };
+  }
+
   ui.TextStyle textStyle(ComputedStyle style, {int? colorOverride}) {
     final font = fonts.resolve(_familyList(style));
     final lineHeight = _heightMultiplier(style);
@@ -84,7 +97,7 @@ final class TextStyleBuilder {
     return ui.TextStyle(
       color: ui.Color(switch (hidden) {
         true => 0x00000000,
-        false => colorOverride ?? style.color,
+        false => colorOverride ?? _glyphColor(style),
       }),
       fontSize: style.fontSize,
       fontWeight: weight(style.fontWeight),

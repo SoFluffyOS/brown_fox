@@ -144,7 +144,11 @@ final class BackgroundPainter {
     }
     final open = text.indexOf('(');
     if (open < 0 || !text.endsWith(')')) return _Layer(_Kind.none);
-    final name = lower.substring(0, open);
+    final prefixed = lower.startsWith('-webkit-');
+    final name = lower.substring(switch (prefixed) {
+      true => 8,
+      false => 0,
+    }, open);
     final args = _commas(text.substring(open + 1, text.length - 1));
     final repeating = name.startsWith('repeating-');
     final base = switch (repeating) {
@@ -153,7 +157,7 @@ final class BackgroundPainter {
     };
     switch (base) {
       case 'linear-gradient':
-        return _parseLinear(args, repeating);
+        return _parseLinear(args, repeating, legacy: prefixed);
       case 'radial-gradient':
         return _parseRadial(args, repeating);
       case 'conic-gradient':
@@ -192,11 +196,23 @@ final class BackgroundPainter {
     }
   }
 
-  _Layer _parseLinear(List<String> args, bool repeating) {
+  /// [legacy] is the `-webkit-` spelling: angles count counter-clockwise from
+  /// east and bare side keywords name where the gradient starts.
+  _Layer _parseLinear(
+    List<String> args,
+    bool repeating, {
+    bool legacy = false,
+  }) {
     final layer = _Layer(_Kind.linear)..repeating = repeating;
     var rest = args;
     if (args.isNotEmpty) {
-      final first = args.first.toLowerCase().trim();
+      var first = args.first.toLowerCase().trim();
+      final bareSides = RegExp(
+        r'^(left|right|top|bottom)(\s+(left|right|top|bottom))?$',
+      );
+      if (legacy && bareSides.hasMatch(first)) {
+        first = 'to ${first.split(RegExp(r'\s+')).map(_opposite).join(' ')}';
+      }
       if (first.startsWith('to ')) {
         final words = first.substring(3).split(RegExp(r'\s+'));
         var sx = 0;
@@ -226,13 +242,24 @@ final class BackgroundPainter {
         }
         rest = args.sublist(1);
       } else if (RegExp(r'^[+-]?[\d.]+(deg|grad|rad|turn)$').hasMatch(first)) {
-        layer.angle = _angle(first);
+        final angle = _angle(first);
+        layer.angle = switch (legacy) {
+          true => (450 - angle) % 360,
+          false => angle,
+        };
         rest = args.sublist(1);
       }
     }
     _readStops(layer, rest);
     return layer;
   }
+
+  static String _opposite(String side) => switch (side) {
+    'left' => 'right',
+    'right' => 'left',
+    'top' => 'bottom',
+    _ => 'top',
+  };
 
   double _angle(String text) {
     final number = double.tryParse(
