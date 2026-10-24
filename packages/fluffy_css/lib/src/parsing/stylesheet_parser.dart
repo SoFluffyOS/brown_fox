@@ -1,4 +1,5 @@
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/src/parsing/container_query.dart';
 import 'package:fluffy_css/src/parsing/declaration_parser.dart';
 import 'package:fluffy_css/src/parsing/media.dart';
 import 'package:fluffy_css/src/parsing/stylesheet.dart';
@@ -35,6 +36,7 @@ final class StyleSheetParser {
   var _layer = 0;
   var _anonymousLayers = 0;
   ScopeRule? _scope;
+  var _containers = const <ContainerQuery>[];
 
   /// Parses [css]; rule order starts at [firstOrder] so several sheets of
   /// one origin keep a global source order.
@@ -51,6 +53,8 @@ final class StyleSheetParser {
     _hasSibling = false;
     _hasRelational = false;
     _stateMask = 0;
+    _scope = null;
+    _containers = const [];
     _rulesUntil(const [], endOfBlock: false);
     return StyleSheet(
       rules: _rules,
@@ -130,12 +134,10 @@ final class StyleSheetParser {
       case 'layer':
         _layerBlock(prelude, media);
       case 'container':
-        // Without a box to measure at style time, a size query is judged
-        // against the viewport, which suits the wide layouts pages open at.
-        _rulesUntil([
-          ...media,
-          MediaCondition.parse(_containerCondition(prelude)),
-        ], endOfBlock: true);
+        final saved = _containers;
+        _containers = [...saved, ContainerQuery.parse(prelude)];
+        _rulesUntil(media, endOfBlock: true);
+        _containers = saved;
       case 'scope':
         _scopeBlock(prelude, media);
       case 'document':
@@ -342,6 +344,7 @@ final class StyleSheetParser {
           media: media,
           layer: _layer,
           scope: scope,
+          container: _containers,
         ),
       );
     }
@@ -544,16 +547,6 @@ final class StyleSheetParser {
   bool _supports(String condition) {
     final tokens = _SupportsReader(condition, _declarations);
     return tokens.evaluate();
-  }
-
-  /// The media-query form of a container query: its size features, with an
-  /// optional container name dropped.
-  String _containerCondition(String prelude) {
-    var text = prelude.trim().toLowerCase();
-    final paren = text.indexOf('(');
-    if (paren > 0) text = text.substring(paren);
-    if (text.contains('style(')) return 'not all';
-    return 'all and $text';
   }
 
   List<Declaration> _declarationList(String body) {

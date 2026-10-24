@@ -179,16 +179,30 @@ void main() {
   });
 
   group('@container', () {
-    test('a size query is judged against the viewport', () {
-      const page = '<p id="t">x</p>';
+    test('a query without a container around the element holds nowhere', () {
       expect(
-        widthOf(page, '@container (min-width: 100px) { #t { width: 7px } }'),
+        widthOf(
+          '<p id="t">x</p>',
+          '@container (min-width: 100px) { #t { width: 7px } }',
+        ),
+        0,
+      );
+    });
+
+    test('before layout the viewport stands in for the container', () {
+      const page = '<div class="c"><p id="t">x</p></div>';
+      const base = '.c { container-type: inline-size } ';
+      expect(
+        widthOf(
+          page,
+          '$base@container (min-width: 100px) { #t { width: 7px } }',
+        ),
         7,
       );
       expect(
         widthOf(
           page,
-          '@container card (min-width: 99999px) { #t { width: 7px } }',
+          '$base@container card (min-width: 99999px) { #t { width: 7px } }',
         ),
         0,
       );

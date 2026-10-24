@@ -128,6 +128,8 @@ abstract final class Kw {
   static const int evenodd = 124;
   static const int disclosureOpen = 125;
   static const int disclosureClosed = 126;
+  static const int size = 127;
+  static const int inlineSize = 128;
 
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
@@ -257,6 +259,8 @@ abstract final class Kw {
     'separate': separate,
     'larger': larger,
     'smaller': smaller,
+    'size': size,
+    'inline-size': inlineSize,
   };
 
   static String nameOf(int keyword) {

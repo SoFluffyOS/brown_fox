@@ -255,7 +255,13 @@ final class FluffyDocument extends ChangeNotifier {
         width != layout.viewportWidth ||
         height != layout.viewportHeight;
     if (!needsLayout) return layout.documentHeight;
-    final result = layout.layoutDocument(width, height);
+    var result = layout.layoutDocument(width, height);
+    // Container queries read sizes layout just settled. A changed answer
+    // restyles that container's subtree, which is laid out once more.
+    for (var pass = 0; pass < 3 && styles.updateContainerQueries(); pass++) {
+      styles.resolveDirty();
+      result = layout.layoutDocument(width, height);
+    }
     arena.pipelineDirtyMask &= ~DirtyFlags.layout;
     _laidOut = true;
     return result;

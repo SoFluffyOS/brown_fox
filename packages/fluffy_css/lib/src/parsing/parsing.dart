@@ -1,3 +1,4 @@
+export 'package:fluffy_css/src/parsing/container_query.dart';
 export 'package:fluffy_css/src/parsing/declaration_parser.dart';
 export 'package:fluffy_css/src/parsing/media.dart';
 export 'package:fluffy_css/src/parsing/stylesheet.dart';

@@ -200,7 +200,10 @@ abstract final class Prop {
   static const int backdropFilter = 141;
   static const int borderImage = 142;
 
-  static const int count = 143;
+  static const int containerType = 143;
+  static const int containerName = 144;
+
+  static const int count = 145;
 }
 
 abstract final class PropertyTable {
@@ -1526,6 +1529,22 @@ abstract final class PropertyTable {
     ),
     PropertyInfo(
       'border-image',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'container-type',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.normal),
+      keywords: {Kw.normal, Kw.size, Kw.inlineSize},
+    ),
+    PropertyInfo(
+      'container-name',
       Grammar.raw,
       inherited: false,
       affectsLayout: false,

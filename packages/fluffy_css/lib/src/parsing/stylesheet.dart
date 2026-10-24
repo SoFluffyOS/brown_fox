@@ -1,3 +1,4 @@
+import 'package:fluffy_css/src/parsing/container_query.dart';
 import 'package:fluffy_css/src/parsing/media.dart';
 import 'package:fluffy_css/src/selectors/selectors.dart';
 import 'package:fluffy_css/src/values/values.dart';
@@ -83,7 +84,12 @@ final class StyleRule {
     required this.media,
     this.layer = 0,
     this.scope,
+    this.container = const [],
   });
+
+  /// The `@container` queries that must all hold for the rule's element,
+  /// outermost first, or empty.
+  final List<ContainerQuery> container;
 
   /// The `@scope` the rule is in, with its selector already written relative
   /// to the scoping root.

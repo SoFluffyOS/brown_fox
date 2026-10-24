@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/cascade/computed_style.dart';
+import 'package:fluffy_css/src/cascade/container_queries.dart';
 import 'package:fluffy_css/src/cascade/part_matcher.dart';
 import 'package:fluffy_css/src/cascade/presentational_hints.dart';
 import 'package:fluffy_css/src/cascade/rule_index.dart';
@@ -66,6 +67,11 @@ final class StyleEngine {
 
   late final StyleSheet _userAgent;
   late final StyleSheet _quirks;
+  late final ContainerQueries _containers = ContainerQueries(
+    arena,
+    styleOf,
+    () => _environment,
+  );
   late final ScopeMatcher _scopeRules = ScopeMatcher(arena, matcher);
   late final PartMatcher _parts = PartMatcher(arena, matcher);
   late final PresentationalHints _hints = PresentationalHints(arena.atoms);
@@ -209,6 +215,15 @@ final class StyleEngine {
     return true;
   }
 
+  /// Tells the engine layout has run. Containers whose settled size changes
+  /// an `@container` answer have their subtrees queued for restyle; returns
+  /// whether any did, in which case the caller calls [resolveDirty] and lays
+  /// out again.
+  bool updateContainerQueries() {
+    if (_indexStale) return false;
+    return _containers.update();
+  }
+
   /// Restyles every element.
   void resolveAll() {
     _prepare();
@@ -282,6 +297,9 @@ final class StyleEngine {
         add(rule, origin, scoped.scope);
       }
     }
+    _containers.reset([
+      for (final scoped in _authorSheets) ...scoped.sheet.rules,
+    ]);
     index.applyEnvironment(_environment);
     beforeIndex.applyEnvironment(_environment);
     afterIndex.applyEnvironment(_environment);
@@ -1180,10 +1198,12 @@ final class StyleEngine {
   }
 
   bool _ruleMatches(StyleRule rule, int node) {
-    if (rule.scope case final scope?) {
-      return _scopeRules.matches(scope, rule.selector, node);
-    }
-    return matcher.matches(rule.selector, node);
+    final selected = switch (rule.scope) {
+      final scope? => _scopeRules.matches(scope, rule.selector, node),
+      null => matcher.matches(rule.selector, node),
+    };
+    if (!selected) return false;
+    return rule.container.isEmpty || _containers.holds(rule.container, node);
   }
 
   void _sortMatches() {

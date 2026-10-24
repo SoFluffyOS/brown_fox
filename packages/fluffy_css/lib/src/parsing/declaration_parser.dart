@@ -209,6 +209,7 @@ final class DeclarationParser {
         'grid-auto-columns',
         'grid-auto-flow',
       ]),
+      'container' => ids(['container-name', 'container-type']),
       'place-items' => ids(['align-items', 'justify-items']),
       'place-self' => ids(['align-self', 'justify-self']),
       'place-content' => ids(['align-content', 'justify-content']),
@@ -503,6 +504,8 @@ final class DeclarationParser {
         return _gridTemplate(value);
       case 'grid':
         return _gridShorthand(value);
+      case 'container':
+        return _container(value);
       case 'place-items' || 'place-self' || 'place-content':
         return _place(property, tokens);
       case 'list-style':
@@ -1278,6 +1281,30 @@ final class DeclarationParser {
         value: direction ?? const CssValue.keyword(Kw.row),
       ),
       (prop: Prop.flexWrap, value: wrap ?? const CssValue.keyword(Kw.nowrap)),
+    ];
+  }
+
+  /// `container: name / type`, the type being optional.
+  List<LonghandValue>? _container(String value) {
+    final parts = value.split('/');
+    if (parts.length > 2) return null;
+    final name = parts.first.trim();
+    if (name.isEmpty) return null;
+    var type = const CssValue.keyword(Kw.normal);
+    if (parts.length == 2) {
+      final keyword = Kw.byName[parts[1].trim().toLowerCase()];
+      if (keyword == null ||
+          !(PropertyTable.infos[Prop.containerType].keywords?.contains(
+                keyword,
+              ) ??
+              false)) {
+        return null;
+      }
+      type = CssValue.keyword(keyword);
+    }
+    return [
+      (prop: Prop.containerName, value: _rawValue(name)),
+      (prop: Prop.containerType, value: type),
     ];
   }
 
