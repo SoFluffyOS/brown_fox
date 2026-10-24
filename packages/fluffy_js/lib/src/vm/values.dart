@@ -700,6 +700,11 @@ class NativeFunction extends JsFunction {
 
   /// The same for exactly two arguments.
   final NativeCall2? call2;
+
+  /// A [LoopKind] when the interpreter can run this built-in's callbacks in
+  /// its own loop, `0` otherwise.
+  int loopKind = 0;
+
   @override
   final int arity;
   final NativeConstruct? construct;

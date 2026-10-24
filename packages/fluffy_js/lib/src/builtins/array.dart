@@ -300,6 +300,7 @@ extension ArrayBuiltins on Interpreter {
       if (holeCount > 0 && thisValue is JsArray) thisValue.hasHoles = true;
       return thisValue;
     }, arity: 1);
+    markLoop(proto, 'sort');
     method1(proto, 'flat', (thisValue, first) {
       final depth = switch (first) {
         final Object? value when identical(value, undefined) => 1,
@@ -489,6 +490,27 @@ extension ArrayBuiltins on Interpreter {
     throwError('TypeError', 'Array method called on incompatible receiver');
   }
 
+  /// Lets the interpreter run the callbacks of the built-in [name] in its own
+  /// loop when the receiver is an array and the callback is script code.
+  void markLoop(JsObject proto, String name) {
+    final kind = switch (name) {
+      'forEach' => LoopKind.forEach,
+      'map' => LoopKind.map,
+      'filter' => LoopKind.filter,
+      'find' => LoopKind.find,
+      'findIndex' => LoopKind.findIndex,
+      'some' => LoopKind.some,
+      'every' => LoopKind.every,
+      'reduce' => LoopKind.reduce,
+      'sort' => LoopKind.sort,
+      _ => LoopKind.none,
+    };
+    if (kind == LoopKind.none) return;
+    if (proto.lookup(name) case final NativeFunction native) {
+      native.loopKind = kind;
+    }
+  }
+
   JsFunction _callable(Object? value) {
     if (value is JsFunction) return value;
     throwError('TypeError', '${describe(value)} is not a function');
@@ -542,6 +564,7 @@ extension ArrayBuiltins on Interpreter {
           thisValue,
         );
       }, arity: 1);
+      markLoop(proto, name);
     }
 
     iterate('forEach', (list, callback, thisArg, self) {
@@ -671,6 +694,7 @@ extension ArrayBuiltins on Interpreter {
       }
       return accumulator;
     }, arity: 1);
+    markLoop(proto, 'reduce');
     method(proto, 'reduceRight', (thisValue, args) {
       final list = _list(thisValue);
       final callback = _callable(argAt(args, 0));

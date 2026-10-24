@@ -121,7 +121,7 @@ extension Calls on Interpreter {
       if (argc > 2) stack[savedSp + 2] = c;
       if (argc > 3) stack[savedSp + 3] = d;
       final frame = fiber.pushFrame(closure, savedSp, savedSp)
-        ..isEntry = true
+        ..exit = FrameExit.entry
         ..thisValue = _boundThis(template, thisValue);
       _initFrame(fiber, frame, argc, null);
       try {
@@ -264,7 +264,7 @@ extension Calls on Interpreter {
       stack[base + index] = args[index];
     }
     final frame = fiber.pushFrame(closure, base, base)
-      ..isEntry = true
+      ..exit = FrameExit.entry
       ..newTarget = newTarget
       ..thisValue = _boundThis(template, thisValue);
     _initFrame(fiber, frame, count, args);
@@ -288,6 +288,20 @@ extension Calls on Interpreter {
     final base = frame.base;
     final stack = fiber.stack;
     final params = template.paramCount;
+    if (template.plainEntry) {
+      var slot =
+          base +
+          switch (argc < params) {
+            true => argc,
+            false => params,
+          };
+      final end = base + template.localCount;
+      fiber.sp = end;
+      while (slot < end) {
+        stack[slot++] = undefined;
+      }
+      return;
+    }
     if (template.usesArguments) {
       frame.arguments = switch (original) {
         null => stack.sublist(base, base + argc),

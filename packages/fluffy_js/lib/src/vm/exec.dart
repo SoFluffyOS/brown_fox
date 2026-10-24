@@ -522,6 +522,30 @@ extension Exec on Interpreter {
               2 => stack[functionIndex + 1],
               _ => undefined,
             };
+            final loopKind = function.loopKind;
+            if (loopKind != LoopKind.none && argc >= 1) {
+              final started = _beginArrayLoop(
+                loopKind,
+                thisValue,
+                argc,
+                stack,
+                functionIndex + slots,
+                functionIndex,
+                sp,
+              );
+              if (started != null) {
+                _stepCallbackLoop(fiber, started, undefined, null);
+                stack = fiber.stack;
+                frame = fiber.top;
+                template = frame.closure.template;
+                code = template.code;
+                constants = template.constants;
+                ip = frame.ip;
+                base = frame.base;
+                sp = fiber.sp;
+                continue;
+              }
+            }
             final one = function.call1;
             if (argc == 1 && one != null) {
               final result = one(thisValue, stack[sp - 1]);
@@ -1123,11 +1147,27 @@ extension Exec on Interpreter {
             default:
               value = stack[base + mode];
           }
-          final finished = fiber.frames[--fiber.depth];
-          if (finished.isEntry) {
-            fiber.sp = finished.returnSp;
-            return value;
+          final finished = fiber.frames[fiber.depth - 1];
+          if (finished.exit != FrameExit.resume) {
+            if (finished.exit == FrameExit.entry) {
+              fiber.depth--;
+              fiber.sp = finished.returnSp;
+              return value;
+            }
+            if (finished.loop case final loop?) {
+              _stepCallbackLoop(fiber, loop, value, finished);
+              stack = fiber.stack;
+              frame = fiber.top;
+              template = frame.closure.template;
+              code = template.code;
+              constants = template.constants;
+              ip = frame.ip;
+              base = frame.base;
+              sp = fiber.sp;
+              continue;
+            }
           }
+          fiber.depth--;
           sp = finished.returnSp;
           stack[sp++] = value;
           frame = fiber.top;

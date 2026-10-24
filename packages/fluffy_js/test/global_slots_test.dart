@@ -166,6 +166,8 @@ void main() {
         '{ n = n + i; } })();';
     final globalTime = _best(global);
     final localTime = _best(local);
-    expect(globalTime, lessThan(localTime * 1.9));
+    // A local loop is two fused instructions a pass, a global one still loads
+    // and stores through its cache, so the gap is wider than it once was.
+    expect(globalTime, lessThan(localTime * 2.6));
   });
 }

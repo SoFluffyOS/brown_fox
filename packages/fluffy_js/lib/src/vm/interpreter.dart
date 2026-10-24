@@ -17,6 +17,7 @@ import 'package:fluffy_js/src/vm/property_cache.dart';
 import 'package:fluffy_js/src/vm/rope.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
+part 'array_loops.dart';
 part 'calls.dart';
 part 'conversions.dart';
 part 'exec.dart';
@@ -75,8 +76,12 @@ final class Frame {
   JsObject? newTarget;
   List<Object?>? arguments;
 
-  /// Whether the frame returns when it finishes, to a Dart caller.
-  bool isEntry = false;
+  /// What happens when the frame finishes: a [FrameExit].
+  int exit = FrameExit.resume;
+
+  /// The built-in whose callback this frame runs, when [exit] is
+  /// [FrameExit.arrayLoop].
+  CallbackLoop? loop;
 
   /// Whether it runs under `new`, which fixes up the result.
   bool isConstruct = false;
@@ -133,7 +138,7 @@ final class Fiber {
       ..ip = 0
       ..newTarget = null
       ..arguments = null
-      ..isEntry = false
+      ..exit = FrameExit.resume
       ..isConstruct = false;
     return frame;
   }
