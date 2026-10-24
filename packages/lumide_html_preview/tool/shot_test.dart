@@ -210,10 +210,8 @@ void main() {
         ui.Paint()..color = const ui.Color(0xFFFFFFFF),
       );
       final paintWatch = Stopwatch()..start();
-      HtmlPainter(
-        document,
-        showScrollbars: false,
-      ).paint(canvas, ui.Rect.fromLTWH(0, 0, width, height));
+      final painter = HtmlPainter(document, showScrollbars: false)
+        ..paint(canvas, ui.Rect.fromLTWH(0, 0, width, height));
       final paintMs = paintWatch.elapsedMilliseconds;
       final picture = recorder.endRecording();
       final image = await picture.toImage(width.round(), height.round());
@@ -225,6 +223,7 @@ void main() {
         'SHOT nodes=${document.arena.length} parse+script=${parseMs}ms '
         'settle=${layoutMs}ms paint=${paintMs}ms '
         'docHeight=${document.layout.documentHeight.round()} '
+        'boxes=${painter.boxesPainted} '
         'paragraphs=${document.layout.paragraphs.length}',
       );
       for (final line in host.consoleLines.take(40)) {
