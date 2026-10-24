@@ -171,5 +171,43 @@ void main() {
       expect(arena.firstChildIdx[root], inside);
       expect(arena.firstChildIdx[host], DocumentArena.noNode);
     });
+
+    test('delegatesFocus comes from attach or the declarative attribute', () {
+      final f = Fixture();
+      expect(f.arena.shadow.delegatesFocus(f.root), isFalse);
+      final other = f.arena.createElement(Atoms.div);
+      f.arena.appendChild(f.document, other);
+      final delegating = f.arena.shadow.attach(other, delegatesFocus: true);
+      expect(f.arena.shadow.delegatesFocus(delegating), isTrue);
+
+      final template = f.arena.createElement(Atoms.template);
+      final declarative = f.arena.createElement(Atoms.div);
+      f.arena
+        ..appendChild(f.document, declarative)
+        ..appendChild(declarative, template);
+      f.arena.setAttribute(
+        template,
+        f.atoms.intern('shadowrootmode'),
+        'open',
+      );
+      f.arena.setAttribute(
+        template,
+        f.atoms.intern('shadowrootdelegatesfocus'),
+        '',
+      );
+      f.arena.shadow.adoptDeclarative(f.document);
+      final root = f.arena.shadow.rootOf(declarative);
+      expect(f.arena.shadow.delegatesFocus(root), isTrue);
+    });
+
+    test('retarget climbs to the host that lives in the asked tree', () {
+      final f = Fixture();
+      final inner = f.arena.createElement(Atoms.span);
+      f.arena.appendChild(f.wrapper, inner);
+      expect(f.arena.shadow.retarget(inner, f.root), inner);
+      expect(f.arena.shadow.retarget(inner, f.document), f.host);
+      expect(f.arena.shadow.retarget(f.plain, f.root), DocumentArena.noNode);
+      expect(f.arena.shadow.retarget(f.plain, f.document), f.plain);
+    });
   });
 }

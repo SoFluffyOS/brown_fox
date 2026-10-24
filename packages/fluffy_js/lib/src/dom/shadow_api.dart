@@ -21,7 +21,7 @@ final class ShadowApi {
   ShadowTree get tree => arena.shadow;
 
   late final JsObject rootProto;
-  final Map<int, (bool, String)> _options = {};
+  final Map<int, String> _slotAssignment = {};
 
   /// Element names that may host a shadow root besides custom elements.
   static const _hostable = {
@@ -88,15 +88,24 @@ final class ShadowApi {
       'host',
       (thisValue, _) => ctx.wrap(tree.hostOf(_self(thisValue))),
     );
-    vm.accessor(rootProto, 'delegatesFocus', (thisValue, _) {
-      return _options[_self(thisValue)]?.$1 ?? false;
-    });
+    vm.accessor(
+      rootProto,
+      'delegatesFocus',
+      (thisValue, _) => tree.delegatesFocus(_self(thisValue)),
+    );
     vm.accessor(rootProto, 'slotAssignment', (thisValue, _) {
-      return _options[_self(thisValue)]?.$2 ?? 'named';
+      return _slotAssignment[_self(thisValue)] ?? 'named';
     });
     vm.accessor(rootProto, 'clonable', (_, _) => false);
     vm.accessor(rootProto, 'serializable', (_, _) => false);
-    vm.accessor(rootProto, 'activeElement', (_, _) => null);
+    vm.accessor(rootProto, 'activeElement', (thisValue, _) {
+      final focused = ctx.activeElement?.call() ?? DocumentArena.noNode;
+      if (focused == DocumentArena.noNode) return null;
+      final root = _self(thisValue);
+      final visible = tree.retarget(focused, root);
+      if (visible == DocumentArena.noNode) return null;
+      return ctx.wrap(visible);
+    });
     vm.accessor(rootProto, 'fullscreenElement', (_, _) => null);
     vm.accessor(rootProto, 'pointerLockElement', (_, _) => null);
   }
@@ -146,15 +155,15 @@ final class ShadowApi {
           'shadow tree.',
         );
       }
-      final root = tree.attach(host, closed: mode == 'closed');
-      final assignment = vm.getProp(init, 'slotAssignment');
-      _options[root] = (
-        vm.toBoolean(vm.getProp(init, 'delegatesFocus')),
-        switch (assignment) {
-          'manual' => 'manual',
-          _ => 'named',
-        },
+      final root = tree.attach(
+        host,
+        closed: mode == 'closed',
+        delegatesFocus: vm.toBoolean(vm.getProp(init, 'delegatesFocus')),
       );
+      _slotAssignment[root] = switch (vm.getProp(init, 'slotAssignment')) {
+        'manual' => 'manual',
+        _ => 'named',
+      };
       ctx.changed();
       return ctx.wrap(root);
     }, arity: 1);

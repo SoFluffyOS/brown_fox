@@ -16,6 +16,7 @@ final class ShadowTree {
   final Map<int, int> _rootOf = {};
   final Map<int, int> _hostOf = {};
   final Set<int> _closed = {};
+  final Set<int> _delegatingFocus = {};
   final Map<int, List<int>> _assigned = {};
   final Map<int, int> _slotOf = {};
   final Map<int, int> _nextAssigned = {};
@@ -25,6 +26,9 @@ final class ShadowTree {
   late final int slotAtom = _arena.atoms.intern('slot');
   late final int nameAtom = _arena.atoms.intern('name');
   late final int modeAtom = _arena.atoms.intern('shadowrootmode');
+  late final int delegatesFocusAtom = _arena.atoms.intern(
+    'shadowrootdelegatesfocus',
+  );
 
   /// Whether the page has no shadow roots at all.
   bool get isEmpty => _rootOf.isEmpty;
@@ -40,11 +44,17 @@ final class ShadowTree {
   /// Whether the shadow [root] was attached in `closed` mode.
   bool isClosed(int root) => _closed.contains(root);
 
+  /// Whether the shadow [root] was attached with `delegatesFocus`: focus on
+  /// its host, or on a part of the tree that cannot take it, goes to the
+  /// first focusable element inside.
+  bool delegatesFocus(int root) => _delegatingFocus.contains(root);
+
   /// Every shadow root, with its host, in the order they were attached.
   Iterable<MapEntry<int, int>> get roots => _rootOf.entries;
 
   void clear() {
     _closed.clear();
+    _delegatingFocus.clear();
     _rootOf.clear();
     _hostOf.clear();
     _assigned.clear();
@@ -55,11 +65,12 @@ final class ShadowTree {
 
   /// Gives [host] a shadow root and returns it. The root is a detached node
   /// of its own tag whose children are the shadow tree.
-  int attach(int host, {bool closed = false}) {
+  int attach(int host, {bool closed = false, bool delegatesFocus = false}) {
     final root = _arena.createElement(rootTag);
     _rootOf[host] = root;
     _hostOf[root] = host;
     if (closed) _closed.add(root);
+    if (delegatesFocus) _delegatingFocus.add(root);
     _arena.structureVersion++;
     _arena.markDirty(host, DirtyFlags.all);
     return root;
@@ -73,6 +84,20 @@ final class ShadowTree {
       final parent = _arena.parentIdx[cursor];
       if (parent == DocumentArena.noNode) return cursor;
       cursor = parent;
+    }
+  }
+
+  /// [node] as seen from the tree whose top is [scope]: [node] itself when it
+  /// lives there, else the host in that tree that contains it, or
+  /// [DocumentArena.noNode] when [node] is not inside [scope] at all.
+  int retarget(int node, int scope) {
+    var cursor = node;
+    while (true) {
+      final tree = scopeOf(cursor);
+      if (tree == scope) return cursor;
+      final host = _hostOf[tree];
+      if (host == null) return DocumentArena.noNode;
+      cursor = host;
     }
   }
 
@@ -114,7 +139,11 @@ final class ShadowTree {
           (mode != 'open' && mode != 'closed')) {
         continue;
       }
-      final root = attach(host, closed: mode == 'closed');
+      final root = attach(
+        host,
+        closed: mode == 'closed',
+        delegatesFocus: _arena.hasAttribute(template, delegatesFocusAtom),
+      );
       var child = _arena.firstChildIdx[template];
       while (child != DocumentArena.noNode) {
         final next = _arena.nextSiblingIdx[child];

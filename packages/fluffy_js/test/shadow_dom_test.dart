@@ -287,4 +287,63 @@ void main() {
       expect(dom.show(read), "'rgb(0, 255, 0)'");
     });
   });
+
+  group('focus', () {
+    const page = '<html><body><div id="h"></div><input id="out"></body></html>';
+
+    test('delegatesFocus reads what the root was attached with', () {
+      expect(
+        eval('''
+          const a = document.createElement('div').attachShadow({ mode: 'open', delegatesFocus: true });
+          const b = document.createElement('div').attachShadow({ mode: 'open' });
+          result = [a.delegatesFocus, b.delegatesFocus].join();
+        '''),
+        "'true,false'",
+      );
+    });
+
+    test('a declarative root can delegate focus', () {
+      final dom = DomHarness(
+        '<html><body><div id="h"><template shadowrootmode="open" '
+        'shadowrootdelegatesfocus><input></template></div></body></html>',
+      );
+      dom.arena.shadow.adoptDeclarative(dom.parsed.root);
+      expect(
+        dom.show(
+          "result = document.getElementById('h').shadowRoot.delegatesFocus",
+        ),
+        'true',
+      );
+    });
+
+    test('activeElement is retargeted to the tree that asks', () {
+      final dom = DomHarness(page);
+      dom.run('''
+        const root = document.getElementById('h').attachShadow({ mode: 'open' });
+        root.innerHTML = '<input id="in">';
+        globalThis.root = root;
+      ''');
+      final root = dom.arena.shadow.rootOf(
+        dom.arena.elementById(dom.arena.atoms.intern('h')),
+      );
+      final inner = dom.arena.firstChildIdx[root];
+      dom.runtime.activeElement = () => inner;
+      expect(
+        dom.show('''
+          const h = document.getElementById('h');
+          result = [document.activeElement === h, root.activeElement.id,
+            document.activeElement.id].join();
+        '''),
+        "'true,in,h'",
+      );
+      dom.runtime.activeElement = () =>
+          dom.arena.elementById(dom.arena.atoms.intern('out'));
+      expect(
+        dom.show(
+          'result = [document.activeElement.id, root.activeElement].join()',
+        ),
+        "'out,'",
+      );
+    });
+  });
 }

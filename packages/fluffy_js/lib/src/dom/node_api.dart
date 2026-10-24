@@ -1484,7 +1484,11 @@ final class NodeApi {
       proto,
       'activeElement',
       (_, _) => ctx.wrap(switch (ctx.activeElement?.call()) {
-        final int node when node != DocumentArena.noNode => node,
+        final int node when node != DocumentArena.noNode => switch (arena.shadow
+            .retarget(node, 0)) {
+          DocumentArena.noNode => ctx.body(),
+          final visible => visible,
+        },
         _ => ctx.body(),
       }),
     );
