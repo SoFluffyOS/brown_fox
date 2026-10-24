@@ -53,7 +53,11 @@ extension PropertyOps on Interpreter {
   Object? getElem(Object? target, Object? key) {
     if (key is int && target is JsArray) {
       final list = target.list;
-      if (key >= 0 && key < list.length) return list[key];
+      if (key >= 0 && key < list.length) {
+        final item = list[key];
+        if (identical(item, hole)) return undefined;
+        return item;
+      }
       return undefined;
     }
     if (key is int && target is String) {

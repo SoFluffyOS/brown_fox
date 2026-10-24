@@ -127,6 +127,8 @@ abstract final class Op {
   static const int resetCell = 121; // slot: forget a stale cell
   static const int tryBeginFinally = 122; // handlerTarget
   static const int iterClose = 123; // [iterator] -> [iterator], calls return()
+  static const int loadHole = 124; // -> hole
+  static const int markHoles = 125; // [array] -> [array], may contain holes
 }
 
 /// Flags of [Op.defineMethod].

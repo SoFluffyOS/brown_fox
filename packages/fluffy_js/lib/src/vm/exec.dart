@@ -694,6 +694,10 @@ extension Exec on Interpreter {
             function,
             kind,
           );
+        case Op.loadHole:
+          stack[sp++] = hole;
+        case Op.markHoles:
+          (stack[sp - 1] as JsArray).hasHoles = true;
         case Op.arrayPush:
           final value = stack[--sp];
           (stack[sp - 1] as JsArray).list.add(value);
@@ -1041,7 +1045,9 @@ extension Exec on Interpreter {
     final array = iterator.array;
     if (array != null) {
       if (iterator.index >= array.list.length) return _iterationDone;
-      return array.list[iterator.index++];
+      final item = array.list[iterator.index++];
+      if (identical(item, hole)) return undefined;
+      return item;
     }
     final text = iterator.text;
     if (text != null) {
@@ -1075,7 +1081,7 @@ extension Exec on Interpreter {
   /// Appends every value [source] iterates to [target].
   void _iterateInto(Object? source, List<Object?> target) {
     if (source is JsArray) {
-      target.addAll(source.list);
+      target.addAll(source.values);
       return;
     }
     final iterator = _makeIterator(source);

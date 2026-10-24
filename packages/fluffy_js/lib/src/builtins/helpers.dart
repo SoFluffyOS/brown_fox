@@ -42,7 +42,7 @@ extension BuiltinHelpers on Interpreter {
 
   /// Converts an array-like or iterable [value] to a Dart list.
   List<Object?> listFrom(Object? value) {
-    if (value is JsArray) return value.list;
+    if (value is JsArray) return value.values;
     if (value is String) return value.split('').toList();
     if (value is JsObject) {
       final length = getProp(value, 'length');

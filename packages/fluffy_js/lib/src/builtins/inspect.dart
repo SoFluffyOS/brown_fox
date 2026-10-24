@@ -79,10 +79,25 @@ extension Inspect on Interpreter {
     seen.add(value);
     final String result;
     if (value is JsArray) {
-      final items = [
-        for (final item in value.list)
-          _inspect(item, depth - 1, false, seen, host),
-      ];
+      final items = <String>[];
+      var emptyRun = 0;
+      void flushEmpty() {
+        if (emptyRun == 0) return;
+        items.add(
+          '<$emptyRun empty ${emptyRun == 1 ? 'item' : 'items'}>',
+        );
+        emptyRun = 0;
+      }
+
+      for (final item in value.list) {
+        if (identical(item, hole)) {
+          emptyRun++;
+          continue;
+        }
+        flushEmpty();
+        items.add(_inspect(item, depth - 1, false, seen, host));
+      }
+      flushEmpty();
       result = _wrap('[', ']', items, value.list.length > 6);
     } else if (value is JsTypedArray) {
       final items = [for (final item in value.view) numberToString(item)];

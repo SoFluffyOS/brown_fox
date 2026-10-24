@@ -165,6 +165,17 @@ class JsObject {
 final Object missing = Object();
 
 /// A dense array.
+/// What an empty slot of a sparse array holds, as in `[1, , 3]` or
+/// `new Array(3)`. It never escapes to scripts: reads see `undefined`.
+const Object hole = _Hole();
+
+final class _Hole {
+  const _Hole();
+
+  @override
+  String toString() => '<empty>';
+}
+
 final class JsArray extends JsObject {
   JsArray(super.proto, [List<Object?>? items])
     : list = switch (items) {
@@ -179,6 +190,18 @@ final class JsArray extends JsObject {
 
   final List<Object?> list;
 
+  /// Whether [list] may contain [hole]s. Fast paths skip the checks when not.
+  bool hasHoles = false;
+
+  /// The elements as scripts see them: holes read as `undefined`.
+  List<Object?> get values {
+    if (!hasHoles) return list;
+    return [
+      for (final item in list)
+        if (identical(item, hole)) undefined else item,
+    ];
+  }
+
   @override
   String get className => 'Array';
 
@@ -186,7 +209,11 @@ final class JsArray extends JsObject {
   Object? lookup(String key) {
     final index = _arrayIndex(key);
     if (index >= 0) {
-      if (index < list.length) return list[index];
+      if (index < list.length) {
+        final item = list[index];
+        if (identical(item, hole)) return missing;
+        return item;
+      }
       return missing;
     }
     if (key == 'length') return list.length;
@@ -214,10 +241,20 @@ final class JsArray extends JsObject {
   bool delete(String key) {
     final index = _arrayIndex(key);
     if (index >= 0 && index < list.length) {
-      list[index] = undefined;
+      list[index] = hole;
+      hasHoles = true;
       return true;
     }
     return super.delete(key);
+  }
+
+  @override
+  bool hasOwn(String key) {
+    final index = _arrayIndex(key);
+    if (index >= 0) {
+      return index < list.length && !identical(list[index], hole);
+    }
+    return key == 'length' || super.hasOwn(key);
   }
 
   void setIndex(int index, Object? value) {
@@ -225,8 +262,9 @@ final class JsArray extends JsObject {
       list[index] = value;
       return;
     }
+    if (list.length < index) hasHoles = true;
     while (list.length < index) {
-      list.add(undefined);
+      list.add(hole);
     }
     list.add(value);
   }
@@ -236,8 +274,9 @@ final class JsArray extends JsObject {
       list.removeRange(length, list.length);
       return;
     }
+    if (length > list.length) hasHoles = true;
     while (list.length < length) {
-      list.add(undefined);
+      list.add(hole);
     }
   }
 
@@ -257,16 +296,10 @@ final class JsArray extends JsObject {
 
   @override
   List<String> ownKeys() => [
-    for (var index = 0; index < list.length; index++) '$index',
+    for (var index = 0; index < list.length; index++)
+      if (!identical(list[index], hole)) '$index',
     ...super.ownKeys(),
   ];
-
-  @override
-  bool hasOwn(String key) {
-    final index = _arrayIndex(key);
-    if (index >= 0) return index < list.length;
-    return key == 'length' || super.hasOwn(key);
-  }
 }
 
 /// Anything callable.

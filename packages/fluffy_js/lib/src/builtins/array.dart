@@ -53,12 +53,12 @@ extension ArrayBuiltins on Interpreter {
     method(proto, 'pop', (thisValue, _) {
       final list = _list(thisValue);
       if (list.isEmpty) return undefined;
-      return list.removeLast();
+      return _unhole(list.removeLast());
     });
     method(proto, 'shift', (thisValue, _) {
       final list = _list(thisValue);
       if (list.isEmpty) return undefined;
-      return list.removeAt(0);
+      return _unhole(list.removeAt(0));
     });
     method(proto, 'unshift', (thisValue, args) {
       final list = _list(thisValue);
@@ -70,7 +70,7 @@ extension ArrayBuiltins on Interpreter {
       final start = relativeIndex(argAt(args, 0), list.length, 0);
       final end = relativeIndex(argAt(args, 1), list.length, list.length);
       if (start >= end) return newArray();
-      return newArray(list.sublist(start, end));
+      return _derive(thisValue, list.sublist(start, end));
     }, arity: 2);
     method(proto, 'splice', (thisValue, args) {
       final list = _list(thisValue);
@@ -82,18 +82,22 @@ extension ArrayBuiltins on Interpreter {
       };
       final removed = list.sublist(start, start + removeCount);
       list.replaceRange(start, start + removeCount, args.skip(2));
-      return newArray(removed);
+      return _derive(thisValue, removed);
     }, arity: 2);
     method(proto, 'concat', (thisValue, args) {
       final result = List<Object?>.of(_list(thisValue));
+      var holes = thisValue is JsArray && thisValue.hasHoles;
       for (final argument in args) {
         if (argument is JsArray) {
           result.addAll(argument.list);
+          holes = holes || argument.hasHoles;
         } else {
           result.add(argument);
         }
       }
-      return newArray(result);
+      final array = newArray(result);
+      array.hasHoles = holes;
+      return array;
     }, arity: 1);
     method(proto, 'join', (thisValue, args) {
       final separator = switch (argAt(args, 0)) {
@@ -101,12 +105,12 @@ extension ArrayBuiltins on Interpreter {
         final Object? value when identical(value, undefined) => ',',
         final value => toStringValue(value),
       };
-      return _list(thisValue)
+      return _values(thisValue)
           .map((item) => isNullish(item) ? '' : toStringValue(item))
           .join(separator);
     }, arity: 1);
     method(proto, 'toString', (thisValue, _) {
-      return _list(
+      return _values(
         thisValue,
       ).map((item) => isNullish(item) ? '' : toStringValue(item)).join(',');
     });
@@ -161,7 +165,7 @@ extension ArrayBuiltins on Interpreter {
       return thisValue;
     }, arity: 2);
     method(proto, 'includes', (thisValue, args) {
-      final list = _list(thisValue);
+      final list = _values(thisValue);
       final target = argAt(args, 0);
       for (
         var index = relativeIndex(argAt(args, 1), list.length, 0);
@@ -173,26 +177,26 @@ extension ArrayBuiltins on Interpreter {
       return false;
     }, arity: 1);
     method(proto, 'at', (thisValue, args) {
-      final list = _list(thisValue);
+      final list = _values(thisValue);
       var index = toInteger(argAt(args, 0));
       if (index < 0) index += list.length;
       if (index < 0 || index >= list.length) return undefined;
       return list[index];
     }, arity: 1);
     method(proto, 'toReversed', (thisValue, _) {
-      return newArray(List<Object?>.of(_list(thisValue).reversed));
+      return newArray(List<Object?>.of(_values(thisValue).reversed));
     });
     method(proto, 'toSorted', (thisValue, args) {
-      final copy = newArray(List<Object?>.of(_list(thisValue)));
+      final copy = newArray(List<Object?>.of(_values(thisValue)));
       return callFunction(getProp(proto, 'sort'), copy, args);
     }, arity: 1);
     method(proto, 'toSpliced', (thisValue, args) {
-      final copy = newArray(List<Object?>.of(_list(thisValue)));
+      final copy = newArray(List<Object?>.of(_values(thisValue)));
       callFunction(getProp(proto, 'splice'), copy, args);
       return copy;
     }, arity: 2);
     method(proto, 'with', (thisValue, args) {
-      final list = List<Object?>.of(_list(thisValue));
+      final list = List<Object?>.of(_values(thisValue));
       var index = toInteger(argAt(args, 0));
       if (index < 0) index += list.length;
       if (index < 0 || index >= list.length) {
@@ -216,10 +220,14 @@ extension ArrayBuiltins on Interpreter {
       final list = _list(thisValue);
       final comparator = argAt(args, 0);
       final sorted = List<Object?>.of(list);
+      final holeCount = sorted.where((item) => identical(item, hole)).length;
       final withoutUndefined = sorted
-          .where((item) => !identical(item, undefined))
+          .where(
+            (item) => !identical(item, undefined) && !identical(item, hole),
+          )
           .toList();
-      final undefinedCount = sorted.length - withoutUndefined.length;
+      final undefinedCount =
+          sorted.length - withoutUndefined.length - holeCount;
       _mergeSort(withoutUndefined, (a, b) {
         if (comparator is JsFunction) {
           final result = toNumber(callFunction(comparator, undefined, [a, b]));
@@ -231,7 +239,9 @@ extension ArrayBuiltins on Interpreter {
       list
         ..clear()
         ..addAll(withoutUndefined)
-        ..addAll(List.filled(undefinedCount, undefined));
+        ..addAll(List.filled(undefinedCount, undefined))
+        ..addAll(List.filled(holeCount, hole));
+      if (holeCount > 0 && thisValue is JsArray) thisValue.hasHoles = true;
       return thisValue;
     }, arity: 1);
     method(proto, 'flat', (thisValue, args) {
@@ -246,6 +256,7 @@ extension ArrayBuiltins on Interpreter {
       final list = _list(thisValue);
       final result = <Object?>[];
       for (var index = 0; index < list.length; index++) {
+        if (identical(list[index], hole)) continue;
         final mapped = callFunction(callback, argAt(args, 1), [
           list[index],
           index,
@@ -269,11 +280,11 @@ extension ArrayBuiltins on Interpreter {
     method(
       proto,
       'values',
-      (thisValue, _) => listIterator(List<Object?>.of(_list(thisValue))),
+      (thisValue, _) => listIterator(List<Object?>.of(_values(thisValue))),
     );
     proto.put('@@iterator', proto.lookup('values'));
     method(proto, 'entries', (thisValue, _) {
-      final list = _list(thisValue);
+      final list = _values(thisValue);
       return listIterator([
         for (var index = 0; index < list.length; index++)
           newArray([index, list[index]]),
@@ -289,10 +300,28 @@ extension ArrayBuiltins on Interpreter {
       }
       return JsArray(
         proto,
-        List<Object?>.filled(length.toInt(), undefined, growable: true),
-      );
+        List<Object?>.filled(length.toInt(), hole, growable: true),
+      )..hasHoles = length > 0;
     }
     return JsArray(proto, List<Object?>.of(args));
+  }
+
+  Object? _unhole(Object? item) {
+    if (identical(item, hole)) return undefined;
+    return item;
+  }
+
+  /// A new array holding [items], holey when [source] is.
+  JsArray _derive(Object? source, List<Object?> items) {
+    final array = newArray(items);
+    if (source is JsArray && source.hasHoles) array.hasHoles = true;
+    return array;
+  }
+
+  /// The elements of the array [thisValue] with holes read as `undefined`.
+  List<Object?> _values(Object? thisValue) {
+    if (thisValue is JsArray) return thisValue.values;
+    return _list(thisValue);
   }
 
   List<Object?> _list(Object? thisValue) {
@@ -310,7 +339,7 @@ extension ArrayBuiltins on Interpreter {
   }
 
   List<Object?> _spreadInto(Object? source, List<Object?> sink) {
-    if (source is JsArray) return List<Object?>.of(source.list);
+    if (source is JsArray) return List<Object?>.of(source.values);
     if (source is String) return source.runes.map(String.fromCharCode).toList();
     if (source is JsMap) {
       return [
@@ -361,21 +390,33 @@ extension ArrayBuiltins on Interpreter {
 
     iterate('forEach', (list, callback, thisArg, self) {
       for (var index = 0; index < list.length; index++) {
-        callFunction(callback, thisArg, [list[index], index, self]);
+        final item = list[index];
+        if (identical(item, hole)) continue;
+        callFunction(callback, thisArg, [item, index, self]);
       }
       return undefined;
     });
     iterate('map', (list, callback, thisArg, self) {
       final result = <Object?>[];
+      var holes = false;
       for (var index = 0; index < list.length; index++) {
-        result.add(callFunction(callback, thisArg, [list[index], index, self]));
+        final item = list[index];
+        if (identical(item, hole)) {
+          result.add(hole);
+          holes = true;
+          continue;
+        }
+        result.add(callFunction(callback, thisArg, [item, index, self]));
       }
-      return newArray(result);
+      final array = newArray(result);
+      array.hasHoles = holes;
+      return array;
     });
     iterate('filter', (list, callback, thisArg, self) {
       final result = <Object?>[];
       for (var index = 0; index < list.length; index++) {
         final item = list[index];
+        if (identical(item, hole)) continue;
         if (toBoolean(callFunction(callback, thisArg, [item, index, self]))) {
           result.add(item);
         }
@@ -384,7 +425,7 @@ extension ArrayBuiltins on Interpreter {
     });
     iterate('find', (list, callback, thisArg, self) {
       for (var index = 0; index < list.length; index++) {
-        final item = list[index];
+        final item = _unhole(list[index]);
         if (toBoolean(callFunction(callback, thisArg, [item, index, self]))) {
           return item;
         }
@@ -394,7 +435,7 @@ extension ArrayBuiltins on Interpreter {
     iterate('findIndex', (list, callback, thisArg, self) {
       for (var index = 0; index < list.length; index++) {
         if (toBoolean(
-          callFunction(callback, thisArg, [list[index], index, self]),
+          callFunction(callback, thisArg, [_unhole(list[index]), index, self]),
         )) {
           return index;
         }
@@ -403,7 +444,7 @@ extension ArrayBuiltins on Interpreter {
     });
     iterate('findLast', (list, callback, thisArg, self) {
       for (var index = list.length - 1; index >= 0; index--) {
-        final item = list[index];
+        final item = _unhole(list[index]);
         if (toBoolean(callFunction(callback, thisArg, [item, index, self]))) {
           return item;
         }
@@ -413,7 +454,7 @@ extension ArrayBuiltins on Interpreter {
     iterate('findLastIndex', (list, callback, thisArg, self) {
       for (var index = list.length - 1; index >= 0; index--) {
         if (toBoolean(
-          callFunction(callback, thisArg, [list[index], index, self]),
+          callFunction(callback, thisArg, [_unhole(list[index]), index, self]),
         )) {
           return index;
         }
@@ -422,6 +463,7 @@ extension ArrayBuiltins on Interpreter {
     });
     iterate('some', (list, callback, thisArg, self) {
       for (var index = 0; index < list.length; index++) {
+        if (identical(list[index], hole)) continue;
         if (toBoolean(
           callFunction(callback, thisArg, [list[index], index, self]),
         )) {
@@ -432,6 +474,7 @@ extension ArrayBuiltins on Interpreter {
     });
     iterate('every', (list, callback, thisArg, self) {
       for (var index = 0; index < list.length; index++) {
+        if (identical(list[index], hole)) continue;
         if (!toBoolean(
           callFunction(callback, thisArg, [list[index], index, self]),
         )) {
@@ -448,16 +491,19 @@ extension ArrayBuiltins on Interpreter {
       if (args.length > 1) {
         accumulator = args[1];
       } else {
-        if (list.isEmpty) {
+        while (index < list.length && identical(list[index], hole)) {
+          index++;
+        }
+        if (index >= list.length) {
           throwError(
             'TypeError',
             'Reduce of empty array with no initial value',
           );
         }
-        accumulator = list[0];
-        index = 1;
+        accumulator = list[index++];
       }
       for (; index < list.length; index++) {
+        if (identical(list[index], hole)) continue;
         accumulator = callFunction(callback, undefined, [
           accumulator,
           list[index],
@@ -475,7 +521,10 @@ extension ArrayBuiltins on Interpreter {
       if (args.length > 1) {
         accumulator = args[1];
       } else {
-        if (list.isEmpty) {
+        while (index >= 0 && identical(list[index], hole)) {
+          index--;
+        }
+        if (index < 0) {
           throwError(
             'TypeError',
             'Reduce of empty array with no initial value',
@@ -484,6 +533,7 @@ extension ArrayBuiltins on Interpreter {
         accumulator = list[index--];
       }
       for (; index >= 0; index--) {
+        if (identical(list[index], hole)) continue;
         accumulator = callFunction(callback, undefined, [
           accumulator,
           list[index],
@@ -498,6 +548,7 @@ extension ArrayBuiltins on Interpreter {
   List<Object?> _flatten(List<Object?> list, int depth) {
     final result = <Object?>[];
     for (final item in list) {
+      if (identical(item, hole)) continue;
       if (item is JsArray && depth > 0) {
         result.addAll(_flatten(item.list, depth - 1));
       } else {

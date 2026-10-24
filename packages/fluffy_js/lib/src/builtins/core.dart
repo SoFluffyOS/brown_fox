@@ -920,8 +920,12 @@ extension CoreBuiltins on Interpreter {
     if (value is JsArray) {
       final copy = newArray();
       seen[value] = copy;
+      copy.hasHoles = value.hasHoles;
       for (final item in value.list) {
-        copy.list.add(_clone(item, seen));
+        copy.list.add(switch (identical(item, hole)) {
+          true => hole,
+          false => _clone(item, seen),
+        });
       }
       return copy;
     }

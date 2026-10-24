@@ -1132,9 +1132,11 @@ final class Compiler {
       (element) => element is SpreadElement,
     );
     if (!hasSpread) {
+      var hasHoles = false;
       for (final element in expression.elements) {
         if (element == null) {
-          _b.emit0(Op.loadUndef, 1);
+          hasHoles = true;
+          _b.emit0(Op.loadHole, 1);
         } else {
           _expression(element);
         }
@@ -1144,14 +1146,16 @@ final class Compiler {
         expression.elements.length,
         1 - expression.elements.length,
       );
+      if (hasHoles) _b.emit0(Op.markHoles, 0);
       return;
     }
     _b.emit1(Op.newArray, 0, 1);
     for (final element in expression.elements) {
       switch (element) {
         case null:
-          _b.emit0(Op.loadUndef, 1);
+          _b.emit0(Op.loadHole, 1);
           _b.emit0(Op.arrayPush, -1);
+          _b.emit0(Op.markHoles, 0);
         case SpreadElement():
           _expression(element.argument);
           _b.emit0(Op.arraySpread, -1);

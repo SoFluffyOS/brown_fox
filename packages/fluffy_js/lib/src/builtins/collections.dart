@@ -193,7 +193,7 @@ extension CollectionBuiltins on Interpreter {
 
   /// Values of an iterable or array-like for constructors.
   List<Object?> listFromIterable(Object? source) {
-    if (source is JsArray) return source.list;
+    if (source is JsArray) return source.values;
     if (source is String) return source.split('');
     if (source is JsSet) return [for (final item in source.items) _unkey(item)];
     if (source is JsMap) {
