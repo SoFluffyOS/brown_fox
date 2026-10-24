@@ -249,7 +249,11 @@ class _HtmlViewState extends State<HtmlView>
       final handled = _scrollKey(key);
       if (handled) return KeyEventResult.handled;
     }
-    _interaction.keyDown(_keyName(key), character: event.character);
+    _interaction.keyDown(
+      _keyName(key),
+      character: event.character,
+      shift: HardwareKeyboard.instance.isShiftPressed,
+    );
     return KeyEventResult.handled;
   }
 

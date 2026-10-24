@@ -1,6 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
+import 'package:fluffy_render/src/interaction/focus_order.dart';
 import 'package:fluffy_render/src/interaction/hit_tester.dart';
 
 /// Turns pointer and keyboard input into DOM events, interaction state for
@@ -22,6 +23,8 @@ final class InteractionController {
   }
 
   final FluffyDocument document;
+
+  late final FocusOrder _order = FocusOrder(document.arena, document.styles);
 
   /// Called with the `href` of a clicked link.
   void Function(String href)? onNavigate;
@@ -160,8 +163,9 @@ final class InteractionController {
     if (!click.defaultPrevented) _defaultAction(target);
   }
 
-  /// A key press: dispatches `keydown`, then edits the focused text field.
-  void keyDown(String key, {String? character}) {
+  /// A key press: dispatches `keydown`, then moves focus on Tab (backwards
+  /// with [shift]) or edits the focused text field.
+  void keyDown(String key, {String? character, bool shift = false}) {
     final target = switch (_focused == DocumentArena.noNode) {
       true => document.byTag('body'),
       false => _focused,
@@ -169,7 +173,14 @@ final class InteractionController {
     if (target == DocumentArena.noNode) return;
     final event = DomEvent(Atoms.keydown, target, key: key);
     _dispatch(event);
-    if (!event.defaultPrevented) _edit(key, character);
+    if (!event.defaultPrevented) {
+      switch (key) {
+        case 'Tab':
+          _setFocus(_order.next(_focused, backwards: shift));
+        default:
+          _edit(key, character);
+      }
+    }
     _dispatch(DomEvent(_keyUp, target, key: key));
   }
 
@@ -262,22 +273,7 @@ final class InteractionController {
     return DocumentArena.noNode;
   }
 
-  int _focusableAncestor(int node) {
-    var cursor = node;
-    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
-      final tag = _arena.tagAtom[cursor];
-      final focusable =
-          tag == Atoms.input ||
-          tag == Atoms.textarea ||
-          tag == Atoms.select ||
-          tag == Atoms.button ||
-          (tag == Atoms.a && _arena.hasAttribute(cursor, Atoms.hrefAttr)) ||
-          _arena.hasAttribute(cursor, _arena.atoms.intern('tabindex'));
-      if (focusable) return cursor;
-      cursor = _arena.flatParent(cursor);
-    }
-    return DocumentArena.noNode;
-  }
+  int _focusableAncestor(int node) => _order.resolve(node);
 
   /// Delivers [event] to the script engine along its bubbling path.
   void _dispatch(DomEvent event) {
