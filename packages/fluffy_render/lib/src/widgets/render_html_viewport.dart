@@ -148,6 +148,7 @@ class RenderHtmlViewport extends RenderBox {
     _paintFindMatches(canvas, visible);
     canvas.restore();
     _paintScrollbar(canvas, offset);
+    _document.markPainted();
   }
 
   void _paintFindMatches(Canvas canvas, Rect visible) {

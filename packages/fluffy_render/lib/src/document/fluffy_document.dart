@@ -43,6 +43,18 @@ final class FluffyDocument extends ChangeNotifier {
   final List<FontFaceRule> fontFaces = [];
 
   var _laidOut = false;
+  var _hasParsed = false;
+
+  /// Time spent in the cascade and in layout since the document was parsed,
+  /// in microseconds, for load traces.
+  int styleMicros = 0;
+  int layoutMicros = 0;
+
+  /// How many times the page was painted.
+  int paintCount = 0;
+
+  /// Called when the page is painted the first time after it was parsed.
+  void Function()? onFirstPaint;
 
   /// CSS transitions and animations of the loaded page.
   late AnimationEngine animations;
@@ -58,17 +70,42 @@ final class FluffyDocument extends ChangeNotifier {
     );
   }
 
-  /// Replaces the document with [source] and styles it.
-  void load(SourceText source) {
-    layout.dispose();
+  /// Replaces the document with [source] without styling it, so a host can
+  /// see which files the page needs before the cascade runs.
+  void parse(SourceText source) {
+    // A new document already has engines for an empty arena.
+    if (_hasParsed) layout.dispose();
     arena.reset();
     parsed = HtmlParser(arena).parse(source);
     arena.shadow.adoptDeclarative(0);
-    _create();
+    if (_hasParsed) _create();
+    _hasParsed = true;
+    _laidOut = false;
+    styleMicros = 0;
+    layoutMicros = 0;
+    paintCount = 0;
+  }
+
+  /// Reads the sheets of a parsed document and styles every element.
+  void applyStyles() {
+    final clock = Stopwatch()..start();
     _applySheets();
     styles.resolveAll();
     if (animations.afterStyle()) styles.resolveDirty();
-    _laidOut = false;
+    styleMicros += clock.elapsedMicroseconds;
+  }
+
+  /// Replaces the document with [source] and styles it.
+  void load(SourceText source) {
+    parse(source);
+    applyStyles();
+  }
+
+  /// Notes that the page was painted; the render object calls it.
+  void markPainted() {
+    paintCount++;
+    if (paintCount != 1) return;
+    onFirstPaint?.call();
   }
 
   /// Convenience for [load] over a string.
@@ -204,7 +241,18 @@ final class FluffyDocument extends ChangeNotifier {
   }
 
   String _relativeTo(String? source, String url) {
-    if (source == null || url.startsWith('/') || url.contains(':')) return url;
+    if (source == null) return url;
+    final isWebSource =
+        source.startsWith('http://') || source.startsWith('https://');
+    final isAbsolute = url.startsWith('/') || url.contains(':');
+    if (isWebSource && !url.startsWith('data:') && !url.startsWith('#')) {
+      final base = Uri.tryParse(source);
+      final target = Uri.tryParse(url);
+      if (base != null && target != null) {
+        return base.resolveUri(target).toString();
+      }
+    }
+    if (isAbsolute) return url;
     final slash = source.lastIndexOf('/');
     if (slash < 0) return url;
     return '${source.substring(0, slash + 1)}$url';
@@ -213,12 +261,69 @@ final class FluffyDocument extends ChangeNotifier {
   /// Re-reads the style elements, linked sheets and extra sheets, and
   /// restyles everything.
   void reloadStyles() {
+    final clock = Stopwatch()..start();
     styles.clearAuthorSheets();
     _applySheets();
     styles.resolveAll();
     if (animations.afterStyle()) styles.resolveDirty();
     layout.store.invalidateAll();
     _laidOut = false;
+    styleMicros += clock.elapsedMicroseconds;
+  }
+
+  static final RegExp _importRule = RegExp(
+    r'''@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s)"';]+))''',
+    caseSensitive: false,
+  );
+
+  /// The stylesheets the document links or imports that [resolveStyleSheet]
+  /// cannot supply yet. Asking the resolver is what lets a host start
+  /// fetching them; `blocking` is false for sheets only meant for print,
+  /// which a browser does not wait for before painting.
+  List<({String href, bool blocking})> missingSheets() {
+    final result = parsed;
+    if (result == null) return const [];
+    final missing = <({String href, bool blocking})>[];
+    final seen = <String>{};
+    late void Function(String href, bool blocking, int depth) visitHref;
+    void visitText(String css, String? source, bool blocking, int depth) {
+      if (depth >= 4 || !css.contains('@import')) return;
+      for (final match in _importRule.allMatches(css)) {
+        final url = match.group(1) ?? match.group(2) ?? match.group(3) ?? '';
+        if (url.trim().isEmpty) continue;
+        visitHref(_relativeTo(source, url.trim()), blocking, depth + 1);
+      }
+    }
+
+    visitHref = (href, blocking, depth) {
+      if (!seen.add(href)) return;
+      final css = _readSheet(href);
+      if (css == null) {
+        missing.add((href: href, blocking: blocking));
+        return;
+      }
+      visitText(css, href, blocking, depth);
+    };
+
+    for (final node in arena.descendants(result.root)) {
+      final tag = arena.tagAtom[node];
+      if (tag != Atoms.style && tag != Atoms.link) continue;
+      if (arena.hasAttribute(node, arena.atoms.intern('disabled'))) continue;
+      final media = (arena.attribute(node, arena.atoms.intern('media')) ?? '')
+          .trim()
+          .toLowerCase();
+      final blocking = media != 'print' && media != 'speech';
+      if (tag == Atoms.style) {
+        visitText(arena.textContent(node), null, blocking, 0);
+        continue;
+      }
+      final rel = (arena.attribute(node, Atoms.relAttr) ?? '').toLowerCase();
+      if (!rel.split(RegExp(r'\s+')).contains('stylesheet')) continue;
+      final href = arena.attribute(node, Atoms.hrefAttr);
+      if (href == null) continue;
+      visitHref(href, blocking, 0);
+    }
+    return missing;
   }
 
   /// Changes what media queries see, restyling if it matters.
@@ -242,12 +347,15 @@ final class FluffyDocument extends ChangeNotifier {
         ),
       );
     }
+    final clock = Stopwatch()..start();
     var styleChanged = styles.resolveDirty();
     // Transitions and animations the pass above started take hold before
     // anything is laid out or painted.
     if (animations.afterStyle()) {
       styleChanged = styles.resolveDirty() || styleChanged;
     }
+    styleMicros += clock.elapsedMicroseconds;
+    final layoutClock = Stopwatch()..start();
     final needsLayout =
         !_laidOut ||
         styleChanged ||
@@ -264,6 +372,7 @@ final class FluffyDocument extends ChangeNotifier {
     }
     arena.pipelineDirtyMask &= ~DirtyFlags.layout;
     _laidOut = true;
+    layoutMicros += layoutClock.elapsedMicroseconds;
     return result;
   }
 
