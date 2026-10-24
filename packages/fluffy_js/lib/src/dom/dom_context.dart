@@ -275,11 +275,27 @@ final class DomContext {
     return _selectorCache[text] = parsed;
   }
 
-  bool matches(int node, List<ComplexSelector> list) {
-    for (final selector in list) {
-      if (matcher.matches(selector, node)) return true;
+  /// Whether [node] matches one of [list]. [scope] is what `:scope` stands
+  /// for, the element a query was called on.
+  bool matches(
+    int node,
+    List<ComplexSelector> list, {
+    int scope = DocumentArena.noNode,
+  }) {
+    final saved = matcher.scope;
+    // On the document itself `:scope` is the root element.
+    matcher.scope = switch (scope) {
+      0 => DocumentArena.noNode,
+      _ => scope,
+    };
+    try {
+      for (final selector in list) {
+        if (matcher.matches(selector, node)) return true;
+      }
+      return false;
+    } finally {
+      matcher.scope = saved;
     }
-    return false;
   }
 
   /// Marks the document changed and tells the host.
@@ -344,3 +360,7 @@ final class DomContext {
   JsArray arrayOfNodes(Iterable<int> nodes) =>
       vm.newArray([for (final node in nodes) wrap(node)]);
 }
+
+void _ignoreNode(int node) {}
+
+int _sameNode(int node) => node;

@@ -122,6 +122,7 @@ final class StyleSheet {
     required this.imports,
     this.importMedia = const [],
     required this.hasSiblingCombinators,
+    this.hasRelational = false,
     this.stateMask = 0,
     this.fontFaces = const [],
     this.keyframes = const {},
@@ -146,4 +147,8 @@ final class StyleSheet {
 
   /// Whether any selector looks at siblings, so restyles must reach them.
   final bool hasSiblingCombinators;
+
+  /// Whether any selector uses `:has()`, which depends on descendants and
+  /// following siblings, so a restyle must look at the whole document.
+  final bool hasRelational;
 }

@@ -584,30 +584,36 @@ final class NodeApi {
 
     vm.method(proto, 'querySelector', (thisValue, args) {
       final list = ctx.parseSelector(_string(args, 0));
-      for (final node in ctx.elementsUnder(_self(thisValue))) {
-        if (ctx.matches(node, list)) return ctx.wrap(node);
+      final scope = _self(thisValue);
+      for (final node in ctx.elementsUnder(scope)) {
+        if (ctx.matches(node, list, scope: scope)) return ctx.wrap(node);
       }
       return null;
     }, arity: 1);
     vm.method(proto, 'querySelectorAll', (thisValue, args) {
       final list = ctx.parseSelector(_string(args, 0));
+      final scope = _self(thisValue);
       return ctx.arrayOfNodes([
-        for (final node in ctx.elementsUnder(_self(thisValue)))
-          if (ctx.matches(node, list)) node,
+        for (final node in ctx.elementsUnder(scope))
+          if (ctx.matches(node, list, scope: scope)) node,
       ]);
     }, arity: 1);
     vm.method(
       proto,
       'matches',
-      (thisValue, args) =>
-          ctx.matches(_self(thisValue), ctx.parseSelector(_string(args, 0))),
+      (thisValue, args) => ctx.matches(
+        _self(thisValue),
+        ctx.parseSelector(_string(args, 0)),
+        scope: _self(thisValue),
+      ),
       arity: 1,
     );
     vm.method(proto, 'closest', (thisValue, args) {
       final list = ctx.parseSelector(_string(args, 0));
-      var cursor = _self(thisValue);
+      final scope = _self(thisValue);
+      var cursor = scope;
       while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
-        if (ctx.matches(cursor, list)) return ctx.wrap(cursor);
+        if (ctx.matches(cursor, list, scope: scope)) return ctx.wrap(cursor);
         cursor = arena.parentIdx[cursor];
       }
       return null;

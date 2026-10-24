@@ -319,6 +319,41 @@ final class _Cursor {
         return const PseudoSelector(PseudoKind.checked);
       case 'link' || 'any-link':
         return const PseudoSelector(PseudoKind.link);
+      case 'scope':
+        return const PseudoSelector(PseudoKind.scope);
+      case 'read-only':
+        return const PseudoSelector(PseudoKind.readOnly);
+      case 'read-write':
+        return const PseudoSelector(PseudoKind.readWrite);
+      case 'required':
+        return const PseudoSelector(PseudoKind.required);
+      case 'optional':
+        return const PseudoSelector(PseudoKind.optional);
+      case 'placeholder-shown':
+        return const PseudoSelector(PseudoKind.placeholderShown);
+      case 'defined':
+        return const PseudoSelector(PseudoKind.always);
+      case 'visited' ||
+          'target' ||
+          'target-within' ||
+          'indeterminate' ||
+          'modal' ||
+          'fullscreen' ||
+          'picture-in-picture' ||
+          'popover-open' ||
+          'autofill' ||
+          'user-invalid' ||
+          'in-range' ||
+          'out-of-range' ||
+          'paused' ||
+          'playing' ||
+          'current' ||
+          'past' ||
+          'future':
+        return const PseudoSelector(PseudoKind.never);
+      case 'has':
+        if (argument == null) return null;
+        return _relational(argument);
       case 'nth-child' ||
           'nth-last-child' ||
           'nth-of-type' ||
@@ -341,6 +376,29 @@ final class _Cursor {
         return _functional(name, argument);
     }
     return null;
+  }
+
+  PseudoSelector? _relational(String argument) {
+    _specificityClasses--;
+    final nested = <ComplexSelector>[];
+    for (final part in SelectorParser._splitTopLevel(argument)) {
+      final trimmed = part.trim();
+      if (trimmed.isEmpty) continue;
+      final relative = _parser.parseList(':scope $trimmed');
+      if (relative.length != 1) return null;
+      nested.add(relative.first);
+    }
+    if (nested.isEmpty) return null;
+    var strongest = 0;
+    for (final selector in nested) {
+      // `:scope` itself counts as a class in the nested selector.
+      final adjusted = selector.specificity - (1 << 10);
+      if (adjusted > strongest) strongest = adjusted;
+    }
+    _specificityIds += strongest >> 20;
+    _specificityClasses += (strongest >> 10) & 1023;
+    _specificityTags += strongest & 1023;
+    return PseudoSelector(PseudoKind.has, arguments: nested);
   }
 
   PseudoSelector? _functional(String name, String argument) {

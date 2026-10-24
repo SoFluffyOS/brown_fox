@@ -24,6 +24,7 @@ final class StyleSheetParser {
   var _fontFaces = <FontFaceRule>[];
   var _keyframes = <String, List<Keyframe>>{};
   var _hasSibling = false;
+  var _hasRelational = false;
   var _stateMask = 0;
 
   /// Parses [css]; rule order starts at [firstOrder] so several sheets of
@@ -38,6 +39,7 @@ final class StyleSheetParser {
     _fontFaces = [];
     _keyframes = {};
     _hasSibling = false;
+    _hasRelational = false;
     _stateMask = 0;
     _rulesUntil(const [], endOfBlock: false);
     return StyleSheet(
@@ -45,6 +47,7 @@ final class StyleSheetParser {
       imports: _imports,
       importMedia: _importMedia,
       hasSiblingCombinators: _hasSibling,
+      hasRelational: _hasRelational,
       stateMask: _stateMask,
       fontFaces: _fontFaces,
       keyframes: _keyframes,
@@ -249,6 +252,7 @@ final class StyleSheetParser {
     );
     for (final selector in selectors) {
       if (selector.usesSiblingCombinator) _hasSibling = true;
+      if (selector.usesHas) _hasRelational = true;
       _stateMask |= selector.stateMask;
       _rules.add(
         StyleRule(

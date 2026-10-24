@@ -3,9 +3,13 @@ import 'package:fluffy_css/src/selectors/selector.dart';
 
 /// Matches selectors against arena nodes, right to left.
 final class SelectorMatcher {
-  const SelectorMatcher(this.arena);
+  SelectorMatcher(this.arena);
 
   final DocumentArena arena;
+
+  /// The element `:scope` stands for; [DocumentArena.noNode] means the root
+  /// element, as at the top of a document.
+  int scope = DocumentArena.noNode;
 
   bool matches(ComplexSelector selector, int node) =>
       _matchFrom(selector, selector.compounds.length - 1, node);
@@ -158,7 +162,89 @@ final class SelectorMatcher {
       case PseudoKind.link:
         return arena.tagAtom[node] == Atoms.a &&
             arena.hasAttribute(node, Atoms.hrefAttr);
+      case PseudoKind.scope:
+        if (scope != DocumentArena.noNode) return node == scope;
+        final parent = arena.parentIdx[node];
+        return parent != DocumentArena.noNode &&
+            arena.tagAtom[parent] == Atoms.document;
+      case PseudoKind.has:
+        return pseudo.arguments.any((relative) => _hasMatch(relative, node));
+      case PseudoKind.always:
+        return true;
+      case PseudoKind.never:
+        return false;
+      case PseudoKind.readOnly:
+        return !_isEditable(node);
+      case PseudoKind.readWrite:
+        return _isEditable(node);
+      case PseudoKind.required:
+        return _isFormControl(node) &&
+            arena.hasAttribute(node, arena.atoms.intern('required'));
+      case PseudoKind.optional:
+        return _isFormControl(node) &&
+            !arena.hasAttribute(node, arena.atoms.intern('required'));
+      case PseudoKind.placeholderShown:
+        final tag = arena.tagAtom[node];
+        if (tag != Atoms.input && tag != Atoms.textarea) return false;
+        if (!arena.hasAttribute(node, Atoms.placeholder)) return false;
+        final value = arena.attribute(node, Atoms.valueAttr) ?? '';
+        return value.isEmpty;
     }
+  }
+
+  /// Whether some element related to [anchor] by the leading combinator of
+  /// [relative] (a selector written `:scope <combinator> ...`) matches it.
+  bool _hasMatch(ComplexSelector relative, int anchor) {
+    final saved = scope;
+    scope = anchor;
+    try {
+      final reachesDescendants = switch (relative.combinators.isEmpty) {
+        true => true,
+        false =>
+          relative.combinators.first == Combinator.child ||
+              relative.combinators.first == Combinator.descendant,
+      };
+      if (reachesDescendants) return _anyDescendant(relative, anchor);
+      var sibling = _nextElement(anchor);
+      while (sibling != DocumentArena.noNode) {
+        if (matches(relative, sibling) || _anyDescendant(relative, sibling)) {
+          return true;
+        }
+        sibling = _nextElement(sibling);
+      }
+      return false;
+    } finally {
+      scope = saved;
+    }
+  }
+
+  bool _anyDescendant(ComplexSelector relative, int node) {
+    var child = arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      if (arena.isElement(child)) {
+        if (matches(relative, child) || _anyDescendant(relative, child)) {
+          return true;
+        }
+      }
+      child = arena.nextSiblingIdx[child];
+    }
+    return false;
+  }
+
+  bool _isEditable(int node) {
+    final tag = arena.tagAtom[node];
+    if (tag == Atoms.input || tag == Atoms.textarea) {
+      return !arena.hasAttribute(node, arena.atoms.intern('readonly')) &&
+          !arena.hasAttribute(node, Atoms.disabled);
+    }
+    var cursor = node;
+    final editable = arena.atoms.intern('contenteditable');
+    while (cursor != DocumentArena.noNode) {
+      final value = arena.attribute(cursor, editable);
+      if (value != null) return value.isEmpty || value == 'true';
+      cursor = arena.parentIdx[cursor];
+    }
+    return false;
   }
 
   bool _isFormControl(int node) => switch (arena.tagAtom[node]) {

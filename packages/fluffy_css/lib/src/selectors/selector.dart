@@ -48,6 +48,23 @@ enum PseudoKind {
   enabled,
   checked,
   link,
+
+  /// `:scope`: the element a query started from.
+  scope,
+
+  /// `:has()`: arguments are relative selectors written `:scope <rest>`.
+  has,
+  readOnly,
+  readWrite,
+  required,
+  optional,
+  placeholderShown,
+
+  /// Matches every element, as `:defined` does.
+  always,
+
+  /// Matches nothing, as `:visited` and `:target` do here.
+  never,
 }
 
 final class PseudoSelector {
@@ -137,6 +154,17 @@ final class ComplexSelector {
   }
 
   bool get needsAncestors => ancestorMaskLow != 0 || ancestorMaskHigh != 0;
+
+  /// Whether the selector, or one nested in it, uses `:has()`.
+  bool get usesHas {
+    for (final compound in compounds) {
+      for (final pseudo in compound.pseudos) {
+        if (pseudo.kind == PseudoKind.has) return true;
+        if (pseudo.arguments.any((argument) => argument.usesHas)) return true;
+      }
+    }
+    return false;
+  }
 
   bool get usesSiblingCombinator => combinators.any(
     (combinator) =>

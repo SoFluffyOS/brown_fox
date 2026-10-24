@@ -77,6 +77,7 @@ final class StyleEngine {
   var _beforeIndex = RuleIndex();
   var _afterIndex = RuleIndex();
   var _hasSiblingCombinators = false;
+  var _hasRelational = false;
   var _stateMask = 0;
   MediaEnvironment _environment;
   var _rootFontSize = 16.0;
@@ -197,7 +198,13 @@ final class StyleEngine {
     _prepare();
     if (arena.length == 0) return false;
     final before = stats.nodesStyled;
-    _visit(0, _Mode.none, 0, 0, pool.initialId);
+    // `:has()` lets a change reach ancestors and earlier siblings, so such
+    // documents restyle everything when anything changed.
+    final mode = switch (_hasRelational) {
+      true => _Mode.all,
+      false => _Mode.none,
+    };
+    _visit(0, mode, 0, 0, pool.initialId);
     arena.pipelineDirtyMask &= ~DirtyFlags.style;
     return stats.nodesStyled != before;
   }
@@ -225,6 +232,7 @@ final class StyleEngine {
     }
 
     var siblings = _userAgent.hasSiblingCombinators;
+    var relational = _userAgent.hasRelational;
     var states = _userAgent.stateMask;
     for (final rule in _userAgent.rules) {
       add(rule, 0);
@@ -236,6 +244,7 @@ final class StyleEngine {
     }
     for (final sheet in _authorSheets) {
       if (sheet.hasSiblingCombinators) siblings = true;
+      if (sheet.hasRelational) relational = true;
       states |= sheet.stateMask;
       for (final rule in sheet.rules) {
         add(rule, 1);
@@ -248,6 +257,7 @@ final class StyleEngine {
     _beforeIndex = beforeIndex;
     _afterIndex = afterIndex;
     _hasSiblingCombinators = siblings;
+    _hasRelational = relational;
     _stateMask = states;
     _indexStale = false;
     _shareCache.clear();

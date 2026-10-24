@@ -18,6 +18,8 @@ void main() {
       expect(spec(':not(.a)'), 1 << 10);
       expect(spec(':is(#a, .b)'), 1 << 20);
       expect(spec(':where(#a)'), 0);
+      expect(spec('a:has(.x)'), (1 << 10) | 1);
+      expect(spec(':has(#a, .b)'), 1 << 20);
       expect(spec('*'), 0);
     });
 
@@ -27,7 +29,9 @@ void main() {
       expect(parser.parseList('a::marker, b').length, 1);
       expect(parser.parseList('a::first-line, b').length, 1);
       expect(parser.parseList('a:first-letter, b').length, 1);
-      expect(parser.parseList('a:has(b), c').length, 1);
+      expect(parser.parseList('a:has(b), c').length, 2);
+      expect(parser.parseList('a:bogus(b), c').length, 1);
+      expect(parser.parseList('a:has(), c').length, 1);
       expect(parser.parseList('a >').length, 0);
       expect(parser.parseList('').length, 0);
       expect(parser.parseList('a:hover:bogus').length, 0);
