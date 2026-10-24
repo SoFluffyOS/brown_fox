@@ -248,6 +248,13 @@ final class DomContext {
   late JsDomNode document;
 
   final Map<String, String> cookies = {};
+
+  /// The host's `document.cookie` value, or `null` to use [cookies].
+  String? Function()? cookieReader;
+
+  /// Hands an assignment to `document.cookie` to the host; returns whether
+  /// it took it, so [cookies] is used otherwise.
+  bool Function(String cookie)? cookieWriter;
   var baseUrl = 'about:blank';
 
   /// The `<script>` element running now, for `document.currentScript`.

@@ -76,6 +76,8 @@ final class ScriptRuntime implements ScriptHost {
     ctx.onClick = (node) => onClickRequest?.call(node);
     ctx.onSubmit = (node) => onSubmitRequest?.call(node);
     ctx.onTitleChanged = (title) => onTitleChanged?.call(title);
+    ctx.cookieReader = () => cookieReader?.call();
+    ctx.cookieWriter = (cookie) => cookieWriter?.call(cookie) ?? false;
     ctx.onNodeInserted = _nodeInserted;
     ctx.onInlineHandler = _markInlineHandler;
     ctx.activeElement = () => activeElement?.call() ?? DocumentArena.noNode;
@@ -245,6 +247,13 @@ final class ScriptRuntime implements ScriptHost {
   void Function(int node)? onClickRequest;
   void Function(int node)? onSubmitRequest;
   void Function(String title)? onTitleChanged;
+
+  /// The page's cookies as `document.cookie` shows them, or `null` to keep
+  /// them inside the script runtime.
+  String? Function()? cookieReader;
+
+  /// Stores an assignment to `document.cookie`; returns whether it did.
+  bool Function(String cookie)? cookieWriter;
   int Function()? activeElement;
   int Function(double x, double y)? hitTest;
 

@@ -309,6 +309,36 @@ extension Exec on Interpreter {
             found = readSite(target, key, template.caches, site >> 1);
             stack = fiber.stack;
           } else if (found is Accessor) {
+            final getter = found.getter;
+            if (getter is JsClosure &&
+                !getter.template.isAsync &&
+                !getter.template.isGenerator &&
+                getter.template.kind != FunctionKindCode.constructor &&
+                fiber.depth <= 360) {
+              // A getter written in script runs in this loop, like a call.
+              fuel--;
+              if (fuel < 0) throw const FuelExhausted();
+              final callee = getter.template;
+              if (callee.isPending) _compileLazily(callee);
+              final functionIndex = sp - 1;
+              final newBase = functionIndex + 2;
+              fiber.ensure(newBase + callee.localCount + callee.maxStack + 16);
+              stack = fiber.stack;
+              stack[functionIndex] = getter;
+              stack[functionIndex + 1] = target;
+              fiber.sp = sp + 1;
+              final next = fiber.pushFrame(getter, newBase, functionIndex)
+                ..thisValue = _boundThis(callee, target);
+              _initFrame(fiber, next, 0, null);
+              frame = next;
+              template = callee;
+              code = callee.code;
+              constants = callee.constants;
+              ip = 0;
+              base = newBase;
+              sp = fiber.sp;
+              continue;
+            }
             found = readAccessor(found, target);
             stack = fiber.stack;
           }
