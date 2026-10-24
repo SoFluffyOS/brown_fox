@@ -113,10 +113,52 @@ abstract final class ValueParser {
     // ones depend on the family, which a value parsed here does not know.
     'ex' => CssValue(ValueKind.length, em: value * 0.528),
     'ch' => CssValue(ValueKind.length, em: value * 0.556),
-    'vw' => CssValue(ValueKind.length, vw: value),
-    'vh' => CssValue(ValueKind.length, vh: value),
+    'vw' ||
+    'vi' ||
+    'svw' ||
+    'lvw' ||
+    'dvw' ||
+    'svi' ||
+    'lvi' ||
+    'dvi' => CssValue(ValueKind.length, vw: value),
+    'vh' ||
+    'vb' ||
+    'svh' ||
+    'lvh' ||
+    'dvh' ||
+    'svb' ||
+    'lvb' ||
+    'dvb' => CssValue(ValueKind.length, vh: value),
+    'vmin' || 'svmin' || 'lvmin' || 'dvmin' => CssValue(
+      ValueKind.length,
+      math: MathFunction('min', [
+        MathLinear(vw: value),
+        MathLinear(vh: value),
+      ]),
+    ),
+    'vmax' || 'svmax' || 'lvmax' || 'dvmax' => CssValue(
+      ValueKind.length,
+      math: MathFunction('max', [
+        MathLinear(vw: value),
+        MathLinear(vh: value),
+      ]),
+    ),
     'cqw' || 'cqi' => CssValue(ValueKind.length, cqw: value),
     'cqh' || 'cqb' => CssValue(ValueKind.length, cqh: value),
+    'cqmin' => CssValue(
+      ValueKind.length,
+      math: MathFunction('min', [
+        MathLinear(cqw: value),
+        MathLinear(cqh: value),
+      ]),
+    ),
+    'cqmax' => CssValue(
+      ValueKind.length,
+      math: MathFunction('max', [
+        MathLinear(cqw: value),
+        MathLinear(cqh: value),
+      ]),
+    ),
     'pt' => CssValue.px(value * 4 / 3),
     'pc' => CssValue.px(value * 16),
     'in' => CssValue.px(value * 96),
@@ -379,6 +421,9 @@ final class _CalcParser {
       false => ValueParser.length(token),
     };
     if (value != null && value.kind == ValueKind.length) {
+      if (value.math case final expression?) {
+        return _Linear(expr: expression);
+      }
       return _Linear(
         percent: value.percent,
         px: value.px,

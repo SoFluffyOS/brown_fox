@@ -183,6 +183,22 @@ void main() {
       expect(style.pxOf(Prop.width), 50);
     });
 
+    test('large, small and dynamic viewport units, vmin and vmax', () {
+      final doc = StyledDocument(
+        '<div id="a">x</div>',
+        extraCss:
+            '#a { width: 10lvw; height: 10dvh; margin-left: 10vmin; '
+            'margin-right: 10vmax; padding-top: calc(5svh + 1vmin) }',
+        environment: const MediaEnvironment(width: 500, height: 300),
+      );
+      final style = doc.styleOfId('a');
+      expect(style.pxOf(Prop.width), 50);
+      expect(style.pxOf(Prop.height), 30);
+      expect(style.pxOf(Prop.marginLeft), 30);
+      expect(style.pxOf(Prop.marginRight), 50);
+      expect(style.pxOf(Prop.paddingTop), 18);
+    });
+
     test('inherit, initial and unset keywords', () {
       final doc = StyledDocument(
         '<div id="a"><p id="b">x</p><p id="c">y</p><p id="d">z</p></div>',
