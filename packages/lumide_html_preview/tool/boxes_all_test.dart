@@ -2,7 +2,11 @@
 // with an index.html) into BOXES_OUTDIR, once at the viewport size, once after
 // a resize and once after a class toggle on the body, so two builds of the
 // engine can be compared with diff across a whole corpus. PROFILE_FONTS=1
-// shapes real fonts.
+// shapes real fonts. BOXES_LAYOUT picks how layout gets there: `full` (the
+// default) in one pass, `scroll` viewport first and then a screen at a time
+// down to the end, `reads` viewport first and then a geometry read of every
+// 37th element, `whole` with viewport-first layout turned off. All four must
+// give the same boxes.
 import 'dart:io';
 
 import 'package:fluffy_render/fluffy_render.dart';
@@ -53,9 +57,35 @@ void main() {
         );
         session.reload(page.readAsStringSync());
         final document = session.document;
+        final mode = env['BOXES_LAYOUT'] ?? 'full';
+        document.layout.deferral.enabled = mode != 'whole';
+        void settle(double width) {
+          switch (mode) {
+            case 'scroll':
+              // Down to the end of the page; boxes that scroll a view of
+              // their own still hold estimates there, which the last pump
+              // lays out.
+              var bottom = 900.0;
+              while (!document.layout.deferral.isComplete &&
+                  bottom < document.layout.documentHeight + 900) {
+                document.pump(width, 900, visibleBottom: bottom);
+                bottom += 900;
+              }
+              document.pump(width, 900);
+            case 'reads':
+              document.pump(width, 900, visibleBottom: 900);
+              for (var node = 0; node < document.arena.length; node += 37) {
+                if (document.arena.isElement(node)) document.layoutFor(node);
+              }
+              document.pump(width, 900);
+            default:
+              document.pump(width, 900);
+          }
+        }
+
         final lines = StringBuffer();
         void dump(String label, double width) {
-          document.pump(width, 900);
+          settle(width);
           lines.writeln('## $label ${document.layout.documentHeight}');
           final arena = document.arena;
           for (var node = 0; node < arena.length; node++) {

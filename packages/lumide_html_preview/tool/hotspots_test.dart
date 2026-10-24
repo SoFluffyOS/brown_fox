@@ -1,6 +1,6 @@
 // Samples the CPU while a scenario loops on a saved page and prints the
 // hottest functions. PROFILE_HTML is the page, PROFILE_SCENARIO one of
-// edit, scroll, layout, coldlayout, toggle, click, animate, style, cold, state or load,
+// edit, scroll, layout, coldlayout, viewportlayout, toggle, click, animate, style, cold, state or load,
 // PROFILE_FONTS=1 shapes real fonts, PROFILE_SECONDS the
 // sampling time. The state scenario flips :hover and :active on the element
 // with id `go` and its ancestors.
@@ -134,6 +134,15 @@ void main() {
             document.layout.scripts.clear();
             document.layout.store.invalidateAll();
             document.layout.layoutDocument(width, height);
+          case 'viewportlayout':
+            // As coldlayout, for the view and the margin past it only.
+            document.layout.scripts.clear();
+            document.layout.store.invalidateAll();
+            document.layout.layoutDocument(
+              width,
+              height,
+              until: height * (1 + FluffyDocument.aheadScreens),
+            );
           case 'click':
             // The page's own click handler on #bench-btn, then the frame:
             // styles, layout and paint, as a click on the page costs.
