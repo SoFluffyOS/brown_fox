@@ -199,9 +199,125 @@ final class ComplexSelector {
     return false;
   }
 
-  bool get usesSiblingCombinator => combinators.any(
-    (combinator) =>
-        combinator == Combinator.adjacent || combinator == Combinator.sibling,
+  bool get usesSiblingCombinator {
+    if (combinators.any(_isSibling)) return true;
+    for (final compound in compounds) {
+      for (final pseudo in compound.pseudos) {
+        if (pseudo.kind == PseudoKind.has) continue;
+        if (pseudo.arguments.any(
+          (argument) => argument.usesSiblingCombinator,
+        )) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  static bool _isSibling(Combinator combinator) =>
+      combinator == Combinator.adjacent || combinator == Combinator.sibling;
+
+  /// Whether `:has()` arguments look at following siblings, in which case a
+  /// change can alter the style of earlier siblings.
+  bool get hasLooksAtSiblings {
+    for (final compound in compounds) {
+      for (final pseudo in compound.pseudos) {
+        for (final argument in pseudo.arguments) {
+          final reaches = switch (pseudo.kind == PseudoKind.has) {
+            true => argument.usesSiblingCombinator,
+            false => argument.hasLooksAtSiblings,
+          };
+          if (reaches) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Adds to [into] the prefixes of this selector whose answer for an
+  /// element decides the style of elements below it: a compound that is not
+  /// the subject and reads relatives (`:has()`, or a sibling combinator
+  /// inside `:not()` or `:is()`), or one joined to its left by a sibling
+  /// combinator while steps below it follow.
+  void collectContexts(List<ComplexSelector> into) {
+    final last = compounds.length - 1;
+    for (var index = 0; index <= last; index++) {
+      var relational = false;
+      for (final pseudo in compounds[index].pseudos) {
+        if (pseudo.kind == PseudoKind.has) {
+          relational = true;
+          continue;
+        }
+        for (final argument in pseudo.arguments) {
+          switch (index == last) {
+            case true:
+              argument.collectContexts(into);
+            case false:
+              if (argument.usesHas || argument.usesSiblingCombinator) {
+                relational = true;
+              }
+          }
+        }
+      }
+      final siblingStep =
+          index > 0 &&
+          _isSibling(combinators[index - 1]) &&
+          _followedByDownwardStep(index - 1);
+      if ((index < last && relational) || siblingStep) {
+        into.add(_prefix(index));
+      }
+    }
+  }
+
+  /// Adds to [has] the base of every compound that reads `:has()` (itself or
+  /// inside `:not()` and `:is()`), and to [sibling] the base of every
+  /// compound whose answer depends on a sibling: tag, id, classes and
+  /// attributes only, which an element keeps whatever happens around it. An
+  /// element none of these bases match cannot answer differently.
+  void collectRelationalBases(
+    List<CompoundSelector> has,
+    List<CompoundSelector> sibling,
+  ) {
+    for (var index = 0; index < compounds.length; index++) {
+      final compound = compounds[index];
+      var readsHas = false;
+      var readsSibling = index > 0 && _isSibling(combinators[index - 1]);
+      for (final pseudo in compound.pseudos) {
+        if (pseudo.kind == PseudoKind.has) {
+          readsHas = true;
+          continue;
+        }
+        for (final argument in pseudo.arguments) {
+          if (argument.usesHas) readsHas = true;
+          if (argument.usesSiblingCombinator) readsSibling = true;
+          argument.collectRelationalBases(has, sibling);
+        }
+      }
+      if (!readsHas && !readsSibling) continue;
+      final base = CompoundSelector(
+        tag: compound.tag,
+        id: compound.id,
+        classes: compound.classes,
+        attributes: compound.attributes,
+      );
+      if (readsHas) has.add(base);
+      if (readsSibling) sibling.add(base);
+    }
+  }
+
+  bool _followedByDownwardStep(int combinator) {
+    for (var later = combinator + 1; later < combinators.length; later++) {
+      if (!_isSibling(combinators[later])) return true;
+    }
+    return false;
+  }
+
+  ComplexSelector _prefix(int lastCompound) => ComplexSelector(
+    compounds: compounds.sublist(0, lastCompound + 1),
+    combinators: combinators.sublist(0, lastCompound),
+    specificity: 0,
+    ancestorMaskLow: 0,
+    ancestorMaskHigh: 0,
   );
 }
 

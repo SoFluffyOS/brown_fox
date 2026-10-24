@@ -573,9 +573,38 @@ final class DocumentArena {
     pipelineDirtyMask |= flag;
     if (flag & DirtyFlags.style != 0) {
       _flagAncestors(node, DirtyFlags.subtreeStyle);
+      if (relationalInvalidation != 0) _flagRelational(node);
     }
     if (flag & DirtyFlags.layout != 0) {
       _flagAncestors(node, DirtyFlags.layout);
+    }
+  }
+
+  /// How far a style change can reach through `:has()` selectors: `0` not at
+  /// all, `1` to the ancestors of the changed node, `2` to the earlier
+  /// siblings of the node and of its ancestors as well. The style engine sets
+  /// it from the sheets in use.
+  int relationalInvalidation = 0;
+
+  /// Flags the elements a `:has()` selector may now answer differently for:
+  /// the ancestors of [node], and with `relationalInvalidation == 2` the
+  /// earlier siblings along the way.
+  void _flagRelational(int node) {
+    final siblings = relationalInvalidation == 2;
+    var cursor = node;
+    while (cursor != noNode) {
+      if (siblings) {
+        var earlier = prevSiblingIdx[cursor];
+        while (earlier != noNode) {
+          dirtyFlags[earlier] |= DirtyFlags.relationStyle;
+          earlier = prevSiblingIdx[earlier];
+        }
+      }
+      final parent = _dirtyParent(cursor);
+      if (parent == noNode) return;
+      if (dirtyFlags[parent] & DirtyFlags.relationStyle != 0) return;
+      dirtyFlags[parent] |= DirtyFlags.relationStyle;
+      cursor = parent;
     }
   }
 

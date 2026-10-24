@@ -1,10 +1,12 @@
 import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/src/cascade/candidate_filter.dart';
 import 'package:fluffy_css/src/cascade/computed_style.dart';
 import 'package:fluffy_css/src/cascade/container_queries.dart';
 import 'package:fluffy_css/src/cascade/part_matcher.dart';
 import 'package:fluffy_css/src/cascade/presentational_hints.dart';
+import 'package:fluffy_css/src/cascade/relation_contexts.dart';
 import 'package:fluffy_css/src/cascade/rule_index.dart';
 import 'package:fluffy_css/src/cascade/scope_matcher.dart';
 import 'package:fluffy_css/src/cascade/style_pool.dart';
@@ -95,7 +97,12 @@ final class StyleEngine {
   var _beforeIndex = RuleIndex();
   var _afterIndex = RuleIndex();
   var _hasSiblingCombinators = false;
-  var _hasRelational = false;
+  late final RelationContexts _contexts = RelationContexts(arena, matcher);
+  late final CandidateFilter _hasCandidates = CandidateFilter(arena, matcher);
+  late final CandidateFilter _siblingCandidates = CandidateFilter(
+    arena,
+    matcher,
+  );
   var _stateMask = 0;
   MediaEnvironment _environment;
   var _rootFontSize = 16.0;
@@ -238,13 +245,9 @@ final class StyleEngine {
     _prepare();
     if (arena.length == 0) return false;
     final before = stats.nodesStyled;
-    // `:has()` lets a change reach ancestors and earlier siblings, so such
-    // documents restyle everything when anything changed.
-    final mode = switch (_hasRelational) {
-      true => _Mode.all,
-      false => _Mode.none,
-    };
-    _visit(0, mode, 0, 0, pool.initialId);
+    // `:has()` and sibling selectors flag the few elements whose answer may
+    // have moved; the elements below them follow when it did.
+    _visit(0, _Mode.none, 0, 0, pool.initialId);
     arena.pipelineDirtyMask &= ~DirtyFlags.style;
     return stats.nodesStyled != before;
   }
@@ -273,6 +276,10 @@ final class StyleEngine {
 
     var siblings = _userAgent.hasSiblingCombinators;
     var relational = _userAgent.hasRelational;
+    var relationalSiblings = _userAgent.relationalLooksAtSiblings;
+    final contexts = <ComplexSelector>[..._userAgent.contexts];
+    final hasBases = <CompoundSelector>[..._userAgent.hasBases];
+    final siblingBases = <CompoundSelector>[..._userAgent.siblingBases];
     var states = _userAgent.stateMask;
     for (final rule in _userAgent.rules) {
       add(rule, 0);
@@ -286,6 +293,10 @@ final class StyleEngine {
       final sheet = scoped.sheet;
       if (sheet.hasSiblingCombinators) siblings = true;
       if (sheet.hasRelational) relational = true;
+      if (sheet.relationalLooksAtSiblings) relationalSiblings = true;
+      contexts.addAll(sheet.contexts);
+      hasBases.addAll(sheet.hasBases);
+      siblingBases.addAll(sheet.siblingBases);
       states |= sheet.stateMask;
       // The document's rules outrank a shadow tree's where both reach an
       // element, as `:host` and `::slotted()` rules do.
@@ -316,7 +327,14 @@ final class StyleEngine {
     _beforeIndex = beforeIndex;
     _afterIndex = afterIndex;
     _hasSiblingCombinators = siblings;
-    _hasRelational = relational;
+    _contexts.reset(contexts);
+    _hasCandidates.reset(hasBases);
+    _siblingCandidates.reset(siblingBases);
+    arena.relationalInvalidation = switch ((relational, relationalSiblings)) {
+      (false, _) => 0,
+      (true, false) => 1,
+      (true, true) => 2,
+    };
     _stateMask = states;
     _indexStale = false;
     _shareCache.clear();
@@ -333,20 +351,25 @@ final class StyleEngine {
     final flags = arena.dirtyFlags[node];
     if (tag == Atoms.text) {
       arena.styleId[node] = parentStyleId;
-      arena.dirtyFlags[node] = flags & ~DirtyFlags.style;
+      arena.dirtyFlags[node] = flags & ~_styleBits;
       return;
     }
     if (tag == Atoms.comment || tag == Atoms.doctype) {
-      arena.dirtyFlags[node] = flags & ~DirtyFlags.style;
+      arena.dirtyFlags[node] = flags & ~_styleBits;
       return;
     }
     final isElement = tag != Atoms.document;
     final explicit = flags & DirtyFlags.style != 0;
+    final selfOnly =
+        (flags & DirtyFlags.selfStyle != 0 &&
+            _siblingCandidates.mightMatch(node)) ||
+        (flags & DirtyFlags.relationStyle != 0 &&
+            _hasCandidates.mightMatch(node));
     if (!isElement) {
       _descend(node, mode, bloomLow, bloomHigh, pool.initialId);
       return;
     }
-    final needsStyle = mode != _Mode.none || explicit;
+    final needsStyle = mode != _Mode.none || explicit || selfOnly;
     if (!needsStyle && flags & DirtyFlags.subtreeStyle == 0) return;
 
     var styleId = arena.styleId[node];
@@ -364,7 +387,9 @@ final class StyleEngine {
       if (_beforeIndex.length + _afterIndex.length > 0) {
         _syncPseudo(node, styleId, bloomLow, bloomHigh);
       }
-      childMode = switch ((explicit, mode)) {
+      final contextChanged = !_contexts.isEmpty && _contexts.update(node);
+      final reachesDown = explicit || contextChanged;
+      childMode = switch ((reachesDown, mode)) {
         (true, _) => _Mode.all,
         (_, _Mode.all) => _Mode.all,
         _ when styleId != oldId => _Mode.inherited,
@@ -372,8 +397,7 @@ final class StyleEngine {
       };
       if (explicit && _hasSiblingCombinators) _flagFollowingSiblings(node);
     }
-    arena.dirtyFlags[node] =
-        arena.dirtyFlags[node] & ~(DirtyFlags.style | DirtyFlags.subtreeStyle);
+    arena.dirtyFlags[node] = arena.dirtyFlags[node] & ~_styleBits;
 
     var childLow = bloomLow | Bloom.low(tag);
     var childHigh = bloomHigh | Bloom.high(tag);
@@ -405,13 +429,22 @@ final class StyleEngine {
     }
   }
 
+  /// Flags the siblings after [node]: just themselves, or their whole
+  /// subtrees when a dependency cannot be tracked per element.
   void _flagFollowingSiblings(int node) {
+    const bit = DirtyFlags.selfStyle;
     var sibling = arena.nextSiblingIdx[node];
     while (sibling != DocumentArena.noNode) {
-      arena.dirtyFlags[sibling] |= DirtyFlags.style;
+      arena.dirtyFlags[sibling] |= bit;
       sibling = arena.nextSiblingIdx[sibling];
     }
   }
+
+  static const int _styleBits =
+      DirtyFlags.style |
+      DirtyFlags.subtreeStyle |
+      DirtyFlags.selfStyle |
+      DirtyFlags.relationStyle;
 
   void _flagChange(int node, int oldId, int newId) {
     if (oldId == newId) return;
@@ -491,7 +524,7 @@ final class StyleEngine {
         arena.textOverrides[content] = text;
         arena.markDirty(box, DirtyFlags.layout | DirtyFlags.paint);
       }
-      arena.dirtyFlags[box] &= ~(DirtyFlags.style | DirtyFlags.subtreeStyle);
+      arena.dirtyFlags[box] &= ~_styleBits;
       _flagChange(box, oldId, newId);
       if (fresh) {
         arena.markDirty(element, DirtyFlags.layout | DirtyFlags.paint);

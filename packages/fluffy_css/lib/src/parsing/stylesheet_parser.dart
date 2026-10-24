@@ -27,6 +27,10 @@ final class StyleSheetParser {
   var _keyframes = <String, List<Keyframe>>{};
   var _hasSibling = false;
   var _hasRelational = false;
+  var _contexts = <ComplexSelector>[];
+  var _hasBases = <CompoundSelector>[];
+  var _siblingBases = <CompoundSelector>[];
+  var _relationalSiblings = false;
   var _stateMask = 0;
 
   /// Layer names in the order they first appeared, across every sheet this
@@ -52,6 +56,10 @@ final class StyleSheetParser {
     _keyframes = {};
     _hasSibling = false;
     _hasRelational = false;
+    _contexts = [];
+    _hasBases = [];
+    _siblingBases = [];
+    _relationalSiblings = false;
     _stateMask = 0;
     _scope = null;
     _containers = const [];
@@ -62,6 +70,10 @@ final class StyleSheetParser {
       importMedia: _importMedia,
       hasSiblingCombinators: _hasSibling,
       hasRelational: _hasRelational,
+      contexts: _contexts,
+      hasBases: _hasBases,
+      siblingBases: _siblingBases,
+      relationalLooksAtSiblings: _relationalSiblings,
       stateMask: _stateMask,
       fontFaces: _fontFaces,
       propertyRules: _propertyRules,
@@ -334,7 +346,12 @@ final class StyleSheetParser {
     final block = DeclarationBlock(_declarationList(bodyText));
     for (final selector in selectors) {
       if (selector.usesSiblingCombinator) _hasSibling = true;
-      if (selector.usesHas) _hasRelational = true;
+      if (selector.usesHas) {
+        _hasRelational = true;
+        if (selector.hasLooksAtSiblings) _relationalSiblings = true;
+      }
+      selector.collectContexts(_contexts);
+      selector.collectRelationalBases(_hasBases, _siblingBases);
       _stateMask |= selector.stateMask;
       _rules.add(
         StyleRule(

@@ -202,6 +202,10 @@ final class StyleSheet {
     this.importMedia = const [],
     required this.hasSiblingCombinators,
     this.hasRelational = false,
+    this.contexts = const [],
+    this.hasBases = const [],
+    this.siblingBases = const [],
+    this.relationalLooksAtSiblings = false,
     this.stateMask = 0,
     this.fontFaces = const [],
     this.propertyRules = const [],
@@ -234,4 +238,16 @@ final class StyleSheet {
   /// Whether any selector uses `:has()`, which depends on descendants and
   /// following siblings, so a restyle must look at the whole document.
   final bool hasRelational;
+
+  /// Selector prefixes whose answer for an element decides the style of
+  /// elements below it, such as `.card:has(.on)` in `.card:has(.on) a`.
+  final List<ComplexSelector> contexts;
+
+  /// Bases of the compounds that read `:has()`, and of those that read
+  /// siblings, to tell which elements a nearby change can concern.
+  final List<CompoundSelector> hasBases;
+  final List<CompoundSelector> siblingBases;
+
+  /// Whether `:has()` arguments read following siblings.
+  final bool relationalLooksAtSiblings;
 }

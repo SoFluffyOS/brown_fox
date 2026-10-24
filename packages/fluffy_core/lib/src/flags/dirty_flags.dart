@@ -14,6 +14,16 @@ abstract final class DirtyFlags {
   /// A descendant has [style] set, so a restyle must look below this node.
   static const int subtreeStyle = 0x10;
 
+  /// Recompute this node's own style, but not its subtree's unless the
+  /// result changed: a sibling selector may now answer differently because
+  /// an earlier sibling changed.
+  static const int selfStyle = 0x20;
+
+  /// Like [selfStyle], for a `:has()` selector that may now answer
+  /// differently because something inside it, or after it, changed. Only
+  /// elements such a selector can name need the recompute.
+  static const int relationStyle = 0x40;
+
   static const int all = style | layout | paint;
 }
 
