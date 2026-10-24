@@ -271,7 +271,7 @@ final class HtmlPainter {
       }
       _paintBorders(canvas, style, rounded);
       if (style.display == Kw.listItem) {
-        _controls.paintMarker(canvas, node, style, x, y);
+        _controls.paintMarker(canvas, node, style, x, y, width);
       }
     }
     if (clips) {

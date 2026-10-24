@@ -7,6 +7,7 @@ import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/float_context.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/layout/list_marker.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 
 typedef _FlowResult = ({
@@ -886,8 +887,14 @@ final class BlockLayouter {
         if (!hasContent) continue;
         final startTop = bandTop();
         final isFirstRun = runs.isEmpty && paintList.isEmpty;
+        final markerRoom = switch (blockStyle.display == Kw.listItem &&
+            ListMarker.isInside(blockStyle)) {
+          true => ListMarker.insideAdvance(blockStyle),
+          false => 0.0,
+        };
         final indent = switch (isFirstRun) {
-          true => blockStyle.lengthOf(Prop.textIndent, contentWidth),
+          true =>
+            blockStyle.lengthOf(Prop.textIndent, contentWidth) + markerRoom,
           false => 0.0,
         };
         var run = engine.inline.layoutRun(

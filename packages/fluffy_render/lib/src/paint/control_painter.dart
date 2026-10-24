@@ -360,12 +360,19 @@ final class ControlPainter {
     ComputedStyle style,
     double x,
     double y,
+    double width,
   ) {
     final baseline = engine.store.baseline[node];
     if (baseline.isNaN) return;
     final type = style.keywordOf(Prop.listStyleType);
-    if (type == Kw.disc || type == Kw.circle || type == Kw.square) {
-      _paintSymbol(canvas, type, style, x, y + baseline);
+    if (ListMarker.isSymbol(type)) {
+      final inside = ListMarker.isInside(style);
+      final box = BoxMetrics(style, width);
+      final origin = switch (inside) {
+        true => x + box.borderLeft + box.paddingLeft,
+        false => x,
+      };
+      _paintSymbol(canvas, type, style, origin, y + baseline, inside: inside);
       return;
     }
     final marker = _markerText(node, style);
@@ -402,12 +409,24 @@ final class ControlPainter {
     int type,
     ComputedStyle style,
     double x,
-    double baseline,
-  ) {
+    double baseline, {
+    required bool inside,
+  }) {
+    if (ListMarker.isDisclosure(type)) {
+      final left = switch (inside) {
+        true => x,
+        false => x - ListMarker.outsideDisclosureAdvance(style),
+      };
+      _paintDisclosure(canvas, type, style, left, baseline);
+      return;
+    }
     final ascent = (style.fontSize * 0.891).roundToDouble();
     final size = (((ascent * 2 ~/ 3) + 1) ~/ 2).toDouble();
     if (size <= 0) return;
-    final left = x - style.fontSize;
+    final left = switch (inside) {
+      true => x,
+      false => x - style.fontSize,
+    };
     final top = baseline - (ascent ~/ 2);
     final rect = ui.Rect.fromLTWH(left, top, size, size);
     final paint = ui.Paint()
@@ -426,6 +445,39 @@ final class ControlPainter {
     }
   }
 
+  /// The triangle of `disclosure-open` and `disclosure-closed`. The fonts on
+  /// hand rarely carry the glyph, and browsers size it like one.
+  void _paintDisclosure(
+    ui.Canvas canvas,
+    int type,
+    ComputedStyle style,
+    double left,
+    double baseline,
+  ) {
+    final size = style.fontSize;
+    final top = baseline - size * 0.625;
+    final path = ui.Path();
+    switch (type == Kw.disclosureOpen) {
+      case true:
+        path
+          ..moveTo(left, top)
+          ..lineTo(left + size * 0.625, top)
+          ..lineTo(left + size * 0.3125, top + size * 0.56);
+      case false:
+        path
+          ..moveTo(left, top)
+          ..lineTo(left + size * 0.56, top + size * 0.3125)
+          ..lineTo(left, top + size * 0.625);
+    }
+    path.close();
+    canvas.drawPath(
+      path,
+      ui.Paint()
+        ..color = ui.Color(style.color)
+        ..isAntiAlias = true,
+    );
+  }
+
   String _markerText(int node, ComputedStyle style) {
     final type = style.keywordOf(Prop.listStyleType);
     switch (type) {
@@ -437,10 +489,6 @@ final class ControlPainter {
         return '◦';
       case Kw.square:
         return '▪';
-      case Kw.disclosureOpen:
-        return '▾';
-      case Kw.disclosureClosed:
-        return '▸';
     }
     final index = _ordinal(node);
     return switch (type) {
