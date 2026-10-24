@@ -27,6 +27,13 @@ final class StyleSheetParser {
   var _hasRelational = false;
   var _stateMask = 0;
 
+  /// Layer names in the order they first appeared, across every sheet this
+  /// parser reads, so `@layer a, b;` in one file orders layers of another.
+  final Map<String, int> _layerIndex = {};
+  var _layerPath = '';
+  var _layer = 0;
+  var _anonymousLayers = 0;
+
   /// Parses [css]; rule order starts at [firstOrder] so several sheets of
   /// one origin keep a global source order.
   StyleSheet parse(String css, {int firstOrder = 0}) {
@@ -96,6 +103,12 @@ final class StyleSheetParser {
     };
     if (terminator == ';') {
       if (name == 'import') _recordImport(prelude);
+      if (name == 'layer') {
+        for (final part in prelude.split(',')) {
+          final layerName = part.trim();
+          if (layerName.isNotEmpty) _layerFor(layerName);
+        }
+      }
       return;
     }
     switch (name) {
@@ -104,7 +117,22 @@ final class StyleSheetParser {
           ...media,
           MediaCondition.parse(prelude),
         ], endOfBlock: true);
-      case 'supports' || 'layer' || 'document' || 'scope':
+      case 'supports':
+        if (_supports(prelude)) {
+          _rulesUntil(media, endOfBlock: true);
+        } else {
+          _skipBlock();
+        }
+      case 'layer':
+        _layerBlock(prelude, media);
+      case 'container':
+        // Without a box to measure at style time, a size query is judged
+        // against the viewport, which suits the wide layouts pages open at.
+        _rulesUntil([
+          ...media,
+          MediaCondition.parse(_containerCondition(prelude)),
+        ], endOfBlock: true);
+      case 'document' || 'scope':
         _rulesUntil(media, endOfBlock: true);
       case 'keyframes' || '-webkit-keyframes':
         final bodyStart = _index;
@@ -247,9 +275,14 @@ final class StyleSheetParser {
     };
     final selectors = _selectors.parseList(prelude);
     if (selectors.isEmpty) return;
-    final block = DeclarationBlock(
-      _declarationList(_text.substring(bodyStart, bodyEnd)),
-    );
+    var bodyText = _text.substring(bodyStart, bodyEnd);
+    List<(String, String)> nested = const [];
+    if (bodyText.contains('{')) {
+      final split = _splitNested(bodyText);
+      bodyText = split.$1;
+      nested = split.$2;
+    }
+    final block = DeclarationBlock(_declarationList(bodyText));
     for (final selector in selectors) {
       if (selector.usesSiblingCombinator) _hasSibling = true;
       if (selector.usesHas) _hasRelational = true;
@@ -260,9 +293,154 @@ final class StyleSheetParser {
           block: block,
           order: _order++,
           media: media,
+          layer: _layer,
         ),
       );
     }
+    for (final (nestedPrelude, nestedBody) in nested) {
+      _nestedRule(prelude.trim(), nestedPrelude, nestedBody, media);
+    }
+  }
+
+  // ───────────── nesting ─────────────
+
+  /// Separates the declarations of a rule body from the rules nested in it.
+  (String, List<(String, String)>) _splitNested(String body) {
+    final declarations = StringBuffer();
+    final nested = <(String, String)>[];
+    var parens = 0;
+    var braces = 0;
+    var chunkStart = 0;
+    var blockStart = -1;
+    String? quote;
+    for (var index = 0; index < body.length; index++) {
+      final char = body[index];
+      if (quote != null) {
+        if (char == quote) quote = null;
+        continue;
+      }
+      switch (char) {
+        case '"' || "'":
+          quote = char;
+        case '(' || '[':
+          parens++;
+        case ')' || ']':
+          parens--;
+        case '{':
+          if (braces == 0) blockStart = index;
+          braces++;
+        case '}':
+          braces--;
+          if (braces == 0 && blockStart >= 0) {
+            final prelude = _stripComments(
+              body.substring(chunkStart, blockStart),
+            ).trim();
+            if (prelude.isNotEmpty) {
+              nested.add((prelude, body.substring(blockStart + 1, index)));
+            }
+            chunkStart = index + 1;
+            blockStart = -1;
+          }
+        case ';':
+          if (braces == 0 && parens == 0) {
+            declarations
+              ..write(body.substring(chunkStart, index))
+              ..write(';');
+            chunkStart = index + 1;
+          }
+      }
+    }
+    if (blockStart < 0 && chunkStart < body.length) {
+      declarations.write(body.substring(chunkStart));
+    }
+    return (declarations.toString(), nested);
+  }
+
+  /// Turns a rule nested in [parent] into an ordinary rule: `&` stands for
+  /// the parent, and a selector without it is a descendant of the parent.
+  void _nestedRule(
+    String parent,
+    String prelude,
+    String body,
+    List<MediaCondition> media,
+  ) {
+    final head = prelude.trim();
+    if (head.startsWith('@')) {
+      // `@media (x) { ... }` inside a rule restyles the same parent.
+      _parseFragment('$head { $parent { $body } }', media);
+      return;
+    }
+    final scope = ':is($parent)';
+    final parts = <String>[];
+    for (final part in SelectorParser.splitList(head)) {
+      final text = part.trim();
+      if (text.isEmpty) continue;
+      parts.add(switch (text.contains('&')) {
+        true => text.replaceAll('&', scope),
+        false => '$scope $text',
+      });
+    }
+    if (parts.isEmpty) return;
+    _parseFragment('${parts.join(', ')} { $body }', media);
+  }
+
+  /// Parses [css] as more rules of the sheet being read.
+  void _parseFragment(String css, List<MediaCondition> media) {
+    final savedText = _text;
+    final savedIndex = _index;
+    _text = css;
+    _index = 0;
+    try {
+      _rulesUntil(media, endOfBlock: false);
+    } finally {
+      _text = savedText;
+      _index = savedIndex;
+    }
+  }
+
+  // ───────────── layers ─────────────
+
+  int _layerFor(String name) {
+    final path = switch (_layerPath.isEmpty) {
+      true => name,
+      false => '$_layerPath.$name',
+    };
+    return _layerIndex.putIfAbsent(path, () => _layerIndex.length + 1);
+  }
+
+  void _layerBlock(String prelude, List<MediaCondition> media) {
+    final savedLayer = _layer;
+    final savedPath = _layerPath;
+    final name = switch (prelude.trim().isEmpty) {
+      true => '*anonymous${_anonymousLayers++}',
+      false => prelude.trim(),
+    };
+    _layer = _layerFor(name);
+    _layerPath = switch (savedPath.isEmpty) {
+      true => name,
+      false => '$savedPath.$name',
+    };
+    _rulesUntil(media, endOfBlock: true);
+    _layer = savedLayer;
+    _layerPath = savedPath;
+  }
+
+  // ───────────── @supports and @container ─────────────
+
+  /// Whether the condition of `@supports` holds for this engine.
+  bool _supports(String condition) {
+    final tokens = _SupportsReader(condition, _declarations);
+    return tokens.evaluate();
+  }
+
+  /// The media-query form of a container query: its size features, with an
+  /// optional container name dropped.
+  String _containerCondition(String prelude) {
+    var text = prelude.trim().toLowerCase();
+    final paren = text.indexOf('(');
+    if (paren > 0) text = text.substring(paren);
+    if (text.contains('style(')) return 'not all';
+    return 'all and $text';
   }
 
   List<Declaration> _declarationList(String body) {
@@ -443,4 +621,121 @@ final class StyleSheetParser {
       (unit >= 0x61 && unit <= 0x7A) ||
       unit == 0x2D ||
       unit == 0x5F;
+}
+
+/// Evaluates the condition of an `@supports` rule: `(property: value)` tests
+/// against the declaration parser, `not`, `and`, `or` and `selector()`.
+final class _SupportsReader {
+  _SupportsReader(this._text, this._declarations);
+
+  final String _text;
+  final DeclarationParser _declarations;
+  var _index = 0;
+
+  bool evaluate() {
+    final result = _or();
+    return result ?? false;
+  }
+
+  bool? _or() {
+    var left = _and();
+    while (_consumeWord('or')) {
+      final right = _and();
+      left = (left ?? false) || (right ?? false);
+    }
+    return left;
+  }
+
+  bool? _and() {
+    var left = _not();
+    while (_consumeWord('and')) {
+      final right = _not();
+      left = (left ?? false) && (right ?? false);
+    }
+    return left;
+  }
+
+  bool? _not() {
+    _skipSpace();
+    if (_consumeWord('not')) {
+      final inner = _not();
+      return !(inner ?? false);
+    }
+    return _primary();
+  }
+
+  bool? _primary() {
+    _skipSpace();
+    if (_index >= _text.length) return null;
+    if (_text.startsWith('selector(', _index)) {
+      final close = _matching(_index + 8);
+      if (close < 0) return false;
+      _index = close + 1;
+      return true;
+    }
+    if (_text[_index] != '(') {
+      // A function such as `font-tech()` that this engine does not know.
+      final open = _text.indexOf('(', _index);
+      if (open < 0) {
+        _index = _text.length;
+        return false;
+      }
+      final close = _matching(open);
+      _index = switch (close < 0) {
+        true => _text.length,
+        false => close + 1,
+      };
+      return false;
+    }
+    final close = _matching(_index);
+    if (close < 0) {
+      _index = _text.length;
+      return false;
+    }
+    final inner = _text.substring(_index + 1, close).trim();
+    _index = close + 1;
+    if (RegExp(r'^[a-zA-Z-]+\s*[(]').hasMatch(inner) ||
+        inner.startsWith('(') ||
+        RegExp(r'^not\b', caseSensitive: false).hasMatch(inner)) {
+      return _SupportsReader(inner, _declarations).evaluate();
+    }
+    final colon = inner.indexOf(':');
+    if (colon <= 0) return false;
+    final name = inner.substring(0, colon).trim().toLowerCase();
+    final value = inner.substring(colon + 1).trim();
+    if (name.startsWith('--')) return true;
+    if (value.isEmpty) return false;
+    return _declarations.expand(name, value) != null;
+  }
+
+  int _matching(int open) {
+    var depth = 0;
+    for (var index = open; index < _text.length; index++) {
+      switch (_text[index]) {
+        case '(':
+          depth++;
+        case ')':
+          depth--;
+          if (depth == 0) return index;
+      }
+    }
+    return -1;
+  }
+
+  bool _consumeWord(String word) {
+    _skipSpace();
+    if (!_text.startsWith(word, _index)) return false;
+    final end = _index + word.length;
+    if (end < _text.length && RegExp(r'[a-zA-Z0-9_-]').hasMatch(_text[end])) {
+      return false;
+    }
+    _index = end;
+    return true;
+  }
+
+  void _skipSpace() {
+    while (_index < _text.length && _text[_index].trim().isEmpty) {
+      _index++;
+    }
+  }
 }

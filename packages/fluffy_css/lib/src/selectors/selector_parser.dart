@@ -19,6 +19,10 @@ final class SelectorParser {
     return result;
   }
 
+  /// The comma-separated parts of a selector list, ignoring commas inside
+  /// parentheses and brackets.
+  static List<String> splitList(String text) => _splitTopLevel(text);
+
   static List<String> _splitTopLevel(String text) {
     final parts = <String>[];
     var depth = 0;

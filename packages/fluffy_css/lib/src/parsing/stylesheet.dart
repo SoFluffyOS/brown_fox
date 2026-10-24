@@ -68,7 +68,12 @@ final class StyleRule {
     required this.block,
     required this.order,
     required this.media,
+    this.layer = 0,
   });
+
+  /// The cascade layer, in the order layers first appeared; `0` for a rule
+  /// outside any layer, which beats every layered rule.
+  final int layer;
 
   final ComplexSelector selector;
   final DeclarationBlock block;

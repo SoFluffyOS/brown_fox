@@ -1058,7 +1058,7 @@ final class StyleEngine {
 
   /// Presentational hints sort after every user agent rule and before every
   /// author rule.
-  static const int _hintKey = (1 << 52) - 1;
+  static const int _hintKey = (1 << 60) - 1;
 
   DeclarationBlock _hintBlock(String css) {
     if (_hintCache[css] case final cached?) return cached;

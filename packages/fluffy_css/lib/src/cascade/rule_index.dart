@@ -5,9 +5,16 @@ import 'package:fluffy_css/src/selectors/selectors.dart';
 final class IndexedRule {
   IndexedRule(this.rule, this.origin, this.scope)
     : key =
-          (origin << 52) |
+          (origin << 60) |
+          (_layerRank(rule.layer) << 52) |
           (rule.selector.specificity << 22) |
           (rule.order & 0x3FFFFF);
+
+  /// Unlayered rules rank above every layer, later layers above earlier.
+  static int _layerRank(int layer) => switch (layer) {
+    0 => 255,
+    _ => layer.clamp(1, 254),
+  };
 
   final StyleRule rule;
   final int origin;
@@ -16,8 +23,8 @@ final class IndexedRule {
   /// shadow root whose `<style>` it came from.
   final int scope;
 
-  /// `origin`, then specificity, then source order, packed so a plain
-  /// integer sort is the cascade order.
+  /// `origin`, then layer, then specificity, then source order, packed so a
+  /// plain integer sort is the cascade order.
   final int key;
 
   bool active = true;
