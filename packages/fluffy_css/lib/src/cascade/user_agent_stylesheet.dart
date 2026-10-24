@@ -51,6 +51,8 @@ abbr[title] { text-decoration-line: underline; }
 hr { margin: 0.5em 0; border-top: 1px solid #9a9a9a; height: 0; overflow: hidden; }
 fieldset { margin: 0 2px; padding: 0.35em 0.75em 0.625em; border: 1px solid #c0c0c0; }
 legend { padding: 0 2px; }
+dialog { position: absolute; left: 0; right: 0; width: fit-content; height: fit-content; margin: auto; border: 3px solid black; padding: 1em; background-color: white; color: black; }
+dialog:not([open]) { display: none; }
 img, svg, canvas, video, audio, iframe { display: inline-block; }
 button, input, select, textarea {
   display: inline-block;

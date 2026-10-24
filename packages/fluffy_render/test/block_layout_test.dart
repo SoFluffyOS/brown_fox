@@ -69,6 +69,35 @@ void main() {
     });
   });
 
+  group('intrinsic width keywords', () {
+    const inner =
+        '<span style="display:inline-block;width:100px;height:10px"></span>'
+        '<span style="display:inline-block;width:150px;height:10px"></span>';
+    test('max-content, min-content and fit-content size a block', () {
+      final doc = layoutHtml(
+        '<div id="a" style="width:max-content">$inner</div>'
+        '<div id="b" style="width:min-content">$inner</div>'
+        '<div id="c" style="width:fit-content">$inner</div>'
+        '<div style="width:200px"><div id="d" style="width:fit-content">'
+        '$inner</div></div>',
+      );
+      expect(doc.rect('a')[2], 250);
+      expect(doc.rect('b')[2], 150);
+      expect(doc.rect('c')[2], 250);
+      expect(doc.rect('d')[2], 200);
+    });
+
+    test('a positioned box with fit-content and auto margins is centred', () {
+      final doc = layoutHtml(
+        '<div style="position:relative;height:50px"><div id="a" '
+        'style="position:absolute;left:0;right:0;margin:auto;'
+        'width:fit-content">$inner</div></div>',
+      );
+      expect(doc.rect('a')[2], 250);
+      expect(doc.rect('a')[0], 75);
+    });
+  });
+
   group('margin collapsing', () {
     test('a negative margin that escaped a box still pulls its neighbours', () {
       // 4.8 below the first item, -2 below its child, 4.8 above the second

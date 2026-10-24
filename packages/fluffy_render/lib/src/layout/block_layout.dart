@@ -608,6 +608,19 @@ final class BlockLayouter {
         false => specified + extra,
       };
     }
+    if (style.kindOf(Prop.width) == ValueKind.keyword) {
+      final minimum = engine.intrinsic.minContent(node);
+      final maximum = engine.intrinsic.maxContent(node);
+      final available = math.max(0.0, containingWidth - metrics.marginWidth);
+      switch (style.keywordOf(Prop.width)) {
+        case Kw.minContent:
+          return minimum;
+        case Kw.maxContent:
+          return maximum;
+        case Kw.fitContent:
+          return math.min(math.max(minimum, available), maximum);
+      }
+    }
     if (replaced != null) {
       if (replaced.ratio && definiteHeight != null && replaced.height > 0) {
         return definiteHeight * replaced.width / replaced.height + extra;

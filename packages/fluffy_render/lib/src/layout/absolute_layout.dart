@@ -117,7 +117,10 @@ final class AbsoluteLayouter {
     final extra = metrics.extraWidth;
 
     double? forcedWidth;
-    if (style.kindOf(Prop.width) != ValueKind.length) {
+    final widthKind = style.kindOf(Prop.width);
+    final widthIsSet =
+        widthKind == ValueKind.length || widthKind == ValueKind.keyword;
+    if (!widthIsSet) {
       if (left != null && right != null) {
         forcedWidth = math.max(
           0.0,
@@ -141,7 +144,7 @@ final class AbsoluteLayouter {
     }
     final shrink =
         forcedWidth == null &&
-        style.kindOf(Prop.width) != ValueKind.length &&
+        !widthIsSet &&
         style.kindOf(Prop.width) != ValueKind.auto;
     engine.block.layout(
       node,

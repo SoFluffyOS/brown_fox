@@ -26,7 +26,9 @@ void main() {
       expect(expand('max-width', 'none')[Prop.maxWidth]?.kind, ValueKind.none);
       expect(parser.expand('padding-left', '-1px'), isNull);
       expect(expand('margin-left', '-1px')[Prop.marginLeft]?.px, -1);
-      expect(parser.expand('width', 'fit-content'), isNull);
+      expect(parser.expand('width', 'banana'), isNull);
+      expect(expand('width', 'fit-content')[Prop.width]?.number, Kw.fitContent);
+      expect(expand('width', 'MAX-content')[Prop.width]?.number, Kw.maxContent);
     });
 
     test('font-size keywords and percentages', () {

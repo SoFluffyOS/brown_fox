@@ -239,6 +239,12 @@ final class DeclarationParser {
     final info = PropertyTable.infos[prop];
     final text = raw.trim();
     final lower = text.toLowerCase();
+    if (prop == Prop.width) {
+      switch (lower) {
+        case 'min-content' || 'max-content' || 'fit-content':
+          return CssValue.keyword(Kw.byName[lower] ?? Kw.auto);
+      }
+    }
     switch (info.grammar) {
       case Grammar.keyword:
         final keyword = Kw.byName[lower];
