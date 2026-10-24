@@ -882,7 +882,9 @@ final class NodeApi {
       return undefined;
     });
     vm.method(proto, 'click', (thisValue, _) {
-      ctx.onClick?.call(_self(thisValue));
+      final node = _self(thisValue);
+      final handled = ctx.onClick?.call(node) ?? false;
+      if (!handled) ctx.clickWithoutHost?.call(node);
       return undefined;
     });
     vm.method1(proto, 'getContext', (thisValue, first) {

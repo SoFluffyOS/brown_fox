@@ -310,6 +310,46 @@ final class EventApi {
 
   Interpreter get vm => ctx.vm;
 
+  static const Map<String, Object?> _mouseDefaults = {
+    'screenX': 0,
+    'screenY': 0,
+    'clientX': 0,
+    'clientY': 0,
+    'pageX': 0,
+    'pageY': 0,
+    'offsetX': 0,
+    'offsetY': 0,
+    'movementX': 0,
+    'movementY': 0,
+    'button': 0,
+    'buttons': 0,
+    'ctrlKey': false,
+    'shiftKey': false,
+    'altKey': false,
+    'metaKey': false,
+    'relatedTarget': null,
+  };
+
+  /// A `MouseEvent` of [type] with every property at its default, for the
+  /// engine to fire itself. Not trusted, as a script's own `click()` is not.
+  JsEvent makeMouseEvent(
+    String type, {
+    bool cancelable = true,
+    int detail = 0,
+  }) {
+    final event = JsEvent(
+      mouseProto,
+      type,
+      bubbles: true,
+      cancelable: cancelable,
+    )..composed = true;
+    _mouseDefaults.forEach(event.put);
+    event
+      ..put('detail', detail)
+      ..put('view', vm.globalObject);
+    return event;
+  }
+
   static const List<String> _handlerNames = [
     'click',
     'dblclick',
@@ -422,25 +462,7 @@ final class EventApi {
     _constructor(
       'MouseEvent',
       mouseProto,
-      defaults: const {
-        'screenX': 0,
-        'screenY': 0,
-        'clientX': 0,
-        'clientY': 0,
-        'pageX': 0,
-        'pageY': 0,
-        'offsetX': 0,
-        'offsetY': 0,
-        'movementX': 0,
-        'movementY': 0,
-        'button': 0,
-        'buttons': 0,
-        'ctrlKey': false,
-        'shiftKey': false,
-        'altKey': false,
-        'metaKey': false,
-        'relatedTarget': null,
-      },
+      defaults: _mouseDefaults,
     );
     final pointerProto = JsObject(mouseProto)..hidesFromEnumeration = true;
     _constructor(

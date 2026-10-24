@@ -4,6 +4,7 @@ import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/src/builtins/builtins.dart';
 import 'package:fluffy_js/src/dom/abort_api.dart';
 import 'package:fluffy_js/src/dom/animation_api.dart';
+import 'package:fluffy_js/src/dom/click_activation.dart';
 import 'package:fluffy_js/src/dom/crypto_api.dart';
 import 'package:fluffy_js/src/dom/cssom_api.dart';
 import 'package:fluffy_js/src/dom/custom_elements.dart';
@@ -76,7 +77,7 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
     ctx.onCanvasDataUrl = (node, type) => onCanvasDataUrl?.call(node, type);
     ctx.onImageSource = (node, source) => onImageSource?.call(node, source);
     ctx.onFocus = (node) => onFocusRequest?.call(node);
-    ctx.onClick = (node) => onClickRequest?.call(node);
+    ctx.onClick = (node) => onClickRequest?.call(node) ?? false;
     ctx.onSubmit = (node) => onSubmitRequest?.call(node);
     ctx.onTitleChanged = (title) => onTitleChanged?.call(title);
     ctx.cookieReader = () => cookieReader?.call();
@@ -109,6 +110,12 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
       ..install();
     shadow = ShadowApi(ctx, exceptions, events)..install();
     cssom.installRootAdopted(shadow.rootProto);
+    ctx.clickWithoutHost = ClickActivation(
+      ctx,
+      events,
+      eventTargets,
+      _dispatchSynthetic,
+    ).click;
     dispatcher = EventDispatcher(
       arena: arena,
       registry: registry,
@@ -266,7 +273,12 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
 
   void Function()? onStyleSheetsChanged;
   void Function(int node)? onFocusRequest;
-  void Function(int node)? onClickRequest;
+
+  /// Clicks [node] the way a pointer would, with the page's default
+  /// actions; returns whether it did. Without it, or when it declines, the
+  /// engine dispatches the click itself.
+  bool Function(int node)? onClickRequest;
+
   void Function(int node)? onSubmitRequest;
   void Function(String title)? onTitleChanged;
 

@@ -209,8 +209,11 @@ final class DomContext {
   /// Called when a script gives or takes focus; `noNode` clears it.
   void Function(int node)? onFocus;
 
-  /// Called for `element.click()`.
-  void Function(int node)? onClick;
+  /// Called for `element.click()`; returns whether the host clicked it.
+  bool Function(int node)? onClick;
+
+  /// Clicks a node when there is no host to do it.
+  void Function(int node)? clickWithoutHost;
 
   /// Called for `form.submit()`.
   void Function(int node)? onSubmit;
