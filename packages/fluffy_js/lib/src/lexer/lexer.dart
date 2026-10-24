@@ -38,6 +38,16 @@ const Set<String> _keywords = {
   'false',
 };
 
+/// The punctuators by their first character, in the order they are tried, so
+/// a token is tested against the few that could start it.
+final Map<int, List<String>> _punctuatorsByFirst = () {
+  final grouped = <int, List<String>>{};
+  for (final candidate in _punctuators) {
+    (grouped[candidate.codeUnitAt(0)] ??= []).add(candidate);
+  }
+  return grouped;
+}();
+
 const List<String> _punctuators = [
   '>>>=',
   '...',
@@ -544,7 +554,8 @@ final class Lexer {
   }
 
   Token _punctuator(int start, bool newline, Token? previous) {
-    for (final candidate in _punctuators) {
+    final candidates = _punctuatorsByFirst[_source.codeUnitAt(_index)];
+    for (final candidate in candidates ?? const <String>[]) {
       if (!_source.startsWith(candidate, _index)) continue;
       if (candidate == '?.' && _isDigit(_peek(2))) continue;
       if (candidate == '(') {
