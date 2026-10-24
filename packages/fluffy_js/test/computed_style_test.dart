@@ -69,4 +69,17 @@ void main() {
       "'true,string,NoModificationAllowedError,NoModificationAllowedError,1,'",
     );
   });
+
+  test('a box shorthand reads back the shortest way', () {
+    expect(
+      _run('''
+        const box = document.getElementById('box');
+        const style = getComputedStyle(box);
+        const read = (value) => { box.style.margin = value; return style.margin; };
+        result = [read('1px'), read('1px 2px'), read('1px 2px 3px'), read('1px 2px 3px 4px'),
+          style.marginRight].join(' | ');
+      '''),
+      "'1px | 1px 2px | 1px 2px 3px | 1px 2px 3px 4px | 2px'",
+    );
+  });
 }

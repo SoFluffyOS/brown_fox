@@ -598,14 +598,26 @@ final class JsComputedStyle extends JsObject {
   }
 
   String _shorthand(ComputedStyle style, String name) {
-    String sides(String prefix, String suffix) => [
-      for (final side in const ['top', 'right', 'bottom', 'left'])
-        serialize(
-          ctx.arena.atoms,
-          style,
-          PropertyTable.idOf(prefix.isEmpty ? side : '$prefix-$side$suffix'),
-        ),
-    ].join(' ');
+    String sides(String prefix, String suffix) {
+      final values = [
+        for (final side in const ['top', 'right', 'bottom', 'left'])
+          serialize(
+            ctx.arena.atoms,
+            style,
+            PropertyTable.idOf(switch (prefix.isEmpty) {
+              true => side,
+              false => '$prefix-$side$suffix',
+            }),
+          ),
+      ];
+      // Written the shortest way, as browsers serialize a box shorthand.
+      final [top, right, bottom, left] = values;
+      if (left != right) return values.join(' ');
+      if (bottom != top) return '$top $right $bottom';
+      if (right != top) return '$top $right';
+      return top;
+    }
+
     switch (name) {
       case 'margin':
         return sides('margin', '');
