@@ -19,7 +19,16 @@ final class StagedPage {
     required this.parsedAt,
     this.resetScroll = false,
     this.scroll,
+    this.key,
+    this.leavingIdle = false,
   });
+
+  /// What the host names the page by, handed back with it when it is frozen.
+  final Object? key;
+
+  /// Whether the page on screen had nothing on its way when this one was
+  /// asked for, so it can be frozen when this one replaces it.
+  final bool leavingIdle;
 
   final FluffyDocument document;
   final PreviewImages images;

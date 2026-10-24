@@ -3,6 +3,7 @@
 library;
 
 export 'package:lumide_html_preview/src/session/cookie_access.dart';
+export 'package:lumide_html_preview/src/session/frozen_page.dart';
 export 'package:lumide_html_preview/src/session/load_trace.dart';
 export 'package:lumide_html_preview/src/session/navigation_host.dart';
 export 'package:lumide_html_preview/src/session/page_find.dart';

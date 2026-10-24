@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import 'package:lumide_html_preview/src/canvas/canvas2d.dart';
 import 'package:lumide_html_preview/src/fonts/woff2.dart';
 import 'package:lumide_html_preview/src/session/cookie_access.dart';
+import 'package:lumide_html_preview/src/session/frozen_page.dart';
 import 'package:lumide_html_preview/src/session/host_socket.dart';
 import 'package:lumide_html_preview/src/session/load_trace.dart';
 import 'package:lumide_html_preview/src/session/navigation_host.dart';
@@ -73,6 +74,22 @@ class PreviewSession extends ChangeNotifier {
   /// Told when a page load reaches a milestone: started, committed, first
   /// paint, settled. For benchmarks and the host's own indicators.
   LoadTraceListener? onLoadTrace;
+
+  /// Takes the page on screen, frozen, when a navigation to a page of
+  /// another key replaces it and it can be kept for back and forward. It
+  /// cannot when it listens for `unload`, holds a socket open or was still
+  /// loading. Without a listener every page left is disposed.
+  void Function(FrozenPage page)? onPageFrozen;
+
+  /// The key the page on screen was loaded with, and what it showed as.
+  Object? _pageKey;
+  String _shownEntryPath = '';
+  String _shownTitle = '';
+  String? _shownFavicon;
+
+  /// Set while a page hears `pagehide`, whose title changes are not the
+  /// host's to show.
+  var _freezing = false;
 
   /// What the caches of the page on screen hold now.
   SessionMemory memoryUsage() {
@@ -185,19 +202,30 @@ class PreviewSession extends ChangeNotifier {
   /// the current one when they are in, or after [blockingTimeout]; until
   /// then the old page stays. Everything else, images, fonts, late sheets,
   /// is applied to the live page as it arrives, and scripts run once.
+  ///
+  /// A [pageKey] names the page for [onPageFrozen]: the page on screen is
+  /// offered there when the new key differs from its own.
   void reload(
     String html, {
     String? entryPath,
     bool resetScroll = false,
     double? scroll,
+    Object? pageKey,
   }) {
+    final leavingIdle = _created && isNetworkIdle;
     if (entryPath != null) {
       _entryPath = entryPath;
       _remote?.beginPage();
     }
     _abandonStaged();
     dependencies.clear();
-    final staged = _stage(html, resetScroll: resetScroll, scroll: scroll);
+    final staged = _stage(
+      html,
+      resetScroll: resetScroll,
+      scroll: scroll,
+      key: pageKey,
+      leavingIdle: leavingIdle,
+    );
     _staged = staged;
     _updateProgress();
     _report(LoadMilestone.started, staged.trace);
@@ -252,7 +280,13 @@ class PreviewSession extends ChangeNotifier {
 
   /// Parses [html] into a document of its own, requests every file it names
   /// and, for a web page, the page's icon and title are known from here on.
-  StagedPage _stage(String html, {required bool resetScroll, double? scroll}) {
+  StagedPage _stage(
+    String html, {
+    required bool resetScroll,
+    double? scroll,
+    Object? key,
+    bool leavingIdle = false,
+  }) {
     final clock = Stopwatch()..start();
     final trace = LoadTrace(_entryPath);
     _trace = trace;
@@ -302,6 +336,8 @@ class PreviewSession extends ChangeNotifier {
       parsedAt: clock.elapsed,
       resetScroll: resetScroll,
       scroll: scroll,
+      key: key,
+      leavingIdle: leavingIdle,
     );
   }
 
@@ -364,7 +400,11 @@ class PreviewSession extends ChangeNotifier {
     final clock = staged.clock;
     trace.fetchWait = clock.elapsed - staged.parsedAt;
     final previousScroll = controller.scrollY;
-    _disposeCurrent();
+    _leaveCurrent(staged.key, idle: staged.leavingIdle);
+    _pageKey = staged.key;
+    _shownEntryPath = staged.entryPath;
+    _shownTitle = title;
+    _shownFavicon = faviconUrl;
     _baseUrl = staged.baseUrl;
     _current = staged.document;
     _images = staged.images;
@@ -924,7 +964,9 @@ class PreviewSession extends ChangeNotifier {
   }
 
   void _titleChanged(String value) {
+    if (_freezing) return;
     title = value;
+    _shownTitle = value;
     host.titleChanged(value);
     notifyListeners();
   }
@@ -1091,6 +1133,93 @@ class PreviewSession extends ChangeNotifier {
     final path = resolver.resolve(reference);
     dependencies.add(path);
     return sources.readBytes(path);
+  }
+
+  /// Hands the page on screen to [onPageFrozen] when a page of another key
+  /// replaces it and it can be kept, or disposes it.
+  void _leaveCurrent(Object? nextKey, {required bool idle}) {
+    final keep = onPageFrozen;
+    final current = _current;
+    final runtime = _runtime;
+    final isOtherPage = _pageKey != null && _pageKey != nextKey;
+    final blocked = runtime?.blocksPageCache ?? false;
+    final canKeep = _created && idle && isOtherPage && !blocked;
+    if (keep == null || current == null || !canKeep) {
+      _disposeCurrent();
+      return;
+    }
+    final images = _images;
+    if (images == null) {
+      _disposeCurrent();
+      return;
+    }
+    _freezing = true;
+    try {
+      runtime?.freeze();
+    } finally {
+      _freezing = false;
+    }
+    current.releaseCaches();
+    final page = FrozenPage(
+      key: _pageKey,
+      entryPath: _shownEntryPath,
+      baseUrl: _baseUrl,
+      title: _shownTitle,
+      faviconUrl: _shownFavicon,
+      scrollY: controller.scrollY,
+      document: current,
+      runtime: runtime,
+      canvases: _canvases,
+      images: images,
+    );
+    _current = null;
+    _runtime = null;
+    _canvases = null;
+    _images = null;
+    _interaction = null;
+    _created = false;
+    keep(page);
+  }
+
+  /// Shows [page] again, as back and forward do, in place of the page on
+  /// screen, which is frozen for [onPageFrozen] or disposed. A load waiting
+  /// to be shown is dropped. The page keeps its layout and scroll position;
+  /// its scripts hear `pageshow` with `persisted` set.
+  void restorePage(FrozenPage page) {
+    if (page.isDisposed) return;
+    _abandonStaged();
+    _leaveCurrent(page.key, idle: _created && isNetworkIdle);
+    _remote?.beginPage();
+    _entryPath = page.entryPath;
+    _shownEntryPath = page.entryPath;
+    _pageKey = page.key;
+    _baseUrl = page.baseUrl;
+    _current = page.document;
+    _runtime = page.runtime;
+    _canvases = page.canvases;
+    _images = page.images;
+    _created = true;
+    _trace = null;
+    _loadClock = null;
+    _settledReported = true;
+    title = page.title;
+    _shownTitle = page.title;
+    faviconUrl = page.faviconUrl;
+    _shownFavicon = page.faviconUrl;
+    highlightNode = -1;
+    dependencies.clear();
+    loadProgress.value = 1;
+    find.refresh();
+    _queueFontFaces(page.document.fontFaces);
+    controller
+      ..updateExtent(
+        page.document.layout.documentHeight,
+        controller.viewportHeight,
+      )
+      ..restoreScroll(page.scrollY);
+    host.titleChanged(page.title);
+    page.runtime?.thaw();
+    notifyListeners();
   }
 
   void _disposeCurrent() {
