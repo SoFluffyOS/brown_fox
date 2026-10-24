@@ -44,16 +44,42 @@ final class RemoteStream {
   /// large, stalls or cannot be unpacked. Do not also listen to [body].
   Future<RemoteResponse?> readAll() async {
     final builder = BytesBuilder(copy: false);
+    final finished = Completer<bool>();
     var total = 0;
-    try {
-      await for (final chunk in body.timeout(idleTimeout)) {
-        total += chunk.length;
-        if (total > maxBytes) return null;
-        builder.add(chunk);
-      }
-    } on Exception {
-      return null;
+    Timer? idle;
+    late final StreamSubscription<List<int>> subscription;
+    void giveUp() {
+      if (finished.isCompleted) return;
+      finished.complete(false);
+      unawaited(subscription.cancel());
     }
+
+    // The timer restarts with every chunk, so only a stall ends the read.
+    void restart() {
+      idle?.cancel();
+      idle = Timer(idleTimeout, giveUp);
+    }
+
+    restart();
+    subscription = body.listen(
+      (chunk) {
+        total += chunk.length;
+        if (total > maxBytes) {
+          giveUp();
+          return;
+        }
+        builder.add(chunk);
+        restart();
+      },
+      onDone: () {
+        if (!finished.isCompleted) finished.complete(true);
+      },
+      onError: (Object _) => giveUp(),
+      cancelOnError: true,
+    );
+    final complete = await finished.future;
+    idle?.cancel();
+    if (!complete) return null;
     final bytes = decodeContentEncoding(builder.takeBytes(), encoding);
     if (bytes == null) return null;
     final received = Map<String, String>.of(headers)
