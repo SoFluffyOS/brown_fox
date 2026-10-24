@@ -18,7 +18,7 @@ const _form = '''
 
 DocumentArena _load() {
   final arena = DocumentArena(AtomTable());
-  HtmlParser(arena).parse(StringSourceText(_form));
+  HtmlParser(arena).parse(const StringSourceText(_form));
   return arena;
 }
 
