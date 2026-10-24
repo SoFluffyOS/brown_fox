@@ -46,6 +46,19 @@ void main() {
     });
   });
 
+  group('jumping to a fragment', () {
+    test('scrolls without telling the host', () {
+      preview = open(
+        '<p>x</p><div style="height:900px"></div><p id="café">e</p>',
+      );
+      preview.scrollToFragment('caf%C3%A9');
+      expect(preview.controller.scrollY, greaterThan(0));
+      expect(host.fragments, isEmpty);
+      preview.scrollToFragment('');
+      expect(preview.controller.scrollY, 0);
+    });
+  });
+
   group('background links', () {
     test('a middle click asks for a new tab behind', () {
       preview = open('<a href="next.html">go</a>');

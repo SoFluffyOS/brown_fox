@@ -722,6 +722,11 @@ class PreviewSession extends ChangeNotifier {
     }
   }
 
+  /// Scrolls to the element with id [fragment] (percent-encoded as in an
+  /// address), or to the top when it is empty, without telling the host.
+  void scrollToFragment(String fragment) =>
+      _scrollToFragment(_decodedFragment(fragment));
+
   /// Scrolls to [fragment] and, in a page with an address, tells the host
   /// the address now ends with it.
   void _followFragment(String fragment) {
