@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -11,6 +12,24 @@ final class TextStyleBuilder {
   final AtomTable atoms;
   final FontResolver fonts;
   final Map<int, List<ui.Shadow>> _shadows = {};
+  final Map<ComputedStyle, ui.TextStyle> _decorated = HashMap.identity();
+  final Map<ComputedStyle, ui.TextStyle> _plain = HashMap.identity();
+  var _fontVersion = 0;
+
+  /// The text style of [style], kept: one pool style makes one text style.
+  /// With [decorated] off the style carries no text decoration.
+  ui.TextStyle cachedTextStyle(ComputedStyle style, {bool decorated = true}) {
+    if (_fontVersion != fonts.version) {
+      _fontVersion = fonts.version;
+      _decorated.clear();
+      _plain.clear();
+    }
+    final kept = switch (decorated) {
+      true => _decorated,
+      false => _plain,
+    };
+    return kept[style] ??= textStyle(style, decorated: decorated);
+  }
 
   /// The shadows of `text-shadow`, parsed once per value.
   List<ui.Shadow>? _shadowsOf(ComputedStyle style) {

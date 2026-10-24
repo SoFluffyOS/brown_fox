@@ -247,7 +247,7 @@ void _warmPhases(FluffyDocument document, double width, double height) {
   });
   stdout.writeln(
     'WARM fullStyle=${fullStyle.toStringAsFixed(1)}ms fullLayout=${fullLayout.toStringAsFixed(1)}ms '
-    'blocks=${blocksPerLayout.round()} runs=${runsPerLayout.round()} measured=${measuredPerLayout.round()} reused=${document.layout.measured.reused} '
+    'blocks=${blocksPerLayout.round()} runs=${runsPerLayout.round()} measured=${measuredPerLayout.round()} reused=${document.layout.measured.reused} scriptHits=${document.layout.scripts.hits} '
     'paint=${firstPaint.toStringAsFixed(2)}ms boxes=$_lastBoxes '
     'evictions/scrollFrame=${((engine.paragraphs.evictions - evictionsBefore) / (frames == 0 ? 1 : frames * 2)).toStringAsFixed(1)} '
     'scrollAvg=${(scrollTotal / (frames == 0 ? 1 : frames)).toStringAsFixed(2)}ms '

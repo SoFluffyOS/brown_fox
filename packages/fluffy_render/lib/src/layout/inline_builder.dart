@@ -5,6 +5,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/layout/paragraph_script.dart';
 
 /// How atomic inline boxes get their size while a paragraph is built.
 enum AtomicMode {
@@ -39,9 +40,12 @@ final class InlineBuilder {
         blockStyle.clipsContent;
     // Quirks mode lets a line of nothing but images ignore the text strut.
     final strut = !(engine.styles.quirksMode && _holdsOnlyImages(items));
-    _builder = ui.ParagraphBuilder(
-      engine.text.paragraphStyle(blockStyle, ellipsis: clips, strut: strut),
-    )..pushStyle(engine.text.textStyle(blockStyle));
+    script = ParagraphScript(
+      engine.text,
+      blockStyle,
+      ellipsis: clips,
+      strut: strut,
+    );
     if (indent > 0) _spacer(indent);
   }
 
@@ -89,7 +93,8 @@ final class InlineBuilder {
   /// `overflow-wrap` and `word-break`.
   final bool breakLongWords;
 
-  late final ui.ParagraphBuilder _builder;
+  /// The paragraph being written down.
+  late final ParagraphScript script;
   late final ComputedStyle _blockStyle;
 
   final List<InlineSpan> spans = [];
@@ -179,8 +184,7 @@ final class InlineBuilder {
       false => engine.style(parent),
     };
     // Spacing around the text is not underlined, as in a browser.
-    final plain = engine.text.textStyle(shown, decorated: false);
-    _builder.pushStyle(plain);
+    script.pushPlainStyle(shown);
     final metrics = BoxMetrics(style, width);
     final leading =
         metrics.marginLeft + metrics.borderLeft + metrics.paddingLeft;
@@ -195,18 +199,17 @@ final class InlineBuilder {
         metrics.marginBottom + metrics.borderBottom + metrics.paddingBottom;
     final ascent = shown.fontSize * 0.905;
     final descent = shown.fontSize * 0.212;
-    _builder.addPlaceholder(
+    script.addPlaceholder(
       brokenIconSize,
       above + ascent + descent + below,
       ui.PlaceholderAlignment.baseline,
-      baseline: ui.TextBaseline.alphabetic,
       baselineOffset: above + ascent,
     );
     placeholders.add(-2 - node);
     _length++;
-    _builder
+    script
       ..pop()
-      ..pushStyle(engine.text.textStyle(shown))
+      ..pushStyle(shown)
       ..addText(alt);
     final begin = _length;
     _length += alt.length;
@@ -214,11 +217,11 @@ final class InlineBuilder {
     hasContent = true;
     _atLineStart = false;
     _afterSpace = false;
-    _builder
+    script
       ..pop()
-      ..pushStyle(plain);
+      ..pushPlainStyle(shown);
     if (trailing > 0) _spacer(trailing);
-    _builder.pop();
+    script.pop();
   }
 
   /// Side of the icon a browser draws before the `alt` of a broken image.
@@ -259,23 +262,22 @@ final class InlineBuilder {
     // A collapsed space belongs to the text that produced it, not to the
     // inline box that follows, so it is neither underlined nor tinted by it.
     if (_pendingSpace && _pendingBreaks == 0) _flushPending();
-    _builder.pushStyle(engine.text.textStyle(style));
+    script.pushStyle(style);
     if (leading > 0) _spacer(leading);
     final start = _length;
     _addChildren(node);
     final end = _length;
     if (end > start) boxes.add(InlineBoxRange(node, start, end));
     if (trailing > 0) _spacer(trailing);
-    _builder.pop();
+    script.pop();
   }
 
   void _spacer(double spacerWidth) {
     _flushPending();
-    _builder.addPlaceholder(
+    script.addPlaceholder(
       spacerWidth,
       0.01,
       ui.PlaceholderAlignment.baseline,
-      baseline: ui.TextBaseline.alphabetic,
       baselineOffset: 0,
     );
     placeholders.add(-1);
@@ -293,15 +295,14 @@ final class InlineBuilder {
       case AtomicMode.measure:
         final intrinsic = engine.intrinsic.maxContent(node);
         final metrics = BoxMetrics(style, width);
-        _undecorated();
-        _builder.addPlaceholder(
+        script.pushUndecorated();
+        script.addPlaceholder(
           intrinsic + metrics.marginWidth,
           engine.fontHeight(style),
           ui.PlaceholderAlignment.baseline,
-          baseline: ui.TextBaseline.alphabetic,
           baselineOffset: engine.fontHeight(style),
         );
-        _builder.pop();
+        script.pop();
         placeholders.add(node);
         _length++;
         _markContent();
@@ -323,24 +324,18 @@ final class InlineBuilder {
       Kw.middle => ui.PlaceholderAlignment.middle,
       _ => ui.PlaceholderAlignment.baseline,
     };
-    _undecorated();
-    _builder.addPlaceholder(
+    script.pushUndecorated();
+    script.addPlaceholder(
       boxWidth,
       boxHeight,
       alignment,
-      baseline: ui.TextBaseline.alphabetic,
       baselineOffset: offset,
     );
-    _builder.pop();
+    script.pop();
     placeholders.add(node);
     _length++;
     _markContent();
   }
-
-  /// Text decorations do not reach atomic inline boxes, so an image inside a
-  /// link is not underlined.
-  void _undecorated() =>
-      _builder.pushStyle(ui.TextStyle(decoration: ui.TextDecoration.none));
 
   void _markContent() {
     hasContent = true;
@@ -403,7 +398,7 @@ final class InlineBuilder {
 
   void _emitRaw(String text) {
     if (text.isEmpty) return;
-    _builder.addText(text);
+    script.addText(text);
     _length += text.length;
   }
 
@@ -454,7 +449,7 @@ final class InlineBuilder {
     if (text.isEmpty) return;
     text = _transform(text, style.textTransform);
     text = _withBreaks(text, style);
-    _builder.addText(text);
+    script.addText(text);
     final begin = _length;
     _length += text.length;
     spans.add(InlineSpan(node, begin, _length));
@@ -533,8 +528,8 @@ final class InlineBuilder {
     return text;
   }
 
-  /// Ends the paragraph, resolving trailing breaks, and builds it.
-  ui.Paragraph finish() {
+  /// Ends the paragraph, resolving trailing breaks, and returns its script.
+  ParagraphScript finish() {
     if (_pendingBreaks > 0) {
       if (!hasContent) {
         _emitRaw('\u200B');
@@ -544,6 +539,6 @@ final class InlineBuilder {
       if (extra > 0) _emitRaw(_emptyLines(extra));
       _pendingBreaks = 0;
     }
-    return _builder.build();
+    return script;
   }
 }

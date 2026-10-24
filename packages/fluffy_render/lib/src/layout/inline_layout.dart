@@ -5,6 +5,8 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/layout/paragraph_script.dart';
+import 'package:fluffy_render/src/layout/script_cache.dart';
 
 /// Lays out a stretch of inline-level nodes as lines of text inside one
 /// paragraph, placing atomic inline boxes where the paragraph leaves room.
@@ -36,8 +38,8 @@ final class InlineLayouter {
     var boxes = measured?.boxes;
     var placeholders = const <int>[];
     var noWrap = measured?.noWrap ?? false;
-    var paragraph = measured?.paragraph;
-    if (paragraph == null) {
+    var script = measured?.script;
+    if (script == null) {
       final builder = _build(
         block,
         items,
@@ -46,38 +48,87 @@ final class InlineLayouter {
         breakLongWords: false,
       );
       if (!builder.hasContent && !builder.hasPendingBreaks) return null;
-      paragraph = builder.finish();
+      script = builder.finish();
       spans = builder.spans;
       boxes = builder.boxes;
       placeholders = builder.placeholders;
       noWrap = builder.blockNoWrap;
     }
-    var layoutWidth = _layoutWidth(paragraph, width, noWrap);
-    if (layoutWidth > width + 0.5 && _mayBreakWords(block)) {
+    var shaped = _shape(script, measured?.paragraph, width, noWrap);
+    if (shaped.layoutWidth > width + 0.5 && _mayBreakWords(block)) {
       // A word is wider than the line: lay it out again with break points.
-      paragraph.dispose();
+      shaped.paragraph?.dispose();
       final builder = _build(block, items, width, indent, breakLongWords: true);
-      paragraph = builder.finish();
+      script = builder.finish();
       spans = builder.spans;
       boxes = builder.boxes;
       placeholders = builder.placeholders;
       noWrap = builder.blockNoWrap;
-      layoutWidth = _layoutWidth(paragraph, width, noWrap);
+      shaped = _shape(script, null, width, noWrap);
     }
     run.width = width;
-    run.layoutWidth = layoutWidth;
-    run.height = paragraph.height;
+    run.layoutWidth = shaped.layoutWidth;
+    run.height = shaped.height;
+    run.baseline = shaped.baseline;
+    run.spans.addAll(spans ?? const []);
+    run.boxes.addAll(boxes ?? const []);
+    final paragraph = shaped.paragraph;
+    if (paragraph != null) {
+      _recordPlaceholders(run, placeholders, paragraph);
+      engine.paragraphs.put(run.id, paragraph);
+    }
+    return run;
+  }
+
+  /// Lays out the paragraph of [script] at [width], from the numbers an equal
+  /// script gave before when there are some. The paragraph is `null` then: it
+  /// is built when something needs to draw it. A [measured] paragraph is
+  /// used as it is.
+  ({
+    ui.Paragraph? paragraph,
+    double layoutWidth,
+    double height,
+    double baseline,
+  })
+  _shape(
+    ParagraphScript script,
+    ui.Paragraph? measured,
+    double width,
+    bool noWrap,
+  ) {
+    if (measured == null && script.isRepeatable) {
+      final known = engine.scripts.run(script, width);
+      if (known != null) {
+        return (
+          paragraph: null,
+          layoutWidth: known.layoutWidth,
+          height: known.height,
+          baseline: known.baseline,
+        );
+      }
+    }
+    final paragraph = measured ?? script.build();
+    final layoutWidth = _layoutWidth(paragraph, width, noWrap);
     // The first line only; asking for every line allocates one object each.
     final first = paragraph.getLineMetricsAt(0);
-    run.baseline = switch (first) {
+    final baseline = switch (first) {
       null => paragraph.alphabeticBaseline,
       final line => line.baseline,
     };
-    run.spans.addAll(spans ?? const []);
-    run.boxes.addAll(boxes ?? const []);
-    _recordPlaceholders(run, placeholders, paragraph);
-    engine.paragraphs.put(run.id, paragraph);
-    return run;
+    final height = paragraph.height;
+    if (script.isRepeatable) {
+      engine.scripts.storeRun(
+        script,
+        width,
+        RunMetrics(layoutWidth, height, baseline),
+      );
+    }
+    return (
+      paragraph: paragraph,
+      layoutWidth: layoutWidth,
+      height: height,
+      baseline: baseline,
+    );
   }
 
   InlineBuilder _build(
@@ -165,7 +216,7 @@ final class InlineLayouter {
       mode: AtomicMode.reuse,
       items: run.items,
     )..addAll(run.items);
-    final paragraph = builder.finish();
+    final paragraph = builder.finish().build();
     paragraph.layout(ui.ParagraphConstraints(width: run.layoutWidth));
     engine.paragraphs.put(run.id, paragraph);
     return paragraph;

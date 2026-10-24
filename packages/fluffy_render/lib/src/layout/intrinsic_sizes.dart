@@ -198,8 +198,13 @@ final class IntrinsicSizer {
       items: items,
     )..addAll(items);
     if (!builder.hasContent && !builder.hasPendingBreaks) return (0, 0);
+    final script = builder.finish();
+    if (script.isRepeatable) {
+      final known = engine.scripts.measure(script);
+      if (known != null) return known;
+    }
     engine.measuredParagraphs++;
-    final paragraph = builder.finish();
+    final paragraph = script.build();
     paragraph.layout(const ui.ParagraphConstraints(width: _unbounded));
     final longest = paragraph.maxIntrinsicWidth.ceilToDouble();
     // Text that never wraps cannot be squeezed below its full width.
@@ -212,15 +217,16 @@ final class IntrinsicSizer {
     );
     // Text alone makes the same paragraph at any width; the layout that
     // follows lays this one out again.
-    final textOnly = builder.placeholders.isEmpty && items.isNotEmpty;
-    if (!textOnly) {
+    if (!script.isRepeatable || items.isEmpty) {
       paragraph.dispose();
       return result;
     }
+    engine.scripts.storeMeasure(script, result.$1, result.$2);
     engine.measured.keep(
       pass: engine.pass,
       block: block,
       items: items,
+      script: script,
       paragraph: paragraph,
       spans: builder.spans,
       boxes: builder.boxes,

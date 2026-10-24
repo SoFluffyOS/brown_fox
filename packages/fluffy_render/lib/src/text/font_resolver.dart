@@ -42,8 +42,13 @@ final class FontResolver {
   /// defines with `@font-face`.
   void alias(String name, String family) {
     aliases[name.toLowerCase()] = family;
+    version++;
     _cache.clear();
   }
+
+  /// Raised whenever a family list may resolve differently than before, so
+  /// what was worked out from fonts can be told stale.
+  int version = 0;
 
   final Map<String, List<String>> _extras = {};
 
@@ -52,6 +57,7 @@ final class FontResolver {
   void addFallback(String name, String family) {
     final list = _extras.putIfAbsent(name.toLowerCase(), () => []);
     if (!list.contains(family)) list.add(family);
+    version++;
     _cache.clear();
   }
 

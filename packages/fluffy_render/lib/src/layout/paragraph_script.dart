@@ -1,0 +1,153 @@
+import 'dart:ui' as ui;
+
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/text/text_style_builder.dart';
+
+/// What a paragraph is made of, written down before any native object exists:
+/// the block's style, then styles pushed and popped and text added. Two
+/// scripts that match make the same paragraph, so the numbers one yielded
+/// serve the other, and a native paragraph is built from a script only when
+/// those numbers are not known.
+final class ParagraphScript {
+  ParagraphScript(
+    this._styles,
+    this.blockStyle, {
+    required this.ellipsis,
+    required this.strut,
+  }) {
+    pushStyle(blockStyle);
+  }
+
+  static const int _push = 0;
+  static const int _pushPlain = 1;
+  static const int _pushUndecorated = 2;
+  static const int _pop = 3;
+  static const int _text = 4;
+  static const int _placeholder = 5;
+
+  static final ui.TextStyle _undecorated = ui.TextStyle(
+    decoration: ui.TextDecoration.none,
+  );
+
+  final TextStyleBuilder _styles;
+  final ComputedStyle blockStyle;
+  final bool ellipsis;
+  final bool strut;
+  final List<int> _ops = [];
+  final List<Object> _args = [];
+  var _hash = 0;
+
+  /// Whether a placeholder is in it. Its size comes from boxes laid out on
+  /// the way, so such a paragraph is never taken for another.
+  var hasPlaceholders = false;
+
+  /// Whether the paragraph depends on nothing but its script and width.
+  bool get isRepeatable => !hasPlaceholders;
+
+  void pushStyle(ComputedStyle style) => _record(_push, style, style.hash);
+
+  /// Pushes [style] without the text decoration, for the spacing around text.
+  void pushPlainStyle(ComputedStyle style) =>
+      _record(_pushPlain, style, style.hash);
+
+  /// Pushes a style that only removes the decoration, so boxes inside a link
+  /// are not underlined.
+  void pushUndecorated() => _record(_pushUndecorated, _none, 0);
+
+  void pop() => _record(_pop, _none, 0);
+
+  void addText(String text) => _record(_text, text, text.hashCode);
+
+  void addPlaceholder(
+    double width,
+    double height,
+    ui.PlaceholderAlignment alignment, {
+    required double baselineOffset,
+  }) {
+    hasPlaceholders = true;
+    _record(
+      _placeholder,
+      _Placeholder(width, height, alignment, baselineOffset),
+      0,
+    );
+  }
+
+  static const Object _none = Object();
+
+  void _record(int op, Object arg, int hash) {
+    _ops.add(op);
+    _args.add(arg);
+    _hash = ((_hash * 0x01000193) ^ ((op << 56) ^ hash)) & 0x3FFFFFFFFFFFFFF;
+  }
+
+  int get hash => _hash;
+
+  /// Whether [other] makes the same paragraph.
+  bool sameAs(ParagraphScript other) {
+    if (_hash != other._hash || _ops.length != other._ops.length) return false;
+    if (!identical(blockStyle, other.blockStyle) ||
+        ellipsis != other.ellipsis ||
+        strut != other.strut) {
+      return false;
+    }
+    for (var index = 0; index < _ops.length; index++) {
+      if (_ops[index] != other._ops[index]) return false;
+      final mine = _args[index];
+      final theirs = other._args[index];
+      switch (mine) {
+        case ComputedStyle():
+          if (!identical(mine, theirs)) return false;
+        case String():
+          if (mine != theirs) return false;
+        default:
+          if (!identical(mine, theirs)) return false;
+      }
+    }
+    return true;
+  }
+
+  /// Builds the native paragraph the script describes.
+  ui.Paragraph build() {
+    final builder = ui.ParagraphBuilder(
+      _styles.paragraphStyle(blockStyle, ellipsis: ellipsis, strut: strut),
+    );
+    for (var index = 0; index < _ops.length; index++) {
+      final arg = _args[index];
+      switch (_ops[index]) {
+        case _push when arg is ComputedStyle:
+          builder.pushStyle(_styles.cachedTextStyle(arg));
+        case _pushPlain when arg is ComputedStyle:
+          builder.pushStyle(_styles.cachedTextStyle(arg, decorated: false));
+        case _pushUndecorated:
+          builder.pushStyle(_undecorated);
+        case _pop:
+          builder.pop();
+        case _text when arg is String:
+          builder.addText(arg);
+        case _placeholder when arg is _Placeholder:
+          builder.addPlaceholder(
+            arg.width,
+            arg.height,
+            arg.alignment,
+            baseline: ui.TextBaseline.alphabetic,
+            baselineOffset: arg.baselineOffset,
+          );
+      }
+    }
+    return builder.build();
+  }
+}
+
+final class _Placeholder {
+  const _Placeholder(
+    this.width,
+    this.height,
+    this.alignment,
+    this.baselineOffset,
+  );
+
+  final double width;
+  final double height;
+  final ui.PlaceholderAlignment alignment;
+  final double baselineOffset;
+}

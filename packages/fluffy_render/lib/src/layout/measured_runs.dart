@@ -1,18 +1,21 @@
 import 'dart:ui' as ui;
 
 import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/text/paragraph_pool.dart';
 
 /// What measuring a stretch of inline nodes left behind: its shaped
 /// paragraph and the ranges the builder recorded.
 final class MeasuredRun {
   MeasuredRun({
+    required this.script,
     required this.paragraph,
     required this.spans,
     required this.boxes,
     required this.noWrap,
   });
 
+  final ParagraphScript script;
   final ui.Paragraph paragraph;
   final List<InlineSpan> spans;
   final List<InlineBoxRange> boxes;
@@ -54,6 +57,7 @@ final class MeasuredRuns {
     required int pass,
     required int block,
     required List<int> items,
+    required ParagraphScript script,
     required ui.Paragraph paragraph,
     required List<InlineSpan> spans,
     required List<InlineBoxRange> boxes,
@@ -68,6 +72,7 @@ final class MeasuredRuns {
       pass,
       block,
       List<int>.of(items),
+      script,
       spans,
       boxes,
       noWrap,
@@ -101,6 +106,7 @@ final class MeasuredRuns {
     }
     reused++;
     return MeasuredRun(
+      script: entry.script,
       paragraph: paragraph,
       spans: entry.spans,
       boxes: entry.boxes,
@@ -130,6 +136,7 @@ final class _Entry {
     this.pass,
     this.block,
     this.items,
+    this.script,
     this.spans,
     this.boxes,
     this.noWrap,
@@ -138,6 +145,7 @@ final class _Entry {
   final int pass;
   final int block;
   final List<int> items;
+  final ParagraphScript script;
   final List<InlineSpan> spans;
   final List<InlineBoxRange> boxes;
   final bool noWrap;

@@ -1,6 +1,6 @@
 // Samples the CPU while a scenario loops on a saved page and prints the
 // hottest functions. PROFILE_HTML is the page, PROFILE_SCENARIO one of
-// edit, scroll, layout, style, cold, state or load, PROFILE_SECONDS the
+// edit, scroll, layout, coldlayout, style, cold, state or load, PROFILE_SECONDS the
 // sampling time. The state scenario flips :hover and :active on the element
 // with id `go` and its ancestors.
 import 'dart:developer';
@@ -116,6 +116,11 @@ void main() {
             final range = document.layout.documentHeight - height;
             paint((counter++ * 97) % (range > 0 ? range : 1));
           case 'layout':
+            document.layout.store.invalidateAll();
+            document.layout.layoutDocument(width, height);
+          case 'coldlayout':
+            // Nothing shaped before is remembered, as on a page just opened.
+            document.layout.scripts.clear();
             document.layout.store.invalidateAll();
             document.layout.layoutDocument(width, height);
           case 'style':

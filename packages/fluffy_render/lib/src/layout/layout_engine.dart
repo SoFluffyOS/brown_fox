@@ -14,6 +14,7 @@ import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/measured_runs.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
+import 'package:fluffy_render/src/layout/script_cache.dart';
 import 'package:fluffy_render/src/layout/table_layout.dart';
 import 'package:fluffy_render/src/text/text.dart';
 
@@ -226,6 +227,9 @@ final class LayoutEngine {
 
   /// Measured paragraphs waiting for the layout that needs them.
   late final MeasuredRuns measured = MeasuredRuns(paragraphs);
+
+  /// What shaping paragraphs taught, so repeated text is shaped once.
+  late final ScriptCache scripts = ScriptCache(text.fonts);
 
   /// Counts layout passes; intrinsic sizes are valid within one.
   int pass = 0;
