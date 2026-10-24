@@ -1,4 +1,3 @@
-import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_js/testing/dom_harness.dart';
 import 'package:test/test.dart';
 
