@@ -110,6 +110,16 @@ final class StyleEngine {
   ];
   static const Map<int, String> _emptyScope = {};
 
+  /// Marks a scope that holds values of custom properties that do not
+  /// inherit, so children must drop them.
+  static const int _dirtyScope = -1;
+
+  /// Initial values of registered (`@property`) custom properties.
+  final Map<int, String> _registered = {};
+
+  /// Registered custom properties that do not inherit.
+  final Set<int> _nonInheriting = {};
+
   MediaEnvironment get environment => _environment;
 
   /// Whether any rule reads `:hover`.
@@ -271,6 +281,15 @@ final class StyleEngine {
     index.applyEnvironment(_environment);
     beforeIndex.applyEnvironment(_environment);
     afterIndex.applyEnvironment(_environment);
+    _registered.clear();
+    _nonInheriting.clear();
+    for (final scoped in _authorSheets) {
+      for (final rule in scoped.sheet.propertyRules) {
+        final atom = arena.atoms.intern(rule.name);
+        _registered[atom] = rule.initialValue;
+        if (!rule.inherits) _nonInheriting.add(atom);
+      }
+    }
     _index = index;
     _beforeIndex = beforeIndex;
     _afterIndex = afterIndex;
@@ -580,6 +599,7 @@ final class StyleEngine {
         inline == null &&
         animated == null &&
         !isRoot &&
+        !parentScope.containsKey(_dirtyScope) &&
         !_matchesDefineCustom();
     var shareKey = 0;
     if (shareable) {
@@ -848,16 +868,26 @@ final class StyleEngine {
       if (animated != null && !important) visit(animated, important);
     }
     final declared = own;
-    if (declared == null) return parentScope;
+    final dirtyParent = parentScope.containsKey(_dirtyScope);
+    if (declared == null && !dirtyParent) return parentScope;
 
     // A custom property may name one declared later, even in another sheet,
     // so each is resolved on demand; a cycle leaves it invalid.
     final working = Map.of(parentScope);
+    if (dirtyParent) {
+      working.remove(_dirtyScope);
+      for (final atom in _nonInheriting) {
+        working.remove(atom);
+      }
+    }
+    if (declared == null) return working;
     final done = <int>{};
     final visiting = <int>{};
     String? resolve(int atom) {
       final text = declared[atom];
-      if (text == null || done.contains(atom)) return working[atom];
+      if (text == null || done.contains(atom)) {
+        return working[atom] ?? _registered[atom];
+      }
       if (!visiting.add(atom)) return null;
       // Custom properties inherit, so `inherit` and `unset` keep the parent's
       // value, and `initial` is the guaranteed-invalid value that makes a
@@ -868,7 +898,7 @@ final class StyleEngine {
         case 'initial':
           value = null;
         case 'inherit' || 'unset':
-          value = parentScope[atom];
+          value = parentScope[atom] ?? _registered[atom];
         default:
           value = _substitute(text, resolve, 0);
       }
@@ -885,6 +915,7 @@ final class StyleEngine {
 
     for (final atom in declared.keys) {
       resolve(atom);
+      if (_nonInheriting.contains(atom)) working[_dirtyScope] = '';
     }
     return working;
   }
@@ -910,7 +941,7 @@ final class StyleEngine {
           case DeclarationKind.deferred:
             final substituted = _substitute(
               declaration.raw,
-              (atom) => scope[atom],
+              (atom) => scope[atom] ?? _registered[atom],
               0,
             );
             if (substituted == null) continue;

@@ -22,6 +22,7 @@ final class StyleSheetParser {
   var _imports = <String>[];
   var _importMedia = <String>[];
   var _fontFaces = <FontFaceRule>[];
+  var _propertyRules = <PropertyRule>[];
   var _keyframes = <String, List<Keyframe>>{};
   var _hasSibling = false;
   var _hasRelational = false;
@@ -44,6 +45,7 @@ final class StyleSheetParser {
     _imports = [];
     _importMedia = [];
     _fontFaces = [];
+    _propertyRules = [];
     _keyframes = {};
     _hasSibling = false;
     _hasRelational = false;
@@ -57,6 +59,7 @@ final class StyleSheetParser {
       hasRelational: _hasRelational,
       stateMask: _stateMask,
       fontFaces: _fontFaces,
+      propertyRules: _propertyRules,
       keyframes: _keyframes,
     );
   }
@@ -143,6 +146,15 @@ final class StyleSheetParser {
           false => _index,
         };
         _recordKeyframes(prelude, _text.substring(bodyStart, bodyEnd));
+      case 'property':
+        final bodyStart = _index;
+        _skipBlock();
+        final bodyEnd = switch (_index > bodyStart &&
+            _text[_index - 1] == '}') {
+          true => _index - 1,
+          false => _index,
+        };
+        _recordProperty(prelude, _text.substring(bodyStart, bodyEnd));
       case 'font-face':
         final bodyStart = _index;
         _skipBlock();
@@ -193,6 +205,30 @@ final class StyleSheetParser {
     if (frames.isEmpty) return;
     frames.sort((a, b) => a.offset.compareTo(b.offset));
     _keyframes[cleaned] = frames;
+  }
+
+  void _recordProperty(String name, String body) {
+    final trimmed = name.trim();
+    if (!trimmed.startsWith('--')) return;
+    String? initial;
+    var inherits = true;
+    for (final part in _splitDeclarations(body)) {
+      final colon = part.indexOf(':');
+      if (colon < 0) continue;
+      final key = part.substring(0, colon).trim().toLowerCase();
+      final value = part.substring(colon + 1).trim();
+      switch (key) {
+        case 'initial-value':
+          initial = value;
+        case 'inherits':
+          inherits = value.toLowerCase() != 'false';
+      }
+    }
+    final value = initial;
+    if (value == null) return;
+    _propertyRules.add(
+      PropertyRule(name: trimmed, initialValue: value, inherits: inherits),
+    );
   }
 
   void _recordFontFace(String body) {

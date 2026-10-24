@@ -9,6 +9,35 @@ double widthOf(String html, String css, {String id = 't'}) =>
     StyledDocument(html, extraCss: css).styleOfId(id).pxOf(Prop.width);
 
 void main() {
+  group('@property', () {
+    const registered =
+        '@property --w { syntax: "*"; inherits: false; initial-value: 10px }';
+
+    test('a variable nobody sets reads the initial value', () {
+      expect(
+        widthOf('<p id="t">x</p>', '$registered p { width: var(--w) }'),
+        10,
+      );
+    });
+
+    test('a value that does not inherit stays on the element that set it', () {
+      const html = '<div class="p"><span id="t">x</span></div>';
+      const css =
+          '$registered .p { --w: 20px; display: block; width: var(--w) } '
+          'span { display: block; width: var(--w) }';
+      final doc = StyledDocument(html, extraCss: css);
+      expect(doc.styleOfId('t').pxOf(Prop.width), 10);
+    });
+
+    test('a registered property that inherits passes its value down', () {
+      const html = '<div class="p"><span id="t">x</span></div>';
+      const css =
+          '@property --w { syntax: "*"; inherits: true; initial-value: 10px } '
+          '.p { --w: 20px } span { display: block; width: var(--w) }';
+      expect(widthOf(html, css), 20);
+    });
+  });
+
   group('nesting', () {
     const page = '<div class="a"><span class="b" id="t">x</span></div>';
 

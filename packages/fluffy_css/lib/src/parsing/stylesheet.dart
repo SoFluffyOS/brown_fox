@@ -156,6 +156,20 @@ final class FontFaceRule {
   }
 }
 
+/// An `@property` rule: a registered custom property with its initial value.
+final class PropertyRule {
+  const PropertyRule({
+    required this.name,
+    required this.initialValue,
+    required this.inherits,
+  });
+
+  /// The name with its leading dashes, as `--gap`.
+  final String name;
+  final String initialValue;
+  final bool inherits;
+}
+
 /// A parsed stylesheet.
 final class StyleSheet {
   const StyleSheet({
@@ -166,6 +180,7 @@ final class StyleSheet {
     this.hasRelational = false,
     this.stateMask = 0,
     this.fontFaces = const [],
+    this.propertyRules = const [],
     this.keyframes = const {},
   });
 
@@ -174,6 +189,9 @@ final class StyleSheet {
 
   /// The `@font-face` rules, in source order.
   final List<FontFaceRule> fontFaces;
+
+  /// The `@property` rules that give a custom property an initial value.
+  final List<PropertyRule> propertyRules;
 
   final List<StyleRule> rules;
 
