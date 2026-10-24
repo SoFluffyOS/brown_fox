@@ -763,7 +763,14 @@ final class NodeApi {
       final type = vm.toStringValue(argAt(args, 0));
       return ctx.onGetContext?.call(node, type);
     }, arity: 1);
-    vm.method(proto, 'toDataURL', (thisValue, _) => 'data:image/png;base64,');
+    vm.method(proto, 'toDataURL', (thisValue, args) {
+      final node = _self(thisValue);
+      final type = switch (argAt(args, 0)) {
+        final String value => value,
+        _ => 'image/png',
+      };
+      return ctx.onCanvasDataUrl?.call(node, type) ?? 'data:image/png;base64,';
+    });
     vm.method(proto, 'scrollIntoView', (thisValue, _) {
       ctx.environment.ensureLayout();
       final box = ctx.environment.boundingBox(_self(thisValue));

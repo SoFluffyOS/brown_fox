@@ -4,8 +4,11 @@ library;
 
 export 'package:fluffy_js/src/ast/ast.dart';
 export 'package:fluffy_js/src/builtins/builtins.dart';
+export 'package:fluffy_js/src/builtins/typed_arrays.dart'
+    show JsArrayBuffer, JsTypedArray, TypedKind;
 export 'package:fluffy_js/src/dom/dom_context.dart'
     show DomEnvironment, HeadlessEnvironment, JsDomNode;
+export 'package:fluffy_js/src/dom/geometry_api.dart' show JsDomMatrix;
 export 'package:fluffy_js/src/dom/websocket_api.dart'
     show HostSocket, SocketConnector;
 export 'package:fluffy_js/src/dom/window_api.dart'

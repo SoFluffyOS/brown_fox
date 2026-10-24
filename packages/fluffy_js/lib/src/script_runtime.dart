@@ -63,6 +63,7 @@ final class ScriptRuntime implements ScriptHost {
     ctx.onMutation = () => onChanged?.call();
     ctx.onStyleSheetsChanged = () => onStyleSheetsChanged?.call();
     ctx.onGetContext = (node, type) => onGetContext?.call(node, type);
+    ctx.onCanvasDataUrl = (node, type) => onCanvasDataUrl?.call(node, type);
     ctx.onImageSource = (node, source) => onImageSource?.call(node, source);
     ctx.onFocus = (node) => onFocusRequest?.call(node);
     ctx.onClick = (node) => onClickRequest?.call(node);
@@ -205,6 +206,9 @@ final class ScriptRuntime implements ScriptHost {
   /// Makes the rendering context of a `<canvas>` for `getContext(type)`;
   /// `null` for a type the host does not draw.
   Object? Function(int node, String type)? onGetContext;
+
+  /// The `data:` URL of a `<canvas>`'s pixels for `toDataURL(type)`.
+  String? Function(int node, String type)? onCanvasDataUrl;
 
   /// Called when script sets an image's `src`.
   void Function(int node, String source)? onImageSource;

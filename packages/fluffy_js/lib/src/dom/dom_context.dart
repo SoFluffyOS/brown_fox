@@ -223,6 +223,10 @@ final class DomContext {
   /// Makes the rendering context of a `<canvas>` for `getContext(type)`.
   Object? Function(int node, String type)? onGetContext;
 
+  /// The `data:` URL of a `<canvas>`'s pixels for `toDataURL(type)`, or
+  /// `null` when the host cannot read them.
+  String? Function(int node, String type)? onCanvasDataUrl;
+
   /// Called when an image's `src` is set from script, so the host can load it
   /// and fire `load` or `error`.
   void Function(int node, String source)? onImageSource;
