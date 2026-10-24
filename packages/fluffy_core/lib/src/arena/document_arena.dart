@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:fluffy_core/src/arena/arena_lanes.dart';
 import 'package:fluffy_core/src/arena/control_state.dart';
+import 'package:fluffy_core/src/arena/descendant_walk.dart';
 import 'package:fluffy_core/src/arena/shadow_tree.dart';
 import 'package:fluffy_core/src/arena/style_invalidation.dart';
 import 'package:fluffy_core/src/atoms/atoms.dart';
@@ -864,14 +865,7 @@ final class DocumentArena {
       (node << 24) | (eventAtom & 0xFFFFFF);
 
   /// Depth-first descendants of [node] in document order, by links.
-  Iterable<int> descendants(int node) sync* {
-    var child = firstChildIdx[node];
-    while (child != noNode) {
-      yield child;
-      yield* descendants(child);
-      child = nextSiblingIdx[child];
-    }
-  }
+  Iterable<int> descendants(int node) => DescendantWalk(this, node);
 
   /// The first node whose id attribute atom is [idValue], if attached.
   int elementById(int idValue) {
