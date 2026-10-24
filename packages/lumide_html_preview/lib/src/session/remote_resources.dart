@@ -13,6 +13,7 @@ final class RemoteResponse {
     required this.url,
     this.headers = const {},
     this.statusText = '',
+    this.setCookies = const [],
   });
 
   final int status;
@@ -21,6 +22,10 @@ final class RemoteResponse {
   /// Response headers by lowercase name, values joined with `, `.
   final Map<String, String> headers;
   final String statusText;
+
+  /// Each `Set-Cookie` header on its own: they cannot be joined into
+  /// [headers] because a date inside one holds a comma.
+  final List<String> setCookies;
 
   /// The final address, after redirects.
   final String url;
@@ -41,14 +46,19 @@ abstract interface class RemoteFetcher {
 
 /// A [RemoteFetcher] over `dart:io`: a short timeout, a size cap, and a
 /// browser-like user agent because some CDNs refuse the default one.
+///
+/// With [followRedirects] off a redirect comes back as the response, for a
+/// caller that must see each hop, such as one that keeps cookies.
 final class HttpRemoteFetcher implements RemoteFetcher {
   HttpRemoteFetcher({
     this.timeout = const Duration(seconds: 10),
     this.maxBytes = 16 * 1024 * 1024,
+    this.followRedirects = true,
   });
 
   final Duration timeout;
   final int maxBytes;
+  final bool followRedirects;
   HttpClient? _client;
 
   @override
@@ -69,6 +79,7 @@ final class HttpRemoteFetcher implements RemoteFetcher {
         'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
         '(KHTML, like Gecko) Chrome/124.0 Safari/537.36',
       );
+      request.followRedirects = followRedirects;
       request.headers.set(HttpHeaders.acceptHeader, '*/*');
       request.headers.set(HttpHeaders.acceptEncodingHeader, acceptedEncodings);
       headers.forEach(request.headers.set);
@@ -107,6 +118,7 @@ final class HttpRemoteFetcher implements RemoteFetcher {
         url: finalUrl.toString(),
         headers: received,
         statusText: response.reasonPhrase,
+        setCookies: response.headers[HttpHeaders.setCookieHeader] ?? const [],
       );
     } on Exception {
       return null;

@@ -9,6 +9,7 @@ import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/foundation.dart';
 import 'package:lumide_html_preview/src/canvas/canvas2d.dart';
 import 'package:lumide_html_preview/src/fonts/woff2.dart';
+import 'package:lumide_html_preview/src/session/cookie_access.dart';
 import 'package:lumide_html_preview/src/session/host_socket.dart';
 import 'package:lumide_html_preview/src/session/navigation_host.dart';
 import 'package:lumide_html_preview/src/session/preview_host.dart';
@@ -28,6 +29,7 @@ class PreviewSession extends ChangeNotifier {
     FontResolver? fonts,
     Map<String, String>? localStorage,
     RemoteFetcher? remote,
+    this.cookies,
   }) : _entryPath = entryPath,
        _fonts = fonts ?? FontResolver(),
        _storage = localStorage ?? {},
@@ -39,6 +41,10 @@ class PreviewSession extends ChangeNotifier {
 
   final PreviewSources sources;
   final PreviewHost host;
+
+  /// The host's cookies for web pages; without it `document.cookie` only
+  /// remembers what the page itself wrote.
+  final CookieAccess? cookies;
   final HtmlViewportController controller;
   final FontResolver _fonts;
   final Map<String, String> _storage;
@@ -173,7 +179,9 @@ class PreviewSession extends ChangeNotifier {
       ..hitTest = ((x, y) =>
           _interaction?.hitTest(x, y, controller.scrollY) ??
           DocumentArena.noNode)
-      ..resolveScript = ((src) => _readText(src, from: _baseUrl));
+      ..resolveScript = ((src) => _readText(src, from: _baseUrl))
+      ..cookieReader = _readCookies
+      ..cookieWriter = _writeCookie;
     runtime.window
       ..fetchHandler = _fetch
       ..fetchSyncHandler = ((url, method, body, headers) => _fetchLocal(url))
@@ -217,6 +225,26 @@ class PreviewSession extends ChangeNotifier {
         ),
       )
       ..add(_entryPath);
+  }
+
+  Uri? get _cookieScope => switch (isRemoteDocument) {
+    true => Uri.tryParse(_entryPath),
+    false => null,
+  };
+
+  String? _readCookies() {
+    final access = cookies;
+    final page = _cookieScope;
+    if (access == null || page == null) return null;
+    return access.cookiesFor(page);
+  }
+
+  bool _writeCookie(String cookie) {
+    final access = cookies;
+    final page = _cookieScope;
+    if (access == null || page == null) return false;
+    access.setCookie(page, cookie);
+    return true;
   }
 
   String _fallbackTitle() {

@@ -38,6 +38,15 @@ void main() {
           case '/br':
             response.headers.set(HttpHeaders.contentEncodingHeader, 'br');
             response.add(brotli);
+          case '/cookies':
+            response.cookies
+              ..add(Cookie('a', '1'))
+              ..add(Cookie('b', '2')..expires = DateTime.utc(2031, 1, 5));
+            response.add(text);
+          case '/redirect':
+            response.statusCode = HttpStatus.found;
+            response.headers.set(HttpHeaders.locationHeader, '/gzip');
+            response.cookies.add(Cookie('hop', '1'));
           case '/unknown':
             response.headers.set(HttpHeaders.contentEncodingHeader, 'zstd');
             response.add(text);
@@ -79,5 +88,26 @@ void main() {
 
   test('a coding it does not know is a failed request', () async {
     expect(await get('/unknown'), isNull);
+  });
+
+  test('each Set-Cookie header arrives whole, dates included', () async {
+    final response = await get('/cookies');
+    final cookies = response?.setCookies ?? const <String>[];
+    expect(cookies, hasLength(2));
+    expect(cookies.first, startsWith('a=1'));
+    expect(cookies.last, contains('Expires=Sun, 05 Jan 2031'));
+  });
+
+  test('redirects are followed unless the caller asks to see them', () async {
+    final followed = await get('/redirect');
+    expect(followed?.status, 200);
+    final manual = HttpRemoteFetcher(followRedirects: false);
+    addTearDown(manual.close);
+    final response = await manual.fetch(
+      Uri.parse('http://127.0.0.1:${server.port}/redirect'),
+    );
+    expect(response?.status, 302);
+    expect(response?.headers['location'], '/gzip');
+    expect(response?.setCookies.single, startsWith('hop=1'));
   });
 }
