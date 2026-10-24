@@ -43,6 +43,7 @@ class PreviewSession extends ChangeNotifier {
     this.hints,
     this.blockingTimeout = const Duration(seconds: 8),
     SharedImages? sharedImages,
+    this.parseWorker,
   }) : _entryPath = entryPath,
        _sharedImages = sharedImages,
        _fonts = fonts ?? FontResolver(),
@@ -68,6 +69,16 @@ class PreviewSession extends ChangeNotifier {
   /// How long the first paint waits for stylesheets and scripts in `<head>`
   /// before showing the page without them.
   final Duration blockingTimeout;
+
+  /// Where pages of [HtmlParseWorker.minimumLength] code units or more are
+  /// decoded and parsed, so this isolate stays free for input meanwhile;
+  /// without it every page is parsed here. The host owns and closes it.
+  final HtmlParseWorker? parseWorker;
+
+  /// Bumped by every reload, so a parse that comes back from the worker
+  /// after a newer reload, or after [dispose], is dropped.
+  var _reloadGeneration = 0;
+
   final HtmlViewportController controller;
   final SharedImages? _sharedImages;
 
@@ -221,11 +232,103 @@ class PreviewSession extends ChangeNotifier {
     }
     _abandonStaged();
     dependencies.clear();
-    final staged = _stage(
+    final generation = ++_reloadGeneration;
+    final clock = Stopwatch()..start();
+    void begin(ParsedHtml? page) => _begin(
       html,
+      page,
+      clock,
       resetScroll: resetScroll,
       scroll: scroll,
       key: pageKey,
+      leavingIdle: leavingIdle,
+    );
+    final worker = parseWorker;
+    final offThread =
+        worker != null &&
+        !worker.isClosed &&
+        HtmlParseWorker.shouldParse(html.length);
+    if (!offThread) {
+      begin(null);
+      return;
+    }
+    unawaited(
+      worker.parse(html).then((page) {
+        if (generation == _reloadGeneration) begin(page);
+      }),
+    );
+  }
+
+  /// Loads a page from its [bytes], which [decode] turns into text. With a
+  /// [parseWorker] and a large page both happen on the worker; otherwise as
+  /// [reload] does with the decoded text.
+  void reloadBytes(
+    Uint8List bytes,
+    HtmlDecoder decode, {
+    String? entryPath,
+    bool resetScroll = false,
+    double? scroll,
+    Object? pageKey,
+  }) {
+    final worker = parseWorker;
+    // UTF-8 markup decodes to at most as many code units as it has bytes.
+    final offThread =
+        worker != null &&
+        !worker.isClosed &&
+        HtmlParseWorker.shouldParse(bytes.length);
+    if (!offThread) {
+      reload(
+        decode(bytes),
+        entryPath: entryPath,
+        resetScroll: resetScroll,
+        scroll: scroll,
+        pageKey: pageKey,
+      );
+      return;
+    }
+    final leavingIdle = _created && _filesIdle;
+    if (entryPath != null) {
+      _entryPath = entryPath;
+      _remote?.beginPage();
+    }
+    _abandonStaged();
+    dependencies.clear();
+    final generation = ++_reloadGeneration;
+    final clock = Stopwatch()..start();
+    unawaited(
+      worker.parseBytes(bytes, decode).then((page) {
+        if (generation != _reloadGeneration) return;
+        _begin(
+          page?.text ?? decode(bytes),
+          page,
+          clock,
+          resetScroll: resetScroll,
+          scroll: scroll,
+          key: pageKey,
+          leavingIdle: leavingIdle,
+        );
+      }),
+    );
+  }
+
+  /// Stages the page, parsed already when [page] is given, and shows it now
+  /// or once what its first paint waits for is in.
+  void _begin(
+    String html,
+    ParsedHtml? page,
+    Stopwatch clock, {
+    required bool resetScroll,
+    double? scroll,
+    Object? key,
+    bool leavingIdle = false,
+  }) {
+    final staged = _stage(
+      html,
+      page: page,
+      clock: clock,
+      resetScroll: resetScroll,
+      scroll: scroll,
+      key: key,
       leavingIdle: leavingIdle,
     );
     _staged = staged;
@@ -284,12 +387,13 @@ class PreviewSession extends ChangeNotifier {
   /// and, for a web page, the page's icon and title are known from here on.
   StagedPage _stage(
     String html, {
+    required Stopwatch clock,
     required bool resetScroll,
+    ParsedHtml? page,
     double? scroll,
     Object? key,
     bool leavingIdle = false,
   }) {
-    final clock = Stopwatch()..start();
     final trace = LoadTrace(_entryPath);
     _trace = trace;
     _loadClock = clock;
@@ -316,7 +420,12 @@ class PreviewSession extends ChangeNotifier {
     images.document = document;
     document.resolveStyleSheet = (href) =>
         _readText(href, from: baseUrl, destination: 'style');
-    document.parse(StringSourceText(html));
+    switch (page) {
+      case final ParsedHtml parsedPage:
+        document.adoptParsed(parsedPage);
+      case null:
+        document.parse(StringSourceText(html));
+    }
     final result = document.parsed;
     final blocking = <String>[];
     if (_remote != null && result != null) {
@@ -654,11 +763,7 @@ class PreviewSession extends ChangeNotifier {
     _hintedFor = _entryPath;
     final page = Uri.tryParse(_entryPath);
     if (page == null) return;
-    final bodyStart = html.toLowerCase().indexOf('<body');
-    final head = switch (bodyStart < 0) {
-      true => html,
-      false => html.substring(0, bodyStart),
-    };
+    final head = _headOf(html);
     for (final tag in _linkTag.allMatches(head)) {
       final attributes = <String, String>{};
       for (final match in _linkAttribute.allMatches(tag.group(0) ?? '')) {
@@ -750,14 +855,25 @@ class PreviewSession extends ChangeNotifier {
 
   /// The address relative references resolve against. A web page may move it
   /// with `<base href>`, which has to be known before anything loads.
+  /// The markup before `<body`, found without lowercasing a copy of the
+  /// whole page.
+  static String _headOf(String html) {
+    var at = html.indexOf('<');
+    while (at >= 0 && at + 5 <= html.length) {
+      final isBody =
+          html.codeUnitAt(at + 1) | 0x20 == 0x62 &&
+          html.codeUnitAt(at + 2) | 0x20 == 0x6F &&
+          html.codeUnitAt(at + 3) | 0x20 == 0x64 &&
+          html.codeUnitAt(at + 4) | 0x20 == 0x79;
+      if (isBody) return html.substring(0, at);
+      at = html.indexOf('<', at + 1);
+    }
+    return html;
+  }
+
   String _documentBase(String html) {
     if (!isRemoteDocument) return _entryPath;
-    final bodyStart = html.toLowerCase().indexOf('<body');
-    final head = switch (bodyStart < 0) {
-      true => html,
-      false => html.substring(0, bodyStart),
-    };
-    final match = _baseTag.firstMatch(head);
+    final match = _baseTag.firstMatch(_headOf(html));
     if (match == null) return _entryPath;
     final href = match.group(1) ?? match.group(2) ?? match.group(3) ?? '';
     final page = Uri.tryParse(_entryPath);
@@ -1482,6 +1598,7 @@ class PreviewSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    _reloadGeneration++;
     _abandonStaged();
     _remote?.dispose();
     _disposeCurrent();

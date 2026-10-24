@@ -75,11 +75,28 @@ final class FluffyDocument extends ChangeNotifier {
   /// Replaces the document with [source] without styling it, so a host can
   /// see which files the page needs before the cascade runs.
   void parse(SourceText source) {
+    _replace(() {
+      final result = HtmlParser(arena).parse(source);
+      arena.shadow.adoptDeclarative(0);
+      return result;
+    });
+  }
+
+  /// Replaces the document with one parsed on a worker isolate, without
+  /// styling it, as [parse] does with markup at hand.
+  void adoptParsed(ParsedHtml page) {
+    _replace(() {
+      final result = page.adoptInto(arena);
+      if (page.hasDeclarativeShadow) arena.shadow.adoptDeclarative(0);
+      return result;
+    });
+  }
+
+  void _replace(HtmlParseResult Function() build) {
     // A new document already has engines for an empty arena.
     if (_hasParsed) layout.dispose();
     arena.reset();
-    parsed = HtmlParser(arena).parse(source);
-    arena.shadow.adoptDeclarative(0);
+    parsed = build();
     if (_hasParsed) _create();
     _hasParsed = true;
     _laidOut = false;

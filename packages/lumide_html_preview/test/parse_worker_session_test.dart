@@ -1,0 +1,108 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_html/fluffy_html.dart';
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lumide_html_preview/lumide_html_preview.dart';
+
+/// A page past the worker threshold: a styled list, a title and a script.
+String _bigPage(String marker) {
+  final items = StringBuffer();
+  for (var index = 0; index < 3000; index++) {
+    items.write('<li class="item n$index">item $index of the list</li>');
+  }
+  return '<!doctype html><html><head><title>$marker</title>'
+      '<style>#last { width: 21px } .item { color: red }</style></head>'
+      '<body><ul id="list">$items<li id="last">end</li></ul>'
+      '<script>document.title = document.title + " ran";</script>'
+      '</body></html>';
+}
+
+String _decodeUtf8(Uint8List bytes) => utf8.decode(bytes);
+
+Future<void> _until(bool Function() done) async {
+  for (var attempt = 0; attempt < 500 && !done(); attempt++) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
+void main() {
+  late HtmlParseWorker worker;
+  late RecordingPreviewHost host;
+  late PreviewSession session;
+
+  setUp(() async {
+    worker = await HtmlParseWorker.spawn();
+    host = RecordingPreviewHost();
+    session = PreviewSession(
+      sources: FileSystemSources(),
+      host: host,
+      entryPath: '/tmp/page.html',
+      fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+      parseWorker: worker,
+    );
+  });
+
+  tearDown(() {
+    session.dispose();
+    worker.close();
+  });
+
+  test(
+    'a large page is parsed on the worker and shows as if parsed here',
+    () async {
+      final html = _bigPage('worker');
+      expect(HtmlParseWorker.shouldParse(html.length), isTrue);
+      final blank = session.document;
+      session.reload(html);
+      // The page on screen stays until the parse comes back.
+      expect(identical(session.document, blank), isTrue);
+      await _until(() => !identical(session.document, blank));
+      final shown = session.document;
+      final last = shown.byId('last');
+      expect(last, isNot(DocumentArena.noNode));
+      expect(shown.styles.styleOf(last).pxOf(Prop.width), 21);
+      expect(shown.arena.childCount(shown.byId('list')), 3001);
+      expect(session.title, 'worker ran');
+
+      final here = FluffyDocument()..loadString(html);
+      expect(
+        shown.arena.textContent(shown.byId('list')),
+        here.arena.textContent(here.byId('list')),
+      );
+      expect(shown.parsed?.scriptNodes, here.parsed?.scriptNodes);
+    },
+  );
+
+  test('a newer reload wins over a parse still on the worker', () async {
+    session.reload(_bigPage('first'));
+    session.reload('<p id="small">small</p>');
+    expect(session.document.byId('small'), isNot(DocumentArena.noNode));
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(session.document.byId('small'), isNot(DocumentArena.noNode));
+    expect(session.document.byId('last'), DocumentArena.noNode);
+  });
+
+  test('a small page is parsed at once, without the worker', () {
+    session.reload('<p id="p">x</p>');
+    expect(session.document.byId('p'), isNot(DocumentArena.noNode));
+  });
+
+  test('bytes of a large page are decoded and parsed on the worker', () async {
+    final bytes = Uint8List.fromList(utf8.encode(_bigPage('café')));
+    final blank = session.document;
+    session.reloadBytes(bytes, _decodeUtf8);
+    await _until(() => !identical(session.document, blank));
+    expect(session.title, 'café ran');
+    expect(session.document.byId('last'), isNot(DocumentArena.noNode));
+  });
+
+  test('a closed worker leaves the parse to the session', () async {
+    worker.close();
+    session.reload(_bigPage('closed'));
+    expect(session.document.byId('last'), isNot(DocumentArena.noNode));
+  });
+}
