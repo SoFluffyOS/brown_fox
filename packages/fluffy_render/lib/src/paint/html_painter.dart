@@ -816,7 +816,10 @@ final class HtmlPainter {
         _engine.style(items[tail - 1]).isFloat) {
       tail--;
     }
-    final skippable = store.escapes[node] & LayoutStore.escapesSkip == 0;
+    final skippable =
+        store.escapes[node] &
+            (LayoutStore.escapesSkip | LayoutStore.escapesUnordered) ==
+        0;
     var start = 0;
     if (tail > 48 && skippable) {
       start = _firstVisible(items, tail, runs, y, visible.top);

@@ -9,6 +9,7 @@ import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/list_marker.dart';
 import 'package:fluffy_render/src/layout/margin_escape.dart';
+import 'package:fluffy_render/src/layout/multi_column.dart';
 import 'package:fluffy_render/src/layout/quirk_margins.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 
@@ -88,6 +89,7 @@ final class BlockLayouter {
     final isBfc =
         floatsOn &&
         (isRoot ||
+            _isMultiColumn(style) ||
             bfcRoot ||
             shrinkToFit ||
             forcedWidth != null ||
@@ -217,6 +219,7 @@ final class BlockLayouter {
         !isTable &&
         !style.clipsContent &&
         !style.isOutOfFlow &&
+        !_isMultiColumn(style) &&
         (display == Kw.block || display == Kw.listItem || display == Kw.inline);
     final heightIsAuto = definiteHeight == null;
     final minHeightSet =
@@ -277,10 +280,17 @@ final class BlockLayouter {
         metrics,
       );
     }
+    final columns = switch (replaced == null &&
+        !isFlex &&
+        !isTable &&
+        !isGrid) {
+      true => MultiColumn.of(style, contentWidth),
+      false => null,
+    };
     if (replaced == null && !isFlex && !isTable && !isGrid) {
       final flow = _flow(
         node,
-        contentWidth,
+        columns?.width ?? contentWidth,
         metrics,
         collapseTop,
         collapseBottom,
@@ -293,6 +303,14 @@ final class BlockLayouter {
       bottomEscapeNegative = flow.bottomEscapeNegative;
       empty = flow.empty;
       baseline = flow.baseline;
+      if (columns != null) {
+        contentHeight = MultiColumn.balance(
+          engine,
+          node,
+          metrics.contentTop,
+          columns,
+        );
+      }
     }
     if (isFlex) baseline = store.baseline[node];
     deferral.leaveBox(frame);
@@ -409,6 +427,11 @@ final class BlockLayouter {
 
   static const int _percentBits =
       LayoutStore.heightPercent | LayoutStore.heightPercentBelow;
+
+  /// Whether [style] asks for columns; such a box is laid out as its own
+  /// formatting context.
+  static bool _isMultiColumn(ComputedStyle style) =>
+      !style.isAuto(Prop.columnCount) || !style.isAuto(Prop.columnWidth);
 
   bool _sizesByHeight(ComputedStyle style, int prop) {
     if (style.kindOf(prop) != ValueKind.length) return false;
@@ -560,7 +583,13 @@ final class BlockLayouter {
         bottom = math.max(bottom, _extentBottom(child));
       }
     }
-    store.escapes[node] = escapes;
+    // Columns put children side by side, out of the vertical order the
+    // painter's early exit relies on; only this box's own list is affected.
+    final unordered = switch (_isMultiColumn(engine.style(node))) {
+      true => LayoutStore.escapesUnordered,
+      false => 0,
+    };
+    store.escapes[node] = escapes | unordered;
     store.contentRight[node] = right;
     store.contentBottom[node] = bottom;
     // A clipping box shows nothing past its own edge to the parent's culling.
@@ -579,7 +608,7 @@ final class BlockLayouter {
   /// extents do not describe.
   int _escapes(int child, {required bool inFlow}) {
     final store = engine.store;
-    final below = store.escapes[child];
+    final below = store.escapes[child] & ~LayoutStore.escapesUnordered;
     final style = engine.style(child);
     final tiny = engine.width(child) <= 1 && engine.height(child) <= 1;
     final moves =

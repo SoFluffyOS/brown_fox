@@ -165,6 +165,10 @@ final class LayoutStore {
   static const int escapesCull = 1;
   static const int escapesSkip = 2;
 
+  /// Set on a box whose own children are not in vertical order, such as a
+  /// multi-column container's; it is not passed up to the boxes around it.
+  static const int escapesUnordered = 4;
+
   static const int heightUnsafe = 1;
   static const int heightPercent = 2;
   static const int heightPercentBelow = 4;

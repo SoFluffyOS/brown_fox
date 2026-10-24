@@ -273,7 +273,9 @@ final class ViewportDeferral {
         !_passDefers ||
         replaced ||
         style.display == Kw.tableCell ||
-        engine.arena.tagAtom[node] == Atoms.button;
+        engine.arena.tagAtom[node] == Atoms.button ||
+        !style.isAuto(Prop.columnCount) ||
+        !style.isAuto(Prop.columnWidth);
     if (wholeContent) {
       active = false;
       return saved;

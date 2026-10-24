@@ -265,7 +265,7 @@ final class AbsoluteLayouter {
     final style = engine.style(node);
     final tiny = engine.width(node) <= 1 && engine.height(node) <= 1;
     var escapes =
-        store.escapes[node] != 0 ||
+        store.escapes[node] & ~LayoutStore.escapesUnordered != 0 ||
         style.rawAtom(Prop.transform) >= 0 ||
         (!tiny && engine.y(node) < 0);
     var top = engine.y(node);
