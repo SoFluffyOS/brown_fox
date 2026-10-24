@@ -8,7 +8,6 @@ import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
-import 'package:fluffy_js/src/dom/url_parts.dart';
 import 'package:fluffy_js/src/dom/websocket_api.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
@@ -158,7 +157,6 @@ final class WindowApi {
     _viewport();
     _timers();
     _dialogs();
-    _location();
     _storage();
     _media();
     _stubs();
@@ -305,88 +303,6 @@ final class WindowApi {
       };
       return env.prompt(vm.toStringValue(_arg(args, 0)), defaultValue);
     });
-  }
-
-  void _location() {
-    final location = vm.newObject();
-    window.put('location', location);
-    ctx.document.put('location', location);
-    Uri uri() => Uri.tryParse(ctx.baseUrl) ?? Uri.parse('about:blank');
-    void field(
-      String name,
-      String Function(Uri) read, {
-      void Function(String)? write,
-    }) {
-      vm.accessor(
-        location,
-        name,
-        (_, _) => read(uri()),
-        write == null
-            ? null
-            : (_, args) {
-                write(vm.toStringValue(_arg(args, 0)));
-                return undefined;
-              },
-      );
-    }
-
-    field('href', UrlParts.href, write: ctx.environment.navigate);
-    field('origin', UrlParts.origin);
-    field('protocol', UrlParts.protocol);
-    field('host', UrlParts.host);
-    field('hostname', (value) => value.host);
-    field('port', UrlParts.port);
-    field('pathname', UrlParts.pathname);
-    field('search', UrlParts.search);
-    field(
-      'hash',
-      (value) => value.hasFragment ? '#${value.fragment}' : '',
-      write: (fragment) {
-        ctx.baseUrl = uri()
-            .replace(
-              fragment: fragment.startsWith('#')
-                  ? fragment.substring(1)
-                  : fragment,
-            )
-            .toString();
-      },
-    );
-    vm.method(location, 'assign', (_, args) {
-      ctx.environment.navigate(vm.toStringValue(_arg(args, 0)));
-      return undefined;
-    });
-    vm.method(location, 'replace', (_, args) {
-      ctx.environment.navigate(vm.toStringValue(_arg(args, 0)));
-      return undefined;
-    });
-    vm.method(location, 'reload', (_, _) {
-      ctx.environment.navigate(ctx.baseUrl);
-      return undefined;
-    });
-    vm.method(location, 'toString', (_, _) => ctx.baseUrl);
-    final history = vm.newObject();
-    window.put('history', history);
-    final entries = <Object?>[];
-    vm.method(history, 'pushState', (_, args) {
-      entries.add(_arg(args, 0));
-      final url = _arg(args, 2);
-      if (url is String) ctx.baseUrl = uri().resolve(url).toString();
-      return undefined;
-    });
-    vm.method(history, 'replaceState', (_, args) {
-      final url = _arg(args, 2);
-      if (url is String) ctx.baseUrl = uri().resolve(url).toString();
-      return undefined;
-    });
-    vm.method(history, 'back', (_, _) => undefined);
-    vm.method(history, 'forward', (_, _) => undefined);
-    vm.method(history, 'go', (_, _) => undefined);
-    vm.accessor(history, 'length', (_, _) => entries.length + 1);
-    vm.accessor(
-      history,
-      'state',
-      (_, _) => entries.isEmpty ? null : entries.last,
-    );
   }
 
   void _storage() {

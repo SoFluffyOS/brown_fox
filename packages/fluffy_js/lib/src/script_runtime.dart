@@ -12,6 +12,7 @@ import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
 import 'package:fluffy_js/src/dom/geometry_api.dart';
+import 'package:fluffy_js/src/dom/history_api.dart';
 import 'package:fluffy_js/src/dom/idb/idb_api.dart';
 import 'package:fluffy_js/src/dom/messaging_api.dart';
 import 'package:fluffy_js/src/dom/navigator_api.dart';
@@ -125,6 +126,7 @@ final class ScriptRuntime implements ScriptHost {
     UrlApi(ctx).install();
     network = NetworkApi(ctx, window, eventTargets, abort, exceptions)
       ..install();
+    HistoryApi(ctx, eventTargets, exceptions, dispatchWindowEvent).install();
     NavigatorApi(ctx, eventTargets, exceptions).install();
     WindowExtras(ctx, eventTargets, exceptions, timers).install();
     vm.method(vm.globalObject, 'reportError', (_, args) {
