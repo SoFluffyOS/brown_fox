@@ -49,6 +49,12 @@ final class DeclarationBlock {
     : id = _nextId++,
       hasCustom = declarations.any(
         (declaration) => declaration.kind == DeclarationKind.custom,
+      ),
+      setsContent = declarations.any(
+        (declaration) =>
+            declaration.prop == Prop.content ||
+            (declaration.kind == DeclarationKind.deferred &&
+                declaration.name == 'content'),
       );
 
   static var _nextId = 0;
@@ -60,6 +66,9 @@ final class DeclarationBlock {
   /// Whether the block defines `--custom` properties, which scope to its
   /// element's subtree.
   final bool hasCustom;
+
+  /// Whether the block sets `content`, which a generated box needs.
+  final bool setsContent;
 }
 
 /// The `@scope (root) to (limit)` a rule sits in. A rule applies to an

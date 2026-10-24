@@ -71,4 +71,34 @@ void main() {
     expect(rate, greaterThan(0.95));
     expect(best, lessThan(3.0));
   });
+
+  test('the ancestor filter stays selective on a deeply nested page', () {
+    final html = StringBuffer('<html><body>');
+    // Forty levels, each with its own classes, then many leaves below.
+    for (var depth = 0; depth < 40; depth++) {
+      html.write('<div class="lvl$depth wrap w${depth * 7} x$depth">');
+    }
+    for (var leaf = 0; leaf < 2000; leaf++) {
+      html.write('<p class="leaf item">text $leaf</p>');
+    }
+    for (var depth = 0; depth < 40; depth++) {
+      html.write('</div>');
+    }
+    html.write('</body></html>');
+    final arena = DocumentArena(AtomTable(), capacity: 8192);
+    HtmlParser(arena).parse(StringSourceText(html.toString()));
+    final css = StringBuffer();
+    // None of these ancestors exist, so every one must be turned away.
+    for (var rule = 0; rule < 100; rule++) {
+      css.write(
+        '.missing$rule .item { color: red } .nope$rule .leaf { color: blue }',
+      );
+    }
+    final engine = StyleEngine(arena)..addAuthorSheet(css.toString());
+    engine.resolveAll();
+    engine.stats.reset();
+    engine.resolveAll();
+    expect(engine.stats.ancestorChecked, greaterThan(100000));
+    expect(engine.stats.bloomRejectionRate, greaterThan(0.95));
+  });
 }

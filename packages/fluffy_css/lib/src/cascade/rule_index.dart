@@ -1,3 +1,4 @@
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/parsing/parsing.dart';
 import 'package:fluffy_css/src/selectors/selectors.dart';
 
@@ -28,6 +29,13 @@ final class IndexedRule {
   final int key;
 
   bool active = true;
+
+  /// Whether the rule sits in several buckets, so one element can reach it
+  /// more than once.
+  bool multiBucket = false;
+
+  /// The gather pass that last tried the rule, to skip a second visit.
+  int lastGather = 0;
 }
 
 /// Rules bucketed by the most selective part of their subject, so an element
@@ -37,6 +45,9 @@ final class RuleIndex {
   final Map<int, List<IndexedRule>> byId = {};
   final Map<int, List<IndexedRule>> byClass = {};
   final Map<int, List<IndexedRule>> byTag = {};
+
+  /// Rules whose subject is only an attribute selector, by attribute name.
+  final Map<int, List<IndexedRule>> byAttribute = {};
   final List<IndexedRule> universal = [];
   final List<IndexedRule> _all = [];
 
@@ -67,19 +78,65 @@ final class RuleIndex {
       return;
     }
     final subject = rule.selector.subject;
-    if (subject.id != 0) {
-      byId.putIfAbsent(subject.id, () => []).add(entry);
+    if (_addByKey(subject, entry)) return;
+    if (subject.attributes.isNotEmpty) {
+      byAttribute
+          .putIfAbsent(subject.attributes.first.name, () => [])
+          .add(entry);
       return;
     }
-    if (subject.classes.isNotEmpty) {
-      byClass.putIfAbsent(subject.classes.first, () => []).add(entry);
-      return;
-    }
-    if (subject.tag >= 0) {
-      byTag.putIfAbsent(subject.tag, () => []).add(entry);
+    if (_addByAlternatives(subject, entry)) return;
+    // `:root` can only be the `html` element of an HTML page.
+    final isRoot = subject.pseudos.any(
+      (pseudo) => pseudo.kind == PseudoKind.root,
+    );
+    if (isRoot) {
+      byTag.putIfAbsent(Atoms.html, () => []).add(entry);
       return;
     }
     universal.add(entry);
+  }
+
+  /// Files [entry] under the id, class or tag of [subject], if it has one.
+  bool _addByKey(CompoundSelector subject, IndexedRule entry) {
+    if (subject.id != 0) {
+      byId.putIfAbsent(subject.id, () => []).add(entry);
+      return true;
+    }
+    if (subject.classes.isNotEmpty) {
+      byClass.putIfAbsent(subject.classes.first, () => []).add(entry);
+      return true;
+    }
+    if (subject.tag >= 0) {
+      byTag.putIfAbsent(subject.tag, () => []).add(entry);
+      return true;
+    }
+    return false;
+  }
+
+  /// A subject made only of `:is()` or `:where()` is filed under each
+  /// alternative's own key, provided every alternative has one.
+  bool _addByAlternatives(CompoundSelector subject, IndexedRule entry) {
+    PseudoSelector? choice;
+    for (final pseudo in subject.pseudos) {
+      if (pseudo.kind == PseudoKind.isMatch) choice = pseudo;
+    }
+    if (choice == null) return false;
+    final alternatives = [
+      for (final argument in choice.arguments) argument.subject,
+    ];
+    final keyed = alternatives.every(
+      (alternative) =>
+          alternative.id != 0 ||
+          alternative.classes.isNotEmpty ||
+          alternative.tag >= 0,
+    );
+    if (!keyed || alternatives.isEmpty) return false;
+    entry.multiBucket = alternatives.length > 1;
+    for (final alternative in alternatives) {
+      _addByKey(alternative, entry);
+    }
+    return true;
   }
 
   /// Re-evaluates every rule's media conditions and returns whether any rule

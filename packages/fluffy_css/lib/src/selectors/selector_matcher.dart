@@ -161,9 +161,9 @@ final class SelectorMatcher {
       case PseudoKind.empty:
         return _isEmpty(node);
       case PseudoKind.not:
-        return !pseudo.arguments.any((argument) => matches(argument, node));
+        return !_anyMatches(pseudo.arguments, node);
       case PseudoKind.isMatch:
-        return pseudo.arguments.any((argument) => matches(argument, node));
+        return _anyMatches(pseudo.arguments, node);
       case PseudoKind.disabled:
         return arena.hasAttribute(node, Atoms.disabled);
       case PseudoKind.enabled:
@@ -185,14 +185,11 @@ final class SelectorMatcher {
         final host = _hostOf(node);
         if (host == DocumentArena.noNode) return false;
         if (pseudo.arguments.isEmpty) return true;
-        return pseudo.arguments.any((argument) => matches(argument, host));
+        return _anyMatches(pseudo.arguments, host);
       case PseudoKind.hostContext:
         var cursor = _hostOf(node);
         while (cursor != DocumentArena.noNode) {
-          final at = cursor;
-          if (pseudo.arguments.any((argument) => matches(argument, at))) {
-            return true;
-          }
+          if (_anyMatches(pseudo.arguments, cursor)) return true;
           cursor = arena.flatParent(cursor);
         }
         return false;
@@ -219,6 +216,13 @@ final class SelectorMatcher {
         final value = arena.attribute(node, Atoms.valueAttr) ?? '';
         return value.isEmpty;
     }
+  }
+
+  bool _anyMatches(List<ComplexSelector> selectors, int node) {
+    for (final selector in selectors) {
+      if (matches(selector, node)) return true;
+    }
+    return false;
   }
 
   /// Whether some element related to [anchor] by the leading combinator of

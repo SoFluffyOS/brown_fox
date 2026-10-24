@@ -20,3 +20,15 @@ abstract final class Bloom {
     return 1 << shifted;
   }
 }
+
+/// The ancestor filter of the cascade: [bits] bits in [words] 32-bit words,
+/// one bit per tag, id or class atom on the path from the root. Deep pages
+/// put dozens of atoms on one path, so a filter of one machine word is full
+/// by the time it matters; this one stays mostly empty.
+abstract final class AncestorBloom {
+  static const int words = 16;
+  static const int bits = words * 32;
+
+  /// The bit [atom] sets, from 0 to [bits] minus one.
+  static int slot(int atom) => (((atom * 0x9E3779B1) & 0xFFFFFFFF) >> 23) & 511;
+}

@@ -74,8 +74,7 @@ final class _Cursor {
       _skipSpace();
       if (_index >= _text.length) return null;
     }
-    var maskLow = 0;
-    var maskHigh = 0;
+    final slots = <int>{};
     for (var index = compounds.length - 2; index >= 0; index--) {
       final combinator = combinators[index];
       final isAncestorLink =
@@ -87,16 +86,14 @@ final class _Cursor {
         if (compound.id != 0) compound.id,
         ...compound.classes,
       ]) {
-        maskLow |= Bloom.low(atom);
-        maskHigh |= Bloom.high(atom);
+        slots.add(AncestorBloom.slot(atom));
       }
     }
     return ComplexSelector(
       compounds: compounds,
       combinators: combinators,
       specificity: _pack(),
-      ancestorMaskLow: maskLow,
-      ancestorMaskHigh: maskHigh,
+      ancestorSlots: slots.toList(growable: false),
       pseudoElement: _pseudoElement,
       slotted: _slotted,
       partNames: _partNames,

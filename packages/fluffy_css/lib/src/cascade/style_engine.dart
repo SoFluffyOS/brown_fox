@@ -107,6 +107,10 @@ final class StyleEngine {
   MediaEnvironment _environment;
   var _rootFontSize = 16.0;
 
+  /// Ancestor filters of the elements on the path being styled, one block of
+  /// [AncestorBloom.words] words per depth.
+  var _bloomWords = Int32List(AncestorBloom.words * 64);
+
   final Uint8List _kinds = Uint8List(Prop.count);
   final Float64List _first = Float64List(Prop.count);
   final Float64List _second = Float64List(Prop.count);
@@ -114,6 +118,7 @@ final class StyleEngine {
   final Float64List _initialFirst = Float64List(Prop.count);
   final Float64List _initialSecond = Float64List(Prop.count);
 
+  var _gatherSerial = 0;
   final List<int> _matchKeys = [];
   final List<DeclarationBlock> _matchBlocks = [];
   final List<int> _assignedProps = [];
@@ -138,6 +143,28 @@ final class StyleEngine {
   final Set<int> _nonInheriting = {};
 
   MediaEnvironment get environment => _environment;
+
+  /// A description of how the rule index is bucketed, for profiling.
+  String indexShape() {
+    _prepare();
+    final tags = _index.byTag.entries.toList()
+      ..sort((a, b) => b.value.length.compareTo(a.value.length));
+    final classes = _index.byClass.entries.toList()
+      ..sort((a, b) => b.value.length.compareTo(a.value.length));
+    String top(List<MapEntry<int, List<IndexedRule>>> entries) => [
+      for (final entry in entries.take(6))
+        '${arena.atoms.resolve(entry.key)}:${entry.value.length}',
+    ].join(',');
+    return 'universal=${_index.universal.length} byId=${_index.byId.length} '
+        'byClass=${_index.byClass.length} byTag=${_index.byTag.length} '
+        'topTags=${top(tags)} topClasses=${top(classes)}';
+  }
+
+  /// How many element rules the sheets in use hold.
+  int get ruleCount {
+    _prepare();
+    return _index.length;
+  }
 
   /// Whether any rule reads `:hover`.
   bool get usesHover {
@@ -235,7 +262,7 @@ final class StyleEngine {
   void resolveAll() {
     _prepare();
     if (arena.length == 0) return;
-    _visit(0, _Mode.all, 0, 0, pool.initialId);
+    _visit(0, _Mode.all, 0, pool.initialId);
     arena.pipelineDirtyMask &= ~DirtyFlags.style;
   }
 
@@ -247,7 +274,7 @@ final class StyleEngine {
     final before = stats.nodesStyled;
     // `:has()` and sibling selectors flag the few elements whose answer may
     // have moved; the elements below them follow when it did.
-    _visit(0, _Mode.none, 0, 0, pool.initialId);
+    _visit(0, _Mode.none, 0, pool.initialId);
     arena.pipelineDirtyMask &= ~DirtyFlags.style;
     return stats.nodesStyled != before;
   }
@@ -343,8 +370,7 @@ final class StyleEngine {
   void _visit(
     int node,
     _Mode mode,
-    int bloomLow,
-    int bloomHigh,
+    int bloom,
     int parentStyleId,
   ) {
     final tag = arena.tagAtom[node];
@@ -366,7 +392,7 @@ final class StyleEngine {
         (flags & DirtyFlags.relationStyle != 0 &&
             _hasCandidates.mightMatch(node));
     if (!isElement) {
-      _descend(node, mode, bloomLow, bloomHigh, pool.initialId);
+      _descend(node, mode, bloom, pool.initialId);
       return;
     }
     final needsStyle = mode != _Mode.none || explicit || selfOnly;
@@ -377,7 +403,7 @@ final class StyleEngine {
     if (needsStyle) {
       final oldId = styleId;
       final isFirst = !_everStyled.contains(node);
-      styleId = _compute(node, parentStyleId, bloomLow, bloomHigh);
+      styleId = _compute(node, parentStyleId, bloom);
       arena.styleId[node] = styleId;
       _flagChange(node, oldId, styleId);
       if (onStyleChanged != null) {
@@ -385,7 +411,7 @@ final class StyleEngine {
         onStyleChanged?.call(node, oldId, styleId, isFirst);
       }
       if (_beforeIndex.length + _afterIndex.length > 0) {
-        _syncPseudo(node, styleId, bloomLow, bloomHigh);
+        _syncPseudo(node, styleId, bloom);
       }
       final contextChanged = !_contexts.isEmpty && _contexts.update(node);
       final reachesDown = explicit || contextChanged;
@@ -399,34 +425,53 @@ final class StyleEngine {
     }
     arena.dirtyFlags[node] = arena.dirtyFlags[node] & ~_styleBits;
 
-    var childLow = bloomLow | Bloom.low(tag);
-    var childHigh = bloomHigh | Bloom.high(tag);
-    final idAtom = arena.idAtom[node];
-    if (idAtom != 0) {
-      childLow |= Bloom.low(idAtom);
-      childHigh |= Bloom.high(idAtom);
-    }
-    final classEnd = arena.classStart[node] + arena.classCount[node];
-    for (var index = arena.classStart[node]; index < classEnd; index++) {
-      final atom = arena.classPool[index];
-      childLow |= Bloom.low(atom);
-      childHigh |= Bloom.high(atom);
-    }
-    _descend(node, childMode, childLow, childHigh, styleId);
+    final childBloom = _extendBloom(bloom, node);
+    _descend(node, childMode, childBloom, styleId);
   }
 
-  void _descend(
-    int node,
-    _Mode mode,
-    int bloomLow,
-    int bloomHigh,
-    int styleId,
-  ) {
+  void _descend(int node, _Mode mode, int bloom, int styleId) {
     var child = arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
-      _visit(child, mode, bloomLow, bloomHigh, styleId);
+      _visit(child, mode, bloom, styleId);
       child = arena.flatNextSibling(child);
     }
+  }
+
+  /// The ancestor filter for the children of [node], as the offset of its
+  /// words in [_bloomWords]: the filter at [parent] plus [node]'s own tag,
+  /// id and classes.
+  int _extendBloom(int parent, int node) {
+    const words = AncestorBloom.words;
+    final base = parent + words;
+    if (base + words > _bloomWords.length) {
+      final grown = Int32List(_bloomWords.length * 2)
+        ..setRange(0, _bloomWords.length, _bloomWords);
+      _bloomWords = grown;
+    }
+    final filter = _bloomWords
+      ..setRange(base, base + words, _bloomWords, parent);
+    void set(int atom) {
+      final slot = AncestorBloom.slot(atom);
+      filter[base + (slot >> 5)] |= 1 << (slot & 31);
+    }
+
+    set(arena.tagAtom[node]);
+    final idAtom = arena.idAtom[node];
+    if (idAtom != 0) set(idAtom);
+    final classEnd = arena.classStart[node] + arena.classCount[node];
+    for (var index = arena.classStart[node]; index < classEnd; index++) {
+      set(arena.classPool[index]);
+    }
+    return base;
+  }
+
+  /// Whether every bit of [slots] is set in the filter at [bloom].
+  bool _ancestorsMayMatch(List<int> slots, int bloom) {
+    final filter = _bloomWords;
+    for (final slot in slots) {
+      if (filter[bloom + (slot >> 5)] & (1 << (slot & 31)) == 0) return false;
+    }
+    return true;
   }
 
   /// Flags the siblings after [node]: just themselves, or their whole
@@ -459,7 +504,7 @@ final class StyleEngine {
 
   /// Keeps the generated `::before` and `::after` boxes of [element] in step
   /// with the rules that match it now.
-  void _syncPseudo(int element, int styleId, int bloomLow, int bloomHigh) {
+  void _syncPseudo(int element, int styleId, int bloom) {
     final tag = arena.tagAtom[element];
     final hasBox =
         !(tag == Atoms.img ||
@@ -484,8 +529,10 @@ final class StyleEngine {
         if (box != DocumentArena.noNode) _dropPseudo(element, before);
         continue;
       }
-      _gather(element, bloomLow, bloomHigh, pseudoKind: kind);
-      if (_matchBlocks.isEmpty) {
+      _gather(element, bloom, pseudoKind: kind);
+      // Rules that only size or colour a box leave it without `content`.
+      final hasContent = _matchBlocks.any((block) => block.setsContent);
+      if (!hasContent) {
         if (box != DocumentArena.noNode) _dropPseudo(element, before);
         continue;
       }
@@ -498,8 +545,7 @@ final class StyleEngine {
       final newId = _compute(
         box,
         styleId,
-        bloomLow,
-        bloomHigh,
+        bloom,
         pseudoKind: kind,
         gathered: true,
       );
@@ -606,8 +652,7 @@ final class StyleEngine {
   int _compute(
     int node,
     int parentStyleId,
-    int bloomLow,
-    int bloomHigh, {
+    int bloom, {
     int pseudoKind = PseudoElement.none,
     bool gathered = false,
     bool plain = false,
@@ -615,7 +660,7 @@ final class StyleEngine {
     stats.nodesStyled++;
     final parent = pool[parentStyleId];
     if (!gathered) {
-      _gather(node, bloomLow, bloomHigh, pseudoKind: pseudoKind);
+      _gather(node, bloom, pseudoKind: pseudoKind);
     }
     final inline = switch (pseudoKind) {
       PseudoElement.none => _inlineBlock(node),
@@ -633,8 +678,7 @@ final class StyleEngine {
           baseStyleId[node] = _compute(
             node,
             parentStyleId,
-            bloomLow,
-            bloomHigh,
+            bloom,
             gathered: true,
             plain: true,
           );
@@ -1096,12 +1140,12 @@ final class StyleEngine {
 
   void _gather(
     int node,
-    int bloomLow,
-    int bloomHigh, {
+    int bloom, {
     int pseudoKind = PseudoElement.none,
   }) {
     _matchKeys.clear();
     _matchBlocks.clear();
+    _gatherSerial++;
     final index = switch (pseudoKind) {
       PseudoElement.before => _beforeIndex,
       PseudoElement.after => _afterIndex,
@@ -1117,20 +1161,26 @@ final class StyleEngine {
     };
     final idAtom = arena.idAtom[node];
     if (idAtom != 0) {
-      _scan(index.byId[idAtom], node, bloomLow, bloomHigh, scope);
+      _scan(index.byId[idAtom], node, bloom, scope);
     }
     final classEnd = arena.classStart[node] + arena.classCount[node];
     for (var at = arena.classStart[node]; at < classEnd; at++) {
       _scan(
         index.byClass[arena.classPool[at]],
         node,
-        bloomLow,
-        bloomHigh,
+        bloom,
         scope,
       );
     }
-    _scan(index.byTag[arena.tagAtom[node]], node, bloomLow, bloomHigh, scope);
-    _scan(index.universal, node, bloomLow, bloomHigh, scope);
+    _scan(index.byTag[arena.tagAtom[node]], node, bloom, scope);
+    if (index.byAttribute.isNotEmpty) {
+      var slot = arena.firstAttr[node];
+      while (slot != DocumentArena.noNode) {
+        _scan(index.byAttribute[arena.attrName[slot]], node, bloom, scope);
+        slot = arena.attrNext[slot];
+      }
+    }
+    _scan(index.universal, node, bloom, scope);
     if (!arena.shadow.isEmpty) _scanShadowRules(index, node, pseudoKind);
     matcher.hostRoot = DocumentArena.noNode;
     if (pseudoKind == PseudoElement.none) {
@@ -1196,8 +1246,7 @@ final class StyleEngine {
   void _scan(
     List<IndexedRule>? rules,
     int node,
-    int bloomLow,
-    int bloomHigh,
+    int bloom,
     int scope,
   ) {
     if (rules == null) return;
@@ -1206,16 +1255,16 @@ final class StyleEngine {
       if (!entry.active || (entry.scope != scope && entry.origin != 0)) {
         continue;
       }
+      if (entry.multiBucket) {
+        if (entry.lastGather == _gatherSerial) continue;
+        entry.lastGather = _gatherSerial;
+      }
       stats.candidates++;
       final selector = entry.rule.selector;
       final needsAncestors = selector.needsAncestors;
       if (needsAncestors) {
         stats.ancestorChecked++;
-        final lowMissing =
-            bloomLow & selector.ancestorMaskLow != selector.ancestorMaskLow;
-        final highMissing =
-            bloomHigh & selector.ancestorMaskHigh != selector.ancestorMaskHigh;
-        if (lowMissing || highMissing) {
+        if (!_ancestorsMayMatch(selector.ancestorSlots, bloom)) {
           stats.bloomRejected++;
           continue;
         }

@@ -40,6 +40,25 @@ void main() {
     });
   });
 
+  group('rule index', () {
+    test(':is() on the subject and attribute-only subjects still match', () {
+      final doc = StyledDocument(
+        '<p id="both" class="a b">x</p><p id="one" class="b">y</p>'
+        '<p id="none" class="c">z</p><p id="attr" data-x="1">w</p>'
+        '<span id="tag">v</span>',
+        extraCss:
+            ':is(.a, .b) { color: red } [data-x] { margin-left: 7px } '
+            ':is(span, em) { color: blue } :where(#none) { color: green }',
+      );
+      expect(doc.styleOfId('both').color, 0xFFFF0000);
+      expect(doc.styleOfId('one').color, 0xFFFF0000);
+      expect(doc.styleOfId('none').color, 0xFF008000);
+      expect(doc.styleOfId('attr').pxOf(Prop.marginLeft), 7);
+      expect(doc.styleOfId('none').pxOf(Prop.marginLeft), 0);
+      expect(doc.styleOfId('tag').color, 0xFF0000FF);
+    });
+  });
+
   group('cascade order', () {
     test('specificity beats source order, later wins ties', () {
       final doc = StyledDocument(

@@ -121,13 +121,14 @@ final class ComplexSelector {
     required this.compounds,
     required this.combinators,
     required this.specificity,
-    required this.ancestorMaskLow,
-    required this.ancestorMaskHigh,
+    required this.ancestorSlots,
     this.pseudoElement = 0,
     this.slotted = const [],
     this.partNames = const [],
     this.partPseudos = const [],
-  });
+  }) : _needsAncestors = ancestorSlots.length != 0;
+
+  final bool _needsAncestors;
 
   /// `PseudoElement.before` or `PseudoElement.after` when the selector names
   /// a generated box of its subject; otherwise `0`.
@@ -160,9 +161,8 @@ final class ComplexSelector {
   /// `(ids << 20) | (classes << 10) | tags`, each clamped to 10 bits.
   final int specificity;
 
-  /// Bloom bits every matching element's ancestors must carry.
-  final int ancestorMaskLow;
-  final int ancestorMaskHigh;
+  /// The [AncestorBloom] bits every matching element's ancestors must carry.
+  final List<int> ancestorSlots;
 
   CompoundSelector get subject => compounds.last;
 
@@ -186,7 +186,7 @@ final class ComplexSelector {
     return mask;
   }
 
-  bool get needsAncestors => ancestorMaskLow != 0 || ancestorMaskHigh != 0;
+  bool get needsAncestors => _needsAncestors;
 
   /// Whether the selector, or one nested in it, uses `:has()`.
   bool get usesHas {
@@ -316,8 +316,7 @@ final class ComplexSelector {
     compounds: compounds.sublist(0, lastCompound + 1),
     combinators: combinators.sublist(0, lastCompound),
     specificity: 0,
-    ancestorMaskLow: 0,
-    ancestorMaskHigh: 0,
+    ancestorSlots: const [],
   );
 }
 
