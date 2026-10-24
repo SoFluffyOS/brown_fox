@@ -422,6 +422,50 @@ final class StyleEngine implements StyleInvalidation {
     return counted || stats.nodesStyled != before;
   }
 
+  /// Styles a newly parsed document a slice at a time: elements in document
+  /// order until [budget] is used, the rest left flagged for the next call.
+  /// Returns whether every element is styled. For a document whose elements
+  /// are all flagged, as after a parse; restyles after a change go through
+  /// [resolveDirty], which also finishes a sliced pass.
+  bool resolveSlice(Duration budget) {
+    if (arena.pipelineDirtyMask & DirtyFlags.style == 0) return true;
+    _prepare();
+    if (arena.length == 0) return true;
+    _sliceMicros = budget.inMicroseconds;
+    _sliceChecks = 0;
+    _sliceInterrupted = false;
+    _sliceClock
+      ..reset()
+      ..start();
+    var interrupted = false;
+    try {
+      _visitWithMemo(_Mode.none);
+    } finally {
+      interrupted = _sliceInterrupted;
+      _sliceInterrupted = false;
+      _sliceMicros = -1;
+      _sliceClock.stop();
+    }
+    if (interrupted) return false;
+    if (_usesCounters) _counterPass.run();
+    arena.pipelineDirtyMask &= ~DirtyFlags.style;
+    return true;
+  }
+
+  /// The time a [resolveSlice] pass may take, or `-1` outside one.
+  var _sliceMicros = -1;
+  var _sliceChecks = 0;
+  var _sliceInterrupted = false;
+  final Stopwatch _sliceClock = Stopwatch();
+
+  /// Whether the slice is used up; the clock is read every few elements.
+  bool _outOfSlice() {
+    if (_sliceInterrupted) return true;
+    if (_sliceMicros < 0 || ++_sliceChecks & 31 != 0) return false;
+    _sliceInterrupted = _sliceClock.elapsedMicroseconds >= _sliceMicros;
+    return _sliceInterrupted;
+  }
+
   void _visitWithMemo(_Mode mode) {
     matcher.beginPass();
     final chain = switch (matchByChain) {
@@ -612,6 +656,9 @@ final class StyleEngine implements StyleInvalidation {
     };
     final needsStyle = owed || explicit || selfOnly;
     if (!needsStyle && flags & DirtyFlags.subtreeStyle == 0) return;
+    // A sliced pass that ran out leaves this element and what follows it
+    // flagged; the ancestors keep their subtree flag on the way out.
+    if (needsStyle && _outOfSlice()) return;
     final chain = switch (_isOnChain(node)) {
       true => _trie.child(parentChain, node, _bloomWords, bloom),
       false => PathTrie.none,
@@ -670,6 +717,10 @@ final class StyleEngine implements StyleInvalidation {
     var child = arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
       _visit(child, mode, bloom, styleId, chain);
+      if (_sliceInterrupted) {
+        arena.dirtyFlags[node] |= DirtyFlags.subtreeStyle;
+        return;
+      }
       child = arena.flatNextSibling(child);
     }
   }
@@ -798,6 +849,7 @@ final class StyleEngine implements StyleInvalidation {
       }
     }
   }
+
   final InvalidationSubjects _reached = InvalidationSubjects();
 
   @override
