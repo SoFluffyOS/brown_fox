@@ -38,6 +38,10 @@ final class InteractionController {
   /// modified click, which a browser shows in a tab behind the current one.
   void Function(String href)? onBackgroundLink;
 
+  /// Called with the `href` of the link the pointer moved onto, so a host can
+  /// warm up the connection a click would need.
+  void Function(String href)? onLinkHover;
+
   /// Called when a form was submitted and no script cancelled it, with the
   /// form and the button pressed ([DocumentArena.noNode] for none).
   void Function(int form, int submitter)? onFormSubmit;
@@ -245,6 +249,30 @@ final class InteractionController {
       );
     }
     if (changed) document.notifyChanged();
+    _reportLinkHover(node);
+  }
+
+  int _hoveredLink = DocumentArena.noNode;
+
+  /// Tells [onLinkHover] about the link around [node] when it is a new one.
+  void _reportLinkHover(int node) {
+    final callback = onLinkHover;
+    if (callback == null) return;
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      if (_arena.tagAtom[cursor] == Atoms.a) break;
+      cursor = _arena.flatParent(cursor);
+    }
+    final isLink = cursor != DocumentArena.noNode && _arena.isElement(cursor);
+    final link = switch (isLink) {
+      true => cursor,
+      false => DocumentArena.noNode,
+    };
+    if (link == _hoveredLink) return;
+    _hoveredLink = link;
+    if (link == DocumentArena.noNode) return;
+    final href = _arena.attribute(link, Atoms.hrefAttr);
+    if (href != null) callback(href);
   }
 
   void _setActive(int node, bool active) {

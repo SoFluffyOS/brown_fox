@@ -41,6 +41,24 @@ InteractionController controllerFor(
 }
 
 void main() {
+  group('link hover', () {
+    test('reports the address of the link the pointer moves onto', () {
+      final doc = layoutHtml(
+        '<a href="/one" style="display:block;height:20px">one</a>'
+        '<a href="/two" style="display:block;height:20px"><b>two</b></a>'
+        '<p style="margin:0;height:20px">plain</p>',
+      );
+      final seen = <String>[];
+      final controller = InteractionController(doc)..onLinkHover = seen.add;
+      controller.pointerMove(5, 5, 0);
+      controller.pointerMove(6, 6, 0);
+      controller.pointerMove(5, 25, 0);
+      controller.pointerMove(5, 45, 0);
+      controller.pointerMove(5, 5, 0);
+      expect(seen, ['/one', '/two', '/one']);
+    });
+  });
+
   group('hit testing', () {
     test('finds the deepest box under the point', () {
       final doc = layoutHtml(
