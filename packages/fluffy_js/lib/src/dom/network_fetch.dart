@@ -57,6 +57,10 @@ final class JsResponse extends JsObject {
   var hasBody = false;
   JsReadableStream? stream;
 
+  /// Whether the body is the [stream] handed to the constructor, read when a
+  /// body method asks for it.
+  var streamBacked = false;
+
   @override
   String get className => 'Response';
 }
@@ -420,6 +424,63 @@ final class FetchApi {
     _ => '',
   };
 
+  /// Reads every chunk of [source] and settles [promise] with the converted
+  /// bytes.
+  void _drain(
+    JsReadableStream source,
+    JsPromise promise,
+    Object? Function(Uint8List bytes) convert,
+  ) {
+    final collected = BytesBuilder(copy: false);
+    source.locked = true;
+    void fail(Object? reason) {
+      source.locked = false;
+      vm.rejectPromise(promise, reason);
+    }
+
+    void step() {
+      vm.promiseThen(
+        streams.readChunk(source),
+        vm.makeNative('', (_, args) {
+          final result = argAt(args, 0);
+          final finished = switch (result) {
+            final JsObject object => vm.toBoolean(vm.getProp(object, 'done')),
+            _ => true,
+          };
+          if (finished) {
+            source.locked = false;
+            try {
+              vm.resolvePromise(promise, convert(collected.takeBytes()));
+            } on JsThrow catch (thrown) {
+              vm.rejectPromise(promise, thrown.value);
+            }
+            return undefined;
+          }
+          final chunk = vm.getProp(result, 'value');
+          final bytes = vm.bytesOfBinary(chunk);
+          if (bytes == null) {
+            fail(
+              vm.makeError(
+                'TypeError',
+                'Failed to read the body: a chunk is not a Uint8Array',
+              ),
+            );
+            return undefined;
+          }
+          collected.add(Uint8List.fromList(bytes));
+          step();
+          return undefined;
+        }),
+        vm.makeNative('', (_, args) {
+          fail(argAt(args, 0));
+          return undefined;
+        }),
+      );
+    }
+
+    step();
+  }
+
   void _bodyMethods(JsObject proto, String what) {
     JsPromise run(
       Object? self,
@@ -428,6 +489,14 @@ final class FetchApi {
     ) {
       final promise = vm.newPromise();
       try {
+        if (self is JsResponse && self.streamBacked && !self.used) {
+          final source = self.stream;
+          if (source != null) {
+            self.used = true;
+            _drain(source, promise, convert);
+            return promise;
+          }
+        }
         final bytes = _consume(self, method, what);
         vm.resolvePromise(promise, convert(bytes));
       } on JsThrow catch (thrown) {
@@ -655,6 +724,7 @@ final class FetchApi {
     }
     final extracted = switch (body) {
       null => null,
+      JsReadableStream() => null,
       _ => data.extractBody(body),
     };
     final response = newResponse(
@@ -663,8 +733,13 @@ final class FetchApi {
       headers,
       extracted?.bytes ?? Uint8List(0),
       type: 'default',
-      hasBody: extracted != null,
+      hasBody: extracted != null || body is JsReadableStream,
     );
+    if (body is JsReadableStream) {
+      response
+        ..stream = body
+        ..streamBacked = true;
+    }
     response.proto = proto;
     final type = extracted?.contentType;
     if (type != null && !headers.contains('content-type')) {

@@ -4,6 +4,7 @@ import 'package:fluffy_js/src/builtins/binary.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/abort_api.dart';
 import 'package:fluffy_js/src/dom/cache_api.dart';
+import 'package:fluffy_js/src/dom/compression_streams.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/event_source_api.dart';
@@ -38,7 +39,8 @@ final class NetworkApi {
   void install() {
     data = NetworkData(ctx)..install();
     streams = StreamsApi(ctx)..install();
-    StreamWriters(ctx, streams).install();
+    final writers = StreamWriters(ctx, streams)..install();
+    CompressionStreams(ctx, writers).install();
     ctx.vm.method(
       data.blobProto,
       'stream',

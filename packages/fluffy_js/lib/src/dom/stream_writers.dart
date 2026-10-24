@@ -72,6 +72,17 @@ final class StreamWriters {
     vm.throwError('TypeError', 'Illegal invocation');
   }
 
+  /// A new `TransformStream`-like object driven by the native [transformer].
+  JsObject createTransform(JsObject? transformer, JsObject proto) =>
+      _createTransform(transformer, proto);
+
+  /// The prototype of a stream class that inherits from [parent].
+  JsObject makeProto(
+    String name, {
+    JsObject? parent,
+    bool constructible = false,
+  }) => _proto(name, parent: parent, constructible: constructible);
+
   void install() {
     _installWritable();
     _installTransform();
@@ -349,10 +360,16 @@ final class StreamWriters {
         _ => undefined,
       };
       if (transform is JsFunction) {
-        return vm.callFunction(transform, transformer, [
-          _arg(args, 0),
-          controller,
-        ]);
+        try {
+          return vm.callFunction(transform, transformer, [
+            _arg(args, 0),
+            controller,
+          ]);
+        } on JsThrow catch (thrown) {
+          // A failing transform errors the readable side as well.
+          streams.fail(readable, thrown.value);
+          rethrow;
+        }
       }
       streams.enqueue(readable, _arg(args, 0));
       return undefined;
@@ -362,14 +379,20 @@ final class StreamWriters {
         final JsObject object => vm.getProp(object, 'flush'),
         _ => undefined,
       };
-      final result = switch (flush) {
-        final JsFunction function => vm.callFunction(
-          function,
-          transformer,
-          [controller],
-        ),
-        _ => undefined,
-      };
+      final Object? result;
+      try {
+        result = switch (flush) {
+          final JsFunction function => vm.callFunction(
+            function,
+            transformer,
+            [controller],
+          ),
+          _ => undefined,
+        };
+      } on JsThrow catch (thrown) {
+        streams.fail(readable, thrown.value);
+        rethrow;
+      }
       if (result is JsPromise) {
         return vm.promiseThen(
           result,
