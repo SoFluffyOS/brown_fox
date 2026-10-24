@@ -323,9 +323,9 @@ final class StyleEngine {
 
   void _visitWithMemo(_Mode mode) {
     matcher.beginPass();
-    final chain = switch ((arena.shadow.isEmpty, matchByChain)) {
-      (true, true) => PathTrie.root,
-      _ => PathTrie.none,
+    final chain = switch (matchByChain) {
+      true => PathTrie.root,
+      false => PathTrie.none,
     };
     try {
       _visit(0, mode, 0, pool.initialId, chain);
@@ -506,7 +506,10 @@ final class StyleEngine {
     }
     final needsStyle = mode != _Mode.none || explicit || selfOnly;
     if (!needsStyle && flags & DirtyFlags.subtreeStyle == 0) return;
-    final chain = _trie.child(parentChain, node, _bloomWords, bloom);
+    final chain = switch (_isOnChain(node)) {
+      true => _trie.child(parentChain, node, _bloomWords, bloom),
+      false => PathTrie.none,
+    };
 
     var styleId = arena.styleId[node];
     var childMode = mode;
@@ -537,6 +540,15 @@ final class StyleEngine {
 
     final childBloom = _extendBloom(bloom, node);
     _descend(node, childMode, childBloom, styleId, _trie.descent(chain));
+  }
+
+  /// Whether [node]'s ancestors in the flat tree are the ancestors its
+  /// selectors see, so the chain of the flat tree describes it: not inside a
+  /// shadow tree, and not assigned to a slot.
+  bool _isOnChain(int node) {
+    if (arena.shadow.isEmpty) return true;
+    if (arena.shadow.scopeOf(node) != 0) return false;
+    return arena.flatParent(node) == arena.parentIdx[node];
   }
 
   void _descend(int node, _Mode mode, int bloom, int styleId, int chain) {
