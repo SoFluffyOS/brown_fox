@@ -317,7 +317,9 @@ final class NodeApi {
     );
     vm.accessor(proto, 'parentElement', (thisValue, _) {
       final parent = arena.parentIdx[_self(thisValue)];
-      if (parent == DocumentArena.noNode || !arena.isElement(parent)) {
+      if (parent == DocumentArena.noNode ||
+          !arena.isElement(parent) ||
+          ctx.isFragmentLike(parent)) {
         return null;
       }
       return ctx.wrap(parent);

@@ -326,7 +326,15 @@ final class DomContext {
   }
 
   /// Whether [node] is attached to the document.
-  bool isConnected(int node) => arena.isInside(node, 0);
+  bool isConnected(int node) => arena.isConnected(node);
+
+  late final int _fragmentTag = arena.atoms.intern('#fragment');
+
+  /// Whether [node] is a document fragment or a shadow root: a container
+  /// that is a node but not an element.
+  bool isFragmentLike(int node) =>
+      arena.tagAtom[node] == _fragmentTag ||
+      arena.tagAtom[node] == arena.shadow.rootTag;
 
   /// Elements under [root] in document order.
   Iterable<int> elementsUnder(int root) sync* {

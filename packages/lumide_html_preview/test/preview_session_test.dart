@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_render/testing/testing.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
@@ -439,6 +440,57 @@ void main() {
       preview.runtime?.tick(const Duration(milliseconds: 16));
       expect(host.consoleLines, contains('got hello'));
       preview.dispose();
+    });
+  });
+
+  group('web components', () {
+    test('a custom element renders its shadow tree and slotted content', () {
+      final preview = session();
+      load(
+        preview,
+        '<html><body><x-card id="c"><span id="light" style="display:inline-block">abc</span></x-card>'
+        '<script>'
+        'class Card extends HTMLElement {'
+        '  constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML ='
+        '    "<style>.frame { display: block; width: 80px; height: 20px }</style>"'
+        '    + "<div id=frame class=frame></div><slot></slot>"; }'
+        '}'
+        'customElements.define("x-card", Card);'
+        '</script></body></html>',
+      );
+      final document = preview.document;
+      final frame = document.arena.elementById(
+        document.arena.atoms.intern('frame'),
+      );
+      expect(document.styles.styleOf(frame).pxOf(Prop.width), 80);
+      final light = document.boxOf('light');
+      expect(light.width, greaterThan(40));
+      // Below the 8px body margin and the 20px frame.
+      expect(light.y, closeTo(28, 1));
+      expect(host.reports, isEmpty);
+    });
+
+    test('adopted style sheets of a shadow root style its tree', () {
+      final preview = session();
+      load(
+        preview,
+        '<html><body><div id="h"></div><script>'
+        'const root = document.getElementById("h").attachShadow({ mode: "open" });'
+        'const sheet = new CSSStyleSheet();'
+        'sheet.replaceSync("p { width: 33px; height: 5px; display: block }");'
+        'root.adoptedStyleSheets = [sheet];'
+        'root.innerHTML = "<p id=inner>x</p>";'
+        '</script></body></html>',
+      );
+      // Style sheet changes apply on a microtask.
+      return Future<void>.delayed(Duration.zero).then((_) {
+        preview.document.pump(400, 300);
+        final document = preview.document;
+        final inner = document.arena.elementById(
+          document.arena.atoms.intern('inner'),
+        );
+        expect(document.styles.styleOf(inner).pxOf(Prop.width), 33);
+      });
     });
   });
 }

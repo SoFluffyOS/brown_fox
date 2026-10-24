@@ -318,6 +318,9 @@ class PreviewSession extends ChangeNotifier {
         _document.extraSheets
           ..clear()
           ..addAll(scripts.adoptedStyleText());
+        _document.extraScopedSheets
+          ..clear()
+          ..addAll(scripts.adoptedScopedText());
       }
       _document.reloadStyles();
       _document.notifyChanged();

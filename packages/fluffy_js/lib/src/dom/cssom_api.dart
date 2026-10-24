@@ -143,6 +143,7 @@ final class CssomApi {
   final Map<int, JsCssSheet> _owned = {};
   final List<JsCssSheet> _dirty = [];
   JsArray? _adopted;
+  final Map<int, JsArray> _adoptedByRoot = {};
   late final JsObject _fontSetProto;
 
   Interpreter get vm => ctx.vm;
@@ -288,6 +289,11 @@ final class CssomApi {
     final out = <String>[];
     if (internalRules.isNotEmpty) out.add(internalRules.join('\n'));
     if (list == null) return out;
+    return out..addAll(_sheetTexts(list));
+  }
+
+  List<String> _sheetTexts(JsArray list) {
+    final out = <String>[];
     for (final item in list.list) {
       if (item is! JsCssSheet || item.disabled) continue;
       final rules = item.rules;
@@ -298,6 +304,46 @@ final class CssomApi {
       });
     }
     return out;
+  }
+
+  /// The style text adopted into each shadow root, by root node.
+  Map<int, List<String>> adoptedScopedText() => {
+    for (final entry in _adoptedByRoot.entries)
+      entry.key: _sheetTexts(entry.value),
+  };
+
+  /// `shadowRoot.adoptedStyleSheets`, on the `ShadowRoot` prototype.
+  void installRootAdopted(JsObject proto) {
+    vm.accessor(
+      proto,
+      'adoptedStyleSheets',
+      (thisValue, _) {
+        return _adoptedByRoot.putIfAbsent(
+          ctx.unwrap(thisValue),
+          vm.newArray,
+        );
+      },
+      (thisValue, args) {
+        final value = argAt(args, 0);
+        if (value is! JsArray) {
+          vm.throwError(
+            'TypeError',
+            "Failed to set the 'adoptedStyleSheets' property on 'ShadowRoot': The provided value is not an array.",
+          );
+        }
+        for (final item in value.list) {
+          if (item is! JsCssSheet || !item.constructed) {
+            vm.throwError(
+              'TypeError',
+              "Failed to set the 'adoptedStyleSheets' property on 'ShadowRoot': Failed to convert value to 'CSSStyleSheet'.",
+            );
+          }
+        }
+        _adoptedByRoot[ctx.unwrap(thisValue)] = value;
+        ctx.onStyleSheetsChanged?.call();
+        return undefined;
+      },
+    );
   }
 
   // ───────────── installation ─────────────

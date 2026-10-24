@@ -17,6 +17,7 @@ import 'package:fluffy_js/src/dom/network_api.dart';
 import 'package:fluffy_js/src/dom/node_api.dart';
 import 'package:fluffy_js/src/dom/observers.dart';
 import 'package:fluffy_js/src/dom/range_api.dart';
+import 'package:fluffy_js/src/dom/shadow_api.dart';
 import 'package:fluffy_js/src/dom/style_api.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
 import 'package:fluffy_js/src/dom/traversal_api.dart';
@@ -89,6 +90,12 @@ final class ScriptRuntime implements ScriptHost {
     cssom = CssomApi(ctx, exceptions, styleApi)
       ..readSheet = ((href) => resolveScript?.call(href))
       ..install();
+    shadow = ShadowApi(ctx, exceptions, events)..install();
+    cssom.installRootAdopted(shadow.rootProto);
+    ctx.flushReactions = () {
+      customElements.drain();
+      shadow.flush();
+    };
     ctx.document = ctx.wrap(0) as JsDomNode;
     timers = TimerQueue(vm, () => _virtualMs);
     ctx.now = () => _virtualMs;
@@ -170,6 +177,7 @@ final class ScriptRuntime implements ScriptHost {
   late final EventTargets eventTargets;
   late final DomExceptionApi exceptions;
   late final CustomElementsApi customElements;
+  late final ShadowApi shadow;
   late final AbortApi abort;
   late final CssomApi cssom;
   late final RangeApi ranges;
@@ -256,6 +264,9 @@ final class ScriptRuntime implements ScriptHost {
   /// Tells a script element's listeners that its code ran or failed.
   /// The style text of `document.adoptedStyleSheets`, in order.
   List<String> adoptedStyleText() => cssom.adoptedStyleText();
+
+  /// The style text adopted into each shadow root, by root node.
+  Map<int, List<String>> adoptedScopedText() => cssom.adoptedScopedText();
 
   /// Writes pending changes made through `insertRule` and friends back to
   /// the style elements, before a host re-reads them.
@@ -422,6 +433,8 @@ final class ScriptRuntime implements ScriptHost {
     final event =
         JsEvent(proto, type, bubbles: source.bubbles, cancelable: true)
           ..target = source.target
+          ..origin = source.target
+          ..composed = true
           ..currentTarget = source.target;
     event.put('\u0000trusted', true);
     event.nonEnumerable = {'\u0000trusted'};
@@ -511,6 +524,9 @@ final class ScriptRuntime implements ScriptHost {
     jsEvent
       ..currentTarget = node
       ..dispatching = true;
+    if (!arena.shadow.isEmpty) {
+      jsEvent.target = shadow.retarget(jsEvent.origin, node);
+    }
     final callbacks = registry.callbacksFor(node, event.type);
     for (final (callback, inline) in callbacks) {
       _task(callbackBudget, () {
@@ -536,6 +552,12 @@ final class ScriptRuntime implements ScriptHost {
     jsEvent
       ..currentTarget = DocumentArena.noNode
       ..dispatching = true;
+    if (!arena.shadow.isEmpty) {
+      jsEvent.target = shadow.retarget(
+        jsEvent.origin,
+        DocumentArena.noNode,
+      );
+    }
     for (final callback in callbacks) {
       _task(
         callbackBudget,
@@ -616,17 +638,29 @@ final class ScriptRuntime implements ScriptHost {
     );
     _lastSource = source;
     _lastEvent = event;
+    event
+      ..origin = target
+      ..target = target;
+    final targetRoot = arena.shadow.scopeOf(target);
     var cursor = target;
+    var last = target;
     while (cursor != DocumentArena.noNode) {
+      last = cursor;
       source.currentTarget = cursor;
       event.currentTarget = cursor;
       if (arena.stateFlags[cursor] & StateFlags.hasListener != 0) {
         invokeListeners(source);
       }
       if (event.propagationStopped || !event.bubbles) break;
-      cursor = arena.parentIdx[cursor];
+      cursor = arena.eventParent(
+        cursor,
+        composed: event.composed,
+        targetRoot: targetRoot,
+      );
     }
-    if (!event.propagationStopped && event.bubbles) {
+    // An event that is not composed never leaves its shadow tree.
+    final stayedInside = !event.composed && last == targetRoot;
+    if (!event.propagationStopped && event.bubbles && !stayedInside) {
       invokeWindowListeners(source);
     }
     event.defaultPrevented = event.defaultPrevented || source.defaultPrevented;

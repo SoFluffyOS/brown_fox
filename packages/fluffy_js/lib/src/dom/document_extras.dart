@@ -309,16 +309,6 @@ final class DocumentExtras {
       ),
       (_, _) => ctx.wrap(arena.createElement(fragmentAtom)),
     );
-    // Shadow DOM is not supported; the class exists so `instanceof ShadowRoot`
-    // checks in libraries answer false instead of throwing.
-    final shadowProto = JsObject(ctx.fragmentProto)
-      ..hidesFromEnumeration = true;
-    vm.defineConstructor(
-      'ShadowRoot',
-      shadowProto,
-      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
-      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
-    );
     vm.accessor(ctx.fragmentProto, 'nodeType', (_, _) => 11);
     vm.accessor(ctx.fragmentProto, 'nodeName', (_, _) => '#document-fragment');
     vm.method(ctx.fragmentProto, 'getElementById', (thisValue, args) {
@@ -627,10 +617,14 @@ final class DocumentExtras {
   void _installNode(JsObject element) {
     final node = ctx.nodeProto;
     vm.accessor(node, 'baseURI', (_, _) => ctx.baseUrl);
-    vm.method(node, 'getRootNode', (thisValue, _) {
-      var cursor = _self(thisValue);
-      while (arena.parentIdx[cursor] != DocumentArena.noNode) {
-        cursor = arena.parentIdx[cursor];
+    vm.method(node, 'getRootNode', (thisValue, args) {
+      final options = argAt(args, 0);
+      final composed =
+          options is JsObject && vm.toBoolean(vm.getProp(options, 'composed'));
+      var cursor = arena.shadow.scopeOf(_self(thisValue));
+      // A composed root goes on through shadow hosts to the document.
+      while (composed && arena.shadow.isRoot(cursor)) {
+        cursor = arena.shadow.scopeOf(arena.shadow.hostOf(cursor));
       }
       return ctx.wrap(cursor);
     });
@@ -772,7 +766,6 @@ final class DocumentExtras {
     );
 
     vm.accessor(element, 'shadowRoot', (_, _) => null);
-    vm.accessor(element, 'assignedSlot', (_, _) => null);
     vm.accessor(element, 'clientTop', (_, _) => 0);
     vm.accessor(element, 'clientLeft', (_, _) => 0);
     vm.accessor(element, 'isContentEditable', (thisValue, _) {

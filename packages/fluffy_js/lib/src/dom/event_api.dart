@@ -19,6 +19,12 @@ final class JsEvent extends JsObject {
   int target = DocumentArena.noNode;
   int currentTarget = DocumentArena.noNode;
 
+  /// The node the event began at, before retargeting for each listener.
+  int origin = DocumentArena.noNode;
+
+  /// Whether the event leaves shadow trees on its way up.
+  bool composed = false;
+
   /// The target when it is a script object rather than a document node.
   Object? targetObject;
   Object? currentTargetObject;
@@ -485,6 +491,11 @@ final class EventApi {
     );
     vm.accessor(
       eventProto,
+      'composed',
+      (thisValue, _) => self(thisValue).composed,
+    );
+    vm.accessor(
+      eventProto,
       'timeStamp',
       (thisValue, _) => self(thisValue).timeStamp,
     );
@@ -541,20 +552,24 @@ final class EventApi {
       final init = argAt(args, 1);
       var bubbles = false;
       var cancelable = false;
+      var composed = false;
       if (init is JsObject) {
         bubbles = vm.toBoolean(vm.getProp(init, 'bubbles'));
         cancelable = vm.toBoolean(vm.getProp(init, 'cancelable'));
+        composed = vm.toBoolean(vm.getProp(init, 'composed'));
       }
       final event = JsEvent(
         vm.prototypeFor(target, proto),
         type,
         bubbles: bubbles,
         cancelable: cancelable,
-      );
+      )..composed = composed;
       defaults.forEach(event.put);
       if (init is JsObject) {
         for (final key in init.ownKeys()) {
-          if (key == 'bubbles' || key == 'cancelable') continue;
+          if (key == 'bubbles' || key == 'cancelable' || key == 'composed') {
+            continue;
+          }
           event.put(key, vm.getProp(init, key));
         }
       }

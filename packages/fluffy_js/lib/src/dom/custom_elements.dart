@@ -301,11 +301,20 @@ final class CustomElementsApi {
     while (stack.isNotEmpty) {
       final node = stack.removeLast();
       _enqueueNode(node, added: added);
-      // Push children in reverse so they pop in document order.
+      // Push children in reverse so they pop in document order, with the
+      // shadow tree before the light children.
       var child = arena.lastChildIdx[node];
       while (child != DocumentArena.noNode) {
         if (arena.isElement(child)) stack.add(child);
         child = arena.prevSiblingIdx[child];
+      }
+      final shadowRoot = arena.shadow.rootOf(node);
+      if (shadowRoot != DocumentArena.noNode) {
+        child = arena.lastChildIdx[shadowRoot];
+        while (child != DocumentArena.noNode) {
+          if (arena.isElement(child)) stack.add(child);
+          child = arena.prevSiblingIdx[child];
+        }
       }
     }
   }

@@ -254,13 +254,18 @@ final class ShadowTree {
 
   /// The next node up an event's path from [node]: a shadow root is a step
   /// between its top child and its host, and a slotted node goes through its
-  /// slot. A [composed] event leaves a shadow tree, other events stop at its
-  /// root.
-  int eventParent(int node, {bool composed = true}) {
+  /// slot. A [composed] event leaves any shadow tree. Other events stop at
+  /// the root of the tree they began in, [targetRoot], and no further.
+  int eventParent(
+    int node, {
+    bool composed = true,
+    int targetRoot = DocumentArena.noNode,
+  }) {
     final parent = _arena.parentIdx[node];
     if (parent == DocumentArena.noNode) {
       final host = _hostOf[node];
-      if (host == null || !composed) return DocumentArena.noNode;
+      if (host == null) return DocumentArena.noNode;
+      if (!composed && node == targetRoot) return DocumentArena.noNode;
       return host;
     }
     if (_rootOf.containsKey(parent)) {

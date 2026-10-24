@@ -142,8 +142,13 @@ void main() {
       final f = Fixture();
       expect(f.arena.eventParent(f.wrapper, composed: false), f.root);
       expect(
-        f.arena.eventParent(f.root, composed: false),
+        f.arena.eventParent(f.root, composed: false, targetRoot: f.root),
         DocumentArena.noNode,
+      );
+      // Beginning outside the shadow tree, the event still passes through it.
+      expect(
+        f.arena.eventParent(f.root, composed: false, targetRoot: f.document),
+        f.host,
       );
     });
 
