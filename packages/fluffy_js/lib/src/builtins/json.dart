@@ -7,6 +7,7 @@ extension JsonBuiltins on Interpreter {
   void installJson() {
     final json = newObject();
     globalObject.put('JSON', json);
+    json.put('@@toStringTag', 'JSON');
     method(json, 'parse', (_, args) {
       final text = toStringValue(argAt(args, 0));
       final reviver = argAt(args, 1);

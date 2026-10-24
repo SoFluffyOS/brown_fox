@@ -19,6 +19,17 @@ String numberToString(num value) {
   return number.toString();
 }
 
+const int _maxSafeInt = 9007199254740992;
+
+/// A sum or difference of two integers, as the double JavaScript computes
+/// once it no longer fits 53 bits.
+num fitNumber(num value) {
+  if (value is int && (value > _maxSafeInt || value < -_maxSafeInt)) {
+    return value.toDouble();
+  }
+  return value;
+}
+
 final RegExp _numericString = RegExp(
   r'^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$',
 );
@@ -256,7 +267,7 @@ extension Conversions on Interpreter {
   }
 
   Object? add(Object? a, Object? b) {
-    if (a is num && b is num) return a + b;
+    if (a is num && b is num) return fitNumber(a + b);
     if (a is String && b is String) return a + b;
     final left = toPrimitive(a, 'default');
     final right = toPrimitive(b, 'default');
@@ -323,7 +334,11 @@ extension Conversions on Interpreter {
 
   /// `a * b`, keeping the sign of a zero result: `0 * -1` is `-0`.
   num multiply(num a, num b) {
-    final product = a * b;
+    if (a is int && b is int) {
+      final small = a.abs() < 0x80000000 && b.abs() < 0x80000000;
+      if (!small) return a.toDouble() * b.toDouble();
+    }
+    final product = fitNumber(a * b);
     if (product is int && product == 0 && (a < 0 || b < 0)) return -0.0;
     return product;
   }
@@ -348,7 +363,7 @@ extension Conversions on Interpreter {
     final x = left as num;
     final y = right as num;
     return switch (op) {
-      NumericOp.sub => x - y,
+      NumericOp.sub => fitNumber(x - y),
       NumericOp.mul => multiply(x, y),
       NumericOp.div => _divide(x, y),
       NumericOp.mod => remainder(x, y),
@@ -420,11 +435,12 @@ extension Conversions on Interpreter {
   num power(num base, num exponent) {
     if (exponent == 0) return 1;
     if (base is int && exponent is int && exponent > 0 && exponent < 64) {
-      final result = math.pow(base, exponent);
-      if (result is int && result.abs() < 9007199254740992) return result;
-      return result.toDouble();
+      final approximate = math.pow(base.toDouble(), exponent.toDouble());
+      if (approximate.abs() >= _maxSafeInt) return approximate;
+      return math.pow(base, exponent);
     }
     if (base.isNaN || exponent.isNaN) return double.nan;
+    if (base.abs() == 1 && exponent.isInfinite) return double.nan;
     return math.pow(base.toDouble(), exponent.toDouble());
   }
 }

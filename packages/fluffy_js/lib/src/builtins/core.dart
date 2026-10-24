@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:fluffy_js/src/builtins/collections.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
@@ -299,6 +300,8 @@ extension CoreBuiltins on Interpreter {
         String() => 'String',
         num() => 'Number',
         bool() => 'Boolean',
+        BigInt() => 'BigInt',
+        JsSymbol() => 'Symbol',
         _ => 'Object',
       };
       return '[object $className]';
@@ -643,6 +646,7 @@ extension CoreBuiltins on Interpreter {
     mathObject.put('LOG10E', math.log10e);
     mathObject.put('SQRT2', math.sqrt2);
     mathObject.put('SQRT1_2', math.sqrt1_2);
+    mathObject.put('@@toStringTag', 'Math');
     final random = math.Random();
 
     void unary(String name, num Function(double) function) {
@@ -679,32 +683,88 @@ extension CoreBuiltins on Interpreter {
       };
     });
     unary('sqrt', (x) => x < 0 ? double.nan : math.sqrt(x));
-    unary(
-      'cbrt',
-      (x) => x < 0
-          ? -math.pow(-x, 1 / 3).toDouble()
-          : math.pow(x, 1 / 3).toDouble(),
-    );
+    unary('cbrt', (x) {
+      if (x.isNaN || x.isInfinite || x == 0) return x;
+      final root = math.pow(x.abs(), 1 / 3).toDouble();
+      final nearest = root.roundToDouble();
+      final exact = nearest * nearest * nearest == x.abs();
+      final magnitude = switch (exact) {
+        true => nearest,
+        false => root,
+      };
+      return switch (x < 0) {
+        true => -magnitude,
+        false => magnitude,
+      };
+    });
     unary('sin', math.sin);
     unary('cos', math.cos);
     unary('tan', math.tan);
     unary('asin', math.asin);
     unary('acos', math.acos);
     unary('atan', math.atan);
-    unary('sinh', (x) => (math.exp(x) - math.exp(-x)) / 2);
+    unary('sinh', (x) {
+      if (x == 0 || x.isNaN || x.isInfinite) return x;
+      if (x.abs() < 1e-5) return x + x * x * x / 6;
+      return (math.exp(x) - math.exp(-x)) / 2;
+    });
     unary('cosh', (x) => (math.exp(x) + math.exp(-x)) / 2);
+    unary('asinh', (x) {
+      if (x == 0 || x.isNaN || x.isInfinite) return x;
+      final magnitude = x.abs();
+      final value = switch (magnitude < 1e-5) {
+        true => magnitude - magnitude * magnitude * magnitude / 6,
+        false => math.log(magnitude + math.sqrt(magnitude * magnitude + 1)),
+      };
+      return switch (x < 0) {
+        true => -value,
+        false => value,
+      };
+    });
+    unary('acosh', (x) {
+      if (x < 1 || x.isNaN) return double.nan;
+      if (x.isInfinite) return x;
+      return math.log(x + math.sqrt(x * x - 1));
+    });
+    unary('atanh', (x) {
+      if (x.abs() > 1 || x.isNaN) return double.nan;
+      if (x == 0) return x;
+      if (x.abs() == 1) return x * double.infinity;
+      return 0.5 * math.log((1 + x) / (1 - x));
+    });
     unary(
       'tanh',
       (x) =>
           x.isInfinite ? x.sign : (math.exp(2 * x) - 1) / (math.exp(2 * x) + 1),
     );
     unary('exp', math.exp);
-    unary('expm1', (x) => math.exp(x) - 1);
+    unary('expm1', (x) {
+      if (x == 0 || x.isNaN) return x;
+      if (x.abs() < 1e-5) return x + x * x / 2 + x * x * x / 6;
+      return math.exp(x) - 1;
+    });
     unary('log', (x) => x < 0 ? double.nan : math.log(x));
-    unary('log2', (x) => x < 0 ? double.nan : math.log(x) / math.ln2);
-    unary('log10', (x) => x < 0 ? double.nan : math.log(x) / math.ln10);
-    unary('log1p', (x) => math.log(1 + x));
-    unary('fround', (x) => x);
+    unary('log2', (x) {
+      if (x < 0 || x.isNaN) return double.nan;
+      final value = math.log(x) * math.log2e;
+      return _exactLog(x, value, 2);
+    });
+    unary('log10', (x) {
+      if (x < 0 || x.isNaN) return double.nan;
+      final value = math.log(x) * math.log10e;
+      return _exactLog(x, value, 10);
+    });
+    unary('log1p', (x) {
+      if (x == 0 || x.isNaN) return x;
+      if (x.abs() < 1e-5) return x - x * x / 2 + x * x * x / 3;
+      return math.log(1 + x);
+    });
+    final single = Float32List(1);
+    unary('fround', (x) {
+      single[0] = x;
+      return single[0];
+    });
+    unary('f16round', _roundToHalf);
     method(
       mathObject,
       'atan2',
@@ -734,7 +794,9 @@ extension CoreBuiltins on Interpreter {
       for (final argument in args) {
         final value = toNumber(argument);
         if (value.isNaN) return double.nan;
-        if (value > result) result = value;
+        final tiesWithNegativeZero =
+            value == 0 && result == 0 && result.isNegative;
+        if (value > result || tiesWithNegativeZero) result = value;
       }
       return result;
     }, arity: 2);
@@ -743,7 +805,9 @@ extension CoreBuiltins on Interpreter {
       for (final argument in args) {
         final value = toNumber(argument);
         if (value.isNaN) return double.nan;
-        if (value < result) result = value;
+        final tiesWithNegativeZero =
+            value == 0 && result == 0 && value.isNegative;
+        if (value < result || tiesWithNegativeZero) result = value;
       }
       return result;
     }, arity: 2);
@@ -756,6 +820,39 @@ extension CoreBuiltins on Interpreter {
       final product = toInt32(argAt(args, 0)) * toInt32(argAt(args, 1));
       return toInt32(product);
     }, arity: 2);
+  }
+
+  /// Snaps [value], a `log` estimate, to the whole exponent when [x] is
+  /// exactly a power of [base].
+  double _exactLog(double x, double value, int base) {
+    final nearest = value.roundToDouble();
+    if (nearest.isNaN || nearest.isInfinite) return value;
+    if ((nearest - value).abs() > 1e-9) return value;
+    if (math.pow(base.toDouble(), nearest) == x) return nearest;
+    return value;
+  }
+
+  /// `Math.f16round`: the nearest IEEE half-precision value, ties to even.
+  double _roundToHalf(double x) {
+    if (x.isNaN || x.isInfinite || x == 0) return x;
+    final magnitude = x.abs();
+    if (magnitude >= 65520) return x * double.infinity;
+    final exponent = switch (magnitude < 6.103515625e-5) {
+      true => -14,
+      false => (math.log(magnitude) / math.ln2).floor(),
+    };
+    var step = math.pow(2, exponent - 10).toDouble();
+    // `log` can land one binade off at a boundary.
+    if (magnitude / step >= 2048) step *= 2;
+    final scaled = magnitude / step;
+    var rounded = scaled.roundToDouble();
+    final tie = (scaled - scaled.floorToDouble()) == 0.5;
+    if (tie && rounded % 2 != 0) rounded -= 1;
+    final value = rounded * step;
+    return switch (x < 0) {
+      true => -value,
+      false => value,
+    };
   }
 
   /// Integral doubles become ints so they print and compare cheaply.
