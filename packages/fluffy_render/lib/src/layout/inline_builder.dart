@@ -461,12 +461,22 @@ final class InlineBuilder {
     hasContent = true;
   }
 
+  static final RegExp _slashBeforeWord = RegExp(r'/(?=[A-Za-z0-9])');
+
+  /// Browsers keep `a/b` together where the Unicode line breaking rules the
+  /// text engine follows would wrap after the slash, so a word joiner goes
+  /// there.
+  static String _joinSlashes(String text) {
+    if (!text.contains('/')) return text;
+    return text.replaceAll(_slashBeforeWord, '/\u2060');
+  }
+
   /// Adds break opportunities inside words for `word-break: break-all` and,
   /// when the paragraph is being laid out a second time because a word did
   /// not fit, for `overflow-wrap: break-word`.
   String _withBreaks(String text, ComputedStyle style) {
     final breakAll = style.keywordOf(Prop.wordBreak) == Kw.breakAll;
-    if (!breakAll && !breakLongWords) return text;
+    if (!breakAll && !breakLongWords) return _joinSlashes(text);
     final out = StringBuffer();
     var run = 0;
     for (var index = 0; index < text.length; index++) {

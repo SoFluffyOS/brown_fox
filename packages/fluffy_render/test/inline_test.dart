@@ -29,4 +29,18 @@ void main() {
     );
     expect(px.at(20, 31), 0xFFFFFFFF);
   });
+
+  test('a slash followed by a letter is not a line break opportunity', () {
+    // Ahem glyphs are one em wide, so the 130px line holds 13 of them.
+    final joined = layoutHtml(
+      '<p id="a" style="margin:0;font:10px Ahem">aaaa @bbbb/cccc dddd</p>',
+      width: 130,
+    );
+    expect(joined.rect('a')[3], 30);
+    final spaced = layoutHtml(
+      '<p id="a" style="margin:0;font:10px Ahem">aaaa @bbbb/ cccc dddd</p>',
+      width: 130,
+    );
+    expect(spaced.rect('a')[3], 20);
+  });
 }
