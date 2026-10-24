@@ -49,12 +49,19 @@ final class TimerQueue {
   /// tasks between frames can run it without waiting for the next [tick].
   void Function()? onDueNow;
 
+  /// Called whenever a timer is set, so a host that wakes a page out of
+  /// sight only while it has timers knows to start again.
+  void Function()? onSet;
+
   /// Past this nesting level a delay is at least [clampedDelay], as in
   /// browsers, so a chain of zero delays cannot keep the page busy.
   static const nestingClamp = 5;
   static const clampedDelay = 4;
 
   bool get hasWork => _timers.isNotEmpty || _frames.isNotEmpty;
+
+  /// Whether a timeout, interval, message or `setImmediate` is waiting.
+  bool get hasTimers => _timers.isNotEmpty;
 
   /// Whether an animation frame callback waits for the next frame.
   bool get hasFrames => _frames.isNotEmpty;
@@ -107,6 +114,7 @@ final class TimerQueue {
       ),
     );
     if (milliseconds == 0) onDueNow?.call();
+    onSet?.call();
     return id;
   }
 

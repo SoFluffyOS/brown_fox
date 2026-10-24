@@ -147,7 +147,9 @@ final class ScriptRuntime
       canRun: () => !_frozen && !_disposed,
       holdsThrottled: () => !ctx.visible,
     );
-    timers.onDueNow = _wake.wake;
+    timers
+      ..onDueNow = _wake.wake
+      ..onSet = _timerSet;
     ctx.now = () => _virtualMs;
     ctx.loadScript = (url) => resolveScript?.call(url);
     ctx.schedule = (action, delay) => timers.setTimeout(
@@ -1288,6 +1290,17 @@ final class ScriptRuntime
     timers.tick(_runTimer, frameTime);
     observers.check();
     window.checkMediaQueries();
+  }
+
+  /// Called when a page out of sight sets a timer, so a host that wakes it
+  /// only while it has timers starts waking it.
+  void Function()? onHiddenTimerSet;
+
+  /// Whether [backgroundTick] has anything to run, now or later.
+  bool get hasBackgroundWork => !_frozen && !_disposed && timers.hasTimers;
+
+  void _timerSet() {
+    if (!ctx.visible) onHiddenTimerSet?.call();
   }
 
   /// Runs the timers due [hiddenFor] after the page went out of sight,
