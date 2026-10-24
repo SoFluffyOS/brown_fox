@@ -356,6 +356,7 @@ final class Interpreter {
   /// parsed and compiled when first called, so a syntax error inside one
   /// surfaces then rather than here.
   FunctionTemplate compile(String source, {bool lazy = true}) {
+    scriptChars += source.length;
     final cache = codeCache;
     if (cache == null) return _compileScript(source, lazy, lazyBodyThreshold);
     final mode = switch (lazy) {
@@ -398,8 +399,14 @@ final class Interpreter {
   /// source, in this interpreter or another. `null` compiles every time.
   ScriptCodeCache? codeCache = MemoryCodeCache.shared;
 
+  /// Characters of script and module source this interpreter compiled or
+  /// took from the code cache: how much code a page holds, for a host that
+  /// estimates what keeping the page costs.
+  int scriptChars = 0;
+
   /// Parses [source] as an ES module.
   ModuleUnit parseModule(String source) {
+    scriptChars += source.length;
     final cache = codeCache;
     if (cache == null) return _parseModule(source, lazyBodyThreshold);
     final key = CodeKey.of(source, CodeMode.module, lazyBodyThreshold);

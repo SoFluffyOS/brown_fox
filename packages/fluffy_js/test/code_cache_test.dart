@@ -129,6 +129,13 @@ void main() {
       );
     });
 
+    test('an interpreter counts the source it was given', () {
+      final js = realm(MemoryCodeCache());
+      js.run('result = 1;');
+      js.run('result = 1;');
+      expect(js.vm.scriptChars, 'result = 1;'.length * 2);
+    });
+
     test('eager and lazy compiles are kept apart', () {
       final cache = MemoryCodeCache();
       final vm = realm(cache).vm;
