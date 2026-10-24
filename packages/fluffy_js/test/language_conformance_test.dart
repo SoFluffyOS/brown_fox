@@ -123,4 +123,106 @@ void main() {
       );
     });
   });
+
+  group('symbols', () {
+    test('implicit conversion to a string is a TypeError, String() is not', () {
+      expect(
+        eval(r'''
+          const out = [];
+          try { Symbol() + '' } catch (e) { out.push(e.name) }
+          try { `${Symbol()}` } catch (e) { out.push(e.name) }
+          out.push(String(Symbol('q')), Symbol('r').toString());
+          result = out.join();
+        '''),
+        "'TypeError,TypeError,Symbol(q),Symbol(r)'",
+      );
+    });
+
+    test('Symbol.hasInstance customizes instanceof', () {
+      expect(
+        eval(
+          'result = 1 instanceof class { static [Symbol.hasInstance](x) { return x === 1 } }',
+        ),
+        'true',
+      );
+    });
+
+    test('Symbol.isConcatSpreadable', () {
+      expect(
+        eval('''
+          const a = [3]; a[Symbol.isConcatSpreadable] = false;
+          result = [[1].concat({ length: 1, 0: 'x', [Symbol.isConcatSpreadable]: true }).length, [1].concat(a).length].join();
+        '''),
+        "'2,2'",
+      );
+    });
+
+    test('object rest and spread copy symbol keys', () {
+      expect(
+        eval('''
+          const s = Symbol('k');
+          const { a, ...r } = { a: 1, [s]: 2, b: 3 };
+          const c = { ...{ [s]: 5, z: 1 } };
+          result = [r[s], c[s]].join();
+        '''),
+        "'2,5'",
+      );
+    });
+  });
+
+  group('literals', () {
+    test('legacy octal numbers and escapes', () {
+      expect(
+        eval(
+          r'''result = [017, 08, 09.5, 0, 0o17, '\101', '\0'.charCodeAt(0), '\x41'].join()''',
+        ),
+        "'15,8,9.5,0,15,A,0,A'",
+      );
+    });
+
+    test('a tagged template site hands over one frozen strings array', () {
+      expect(
+        eval('''
+          const tag = s => s;
+          const site = () => tag`a\${1}b`;
+          const first = site();
+          result = [first === site(), Object.isFrozen(first), Object.isFrozen(first.raw), Object.keys(first).join(), first.raw.join('|')].join();
+        '''),
+        "'true,true,true,0,1,a|b'",
+      );
+    });
+  });
+
+  group('errors and JSON', () {
+    test('Error statics', () {
+      expect(
+        eval(
+          'result = [Error.stackTraceLimit, Error.isError(new Error()), Error.isError({})].join()',
+        ),
+        "'10,true,false'",
+      );
+    });
+
+    test('JSON.stringify escapes lone surrogates', () {
+      expect(
+        eval(
+          r"result = [JSON.stringify('\ud800'), JSON.stringify('x\ud83d\ude00').length].join()",
+        ),
+        "'\"\\\\ud800\",5'",
+      );
+    });
+
+    test('BigInt accepts very large whole doubles', () {
+      expect(eval('result = BigInt(Number.MAX_VALUE) > 0n'), 'true');
+    });
+
+    test('a function lists its own length, name and prototype', () {
+      expect(
+        eval(
+          'result = Object.getOwnPropertyNames(function () {}).sort().join()',
+        ),
+        "'length,name,prototype'",
+      );
+    });
+  });
 }

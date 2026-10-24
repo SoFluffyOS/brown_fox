@@ -968,6 +968,10 @@ extension Exec on Interpreter {
               if (excluded.contains(key)) continue;
               result.put(key, getProp(source, key));
             }
+            for (final key in _enumerableSymbolKeys(source)) {
+              if (excluded.contains(key)) continue;
+              result.put(key, getProp(source, key));
+            }
           }
           stack[sp - 1] = result;
         case Op.regex:
@@ -991,11 +995,24 @@ extension Exec on Interpreter {
           fiber.sp = sp;
           throwError('TypeError', 'Assignment to constant variable.');
         case Op.templateObject:
-          final parts = constants[code[ip++]] as List<Object?>;
+          final siteIndex = code[ip++];
+          final known = template.templateObjects[siteIndex];
+          if (known != null) {
+            stack[sp++] = known;
+            break;
+          }
+          final parts = constants[siteIndex] as List<Object?>;
           final strings = (parts[0] as List<String>);
           final raws = (parts[1] as List<String>);
           final array = JsArray(arrayProto, List<Object?>.of(strings));
-          array.put('raw', JsArray(arrayProto, List<Object?>.of(raws)));
+          final rawArray = JsArray(arrayProto, List<Object?>.of(raws))
+            ..frozen = true
+            ..extensible = false;
+          array.put('raw', rawArray);
+          array.nonEnumerable = {'raw'};
+          array.frozen = true;
+          array.extensible = false;
+          template.templateObjects[siteIndex] = array;
           stack[sp++] = array;
         case Op.throwError:
           frame.ip = ip;
@@ -1232,6 +1249,21 @@ extension Exec on Interpreter {
     if (source is! JsObject) return;
     for (final key in source.ownKeys()) {
       target.put(key, getProp(source, key));
+    }
+    for (final key in _enumerableSymbolKeys(source)) {
+      target.put(key, getProp(source, key));
+    }
+  }
+
+  /// The keys of the symbol-valued own enumerable properties of [source].
+  Iterable<String> _enumerableSymbolKeys(JsObject source) sync* {
+    final props = source.props;
+    if (props == null) return;
+    final hidden = source.nonEnumerable;
+    for (final key in props.keys.toList()) {
+      if (!key.startsWith('@@') || symbolsByKey[key] == null) continue;
+      if (hidden != null && hidden.contains(key)) continue;
+      yield key;
     }
   }
 }

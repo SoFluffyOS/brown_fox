@@ -48,7 +48,7 @@ extension BigIntBuiltins on Interpreter {
         case final String text:
           return fromString(text);
         case final num number:
-          if (!number.isFinite || number != number.truncate()) {
+          if (!number.isFinite || number != number.truncateToDouble()) {
             throwError(
               'RangeError',
               'The number ${numberToString(number)} cannot be converted to a '

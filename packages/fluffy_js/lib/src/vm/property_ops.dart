@@ -148,6 +148,10 @@ extension PropertyOps on Interpreter {
         "Right-hand side of 'instanceof' is not callable",
       );
     }
+    final custom = constructor.props?['@@hasInstance'];
+    if (custom is JsFunction) {
+      return toBoolean(callFunction(custom, constructor, [value]));
+    }
     if (value is! JsObject) return false;
     final target = constructor is BoundFunction
         ? constructor.target

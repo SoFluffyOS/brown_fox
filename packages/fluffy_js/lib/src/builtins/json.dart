@@ -174,7 +174,9 @@ extension JsonBuiltins on Interpreter {
 
   String _quote(String text) {
     final buffer = StringBuffer('"');
-    for (final unit in text.codeUnits) {
+    final units = text.codeUnits;
+    for (var index = 0; index < units.length; index++) {
+      final unit = units[index];
       switch (unit) {
         case 0x22:
           buffer.write(r'\"');
@@ -190,6 +192,24 @@ extension JsonBuiltins on Interpreter {
           buffer.write(r'\r');
         case 0x09:
           buffer.write(r'\t');
+        case >= 0xD800 && <= 0xDBFF:
+          // A lone surrogate is written as an escape so the output stays
+          // well-formed; a pair is copied through.
+          final next = switch (index + 1 < units.length) {
+            true => units[index + 1],
+            false => 0,
+          };
+          final paired = next >= 0xDC00 && next <= 0xDFFF;
+          if (paired) {
+            buffer
+              ..writeCharCode(unit)
+              ..writeCharCode(next);
+            index++;
+            continue;
+          }
+          buffer.write('\\u${unit.toRadixString(16)}');
+        case >= 0xDC00 && <= 0xDFFF:
+          buffer.write('\\u${unit.toRadixString(16)}');
         default:
           if (unit < 0x20) {
             buffer.write('\\u${unit.toRadixString(16).padLeft(4, '0')}');

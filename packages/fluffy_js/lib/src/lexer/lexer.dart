@@ -313,6 +313,19 @@ final class Lexer {
       value = (int.tryParse(digits, radix: radix) ?? 0).toDouble();
       return _numberResult(value, start, newline);
     }
+    if (first == 0x30 && _isDigit(_peek(1))) {
+      // Legacy octal such as 017; a digit 8 or 9 makes it decimal (08).
+      var end = _index;
+      while (end < _source.length && _isDigit(_source.codeUnitAt(end))) {
+        end++;
+      }
+      final digits = _source.substring(_index, end);
+      if (!digits.contains(RegExp('[89]'))) {
+        _index = end;
+        value = (int.tryParse(digits, radix: 8) ?? 0).toDouble();
+        return _numberResult(value, start, newline);
+      }
+    }
     while (_index < _source.length &&
         (_isDigit(_source.codeUnitAt(_index)) ||
             _source.codeUnitAt(_index) == 0x5F)) {
@@ -422,8 +435,23 @@ final class Lexer {
         buffer.write('\f');
       case 0x76:
         buffer.write('\v');
-      case 0x30:
-        buffer.write('\u0000');
+      case >= 0x30 && <= 0x37:
+        // `\0` alone is NUL; `\101` is the legacy octal escape for "A".
+        var value = unit - 0x30;
+        final limit = switch (unit <= 0x33) {
+          true => 2,
+          false => 1,
+        };
+        var taken = 0;
+        while (taken < limit &&
+            _index < _source.length &&
+            _source.codeUnitAt(_index) >= 0x30 &&
+            _source.codeUnitAt(_index) <= 0x37) {
+          value = value * 8 + (_source.codeUnitAt(_index) - 0x30);
+          _index++;
+          taken++;
+        }
+        buffer.writeCharCode(value);
       case 0x78:
         final value =
             int.tryParse(_source.substring(_index, _index + 2), radix: 16) ?? 0;

@@ -78,6 +78,10 @@ final class FunctionTemplate {
     null,
   );
 
+  /// The strings array of each tagged template site, by constant index, so
+  /// one site hands its tag the same object every time.
+  final Map<int, Object?> templateObjects = {};
+
   int lineAt(int ip) {
     var line = 0;
     for (var index = 0; index + 1 < lines.length; index += 2) {

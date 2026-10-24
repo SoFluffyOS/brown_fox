@@ -144,6 +144,9 @@ extension Conversions on Interpreter {
     if (identical(value, undefined)) return 'undefined';
     if (value is bool) return value ? 'true' : 'false';
     if (value is JsObject) return toStringValue(toPrimitive(value, 'string'));
+    if (value is JsSymbol) {
+      throwError('TypeError', 'Cannot convert a Symbol value to a string');
+    }
     return value.toString();
   }
 

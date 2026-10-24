@@ -94,12 +94,25 @@ extension ArrayBuiltins on Interpreter {
       final result = List<Object?>.of(_list(thisValue));
       var holes = thisValue is JsArray && thisValue.hasHoles;
       for (final argument in args) {
+        final spreadable = switch (argument) {
+          final JsObject object => getProp(object, '@@isConcatSpreadable'),
+          _ => undefined,
+        };
+        final spreads = switch (spreadable) {
+          final Object? flag when identical(flag, undefined) =>
+            argument is JsArray,
+          final flag => toBoolean(flag),
+        };
+        if (!spreads) {
+          result.add(argument);
+          continue;
+        }
         if (argument is JsArray) {
           result.addAll(argument.list);
           holes = holes || argument.hasHoles;
-        } else {
-          result.add(argument);
+          continue;
         }
+        result.addAll(listFrom(argument));
       }
       final array = newArray(result);
       array.hasHoles = holes;

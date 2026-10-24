@@ -189,6 +189,13 @@ extension CoreBuiltins on Interpreter {
       }
       final hasLength = target is JsArray || target.hasOwn('length');
       if (hasLength && !names.contains('length')) names.add('length');
+      if (target is JsFunction) {
+        if (!names.contains('name')) names.add('name');
+        final hasPrototype = target.hasOwn('prototype');
+        if (hasPrototype && !names.contains('prototype')) {
+          names.add('prototype');
+        }
+      }
       return arrayOf(names);
     }, arity: 1);
     method(constructor, 'getOwnPropertyDescriptor', (_, args) {
@@ -637,6 +644,13 @@ extension CoreBuiltins on Interpreter {
       constructor.proto = base;
     }
     method(base, 'captureStackTrace', (_, _) => undefined);
+    base.put('stackTraceLimit', 10);
+    method(
+      base,
+      'isError',
+      (_, args) => argAt(args, 0) is JsErrorObject,
+      arity: 1,
+    );
   }
 
   NativeFunction _errorConstructor(String name, JsObject proto) {

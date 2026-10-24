@@ -13,6 +13,8 @@ extension StringBuiltins on Interpreter {
       (_, args) {
         if (args.isEmpty) return '';
         final value = args.first;
+        // `String(symbol)` is the one conversion of a symbol that is allowed.
+        if (value is JsSymbol) return value.toString();
         return toStringValue(value);
       },
       (args, target) => JsHostObject(
