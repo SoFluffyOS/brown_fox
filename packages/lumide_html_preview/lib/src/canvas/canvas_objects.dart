@@ -201,6 +201,17 @@ final class CanvasState {
     ..clips.addAll(clips);
 }
 
+/// `new OffscreenCanvas(width, height)`: a surface no element owns.
+final class OffscreenCanvasObject extends JsObject {
+  OffscreenCanvasObject(super.proto, this.surface);
+
+  final CanvasSurface surface;
+  CanvasContext? context;
+
+  @override
+  String get className => 'OffscreenCanvas';
+}
+
 /// The context of one canvas.
 final class CanvasContext extends JsObject implements PathOwner {
   CanvasContext(super.proto, this.surface, this.canvasObject);

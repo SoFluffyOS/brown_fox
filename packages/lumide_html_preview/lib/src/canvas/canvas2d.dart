@@ -7,6 +7,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:lumide_html_preview/src/canvas/canvas_objects.dart';
+import 'package:lumide_html_preview/src/canvas/canvas_offscreen.dart';
 import 'package:lumide_html_preview/src/canvas/canvas_path_api.dart';
 import 'package:lumide_html_preview/src/canvas/canvas_surface.dart';
 import 'package:lumide_html_preview/src/canvas/png_encoder.dart';
@@ -54,7 +55,7 @@ const Set<String> _compositeOperations = {
 /// canvas-to-canvas `drawImage`, `putImageData`, `clearRect` and the
 /// Porter-Duff composite operations. Text, shadows, decoded `<img>` sources
 /// and the blend-mode composites are painted but not read back.
-final class Canvas2dBackend {
+final class Canvas2dBackend implements OffscreenHost {
   Canvas2dBackend({
     required this.runtime,
     required this.fonts,
@@ -62,6 +63,7 @@ final class Canvas2dBackend {
     required this.requestPaint,
   });
 
+  @override
   final ScriptRuntime runtime;
   final FontResolver fonts;
   final ReplacedSizes images;
@@ -85,6 +87,28 @@ final class Canvas2dBackend {
     }
     _surfaces.clear();
     _contexts.clear();
+    for (final reference in _offscreen) {
+      reference.target?.dispose();
+    }
+    _offscreen.clear();
+  }
+
+  final List<WeakReference<CanvasSurface>> _offscreen = [];
+
+  @override
+  void adopt(CanvasSurface surface) {
+    _offscreen.removeWhere((reference) => reference.target == null);
+    _offscreen.add(WeakReference(surface));
+  }
+
+  @override
+  CanvasContext newContext(CanvasSurface surface, Object canvasObject) =>
+      CanvasContext(_contextProto, surface, canvasObject);
+
+  @override
+  Uint8List pixelsOf(CanvasSurface surface) {
+    final raster = surface.pixels();
+    return raster.read(0, 0, raster.width, raster.height);
   }
 
   // ───────────── installing ─────────────
@@ -92,6 +116,7 @@ final class Canvas2dBackend {
   void install() {
     runtime.onGetContext = _getContext;
     runtime.onCanvasDataUrl = _dataUrl;
+    runtime.imageBitmaps.reader = _readBitmapSource;
     _gradientProto = JsObject(_vm.objectProto)..hidesFromEnumeration = true;
     _vm.method(_gradientProto, 'addColorStop', (thisValue, args) {
       final gradient = thisValue;
@@ -181,6 +206,73 @@ final class Canvas2dBackend {
       (_, _) => _vm.throwError('TypeError', 'Illegal constructor'),
       (_, _) => _vm.throwError('TypeError', 'Illegal constructor'),
     );
+    OffscreenCanvasApi(this).install();
+  }
+
+  /// The pixels behind a `createImageBitmap` source this backend knows: a
+  /// canvas, an offscreen canvas, an `<img>` or a Blob of encoded image
+  /// bytes. `null` for anything else.
+  Future<ImageBitmapPixels?>? _readBitmapSource(Object? source) {
+    switch (source) {
+      case final OffscreenCanvasObject offscreen:
+        final surface = offscreen.surface;
+        return Future.value(
+          ImageBitmapPixels(
+            surface.bufferWidth,
+            surface.bufferHeight,
+            pixelsOf(surface),
+          ),
+        );
+      case final JsBlob blob:
+        return _decode(blob.bytes);
+      case final JsDomNode element:
+        final node = element.id;
+        final arena = runtime.arena;
+        final tag = arena.atoms.resolve(arena.tagAtom[node]);
+        if (tag == 'canvas') {
+          final surface = _surfaces.putIfAbsent(
+            node,
+            () => CanvasSurface(node),
+          );
+          _syncSize(node, surface);
+          return Future.value(
+            ImageBitmapPixels(
+              surface.bufferWidth,
+              surface.bufferHeight,
+              pixelsOf(surface),
+            ),
+          );
+        }
+        final image = _elementImage(node);
+        if (image == null) return null;
+        return _pixelsOfImage(image);
+    }
+    return null;
+  }
+
+  Future<ImageBitmapPixels?> _pixelsOfImage(ui.Image image) async {
+    final data = await image.toByteData(
+      format: ui.ImageByteFormat.rawStraightRgba,
+    );
+    if (data == null) return null;
+    return ImageBitmapPixels(
+      image.width,
+      image.height,
+      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    );
+  }
+
+  Future<ImageBitmapPixels?> _decode(Uint8List bytes) async {
+    try {
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      final pixels = await _pixelsOfImage(frame.image);
+      frame.image.dispose();
+      codec.dispose();
+      return pixels;
+    } on Exception {
+      return null;
+    }
   }
 
   Object? _getContext(int node, String type) {
@@ -278,7 +370,11 @@ final class Canvas2dBackend {
 
   CanvasContext _self(Object? thisValue) {
     if (thisValue is CanvasContext) {
-      _syncSize(thisValue.surface.node, thisValue.surface);
+      // An offscreen canvas sizes its own surface; only elements follow
+      // their attributes.
+      final surface = thisValue.surface;
+      if (surface.node != DocumentArena.noNode)
+        _syncSize(surface.node, surface);
       return thisValue;
     }
     _vm.throwError('TypeError', 'Illegal invocation');
@@ -1435,11 +1531,30 @@ final class Canvas2dBackend {
   Object? _drawImage(Object? thisValue, List<Object?> args) {
     final context = _self(thisValue);
     final source = argOf(args, 0);
-    final node = switch (source) {
-      final JsDomNode element => element.id,
-      _ => DocumentArena.noNode,
-    };
-    if (node == DocumentArena.noNode) return undefined;
+    var node = DocumentArena.noNode;
+    CanvasSurface? offscreenSurface;
+    ImageBitmapObject? bitmap;
+    switch (source) {
+      case final JsDomNode element:
+        node = element.id;
+      case final OffscreenCanvasObject offscreen:
+        offscreenSurface = offscreen.surface;
+      case final ImageBitmapObject found:
+        bitmap = found;
+        if (found.closed) {
+          _vm.throwDomError(
+            'InvalidStateError',
+            "Failed to execute 'drawImage' on 'CanvasRenderingContext2D': The image source is detached.",
+          );
+        }
+      default:
+        return undefined;
+    }
+    if (node == DocumentArena.noNode &&
+        offscreenSurface == null &&
+        bitmap == null) {
+      return undefined;
+    }
     final state = context.state.copy();
     final numbers = [for (var i = 1; i < args.length; i++) _number(args, i)];
     ui.Rect? sourceRect;
@@ -1472,7 +1587,11 @@ final class Canvas2dBackend {
     }
     final fixedSize = numbers.length != 2;
     final arena = runtime.arena;
-    final isCanvas = arena.atoms.resolve(arena.tagAtom[node]) == 'canvas';
+    final isCanvas =
+        offscreenSurface != null ||
+        (node != DocumentArena.noNode &&
+            arena.atoms.resolve(arena.tagAtom[node]) == 'canvas');
+    CanvasSurface? canvasSource() => offscreenSurface ?? _surfaces[node];
 
     ui.Rect boxFor(ui.Rect bounds) => switch (fixedSize) {
       true => target,
@@ -1484,59 +1603,108 @@ final class Canvas2dBackend {
       ),
     };
 
+    SoftOp softFromPixels(
+      Uint8List Function() premultiplied,
+      int pixelWidth,
+      int pixelHeight,
+    ) => (raster) {
+      final bounds =
+          sourceRect ??
+          ui.Rect.fromLTWH(0, 0, pixelWidth.toDouble(), pixelHeight.toDouble());
+      final box = boxFor(bounds);
+      if (bounds.width <= 0 || bounds.height <= 0) return;
+      final shader = softPattern(
+        premultiplied(),
+        pixelWidth,
+        pixelHeight,
+        repeatX: false,
+        repeatY: false,
+        transform: Affine.translate(box.left, box.top)
+            .multiply(
+              Affine.scale(
+                box.width / bounds.width,
+                box.height / bounds.height,
+              ),
+            )
+            .multiply(Affine.translate(-bounds.left, -bounds.top)),
+      );
+      raster.fill(
+        [
+          _rectPolygon(
+            ui.Rect.fromLTWH(box.left, box.top, box.width, box.height),
+          ),
+        ],
+        paint: shader,
+        evenOdd: false,
+        alpha: state.alpha,
+        composite: state.composite,
+      );
+    };
+
     SoftOp? soft;
-    if (isCanvas) {
+    if (bitmap != null) {
+      final straight = bitmap.rgba;
+      if (straight != null) {
+        final premultiplied = _premultiply(straight);
+        soft = softFromPixels(
+          () => premultiplied,
+          bitmap.width,
+          bitmap.height,
+        );
+      }
+    } else if (isCanvas) {
       soft = (raster) {
-        final other = _surfaces[node];
+        final other = canvasSource();
         if (other == null) return;
         final copy = switch (identical(other, context.surface)) {
           true => Uint8List.fromList(other.pixels().pixels),
           false => other.pixels().pixels,
         };
+        softFromPixels(() => copy, other.bufferWidth, other.bufferHeight)(
+          raster,
+        );
+      };
+    }
+    ui.Image? decodedBitmap;
+    if (bitmap != null) {
+      final straight = bitmap.rgba;
+      final surface = context.surface;
+      if (straight != null) {
+        surface.imageLoading(true);
+        ui.decodeImageFromPixels(
+          _premultiply(straight),
+          bitmap.width,
+          bitmap.height,
+          ui.PixelFormat.rgba8888,
+          (result) {
+            surface.imageLoading(false);
+            decodedBitmap = result;
+            surface.invalidate();
+            requestPaint();
+          },
+        );
+      }
+    }
+    final bitmapWidth = bitmap?.width ?? 0;
+    final bitmapHeight = bitmap?.height ?? 0;
+    _record(context, (canvas) {
+      final paint = _paintFor(0xFFFFFFFF, state, stroke: false);
+      if (bitmap != null) {
+        final ready = decodedBitmap;
+        if (ready == null) return;
         final bounds =
             sourceRect ??
             ui.Rect.fromLTWH(
               0,
               0,
-              other.bufferWidth.toDouble(),
-              other.bufferHeight.toDouble(),
+              bitmapWidth.toDouble(),
+              bitmapHeight.toDouble(),
             );
-        final box = boxFor(bounds);
-        if (bounds.width <= 0 || bounds.height <= 0) return;
-        final shader = softPattern(
-          copy,
-          other.bufferWidth,
-          other.bufferHeight,
-          repeatX: false,
-          repeatY: false,
-          transform: Affine.translate(box.left, box.top)
-              .multiply(
-                Affine.scale(
-                  box.width / bounds.width,
-                  box.height / bounds.height,
-                ),
-              )
-              .multiply(Affine.translate(-bounds.left, -bounds.top)),
-        );
-        final clipBounds = ui.Rect.fromLTWH(
-          box.left,
-          box.top,
-          box.width,
-          box.height,
-        );
-        raster.fill(
-          [_rectPolygon(clipBounds)],
-          paint: shader,
-          evenOdd: false,
-          alpha: state.alpha,
-          composite: state.composite,
-        );
-      };
-    }
-    _record(context, (canvas) {
-      final paint = _paintFor(0xFFFFFFFF, state, stroke: false);
+        canvas.drawImageRect(ready, bounds, boxFor(bounds), paint);
+        return;
+      }
       if (isCanvas) {
-        final other = _surfaces[node];
+        final other = canvasSource();
         final picture = other?.picture();
         if (other == null || picture == null) return;
         final bounds =
@@ -1586,5 +1754,18 @@ final class Canvas2dBackend {
       canvas.drawImageRect(image, bounds, boxFor(bounds), paint);
     }, soft);
     return undefined;
+  }
+
+  /// Premultiplies straight RGBA bytes.
+  Uint8List _premultiply(Uint8List straight) {
+    final out = Uint8List(straight.length);
+    for (var at = 0; at + 3 < straight.length; at += 4) {
+      final alpha = straight[at + 3];
+      out[at] = (straight[at] * alpha + 127) ~/ 255;
+      out[at + 1] = (straight[at + 1] * alpha + 127) ~/ 255;
+      out[at + 2] = (straight[at + 2] * alpha + 127) ~/ 255;
+      out[at + 3] = alpha;
+    }
+    return out;
   }
 }
