@@ -229,6 +229,7 @@ final class StyleSheetParser {
     if (!trimmed.startsWith('--')) return;
     String? initial;
     var inherits = true;
+    var syntax = '*';
     for (final part in _splitDeclarations(body)) {
       final colon = part.indexOf(':');
       if (colon < 0) continue;
@@ -239,12 +240,19 @@ final class StyleSheetParser {
           initial = value;
         case 'inherits':
           inherits = value.toLowerCase() != 'false';
+        case 'syntax':
+          syntax = value.replaceAll(RegExp('^["\']|["\']\$'), '').trim();
       }
     }
     final value = initial;
     if (value == null) return;
     _propertyRules.add(
-      PropertyRule(name: trimmed, initialValue: value, inherits: inherits),
+      PropertyRule(
+        name: trimmed,
+        initialValue: value,
+        inherits: inherits,
+        syntax: syntax,
+      ),
     );
   }
 
@@ -395,7 +403,15 @@ final class StyleSheetParser {
         case ')' || ']':
           parens--;
         case '{':
-          if (braces == 0) blockStart = index;
+          if (braces == 0) {
+            // A custom property may hold a `{}` block as its value, which
+            // is not a nested rule.
+            final head = _stripComments(
+              body.substring(chunkStart, index),
+            ).trimLeft();
+            final isCustomValue = head.startsWith('--') && head.contains(':');
+            if (!isCustomValue) blockStart = index;
+          }
           braces++;
         case '}':
           braces--;

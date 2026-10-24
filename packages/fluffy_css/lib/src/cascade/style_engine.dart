@@ -201,6 +201,9 @@ final class StyleEngine {
   /// Registered custom properties that do not inherit.
   final Set<int> _nonInheriting = {};
 
+  /// The syntax of each registered custom property that has one.
+  final Map<int, String> _syntaxes = {};
+
   MediaEnvironment get environment => _environment;
 
   /// A description of how the rule index is bucketed, for profiling.
@@ -248,6 +251,48 @@ final class StyleEngine {
 
   /// The computed style of [node].
   ComputedStyle styleOf(int node) => pool[arena.styleId[node]];
+
+  Map<int, String> _customScopeOf(int node) {
+    if (node < 0 || node >= _scopes.length) return _emptyScope;
+    return _scopes[node] ?? _emptyScope;
+  }
+
+  /// The computed value of the custom property [name] on [node], or `null`
+  /// when it has none. A registered property computes to its syntax, and a
+  /// value that does not match it gives way to the initial value.
+  String? customPropertyOf(int node, String name) {
+    _prepare();
+    final atom = arena.atoms.lookup(name);
+    if (atom < 0) return null;
+    final initial = _registered[atom];
+    final raw = _customScopeOf(node)[atom] ?? initial;
+    if (raw == null) return null;
+    final syntax = _syntaxes[atom];
+    if (syntax == null) return raw.trim();
+    final basis = (
+      fontSize: styleOf(node).fontSize,
+      rootFontSize: _rootFontSize,
+      viewportWidth: _environment.width,
+      viewportHeight: _environment.height,
+    );
+    final computed = RegisteredValue.compute(syntax, raw, basis);
+    if (computed != null || initial == null) return computed;
+    return RegisteredValue.compute(syntax, initial, basis) ?? initial.trim();
+  }
+
+  /// The names of the custom properties [node] has a value for: those set
+  /// on it or inherited, then the registered ones left at their initial
+  /// value.
+  List<String> customPropertyNamesOf(int node) {
+    _prepare();
+    final scope = _customScopeOf(node);
+    return [
+      for (final atom in scope.keys)
+        if (atom != _dirtyScope) arena.atoms.resolve(atom),
+      for (final atom in _registered.keys)
+        if (!scope.containsKey(atom)) arena.atoms.resolve(atom),
+    ];
+  }
 
   /// Parses [css] as the next author stylesheet, in source order after the
   /// ones already added, and returns it.
@@ -442,11 +487,13 @@ final class StyleEngine {
     afterContent.applyEnvironment(_environment);
     _registered.clear();
     _nonInheriting.clear();
+    _syntaxes.clear();
     for (final scoped in _authorSheets) {
       for (final rule in scoped.sheet.propertyRules) {
         final atom = arena.atoms.intern(rule.name);
         _registered[atom] = rule.initialValue;
         if (!rule.inherits) _nonInheriting.add(atom);
+        if (rule.syntax != '*') _syntaxes[atom] = rule.syntax;
       }
     }
     final footprint = ChainFootprint(arena.atoms.length);

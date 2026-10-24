@@ -555,8 +555,47 @@ final class JsComputedStyle extends JsObject {
     if (!identical(own, missing)) return own;
     final kebab = kebabCase(key);
     final id = PropertyTable.idOf(kebab);
-    if (id < 0 && !_shorthands.contains(kebab)) return missing;
+    if (id < 0 && !_shorthands.contains(kebab)) return _indexed(key);
     return value(kebab);
+  }
+
+  Object? _indexed(String key) {
+    final index = int.tryParse(key);
+    if (index == null || '$index' != key || index < 0) return missing;
+    final all = propertyNames();
+    if (index >= all.length) return missing;
+    return all[index];
+  }
+
+  /// Brings styles up to date before a read, as a host does with layout.
+  void _refresh() {
+    final styles = ctx.styles;
+    if (styles == null) return;
+    ctx.environment.ensureLayout();
+    if (ctx.arena.pipelineDirtyMask & DirtyFlags.style != 0) {
+      styles.resolveDirty();
+    }
+  }
+
+  /// The properties `item()` and `length` count: every longhand, then the
+  /// custom properties the element has.
+  List<String> propertyNames() {
+    final styles = ctx.styles;
+    if (styles == null || ctx.arena.length <= node || !ctx.isConnected(node)) {
+      return names;
+    }
+    _refresh();
+    final custom = styles.customPropertyNamesOf(_styledNode);
+    if (custom.isEmpty) return names;
+    return [...names, ...custom];
+  }
+
+  int get _styledNode {
+    final target = _target;
+    return switch (target == DocumentArena.noNode) {
+      true => node,
+      false => target,
+    };
   }
 
   String value(String kebab) {
@@ -564,12 +603,12 @@ final class JsComputedStyle extends JsObject {
     if (styles == null || ctx.arena.length <= node) return '';
     // Styles a script just changed apply before it reads them back. The host
     // brings them up to date with layout; without one, restyle here.
-    ctx.environment.ensureLayout();
-    if (ctx.arena.pipelineDirtyMask & DirtyFlags.style != 0) {
-      styles.resolveDirty();
-    }
+    _refresh();
     // A detached element has no computed style in browsers.
     if (!ctx.isConnected(node)) return '';
+    if (kebab.startsWith('--')) {
+      return styles.customPropertyOf(_styledNode, kebab) ?? '';
+    }
     final target = _target;
     if (pseudo.isNotEmpty && kebab == 'content') {
       if (target == DocumentArena.noNode) return 'none';
@@ -728,21 +767,27 @@ final class StyleApi {
     }
 
     vm.method1(computedProto, 'getPropertyValue', (thisValue, first) {
-      return computedSelf(
-        thisValue,
-      ).value(vm.toStringValue(first).toLowerCase());
+      final name = vm.toStringValue(first);
+      return computedSelf(thisValue).value(switch (name.startsWith('--')) {
+        true => name,
+        false => name.toLowerCase(),
+      });
     }, arity: 1);
     vm.accessor(computedProto, 'length', (thisValue, _) {
-      computedSelf(thisValue);
-      return JsComputedStyle.names.length;
+      return computedSelf(thisValue).propertyNames().length;
     });
     vm.method1(computedProto, 'item', (thisValue, first) {
-      computedSelf(thisValue);
+      final names = computedSelf(thisValue).propertyNames();
       final index = vm.toInteger(first);
-      final names = JsComputedStyle.names;
       if (index < 0 || index >= names.length) return '';
       return names[index];
     }, arity: 1);
+    final arrayIterator = vm.arrayProto.lookup('@@iterator');
+    vm.method(computedProto, '@@iterator', (thisValue, _) {
+      final names = computedSelf(thisValue).propertyNames();
+      if (arrayIterator is! JsFunction) return undefined;
+      return vm.callFunction(arrayIterator, vm.newArray([...names]), const []);
+    });
     vm.method1(computedProto, 'getPropertyPriority', (_, _) => '', arity: 1);
     vm.accessor(computedProto, 'cssText', (_, _) => '');
     vm.accessor(computedProto, 'parentRule', (_, _) => null);

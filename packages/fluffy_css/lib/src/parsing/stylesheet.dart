@@ -206,12 +206,16 @@ final class PropertyRule {
     required this.name,
     required this.initialValue,
     required this.inherits,
+    this.syntax = '*',
   });
 
   /// The name with its leading dashes, as `--gap`.
   final String name;
   final String initialValue;
   final bool inherits;
+
+  /// The value grammar, unquoted: `*` or a syntax such as `<length>`.
+  final String syntax;
 }
 
 /// A parsed stylesheet.
