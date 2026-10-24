@@ -52,7 +52,7 @@ final class JsTypedArray extends JsObject {
     this.byteOffset,
     this.length,
   ) : view = _viewOf(kind, buffer, byteOffset, length) {
-    shape = Shape.exotic;
+    propShape = Shape.exotic;
   }
 
   final TypedKind kind;

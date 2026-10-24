@@ -19,7 +19,7 @@ final class GlobalSlot {
 /// the raw property store, so a slot stays valid for as long as the property exists.
 final class JsGlobalObject extends JsObject {
   JsGlobalObject(super.proto) {
-    shape = Shape.exotic;
+    propShape = Shape.exotic;
     useDictionary();
   }
 

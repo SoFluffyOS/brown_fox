@@ -19,7 +19,7 @@ final class JsNodeCollection extends JsObject {
     List<int> items = const [],
   }) : _select = select,
        _items = items {
-    shape = Shape.exotic;
+    propShape = Shape.exotic;
   }
 
   final DomContext _ctx;

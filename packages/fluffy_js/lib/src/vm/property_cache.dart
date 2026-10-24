@@ -65,7 +65,7 @@ final class PropertyCache {
   /// The value of the remembered property on [target], or [missing] when the
   /// cache does not apply. An accessor comes back as it is stored.
   Object? read(JsObject target) {
-    if (!identical(target.shape, shape)) return missing;
+    if (!identical(target.propShape, shape)) return missing;
     final owner = holder;
     if (owner == null) return target.slots[slot];
     if (epoch != Shape.epoch || !identical(target.proto, proto)) return missing;
@@ -75,7 +75,7 @@ final class PropertyCache {
   /// Stores [value] the way the remembered write did and tells whether the
   /// cache applied.
   bool write(JsObject target, Object? value) {
-    if (!identical(target.shape, shape) || target.isLocked) return false;
+    if (!identical(target.propShape, shape) || target.isLocked) return false;
     final after = next;
     if (after == null) {
       final list = target.slots;
@@ -92,7 +92,7 @@ final class PropertyCache {
   /// literals, which define their properties without looking for setters.
   bool define(JsObject target, Object? value) {
     final after = next;
-    if (after == null || !identical(target.shape, shape)) return false;
+    if (after == null || !identical(target.propShape, shape)) return false;
     target.appendSlot(after, value);
     return true;
   }

@@ -23,7 +23,7 @@ final class JsAttr extends JsObject {
 /// A `NamedNodeMap` of an element's attributes, computed on each read.
 final class JsAttributeMap extends JsObject {
   JsAttributeMap(super.proto, this.owner, this.attributes) {
-    shape = Shape.exotic;
+    propShape = Shape.exotic;
   }
 
   final int owner;

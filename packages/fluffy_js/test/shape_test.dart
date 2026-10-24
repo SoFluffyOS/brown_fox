@@ -16,11 +16,11 @@ void main() {
       final other = JsObject()
         ..put('b', 1)
         ..put('a', 2);
-      expect(identical(first.shape, second.shape), isTrue);
-      expect(identical(first.shape, other.shape), isFalse);
-      expect(first.shape.indexOf('b'), 1);
-      expect(other.shape.indexOf('b'), 0);
-      expect(first.shape.indexOf('c'), -1);
+      expect(identical(first.propShape, second.propShape), isTrue);
+      expect(identical(first.propShape, other.propShape), isFalse);
+      expect(first.propShape.indexOf('b'), 1);
+      expect(other.propShape.indexOf('b'), 0);
+      expect(first.propShape.indexOf('c'), -1);
     });
 
     test('a branch off an earlier shape keeps both layouts intact', () {
@@ -37,8 +37,8 @@ void main() {
       expect(left.ownKeys(), ['a', 'x', 'y']);
       expect(right.ownKeys(), ['a', 'p', 'q', 'r']);
       expect(base.ownKeys(), ['a']);
-      expect(left.shape.indexOf('p'), -1);
-      expect(right.shape.indexOf('x'), -1);
+      expect(left.propShape.indexOf('p'), -1);
+      expect(right.propShape.indexOf('x'), -1);
       expect(right.rawGet('q'), 3);
     });
 
@@ -53,8 +53,8 @@ void main() {
       }
       expect(object.rawGet('k29'), 29);
       expect(shorter.rawGet('k11'), 22);
-      expect(shorter.shape.indexOf('k20'), -1);
-      expect(object.shape.isDictionary, isFalse);
+      expect(shorter.propShape.indexOf('k20'), -1);
+      expect(object.propShape.isDictionary, isFalse);
     });
 
     test('too many properties turn into a hash map and keep their order', () {
@@ -62,7 +62,7 @@ void main() {
       for (var index = 0; index < 200; index++) {
         object.put('p$index', index);
       }
-      expect(object.shape.isDictionary, isTrue);
+      expect(object.propShape.isDictionary, isTrue);
       expect(object.ownKeys().first, 'p0');
       expect(object.ownKeys().last, 'p199');
       expect(object.rawGet('p157'), 157);
@@ -75,8 +75,8 @@ void main() {
       var dictionaries = 0;
       for (var index = 0; index < 200; index++) {
         final object = JsObject(null, root)..putComputed('user$index', index);
-        shapes.add(object.shape);
-        if (object.shape.isDictionary) dictionaries++;
+        shapes.add(object.propShape);
+        if (object.propShape.isDictionary) dictionaries++;
         expect(object.rawGet('user$index'), index);
       }
       expect(dictionaries, greaterThan(100));
@@ -91,8 +91,8 @@ void main() {
       final second = JsObject(null, root)
         ..putComputed('computedA', 3)
         ..putComputed('computedB', 4);
-      expect(identical(first.shape, second.shape), isTrue);
-      expect(first.shape.isDictionary, isFalse);
+      expect(identical(first.propShape, second.propShape), isTrue);
+      expect(first.propShape.isDictionary, isFalse);
     });
 
     test('deleting the newest property keeps the shape, others do not', () {
@@ -104,12 +104,12 @@ void main() {
         ..put('a', 1)
         ..put('b', 2);
       object.delete('c');
-      expect(identical(object.shape, twin.shape), isTrue);
+      expect(identical(object.propShape, twin.propShape), isTrue);
       expect(object.ownKeys(), ['a', 'b']);
       object.put('c', 9);
       expect(object.rawGet('c'), 9);
       object.delete('a');
-      expect(object.shape.isDictionary, isTrue);
+      expect(object.propShape.isDictionary, isTrue);
       expect(object.ownKeys(), ['b', 'c']);
       expect(object.rawGet('b'), 2);
     });
@@ -127,8 +127,8 @@ void main() {
 
     test('exotic kinds never share a shape with plain objects', () {
       final array = JsArray(null);
-      expect(array.shape.kind, ShapeKind.array);
-      expect(JsObject().shape.kind, ShapeKind.plain);
+      expect(array.propShape.kind, ShapeKind.array);
+      expect(JsObject().propShape.kind, ShapeKind.plain);
     });
   });
 

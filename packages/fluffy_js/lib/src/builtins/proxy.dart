@@ -164,7 +164,7 @@ final class JsProxyFunction extends NativeFunction {
     NativeCall call,
     NativeConstruct? construct,
   ) : super(proto, name, call, construct: construct) {
-    shape = Shape.exotic;
+    propShape = Shape.exotic;
   }
 
   factory JsProxyFunction(ProxyCore core) {

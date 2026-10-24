@@ -193,7 +193,7 @@ void writeInlineStyle(
 /// style, or the style of a rule in a style sheet.
 abstract base class JsStyleBase extends JsObject {
   JsStyleBase(super.proto, this.ctx) {
-    shape = Shape.exotic;
+    propShape = Shape.exotic;
   }
 
   final DomContext ctx;
@@ -335,7 +335,7 @@ final class JsClassList extends JsObject {
     this.node, [
     this.attribute = Atoms.classAttr,
   ]) {
-    shape = Shape.exotic;
+    propShape = Shape.exotic;
   }
 
   final DomContext ctx;
@@ -373,7 +373,7 @@ final class JsClassList extends JsObject {
 /// `element.dataset`: `data-*` attributes under camelCase names.
 final class JsDataset extends JsObject {
   JsDataset(super.proto, this.ctx, this.node) {
-    shape = Shape.exotic;
+    propShape = Shape.exotic;
   }
 
   final DomContext ctx;
@@ -420,7 +420,7 @@ final class JsDataset extends JsObject {
 /// The result of `getComputedStyle`.
 final class JsComputedStyle extends JsObject {
   JsComputedStyle(super.proto, this.ctx, this.node) {
-    shape = Shape.exotic;
+    propShape = Shape.exotic;
   }
 
   final DomContext ctx;

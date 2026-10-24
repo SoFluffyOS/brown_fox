@@ -39,7 +39,7 @@ extension PropertySites on Interpreter {
   ) {
     final existing = caches[index];
     if (existing != null && existing.isMegamorphic) return;
-    final shape = target.shape;
+    final shape = target.propShape;
     if (shape.isDictionary || _classAnswers(shape.kind, key)) return;
     final own = shape.indexOf(key);
     final cache = existing ?? (caches[index] = PropertyCache());
@@ -50,7 +50,7 @@ extension PropertySites on Interpreter {
     final first = target.proto;
     JsObject? cursor = first;
     while (cursor != null) {
-      final current = cursor.shape;
+      final current = cursor.propShape;
       if (_classAnswers(current.kind, key)) return;
       if (current.isDictionary) {
         if (cursor.rawHas(key)) return;
@@ -90,11 +90,11 @@ extension PropertySites on Interpreter {
       setProp(target, key, value, strict: strict);
       return;
     }
-    final before = target.shape;
+    final before = target.propShape;
     setProp(target, key, value, strict: strict);
     final existing = caches[index];
     if (existing != null && existing.isMegamorphic) return;
-    final after = target.shape;
+    final after = target.propShape;
     if (before.isDictionary ||
         after.isDictionary ||
         _classAnswers(before.kind, key)) {
@@ -113,7 +113,7 @@ extension PropertySites on Interpreter {
     final first = target.proto;
     JsObject? cursor = first;
     while (cursor != null) {
-      if (_classAnswers(cursor.shape.kind, key)) return;
+      if (_classAnswers(cursor.propShape.kind, key)) return;
       cursor = cursor.proto;
     }
     if (first != null) _watchChain(first, _lastOf(first));
@@ -141,11 +141,11 @@ extension PropertySites on Interpreter {
     List<PropertyCache?> caches,
     int index,
   ) {
-    final before = target.shape;
+    final before = target.propShape;
     target.put(key, value);
     final existing = caches[index];
     if (existing != null && existing.isMegamorphic) return;
-    final after = target.shape;
+    final after = target.propShape;
     if (before.isDictionary || after.isDictionary) return;
     if (!identical(after.parent, before) || after.key != key) return;
     (existing ?? (caches[index] = PropertyCache())).rememberAdd(

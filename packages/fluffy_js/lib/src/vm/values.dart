@@ -78,7 +78,7 @@ final class ObjectExtras {
 class JsObject {
   JsObject([JsObject? proto, Shape? shape])
     : _proto = proto,
-      shape = shape ?? Shape.plain;
+      propShape = shape ?? Shape.plain;
 
   JsObject? _proto;
 
@@ -91,9 +91,9 @@ class JsObject {
   }
 
   /// The names and order of the own properties.
-  Shape shape;
+  Shape propShape;
 
-  /// The values of the own properties by position in [shape]; longer than the
+  /// The values of the own properties by position in [propShape]; longer than the
   /// shape needs when there is room to grow. Unused for hash-map objects.
   List<Object?> slots = _noSlots;
 
@@ -190,7 +190,7 @@ class JsObject {
   /// Moves the properties from the shape into a hash map, for objects that
   /// delete properties or keep too many to share a layout.
   void useDictionary() {
-    final current = shape;
+    final current = propShape;
     if (current.isDictionary) return;
     final map = <String, Object?>{};
     final list = slots;
@@ -199,7 +199,7 @@ class JsObject {
       map[keys[index]] = list[index];
     }
     (_extras ??= ObjectExtras()).dictionary = map;
-    shape = Shape.dictionary(current.kind);
+    propShape = Shape.dictionary(current.kind);
     slots = _noSlots;
     _changed();
   }
@@ -207,7 +207,7 @@ class JsObject {
   /// The own property as stored, or `null` when absent or stored as `null`.
   /// An [Accessor] stays one. Use [rawHas] to tell the two apart.
   Object? rawGet(String key) {
-    final current = shape;
+    final current = propShape;
     if (current.isDictionary) return _dictionary?[key];
     final index = current.indexOf(key);
     if (index < 0) return null;
@@ -215,13 +215,13 @@ class JsObject {
   }
 
   bool rawHas(String key) {
-    final current = shape;
+    final current = propShape;
     if (current.isDictionary) return _dictionary?.containsKey(key) ?? false;
     return current.indexOf(key) >= 0;
   }
 
   void rawSet(String key, Object? value, {bool computed = false}) {
-    final current = shape;
+    final current = propShape;
     if (current.isDictionary) {
       final map = _dictionary;
       if (map == null) return;
@@ -255,10 +255,10 @@ class JsObject {
     appendSlot(next, value);
   }
 
-  /// Adds the property that takes [shape] to [next], holding [value]. The
+  /// Adds the property that takes [propShape] to [next], holding [value]. The
   /// caller has checked that [next] is the shape after one more property.
   void appendSlot(Shape next, Object? value) {
-    final position = shape.count;
+    final position = propShape.count;
     var list = slots;
     if (position == list.length) {
       final grown = List<Object?>.filled(switch (position) {
@@ -272,13 +272,13 @@ class JsObject {
       slots = grown;
     }
     list[position] = value;
-    shape = next;
+    propShape = next;
     _changed();
   }
 
   /// Removes the own property [key] and returns what it held.
   Object? rawRemove(String key) {
-    final current = shape;
+    final current = propShape;
     if (current.isDictionary) {
       _changed();
       return _dictionary?.remove(key);
@@ -291,7 +291,7 @@ class JsObject {
     if (previous != null && index == current.count - 1) {
       // Taking back the newest property keeps the shared layout.
       list[index] = null;
-      shape = previous;
+      propShape = previous;
       _changed();
       return held;
     }
@@ -301,13 +301,13 @@ class JsObject {
 
   /// Every own key in insertion order, hidden and symbol keys included.
   Iterable<String> get rawKeys {
-    final current = shape;
+    final current = propShape;
     if (current.isDictionary) return _dictionary?.keys ?? const <String>[];
     return current.table.keys.take(current.count);
   }
 
   bool get hasNoRawProperties {
-    final current = shape;
+    final current = propShape;
     if (current.isDictionary) return _dictionary?.isEmpty ?? true;
     return current.count == 0;
   }
@@ -330,7 +330,7 @@ class JsObject {
   Object? lookup(String key) {
     JsObject? cursor = this;
     while (cursor != null) {
-      final current = cursor.shape;
+      final current = cursor.propShape;
       if (current.isDictionary) {
         final map = cursor._dictionary;
         if (map != null) {
@@ -352,7 +352,7 @@ class JsObject {
   /// then limit how many layouts such keys can create; classes that answer
   /// writes themselves just [put].
   void putComputed(String key, Object? value) {
-    if (shape.kind != ShapeKind.plain) {
+    if (propShape.kind != ShapeKind.plain) {
       put(key, value);
       return;
     }
@@ -373,7 +373,7 @@ class JsObject {
 
   /// Own enumerable string keys in insertion order, integer keys first.
   List<String> ownKeys() {
-    final current = shape;
+    final current = propShape;
     final List<String> ordered;
     if (current.isDictionary) {
       final map = _dictionary;
@@ -751,7 +751,7 @@ final class JsErrorObject extends JsObject {
 /// Boxed primitive wrappers and other host objects use this to carry data.
 final class JsHostObject extends JsObject {
   JsHostObject(super.proto, this.data, {this.kind = 'Object'}) {
-    shape = Shape.exotic;
+    propShape = Shape.exotic;
   }
 
   final Object? data;
