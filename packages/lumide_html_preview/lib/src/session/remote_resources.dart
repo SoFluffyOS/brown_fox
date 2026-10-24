@@ -179,25 +179,31 @@ final class RemoteResources {
   bool wasRequested(String url) => _requests.containsKey(url);
 
   /// Starts fetching [url] if nobody has; [onArrived] runs when it lands.
-  void request(String url) {
+  /// [destination] says what the file is for: `style`, `script`, `image`,
+  /// `font` or `empty`.
+  void request(String url, {String destination = 'empty'}) {
     if (_disposed || _requests.containsKey(url)) return;
-    unawaited(fetch(url).then((_) => onArrived()));
+    unawaited(fetch(url, destination: destination).then((_) => onArrived()));
   }
 
-  /// The bytes of [url], from the cache or the network.
-  Future<Uint8List?> fetch(String url) {
+  /// The bytes of [url], from the cache or the network. [destination] is
+  /// sent as `Sec-Fetch-Dest`, so the network layer can queue a stylesheet
+  /// before a picture and apply the rules that fit each kind of file.
+  Future<Uint8List?> fetch(String url, {String destination = 'empty'}) {
     final existing = _requests[url];
     if (existing != null) return existing;
     final uri = Uri.tryParse(url);
     if (uri == null || _disposed) return Future.value();
-    final future = fetcher.fetch(uri).then((response) {
-      final bytes = switch (response) {
-        final RemoteResponse ok when ok.isOk => ok.bytes,
-        _ => null,
-      };
-      _done[url] = bytes;
-      return bytes;
-    });
+    final future = fetcher
+        .fetch(uri, headers: {'Sec-Fetch-Dest': destination})
+        .then((response) {
+          final bytes = switch (response) {
+            final RemoteResponse ok when ok.isOk => ok.bytes,
+            _ => null,
+          };
+          _done[url] = bytes;
+          return bytes;
+        });
     return _requests[url] = future;
   }
 

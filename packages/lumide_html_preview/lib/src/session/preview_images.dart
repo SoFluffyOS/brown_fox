@@ -218,7 +218,7 @@ final class PreviewImages extends ReplacedSizes {
     if (url != null) {
       final fetched = remote;
       if (fetched == null) return false;
-      bytes = await fetched.fetch(url);
+      bytes = await fetched.fetch(url, destination: 'image');
       fromNetwork = true;
     } else {
       bytes = _bytesFor(source);

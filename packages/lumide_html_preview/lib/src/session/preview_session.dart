@@ -17,6 +17,7 @@ import 'package:lumide_html_preview/src/session/preview_host.dart';
 import 'package:lumide_html_preview/src/session/preview_images.dart';
 import 'package:lumide_html_preview/src/session/preview_sources.dart';
 import 'package:lumide_html_preview/src/session/remote_resources.dart';
+import 'package:lumide_html_preview/src/session/resource_hints.dart';
 import 'package:path/path.dart' as p;
 
 /// One live preview: a document parsed from an HTML file, styled, scripted
@@ -31,6 +32,7 @@ class PreviewSession extends ChangeNotifier {
     Map<String, String>? localStorage,
     RemoteFetcher? remote,
     this.cookies,
+    this.hints,
   }) : _entryPath = entryPath,
        _fonts = fonts ?? FontResolver(),
        _storage = localStorage ?? {},
@@ -47,6 +49,10 @@ class PreviewSession extends ChangeNotifier {
   /// The host's cookies for web pages; without it `document.cookie` only
   /// remembers what the page itself wrote.
   final CookieAccess? cookies;
+
+  /// Where `<link rel="preconnect">` and the like, and links the pointer is
+  /// over, are reported; web pages only.
+  final ResourceHints? hints;
   final HtmlViewportController controller;
 
   /// Find in page: search, step through matches, clear.
@@ -156,6 +162,7 @@ class PreviewSession extends ChangeNotifier {
   void _create(String html) {
     final pathResolver = resolver;
     _baseUrl = _documentBase(html);
+    _announceHints(html);
     final images = PreviewImages(
       sources: sources,
       resolver: pathResolver,
@@ -171,7 +178,8 @@ class PreviewSession extends ChangeNotifier {
     _images = images;
     _document = document;
     _created = true;
-    document.resolveStyleSheet = (href) => _readText(href, from: _baseUrl);
+    document.resolveStyleSheet = (href) =>
+        _readText(href, from: _baseUrl, destination: 'style');
     document.loadString(html);
     _loadFontFaces(document.fontFaces);
     faviconUrl = _iconOf(document);
@@ -204,7 +212,8 @@ class PreviewSession extends ChangeNotifier {
       ..hitTest = ((x, y) =>
           _interaction?.hitTest(x, y, controller.scrollY) ??
           DocumentArena.noNode)
-      ..resolveScript = ((src) => _readText(src, from: _baseUrl))
+      ..resolveScript = ((src) =>
+          _readText(src, from: _baseUrl, destination: 'script'))
       ..cookieReader = _readCookies
       ..cookieWriter = _writeCookie;
     runtime.window
@@ -270,6 +279,86 @@ class PreviewSession extends ChangeNotifier {
     if (access == null || page == null) return false;
     access.setCookie(page, cookie);
     return true;
+  }
+
+  static final RegExp _linkTag = RegExp(r'<link\b[^>]*>', caseSensitive: false);
+  static final RegExp _linkAttribute = RegExp(
+    r'''\b(rel|href|as)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''',
+    caseSensitive: false,
+  );
+
+  /// The address of the web page being shown, once its hints went out.
+  String? _hintedFor;
+
+  /// Reports the `<link rel>` hints of the page's head. This reads the text
+  /// rather than the parsed tree so the hints go out before the stylesheets
+  /// and scripts of the same page are requested.
+  void _announceHints(String html) {
+    final receiver = hints;
+    if (receiver == null || !isRemoteDocument || _hintedFor == _entryPath) {
+      return;
+    }
+    _hintedFor = _entryPath;
+    final page = Uri.tryParse(_entryPath);
+    if (page == null) return;
+    final bodyStart = html.toLowerCase().indexOf('<body');
+    final head = switch (bodyStart < 0) {
+      true => html,
+      false => html.substring(0, bodyStart),
+    };
+    for (final tag in _linkTag.allMatches(head)) {
+      final attributes = <String, String>{};
+      for (final match in _linkAttribute.allMatches(tag.group(0) ?? '')) {
+        final name = (match.group(1) ?? '').toLowerCase();
+        attributes[name] =
+            match.group(2) ?? match.group(3) ?? match.group(4) ?? '';
+      }
+      final kinds = (attributes['rel'] ?? '').toLowerCase().split(
+        RegExp(r'\s+'),
+      );
+      final href = attributes['href']?.trim() ?? '';
+      if (href.isEmpty) continue;
+      final target = switch (_remoteUrl(href, null)) {
+        final String address => Uri.tryParse(address),
+        null => null,
+      };
+      if (target == null) continue;
+      final destination = attributes['as']?.toLowerCase() ?? 'empty';
+      for (final kind in kinds) {
+        switch (kind) {
+          case 'preconnect':
+            receiver.hint(page, target, ResourceHintKind.preconnect);
+          case 'dns-prefetch':
+            receiver.hint(page, target, ResourceHintKind.dnsPrefetch);
+          case 'preload':
+            receiver.hint(
+              page,
+              target,
+              ResourceHintKind.preload,
+              destination: destination,
+            );
+          case 'modulepreload':
+            receiver.hint(
+              page,
+              target,
+              ResourceHintKind.preload,
+              destination: 'script',
+            );
+          case 'prefetch':
+            receiver.hint(page, target, ResourceHintKind.prefetch);
+        }
+      }
+    }
+  }
+
+  void _linkHovered(String href) {
+    final receiver = hints;
+    if (receiver == null || !isRemoteDocument) return;
+    final page = Uri.tryParse(_entryPath);
+    final address = _remoteUrl(href, null);
+    if (page == null || address == null) return;
+    final target = Uri.tryParse(address);
+    if (target != null) receiver.linkHovered(page, target);
   }
 
   /// The icon the page names, resolved against its address. A touch icon
@@ -368,11 +457,11 @@ class PreviewSession extends ChangeNotifier {
     };
   }
 
-  String? _remoteText(String url) {
+  String? _remoteText(String url, String destination) {
     final remote = _remote;
     if (remote == null) return null;
     final text = remote.textIfDone(url);
-    if (text == null) remote.request(url);
+    if (text == null) remote.request(url, destination: destination);
     return text;
   }
 
@@ -388,9 +477,13 @@ class PreviewSession extends ChangeNotifier {
     });
   }
 
-  String? _readText(String reference, {String? from}) {
+  String? _readText(
+    String reference, {
+    String? from,
+    String destination = 'empty',
+  }) {
     final remoteUrl = _remoteUrl(reference, from);
-    if (remoteUrl != null) return _remoteText(remoteUrl);
+    if (remoteUrl != null) return _remoteText(remoteUrl, destination);
     if (isRemoteDocument || !resolver.isLocal(reference)) return null;
     final path = resolver.resolve(reference, from: from);
     dependencies.add(path);
@@ -417,7 +510,14 @@ class PreviewSession extends ChangeNotifier {
         target,
         method: method,
         body: body,
-        headers: headers,
+        headers: {
+          // `Sec-` names belong to the browser; a script cannot set them.
+          for (final entry in headers.entries)
+            if (!entry.key.toLowerCase().startsWith('sec-'))
+              entry.key: entry.value,
+          'Sec-Fetch-Dest': 'empty',
+          'Sec-Fetch-Mode': 'cors',
+        },
       );
       if (response == null) {
         throw const FormatException('Network request failed');
@@ -607,7 +707,9 @@ class PreviewSession extends ChangeNotifier {
   Future<Uint8List?> _fontBytes(String reference) async {
     if (reference.startsWith('data:')) return decodeDataUri(reference);
     final remoteUrl = _remoteUrl(reference, null);
-    if (remoteUrl != null) return _remote?.fetch(remoteUrl);
+    if (remoteUrl != null) {
+      return _remote?.fetch(remoteUrl, destination: 'font');
+    }
     if (isRemoteDocument || !resolver.isLocal(reference)) return null;
     final path = resolver.resolve(reference);
     dependencies.add(path);
@@ -634,6 +736,7 @@ class PreviewSession extends ChangeNotifier {
       ..onNavigate = _navigate
       ..onLink = ((href, target) => _navigate(href, target: target))
       ..onBackgroundLink = ((href) => _navigate(href, background: true))
+      ..onLinkHover = _linkHovered
       ..onFormSubmit = _submitForm;
   }
 
