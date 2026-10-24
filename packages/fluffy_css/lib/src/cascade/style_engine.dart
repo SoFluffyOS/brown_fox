@@ -7,6 +7,7 @@ import 'package:fluffy_css/src/cascade/container_queries.dart';
 import 'package:fluffy_css/src/cascade/counter_pass.dart';
 import 'package:fluffy_css/src/cascade/counters.dart';
 import 'package:fluffy_css/src/cascade/element_signals.dart';
+import 'package:fluffy_css/src/cascade/estimate_risk.dart';
 import 'package:fluffy_css/src/cascade/invalidation_sets.dart';
 import 'package:fluffy_css/src/cascade/part_matcher.dart';
 import 'package:fluffy_css/src/cascade/path_trie.dart';
@@ -44,6 +45,25 @@ final class _ContentText {
   const _ContentText(this.text);
 
   final String? text;
+}
+
+/// What the children of a styled element need to be styled on their own:
+/// the ancestor filter at them, in the first [AncestorBloom.words] words of
+/// [words] (the rest is room for one more level), and their chain.
+final class _Frontier {
+  _Frontier(this.words, this.chain, this.epoch, this.pass, this.restyles);
+
+  final Int32List words;
+  final int chain;
+
+  /// The [StyleEngine._epoch] the filter and chain were worked out in, and
+  /// the style pass they follow.
+  final int epoch;
+  final int pass;
+
+  /// [StyleEngine._restyles] then: while it is the same, nothing above
+  /// was restyled.
+  final int restyles;
 }
 
 final class _SharedStyle {
@@ -118,6 +138,7 @@ final class StyleEngine implements StyleInvalidation {
     arena,
     styleOf,
     _contentText,
+    waiting: _isUnstyled,
   );
 
   /// Whether any author rule uses counters; the walk that tracks them runs
@@ -267,7 +288,406 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   /// The computed style of [node].
-  ComputedStyle styleOf(int node) => pool[arena.styleId[node]];
+  ComputedStyle styleOf(int node) {
+    if (_unstyledCount != 0 && _isUnstyled(node)) _styleOnDemand(node);
+    return pool[arena.styleId[node]];
+  }
+
+  /// Whether the first pass styles only the top of the document, about
+  /// [onDemandBudget] elements in document order, and leaves the rest to
+  /// be styled when something reads their style: layout as it reaches
+  /// them, script, or idle layout ahead of the view. Off, every element is
+  /// styled at once; the two give the same styles.
+  bool styleOnDemand = true;
+
+  /// Elements the first pass styles before the rest waits for a read.
+  int onDemandBudget = 800;
+
+  /// Per node, whether it waits unstyled; [_unstyledCount] how many do.
+  var _unstyled = Uint8List(0);
+  var _unstyledCount = 0;
+
+  /// Whether the pass running is the document's first, the one that may
+  /// leave elements unstyled, and how many elements it styled so far.
+  var _firstPass = true;
+  var _passStyled = 0;
+
+  /// Ancestor filters and chains of styled elements whose children wait.
+  /// One holds while [_epoch], which moves on when chains are forgotten,
+  /// is what it was worked out in, and no element above it was restyled
+  /// since: a restyle follows every change to names and answers there.
+  final Map<int, _Frontier> _frontiers = {};
+  var _epoch = 0;
+
+  /// The style pass running or last run, and per node the pass that last
+  /// restyled it.
+  var _pass = 0;
+  var _restyledIn = Int32List(0);
+
+  /// Elements restyled by passes so far.
+  var _restyles = 0;
+
+  /// Room for the ancestor filter of an element styled on its own.
+  final Int32List _demandWords = Int32List(AncestorBloom.words * 2);
+  late final EstimateRisk _risk = EstimateRisk(matcher);
+
+  /// Set while layout runs: an element styled then waits to get its
+  /// `::before` and `::after` boxes until [flushHeldBoxes], so the tree
+  /// does not grow under layout.
+  bool holdNewBoxes = false;
+  final List<int> _heldBoxes = [];
+  var _visiting = false;
+
+  /// Whether [node] got its style yet; one that waits is styled when read.
+  bool hasStyle(int node) => !_isUnstyled(node);
+
+  bool _isUnstyled(int node) =>
+      node >= 0 && node < _unstyled.length && _unstyled[node] != 0;
+
+  /// Whether [node] waits unstyled and no rule can give it what a layout
+  /// estimate reads (`display: none`, a position, a transform, a negative
+  /// margin, an animation), so an estimate of a box holding it may count it
+  /// from the document alone.
+  bool waitsUnstyled(int node) {
+    if (_unstyledCount == 0 || !_isUnstyled(node)) return false;
+    // Layout asks again on every pass; the answer holds until the tree or
+    // an attribute changes.
+    final version = arena.structureVersion * 1000003 + arena.attributeVersion;
+    if (version != _riskVersion || _riskKnown.length < arena.length) {
+      _riskVersion = version;
+      _riskKnown = Uint8List(arena.length + 256);
+    }
+    final known = _riskKnown[node];
+    if (known != 0) return known == 1;
+    final waits = !_risk.reaches(arena, node);
+    _riskKnown[node] = switch (waits) {
+      true => 1,
+      false => 2,
+    };
+    return waits;
+  }
+
+  /// [waitsUnstyled] answers per node, `0` not known, for [_riskVersion].
+  var _riskKnown = Uint8List(0);
+  var _riskVersion = -1;
+
+  /// Whether elements named [tag] are blocks unless a rule says otherwise,
+  /// for estimates that count blocks of elements still unstyled.
+  bool isBlockTag(int tag) => (_blockTags ??= {
+    for (final name in _blockTagNames) arena.atoms.intern(name),
+  }).contains(tag);
+
+  Set<int>? _blockTags;
+  static const _blockTagNames = [
+    'div',
+    'p',
+    'ul',
+    'ol',
+    'li',
+    'dl',
+    'dt',
+    'dd',
+    'h1',
+    'h2',
+    'h3',
+    'h4',
+    'h5',
+    'h6',
+    'section',
+    'article',
+    'header',
+    'footer',
+    'nav',
+    'main',
+    'aside',
+    'table',
+    'tbody',
+    'thead',
+    'tfoot',
+    'tr',
+    'caption',
+    'form',
+    'fieldset',
+    'figure',
+    'figcaption',
+    'blockquote',
+    'pre',
+    'hr',
+    'address',
+    'details',
+    'summary',
+    'menu',
+    'legend',
+    'center',
+    'body',
+    'html',
+  ];
+
+  /// The parent [node] takes its style from: a generated box its element.
+  int _styleParent(int node) => switch (arena.isPseudo(node)) {
+    true => arena.parentIdx[node],
+    false => arena.flatParent(node),
+  };
+
+  /// Styles [node] and the ancestors that wait with it, top down.
+  void _styleOnDemand(int node) {
+    _prepare();
+    final path = <int>[];
+    var cursor = node;
+    while (_isUnstyled(cursor)) {
+      path.add(cursor);
+      cursor = _styleParent(cursor);
+    }
+    if (cursor == DocumentArena.noNode) {
+      // Out of the tree: nothing reads it until it is put back.
+      for (final waiting in path) {
+        _unmark(waiting);
+      }
+      return;
+    }
+    final saved = _bloomWords;
+    try {
+      for (var index = path.length - 1; index >= 0; index--) {
+        // Styling an element settles the boxes generated for it too.
+        if (_isUnstyled(path[index])) _styleOne(path[index]);
+      }
+    } finally {
+      _bloomWords = saved;
+    }
+    if (_unstyledCount == 0) _frontiers.clear();
+  }
+
+  void _unmark(int node) {
+    if (_unstyled[node] == 0) return;
+    _unstyled[node] = 0;
+    _unstyledCount--;
+  }
+
+  /// Styles [node], whose parent is styled, as a pass reaching it would.
+  void _styleOne(int node) {
+    _unmark(node);
+    _styledOnDemand = true;
+    // A generated box is styled with its element, which came first.
+    if (arena.isPseudo(node)) return;
+    final parent = _styleParent(node);
+    final tag = arena.tagAtom[node];
+    final parentStyleId = switch (arena.isElement(parent)) {
+      true => arena.styleId[parent],
+      false => pool.initialId,
+    };
+    arena.dirtyFlags[node] &= ~_styleBits;
+    if (tag == Atoms.text) {
+      arena.styleId[node] = parentStyleId;
+      return;
+    }
+    if (!arena.isElement(node)) return;
+    const words = AncestorBloom.words;
+    final frontier = _frontierOf(parent);
+    _bloomWords = _demandWords..setRange(0, words, frontier.words);
+    final chain = switch (_isOnChain(node)) {
+      true => _trie.child(frontier.chain, node, _bloomWords, 0),
+      false => PathTrie.none,
+    };
+    final oldId = arena.styleId[node];
+    final styleId = _compute(node, parentStyleId, 0, chain);
+    arena.styleId[node] = styleId;
+    if (onStyleChanged != null) {
+      _everStyled.add(node);
+      onStyleChanged?.call(node, oldId, styleId, true);
+    }
+    if (_beforeIndex.length + _afterIndex.length > 0) {
+      // Under layout a box made ahead is filled in place; one that was not
+      // waits for [flushHeldBoxes].
+      _syncPseudo(
+        node,
+        styleId,
+        0,
+        chain,
+        mayCreate: !holdNewBoxes && !_visiting,
+      );
+    }
+    if (!_contexts.isEmpty) _contexts.update(node, _bloomWords, 0);
+    if (!_hasElementChild(node)) return;
+    final childBloom = _extendBloom(0, node);
+    _frontiers[node] = _Frontier(
+      Int32List(words * 2)..setRange(0, words, _bloomWords, childBloom),
+      _trie.descent(chain),
+      _epoch,
+      _pass,
+      _restyles,
+    );
+  }
+
+  bool _hasElementChild(int node) {
+    var child = arena.flatFirstChild(node);
+    while (child != DocumentArena.noNode) {
+      if (arena.isElement(child)) return true;
+      child = arena.flatNextSibling(child);
+    }
+    return false;
+  }
+
+  /// What the children of the styled [node] need to be styled on their
+  /// own, worked out from the root when what was kept is out of date.
+  _Frontier _frontierOf(int node) {
+    final known = _frontiers[node];
+    if (known != null && _holds(known, node)) return known;
+    final ancestors = <int>[];
+    var cursor = node;
+    while (cursor != DocumentArena.noNode) {
+      ancestors.add(cursor);
+      cursor = _styleParent(cursor);
+    }
+    const words = AncestorBloom.words;
+    final saved = _bloomWords;
+    _bloomWords = Int32List((ancestors.length + 2) * words);
+    var bloom = 0;
+    var chain = switch (matchByChain) {
+      true => PathTrie.root,
+      false => PathTrie.none,
+    };
+    for (var index = ancestors.length - 1; index >= 0; index--) {
+      final ancestor = ancestors[index];
+      if (!arena.isElement(ancestor)) {
+        if (ancestor != 0) chain = PathTrie.none;
+        continue;
+      }
+      final own = switch (_isOnChain(ancestor)) {
+        true => _trie.child(chain, ancestor, _bloomWords, bloom),
+        false => PathTrie.none,
+      };
+      bloom = _extendBloom(bloom, ancestor);
+      chain = _trie.descent(own);
+    }
+    final frontier = _Frontier(
+      Int32List(words * 2)..setRange(0, words, _bloomWords, bloom),
+      chain,
+      _epoch,
+      _pass,
+      _restyles,
+    );
+    _bloomWords = saved;
+    return _frontiers[node] = frontier;
+  }
+
+  bool _holds(_Frontier frontier, int node) {
+    if (frontier.epoch != _epoch) return false;
+    if (frontier.restyles == _restyles) return true;
+    var cursor = node;
+    while (cursor != DocumentArena.noNode) {
+      if (cursor < _restyledIn.length && _restyledIn[cursor] > frontier.pass) {
+        return false;
+      }
+      cursor = _styleParent(cursor);
+    }
+    return true;
+  }
+
+  /// Gives the elements styled while layout ran their generated boxes, and
+  /// runs counters over what was styled since. Returns the elements whose
+  /// boxes came, went or got new text, so layout measures them again.
+  List<int> flushHeldBoxes() {
+    if (holdNewBoxes) return const [];
+    final held = List.of(_heldBoxes);
+    _heldBoxes.clear();
+    final changed = <int>[];
+    final saved = _bloomWords;
+    try {
+      for (final element in held) {
+        if (_isUnstyled(element)) continue;
+        final parent = _styleParent(element);
+        if (parent == DocumentArena.noNode) continue;
+        const words = AncestorBloom.words;
+        final frontier = _frontierOf(parent);
+        _bloomWords = _demandWords..setRange(0, words, frontier.words);
+        final chain = switch (_isOnChain(element)) {
+          true => _trie.child(frontier.chain, element, _bloomWords, 0),
+          false => PathTrie.none,
+        };
+        final before = arena.pseudoOf(element, before: true);
+        final after = arena.pseudoOf(element, before: false);
+        _syncPseudo(element, arena.styleId[element], 0, chain);
+        if (before != arena.pseudoOf(element, before: true) ||
+            after != arena.pseudoOf(element, before: false)) {
+          changed.add(element);
+        }
+      }
+    } finally {
+      _bloomWords = saved;
+    }
+    final count = _usesCounters && (_styledOnDemand || changed.isNotEmpty);
+    _styledOnDemand = false;
+    if (count && _counterPass.run()) changed.addAll(_counterPass.changedBoxes);
+    return changed;
+  }
+
+  /// Whether an element was styled on demand since counters last ran.
+  var _styledOnDemand = false;
+
+  /// Marks [root] and what is below it in the flat tree as waiting. With
+  /// [makeBoxes], an element a `::before` or `::after` rule with `content`
+  /// may match gets an empty box now, so styling it under layout fills a
+  /// box in place instead of growing the tree.
+  void _markUnstyled(int root, {bool makeBoxes = false}) {
+    final stack = [root];
+    while (stack.isNotEmpty) {
+      final node = stack.removeLast();
+      if (node >= _unstyled.length) {
+        _unstyled = Uint8List(arena.length + 256)
+          ..setRange(0, _unstyled.length, _unstyled);
+      }
+      if (_unstyled[node] == 0) {
+        _unstyled[node] = 1;
+        _unstyledCount++;
+      }
+      arena.dirtyFlags[node] &= ~_styleBits;
+      if (makeBoxes && arena.isElement(node)) _makeBoxes(node);
+      var child = arena.flatFirstChild(node);
+      while (child != DocumentArena.noNode) {
+        stack.add(child);
+        child = arena.flatNextSibling(child);
+      }
+    }
+  }
+
+  void _makeBoxes(int element) {
+    for (final before in const [true, false]) {
+      final rules = switch (before) {
+        true => _beforeBoxes,
+        false => _afterBoxes,
+      };
+      if (arena.pseudoOf(element, before: before) != DocumentArena.noNode) {
+        continue;
+      }
+      if (!rules.matchesAny(arena, element)) continue;
+      final box = arena.createPseudo(element, before: before, text: '');
+      // Read before its element is styled, the box styles that first.
+      for (final node in [box, arena.firstChildIdx[box]]) {
+        if (node == DocumentArena.noNode) continue;
+        if (node >= _unstyled.length) {
+          _unstyled = Uint8List(arena.length + 256)
+            ..setRange(0, _unstyled.length, _unstyled);
+        }
+        if (_unstyled[node] != 0) continue;
+        _unstyled[node] = 1;
+        _unstyledCount++;
+      }
+    }
+  }
+
+  /// A box made ahead is styled with its element: once it is, the box no
+  /// longer waits.
+  void _settleBox(int box) {
+    if (box == DocumentArena.noNode) return;
+    if (_isUnstyled(box)) _unmark(box);
+    final content = arena.firstChildIdx[box];
+    if (content != DocumentArena.noNode && _isUnstyled(content)) {
+      _unmark(content);
+    }
+  }
+
+  late final RuleReach _beforeBoxes = RuleReach(matcher);
+  late final RuleReach _afterBoxes = RuleReach(matcher);
 
   Map<int, String> _customScopeOf(int node) {
     if (node < 0 || node >= _scopes.length) return _emptyScope;
@@ -279,6 +699,7 @@ final class StyleEngine implements StyleInvalidation {
   /// value that does not match it gives way to the initial value.
   String? customPropertyOf(int node, String name) {
     _prepare();
+    if (_unstyledCount != 0 && _isUnstyled(node)) _styleOnDemand(node);
     final atom = arena.atoms.lookup(name);
     if (atom < 0) return null;
     final initial = _registered[atom];
@@ -302,6 +723,7 @@ final class StyleEngine implements StyleInvalidation {
   /// value.
   List<String> customPropertyNamesOf(int node) {
     _prepare();
+    if (_unstyledCount != 0 && _isUnstyled(node)) _styleOnDemand(node);
     final scope = _customScopeOf(node);
     return [
       for (final atom in scope.keys)
@@ -402,8 +824,11 @@ final class StyleEngine implements StyleInvalidation {
   /// Restyles every element.
   void resolveAll() {
     _prepare();
+    flushHeldBoxes();
     if (arena.length == 0) return;
+    _passStyled = 0;
     _visitWithMemo(_Mode.all);
+    _firstPass = false;
     if (_usesCounters) _counterPass.run();
     arena.pipelineDirtyMask &= ~DirtyFlags.style;
   }
@@ -412,6 +837,7 @@ final class StyleEngine implements StyleInvalidation {
   bool resolveDirty() {
     if (arena.pipelineDirtyMask & DirtyFlags.style == 0) return false;
     _prepare();
+    flushHeldBoxes();
     if (arena.length == 0) return false;
     final before = stats.nodesStyled;
     // `:has()` and sibling selectors flag the few elements whose answer may
@@ -467,6 +893,8 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   void _visitWithMemo(_Mode mode) {
+    _pass++;
+    _visiting = true;
     matcher.beginPass();
     final chain = switch (matchByChain) {
       true => PathTrie.root,
@@ -476,6 +904,7 @@ final class StyleEngine implements StyleInvalidation {
       _visit(0, mode, 0, pool.initialId, chain);
     } finally {
       matcher.endPass();
+      _visiting = false;
     }
   }
 
@@ -484,6 +913,10 @@ final class StyleEngine implements StyleInvalidation {
     if (_trie.length > _maxChains) _forgetChains();
     while (_scopes.length < arena.length) {
       _scopes.add(null);
+    }
+    if (_unstyled.length < arena.length) {
+      _unstyled = Uint8List(arena.length + 256)
+        ..setRange(0, _unstyled.length, _unstyled);
     }
   }
 
@@ -597,11 +1030,27 @@ final class StyleEngine implements StyleInvalidation {
     _stateMask = states;
     arena.controls.restylesAncestors = states & 8 != 0;
     _indexStale = false;
+    _epoch++;
+    _risk.clear();
+    _beforeBoxes.clear();
+    _afterBoxes.clear();
+    for (final entry in beforeContent.everything.entries) {
+      _beforeBoxes.add(entry.rule.selector);
+    }
+    for (final entry in afterContent.everything.entries) {
+      _afterBoxes.add(entry.rule.selector);
+    }
+    for (final set in [index, beforeIndex, afterIndex]) {
+      for (final entry in set.everything.entries) {
+        _risk.addRule(entry.rule);
+      }
+    }
     _shareCache.clear();
     _scopeMemo.clear();
   }
 
   void _forgetChains() {
+    _epoch++;
     _trie.reset(_ownAtomMask, _ancestorAtomMask);
     _signals.forgetSets();
     for (final set in [
@@ -624,6 +1073,11 @@ final class StyleEngine implements StyleInvalidation {
   ) {
     final tag = arena.tagAtom[node];
     final flags = arena.dirtyFlags[node];
+    if (_unstyledCount != 0 && _isUnstyled(node)) {
+      // Styled when read; what was added below it waits with it.
+      if (flags & _styleBits != 0) _markUnstyled(node, makeBoxes: true);
+      return;
+    }
     if (tag == Atoms.text) {
       arena.styleId[node] = parentStyleId;
       arena.dirtyFlags[node] = flags & ~_styleBits;
@@ -659,6 +1113,30 @@ final class StyleEngine implements StyleInvalidation {
     // A sliced pass that ran out leaves this element and what follows it
     // flagged; the ancestors keep their subtree flag on the way out.
     if (needsStyle && _outOfSlice()) return;
+    if (needsStyle && _defers(mode, tag)) {
+      final parent = arena.flatParent(node);
+      if (parent != DocumentArena.noNode && !_frontiers.containsKey(parent)) {
+        const words = AncestorBloom.words;
+        _frontiers[parent] = _Frontier(
+          Int32List(words * 2)..setRange(0, words, _bloomWords, bloom),
+          parentChain,
+          _epoch,
+          _pass,
+          _restyles,
+        );
+      }
+      _markUnstyled(node, makeBoxes: true);
+      return;
+    }
+    if (needsStyle) {
+      _passStyled++;
+      if (node >= _restyledIn.length) {
+        _restyledIn = Int32List(arena.length + 256)
+          ..setRange(0, _restyledIn.length, _restyledIn);
+      }
+      _restyledIn[node] = _pass;
+      _restyles++;
+    }
     final chain = switch (_isOnChain(node)) {
       true => _trie.child(parentChain, node, _bloomWords, bloom),
       false => PathTrie.none,
@@ -703,6 +1181,19 @@ final class StyleEngine implements StyleInvalidation {
     final childBloom = _extendBloom(bloom, node);
     _descend(node, childMode, childBloom, styleId, _trie.descent(chain));
   }
+
+  /// Whether the first pass leaves an element it reached unstyled: it has
+  /// styled its budget, and nothing needs every element styled.
+  bool _defers(_Mode mode, int tag) =>
+      styleOnDemand &&
+      _firstPass &&
+      mode == _Mode.all &&
+      _passStyled >= onDemandBudget &&
+      !_risk.everything &&
+      !_beforeBoxes.everything &&
+      !_afterBoxes.everything &&
+      tag != Atoms.html &&
+      tag != Atoms.body;
 
   /// Whether [node]'s ancestors in the flat tree are the ancestors its
   /// selectors see, so the chain of the flat tree describes it: not inside a
@@ -959,7 +1450,13 @@ final class StyleEngine implements StyleInvalidation {
 
   /// Keeps the generated `::before` and `::after` boxes of [element] in step
   /// with the rules that match it now.
-  void _syncPseudo(int element, int styleId, int bloom, int chain) {
+  void _syncPseudo(
+    int element,
+    int styleId,
+    int bloom,
+    int chain, {
+    bool mayCreate = true,
+  }) {
     final tag = arena.tagAtom[element];
     final hasBox =
         !(tag == Atoms.img ||
@@ -1000,8 +1497,12 @@ final class StyleEngine implements StyleInvalidation {
         if (box != DocumentArena.noNode) _dropPseudo(element, before);
         continue;
       }
-      _gather(element, bloom, chain, pseudoKind: kind);
       final fresh = box == DocumentArena.noNode;
+      if (fresh && !mayCreate) {
+        _heldBoxes.add(element);
+        continue;
+      }
+      _gather(element, bloom, chain, pseudoKind: kind);
       if (fresh) box = arena.createPseudo(element, before: before, text: '');
       final oldId = switch (fresh) {
         true => pool.initialId,
@@ -1029,6 +1530,7 @@ final class StyleEngine implements StyleInvalidation {
         }
         continue;
       }
+      _settleBox(box);
       arena.styleId[box] = newId;
       final content = arena.firstChildIdx[box];
       arena.styleId[content] = newId;
@@ -1045,6 +1547,7 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   void _dropPseudo(int element, bool before) {
+    _settleBox(arena.pseudoOf(element, before: before));
     arena.setPseudo(element, before: before, pseudo: DocumentArena.noNode);
     arena.markDirty(element, DirtyFlags.layout | DirtyFlags.paint);
   }

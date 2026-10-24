@@ -250,6 +250,20 @@ final class LayoutEngine {
 
   ComputedStyle style(int node) => styles.styleOf(node);
 
+  /// Drops what layout kept of [node] and of the boxes holding it, after
+  /// something inside changed that they were measured without, as the
+  /// generated boxes of elements styled while layout ran.
+  void forgetUp(int node) {
+    var cursor = node;
+    while (cursor != DocumentArena.noNode) {
+      store.ensure(cursor + 1);
+      store.cacheFlags[cursor] = 0;
+      store.intrinsicStamp[cursor] = 0;
+      store.intrinsicCleanEpoch[cursor] = 0;
+      cursor = arena.flatParent(cursor);
+    }
+  }
+
   final Map<int, (double, double)> _controlText = {};
   var _controlFontVersion = -1;
 
@@ -328,6 +342,27 @@ final class LayoutEngine {
     double viewportHeight, {
     double until = double.infinity,
     int target = DocumentArena.noNode,
+  }) {
+    // Elements styled as layout reaches them get their generated boxes
+    // after the pass, so the tree does not grow under it.
+    styles.holdNewBoxes = true;
+    try {
+      return _layoutDocument(
+        viewportWidth,
+        viewportHeight,
+        until: until,
+        target: target,
+      );
+    } finally {
+      styles.holdNewBoxes = false;
+    }
+  }
+
+  double _layoutDocument(
+    double viewportWidth,
+    double viewportHeight, {
+    required double until,
+    required int target,
   }) {
     if (viewportWidth != this.viewportWidth ||
         viewportHeight != this.viewportHeight) {

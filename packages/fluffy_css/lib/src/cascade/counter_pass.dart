@@ -7,10 +7,19 @@ import 'package:fluffy_css/src/values/values.dart';
 /// `counter-increment` and `counter-set`, and writes the text of generated
 /// boxes whose `content` shows a counter.
 final class CounterPass {
-  CounterPass(this._arena, this._styleOf, this._contentText);
+  CounterPass(
+    this._arena,
+    this._styleOf,
+    this._contentText, {
+    bool Function(int node)? waiting,
+  }) : _waiting = waiting;
 
   final DocumentArena _arena;
   final ComputedStyle Function(int node) _styleOf;
+
+  /// Elements still waiting to be styled, which count nothing yet: they
+  /// are below what shows, and counters run again once they are styled.
+  final bool Function(int node)? _waiting;
 
   /// The text of [raw], a `content` value, for [element] with [scopes].
   final String Function(int element, String raw, CounterScopes scopes)
@@ -20,9 +29,13 @@ final class CounterPass {
   final CounterScopes _scopes = CounterScopes();
   var _changed = false;
 
+  /// The generated boxes the last [run] gave new text.
+  final List<int> changedBoxes = [];
+
   /// Runs over the document and returns whether a generated box got new text.
   bool run() {
     _changed = false;
+    changedBoxes.clear();
     _parsed.clear();
     _walkChildren(0);
     return _changed;
@@ -31,7 +44,8 @@ final class CounterPass {
   void _walkChildren(int parent) {
     var child = _arena.flatFirstChild(parent);
     while (child != DocumentArena.noNode) {
-      if (_arena.isElement(child)) _visit(child);
+      final waits = _waiting?.call(child) ?? false;
+      if (_arena.isElement(child) && !waits) _visit(child);
       child = _arena.flatNextSibling(child);
     }
   }
@@ -63,6 +77,7 @@ final class CounterPass {
     if (_arena.textOverrides[content] == text) return;
     _arena.textOverrides[content] = text;
     _arena.markDirty(box, DirtyFlags.layout | DirtyFlags.paint);
+    changedBoxes.add(box);
     _changed = true;
   }
 

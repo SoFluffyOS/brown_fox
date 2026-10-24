@@ -477,7 +477,22 @@ final class ViewportDeferral {
         null => arena.sourceLength[node],
       };
     }
-    if (arena.isElement(node)) {
+    final waits = arena.isElement(node) && engine.styles.waitsUnstyled(node);
+    if (waits) {
+      // An element no rule can hide, move or take out of the flow counts
+      // from the document alone, so it can stay unstyled until it is near.
+      if (engine.styles.isBlockTag(arena.tagAtom[node])) blocks = 1;
+      var child = arena.flatFirstChild(node);
+      while (child != DocumentArena.noNode) {
+        _scan(child);
+        outOfFlow |= _scanOutOfFlow[child];
+        rises |= _scanRises[child];
+        chars += _scanChars[child];
+        blocks += _scanBlocks[child];
+        child = arena.flatNextSibling(child);
+      }
+    }
+    if (!waits && arena.isElement(node)) {
       final style = engine.style(node);
       if (!style.isDisplayNone) {
         if (style.display != Kw.inline) blocks = 1;

@@ -16,6 +16,7 @@ final class FluffyDocument extends ChangeNotifier {
     FontResolver? fonts,
     ReplacedSizes? replacedSizes,
     MediaEnvironment environment = const MediaEnvironment(),
+    this.styleOnDemand = true,
   }) : fonts = fonts ?? FontResolver(),
        _replacedSizes = replacedSizes,
        _environment = environment {
@@ -23,6 +24,11 @@ final class FluffyDocument extends ChangeNotifier {
   }
 
   final FontResolver fonts;
+
+  /// Whether elements below the top of a page are styled as layout, script
+  /// or idle time reaches them, rather than all at once (see
+  /// [StyleEngine.styleOnDemand]).
+  final bool styleOnDemand;
   final ReplacedSizes? _replacedSizes;
   MediaEnvironment _environment;
 
@@ -62,7 +68,8 @@ final class FluffyDocument extends ChangeNotifier {
   late AnimationEngine animations;
 
   void _create() {
-    styles = StyleEngine(arena, environment: _environment);
+    styles = StyleEngine(arena, environment: _environment)
+      ..styleOnDemand = styleOnDemand;
     animations = AnimationEngine(this);
     layout = LayoutEngine(
       arena: arena,
@@ -427,6 +434,7 @@ final class FluffyDocument extends ChangeNotifier {
         ),
       );
     }
+    _flushHeldBoxes();
     final clock = Stopwatch()..start();
     // A restyle raises the layout flag itself where a value layout reads
     // changed, so a change only painting shows needs no layout pass.
@@ -456,15 +464,49 @@ final class FluffyDocument extends ChangeNotifier {
   }
 
   double _layoutPass(double width, double height, double until) {
-    var result = layout.layoutDocument(width, height, until: until);
+    var result = _layOut(width, height, until: until);
     // Container queries read sizes layout just settled. A changed answer
     // restyles that container's subtree, which is laid out once more.
     for (var pass = 0; pass < 3 && styles.updateContainerQueries(); pass++) {
       styles.resolveDirty();
-      result = layout.layoutDocument(width, height, until: until);
+      result = _layOut(width, height, until: until);
     }
     arena.pipelineDirtyMask &= ~DirtyFlags.layout;
     return result;
+  }
+
+  /// One layout pass, then again while elements it styled on its way got
+  /// generated boxes, which change what it lays out.
+  double _layOut(
+    double width,
+    double height, {
+    double until = double.infinity,
+    int target = DocumentArena.noNode,
+  }) {
+    var result = layout.layoutDocument(
+      width,
+      height,
+      until: until,
+      target: target,
+    );
+    for (var round = 0; round < 3 && _flushHeldBoxes(); round++) {
+      result = layout.layoutDocument(
+        width,
+        height,
+        until: until,
+        target: target,
+      );
+    }
+    return result;
+  }
+
+  /// Gives elements styled during the pass their generated boxes and
+  /// counters; what holds a changed box is measured again.
+  bool _flushHeldBoxes() {
+    final changed = styles.flushHeldBoxes();
+    if (changed.isEmpty) return false;
+    changed.forEach(layout.forgetUp);
+    return true;
   }
 
   /// Whether the page below what was laid out still holds estimates. Those
@@ -521,16 +563,11 @@ final class FluffyDocument extends ChangeNotifier {
     pump(width, height, visibleBottom: _visibleBottom ?? height);
     if (layout.deferral.isExact(node)) return;
     final clock = Stopwatch()..start();
-    layout.layoutDocument(
-      width,
-      height,
-      until: layout.deferral.limit,
-      target: node,
-    );
+    _layOut(width, height, until: layout.deferral.limit, target: node);
     // What the pass held for did not settle the box, so lay out the rest.
     if (!layout.deferral.isExact(node)) {
       fullReads++;
-      layout.layoutDocument(width, height);
+      _layOut(width, height);
     }
     layoutMicros += clock.elapsedMicroseconds;
   }

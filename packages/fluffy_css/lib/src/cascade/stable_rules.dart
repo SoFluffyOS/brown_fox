@@ -9,8 +9,7 @@ import 'package:fluffy_css/src/selectors/selectors.dart';
 /// classes and answers to the questions the rules ask, and the same such
 /// chain of ancestors. Siblings, shadow trees, scopes and container queries
 /// break that.
-bool isPathStable(StyleRule rule) =>
-    _stableRules[rule] ??= _isPathStable(rule);
+bool isPathStable(StyleRule rule) => _stableRules[rule] ??= _isPathStable(rule);
 
 /// What [isPathStable] found for rules seen before: a sheet parsed once is
 /// indexed again for every page that uses it.

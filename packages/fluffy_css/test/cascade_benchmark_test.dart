@@ -38,7 +38,10 @@ void main() {
     final arena = DocumentArena(AtomTable(), capacity: 32768);
     final parser = HtmlParser(arena);
     parser.parse(StringSourceText(_document(700)));
-    final engine = StyleEngine(arena)..addAuthorSheet(_stylesheet());
+    // Every element, as the milestone counts them, not only the top.
+    final engine = StyleEngine(arena)
+      ..styleOnDemand = false
+      ..addAuthorSheet(_stylesheet());
 
     for (var warm = 0; warm < 20; warm++) {
       engine.resolveAll();
@@ -98,7 +101,10 @@ void main() {
     for (var leaf = 0; leaf < 2000; leaf++) {
       css.write('.u$leaf { color: green }');
     }
-    final engine = StyleEngine(arena)..addAuthorSheet(css.toString());
+    // Every element, as the milestone counts them, not only the top.
+    final engine = StyleEngine(arena)
+      ..styleOnDemand = false
+      ..addAuthorSheet(css.toString());
     HtmlParser(arena).parse(StringSourceText(html.toString()));
     // Matches are kept per chain, so only the first pass does the work.
     engine.resolveAll();
@@ -111,7 +117,10 @@ void main() {
   test('rules reading attributes and positions are matched once per chain', () {
     final arena = DocumentArena(AtomTable(), capacity: 32768);
     HtmlParser(arena).parse(StringSourceText(_linkedDocument(1300)));
-    final engine = StyleEngine(arena)..addAuthorSheet(_linkedStylesheet());
+    // Every element, as the milestone counts them, not only the top.
+    final engine = StyleEngine(arena)
+      ..styleOnDemand = false
+      ..addAuthorSheet(_linkedStylesheet());
 
     final cold = Stopwatch()..start();
     engine.resolveAll();

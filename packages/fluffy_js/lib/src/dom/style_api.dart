@@ -551,6 +551,8 @@ final class JsComputedStyle extends JsObject {
       _ => null,
     };
     if (before == null) return node;
+    // An element styled only now gets its generated boxes now.
+    ctx.styles?.styleOf(node);
     return ctx.arena.pseudoOf(node, before: before);
   }
 
