@@ -173,6 +173,39 @@ void main() {
     });
   });
 
+  test(
+    'thousands of short minified names do not pile up in the name table',
+    () {
+      const letters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_\$';
+      final names = <String>[];
+      for (final first in letters.split('')) {
+        for (final second in letters.split('')) {
+          for (final third in letters.split('').take(20)) {
+            names.add('$first$second$third');
+          }
+        }
+      }
+      final source = '${names.join(';')};';
+      var best = double.infinity;
+      final watch = Stopwatch();
+      for (var round = 0; round < 4; round++) {
+        watch
+          ..reset()
+          ..start();
+        final tokens = Lexer(source).tokenize();
+        watch.stop();
+        expect(tokens.length, names.length * 2 + 1);
+        final ms = watch.elapsedMicroseconds / 1000;
+        if (ms < best) best = ms;
+      }
+      // ignore: avoid_print
+      print(
+        'lexed ${names.length} distinct names in ${best.toStringAsFixed(1)} ms',
+      );
+      expect(best, lessThan(60));
+    },
+  );
+
   group('skipBlock', () {
     SkippedBlock skip(String body) {
       final lexer = Lexer('{$body} after');

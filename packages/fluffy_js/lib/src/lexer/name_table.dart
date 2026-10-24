@@ -55,13 +55,14 @@ final class NameTable {
   var _reserved = Uint8List(2048);
   var _stamps = Int32List(2048);
   var _mask = 2047;
+  var _shift = 64 - 11;
   var _count = 0;
 
   /// Index of the name spelled by `source[start, end)`, adding it when new.
   /// [hash] is the multiplicative hash the scanner computed on the way.
   int find(String source, int start, int end, int hash) {
     final length = end - start;
-    var slot = hash & _mask;
+    var slot = _slotFor(hash);
     while (true) {
       final name = _names[slot];
       if (name == null) break;
@@ -113,8 +114,12 @@ final class NameTable {
     return true;
   }
 
+  /// Spreads the hash over the table: short minified names hash to nearby
+  /// values, which would otherwise pile up in one run of slots.
+  int _slotFor(int hash) => (hash * 0x9E3779B97F4A7C15) >>> _shift;
+
   int _slotOf(String text, int hash, {required bool reserved}) {
-    var slot = hash & _mask;
+    var slot = _slotFor(hash);
     while (true) {
       final name = _names[slot];
       if (name == null) return _insert(slot, text, hash, reserved: reserved);
@@ -146,10 +151,11 @@ final class NameTable {
     _reserved = Uint8List(capacity);
     _stamps = Int32List(capacity);
     _mask = capacity - 1;
+    _shift -= 1;
     for (var old = 0; old < oldNames.length; old++) {
       final name = oldNames[old];
       if (name == null) continue;
-      var slot = oldHashes[old] & _mask;
+      var slot = _slotFor(oldHashes[old]);
       while (_names[slot] != null) {
         slot = (slot + 1) & _mask;
       }
