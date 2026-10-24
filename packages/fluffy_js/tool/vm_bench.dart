@@ -152,6 +152,17 @@ final _cases = <(String, String, bool)>[
     false,
   ),
   (
+    'string.methods',
+    '''
+    var t = 'the quick brown fox jumps over the lazy dog', s = 0;
+    for (var k = 0; k < 30000; k++) {
+      for (var i = 0; i < t.length; i++) s += t.charCodeAt(i);
+      s += t.indexOf('fox') + t.charAt(k & 15).length;
+    }
+    result = s;''',
+    false,
+  ),
+  (
     'string.template',
     '''
     var s = 0;

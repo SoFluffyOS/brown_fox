@@ -561,6 +561,8 @@ extension Exec on Interpreter {
           Object? found = missing;
           if (target is JsObject) {
             found = template.caches[site >> 1]?.read(target) ?? missing;
+          } else if (target is String) {
+            found = template.caches[site >> 1]?.read(stringProto) ?? missing;
           }
           frame.ip = ip;
           fiber.sp = sp;
@@ -605,8 +607,12 @@ extension Exec on Interpreter {
             if (receiver is JsArray) value = receiver.list.length;
             if (receiver is String) value = receiver.length;
           }
-          if (identical(value, missing) && receiver is JsObject) {
-            value = template.caches[site >> 1]?.read(receiver) ?? missing;
+          if (identical(value, missing)) {
+            if (receiver is JsObject) {
+              value = template.caches[site >> 1]?.read(receiver) ?? missing;
+            } else if (receiver is String) {
+              value = template.caches[site >> 1]?.read(stringProto) ?? missing;
+            }
           }
           if (identical(value, missing) || value is Accessor) {
             // The plain read that follows runs with the receiver on top.
@@ -706,6 +712,8 @@ extension Exec on Interpreter {
           Object? found = missing;
           if (target is JsObject) {
             found = template.caches[site >> 1]?.read(target) ?? missing;
+          } else if (target is String) {
+            found = template.caches[site >> 1]?.read(stringProto) ?? missing;
           }
           frame.ip = ip;
           fiber.sp = sp;

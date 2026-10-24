@@ -22,8 +22,22 @@ extension PropertySites on Interpreter {
     // Remembered before the read, so a getter that reads the same site again
     // finds the cache and runs in a frame instead of nesting on the Dart
     // stack.
-    if (target is JsObject) _rememberRead(target, key, caches, index);
+    if (target is JsObject) {
+      _rememberRead(target, key, caches, index);
+    } else if (target is String && _stringProtoAnswers(key)) {
+      // A string's methods live on `String.prototype`, whose shape the
+      // cache checks in place of the string's.
+      _rememberRead(stringProto, key, caches, index);
+    }
     return getProp(target, key);
+  }
+
+  /// Whether `String.prototype` answers [key] for a string, which answers
+  /// `length` and its indices itself.
+  bool _stringProtoAnswers(String key) {
+    if (key.isEmpty || key == 'length') return false;
+    final first = key.codeUnitAt(0);
+    return first < 0x30 || first > 0x39;
   }
 
   /// What reading an accessor [found] on [target] yields.
