@@ -4,6 +4,7 @@ import 'package:fluffy_js/src/builtins/bigint.dart';
 import 'package:fluffy_js/src/builtins/collections.dart';
 import 'package:fluffy_js/src/builtins/core.dart';
 import 'package:fluffy_js/src/builtins/date.dart';
+import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/builtins/inspect.dart';
 import 'package:fluffy_js/src/builtins/intl.dart';
 import 'package:fluffy_js/src/builtins/json.dart';
@@ -99,6 +100,22 @@ extension Realm on Interpreter {
       ..put('value', value)
       ..put('done', done);
 
+    // `yield*` asks this for the iterator it delegates to.
+    method(globalObject, '*syncIterator', (_, args) {
+      final source = argument(args);
+      if (isNullish(source)) {
+        throwError('TypeError', 'undefined is not iterable');
+      }
+      final syncMethod = getProp(source, '@@iterator');
+      if (syncMethod is! JsFunction) {
+        throwError(
+          'TypeError',
+          '${inspect(source, top: false)} is not iterable',
+        );
+      }
+      return callFunction(syncMethod, source, const []);
+    });
+
     // `for await` asks this for an async iterator of whatever it loops over.
     method(globalObject, '*asyncIterator', (_, args) {
       final source = argument(args);
@@ -148,6 +165,7 @@ extension Realm on Interpreter {
     globalObject.nonEnumerable = {
       ...?globalObject.nonEnumerable,
       '*asyncIterator',
+      '*syncIterator',
     };
     asyncGeneratorProto.put('@@toStringTag', 'AsyncGenerator');
   }

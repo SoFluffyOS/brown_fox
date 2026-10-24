@@ -352,7 +352,11 @@ final class Resolver {
       case VarDecl():
         for (final declarator in statement.declarations) {
           final init = declarator.init;
-          if (init != null) _expression(init);
+          if (init != null) {
+            final target = declarator.target;
+            if (target is PatIdent) _inferName(init, target.name);
+            _expression(init);
+          }
           _bindDeclarator(declarator.target, statement.kind);
         }
       case FunctionDecl():
@@ -591,6 +595,17 @@ final class Resolver {
       case ObjectLit():
         for (final property in expression.properties) {
           if (property.computed) _expression(property.key);
+          final key = property.key;
+          if (!property.computed && !property.spread && key is StringLit) {
+            _inferName(
+              property.value,
+              switch (property.kind) {
+                PropertyKind.init => key.value,
+                PropertyKind.getter => 'get ${key.value}',
+                PropertyKind.setter => 'set ${key.value}',
+              },
+            );
+          }
           _expression(property.value);
         }
       case FunctionExpr():
@@ -629,6 +644,14 @@ final class Resolver {
                 !isNumericExpr(expression.value)) {
               _markAppendsText(target.binding);
             }
+        }
+        final assigned = expression.target;
+        final namesValue = switch (expression.operator) {
+          '=' || '||=' || '&&=' || '??=' => true,
+          _ => false,
+        };
+        if (assigned is PatIdent && namesValue) {
+          _inferName(expression.value, assigned.name);
         }
         _expression(expression.value);
       case Conditional():
@@ -743,7 +766,11 @@ final class Resolver {
   void _bindParamDefaults(Pattern param) {
     switch (param) {
       case PatDefault():
-        if (param.defaultValue is! RestMarker) _expression(param.defaultValue);
+        if (param.defaultValue is! RestMarker) {
+          final target = param.target;
+          if (target is PatIdent) _inferName(param.defaultValue, target.name);
+          _expression(param.defaultValue);
+        }
         _bindDeclarator(param.target, VarKind.letKind);
       default:
         _bindDeclarator(param, VarKind.letKind);
@@ -755,9 +782,7 @@ final class Resolver {
     final superClass = node.superClass;
     if (superClass != null) _expression(superClass);
     _context.scopes.add(_Scope());
-    if (node.name.isNotEmpty &&
-        !_context.atGlobalScope &&
-        _context.find(node.name) == null) {
+    if (node.name.isNotEmpty && !_context.atGlobalScope) {
       node.selfVar = _context.declare(node.name);
     }
     for (final member in node.members) {
@@ -768,12 +793,32 @@ final class Resolver {
         if (member.kind == MemberKind.constructor && node.name.isNotEmpty) {
           function.name = node.name;
         }
+        if (member.kind == MemberKind.constructor && node.name.isEmpty) {
+          function.inferredName = node.inferredName;
+        }
         _function(function);
       }
       final value = member.value;
-      if (value != null) _fieldInitializer(value);
+      if (value != null) {
+        final key = member.key;
+        if (!member.computed && key is StringLit) _inferName(value, key.value);
+        _fieldInitializer(value);
+      }
     }
     _context.scopes.removeLast();
+  }
+
+  /// Gives an anonymous function or class the [name] of the binding or
+  /// property it is assigned to.
+  void _inferName(Expr value, String name) {
+    switch (value) {
+      case FunctionExpr(:final function) when function.name.isEmpty:
+        function.inferredName = name;
+      case ClassExpr(:final classNode) when classNode.name.isEmpty:
+        classNode.inferredName = name;
+      default:
+        break;
+    }
   }
 
   /// Adds the implicit constructor a class without one has.

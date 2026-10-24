@@ -416,7 +416,7 @@ final class JsClosure extends JsFunction {
   String get name => template.name;
 
   @override
-  int get arity => template.paramCount;
+  int get arity => template.length;
 
   @override
   bool get hasLazyPrototype =>

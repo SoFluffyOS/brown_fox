@@ -557,6 +557,10 @@ final class FunctionNode {
   List<ImportAlias>? importAliases;
 
   String name;
+
+  /// The name an anonymous function takes from where it is written, as in
+  /// `const f = () => {}`. It is not a binding.
+  String inferredName = '';
   final List<Pattern> params;
   final List<Stmt> body;
   final FunctionKind kind;
@@ -606,6 +610,9 @@ final class ClassNode {
   VarInfo? selfVar;
 
   String name;
+
+  /// The name an anonymous class expression takes from where it is written.
+  String inferredName = '';
   final Expr? superClass;
   final List<ClassMember> members;
   final int line;

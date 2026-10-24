@@ -41,7 +41,8 @@ final class FunctionTemplate {
     required this.restIndex,
     required this.lines,
     required this.source,
-  });
+    int? length,
+  }) : length = length ?? paramCount;
 
   final String name;
   final Int32List code;
@@ -50,6 +51,10 @@ final class FunctionTemplate {
 
   /// Slots 0..paramCount-1 hold arguments on entry.
   final int paramCount;
+
+  /// What `Function.prototype.length` reports: parameters before the first
+  /// default or rest parameter.
+  final int length;
   final int localCount;
   final int maxStack;
   final List<CaptureDescriptor> captures;

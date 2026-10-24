@@ -21,6 +21,9 @@ final class _Loop {
 
   /// Values this loop keeps on the stack across iterations, popped on break.
   int keptValues = 0;
+
+  /// Whether the kept value is an iterator that leaving early must close.
+  bool closesIterator = false;
 }
 
 final class _TryEntry {
@@ -170,6 +173,7 @@ final class Compiler {
     required String name,
     required FunctionKindCode kind,
     required int paramCount,
+    int? length,
     required int restIndex,
     required bool isAsync,
     required bool isGenerator,
@@ -182,6 +186,7 @@ final class Compiler {
       constants: List.unmodifiable(builder.constants),
       functions: List.unmodifiable(builder.functions),
       paramCount: paramCount,
+      length: length,
       localCount: builder.localCount,
       maxStack: builder.maxDepth + 8,
       captures: [
@@ -205,9 +210,16 @@ final class Compiler {
     if (info == null) throw StateError('unresolved function ${node.name}');
     final outer = _b;
     final kind = overrideKind ?? _kindOf(node);
-    _b = _Builder(info, kind, node.name, _source);
+    final name = switch (node.name.isEmpty) {
+      true => node.inferredName,
+      false => node.name,
+    };
+    _b = _Builder(info, kind, name, _source);
     var restIndex = -1;
     var paramCount = node.params.length;
+    final length = node.params
+        .takeWhile((param) => param is! PatDefault)
+        .length;
     if (node.params.isNotEmpty && isRestParameter(node.params.last)) {
       paramCount--;
       restIndex = info.paramVars[paramCount].slot;
@@ -227,9 +239,10 @@ final class Compiler {
       _b.emit0(Op.returnOp, -1);
     }
     final template = _finish(
-      name: node.name,
+      name: name,
       kind: kind,
       paramCount: paramCount,
+      length: length,
       restIndex: restIndex,
       isAsync: node.isAsync,
       isGenerator: node.isGenerator,
@@ -721,24 +734,25 @@ final class Compiler {
     final hasFinalizer = _b.tries.any(
       (entry) => entry.finalizer != null || entry.hasHandler,
     );
-    if (!hasFinalizer) {
+    final closesIterator = _b.loops.any((loop) => loop.closesIterator);
+    if (!hasFinalizer && !closesIterator) {
       _b.emit0(Op.returnOp, -1);
       return;
     }
     final temp = _b.newTemp();
     _b.emit1(Op.storeLocal, temp, -1);
-    _unwindTries(0);
+    _leaveInnerLoops(null);
     _b.emit1(Op.loadLocal, temp, 1);
     _b.emit0(Op.returnOp, -1);
   }
 
   /// Leaves every try block above [depth], running finalizers on the way out.
-  void _unwindTries(int depth) {
+  void _unwindTries(int depth, {int? from}) {
     final saved = List<_TryEntry>.of(_b.tries);
-    for (var index = saved.length - 1; index >= depth; index--) {
+    for (var index = (from ?? saved.length) - 1; index >= depth; index--) {
       final entry = saved[index];
       if (entry.hasHandler) _b.emit0(Op.tryEnd, 0);
-      _b.tries.removeLast();
+      _b.tries.length = index;
       final finalizer = entry.finalizer;
       if (finalizer != null) _blockStatement(finalizer.body);
     }
@@ -865,6 +879,7 @@ final class Compiler {
     _b.emit0(statement.isOf ? Op.forOfInit : Op.forInInit, 0);
     final loop = _enterLoop(labels);
     loop.keptValues = 1;
+    loop.closesIterator = statement.isOf;
     final start = _b.code.length;
     final exit = _b.jump(statement.isOf ? Op.forOfNext : Op.forInNext, 1);
     final isVar = statement.declaration == VarKind.varKind;
@@ -894,6 +909,24 @@ final class Compiler {
     _b.emit0(Op.pop, -1);
   }
 
+  /// Runs the finalizers and drops the iterators of every loop between here
+  /// and [target], so the jump lands with the stack the target expects.
+  void _leaveInnerLoops(_Loop? target) {
+    final depthBefore = _b.depth;
+    var unwound = _b.tries.length;
+    for (var index = _b.loops.length - 1; index >= 0; index--) {
+      final loop = _b.loops[index];
+      if (identical(loop, target)) break;
+      _unwindTries(loop.tryDepth, from: unwound);
+      unwound = loop.tryDepth;
+      if (loop.keptValues == 0) continue;
+      if (loop.closesIterator) _b.emit0(Op.iterClose, 0);
+      _b.emit0(Op.pop, -1);
+    }
+    _unwindTries(target?.tryDepth ?? 0, from: unwound);
+    _b.depth = depthBefore;
+  }
+
   void _breakContinue(String? label, {required bool isBreak}) {
     _Loop? target;
     for (var index = _b.loops.length - 1; index >= 0; index--) {
@@ -916,7 +949,7 @@ final class Compiler {
         0,
       );
     }
-    _unwindTries(target.tryDepth);
+    _leaveInnerLoops(target);
     final jump = _b.jump(Op.jump, 0);
     switch (isBreak) {
       case true:
@@ -1247,18 +1280,37 @@ final class Compiler {
       _asyncDelegate(argument);
       return;
     }
-    // yield* walks the iterable and yields each item in turn.
+    // yield* steps the inner iterator, hands each sent value to its `next`
+    // and evaluates to the value the inner iterator returns.
     final base = _b.depth;
-    if (argument != null) _expression(argument);
-    _b.emit0(Op.forOfInit, 0);
+    final iterator = _b.newTemp();
+    final sent = _b.newTemp();
+    _b.emit1(Op.loadGlobal, _b.constant('*syncIterator'), 1);
+    _b.emit0(Op.loadUndef, 1);
+    switch (argument) {
+      case final operand?:
+        _expression(operand);
+      case null:
+        _b.emit0(Op.loadUndef, 1);
+    }
+    _b.emit2(Op.call, 1, _b.constant('*syncIterator'), -2);
+    _b.emit1(Op.storeLocal, iterator, -1);
+    _b.emit0(Op.loadUndef, 1);
+    _b.emit1(Op.storeLocal, sent, -1);
     final start = _b.code.length;
-    final exit = _b.jump(Op.forOfNext, 1);
+    _b.emit1(Op.loadLocal, iterator, 1);
+    _b.emit1(Op.getMethod, _b.constant('next'), 1);
+    _b.emit1(Op.loadLocal, sent, 1);
+    _b.emit2(Op.call, 1, _b.constant('next'), -2);
+    _b.emit0(Op.dup, 1);
+    _b.emit1(Op.getProp, _b.constant('done'), 0);
+    final exit = _b.jump(Op.jumpIfTrue, -1);
+    _b.emit1(Op.getProp, _b.constant('value'), 0);
     _b.emit0(Op.yieldValue, 0);
-    _b.emit0(Op.pop, -1);
+    _b.emit1(Op.storeLocal, sent, -1);
     _b.emit1(Op.jumpBack, start, 0);
     _b.patchHere(exit);
-    _b.emit0(Op.pop, -1);
-    _b.emit0(Op.loadUndef, 1);
+    _b.emit1(Op.getProp, _b.constant('value'), 0);
     _b.depth = base + 1;
   }
 
@@ -2201,21 +2253,29 @@ final class Compiler {
   }
 
   void _classField(ClassMember member) {
-    if (member.computed) {
-      throw JsSyntaxError(
-        'Computed class field names are not supported',
-        member.key.line,
-      );
-    }
-    final key = (member.key as StringLit).value;
+    final computed = member.computed;
+    final key = switch (member.key) {
+      StringLit(:final value) when !computed => value,
+      _ => '',
+    };
     final flags = switch (member.isStatic) {
       true => MethodFlags.isStatic | MethodFlags.field,
       false => MethodFlags.field,
     };
+    if (computed) _expression(member.key);
+    void define() {
+      switch (computed) {
+        case true:
+          _b.emit1(Op.defineMethodElem, flags, -2);
+        case false:
+          _b.emit2(Op.defineMethod, _b.constant(key), flags, -1);
+      }
+    }
+
     final value = member.value;
     if (value == null) {
       _b.emit0(Op.loadUndef, 1);
-      _b.emit2(Op.defineMethod, _b.constant(key), flags, -1);
+      define();
       return;
     }
     final info = _resolver.fieldInfos[value];
@@ -2230,6 +2290,6 @@ final class Compiler {
     )..info = info;
     final index = _compileFunction(node);
     _b.emit1(Op.closure, index, 1);
-    _b.emit2(Op.defineMethod, _b.constant(key), flags, -1);
+    define();
   }
 }
