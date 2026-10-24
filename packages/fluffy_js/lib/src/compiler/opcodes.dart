@@ -115,6 +115,7 @@ abstract final class Op {
   static const int jumpCmpLocal = 104; // kind, local, local or int, target
   static const int appendVar = 105; // [AppendTarget], index  [value] -> []
   static const int getPropFrom = 106; // mode, k, site (see [ReceiverMode])
+  static const int loadLocalFlat = 107; // slot: a local `+=` may hold a rope in
 }
 
 /// The [Op.misc] kinds: operations too rare to deserve an opcode of their

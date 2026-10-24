@@ -333,6 +333,23 @@ final class FunctionBuilder {
         _cut(first);
         return _emitLocalJump(kind, left, right, delta);
       }
+      // Two single loads stay apart when one of them flattens a rope; the
+      // fused compare flattens what it reads instead.
+      final twoLocals =
+          first >= 0 &&
+          second >= 0 &&
+          _lastLabel != compareStart &&
+          _lastLabel != first &&
+          _isLocalLoad(_at(first)) &&
+          first + 2 == compareStart &&
+          _isLocalLoad(_at(second)) &&
+          second + 2 == first;
+      if (twoLocals) {
+        final left = _at(second + 1);
+        final right = _at(first + 1);
+        _cut(second);
+        return _emitLocalJump(kind, left, right, delta);
+      }
       final localAndInt =
           first >= 0 &&
           second >= 0 &&
@@ -340,7 +357,7 @@ final class FunctionBuilder {
           _lastLabel != first &&
           _at(first) == Op.loadInt &&
           first + 2 == compareStart &&
-          _at(second) == Op.loadLocal &&
+          _isLocalLoad(_at(second)) &&
           second + 2 == first;
       if (localAndInt) {
         final left = _at(second + 1);
@@ -369,6 +386,9 @@ final class FunctionBuilder {
     adjust(delta);
     return here - 1;
   }
+
+  static bool _isLocalLoad(int op) =>
+      op == Op.loadLocal || op == Op.loadLocalFlat;
 
   int _emitLocalJump(int kind, int left, int right, int delta) {
     _begin();

@@ -360,6 +360,16 @@ extension Exec on Interpreter {
           stack[sp++] = code[ip++];
         case Op.loadLocal:
           stack[sp++] = stack[base + code[ip++]];
+        case Op.loadLocalFlat:
+          final held = stack[base + code[ip++]];
+          if (held is JsRope) {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp++] = flat(held);
+            stack = fiber.stack;
+            continue;
+          }
+          stack[sp++] = held;
         case Op.loadLocal2:
           stack[sp] = stack[base + code[ip++]];
           stack[sp + 1] = stack[base + code[ip++]];
@@ -1300,7 +1310,8 @@ extension Exec on Interpreter {
           } else {
             frame.ip = ip;
             fiber.sp = sp;
-            outcome = _compare(kind & 7, a, b);
+            // A local that `+=` builds a string in may hold a rope.
+            outcome = _compare(kind & 7, flat(a), flat(b));
             stack = fiber.stack;
           }
           if (outcome == (kind & CompareKind.jumpIfTrue != 0)) {

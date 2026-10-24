@@ -307,7 +307,7 @@ final class Compiler {
       case (true, false):
         _b.emit1(Op.loadCell, variable.slot, 1);
       case (false, true):
-        _b.emit2(Op.loadSpecial, SpecialLoad.flatLocal, variable.slot, 1);
+        _b.emit1(Op.loadLocalFlat, variable.slot, 1);
       case (false, false):
         _b.emit1(Op.loadLocal, variable.slot, 1);
     }
@@ -339,7 +339,7 @@ final class Compiler {
           case (true, false):
             _b.emit1(Op.loadCell, binding.index, 1);
           case (false, true):
-            _b.emit2(Op.loadSpecial, SpecialLoad.flatLocal, binding.index, 1);
+            _b.emit1(Op.loadLocalFlat, binding.index, 1);
           case (false, false):
             _b.emit1(Op.loadLocal, binding.index, 1);
         }
