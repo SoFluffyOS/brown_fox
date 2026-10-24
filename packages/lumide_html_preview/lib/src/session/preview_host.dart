@@ -25,7 +25,7 @@ abstract interface class PreviewHost {
 }
 
 /// A [PreviewHost] that keeps everything in lists, for tests.
-final class RecordingPreviewHost implements PreviewHost {
+class RecordingPreviewHost implements PreviewHost {
   final List<String> consoleLines = [];
   final List<String> reports = [];
   final List<String> alerts = [];

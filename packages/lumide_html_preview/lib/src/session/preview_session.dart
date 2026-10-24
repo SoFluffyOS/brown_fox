@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:lumide_html_preview/src/canvas/canvas2d.dart';
 import 'package:lumide_html_preview/src/fonts/woff2.dart';
 import 'package:lumide_html_preview/src/session/host_socket.dart';
+import 'package:lumide_html_preview/src/session/navigation_host.dart';
 import 'package:lumide_html_preview/src/session/preview_host.dart';
 import 'package:lumide_html_preview/src/session/preview_images.dart';
 import 'package:lumide_html_preview/src/session/preview_sources.dart';
@@ -97,10 +98,16 @@ class PreviewSession extends ChangeNotifier {
   }
 
   /// Loads [html], the text of the entry file, replacing the current page.
-  void reload(String html, {String? entryPath}) {
+  ///
+  /// The scroll position stays unless [resetScroll] is set, which a
+  /// navigation to another page wants.
+  void reload(String html, {String? entryPath, bool resetScroll = false}) {
     if (entryPath != null) _entryPath = entryPath;
     _lastHtml = html;
-    final scroll = controller.scrollY;
+    final scroll = switch (resetScroll) {
+      true => 0.0,
+      false => controller.scrollY,
+    };
     _disposeCurrent();
     dependencies.clear();
     _create(html);
@@ -157,10 +164,7 @@ class PreviewSession extends ChangeNotifier {
       ..onTitleChanged = _titleChanged
       ..onFocusRequest = ((node) => _interaction?.focusNode(node))
       ..onClickRequest = ((node) => _interaction?.clickNode(node))
-      ..onSubmitRequest = ((node) => host.report(
-        'form.submit() is not supported in the preview.',
-        isError: false,
-      ))
+      ..onSubmitRequest = ((node) => _submitForm(node, DocumentArena.noNode))
       ..activeElement = (() => _interaction?.focused ?? DocumentArena.noNode)
       ..hitTest = ((x, y) =>
           _interaction?.hitTest(x, y, controller.scrollY) ??
@@ -253,7 +257,11 @@ class PreviewSession extends ChangeNotifier {
 
   /// The web address [reference] stands for, or `null` for a local file.
   /// Relative references resolve against [from], or the page's base address.
-  String? _remoteUrl(String reference, String? from) {
+  String? _remoteUrl(
+    String reference,
+    String? from, {
+    bool keepFragment = false,
+  }) {
     final trimmed = reference.trim();
     final lower = trimmed.toLowerCase();
     if (lower.startsWith('http://') || lower.startsWith('https://')) {
@@ -272,7 +280,11 @@ class PreviewSession extends ChangeNotifier {
     }
     final target = Uri.tryParse(trimmed);
     if (target == null || target.hasScheme) return null;
-    return baseUri.resolveUri(target).removeFragment().toString();
+    final resolved = baseUri.resolveUri(target);
+    return switch (keepFragment) {
+      true => resolved.toString(),
+      false => resolved.removeFragment().toString(),
+    };
   }
 
   String? _remoteText(String url) {
@@ -536,19 +548,47 @@ class PreviewSession extends ChangeNotifier {
   /// Hooks the interaction controller the view created, for script requests.
   void attachInteraction(InteractionController interaction) {
     _interaction = interaction;
-    interaction.onNavigate = _navigate;
+    interaction
+      ..onNavigate = _navigate
+      ..onLink = ((href, target) => _navigate(href, target: target))
+      ..onFormSubmit = _submitForm;
   }
 
-  void _navigate(String href) {
-    if (!resolver.isLocal(href)) {
-      if (href.startsWith('#')) {
-        _scrollToFragment(href.substring(1));
-        return;
-      }
-      host.openExternal(href);
+  NavigationHost? get _navigator => switch (host) {
+    final NavigationHost navigator => navigator,
+    _ => null,
+  };
+
+  /// Follows [href]: a fragment scrolls, a web address goes to the host, a
+  /// local file replaces the page. Other schemes such as `mailto:` are
+  /// handed to the host as external.
+  void _navigate(String href, {String? target}) {
+    final reference = href.trim();
+    if (reference.startsWith('#')) {
+      _scrollToFragment(reference.substring(1));
       return;
     }
-    final path = resolver.resolve(href);
+    final scheme = Uri.tryParse(reference)?.scheme.toLowerCase() ?? '';
+    if (scheme == 'javascript') return;
+    final isOtherScheme =
+        scheme.length > 1 &&
+        scheme != 'http' &&
+        scheme != 'https' &&
+        scheme != 'file';
+    if (isOtherScheme) {
+      host.openExternal(reference);
+      return;
+    }
+    final web = switch (_remoteUrl(reference, null, keepFragment: true)) {
+      final String url => Uri.tryParse(url),
+      null => null,
+    };
+    if (web != null) {
+      _goToWebAddress(web, newTab: target == '_blank');
+      return;
+    }
+    if (isRemoteDocument) return;
+    final path = resolver.resolve(reference);
     final text = sources.readText(path);
     if (text == null) {
       host.report('Cannot open "$href": file not found.', isError: false);
@@ -557,6 +597,76 @@ class PreviewSession extends ChangeNotifier {
     reload(text, entryPath: path);
   }
 
+  void _goToWebAddress(
+    Uri uri, {
+    bool newTab = false,
+    NavigationBody? body,
+  }) {
+    final page = Uri.tryParse(_entryPath);
+    final isSamePage =
+        page != null &&
+        body == null &&
+        !newTab &&
+        uri.hasFragment &&
+        uri.removeFragment() == page.removeFragment();
+    if (isSamePage) {
+      _scrollToFragment(_decodedFragment(uri));
+      return;
+    }
+    switch (_navigator) {
+      case final NavigationHost navigator:
+        navigator.navigate(uri, newTab: newTab, body: body);
+      case null:
+        host.openExternal(uri.toString());
+    }
+  }
+
+  static String _decodedFragment(Uri uri) {
+    try {
+      return Uri.decodeComponent(uri.fragment);
+    } on ArgumentError {
+      return uri.fragment;
+    }
+  }
+
+  /// Sends a form the way the browser would: `GET` puts the fields in the
+  /// query, `POST` carries them as the body.
+  void _submitForm(int form, int submitter) {
+    if (_navigator == null) return;
+    final submission = FormSubmission.collect(
+      _document.arena,
+      form,
+      submitter: submitter,
+    );
+    final action = switch (submission.action.trim().isEmpty) {
+      true => _entryPath,
+      false => submission.action,
+    };
+    final destination = switch (_remoteUrl(action, null, keepFragment: true)) {
+      final String url => Uri.tryParse(url),
+      null => null,
+    };
+    if (destination == null) return;
+    final newTab = submission.target == '_blank';
+    switch (submission.isPost) {
+      case true:
+        _goToWebAddress(
+          destination.removeFragment(),
+          newTab: newTab,
+          body: NavigationBody(
+            contentType: 'application/x-www-form-urlencoded',
+            text: submission.urlEncoded,
+          ),
+        );
+      case false:
+        _goToWebAddress(
+          destination.removeFragment().replace(query: submission.urlEncoded),
+          newTab: newTab,
+        );
+    }
+  }
+
+  /// Scrolls the element with id [id] into view, if the page has one.
   void _scrollToFragment(String id) {
     final atom = _document.arena.atoms.lookup(id);
     if (atom < 0) return;
