@@ -108,6 +108,13 @@ class PreviewSession extends ChangeNotifier {
   /// paint, settled. For benchmarks and the host's own indicators.
   LoadTraceListener? onLoadTrace;
 
+  /// Told when work that allocates and frees much memory outside the Dart
+  /// heap has just ended: the load settled, a web font was unpacked and
+  /// registered, the page let go of its caches or was discarded. Shaping,
+  /// decoding and font loading leave their freed blocks with the C
+  /// allocator, so a host may hand them back to the system here.
+  void Function()? onScratchFreed;
+
   /// Takes the page on screen, frozen, when a navigation to a page of
   /// another key replaces it and it can be kept for back and forward. It
   /// cannot when it listens for `unload`, holds a socket open or was still
@@ -620,6 +627,7 @@ class PreviewSession extends ChangeNotifier {
     _settledReported = true;
     trace.settledAt = clock.elapsed;
     _report(LoadMilestone.settled, trace);
+    onScratchFreed?.call();
   }
 
   /// A file finished downloading, or failed. Before the page is shown it may
@@ -1294,6 +1302,7 @@ class PreviewSession extends ChangeNotifier {
       _registeredFonts.add(key);
       _announceFont(face, family, fallbackFor);
       _imageLoaded();
+      onScratchFreed?.call();
       return;
     }
   }
@@ -1456,6 +1465,7 @@ class PreviewSession extends ChangeNotifier {
   void releaseCaches() {
     _current?.releaseCaches(layout: true);
     _images?.releaseDecoded();
+    onScratchFreed?.call();
   }
 
   /// Drops the page on screen and any page waiting to be shown, leaving an
@@ -1469,6 +1479,7 @@ class PreviewSession extends ChangeNotifier {
     _trace = null;
     _loadClock = null;
     loadProgress.value = 1;
+    onScratchFreed?.call();
     notifyListeners();
   }
 
