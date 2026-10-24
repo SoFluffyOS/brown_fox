@@ -221,6 +221,7 @@ final class DeclarationParser {
       'flex' => ids(['flex-grow', 'flex-shrink', 'flex-basis']),
       'flex-flow' => ids(['flex-direction', 'flex-wrap']),
       'gap' => ids(['row-gap', 'column-gap']),
+      'columns' => ids(['column-width', 'column-count']),
       'overflow' => ids(['overflow-x', 'overflow-y']),
       'text-decoration' => ids([
         'text-decoration-line',
@@ -630,6 +631,8 @@ final class DeclarationParser {
         return _flexFlow(tokens);
       case 'gap':
         return _gap(tokens);
+      case 'columns':
+        return _columns(tokens);
       case 'overflow':
         return _overflow(tokens);
       case 'text-decoration':
@@ -1462,6 +1465,29 @@ final class DeclarationParser {
     return [
       (prop: Prop.rowGap, value: row),
       (prop: Prop.columnGap, value: column),
+    ];
+  }
+
+  /// `columns`: a column width, a column count, or both, in either order;
+  /// what is left out is `auto`.
+  List<LonghandValue>? _columns(List<String> tokens) {
+    if (tokens.isEmpty || tokens.length > 2) return null;
+    CssValue? width;
+    CssValue? count;
+    for (final token in tokens) {
+      if (token.toLowerCase() == 'auto') continue;
+      final number = ValueParser.number(token);
+      if (number != null && count == null && number.number >= 1) {
+        count = CssValue.number(number.number.truncateToDouble());
+        continue;
+      }
+      final length = _nonNegative(ValueParser.length(token));
+      if (length == null || width != null) return null;
+      width = length;
+    }
+    return [
+      (prop: Prop.columnWidth, value: width ?? CssValue.auto),
+      (prop: Prop.columnCount, value: count ?? CssValue.auto),
     ];
   }
 

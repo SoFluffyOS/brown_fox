@@ -215,7 +215,10 @@ abstract final class Prop {
 
   static const int userSelect = 149;
 
-  static const int count = 150;
+  static const int columnCount = 150;
+  static const int columnWidth = 151;
+
+  static const int count = 152;
 }
 
 abstract final class PropertyTable {
@@ -933,7 +936,7 @@ abstract final class PropertyTable {
       Grammar.lengthNonNegative,
       inherited: false,
       affectsLayout: true,
-      initial: CssValue.px(0),
+      initial: CssValue.normal,
       keywords: null,
     ),
     PropertyInfo(
@@ -941,7 +944,7 @@ abstract final class PropertyTable {
       Grammar.lengthNonNegative,
       inherited: false,
       affectsLayout: true,
-      initial: CssValue.px(0),
+      initial: CssValue.normal,
       keywords: null,
     ),
     PropertyInfo(
@@ -1631,6 +1634,22 @@ abstract final class PropertyTable {
       affectsLayout: false,
       initial: CssValue.keyword(Kw.auto),
       keywords: {Kw.auto, Kw.none, Kw.text, Kw.all, Kw.contain},
+    ),
+    PropertyInfo(
+      'column-count',
+      Grammar.integerAuto,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.auto,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'column-width',
+      Grammar.lengthAuto,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.auto,
+      keywords: null,
     ),
   ];
 
