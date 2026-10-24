@@ -14,6 +14,7 @@ Planning docs live in `_internal_docs/` (plan, roadmap, blueprint). That folder 
 dart pub get                                   # from the repo root (workspace)
 dart analyze                                   # whole workspace
 dart fix --apply && dart format .
+tool/test.sh fluffy_js                           # one package, memory-capped, --concurrency=2
 cd packages/fluffy_core && dart test           # one pure-Dart package
 cd packages/fluffy_render && flutter test      # Flutter packages
 cd packages/fluffy_html && dart test test/parse_benchmark_test.dart   # milestone benchmarks
@@ -89,6 +90,8 @@ Run expensive work (parse, cascade, layout) synchronously only within a frame bu
 - Every feature ships with tests in the package's `test/`. Fix a bug with a test that fails first.
 - Benchmarks that guard a milestone are tests with a generous but real threshold, warmed up, best of several runs.
 - Prefer tests on real behavior (parse, cascade, run, lay out) over mocks.
+- Run suites one package at a time with `tool/test.sh [package]`: each run is memory-capped (`TEST_MEMORY_MAX`, default 6G), uses `--concurrency=2` and a timeout. Never run several packages' suites in parallel. Each package's `dart_test.yaml` sets the same concurrency and a per-test timeout.
+- A script test must be bounded: every loop in test JavaScript terminates on its own, and a test that raises the harness fuel raises it only as far as the work needs. A runaway loop that also grows an array is how a test reached 20 GB and was killed by the kernel.
 
 ## Commits
 
