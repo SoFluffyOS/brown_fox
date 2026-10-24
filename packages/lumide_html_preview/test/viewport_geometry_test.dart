@@ -50,6 +50,25 @@ void main() {
     preview.dispose();
   });
 
+  test('a sheet a script adds applies to the next geometry read', () {
+    final preview = session();
+    preview.reload(
+      '<body style="margin:0"><div id="box"></div>'
+      '<style id="s"></style><script>'
+      'var box = document.getElementById("box");'
+      'var sheet = document.createElement("style");'
+      'sheet.textContent = "#box { height: 40px; width: 30px }";'
+      'document.body.appendChild(sheet);'
+      'console.log(box.offsetHeight, box.getBoundingClientRect().width,'
+      ' getComputedStyle(box).height);'
+      'document.getElementById("s").textContent = "#box { height: 70px !important }";'
+      'console.log(box.offsetHeight, getComputedStyle(box).height);'
+      '</script>',
+    );
+    expect(host.consoleLines, ['40 30 40px', '70 70px']);
+    preview.dispose();
+  });
+
   test('a script scrolls far down a page laid out only at its top', () {
     final preview = session();
     preview.reload(
@@ -58,7 +77,10 @@ void main() {
       'console.log(r.top + window.scrollY);</script>',
     );
     final document = preview.document;
-    document.pump(document.layout.viewportWidth, document.layout.viewportHeight);
+    document.pump(
+      document.layout.viewportWidth,
+      document.layout.viewportHeight,
+    );
     final top = document.layout
         .borderBoxInDocument(document.byId('late'))
         .top

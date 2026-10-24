@@ -855,6 +855,15 @@ class PreviewSession extends ChangeNotifier {
     });
   }
 
+  /// Applies sheet changes a script made and has not seen applied yet, so a
+  /// geometry or style read right after them sees them. Cheap when none
+  /// wait.
+  void _flushSheetChanges() {
+    if (!_stylesDirty || !_created) return;
+    _applySheetChanges();
+    _document.notifyChanged();
+  }
+
   /// Re-reads every stylesheet after a script changed one.
   void _applySheetChanges() {
     _stylesDirty = false;
@@ -1279,11 +1288,14 @@ final class _SessionEnvironment implements DomEnvironment {
   double get scrollY => session.controller.scrollY;
 
   @override
-  void ensureLayout() => _document.pump(
-    viewportWidth,
-    viewportHeight,
-    visibleBottom: scrollY + viewportHeight,
-  );
+  void ensureLayout() {
+    session._flushSheetChanges();
+    _document.pump(
+      viewportWidth,
+      viewportHeight,
+      visibleBottom: scrollY + viewportHeight,
+    );
+  }
 
   @override
   ({double x, double y, double width, double height})? boundingBox(int node) {
@@ -1292,6 +1304,7 @@ final class _SessionEnvironment implements DomEnvironment {
         !_document.arena.isElement(node)) {
       return null;
     }
+    session._flushSheetChanges();
     _document.layoutFor(node);
     final rect = _document.layout.borderBoxInDocument(node);
     return (x: rect.left, y: rect.top, width: rect.width, height: rect.height);
@@ -1299,6 +1312,7 @@ final class _SessionEnvironment implements DomEnvironment {
 
   @override
   void scrollTo(double y) {
+    session._flushSheetChanges();
     // Layout may not have reached that far down the page yet.
     final height = _document.pump(
       viewportWidth,
@@ -1324,6 +1338,7 @@ final class _SessionEnvironment implements DomEnvironment {
   elementScroll(int node) {
     final engine = _document.layout;
     if (!_document.arena.isElement(node)) return null;
+    session._flushSheetChanges();
     if (!engine.style(node).clipsContent) return null;
     _document.layoutFor(node);
     final box = engine.borderBoxInDocument(node);
