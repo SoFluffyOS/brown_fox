@@ -272,6 +272,14 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
   /// Called when a script changed the document.
   void Function()? onChanged;
 
+  /// How long the document's scripts may run in one event-loop task before
+  /// the rest continue in the next, so input is not held behind all of
+  /// them; `null` runs every script that can run at once.
+  Duration? scriptSlice;
+
+  /// Called once the document's scripts have all run and `load` fired.
+  void Function()? onDocumentComplete;
+
   /// Makes the rendering context of a `<canvas>` for `getContext(type)`;
   /// `null` for a type the host does not draw.
   Object? Function(int node, String type)? onGetContext;
@@ -366,11 +374,17 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
         _fireDocumentEvent('readystatechange');
         _fireWindowEvent('load');
         _firePageTransition('pageshow', persisted: false);
+        onDocumentComplete?.call();
       },
+      slice: scriptSlice,
     );
     _page = page;
     page.start();
   }
+
+  /// Time spent running the document's scripts, in microseconds, whichever
+  /// event-loop task each ran in.
+  int get documentScriptMicros => _page?.runMicros ?? 0;
 
   /// Whether the scripts of the document have all run and `load` fired.
   bool get isDocumentComplete => _page?.isDone ?? false;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fluffy_core/fluffy_core.dart';
 
 enum _Kind { sync, deferred, async }
@@ -27,7 +29,10 @@ final class _Item {
 /// document order, and `DOMContentLoaded` follows them. `async` scripts run
 /// as soon as they are in, once the first group is done, and the `load` event
 /// waits for them. When every file is at hand all of this happens before
-/// [start] returns.
+/// [start] returns, unless a [slice] is given: then scripts that come due
+/// together run until one slice of time is used and the rest continue in a
+/// later event-loop task, as a browser's parser yields between tasks, so
+/// input and frames are not held behind a page's whole set of scripts.
 final class PageScripts {
   PageScripts({
     required this.arena,
@@ -40,7 +45,12 @@ final class PageScripts {
     required this.failed,
     required this.parsed,
     required this.complete,
+    this.slice,
   });
+
+  /// Time scripts may run in one event-loop task before the rest wait for
+  /// the next; `null` runs all that can run at once.
+  final Duration? slice;
 
   final DocumentArena arena;
 
@@ -83,12 +93,24 @@ final class PageScripts {
   var _advancing = false;
   var _again = false;
   var _cancelled = false;
+  final Stopwatch _sliceClock = Stopwatch();
+
+  /// Whether a script ran in this task, so each task makes progress.
+  var _ranInTask = false;
+  Timer? _resume;
+
+  /// Time spent running the page's scripts so far, in microseconds.
+  int runMicros = 0;
 
   /// Whether every script ran, and both load events fired.
   bool get isDone => _completeFired;
 
   /// Stops running anything; files that arrive later are ignored.
-  void cancel() => _cancelled = true;
+  void cancel() {
+    _cancelled = true;
+    _resume?.cancel();
+    _resume = null;
+  }
 
   /// Collects the scripts, asks for their files and runs what can run.
   void start() {
@@ -179,12 +201,31 @@ final class PageScripts {
       _again = true;
       return;
     }
+    // A slice waits for its timer; what came due meanwhile runs then.
+    if (_resume != null) return;
     _advancing = true;
+    _ranInTask = false;
+    _sliceClock
+      ..reset()
+      ..start();
     do {
       _again = false;
       _step();
-    } while (_again);
+    } while (_again && _resume == null);
     _advancing = false;
+  }
+
+  /// Whether this task used its slice and more is due: the rest is left to
+  /// a timer, after input and frames waiting in the event loop.
+  bool _yielded() {
+    final budget = slice;
+    if (budget == null || !_ranInTask) return false;
+    if (_sliceClock.elapsed < budget) return false;
+    _resume = Timer(Duration.zero, () {
+      _resume = null;
+      _advance();
+    });
+    return true;
   }
 
   void _step() {
@@ -192,40 +233,54 @@ final class PageScripts {
     while (_syncCursor < _sync.length) {
       final item = _sync[_syncCursor];
       if (!item.ready) return;
+      if (_yielded()) return;
       _syncCursor++;
       _run(item);
       if (_cancelled) return;
     }
-    _runReadyAsync();
+    if (!_runReadyAsync()) return;
     while (_deferredCursor < _deferred.length) {
       final item = _deferred[_deferredCursor];
       if (!item.ready) return;
+      if (_yielded()) return;
       _deferredCursor++;
       _run(item);
       if (_cancelled) return;
     }
     if (!_parsedFired) {
+      if (_yielded()) return;
       _parsedFired = true;
       parsed();
       if (_cancelled) return;
     }
-    _runReadyAsync();
+    if (!_runReadyAsync()) return;
     final asyncDone = _async.every((item) => item.done);
     if (!asyncDone || _completeFired) return;
     _completeFired = true;
     complete();
   }
 
-  void _runReadyAsync() {
+  /// Runs the `async` scripts that are in; `false` when it stopped early,
+  /// cancelled or out of time.
+  bool _runReadyAsync() {
     for (final item in _async) {
       if (item.done || !item.ready) continue;
+      if (_yielded()) return false;
       _run(item);
-      if (_cancelled) return;
+      if (_cancelled) return false;
     }
+    return true;
   }
 
   void _run(_Item item) {
+    final started = _sliceClock.elapsedMicroseconds;
+    _runItem(item);
+    runMicros += _sliceClock.elapsedMicroseconds - started;
+  }
+
+  void _runItem(_Item item) {
     item.done = true;
+    _ranInTask = true;
     final src = item.src;
     if (item.failed) {
       failed(item.node, src ?? '');
