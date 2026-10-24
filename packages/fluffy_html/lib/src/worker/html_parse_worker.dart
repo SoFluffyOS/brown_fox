@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_html/src/parser/parser.dart';
+import 'package:fluffy_html/src/stream/stream.dart';
 import 'package:fluffy_html/src/worker/parsed_html.dart';
 
 /// Turns the bytes of a page into text, on the worker. It must be a
@@ -37,6 +38,7 @@ final class HtmlParseWorker {
   final ReceivePort _port;
   late final StreamSubscription<Object?> _replies;
   final Map<int, Completer<ParsedHtml?>> _pending = {};
+  final Map<int, HtmlParseStream> _streams = {};
   var _nextId = 0;
   var _sharedSent = 0;
   var _closed = false;
@@ -79,9 +81,7 @@ final class HtmlParseWorker {
     final id = _nextId++;
     final completer = Completer<ParsedHtml?>();
     _pending[id] = completer;
-    final shared = AtomTable.shared;
-    final names = shared.namesFrom(_sharedSent);
-    _sharedSent = shared.length;
+    final (names, length) = _sharedUpdate();
     _requests.send(
       _ParseRequest(
         id: id,
@@ -89,15 +89,61 @@ final class HtmlParseWorker {
         bytes: bytes,
         decode: decode,
         sharedNames: names,
-        sharedLength: shared.length,
+        sharedLength: length,
       ),
     );
     return completer.future;
   }
 
+  /// The names added to the shared table since the last request, and its
+  /// length with them.
+  (List<String>, int) _sharedUpdate() {
+    final shared = AtomTable.shared;
+    final names = shared.namesFrom(_sharedSent);
+    _sharedSent = shared.length;
+    return (names, shared.length);
+  }
+
+  /// Starts parsing a page that is still downloading: bytes given to the
+  /// stream's [HtmlParseStream.add] are decoded with what [decoder] makes
+  /// and parsed on the worker, and each piece comes back as a [ParsedChunk]
+  /// through [HtmlParseStream.onChunk]. A closed worker fails the stream at
+  /// once.
+  HtmlParseStream openStream(HtmlChunkDecoderFactory decoder) {
+    final id = _nextId++;
+    final stream = HtmlParseStream._(this, id);
+    if (_closed) {
+      stream._failed = true;
+      return stream;
+    }
+    _streams[id] = stream;
+    final (names, length) = _sharedUpdate();
+    _requests.send(
+      _StreamOpen(id, decoder, sharedNames: names, sharedLength: length),
+    );
+    return stream;
+  }
+
+  void _streamSend(HtmlParseStream stream, Object message) {
+    if (_closed || !_streams.containsKey(stream._id)) return;
+    _requests.send(message);
+  }
+
+  void _streamDone(HtmlParseStream stream) {
+    if (_streams.remove(stream._id) == null || _closed) return;
+    _requests.send(_StreamCancel(stream._id));
+  }
+
   void _answered(Object? message) {
-    if (message is! _ParseResponse) return;
-    _pending.remove(message.id)?.complete(message.parsed);
+    switch (message) {
+      case _ParseResponse(:final id, :final parsed):
+        _pending.remove(id)?.complete(parsed);
+      case _StreamReply(:final id, :final chunk):
+        final stream = _streams[id];
+        if (stream == null) return;
+        if (chunk == null || chunk.done) _streams.remove(id);
+        stream._replied(chunk);
+    }
   }
 
   /// Stops the worker. Parses still waiting complete with `null`.
@@ -111,7 +157,110 @@ final class HtmlParseWorker {
       waiting.complete();
     }
     _pending.clear();
+    final streams = List.of(_streams.values);
+    _streams.clear();
+    for (final stream in streams) {
+      stream._replied(null);
+    }
   }
+}
+
+/// A page being parsed on the [HtmlParseWorker] while it downloads. Give it
+/// the bytes as they arrive, then [close] it; each parsed piece comes to
+/// [onChunk], the last with [ParsedChunk.done] set. [onFailed] hears when
+/// the worker could not parse it, after which nothing more comes.
+final class HtmlParseStream {
+  HtmlParseStream._(this._worker, this._id);
+
+  final HtmlParseWorker _worker;
+  final int _id;
+  var _closed = false;
+  var _failed = false;
+  var _finished = false;
+
+  /// Told about each parsed piece, in order.
+  void Function(ParsedChunk chunk)? onChunk;
+
+  /// Told once when the parse failed or the worker closed before the end.
+  void Function()? onFailed;
+
+  /// Whether the parse failed; the caller then parses the page itself.
+  bool get hasFailed => _failed;
+
+  /// Hands [bytes] to the parse.
+  void add(Uint8List bytes) {
+    if (_closed || _failed) return;
+    _worker._streamSend(this, _StreamData(_id, bytes));
+  }
+
+  /// Says every byte is in; the last chunk follows.
+  void close() {
+    if (_closed || _failed) return;
+    _closed = true;
+    _worker._streamSend(this, _StreamEnd(_id));
+  }
+
+  /// Drops the parse; nothing more comes.
+  void cancel() {
+    _closed = true;
+    onChunk = null;
+    onFailed = null;
+    _worker._streamDone(this);
+  }
+
+  void _replied(ParsedChunk? chunk) {
+    if (_finished) return;
+    if (chunk == null) {
+      _failed = true;
+      _finished = true;
+      onFailed?.call();
+      return;
+    }
+    if (chunk.done) _finished = true;
+    onChunk?.call(chunk);
+  }
+}
+
+final class _StreamOpen {
+  const _StreamOpen(
+    this.id,
+    this.decoder, {
+    required this.sharedNames,
+    required this.sharedLength,
+  });
+
+  final int id;
+  final HtmlChunkDecoderFactory decoder;
+  final List<String> sharedNames;
+  final int sharedLength;
+}
+
+final class _StreamData {
+  const _StreamData(this.id, this.bytes);
+
+  final int id;
+  final Uint8List bytes;
+}
+
+final class _StreamEnd {
+  const _StreamEnd(this.id);
+
+  final int id;
+}
+
+final class _StreamCancel {
+  const _StreamCancel(this.id);
+
+  final int id;
+}
+
+final class _StreamReply {
+  const _StreamReply(this.id, this.chunk);
+
+  final int id;
+
+  /// `null` when the parse failed.
+  final ParsedChunk? chunk;
 }
 
 final class _ParseRequest {
@@ -147,12 +296,52 @@ void _workerMain(SendPort replies) {
   final requests = ReceivePort('html parse requests');
   replies.send(requests.sendPort);
   var inStep = true;
-  requests.listen((message) {
-    if (message is! _ParseRequest) return;
+  final streams = <int, HtmlStreamParse>{};
+  void catchUp(List<String> names, int length) {
     final shared = AtomTable.shared;
-    message.sharedNames.forEach(shared.intern);
-    inStep = inStep && shared.length == message.sharedLength;
-    replies.send(_ParseResponse(message.id, _parseOrNull(message, inStep)));
+    names.forEach(shared.intern);
+    inStep = inStep && shared.length == length;
+  }
+
+  void reply(int id, ParsedChunk? Function(HtmlStreamParse parse) step) {
+    final parse = streams[id];
+    if (parse == null) return;
+    try {
+      final chunk = step(parse);
+      if (chunk == null) return;
+      if (chunk.done) streams.remove(id);
+      replies.send(_StreamReply(id, chunk));
+    } on Object {
+      streams.remove(id);
+      replies.send(_StreamReply(id, null));
+    }
+  }
+
+  requests.listen((message) {
+    switch (message) {
+      case _ParseRequest():
+        catchUp(message.sharedNames, message.sharedLength);
+        replies.send(
+          _ParseResponse(message.id, _parseOrNull(message, inStep)),
+        );
+      case _StreamOpen(:final id, :final decoder):
+        catchUp(message.sharedNames, message.sharedLength);
+        if (!inStep) {
+          replies.send(_StreamReply(id, null));
+          return;
+        }
+        try {
+          streams[id] = HtmlStreamParse(decoder());
+        } on Object {
+          replies.send(_StreamReply(id, null));
+        }
+      case _StreamData(:final id, :final bytes):
+        reply(id, (parse) => parse.add(bytes));
+      case _StreamEnd(:final id):
+        reply(id, (parse) => parse.close());
+      case _StreamCancel(:final id):
+        streams.remove(id);
+    }
   });
 }
 

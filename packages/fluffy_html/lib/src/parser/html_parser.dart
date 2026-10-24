@@ -32,31 +32,72 @@ final class HtmlParser {
 
   /// Parses [source] into the arena, which should be empty or [DocumentArena.reset].
   HtmlParseResult parse(SourceText source) {
+    begin(source);
+    return finish();
+  }
+
+  /// Starts a parse of [source], a text that grows as the page downloads:
+  /// [feed] parses what has arrived, [finish] the rest once all of it is
+  /// in. The arena should be empty or [DocumentArena.reset].
+  void begin(SourceText source) {
     _source = source;
     _buffer = arena.registerSource(source);
     _length = source.length;
+    _final = false;
     _depth = 0;
     _mode = _Mode.initial;
     _html = _head = _body = DocumentArena.noNode;
     _styleNodes = [];
     _scriptNodes = [];
     _linkNodes = [];
+    _scanStart = 0;
+    _cursor = 0;
 
     _root = arena.openNode(tag: Atoms.document, buffer: _buffer);
     _push(_root, Atoms.document);
+  }
 
+  /// Parses the text that arrived since [begin] or the last call, up to the
+  /// last tag, comment or element text that is complete; the rest waits for
+  /// more text or [finish].
+  void feed() {
+    _length = _source.length;
+    _scan();
+  }
+
+  /// Parses whatever is left once the whole text is in and closes every
+  /// open element.
+  HtmlParseResult finish() {
+    _length = _source.length;
+    _final = true;
     _scan();
     _flushText(_scanStart, _length);
     _closeAll();
-    return HtmlParseResult(
-      root: _root,
-      bufferId: _buffer,
-      styleNodes: _styleNodes,
-      scriptNodes: _scriptNodes,
-      linkNodes: _linkNodes,
-      quirksMode: _isQuirks(),
-    );
+    return result;
   }
+
+  /// What the parse found so far.
+  HtmlParseResult get result => HtmlParseResult(
+    root: _root,
+    bufferId: _buffer,
+    styleNodes: _styleNodes,
+    scriptNodes: _scriptNodes,
+    linkNodes: _linkNodes,
+    quirksMode: _isQuirks(),
+  );
+
+  /// The open elements, outermost first.
+  Int32List get openElements => Int32List.sublistView(_stack, 0, _depth);
+
+  /// Whether the parse reached the body, so the head is complete.
+  bool get inBody => _mode == _Mode.inBody;
+
+  /// Whether quirks mode is settled: anything after the doctype was seen.
+  bool get quirksKnown =>
+      _final || arena.firstChildIdx[_root] != DocumentArena.noNode;
+
+  /// How far the text was parsed; what follows waits for more.
+  int get parsedLength => _scanStart;
 
   /// Quirks mode: no doctype, or one of the legacy ones that browsers treat
   /// as no doctype (HTML 2.0, 3.2, 4.0, and 4.01 without a system id).
@@ -94,6 +135,9 @@ final class HtmlParser {
     _scriptNodes = [];
     _linkNodes = [];
     _root = context;
+    _final = true;
+    _scanStart = 0;
+    _cursor = 0;
     final firstNew = arena.length;
     final before = _lastChild(context);
     _push(context, arena.tagAtom[context]);
@@ -132,17 +176,29 @@ final class HtmlParser {
 
   var _scanStart = 0;
 
+  /// Where [_scan] goes on from: the first code unit not looked at yet.
+  var _cursor = 0;
+
+  /// Whether the whole text is in. Until then a construct that runs past
+  /// the text so far is left for the next [feed].
+  var _final = true;
+
   /// Tokenizes the source, building nodes, and leaves the unflushed text
   /// start in [_scanStart].
   void _scan() {
-    var index = 0;
-    _scanStart = 0;
+    var index = _cursor;
     while (index < _length) {
       if (_source.codeUnitAt(index) != _lt) {
         index++;
         continue;
       }
       final next = index + 1;
+      // `<` or `</` at the end may start a tag once more text is in.
+      final undecided =
+          !_final &&
+          (next >= _length ||
+              (_source.codeUnitAt(next) == _slash && next + 1 >= _length));
+      if (undecided) break;
       if (next >= _length) {
         index++;
         continue;
@@ -158,6 +214,8 @@ final class HtmlParser {
         index++;
         continue;
       }
+      final waits = !_final && !_isComplete(index, startsTag, startsEnd);
+      if (waits) break;
       _flushText(_scanStart, index);
       index = switch ((startsTag, startsEnd)) {
         (true, _) => _startTag(index),
@@ -166,6 +224,113 @@ final class HtmlParser {
       };
       _scanStart = index;
     }
+    _cursor = index;
+  }
+
+  /// Whether the construct at [lessThan] ends within the text so far, so
+  /// parsing it now gives what parsing the whole text would.
+  bool _isComplete(int lessThan, bool startsTag, bool startsEnd) {
+    if (startsTag) return _startTagComplete(lessThan);
+    if (startsEnd) return _indexOf(_gt, lessThan) >= 0;
+    final next = lessThan + 1;
+    // `<!--` must be in to tell a comment from a bogus one, `<!doctype` to
+    // tell a doctype.
+    if (next + 8 >= _length) return false;
+    final isComment =
+        _source.codeUnitAt(next) == _bang &&
+        _source.codeUnitAt(next + 1) == _dash &&
+        _source.codeUnitAt(next + 2) == _dash;
+    if (!isComment) return _indexOf(_gt, lessThan) >= 0;
+    final contentStart = lessThan + 4;
+    if (_source.codeUnitAt(contentStart) == _gt) return true;
+    if (_matchesAt(contentStart, '->')) return true;
+    var cursor = contentStart;
+    while (cursor < _length) {
+      final dashes = _indexOfSequence('--', cursor);
+      if (dashes < 0 || dashes + 2 >= _length) return false;
+      if (_source.codeUnitAt(dashes + 2) == _gt) return true;
+      if (dashes + 3 >= _length) return false;
+      if (_matchesAt(dashes + 2, '!>')) return true;
+      cursor = dashes + 1;
+    }
+    return false;
+  }
+
+  /// Whether the start tag at [lessThan] ends within the text so far, the
+  /// way [_startTag] and [_attribute] read it, and for an element whose
+  /// content is raw text, whether its end tag is in too.
+  bool _startTagComplete(int lessThan) {
+    var cursor = lessThan + 1;
+    final nameStart = cursor;
+    while (cursor < _length && !_isNameEnd(_source.codeUnitAt(cursor))) {
+      cursor++;
+    }
+    final nameEnd = cursor;
+    var selfClosing = false;
+    while (true) {
+      cursor = _skipSpace(cursor);
+      if (cursor >= _length) return false;
+      final unit = _source.codeUnitAt(cursor);
+      if (unit == _gt) {
+        cursor++;
+        break;
+      }
+      if (unit == _slash) {
+        if (cursor + 1 >= _length) return false;
+        selfClosing = _source.codeUnitAt(cursor + 1) == _gt;
+        cursor++;
+        continue;
+      }
+      cursor = _attributeEnd(cursor);
+      if (cursor < 0) return false;
+    }
+    final tag = arena.atoms.internSliceLower(_source, nameStart, nameEnd);
+    if (!_isContentOpaque(tag, selfClosing)) return true;
+    final close = arena.atoms.resolve(tag);
+    while (cursor < _length) {
+      final found = _indexOf(_lt, cursor);
+      if (found < 0 || found + 2 + close.length >= _length) return false;
+      if (_source.codeUnitAt(found + 1) == _slash &&
+          _matchesIgnoreCase(found + 2, close)) {
+        return _indexOf(_gt, found + 2 + close.length) >= 0;
+      }
+      cursor = found + 1;
+    }
+    return false;
+  }
+
+  /// Where the attribute at [from] ends, as [_attribute] reads it, or `-1`
+  /// when the text so far does not tell.
+  int _attributeEnd(int from) {
+    var cursor = from;
+    final nameStart = cursor;
+    while (cursor < _length) {
+      final unit = _source.codeUnitAt(cursor);
+      if (_isSpace(unit) || unit == _equals || unit == _gt || unit == _slash) {
+        break;
+      }
+      cursor++;
+    }
+    if (cursor == nameStart) return cursor + 1;
+    cursor = _skipSpace(cursor);
+    if (cursor >= _length) return -1;
+    if (_source.codeUnitAt(cursor) != _equals) return cursor;
+    cursor = _skipSpace(cursor + 1);
+    if (cursor >= _length) return -1;
+    final quote = _source.codeUnitAt(cursor);
+    if (quote == _doubleQuote || quote == _singleQuote) {
+      final close = _indexOf(quote, cursor + 1);
+      return switch (close < 0) {
+        true => -1,
+        false => close + 1,
+      };
+    }
+    while (cursor < _length) {
+      final unit = _source.codeUnitAt(cursor);
+      if (_isSpace(unit) || unit == _gt) return cursor;
+      cursor++;
+    }
+    return -1;
   }
 
   int _startTag(int lessThan) {
