@@ -20,6 +20,7 @@ final class InteractionController {
     _mouseLeave = atoms.intern('mouseleave');
     _name = atoms.intern('name');
     _for = atoms.intern('for');
+    _target = atoms.intern('target');
   }
 
   final FluffyDocument document;
@@ -28,6 +29,14 @@ final class InteractionController {
 
   /// Called with the `href` of a clicked link.
   void Function(String href)? onNavigate;
+
+  /// Called with the `href` and `target` of a clicked link. Replaces
+  /// [onNavigate] when set.
+  void Function(String href, String? target)? onLink;
+
+  /// Called when a form was submitted and no script cancelled it, with the
+  /// form and the button pressed ([DocumentArena.noNode] for none).
+  void Function(int form, int submitter)? onFormSubmit;
 
   late final int _mouseMove;
   late final int _input;
@@ -38,6 +47,7 @@ final class InteractionController {
   late final int _mouseLeave;
   late final int _name;
   late final int _for;
+  late final int _target;
 
   var _hovered = DocumentArena.noNode;
   var _pressed = DocumentArena.noNode;
@@ -301,7 +311,13 @@ final class InteractionController {
       final tag = arena.tagAtom[cursor];
       if (tag == Atoms.a) {
         final href = arena.attribute(cursor, Atoms.hrefAttr);
-        if (href != null) onNavigate?.call(href);
+        if (href == null) return;
+        switch (onLink) {
+          case final link?:
+            link(href, arena.attribute(cursor, _target));
+          case null:
+            onNavigate?.call(href);
+        }
         return;
       }
       if (tag == Atoms.input) {
@@ -424,7 +440,19 @@ final class InteractionController {
     final type = (_arena.attribute(control, Atoms.typeAttr) ?? 'submit')
         .toLowerCase();
     if (type == 'button' || type == 'reset') return;
-    _dispatch(DomEvent(Atoms.submit, form));
+    final event = DomEvent(Atoms.submit, form);
+    _dispatch(event);
+    if (event.defaultPrevented) return;
+    final explicitType = (_arena.attribute(control, Atoms.typeAttr) ?? '')
+        .toLowerCase();
+    final isSubmitter =
+        _arena.tagAtom[control] == Atoms.button ||
+        explicitType == 'submit' ||
+        explicitType == 'image';
+    onFormSubmit?.call(form, switch (isSubmitter) {
+      true => control,
+      false => DocumentArena.noNode,
+    });
   }
 
   void _edit(String key, String? character) {

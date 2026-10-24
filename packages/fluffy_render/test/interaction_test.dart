@@ -189,6 +189,34 @@ void main() {
       expect(visited.length, 1);
     });
 
+    test('onLink receives the href and the target', () {
+      final doc = layoutHtml('<a id="l" href="/next" target="_blank">go</a>');
+      final links = <(String, String?)>[];
+      final controller = InteractionController(doc)
+        ..onLink = (href, target) => links.add((href, target));
+      controller.pointerDown(5, 5, 0);
+      controller.pointerUp(5, 5, 0);
+      expect(links, [('/next', '_blank')]);
+    });
+
+    test('a submit button reports its form unless a script cancels it', () {
+      final doc = layoutHtml(
+        '<form id="f" action="/s" method="post">'
+        '<input name="q" value="a b"><button id="b" name="go" value="1" '
+        'style="display:block;height:20px">go</button></form>',
+      );
+      final host = _RecordingHost();
+      final submitted = <(int, int)>[];
+      final controller = controllerFor(doc, host: host)
+        ..onFormSubmit = (form, submitter) => submitted.add((form, submitter));
+      controller.clickNode(doc.byId('b'));
+      expect(submitted, [(doc.byId('f'), doc.byId('b'))]);
+      host.handlers['submit'] = (event) => event.defaultPrevented = true;
+      doc.arena.addEventListener(doc.byId('f'), Atoms.submit, 1);
+      controller.clickNode(doc.byId('b'));
+      expect(submitted, hasLength(1));
+    });
+
     test('checkboxes toggle and radios are exclusive', () {
       final doc = layoutHtml(
         '<form><input id="c" type="checkbox" style="display:block;margin:0">'
