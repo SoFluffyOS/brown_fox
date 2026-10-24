@@ -193,6 +193,13 @@ class PreviewSession extends ChangeNotifier {
     staged.timeout = Timer(blockingTimeout, () => _commit(staged));
   }
 
+  /// Shows the page that is waiting for its stylesheets and scripts now,
+  /// with what has arrived, for a host whose user pressed stop.
+  void stopWaiting() {
+    final staged = _staged;
+    if (staged != null) _commit(staged);
+  }
+
   void _abandonStaged() {
     _staged?.dispose();
     _staged = null;
@@ -467,7 +474,12 @@ class PreviewSession extends ChangeNotifier {
       ..onStyleSheetsChanged = _styleSheetsChanged
       ..onTitleChanged = _titleChanged
       ..onFocusRequest = ((node) => _interaction?.focusNode(node))
-      ..onClickRequest = ((node) => _interaction?.clickNode(node))
+      ..onClickRequest = ((node) {
+        final interaction = _interaction;
+        if (interaction == null) return false;
+        interaction.clickNode(node);
+        return true;
+      })
       ..onSubmitRequest = ((node) => _submitForm(node, DocumentArena.noNode))
       ..activeElement = (() => _interaction?.focused ?? DocumentArena.noNode)
       ..hitTest = ((x, y) =>

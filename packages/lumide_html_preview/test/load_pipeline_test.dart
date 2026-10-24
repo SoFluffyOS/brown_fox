@@ -361,6 +361,16 @@ void main() {
     });
   });
 
+  test('stopping shows the page with what has arrived', () async {
+    session = open({})
+      ..reload('<link rel="stylesheet" href="slow.css"><p id="p">x</p>');
+    expect(session.document.byId('p'), DocumentArena.noNode);
+    session.stopWaiting();
+    expect(session.document.byId('p'), isNot(DocumentArena.noNode));
+    session.stopWaiting();
+    expect(documentSwaps, 1);
+  });
+
   group('navigation', () {
     test('a new page does not keep the files of the last one', () async {
       session = open({'https://site.example/a.css': 'p { color: red }'})
