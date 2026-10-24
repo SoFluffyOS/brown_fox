@@ -219,6 +219,21 @@ final class LayoutStore {
     baseline.fillRange(old, next, double.nan);
   }
 
+  /// Nodes the lanes hold now.
+  int get capacity => _capacity;
+
+  /// Lets go of every lane and inline run, for a page nobody looks at; the
+  /// next layout grows the lanes again and lays every box out anew.
+  void release() {
+    runs.clear();
+    paintItems.clear();
+    outOfFlow.clear();
+    _allocate(_releasedCapacity);
+    epoch++;
+  }
+
+  static const _releasedCapacity = 64;
+
   /// Marks every cached layout stale.
   void invalidateAll() {
     cacheFlags.fillRange(0, cacheFlags.length, 0);

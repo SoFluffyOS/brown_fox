@@ -49,6 +49,7 @@ void main() {
     document.releaseCaches(layout: true);
     expect(document.layout.store.runs, isEmpty);
     expect(document.layout.store.paintItems, isEmpty);
+    expect(document.layout.store.capacity, lessThan(document.arena.length));
     document.pump(200, 300);
     _paint(document);
     expect(_boxes(document), before);

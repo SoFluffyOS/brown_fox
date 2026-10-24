@@ -628,17 +628,14 @@ final class FluffyDocument extends ChangeNotifier {
 
   /// Lets go of what the page can build again for a page nobody looks at,
   /// such as one kept for back and forward or a tab in the background:
-  /// shaped paragraphs and recorded text, and with [layout] the inline runs
-  /// and paint lists too. The arena, styles and scripts stay; the next pump
-  /// builds what it shows.
+  /// shaped paragraphs and recorded text, and with [layout] the layout
+  /// lanes, inline runs and paint lists too. The arena, styles and scripts
+  /// stay; the next pump builds what it shows.
   void releaseCaches({bool layout = false}) {
     this.layout.paragraphs.clear();
     this.layout.pictures.clear();
     if (!layout) return;
-    this.layout.store
-      ..runs.clear()
-      ..paintItems.clear()
-      ..invalidateAll();
+    this.layout.store.release();
     _laidOut = false;
   }
 
