@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:fluffy_js/src/builtins/collections.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/builtins/inspect.dart';
+import 'package:fluffy_js/src/builtins/structured_clone.dart';
+import 'package:fluffy_js/src/builtins/typed_arrays.dart';
 import 'package:fluffy_js/src/lexer/token.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/rope.dart';
@@ -873,12 +875,20 @@ extension CoreBuiltins on Interpreter {
       microtasks.add(() => callFunction(callback, undefined, const []));
       return undefined;
     }, arity: 1);
-    method(
-      globalObject,
-      'structuredClone',
-      (_, args) => _clone(argAt(args, 0), <JsObject, JsObject>{}),
-      arity: 1,
-    );
+    method(globalObject, 'structuredClone', (_, args) {
+      final options = argAt(args, 1);
+      final list = switch (options) {
+        final JsObject bag => listFrom(getProp(bag, 'transfer')),
+        _ => const <Object?>[],
+      };
+      return structuredCloneOf(
+        argAt(args, 0),
+        transfer: [
+          for (final item in list)
+            if (item is JsArrayBuffer) item,
+        ],
+      );
+    }, arity: 1);
     method(
       globalObject,
       'encodeURIComponent',
@@ -938,49 +948,5 @@ extension CoreBuiltins on Interpreter {
         throwError('URIError', 'URI malformed');
       }
     }, arity: 1);
-  }
-
-  Object? _clone(Object? value, Map<JsObject, JsObject> seen) {
-    if (value is! JsObject) return value;
-    final existing = seen[value];
-    if (existing != null) return existing;
-    if (value is JsFunction) {
-      throwError('DataCloneError', 'function could not be cloned');
-    }
-    if (value is JsArray) {
-      final copy = newArray();
-      seen[value] = copy;
-      copy.hasHoles = value.hasHoles;
-      for (final item in value.list) {
-        copy.list.add(switch (identical(item, hole)) {
-          true => hole,
-          false => _clone(item, seen),
-        });
-      }
-      return copy;
-    }
-    if (value is JsMap) {
-      final copy = JsMap(value.proto);
-      seen[value] = copy;
-      value.entries.forEach(
-        (key, entry) => copy.entries[_clone(key, seen)] = _clone(entry, seen),
-      );
-      return copy;
-    }
-    if (value is JsSet) {
-      final copy = JsSet(value.proto);
-      seen[value] = copy;
-      for (final item in value.items) {
-        copy.items.add(_clone(item, seen));
-      }
-      return copy;
-    }
-    if (value is JsDate) return JsDate(value.proto, value.millis);
-    final copy = newObject();
-    seen[value] = copy;
-    for (final key in value.ownKeys()) {
-      copy.put(key, _clone(getProp(value, key), seen));
-    }
-    return copy;
   }
 }
