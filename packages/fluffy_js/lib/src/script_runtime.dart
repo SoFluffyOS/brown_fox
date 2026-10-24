@@ -94,8 +94,10 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
     final styleApi = StyleApi(ctx)..install();
     DocumentExtras(ctx).install();
     XmlSerializerApi(ctx).install();
-    registry = ListenerRegistry(ctx);
-    events = EventApi(ctx, registry)..install();
+    registry = ListenerRegistry(ctx)..compileAttribute = _attributeHandler;
+    events = EventApi(ctx, registry)
+      ..clock = _clock
+      ..install();
     events.dispatchSynthetic = _dispatchSynthetic;
     events.dispatchWindow = dispatchWindowEvent;
     eventTargets = EventTargets(ctx, events)..install();
@@ -598,7 +600,9 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
       _ => events.eventProto,
     };
     final event =
-        JsEvent(proto, type, bubbles: source.bubbles, cancelable: true)
+        events.stamp(
+            JsEvent(proto, type, bubbles: source.bubbles, cancelable: true),
+          )
           ..target = source.target
           ..origin = source.target
           ..composed = true
@@ -702,41 +706,46 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
   void _runListener(Listener listener, int node, JsEvent event) {
     final isWindow = node == DocumentArena.noNode;
     _task(callbackBudget, () {
-      if (listener.isInline) {
-        _runInlineHandler(node, event.type, event);
-        return;
-      }
-      _callListener(listener.callback, switch (isWindow) {
-        true => vm.globalObject,
-        false => ctx.wrap(node),
-      }, event);
+      final result = switch (listener.isInline) {
+        true => _runInlineHandler(node, event.type, event),
+        false => _callListener(listener.callback, switch (isWindow) {
+          true => vm.globalObject,
+          false => ctx.wrap(node),
+        }, event),
+      };
+      // An `on<type>` handler that returns false cancels the event.
+      final cancels =
+          (listener.isInline || listener.isHandler) &&
+          identical(result, false) &&
+          event.cancelable &&
+          !event.inPassiveListener;
+      if (cancels) event.defaultPrevented = true;
     }, name: 'event handler');
   }
 
-  void _callListener(Object? callback, Object? thisValue, JsEvent event) {
-    if (callback is JsFunction) {
-      vm.call1(callback, thisValue, event);
-      return;
-    }
-    if (callback is JsObject) {
-      final handle = vm.getProp(callback, 'handleEvent');
-      if (handle is JsFunction) vm.call1(handle, callback, event);
-    }
+  Object? _callListener(Object? callback, Object? thisValue, JsEvent event) {
+    if (callback is JsFunction) return vm.call1(callback, thisValue, event);
+    if (callback is! JsObject) return undefined;
+    final handle = vm.getProp(callback, 'handleEvent');
+    if (handle is JsFunction) return vm.call1(handle, callback, event);
+    return undefined;
   }
 
   final Map<(int, String), JsFunction?> _inlineCache = {};
 
-  void _runInlineHandler(int node, String type, JsEvent event) {
+  Object? _runInlineHandler(int node, String type, JsEvent event) {
+    final handler = _attributeHandler(node, type);
+    if (handler == null) return undefined;
+    return vm.call1(handler, ctx.wrap(node), event);
+  }
+
+  /// The function the `on<type>` attribute of [node] compiles to.
+  JsFunction? _attributeHandler(int node, String type) {
     final code = arena.attribute(node, arena.atoms.intern('on$type'));
-    if (code == null) return;
+    if (code == null) return null;
     final key = (node, code);
-    var handler = _inlineCache[key];
-    if (handler == null && !_inlineCache.containsKey(key)) {
-      handler = _compileInline(code);
-      _inlineCache[key] = handler;
-    }
-    if (handler == null) return;
-    vm.call1(handler, ctx.wrap(node), event);
+    if (_inlineCache.containsKey(key)) return _inlineCache[key];
+    return _inlineCache[key] = _compileInline(code);
   }
 
   JsFunction? _compileInline(String code) {
@@ -864,7 +873,9 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
           true => null,
           false => args.first,
         };
-        if (current is JsFunction) registry.addWindow(name, current);
+        if (current is JsFunction) {
+          registry.addWindow(name, current, handler: true);
+        }
         return undefined;
       });
     }

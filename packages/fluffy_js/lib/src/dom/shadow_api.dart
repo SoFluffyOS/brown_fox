@@ -334,9 +334,12 @@ final class ShadowApi {
     _lastAssigned = next;
     for (final slot in changed) {
       vm.microtasks.add(() {
-        final event = JsEvent(events.eventProto, 'slotchange', bubbles: true)
-          ..target = slot
-          ..origin = slot;
+        final event =
+            events.stamp(
+                JsEvent(events.eventProto, 'slotchange', bubbles: true),
+              )
+              ..target = slot
+              ..origin = slot;
         events.dispatchSynthetic?.call(event, slot);
       });
     }

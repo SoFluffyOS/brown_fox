@@ -205,11 +205,8 @@ final class EventTargets {
       },
       _ => events.eventProto,
     };
-    final event = JsEvent(
-      protoObject,
-      name,
-      bubbles: bubbles,
-      cancelable: cancelable,
+    final event = events.stamp(
+      JsEvent(protoObject, name, bubbles: bubbles, cancelable: cancelable),
     );
     properties.forEach(event.put);
     event.put('\u0000trusted', true);

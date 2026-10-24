@@ -38,7 +38,9 @@ final class JsEvent extends JsObject {
   var defaultPrevented = false;
   var propagationStopped = false;
   var immediateStopped = false;
-  final double timeStamp = DateTime.now().millisecondsSinceEpoch.toDouble();
+
+  /// When the event was made, on the clock `performance.now()` reads.
+  double timeStamp = 0;
 
   @override
   String get className => 'Event';
@@ -53,9 +55,14 @@ final class Listener {
     this.once = false,
     this.capture = false,
     this.passive = false,
+    this.isHandler = false,
   });
 
   final int id;
+
+  /// Whether it is an `on<type>` handler, whose `false` result cancels the
+  /// event.
+  final bool isHandler;
   final Object? callback;
   final String type;
   final bool once;
@@ -106,6 +113,7 @@ final class ListenerRegistry {
     bool once = false,
     bool capture = false,
     bool passive = false,
+    bool handler = false,
   }) {
     final atom = ctx.arena.atoms.intern(type);
     for (final id in ctx.arena.listenersOf(node, atom)) {
@@ -123,6 +131,7 @@ final class ListenerRegistry {
       once: once,
       capture: capture,
       passive: passive,
+      isHandler: handler,
     );
     _byId[listener.id] = listener;
     if (capture) captureCount++;
@@ -162,6 +171,7 @@ final class ListenerRegistry {
     bool once = false,
     bool capture = false,
     bool passive = false,
+    bool handler = false,
   }) {
     final list = _window.putIfAbsent(type, () => []);
     final known = list.any(
@@ -176,6 +186,7 @@ final class ListenerRegistry {
       once: once,
       capture: capture,
       passive: passive,
+      isHandler: handler,
     );
     if (capture) captureCount++;
     list.add(listener);
@@ -279,13 +290,18 @@ final class ListenerRegistry {
       if (old != null) _forget(old);
     }
     if (callback is! JsFunction) return;
-    final added = add(node, type, callback);
+    final added = add(node, type, callback, handler: true);
     if (added != null) _handlerProperties[key] = added.id;
   }
 
+  /// Compiles the `on<type>` attribute of a node, set by the runtime.
+  JsFunction? Function(int node, String type)? compileAttribute;
+
+  /// The `on<type>` property: the handler script set, else the function
+  /// the attribute compiles to.
   Object? handlerProperty(int node, String type) {
     final id = _handlerProperties[(node, type)];
-    if (id == null) return null;
+    if (id == null) return compileAttribute?.call(node, type);
     return _byId[id]?.callback;
   }
 }
@@ -337,16 +353,15 @@ final class EventApi {
     bool cancelable = true,
     int detail = 0,
   }) {
-    final event = JsEvent(
-      mouseProto,
-      type,
-      bubbles: true,
-      cancelable: cancelable,
-    )..composed = true;
+    final event = stamp(
+      JsEvent(mouseProto, type, bubbles: true, cancelable: cancelable)
+        ..composed = true,
+    );
     _mouseDefaults.forEach(event.put);
     event
       ..put('detail', detail)
       ..put('view', vm.globalObject);
+    _deriveMouse(event, null);
     return event;
   }
 
@@ -454,21 +469,21 @@ final class EventApi {
     final customProto = JsObject(eventProto)..hidesFromEnumeration = true;
     _eventMembers();
     _constructor('Event', eventProto);
-    _constructor(
-      'UIEvent',
-      uiProto,
-      defaults: const {'detail': 0, 'view': null},
-    );
+    const ui = {'detail': 0, 'view': null, 'which': 0};
+    _constructor('UIEvent', uiProto, defaults: ui);
+    const mouse = {...ui, ..._mouseDefaults};
     _constructor(
       'MouseEvent',
       mouseProto,
-      defaults: _mouseDefaults,
+      defaults: mouse,
+      derive: _deriveMouse,
     );
     final pointerProto = JsObject(mouseProto)..hidesFromEnumeration = true;
     _constructor(
       'PointerEvent',
       pointerProto,
       defaults: const {
+        ...mouse,
         'pointerId': 0,
         'width': 1,
         'height': 1,
@@ -477,14 +492,21 @@ final class EventApi {
         'tiltX': 0,
         'tiltY': 0,
         'twist': 0,
+        'altitudeAngle': 1.5707963267948966,
+        'azimuthAngle': 0,
         'pointerType': '',
         'isPrimary': false,
       },
+      derive: _deriveMouse,
     );
+    for (final name in const ['getCoalescedEvents', 'getPredictedEvents']) {
+      vm.method(pointerProto, name, (_, _) => vm.newArray());
+    }
     _constructor(
       'KeyboardEvent',
       keyboardProto,
       defaults: const {
+        ...ui,
         'key': '',
         'code': '',
         'location': 0,
@@ -496,18 +518,45 @@ final class EventApi {
         'metaKey': false,
         'keyCode': 0,
         'charCode': 0,
-        'which': 0,
+      },
+      derive: _deriveKeyboard,
+      constants: const {
+        'DOM_KEY_LOCATION_STANDARD': 0,
+        'DOM_KEY_LOCATION_LEFT': 1,
+        'DOM_KEY_LOCATION_RIGHT': 2,
+        'DOM_KEY_LOCATION_NUMPAD': 3,
       },
     );
+    for (final proto in [mouseProto, keyboardProto]) {
+      vm.method1(proto, 'getModifierState', (thisValue, first) {
+        final property = switch (vm.toStringValue(first)) {
+          'Shift' => 'shiftKey',
+          'Control' => 'ctrlKey',
+          'Alt' => 'altKey',
+          'Meta' => 'metaKey',
+          _ => null,
+        };
+        if (property == null || thisValue is! JsObject) return false;
+        return vm.toBoolean(vm.getProp(thisValue, property));
+      }, arity: 1);
+    }
+    final inputProto = JsObject(uiProto)..hidesFromEnumeration = true;
     _constructor(
       'InputEvent',
-      uiProto,
-      defaults: const {'data': null, 'inputType': '', 'isComposing': false},
+      inputProto,
+      defaults: const {
+        ...ui,
+        'data': null,
+        'inputType': '',
+        'isComposing': false,
+        'dataTransfer': null,
+      },
     );
+    vm.method(inputProto, 'getTargetRanges', (_, _) => vm.newArray());
     _constructor(
       'FocusEvent',
-      uiProto,
-      defaults: const {'relatedTarget': null},
+      JsObject(uiProto)..hidesFromEnumeration = true,
+      defaults: const {...ui, 'relatedTarget': null},
     );
     _constructor('CustomEvent', customProto, defaults: const {'detail': null});
     final wheelProto = JsObject(mouseProto)..hidesFromEnumeration = true;
@@ -515,17 +564,25 @@ final class EventApi {
       'WheelEvent',
       wheelProto,
       defaults: const {
+        ...mouse,
         'deltaX': 0,
         'deltaY': 0,
         'deltaZ': 0,
         'deltaMode': 0,
+      },
+      derive: _deriveMouse,
+      constants: const {
+        'DOM_DELTA_PIXEL': 0,
+        'DOM_DELTA_LINE': 1,
+        'DOM_DELTA_PAGE': 2,
       },
     );
     final dragProto = JsObject(mouseProto)..hidesFromEnumeration = true;
     _constructor(
       'DragEvent',
       dragProto,
-      defaults: const {'dataTransfer': null},
+      defaults: const {...mouse, 'dataTransfer': null},
+      derive: _deriveMouse,
     );
     final plain = <String, Map<String, Object?>>{
       'ErrorEvent': {
@@ -541,6 +598,7 @@ final class EventApi {
         'origin': '',
         'lastEventId': '',
         'source': null,
+        'ports': vm.newArray,
       },
       'IDBVersionChangeEvent': {'oldVersion': 0, 'newVersion': null},
       'HashChangeEvent': {'oldURL': '', 'newURL': ''},
@@ -589,12 +647,16 @@ final class EventApi {
         name,
         JsObject(uiProto)..hidesFromEnumeration = true,
         defaults: switch (name) {
-          'CompositionEvent' => const {'data': ''},
-          _ => const {
+          'CompositionEvent' => const {...ui, 'data': ''},
+          _ => {
+            ...ui,
             'ctrlKey': false,
             'shiftKey': false,
             'altKey': false,
             'metaKey': false,
+            'touches': vm.newArray,
+            'targetTouches': vm.newArray,
+            'changedTouches': vm.newArray,
           },
         },
       );
@@ -627,7 +689,8 @@ final class EventApi {
         },
       );
     }
-    ctx.createEvent = (type) => JsEvent(eventProto, '');
+    ctx.createEvent = _createEvent;
+    _legacyInitializers();
   }
 
   void _eventMembers() {
@@ -761,30 +824,52 @@ final class EventApi {
     });
   }
 
+  /// Defines the event class [name]. A default that is a function is called
+  /// for a fresh value per event; [derive] fills in what follows from the
+  /// init dictionary.
   void _constructor(
     String name,
     JsObject proto, {
     Map<String, Object?> defaults = const {},
+    void Function(JsEvent event, JsObject? init)? derive,
+    Map<String, int> constants = const {},
   }) {
     JsEvent build(List<Object?> args, JsObject target) {
-      final type = vm.toStringValue(argAt(args, 0));
-      final init = argAt(args, 1);
+      if (args.isEmpty) {
+        vm.throwError(
+          'TypeError',
+          "Failed to construct '$name': 1 argument required, but only 0 "
+              'present.',
+        );
+      }
+      final type = vm.toStringValue(args[0]);
+      final init = switch (argAt(args, 1)) {
+        final JsObject object => object,
+        _ => null,
+      };
       var bubbles = false;
       var cancelable = false;
       var composed = false;
-      if (init is JsObject) {
+      if (init != null) {
         bubbles = vm.toBoolean(vm.getProp(init, 'bubbles'));
         cancelable = vm.toBoolean(vm.getProp(init, 'cancelable'));
         composed = vm.toBoolean(vm.getProp(init, 'composed'));
       }
-      final event = JsEvent(
-        vm.prototypeFor(target, proto),
-        type,
-        bubbles: bubbles,
-        cancelable: cancelable,
-      )..composed = composed;
-      defaults.forEach(event.put);
-      if (init is JsObject) {
+      final event = stamp(
+        JsEvent(
+          vm.prototypeFor(target, proto),
+          type,
+          bubbles: bubbles,
+          cancelable: cancelable,
+        )..composed = composed,
+      );
+      defaults.forEach((key, value) {
+        event.put(key, switch (value) {
+          final Object? Function() make => make(),
+          _ => value,
+        });
+      });
+      if (init != null) {
         for (final key in init.ownKeys()) {
           if (key == 'bubbles' || key == 'cancelable' || key == 'composed') {
             continue;
@@ -792,6 +877,7 @@ final class EventApi {
           event.put(key, vm.getProp(init, key));
         }
       }
+      derive?.call(event, init);
       return event;
     }
 
@@ -806,16 +892,156 @@ final class EventApi {
       build,
       arity: 1,
     );
-    constructor
-      ..put('NONE', 0)
-      ..put('CAPTURING_PHASE', 1)
-      ..put('AT_TARGET', 2)
-      ..put('BUBBLING_PHASE', 3);
-    proto
-      ..put('NONE', 0)
-      ..put('CAPTURING_PHASE', 1)
-      ..put('AT_TARGET', 2)
-      ..put('BUBBLING_PHASE', 3);
+    final phases = {
+      'NONE': 0,
+      'CAPTURING_PHASE': 1,
+      'AT_TARGET': 2,
+      'BUBBLING_PHASE': 3,
+      ...constants,
+    };
+    phases.forEach(constructor.put);
+    phases.forEach(proto.put);
+  }
+
+  /// `document.createEvent(interface)`: an uninitialized event of that
+  /// interface, for the `init*Event` methods to set up.
+  Object? _createEvent(String interface) {
+    final name = switch (interface.toLowerCase()) {
+      'event' || 'events' || 'htmlevents' || 'svgevents' => 'Event',
+      'uievent' || 'uievents' => 'UIEvent',
+      'mouseevent' || 'mouseevents' => 'MouseEvent',
+      'keyboardevent' || 'keyevents' => 'KeyboardEvent',
+      'customevent' => 'CustomEvent',
+      'focusevent' => 'FocusEvent',
+      'compositionevent' => 'CompositionEvent',
+      'messageevent' => 'MessageEvent',
+      'touchevent' => 'TouchEvent',
+      'dragevent' => 'DragEvent',
+      'hashchangeevent' => 'HashChangeEvent',
+      'storageevent' => 'StorageEvent',
+      'errorevent' => 'ErrorEvent',
+      'popstateevent' => 'PopStateEvent',
+      'progressevent' => 'ProgressEvent',
+      'beforeunloadevent' => 'BeforeUnloadEvent',
+      _ => null,
+    };
+    if (name == null) {
+      vm.throwDomError(
+        'NotSupportedError',
+        "Failed to execute 'createEvent' on 'Document': The provided event "
+            "type ('$interface') is invalid.",
+      );
+    }
+    final constructor = vm.globalObject.lookup(name);
+    if (constructor is! JsFunction) return stamp(JsEvent(eventProto, ''));
+    return vm.construct(constructor, ['']);
+  }
+
+  /// `initUIEvent`, `initMouseEvent` and `initKeyboardEvent`, which old
+  /// code calls on what `createEvent` made.
+  void _legacyInitializers() {
+    final uiProto = mouseProto.proto;
+    if (uiProto == null) return;
+    void begin(Object? thisValue, List<Object?> args) {
+      if (thisValue is! JsEvent || thisValue.dispatching) return;
+      thisValue
+        ..type = vm.toStringValue(argAt(args, 0))
+        ..bubbles = vm.toBoolean(argAt(args, 1))
+        ..cancelable = vm.toBoolean(argAt(args, 2))
+        ..defaultPrevented = false
+        ..propagationStopped = false
+        ..immediateStopped = false;
+      thisValue
+        ..put('view', argAt(args, 3))
+        ..put('detail', vm.toInteger(argAt(args, 4)));
+    }
+
+    vm.method(uiProto, 'initUIEvent', (thisValue, args) {
+      begin(thisValue, args);
+      return undefined;
+    }, arity: 5);
+    vm.method(mouseProto, 'initMouseEvent', (thisValue, args) {
+      begin(thisValue, args);
+      if (thisValue is! JsEvent) return undefined;
+      const names = [
+        'screenX',
+        'screenY',
+        'clientX',
+        'clientY',
+        'ctrlKey',
+        'altKey',
+        'shiftKey',
+        'metaKey',
+        'button',
+        'relatedTarget',
+      ];
+      for (var index = 0; index < names.length; index++) {
+        final value = argAt(args, 5 + index);
+        thisValue.put(names[index], switch (index) {
+          < 4 || 8 => vm.toInteger(value),
+          9 => switch (value) {
+            final JsObject object => object,
+            _ => null,
+          },
+          _ => vm.toBoolean(value),
+        });
+      }
+      _deriveMouse(thisValue, null);
+      return undefined;
+    }, arity: 15);
+    vm.method(keyboardProto, 'initKeyboardEvent', (thisValue, args) {
+      begin(thisValue, [...args.take(4), 0]);
+      if (thisValue is! JsEvent) return undefined;
+      thisValue
+        ..put('key', vm.toStringValue(argAt(args, 4)))
+        ..put('location', vm.toInteger(argAt(args, 5)))
+        ..put('ctrlKey', vm.toBoolean(argAt(args, 6)))
+        ..put('altKey', vm.toBoolean(argAt(args, 7)))
+        ..put('shiftKey', vm.toBoolean(argAt(args, 8)))
+        ..put('metaKey', vm.toBoolean(argAt(args, 9)));
+      return undefined;
+    }, arity: 10);
+  }
+
+  /// Gives [event] its time stamp on the page clock.
+  JsEvent stamp(JsEvent event) => event..timeStamp = clock();
+
+  /// The clock `performance.now()` reads, set by the runtime.
+  double Function() clock = _noClock;
+
+  static double _noClock() => 0;
+
+  bool _given(JsObject? init, String key) =>
+      init != null && !identical(vm.getProp(init, key), undefined);
+
+  /// The coordinates a mouse event reports besides the ones it was given.
+  void _deriveMouse(JsEvent event, JsObject? init) {
+    final clientX = vm.toNumber(event.getOwn('clientX'));
+    final clientY = vm.toNumber(event.getOwn('clientY'));
+    final scroll = ctx.environment.scrollY;
+    if (!_given(init, 'x')) event.put('x', clientX);
+    if (!_given(init, 'y')) event.put('y', clientY);
+    if (!_given(init, 'pageX')) event.put('pageX', clientX);
+    if (!_given(init, 'pageY')) event.put('pageY', clientY + scroll);
+    if (!_given(init, 'offsetX')) event.put('offsetX', clientX);
+    if (!_given(init, 'offsetY')) event.put('offsetY', clientY);
+    event
+      ..put('layerX', clientX)
+      ..put('layerY', clientY + scroll);
+    if (!_given(init, 'which')) {
+      event.put('which', vm.toInteger(event.getOwn('button')) + 1);
+    }
+  }
+
+  /// `which` of a key event: the key code, or the character for keypress.
+  void _deriveKeyboard(JsEvent event, JsObject? init) {
+    if (_given(init, 'which')) return;
+    final code = switch (event.type) {
+      'keypress' when vm.toInteger(event.getOwn('charCode')) != 0 =>
+        event.getOwn('charCode'),
+      _ => event.getOwn('keyCode'),
+    };
+    event.put('which', code);
   }
 
   void _targetMethods(JsObject proto, {bool isWindow = false}) {
