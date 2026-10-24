@@ -1,4 +1,5 @@
 import 'dart:ui';
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 
 import 'package:fluffy_render/fluffy_render.dart';
@@ -9,6 +10,7 @@ Rect box(FluffyDocument doc, String id) =>
     doc.layout.borderBoxInDocument(doc.byId(id));
 
 void main() {
+  _floatEditTests();
   const css = '.l { float: left } .r { float: right } p { margin: 0 }';
 
   test('a left float sits at the left edge and takes its own size', () {
@@ -141,5 +143,74 @@ void main() {
       css: css,
     );
     expect(box(doc, 'p').top, 30);
+  });
+}
+
+String _longPage(int blocks) {
+  final out = StringBuffer(
+    '<div class="l" style="width:100px;height:60px"></div>',
+  );
+  for (var index = 0; index < blocks; index++) {
+    out.write(
+      '<div class="sec"><p id="p$index">paragraph $index text</p></div>',
+    );
+  }
+  return out.toString();
+}
+
+Map<String, Rect> _boxes(FluffyDocument doc, int blocks) => {
+  for (var index = 0; index < blocks; index++) 'p$index': box(doc, 'p$index'),
+};
+
+void _edit(FluffyDocument doc, String id, String text) {
+  final paragraph = doc.byId(id);
+  final textNode = doc.arena.firstChildIdx[paragraph];
+  doc.arena.textOverrides[textNode] = text;
+  doc.arena.markDirty(textNode, DirtyFlags.all);
+  doc.arena.markDirty(paragraph, DirtyFlags.all);
+}
+
+void _floatEditTests() {
+  const css = '.l { float: left } .sec { margin: 0 } p { margin: 0 }';
+
+  test('an edit far below a float lays out only its own chain', () {
+    final doc = layoutHtml(_longPage(300), css: css, width: 400);
+    final before = doc.layout.blocksLaidOut;
+    _edit(
+      doc,
+      'p200',
+      'a much longer paragraph that wraps onto lines '
+          'because the box is narrow enough to need it',
+    );
+    doc.pump(400, 600);
+    expect(doc.layout.blocksLaidOut - before, lessThan(20));
+    final fresh = layoutHtml(_longPage(300), css: css, width: 400);
+    _edit(
+      fresh,
+      'p200',
+      'a much longer paragraph that wraps onto lines '
+          'because the box is narrow enough to need it',
+    );
+    fresh.layout.store.invalidateAll();
+    fresh.pump(400, 600);
+    expect(_boxes(doc, 300), _boxes(fresh, 300));
+    expect(box(doc, 'p299').top, greaterThan(box(doc, 'p0').top + 2000));
+  });
+
+  test('a block a float reaches is laid out again when the float grows', () {
+    final doc = layoutHtml(_longPage(20), css: css, width: 400);
+    expect(doc.layout.store.runs[doc.byId('p0')]!.first.x, 100);
+    final floatNode = doc.arena.firstChildIdx[doc.byTag('body')];
+    doc.arena.setAttribute(
+      floatNode,
+      Atoms.style,
+      'width:100px;height:200px',
+    );
+    doc.pump(400, 600);
+    final p5 = doc.layout.store.runs[doc.byId('p5')]!.first;
+    expect(p5.x, 100);
+    doc.arena.setAttribute(floatNode, Atoms.style, 'width:100px;height:10px');
+    doc.pump(400, 600);
+    expect(doc.layout.store.runs[doc.byId('p5')]!.first.x, 0);
   });
 }

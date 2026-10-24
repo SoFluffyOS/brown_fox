@@ -24,6 +24,10 @@ final class BlockLayouter {
 
   final LayoutEngine engine;
 
+  /// How far a float's bottom edge may sit below a block's top and still be
+  /// counted as touching it, for margins that settle after the estimate.
+  static const double _floatReachSlack = 0.5;
+
   /// Collapses two adjoining margins: the larger of two positives, the more
   /// negative of two negatives, or their sum when the signs differ.
   static double collapse(double first, double second) {
@@ -75,7 +79,23 @@ final class BlockLayouter {
             (display0 != Kw.block &&
                 display0 != Kw.listItem &&
                 display0 != Kw.inline));
-    if ((!floatsOn || isBfc) &&
+    // Outside a float's reach a block lays out the same wherever it sits, so
+    // it can be reused as long as it held no floats itself.
+    final outer = engine.floats;
+    final reachesFloats =
+        floatsOn &&
+        !isBfc &&
+        outer != null &&
+        !outer.isEmpty &&
+        outer.bottom > engine.floatY - _floatReachSlack;
+    final floatsBefore = outer?.length ?? 0;
+    final reusable = switch (floatsOn && !isBfc) {
+      true =>
+        !reachesFloats &&
+            engine.store.cacheFlags[node] & LayoutStore.cacheFloatFree != 0,
+      false => true,
+    };
+    if (reusable &&
         _isCached(
           node,
           containingWidth,
@@ -86,6 +106,7 @@ final class BlockLayouter {
         )) {
       return;
     }
+    engine.blocksLaidOut++;
     final savedFloats = engine.floats;
     final savedFloatX = engine.floatX;
     final savedFloatY = engine.floatY;
@@ -293,6 +314,10 @@ final class BlockLayouter {
     };
     _applyRelativeOffset(node, style, containingWidth, containingHeight);
     _recordOverflow(node, style.clipsContent);
+    final floatFree = switch (floatsOn && !isBfc) {
+      true => !reachesFloats && (outer?.length ?? 0) == floatsBefore,
+      false => true,
+    };
     _remember(
       node,
       containingWidth,
@@ -300,6 +325,7 @@ final class BlockLayouter {
       forcedHeight,
       containingHeight,
       shrinkToFit,
+      floatFree,
     );
     arena.dirtyFlags[node] &= ~DirtyFlags.layout;
   }
@@ -430,6 +456,7 @@ final class BlockLayouter {
     double? forcedHeight,
     double? containingHeight,
     bool shrinkToFit,
+    bool floatFree,
   ) {
     final store = engine.store;
     store.cacheWidth[node] = containingWidth;
@@ -440,6 +467,10 @@ final class BlockLayouter {
         LayoutStore.cacheValid |
         switch (shrinkToFit) {
           true => LayoutStore.cacheShrink,
+          false => 0,
+        } |
+        switch (floatFree) {
+          true => LayoutStore.cacheFloatFree,
           false => 0,
         };
   }

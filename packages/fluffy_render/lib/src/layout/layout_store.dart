@@ -129,6 +129,9 @@ final class LayoutStore {
   static const int cacheValid = 1;
   static const int cacheShrink = 2;
 
+  /// The box neither read nor added floats of its formatting context.
+  static const int cacheFloatFree = 4;
+
   var _nextRunId = 0;
 
   int nextRunId() => _nextRunId++;

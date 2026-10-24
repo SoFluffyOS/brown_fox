@@ -206,6 +206,9 @@ final class LayoutEngine {
   double viewportWidth = 800;
   double viewportHeight = 600;
 
+  /// Blocks laid out, rather than reused, since the engine was made.
+  int blocksLaidOut = 0;
+
   /// Counts layout passes; intrinsic sizes are valid within one.
   int pass = 0;
 

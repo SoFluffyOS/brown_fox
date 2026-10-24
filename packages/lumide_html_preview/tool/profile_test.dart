@@ -198,6 +198,8 @@ void _warmPhases(FluffyDocument document, double width, double height) {
     'siblingsAfterParent=${_after(arena, arena.parentIdx[textNode])}',
   );
   var edit = 0;
+  // The first pump after the layout above also settles the viewport.
+  document.pump(width, height);
   final styledBefore = document.styles.stats.nodesStyled;
   final textEdit = _best(10, () {
     if (textNode == DocumentArena.noNode) return;
