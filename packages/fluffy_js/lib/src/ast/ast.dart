@@ -101,6 +101,10 @@ final class Ident extends Expr {
 
   final String name;
   Binding? binding;
+
+  /// The `with` objects, innermost first, this name must be looked up in
+  /// before its ordinary binding.
+  List<Binding> withBindings = const [];
 }
 
 final class ThisExpr extends Expr {
@@ -286,6 +290,9 @@ final class PatIdent extends Pattern {
 
   final String name;
   Binding? binding;
+
+  /// The `with` objects, innermost first, an assignment goes through.
+  List<Binding> withBindings = const [];
 }
 
 /// An assignment target that is a member expression.
@@ -467,6 +474,18 @@ final class Block extends Stmt {
   Block(super.line, this.body);
 
   final List<Stmt> body;
+}
+
+/// `with (object) body`: names in [body] resolve against [object] first.
+final class With extends Stmt {
+  With(super.line, this.object, this.body, this.name);
+
+  final Expr object;
+  final Stmt body;
+
+  /// The hidden variable that holds [object] while [body] runs.
+  final String name;
+  Binding? binding;
 }
 
 final class Labeled extends Stmt {

@@ -201,6 +201,11 @@ final class Interpreter {
     regExpProto = JsObject(objectProto)..hidesFromEnumeration = true;
     generatorProto = JsObject(objectProto)..hidesFromEnumeration = true;
     asyncGeneratorProto = JsObject(objectProto)..hidesFromEnumeration = true;
+    asyncFunctionProto = JsObject(functionProto)..hidesFromEnumeration = true;
+    generatorFunctionProto = JsObject(functionProto)
+      ..hidesFromEnumeration = true;
+    asyncGeneratorFunctionProto = JsObject(functionProto)
+      ..hidesFromEnumeration = true;
     symbolProto = JsObject(objectProto)..hidesFromEnumeration = true;
     bigintProto = JsObject(objectProto)..hidesFromEnumeration = true;
     globalObject = JsObject(objectProto);
@@ -217,6 +222,11 @@ final class Interpreter {
   late final JsObject regExpProto;
   late final JsObject generatorProto;
   late final JsObject asyncGeneratorProto;
+
+  /// Prototypes of async, generator and async generator functions.
+  late final JsObject asyncFunctionProto;
+  late final JsObject generatorFunctionProto;
+  late final JsObject asyncGeneratorFunctionProto;
 
   /// `%IteratorPrototype%`, which the iterator helpers hang from.
   late JsObject iteratorProto;

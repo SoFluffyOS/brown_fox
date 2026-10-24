@@ -429,9 +429,151 @@ final class Compiler {
         _blockStatement(statement.body);
       case Labeled():
         _labeled(statement);
+      case With():
+        final holder = statement.binding;
+        if (holder == null) throw StateError('with without a variable');
+        _expression(statement.object);
+        _storeBinding(holder, statement.name, isInit: true);
+        _statement(statement.body);
       case Empty():
         break;
     }
+  }
+
+  // ───────────── with ─────────────
+
+  /// The expression that stands for [expression] when a name in it must be
+  /// looked up in `with` objects first, or `null` when none is involved.
+  Expr? _withRewrite(Expr expression) {
+    switch (expression) {
+      case Ident() when expression.withBindings.isNotEmpty:
+        final name = expression.name;
+        final line = expression.line;
+        return _withChain(
+          line,
+          expression.withBindings,
+          name,
+          whenFound: (holder) => Member(line, holder, name),
+          otherwise: _plain(expression),
+        );
+      case Call(callee: final Ident callee) when callee.withBindings.isNotEmpty:
+        final line = expression.line;
+        return _withChain(
+          line,
+          callee.withBindings,
+          callee.name,
+          whenFound: (holder) => Call(
+            line,
+            Member(line, holder, callee.name),
+            expression.arguments,
+            optional: expression.optional,
+          ),
+          otherwise: Call(
+            line,
+            _plain(callee),
+            expression.arguments,
+            optional: expression.optional,
+          ),
+        );
+      case Unary(operator: 'typeof', argument: final Ident argument)
+          when argument.withBindings.isNotEmpty:
+        final line = expression.line;
+        return _withChain(
+          line,
+          argument.withBindings,
+          argument.name,
+          whenFound: (holder) =>
+              Unary(line, 'typeof', Member(line, holder, argument.name)),
+          otherwise: Unary(line, 'typeof', _plain(argument)),
+        );
+      case Update(argument: final Ident argument)
+          when argument.withBindings.isNotEmpty:
+        final line = expression.line;
+        return _withChain(
+          line,
+          argument.withBindings,
+          argument.name,
+          whenFound: (holder) => Update(
+            line,
+            expression.operator,
+            expression.prefix,
+            Member(line, holder, argument.name),
+          ),
+          otherwise: Update(
+            line,
+            expression.operator,
+            expression.prefix,
+            _plain(argument),
+          ),
+        );
+      case Assign(target: final PatIdent target)
+          when target.withBindings.isNotEmpty:
+        final line = expression.line;
+        return _withChain(
+          line,
+          target.withBindings,
+          target.name,
+          whenFound: (holder) => Assign(
+            line,
+            expression.operator,
+            PatExpr(line, Member(line, holder, target.name)),
+            expression.value,
+          ),
+          otherwise: Assign(
+            line,
+            expression.operator,
+            PatIdent(line, target.name)..binding = target.binding,
+            expression.value,
+          ),
+        );
+      case Assign(target: final Ident target)
+          when target.withBindings.isNotEmpty:
+        final line = expression.line;
+        return _withChain(
+          line,
+          target.withBindings,
+          target.name,
+          whenFound: (holder) => Assign(
+            line,
+            expression.operator,
+            Member(line, holder, target.name),
+            expression.value,
+          ),
+          otherwise: Assign(
+            line,
+            expression.operator,
+            _plain(target),
+            expression.value,
+          ),
+        );
+      default:
+        return null;
+    }
+  }
+
+  Ident _plain(Ident ident) =>
+      Ident(ident.line, ident.name)..binding = ident.binding;
+
+  /// `"name" in a ? whenFound(a) : "name" in b ? whenFound(b) : otherwise`
+  /// over the `with` objects, innermost first.
+  Expr _withChain(
+    int line,
+    List<Binding> bindings,
+    String name, {
+    required Expr Function(Ident holder) whenFound,
+    required Expr otherwise,
+  }) {
+    var result = otherwise;
+    for (final binding in bindings.reversed) {
+      final holder = Ident(line, '*with')..binding = binding;
+      result = Conditional(
+        line,
+        Binary(line, 'in', StringLit(line, name), holder),
+        whenFound(Ident(line, '*with')..binding = binding),
+        result,
+      );
+    }
+    return result;
   }
 
   /// A closure made before a later `let` or `const` of its block runs (a
@@ -940,6 +1082,12 @@ final class Compiler {
 
   /// Compiles [expression] and drops its value.
   void _discard(Expr expression) {
+    final dynamic = _withRewrite(expression);
+    if (dynamic != null) {
+      _expression(dynamic);
+      _b.emit0(Op.pop, -1);
+      return;
+    }
     switch (expression) {
       case Assign():
         _assign(expression, keepValue: false);
@@ -956,6 +1104,11 @@ final class Compiler {
   }
 
   void _expression(Expr expression) {
+    final dynamic = _withRewrite(expression);
+    if (dynamic != null) {
+      _expression(dynamic);
+      return;
+    }
     switch (expression) {
       case NumberLit():
         _number(expression.value);

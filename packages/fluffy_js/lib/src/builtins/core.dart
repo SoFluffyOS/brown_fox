@@ -366,7 +366,7 @@ extension CoreBuiltins on Interpreter {
 
   void _installFunction() {
     // `new Function(a, b, body)` compiles in the global scope.
-    Object? create(List<Object?> args) {
+    Object? create(List<Object?> args, [String keyword = 'function']) {
       final params = [
         for (var index = 0; index < args.length - 1; index++)
           toStringValue(args[index]),
@@ -377,7 +377,7 @@ extension CoreBuiltins on Interpreter {
       };
       try {
         runScript(
-          'globalThis.__fluffyFunction = (function anonymous($params\n) '
+          'globalThis.__fluffyFunction = ($keyword anonymous($params\n) '
           '{\n$body\n});',
         );
       } on JsSyntaxError catch (error) {
@@ -396,6 +396,32 @@ extension CoreBuiltins on Interpreter {
       arity: 1,
     );
     constructor.proto = functionProto;
+
+    // `AsyncFunction` and its siblings are reachable only through the
+    // prototype of such a function: `Object.getPrototypeOf(async () => {})`.
+    void kind(String name, String keyword, JsObject proto) {
+      final made = makeNative(
+        name,
+        (_, args) => create(args, keyword),
+        arity: 1,
+        construct: (args, _) => create(args, keyword),
+      );
+      made.proto = constructor;
+      made.put('prototype', proto);
+      made.nonEnumerable = {'prototype'};
+      proto
+        ..put('constructor', made)
+        ..put('@@toStringTag', name)
+        ..nonEnumerable = {'constructor', '@@toStringTag'};
+    }
+
+    kind('AsyncFunction', 'async function', asyncFunctionProto);
+    kind('GeneratorFunction', 'function*', generatorFunctionProto);
+    kind(
+      'AsyncGeneratorFunction',
+      'async function*',
+      asyncGeneratorFunctionProto,
+    );
     method(functionProto, 'call', (thisValue, args) {
       return callFunction(thisValue, argAt(args, 0), args.skip(1).toList());
     }, arity: 1);

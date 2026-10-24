@@ -309,6 +309,16 @@ final class DocumentExtras {
       ),
       (_, _) => ctx.wrap(arena.createElement(fragmentAtom)),
     );
+    // Shadow DOM is not supported; the class exists so `instanceof ShadowRoot`
+    // checks in libraries answer false instead of throwing.
+    final shadowProto = JsObject(ctx.fragmentProto)
+      ..hidesFromEnumeration = true;
+    vm.defineConstructor(
+      'ShadowRoot',
+      shadowProto,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
     vm.accessor(ctx.fragmentProto, 'nodeType', (_, _) => 11);
     vm.accessor(ctx.fragmentProto, 'nodeName', (_, _) => '#document-fragment');
     vm.method(ctx.fragmentProto, 'getElementById', (thisValue, args) {

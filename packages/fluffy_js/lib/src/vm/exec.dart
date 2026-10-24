@@ -944,7 +944,16 @@ extension Exec on Interpreter {
           cells.add(frame.closure.upvalues[capture.index]);
       }
     }
-    final closure = JsClosure(functionProto, child, cells);
+    final closure = JsClosure(
+      switch ((child.isAsync, child.isGenerator)) {
+        (true, true) => asyncGeneratorFunctionProto,
+        (true, false) => asyncFunctionProto,
+        (false, true) => generatorFunctionProto,
+        _ => functionProto,
+      },
+      child,
+      cells,
+    );
     if (child.kind == FunctionKindCode.arrow) closure.home = frame.closure.home;
     return closure;
   }

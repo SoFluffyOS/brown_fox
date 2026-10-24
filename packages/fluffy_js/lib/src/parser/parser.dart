@@ -250,6 +250,8 @@ final class Parser {
             return _tryStatement();
           case 'switch':
             return _switchStatement();
+          case 'with':
+            return _withStatement();
           case 'debugger':
             _advance();
             _semicolon();
@@ -523,6 +525,17 @@ final class Parser {
     Stmt? alternate;
     if (_eatKeyword('else')) alternate = _statement();
     return If(line, test, consequent, alternate);
+  }
+
+  var _withCount = 0;
+
+  Stmt _withStatement() {
+    final line = _advance().line;
+    _expectPunct('(');
+    final object = _expression();
+    _expectPunct(')');
+    final body = _statement();
+    return With(line, object, body, '*with${++_withCount}');
   }
 
   Stmt _whileStatement() {

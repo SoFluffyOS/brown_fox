@@ -657,12 +657,17 @@ final class ScriptRuntime implements ScriptHost {
 
   // ───────────── tasks, timers, reporting ─────────────
 
+  var _taskDepth = 0;
+
   void _task(int budget, void Function() body, {String name = 'script'}) {
     final saved = vm.fuel;
     vm.fuel = budget;
+    _taskDepth++;
     try {
       body();
-      vm.runMicrotasks();
+      // Microtasks wait for the outermost task, so an event a script
+      // dispatches does not run promise callbacks in the middle of it.
+      if (_taskDepth == 1) vm.runMicrotasks();
     } on JsThrow catch (error) {
       report('Uncaught ${_describeError(error.value)}', isError: true);
     } on JsSyntaxError catch (error) {
@@ -679,6 +684,7 @@ final class ScriptRuntime implements ScriptHost {
       // A bug in the engine must not take the page down with it.
       report('Internal engine error in $name: $error', isError: true);
     } finally {
+      _taskDepth--;
       vm.fuel = saved;
     }
   }

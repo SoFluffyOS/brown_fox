@@ -2,6 +2,10 @@ import 'package:fluffy_js/src/ast/ast.dart';
 
 final class _Scope {
   final Map<String, VarInfo> vars = {};
+
+  /// The hidden variable holding the object of a `with` statement whose
+  /// body this scope encloses.
+  String? withVar;
 }
 
 final class _FuncContext {
@@ -119,6 +123,8 @@ final class Resolver {
         _hoistVars(statement.body);
       case Labeled():
         _hoistStatement(statement.body);
+      case With():
+        _hoistStatement(statement.body);
       default:
         break;
     }
@@ -222,6 +228,30 @@ final class Resolver {
 
   Binding _lookupName(String name) =>
       _lookup(_context, name) ?? Binding(BindingKind.global, -1);
+
+  /// The `with` objects between a reference to [name] and its declaration,
+  /// innermost first. Names declared inside the `with` body need none.
+  List<Binding> _withBindingsFor(String name) {
+    if (name.startsWith('*')) return const [];
+    List<Binding>? found;
+    for (
+      _FuncContext? context = _context;
+      context != null;
+      context = context.parent
+    ) {
+      for (var index = context.scopes.length - 1; index >= 0; index--) {
+        final scope = context.scopes[index];
+        if (scope.vars.containsKey(name) && scope.withVar != name) {
+          return found ?? const [];
+        }
+        final hidden = scope.withVar;
+        if (hidden != null) {
+          (found ??= []).add(_lookupName(hidden));
+        }
+      }
+    }
+    return found ?? const [];
+  }
 
   Binding? _lookup(_FuncContext context, String name) {
     final local = context.find(name);
@@ -390,6 +420,13 @@ final class Resolver {
         _block(statement.body);
       case Labeled():
         _statement(statement.body);
+      case With():
+        _expression(statement.object);
+        _context.scopes.add(_Scope()..withVar = statement.name);
+        _context.declare(statement.name);
+        statement.binding = _lookupName(statement.name);
+        _statement(statement.body);
+        _context.scopes.removeLast();
       case Break() || Continue() || Empty():
         break;
     }
@@ -426,6 +463,7 @@ final class Resolver {
     switch (pattern) {
       case PatIdent():
         pattern.binding = _lookupName(pattern.name);
+        pattern.withBindings = _withBindingsFor(pattern.name);
       case PatDefault():
         _expression(pattern.defaultValue);
         _resolveTarget(pattern.target);
@@ -468,6 +506,7 @@ final class Resolver {
         expression.expressions.forEach(_expression);
       case Ident():
         expression.binding = _lookupName(expression.name);
+        expression.withBindings = _withBindingsFor(expression.name);
       case ThisExpr():
         expression.binding = switch (_context.isArrow) {
           true => _lookupName('this'),
