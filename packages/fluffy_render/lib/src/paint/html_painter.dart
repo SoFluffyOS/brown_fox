@@ -564,6 +564,20 @@ final class HtmlPainter {
     );
   }
 
+  /// Where [node] sits in the document from layout positions alone, ignoring
+  /// the scroll of any container.
+  (double, double) _layoutOrigin(int node) {
+    var x = 0.0;
+    var y = 0.0;
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && _engine.arena.isElement(cursor)) {
+      x += _engine.x(cursor) + _engine.store.offsetX[cursor];
+      y += _engine.y(cursor) + _engine.store.offsetY[cursor];
+      cursor = _engine.arena.flatParent(cursor);
+    }
+    return (x, y);
+  }
+
   void _flush(ui.Canvas canvas, _Context context, ui.Rect visible) {
     final list = context.deferred;
     if (list.isEmpty) return;
@@ -576,13 +590,18 @@ final class HtmlPainter {
       final item = list[index];
       final style = _engine.style(item.node);
       if (style.position == Kw.fixed) {
+        // A fixed box is laid out against the viewport but stored relative
+        // to its parent, so it is painted from the parent's own origin.
+        final (parentX, parentY) = _layoutOrigin(
+          _engine.arena.flatParent(item.node),
+        );
         canvas.save();
         canvas.translate(0, _scrollY);
         _paintBox(
           canvas,
           item.node,
-          0,
-          0,
+          parentX,
+          parentY,
           visible.shift(ui.Offset(0, -_scrollY)),
           context,
         );

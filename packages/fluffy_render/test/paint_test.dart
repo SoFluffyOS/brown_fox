@@ -167,6 +167,32 @@ void main() {
     expect(px.at(30, 10), 0xFFFFFFFF);
     expect(px.at(50, 10), 0xFF000000);
   });
+
+  group('fixed boxes', () {
+    // A 10px red box 5px from the bottom-right corner of the 200x100 viewport.
+    const box =
+        'position:fixed;right:5px;bottom:5px;width:10px;height:10px;background:#ff0000';
+
+    test('inside a nested block they sit where the viewport says', () async {
+      for (final extra in const ['', ';z-index:1']) {
+        final px = await render(
+          '<div style="height:30px"></div>'
+          '<div><div style="height:20px"></div><div style="$box$extra"></div></div>',
+        );
+        expect(px.at(190, 90), 0xFFFF0000, reason: 'extra "$extra"');
+        expect(px.at(190, 30), 0xFFFFFFFF, reason: 'extra "$extra"');
+      }
+    });
+
+    test('inside a float they sit where the viewport says', () async {
+      final px = await render(
+        '<div style="height:30px"></div>'
+        '<div><div style="float:left;width:100px"><div style="height:20px"></div>'
+        '<div><div style="$box;z-index:1"></div></div></div></div>',
+      );
+      expect(px.at(190, 90), 0xFFFF0000);
+    });
+  });
 }
 
 Canvas _blackhole() => Canvas(PictureRecorder());
