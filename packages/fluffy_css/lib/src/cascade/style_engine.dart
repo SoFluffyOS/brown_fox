@@ -1085,8 +1085,10 @@ final class StyleEngine {
           _assignMath(prop, math, fontSize, rootFont);
           return;
         }
-        final (containerWidth, containerHeight) = switch (value
-            .usesContainerUnits) {
+        final (
+          containerWidth,
+          containerHeight,
+        ) = switch (value.usesContainerUnits) {
           true => _containerBasis(),
           false => (0.0, 0.0),
         };
