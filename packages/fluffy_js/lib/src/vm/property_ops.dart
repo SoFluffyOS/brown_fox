@@ -77,6 +77,8 @@ extension PropertyOps on Interpreter {
         return;
       }
       if (!target.extensible && !target.hasOwn(key)) return;
+      final readOnly = target.readOnly;
+      if (readOnly != null && readOnly.contains(key)) return;
       target.put(key, value);
       return;
     }

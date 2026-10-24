@@ -83,14 +83,28 @@ extension CoreBuiltins on Interpreter {
       }
       return target;
     }, arity: 1);
+    bool hasNoOwnProperties(JsObject target) =>
+        (target.props?.isEmpty ?? true) &&
+        (target is! JsArray || target.list.isEmpty);
     method(constructor, 'isFrozen', (_, args) {
       final target = argAt(args, 0);
-      return target is! JsObject || target.frozen;
+      if (target is! JsObject) return true;
+      return target.frozen ||
+          (!target.extensible && hasNoOwnProperties(target));
     }, arity: 1);
     method(constructor, 'seal', (_, args) {
       final target = argAt(args, 0);
-      if (target is JsObject) target.extensible = false;
+      if (target is JsObject) {
+        target.sealed = true;
+        target.extensible = false;
+      }
       return target;
+    }, arity: 1);
+    method(constructor, 'isSealed', (_, args) {
+      final target = argAt(args, 0);
+      if (target is! JsObject) return true;
+      final locked = target.frozen || target.sealed;
+      return locked || (!target.extensible && hasNoOwnProperties(target));
     }, arity: 1);
     method(constructor, 'preventExtensions', (_, args) {
       final target = argAt(args, 0);
@@ -187,22 +201,38 @@ extension CoreBuiltins on Interpreter {
       if (target == null || !target.hasOwn(key)) return undefined;
       final descriptor = newObject();
       final raw = target.lookup(key);
+      final isBuiltinLength =
+          key == 'length' && (target is JsArray || target is JsHostObject);
+      final isStringIndex =
+          target is JsHostObject && target.data is String && key != 'length';
+      final writable =
+          !target.frozen &&
+          !(target.readOnly?.contains(key) ?? false) &&
+          !isStringIndex &&
+          !(isBuiltinLength && target is JsHostObject);
       switch (raw) {
         case final RopeProperty held:
           descriptor.put('value', held.rope.flatten());
-          descriptor.put('writable', !target.frozen);
+          descriptor.put('writable', writable);
         case final Accessor accessor:
           descriptor.put('get', accessor.getter ?? undefined);
           descriptor.put('set', accessor.setter ?? undefined);
         default:
           descriptor.put('value', raw);
-          descriptor.put('writable', !target.frozen);
+          descriptor.put('writable', writable);
       }
       descriptor.put(
         'enumerable',
-        !(target.nonEnumerable?.contains(key) ?? false),
+        !isBuiltinLength && !(target.nonEnumerable?.contains(key) ?? false),
       );
-      descriptor.put('configurable', !target.frozen);
+      descriptor.put(
+        'configurable',
+        !target.frozen &&
+            !target.sealed &&
+            !isBuiltinLength &&
+            !isStringIndex &&
+            !(target.fixed?.contains(key) ?? false),
+      );
       return descriptor;
     }, arity: 2);
     method(constructor, 'getOwnPropertyDescriptors', (_, args) {
@@ -340,36 +370,143 @@ extension CoreBuiltins on Interpreter {
     }
     final descriptor = descriptorValue;
     final existed = target.hasOwn(key);
+    if (!existed && (!target.extensible || target.frozen)) {
+      throwError(
+        'TypeError',
+        'Cannot define property $key, object is not extensible',
+      );
+    }
     final getter = descriptor.lookup('get');
     final setter = descriptor.lookup('set');
-    if (getter is JsFunction || setter is JsFunction) {
+    final value = descriptor.lookup('value');
+    final writable = descriptor.lookup('writable');
+    final enumerable = descriptor.lookup('enumerable');
+    final configurable = descriptor.lookup('configurable');
+    final isAccessor =
+        !identical(getter, missing) || !identical(setter, missing);
+    final isData = !identical(value, missing) || !identical(writable, missing);
+    if (isAccessor && isData) {
+      throwError(
+        'TypeError',
+        'Invalid property descriptor. Cannot both specify accessors and a '
+            'value or writable attribute',
+      );
+    }
+    for (final accessorPart in [getter, setter]) {
+      if (!identical(accessorPart, missing) &&
+          accessorPart is! JsFunction &&
+          !identical(accessorPart, undefined)) {
+        throwError('TypeError', 'Getter must be a function');
+      }
+    }
+    final current = target.rawOwn(key);
+    final currentIsAccessor = current is Accessor && current is! RopeProperty;
+    final isLocked =
+        existed &&
+        (target.frozen ||
+            target.sealed ||
+            (target.fixed?.contains(key) ?? false));
+    final currentWritable =
+        !target.frozen && !(target.readOnly?.contains(key) ?? false);
+    final currentEnumerable = !(target.nonEnumerable?.contains(key) ?? false);
+    if (isLocked) {
+      final changesKind =
+          (isAccessor && !currentIsAccessor) || (isData && currentIsAccessor);
+      final changesEnumerable =
+          !identical(enumerable, missing) &&
+          toBoolean(enumerable) != currentEnumerable;
+      final makesConfigurable =
+          !identical(configurable, missing) && toBoolean(configurable);
+      final rewritesData =
+          !currentIsAccessor &&
+          !currentWritable &&
+          ((!identical(writable, missing) && toBoolean(writable)) ||
+              (!identical(value, missing) && !_sameValue(value, current)));
+      final rewritesAccessor =
+          currentIsAccessor &&
+          ((!identical(getter, missing) &&
+                  !identical(_orNull(getter), current.getter)) ||
+              (!identical(setter, missing) &&
+                  !identical(_orNull(setter), current.setter)));
+      if (changesKind ||
+          changesEnumerable ||
+          makesConfigurable ||
+          rewritesData ||
+          rewritesAccessor) {
+        throwError('TypeError', 'Cannot redefine property: $key');
+      }
+    }
+    if (isAccessor) {
+      final base = switch (current) {
+        final Accessor existing when currentIsAccessor => existing,
+        _ => Accessor(),
+      };
       target.put(
         key,
         Accessor(
           getter: switch (getter) {
             final JsFunction function => function,
+            _ when identical(getter, missing) => base.getter,
             _ => null,
           },
           setter: switch (setter) {
             final JsFunction function => function,
+            _ when identical(setter, missing) => base.setter,
             _ => null,
           },
         ),
       );
-    }
-    final value = descriptor.lookup('value');
-    if (!identical(value, missing)) target.put(key, value);
-    if (!existed && !target.hasOwn(key)) target.put(key, undefined);
-    final enumerable = descriptor.lookup('enumerable');
-    if (!identical(enumerable, missing)) {
-      if (toBoolean(enumerable)) {
-        target.nonEnumerable?.remove(key);
-      } else {
-        target.nonEnumerable = {...?target.nonEnumerable, key};
+      target.readOnly?.remove(key);
+    } else {
+      if (!identical(value, missing)) {
+        target.put(key, value);
+      } else if (!existed || currentIsAccessor) {
+        target.put(key, undefined);
       }
-      return;
+      final becomesReadOnly = switch (writable) {
+        final Object? flag when identical(flag, missing) =>
+          !existed || currentIsAccessor || !currentWritable,
+        final flag => !toBoolean(flag),
+      };
+      if (becomesReadOnly) {
+        target.readOnly = {...?target.readOnly, key};
+      } else {
+        target.readOnly?.remove(key);
+      }
     }
-    if (!existed) target.nonEnumerable = {...?target.nonEnumerable, key};
+    final becomesEnumerable = switch (enumerable) {
+      final Object? flag when identical(flag, missing) =>
+        existed && currentEnumerable,
+      final flag => toBoolean(flag),
+    };
+    if (becomesEnumerable) {
+      target.nonEnumerable?.remove(key);
+    } else {
+      target.nonEnumerable = {...?target.nonEnumerable, key};
+    }
+    final becomesFixed = switch (configurable) {
+      final Object? flag when identical(flag, missing) => !existed || isLocked,
+      final flag => !toBoolean(flag),
+    };
+    if (becomesFixed) {
+      target.fixed = {...?target.fixed, key};
+    } else {
+      target.fixed?.remove(key);
+    }
+  }
+
+  Object? _orNull(Object? value) => switch (identical(value, undefined)) {
+    true => null,
+    false => value,
+  };
+
+  bool _sameValue(Object? a, Object? b) {
+    if (a is num && b is num) {
+      if (a.isNaN && b.isNaN) return true;
+      if (a == 0 && b == 0) return a.isNegative == b.isNegative;
+      return a == b;
+    }
+    return strictEquals(a, b);
   }
 
   // ───────────── Function ─────────────

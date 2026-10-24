@@ -53,6 +53,15 @@ class JsObject {
   bool extensible = true;
   bool frozen = false;
 
+  /// Set by `Object.seal`: properties cannot be deleted.
+  bool sealed = false;
+
+  /// Own properties that are not writable (`defineProperty`).
+  Set<String>? readOnly;
+
+  /// Own properties that are not configurable (`defineProperty`).
+  Set<String>? fixed;
+
   /// Built-in and class prototypes: their methods are not enumerated by
   /// `for...in`.
   bool hidesFromEnumeration = false;
@@ -101,7 +110,9 @@ class JsObject {
   bool has(String key) => !identical(lookup(key), missing);
 
   bool delete(String key) {
-    if (frozen) return false;
+    if (frozen || sealed) return !hasOwn(key);
+    final locked = fixed;
+    if (locked != null && locked.contains(key)) return false;
     props?.remove(key);
     return true;
   }
@@ -245,6 +256,7 @@ final class JsArray extends JsObject {
   bool delete(String key) {
     final index = _arrayIndex(key);
     if (index >= 0 && index < list.length) {
+      if (frozen || sealed) return false;
       list[index] = hole;
       hasHoles = true;
       return true;
