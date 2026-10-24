@@ -48,6 +48,7 @@ class PreviewSession extends ChangeNotifier {
     this.blockingTimeout = const Duration(seconds: 8),
     SharedImages? sharedImages,
     this.parseWorker,
+    this.compileWorker,
     this.scriptSlice,
     this.styleSlice,
   }) : _entryPath = entryPath,
@@ -85,6 +86,12 @@ class PreviewSession extends ChangeNotifier {
   /// decoded and parsed, so this isolate stays free for input meanwhile;
   /// without it every page is parsed here. The host owns and closes it.
   final HtmlParseWorker? parseWorker;
+
+  /// Where script files of [ScriptCompileWorker.minimumLength] bytes or
+  /// more are decoded, parsed and compiled as they arrive, so this isolate
+  /// only runs them; without it every script compiles here. The host owns
+  /// and closes it.
+  final ScriptCompileWorker? compileWorker;
 
   /// How long page scripts may run in one event-loop task before the rest
   /// wait for the next, so input and frames are not held behind all of a
@@ -1097,9 +1104,9 @@ class PreviewSession extends ChangeNotifier {
       ..hitTest = ((x, y) =>
           _interaction?.hitTest(x, y, controller.scrollY) ??
           DocumentArena.noNode)
-      ..resolveScript = ((src) =>
-          _readText(src, from: _baseUrl, destination: 'script'))
-      ..loadScriptAsync = _scriptLoader(trace, runtime)
+      ..resolveScript = _readScript
+      ..loadScriptAsync = _scriptLoader(trace, runtime, module: false)
+      ..loadModuleAsync = _scriptLoader(trace, runtime, module: true)
       ..cookieReader = _readCookies
       ..cookieWriter = _writeCookie;
     runtime.window
@@ -1150,15 +1157,46 @@ class PreviewSession extends ChangeNotifier {
     trace.script += scriptClock.elapsed;
   }
 
+  /// The text of a script the page names, when it is at hand and small
+  /// enough to compile here; a large one goes through [_scriptLoader] so
+  /// it is compiled on the [compileWorker].
+  String? _readScript(String src) {
+    final remote = _remote;
+    final address = _remoteUrl(src, _baseUrl);
+    if (remote != null &&
+        address != null &&
+        _compilesElsewhere(remote, address)) {
+      return null;
+    }
+    return _readText(src, from: _baseUrl, destination: 'script');
+  }
+
+  bool _compilesElsewhere(RemoteResources remote, String address) {
+    final worker = compileWorker;
+    if (worker == null || worker.isClosed) return false;
+    final bytes = remote.bytesIfDone(address);
+    return bytes != null && ScriptCompileWorker.shouldCompile(bytes.length);
+  }
+
   /// How a script that is not at hand is fetched: through the page's file
-  /// cache, so a file the preload scan started is not asked for twice. Time
-  /// spent running what arrives counts as script time.
+  /// cache, so a file the preload scan started is not asked for twice. A
+  /// large one is compiled on the [compileWorker], as a [module] or a
+  /// classic script, before it is handed over. Time spent running what
+  /// arrives counts as script time.
   void Function(String, void Function(String?))? _scriptLoader(
     LoadTrace trace,
-    ScriptRuntime runtime,
-  ) {
+    ScriptRuntime runtime, {
+    required bool module,
+  }) {
     final remote = _remote;
     if (remote == null) return null;
+    void hand(void Function(String?) done, String? text) {
+      final clock = Stopwatch()..start();
+      done(text);
+      trace.script += clock.elapsed;
+      _checkSettled();
+    }
+
     return (src, done) {
       final address = _remoteUrl(src, _baseUrl);
       if (address == null) {
@@ -1166,15 +1204,38 @@ class PreviewSession extends ChangeNotifier {
         return;
       }
       unawaited(
-        remote.fetch(address, destination: 'script').then((bytes) {
+        remote.fetch(address, destination: 'script').then((bytes) async {
           if (!_created || _runtime != runtime) return;
-          final clock = Stopwatch()..start();
-          done(switch (bytes) {
-            final Uint8List loaded => utf8.decode(loaded, allowMalformed: true),
-            null => null,
-          });
-          trace.script += clock.elapsed;
-          _checkSettled();
+          final worker = compileWorker;
+          final offThread =
+              bytes != null &&
+              worker != null &&
+              !worker.isClosed &&
+              ScriptCompileWorker.shouldCompile(bytes.length);
+          if (!offThread) {
+            hand(done, switch (bytes) {
+              final Uint8List loaded => utf8.decode(
+                loaded,
+                allowMalformed: true,
+              ),
+              null => null,
+            });
+            return;
+          }
+          final compiled = await worker.compileBytes(
+            bytes,
+            module: module,
+            lazyThreshold: runtime.vm.lazyBodyThreshold,
+          );
+          if (!_created || _runtime != runtime) return;
+          switch (compiled) {
+            case final CompiledScript code:
+              runtime.adoptCompiled(code);
+              hand(done, code.source);
+            case null:
+              // It does not compile: here it reports its error to the page.
+              hand(done, utf8.decode(bytes, allowMalformed: true));
+          }
         }),
       );
     };

@@ -1,0 +1,123 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:fluffy_js/fluffy_js.dart';
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lumide_html_preview/lumide_html_preview.dart';
+
+const _page = 'https://site.example/index.html';
+
+final class _Files implements RemoteFetcher {
+  _Files(this.files);
+
+  final Map<String, String> files;
+
+  @override
+  Future<RemoteResponse?> fetch(
+    Uri url, {
+    String method = 'GET',
+    String? body,
+    Map<String, String> headers = const {},
+  }) async {
+    final address = url.toString();
+    final text = files[address];
+    return RemoteResponse(
+      status: switch (text) {
+        null => 404,
+        _ => 200,
+      },
+      bytes: Uint8List.fromList(utf8.encode(text ?? '')),
+      url: address,
+    );
+  }
+}
+
+/// A script past the size that is compiled on the worker, logging [label]
+/// once it ran; its loops end on their own.
+String _large(String label) {
+  final functions = [
+    for (var index = 0; index < 400; index++)
+      'function f${label}_$index(x) { var t = 0; '
+          'for (var i = 0; i < 3; i++) { t += x + i; } return t; }',
+  ].join('\n');
+  return '$functions\nconsole.log("$label " + f${label}_7(1));';
+}
+
+Future<void> _until(bool Function() done) async {
+  for (var attempt = 0; attempt < 400 && !done(); attempt++) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
+void main() {
+  late ScriptCompileWorker worker;
+  late RecordingPreviewHost host;
+  late PreviewSession session;
+
+  setUp(() async {
+    worker = await ScriptCompileWorker.spawn();
+    host = RecordingPreviewHost();
+  });
+
+  tearDown(() {
+    session.dispose();
+    worker.close();
+  });
+
+  PreviewSession open(Map<String, String> files) => PreviewSession(
+    sources: FileSystemSources(),
+    host: host,
+    entryPath: _page,
+    fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+    remote: _Files(files),
+    compileWorker: worker,
+  );
+
+  test('a large script is compiled on the worker and runs in its place among '
+      'the page scripts', () async {
+    final big = _large('big');
+    expect(ScriptCompileWorker.shouldCompile(utf8.encode(big).length), isTrue);
+    session =
+        open({
+          'https://site.example/big.js': big,
+          'https://site.example/small.js': 'console.log("small");',
+        })..reload(
+          '<script src="/big.js"></script><script>console.log("inline");'
+          '</script><script src="/small.js"></script>',
+          entryPath: _page,
+        );
+    await _until(() => host.consoleLines.length == 3);
+    expect(host.consoleLines, ['big 6', 'inline', 'small']);
+    final key = CodeKey.of(big, CodeMode.script, defaultLazyBodyThreshold);
+    expect(MemoryCodeCache.shared.lookup(key)?.source, big);
+  });
+
+  test('a large module is compiled on the worker as a module', () async {
+    final body = _large('mod');
+    session =
+        open({
+          'https://site.example/main.js':
+              'import { value } from "./dep.js"; console.log("main " + value);',
+          'https://site.example/dep.js': '$body\nexport const value = 42;',
+        })..reload(
+          '<script type="module" src="/main.js"></script>',
+          entryPath: _page,
+        );
+    await _until(() => host.consoleLines.length == 2);
+    expect(host.consoleLines, ['mod 6', 'main 42']);
+  });
+
+  test('a large script that does not compile reports its error', () async {
+    session =
+        open({
+          'https://site.example/bad.js': '${_large('bad')}\nfunction (',
+        })..reload(
+          '<script src="/bad.js"></script><script>console.log("after");'
+          '</script>',
+          entryPath: _page,
+        );
+    await _until(() => host.consoleLines.contains('after'));
+    expect(host.consoleLines, [startsWith('SyntaxError'), 'after']);
+  });
+}
