@@ -29,6 +29,12 @@ final class JsEvent extends JsObject {
   Object? targetObject;
   Object? currentTargetObject;
   var dispatching = false;
+
+  /// One of [EventPhase] while the event is being delivered.
+  var phase = EventPhase.none;
+
+  /// Whether the running listener is passive, so it cannot cancel.
+  var inPassiveListener = false;
   var defaultPrevented = false;
   var propagationStopped = false;
   var immediateStopped = false;
@@ -38,13 +44,37 @@ final class JsEvent extends JsObject {
   String get className => 'Event';
 }
 
-final class _Listener {
-  _Listener(this.id, this.callback, this.once, this.type);
+/// One registered listener of a node or of the window.
+final class Listener {
+  Listener(
+    this.id,
+    this.callback,
+    this.type, {
+    this.once = false,
+    this.capture = false,
+    this.passive = false,
+  });
 
   final int id;
   final Object? callback;
-  final bool once;
   final String type;
+  final bool once;
+  final bool capture;
+  final bool passive;
+
+  /// Set when it is removed, so a listener that an earlier one removed
+  /// during the same dispatch does not run.
+  var removed = false;
+
+  bool get isInline => id == ListenerRegistry.inlineAttributeId;
+}
+
+/// The phases of an event's trip through the tree.
+abstract final class EventPhase {
+  static const int none = 0;
+  static const int capturing = 1;
+  static const int atTarget = 2;
+  static const int bubbling = 3;
 }
 
 /// Where listeners live: node listeners are ids in the arena; the functions
@@ -58,71 +88,181 @@ final class ListenerRegistry {
   static const int inlineAttributeId = -7;
 
   var _nextId = 1;
-  final Map<int, _Listener> _byId = {};
-  final Map<String, List<_Listener>> _window = {};
+  final Map<int, Listener> _byId = {};
+  final Map<String, List<Listener>> _window = {};
   final Map<(int, String), int> _handlerProperties = {};
+  final Listener _inline = Listener(inlineAttributeId, null, '');
 
-  int add(int node, String type, Object? callback, {bool once = false}) {
+  /// How many capturing listeners exist, so a dispatch with none skips the
+  /// capture walk.
+  var captureCount = 0;
+
+  /// Registers a listener; returns the existing one for the same callback and
+  /// phase, as `addEventListener` ignores a duplicate.
+  Listener? add(
+    int node,
+    String type,
+    Object? callback, {
+    bool once = false,
+    bool capture = false,
+    bool passive = false,
+  }) {
     final atom = ctx.arena.atoms.intern(type);
     for (final id in ctx.arena.listenersOf(node, atom)) {
-      if (identical(_byId[id]?.callback, callback)) return id;
+      final known = _byId[id];
+      if (known != null &&
+          identical(known.callback, callback) &&
+          known.capture == capture) {
+        return null;
+      }
     }
-    final id = _nextId++;
-    _byId[id] = _Listener(id, callback, once, type);
-    ctx.arena.addEventListener(node, atom, id);
-    return id;
+    final listener = Listener(
+      _nextId++,
+      callback,
+      type,
+      once: once,
+      capture: capture,
+      passive: passive,
+    );
+    _byId[listener.id] = listener;
+    if (capture) captureCount++;
+    ctx.arena.addEventListener(node, atom, listener.id);
+    return listener;
   }
 
-  void remove(int node, String type, Object? callback) {
+  void remove(int node, String type, Object? callback, {bool capture = false}) {
     final atom = ctx.arena.atoms.intern(type);
     for (final id in List.of(ctx.arena.listenersOf(node, atom))) {
-      if (!identical(_byId[id]?.callback, callback)) continue;
+      final listener = _byId[id];
+      if (listener == null ||
+          !identical(listener.callback, callback) ||
+          listener.capture != capture) {
+        continue;
+      }
       ctx.arena.removeEventListener(node, atom, id);
-      _byId.remove(id);
+      _forget(listener);
       return;
     }
   }
 
-  void addWindow(String type, Object? callback, {bool once = false}) {
+  void _forget(Listener listener) {
+    listener.removed = true;
+    _consume(listener);
+  }
+
+  /// Drops a `once` listener that is about to run its only time.
+  void _consume(Listener listener) {
+    _byId.remove(listener.id);
+    if (listener.capture) captureCount--;
+  }
+
+  Listener? addWindow(
+    String type,
+    Object? callback, {
+    bool once = false,
+    bool capture = false,
+    bool passive = false,
+  }) {
     final list = _window.putIfAbsent(type, () => []);
-    if (list.any((listener) => identical(listener.callback, callback))) return;
-    list.add(_Listener(_nextId++, callback, once, type));
-  }
-
-  void removeWindow(String type, Object? callback) {
-    _window[type]?.removeWhere(
-      (listener) => identical(listener.callback, callback),
+    final known = list.any(
+      (listener) =>
+          identical(listener.callback, callback) && listener.capture == capture,
     );
+    if (known) return null;
+    final listener = Listener(
+      _nextId++,
+      callback,
+      type,
+      once: once,
+      capture: capture,
+      passive: passive,
+    );
+    if (capture) captureCount++;
+    list.add(listener);
+    return listener;
   }
 
-  /// The callbacks to run for [type] on [node], consuming `once` listeners.
-  List<(Object?, bool)> callbacksFor(int node, int typeAtom) {
-    final result = <(Object?, bool)>[];
+  void removeWindow(String type, Object? callback, {bool capture = false}) {
+    final list = _window[type];
+    if (list == null) return;
+    for (final listener in List.of(list)) {
+      if (!identical(listener.callback, callback) ||
+          listener.capture != capture) {
+        continue;
+      }
+      list.remove(listener);
+      listener.removed = true;
+      if (listener.capture) captureCount--;
+    }
+  }
+
+  /// Takes [listener] out wherever it was registered, for an abort signal.
+  void dropNodeListener(int node, Listener listener) {
+    final atom = ctx.arena.atoms.intern(listener.type);
+    ctx.arena.removeEventListener(node, atom, listener.id);
+    if (!listener.removed) _forget(listener);
+  }
+
+  void dropWindowListener(Listener listener) {
+    final list = _window[listener.type];
+    if (list == null || !list.remove(listener)) return;
+    listener.removed = true;
+    if (listener.capture) captureCount--;
+  }
+
+  static bool _takesPhase(Listener listener, int phase) => switch (phase) {
+    EventPhase.capturing => listener.capture,
+    EventPhase.bubbling => !listener.capture,
+    _ => true,
+  };
+
+  /// The listeners to run for [type] on [node] in [phase], in order,
+  /// consuming `once` listeners. At the target the capturing ones go first.
+  List<Listener> callbacksFor(int node, int typeAtom, int phase) {
+    final result = <Listener>[];
     for (final id in List.of(ctx.arena.listenersOf(node, typeAtom))) {
       if (id == inlineAttributeId) {
-        result.add((null, true));
+        if (phase != EventPhase.capturing) result.add(_inline);
         continue;
       }
       final listener = _byId[id];
-      if (listener == null) continue;
-      result.add((listener.callback, false));
-      if (listener.once) {
-        ctx.arena.removeEventListener(node, typeAtom, id);
-        _byId.remove(id);
-      }
+      if (listener == null || !_takesPhase(listener, phase)) continue;
+      result.add(listener);
+    }
+    if (phase == EventPhase.atTarget) _capturingFirst(result);
+    for (final listener in result) {
+      if (!listener.once) continue;
+      ctx.arena.removeEventListener(node, typeAtom, listener.id);
+      _consume(listener);
     }
     return result;
   }
 
-  List<Object?> windowCallbacks(String type) {
+  List<Listener> windowCallbacks(String type, int phase) {
     final list = _window[type];
     if (list == null) return const [];
-    final result = <Object?>[];
-    for (final listener in List.of(list)) {
-      result.add(listener.callback);
-      if (listener.once) list.remove(listener);
+    final result = [
+      for (final listener in list)
+        if (_takesPhase(listener, phase)) listener,
+    ];
+    if (phase == EventPhase.atTarget) _capturingFirst(result);
+    for (final listener in result) {
+      if (!listener.once) continue;
+      list.remove(listener);
+      if (listener.capture) captureCount--;
     }
     return result;
+  }
+
+  void _capturingFirst(List<Listener> listeners) {
+    final capturing = [
+      for (final listener in listeners)
+        if (listener.capture) listener,
+    ];
+    if (capturing.isEmpty) return;
+    listeners
+      ..removeWhere((listener) => listener.capture)
+      ..insertAll(0, capturing);
   }
 
   /// Sets the `on<type>` handler property of [node].
@@ -135,10 +275,12 @@ final class ListenerRegistry {
         ctx.arena.atoms.intern(type),
         previous,
       );
-      _byId.remove(previous);
+      final old = _byId[previous];
+      if (old != null) _forget(old);
     }
     if (callback is! JsFunction) return;
-    _handlerProperties[key] = add(node, type, callback);
+    final added = add(node, type, callback);
+    if (added != null) _handlerProperties[key] = added.id;
   }
 
   Object? handlerProperty(int node, String type) {
@@ -507,18 +649,15 @@ final class EventApi {
     );
     vm.accessor(eventProto, 'eventPhase', (thisValue, _) {
       final event = self(thisValue);
-      if (!event.dispatching) return 0;
-      if (event.targetObject != null) return 2;
-      return switch (event.target == event.currentTarget) {
-        true => 2,
-        false => 3,
-      };
+      if (!event.dispatching) return EventPhase.none;
+      if (event.targetObject != null) return EventPhase.atTarget;
+      return event.phase;
     });
     vm.method(eventProto, 'preventDefault', (thisValue, _) {
       final event = self(thisValue);
-      if (event.cancelable || event.lookup('\u0000trusted') == true) {
-        event.defaultPrevented = true;
-      }
+      final canCancel =
+          event.cancelable || event.lookup('\u0000trusted') == true;
+      if (canCancel && !event.inPassiveListener) event.defaultPrevented = true;
       return undefined;
     });
     vm.method(eventProto, 'stopPropagation', (thisValue, _) {
@@ -609,24 +748,63 @@ final class EventApi {
       final type = vm.toStringValue(argAt(args, 0));
       final callback = argAt(args, 1);
       if (callback is! JsFunction && callback is! JsObject) return undefined;
-      final options = argAt(args, 2);
-      final once =
-          options is JsObject && vm.toBoolean(vm.getProp(options, 'once'));
-      switch (isWindow) {
-        case true:
-          registry.addWindow(type, callback, once: once);
-        case false:
-          registry.add(self(thisValue), type, callback, once: once);
+      final options = _ListenerOptions.read(vm, argAt(args, 2));
+      final signal = options.signal;
+      if (signal != null && vm.toBoolean(vm.getProp(signal, 'aborted'))) {
+        return undefined;
+      }
+      final node = self(thisValue);
+      final passive = switch (options.passive) {
+        final bool given => given,
+        null => _passiveByDefault(type, node, isWindow),
+      };
+      final listener = switch (isWindow) {
+        true => registry.addWindow(
+          type,
+          callback,
+          once: options.once,
+          capture: options.capture,
+          passive: passive,
+        ),
+        false => registry.add(
+          node,
+          type,
+          callback,
+          once: options.once,
+          capture: options.capture,
+          passive: passive,
+        ),
+      };
+      if (listener != null && signal != null) {
+        final add = vm.getProp(signal, 'addEventListener');
+        if (add is JsFunction) {
+          final drop = vm.makeNative('', (_, _) {
+            switch (isWindow) {
+              case true:
+                registry.dropWindowListener(listener);
+              case false:
+                registry.dropNodeListener(node, listener);
+            }
+            return undefined;
+          });
+          vm.call2(add, signal, 'abort', drop);
+        }
       }
       return undefined;
     }, arity: 2);
-    vm.method2(proto, 'removeEventListener', (thisValue, first, second) {
-      final type = vm.toStringValue(first);
+    vm.method(proto, 'removeEventListener', (thisValue, args) {
+      final type = vm.toStringValue(argAt(args, 0));
+      final capture = _ListenerOptions.read(vm, argAt(args, 2)).capture;
       switch (isWindow) {
         case true:
-          registry.removeWindow(type, second);
+          registry.removeWindow(type, argAt(args, 1), capture: capture);
         case false:
-          registry.remove(self(thisValue), type, second);
+          registry.remove(
+            self(thisValue),
+            type,
+            argAt(args, 1),
+            capture: capture,
+          );
       }
       return undefined;
     }, arity: 2);
@@ -636,6 +814,12 @@ final class EventApi {
         vm.throwError(
           'TypeError',
           "Failed to execute 'dispatchEvent': parameter 1 is not of type 'Event'.",
+        );
+      }
+      if (event.dispatching) {
+        vm.throwError(
+          'InvalidStateError',
+          "Failed to execute 'dispatchEvent' on 'EventTarget': The event is already being dispatched.",
         );
       }
       event
@@ -655,5 +839,55 @@ final class EventApi {
       }
       return !event.defaultPrevented;
     }, arity: 1);
+  }
+}
+
+/// Chrome treats wheel and touch listeners on the window, the document and
+/// the body as passive unless they say otherwise.
+bool _passiveByDefault(String type, int node, bool isWindow) {
+  const scrollBlocking = {'touchstart', 'touchmove', 'wheel', 'mousewheel'};
+  if (!scrollBlocking.contains(type)) return false;
+  return isWindow || node == 0;
+}
+
+/// The third argument of `addEventListener`: a boolean for capture, or a
+/// dictionary.
+final class _ListenerOptions {
+  const _ListenerOptions({
+    this.capture = false,
+    this.once = false,
+    this.passive,
+    this.signal,
+  });
+
+  final bool capture;
+  final bool once;
+  final bool? passive;
+  final JsObject? signal;
+
+  static _ListenerOptions read(Interpreter vm, Object? value) {
+    switch (value) {
+      case final bool flag:
+        return _ListenerOptions(capture: flag);
+      case final JsObject object:
+        final passive = vm.getProp(object, 'passive');
+        final signal = vm.getProp(object, 'signal');
+        return _ListenerOptions(
+          capture: vm.toBoolean(vm.getProp(object, 'capture')),
+          once: vm.toBoolean(vm.getProp(object, 'once')),
+          passive: switch (passive) {
+            undefined => null,
+            _ => vm.toBoolean(passive),
+          },
+          signal: switch (signal) {
+            final JsObject found => found,
+            _ => null,
+          },
+        );
+      case undefined || null:
+        return const _ListenerOptions();
+      default:
+        return _ListenerOptions(capture: vm.toBoolean(value));
+    }
   }
 }

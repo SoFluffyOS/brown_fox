@@ -332,10 +332,15 @@ final class InteractionController {
 
   int _focusableAncestor(int node) => _order.resolve(node);
 
-  /// Delivers [event] to the script engine along its bubbling path.
+  /// Delivers [event] to the script engine along its path.
   void _dispatch(DomEvent event) {
     final host = document.scripts;
     if (host == null) return;
+    if (host case final EventPathHost pathHost) {
+      pathHost.dispatchEvent(event);
+      document.notifyChanged();
+      return;
+    }
     var cursor = event.target;
     while (cursor != DocumentArena.noNode) {
       event.currentTarget = cursor;

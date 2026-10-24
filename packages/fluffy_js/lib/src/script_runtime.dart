@@ -11,6 +11,7 @@ import 'package:fluffy_js/src/dom/document_extras.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
+import 'package:fluffy_js/src/dom/event_dispatcher.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
 import 'package:fluffy_js/src/dom/geometry_api.dart';
 import 'package:fluffy_js/src/dom/history_api.dart';
@@ -46,7 +47,7 @@ import 'package:fluffy_js/src/vm/values.dart';
 /// timers and browser globals bound to a fluffy arena. It is the document's
 /// [ScriptHost]: it delivers events to listeners and runs timers when the
 /// widget ticks it.
-final class ScriptRuntime implements ScriptHost {
+final class ScriptRuntime implements ScriptHost, EventPathHost {
   ScriptRuntime({
     required this.arena,
     required this.environment,
@@ -108,6 +109,12 @@ final class ScriptRuntime implements ScriptHost {
       ..install();
     shadow = ShadowApi(ctx, exceptions, events)..install();
     cssom.installRootAdopted(shadow.rootProto);
+    dispatcher = EventDispatcher(
+      arena: arena,
+      registry: registry,
+      shadow: shadow,
+      runListener: _runListener,
+    );
     ctx.flushReactions = () {
       customElements.drain();
       shadow.flush();
@@ -214,6 +221,7 @@ final class ScriptRuntime implements ScriptHost {
   late final Interpreter vm;
   late final DomContext ctx;
   late final ListenerRegistry registry;
+  late final EventDispatcher dispatcher;
   late final EventApi events;
   late final EventTargets eventTargets;
   late final DomExceptionApi exceptions;
@@ -328,7 +336,7 @@ final class ScriptRuntime implements ScriptHost {
         observers.deliverParsedContent();
         ctx.readyState = 'interactive';
         _fireDocumentEvent('readystatechange');
-        _fireDocumentEvent('DOMContentLoaded');
+        _fireDocumentEvent('DOMContentLoaded', bubbles: true);
       },
       complete: () {
         ctx.readyState = 'complete';
@@ -499,26 +507,23 @@ final class ScriptRuntime implements ScriptHost {
     ctx.schedule?.call(() => fireEvent(node, 'load'), 0);
   }
 
-  void _fireDocumentEvent(String type) {
-    final event = DomEvent(arena.atoms.intern(type), 0, bubbles: false);
-    invokeListeners(event);
+  void _fireDocumentEvent(String type, {bool bubbles = false}) {
+    dispatchEvent(DomEvent(arena.atoms.intern(type), 0, bubbles: bubbles));
     _task(callbackBudget, () => vm.runMicrotasks(), name: type);
   }
 
   void _fireWindowEvent(String type) {
-    final event = DomEvent(arena.atoms.intern(type), 0, bubbles: false);
-    invokeWindowListeners(event);
+    final source = DomEvent(arena.atoms.intern(type), 0, bubbles: false);
+    dispatcher.dispatchAtWindow(source, _eventFor(source));
   }
 
   /// Tells scripts the viewport size changed.
   void notifyResize() => _fireWindowEvent('resize');
 
   /// Tells scripts the page scrolled.
-  void notifyScroll() {
-    final event = DomEvent(arena.atoms.intern('scroll'), 0, bubbles: false);
-    invokeListeners(event);
-    invokeWindowListeners(event);
-  }
+  void notifyScroll() => dispatchEvent(
+    DomEvent(arena.atoms.intern('scroll'), 0),
+  );
 
   // ───────────── events ─────────────
 
@@ -663,56 +668,32 @@ final class ScriptRuntime implements ScriptHost {
   }
 
   @override
+  void dispatchEvent(DomEvent event) {
+    dispatcher.dispatch(event, _eventFor(event));
+  }
+
+  @override
   void invokeListeners(DomEvent event) {
-    final node = event.currentTarget;
-    final jsEvent = _eventFor(event);
-    jsEvent
-      ..currentTarget = node
-      ..dispatching = true;
-    if (!arena.shadow.isEmpty) {
-      jsEvent.target = shadow.retarget(jsEvent.origin, node);
-    }
-    final callbacks = registry.callbacksFor(node, event.type);
-    for (final (callback, inline) in callbacks) {
-      _task(callbackBudget, () {
-        if (inline) {
-          _runInlineHandler(node, arena.atoms.resolve(event.type), jsEvent);
-          return;
-        }
-        _callListener(callback, ctx.wrap(node), jsEvent);
-      }, name: 'event handler');
-      if (jsEvent.defaultPrevented) event.defaultPrevented = true;
-      if (jsEvent.propagationStopped) event.propagationStopped = true;
-      if (jsEvent.immediateStopped) break;
-    }
-    jsEvent.dispatching = false;
+    dispatcher.deliverToNode(event, _eventFor(event));
   }
 
   @override
   void invokeWindowListeners(DomEvent event) {
-    final type = arena.atoms.resolve(event.type);
-    final callbacks = registry.windowCallbacks(type);
-    if (callbacks.isEmpty) return;
-    final jsEvent = _eventFor(event);
-    jsEvent
-      ..currentTarget = DocumentArena.noNode
-      ..dispatching = true;
-    if (!arena.shadow.isEmpty) {
-      jsEvent.target = shadow.retarget(
-        jsEvent.origin,
-        DocumentArena.noNode,
-      );
-    }
-    for (final callback in callbacks) {
-      _task(
-        callbackBudget,
-        () => _callListener(callback, vm.globalObject, jsEvent),
-        name: 'event handler',
-      );
-      if (jsEvent.defaultPrevented) event.defaultPrevented = true;
-      if (jsEvent.immediateStopped) break;
-    }
-    jsEvent.dispatching = false;
+    dispatcher.deliverToWindow(event, _eventFor(event));
+  }
+
+  void _runListener(Listener listener, int node, JsEvent event) {
+    final isWindow = node == DocumentArena.noNode;
+    _task(callbackBudget, () {
+      if (listener.isInline) {
+        _runInlineHandler(node, event.type, event);
+        return;
+      }
+      _callListener(listener.callback, switch (isWindow) {
+        true => vm.globalObject,
+        false => ctx.wrap(node),
+      }, event);
+    }, name: 'event handler');
   }
 
   void _callListener(Object? callback, Object? thisValue, JsEvent event) {
@@ -764,15 +745,8 @@ final class ScriptRuntime implements ScriptHost {
   /// Delivers [event] to the window's listeners.
   void dispatchWindowEvent(JsEvent event) {
     final source = DomEvent(arena.atoms.intern(event.type), 0, bubbles: false);
-    _lastSource = source;
-    _lastEvent = event;
-    event
-      ..targetObject = vm.globalObject
-      ..dispatching = true;
-    invokeWindowListeners(source);
-    event.dispatching = false;
-    _lastSource = null;
-    _lastEvent = null;
+    event.targetObject = vm.globalObject;
+    dispatcher.dispatchAtWindow(source, event);
   }
 
   void _dispatchSynthetic(JsEvent event, int target) {
@@ -781,34 +755,10 @@ final class ScriptRuntime implements ScriptHost {
       target,
       bubbles: event.bubbles,
     );
-    _lastSource = source;
-    _lastEvent = event;
     event
       ..origin = target
       ..target = target;
-    final targetRoot = arena.shadow.scopeOf(target);
-    var cursor = target;
-    var last = target;
-    while (cursor != DocumentArena.noNode) {
-      last = cursor;
-      source.currentTarget = cursor;
-      event.currentTarget = cursor;
-      if (arena.stateFlags[cursor] & StateFlags.hasListener != 0) {
-        invokeListeners(source);
-      }
-      if (event.propagationStopped || !event.bubbles) break;
-      cursor = arena.eventParent(
-        cursor,
-        composed: event.composed,
-        targetRoot: targetRoot,
-      );
-    }
-    // An event that is not composed never leaves its shadow tree.
-    final stayedInside = !event.composed && last == targetRoot;
-    if (!event.propagationStopped && event.bubbles && !stayedInside) {
-      invokeWindowListeners(source);
-    }
-    event.defaultPrevented = event.defaultPrevented || source.defaultPrevented;
+    dispatcher.dispatch(source, event);
   }
 
   void _windowHandlers() {

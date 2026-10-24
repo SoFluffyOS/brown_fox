@@ -57,6 +57,25 @@ extension FrameEntries on Interpreter {
     fiber.sp = slot + 1;
   }
 
+  /// Runs [getter] on [target], which is the top of the stack at [sp]: the
+  /// getter's frame replaces it and the getter's result takes its place.
+  void _enterGetter(Fiber fiber, JsClosure getter, Object? target, int sp) {
+    fuel--;
+    if (fuel < 0) throw const FuelExhausted();
+    final callee = getter.template;
+    if (callee.isPending) _compileLazily(callee);
+    final functionIndex = sp - 1;
+    final newBase = functionIndex + 2;
+    fiber.ensure(newBase + callee.frameSize);
+    final stack = fiber.stack;
+    stack[functionIndex] = getter;
+    stack[functionIndex + 1] = target;
+    fiber.sp = sp + 1;
+    final next = fiber.pushFrame(getter, newBase, functionIndex)
+      ..thisValue = _boundThis(callee, target);
+    _initFrame(fiber, next, 0, null);
+  }
+
   /// Runs [setter] on [target] for an assignment of [value], with the
   /// operands already popped down to [sp]. The assigned value, not what the
   /// setter returns, is what the assignment yields when [keepValue].

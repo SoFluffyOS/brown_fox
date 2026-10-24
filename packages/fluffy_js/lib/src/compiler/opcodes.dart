@@ -114,6 +114,7 @@ abstract final class Op {
   static const int loadLocal2 = 103; // slot, slot
   static const int jumpCmpLocal = 104; // kind, local, local or int, target
   static const int appendVar = 105; // [AppendTarget], index  [value] -> []
+  static const int getPropFrom = 106; // mode, k, site (see [ReceiverMode])
 }
 
 /// The [Op.misc] kinds: operations too rare to deserve an opcode of their
@@ -188,6 +189,18 @@ abstract final class AppendTarget {
 
   /// An upvalue index.
   static const int upvalue = 2;
+}
+
+/// The operand of [Op.getPropFrom]: where the receiver is, and whether the
+/// read is a method read that also pushes the receiver. The instruction is
+/// always followed by the plain [Op.getProp] or [Op.getMethod] it replaces,
+/// which runs when the cache misses.
+abstract final class ReceiverMode {
+  /// Added when the read is a [Op.getMethod] one.
+  static const int method = 1;
+
+  /// Added when the receiver is `this`; otherwise the slot is `mode >> 2`.
+  static const int thisValue = 2;
 }
 
 /// What [Op.returnOp] returns, besides a local slot (`0` or more).

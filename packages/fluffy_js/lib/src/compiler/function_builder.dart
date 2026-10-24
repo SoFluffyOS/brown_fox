@@ -230,7 +230,52 @@ final class FunctionBuilder {
   void emitSite(int op, Object? key, int delta) {
     final isLength = op == Op.getProp && key == 'length';
     final site = (sites++ << 1) | (isLength ? 1 : 0);
-    emit2(op, constant(key), site, delta);
+    final name = constant(key);
+    final isRead = op == Op.getProp || op == Op.getMethod;
+    final mode = switch (isRead) {
+      true => _takeReceiver(op == Op.getMethod),
+      false => -1,
+    };
+    if (mode >= 0) {
+      // A read of a property of a local or `this` is one instruction when the
+      // site's cache hits; the plain read after it handles the other cases.
+      _begin();
+      _buffer
+        ..add(Op.getPropFrom)
+        ..add(mode)
+        ..add(name)
+        ..add(site);
+    }
+    emit2(op, name, site, delta);
+  }
+
+  /// Removes the load of a local or `this` just before a property read, and
+  /// returns the [ReceiverMode] that reads from there instead, or -1.
+  int _takeReceiver(bool isMethod) {
+    final flag = switch (isMethod) {
+      true => ReceiverMode.method,
+      false => 0,
+    };
+    if (_endsWith(Op.loadThis)) {
+      _cut(_lastOp);
+      return ReceiverMode.thisValue | flag;
+    }
+    if (_endsWith(Op.loadLocal)) {
+      final slot = _at(_lastOp + 1);
+      _cut(_lastOp);
+      return (slot << 2) | flag;
+    }
+    if (_endsWith(Op.loadLocal2)) {
+      final first = _at(_lastOp + 1);
+      final slot = _at(_lastOp + 2);
+      _cut(_lastOp);
+      _begin();
+      _buffer
+        ..add(Op.loadLocal)
+        ..add(first);
+      return (slot << 2) | flag;
+    }
+    return -1;
   }
 
   /// Emits an [Op.misc] operation of [kind] with no operands.

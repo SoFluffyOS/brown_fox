@@ -80,17 +80,6 @@ final class DomHarness {
       bubbles: bubbles,
       key: key,
     );
-    var cursor = target;
-    while (cursor != DocumentArena.noNode) {
-      event.currentTarget = cursor;
-      if (arena.stateFlags[cursor] & StateFlags.hasListener != 0) {
-        runtime.invokeListeners(event);
-      }
-      if (event.propagationStopped || !event.bubbles) break;
-      cursor = arena.parentIdx[cursor];
-    }
-    if (!event.propagationStopped && event.bubbles) {
-      runtime.invokeWindowListeners(event);
-    }
+    runtime.dispatchEvent(event);
   }
 }

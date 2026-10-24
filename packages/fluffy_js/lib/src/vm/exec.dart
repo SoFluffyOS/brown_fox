@@ -575,31 +575,16 @@ extension Exec on Interpreter {
           } else if (found is Accessor) {
             final getter = found.getter;
             if (getter is JsClosure &&
-                !getter.template.isAsync &&
-                !getter.template.isGenerator &&
-                getter.template.kind != FunctionKindCode.constructor &&
+                getter.template.runsInline &&
                 fiber.depth <= 360) {
-              // A getter written in script runs in this loop, like a call.
-              fuel--;
-              if (fuel < 0) throw const FuelExhausted();
-              final callee = getter.template;
-              if (callee.isPending) _compileLazily(callee);
-              final functionIndex = sp - 1;
-              final newBase = functionIndex + 2;
-              fiber.ensure(newBase + callee.localCount + callee.maxStack + 16);
+              _enterGetter(fiber, getter, target, sp);
               stack = fiber.stack;
-              stack[functionIndex] = getter;
-              stack[functionIndex + 1] = target;
-              fiber.sp = sp + 1;
-              final next = fiber.pushFrame(getter, newBase, functionIndex)
-                ..thisValue = _boundThis(callee, target);
-              _initFrame(fiber, next, 0, null);
-              frame = next;
-              template = callee;
-              code = callee.code;
-              constants = callee.constants;
+              frame = fiber.top;
+              template = frame.closure.template;
+              code = template.code;
+              constants = template.constants;
               ip = 0;
-              base = newBase;
+              base = frame.base;
               sp = fiber.sp;
               continue;
             }
@@ -607,6 +592,35 @@ extension Exec on Interpreter {
             stack = fiber.stack;
           }
           stack[sp - 1] = found;
+        case Op.getPropFrom:
+          final mode = code[ip++];
+          final site = code[ip + 1];
+          final receiver = switch (mode & ReceiverMode.thisValue) {
+            0 => stack[base + (mode >> 2)],
+            _ => frame.thisValue,
+          };
+          Object? value = missing;
+          if (site & 1 != 0) {
+            // A `length` read: arrays and strings answer it directly.
+            if (receiver is JsArray) value = receiver.list.length;
+            if (receiver is String) value = receiver.length;
+          }
+          if (identical(value, missing) && receiver is JsObject) {
+            value = template.caches[site >> 1]?.read(receiver) ?? missing;
+          }
+          if (identical(value, missing) || value is Accessor) {
+            // The plain read that follows runs with the receiver on top.
+            stack[sp++] = receiver;
+            ip += 2;
+            continue;
+          }
+          ip += 5;
+          if (mode & ReceiverMode.method != 0) {
+            stack[sp++] = value;
+            stack[sp++] = receiver;
+          } else {
+            stack[sp++] = value;
+          }
         case Op.setProp:
           final keyIndex = code[ip++];
           final site = code[ip++];

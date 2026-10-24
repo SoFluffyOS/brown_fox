@@ -41,3 +41,10 @@ abstract interface class EventHost {
   /// the event bubbled through the document.
   void invokeWindowListeners(DomEvent event);
 }
+
+/// A host that walks the whole event path itself, capture phase included.
+abstract interface class EventPathHost implements EventHost {
+  /// Delivers [event] from its target through the capture, target and
+  /// bubble phases, up to the window.
+  void dispatchEvent(DomEvent event);
+}
