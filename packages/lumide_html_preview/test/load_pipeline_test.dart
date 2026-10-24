@@ -161,17 +161,17 @@ void main() {
   test('pictures download a few at a time in document order, and a '
       'stylesheet never waits behind them', () async {
     final pictures = [
-      for (var index = 0; index < 40; index++)
+      for (var index = 0; index < 60; index++)
         'https://site.example/$index.png',
     ];
     session = open({})
       ..reload(
-        '${[for (var index = 0; index < 40; index++) '<img src="$index.png">'].join()}'
+        '${[for (var index = 0; index < 60; index++) '<img src="$index.png">'].join()}'
         '<link rel="stylesheet" href="late.css">',
       );
     expect(fetcher.requested, contains('https://site.example/late.css'));
     final firstBatch = fetcher.requested.where(pictures.contains).toList();
-    expect(firstBatch, pictures.take(12));
+    expect(firstBatch, pictures.take(32));
     for (final picture in pictures) {
       fetcher.release(picture);
       await _tick(0);
