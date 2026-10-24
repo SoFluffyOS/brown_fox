@@ -44,4 +44,22 @@ void main() {
       expect(ms, lessThan(1500));
     });
   });
+
+  test('match results, replacements and splits carry every group', () {
+    expect(
+      run(r"""
+        var re = /(a)(b)?(c)/g, text = 'abc ac abc';
+        var m = re.exec(text);
+        var out = [m.length, m.join('-'), m.index, m.input === text, m.groups];
+        out.push('ac'.match(/(a)(b)?(c)/).join('-'));
+        out.push(text.replace(re, function (all, a, b, c, at) { return '[' + [a, b, c, at].join(',') + ']'; }));
+        out.push(text.replace(re, '$3$2$1'));
+        out.push('x1y2z'.split(/(\d)/).join('|'));
+        var named = /(?<y>\d{4})-(?<m>\d\d)/.exec('on 2024-05');
+        out.push(named.groups.y + named.groups.m, named.length);
+        result = out.join(' ');"""),
+      '4 abc-a-b-c 0 true  ac-a--c [a,b,c,0] [a,,c,4] [a,b,c,7] cba ca cba '
+      'x|1|y|2|z 202405 3',
+    );
+  });
 }

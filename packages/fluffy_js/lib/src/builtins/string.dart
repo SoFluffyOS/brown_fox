@@ -512,7 +512,8 @@ extension StringBuiltins on Interpreter {
         continue;
       }
       parts.add(value.substring(last, match.start));
-      for (var group = 1; group <= match.groupCount; group++) {
+      final groupCount = match.groupCount;
+      for (var group = 1; group <= groupCount; group++) {
         parts.add(match.group(group) ?? '');
       }
       last = match.end;
@@ -579,9 +580,11 @@ extension StringBuiltins on Interpreter {
   }
 
   String _replacement(Match match, String value, Object? replacement) {
+    // Each read of a match's group count asks the regex engine again.
+    final groupCount = match.groupCount;
     if (replacement is JsFunction) {
       final groups = [
-        for (var group = 0; group <= match.groupCount; group++)
+        for (var group = 0; group <= groupCount; group++)
           match.group(group) ?? undefined,
       ];
       final arguments = [...groups, match.start, value];
@@ -600,8 +603,7 @@ extension StringBuiltins on Interpreter {
       value,
       match.start,
       [
-        for (var group = 1; group <= match.groupCount; group++)
-          match.group(group),
+        for (var group = 1; group <= groupCount; group++) match.group(group),
       ],
       match: match,
     );
@@ -673,11 +675,13 @@ extension StringBuiltins on Interpreter {
 
   /// The array `exec` and `match` return for a regex match.
   JsArray matchResult(Match match, String input, {bool indices = false}) {
+    // Each read of a match's group count asks the regex engine again.
+    final groupCount = match.groupCount;
     final items = <Object?>[
-      for (var group = 0; group <= match.groupCount; group++)
+      for (var group = 0; group <= groupCount; group++)
         match.group(group) ?? undefined,
     ];
-    final result = newArray(items);
+    final result = JsArray.wide(arrayProto, items);
     result.put('index', match.start);
     result.put('input', input);
     if (match is RegExpMatch && match.groupNames.isNotEmpty) {
@@ -694,7 +698,7 @@ extension StringBuiltins on Interpreter {
       // found by searching for its text from where the previous one began.
       final ranges = <(int, int)?>[];
       var from = match.start;
-      for (var group = 0; group <= match.groupCount; group++) {
+      for (var group = 0; group <= groupCount; group++) {
         final text = match.group(group);
         if (text == null) {
           ranges.add(null);
