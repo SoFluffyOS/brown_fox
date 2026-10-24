@@ -28,6 +28,7 @@ import 'package:fluffy_js/src/dom/style_api.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
 import 'package:fluffy_js/src/dom/traversal_api.dart';
 import 'package:fluffy_js/src/dom/url_api.dart';
+import 'package:fluffy_js/src/dom/url_pattern_api.dart';
 import 'package:fluffy_js/src/dom/websocket_api.dart';
 import 'package:fluffy_js/src/dom/window_api.dart';
 import 'package:fluffy_js/src/dom/window_extras.dart';
@@ -129,6 +130,7 @@ final class ScriptRuntime implements ScriptHost {
           ))
       ..install();
     UrlApi(ctx).install();
+    UrlPatternApi(ctx).install();
     network = NetworkApi(ctx, window, eventTargets, abort, exceptions)
       ..install();
     HistoryApi(ctx, eventTargets, exceptions, dispatchWindowEvent).install();
