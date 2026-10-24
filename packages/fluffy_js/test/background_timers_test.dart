@@ -60,11 +60,10 @@ void main() {
       dom.advance(1000);
       dom.run('var fired = false; setTimeout(() => fired = true, 1500);');
       dom.runtime.setVisible(visible: false);
-      // The host's background clock starts from its own zero.
+      // Background ticks count from the moment the page was hidden.
       dom.runtime.backgroundTick(const Duration(seconds: 1));
-      dom.runtime.backgroundTick(const Duration(seconds: 2));
       expect(value(dom, 'fired'), 'false');
-      dom.runtime.backgroundTick(const Duration(seconds: 3));
+      dom.runtime.backgroundTick(const Duration(seconds: 2));
       expect(value(dom, 'fired'), 'true');
       // A new view ticks from its own zero; the clock carries on from
       // where it was instead of waiting for the view to catch up.

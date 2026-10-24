@@ -659,6 +659,7 @@ final class ScriptRuntime
     ctx.visible = visible;
     _rebase = true;
     _rebaseCountsGap = true;
+    if (!visible) _hiddenAtMs = _virtualMs + _gapMs;
     _fireDocumentEvent('visibilitychange', bubbles: true);
   }
 
@@ -1248,12 +1249,21 @@ final class ScriptRuntime
   var _rebaseCountsGap = false;
   final Stopwatch _sinceTick = Stopwatch();
 
+  /// The script clock when the page went out of sight, which
+  /// [backgroundTick] counts from.
+  var _hiddenAtMs = 0.0;
+
+  double get _gapMs => switch (_sinceTick.isRunning) {
+    true => _sinceTick.elapsedMicroseconds / 1000,
+    false => 0.0,
+  };
+
   void _advanceClock(Duration now) {
     final hostMs = now.inMicroseconds / 1000;
     if (_rebase) {
       _rebase = false;
-      final gap = switch (_rebaseCountsGap && _sinceTick.isRunning) {
-        true => _sinceTick.elapsedMicroseconds / 1000,
+      final gap = switch (_rebaseCountsGap) {
+        true => _gapMs,
         false => 0.0,
       };
       _rebaseCountsGap = false;
@@ -1280,12 +1290,16 @@ final class ScriptRuntime
     window.checkMediaQueries();
   }
 
-  /// Runs the timers due at [now] for a page out of sight, without
-  /// animation frames, observers or media queries, which wait until the
-  /// page is shown and ticked by its view again.
-  void backgroundTick(Duration now) {
+  /// Runs the timers due [hiddenFor] after the page went out of sight,
+  /// without animation frames, observers or media queries, which wait until
+  /// the page is shown and ticked by its view again.
+  void backgroundTick(Duration hiddenFor) {
     if (_frozen || _disposed) return;
-    _advanceClock(now);
+    final at = _hiddenAtMs + hiddenFor.inMicroseconds / 1000;
+    if (at > _virtualMs) _virtualMs = at;
+    _sinceTick
+      ..reset()
+      ..start();
     _wake.frame();
     timers.runDue(_runTimer);
   }
