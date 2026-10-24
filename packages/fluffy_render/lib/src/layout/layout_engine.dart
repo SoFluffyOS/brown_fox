@@ -366,6 +366,24 @@ final class LayoutEngine {
     return false;
   }
 
+  /// Whether [node] is text of only white space, which a flex or grid
+  /// container never turns into an item, whatever `white-space` says.
+  bool isBlankText(int node) {
+    if (arena.tagAtom[node] != Atoms.text) return false;
+    final text = arena.textOf(node);
+    for (var index = 0; index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      final isSpace =
+          unit == 0x20 ||
+          unit == 0x09 ||
+          unit == 0x0A ||
+          unit == 0x0D ||
+          unit == 0x0C;
+      if (!isSpace) return false;
+    }
+    return true;
+  }
+
   /// Whether [node] is a text node holding only collapsible whitespace.
   bool isCollapsibleBlank(int node) {
     if (arena.tagAtom[node] != Atoms.text) return false;

@@ -203,4 +203,16 @@ void main() {
       expect(dark, greaterThan(100));
     },
   );
+
+  test('white space between grid items is not an item, even when preserved', () {
+    final doc = page(
+      '<div class="g"><span id="a">x</span>\n  <span id="b">y</span>\n</div>',
+      css:
+          '.g { display: grid; grid-template-columns: 30px 30px; white-space: pre; font: 10px Ahem }',
+      width: 200,
+    );
+    expect(box(doc, 'a').left, 0);
+    expect(box(doc, 'b').left, 30);
+    expect(doc.layout.borderBoxInDocument(doc.byTag('div')).height, 10);
+  });
 }

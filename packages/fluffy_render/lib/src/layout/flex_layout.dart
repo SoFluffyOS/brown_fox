@@ -81,7 +81,7 @@ final class FlexLayouter {
       final kind = engine.classify(child);
       if (kind == FlowKind.skip || kind == FlowKind.outOfFlow) continue;
       if (engine.arena.tagAtom[child] == Atoms.text &&
-          engine.isCollapsibleBlank(child)) {
+          engine.isBlankText(child)) {
         continue;
       }
       final isText = engine.arena.tagAtom[child] == Atoms.text;
@@ -226,7 +226,7 @@ final class FlexLayouter {
         continue;
       }
       final isText = arena.tagAtom[child] == Atoms.text;
-      if (isText && engine.isCollapsibleBlank(child)) continue;
+      if (isText && engine.isBlankText(child)) continue;
       final style = switch (isText) {
         true => containerStyle,
         false => engine.style(child),

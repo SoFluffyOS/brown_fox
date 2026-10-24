@@ -1045,7 +1045,7 @@ final class GridLayouter {
         continue;
       }
       if (engine.arena.tagAtom[child] == Atoms.text) {
-        if (engine.isCollapsibleBlank(child)) continue;
+        if (engine.isBlankText(child)) continue;
         items.add(
           _GridItem(child, _blank, BoxMetrics(_blank, width), 0)
             ..textItems = [child],
