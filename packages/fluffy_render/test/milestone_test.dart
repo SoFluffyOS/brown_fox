@@ -87,4 +87,45 @@ void main() {
     }
     expect(doc.layout.paragraphs.length, lessThanOrEqualTo(256));
   });
+
+  test(
+    'a screen of more text than the pool holds is not shaped every frame',
+    () async {
+      final out = StringBuffer();
+      for (var index = 0; index < 700; index++) {
+        out.write('<p style="margin:0">line number $index</p>');
+      }
+      final doc = layoutHtml(out.toString(), width: 800, height: 8000);
+      ui.Image? first;
+      for (var frame = 0; frame < 3; frame++) {
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder);
+        canvas.drawRect(
+          const ui.Rect.fromLTWH(0, 0, 800, 8000),
+          ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+        );
+        HtmlPainter(doc).paint(canvas, const ui.Rect.fromLTWH(0, 0, 800, 8000));
+        final image = await recorder.endRecording().toImage(800, 8000);
+        if (frame == 0) first = image;
+        if (frame == 1) {
+          // Everything is recorded by now; nothing may be evicted again.
+          final evictions = doc.layout.paragraphs.evictions;
+          final again = ui.PictureRecorder();
+          HtmlPainter(doc).paint(
+            ui.Canvas(again),
+            const ui.Rect.fromLTWH(0, 0, 800, 8000),
+          );
+          again.endRecording().dispose();
+          expect(doc.layout.paragraphs.evictions, evictions);
+        }
+        if (frame == 2) {
+          final a = await first?.toByteData();
+          final b = await image.toByteData();
+          expect(a?.buffer.asUint8List(), b?.buffer.asUint8List());
+        }
+      }
+      expect(doc.layout.paragraphs.length, lessThanOrEqualTo(256));
+      expect(doc.layout.pictures.length, greaterThan(600));
+    },
+  );
 }

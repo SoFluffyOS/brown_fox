@@ -144,5 +144,6 @@ final class InlineLayouter {
   /// Forgets what is cached for [run].
   void forget(InlineRun run) {
     engine.paragraphs.remove(run.id);
+    engine.pictures.remove(run.id);
   }
 }

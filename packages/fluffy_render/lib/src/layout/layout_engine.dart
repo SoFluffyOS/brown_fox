@@ -46,6 +46,9 @@ final class LayoutEngine {
   final StyleEngine styles;
   final TextStyleBuilder text;
   final ParagraphPool paragraphs;
+
+  /// Recorded text of runs, keyed like [paragraphs].
+  final TextPictureCache pictures = TextPictureCache();
   final ReplacedSizes replaced;
   final LayoutStore store = LayoutStore();
 
@@ -413,5 +416,6 @@ final class LayoutEngine {
   /// Releases native resources.
   void dispose() {
     paragraphs.clear();
+    pictures.clear();
   }
 }

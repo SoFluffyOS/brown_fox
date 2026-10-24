@@ -711,23 +711,11 @@ final class HtmlPainter {
     final left = x + run.x;
     final top = y + run.y;
     if (top > visible.bottom || top + run.height < visible.top) return;
-    final paragraph = _engine.inline.paragraphFor(run);
-    // Inline boxes whose background shows through their text are painted
-    // separately, so the plain text pass leaves their glyphs out.
-    List<ui.Rect>? cutouts;
-    for (final box in run.boxes) {
-      final taken = _paintInlineBox(canvas, paragraph, box, left, top);
-      if (taken.isNotEmpty) (cutouts ??= []).addAll(taken);
-    }
-    if (cutouts == null) {
-      canvas.drawParagraph(paragraph, ui.Offset(left, top));
-    } else {
-      canvas.save();
-      for (final rect in cutouts) {
-        canvas.clipRect(rect, clipOp: ui.ClipOp.difference);
-      }
-      canvas.drawParagraph(paragraph, ui.Offset(left, top));
-      canvas.restore();
+    switch (_boxesNeedParagraph(run)) {
+      case true:
+        _paintLiveText(canvas, run, left, top);
+      case false:
+        _paintRecordedText(canvas, run, left, top);
     }
     for (var index = 0; index < run.brokenImages.length; index++) {
       final metrics = BoxMetrics(_engine.style(run.brokenImages[index]), 0);
@@ -743,6 +731,74 @@ final class HtmlPainter {
     for (final atomic in run.atomics) {
       _paintBox(canvas, atomic, x, y, visible, context);
     }
+  }
+
+  /// Whether an inline box of [run] draws a background or border of its own,
+  /// which needs the live paragraph to find its rectangles.
+  bool _boxesNeedParagraph(InlineRun run) {
+    for (final box in run.boxes) {
+      final style = _engine.style(box.node);
+      if (!style.isVisible) continue;
+      if (style.backgroundColor >> 24 != 0 || _backgrounds.hasImages(style)) {
+        return true;
+      }
+      final border =
+          style.pxOf(Prop.borderTopWidth) +
+          style.pxOf(Prop.borderRightWidth) +
+          style.pxOf(Prop.borderBottomWidth) +
+          style.pxOf(Prop.borderLeftWidth);
+      if (border > 0) return true;
+    }
+    return false;
+  }
+
+  /// Plays back the recorded text of [run], recording it first when this is
+  /// the first frame it shows or the cache let it go.
+  void _paintRecordedText(
+    ui.Canvas canvas,
+    InlineRun run,
+    double left,
+    double top,
+  ) {
+    var picture = _engine.pictures[run.id];
+    if (picture == null) {
+      final paragraph = _engine.inline.paragraphFor(run);
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawParagraph(paragraph, ui.Offset.zero);
+      picture = recorder.endRecording();
+      _engine.pictures.put(run.id, picture);
+    }
+    canvas
+      ..save()
+      ..translate(left, top)
+      ..drawPicture(picture)
+      ..restore();
+  }
+
+  void _paintLiveText(
+    ui.Canvas canvas,
+    InlineRun run,
+    double left,
+    double top,
+  ) {
+    final paragraph = _engine.inline.paragraphFor(run);
+    // Inline boxes whose background shows through their text are painted
+    // separately, so the plain text pass leaves their glyphs out.
+    List<ui.Rect>? cutouts;
+    for (final box in run.boxes) {
+      final taken = _paintInlineBox(canvas, paragraph, box, left, top);
+      if (taken.isNotEmpty) (cutouts ??= []).addAll(taken);
+    }
+    if (cutouts == null) {
+      canvas.drawParagraph(paragraph, ui.Offset(left, top));
+      return;
+    }
+    canvas.save();
+    for (final rect in cutouts) {
+      canvas.clipRect(rect, clipOp: ui.ClipOp.difference);
+    }
+    canvas.drawParagraph(paragraph, ui.Offset(left, top));
+    canvas.restore();
   }
 
   /// Paints the background and border of an inline box. Returns the

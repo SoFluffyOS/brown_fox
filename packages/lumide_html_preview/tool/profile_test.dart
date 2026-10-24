@@ -102,12 +102,16 @@ double _best(int runs, void Function() body) {
   return best;
 }
 
+int _lastBoxes = 0;
+
 void _paint(FluffyDocument document, double width, double top, double height) {
   final recorder = ui.PictureRecorder();
-  HtmlPainter(document).paint(
+  final painter = HtmlPainter(document);
+  painter.paint(
     ui.Canvas(recorder),
     ui.Rect.fromLTWH(0, top, width, height),
   );
+  _lastBoxes = painter.boxesPainted;
   recorder.endRecording().dispose();
 }
 
@@ -152,6 +156,7 @@ void _warmPhases(FluffyDocument document, double width, double height) {
     false => reach,
   };
   var scrollWorst = 0.0;
+  final evictionsBefore = engine.paragraphs.evictions;
   var scrollTotal = 0.0;
   var frames = 0;
   if (scrollRange > height) {
@@ -231,7 +236,8 @@ void _warmPhases(FluffyDocument document, double width, double height) {
   });
   stdout.writeln(
     'WARM fullStyle=${fullStyle.toStringAsFixed(1)}ms fullLayout=${fullLayout.toStringAsFixed(1)}ms '
-    'paint=${firstPaint.toStringAsFixed(2)}ms '
+    'paint=${firstPaint.toStringAsFixed(2)}ms boxes=$_lastBoxes '
+    'evictions/scrollFrame=${((engine.paragraphs.evictions - evictionsBefore) / (frames == 0 ? 1 : frames * 2)).toStringAsFixed(1)} '
     'scrollAvg=${(scrollTotal / (frames == 0 ? 1 : frames)).toStringAsFixed(2)}ms '
     'scrollWorst=${scrollWorst.toStringAsFixed(2)}ms '
     'textEdit=${textEdit.toStringAsFixed(2)}ms '
