@@ -280,17 +280,53 @@ extension Exec on Interpreter {
           stack[sp++] = frame.closure;
         case Op.getProp:
           final key = constants[code[ip++]] as String;
+          final site = code[ip++];
+          final target = stack[sp - 1];
+          if (site & 1 != 0) {
+            // A `length` read: arrays and strings answer it directly.
+            if (target is JsArray) {
+              stack[sp - 1] = target.list.length;
+              continue;
+            }
+            if (target is String) {
+              stack[sp - 1] = target.length;
+              continue;
+            }
+          }
+          Object? found = missing;
+          if (target is JsObject) {
+            found = template.caches[site >> 1]?.read(target) ?? missing;
+          }
           frame.ip = ip;
           fiber.sp = sp;
-          stack[sp - 1] = getProp(stack[sp - 1], key);
-          stack = fiber.stack;
+          if (identical(found, missing)) {
+            found = readSite(target, key, template.caches, site >> 1);
+            stack = fiber.stack;
+          } else if (found is Accessor) {
+            found = readAccessor(found, target);
+            stack = fiber.stack;
+          }
+          stack[sp - 1] = found;
         case Op.setProp:
           final key = constants[code[ip++]] as String;
-          frame.ip = ip;
-          fiber.sp = sp;
+          final site = code[ip++];
           final value = stack[--sp];
           final target = stack[--sp];
-          setProp(target, key, value, strict: template.strict);
+          if (target is JsObject &&
+              (template.caches[site >> 1]?.write(target, value) ?? false)) {
+            stack[sp++] = value;
+            continue;
+          }
+          frame.ip = ip;
+          fiber.sp = sp;
+          writeSite(
+            target,
+            key,
+            value,
+            template.caches,
+            site >> 1,
+            strict: template.strict,
+          );
           stack = fiber.stack;
           stack[sp++] = value;
         case Op.getElem:
@@ -327,12 +363,22 @@ extension Exec on Interpreter {
           };
         case Op.getMethod:
           final key = constants[code[ip++]] as String;
+          final site = code[ip++];
+          final target = stack[sp - 1];
+          Object? found = missing;
+          if (target is JsObject) {
+            found = template.caches[site >> 1]?.read(target) ?? missing;
+          }
           frame.ip = ip;
           fiber.sp = sp;
-          final target = stack[sp - 1];
-          final function = getProp(target, key);
-          stack = fiber.stack;
-          stack[sp - 1] = function;
+          if (identical(found, missing)) {
+            found = readSite(target, key, template.caches, site >> 1);
+            stack = fiber.stack;
+          } else if (found is Accessor) {
+            found = readAccessor(found, target);
+            stack = fiber.stack;
+          }
+          stack[sp - 1] = found;
           stack[sp++] = target;
         case Op.getMethodElem:
           frame.ip = ip;
@@ -838,20 +884,24 @@ extension Exec on Interpreter {
           }
         case Op.initProp:
           final key = constants[code[ip++]] as String;
+          final site = code[ip++];
           final value = stack[--sp];
           final target = stack[sp - 1] as JsObject;
           if (value is JsClosure &&
               value.template.kind == FunctionKindCode.method) {
             value.home = target;
           }
-          target.put(key, value);
+          final cache = template.caches[site >> 1];
+          if (cache == null || !cache.define(target, value)) {
+            defineSite(target, key, value, template.caches, site >> 1);
+          }
         case Op.initElem:
           final value = stack[--sp];
           final key = stack[--sp];
           frame.ip = ip;
           fiber.sp = sp;
           final target = stack[sp - 1] as JsObject;
-          target.put(toPropertyKey(key), value);
+          target.putComputed(toPropertyKey(key), value);
         case Op.initAccessor:
           final key = constants[code[ip++]] as String;
           final kind = code[ip++];

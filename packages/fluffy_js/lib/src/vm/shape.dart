@@ -84,6 +84,10 @@ class Shape {
     for (var kind = 0; kind < 4; kind++) Shape._dictionary(kind),
   ];
 
+  /// A root of its own, so a test can fill it without touching the shared
+  /// ones.
+  static Shape detachedRoot(int kind) => Shape._root(kind);
+
   /// The shape of a hash-map object of [kind].
   static Shape dictionary(int kind) => _dictionaries[kind];
 
@@ -91,13 +95,24 @@ class Shape {
   static const int scanLimit = 8;
 
   /// Most keys an object keeps in shape form; more become a hash map.
-  static const int maxKeys = 32;
+  static const int maxKeys = 128;
 
   /// The same for prototypes, which carry a whole API.
   static const int maxPrototypeKeys = 512;
 
   /// Most different keys one shape may be followed by.
   static const int maxTransitions = 4096;
+
+  /// Most keys a script computed (`object[name] = ...`) that one shape may be
+  /// followed by. Names from the program text are few; computed ones come
+  /// from data and could otherwise give every object a shape of its own.
+  static const int maxComputedTransitions = 64;
+
+  /// Bumped whenever a prototype changes in a way that could make a cached
+  /// inherited lookup or write wrong: a property added, removed or turned
+  /// into an accessor, a prototype replaced. Caches remember the value they
+  /// saw and take the slow path when it differs.
+  static int epoch = 0;
 
   final Shape? parent;
 
@@ -116,6 +131,7 @@ class Shape {
   Shape? _firstChild;
   Map<String, Shape>? _otherChildren;
   int _transitions = 0;
+  int _computedTransitions = 0;
 
   /// Whether the object keeps its properties in a hash map instead.
   final bool isDictionary;
@@ -150,7 +166,7 @@ class Shape {
 
   /// The shape after adding [name], or `null` when this one should turn into
   /// a hash map instead: too many keys, or too many different successors.
-  Shape? add(String name, int limit) {
+  Shape? add(String name, int limit, {bool computed = false}) {
     final first = _firstChild;
     if (first != null && first.key == name) return first;
     final others = _otherChildren;
@@ -159,6 +175,7 @@ class Shape {
       if (known != null) return known;
     }
     if (count >= limit || _transitions >= maxTransitions) return null;
+    if (computed && _computedTransitions >= maxComputedTransitions) return null;
     final ShapeTable next;
     if (table.keys.length == count) {
       next = table;
@@ -169,6 +186,7 @@ class Shape {
     }
     final child = Shape._child(this, name, next, count + 1);
     _transitions++;
+    if (computed) _computedTransitions++;
     if (first == null) {
       _firstChild = child;
     } else {

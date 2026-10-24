@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:fluffy_js/src/ast/ast.dart';
+import 'package:fluffy_js/src/compiler/opcodes.dart';
 import 'package:fluffy_js/src/vm/function_template.dart';
 
 /// Where a loop, switch or labeled statement sends `break` and `continue`.
@@ -127,6 +128,18 @@ final class FunctionBuilder {
       ..add(op)
       ..add(a);
     adjust(delta);
+  }
+
+  /// How many property access sites the code has so far.
+  var sites = 0;
+
+  /// Emits a property access `op` of the name [key] with a number for the
+  /// site's cache. For a `length` read the lowest bit of the number is set,
+  /// so the VM can answer it for arrays and strings without any cache.
+  void emitSite(int op, Object? key, int delta) {
+    final isLength = op == Op.getProp && key == 'length';
+    final site = (sites++ << 1) | (isLength ? 1 : 0);
+    emit2(op, constant(key), site, delta);
   }
 
   void emit2(int op, int a, int b, int delta) {

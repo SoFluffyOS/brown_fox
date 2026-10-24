@@ -13,6 +13,7 @@ import 'package:fluffy_js/src/vm/collection_keys.dart';
 import 'package:fluffy_js/src/vm/function_template.dart';
 import 'package:fluffy_js/src/vm/global_object.dart';
 import 'package:fluffy_js/src/vm/live_cursor.dart';
+import 'package:fluffy_js/src/vm/property_cache.dart';
 import 'package:fluffy_js/src/vm/rope.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -20,6 +21,7 @@ part 'calls.dart';
 part 'conversions.dart';
 part 'exec.dart';
 part 'property_ops.dart';
+part 'property_sites.dart';
 part 'rope_ops.dart';
 
 /// Time and call counts per native function, for finding what is slow. Set

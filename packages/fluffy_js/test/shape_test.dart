@@ -59,14 +59,40 @@ void main() {
 
     test('too many properties turn into a hash map and keep their order', () {
       final object = JsObject();
-      for (var index = 0; index < 100; index++) {
+      for (var index = 0; index < 200; index++) {
         object.put('p$index', index);
       }
       expect(object.shape.isDictionary, isTrue);
       expect(object.ownKeys().first, 'p0');
-      expect(object.ownKeys().last, 'p99');
-      expect(object.rawGet('p57'), 57);
-      expect(object.hasOwn('p100'), isFalse);
+      expect(object.ownKeys().last, 'p199');
+      expect(object.rawGet('p157'), 157);
+      expect(object.hasOwn('p200'), isFalse);
+    });
+
+    test('computed keys cannot create unlimited layouts', () {
+      final root = Shape.detachedRoot(ShapeKind.plain);
+      final shapes = <Shape>{};
+      var dictionaries = 0;
+      for (var index = 0; index < 200; index++) {
+        final object = JsObject(null, root)..putComputed('user$index', index);
+        shapes.add(object.shape);
+        if (object.shape.isDictionary) dictionaries++;
+        expect(object.rawGet('user$index'), index);
+      }
+      expect(dictionaries, greaterThan(100));
+      expect(shapes.length, lessThan(100));
+    });
+
+    test('the same computed keys in the same order share layouts', () {
+      final root = Shape.detachedRoot(ShapeKind.plain);
+      final first = JsObject(null, root)
+        ..putComputed('computedA', 1)
+        ..putComputed('computedB', 2);
+      final second = JsObject(null, root)
+        ..putComputed('computedA', 3)
+        ..putComputed('computedB', 4);
+      expect(identical(first.shape, second.shape), isTrue);
+      expect(first.shape.isDictionary, isFalse);
     });
 
     test('deleting the newest property keeps the shape, others do not', () {

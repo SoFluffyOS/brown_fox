@@ -1,7 +1,7 @@
 import 'package:fluffy_js/src/vm/function_template.dart';
 import 'package:fluffy_js/src/vm/shape.dart';
 
-export 'package:fluffy_js/src/vm/shape.dart' show Shape, ShapeKind;
+export 'package:fluffy_js/src/vm/shape.dart' show Shape, ShapeKind, isIndexKey;
 
 /// The `undefined` value. JavaScript `null` is Dart `null`.
 final class JsUndefined {
@@ -76,37 +76,76 @@ final class ObjectExtras {
 /// shared [Shape] and the values in [slots], so objects built the same way
 /// cost one list each instead of a hash map.
 class JsObject {
-  JsObject([this.proto, Shape? shape]) : shape = shape ?? Shape.plain;
+  JsObject([JsObject? proto, Shape? shape])
+    : _proto = proto,
+      shape = shape ?? Shape.plain;
 
-  JsObject? proto;
+  JsObject? _proto;
+
+  /// The object this one inherits from.
+  JsObject? get proto => _proto;
+
+  set proto(JsObject? value) {
+    _proto = value;
+    _changed();
+  }
 
   /// The names and order of the own properties.
   Shape shape;
 
   /// The values of the own properties by position in [shape]; longer than the
   /// shape needs when there is room to grow. Unused for hash-map objects.
-  List<Object?>? slots;
+  List<Object?> slots = _noSlots;
+
+  static const List<Object?> _noSlots = <Object?>[];
 
   static const int _notExtensible = 1;
   static const int _isFrozen = 2;
   static const int _isSealed = 4;
   static const int _hidesFromEnumeration = 8;
+  static const int _isWatched = 16;
 
   int _flags = 0;
   ObjectExtras? _extras;
 
+  /// Marks this object as something cached lookups depend on, so changing it
+  /// invalidates them. Done for every object on the prototype chain of a
+  /// cached access.
+  void watch() {
+    _flags |= _isWatched;
+  }
+
+  void _changed() {
+    if (_flags & _isWatched != 0) Shape.epoch++;
+  }
+
+  /// Whether writes to existing properties may skip the checks for frozen
+  /// objects and read-only properties: false when the object is frozen,
+  /// sealed or closed to new properties, or keeps attribute sets.
+  bool get isLocked =>
+      _flags & (_notExtensible | _isFrozen) != 0 || _extras != null;
+
   bool get extensible => _flags & _notExtensible == 0;
 
-  set extensible(bool value) => _setFlag(_notExtensible, !value);
+  set extensible(bool value) {
+    _setFlag(_notExtensible, !value);
+    _changed();
+  }
 
   bool get frozen => _flags & _isFrozen != 0;
 
-  set frozen(bool value) => _setFlag(_isFrozen, value);
+  set frozen(bool value) {
+    _setFlag(_isFrozen, value);
+    _changed();
+  }
 
   /// Set by `Object.seal`: properties cannot be deleted.
   bool get sealed => _flags & _isSealed != 0;
 
-  set sealed(bool value) => _setFlag(_isSealed, value);
+  set sealed(bool value) {
+    _setFlag(_isSealed, value);
+    _changed();
+  }
 
   /// Built-in and class prototypes: their methods are not enumerated by
   /// `for...in`.
@@ -127,6 +166,7 @@ class JsObject {
 
   set readOnly(Set<String>? value) {
     (_extras ??= ObjectExtras()).readOnly = value;
+    _changed();
   }
 
   /// Own properties that are not configurable (`defineProperty`).
@@ -134,6 +174,7 @@ class JsObject {
 
   set fixed(Set<String>? value) {
     (_extras ??= ObjectExtras()).fixed = value;
+    _changed();
   }
 
   /// Own properties hidden from enumeration (`defineProperty`).
@@ -153,15 +194,14 @@ class JsObject {
     if (current.isDictionary) return;
     final map = <String, Object?>{};
     final list = slots;
-    if (list != null) {
-      final keys = current.table.keys;
-      for (var index = 0; index < current.count; index++) {
-        map[keys[index]] = list[index];
-      }
+    final keys = current.table.keys;
+    for (var index = 0; index < current.count; index++) {
+      map[keys[index]] = list[index];
     }
     (_extras ??= ObjectExtras()).dictionary = map;
     shape = Shape.dictionary(current.kind);
-    slots = null;
+    slots = _noSlots;
+    _changed();
   }
 
   /// The own property as stored, or `null` when absent or stored as `null`.
@@ -171,7 +211,7 @@ class JsObject {
     if (current.isDictionary) return _dictionary?[key];
     final index = current.indexOf(key);
     if (index < 0) return null;
-    return slots?[index];
+    return slots[index];
   }
 
   bool rawHas(String key) {
@@ -180,38 +220,51 @@ class JsObject {
     return current.indexOf(key) >= 0;
   }
 
-  void rawSet(String key, Object? value) {
+  void rawSet(String key, Object? value, {bool computed = false}) {
     final current = shape;
     if (current.isDictionary) {
-      _dictionary?[key] = value;
+      final map = _dictionary;
+      if (map == null) return;
+      if (_flags & _isWatched != 0 &&
+          (value is Accessor || !map.containsKey(key))) {
+        Shape.epoch++;
+      }
+      map[key] = value;
       return;
     }
     final index = current.indexOf(key);
     if (index >= 0) {
-      slots?[index] = value;
+      if (value is Accessor) _changed();
+      slots[index] = value;
       return;
     }
-    _addProperty(current, key, value);
+    _addProperty(current, key, value, computed);
   }
 
-  void _addProperty(Shape current, String key, Object? value) {
+  void _addProperty(Shape current, String key, Object? value, bool computed) {
     final limit = switch (hidesFromEnumeration) {
       true => Shape.maxPrototypeKeys,
       false => Shape.maxKeys,
     };
-    final next = current.add(key, limit);
+    final next = current.add(key, limit, computed: computed);
     if (next == null) {
       useDictionary();
       _dictionary?[key] = value;
       return;
     }
-    final position = current.count;
+    appendSlot(next, value);
+  }
+
+  /// Adds the property that takes [shape] to [next], holding [value]. The
+  /// caller has checked that [next] is the shape after one more property.
+  void appendSlot(Shape next, Object? value) {
+    final position = shape.count;
     var list = slots;
-    if (list == null) {
-      list = List<Object?>.filled(4, null);
-      slots = list;
-    } else if (position == list.length) {
-      final grown = List<Object?>.filled(position * 2, null);
+    if (position == list.length) {
+      final grown = List<Object?>.filled(switch (position) {
+        0 => 4,
+        _ => position * 2,
+      }, null);
       for (var index = 0; index < position; index++) {
         grown[index] = list[index];
       }
@@ -220,21 +273,26 @@ class JsObject {
     }
     list[position] = value;
     shape = next;
+    _changed();
   }
 
   /// Removes the own property [key] and returns what it held.
   Object? rawRemove(String key) {
     final current = shape;
-    if (current.isDictionary) return _dictionary?.remove(key);
+    if (current.isDictionary) {
+      _changed();
+      return _dictionary?.remove(key);
+    }
     final index = current.indexOf(key);
     if (index < 0) return null;
     final list = slots;
-    final held = list?[index];
+    final held = list[index];
     final previous = current.parent;
     if (previous != null && index == current.count - 1) {
       // Taking back the newest property keeps the shared layout.
-      list?[index] = null;
+      list[index] = null;
       shape = previous;
+      _changed();
       return held;
     }
     useDictionary();
@@ -281,7 +339,7 @@ class JsObject {
         }
       } else if (current.count > 0) {
         final index = current.indexOf(key);
-        if (index >= 0) return cursor.slots?[index];
+        if (index >= 0) return cursor.slots[index];
       }
       cursor = cursor.proto;
     }
@@ -289,6 +347,17 @@ class JsObject {
   }
 
   void put(String key, Object? value) => rawSet(key, value);
+
+  /// [put] for a key the script computed or read from data. Ordinary objects
+  /// then limit how many layouts such keys can create; classes that answer
+  /// writes themselves just [put].
+  void putComputed(String key, Object? value) {
+    if (shape.kind != ShapeKind.plain) {
+      put(key, value);
+      return;
+    }
+    rawSet(key, value, computed: true);
+  }
 
   /// Whether [key] is a property of this object or its prototypes, which
   /// `in` asks. Proxies answer it from their `has` trap.

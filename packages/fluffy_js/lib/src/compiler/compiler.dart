@@ -98,6 +98,7 @@ final class Compiler {
       sourceBase: _source,
       sourceStart: sourceStart,
       sourceEnd: sourceEnd,
+      siteCount: builder.sites,
     );
   }
 
@@ -354,7 +355,7 @@ final class Compiler {
     }
     final key = binding.importKey;
     if (key != null && key != '*') {
-      _b.emit1(Op.getProp, _b.constant(key), 0);
+      _b.emitSite(Op.getProp, key, 0);
     }
   }
 
@@ -1184,7 +1185,7 @@ final class Compiler {
   /// With an object on the stack, replaces it by its property.
   void _loadPropertyOf(Expr key, bool computed) {
     if (!computed && key is StringLit) {
-      _b.emit1(Op.getProp, _b.constant(key.value), 0);
+      _b.emitSite(Op.getProp, key.value, 0);
       return;
     }
     _expression(key);
@@ -1205,7 +1206,7 @@ final class Compiler {
       case Member():
         _expression(target.object);
         _b.emit0(Op.swap, 0);
-        _b.emit1(Op.setProp, _b.constant(target.property), -1);
+        _b.emitSite(Op.setProp, target.property, -1);
         _b.emit0(Op.pop, -1);
       case Index():
         _expression(target.object);
@@ -1377,18 +1378,18 @@ final class Compiler {
     _b.emit1(Op.storeLocal, sent, -1);
     final start = _b.here;
     _b.emit1(Op.loadLocal, iterator, 1);
-    _b.emit1(Op.getMethod, _b.constant('next'), 1);
+    _b.emitSite(Op.getMethod, 'next', 1);
     _b.emit1(Op.loadLocal, sent, 1);
     _b.emit2(Op.call, 1, _b.constant('next'), -2);
     _b.emit0(Op.dup, 1);
-    _b.emit1(Op.getProp, _b.constant('done'), 0);
+    _b.emitSite(Op.getProp, 'done', 0);
     final exit = _b.jump(Op.jumpIfTrue, -1);
-    _b.emit1(Op.getProp, _b.constant('value'), 0);
+    _b.emitSite(Op.getProp, 'value', 0);
     _b.emit0(Op.yieldValue, 0);
     _b.emit1(Op.storeLocal, sent, -1);
     _b.emit1(Op.jumpBack, start, 0);
     _b.patchHere(exit);
-    _b.emit1(Op.getProp, _b.constant('value'), 0);
+    _b.emitSite(Op.getProp, 'value', 0);
     _b.depth = base + 1;
   }
 
@@ -1408,18 +1409,18 @@ final class Compiler {
     _b.emit2(Op.call, 1, _b.constant('*asyncIterator'), -2);
     final start = _b.here;
     _b.emit0(Op.dup, 1);
-    _b.emit1(Op.getMethod, _b.constant('next'), 1);
+    _b.emitSite(Op.getMethod, 'next', 1);
     _b.emit2(Op.call, 0, _b.constant('next'), -1);
     _b.emit0(Op.await, 0);
     _b.emit0(Op.dup, 1);
-    _b.emit1(Op.getProp, _b.constant('done'), 0);
+    _b.emitSite(Op.getProp, 'done', 0);
     final exit = _b.jump(Op.jumpIfTrue, -1);
-    _b.emit1(Op.getProp, _b.constant('value'), 0);
+    _b.emitSite(Op.getProp, 'value', 0);
     _b.emit0(Op.yieldValue, 0);
     _b.emit0(Op.pop, -1);
     _b.emit1(Op.jumpBack, start, 0);
     _b.patchHere(exit);
-    _b.emit1(Op.getProp, _b.constant('value'), 0);
+    _b.emitSite(Op.getProp, 'value', 0);
     _b.emit0(Op.swap, 0);
     _b.emit0(Op.pop, -1);
     _b.depth = base + 1;
@@ -1551,7 +1552,7 @@ final class Compiler {
       if (isAccessor) {
         _b.emit2(Op.initAccessor, _b.constant(key), kind, -1);
       } else {
-        _b.emit1(Op.initProp, _b.constant(key), -1);
+        _b.emitSite(Op.initProp, key, -1);
       }
     }
   }
@@ -1697,7 +1698,7 @@ final class Compiler {
           case Member():
             _expression(expression.object);
             _expression(value);
-            _b.emit1(Op.setProp, _b.constant(expression.property), -1);
+            _b.emitSite(Op.setProp, expression.property, -1);
           case Index():
             _expression(expression.object);
             _expression(expression.index);
@@ -1899,11 +1900,11 @@ final class Compiler {
     }
     _expression(target.object);
     _b.emit0(Op.dup, 1);
-    _b.emit1(Op.getProp, _b.constant(target.property), 0);
+    _b.emitSite(Op.getProp, target.property, 0);
     if (isLogical) {
       final end = _b.jump(_logicalJump(expression.operator), -1);
       _expression(expression.value);
-      _b.emit1(Op.setProp, _b.constant(target.property), -1);
+      _b.emitSite(Op.setProp, target.property, -1);
       final done = _b.jump(Op.jump, 0);
       _b.depth += 1;
       _b.patchHere(end);
@@ -1920,7 +1921,7 @@ final class Compiler {
       ),
       -1,
     );
-    _b.emit1(Op.setProp, _b.constant(target.property), -1);
+    _b.emitSite(Op.setProp, target.property, -1);
     if (!keepValue) _b.emit0(Op.pop, -1);
   }
 
@@ -1990,12 +1991,12 @@ final class Compiler {
       case Member():
         _expression(target.object);
         _b.emit0(Op.dup, 1);
-        _b.emit1(Op.getProp, _b.constant(target.property), 0);
+        _b.emitSite(Op.getProp, target.property, 0);
         _updateRest(
           delta,
           expression,
           keepValue,
-          () => _b.emit1(Op.setProp, _b.constant(target.property), -1),
+          () => _b.emitSite(Op.setProp, target.property, -1),
         );
       case Index():
         _expression(target.object);
@@ -2090,7 +2091,7 @@ final class Compiler {
         }
         _chainObject(expression.object, onNullish);
         if (expression.optional) _nullishCheck(onNullish);
-        _b.emit1(Op.getProp, _b.constant(expression.property), 0);
+        _b.emitSite(Op.getProp, expression.property, 0);
       case Index():
         _chainObject(expression.object, onNullish);
         if (expression.optional) _nullishCheck(onNullish);
@@ -2128,7 +2129,7 @@ final class Compiler {
         }
         _chainObject(callee.object, onNullish);
         if (callee.optional) _nullishCheck(onNullish);
-        _b.emit1(Op.getMethod, _b.constant(callee.property), 1);
+        _b.emitSite(Op.getMethod, callee.property, 1);
       case Index():
         _chainObject(callee.object, onNullish);
         if (callee.optional) _nullishCheck(onNullish);

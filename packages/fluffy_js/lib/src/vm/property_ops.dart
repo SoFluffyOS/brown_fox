@@ -78,6 +78,7 @@ extension PropertyOps on Interpreter {
     String key,
     Object? value, {
     bool strict = false,
+    bool computed = false,
   }) {
     if (target is JsObject) {
       if (target.frozen) {
@@ -113,7 +114,12 @@ extension PropertyOps on Interpreter {
         if (strict) _refuseWrite(target, key);
         return;
       }
-      target.put(key, value);
+      switch (computed) {
+        case true:
+          target.putComputed(key, value);
+        case false:
+          target.put(key, value);
+      }
       return;
     }
     if (target == null || identical(target, undefined)) {
@@ -232,7 +238,13 @@ extension PropertyOps on Interpreter {
         return;
       }
     }
-    setProp(target, toPropertyKey(key), value, strict: strict);
+    setProp(
+      target,
+      toPropertyKey(key),
+      value,
+      strict: strict,
+      computed: true,
+    );
   }
 
   bool deleteProp(Object? target, String key) {

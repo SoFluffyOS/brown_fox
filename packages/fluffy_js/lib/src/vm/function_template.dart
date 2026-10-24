@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:fluffy_js/src/vm/global_object.dart';
+import 'package:fluffy_js/src/vm/property_cache.dart';
 
 /// What kind of function a template compiles.
 enum FunctionKindCode {
@@ -54,7 +55,9 @@ final class FunctionTemplate {
     required int sourceStart,
     required int sourceEnd,
     int? length,
+    int siteCount = 0,
   }) : length = length ?? paramCount,
+       caches = List<PropertyCache?>.filled(siteCount, null),
        _sourceBase = sourceBase,
        _sourceStart = sourceStart,
        _sourceEnd = sourceEnd;
@@ -85,7 +88,8 @@ final class FunctionTemplate {
        maxStack = 0,
        usesArguments = false,
        restIndex = -1,
-       lines = _noCode;
+       lines = _noCode,
+       caches = const [];
 
   final String name;
   Int32List code;
@@ -115,6 +119,10 @@ final class FunctionTemplate {
 
   /// `(ip, line)` pairs, ascending by ip, for error messages.
   Int32List lines;
+
+  /// What each property access site in the code remembered, by the site
+  /// number its instruction carries. Filled in as the code runs.
+  List<PropertyCache?> caches;
 
   final String _sourceBase;
   final int _sourceStart;
@@ -154,6 +162,7 @@ final class FunctionTemplate {
     usesArguments = built.usesArguments;
     restIndex = built.restIndex;
     lines = built.lines;
+    caches = built.caches;
     strict = built.strict;
   }
 
