@@ -64,6 +64,12 @@ final class DocumentArena {
     false => shadow.parent(node),
   };
 
+  /// The next node up the event path from [node].
+  int eventParent(int node, {bool composed = true}) => switch (shadow.isEmpty) {
+    true => parentIdx[node],
+    false => shadow.eventParent(node, composed: composed),
+  };
+
   /// Whether [node] is part of the page, through shadow hosts as well.
   bool isConnected(int node) => switch (shadow.isEmpty) {
     true => isInside(node, 0),

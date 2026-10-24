@@ -89,7 +89,7 @@ final class HitTester {
     final arena = engine.arena;
     var result = node;
     while (result != DocumentArena.noNode && arena.isPseudo(result)) {
-      result = arena.parentIdx[result];
+      result = arena.flatParent(result);
     }
     return result;
   }
@@ -113,7 +113,7 @@ final class HitTester {
     final height = engine.height(node);
     var y = parentY + engine.y(node) + store.offsetY[node];
     if (style.position == Kw.sticky) {
-      final parent = engine.arena.parentIdx[node];
+      final parent = engine.arena.flatParent(node);
       final parentHeight = switch (parent == DocumentArena.noNode) {
         true => double.infinity,
         false => engine.height(parent),
@@ -382,7 +382,7 @@ final class HitTester {
     }
     for (final span in run.spans) {
       if (!within(span.start, span.end)) continue;
-      final parent = engine.arena.parentIdx[span.node];
+      final parent = engine.arena.flatParent(span.node);
       return switch (parent == DocumentArena.noNode) {
         true => block,
         false => parent,

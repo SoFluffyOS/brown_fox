@@ -95,7 +95,7 @@ final class InteractionController {
           return true;
         }
       }
-      cursor = _arena.parentIdx[cursor];
+      cursor = _arena.flatParent(cursor);
     }
     return false;
   }
@@ -247,7 +247,7 @@ final class InteractionController {
     var cursor = node;
     while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
       chain.add(cursor);
-      cursor = _arena.parentIdx[cursor];
+      cursor = _arena.flatParent(cursor);
     }
     return chain;
   }
@@ -257,7 +257,7 @@ final class InteractionController {
     var cursor = second;
     while (cursor != DocumentArena.noNode) {
       if (firstChain.contains(cursor)) return cursor;
-      cursor = _arena.parentIdx[cursor];
+      cursor = _arena.flatParent(cursor);
     }
     return DocumentArena.noNode;
   }
@@ -274,7 +274,7 @@ final class InteractionController {
           (tag == Atoms.a && _arena.hasAttribute(cursor, Atoms.hrefAttr)) ||
           _arena.hasAttribute(cursor, _arena.atoms.intern('tabindex'));
       if (focusable) return cursor;
-      cursor = _arena.parentIdx[cursor];
+      cursor = _arena.flatParent(cursor);
     }
     return DocumentArena.noNode;
   }
@@ -290,7 +290,7 @@ final class InteractionController {
         host.invokeListeners(event);
       }
       if (event.propagationStopped || !event.bubbles) break;
-      cursor = _arena.parentIdx[cursor];
+      cursor = _arena.eventParent(cursor);
     }
     if (!event.propagationStopped && event.bubbles) {
       host.invokeWindowListeners(event);
@@ -324,14 +324,14 @@ final class InteractionController {
         _toggleDetails(cursor);
         return;
       }
-      cursor = arena.parentIdx[cursor];
+      cursor = arena.flatParent(cursor);
     }
   }
 
   /// Clicking a `<summary>` opens or closes the `<details>` around it.
   void _toggleDetails(int summary) {
     final arena = _arena;
-    final details = arena.parentIdx[summary];
+    final details = arena.flatParent(summary);
     if (details == DocumentArena.noNode ||
         arena.tagAtom[details] != Atoms.details) {
       return;
@@ -414,10 +414,10 @@ final class InteractionController {
   }
 
   int _formOf(int node) {
-    var cursor = _arena.parentIdx[node];
+    var cursor = _arena.flatParent(node);
     while (cursor != DocumentArena.noNode) {
       if (_arena.tagAtom[cursor] == Atoms.form) return cursor;
-      cursor = _arena.parentIdx[cursor];
+      cursor = _arena.flatParent(cursor);
     }
     return DocumentArena.noNode;
   }

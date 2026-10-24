@@ -382,7 +382,7 @@ final class FlexLayouter {
   double _contentMain(_Item item, double contentWidth) {
     if (item.textItems.isNotEmpty) {
       final (_, maximum) = engine.intrinsic.runIntrinsic(
-        engine.arena.parentIdx[item.node],
+        engine.arena.flatParent(item.node),
         item.textItems,
       );
       return math.min(maximum, contentWidth);

@@ -15,6 +15,7 @@ final class ShadowTree {
   final DocumentArena _arena;
   final Map<int, int> _rootOf = {};
   final Map<int, int> _hostOf = {};
+  final Set<int> _closed = {};
   final Map<int, List<int>> _assigned = {};
   final Map<int, int> _slotOf = {};
   final Map<int, int> _nextAssigned = {};
@@ -23,6 +24,7 @@ final class ShadowTree {
   late final int rootTag = _arena.atoms.intern('#shadow-root');
   late final int slotAtom = _arena.atoms.intern('slot');
   late final int nameAtom = _arena.atoms.intern('name');
+  late final int modeAtom = _arena.atoms.intern('shadowrootmode');
 
   /// Whether the page has no shadow roots at all.
   bool get isEmpty => _rootOf.isEmpty;
@@ -35,7 +37,14 @@ final class ShadowTree {
 
   bool isRoot(int node) => _hostOf.containsKey(node);
 
+  /// Whether the shadow [root] was attached in `closed` mode.
+  bool isClosed(int root) => _closed.contains(root);
+
+  /// Every shadow root, with its host, in the order they were attached.
+  Iterable<MapEntry<int, int>> get roots => _rootOf.entries;
+
   void clear() {
+    _closed.clear();
     _rootOf.clear();
     _hostOf.clear();
     _assigned.clear();
@@ -46,10 +55,11 @@ final class ShadowTree {
 
   /// Gives [host] a shadow root and returns it. The root is a detached node
   /// of its own tag whose children are the shadow tree.
-  int attach(int host) {
+  int attach(int host, {bool closed = false}) {
     final root = _arena.createElement(rootTag);
     _rootOf[host] = root;
     _hostOf[root] = host;
+    if (closed) _closed.add(root);
     _arena.structureVersion++;
     _arena.markDirty(host, DirtyFlags.all);
     return root;
@@ -74,6 +84,44 @@ final class ShadowTree {
       final host = _hostOf[cursor];
       if (host == null) return cursor;
       cursor = scopeOf(host);
+    }
+  }
+
+  /// Turns each `<template shadowrootmode>` under [top] into a shadow root
+  /// of its parent, the way the parser does for declarative shadow DOM.
+  void adoptDeclarative(int top) {
+    final found = <int>[];
+    final stack = <int>[top];
+    while (stack.isNotEmpty) {
+      final node = stack.removeLast();
+      if (_arena.tagAtom[node] == Atoms.template &&
+          _arena.hasAttribute(node, modeAtom)) {
+        found.add(node);
+      }
+      var child = _arena.firstChildIdx[node];
+      while (child != DocumentArena.noNode) {
+        stack.add(child);
+        child = _arena.nextSiblingIdx[child];
+      }
+    }
+    // Inner templates first, so a nested one is still in the tree.
+    for (final template in found.reversed) {
+      final host = _arena.parentIdx[template];
+      final mode = (_arena.attribute(template, modeAtom) ?? '').toLowerCase();
+      if (host == DocumentArena.noNode ||
+          !_arena.isElement(host) ||
+          _rootOf.containsKey(host) ||
+          (mode != 'open' && mode != 'closed')) {
+        continue;
+      }
+      final root = attach(host, closed: mode == 'closed');
+      var child = _arena.firstChildIdx[template];
+      while (child != DocumentArena.noNode) {
+        final next = _arena.nextSiblingIdx[child];
+        _arena.appendChild(root, child);
+        child = next;
+      }
+      _arena.detach(template);
     }
   }
 
@@ -194,11 +242,31 @@ final class ShadowTree {
   /// assigned to has none.
   int parent(int node) {
     final parent = _arena.parentIdx[node];
+    // Generated boxes belong to their element, wherever it sits.
+    if (_arena.isPseudo(node)) return parent;
     if (parent == DocumentArena.noNode) {
       return _hostOf[node] ?? DocumentArena.noNode;
     }
     if (_hostOf[parent] case final host?) return host;
     if (_rootOf.containsKey(parent)) return slotOf(node);
+    return parent;
+  }
+
+  /// The next node up an event's path from [node]: a shadow root is a step
+  /// between its top child and its host, and a slotted node goes through its
+  /// slot. A [composed] event leaves a shadow tree, other events stop at its
+  /// root.
+  int eventParent(int node, {bool composed = true}) {
+    final parent = _arena.parentIdx[node];
+    if (parent == DocumentArena.noNode) {
+      final host = _hostOf[node];
+      if (host == null || !composed) return DocumentArena.noNode;
+      return host;
+    }
+    if (_rootOf.containsKey(parent)) {
+      final slot = slotOf(node);
+      if (slot != DocumentArena.noNode) return slot;
+    }
     return parent;
   }
 }

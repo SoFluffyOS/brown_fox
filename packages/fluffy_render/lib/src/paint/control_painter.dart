@@ -417,7 +417,7 @@ final class ControlPainter {
 
   int _ordinal(int node) {
     final arena = engine.arena;
-    final parent = arena.parentIdx[node];
+    final parent = arena.flatParent(node);
     var start = 1;
     if (parent != DocumentArena.noNode) {
       final startText = arena.attribute(parent, arena.atoms.intern('start'));

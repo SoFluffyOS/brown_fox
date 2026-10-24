@@ -119,5 +119,52 @@ void main() {
       expect(arena.flatNextSibling(b), DocumentArena.noNode);
       expect(arena.flatParent(b), a);
     });
+
+    test('event paths pass through slots, shadow roots and hosts', () {
+      final f = Fixture();
+      final path = <int>[];
+      var cursor = f.plain;
+      while (cursor != DocumentArena.noNode) {
+        path.add(cursor);
+        cursor = f.arena.eventParent(cursor);
+      }
+      expect(path, [
+        f.plain,
+        f.defaultSlot,
+        f.wrapper,
+        f.root,
+        f.host,
+        f.document,
+      ]);
+    });
+
+    test('an event that is not composed stops at the shadow root', () {
+      final f = Fixture();
+      expect(f.arena.eventParent(f.wrapper, composed: false), f.root);
+      expect(
+        f.arena.eventParent(f.root, composed: false),
+        DocumentArena.noNode,
+      );
+    });
+
+    test('declarative templates become shadow roots', () {
+      final atoms = AtomTable();
+      final arena = DocumentArena(atoms, capacity: 2);
+      final document = arena.createElement(Atoms.document);
+      final host = arena.createElement(Atoms.div);
+      final template = arena.createElement(Atoms.template);
+      arena.setAttribute(template, atoms.intern('shadowrootmode'), 'closed');
+      final inside = arena.createElement(Atoms.span);
+      arena
+        ..appendChild(document, host)
+        ..appendChild(host, template)
+        ..appendChild(template, inside);
+      arena.shadow.adoptDeclarative(document);
+      final root = arena.shadow.rootOf(host);
+      expect(root, isNot(DocumentArena.noNode));
+      expect(arena.shadow.isClosed(root), isTrue);
+      expect(arena.firstChildIdx[root], inside);
+      expect(arena.firstChildIdx[host], DocumentArena.noNode);
+    });
   });
 }

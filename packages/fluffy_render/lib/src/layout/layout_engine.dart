@@ -181,7 +181,7 @@ final class LayoutEngine {
     while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
       left += x(cursor) + store.offsetX[cursor];
       top += y(cursor) + store.offsetY[cursor];
-      cursor = arena.parentIdx[cursor];
+      cursor = arena.flatParent(cursor);
       // Content inside a scrolled box has moved the other way.
       if (cursor != DocumentArena.noNode && scrollOffsets.containsKey(cursor)) {
         final scroll = scrollOf(cursor);
@@ -228,10 +228,10 @@ final class LayoutEngine {
   /// The `html` element, or the first element under the document.
   int rootElement() {
     if (arena.length == 0) return DocumentArena.noNode;
-    var child = arena.firstChildIdx[0];
+    var child = arena.flatFirstChild(0);
     while (child != DocumentArena.noNode) {
       if (arena.isElement(child)) return child;
-      child = arena.nextSiblingIdx[child];
+      child = arena.flatNextSibling(child);
     }
     return DocumentArena.noNode;
   }
@@ -250,14 +250,14 @@ final class LayoutEngine {
       false => arena.pseudoOf(node, before: true),
     };
     if (before != DocumentArena.noNode) into.add(before);
-    var child = arena.firstChildIdx[node];
+    var child = arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
       final isText = arena.tagAtom[child] == Atoms.text;
       final isElement = arena.isElement(child);
       final isContents = isElement && style(child).display == Kw.contents;
       if (isContents) _collect(child, into);
       if (isText || (isElement && !isContents)) into.add(child);
-      child = arena.nextSiblingIdx[child];
+      child = arena.flatNextSibling(child);
     }
     if (arena.pseudoNodes.isEmpty) return;
     final after = arena.pseudoOf(node, before: false);
@@ -283,7 +283,7 @@ final class LayoutEngine {
   }
 
   bool _hasBlockDescendant(int node) {
-    var child = arena.firstChildIdx[node];
+    var child = arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
       if (arena.isElement(child)) {
         final computed = style(child);
@@ -298,7 +298,7 @@ final class LayoutEngine {
           if (display == Kw.inline && _hasBlockDescendant(child)) return true;
         }
       }
-      child = arena.nextSiblingIdx[child];
+      child = arena.flatNextSibling(child);
     }
     return false;
   }

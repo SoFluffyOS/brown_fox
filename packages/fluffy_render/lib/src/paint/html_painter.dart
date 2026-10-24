@@ -436,7 +436,7 @@ final class HtmlPainter {
   }
 
   double _stickyShift(int node, double top, double height, double parentTop) {
-    final parent = _engine.arena.parentIdx[node];
+    final parent = _engine.arena.flatParent(node);
     final parentHeight = switch (parent == DocumentArena.noNode) {
       true => double.infinity,
       false => _engine.height(parent),

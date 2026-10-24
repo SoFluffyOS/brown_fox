@@ -17,13 +17,13 @@ final class SourceMap {
     var best = DocumentArena.noNode;
     while (true) {
       var next = DocumentArena.noNode;
-      var child = arena.firstChildIdx[current];
+      var child = arena.flatFirstChild(current);
       while (child != DocumentArena.noNode) {
         if (_contains(child, offset)) {
           next = child;
           break;
         }
-        child = arena.nextSiblingIdx[child];
+        child = arena.flatNextSibling(child);
       }
       if (next == DocumentArena.noNode) return best;
       if (arena.isElement(next)) best = next;

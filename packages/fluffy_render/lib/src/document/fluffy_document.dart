@@ -36,6 +36,9 @@ final class FluffyDocument extends ChangeNotifier {
   /// files the host resolved.
   final List<String> extraSheets = [];
 
+  /// Adopted stylesheets of shadow roots, by root node.
+  final Map<int, List<String>> extraScopedSheets = {};
+
   /// The `@font-face` rules of the sheets read so far.
   final List<FontFaceRule> fontFaces = [];
 
@@ -60,6 +63,7 @@ final class FluffyDocument extends ChangeNotifier {
     layout.dispose();
     arena.reset();
     parsed = HtmlParser(arena).parse(source);
+    arena.shadow.adoptDeclarative(0);
     _create();
     _applySheets();
     styles.resolveAll();
@@ -82,32 +86,53 @@ final class FluffyDocument extends ChangeNotifier {
     if (result == null) return;
     styles.quirksMode = result.quirksMode;
     fontFaces.clear();
-    for (final node in arena.descendants(result.root)) {
+    _applyElementSheets(result.root, 0);
+    for (final css in extraSheets) {
+      fontFaces.addAll(styles.addAuthorSheet(css).fontFaces);
+    }
+    if (arena.shadow.isEmpty) return;
+    // Each shadow root styles its own tree: its `<style>` and `<link>`
+    // elements, then the sheets script adopted into it.
+    for (final entry in arena.shadow.roots.toList()) {
+      final root = entry.value;
+      _applyElementSheets(root, root);
+      for (final css in extraScopedSheets[root] ?? const <String>[]) {
+        fontFaces.addAll(styles.addAuthorSheet(css, scope: root).fontFaces);
+      }
+    }
+  }
+
+  /// Adds the `<style>` and stylesheet `<link>` elements under [top], for
+  /// the tree [scope] stands for.
+  void _applyElementSheets(int top, int scope) {
+    for (final node in arena.descendants(top)) {
       final tag = arena.tagAtom[node];
+      if (tag != Atoms.style && tag != Atoms.link) continue;
       final disabled = arena.hasAttribute(
         node,
         arena.atoms.intern('disabled'),
       );
-      if (disabled && (tag == Atoms.style || tag == Atoms.link)) continue;
+      if (disabled) continue;
       if (tag == Atoms.style) {
         _addSheet(arena.textContent(node), [
           arena.attribute(node, arena.atoms.intern('media')) ?? '',
-        ]);
+        ], scope: scope);
         continue;
       }
-      if (tag != Atoms.link) continue;
       final rel = (arena.attribute(node, Atoms.relAttr) ?? '').toLowerCase();
       if (!rel.split(RegExp(r'\s+')).contains('stylesheet')) continue;
       final href = arena.attribute(node, Atoms.hrefAttr);
       if (href == null) continue;
       final css = _readSheet(href);
       if (css == null) continue;
-      _addSheet(css, [
-        arena.attribute(node, arena.atoms.intern('media')) ?? '',
-      ], source: href);
-    }
-    for (final css in extraSheets) {
-      fontFaces.addAll(styles.addAuthorSheet(css).fontFaces);
+      _addSheet(
+        css,
+        [
+          arena.attribute(node, arena.atoms.intern('media')) ?? '',
+        ],
+        source: href,
+        scope: scope,
+      );
     }
   }
 
@@ -121,6 +146,7 @@ final class FluffyDocument extends ChangeNotifier {
     List<String> medias, {
     String? source,
     int depth = 0,
+    int scope = 0,
   }) {
     if (depth < 4 && css.contains('@import')) {
       final parsedSheet = styles.parser.parse(css);
@@ -135,6 +161,7 @@ final class FluffyDocument extends ChangeNotifier {
             [...medias, conditions[index]],
             source: _relativeTo(source, url),
             depth: depth + 1,
+            scope: scope,
           );
         }
       }
@@ -146,7 +173,7 @@ final class FluffyDocument extends ChangeNotifier {
       if (text.isEmpty || text == 'all') continue;
       wrapped = '@media $text { $wrapped }';
     }
-    final sheet = styles.addAuthorSheet(wrapped);
+    final sheet = styles.addAuthorSheet(wrapped, scope: scope);
     fontFaces.addAll(sheet.fontFaces);
   }
 

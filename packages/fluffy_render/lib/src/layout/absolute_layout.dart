@@ -28,10 +28,10 @@ final class AbsoluteLayouter {
       final before = arena.pseudoOf(node, before: true);
       if (before != DocumentArena.noNode) _visit(before, container, queue);
     }
-    var child = arena.firstChildIdx[node];
+    var child = arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
       _visit(child, container, queue);
-      child = arena.nextSiblingIdx[child];
+      child = arena.flatNextSibling(child);
     }
     if (!hasPseudo) return;
     final after = arena.pseudoOf(node, before: false);
@@ -65,7 +65,7 @@ final class AbsoluteLayouter {
     while (cursor != DocumentArena.noNode && engine.arena.isElement(cursor)) {
       x += engine.x(cursor);
       y += engine.y(cursor);
-      cursor = engine.arena.parentIdx[cursor];
+      cursor = engine.arena.flatParent(cursor);
     }
     return (x, y);
   }
@@ -163,7 +163,7 @@ final class AbsoluteLayouter {
       true => 0.0,
       false => metrics.marginTop,
     };
-    final parent = arena.parentIdx[node];
+    final parent = arena.flatParent(node);
     final (parentX, parentY) = _origin(parent);
     final staticX = parentX + store.staticX[node];
     final staticY = parentY + store.staticY[node];
@@ -207,7 +207,7 @@ final class AbsoluteLayouter {
     var bottom =
         engine.y(node) +
         math.max(engine.height(node), store.overflowBottom[node]);
-    var cursor = engine.arena.parentIdx[node];
+    var cursor = engine.arena.flatParent(node);
     while (cursor != DocumentArena.noNode && engine.arena.isElement(cursor)) {
       if (engine.style(cursor).clipsContent) return;
       store.overflowRight[cursor] = math.max(
@@ -220,7 +220,7 @@ final class AbsoluteLayouter {
       );
       right += engine.x(cursor) + store.offsetX[cursor];
       bottom += engine.y(cursor) + store.offsetY[cursor];
-      cursor = engine.arena.parentIdx[cursor];
+      cursor = engine.arena.flatParent(cursor);
     }
   }
 }

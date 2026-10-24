@@ -63,10 +63,10 @@ final class InlineBuilder {
         atomics++;
         return true;
       }
-      var child = arena.firstChildIdx[node];
+      var child = arena.flatFirstChild(node);
       while (child != DocumentArena.noNode) {
         if (!onlyImages(child)) return false;
-        child = arena.nextSiblingIdx[child];
+        child = arena.flatNextSibling(child);
       }
       return true;
     }
@@ -165,10 +165,10 @@ final class InlineBuilder {
       final before = _arena.pseudoOf(node, before: true);
       if (before != DocumentArena.noNode) add(before);
     }
-    var child = _arena.firstChildIdx[node];
+    var child = _arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
       add(child);
-      child = _arena.nextSiblingIdx[child];
+      child = _arena.flatNextSibling(child);
     }
     if (!hasPseudo) return;
     final after = _arena.pseudoOf(node, before: false);

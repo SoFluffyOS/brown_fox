@@ -34,7 +34,7 @@ final class BoxModelOverlay {
     final style = engine.style(node);
     if (style.isDisplayNone) return;
     final border = engine.borderBoxInDocument(node);
-    final parent = document.arena.parentIdx[node];
+    final parent = document.arena.flatParent(node);
     final basis = switch (parent == DocumentArena.noNode) {
       true => engine.width(node),
       false => engine.width(parent),
