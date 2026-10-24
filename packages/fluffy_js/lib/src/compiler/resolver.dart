@@ -1,4 +1,5 @@
 import 'package:fluffy_js/src/ast/ast.dart';
+import 'package:fluffy_js/src/compiler/append_pattern.dart';
 
 final class _Scope {
   final Map<String, VarInfo> vars = {};
@@ -460,6 +461,10 @@ final class Resolver {
     }
   }
 
+  void _markAppendsText(Binding? binding) {
+    (binding?.variable ?? binding?.origin)?.appendsText = true;
+  }
+
   void _resolveTarget(Pattern pattern) {
     switch (pattern) {
       case PatIdent():
@@ -543,11 +548,22 @@ final class Resolver {
         switch (target) {
           case Pattern():
             _resolveTarget(target);
+            if (target is PatIdent && expression.operator == '=') {
+              final pieces = selfAppendPieces(
+                target,
+                expression.value,
+                allowCalls: true,
+              );
+              if (pieces != null && !isNumericExpr(pieces.first)) {
+                _markAppendsText(target.binding);
+              }
+            }
           case Expr():
             _expression(target);
-            if (expression.operator == '+=' && target is Ident) {
-              final binding = target.binding;
-              (binding?.variable ?? binding?.origin)?.appendsText = true;
+            if (expression.operator == '+=' &&
+                target is Ident &&
+                !isNumericExpr(expression.value)) {
+              _markAppendsText(target.binding);
             }
         }
         _expression(expression.value);

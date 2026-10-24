@@ -172,6 +172,11 @@ extension Exec on Interpreter {
           final operand = code[ip++];
           frame.ip = ip;
           fiber.sp = sp;
+          if (kind >= SpecialLoad.ropeLength) {
+            sp = _loadHeldForAppend(fiber, kind, constants, operand);
+            stack = fiber.stack;
+            continue;
+          }
           final held = switch (kind) {
             SpecialLoad.flatLocal ||
             SpecialLoad.ropeLocal => stack[base + operand],
@@ -983,8 +988,13 @@ extension Exec on Interpreter {
           throwError('Error', constants[code[ip++]] as String);
         case Op.newTarget:
           stack[sp++] = frame.newTarget ?? undefined;
-        case Op.nop:
-          break;
+        case Op.storeSpecial:
+          final kind = code[ip++];
+          final operand = code[ip++];
+          frame.ip = ip;
+          fiber.sp = sp;
+          sp = _storeAppended(fiber, kind, constants, operand);
+          stack = fiber.stack;
         default:
           throw StateError('Unknown opcode $op at ${ip - 1}');
       }
@@ -1046,7 +1056,7 @@ extension Exec on Interpreter {
   ) {
     final existing = target.props?[key];
     final accessor = switch (existing) {
-      final Accessor current => current,
+      final Accessor current when current is! RopeProperty => current,
       _ => Accessor(),
     };
     if (function is JsClosure) function.home = target;

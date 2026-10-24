@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:fluffy_js/src/ast/ast.dart';
+import 'package:fluffy_js/src/compiler/append_pattern.dart';
 import 'package:fluffy_js/src/compiler/opcodes.dart';
 import 'package:fluffy_js/src/compiler/resolver.dart';
 import 'package:fluffy_js/src/lexer/lexer_export.dart';
@@ -1495,6 +1496,7 @@ final class Compiler {
   }
 
   void _simpleAssign(Pattern target, Expr value, {required bool keepValue}) {
+    if (!keepValue && _appendsSelf(target, value)) return;
     switch (target) {
       case PatIdent():
         _expression(value);
@@ -1554,7 +1556,7 @@ final class Compiler {
     }
 
     if (!keepValue && _appendsInPlace(target, expression)) {
-      _appendInPlace(target, binding, expression.value);
+      _appendInPlace(target.name, binding, [expression.value]);
       return;
     }
     load();
@@ -1597,21 +1599,39 @@ final class Compiler {
     if (binding != null && (binding.isConst || binding.importKey != null)) {
       return false;
     }
-    return !_isNumeric(expression.value);
+    return !isNumericExpr(expression.value);
   }
 
-  bool _isNumeric(Expr value) => switch (value) {
-    NumberLit() || Update() => true,
-    Unary(operator: '-' || '+' || '~') => true,
-    Binary(operator: '-' || '*' || '/' || '%' || '**') => true,
-    Binary(operator: '&' || '|' || '^' || '<<' || '>>' || '>>>') => true,
-    _ => false,
-  };
+  /// `target = target + a + b` as appends to a rope, when the result is
+  /// unused. Returns whether it emitted them.
+  bool _appendsSelf(Pattern target, Expr value) {
+    final binding = switch (target) {
+      PatIdent() => target.binding,
+      _ => null,
+    };
+    final isPlainLocal =
+        binding != null && binding.kind == BindingKind.local && !binding.isCell;
+    if (binding != null && (binding.isConst || binding.importKey != null)) {
+      return false;
+    }
+    final pieces = selfAppendPieces(target, value, allowCalls: isPlainLocal);
+    if (pieces == null || isNumericExpr(pieces.first)) return false;
+    switch (target) {
+      case PatIdent():
+        _appendInPlace(target.name, binding, pieces);
+      case PatExpr(expression: final Member member):
+        _appendToMember(member, pieces);
+      case PatExpr(expression: final Index index):
+        _appendToIndex(index, pieces);
+      default:
+        return false;
+    }
+    return true;
+  }
 
   /// `name += value` that keeps a long string in a rope. The length read with
   /// the old value lets the add notice appends that `value` itself made.
-  void _appendInPlace(Ident target, Binding? binding, Expr value) {
-    final name = target.name;
+  void _appendInPlace(String name, Binding? binding, List<Expr> pieces) {
     switch (binding) {
       case null || Binding(kind: BindingKind.global):
         _b.emit2(Op.loadSpecial, SpecialLoad.ropeGlobal, _b.constant(name), 2);
@@ -1622,8 +1642,7 @@ final class Compiler {
       case Binding(kind: BindingKind.upvalue):
         _b.emit2(Op.loadSpecial, SpecialLoad.ropeUpval, binding.index, 2);
     }
-    _expression(value);
-    _b.emit0(Op.ropeAdd, -2);
+    _appendPieces(pieces);
     switch (binding) {
       case null:
         _b.emit1(Op.storeGlobal, _b.constant(name), -1);
@@ -1631,6 +1650,42 @@ final class Compiler {
         _storeBinding(bound, name, isInit: false);
     }
   }
+
+  /// Adds each of [pieces] to the held value on the stack. A piece after the
+  /// first reads the length again, since the previous add may have grown the
+  /// rope in place.
+  void _appendPieces(List<Expr> pieces) {
+    for (var index = 0; index < pieces.length; index++) {
+      if (index > 0) _b.emit2(Op.loadSpecial, SpecialLoad.ropeLength, 0, 1);
+      _expression(pieces[index]);
+      _b.emit0(Op.ropeAdd, -2);
+    }
+  }
+
+  /// `object.name += value`, with the result unused.
+  void _appendToMember(Member target, List<Expr> pieces) {
+    _expression(target.object);
+    _b.emit0(Op.dup, 1);
+    final name = _b.constant(target.property);
+    _b.emit2(Op.loadSpecial, SpecialLoad.ropeProp, name, 1);
+    _appendPieces(pieces);
+    _b.emit2(Op.storeSpecial, SpecialStore.prop, name, -2);
+  }
+
+  /// `object[key] += value`, with the result unused.
+  void _appendToIndex(Index target, List<Expr> pieces) {
+    _expression(target.object);
+    _expression(target.index);
+    _b.emit0(Op.dup2, 2);
+    _b.emit2(Op.loadSpecial, SpecialLoad.ropeElem, 0, 0);
+    _appendPieces(pieces);
+    _b.emit2(Op.storeSpecial, SpecialStore.elem, 0, -3);
+  }
+
+  /// Whether `object.name += value` or `object[key] += value` can append to
+  /// a rope the object keeps.
+  bool _appendsToProperty(Assign expression) =>
+      expression.operator == '+=' && !isNumericExpr(expression.value);
 
   int _logicalJump(String operator) => switch (operator) {
     '&&=' => Op.jumpIfFalseKeep,
@@ -1644,6 +1699,10 @@ final class Compiler {
     bool isLogical,
     bool keepValue,
   ) {
+    if (!keepValue && _appendsToProperty(expression)) {
+      _appendToMember(target, [expression.value]);
+      return;
+    }
     _expression(target.object);
     _b.emit0(Op.dup, 1);
     _b.emit1(Op.getProp, _b.constant(target.property), 0);
@@ -1677,6 +1736,10 @@ final class Compiler {
     bool isLogical,
     bool keepValue,
   ) {
+    if (!keepValue && _appendsToProperty(expression)) {
+      _appendToIndex(target, [expression.value]);
+      return;
+    }
     _expression(target.object);
     _expression(target.index);
     _b.emit0(Op.dup2, 2);

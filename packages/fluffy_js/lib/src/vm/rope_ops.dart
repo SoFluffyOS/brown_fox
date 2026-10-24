@@ -6,6 +6,7 @@ extension RopeOps on Interpreter {
   /// it was a [JsRope]). Strings that grow past [JsRope.minLength] become a
   /// rope the target keeps; the result is a rope or an ordinary value.
   Object? ropeAppend(Object? left, int length, Object? right) {
+    if (length == _noRope) return add(left, right);
     switch (left) {
       case final JsRope rope:
         final piece = _appendedText(right);
@@ -34,4 +35,118 @@ extension RopeOps on Interpreter {
     final JsRope rope => rope.flatten(),
     _ => raw,
   };
+}
+
+/// The length that tells [Interpreter.ropeAppend] the target cannot keep a
+/// rope, so the append is an ordinary add.
+const int _noRope = -2;
+
+extension PropertyRopes on Interpreter {
+  /// [target] when it stores its properties in a plain map no subclass
+  /// intercepts, so a [RopeProperty] can sit in it.
+  JsObject? _ropeHolder(Object? target) => switch (target) {
+    JsObject(frozen: false) when identical(target.runtimeType, JsObject) =>
+      target,
+    _ => null,
+  };
+
+  /// The load half of `object.name += ...` and `object[key] += ...`: replaces
+  /// the operands on top of the stack with the held value and its rope length
+  /// (see [SpecialLoad]). Returns the new stack height.
+  int _loadHeldForAppend(
+    Fiber fiber,
+    int kind,
+    List<Object?> constants,
+    int operand,
+  ) {
+    final sp = fiber.sp;
+    switch (kind) {
+      case SpecialLoad.ropeLength:
+        final length = _ropeLength(fiber.stack[sp - 1]);
+        fiber.stack[sp] = length;
+        return sp + 1;
+      case SpecialLoad.ropeProp:
+        final target = fiber.stack[sp - 1];
+        _pushHeld(fiber, sp - 1, target, constants[operand] as String);
+        return sp + 1;
+      default:
+        final target = fiber.stack[sp - 2];
+        final key = fiber.stack[sp - 1];
+        if (_ropeHolder(target) != null) {
+          _pushHeld(fiber, sp - 2, target, toPropertyKey(key));
+          return sp;
+        }
+        final held = getElem(target, key);
+        fiber.stack[sp - 2] = held;
+        fiber.stack[sp - 1] = _noRope;
+        return sp;
+    }
+  }
+
+  /// Writes the held value of `target[key]` at [slot] and its length after it.
+  void _pushHeld(Fiber fiber, int slot, Object? target, String key) {
+    if (_ropeHolder(target) case final holder?) {
+      switch (holder.props?[key]) {
+        case final RopeProperty held:
+          fiber.stack[slot] = held.rope;
+          fiber.stack[slot + 1] = held.rope.length;
+          return;
+        case final String text:
+          fiber.stack[slot] = text;
+          fiber.stack[slot + 1] = -1;
+          return;
+      }
+    }
+    final held = getProp(target, key);
+    fiber.stack[slot] = held;
+    fiber.stack[slot + 1] = _noRope;
+  }
+
+  /// The store half: pops the operands and the appended value and writes it
+  /// to the property, keeping a rope there when the object can hold one.
+  /// Returns the new stack height.
+  int _storeAppended(
+    Fiber fiber,
+    int kind,
+    List<Object?> constants,
+    int operand,
+  ) {
+    final sp = fiber.sp;
+    switch (kind) {
+      case SpecialStore.prop:
+        final target = fiber.stack[sp - 2];
+        final joined = fiber.stack[sp - 1];
+        _storeJoined(target, constants[operand] as String, joined);
+        return sp - 2;
+      default:
+        final target = fiber.stack[sp - 3];
+        final key = fiber.stack[sp - 2];
+        final joined = fiber.stack[sp - 1];
+        if (_ropeHolder(target) != null) {
+          _storeJoined(target, toPropertyKey(key), joined);
+          return sp - 3;
+        }
+        setElem(target, key, flat(joined));
+        return sp - 3;
+    }
+  }
+
+  void _storeJoined(Object? target, String key, Object? joined) {
+    final holder = _ropeHolder(target);
+    if (joined is JsRope && holder != null) {
+      switch (holder.props?[key]) {
+        case final RopeProperty held when identical(held.rope, joined):
+          return;
+        case RopeProperty() || String():
+          holder.put(key, _ropeProperty(joined));
+          return;
+      }
+    }
+    setProp(target, key, flat(joined));
+  }
+
+  RopeProperty _ropeProperty(JsRope rope) => RopeProperty(
+    rope,
+    makeNative('get', (_, _) => rope.flatten()),
+  );
 }

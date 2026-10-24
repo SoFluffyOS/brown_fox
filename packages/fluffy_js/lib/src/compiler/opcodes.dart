@@ -121,7 +121,7 @@ abstract final class Op {
   static const int templateObject = 111; // k
   static const int throwError = 112; // k  (message)
   static const int newTarget = 113;
-  static const int nop = 114;
+  static const int storeSpecial = 114; // kind, operand: see [SpecialStore]
   static const int declareGlobal = 115; // k
   static const int loadArgument = 116;
   static const int yieldValue = 117;
@@ -151,6 +151,26 @@ abstract final class SpecialLoad {
   static const int ropeCell = 4;
   static const int ropeUpval = 5;
   static const int ropeGlobal = 6;
+
+  /// `[value] -> [value, length]`: the rope length of the value on top.
+  static const int ropeLength = 7;
+
+  /// `[object] -> [held, length]` for `object.name += ...`, name constant.
+  /// The length is `-2` when the object cannot keep a rope, which makes the
+  /// append an ordinary add.
+  static const int ropeProp = 8;
+
+  /// `[object, key] -> [held, length]` for `object[key] += ...`.
+  static const int ropeElem = 9;
+}
+
+/// The [Op.storeSpecial] kinds: stores of a string built by appending.
+abstract final class SpecialStore {
+  /// `[object, joined] -> []`, name constant.
+  static const int prop = 0;
+
+  /// `[object, key, joined] -> []`.
+  static const int elem = 1;
 }
 
 /// Flags of [Op.defineMethod].

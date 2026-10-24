@@ -125,6 +125,7 @@ extension Inspect on Interpreter {
       for (final key in keys) {
         final raw = switch (value.rawOwn(key)) {
           final JsRope rope => rope.flatten(),
+          final RopeProperty held => held.rope.flatten(),
           final stored => stored,
         };
         final shown = switch (raw) {

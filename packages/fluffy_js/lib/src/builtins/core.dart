@@ -5,6 +5,7 @@ import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/builtins/inspect.dart';
 import 'package:fluffy_js/src/lexer/token.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/rope.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
 extension CoreBuiltins on Interpreter {
@@ -183,6 +184,9 @@ extension CoreBuiltins on Interpreter {
       final descriptor = newObject();
       final raw = target.lookup(key);
       switch (raw) {
+        case final RopeProperty held:
+          descriptor.put('value', held.rope.flatten());
+          descriptor.put('writable', !target.frozen);
         case final Accessor accessor:
           descriptor.put('get', accessor.getter ?? undefined);
           descriptor.put('set', accessor.setter ?? undefined);

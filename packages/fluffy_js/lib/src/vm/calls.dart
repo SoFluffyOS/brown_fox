@@ -340,7 +340,7 @@ extension Calls on Interpreter {
     if (flags & (MethodFlags.getter | MethodFlags.setter) != 0) {
       final existing = target.props?[key];
       final accessor = switch (existing) {
-        final Accessor current => current,
+        final Accessor current when current is! RopeProperty => current,
         _ => Accessor(),
       };
       if (function is JsFunction) {

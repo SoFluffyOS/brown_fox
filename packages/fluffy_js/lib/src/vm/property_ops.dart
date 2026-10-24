@@ -101,7 +101,7 @@ extension PropertyOps on Interpreter {
           JsGlobalObject() => cursor.rawOwn(key),
           _ => map[key],
         };
-        if (found is Accessor) return found;
+        if (found is Accessor && found is! RopeProperty) return found;
         if (found != null || map.containsKey(key)) return null;
       }
       cursor = cursor.proto;

@@ -34,7 +34,7 @@ final class Cell {
 }
 
 /// A getter/setter pair stored as a property value.
-final class Accessor {
+class Accessor {
   Accessor({this.getter, this.setter});
 
   JsFunction? getter;
