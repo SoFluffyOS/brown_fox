@@ -114,7 +114,7 @@ void main() {
         dom.run(
           'const c = document.getElementById("chk"); const was = c.checked; c.checked = false; result = was + "" + c.checked + c.hasAttribute("checked");',
         ),
-        'truefalsefalse',
+        'truefalsetrue',
       );
       expect(
         dom.run(
@@ -126,7 +126,7 @@ void main() {
         dom.run(
           'const t = document.getElementById("ta"); t.value = "changed"; result = t.value + t.textContent;',
         ),
-        'changedchanged',
+        'changedtext',
       );
     });
   });
