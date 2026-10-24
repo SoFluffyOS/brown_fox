@@ -134,6 +134,16 @@ void main() {
       expect(child.backgroundColor, 0);
     });
 
+    test('ex and ch follow the metrics of a typical sans-serif font', () {
+      final doc = StyledDocument(
+        '<div id="a">x</div>',
+        extraCss: '#a { font-size: 20px; margin-left: 10ex; margin-top: 10ch }',
+      );
+      final style = doc.styleOfId('a');
+      expect(style.pxOf(Prop.marginLeft), closeTo(105.6, 0.01));
+      expect(style.pxOf(Prop.marginTop), closeTo(111.2, 0.01));
+    });
+
     test('font-variant keeps its caps part and inherits', () {
       final doc = StyledDocument(
         '<div id="a"><span id="b">x</span></div><p id="c">y</p><p id="d">z</p>',

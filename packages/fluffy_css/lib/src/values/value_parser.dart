@@ -109,8 +109,10 @@ abstract final class ValueParser {
     '%' => CssValue.percent(value),
     'em' => CssValue(ValueKind.length, em: value),
     'rem' => CssValue(ValueKind.length, rem: value),
-    'ex' => CssValue(ValueKind.length, em: value * 0.5),
-    'ch' => CssValue(ValueKind.length, em: value * 0.5),
+    // The x-height and zero advance of the default sans-serif font; the real
+    // ones depend on the family, which a value parsed here does not know.
+    'ex' => CssValue(ValueKind.length, em: value * 0.528),
+    'ch' => CssValue(ValueKind.length, em: value * 0.556),
     'vw' => CssValue(ValueKind.length, vw: value),
     'vh' => CssValue(ValueKind.length, vh: value),
     'pt' => CssValue.px(value * 4 / 3),
