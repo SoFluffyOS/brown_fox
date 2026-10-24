@@ -360,19 +360,45 @@ class PreviewSession extends ChangeNotifier {
   void _loadFontFaces(List<FontFaceRule> faces) {
     if (faces.isEmpty) return;
     final namespace = 'fx${_entryPath.hashCode.toRadixString(16)}_';
+    // A family split into `unicode-range` subsets shares one style set in the
+    // engine, which would pick a single subset for all text. The subset with
+    // the Latin letters takes the family name; the others become fallbacks.
+    final groups = <String, List<FontFaceRule>>{};
     for (final face in faces) {
-      final family = '$namespace${face.family}';
-      unawaited(_registerFont(face, family));
+      final key = '${face.family.toLowerCase()}|${face.italic}|${face.weight}';
+      groups.putIfAbsent(key, () => []).add(face);
+    }
+    for (final group in groups.values) {
+      final sorted = [
+        ...group.where((face) => face.coversBasicLatin),
+        ...group.where((face) => !face.coversBasicLatin),
+      ];
+      for (var index = 0; index < sorted.length; index++) {
+        final face = sorted[index];
+        final family = '$namespace${face.family}';
+        final isMain = index == 0 || face.coversBasicLatin;
+        switch (isMain) {
+          case true:
+            unawaited(_registerFont(face, family));
+          case false:
+            final subset = '$family~${face.italic}${face.weight}~$index';
+            unawaited(_registerFont(face, subset, fallbackFor: face.family));
+        }
+      }
     }
   }
 
-  Future<void> _registerFont(FontFaceRule face, String family) async {
+  Future<void> _registerFont(
+    FontFaceRule face,
+    String family, {
+    String? fallbackFor,
+  }) async {
     final candidates = [...face.sources]
       ..sort((a, b) => _fontRank(a).compareTo(_fontRank(b)));
     for (final source in candidates) {
       final key = '$family|${source.url}';
       if (_registeredFonts.contains(key)) {
-        _fonts.alias(face.family, family);
+        _announceFont(face, family, fallbackFor);
         return;
       }
       var bytes = await _fontBytes(source.url);
@@ -389,9 +415,18 @@ class PreviewSession extends ChangeNotifier {
         continue;
       }
       _registeredFonts.add(key);
-      _fonts.alias(face.family, family);
+      _announceFont(face, family, fallbackFor);
       _imageLoaded();
       return;
+    }
+  }
+
+  void _announceFont(FontFaceRule face, String family, String? fallbackFor) {
+    switch (fallbackFor) {
+      case final name?:
+        _fonts.addFallback(name, family);
+      case null:
+        _fonts.alias(face.family, family);
     }
   }
 

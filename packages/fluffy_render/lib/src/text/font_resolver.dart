@@ -45,6 +45,16 @@ final class FontResolver {
     _cache.clear();
   }
 
+  final Map<String, List<String>> _extras = {};
+
+  /// Adds [family] as a fallback right after the family [name] stands for, so
+  /// a page font split into `unicode-range` subsets covers every script.
+  void addFallback(String name, String family) {
+    final list = _extras.putIfAbsent(name.toLowerCase(), () => []);
+    if (!list.contains(family)) list.add(family);
+    _cache.clear();
+  }
+
   /// Lower-case names of the families the host really has. When set, a name
   /// that is neither installed nor aliased is skipped, so the next family in
   /// the CSS list is used, as a browser does, instead of the engine's
@@ -70,6 +80,7 @@ final class FontResolver {
       final name = raw.trim().replaceAll('"', '').replaceAll("'", '');
       if (name.isEmpty) continue;
       names.add(_map(name));
+      if (_extras[name.toLowerCase()] case final extras?) names.addAll(extras);
     }
     final real = [
       for (final name in names)

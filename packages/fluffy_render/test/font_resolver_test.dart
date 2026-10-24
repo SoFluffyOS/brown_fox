@@ -46,4 +46,16 @@ void main() {
       'Sans',
     );
   });
+
+  test('subset fonts follow the family they extend as fallbacks', () {
+    final resolver = FontResolver(sansSerif: 'Sans');
+    resolver
+      ..alias('Inter', 'p_Inter')
+      ..addFallback('Inter', 'p_Inter~cyr')
+      ..addFallback('inter', 'p_Inter~cyr');
+    final font = resolver.resolve('Inter, sans-serif');
+    expect(font.family, 'p_Inter');
+    expect(font.fallbacks.first, 'p_Inter~cyr');
+    expect(font.fallbacks.where((name) => name == 'p_Inter~cyr').length, 1);
+  });
 }

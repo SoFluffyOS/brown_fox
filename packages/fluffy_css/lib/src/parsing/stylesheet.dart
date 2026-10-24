@@ -112,12 +112,48 @@ final class FontFaceRule {
     required this.sources,
     this.weight = 400,
     this.italic = false,
+    this.unicodeRange = '',
   });
 
   final String family;
   final List<FontSource> sources;
   final double weight;
   final bool italic;
+
+  /// The raw `unicode-range` descriptor, empty when the face covers everything.
+  final String unicodeRange;
+
+  /// Whether the face holds the basic Latin letters, so it can stand as the
+  /// main face of a family that is split into subsets.
+  bool get coversBasicLatin {
+    final text = unicodeRange.trim();
+    if (text.isEmpty) return true;
+    const probe = 0x61;
+    for (final part in text.split(',')) {
+      final range = part.trim().toLowerCase();
+      if (!range.startsWith('u+')) continue;
+      final body = range.substring(2);
+      if (body.contains('?')) {
+        final low = int.tryParse(body.replaceAll('?', '0'), radix: 16);
+        final high = int.tryParse(body.replaceAll('?', 'f'), radix: 16);
+        if (low != null && high != null && probe >= low && probe <= high) {
+          return true;
+        }
+        continue;
+      }
+      final dash = body.indexOf('-');
+      if (dash < 0) {
+        if (int.tryParse(body, radix: 16) == probe) return true;
+        continue;
+      }
+      final low = int.tryParse(body.substring(0, dash), radix: 16);
+      final high = int.tryParse(body.substring(dash + 1), radix: 16);
+      if (low != null && high != null && probe >= low && probe <= high) {
+        return true;
+      }
+    }
+    return false;
+  }
 }
 
 /// A parsed stylesheet.

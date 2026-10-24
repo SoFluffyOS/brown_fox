@@ -199,6 +199,7 @@ final class StyleSheetParser {
     String? family;
     var weight = 400.0;
     var italic = false;
+    var unicodeRange = '';
     final sources = <FontSource>[];
     for (final part in _splitDeclarations(body)) {
       final colon = part.indexOf(':');
@@ -215,6 +216,8 @@ final class StyleSheetParser {
             'normal' => 400,
             _ => double.tryParse(lower.split(RegExp(r'\s+')).first) ?? 400,
           };
+        case 'unicode-range':
+          unicodeRange = value;
         case 'font-style':
           italic =
               value.toLowerCase().startsWith('italic') ||
@@ -241,6 +244,7 @@ final class StyleSheetParser {
         sources: sources,
         weight: weight,
         italic: italic,
+        unicodeRange: unicodeRange,
       ),
     );
   }

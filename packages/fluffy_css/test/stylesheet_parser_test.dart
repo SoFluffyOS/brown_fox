@@ -201,6 +201,25 @@ void main() {
     });
   });
 
+  group('font subsets', () {
+    test('unicode-range tells the Latin subset from the others', () {
+      final sheet = parser.parse('''
+        @font-face { font-family: F; src: url(a.woff2); unicode-range: U+400-45F, U+490-491 }
+        @font-face { font-family: F; src: url(b.woff2); unicode-range: U+0-7D, U+131 }
+        @font-face { font-family: F; src: url(c.woff2); unicode-range: U+?? }
+        @font-face { font-family: F; src: url(d.woff2); unicode-range: U+100-24F }
+        @font-face { font-family: F; src: url(e.woff2) }
+      ''');
+      expect(sheet.fontFaces.map((face) => face.coversBasicLatin), [
+        false,
+        true,
+        true,
+        false,
+        true,
+      ]);
+    });
+  });
+
   group('keyframes', () {
     test('@keyframes collects stops by offset and keeps the declarations', () {
       final sheet = parser.parse('''

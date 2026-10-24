@@ -101,6 +101,7 @@ final class TextStyleBuilder {
       }),
       fontSize: style.fontSize,
       fontWeight: weight(style.fontWeight),
+      fontVariations: _variations(style.fontWeight, style.fontSize),
       fontStyle: switch (style.isItalic) {
         true => ui.FontStyle.italic,
         false => ui.FontStyle.normal,
@@ -186,6 +187,21 @@ final class TextStyleBuilder {
       ValueKind.length => style.pxOf(Prop.lineHeight) / fontSize,
       _ => null,
     };
+  }
+
+  static final Map<int, List<ui.FontVariation>> _axes = {};
+
+  /// The `wght` and `opsz` axes for variable fonts, as a browser sets them
+  /// (optical size follows the font size); fixed fonts ignore them.
+  static List<ui.FontVariation> _variations(double weight, double fontSize) {
+    final key = weight.round().clamp(1, 1000) * 10000 + (fontSize * 4).round();
+    return _axes.putIfAbsent(
+      key,
+      () => [
+        ui.FontVariation('wght', weight.round().clamp(1, 1000).toDouble()),
+        ui.FontVariation('opsz', fontSize),
+      ],
+    );
   }
 
   static ui.FontWeight weight(double value) {
