@@ -17,6 +17,7 @@ import 'package:fluffy_js/src/dom/messaging_api.dart';
 import 'package:fluffy_js/src/dom/network_api.dart';
 import 'package:fluffy_js/src/dom/node_api.dart';
 import 'package:fluffy_js/src/dom/observers.dart';
+import 'package:fluffy_js/src/dom/performance_api.dart';
 import 'package:fluffy_js/src/dom/range_api.dart';
 import 'package:fluffy_js/src/dom/shadow_api.dart';
 import 'package:fluffy_js/src/dom/style_api.dart';
@@ -123,6 +124,7 @@ final class ScriptRuntime implements ScriptHost {
       ..install();
     network = NetworkApi(ctx, window, eventTargets, abort, exceptions)
       ..install();
+    PerformanceApi(ctx, eventTargets, exceptions, clock: _clock).install();
     MessagingApi(ctx, eventTargets, dispatchWindowEvent).install();
     IdbApi(ctx, eventTargets, exceptions).install();
     WebSocketApi(ctx, window, eventTargets, network.data).install();

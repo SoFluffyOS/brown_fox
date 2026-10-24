@@ -190,7 +190,6 @@ final class WindowApi {
     _location();
     _navigator();
     _storage();
-    _performance();
     _media();
     _url();
     _stubs();
@@ -516,20 +515,6 @@ final class WindowApi {
     window.put('sessionStorage', JsStorage(storageProto, session, () {}));
   }
 
-  void _performance() {
-    final performance = vm.newObject();
-    window.put('performance', performance);
-    vm.method(performance, 'now', (_, _) => clock());
-    vm.method(performance, 'mark', (_, _) => undefined);
-    vm.method(performance, 'measure', (_, _) => undefined);
-    vm.method(performance, 'getEntriesByName', (_, _) => vm.newArray());
-    vm.method(performance, 'getEntriesByType', (_, _) => vm.newArray());
-    performance.put(
-      'timeOrigin',
-      DateTime.now().millisecondsSinceEpoch.toDouble(),
-    );
-  }
-
   void _media() {
     vm.method(window, 'matchMedia', (_, args) {
       final query = vm.toStringValue(_arg(args, 0));
@@ -834,23 +819,6 @@ final class WindowApi {
   }
 
   void _stubs() {
-    for (final name in const ['PerformanceObserver']) {
-      final proto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
-      for (final method in const [
-        'observe',
-        'unobserve',
-        'disconnect',
-        'takeRecords',
-      ]) {
-        vm.method(proto, method, (_, _) => undefined);
-      }
-      vm.defineConstructor(
-        name,
-        proto,
-        (_, _) => vm.throwError('TypeError', "Please use the 'new' operator."),
-        (_, target) => JsObject(vm.prototypeFor(target, proto)),
-      );
-    }
     final crypto = vm.newObject();
     window.put('crypto', crypto);
     final random = math.Random.secure();
