@@ -4,6 +4,7 @@ import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/src/builtins/builtins.dart';
 import 'package:fluffy_js/src/dom/abort_api.dart';
 import 'package:fluffy_js/src/dom/animation_api.dart';
+import 'package:fluffy_js/src/dom/crypto_api.dart';
 import 'package:fluffy_js/src/dom/cssom_api.dart';
 import 'package:fluffy_js/src/dom/custom_elements.dart';
 import 'package:fluffy_js/src/dom/document_extras.dart';
@@ -127,6 +128,7 @@ final class ScriptRuntime implements ScriptHost {
     network = NetworkApi(ctx, window, eventTargets, abort, exceptions)
       ..install();
     HistoryApi(ctx, eventTargets, exceptions, dispatchWindowEvent).install();
+    CryptoApi(ctx, exceptions).install();
     NavigatorApi(ctx, eventTargets, exceptions).install();
     WindowExtras(ctx, eventTargets, exceptions, timers).install();
     vm.method(vm.globalObject, 'reportError', (_, args) {

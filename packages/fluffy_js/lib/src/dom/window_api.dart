@@ -475,25 +475,6 @@ final class WindowApi {
   }
 
   void _stubs() {
-    final crypto = vm.newObject();
-    window.put('crypto', crypto);
-    final random = math.Random.secure();
-    vm.method(crypto, 'randomUUID', (_, _) {
-      String hex(int count) => List.generate(
-        count,
-        (_) => random.nextInt(16).toRadixString(16),
-      ).join();
-      return '${hex(8)}-${hex(4)}-4${hex(3)}-${(8 + random.nextInt(4)).toRadixString(16)}${hex(3)}-${hex(12)}';
-    });
-    vm.method(crypto, 'getRandomValues', (_, args) {
-      final target = _arg(args, 0);
-      if (target is JsArray) {
-        for (var index = 0; index < target.list.length; index++) {
-          target.list[index] = random.nextInt(0x7FFFFFFF);
-        }
-      }
-      return target;
-    });
     final imageProto = ctx.tagProtos[Atoms.img] ?? ctx.htmlElementProto;
     vm.defineConstructor(
       'Image',
