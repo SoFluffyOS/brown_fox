@@ -323,10 +323,19 @@ final class DocumentArena {
     attrOverrides[slot] = value;
     attributeVersion++;
     _indexAttribute(node, name, slot);
-    markDirty(node, DirtyFlags.all);
+    markDirty(node, _attributeFlags(name));
     shadow.attributeChanged(node, name);
     _mutated(mutationAttribute, node, noNode, name, oldValue);
   }
+
+  /// What a change to the attribute [name] puts out of date. A class or id
+  /// reaches layout only through the styles it selects, so the cascade raises
+  /// the layout flag itself for the elements whose layout-affecting values
+  /// changed; any other attribute may feed layout directly, like `colspan`.
+  static int _attributeFlags(int name) => switch (name) {
+    Atoms.classAttr || Atoms.idAttr => DirtyFlags.style | DirtyFlags.paint,
+    _ => DirtyFlags.all,
+  };
 
   void removeAttribute(int node, int name) {
     final slot = findAttribute(node, name);
@@ -340,7 +349,7 @@ final class DocumentArena {
     attrOverrides.remove(slot);
     if (name == Atoms.idAttr) idAtom[node] = Atoms.none;
     if (name == Atoms.classAttr) classCount[node] = 0;
-    markDirty(node, DirtyFlags.all);
+    markDirty(node, _attributeFlags(name));
     shadow.attributeChanged(node, name);
     _mutated(mutationAttribute, node, noNode, name, oldValue);
   }

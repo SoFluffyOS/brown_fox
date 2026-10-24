@@ -1,0 +1,45 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  const css =
+      '.hot { background: #ffd; border-color: #c90 } '
+      'p { margin: 0 } .row { display: block; height: 30px } .tall { height: 80px }';
+  const html =
+      '<div id="a" class="row"><p id="p">words in a '
+      'paragraph</p></div><div id="b" style="height:20px">after</div>';
+
+  test('a class that only paints does not lay anything out again', () {
+    final doc = layoutHtml(html, css: css, width: 300);
+    final before = doc.layout.blocksLaidOut;
+    final classAtom = doc.arena.atoms.intern('class');
+    doc.arena.setAttribute(doc.byId('a'), classAtom, 'row hot');
+    doc.pump(300, 600);
+    expect(doc.layout.blocksLaidOut, before);
+    expect(doc.arena.dirtyFlags[doc.byId('a')] & DirtyFlags.paint, isNonZero);
+  });
+
+  test('a class that changes the size still moves what follows', () {
+    final doc = layoutHtml(html, css: css, width: 300);
+    expect(doc.boxOf('b').y, 30);
+    final classAtom = doc.arena.atoms.intern('class');
+    doc.arena.setAttribute(doc.byId('a'), classAtom, 'row tall');
+    doc.pump(300, 600);
+    expect(doc.boxOf('a').height, 80);
+    expect(doc.boxOf('b').y, 80);
+  });
+
+  test('removing the class that sized a box lays it out again', () {
+    final doc = layoutHtml(
+      html.replaceFirst('class="row"', 'class="row tall"'),
+      css: css,
+      width: 300,
+    );
+    final classAtom = doc.arena.atoms.intern('class');
+    doc.arena.setAttribute(doc.byId('a'), classAtom, 'row');
+    doc.pump(300, 600);
+    expect(doc.boxOf('a').height, 30);
+    expect(doc.boxOf('b').y, 30);
+  });
+}

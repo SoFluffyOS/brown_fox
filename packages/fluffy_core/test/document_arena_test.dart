@@ -89,6 +89,24 @@ void main() {
       expect(arena.attribute(el, Atoms.classAttr), isNull);
     });
 
+    test('a class or id edit leaves layout to the cascade, others do not', () {
+      final arena = build('');
+      final root = arena.openNode(tag: Atoms.document);
+      final el = arena.openNode(tag: Atoms.div, parent: root);
+      arena.clearDirty();
+      arena.setAttribute(el, Atoms.classAttr, 'one');
+      expect(arena.dirtyFlags[el] & DirtyFlags.style, isNonZero);
+      expect(arena.dirtyFlags[el] & DirtyFlags.layout, 0);
+      expect(arena.dirtyFlags[root] & DirtyFlags.layout, 0);
+      arena.clearDirty();
+      arena.removeAttribute(el, Atoms.classAttr);
+      expect(arena.dirtyFlags[el] & DirtyFlags.layout, 0);
+      arena.clearDirty();
+      arena.setAttribute(el, Atoms.hrefAttr, '/x');
+      expect(arena.dirtyFlags[el] & DirtyFlags.layout, isNonZero);
+      expect(arena.dirtyFlags[root] & DirtyFlags.layout, isNonZero);
+    });
+
     test('appendChild, insertBefore and detach keep links consistent', () {
       final arena = build('');
       final root = arena.openNode(tag: Atoms.document);
