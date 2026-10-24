@@ -516,6 +516,19 @@ void main() {
       );
     });
 
+    test('restyling does not grow the arena with boxes that were dropped', () {
+      final doc = StyledDocument(
+        '<p id="p">x</p><p>y</p><p>z</p>',
+        extraCss: 'p::before { display: block } p::after { content: none }',
+      );
+      doc.engine.resolveAll();
+      final settled = doc.arena.length;
+      for (var pass = 0; pass < 10; pass++) {
+        doc.engine.resolveAll();
+      }
+      expect(doc.arena.length, settled);
+    });
+
     test('a hover rule adds and removes the box', () {
       final doc = StyledDocument(
         '<a id="a">x</a>',

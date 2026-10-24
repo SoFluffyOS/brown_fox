@@ -166,6 +166,7 @@ final class DocumentArena {
     attrOverrides.clear();
     eventListeners.clear();
     pseudoNodes.clear();
+    _sparePseudos.clear();
     templateContents.clear();
     definedElements.clear();
     shadow.clear();
@@ -387,15 +388,31 @@ final class DocumentArena {
     final key = element * 2 + (before ? 0 : 1);
     switch (pseudo == noNode) {
       case true:
-        pseudoNodes.remove(key);
+        final dropped = pseudoNodes.remove(key);
+        if (dropped != null) _sparePseudos.add(dropped);
       case false:
         pseudoNodes[key] = pseudo;
     }
   }
 
+  /// Generated boxes that lost their element's rule; the next one reuses
+  /// them, so restyling does not grow the lanes with orphans.
+  final List<int> _sparePseudos = [];
+
   /// A new generated box for [element] holding [text].
   int createPseudo(int element, {required bool before, required String text}) {
-    final box = createElement(before ? Atoms.pseudoBefore : Atoms.pseudoAfter);
+    final tag = before ? Atoms.pseudoBefore : Atoms.pseudoAfter;
+    if (_sparePseudos.isNotEmpty) {
+      final box = _sparePseudos.removeLast();
+      tagAtom[box] = tag;
+      parentIdx[box] = element;
+      textOverrides[firstChildIdx[box]] = text;
+      styleId[box] = 0;
+      dirtyFlags[box] = DirtyFlags.all;
+      setPseudo(element, before: before, pseudo: box);
+      return box;
+    }
+    final box = createElement(tag);
     final content = createTextNode(text);
     appendChild(box, content);
     parentIdx[box] = element;
