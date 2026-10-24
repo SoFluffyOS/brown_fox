@@ -44,6 +44,7 @@ class PreviewSession extends ChangeNotifier {
     this.blockingTimeout = const Duration(seconds: 8),
     SharedImages? sharedImages,
     this.parseWorker,
+    this.scriptSlice,
   }) : _entryPath = entryPath,
        _sharedImages = sharedImages,
        _fonts = fonts ?? FontResolver(),
@@ -74,6 +75,12 @@ class PreviewSession extends ChangeNotifier {
   /// decoded and parsed, so this isolate stays free for input meanwhile;
   /// without it every page is parsed here. The host owns and closes it.
   final HtmlParseWorker? parseWorker;
+
+  /// How long page scripts may run in one event-loop task before the rest
+  /// wait for the next, so input and frames are not held behind all of a
+  /// page's scripts; `null` runs them all at once, as a host that reads the
+  /// page right after loading it expects.
+  final Duration? scriptSlice;
 
   /// Bumped by every reload, so a parse that comes back from the worker
   /// after a newer reload, or after [dispose], is dropped.
@@ -637,6 +644,8 @@ class PreviewSession extends ChangeNotifier {
       ..onReport = ((message, {required isError}) =>
           host.report(message, isError: isError))
       ..onChanged = document.notifyChanged
+      ..scriptSlice = scriptSlice
+      ..onDocumentComplete = _checkSettled
       ..onStyleSheetsChanged = _styleSheetsChanged
       ..onTitleChanged = _titleChanged
       ..onFocusRequest = ((node) => _interaction?.focusNode(node))
