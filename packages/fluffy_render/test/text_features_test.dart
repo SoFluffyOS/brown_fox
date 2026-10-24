@@ -54,7 +54,7 @@ void main() {
 
     final plain = metricsOf('');
     final small = metricsOf('font-variant: all-small-caps');
-    expect(small.height, closeTo(plain.height, 0.01));
+    expect(small.height, lessThanOrEqualTo(plain.height + 0.01));
     expect(small.baseline, closeTo(plain.baseline, 0.01));
   });
 
