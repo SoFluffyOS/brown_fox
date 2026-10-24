@@ -150,6 +150,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     widget.document.addListener(_documentChanged);
     _focus.addListener(_focusChanged);
     _controller.addListener(_syncTextInput);
+    _controller.addListener(_syncDisplay);
     _documentChanged();
   }
 
@@ -184,10 +185,14 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     _interaction.onNavigate = widget.onNavigate;
     _gestures.onPinch = widget.onPinch;
     if (!identical(oldWidget.controller, widget.controller)) {
-      _controller.removeListener(_syncTextInput);
+      _controller
+        ..removeListener(_syncTextInput)
+        ..removeListener(_syncDisplay);
       if (_ownsController) _controller.dispose();
       _setUpController();
-      _controller.addListener(_syncTextInput);
+      _controller
+        ..addListener(_syncTextInput)
+        ..addListener(_syncDisplay);
     }
   }
 
@@ -201,7 +206,9 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     _smooth.dispose();
     _focus.removeListener(_focusChanged);
     _focus.dispose();
-    _controller.removeListener(_syncTextInput);
+    _controller
+      ..removeListener(_syncTextInput)
+      ..removeListener(_syncDisplay);
     if (_ownsController) _controller.dispose();
     super.dispose();
   }
@@ -261,7 +268,30 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     );
   }
 
+  /// Whether the view may read inherited widgets, which it may not while
+  /// it is first set up.
+  var _hasDependencies = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _hasDependencies = true;
+    _syncDisplay();
+  }
+
+  /// Tells the page's scripts how many physical pixels a CSS pixel takes,
+  /// the zoom included, so canvases are drawn at the screen's density.
+  void _syncDisplay() {
+    if (!mounted || !_hasDependencies) return;
+    final ratio =
+        (MediaQuery.maybeDevicePixelRatioOf(context) ?? 1) * _controller.zoom;
+    if (widget.document.scripts case final DisplayHost display) {
+      display.setDevicePixelRatio(ratio);
+    }
+  }
+
   void _documentChanged() {
+    _syncDisplay();
     if (_interaction.autofocus()) _focus.requestFocus();
     _syncTextInput();
     widget.document.animations.onActive = _wake;
