@@ -14,6 +14,7 @@ import 'package:fluffy_js/src/vm/collection_keys.dart';
 import 'package:fluffy_js/src/vm/function_template.dart';
 import 'package:fluffy_js/src/vm/global_object.dart';
 import 'package:fluffy_js/src/vm/live_cursor.dart';
+import 'package:fluffy_js/src/vm/module_code.dart';
 import 'package:fluffy_js/src/vm/property_cache.dart';
 import 'package:fluffy_js/src/vm/rope.dart';
 import 'package:fluffy_js/src/vm/values.dart';
@@ -26,11 +27,6 @@ part 'frame_entries.dart';
 part 'property_ops.dart';
 part 'property_sites.dart';
 part 'rope_ops.dart';
-
-/// The compiled wrapper of each module unit. A unit compiles once even when
-/// the code cache hands it to several interpreters, since compiling marks
-/// its syntax tree.
-final Expando<FunctionTemplate> _compiledModules = Expando();
 
 /// Time and call counts per native function, for finding what is slow. Set
 /// [Interpreter.profiler] to collect them.
@@ -361,7 +357,7 @@ final class Interpreter {
   /// surfaces then rather than here.
   FunctionTemplate compile(String source, {bool lazy = true}) {
     final cache = codeCache;
-    if (cache == null) return _compileScript(source, lazy);
+    if (cache == null) return _compileScript(source, lazy, lazyBodyThreshold);
     final mode = switch (lazy) {
       true => CodeMode.script,
       false => CodeMode.eagerScript,
@@ -373,16 +369,27 @@ final class Interpreter {
     ) when kept == source) {
       return template.toRealmCopy();
     }
-    final template = _compileScript(source, lazy);
+    final threshold = lazyBodyThreshold;
+    FunctionTemplate build() => _compileScript(source, lazy, threshold);
+    if (cache.restore(key, source, build) case CachedCode(
+      script: final template?,
+    )) {
+      return template.toRealmCopy();
+    }
+    final template = build();
     cache.store(key, CachedCode.script(source, template));
     return template.toRealmCopy();
   }
 
-  FunctionTemplate _compileScript(String source, bool lazy) {
+  static FunctionTemplate _compileScript(
+    String source,
+    bool lazy,
+    int threshold,
+  ) {
     final program = Parser(
       source,
       lazy: lazy,
-      lazyThreshold: lazyBodyThreshold,
+      lazyThreshold: threshold,
     ).parseProgram();
     return Compiler(source).compileProgram(program);
   }
@@ -394,7 +401,7 @@ final class Interpreter {
   /// Parses [source] as an ES module.
   ModuleUnit parseModule(String source) {
     final cache = codeCache;
-    if (cache == null) return _parseModule(source);
+    if (cache == null) return _parseModule(source, lazyBodyThreshold);
     final key = CodeKey.of(source, CodeMode.module, lazyBodyThreshold);
     if (cache.lookup(key) case CachedCode(
       source: final kept,
@@ -402,34 +409,25 @@ final class Interpreter {
     ) when kept == source) {
       return unit;
     }
-    final unit = _parseModule(source);
+    final threshold = lazyBodyThreshold;
+    FunctionTemplate rebuild() =>
+        compileModuleWrapper(_parseModule(source, threshold), source);
+    if (cache.restore(key, source, rebuild) case CachedCode(
+      module: final unit?,
+    )) {
+      return unit;
+    }
+    final unit = _parseModule(source, threshold);
     cache.store(key, CachedCode.module(source, unit));
     return unit;
   }
 
-  ModuleUnit _parseModule(String source) => Parser(
-    source,
-    lazy: true,
-    lazyThreshold: lazyBodyThreshold,
-  ).parseModule();
+  static ModuleUnit _parseModule(String source, int threshold) =>
+      Parser(source, lazy: true, lazyThreshold: threshold).parseModule();
 
   /// The module's wrapper function, ready to call with its four helpers.
   JsClosure instantiateModule(ModuleUnit unit, String source) {
-    const line = 1;
-    final program = Program([
-      ExprStmt(
-        line,
-        Assign(
-          line,
-          '=',
-          PatExpr(line, Member(line, Ident(line, 'globalThis'), '*module')),
-          FunctionExpr(line, unit.function),
-        ),
-      ),
-    ]);
-    final compiled = _compiledModules[unit] ??= Compiler(
-      source,
-    ).compileProgram(program);
+    final compiled = moduleCode[unit] ??= compileModuleWrapper(unit, source);
     // A unit from the cache may run in several realms; each gets caches of
     // its own.
     final template = compiled.toRealmCopy();

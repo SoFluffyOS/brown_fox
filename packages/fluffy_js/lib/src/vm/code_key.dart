@@ -23,6 +23,14 @@ final class CodeKey {
   final CodeMode mode;
   final int lazyThreshold;
 
+  /// A file-name-safe text naming the key, for stores outside memory.
+  String get name {
+    String hex(int value, int digits) =>
+        value.toRadixString(16).padLeft(digits, '0');
+    return '${hex(hash >>> 32, 8)}${hex(hash & 0xffffffff, 8)}'
+        '-${hex(length, 1)}-${mode.index}-$lazyThreshold';
+  }
+
   @override
   bool operator ==(Object other) =>
       other is CodeKey &&

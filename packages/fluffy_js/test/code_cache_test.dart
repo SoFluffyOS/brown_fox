@@ -19,6 +19,13 @@ final class _Colliding implements ScriptCodeCache {
 
   @override
   void store(CodeKey key, CachedCode code) => stores++;
+
+  @override
+  CachedCode? restore(
+    CodeKey key,
+    String source,
+    FunctionTemplate Function() rebuild,
+  ) => null;
 }
 
 void main() {

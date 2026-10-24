@@ -189,6 +189,11 @@ final class FunctionTemplate {
   final int _sourceEnd;
   PendingCode? _pending;
 
+  /// Where the function's text starts and ends in the script's source.
+  int get sourceStart => _sourceStart;
+
+  int get sourceEnd => _sourceEnd;
+
   /// The function's source text, for `toString`.
   String get source =>
       switch (_sourceEnd > _sourceStart && _sourceEnd <= _sourceBase.length) {

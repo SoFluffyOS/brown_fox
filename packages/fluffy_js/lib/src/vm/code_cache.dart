@@ -1,10 +1,14 @@
 import 'dart:collection';
+import 'dart:typed_data';
 
 import 'package:fluffy_js/src/ast/ast.dart';
 import 'package:fluffy_js/src/vm/code_key.dart';
+import 'package:fluffy_js/src/vm/code_snapshot.dart';
 import 'package:fluffy_js/src/vm/function_template.dart';
+import 'package:fluffy_js/src/vm/module_code.dart';
 
 export 'package:fluffy_js/src/vm/code_key.dart';
+export 'package:fluffy_js/src/vm/code_snapshot.dart';
 
 /// A compiled script or a parsed module, kept for the next run of the same
 /// source. The templates are never run themselves: each run takes a
@@ -33,12 +37,33 @@ abstract interface class ScriptCodeCache {
   CachedCode? lookup(CodeKey key);
 
   void store(CodeKey key, CachedCode code);
+
+  /// A script [lookup] did not find, brought back from a store that outlives
+  /// the process, or `null`. [rebuild] compiles [source] as the key says,
+  /// for the functions the stored copy did not hold compiled.
+  CachedCode? restore(
+    CodeKey key,
+    String source,
+    FunctionTemplate Function() rebuild,
+  );
+}
+
+/// Bytes kept between runs under a name, such as files in a profile. A
+/// [MemoryCodeCache] reads a script's compiled code from it before compiling
+/// and writes the code back on [MemoryCodeCache.flush].
+abstract interface class CodeStore {
+  /// The bytes saved under [name], or `null`.
+  Uint8List? read(String name);
+
+  /// Saves [bytes] under [name]; the store may do it later.
+  void write(String name, Uint8List bytes);
 }
 
 /// A [ScriptCodeCache] in memory that keeps the most recently used entries
-/// within [maxBytes].
+/// within [maxBytes], over an optional [CodeStore] that keeps scripts
+/// between runs.
 final class MemoryCodeCache implements ScriptCodeCache {
-  MemoryCodeCache({this.maxBytes = 16 << 20});
+  MemoryCodeCache({this.maxBytes = 16 << 20, this.codeStore});
 
   /// The cache every interpreter starts with.
   static final MemoryCodeCache shared = MemoryCodeCache();
@@ -46,9 +71,20 @@ final class MemoryCodeCache implements ScriptCodeCache {
   /// The budget; lowering it evicts on the next store.
   int maxBytes;
 
+  /// Where scripts outlive the process; `null` keeps them in memory only.
+  CodeStore? codeStore;
+
+  /// Scripts shorter than this are compiled again rather than read from the
+  /// store: inline handlers and snippets cost less to compile than a file.
+  int minStoredLength = 2048;
+
   final LinkedHashMap<CodeKey, CachedCode> _entries = LinkedHashMap();
   final Map<CodeKey, int> _sizes = {};
   var _bytes = 0;
+
+  /// The compiled size of each entry when the store last saw it, so a flush
+  /// writes only scripts that compiled more since.
+  final Map<CodeKey, int> _stored = {};
 
   /// The bytes the entries held when they were last measured.
   int get bytes => _bytes;
@@ -75,9 +111,65 @@ final class MemoryCodeCache implements ScriptCodeCache {
     _evict();
   }
 
+  @override
+  CachedCode? restore(
+    CodeKey key,
+    String source,
+    FunctionTemplate Function() rebuild,
+  ) {
+    final persistent = codeStore;
+    if (persistent == null || !_isStorable(key)) return null;
+    final bytes = persistent.read(key.name);
+    if (bytes == null) return null;
+    final decoded = CodeSnapshot.decode(bytes, source, rebuild);
+    if (decoded == null) return null;
+    final (:template, :module) = decoded;
+    final isModule = key.mode == CodeMode.module;
+    if (isModule != (module != null)) return null;
+    final code = switch (module) {
+      final unit? => CachedCode.module(source, unit),
+      null => CachedCode.script(source, template),
+    };
+    if (module != null) moduleCode[module] = template;
+    store(key, code);
+    _stored[key] = template.compiledBytes;
+    return code;
+  }
+
+  /// Writes every script that compiled more functions since the store last
+  /// saw it, so the next run starts with them. Returns how many it wrote.
+  int flush() {
+    final persistent = codeStore;
+    if (persistent == null) return 0;
+    var written = 0;
+    for (final MapEntry(:key, value: code) in _entries.entries) {
+      final module = code.module;
+      final template = switch (module) {
+        final unit? => moduleCode[unit],
+        null => code.script,
+      };
+      if (template == null || !_isStorable(key)) continue;
+      final compiled = template.compiledBytes;
+      if (compiled <= (_stored[key] ?? 0)) continue;
+      _stored[key] = compiled;
+      final bytes = CodeSnapshot.encode(
+        template,
+        code.source,
+        module: module,
+      );
+      if (bytes == null) continue;
+      persistent.write(key.name, bytes);
+      written++;
+    }
+    return written;
+  }
+
+  bool _isStorable(CodeKey key) => key.length >= minStoredLength;
+
   void clear() {
     _entries.clear();
     _sizes.clear();
+    _stored.clear();
     _bytes = 0;
   }
 
@@ -91,6 +183,7 @@ final class MemoryCodeCache implements ScriptCodeCache {
   void _forget(CodeKey key) {
     if (_entries.remove(key) == null) return;
     _bytes -= _sizes.remove(key) ?? 0;
+    _stored.remove(key);
   }
 
   void _evict() {
