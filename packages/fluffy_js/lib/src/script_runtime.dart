@@ -30,6 +30,7 @@ import 'package:fluffy_js/src/dom/url_api.dart';
 import 'package:fluffy_js/src/dom/websocket_api.dart';
 import 'package:fluffy_js/src/dom/window_api.dart';
 import 'package:fluffy_js/src/dom/window_extras.dart';
+import 'package:fluffy_js/src/dom/xml_serializer.dart';
 import 'package:fluffy_js/src/dom/xpath_api.dart';
 import 'package:fluffy_js/src/lexer/lexer_export.dart';
 import 'package:fluffy_js/src/module_loader.dart';
@@ -80,6 +81,7 @@ final class ScriptRuntime implements ScriptHost {
     NodeApi(ctx).install();
     final styleApi = StyleApi(ctx)..install();
     DocumentExtras(ctx).install();
+    XmlSerializerApi(ctx).install();
     registry = ListenerRegistry(ctx);
     events = EventApi(ctx, registry)..install();
     events.dispatchSynthetic = _dispatchSynthetic;

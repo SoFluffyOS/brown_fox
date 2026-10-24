@@ -114,6 +114,10 @@ final class ObserverHub {
     for (final kind in _Kind.values) {
       _define(kind);
     }
+    // Defined up front so the classes exist before any entry is made.
+    _recordProto;
+    _resizeEntryProto;
+    _intersectionEntryProto;
   }
 
   void _define(_Kind kind) {

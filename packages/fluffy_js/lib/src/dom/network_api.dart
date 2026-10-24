@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+
+import 'package:fluffy_js/src/builtins/binary.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/abort_api.dart';
 import 'package:fluffy_js/src/dom/cache_api.dart';
@@ -36,6 +39,16 @@ final class NetworkApi {
     data = NetworkData(ctx)..install();
     streams = StreamsApi(ctx)..install();
     StreamWriters(ctx, streams).install();
+    ctx.vm.method(
+      data.blobProto,
+      'stream',
+      (thisValue, _) => switch (thisValue) {
+        final JsBlob blob => streams.fromChunks([
+          ctx.vm.newUint8Array(Uint8List.fromList(blob.bytes)),
+        ]),
+        _ => ctx.vm.throwError('TypeError', 'Illegal invocation'),
+      },
+    );
     fetch = FetchApi(ctx, window, data, streams, abort, exceptions)..install();
     xhr = XhrApi(ctx, window, targets, data, fetch, exceptions)..install();
     CacheApi(ctx, fetch, data).install();

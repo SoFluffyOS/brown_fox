@@ -998,6 +998,10 @@ final class CssomApi {
     bool supports(String property, String value) {
       final name = property.trim().toLowerCase();
       if (name.startsWith('--')) return true;
+      final deferred = value.contains('var(') || value.contains('env(');
+      // A substitution is only known at computed-value time, so only the
+      // property can be checked.
+      if (deferred) return parser.expand(name, 'inherit') != null;
       return parser.expand(name, value.trim()) != null;
     }
 
