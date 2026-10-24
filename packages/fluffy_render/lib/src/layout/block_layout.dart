@@ -9,6 +9,7 @@ import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/list_marker.dart';
 import 'package:fluffy_render/src/layout/margin_escape.dart';
+import 'package:fluffy_render/src/layout/quirk_margins.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 
 typedef _FlowResult = ({
@@ -136,6 +137,7 @@ final class BlockLayouter {
     };
 
     final metrics = BoxMetrics(style, containingWidth);
+    QuirkMargins.apply(engine, node, style, metrics);
     final isTableBox = style.display == Kw.table;
     final replaced = engine.measureReplaced(node, style);
     final borderBox = style.boxSizing == Kw.borderBox;

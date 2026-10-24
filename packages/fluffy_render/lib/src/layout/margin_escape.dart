@@ -33,6 +33,41 @@ double collapsedTopMargin(
   return positive + negative;
 }
 
+/// The first in-flow block child of [node] when nothing but floats,
+/// out-of-flow boxes and blank text comes before it.
+int firstBlockChild(LayoutEngine engine, int node) =>
+    _firstBlockChild(engine, node);
+
+/// The last in-flow block child of [node] when nothing but floats,
+/// out-of-flow boxes and blank text comes after it.
+int lastBlockChild(LayoutEngine engine, int node) {
+  final arena = engine.arena;
+  if (arena.pseudoNodes.isNotEmpty &&
+      arena.pseudoOf(node, before: false) != DocumentArena.noNode) {
+    return DocumentArena.noNode;
+  }
+  var result = DocumentArena.noNode;
+  var child = arena.flatFirstChild(node);
+  while (child != DocumentArena.noNode) {
+    final next = arena.flatNextSibling(child);
+    if (!arena.isElement(child)) {
+      if (!engine.isCollapsibleBlank(child)) result = DocumentArena.noNode;
+      child = next;
+      continue;
+    }
+    switch (engine.classify(child)) {
+      case FlowKind.skip || FlowKind.outOfFlow || FlowKind.floated:
+        break;
+      case FlowKind.inline:
+        result = DocumentArena.noNode;
+      case FlowKind.block:
+        result = child;
+    }
+    child = next;
+  }
+  return result;
+}
+
 bool _joinsFirstChild(ComputedStyle style) {
   final display = style.display;
   final isFlow = display == Kw.block || display == Kw.listItem;
