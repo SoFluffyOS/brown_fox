@@ -21,6 +21,8 @@ final class PreviewImages extends ReplacedSizes {
     this.onRedecoded,
     FontResolver? fonts,
     this.remote,
+    this.remoteUrlOf,
+    this.allowLocal = true,
     this.maxDecodedBytes = 96 * 1024 * 1024,
     this.keepFor = const Duration(seconds: 2),
   }) : _fonts = fonts ?? FontResolver();
@@ -41,6 +43,14 @@ final class PreviewImages extends ReplacedSizes {
   /// Where images at web addresses come from, or `null` to leave them out.
   final RemoteResources? remote;
   final PathResolver resolver;
+
+  /// Turns a reference into the web address it names, relative ones against
+  /// the page's base; `null` means a file. Without it only absolute web
+  /// addresses are fetched.
+  final String? Function(String source)? remoteUrlOf;
+
+  /// Whether files on disk may be read. A web page must not read them.
+  final bool allowLocal;
 
   /// Called after an image decoded, so the page can lay out again.
   final void Function() onLoaded;
@@ -199,7 +209,10 @@ final class PreviewImages extends ReplacedSizes {
   CanvasLayer? canvasLayer(int node) => canvasLayerOf?.call(node);
 
   Future<bool> _load(String source) async {
-    final url = _remoteUrl(source);
+    final url = switch (remoteUrlOf) {
+      final resolve? => resolve(source),
+      null => _remoteUrl(source),
+    };
     Uint8List? bytes;
     var fromNetwork = false;
     if (url != null) {
@@ -256,7 +269,7 @@ final class PreviewImages extends ReplacedSizes {
   Uint8List? _bytesFor(String source) {
     if (source.startsWith('data:')) return decodeDataUri(source);
     if (source.startsWith('blob:')) return blobBytes?.call(source);
-    if (!resolver.isLocal(source)) return null;
+    if (!allowLocal || !resolver.isLocal(source)) return null;
     return sources.readBytes(resolver.resolve(source));
   }
 

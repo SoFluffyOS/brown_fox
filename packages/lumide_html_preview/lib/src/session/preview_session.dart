@@ -43,6 +43,7 @@ class PreviewSession extends ChangeNotifier {
   final Map<String, String> _storage;
 
   String _entryPath;
+  String _baseUrl = '';
   RemoteResources? _remote;
   String _lastHtml = '';
   Timer? _remoteTimer;
@@ -83,6 +84,18 @@ class PreviewSession extends ChangeNotifier {
 
   PathResolver get resolver => PathResolver(_entryPath);
 
+  /// Whether the entry path is a web address rather than a file.
+  bool get isRemoteDocument => _isWebAddress(_entryPath);
+
+  /// What relative references in the page resolve against: the page's own
+  /// address or its `<base href>` for a web page, the entry file otherwise.
+  String get baseUrl => _baseUrl;
+
+  static bool _isWebAddress(String value) {
+    final lower = value.toLowerCase();
+    return lower.startsWith('http://') || lower.startsWith('https://');
+  }
+
   /// Loads [html], the text of the entry file, replacing the current page.
   void reload(String html, {String? entryPath}) {
     if (entryPath != null) _entryPath = entryPath;
@@ -101,9 +114,12 @@ class PreviewSession extends ChangeNotifier {
 
   void _create(String html) {
     final pathResolver = resolver;
+    _baseUrl = _documentBase(html);
     final images = PreviewImages(
       sources: sources,
       resolver: pathResolver,
+      remoteUrlOf: (source) => _remoteUrl(source, null),
+      allowLocal: !isRemoteDocument,
       onLoaded: _imageLoaded,
       onRedecoded: _imageRedecoded,
       fonts: _fonts,
@@ -114,16 +130,20 @@ class PreviewSession extends ChangeNotifier {
     _images = images;
     _document = document;
     _created = true;
-    document.resolveStyleSheet = (href) => _readText(href, from: _entryPath);
+    document.resolveStyleSheet = (href) => _readText(href, from: _baseUrl);
     document.loadString(html);
     _loadFontFaces(document.fontFaces);
-    title = _titleOf(document) ?? p.basename(_entryPath);
+    final pageTitle = _titleOf(document);
+    title = pageTitle ?? _fallbackTitle();
 
     final runtime = ScriptRuntime(
       arena: document.arena,
       environment: _SessionEnvironment(this),
       styles: document.styles,
-      baseUrl: Uri.file(_entryPath).toString(),
+      baseUrl: switch (isRemoteDocument) {
+        true => _entryPath,
+        false => Uri.file(_entryPath).toString(),
+      },
     );
     _runtime = runtime;
     document.scripts = runtime;
@@ -144,7 +164,7 @@ class PreviewSession extends ChangeNotifier {
       ..hitTest = ((x, y) =>
           _interaction?.hitTest(x, y, controller.scrollY) ??
           DocumentArena.noNode)
-      ..resolveScript = ((src) => _readText(src, from: _entryPath));
+      ..resolveScript = ((src) => _readText(src, from: _baseUrl));
     runtime.window
       ..fetchHandler = _fetch
       ..fetchSyncHandler = ((url, method, body, headers) => _fetchLocal(url))
@@ -180,6 +200,7 @@ class PreviewSession extends ChangeNotifier {
     // The sheets were applied when the document loaded; only a script that
     // changed one needs them read again.
     if (_stylesDirty) _applySheetChanges();
+    if (isRemoteDocument) return;
     dependencies
       ..addAll(
         document.dependencies.map(
@@ -187,6 +208,36 @@ class PreviewSession extends ChangeNotifier {
         ),
       )
       ..add(_entryPath);
+  }
+
+  String _fallbackTitle() {
+    if (!isRemoteDocument) return p.basename(_entryPath);
+    return Uri.tryParse(_entryPath)?.host ?? _entryPath;
+  }
+
+  static final RegExp _baseTag = RegExp(
+    r'''<base\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''',
+    caseSensitive: false,
+  );
+
+  /// The address relative references resolve against. A web page may move it
+  /// with `<base href>`, which has to be known before anything loads.
+  String _documentBase(String html) {
+    if (!isRemoteDocument) return _entryPath;
+    final bodyStart = html.toLowerCase().indexOf('<body');
+    final head = switch (bodyStart < 0) {
+      true => html,
+      false => html.substring(0, bodyStart),
+    };
+    final match = _baseTag.firstMatch(head);
+    if (match == null) return _entryPath;
+    final href = match.group(1) ?? match.group(2) ?? match.group(3) ?? '';
+    final page = Uri.tryParse(_entryPath);
+    final moved = Uri.tryParse(href.trim());
+    if (page == null || moved == null || href.trim().isEmpty) {
+      return _entryPath;
+    }
+    return page.resolveUri(moved).removeFragment().toString();
   }
 
   String? _titleOf(FluffyDocument document) {
@@ -200,22 +251,27 @@ class PreviewSession extends ChangeNotifier {
   }
 
   /// The web address [reference] stands for, or `null` for a local file.
-  /// References inside a remote style sheet resolve against its address.
+  /// Relative references resolve against [from], or the page's base address.
   String? _remoteUrl(String reference, String? from) {
-    final lower = reference.toLowerCase();
+    final trimmed = reference.trim();
+    final lower = trimmed.toLowerCase();
     if (lower.startsWith('http://') || lower.startsWith('https://')) {
-      return reference;
+      return trimmed;
     }
-    if (lower.startsWith('//')) return 'https:$reference';
-    if (lower.startsWith('data:') || lower.startsWith('#')) return null;
-    final base = from;
-    if (base == null) return null;
-    final lowerBase = base.toLowerCase();
-    if (!lowerBase.startsWith('http://') && !lowerBase.startsWith('https://')) {
+    final base = from ?? _baseUrl;
+    final baseUri = switch (_isWebAddress(base)) {
+      true => Uri.tryParse(base),
+      false => null,
+    };
+    if (lower.startsWith('//')) {
+      return '${baseUri?.scheme ?? 'https'}:$trimmed';
+    }
+    if (baseUri == null || trimmed.isEmpty || trimmed.startsWith('#')) {
       return null;
     }
-    if (reference.contains(':')) return null;
-    return Uri.parse(base).resolve(reference).toString();
+    final target = Uri.tryParse(trimmed);
+    if (target == null || target.hasScheme) return null;
+    return baseUri.resolveUri(target).removeFragment().toString();
   }
 
   String? _remoteText(String url) {
@@ -240,7 +296,7 @@ class PreviewSession extends ChangeNotifier {
   String? _readText(String reference, {String? from}) {
     final remoteUrl = _remoteUrl(reference, from);
     if (remoteUrl != null) return _remoteText(remoteUrl);
-    if (!resolver.isLocal(reference)) return null;
+    if (isRemoteDocument || !resolver.isLocal(reference)) return null;
     final path = resolver.resolve(reference, from: from);
     dependencies.add(path);
     return sources.readText(path);
@@ -280,7 +336,9 @@ class PreviewSession extends ChangeNotifier {
         url: response.url,
       );
     }
-    if (uri == null || (uri.hasScheme && uri.scheme != 'file')) {
+    if (isRemoteDocument ||
+        uri == null ||
+        (uri.hasScheme && uri.scheme != 'file')) {
       throw const FormatException(
         'Network requests are not available in the preview',
       );
@@ -292,7 +350,8 @@ class PreviewSession extends ChangeNotifier {
   /// A local file as a reply, or `null` when it does not exist.
   FetchResponse? _fetchLocal(String url) {
     final uri = Uri.tryParse(url);
-    if (uri == null || (uri.hasScheme && uri.scheme != 'file')) return null;
+    final isOtherScheme = uri != null && uri.hasScheme && uri.scheme != 'file';
+    if (isRemoteDocument || uri == null || isOtherScheme) return null;
     final path = switch (uri.scheme == 'file') {
       true => uri.toFilePath(),
       false => resolver.resolve(url),
@@ -454,7 +513,7 @@ class PreviewSession extends ChangeNotifier {
     if (reference.startsWith('data:')) return decodeDataUri(reference);
     final remoteUrl = _remoteUrl(reference, null);
     if (remoteUrl != null) return _remote?.fetch(remoteUrl);
-    if (!resolver.isLocal(reference)) return null;
+    if (isRemoteDocument || !resolver.isLocal(reference)) return null;
     final path = resolver.resolve(reference);
     dependencies.add(path);
     return sources.readBytes(path);
