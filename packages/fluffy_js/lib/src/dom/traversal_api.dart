@@ -156,15 +156,57 @@ final class TraversalApi {
     }, arity: 1);
     vm.method(ctx.documentProto, 'createNodeIterator', (_, args) {
       final root = ctx.requireNode(argAt(args, 0));
-      return JsNodeIterator(
+      final iterator = JsNodeIterator(
         iteratorProto,
         root,
         showOf(argAt(args, 1)),
         filterOf(argAt(args, 2)),
       );
+      _live.add(WeakReference(iterator));
+      ctx.beforeRemove = _adjustIterators;
+      return iterator;
     }, arity: 1);
     _installWalker();
     _installIterator();
+  }
+
+  /// The iterators scripts made, which a removal may move.
+  final List<WeakReference<JsNodeIterator>> _live = [];
+
+  /// The pre-removing steps: an iterator whose reference node is about to
+  /// leave with [removed] moves to a node that stays.
+  void _adjustIterators(int removed) {
+    _live.removeWhere((entry) => entry.target == null);
+    for (final entry in _live) {
+      final iterator = entry.target;
+      if (iterator == null) continue;
+      final reference = iterator.reference;
+      final affected =
+          removed != iterator.root &&
+          (reference == removed || arena.isInside(reference, removed)) &&
+          arena.isInside(removed, iterator.root);
+      if (!affected) continue;
+      if (iterator.pointerBefore) {
+        final next = _followingOutside(removed, iterator.root);
+        if (next != DocumentArena.noNode) {
+          iterator.reference = next;
+          continue;
+        }
+        iterator.pointerBefore = false;
+      }
+      iterator.reference = _preceding(removed, iterator.root);
+    }
+  }
+
+  /// The first node after [node] and its descendants inside [root].
+  int _followingOutside(int node, int root) {
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && cursor != root) {
+      final sibling = _next(cursor);
+      if (sibling != DocumentArena.noNode) return sibling;
+      cursor = _parent(cursor);
+    }
+    return DocumentArena.noNode;
   }
 
   JsTreeWalker _walker(Object? value) {

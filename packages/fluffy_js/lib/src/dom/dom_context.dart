@@ -173,6 +173,9 @@ final class DomContext {
   /// controls are checked, then a `submit` event, then the host submits.
   void Function(int form, int submitter)? requestSubmit;
 
+  /// Told just before [node] leaves its parent, for node iterators.
+  void Function(int node)? beforeRemove;
+
   /// The node being removed and its siblings before it left, for the
   /// mutation records of the removal.
   ({int node, int previous, int next})? removing;

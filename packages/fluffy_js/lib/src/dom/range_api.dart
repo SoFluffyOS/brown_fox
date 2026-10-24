@@ -907,6 +907,48 @@ final class RangeApi {
       return _call(node, 'getClientRects', const []);
     });
     rangeProto.put('@@toStringTag', 'Range');
+    _staticRange();
+  }
+
+  /// `new StaticRange({startContainer, startOffset, endContainer,
+  /// endOffset})`: fixed boundary points that do not follow the tree.
+  void _staticRange() {
+    final proto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    vm.defineConstructor(
+      'StaticRange',
+      proto,
+      (_, _) => vm.throwError(
+        'TypeError',
+        "Failed to construct 'StaticRange': Please use the 'new' operator.",
+      ),
+      (args, target) {
+        final init = argAt(args, 0);
+        if (init is! JsObject) {
+          vm.throwError(
+            'TypeError',
+            "Failed to construct 'StaticRange': 1 argument required, but "
+                'only 0 present.',
+          );
+        }
+        int node(String key) => ctx.requireNode(vm.getProp(init, key), key);
+        final range = JsObject(vm.prototypeFor(target, proto));
+        final start = node('startContainer');
+        final end = node('endContainer');
+        final startOffset = vm.toInteger(vm.getProp(init, 'startOffset'));
+        final endOffset = vm.toInteger(vm.getProp(init, 'endOffset'));
+        for (final (key, value) in [
+          ('startContainer', ctx.wrap(start)),
+          ('startOffset', startOffset),
+          ('endContainer', ctx.wrap(end)),
+          ('endOffset', endOffset),
+          ('collapsed', start == end && startOffset == endOffset),
+        ]) {
+          range.put(key, value);
+        }
+        return range;
+      },
+      arity: 1,
+    );
   }
 
   // ───────────── Selection ─────────────

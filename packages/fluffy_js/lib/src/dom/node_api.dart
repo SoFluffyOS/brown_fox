@@ -246,6 +246,7 @@ final class NodeApi {
       (final JsNodeCollection list, true) => _positionIn(list.nodes, node),
       _ => -1,
     };
+    ctx.beforeRemove?.call(node);
     ctx.removing = (
       node: node,
       previous: arena.prevSiblingIdx[node],
