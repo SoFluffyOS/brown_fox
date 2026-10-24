@@ -104,6 +104,28 @@ void main() {
       );
     });
 
+    test('a long page read out of order keeps a bounded set of frontiers '
+        'and gives every style', () {
+      final html = _page(6000);
+      final eager = _open(html, onDemand: false);
+      final lazy = _open(html, onDemand: true);
+      final arena = lazy.arena;
+      final order = [
+        for (var node = 0; node < lazy.parsed; node++)
+          if (arena.isElement(node)) node,
+      ]..shuffle(Random(3));
+      var most = 0;
+      for (final node in order.take(order.length ~/ 2)) {
+        lazy.engine.styleOf(node);
+        most = max(most, lazy.engine.frontierCount);
+      }
+      expect(most, lessThanOrEqualTo(8192));
+      expect(
+        _lanes(lazy.engine, arena, lazy.parsed, seed: 5),
+        _lanes(eager.engine, eager.arena, eager.parsed, seed: 5),
+      );
+    });
+
     test('elements an estimate cannot guess do not wait', () {
       final lazy = _open(_page(400), onDemand: true);
       final arena = lazy.arena;

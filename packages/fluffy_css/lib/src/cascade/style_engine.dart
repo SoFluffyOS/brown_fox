@@ -222,6 +222,10 @@ final class StyleEngine implements StyleInvalidation {
   final List<Map<int, String>?> _scopes = [];
   final Map<String, DeclarationBlock> _inlineCache = {};
   final Map<int, _SharedStyle> _shareCache = {};
+
+  /// Shared styles kept at most before the lot is dropped; a miss only
+  /// computes the style again.
+  static const _maxShared = 4096;
   final ScopeMemo _scopeMemo = ScopeMemo();
   final List<int> _inheritedProps = [
     for (var prop = 0; prop < Prop.count; prop++)
@@ -318,6 +322,18 @@ final class StyleEngine implements StyleInvalidation {
   /// since: a restyle follows every change to names and answers there.
   final Map<int, _Frontier> _frontiers = {};
   var _epoch = 0;
+
+  /// Frontiers kept at most: any can be worked out again from the root, so
+  /// a long page that is never styled to the end holds a bounded number.
+  static const _maxFrontiers = 8192;
+
+  /// Frontiers held now, for tests and profiling.
+  int get frontierCount => _frontiers.length;
+
+  void _keepFrontier(int node, _Frontier frontier) {
+    if (_frontiers.length >= _maxFrontiers) _frontiers.clear();
+    _frontiers[node] = frontier;
+  }
 
   /// The style pass running or last run, and per node the pass that last
   /// restyled it.
@@ -509,12 +525,15 @@ final class StyleEngine implements StyleInvalidation {
     if (!_contexts.isEmpty) _contexts.update(node, _bloomWords, 0);
     if (!_hasElementChild(node)) return;
     final childBloom = _extendBloom(0, node);
-    _frontiers[node] = _Frontier(
-      Int32List(words * 2)..setRange(0, words, _bloomWords, childBloom),
-      _trie.descent(chain),
-      _epoch,
-      _pass,
-      _restyles,
+    _keepFrontier(
+      node,
+      _Frontier(
+        Int32List(words * 2)..setRange(0, words, _bloomWords, childBloom),
+        _trie.descent(chain),
+        _epoch,
+        _pass,
+        _restyles,
+      ),
     );
   }
 
@@ -567,7 +586,8 @@ final class StyleEngine implements StyleInvalidation {
       _restyles,
     );
     _bloomWords = saved;
-    return _frontiers[node] = frontier;
+    _keepFrontier(node, frontier);
+    return frontier;
   }
 
   bool _holds(_Frontier frontier, int node) {
@@ -1120,12 +1140,15 @@ final class StyleEngine implements StyleInvalidation {
       final parent = arena.flatParent(node);
       if (parent != DocumentArena.noNode && !_frontiers.containsKey(parent)) {
         const words = AncestorBloom.words;
-        _frontiers[parent] = _Frontier(
-          Int32List(words * 2)..setRange(0, words, _bloomWords, bloom),
-          parentChain,
-          _epoch,
-          _pass,
-          _restyles,
+        _keepFrontier(
+          parent,
+          _Frontier(
+            Int32List(words * 2)..setRange(0, words, _bloomWords, bloom),
+            parentChain,
+            _epoch,
+            _pass,
+            _restyles,
+          ),
         );
       }
       _markUnstyled(node, makeBoxes: true);
@@ -1763,6 +1786,7 @@ final class StyleEngine implements StyleInvalidation {
       _rootFontSize = fontSize;
     }
     if (shareable && !_usedContainerUnits) {
+      if (_shareCache.length >= _maxShared) _shareCache.clear();
       _shareCache[shareKey] = _SharedStyle(
         parentStyleId,
         parentScope,
