@@ -24,7 +24,7 @@ final class FluffyDocument extends ChangeNotifier {
   final ReplacedSizes? _replacedSizes;
   MediaEnvironment _environment;
 
-  final DocumentArena arena = DocumentArena(AtomTable());
+  final DocumentArena arena = DocumentArena(documentAtoms());
   late StyleEngine styles;
   late LayoutEngine layout;
   HtmlParseResult? parsed;

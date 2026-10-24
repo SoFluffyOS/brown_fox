@@ -14,6 +14,7 @@ import 'package:fluffy_css/src/cascade/relation_contexts.dart';
 import 'package:fluffy_css/src/cascade/rule_index.dart';
 import 'package:fluffy_css/src/cascade/rule_set.dart';
 import 'package:fluffy_css/src/cascade/scope_matcher.dart';
+import 'package:fluffy_css/src/cascade/shared_user_agent.dart';
 import 'package:fluffy_css/src/cascade/stable_rules.dart';
 import 'package:fluffy_css/src/cascade/style_pool.dart';
 import 'package:fluffy_css/src/cascade/style_stats.dart';
@@ -67,8 +68,14 @@ final class StyleEngine {
   }) : _environment = environment,
        parser = StyleSheetParser(arena.atoms),
        matcher = SelectorMatcher(arena) {
-    _userAgent = parser.parse(userAgentCss);
-    _quirks = parser.parse(quirksCss, firstOrder: _userAgent.rules.length);
+    final shared = SharedUserAgent.instance;
+    if (shared.fits(arena.atoms)) {
+      _userAgent = shared.userAgent;
+      _quirks = shared.quirks;
+    } else {
+      _userAgent = parser.parse(userAgentCss);
+      _quirks = parser.parse(quirksCss, firstOrder: _userAgent.rules.length);
+    }
     _nextOrder = _userAgent.rules.length + _quirks.rules.length;
     final initial = pool[pool.initialId];
     for (var prop = 0; prop < Prop.count; prop++) {
