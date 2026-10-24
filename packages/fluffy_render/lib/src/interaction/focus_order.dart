@@ -1,5 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/interaction/editing/content_editor.dart';
 
 /// Which elements can take keyboard focus and in what order Tab visits them,
 /// over the flat tree so shadow roots and slots are walked in rendered order.
@@ -9,6 +10,7 @@ final class FocusOrder {
   final DocumentArena _arena;
   final StyleEngine _styles;
   late final int _tabIndex = _arena.atoms.intern('tabindex');
+  late final int _contentEditable = _arena.atoms.intern('contenteditable');
 
   /// Whether [node] can hold focus: a control, a link, or an element with a
   /// `tabindex`. A host that delegates focus never holds it itself.
@@ -24,7 +26,8 @@ final class FocusOrder {
     if (isControl && _arena.hasAttribute(node, Atoms.disabled)) return false;
     return isControl ||
         (tag == Atoms.a && _arena.hasAttribute(node, Atoms.hrefAttr)) ||
-        _arena.hasAttribute(node, _tabIndex);
+        _arena.hasAttribute(node, _tabIndex) ||
+        ContentEditor.editsWith(_arena.attribute(node, _contentEditable));
   }
 
   /// The element focus lands on when [node] is clicked or `focus()`ed: the

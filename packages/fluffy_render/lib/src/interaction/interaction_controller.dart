@@ -64,6 +64,18 @@ final class InteractionController {
     return event;
   });
 
+  /// Edits the focused element with `contenteditable`.
+  late final ContentEditor content = ContentEditor(document, (event) {
+    _dispatch(event);
+    return event;
+  });
+
+  /// What the keyboard edits now: the focused field or editing host.
+  PageEditor get activeEditor => switch (content.isEditing) {
+    true => content,
+    false => editor,
+  };
+
   FieldGeometry get _fields => FieldGeometry.of(document.layout);
 
   /// The text selected on the page outside fields.
@@ -461,6 +473,20 @@ final class InteractionController {
   /// The caret of the focused text field in document coordinates, for an
   /// input method to put its candidate window by, or `null`.
   ({double left, double top, double width, double height})? get caretRect {
+    if (content.isEditing) {
+      final focus = selection.focus;
+      final caret = switch (focus) {
+        final point? => selection.caretRect(point),
+        null => null,
+      };
+      if (caret == null) return null;
+      return (
+        left: caret.left,
+        top: caret.top,
+        width: caret.width,
+        height: caret.height,
+      );
+    }
     final field = editor.node;
     if (field == DocumentArena.noNode) return null;
     final box = document.layout.borderBoxInDocument(field);
@@ -477,7 +503,7 @@ final class InteractionController {
 
   /// The border box of the focused text field in document coordinates.
   ({double left, double top, double width, double height})? get fieldRect {
-    final field = editor.node;
+    final field = activeEditor.node;
     if (field == DocumentArena.noNode) return null;
     final box = document.layout.borderBoxInDocument(field);
     return (left: box.left, top: box.top, width: box.width, height: box.height);
@@ -629,7 +655,7 @@ final class InteractionController {
       code: code,
       modifiers: modifiers,
       repeat: repeat,
-      isComposing: editor.isComposing,
+      isComposing: activeEditor.isComposing,
     );
     _dispatch(event);
     if (event.defaultPrevented) return true;
@@ -663,7 +689,7 @@ final class InteractionController {
         key: key,
         code: code,
         modifiers: modifiers,
-        isComposing: editor.isComposing,
+        isComposing: activeEditor.isComposing,
       ),
     );
   }
@@ -688,6 +714,10 @@ final class InteractionController {
       case 'Enter' when editor.isEditing:
         if (editor.isComposing) return false;
         editor.insert('\n', inputType: 'insertLineBreak');
+        return true;
+      case 'Enter' when content.isEditing:
+        if (content.isComposing) return false;
+        content.insertLineBreak();
         return true;
       case 'Enter' || ' ' when _pressesOnKey(focused, key):
         _click(focused);
@@ -719,18 +749,19 @@ final class InteractionController {
   }
 
   void _typeCharacter(String key, String? character) {
-    if (!editor.isEditing) return;
+    final editing = activeEditor;
+    if (!editing.isEditing) return;
     switch (key) {
       case 'Backspace':
-        editor.delete(TextUnit.character, forward: false);
+        editing.delete(TextUnit.character, forward: false);
       case 'Delete':
-        editor.delete(TextUnit.character, forward: true);
+        editing.delete(TextUnit.character, forward: true);
       default:
         final printable =
             character != null &&
             character.isNotEmpty &&
             character.codeUnitAt(0) >= 0x20;
-        if (printable) editor.insert(character);
+        if (printable) editing.insert(character);
     }
   }
 
@@ -859,8 +890,9 @@ final class InteractionController {
     );
     _dispatch(event);
     if (event.defaultPrevented) return null;
+    final editing = activeEditor;
     final editable =
-        editor.isEditing && _focusableAncestor(target) == editor.node;
+        editing.isEditing && _focusableAncestor(target) == editing.node;
     final image = switch (_arena.tagAtom[target] == Atoms.img) {
       true => _arena.attribute(target, Atoms.srcAttr),
       false => null,
@@ -870,7 +902,7 @@ final class InteractionController {
       image: image,
       editable: editable,
       selectedText: switch (editable) {
-        true => editor.selectedText,
+        true => editing.selectedText,
         false => selection.text,
       },
     );
@@ -896,6 +928,7 @@ final class InteractionController {
     final old = _focused;
     // Leaving a field commits it: `change` comes before `blur`.
     editor.end();
+    content.end();
     _focused = node;
     final usesFocus = document.styles.usesFocus;
     if (old != DocumentArena.noNode) {
@@ -913,6 +946,9 @@ final class InteractionController {
       _markState(node, usesFocus);
       _setFocusWithin(node, true, usesFocus);
       if (_focused == node) editor.begin(node, selectAll: keyboard);
+      if (_focused == node && ContentEditor.isHost(_arena, node)) {
+        content.begin(node);
+      }
       _dispatch(DomEvent(_focus, node, bubbles: false, cancelable: false));
       _dispatch(DomEvent(_focusIn, node, cancelable: false));
     }
@@ -939,7 +975,7 @@ final class InteractionController {
     return switch (_arena.tagAtom[node]) {
       Atoms.textarea => true,
       Atoms.input => _isTextType(node),
-      _ => false,
+      _ => ContentEditor.isHost(_arena, node),
     };
   }
 

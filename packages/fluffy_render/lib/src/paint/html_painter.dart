@@ -11,6 +11,7 @@ import 'package:fluffy_render/src/paint/border_image.dart';
 import 'package:fluffy_render/src/paint/box_decoration.dart';
 import 'package:fluffy_render/src/paint/broken_image_icon.dart';
 import 'package:fluffy_render/src/paint/control_painter.dart';
+import 'package:fluffy_render/src/paint/field_geometry.dart';
 import 'package:fluffy_render/src/paint/filter_effect.dart';
 import 'package:fluffy_render/src/svg/svg_image.dart';
 import 'package:fluffy_render/src/svg/svg_renderer.dart';
@@ -93,6 +94,7 @@ final class HtmlPainter {
   final ui.Paint _selectionPaint = ui.Paint()
     ..color = const ui.Color(ControlPainter.selectionColor);
   late final PageSelection _selection = PageSelection.of(document);
+  final ui.Paint _caretPaint = ui.Paint();
 
   LayoutEngine get _engine => document.layout;
 
@@ -910,6 +912,9 @@ final class HtmlPainter {
       case false:
         _paintRecordedText(canvas, run, left, textTop);
     }
+    if (_selection.caretIn(run) case final offset?) {
+      _paintCaret(canvas, run, offset, left, textTop);
+    }
     for (var index = 0; index < run.brokenImages.length; index++) {
       final metrics = BoxMetrics(_engine.style(run.brokenImages[index]), 0);
       final above = metrics.marginTop + metrics.borderTop + metrics.paddingTop;
@@ -924,6 +929,24 @@ final class HtmlPainter {
     for (final atomic in run.atomics) {
       _paintBox(canvas, atomic, x, y, visible, context);
     }
+  }
+
+  /// Draws the caret of an element with `contenteditable` in [run], unless
+  /// it is between blinks.
+  void _paintCaret(
+    ui.Canvas canvas,
+    InlineRun run,
+    int offset,
+    double left,
+    double top,
+  ) {
+    if (!FieldGeometry.of(_engine).caretShown) return;
+    final caret = PageSelection.caretInParagraph(
+      _engine.inline.paragraphFor(run),
+      offset,
+    );
+    _caretPaint.color = ui.Color(_engine.style(run.block).color);
+    canvas.drawRect(caret.shift(ui.Offset(left, top)), _caretPaint);
   }
 
   /// Whether an inline box of [run] draws a background or border of its own,

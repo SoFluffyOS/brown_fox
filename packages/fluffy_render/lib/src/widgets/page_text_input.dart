@@ -21,7 +21,7 @@ final class PageTextInput with TextInputClient {
   final (Size, Matrix4, Rect)? Function() geometry;
 
   TextInputConnection? _connection;
-  TextFieldEditor? _editor;
+  PageEditor? _editor;
   TextEditingValue? _sent;
   (Size, Matrix4, Rect)? _sentGeometry;
   var _configuration = const TextInputConfiguration();
@@ -31,7 +31,7 @@ final class PageTextInput with TextInputClient {
 
   /// Connects [editor]'s field, or keeps the connection when it is the
   /// same kind of field; disconnects when the editor is idle.
-  void sync(TextFieldEditor editor) {
+  void sync(PageEditor editor) {
     if (!editor.isEditing) {
       close();
       return;
@@ -60,7 +60,7 @@ final class PageTextInput with TextInputClient {
     _sentGeometry = null;
   }
 
-  TextInputConfiguration _configurationFor(TextFieldEditor editor) {
+  TextInputConfiguration _configurationFor(PageEditor editor) {
     final multiline = editor.isMultiline;
     return TextInputConfiguration(
       inputType: switch (multiline) {

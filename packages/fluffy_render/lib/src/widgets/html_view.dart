@@ -253,7 +253,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     if (!mounted) return;
     _syncCaret();
     if (!_focus.hasFocus) return;
-    _textInput.sync(_interaction.editor);
+    _textInput.sync(_interaction.activeEditor);
   }
 
   Timer? _blink;
@@ -263,9 +263,8 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   /// starting again solid after each edit or move, and hides it while the
   /// keyboard is elsewhere.
   void _syncCaret() {
-    final editor = _interaction.editor;
-    final blinks =
-        _focus.hasFocus && editor.isEditing && editor.selection.isCollapsed;
+    final editor = _interaction.activeEditor;
+    final blinks = _focus.hasFocus && editor.isEditing && editor.hasCaretOnly;
     if (!blinks) {
       _blink?.cancel();
       _blink = null;
@@ -288,7 +287,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     final geometry = FieldGeometry.of(document.layout);
     if (geometry.caretShown == shown) return;
     geometry.caretShown = shown;
-    final field = _interaction.editor.node;
+    final field = _interaction.activeEditor.node;
     if (field == DocumentArena.noNode) return;
     document.arena.markDirty(field, DirtyFlags.paint);
     document.notifyChanged();

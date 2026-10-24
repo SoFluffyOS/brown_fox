@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/interaction/editing/editing_value.dart';
+import 'package:fluffy_render/src/interaction/editing/page_editor.dart';
 import 'package:fluffy_render/src/interaction/editing/text_boundaries.dart';
 import 'package:fluffy_render/src/interaction/editing/text_unit.dart';
 import 'package:fluffy_render/src/paint/paint.dart';
@@ -15,7 +16,7 @@ import 'package:fluffy_render/src/paint/paint.dart';
 ///
 /// The value and selection live in the arena's [ControlState], so script
 /// reading `value` or `selectionStart` sees what the user did.
-final class TextFieldEditor {
+final class TextFieldEditor implements PageEditor {
   TextFieldEditor(this.document, this._dispatch) {
     final atoms = document.arena.atoms;
     _beforeInput = atoms.intern('beforeinput');
@@ -58,25 +59,32 @@ final class TextFieldEditor {
   FieldGeometry get _geometry => FieldGeometry.of(document.layout);
 
   /// The field being edited, or [DocumentArena.noNode].
+  @override
   int get node => _node;
 
+  @override
   bool get isEditing => _node != DocumentArena.noNode;
 
   /// Whether the field is `readonly`: it can be selected and copied but not
   /// changed.
+  @override
   bool get isReadOnly => isEditing && _arena.hasAttribute(_node, _readOnly);
 
+  @override
   bool get isMultiline => isEditing && _geometry.isMultiline(_node);
 
+  @override
   bool get isObscured => isEditing && _geometry.isObscured(_node);
 
   /// Whether the field is `type=number`, whose arrows step its value.
+  @override
   bool get isNumber =>
       isEditing &&
       _arena.tagAtom[_node] == Atoms.input &&
       _geometry.inputType(_node) == 'number';
 
   /// Whether an input method is composing text now.
+  @override
   bool get isComposing => _composing != null;
 
   String get value => switch (isEditing) {
@@ -102,6 +110,10 @@ final class TextFieldEditor {
 
   /// The value, selection and composition, as a platform input method
   /// keeps them.
+  @override
+  bool get hasCaretOnly => selection.isCollapsed;
+
+  @override
   EditingValue get editingValue {
     final current = selection;
     final (composeStart, composeEnd) = _composing ?? (-1, -1);
@@ -158,6 +170,7 @@ final class TextFieldEditor {
 
   /// Moves the caret by [unit], or with [extend] moves the selection's end.
   /// A selection collapses to its edge in the direction of travel first.
+  @override
   void move(TextUnit unit, {required bool forward, bool extend = false}) {
     if (!isEditing) return;
     _settle();
@@ -181,6 +194,7 @@ final class TextFieldEditor {
 
   /// Moves a line up or down in a textarea at the same x; a single line goes
   /// to its start or end, as browsers do.
+  @override
   void moveVertically({required bool down, bool extend = false}) {
     if (!isEditing) return;
     _settle();
@@ -241,6 +255,7 @@ final class TextFieldEditor {
     _extendTo(base.clamp(0, length), extent.clamp(0, length));
   }
 
+  @override
   void selectAll() {
     if (!isEditing) return;
     _settle();
@@ -273,6 +288,7 @@ final class TextFieldEditor {
 
   /// The selected text, empty in a password field, which never gives its
   /// value away.
+  @override
   String get selectedText {
     if (!isEditing || isObscured) return '';
     final current = selection;
@@ -283,6 +299,7 @@ final class TextFieldEditor {
 
   /// Types [text] over the selection. [inputType] names the change for the
   /// input events: `insertText`, `insertFromPaste`, `insertLineBreak`, ...
+  @override
   void insert(String text, {String inputType = 'insertText'}) {
     if (!isEditing || isReadOnly) return;
     _settle();
@@ -306,6 +323,7 @@ final class TextFieldEditor {
 
   /// Deletes the selection, or when it is empty, the [unit] before or after
   /// the caret.
+  @override
   void delete(TextUnit unit, {required bool forward}) {
     if (!isEditing || isReadOnly) return;
     _settle();
@@ -341,6 +359,7 @@ final class TextFieldEditor {
 
   /// Takes the selection out and returns it for the clipboard; `null` when
   /// nothing was cut.
+  @override
   String? cut() {
     final text = selectedText;
     if (text.isEmpty || isReadOnly) return null;
@@ -351,6 +370,7 @@ final class TextFieldEditor {
 
   /// Pastes [text] over the selection. A single-line field keeps the text
   /// before the first line break off, as browsers strip them.
+  @override
   void paste(String text) {
     final shown = switch (isMultiline) {
       true => text.replaceAll('\r\n', '\n'),
@@ -360,6 +380,7 @@ final class TextFieldEditor {
   }
 
   /// Steps a number field up or down by its `step`, as the arrow keys do.
+  @override
   void step({required bool up}) {
     if (!isEditing || isReadOnly) return;
     final atoms = _arena.atoms;
@@ -385,6 +406,7 @@ final class TextFieldEditor {
   }
 
   /// Takes back the last change.
+  @override
   bool undo() {
     if (!isEditing || isReadOnly || _undo.isEmpty) return false;
     _settle();
@@ -395,6 +417,7 @@ final class TextFieldEditor {
   }
 
   /// Makes the last undone change again.
+  @override
   bool redo() {
     if (!isEditing || isReadOnly || _redo.isEmpty) return false;
     _settle();
@@ -409,6 +432,7 @@ final class TextFieldEditor {
   /// becomes the edit and events a browser would make of it. Returns whether
   /// the field now holds [next]; when a listener cancelled the change it
   /// does not, and the platform should be told the field's state again.
+  @override
   bool applyPlatformValue(EditingValue next) {
     if (!isEditing) return false;
     _settle();

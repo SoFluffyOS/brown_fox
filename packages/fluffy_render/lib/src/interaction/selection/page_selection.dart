@@ -5,6 +5,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/interaction/editing/text_boundaries.dart';
+import 'package:fluffy_render/src/interaction/editing/text_unit.dart';
 import 'package:fluffy_render/src/interaction/hit_tester.dart';
 import 'package:fluffy_render/src/interaction/selection/text_point.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
@@ -37,6 +38,13 @@ final class PageSelection {
 
   TextPoint? get anchor => _anchor;
   TextPoint? get focus => _focus;
+
+  /// Whether a collapsed selection is drawn as a caret, as it is while an
+  /// element with `contenteditable` has focus.
+  var showsCaret = false;
+
+  /// How many times the selection changed, for a host that waits for it to.
+  int get version => _version;
 
   /// Whether nothing is selected: no selection, or just a caret.
   bool get isEmpty {
@@ -77,7 +85,7 @@ final class PageSelection {
   /// new, so it does not make the page draw again.
   void _changed({required bool repaints}) {
     _version++;
-    if (repaints) document.notifyChanged();
+    if (repaints || showsCaret) document.notifyChanged();
     onChanged?.call(_anchor, _focus);
   }
 
@@ -199,6 +207,131 @@ final class PageSelection {
     return _table().ranges[run.id];
   }
 
+  /// The paragraph offset of the caret in [run], when the selection is a
+  /// caret drawn there.
+  int? caretIn(InlineRun run) {
+    final point = _focus;
+    if (!showsCaret || point == null || point != _anchor) return null;
+    final located = _locateIndex(point);
+    if (located == null) return null;
+    final (index, offset) = located;
+    final table = _table();
+    if (!identical(table.runs[index], run)) return null;
+    return offset;
+  }
+
+  /// Where a caret at [point] is drawn, in document coordinates.
+  ui.Rect? caretRect(TextPoint point) {
+    final located = _locateIndex(point);
+    if (located == null) return null;
+    final (index, offset) = located;
+    final table = _table();
+    final run = table.runs[index];
+    final origin = table.origins[run.id] ?? ui.Offset.zero;
+    return caretInParagraph(
+      _engine.inline.paragraphFor(run),
+      offset,
+    ).shift(origin);
+  }
+
+  /// The caret before paragraph [offset], one pixel wide and a line tall.
+  static ui.Rect caretInParagraph(ui.Paragraph paragraph, int offset) {
+    final line = paragraph.getLineMetricsAt(
+      paragraph.getLineNumberAt(offset) ??
+          paragraph.getLineNumberAt(math.max(0, offset - 1)) ??
+          0,
+    );
+    final glyph = paragraph.getGlyphInfoAt(offset);
+    final before = switch (offset > 0) {
+      true => paragraph.getGlyphInfoAt(offset - 1),
+      false => null,
+    };
+    final x = switch ((glyph, before)) {
+      (final info?, _) => info.graphemeClusterLayoutBounds.left,
+      (null, final previous?) => previous.graphemeClusterLayoutBounds.right,
+      _ => 0.0,
+    };
+    final top = switch (line) {
+      final metrics? => metrics.baseline - metrics.ascent,
+      null => 0.0,
+    };
+    final height = switch (line) {
+      final metrics? => metrics.ascent + metrics.descent,
+      null => paragraph.height,
+    };
+    return ui.Rect.fromLTWH(x, top, 1, height);
+  }
+
+  /// The point a caret at [point] moves to by [unit]: within its paragraph,
+  /// on to the next or previous one at its ends. `null` when there is no
+  /// text that way.
+  TextPoint? step(TextPoint point, TextUnit unit, {required bool forward}) {
+    final located = _locateIndex(point);
+    if (located == null) return null;
+    final (index, offset) = located;
+    final table = _table();
+    final run = table.runs[index];
+    final text = _runText(run);
+    final length = _length(run);
+    final atEnd = switch (forward) {
+      true => offset >= length,
+      false => offset <= 0,
+    };
+    if (atEnd && unit != TextUnit.line) {
+      final next =
+          index +
+          switch (forward) {
+            true => 1,
+            false => -1,
+          };
+      if (next < 0 || next >= table.runs.length) return null;
+      final neighbour = table.runs[next];
+      return _pointIn(neighbour, switch (forward) {
+        true => 0,
+        false => _length(neighbour),
+      });
+    }
+    final target = switch ((unit, forward)) {
+      (TextUnit.character, true) => TextBoundaries.nextCharacter(text, offset),
+      (TextUnit.character, false) => TextBoundaries.previousCharacter(
+        text,
+        offset,
+      ),
+      (TextUnit.word, true) => TextBoundaries.nextWordEnd(text, offset),
+      (TextUnit.windowsWord, true) => TextBoundaries.nextWordStart(
+        text,
+        offset,
+      ),
+      (TextUnit.word || TextUnit.windowsWord, false) =>
+        TextBoundaries.previousWordStart(text, offset),
+      (TextUnit.line, _) => _lineEdge(run, offset, forward: forward),
+      (TextUnit.document, true) => length,
+      (TextUnit.document, false) => 0,
+    };
+    return _pointIn(run, target);
+  }
+
+  int _lineEdge(InlineRun run, int offset, {required bool forward}) {
+    final paragraph = _engine.inline.paragraphFor(run);
+    final line = paragraph.getLineBoundary(ui.TextPosition(offset: offset));
+    return switch (forward) {
+      true => math.min(line.end, _length(run)),
+      false => line.start,
+    };
+  }
+
+  (int, int)? _locateIndex(TextPoint point) {
+    final runs = _table().runs;
+    for (var index = 0; index < runs.length; index++) {
+      for (final span in runs[index].spans) {
+        if (span.node == point.node) {
+          return (index, span.start + point.offset);
+        }
+      }
+    }
+    return null;
+  }
+
   /// The selected text, lines of different blocks on lines of their own.
   String get text {
     if (isEmpty) return '';
@@ -254,6 +387,37 @@ final class PageSelection {
       shown++;
     }
     return raw.length;
+  }
+
+  /// The offset into the text shown for [node] that its data offset
+  /// [offset] stands for: the other way from [dataOffset].
+  int shownOffset(int node, int offset) {
+    final raw = document.arena.textOf(node);
+    final whiteSpace = _engine.style(node).whiteSpace;
+    final preserves =
+        whiteSpace == Kw.pre ||
+        whiteSpace == Kw.preWrap ||
+        whiteSpace == Kw.breakSpaces;
+    var shown = 0;
+    var afterSpace = false;
+    final end = offset.clamp(0, raw.length);
+    for (var index = 0; index < end; index++) {
+      final unit = raw.codeUnitAt(index);
+      final isSpace =
+          unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0C;
+      if (preserves) {
+        shown += switch (unit) {
+          0x09 => 8,
+          0x0D => 0,
+          _ => 1,
+        };
+        continue;
+      }
+      if (isSpace && afterSpace) continue;
+      afterSpace = isSpace;
+      shown++;
+    }
+    return shown;
   }
 
   // ───────────── the table ─────────────

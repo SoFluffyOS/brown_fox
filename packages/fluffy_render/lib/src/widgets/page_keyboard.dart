@@ -86,7 +86,7 @@ final class PageKeyboard {
       return KeyEventResult.ignored;
     }
     final repeat = event is KeyRepeatEvent;
-    final editor = page.editor;
+    final editor = page.activeEditor;
     // While an input method composes, every key is its own.
     if (editor.isComposing) {
       page.dispatchKeyDown(
@@ -113,7 +113,7 @@ final class PageKeyboard {
       true => _fieldKey(page, event, key, modifiers),
       false => _pageKey(page, event, key, modifiers),
     };
-    textInput.sync(page.editor);
+    textInput.sync(page.activeEditor);
     return result;
   }
 
@@ -154,7 +154,7 @@ final class PageKeyboard {
           character.isNotEmpty &&
           character.codeUnitAt(0) >= 0x20;
       if (printable) {
-        page.editor.insert(character);
+        page.activeEditor.insert(character);
         return KeyEventResult.handled;
       }
     }
@@ -197,7 +197,7 @@ final class PageKeyboard {
   /// Copies the field's selection, or the page's outside a field.
   void copy() {
     final page = interaction();
-    if (page.editor.isEditing) {
+    if (page.activeEditor.isEditing) {
       run(const CopyCommand());
       return;
     }
@@ -209,17 +209,17 @@ final class PageKeyboard {
 
   /// Cuts the field's selection; outside a field there is nothing to cut.
   void cut() {
-    if (interaction().editor.isEditing) run(const CutCommand());
+    if (interaction().activeEditor.isEditing) run(const CutCommand());
   }
 
   /// Pastes into the focused field.
   void paste() {
-    if (interaction().editor.isEditing) run(const PasteCommand());
+    if (interaction().activeEditor.isEditing) run(const PasteCommand());
   }
 
   /// Selects the whole field, or the whole page outside a field.
   void selectAll() {
-    if (interaction().editor.isEditing) {
+    if (interaction().activeEditor.isEditing) {
       run(const SelectAllCommand());
       return;
     }
@@ -227,11 +227,11 @@ final class PageKeyboard {
   }
 
   void undo() {
-    if (interaction().editor.isEditing) run(const UndoCommand());
+    if (interaction().activeEditor.isEditing) run(const UndoCommand());
   }
 
   void redo() {
-    if (interaction().editor.isEditing) run(const RedoCommand());
+    if (interaction().activeEditor.isEditing) run(const RedoCommand());
   }
 
   /// Runs a macOS key binding selector on the focused field.
@@ -239,13 +239,13 @@ final class PageKeyboard {
     final command = FieldCommand.forSelector(name);
     if (command == null) return;
     run(command);
-    textInput.sync(interaction().editor);
+    textInput.sync(interaction().activeEditor);
   }
 
   /// Does [command] in the focused field.
   void run(FieldCommand command) {
     final page = interaction();
-    final editor = page.editor;
+    final editor = page.activeEditor;
     switch (command) {
       case MoveCommand(:final unit, :final forward, :final extend):
         editor.move(unit, forward: forward, extend: extend);
@@ -286,7 +286,7 @@ final class PageKeyboard {
     }
   }
 
-  Future<void> _paste(TextFieldEditor editor) async {
+  Future<void> _paste(PageEditor editor) async {
     final field = editor.node;
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text;
