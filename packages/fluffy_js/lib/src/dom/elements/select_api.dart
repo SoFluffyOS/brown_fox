@@ -161,7 +161,6 @@ final class SelectApi extends ElementApiBase {
           if (matches) found = true;
           state.setSelected(option, matches);
         }
-        state.noteSelection(select);
         ctx.changed();
         return undefined;
       },
@@ -333,7 +332,7 @@ final class SelectApi extends ElementApiBase {
       false => arena.parentIdx[reference],
     };
     ctx.insertChild(parent, node, reference);
-    state.emptiedSelects.remove(select);
+    state.reselect(select);
   }
 
   void _removeAt(int select, int index) {

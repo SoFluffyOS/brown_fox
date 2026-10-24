@@ -1,4 +1,5 @@
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 
 /// A text control's selection: offsets into its value and a direction.
@@ -32,11 +33,9 @@ final class FormState {
   late final int datalistAtom = arena.atoms.intern('datalist');
   late final int outputAtom = arena.atoms.intern('output');
   late final int objectAtom = arena.atoms.intern('object');
-  late final int legendAtom = arena.atoms.intern('legend');
   late final int meterAtom = arena.atoms.intern('meter');
   late final int progressAtom = arena.atoms.intern('progress');
   late final int listAtom = arena.atoms.intern('list');
-  late final int sizeAtom = arena.atoms.intern('size');
 
   ControlState get controls => arena.controls;
 
@@ -44,12 +43,8 @@ final class FormState {
   /// `defaultValue` reports and a reset restores.
   final Map<int, String> outputDefaults = {};
 
-  /// Drop-downs script left with no option selected, which then show none
-  /// instead of falling back to the first.
-  final Set<int> emptiedSelects = {};
-
-  /// Messages from `setCustomValidity`.
-  final Map<int, String> customValidity = {};
+  /// The tree questions selectors share with script.
+  late final FormControls forms = FormControls(arena);
 
   /// Text control selections script set or caused.
   final Map<int, TextSelection> selections = {};
@@ -60,46 +55,11 @@ final class FormState {
 
   bool has(int node, int name) => arena.hasAttribute(node, name);
 
-  /// The input types browsers know; anything else is `text`.
-  static const inputTypes = {
-    'hidden',
-    'text',
-    'search',
-    'tel',
-    'url',
-    'email',
-    'password',
-    'date',
-    'month',
-    'week',
-    'time',
-    'datetime-local',
-    'number',
-    'range',
-    'color',
-    'checkbox',
-    'radio',
-    'file',
-    'submit',
-    'image',
-    'reset',
-    'button',
-  };
-
   /// The input's type as the `type` property reports it.
-  String inputType(int node) {
-    final raw = attribute(node, Atoms.typeAttr).toLowerCase();
-    if (inputTypes.contains(raw)) return raw;
-    return 'text';
-  }
+  String inputType(int node) => forms.inputType(node);
 
   /// The button's type: `submit`, `reset` or `button`.
-  String buttonType(int node) =>
-      switch (attribute(node, Atoms.typeAttr).toLowerCase()) {
-        'reset' => 'reset',
-        'button' => 'button',
-        _ => 'submit',
-      };
+  String buttonType(int node) => forms.buttonType(node);
 
   bool isCheckable(int node) =>
       tag(node) == Atoms.input &&
@@ -109,16 +69,7 @@ final class FormState {
       };
 
   /// Elements a form lists in `form.elements`.
-  bool isListed(int node) {
-    final element = tag(node);
-    return element == Atoms.input ||
-        element == Atoms.select ||
-        element == Atoms.textarea ||
-        element == Atoms.button ||
-        element == Atoms.fieldset ||
-        element == outputAtom ||
-        element == objectAtom;
-  }
+  bool isListed(int node) => forms.isListed(node);
 
   /// Elements a `<label>` can name.
   bool isLabelable(int node) {
@@ -153,34 +104,7 @@ final class FormState {
 
   /// Whether [node] is disabled itself or by a disabled fieldset around it
   /// (except inside that fieldset's first legend).
-  bool isDisabled(int node) {
-    if (has(node, Atoms.disabled)) return true;
-    if (tag(node) == Atoms.option) {
-      final parent = arena.parentIdx[node];
-      return parent != DocumentArena.noNode &&
-          tag(parent) == optgroupAtom &&
-          has(parent, Atoms.disabled);
-    }
-    var child = node;
-    var cursor = arena.parentIdx[node];
-    while (cursor != DocumentArena.noNode) {
-      final disabledFieldset =
-          tag(cursor) == Atoms.fieldset && has(cursor, Atoms.disabled);
-      if (disabledFieldset && child != _firstLegend(cursor)) return true;
-      child = cursor;
-      cursor = arena.parentIdx[cursor];
-    }
-    return false;
-  }
-
-  int _firstLegend(int fieldset) {
-    var child = arena.firstChildIdx[fieldset];
-    while (child != DocumentArena.noNode) {
-      if (arena.isElement(child) && tag(child) == legendAtom) return child;
-      child = arena.nextSiblingIdx[child];
-    }
-    return DocumentArena.noNode;
-  }
+  bool isDisabled(int node) => forms.isDisabled(node);
 
   /// The listed elements of [form] in tree order, those with a `form`
   /// attribute naming it included.
@@ -208,59 +132,17 @@ final class FormState {
 
   /// The options of a `<select>`: its option children and those of its
   /// optgroup children.
-  List<int> options(int select) {
-    final found = <int>[];
-    var child = arena.firstChildIdx[select];
-    while (child != DocumentArena.noNode) {
-      final element = switch (arena.isElement(child)) {
-        true => tag(child),
-        false => -1,
-      };
-      if (element == Atoms.option) found.add(child);
-      if (element == optgroupAtom) {
-        var inner = arena.firstChildIdx[child];
-        while (inner != DocumentArena.noNode) {
-          if (arena.isElement(inner) && tag(inner) == Atoms.option) {
-            found.add(inner);
-          }
-          inner = arena.nextSiblingIdx[inner];
-        }
-      }
-      child = arena.nextSiblingIdx[child];
-    }
-    return found;
-  }
+  List<int> options(int select) => forms.options(select);
 
   /// The select an option belongs to, or `noNode`.
-  int selectOf(int option) {
-    var parent = arena.parentIdx[option];
-    if (parent == DocumentArena.noNode) return parent;
-    if (tag(parent) == optgroupAtom) parent = arena.parentIdx[parent];
-    if (parent == DocumentArena.noNode || tag(parent) != Atoms.select) {
-      return DocumentArena.noNode;
-    }
-    return parent;
-  }
+  int selectOf(int option) => forms.selectOf(option);
 
-  bool isMultiple(int select) => has(select, multipleAtom);
-
-  /// The size a select shows: its `size`, else 4 for a list box and 1 for a
-  /// drop-down.
-  int displaySize(int select) {
-    final size = int.tryParse(attribute(select, sizeAtom));
-    if (size != null && size > 0) return size;
-    return switch (isMultiple(select)) {
-      true => 4,
-      false => 1,
-    };
-  }
+  bool isMultiple(int select) => forms.isMultiple(select);
 
   /// The option text with whitespace collapsed, as `option.text` reads it.
-  String optionText(int option) =>
-      arena.textContent(option).trim().replaceAll(RegExp(r'[ \t\n\f\r]+'), ' ');
+  String optionText(int option) => forms.optionText(option);
 
-  String optionValue(int option) =>
-      arena.attribute(option, Atoms.valueAttr) ?? optionText(option);
+  String optionValue(int option) => forms.optionValue(option);
 
   bool isSelected(int option) => controls.isSelected(option);
 
@@ -268,22 +150,9 @@ final class FormState {
   void setSelected(int option, bool selected) =>
       controls.setSelected(option, selected);
 
-  /// The options of [select] that are selected. A drop-down with none
-  /// marked shows its first enabled option, which counts as selected.
-  List<int> selectedOptions(int select) {
-    final all = options(select);
-    final marked = [
-      for (final option in all)
-        if (isSelected(option)) option,
-    ];
-    if (isMultiple(select) || displaySize(select) > 1) return marked;
-    if (marked.isNotEmpty) return [marked.last];
-    if (emptiedSelects.contains(select)) return const [];
-    for (final option in all) {
-      if (!isDisabled(option)) return [option];
-    }
-    return const [];
-  }
+  /// The options of [select] that are selected: the marked ones of a list
+  /// box, or the one a drop-down shows.
+  List<int> selectedOptions(int select) => forms.selectedOptions(select);
 
   int selectedIndex(int select) {
     final chosen = selectedOptions(select);
@@ -297,19 +166,7 @@ final class FormState {
     for (var position = 0; position < all.length; position++) {
       setSelected(all[position], position == index);
     }
-    noteSelection(select);
     ctx.changed();
-  }
-
-  /// Remembers whether script left [select] with nothing selected.
-  void noteSelection(int select) {
-    final none = !options(select).any(isSelected);
-    switch (none) {
-      case true:
-        emptiedSelects.add(select);
-      case false:
-        emptiedSelects.remove(select);
-    }
   }
 
   /// Marks [option] selected; in a single select the others are cleared.
@@ -321,8 +178,19 @@ final class FormState {
       }
     }
     setSelected(option, selected);
-    if (select != DocumentArena.noNode) noteSelection(select);
     ctx.changed();
+  }
+
+  /// A drop-down that shows no option after options were added selects its
+  /// first enabled one, as browsers do.
+  void reselect(int select) {
+    final isListBox = isMultiple(select) || forms.displaySize(select) > 1;
+    if (isListBox || forms.shownOption(select) != DocumentArena.noNode) return;
+    for (final option in options(select)) {
+      if (isDisabled(option)) continue;
+      setSelected(option, true);
+      return;
+    }
   }
 
   /// Sets the checkedness. Checking a radio unchecks the others of its
@@ -398,7 +266,6 @@ final class FormState {
   void resetControl(int node) {
     final element = tag(node);
     if (element == Atoms.select) {
-      emptiedSelects.remove(node);
       options(node).forEach(controls.reset);
       return;
     }

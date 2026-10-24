@@ -1,8 +1,8 @@
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/elements/element_api_base.dart';
 import 'package:fluffy_js/src/dom/elements/form_state.dart';
-import 'package:fluffy_js/src/dom/elements/input_values.dart';
 import 'package:fluffy_js/src/dom/url_parts.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
@@ -42,49 +42,11 @@ final class InputApi extends ElementApiBase {
 
   String _type(int node) => state.inputType(node);
 
-  ({double min, double max, double? step}) _rangeLimits(int node) {
-    double parsed(int name, double fallback) {
-      final number = InputValues.toNumber(
-        'number',
-        arena.attribute(node, name) ?? '',
-      );
-      return switch (number.isNaN) {
-        true => fallback,
-        false => number,
-      };
-    }
-
-    final step = switch ((arena.attribute(node, _stepAtom) ?? '')
-        .toLowerCase()) {
-      'any' => null,
-      final raw => switch (InputValues.toNumber('number', raw)) {
-        final double value when value > 0 => value,
-        _ => 1.0,
-      },
-    };
-    return (min: parsed(_minAtom, 0), max: parsed(_maxAtom, 100), step: step);
-  }
+  ({double min, double max, double? step}) _rangeLimits(int node) =>
+      state.forms.rangeLimits(node);
 
   /// The input's value as script reads it.
-  String inputValue(int node) {
-    final type = _type(node);
-    switch (type) {
-      case 'checkbox' || 'radio':
-        return arena.attribute(node, Atoms.valueAttr) ?? 'on';
-      case 'file':
-        return '';
-      case 'hidden' || 'submit' || 'image' || 'reset' || 'button':
-        return arena.attribute(node, Atoms.valueAttr) ?? '';
-    }
-    return InputValues.sanitize(
-      type,
-      state.rawValue(node),
-      range: switch (type) {
-        'range' => _rangeLimits(node),
-        _ => null,
-      },
-    );
-  }
+  String inputValue(int node) => state.forms.inputValue(node);
 
   void _setInputValue(int node, String value) {
     final type = _type(node);

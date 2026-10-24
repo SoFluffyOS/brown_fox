@@ -1,5 +1,5 @@
+import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/dom/elements/element_api_base.dart';
-import 'package:fluffy_js/src/dom/elements/input_values.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 

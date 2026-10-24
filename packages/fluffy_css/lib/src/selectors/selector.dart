@@ -60,6 +60,26 @@ enum PseudoKind {
   optional,
   placeholderShown,
 
+  /// `:valid` and `:invalid`: constraint validation of a control, or of the
+  /// controls inside a form or fieldset.
+  valid,
+  invalid,
+
+  /// `:in-range` and `:out-of-range`: inputs with a minimum or maximum.
+  inRange,
+  outOfRange,
+
+  /// `:default`: initially checked or selected, or a form's default button.
+  defaultState,
+  indeterminate,
+
+  /// `:user-valid` and `:user-invalid`: validity once the user changed the
+  /// control.
+  userValid,
+  userInvalid,
+  focusWithin,
+  focusVisible,
+
   /// `:host` and `:host(sel)`: the host of the shadow tree the rule is from.
   host,
 
@@ -174,8 +194,8 @@ final class ComplexSelector {
 
   CompoundSelector get subject => compounds.last;
 
-  /// Bits of the interaction states this selector reads: 1 hover, 2 active,
-  /// 4 focus.
+  /// Bits of the states this selector reads: 1 hover, 2 active, 4 focus, 8
+  /// form validity.
   int get stateMask {
     var mask = 0;
     for (final compound in compounds) {
@@ -183,7 +203,13 @@ final class ComplexSelector {
         mask |= switch (pseudo.kind) {
           PseudoKind.hover => 1,
           PseudoKind.active => 2,
-          PseudoKind.focus => 4,
+          PseudoKind.focus ||
+          PseudoKind.focusWithin ||
+          PseudoKind.focusVisible => 4,
+          PseudoKind.valid ||
+          PseudoKind.invalid ||
+          PseudoKind.userValid ||
+          PseudoKind.userInvalid => 8,
           _ => 0,
         };
         for (final argument in pseudo.arguments) {

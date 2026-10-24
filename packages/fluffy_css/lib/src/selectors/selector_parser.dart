@@ -336,8 +336,28 @@ final class _Cursor {
         return const PseudoSelector(PseudoKind.hover);
       case 'active':
         return const PseudoSelector(PseudoKind.active);
-      case 'focus' || 'focus-visible' || 'focus-within':
+      case 'focus':
         return const PseudoSelector(PseudoKind.focus);
+      case 'focus-within':
+        return const PseudoSelector(PseudoKind.focusWithin);
+      case 'focus-visible':
+        return const PseudoSelector(PseudoKind.focusVisible);
+      case 'valid':
+        return const PseudoSelector(PseudoKind.valid);
+      case 'invalid':
+        return const PseudoSelector(PseudoKind.invalid);
+      case 'in-range':
+        return const PseudoSelector(PseudoKind.inRange);
+      case 'out-of-range':
+        return const PseudoSelector(PseudoKind.outOfRange);
+      case 'default':
+        return const PseudoSelector(PseudoKind.defaultState);
+      case 'indeterminate':
+        return const PseudoSelector(PseudoKind.indeterminate);
+      case 'user-valid':
+        return const PseudoSelector(PseudoKind.userValid);
+      case 'user-invalid':
+        return const PseudoSelector(PseudoKind.userInvalid);
       case 'first-child':
         return const PseudoSelector(PseudoKind.firstChild);
       case 'last-child':
@@ -408,15 +428,11 @@ final class _Cursor {
       case 'visited' ||
           'target' ||
           'target-within' ||
-          'indeterminate' ||
           'modal' ||
           'fullscreen' ||
           'picture-in-picture' ||
           'popover-open' ||
           'autofill' ||
-          'user-invalid' ||
-          'in-range' ||
-          'out-of-range' ||
           'paused' ||
           'playing' ||
           'current' ||

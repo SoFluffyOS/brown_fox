@@ -145,7 +145,8 @@ final class InteractionController {
       return;
     }
     _setActive(node, true);
-    _setFocus(_focusableAncestor(node));
+    final focusable = _focusableAncestor(node);
+    _setFocus(focusable, visible: _typesText(focusable));
     _dispatch(
       DomEvent(
         _arena.atoms.intern('mousedown'),
@@ -191,6 +192,11 @@ final class InteractionController {
     final target = _commonAncestor(pressed, node);
     if (target == DocumentArena.noNode) return;
     _click(target, x: x, y: y, button: button);
+    final activation = _activationTarget(target);
+    final isControl =
+        activation != DocumentArena.noNode &&
+        _arena.tagAtom[activation] == Atoms.input;
+    if (isControl) _arena.controls.markInteracted(activation);
   }
 
   /// A key press: dispatches `keydown`, then moves focus on Tab (backwards
@@ -285,21 +291,53 @@ final class InteractionController {
     document.notifyChanged();
   }
 
-  void _setFocus(int node) {
+  /// Moves focus to [node]. Focus a pointer gave shows only on fields that
+  /// take typing, as browsers draw `:focus-visible`.
+  void _setFocus(int node, {bool visible = true}) {
     if (node == _focused) return;
     final old = _focused;
     _focused = node;
+    final usesFocus = document.styles.usesFocus;
     if (old != DocumentArena.noNode) {
-      _arena.stateFlags[old] &= ~StateFlags.focus;
-      _markState(old, document.styles.usesFocus);
+      _arena.stateFlags[old] &= ~(StateFlags.focus | StateFlags.focusVisible);
+      _markState(old, usesFocus);
+      _setFocusWithin(old, false, usesFocus);
       _dispatch(DomEvent(_blur, old, bubbles: false));
     }
     if (node != DocumentArena.noNode) {
-      _arena.stateFlags[node] |= StateFlags.focus;
-      _markState(node, document.styles.usesFocus);
+      _arena.stateFlags[node] |= switch (visible) {
+        true => StateFlags.focus | StateFlags.focusVisible,
+        false => StateFlags.focus,
+      };
+      _markState(node, usesFocus);
+      _setFocusWithin(node, true, usesFocus);
       _dispatch(DomEvent(_focus, node, bubbles: false));
     }
     document.notifyChanged();
+  }
+
+  /// Sets or clears `:focus-within` on [node] and its flat-tree ancestors.
+  void _setFocusWithin(int node, bool within, bool usesFocus) {
+    for (final element in _chain(node)) {
+      final had = _arena.stateFlags[element] & StateFlags.focusWithin != 0;
+      if (had == within) continue;
+      switch (within) {
+        case true:
+          _arena.stateFlags[element] |= StateFlags.focusWithin;
+        case false:
+          _arena.stateFlags[element] &= ~StateFlags.focusWithin;
+      }
+      if (usesFocus) _arena.markDirty(element, DirtyFlags.style);
+    }
+  }
+
+  bool _typesText(int node) {
+    if (node == DocumentArena.noNode) return false;
+    return switch (_arena.tagAtom[node]) {
+      Atoms.textarea => true,
+      Atoms.input => _isTextType(node),
+      _ => false,
+    };
   }
 
   void _markState(int node, bool usesState) {
@@ -655,6 +693,7 @@ final class InteractionController {
     }
     if (value == before) return;
     _setValue(node, value);
+    arena.controls.markInteracted(node);
     _dispatch(DomEvent(_input, node));
   }
 

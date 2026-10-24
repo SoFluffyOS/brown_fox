@@ -1,23 +1,12 @@
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/elements/element_api_base.dart';
 import 'package:fluffy_js/src/dom/elements/input_api.dart';
-import 'package:fluffy_js/src/dom/elements/input_values.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
-
-/// Which constraints a control fails, as `ValidityState` reports them.
-typedef _Failures = ({
-  bool valueMissing,
-  bool typeMismatch,
-  bool patternMismatch,
-  bool rangeUnderflow,
-  bool rangeOverflow,
-  bool stepMismatch,
-  bool customError,
-});
 
 /// A control's `validity`, read afresh on every access.
 final class _JsValidity extends JsObject {
@@ -41,15 +30,11 @@ final class ValidityApi extends ElementApiBase {
   late final JsObject _validityProto;
   final Map<int, _JsValidity> _validities = {};
 
-  late final int _patternAtom = atom('pattern');
   late final int _minAtom = atom('min');
   late final int _maxAtom = atom('max');
   late final int _stepAtom = atom('step');
 
-  static final _email = RegExp(
-    r"^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}"
-    r'[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$',
-  );
+  late final FormValidity _validity = FormValidity(state.forms);
 
   void install() {
     _validityProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
@@ -111,14 +96,7 @@ final class ValidityApi extends ElementApiBase {
     }
   }
 
-  bool _passes(_Failures failures) =>
-      !failures.valueMissing &&
-      !failures.typeMismatch &&
-      !failures.patternMismatch &&
-      !failures.rangeUnderflow &&
-      !failures.rangeOverflow &&
-      !failures.stepMismatch &&
-      !failures.customError;
+  bool _passes(ValidityFailures failures) => FormValidity.passes(failures);
 
   void _members(JsObject proto) {
     vm.accessor(proto, 'validity', (thisValue, _) {
@@ -142,41 +120,14 @@ final class ValidityApi extends ElementApiBase {
     vm.method(proto, 'setCustomValidity', (thisValue, args) {
       final node = self(thisValue);
       final text = vm.toStringValue(argAt(args, 0));
-      switch (text.isEmpty) {
-        case true:
-          state.customValidity.remove(node);
-        case false:
-          state.customValidity[node] = text;
-      }
+      state.controls.setCustomValidity(node, text);
       ctx.changed();
       return undefined;
     }, arity: 1);
   }
 
   /// Whether [node] takes part in constraint validation.
-  bool willValidate(int node) {
-    final tag = arena.tagAtom[node];
-    final candidate = switch (tag) {
-      Atoms.input => switch (state.inputType(node)) {
-        'hidden' || 'reset' || 'button' => false,
-        _ => true,
-      },
-      Atoms.button => state.buttonType(node) == 'submit',
-      Atoms.select || Atoms.textarea => true,
-      _ => false,
-    };
-    if (!candidate || state.isDisabled(node)) return false;
-    final readOnly =
-        (tag == Atoms.input || tag == Atoms.textarea) &&
-        arena.hasAttribute(node, state.readonlyAtom);
-    if (readOnly) return false;
-    var cursor = arena.parentIdx[node];
-    while (cursor != DocumentArena.noNode) {
-      if (arena.tagAtom[cursor] == state.datalistAtom) return false;
-      cursor = arena.parentIdx[cursor];
-    }
-    return true;
-  }
+  bool willValidate(int node) => _validity.willValidate(node);
 
   /// `checkValidity()`: fires `invalid` at a failing control.
   bool checkValidity(int node) {
@@ -206,164 +157,12 @@ final class ValidityApi extends ElementApiBase {
     return valid;
   }
 
-  bool _isEmptyValue(int node) => switch (arena.tagAtom[node]) {
-    Atoms.textarea => state.rawValue(node).isEmpty,
-    Atoms.select =>
-      state
-          .selectedOptions(node)
-          .every(
-            (option) => state.optionValue(option).isEmpty,
-          ),
-    _ => inputs.inputValue(node).isEmpty,
-  };
-
   /// The constraints [node] fails right now.
-  _Failures check(int node) {
-    final custom = state.customValidity.containsKey(node);
-    final tag = arena.tagAtom[node];
-    final required = arena.hasAttribute(node, state.requiredAtom);
-    if (tag == Atoms.select || tag == Atoms.textarea) {
-      return _failures(
-        valueMissing: required && _isEmptyValue(node),
-        customError: custom,
-      );
-    }
-    if (tag != Atoms.input) return _failures(customError: custom);
-    final type = state.inputType(node);
-    final value = inputs.inputValue(node);
-    final missing = switch (type) {
-      'checkbox' => required && !state.controls.isChecked(node),
-      'radio' => _radioMissing(node),
-      'file' => required,
-      'hidden' ||
-      'submit' ||
-      'image' ||
-      'reset' ||
-      'button' ||
-      'range' ||
-      'color' => false,
-      _ => required && value.isEmpty,
-    };
-    if (value.isEmpty) {
-      return _failures(valueMissing: missing, customError: custom);
-    }
-    final typeMismatch = switch (type) {
-      'email' => !_emailsValid(node, value),
-      'url' => !_urlValid(value),
-      _ => false,
-    };
-    final pattern = arena.attribute(node, _patternAtom);
-    final patternApplies =
-        pattern != null &&
-        switch (type) {
-          'text' || 'search' || 'url' || 'tel' || 'email' || 'password' => true,
-          _ => false,
-        };
-    final patternMismatch = patternApplies && !_matchesPattern(pattern, node);
-    var underflow = false;
-    var overflow = false;
-    var stepMismatch = false;
-    if (InputValues.numeric.contains(type)) {
-      final number = InputValues.toNumber(type, value);
-      final min = InputValues.toNumber(
-        type,
-        arena.attribute(node, _minAtom) ?? '',
-      );
-      final max = InputValues.toNumber(
-        type,
-        arena.attribute(node, _maxAtom) ?? '',
-      );
-      underflow = !number.isNaN && !min.isNaN && number < min;
-      overflow = !number.isNaN && !max.isNaN && number > max;
-      stepMismatch = _stepMismatch(node, type, number, min);
-    }
-    return _failures(
-      valueMissing: missing,
-      typeMismatch: typeMismatch,
-      patternMismatch: patternMismatch,
-      rangeUnderflow: underflow,
-      rangeOverflow: overflow,
-      stepMismatch: stepMismatch,
-      customError: custom,
-    );
-  }
-
-  _Failures _failures({
-    bool valueMissing = false,
-    bool typeMismatch = false,
-    bool patternMismatch = false,
-    bool rangeUnderflow = false,
-    bool rangeOverflow = false,
-    bool stepMismatch = false,
-    bool customError = false,
-  }) => (
-    valueMissing: valueMissing,
-    typeMismatch: typeMismatch,
-    patternMismatch: patternMismatch,
-    rangeUnderflow: rangeUnderflow,
-    rangeOverflow: rangeOverflow,
-    stepMismatch: stepMismatch,
-    customError: customError,
-  );
-
-  bool _radioMissing(int radio) {
-    final group = state.radioGroup(radio);
-    final anyRequired = group.any(
-      (node) => arena.hasAttribute(node, state.requiredAtom),
-    );
-    if (!anyRequired) return false;
-    return !group.any(state.controls.isChecked);
-  }
-
-  bool _emailsValid(int node, String value) {
-    if (!arena.hasAttribute(node, state.multipleAtom)) {
-      return _email.hasMatch(value);
-    }
-    return value.split(',').every((part) => _email.hasMatch(part.trim()));
-  }
-
-  bool _urlValid(String value) {
-    final parsed = Uri.tryParse(value);
-    return parsed != null && parsed.hasScheme && parsed.scheme.isNotEmpty;
-  }
-
-  bool _matchesPattern(String pattern, int node) {
-    try {
-      final expression = RegExp('^(?:$pattern)\$', unicode: true);
-      final value = inputs.inputValue(node);
-      if (state.inputType(node) == 'email' &&
-          arena.hasAttribute(node, state.multipleAtom)) {
-        return value
-            .split(',')
-            .every((part) => expression.hasMatch(part.trim()));
-      }
-      return expression.hasMatch(value);
-    } on FormatException {
-      return true;
-    }
-  }
-
-  bool _stepMismatch(int node, String type, double number, double min) {
-    if (number.isNaN) return false;
-    final raw = (arena.attribute(node, _stepAtom) ?? '').toLowerCase();
-    if (raw == 'any') return false;
-    final step =
-        switch (InputValues.toNumber('number', raw)) {
-          final double value when value > 0 => value,
-          _ => InputValues.defaultStep(type),
-        } *
-        InputValues.stepScale(type);
-    final base = switch (min.isNaN) {
-      true => 0.0,
-      false => min,
-    };
-    final offset = (number - base) / step;
-    return (offset - offset.roundToDouble()).abs() > 1e-9;
-  }
+  ValidityFailures check(int node) => _validity.check(node);
 
   /// The message Chrome shows for the first constraint [node] fails.
   String message(int node) {
-    if (state.customValidity[node] case final custom?) return custom;
+    if (state.controls.customValidity(node) case final custom?) return custom;
     final failures = check(node);
     final tag = arena.tagAtom[node];
     final type = switch (tag) {

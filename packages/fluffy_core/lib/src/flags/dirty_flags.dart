@@ -27,7 +27,8 @@ abstract final class DirtyFlags {
   static const int all = style | layout | paint;
 }
 
-/// Interaction state bits per node, read by `:hover`, `:active` and `:focus`.
+/// Interaction state bits per node, read by `:hover`, `:active`, `:focus`,
+/// `:focus-within` and `:focus-visible`.
 abstract final class StateFlags {
   static const int none = 0x00;
   static const int hover = 0x01;
@@ -36,4 +37,10 @@ abstract final class StateFlags {
 
   /// The node has at least one event listener.
   static const int hasListener = 0x08;
+
+  /// The node or one of its flat-tree descendants has focus.
+  static const int focusWithin = 0x10;
+
+  /// The node has focus and shows it, as after keyboard or script focus.
+  static const int focusVisible = 0x20;
 }

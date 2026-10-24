@@ -481,6 +481,7 @@ final class StyleEngine {
       (true, true) => 2,
     };
     _stateMask = states;
+    arena.controls.restylesAncestors = states & 8 != 0;
     _indexStale = false;
     _shareCache.clear();
   }

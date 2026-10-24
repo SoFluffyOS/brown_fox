@@ -351,6 +351,36 @@ void main() {
       expect(doc.styles.styleOf(doc.byId('i')).color, 0xFFFF0000);
     });
 
+    test('focus-within reaches ancestors and focus-visible follows input', () {
+      final doc = layoutHtml(
+        '<div id="d"><input id="i" type="text" style="display:block;margin:0">'
+        '<button id="b" style="display:block;height:20px">b</button></div>'
+        '<p id="p">x</p>',
+        css:
+            '#d:focus-within { color: red } #p:focus-within { color: red } '
+            ':focus-visible { background-color: blue }',
+      );
+      final controller = InteractionController(doc);
+      final input = doc.rect('i');
+      controller.pointerDown(input[0] + 5, input[1] + 5, 0);
+      doc.pump(400, 600);
+      final styles = doc.styles;
+      expect(styles.styleOf(doc.byId('d')).color, 0xFFFF0000);
+      expect(styles.styleOf(doc.byId('p')).color, isNot(0xFFFF0000));
+      expect(styles.styleOf(doc.byId('i')).backgroundColor, 0xFF0000FF);
+      final button = doc.rect('b');
+      controller.pointerDown(button[0] + 5, button[1] + 5, 0);
+      doc.pump(400, 600);
+      expect(styles.styleOf(doc.byId('b')).backgroundColor, isNot(0xFF0000FF));
+      expect(styles.styleOf(doc.byId('d')).color, 0xFFFF0000);
+      controller.focusNode(DocumentArena.noNode);
+      doc.pump(400, 600);
+      expect(styles.styleOf(doc.byId('d')).color, isNot(0xFFFF0000));
+      controller.focusNode(doc.byId('b'));
+      doc.pump(400, 600);
+      expect(styles.styleOf(doc.byId('b')).backgroundColor, 0xFF0000FF);
+    });
+
     test('form submit events fire on the form', () {
       final doc = layoutHtml(
         '<form id="f"><button id="b" type="submit" style="display:block;height:20px">go</button></form>',

@@ -18,6 +18,8 @@ final class ControlState {
   final Map<int, bool> _checkedness = {};
   final Map<int, bool> _selectedness = {};
   final Set<int> _indeterminate = {};
+  final Map<int, String> _customValidity = {};
+  final Set<int> _interacted = {};
 
   late final int _selectedAtom = _arena.atoms.intern('selected');
 
@@ -80,13 +82,35 @@ final class ControlState {
     if (changed) _changed(node);
   }
 
+  /// The message `setCustomValidity` left, or `null`.
+  String? customValidity(int node) => _customValidity[node];
+
+  /// Sets the custom validity message; an empty one clears it.
+  void setCustomValidity(int node, String message) {
+    final changed = switch (message.isEmpty) {
+      true => _customValidity.remove(node) != null,
+      false => _customValidity[node] != message,
+    };
+    if (message.isNotEmpty) _customValidity[node] = message;
+    if (changed) _changed(node);
+  }
+
+  /// Whether the user changed the control or tried to submit its form, which
+  /// `:user-invalid` and `:user-valid` wait for.
+  bool isInteracted(int node) => _interacted.contains(node);
+
+  void markInteracted(int node) {
+    if (_interacted.add(node)) _changed(node);
+  }
+
   /// Drops the live state of [node], so it reads its attributes again.
   void reset(int node) {
     final hadState =
         _values.containsKey(node) ||
         _checkedness.containsKey(node) ||
         _selectedness.containsKey(node) ||
-        _indeterminate.contains(node);
+        _indeterminate.contains(node) ||
+        _interacted.contains(node);
     if (!hadState) return;
     final wasChecked = isChecked(node);
     final wasSelected = isSelected(node);
@@ -94,8 +118,10 @@ final class ControlState {
     _checkedness.remove(node);
     _selectedness.remove(node);
     final wasIndeterminate = _indeterminate.remove(node);
+    final wasInteracted = _interacted.remove(node);
     final differs =
         wasIndeterminate ||
+        wasInteracted ||
         wasChecked != isChecked(node) ||
         wasSelected != isSelected(node) ||
         (oldValue != null && oldValue != value(node));
@@ -116,6 +142,8 @@ final class ControlState {
     _checkedness.clear();
     _selectedness.clear();
     _indeterminate.clear();
+    _customValidity.clear();
+    _interacted.clear();
   }
 
   void _changed(int node) {
