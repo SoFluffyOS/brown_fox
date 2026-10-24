@@ -777,6 +777,10 @@ extension Exec on Interpreter {
           throw JsThrow(stack[--sp]);
         case Op.tryBegin:
           fiber.handlers.add(_Handler(fiber.frames.length, code[ip++], sp));
+        case Op.tryBeginFinally:
+          fiber.handlers.add(
+            _Handler(fiber.frames.length, code[ip++], sp, isFinally: true),
+          );
         case Op.tryEnd:
           fiber.handlers.removeLast();
         case Op.forInInit:
@@ -818,6 +822,18 @@ extension Exec on Interpreter {
           } else {
             stack[sp++] = step;
           }
+        case Op.iterClose:
+          frame.ip = ip;
+          fiber.sp = sp;
+          final iterator = stack[sp - 1];
+          if (iterator is _ValueIterator) {
+            final target = iterator.protocol;
+            if (target != null) {
+              final close = getProp(target, 'return');
+              if (close is JsFunction) callFunction(close, target, const []);
+            }
+          }
+          stack = fiber.stack;
         case Op.iterToArray:
           frame.ip = ip;
           fiber.sp = sp;
@@ -864,6 +880,7 @@ extension Exec on Interpreter {
           frame.ip = ip;
           fiber.sp = sp - 1;
           fiber.yielded = stack[--sp];
+          fiber.yielding = true;
           return _suspended;
         case Op.throwConstAssign:
           frame.ip = ip;

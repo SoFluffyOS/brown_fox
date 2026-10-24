@@ -106,6 +106,9 @@ extension Calls on Interpreter {
     bool isConstruct = false,
   }) {
     final template = closure.template;
+    if (template.isAsync && template.isGenerator) {
+      return _callAsyncGenerator(closure, thisValue, args);
+    }
     if (template.isAsync) return _callAsync(closure, thisValue, args);
     if (template.isGenerator) return _callGenerator(closure, thisValue, args);
     if (template.kind == FunctionKindCode.constructor && !isConstruct) {
@@ -240,18 +243,23 @@ extension Calls on Interpreter {
   }
 
   bool _unwind(Fiber fiber, Object? exception, int stopDepth) {
-    if (fiber.handlers.isEmpty) return false;
-    final handler = fiber.handlers.last;
-    if (handler.frameDepth <= stopDepth) return false;
-    fiber.handlers.removeLast();
-    while (fiber.frames.length > handler.frameDepth) {
-      fiber.frames.removeLast();
+    final returning = exception is GeneratorReturn;
+    while (true) {
+      if (fiber.handlers.isEmpty) return false;
+      final handler = fiber.handlers.last;
+      if (handler.frameDepth <= stopDepth) return false;
+      fiber.handlers.removeLast();
+      // A generator's `return` passes over `catch` blocks.
+      if (returning && !handler.isFinally) continue;
+      while (fiber.frames.length > handler.frameDepth) {
+        fiber.frames.removeLast();
+      }
+      fiber.sp = handler.sp;
+      fiber.ensure(fiber.sp + 4);
+      fiber.stack[fiber.sp++] = exception;
+      fiber.frames.last.ip = handler.catchIp;
+      return true;
     }
-    fiber.sp = handler.sp;
-    fiber.ensure(fiber.sp + 4);
-    fiber.stack[fiber.sp++] = exception;
-    fiber.frames.last.ip = handler.catchIp;
-    return true;
   }
 
   // ───────────── classes ─────────────
@@ -294,6 +302,10 @@ extension Calls on Interpreter {
     Object? function,
     int flags,
   ) {
+    if (flags & MethodFlags.staticBlock != 0) {
+      if (function is JsClosure) callFunction(function, classObject, const []);
+      return;
+    }
     final isStatic = flags & MethodFlags.isStatic != 0;
     final target = switch (isStatic) {
       true => classObject,
@@ -395,9 +407,11 @@ extension Calls on Interpreter {
               throw JsThrow(value);
             }
           default:
-            generator.state = 3;
-            _discardFrames(fiber, 0);
-            return _iterResult(value, done: true);
+            if (!_unwind(fiber, GeneratorReturn(value), 0)) {
+              generator.state = 3;
+              _discardFrames(fiber, 0);
+              return _iterResult(value, done: true);
+            }
         }
       }
       final result = _run(fiber, 0);
@@ -407,8 +421,12 @@ extension Calls on Interpreter {
       }
       generator.state = 3;
       return _iterResult(result, done: true);
-    } on JsThrow {
+    } on JsThrow catch (thrown) {
       generator.state = 3;
+      final returned = thrown.value;
+      if (returned is GeneratorReturn) {
+        return _iterResult(returned.value, done: true);
+      }
       rethrow;
     }
   }
@@ -455,6 +473,16 @@ extension Calls on Interpreter {
 
   /// Parks the running async fiber on [value].
   Object? _await(Fiber fiber, Object? value) {
+    final generator = fiber.asyncGenerator;
+    if (generator != null) {
+      final awaited = promiseResolveValue(value);
+      _subscribe(
+        awaited,
+        (result) => _stepAsyncGenerator(generator, result, isThrow: false),
+        (reason) => _stepAsyncGenerator(generator, reason, isThrow: true),
+      );
+      return _suspended;
+    }
     final promise = fiber.promise;
     if (promise == null) {
       throwError('SyntaxError', 'await is only valid in async functions');
@@ -466,6 +494,168 @@ extension Calls on Interpreter {
       (reason) => _drive(fiber, promise, reason, resume: true, isThrow: true),
     );
     return _suspended;
+  }
+
+  // ───────────── async generators ─────────────
+
+  Object? _callAsyncGenerator(
+    JsClosure closure,
+    Object? thisValue,
+    List<Object?> args,
+  ) {
+    final fiber = Fiber(256);
+    final body = JsClosure(closure.proto, closure.template, closure.upvalues)
+      ..home = closure.home;
+    _pushEntryFrame(fiber, body, thisValue, args, null);
+    final generator = JsAsyncGenerator(asyncGeneratorProto, fiber);
+    fiber.asyncGenerator = generator;
+    return generator;
+  }
+
+  /// `next`, `throw` or `return` on an async generator: queues the call and
+  /// answers with a promise.
+  JsPromise asyncGeneratorEnqueue(
+    JsAsyncGenerator generator,
+    int mode,
+    Object? value,
+  ) {
+    final promise = newPromise();
+    generator.queue.add(AsyncGeneratorRequest(mode, value, promise));
+    if (generator.state != 2) _drainAsyncGenerator(generator);
+    return promise;
+  }
+
+  void _drainAsyncGenerator(JsAsyncGenerator generator) {
+    while (generator.queue.isNotEmpty && generator.state != 2) {
+      final request = generator.queue.first;
+      final finished =
+          generator.state == 3 || (generator.state == 0 && request.mode != 0);
+      if (finished) {
+        generator.state = 3;
+        generator.queue.removeFirst();
+        switch (request.mode) {
+          case 0:
+            resolvePromise(request.promise, _iterResult(undefined, done: true));
+          case 1:
+            rejectPromise(request.promise, request.value);
+          default:
+            _subscribe(
+              promiseResolveValue(request.value),
+              (result) => resolvePromise(
+                request.promise,
+                _iterResult(result, done: true),
+              ),
+              (reason) => rejectPromise(request.promise, reason),
+            );
+        }
+        continue;
+      }
+      final started = generator.state == 1;
+      generator.state = 2;
+      if (!started) {
+        _runAsyncGenerator(generator);
+        continue;
+      }
+      switch (request.mode) {
+        case 0:
+          _stepAsyncGenerator(generator, request.value, isThrow: false);
+        case 1:
+          _stepAsyncGenerator(generator, request.value, isThrow: true);
+        default:
+          _subscribe(
+            promiseResolveValue(request.value),
+            (result) {
+              if (!_unwind(generator.fiber, GeneratorReturn(result), 0)) {
+                _discardFrames(generator.fiber, 0);
+                _completeAsyncGenerator(generator, result);
+                return;
+              }
+              _runAsyncGenerator(generator);
+            },
+            (reason) => _stepAsyncGenerator(generator, reason, isThrow: true),
+          );
+      }
+    }
+  }
+
+  /// Resumes a suspended body with [value] (or a throw of it).
+  void _stepAsyncGenerator(
+    JsAsyncGenerator generator,
+    Object? value, {
+    required bool isThrow,
+  }) {
+    final fiber = generator.fiber;
+    try {
+      if (isThrow) {
+        if (!_unwind(fiber, value, 0)) {
+          _failAsyncGenerator(generator, value);
+          return;
+        }
+      } else {
+        fiber.ensure(fiber.sp + 2);
+        fiber.stack[fiber.sp++] = value;
+      }
+    } on JsThrow catch (thrown) {
+      _failAsyncGenerator(generator, thrown.value);
+      return;
+    }
+    _runAsyncGenerator(generator);
+  }
+
+  /// Runs the body to its next `await`, `yield` or end.
+  void _runAsyncGenerator(JsAsyncGenerator generator) {
+    final fiber = generator.fiber;
+    fiber.yielding = false;
+    try {
+      final result = _run(fiber, 0);
+      if (!identical(result, _suspended)) {
+        _subscribe(
+          promiseResolveValue(result),
+          (value) => _completeAsyncGenerator(generator, value),
+          (reason) => _failAsyncGenerator(generator, reason),
+        );
+        return;
+      }
+      if (!fiber.yielding) return;
+      fiber.yielding = false;
+      final yielded = fiber.yielded;
+      fiber.yielded = null;
+      _subscribe(
+        promiseResolveValue(yielded),
+        (value) {
+          generator.state = 1;
+          final request = generator.queue.removeFirst();
+          resolvePromise(request.promise, _iterResult(value, done: false));
+          _drainAsyncGenerator(generator);
+        },
+        (reason) => _stepAsyncGenerator(generator, reason, isThrow: true),
+      );
+    } on JsThrow catch (thrown) {
+      final returned = thrown.value;
+      if (returned is GeneratorReturn) {
+        _completeAsyncGenerator(generator, returned.value);
+        return;
+      }
+      _failAsyncGenerator(generator, thrown.value);
+    }
+  }
+
+  void _completeAsyncGenerator(JsAsyncGenerator generator, Object? value) {
+    generator.state = 3;
+    if (generator.queue.isNotEmpty) {
+      final request = generator.queue.removeFirst();
+      resolvePromise(request.promise, _iterResult(value, done: true));
+    }
+    _drainAsyncGenerator(generator);
+  }
+
+  void _failAsyncGenerator(JsAsyncGenerator generator, Object? reason) {
+    generator.state = 3;
+    if (generator.queue.isNotEmpty) {
+      final request = generator.queue.removeFirst();
+      rejectPromise(request.promise, reason);
+    }
+    _drainAsyncGenerator(generator);
   }
 
   // ───────────── promises ─────────────

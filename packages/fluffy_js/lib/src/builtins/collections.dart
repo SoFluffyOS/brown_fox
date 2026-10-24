@@ -1,4 +1,5 @@
 import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/builtins/modern.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -363,7 +364,7 @@ extension CollectionBuiltins on Interpreter {
         case _Mode.any:
           rejectPromise(
             result,
-            makeError('Error', 'All promises were rejected'),
+            aggregateError(const [], 'All promises were rejected'),
           );
         default:
           resolvePromise(result, newArray());
@@ -415,7 +416,7 @@ extension CollectionBuiltins on Interpreter {
               case _Mode.any:
                 rejectPromise(
                   result,
-                  makeError('Error', 'All promises were rejected'),
+                  aggregateError(values, 'All promises were rejected'),
                 );
               default:
                 resolvePromise(result, newArray(values));

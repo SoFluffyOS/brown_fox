@@ -71,7 +71,7 @@ extension BuiltinHelpers on Interpreter {
   /// An iterator object over [items], with `next` and `Symbol.iterator`, as
   /// `values()`, `keys()` and `entries()` return.
   JsObject listIterator(List<Object?> items) {
-    final iterator = JsObject(objectProto);
+    final iterator = JsObject(iteratorProto);
     var position = 0;
     method(iterator, 'next', (_, _) {
       final result = newObject();

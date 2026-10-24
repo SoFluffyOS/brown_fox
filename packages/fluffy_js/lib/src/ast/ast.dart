@@ -522,7 +522,7 @@ final class FunctionNode {
   bool get isArrow => kind == FunctionKind.arrow;
 }
 
-enum MemberKind { method, getter, setter, field, constructor }
+enum MemberKind { method, getter, setter, field, constructor, staticBlock }
 
 final class ClassMember {
   const ClassMember({

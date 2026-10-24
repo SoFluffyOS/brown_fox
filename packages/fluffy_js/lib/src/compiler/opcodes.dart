@@ -125,6 +125,8 @@ abstract final class Op {
   static const int inc = 119; // [n] -> n + 1 (also for BigInt)
   static const int dec = 120; // [n] -> n - 1
   static const int resetCell = 121; // slot: forget a stale cell
+  static const int tryBeginFinally = 122; // handlerTarget
+  static const int iterClose = 123; // [iterator] -> [iterator], calls return()
 }
 
 /// Flags of [Op.defineMethod].
@@ -133,4 +135,5 @@ abstract final class MethodFlags {
   static const int getter = 2;
   static const int setter = 4;
   static const int field = 8;
+  static const int staticBlock = 16;
 }

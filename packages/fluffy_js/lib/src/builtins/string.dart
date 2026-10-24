@@ -280,7 +280,11 @@ extension StringBuiltins on Interpreter {
       }
       final match = regexp.regExp.firstMatch(value);
       if (match == null) return null;
-      return matchResult(match, value);
+      return matchResult(
+        match,
+        value,
+        indices: regexp.flags.contains('d'),
+      );
     }, arity: 1);
     method(proto, 'matchAll', (thisValue, args) {
       final value = text(thisValue);
@@ -291,7 +295,7 @@ extension StringBuiltins on Interpreter {
       };
       return newArray([
         for (final match in regexp.regExp.allMatches(value))
-          matchResult(match, value),
+          matchResult(match, value, indices: regexp.flags.contains('d')),
       ]);
     }, arity: 1);
     method(proto, 'search', (thisValue, args) {
@@ -498,7 +502,7 @@ extension StringBuiltins on Interpreter {
   }
 
   /// The array `exec` and `match` return for a regex match.
-  JsArray matchResult(Match match, String input) {
+  JsArray matchResult(Match match, String input, {bool indices = false}) {
     final items = <Object?>[
       for (var group = 0; group <= match.groupCount; group++)
         match.group(group) ?? undefined,
@@ -514,6 +518,58 @@ extension StringBuiltins on Interpreter {
       result.put('groups', groups);
     } else {
       result.put('groups', undefined);
+    }
+    if (indices) {
+      // Dart reports only the whole match's position, so a group's range is
+      // found by searching for its text from where the previous one began.
+      final ranges = <(int, int)?>[];
+      var from = match.start;
+      for (var group = 0; group <= match.groupCount; group++) {
+        final text = match.group(group);
+        if (text == null) {
+          ranges.add(null);
+          continue;
+        }
+        final found = switch (group) {
+          0 => match.start,
+          _ => input.indexOf(text, from),
+        };
+        final start = switch (found < 0) {
+          true => match.start,
+          false => found,
+        };
+        ranges.add((start, start + text.length));
+        from = start;
+      }
+      final list = newArray([
+        for (final range in ranges)
+          switch (range) {
+            null => undefined,
+            (final start, final end) => newArray([start, end]),
+          },
+      ]);
+      if (match is RegExpMatch && match.groupNames.isNotEmpty) {
+        final named = newObject();
+        final taken = <int>{};
+        for (final name in match.groupNames) {
+          final text = match.namedGroup(name);
+          (int, int)? range;
+          for (var group = 1; group < ranges.length; group++) {
+            if (taken.contains(group) || match.group(group) != text) continue;
+            taken.add(group);
+            range = ranges[group];
+            break;
+          }
+          named.put(name, switch (range) {
+            null => undefined,
+            (final start, final end) => newArray([start, end]),
+          });
+        }
+        list.put('groups', named);
+      } else {
+        list.put('groups', undefined);
+      }
+      result.put('indices', list);
     }
     return result;
   }

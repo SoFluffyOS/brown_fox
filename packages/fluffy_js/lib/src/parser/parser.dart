@@ -544,9 +544,107 @@ final class Parser {
     return DoWhile(line, body, test);
   }
 
+  var _awaitLoops = 0;
+
   Stmt _forStatement() {
     final line = _advance().line;
-    if (_isIdent('await')) _fail('for await is not supported');
+    var isAwait = false;
+    if (_isIdent('await')) {
+      if (!_asyncStack.last) {
+        _fail('for await is only valid in async functions');
+      }
+      _advance();
+      isAwait = true;
+      if (_asyncStack.length == _asyncBase) _module?.usesAwait = true;
+    }
+    final statement = _forHeadAndBody(line);
+    if (!isAwait) return statement;
+    if (statement is! ForIn || !statement.isOf) {
+      _fail('for await requires an of loop');
+    }
+    return _desugarForAwait(line, statement);
+  }
+
+  /// `for await (x of source) body` as a loop over `source`'s async iterator,
+  /// awaiting each step and closing the iterator when the loop ends early.
+  Stmt _desugarForAwait(int line, ForIn loop) {
+    final n = ++_awaitLoops;
+    final iterator = '*it$n';
+    final done = '*done$n';
+    final step = '*step$n';
+    Ident id(String name) => Ident(line, name);
+    Stmt declare(String name, VarKind kind, Expr init) => VarDecl(line, kind, [
+      Declarator(PatIdent(line, name), init),
+    ]);
+    Stmt setDone(bool value) => ExprStmt(
+      line,
+      Assign(line, '=', PatIdent(line, done), BoolLit(line, value)),
+    );
+    final value = Member(line, id(step), 'value');
+    final binding = switch (loop.declaration) {
+      final VarKind kind => VarDecl(line, kind, [
+        Declarator(loop.target, value),
+      ]),
+      null => ExprStmt(line, Assign(line, '=', loop.target, value)),
+    };
+    final body = Block(line, [
+      setDone(true),
+      declare(
+        step,
+        VarKind.constKind,
+        Await(line, Call(line, Member(line, id(iterator), 'next'), const [])),
+      ),
+      If(line, Member(line, id(step), 'done'), Break(line, null), null),
+      setDone(false),
+      binding,
+      loop.body,
+    ]);
+    final close = Block(line, [
+      If(
+        line,
+        Unary(line, '!', id(done)),
+        Block(line, [
+          declare(
+            '*close$n',
+            VarKind.constKind,
+            Member(line, id(iterator), 'return'),
+          ),
+          If(
+            line,
+            id('*close$n'),
+            ExprStmt(
+              line,
+              Await(
+                line,
+                Call(line, Member(line, id('*close$n'), 'call'), [
+                  id(iterator),
+                ]),
+              ),
+            ),
+            null,
+          ),
+        ]),
+        null,
+      ),
+    ]);
+    return Block(line, [
+      declare(
+        iterator,
+        VarKind.letKind,
+        Call(line, id('*asyncIterator'), [loop.object]),
+      ),
+      declare(done, VarKind.letKind, BoolLit(line, false)),
+      Try(
+        line,
+        Block(line, [While(line, BoolLit(line, true), body)]),
+        null,
+        null,
+        close,
+      ),
+    ]);
+  }
+
+  Stmt _forHeadAndBody(int line) {
     _expectPunct('(');
     Stmt? init;
     if (_isPunct(';')) {
@@ -924,6 +1022,7 @@ final class Parser {
         !_peekToken().isPunct('=')) {
       _advance();
       isStatic = true;
+      if (_isPunct('{')) return _staticBlock();
     }
     if (_isIdent('async') &&
         !_peekToken().isPunct('(') &&
@@ -997,6 +1096,32 @@ final class Parser {
       isStatic: isStatic,
       kind: MemberKind.field,
       value: value,
+    );
+  }
+
+  /// `static { ... }` in a class body: code that runs once, with `this` the
+  /// class.
+  ClassMember _staticBlock() {
+    final start = _current;
+    _asyncStack.add(false);
+    _generatorStack.add(false);
+    final body = _functionBody();
+    _generatorStack.removeLast();
+    _asyncStack.removeLast();
+    return ClassMember(
+      key: StringLit(start.line, ''),
+      computed: false,
+      isStatic: true,
+      kind: MemberKind.staticBlock,
+      function: FunctionNode(
+        name: '',
+        params: const [],
+        body: body,
+        kind: FunctionKind.method,
+        sourceStart: start.start,
+        sourceEnd: _tokens[_position - 1].end,
+        line: start.line,
+      ),
     );
   }
 
@@ -1409,6 +1534,11 @@ final class Parser {
   Expr _primary() {
     final token = _current;
     final line = token.line;
+    // `#name in object`: private names are stored as `#name` properties.
+    if (token.type == TokenType.punctuator && token.text == '#') {
+      _advance();
+      return StringLit(line, '#${_identifierName()}');
+    }
     switch (token.type) {
       case TokenType.number:
         _advance();

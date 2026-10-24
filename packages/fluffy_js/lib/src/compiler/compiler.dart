@@ -37,6 +37,9 @@ final class _Builder {
   final String name;
   final String source;
 
+  /// The local that holds the completion value of an `eval` script.
+  int? completion;
+
   final List<int> code = [];
   final List<Object?> constants = [];
   final Map<Object, int> _constIndex = {};
@@ -122,8 +125,9 @@ final class Compiler {
   final Resolver _resolver = Resolver();
   late _Builder _b;
 
-  /// Compiles [program] as a script function.
-  FunctionTemplate compileProgram(Program program) {
+  /// Compiles [program] as a script function. With [completion] the script
+  /// returns the value of its last expression statement, as `eval` does.
+  FunctionTemplate compileProgram(Program program, {bool completion = false}) {
     _resolver.resolveProgram(program);
     final info = program.info;
     if (info == null) throw StateError('unresolved program');
@@ -133,10 +137,16 @@ final class Compiler {
     }
     _prologue(info, hoistedBody: program.body, node: null);
     _hoistFunctions(program.body);
+    if (completion) _b.completion = _b.newTemp();
     for (final statement in program.body) {
       _statement(statement);
     }
-    _b.emit0(Op.loadUndef, 1);
+    final kept = _b.completion;
+    if (kept == null) {
+      _b.emit0(Op.loadUndef, 1);
+    } else {
+      _b.emit1(Op.loadLocal, kept, 1);
+    }
     _b.emit0(Op.returnOp, -1);
     final template = _finish(
       name: 'script',
@@ -375,7 +385,13 @@ final class Compiler {
     _b.markLine(statement.line);
     switch (statement) {
       case ExprStmt():
-        _discard(statement.expression);
+        final kept = _b.completion;
+        if (kept == null) {
+          _discard(statement.expression);
+        } else {
+          _expression(statement.expression);
+          _b.emit1(Op.storeLocal, kept, -1);
+        }
       case VarDecl():
         _varDecl(statement);
       case FunctionDecl():
@@ -691,8 +707,18 @@ final class Compiler {
     _b.patchHere(exit);
     _b.depth -= 1;
     _b.loops.removeLast();
-    for (final jump in loop.breakJumps) {
-      _b.patchHere(jump);
+    if (statement.isOf && loop.breakJumps.isNotEmpty) {
+      // Leaving a for-of early asks the iterator to clean up.
+      final over = _b.jump(Op.jump, 0);
+      for (final jump in loop.breakJumps) {
+        _b.patchHere(jump);
+      }
+      _b.emit0(Op.iterClose, 0);
+      _b.patchHere(over);
+    } else {
+      for (final jump in loop.breakJumps) {
+        _b.patchHere(jump);
+      }
     }
     _b.emit0(Op.pop, -1);
   }
@@ -734,7 +760,7 @@ final class Compiler {
     final handler = statement.handler;
     int? finalizerJump;
     if (finalizer != null) {
-      finalizerJump = _b.jump(Op.tryBegin, 0);
+      finalizerJump = _b.jump(Op.tryBeginFinally, 0);
       _b.tries.add(_TryEntry(hasHandler: true, finalizer: finalizer));
     }
     if (handler != null) {
@@ -1798,6 +1824,9 @@ final class Compiler {
     if (member.isStatic) flags |= MethodFlags.isStatic;
     if (member.kind == MemberKind.getter) flags |= MethodFlags.getter;
     if (member.kind == MemberKind.setter) flags |= MethodFlags.setter;
+    if (member.kind == MemberKind.staticBlock) {
+      flags |= MethodFlags.staticBlock | MethodFlags.isStatic;
+    }
     final index = _compileFunction(function);
     if (member.computed) {
       _expression(member.key);

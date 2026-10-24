@@ -49,7 +49,7 @@ extension RegExpBuiltins on Interpreter {
       final text = toStringValue(argAt(args, 0));
       final match = _exec(regexp, text);
       if (match == null) return null;
-      return matchResult(match, text);
+      return matchResult(match, text, indices: regexp.flags.contains('d'));
     }, arity: 1);
     method(regExpProto, 'toString', (thisValue, _) {
       final regexp = _regexp(thisValue);

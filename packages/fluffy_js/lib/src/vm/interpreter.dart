@@ -71,7 +71,16 @@ final class Frame {
 }
 
 final class _Handler {
-  const _Handler(this.frameDepth, this.catchIp, this.sp);
+  const _Handler(
+    this.frameDepth,
+    this.catchIp,
+    this.sp, {
+    this.isFinally = false,
+  });
+
+  /// Whether this guards a `finally` block, which a generator's `return`
+  /// must still run while it skips `catch` blocks.
+  final bool isFinally;
 
   final int frameDepth;
   final int catchIp;
@@ -96,6 +105,12 @@ final class Fiber {
   /// The value a generator fiber last yielded.
   Object? yielded;
 
+  /// Whether the last suspension was a `yield`, not an `await`.
+  var yielding = false;
+
+  /// The async generator this fiber runs, when it is one.
+  JsAsyncGenerator? asyncGenerator;
+
   void ensure(int needed) {
     if (needed <= stack.length) return;
     var next = stack.length * 2;
@@ -110,6 +125,14 @@ final class Fiber {
   }
 }
 
+/// What unwinds a generator's stack for `return(value)`: it runs the
+/// `finally` blocks and no `catch` block sees it.
+final class GeneratorReturn {
+  const GeneratorReturn(this.value);
+
+  final Object? value;
+}
+
 /// A generator object: a suspended fiber that runs a step at a time.
 final class JsGenerator extends JsObject {
   JsGenerator(super.proto, this.fiber);
@@ -121,6 +144,31 @@ final class JsGenerator extends JsObject {
 
   @override
   String get className => 'Generator';
+}
+
+/// One call of `next`, `throw` or `return` waiting on an async generator.
+final class AsyncGeneratorRequest {
+  AsyncGeneratorRequest(this.mode, this.value, this.promise);
+
+  /// 0 `next`, 1 `throw`, 2 `return`.
+  final int mode;
+  final Object? value;
+  final JsPromise promise;
+}
+
+/// An async generator object: a fiber that can both `await` and `yield`,
+/// answering a queue of requests one at a time.
+final class JsAsyncGenerator extends JsObject {
+  JsAsyncGenerator(super.proto, this.fiber);
+
+  final Fiber fiber;
+  final Queue<AsyncGeneratorRequest> queue = Queue();
+
+  /// 0 not started, 1 suspended at a yield, 2 running, 3 finished.
+  var state = 0;
+
+  @override
+  String get className => 'AsyncGenerator';
 }
 
 /// A promise: pending, fulfilled or rejected, with reactions to run.
@@ -152,6 +200,7 @@ final class Interpreter {
     promiseProto = JsObject(objectProto)..hidesFromEnumeration = true;
     regExpProto = JsObject(objectProto)..hidesFromEnumeration = true;
     generatorProto = JsObject(objectProto)..hidesFromEnumeration = true;
+    asyncGeneratorProto = JsObject(objectProto)..hidesFromEnumeration = true;
     symbolProto = JsObject(objectProto)..hidesFromEnumeration = true;
     bigintProto = JsObject(objectProto)..hidesFromEnumeration = true;
     globalObject = JsObject(objectProto);
@@ -167,6 +216,10 @@ final class Interpreter {
   late final JsObject promiseProto;
   late final JsObject regExpProto;
   late final JsObject generatorProto;
+  late final JsObject asyncGeneratorProto;
+
+  /// `%IteratorPrototype%`, which the iterator helpers hang from.
+  late JsObject iteratorProto;
   late final JsObject symbolProto;
   late final JsObject bigintProto;
   late final JsObject globalObject;
@@ -252,6 +305,18 @@ final class Interpreter {
     final template = compile(source);
     final closure = JsClosure(functionProto, template, const []);
     return callFunction(closure, globalObject, const []);
+  }
+
+  /// Runs [source] in the global scope like an indirect `eval`, returning the
+  /// value of its last expression statement.
+  Object? evalSource(String source) {
+    final program = Parser(source).parseProgram();
+    final template = Compiler(source).compileProgram(program, completion: true);
+    return callFunction(
+      JsClosure(functionProto, template, const []),
+      globalObject,
+      const [],
+    );
   }
 
   /// Runs queued microtasks until none are left.
