@@ -328,7 +328,7 @@ final class ControlPainter {
           );
         }
       }
-      if (selection.isCollapsed) {
+      if (selection.isCollapsed && _fields.caretShown) {
         final caret = _fields
             .caretRect(node, selection.extent)
             .shift(ui.Offset(x, y));

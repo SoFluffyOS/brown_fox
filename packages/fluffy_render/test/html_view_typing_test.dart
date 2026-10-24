@@ -154,6 +154,28 @@ void main() {
     expect(document.arena.controls.value(_field0(document)), 'hi');
   });
 
+  testWidgets('the caret blinks, comes back solid on typing, and hides '
+      'while the keyboard is elsewhere', (tester) async {
+    final (:document, interaction: _) = await _show(
+      tester,
+      '<input id="f" style="$_field">',
+    );
+    await tester.tapAt(const Offset(5, 10));
+    await tester.pump();
+    final geometry = FieldGeometry.of(document.layout);
+    expect(geometry.caretShown, isTrue);
+    await tester.pump(HtmlView.caretBlink);
+    expect(geometry.caretShown, isFalse);
+    tester.testTextInput.enterText('a');
+    await tester.pump();
+    expect(geometry.caretShown, isTrue);
+    await tester.pump(HtmlView.caretBlink * 2);
+    expect(geometry.caretShown, isTrue);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    expect(geometry.caretShown, isFalse);
+  });
+
   testWidgets('a value script sets reaches the platform', (tester) async {
     final (:document, interaction: _) = await _show(
       tester,

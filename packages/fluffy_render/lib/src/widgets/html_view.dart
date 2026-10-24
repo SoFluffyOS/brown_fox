@@ -4,6 +4,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/interaction/interaction.dart';
+import 'package:fluffy_render/src/paint/paint.dart';
 import 'package:fluffy_render/src/widgets/dom_keys.dart';
 import 'package:fluffy_render/src/widgets/find_highlights.dart';
 import 'package:fluffy_render/src/widgets/page_keyboard.dart';
@@ -89,6 +90,9 @@ class HtmlView extends StatefulWidget {
 
   /// Whether resting the pointer on an element shows its `title`.
   final bool showTitles;
+
+  /// How long a field's caret stays on, then off, as it blinks.
+  static const Duration caretBlink = Duration(milliseconds: 530);
 
   @override
   State<HtmlView> createState() => _HtmlViewState();
@@ -201,6 +205,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     widget.document.removeListener(_documentChanged);
     _textInput.close();
     _titleTimer?.cancel();
+    _blink?.cancel();
     _ticker.dispose();
     _gestures.dispose();
     _smooth.dispose();
@@ -229,13 +234,54 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
       return;
     }
     _textInput.close();
+    _syncCaret();
   }
 
   /// Keeps the platform's text input on the page's focused field, and its
   /// idea of the field's text, selection and place up to date.
   void _syncTextInput() {
-    if (!mounted || !_focus.hasFocus) return;
+    if (!mounted) return;
+    _syncCaret();
+    if (!_focus.hasFocus) return;
     _textInput.sync(_interaction.editor);
+  }
+
+  Timer? _blink;
+  EditingValue? _blinkValue;
+
+  /// Blinks the caret of the focused field while the view has the keyboard,
+  /// starting again solid after each edit or move, and hides it while the
+  /// keyboard is elsewhere.
+  void _syncCaret() {
+    final editor = _interaction.editor;
+    final blinks =
+        _focus.hasFocus && editor.isEditing && editor.selection.isCollapsed;
+    if (!blinks) {
+      _blink?.cancel();
+      _blink = null;
+      _showCaret(_focus.hasFocus);
+      return;
+    }
+    final value = editor.editingValue;
+    if (_blink != null && value == _blinkValue) return;
+    _blinkValue = value;
+    _showCaret(true);
+    _blink?.cancel();
+    _blink = Timer.periodic(HtmlView.caretBlink, (_) {
+      _showCaret(!FieldGeometry.of(widget.document.layout).caretShown);
+    });
+  }
+
+  void _showCaret(bool shown) {
+    final document = widget.document;
+    if (document.isDisposed) return;
+    final geometry = FieldGeometry.of(document.layout);
+    if (geometry.caretShown == shown) return;
+    geometry.caretShown = shown;
+    final field = _interaction.editor.node;
+    if (field == DocumentArena.noNode) return;
+    document.arena.markDirty(field, DirtyFlags.paint);
+    document.notifyChanged();
   }
 
   /// The focused field's size, its transform to the view and the caret in

@@ -33,6 +33,10 @@ final class FieldGeometry {
   final Map<int, ui.Offset> _scroll = {};
   final Map<int, (int, int)> _composing = {};
 
+  /// Whether the focused field's caret is drawn now: off between blinks
+  /// and while the view does not have the keyboard.
+  var caretShown = true;
+
   /// The part of the value an input method is still composing, which the
   /// field underlines, or `null`.
   (int, int)? composingOf(int node) => _composing[node];
