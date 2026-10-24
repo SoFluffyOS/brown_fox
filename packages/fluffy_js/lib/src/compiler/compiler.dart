@@ -186,6 +186,7 @@ final class Compiler {
       _expression(expression);
       _b.emit0(Op.returnOp, -1);
     } else {
+      _enterLexicalScope(node.body);
       _hoistFunctions(node.body);
       for (final statement in node.body) {
         _statement(statement);
@@ -316,6 +317,15 @@ final class Compiler {
   }
 
   void _loadBinding(Binding binding, String name) {
+    if (binding.needsTdzCheck && binding.kind != BindingKind.global) {
+      _b.emit2(
+        Op.loadSpecial,
+        _checkedKind(SpecialLoad.checkedBase, binding, name),
+        binding.index,
+        1,
+      );
+      return;
+    }
     switch (binding.kind) {
       case BindingKind.local:
         switch ((binding.isCell, binding.appendsText)) {
@@ -344,6 +354,24 @@ final class Compiler {
     }
   }
 
+  /// The kind operand of a read or store that checks for an uninitialized
+  /// variable: it carries the name and where the variable lives.
+  int _checkedKind(int base, Binding binding, String name) {
+    final where = switch (binding.kind) {
+      BindingKind.upvalue => SpecialLoad.whereUpval,
+      _ when binding.isCell => SpecialLoad.whereCell,
+      _ => SpecialLoad.whereLocal,
+    };
+    return base + (_b.constant(name) << 2) + where;
+  }
+
+  /// Whether [binding] names a variable whose scope starts it out
+  /// uninitialized, so its cell has to be filled, not replaced, on init.
+  bool _startsUninitialized(Binding binding) {
+    final variable = binding.variable;
+    return variable != null && variable.usesTdz && !variable.noTdz;
+  }
+
   /// Pops the top of the stack into [binding].
   void _storeBinding(Binding binding, String name, {required bool isInit}) {
     if (binding.isConst && !isInit) {
@@ -351,10 +379,22 @@ final class Compiler {
       _b.emit0(Op.pop, -1);
       return;
     }
+    if (!isInit &&
+        binding.needsTdzCheck &&
+        binding.kind != BindingKind.global) {
+      _b.emit2(
+        Op.storeSpecial,
+        _checkedKind(SpecialStore.checkedBase, binding, name),
+        binding.index,
+        -1,
+      );
+      return;
+    }
     switch (binding.kind) {
       case BindingKind.local:
         if (binding.isCell) {
-          _b.emit1(isInit ? Op.initCell : Op.storeCell, binding.index, -1);
+          final fills = isInit && !_startsUninitialized(binding);
+          _b.emit1(fills ? Op.initCell : Op.storeCell, binding.index, -1);
           return;
         }
         _b.emit1(Op.storeLocal, binding.index, -1);
@@ -625,8 +665,60 @@ final class Compiler {
     }
   }
 
+  /// Starts the `let`, `const` and class variables of a scope as
+  /// uninitialized, for those some reference has to check.
+  void _enterLexicalScope(List<Stmt> body) {
+    void start(Binding? binding) {
+      if (binding == null || binding.kind != BindingKind.local) return;
+      final variable = binding.variable;
+      if (variable == null || !_startsUninitialized(binding)) return;
+      _b.emit2(Op.loadSpecial, SpecialLoad.uninitialized, 0, 1);
+      _b.emit1(
+        switch (variable.captured) {
+          true => Op.initCell,
+          false => Op.storeLocal,
+        },
+        variable.slot,
+        -1,
+      );
+    }
+
+    void walk(Pattern? pattern) {
+      switch (pattern) {
+        case PatIdent():
+          start(pattern.binding);
+        case PatDefault():
+          walk(pattern.target);
+        case PatArray():
+          pattern.elements.forEach(walk);
+          walk(pattern.rest);
+        case PatObject():
+          for (final property in pattern.properties) {
+            walk(property.value);
+          }
+          walk(pattern.rest);
+        default:
+          break;
+      }
+    }
+
+    for (final statement in body) {
+      switch (statement) {
+        case VarDecl() when statement.kind != VarKind.varKind:
+          for (final declarator in statement.declarations) {
+            walk(declarator.target);
+          }
+        case ClassDecl():
+          start(statement.binding);
+        default:
+          break;
+      }
+    }
+  }
+
   void _blockStatement(List<Stmt> body) {
     _resetBlockCells(body);
+    _enterLexicalScope(body);
     _hoistFunctions(body);
     for (final statement in body) {
       _statement(statement);
@@ -963,6 +1055,11 @@ final class Compiler {
     final temp = _b.newTemp();
     _b.emit1(Op.storeLocal, temp, -1);
     final loop = _enterLoop(labels, isLoop: false);
+    // Every case shares the switch's scope, and a jump can land in any one.
+    for (final switchCase in statement.cases) {
+      _resetBlockCells(switchCase.body);
+      _enterLexicalScope(switchCase.body);
+    }
     final caseJumps = <int>[];
     int? defaultIndex;
     for (var index = 0; index < statement.cases.length; index++) {
@@ -982,7 +1079,10 @@ final class Compiler {
     final bodyStarts = <int>[];
     for (final switchCase in statement.cases) {
       bodyStarts.add(_b.here);
-      _blockStatement(switchCase.body);
+      _hoistFunctions(switchCase.body);
+      for (final inner in switchCase.body) {
+        _statement(inner);
+      }
     }
     for (var index = 0; index < caseJumps.length; index++) {
       if (caseJumps[index] >= 0) {
@@ -1679,8 +1779,8 @@ final class Compiler {
   /// leave a rope behind.
   bool _mayHoldRope(Binding? binding) =>
       binding == null ||
-      binding.kind != BindingKind.upvalue ||
-      binding.appendsText;
+      (!binding.needsTdzCheck &&
+          (binding.kind != BindingKind.upvalue || binding.appendsText));
 
   /// `target = target + a + b` as appends to a rope, when the result is
   /// unused. Returns whether it emitted them.

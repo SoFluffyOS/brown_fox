@@ -167,6 +167,18 @@ abstract final class SpecialLoad {
   /// upvalue index.
   static const int cellLocal = 10;
   static const int cellUpval = 11;
+
+  /// Push the marker a variable holds before its declaration has run.
+  static const int uninitialized = 12;
+
+  /// From here the kind carries a variable's name and where it lives:
+  /// `checkedBase + (nameConstant << 2) + where`, with the operand the slot.
+  /// The read throws a `ReferenceError` when the variable is still
+  /// uninitialized.
+  static const int checkedBase = 16;
+  static const int whereLocal = 0;
+  static const int whereCell = 1;
+  static const int whereUpval = 2;
 }
 
 /// The [Op.storeSpecial] kinds: stores of a string built by appending.
@@ -179,6 +191,11 @@ abstract final class SpecialStore {
 
   /// `[value] -> []` for `super.name = value`, name constant.
   static const int superProp = 2;
+
+  /// From here the kind is `checkedBase + (nameConstant << 2) + where`, with
+  /// the operand the slot, and the store throws a `ReferenceError` while the
+  /// variable is still uninitialized. `where` is as in [SpecialLoad].
+  static const int checkedBase = 16;
 }
 
 /// Flags of [Op.defineMethod].

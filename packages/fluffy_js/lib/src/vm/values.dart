@@ -10,6 +10,18 @@ final class JsUndefined {
 
 const JsUndefined undefined = JsUndefined._();
 
+/// What a `let`, `const` or class variable holds from the start of its scope
+/// until its declaration runs. Code that reads such a variable before then
+/// checks for it; no other code ever sees it.
+final class Uninitialized {
+  const Uninitialized._();
+
+  @override
+  String toString() => '<uninitialized>';
+}
+
+const Uninitialized uninitialized = Uninitialized._();
+
 /// A symbol. Symbol-keyed properties are stored under its [key], a string
 /// that starts with `@@` so it never clashes with a normal property name.
 final class JsSymbol {

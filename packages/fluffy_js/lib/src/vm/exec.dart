@@ -183,6 +183,24 @@ extension Exec on Interpreter {
           final operand = code[ip++];
           frame.ip = ip;
           fiber.sp = sp;
+          if (kind >= SpecialLoad.checkedBase) {
+            final held = switch ((kind - SpecialLoad.checkedBase) & 3) {
+              SpecialLoad.whereLocal => stack[base + operand],
+              SpecialLoad.whereCell => (stack[base + operand] as Cell).value,
+              _ => frame.closure.upvalues[operand].value,
+            };
+            if (identical(held, uninitialized)) {
+              _throwUninitialized(
+                constants[(kind - SpecialLoad.checkedBase) >> 2] as String,
+              );
+            }
+            stack[sp++] = held;
+            continue;
+          }
+          if (kind == SpecialLoad.uninitialized) {
+            stack[sp++] = uninitialized;
+            continue;
+          }
           if (kind >= SpecialLoad.cellLocal) {
             final cell = switch (kind == SpecialLoad.cellLocal) {
               true => _evalCell(stack, base + operand),
@@ -1072,6 +1090,30 @@ extension Exec on Interpreter {
           final operand = code[ip++];
           frame.ip = ip;
           fiber.sp = sp;
+          if (kind >= SpecialStore.checkedBase) {
+            final value = stack[--sp];
+            final where = (kind - SpecialStore.checkedBase) & 3;
+            final held = switch (where) {
+              SpecialLoad.whereLocal => stack[base + operand],
+              SpecialLoad.whereCell => (stack[base + operand] as Cell).value,
+              _ => frame.closure.upvalues[operand].value,
+            };
+            if (identical(held, uninitialized)) {
+              fiber.sp = sp;
+              _throwUninitialized(
+                constants[(kind - SpecialStore.checkedBase) >> 2] as String,
+              );
+            }
+            switch (where) {
+              case SpecialLoad.whereLocal:
+                stack[base + operand] = value;
+              case SpecialLoad.whereCell:
+                (stack[base + operand] as Cell).value = value;
+              default:
+                frame.closure.upvalues[operand].value = value;
+            }
+            continue;
+          }
           if (kind == SpecialStore.superProp) {
             final value = stack[--sp];
             fiber.sp = sp;
@@ -1085,6 +1127,11 @@ extension Exec on Interpreter {
       }
     }
   }
+
+  Never _throwUninitialized(String name) => throwError(
+    'ReferenceError',
+    "Cannot access '$name' before initialization",
+  );
 
   Object? _divide(num a, num b) {
     if (a is int && b is int && b != 0) {

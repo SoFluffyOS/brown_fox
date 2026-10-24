@@ -12,7 +12,15 @@ final class Binding {
     this.variable,
     this.origin,
     this.importKey,
+    this.tdz,
   });
+
+  /// Set when the variable may be read or written before its `let`, `const`
+  /// or class declaration has run. Null when it cannot.
+  final TdzCheck? tdz;
+
+  /// Whether this reference must test for the uninitialized marker.
+  bool get needsTdzCheck => tdz?.needed ?? false;
 
   final BindingKind kind;
 
@@ -688,6 +696,16 @@ final class Program {
 bool isRestParameter(Pattern pattern) =>
     pattern is PatDefault && pattern.defaultValue is RestMarker;
 
+/// Whether one reference to a `let`, `const` or class variable has to check
+/// that the variable is initialized. A hoisted function reaching a variable
+/// declared in its own scope is decided only once the variable's declaration
+/// has been seen, so the flag can change until resolution ends.
+final class TdzCheck {
+  TdzCheck({required this.needed});
+
+  bool needed;
+}
+
 /// A declared variable, shared by every reference to it.
 final class VarInfo {
   VarInfo(this.name, this.slot, {this.isConst = false});
@@ -707,6 +725,39 @@ final class VarInfo {
   /// Whether a `+=` appends to it, so it may hold a string under
   /// construction and reads must flatten it.
   bool appendsText = false;
+
+  /// Whether it is declared by `let`, `const` or `class` inside a function,
+  /// so it is uninitialized until its declaration runs.
+  bool isLexical = false;
+
+  /// Whether it is the name of a function declaration, which exists from the
+  /// start of its scope.
+  bool isHoistedFunction = false;
+
+  /// When resolution passed the end of its declaration, or `-1` before that.
+  int initTick = -1;
+
+  /// When resolution first met a reference to it, for a hoisted function.
+  int firstRefTick = -1;
+
+  /// Whether some reference checks it, so the scope has to start it out
+  /// uninitialized.
+  bool usesTdz = false;
+
+  /// Whether a direct `eval` can reach it, which cannot test for the marker.
+  bool noTdz = false;
+
+  /// The scope that declares it, to tell a hoisted function in that scope
+  /// from a function in a nested one.
+  Object? declScope;
+
+  /// The `case` of a `switch` that declares it, whose other cases can run
+  /// without the declaration.
+  Object? caseOwner;
+
+  /// References from hoisted functions to wait on until its declaration is
+  /// seen: the check and the function it belongs to.
+  List<(TdzCheck, VarInfo)>? pendingTdz;
 }
 
 /// Per-function facts the resolver collects for the compiler.

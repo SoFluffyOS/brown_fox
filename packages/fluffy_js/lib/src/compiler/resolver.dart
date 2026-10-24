@@ -32,6 +32,16 @@ final class _FuncContext {
   /// Index in [scopes] of the scope holding parameters and `var`s.
   var functionScope = 0;
 
+  /// For a function declaration: its own name, which exists from the start of
+  /// the scope that declares it.
+  VarInfo? hoistedVar;
+
+  /// The `switch` case the code being resolved sits in, if any.
+  Object? currentCase;
+
+  /// The case of the enclosing function's `switch` this function was made in.
+  Object? createdInCase;
+
   /// Whether the innermost scope is the script's outermost, whose
   /// declarations are global.
   bool get atGlobalScope => isScript && scopes.length == 1;
@@ -51,7 +61,8 @@ final class _FuncContext {
     };
     final existing = scope.vars[name];
     if (existing != null) return existing;
-    final variable = VarInfo(name, info.localCount++, isConst: isConst);
+    final variable = VarInfo(name, info.localCount++, isConst: isConst)
+      ..declScope = scope;
     scope.vars[name] = variable;
     return variable;
   }
@@ -75,6 +86,14 @@ final class Resolver {
   /// Whether the code resolved so far has a `with` statement, the only place
   /// a name can resolve through an object at run time.
   var sawWith = false;
+
+  /// Counts the events whose order decides whether a variable can be used
+  /// before it is initialized: declarations ending and hoisted functions
+  /// being named.
+  var _tick = 0;
+
+  /// The `switch` case whose declarations are being declared.
+  Object? _declaringCase;
 
   /// Resolves a script. For a direct `eval`, [outer] names the caller's
   /// variables, which the script reaches as upvalues whose cells the caller
@@ -233,15 +252,21 @@ final class Resolver {
             _declarePattern(
               declarator.target,
               isConst: statement.kind == VarKind.constKind,
+              lexical: true,
             );
           }
         case FunctionDecl():
-          final binding = _declareName(statement.function.name, isConst: false);
+          final binding = _declareName(
+            statement.function.name,
+            isConst: false,
+            hoistedFunction: true,
+          );
           statement.binding = binding;
         case ClassDecl():
           statement.binding = _declareName(
             statement.classNode.name,
             isConst: false,
+            lexical: true,
           );
         default:
           break;
@@ -249,9 +274,20 @@ final class Resolver {
     }
   }
 
-  Binding _declareName(String name, {required bool isConst}) {
+  Binding _declareName(
+    String name, {
+    required bool isConst,
+    bool lexical = false,
+    bool hoistedFunction = false,
+  }) {
     if (_context.atGlobalScope) return Binding(BindingKind.global, -1);
     final variable = _context.declare(name, isConst: isConst);
+    if (lexical) {
+      variable
+        ..isLexical = true
+        ..caseOwner = _declaringCase;
+    }
+    if (hoistedFunction) variable.isHoistedFunction = true;
     return Binding(
       BindingKind.local,
       variable.slot,
@@ -260,33 +296,89 @@ final class Resolver {
     );
   }
 
-  void _declarePattern(Pattern pattern, {required bool isConst}) {
+  void _declarePattern(
+    Pattern pattern, {
+    required bool isConst,
+    bool lexical = false,
+  }) {
     switch (pattern) {
       case PatIdent():
-        pattern.binding = _declareName(pattern.name, isConst: isConst);
+        pattern.binding = _declareName(
+          pattern.name,
+          isConst: isConst,
+          lexical: lexical,
+        );
       case PatDefault():
-        _declarePattern(pattern.target, isConst: isConst);
+        _declarePattern(pattern.target, isConst: isConst, lexical: lexical);
       case PatArray():
         for (final element in pattern.elements) {
-          if (element != null) _declarePattern(element, isConst: isConst);
+          if (element != null) {
+            _declarePattern(element, isConst: isConst, lexical: lexical);
+          }
         }
         final rest = pattern.rest;
-        if (rest != null) _declarePattern(rest, isConst: isConst);
+        if (rest != null) {
+          _declarePattern(rest, isConst: isConst, lexical: lexical);
+        }
       case PatObject():
         for (final property in pattern.properties) {
-          _declarePattern(property.value, isConst: isConst);
+          _declarePattern(property.value, isConst: isConst, lexical: lexical);
         }
         final rest = pattern.rest;
-        if (rest != null) _declarePattern(rest, isConst: isConst);
+        if (rest != null) {
+          _declarePattern(rest, isConst: isConst, lexical: lexical);
+        }
       case PatExpr():
         break;
+    }
+  }
+
+  /// Notes that the declaration of every name in [pattern] has finished, so
+  /// later code in the same function can use it without a check.
+  void _markInitialized(Pattern pattern) {
+    switch (pattern) {
+      case PatIdent():
+        final variable = pattern.binding?.variable;
+        if (variable != null) _initialize(variable);
+      case PatDefault():
+        _markInitialized(pattern.target);
+      case PatArray():
+        for (final element in pattern.elements) {
+          if (element != null) _markInitialized(element);
+        }
+        final rest = pattern.rest;
+        if (rest != null) _markInitialized(rest);
+      case PatObject():
+        for (final property in pattern.properties) {
+          _markInitialized(property.value);
+        }
+        final rest = pattern.rest;
+        if (rest != null) _markInitialized(rest);
+      case PatExpr():
+        break;
+    }
+  }
+
+  void _initialize(VarInfo variable) {
+    if (!variable.isLexical) return;
+    variable.initTick = _tick++;
+    final waiting = variable.pendingTdz;
+    if (waiting == null) return;
+    variable.pendingTdz = null;
+    for (final (check, function) in waiting) {
+      final referencedEarly =
+          function.firstRefTick >= 0 &&
+          function.firstRefTick < variable.initTick;
+      if (!referencedEarly) continue;
+      check.needed = true;
+      variable.usesTdz = true;
     }
   }
 
   // ───────────── lookup ─────────────
 
   Binding _lookupName(String name) =>
-      _lookup(_context, name) ?? Binding(BindingKind.global, -1);
+      _lookup(_context, name, isSite: true) ?? Binding(BindingKind.global, -1);
 
   /// The `with` objects between a reference to [name] and its declaration,
   /// innermost first. Names declared inside the `with` body need none.
@@ -312,9 +404,12 @@ final class Resolver {
     return found ?? const [];
   }
 
-  Binding? _lookup(_FuncContext context, String name) {
+  Binding? _lookup(_FuncContext context, String name, {bool isSite = false}) {
     final local = context.find(name);
     if (local != null) {
+      if (local.isHoistedFunction && local.firstRefTick < 0) {
+        if (!_isInside(local)) local.firstRefTick = _tick++;
+      }
       final host = local.importHost;
       if (host != null) {
         // An imported name reads the exporting module's namespace each time,
@@ -334,6 +429,10 @@ final class Resolver {
         local.slot,
         isConst: local.isConst,
         variable: local,
+        tdz: switch (isSite) {
+          true => _sameFunctionCheck(local, context),
+          false => null,
+        },
       );
     }
     if (name == 'this' && !context.isArrow) {
@@ -349,13 +448,75 @@ final class Resolver {
     final fromLocal = outer.kind == BindingKind.local;
     if (fromLocal) outer.variable?.captured = true;
     final index = context.addCapture(fromLocal, outer.index);
+    final variable = outer.variable;
     return Binding(
       BindingKind.upvalue,
       index,
       isConst: outer.isConst,
-      origin: outer.variable ?? outer.origin,
+      origin: variable ?? outer.origin,
       importKey: outer.importKey,
+      tdz: switch (variable) {
+        final VarInfo local when fromLocal => _closureCheck(context, local),
+        _ => outer.tdz,
+      },
     );
+  }
+
+  /// Whether the code being resolved is inside the function declaration that
+  /// [function] names.
+  bool _isInside(VarInfo function) {
+    for (
+      _FuncContext? context = _context;
+      context != null;
+      context = context.parent
+    ) {
+      if (identical(context.hoistedVar, function)) return true;
+    }
+    return false;
+  }
+
+  bool _otherCase(VarInfo variable, Object? current) =>
+      variable.caseOwner != null && !identical(variable.caseOwner, current);
+
+  /// The check for a reference from the function that declares [variable]:
+  /// needed when the reference comes before the declaration ends, or when the
+  /// declaration sits in a `switch` case the reference's case can skip.
+  TdzCheck? _sameFunctionCheck(VarInfo variable, _FuncContext site) {
+    if (!variable.isLexical) return null;
+    final early =
+        variable.initTick < 0 || _otherCase(variable, site.currentCase);
+    if (!early) return null;
+    variable.usesTdz = true;
+    return TdzCheck(needed: true);
+  }
+
+  /// The check for references to [variable] from [closure], a function made
+  /// inside the function that declares it. What matters is when the closure
+  /// can first run. One made where it is written runs after the declaration
+  /// if it is written after it. A hoisted function declaration in the scope
+  /// that declares the variable exists from the scope's start, so it can run
+  /// early only if something names it before the declaration ends, which is
+  /// settled when the declaration is seen.
+  TdzCheck? _closureCheck(_FuncContext closure, VarInfo variable) {
+    if (!variable.isLexical) return null;
+    final hoisted = closure.hoistedVar;
+    if (hoisted == null || !identical(variable.declScope, hoisted.declScope)) {
+      final early =
+          variable.initTick < 0 || _otherCase(variable, closure.createdInCase);
+      if (!early) return null;
+      variable.usesTdz = true;
+      return TdzCheck(needed: true);
+    }
+    if (variable.initTick >= 0) {
+      final early =
+          hoisted.firstRefTick >= 0 && hoisted.firstRefTick < variable.initTick;
+      if (!early) return null;
+      variable.usesTdz = true;
+      return TdzCheck(needed: true);
+    }
+    final check = TdzCheck(needed: false);
+    (variable.pendingTdz ??= []).add((check, hoisted));
+    return check;
   }
 
   Binding _implicitVar(_FuncContext context, String name) {
@@ -402,11 +563,16 @@ final class Resolver {
             _expression(init);
           }
           _bindDeclarator(declarator.target, statement.kind);
+          if (statement.kind != VarKind.varKind) {
+            _markInitialized(declarator.target);
+          }
         }
       case FunctionDecl():
-        _function(statement.function);
+        _function(statement.function, hoistedVar: statement.binding?.variable);
       case ClassDecl():
         _class(statement.classNode);
+        final declared = statement.binding?.variable;
+        if (declared != null) _initialize(declared);
       case Return():
         final argument = statement.argument;
         if (argument != null) _expression(argument);
@@ -473,15 +639,19 @@ final class Resolver {
         _expression(statement.discriminant);
         _context.scopes.add(_Scope());
         for (final switchCase in statement.cases) {
+          _declaringCase = switchCase;
           _declareBlockNames(switchCase.body, hoistFunctions: true);
         }
+        _declaringCase = null;
         for (final switchCase in statement.cases) {
+          _context.currentCase = switchCase;
           final test = switchCase.test;
           if (test != null) _expression(test);
           for (final inner in switchCase.body) {
             _statement(inner);
           }
         }
+        _context.currentCase = null;
         _context.scopes.removeLast();
       case Block():
         _block(statement.body);
@@ -565,6 +735,7 @@ final class Resolver {
         continue;
       }
       binding.variable?.captured = true;
+      (binding.variable ?? binding.origin)?.noTdz = true;
       _markAppendsText(binding);
       names.add(name);
       bindings.add(binding);
@@ -731,19 +902,22 @@ final class Resolver {
 
   // ───────────── functions & classes ─────────────
 
-  void _function(FunctionNode node) {
+  void _function(FunctionNode node, {VarInfo? hoistedVar}) {
     if (node.lazy case final lazy?) {
-      _lazyFunction(node, lazy);
+      _lazyFunction(node, lazy, hoistedVar);
       return;
     }
     final info = FunctionInfo();
     node.info = info;
-    final context = _FuncContext(
-      _context,
-      info,
-      isArrow: node.isArrow,
-      isScript: false,
-    );
+    final context =
+        _FuncContext(
+            _context,
+            info,
+            isArrow: node.isArrow,
+            isScript: false,
+          )
+          ..hoistedVar = hoistedVar
+          ..createdInCase = _context.currentCase;
     final previous = _context;
     _context = context;
     _functionBody(node, info, context);
@@ -754,15 +928,18 @@ final class Resolver {
   /// use, so the enclosing function keeps them in cells and the closure can
   /// capture them. A name the body mentions counts, whether or not a local
   /// declaration inside it hides the outer one: that costs a cell at worst.
-  void _lazyFunction(FunctionNode node, LazyBody lazy) {
+  void _lazyFunction(FunctionNode node, LazyBody lazy, VarInfo? hoistedVar) {
     final info = FunctionInfo();
     node.info = info;
-    final context = _FuncContext(
-      _context,
-      info,
-      isArrow: node.isArrow,
-      isScript: false,
-    );
+    final context =
+        _FuncContext(
+            _context,
+            info,
+            isArrow: node.isArrow,
+            isScript: false,
+          )
+          ..hoistedVar = hoistedVar
+          ..createdInCase = _context.currentCase;
     final names = <String>[];
     final bindings = <Binding>[];
     void capture(String name) {
