@@ -128,12 +128,22 @@ final class _Track {
 }
 
 final class _AxisItem {
-  _AxisItem(this.start, this.span, this.minContribution, this.maxContribution);
+  _AxisItem(
+    this.start,
+    this.span,
+    this.minContribution,
+    this.maxContribution, {
+    double? autoMinimum,
+  }) : autoMinimum = autoMinimum ?? minContribution;
 
   final int start;
   final int span;
   final double minContribution;
   final double maxContribution;
+
+  /// What an `auto` track minimum takes from the item: a scroll container
+  /// has no content-based minimum size.
+  final double autoMinimum;
 }
 
 /// CSS grid layout: template tracks with `fr`, `minmax()`, `repeat()` and
@@ -795,6 +805,7 @@ final class GridLayouter {
         if (def.min.isIntrinsic) {
           final wanted = switch (def.min.kind) {
             _Size.maxContent => item.maxContribution,
+            _Size.auto => item.autoMinimum,
             _ => item.minContribution,
           };
           track.base = math.max(track.base, wanted);
@@ -1014,6 +1025,15 @@ final class GridLayouter {
     true => engine.intrinsic.minContent(item.node),
     false => _textWidths(item).$1,
   };
+
+  double _autoMinimumOf(_GridItem item) {
+    final scrolls =
+        item.textItems.isEmpty && engine.style(item.node).clipsContent;
+    return switch (scrolls) {
+      true => item.metrics.marginWidth,
+      false => _minContentOf(item) + item.metrics.marginWidth,
+    };
+  }
 
   double _maxContentOf(_GridItem item) => switch (item.textItems.isEmpty) {
     true => engine.intrinsic.maxContent(item.node),
@@ -1235,6 +1255,7 @@ final class GridLayouter {
             item.columnSpan,
             _minContentOf(item) + item.metrics.marginWidth,
             _maxContentOf(item) + item.metrics.marginWidth,
+            autoMinimum: _autoMinimumOf(item),
           ),
       ],
       fontSize,
@@ -1533,6 +1554,7 @@ final class GridLayouter {
           item.columnSpan,
           _minContentOf(item) + item.metrics.marginWidth,
           _maxContentOf(item) + item.metrics.marginWidth,
+          autoMinimum: _autoMinimumOf(item),
         ),
     ];
     final autoColumns = _autoTrackDefs(style.rawAtom(Prop.gridAutoColumns));

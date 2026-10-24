@@ -11,6 +11,19 @@ FluffyDocument page(String html, {String css = '', double width = 400}) =>
     layoutHtml(html, css: css, width: width);
 
 void main() {
+  test('a scroll container does not widen an auto track', () {
+    final doc = page(
+      '<div class="g"><div id="a" class="s"><div class="w"></div></div></div>'
+      '<div class="g"><div id="b"><div class="w"></div></div></div>',
+      css:
+          '.g { display: grid; width: 200px } .s { overflow-x: auto } '
+          '.w { width: 500px; height: 10px }',
+      width: 400,
+    );
+    expect(box(doc, 'a').width, 200);
+    expect(box(doc, 'b').width, 500);
+  });
+
   test('fixed and fr columns share the width', () {
     final doc = page(
       '<div class="g"><div id="a">a</div><div id="b">b</div><div id="c">c</div></div>',
