@@ -184,7 +184,7 @@ final class WindowApi {
     getter('pageYOffset', () => env.scrollY);
     getter('scrollX', () => 0);
     getter('pageXOffset', () => 0);
-    window.put('devicePixelRatio', 1);
+    getter('devicePixelRatio', () => ctx.devicePixelRatio);
     vm.method(window, 'scrollTo', (_, args) {
       final first = _arg(args, 0);
       final top = switch (first) {

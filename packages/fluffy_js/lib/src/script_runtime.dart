@@ -50,7 +50,8 @@ import 'package:fluffy_js/src/vm/values.dart';
 /// timers and browser globals bound to a fluffy arena. It is the document's
 /// [ScriptHost]: it delivers events to listeners and runs timers when the
 /// widget ticks it.
-final class ScriptRuntime implements ScriptHost, EventPathHost, SelectionHost {
+final class ScriptRuntime
+    implements ScriptHost, EventPathHost, SelectionHost, DisplayHost {
   ScriptRuntime({
     required this.arena,
     required this.environment,
@@ -882,6 +883,11 @@ final class ScriptRuntime implements ScriptHost, EventPathHost, SelectionHost {
 
   @override
   void userClearedSelection() => ranges.clearFromUser();
+
+  @override
+  void setDevicePixelRatio(double ratio) {
+    if (ratio > 0) ctx.devicePixelRatio = ratio;
+  }
 
   @override
   void dispatchEvent(DomEvent event) {

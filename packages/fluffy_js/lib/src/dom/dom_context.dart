@@ -154,6 +154,9 @@ final class DomContext {
   final DocumentArena arena;
   final DomEnvironment environment;
   final StyleEngine? styles;
+
+  /// Physical pixels per CSS pixel, for `window.devicePixelRatio`.
+  double devicePixelRatio = 1;
   final HtmlParser parser;
 
   /// Moves the children of every `<template>` under a node into its content
