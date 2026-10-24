@@ -63,7 +63,7 @@ String _randomHtml(Random random, int count) {
     ];
     out.write('<$tag');
     if (classes.isNotEmpty) out.write(' class="${classes.join(' ')}"');
-    switch (random.nextInt(8)) {
+    switch (random.nextInt(9)) {
       case 0:
         out.write(' href="http://x.test/${random.nextInt(9)}"');
       case 1:
@@ -84,6 +84,8 @@ String _randomHtml(Random random, int count) {
         if (tag == 'input') out.write(' disabled');
       case 5:
         if (tag == 'input') out.write(' checked');
+      case 6:
+        out.write(' style="margin-left: ${1 + random.nextInt(3)}px"');
     }
     out.write('>');
     for (final child in children[index]) {
@@ -148,7 +150,7 @@ void main() {
         ];
         for (var step = 0; step < 150; step++) {
           final node = elements[random.nextInt(elements.length)];
-          final change = random.nextInt(5);
+          final change = random.nextInt(6);
           final classes = [
             for (final name in _classes)
               if (random.nextBool()) name,
@@ -175,6 +177,12 @@ void main() {
                 arena.markDirty(node, DirtyFlags.style);
               case 4:
                 arena.setAttribute(node, arena.atoms.intern('data-k'), key);
+              case 5:
+                arena.setAttribute(
+                  node,
+                  Atoms.style,
+                  'margin-left: ${classes.length}px',
+                );
             }
           }
           chained.engine.resolveDirty();

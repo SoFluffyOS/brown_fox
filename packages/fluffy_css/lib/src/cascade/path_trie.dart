@@ -105,7 +105,7 @@ final class PathTrie {
       final name = classPool[classStart + at];
       if (_isOwn(name)) scratch.add(name);
     }
-    final signal = _signals.read(node, words, bloom);
+    final signal = _signals.read(node, words, bloom, parent);
     final known = _find(parent, tag, id, signal, scratch);
     if (known != none) return known;
     final created = _create(parent, tag, id, signal, scratch);

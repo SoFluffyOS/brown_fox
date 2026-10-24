@@ -42,12 +42,16 @@ final class _SharedStyle {
     this.parentStyleId,
     this.parentScope,
     this.blockIds,
+    this.inlineId,
     this.styleId,
   );
 
   final int parentStyleId;
   final Map<int, String> parentScope;
   final List<int> blockIds;
+
+  /// The id of the `style` attribute's block, or `-1`.
+  final int inlineId;
   final int styleId;
 }
 
@@ -646,16 +650,18 @@ final class StyleEngine {
         true => _beforeIndex,
         false => _afterIndex,
       };
+      final contentRules = switch (before) {
+        true => _beforeContent,
+        false => _afterContent,
+      };
+      // Nothing can give the element a box and it has none to drop.
+      if (arena.pseudoNodes.isEmpty && contentRules.knownEmpty(chain)) continue;
       var box = arena.pseudoOf(element, before: before);
       if (index.length == 0 || !hasBox) {
         if (box != DocumentArena.noNode) _dropPseudo(element, before);
         continue;
       }
       // Rules that only size or colour a box leave it without `content`.
-      final contentRules = switch (before) {
-        true => _beforeContent,
-        false => _afterContent,
-      };
       var hasContent = false;
       if (!contentRules.knownEmpty(chain)) {
         _gather(element, bloom, chain, pseudoKind: kind, contentOnly: true);
@@ -840,16 +846,17 @@ final class StyleEngine {
     };
     final isRoot = arena.tagAtom[node] == Atoms.html;
     final shareable =
-        inline == null &&
+        (inline == null || !inline.hasCustom) &&
         animated == null &&
         !isRoot &&
         !parentScope.containsKey(_dirtyScope) &&
         !_matchesDefineCustom();
     var shareKey = 0;
     if (shareable) {
-      shareKey = _shareKey(parentStyleId);
+      shareKey = _shareKey(parentStyleId, inline);
       final shared = _shareCache[shareKey];
-      if (shared != null && _isShared(shared, parentStyleId, parentScope)) {
+      if (shared != null &&
+          _isShared(shared, parentStyleId, parentScope, inline)) {
         stats.styleShares++;
         while (_scopes.length <= node) {
           _scopes.add(null);
@@ -914,6 +921,7 @@ final class StyleEngine {
           _matchBlocks.length,
           (index) => _matchBlocks[index].id,
         ),
+        inline?.id ?? -1,
         id,
       );
     }
@@ -927,20 +935,22 @@ final class StyleEngine {
     return false;
   }
 
-  int _shareKey(int parentStyleId) {
+  int _shareKey(int parentStyleId, DeclarationBlock? inline) {
     var hash = parentStyleId + 0x9E3779B1;
     for (final block in _matchBlocks) {
       hash = ((hash ^ block.id) * 0x01000193) & 0x7FFFFFFF;
     }
-    return hash;
+    return ((hash ^ (inline?.id ?? -1)) * 0x01000193) & 0x7FFFFFFF;
   }
 
   bool _isShared(
     _SharedStyle shared,
     int parentStyleId,
     Map<int, String> parentScope,
+    DeclarationBlock? inline,
   ) {
     if (shared.parentStyleId != parentStyleId) return false;
+    if (shared.inlineId != (inline?.id ?? -1)) return false;
     if (!identical(shared.parentScope, parentScope)) return false;
     if (shared.blockIds.length != _matchBlocks.length) return false;
     for (var index = 0; index < _matchBlocks.length; index++) {
