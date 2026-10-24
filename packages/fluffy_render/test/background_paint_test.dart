@@ -345,6 +345,57 @@ void main() {
     });
   });
 
+  group('border-image', () {
+    Future<Pixels> paint(ui.Image? image, String style) {
+      final doc = FluffyDocument(
+        fonts: FontResolver(
+          sansSerif: 'Ahem',
+          monospace: 'Ahem',
+          serif: 'Ahem',
+        ),
+        replacedSizes: switch (image) {
+          final loaded? => _OneImage(loaded),
+          null => const ReplacedSizes(),
+        },
+      );
+      doc.extraSheets.add('html { font-size: 10px } body { margin: 0 }');
+      doc.loadString(
+        '<div style="width:60px;height:60px;border:10px solid #000;$style"></div>',
+      );
+      doc.pump(200, 100);
+      return renderPixels(doc, width: 200, height: 100);
+    }
+
+    test('the corners of the image fill the corners of the border', () async {
+      final image = await quadrants();
+      final px = await paint(image, 'border-image: url(a.png) 1 stretch');
+      expect(px.at(5, 5), nearColor(0xFFFF0000));
+      expect(px.at(75, 5), nearColor(0xFF00FF00));
+      expect(px.at(5, 75), nearColor(0xFF0000FF));
+      expect(px.at(75, 75), nearColor(0xFFFFFFFF));
+      // The padding box stays empty without `fill`.
+      expect(px.at(40, 40), nearColor(0xFFFFFFFF));
+    });
+
+    test('the prefixed spelling is read and edges tile', () async {
+      final image = await quadrants();
+      // Slice only the left column of the image: it tiles down the left edge.
+      final px = await paint(
+        image,
+        '-webkit-border-image: url(a.png) 0 1 0 0 repeat',
+      );
+      // Right edge uses the image's right column; red and blue alternate.
+      expect(px.at(75, 20), isNot(nearColor(0xFF000000)));
+      // A zero-width slice leaves that side of the border empty.
+      expect(px.at(5, 20), nearColor(0xFFFFFFFF));
+    });
+
+    test('a border-image that is not loaded leaves the plain border', () async {
+      final px = await paint(null, 'border-image: url(a.png) 1 stretch');
+      expect(px.at(5, 20), nearColor(0xFF000000));
+    });
+  });
+
   group('inline backgrounds', () {
     test('a gradient on an inline span shows behind its text', () async {
       final pixels = await render(

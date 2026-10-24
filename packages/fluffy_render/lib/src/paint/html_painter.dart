@@ -6,6 +6,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/paint/background_painter.dart';
+import 'package:fluffy_render/src/paint/border_image.dart';
 import 'package:fluffy_render/src/paint/box_decoration.dart';
 import 'package:fluffy_render/src/paint/broken_image_icon.dart';
 import 'package:fluffy_render/src/paint/control_painter.dart';
@@ -36,6 +37,7 @@ final class HtmlPainter {
   HtmlPainter(this.document)
     : _controls = ControlPainter(document.layout),
       _backgrounds = BackgroundPainter(document.arena.atoms),
+      _borderImages = BorderImagePainter(document.arena.atoms),
       _svg = SvgRenderer(
         arena: document.arena,
         styles: document.styles,
@@ -45,6 +47,7 @@ final class HtmlPainter {
   final FluffyDocument document;
   final ControlPainter _controls;
   final BackgroundPainter _backgrounds;
+  final BorderImagePainter _borderImages;
   final SvgRenderer _svg;
   final BoxDecorationPainter _decoration = BoxDecorationPainter();
   final ui.Paint _layerPaint = ui.Paint();
@@ -113,6 +116,27 @@ final class HtmlPainter {
       _lookupImage,
       _lookupSvg,
     );
+  }
+
+  /// Draws the border of a box: its `border-image` once the image is there,
+  /// the plain border before that or when there is none.
+  void _paintBorders(ui.Canvas canvas, ComputedStyle style, ui.RRect box) {
+    if (_borderImages.urlOf(style) case final source?) {
+      final drawn = _borderImages.paint(
+        canvas,
+        style,
+        box.outerRect,
+        [
+          style.pxOf(Prop.borderTopWidth),
+          style.pxOf(Prop.borderRightWidth),
+          style.pxOf(Prop.borderBottomWidth),
+          style.pxOf(Prop.borderLeftWidth),
+        ],
+        _lookupImage(source),
+      );
+      if (drawn) return;
+    }
+    _decoration.paintBorders(canvas, style, box);
   }
 
   ui.Image? _lookupImage(String url) => _engine.replaced.imageForUrl(url);
@@ -237,7 +261,7 @@ final class HtmlPainter {
         }
         _backgrounds.paintInsetShadows(canvas, style, rounded);
       }
-      _decoration.paintBorders(canvas, style, rounded);
+      _paintBorders(canvas, style, rounded);
       if (style.display == Kw.listItem) {
         _controls.paintMarker(canvas, node, style, x, y);
       }
@@ -747,7 +771,7 @@ final class HtmlPainter {
         _decoration.paintBackground(canvas, style, rounded);
         _paintInlineImages(canvas, style, rounded, rect);
       }
-      _decoration.paintBorders(canvas, style, rounded);
+      _paintBorders(canvas, style, rounded);
     }
     return taken;
   }

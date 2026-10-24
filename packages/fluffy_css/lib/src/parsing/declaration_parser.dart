@@ -67,6 +67,7 @@ final class DeclarationParser {
             property == '-webkit-border-radius' ||
             property == '-webkit-flex' ||
             property == '-webkit-background-clip' ||
+            property == '-webkit-border-image' ||
             property == '-webkit-backdrop-filter' ||
             property == '-webkit-filter' ||
             property == '-webkit-box-sizing')) {

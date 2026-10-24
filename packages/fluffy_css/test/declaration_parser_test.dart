@@ -202,6 +202,14 @@ void main() {
       return atoms.resolve(value.number.toInt());
     }
 
+    test('border-image keeps its value, also under the prefixed name', () {
+      for (final name in const ['border-image', '-webkit-border-image']) {
+        final values = expand(name, 'url("s.png") 0 35 0 0 repeat');
+        final atom = values[Prop.borderImage]?.number.toInt() ?? -1;
+        expect(atoms.resolve(atom), 'url("s.png") 0 35 0 0 repeat');
+      }
+    });
+
     test('animation splits into longhand lists', () {
       final values = parser.expand(
         'animation',

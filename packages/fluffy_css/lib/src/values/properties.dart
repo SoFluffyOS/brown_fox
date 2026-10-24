@@ -198,8 +198,9 @@ abstract final class Prop {
   static const int transitionDelay = 139;
   static const int backgroundClip = 140;
   static const int backdropFilter = 141;
+  static const int borderImage = 142;
 
-  static const int count = 142;
+  static const int count = 143;
 }
 
 abstract final class PropertyTable {
@@ -1517,6 +1518,14 @@ abstract final class PropertyTable {
     ),
     PropertyInfo(
       'backdrop-filter',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'border-image',
       Grammar.raw,
       inherited: false,
       affectsLayout: false,
