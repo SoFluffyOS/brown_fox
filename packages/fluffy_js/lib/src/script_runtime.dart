@@ -686,6 +686,7 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
     final proto = switch (type) {
       'click' ||
       'dblclick' ||
+      'auxclick' ||
       'contextmenu' ||
       'mousedown' ||
       'mouseup' ||
@@ -695,11 +696,21 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
       'mouseenter' ||
       'mouseleave' => events.mouseProto,
       'keydown' || 'keyup' || 'keypress' => events.keyboardProto,
+      'beforeinput' || 'input' => events.inputProto,
+      'compositionstart' ||
+      'compositionupdate' ||
+      'compositionend' => events.compositionProto,
+      'focus' || 'blur' || 'focusin' || 'focusout' => events.focusProto,
       _ => events.eventProto,
     };
     final event =
         events.stamp(
-            JsEvent(proto, type, bubbles: source.bubbles, cancelable: true),
+            JsEvent(
+              proto,
+              type,
+              bubbles: source.bubbles,
+              cancelable: source.cancelable,
+            ),
           )
           ..target = source.target
           ..origin = source.target
@@ -707,6 +718,13 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
           ..currentTarget = source.target;
     event.put('\u0000trusted', true);
     event.nonEnumerable = {'\u0000trusted'};
+    void putModifiers() {
+      event.put('ctrlKey', source.ctrl);
+      event.put('shiftKey', source.shift);
+      event.put('altKey', source.alt);
+      event.put('metaKey', source.meta);
+    }
+
     if (proto == events.mouseProto) {
       event.put('clientX', source.clientX);
       event.put('clientY', source.clientY);
@@ -719,32 +737,46 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
       event.put('offsetX', source.clientX);
       event.put('offsetY', source.clientY);
       event.put('button', source.button);
-      event.put('buttons', 0);
-      event.put('detail', 1);
-      for (final modifier in const [
-        'ctrlKey',
-        'shiftKey',
-        'altKey',
-        'metaKey',
-      ]) {
-        event.put(modifier, false);
-      }
+      event.put('buttons', source.buttons);
+      event.put('detail', switch (source.detail) {
+        0 => switch (type) {
+          'click' || 'mousedown' || 'mouseup' || 'auxclick' => 1,
+          'dblclick' => 2,
+          _ => 0,
+        },
+        final count => count,
+      });
+      putModifiers();
     }
     if (proto == events.keyboardProto) {
+      final code = switch (source.code.isEmpty) {
+        true => _codeFor(source.key),
+        false => source.code,
+      };
       event.put('key', source.key);
-      event.put('code', _codeFor(source.key));
-      final keyCode = _keyCode(source.key);
+      event.put('code', code);
+      final keyCode = _keyCode(source.key, code);
       event.put('keyCode', keyCode);
       event.put('which', keyCode);
-      event.put('repeat', false);
-      for (final modifier in const [
-        'ctrlKey',
-        'shiftKey',
-        'altKey',
-        'metaKey',
-      ]) {
-        event.put(modifier, false);
-      }
+      event.put('charCode', switch (type == 'keypress') {
+        true => switch (source.key.length) {
+          1 => source.key.codeUnitAt(0),
+          _ => 0,
+        },
+        false => 0,
+      });
+      event.put('repeat', source.repeat);
+      event.put('isComposing', source.isComposing);
+      event.put('location', _locationOf(code));
+      putModifiers();
+    }
+    if (proto == events.inputProto) {
+      event.put('inputType', source.inputType);
+      event.put('data', source.data);
+      event.put('isComposing', source.isComposing);
+    }
+    if (proto == events.compositionProto) {
+      event.put('data', source.data ?? '');
     }
     _lastSource = source;
     _lastEvent = event;
@@ -761,28 +793,82 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
     return key;
   }
 
-  int _keyCode(String key) {
-    switch (key) {
-      case 'Backspace':
-        return 8;
-      case 'Tab':
-        return 9;
-      case 'Enter':
-        return 13;
-      case 'Escape':
-        return 27;
-      case ' ':
-        return 32;
-      case 'ArrowLeft':
-        return 37;
-      case 'ArrowUp':
-        return 38;
-      case 'ArrowRight':
-        return 39;
-      case 'ArrowDown':
-        return 40;
+  static const _namedKeyCodes = {
+    'Backspace': 8,
+    'Tab': 9,
+    'Enter': 13,
+    'Shift': 16,
+    'Control': 17,
+    'Alt': 18,
+    'Pause': 19,
+    'CapsLock': 20,
+    'Escape': 27,
+    ' ': 32,
+    'PageUp': 33,
+    'PageDown': 34,
+    'End': 35,
+    'Home': 36,
+    'ArrowLeft': 37,
+    'ArrowUp': 38,
+    'ArrowRight': 39,
+    'ArrowDown': 40,
+    'Insert': 45,
+    'Delete': 46,
+    'Meta': 91,
+    'ContextMenu': 93,
+    'Process': 229,
+  };
+
+  static const _codeKeyCodes = {
+    'Semicolon': 186,
+    'Equal': 187,
+    'Comma': 188,
+    'Minus': 189,
+    'Period': 190,
+    'Slash': 191,
+    'Backquote': 192,
+    'BracketLeft': 219,
+    'Backslash': 220,
+    'BracketRight': 221,
+    'Quote': 222,
+  };
+
+  /// The legacy `keyCode`, which follows the physical key for letters,
+  /// digits and punctuation, as browsers report it.
+  int _keyCode(String key, String code) {
+    if (_namedKeyCodes[key] case final named?) return named;
+    if (code.length == 4 && code.startsWith('Key')) return code.codeUnitAt(3);
+    if (code.length == 6 && code.startsWith('Digit')) {
+      return code.codeUnitAt(5);
+    }
+    if (code.startsWith('Numpad') && code.length == 7) {
+      final digit = code.codeUnitAt(6) - 0x30;
+      if (digit >= 0 && digit <= 9) return 96 + digit;
+    }
+    if (_codeKeyCodes[code] case final punctuation?) return punctuation;
+    if (key.length > 1 && key.startsWith('F')) {
+      final number = int.tryParse(key.substring(1));
+      if (number != null && number >= 1 && number <= 24) return 111 + number;
     }
     if (key.length == 1) return key.toUpperCase().codeUnitAt(0);
+    return 0;
+  }
+
+  /// `KeyboardEvent.location`: left and right modifiers and the numpad.
+  int _locationOf(String code) {
+    if (code.endsWith('Left') && !code.startsWith('Arrow')) {
+      return switch (code) {
+        'ShiftLeft' || 'ControlLeft' || 'AltLeft' || 'MetaLeft' => 1,
+        _ => 0,
+      };
+    }
+    if (code.endsWith('Right') && !code.startsWith('Arrow')) {
+      return switch (code) {
+        'ShiftRight' || 'ControlRight' || 'AltRight' || 'MetaRight' => 2,
+        _ => 0,
+      };
+    }
+    if (code.startsWith('Numpad')) return 3;
     return 0;
   }
 

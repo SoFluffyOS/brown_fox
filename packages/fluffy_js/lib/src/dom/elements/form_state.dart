@@ -46,8 +46,10 @@ final class FormState {
   /// The tree questions selectors share with script.
   late final FormControls forms = FormControls(arena);
 
-  /// Text control selections script set or caused.
-  final Map<int, TextSelection> selections = {};
+  /// Text control selections script set or caused, kept in the arena's
+  /// [ControlState] so the caret the user moves and the one script reads are
+  /// the same.
+  late final TextSelections selections = TextSelections(controls);
 
   int tag(int node) => arena.tagAtom[node];
 
@@ -303,4 +305,33 @@ final class FormState {
     }
     return DocumentArena.noNode;
   }
+}
+
+/// The text control selections of a [ControlState], seen as script sees
+/// them.
+final class TextSelections {
+  const TextSelections(this.controls);
+
+  final ControlState controls;
+
+  TextSelection? operator [](int node) => switch (controls.selectionOf(node)) {
+    final selection? => (
+      start: selection.start,
+      end: selection.end,
+      direction: switch (selection.backward) {
+        true => 'backward',
+        false => 'none',
+      },
+    ),
+    null => null,
+  };
+
+  void operator []=(int node, TextSelection selection) => controls.setSelection(
+    node,
+    selection.start,
+    selection.end,
+    backward: selection.direction == 'backward',
+  );
+
+  void remove(int node) => controls.clearSelection(node);
 }

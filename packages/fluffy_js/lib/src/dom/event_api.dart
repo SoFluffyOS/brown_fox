@@ -320,6 +320,9 @@ final class EventApi {
   late final JsObject eventProto;
   late final JsObject mouseProto;
   late final JsObject keyboardProto;
+  late final JsObject inputProto;
+  late final JsObject compositionProto;
+  late final JsObject focusProto;
 
   /// Dispatches a synthetic event along its bubbling path.
   void Function(JsEvent event, int target)? dispatchSynthetic;
@@ -544,7 +547,7 @@ final class EventApi {
         return vm.toBoolean(vm.getProp(thisValue, property));
       }, arity: 1);
     }
-    final inputProto = JsObject(uiProto)..hidesFromEnumeration = true;
+    inputProto = JsObject(uiProto)..hidesFromEnumeration = true;
     _constructor(
       'InputEvent',
       inputProto,
@@ -557,9 +560,10 @@ final class EventApi {
       },
     );
     vm.method(inputProto, 'getTargetRanges', (_, _) => vm.newArray());
+    focusProto = JsObject(uiProto)..hidesFromEnumeration = true;
     _constructor(
       'FocusEvent',
-      JsObject(uiProto)..hidesFromEnumeration = true,
+      focusProto,
       defaults: const {...ui, 'relatedTarget': null},
     );
     _constructor('CustomEvent', customProto, defaults: const {'detail': null});
@@ -646,10 +650,14 @@ final class EventApi {
         defaults: entry.value,
       );
     }
+    compositionProto = JsObject(uiProto)..hidesFromEnumeration = true;
     for (final name in const ['CompositionEvent', 'TouchEvent']) {
       _constructor(
         name,
-        JsObject(uiProto)..hidesFromEnumeration = true,
+        switch (name) {
+          'CompositionEvent' => compositionProto,
+          _ => JsObject(uiProto)..hidesFromEnumeration = true,
+        },
         defaults: switch (name) {
           'CompositionEvent' => const {...ui, 'data': ''},
           _ => {
