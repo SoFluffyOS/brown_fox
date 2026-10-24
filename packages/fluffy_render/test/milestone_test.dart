@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:fluffy_render/testing/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -128,4 +129,67 @@ void main() {
       expect(doc.layout.pictures.length, greaterThan(600));
     },
   );
+
+  test(
+    'a text edit on a 10,000 node page relays out well under 2 ms',
+    () {
+      final doc = layoutHtml(_page(3400), css: _css, width: 800, height: 600);
+      expect(doc.arena.length, greaterThan(10000));
+      final target = doc.byId('go');
+      expect(target, isNot(DocumentArena.noNode));
+      // A row far down the page.
+      var text = DocumentArena.noNode;
+      for (var node = doc.arena.length ~/ 2; node < doc.arena.length; node++) {
+        if (doc.arena.tagAtom[node] == Atoms.text) {
+          text = node;
+          break;
+        }
+      }
+      final parent = doc.arena.parentIdx[text];
+      var counter = 0;
+      void edit() {
+        doc.arena.textOverrides[text] = 'edited row text ${counter++}';
+        doc.arena.markDirty(text, DirtyFlags.all);
+        doc.arena.markDirty(parent, DirtyFlags.all);
+        doc.pump(800, 600);
+      }
+
+      for (var warm = 0; warm < 50; warm++) {
+        edit();
+      }
+      final laidOutBefore = doc.layout.blocksLaidOut;
+      var best = double.infinity;
+      for (var run = 0; run < 20; run++) {
+        final watch = Stopwatch()..start();
+        edit();
+        final ms = watch.elapsedMicroseconds / 1000;
+        if (ms < best) best = ms;
+      }
+      // ignore: avoid_print
+      print(
+        'text edit relayout: ${best.toStringAsFixed(3)} ms best of 20 '
+        '(${doc.arena.length} nodes, '
+        '${(doc.layout.blocksLaidOut - laidOutBefore) ~/ 20} blocks per edit)',
+      );
+      expect(best, lessThan(1.5));
+      expect((doc.layout.blocksLaidOut - laidOutBefore) ~/ 20, lessThan(30));
+    },
+  );
+
+  test('scrolling repaints without laying anything out again', () {
+    final doc = layoutHtml(_page(3400), css: _css, width: 800, height: 600);
+    final laidOut = doc.layout.blocksLaidOut;
+    final runs = doc.layout.runsLaidOut;
+    for (var scroll = 0.0; scroll < 30000; scroll += 450) {
+      doc.pump(800, 600);
+      final recorder = ui.PictureRecorder();
+      HtmlPainter(doc).paint(
+        ui.Canvas(recorder),
+        ui.Rect.fromLTWH(0, scroll, 800, 600),
+      );
+      recorder.endRecording().dispose();
+    }
+    expect(doc.layout.blocksLaidOut, laidOut);
+    expect(doc.layout.runsLaidOut, runs);
+  });
 }
