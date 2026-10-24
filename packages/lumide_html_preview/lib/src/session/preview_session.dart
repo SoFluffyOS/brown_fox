@@ -701,6 +701,7 @@ class PreviewSession extends ChangeNotifier {
       ..onReport = ((message, {required isError}) =>
           host.report(message, isError: isError))
       ..onChanged = document.notifyChanged
+      ..onHiddenTimerSet = _backgroundTimers.poke
       ..scriptSlice = scriptSlice
       ..runsTasksBetweenFrames = true
       ..onDocumentComplete = _checkSettled
@@ -1417,6 +1418,7 @@ class PreviewSession extends ChangeNotifier {
     host.titleChanged(page.title);
     page.runtime?.thaw();
     if (!_pageVisible) page.runtime?.setVisible(visible: false);
+    _backgroundTimers.poke();
     notifyListeners();
   }
 
@@ -1432,14 +1434,15 @@ class PreviewSession extends ChangeNotifier {
     _runtime?.setVisible(visible: visible);
     switch (visible) {
       case true:
-        _backgroundTimers.stop();
+        _backgroundTimers.show();
       case false:
-        _backgroundTimers.start();
+        _backgroundTimers.hide();
     }
   }
 
   late final BackgroundTimers _backgroundTimers = BackgroundTimers(
-    (hiddenFor) => _runtime?.backgroundTick(hiddenFor),
+    wake: (hiddenFor) => _runtime?.backgroundTick(hiddenFor),
+    hasWork: () => _runtime?.hasBackgroundWork ?? false,
   );
 
   var _pageVisible = true;
@@ -1679,7 +1682,7 @@ class PreviewSession extends ChangeNotifier {
 
   @override
   void dispose() {
-    _backgroundTimers.stop();
+    _backgroundTimers.show();
     _reloadGeneration++;
     _abandonStaged();
     _remote?.dispose();

@@ -2,10 +2,12 @@ import 'dart:async';
 
 /// Wakes the scripts of a page out of sight at a throttled rate, as
 /// browsers do for background tabs: once a second, and once a minute after
-/// [intensiveAfter] out of sight. Each wake hands over the time spent out
-/// of sight, counted in whole wake intervals.
+/// [intensiveAfter] out of sight. It runs only while the page has timers
+/// waiting, so a hidden page without any costs nothing. Each wake hands over
+/// how long the page has been out of sight, counted in whole wake intervals
+/// while it was woken.
 final class BackgroundTimers {
-  BackgroundTimers(this._wake);
+  BackgroundTimers({required this.wake, required this.hasWork});
 
   /// How often the timers of a page out of sight run.
   static const interval = Duration(seconds: 1);
@@ -15,36 +17,52 @@ final class BackgroundTimers {
   static const intensiveAfter = Duration(minutes: 5);
   static const intensiveInterval = Duration(minutes: 1);
 
-  final void Function(Duration hiddenFor) _wake;
+  final void Function(Duration hiddenFor) wake;
+
+  /// Whether the page has timers waiting.
+  final bool Function() hasWork;
+
   Timer? _timer;
+  var _hidden = false;
   var _hiddenFor = Duration.zero;
 
-  /// Whether the page is out of sight and woken.
+  /// Whether a wake is scheduled.
   bool get isRunning => _timer != null;
 
   /// The page went out of sight.
-  void start() {
-    if (_timer != null) return;
+  void hide() {
+    if (_hidden) return;
+    _hidden = true;
     _hiddenFor = Duration.zero;
-    _timer = Timer.periodic(interval, _fire);
+    poke();
   }
 
+  /// The page may have set a timer: wake it while it is out of sight.
+  void poke() {
+    if (!_hidden || _timer != null || !hasWork()) return;
+    _timer = Timer.periodic(_every, _fire);
+  }
+
+  Duration get _every => switch (_hiddenFor >= intensiveAfter) {
+    true => intensiveInterval,
+    false => interval,
+  };
+
   void _fire(Timer timer) {
-    final every = switch (_hiddenFor >= intensiveAfter) {
-      true => intensiveInterval,
-      false => interval,
-    };
+    final every = _every;
     _hiddenFor += every;
-    _wake(_hiddenFor);
-    final becomesIntensive =
-        identical(every, interval) && _hiddenFor >= intensiveAfter;
-    if (!becomesIntensive) return;
-    timer.cancel();
-    _timer = Timer.periodic(intensiveInterval, _fire);
+    wake(_hiddenFor);
+    final changesRate = !identical(every, _every);
+    if (changesRate || !hasWork()) {
+      timer.cancel();
+      _timer = null;
+      poke();
+    }
   }
 
   /// The page is shown again, or gone.
-  void stop() {
+  void show() {
+    _hidden = false;
     _timer?.cancel();
     _timer = null;
   }

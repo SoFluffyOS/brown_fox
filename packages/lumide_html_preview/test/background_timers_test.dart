@@ -69,6 +69,36 @@ void main() {
     session.dispose();
   });
 
+  testWidgets('a hidden page without timers is never woken', (tester) async {
+    session = open();
+    session.reload('<p>no script</p>', entryPath: _url);
+    session.setPageVisible(visible: false);
+    await tester.pump(const Duration(seconds: 3));
+    // A periodic wake would be left pending here and fail the test.
+    session.dispose();
+  });
+
+  testWidgets('a timer set while hidden starts the wakes, the last one '
+      'stops them', (tester) async {
+    var hasWork = false;
+    final wakes = <Duration>[];
+    final timers = BackgroundTimers(
+      wake: (hiddenFor) {
+        wakes.add(hiddenFor);
+        hasWork = wakes.length < 2;
+      },
+      hasWork: () => hasWork,
+    );
+    timers.hide();
+    expect(timers.isRunning, isFalse);
+    hasWork = true;
+    timers.poke();
+    expect(timers.isRunning, isTrue);
+    await tester.pump(const Duration(seconds: 5));
+    expect(wakes, [const Duration(seconds: 1), const Duration(seconds: 2)]);
+    expect(timers.isRunning, isFalse);
+  });
+
   testWidgets('a page shown again is no longer woken in the background', (
     tester,
   ) async {
