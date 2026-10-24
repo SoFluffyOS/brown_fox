@@ -1222,6 +1222,33 @@ class PreviewSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Shows or hides the page on screen to its scripts, through
+  /// `document.visibilityState`, as for a tab in the background.
+  void setPageVisible({required bool visible}) =>
+      _runtime?.setVisible(visible: visible);
+
+  /// Lets go of what the page on screen can build again, shaped text,
+  /// layout and decoded pictures, for a tab in the background. The page
+  /// lays out and decodes again when it is shown.
+  void releaseCaches() {
+    _current?.releaseCaches(layout: true);
+    _images?.releaseDecoded();
+  }
+
+  /// Drops the page on screen and any page waiting to be shown, leaving an
+  /// empty one, for a tab the host discards to save memory. [reload] brings
+  /// a page back.
+  void discardPage() {
+    _abandonStaged();
+    _disposeCurrent();
+    _remote?.beginPage();
+    _pageKey = null;
+    _trace = null;
+    _loadClock = null;
+    loadProgress.value = 1;
+    notifyListeners();
+  }
+
   void _disposeCurrent() {
     if (_created) {
       _canvases?.dispose();

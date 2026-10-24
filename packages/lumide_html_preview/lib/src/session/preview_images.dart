@@ -117,6 +117,20 @@ final class PreviewImages extends ReplacedSizes {
     return ready;
   }
 
+  /// Drops every decoded picture, keeping its size so layout stays, for a
+  /// page in the background; each is decoded again when it is drawn.
+  void releaseDecoded() {
+    for (final image in _decoded.values) {
+      image.dispose();
+    }
+    for (final source in _decoded.keys) {
+      _loads.remove(source);
+    }
+    _decoded.clear();
+    _shownAt.clear();
+    _decodedBytes = 0;
+  }
+
   void _trim() {
     final now = _clock.elapsedMilliseconds;
     while (_decodedBytes > maxDecodedBytes) {
