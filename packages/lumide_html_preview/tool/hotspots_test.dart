@@ -1,6 +1,6 @@
 // Samples the CPU while a scenario loops on a saved page and prints the
 // hottest functions. PROFILE_HTML is the page, PROFILE_SCENARIO one of
-// edit, scroll, layout, coldlayout, toggle, click, style, cold, state or load,
+// edit, scroll, layout, coldlayout, toggle, click, animate, style, cold, state or load,
 // PROFILE_FONTS=1 shapes real fonts, PROFILE_SECONDS the
 // sampling time. The state scenario flips :hover and :active on the element
 // with id `go` and its ancestors.
@@ -13,10 +13,10 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
-
-import 'real_fonts.dart';
 import 'package:vm_service/vm_service.dart' as vms;
 import 'package:vm_service/vm_service_io.dart';
+
+import 'real_fonts.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -101,6 +101,7 @@ void main() {
       var counter = 0;
       var pumpMicros = 0;
       var scriptMicros = 0;
+      var animationClock = 0.0;
       var paintMicros = 0;
       final painter = HtmlPainter(document);
       void paint(double top) {
@@ -141,6 +142,19 @@ void main() {
               'document.getElementById("bench-btn").onclick();',
               name: 'click',
             );
+            scriptMicros += scriptWatch.elapsedMicroseconds;
+            final pumpWatch = Stopwatch()..start();
+            document.pump(width, height);
+            pumpMicros += pumpWatch.elapsedMicroseconds;
+            final paintWatch = Stopwatch()..start();
+            paint(0);
+            paintMicros += paintWatch.elapsedMicroseconds;
+          case 'animate':
+            // One frame of a running animation: advance the clock, restyle
+            // what moved, lay out if needed and record the paint.
+            animationClock += 16.7;
+            final scriptWatch = Stopwatch()..start();
+            document.animations.tick(animationClock);
             scriptMicros += scriptWatch.elapsedMicroseconds;
             final pumpWatch = Stopwatch()..start();
             document.pump(width, height);
