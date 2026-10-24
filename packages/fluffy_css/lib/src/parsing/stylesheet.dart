@@ -61,6 +61,19 @@ final class DeclarationBlock {
   final bool hasCustom;
 }
 
+/// The `@scope (root) to (limit)` a rule sits in. A rule applies to an
+/// element below a scoping root, `:scope` means that root, and nothing at or
+/// below a limit that lies under the root is reached.
+final class ScopeRule {
+  const ScopeRule({required this.roots, required this.limits});
+
+  /// What a scoping root must match.
+  final List<ComplexSelector> roots;
+
+  /// Selectors written relative to the root, such as `:scope .b`.
+  final List<ComplexSelector> limits;
+}
+
 /// One selector bound to its block. A comma list makes one rule per selector.
 final class StyleRule {
   const StyleRule({
@@ -69,7 +82,12 @@ final class StyleRule {
     required this.order,
     required this.media,
     this.layer = 0,
+    this.scope,
   });
+
+  /// The `@scope` the rule is in, with its selector already written relative
+  /// to the scoping root.
+  final ScopeRule? scope;
 
   /// The cascade layer, in the order layers first appeared; `0` for a rule
   /// outside any layer, which beats every layered rule.

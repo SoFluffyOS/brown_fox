@@ -5,6 +5,7 @@ import 'package:fluffy_css/src/cascade/computed_style.dart';
 import 'package:fluffy_css/src/cascade/part_matcher.dart';
 import 'package:fluffy_css/src/cascade/presentational_hints.dart';
 import 'package:fluffy_css/src/cascade/rule_index.dart';
+import 'package:fluffy_css/src/cascade/scope_matcher.dart';
 import 'package:fluffy_css/src/cascade/style_pool.dart';
 import 'package:fluffy_css/src/cascade/style_stats.dart';
 import 'package:fluffy_css/src/cascade/user_agent_stylesheet.dart';
@@ -65,6 +66,7 @@ final class StyleEngine {
 
   late final StyleSheet _userAgent;
   late final StyleSheet _quirks;
+  late final ScopeMatcher _scopeRules = ScopeMatcher(arena, matcher);
   late final PartMatcher _parts = PartMatcher(arena, matcher);
   late final PresentationalHints _hints = PresentationalHints(arena.atoms);
   final Map<String, DeclarationBlock> _hintCache = {};
@@ -1169,12 +1171,19 @@ final class StyleEngine {
       }
       stats.fullMatches++;
       if (needsAncestors) stats.fullMatchesWithAncestors++;
-      if (!matcher.matches(selector, node)) continue;
+      if (!_ruleMatches(entry.rule, node)) continue;
       stats.matched++;
       if (needsAncestors) stats.matchedWithAncestors++;
       _matchKeys.add(entry.key);
       _matchBlocks.add(entry.rule.block);
     }
+  }
+
+  bool _ruleMatches(StyleRule rule, int node) {
+    if (rule.scope case final scope?) {
+      return _scopeRules.matches(scope, rule.selector, node);
+    }
+    return matcher.matches(rule.selector, node);
   }
 
   void _sortMatches() {

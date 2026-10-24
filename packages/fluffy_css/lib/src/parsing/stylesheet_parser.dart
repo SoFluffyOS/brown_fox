@@ -34,6 +34,7 @@ final class StyleSheetParser {
   var _layerPath = '';
   var _layer = 0;
   var _anonymousLayers = 0;
+  ScopeRule? _scope;
 
   /// Parses [css]; rule order starts at [firstOrder] so several sheets of
   /// one origin keep a global source order.
@@ -135,7 +136,9 @@ final class StyleSheetParser {
           ...media,
           MediaCondition.parse(_containerCondition(prelude)),
         ], endOfBlock: true);
-      case 'document' || 'scope':
+      case 'scope':
+        _scopeBlock(prelude, media);
+      case 'document':
         _rulesUntil(media, endOfBlock: true);
       case 'keyframes' || '-webkit-keyframes':
         final bodyStart = _index;
@@ -313,7 +316,11 @@ final class StyleSheetParser {
       true => _index - 1,
       false => _index,
     };
-    final selectors = _selectors.parseList(prelude);
+    final scope = _scope;
+    final selectors = _selectors.parseList(switch (scope) {
+      null => prelude,
+      _ => _scopeRelative(prelude),
+    });
     if (selectors.isEmpty) return;
     var bodyText = _text.substring(bodyStart, bodyEnd);
     List<(String, String)> nested = const [];
@@ -334,6 +341,7 @@ final class StyleSheetParser {
           order: _order++,
           media: media,
           layer: _layer,
+          scope: scope,
         ),
       );
     }
@@ -436,6 +444,71 @@ final class StyleSheetParser {
       _text = savedText;
       _index = savedIndex;
     }
+  }
+
+  // ───────────── @scope ─────────────
+
+  /// Reads `(root) to (limit)` and parses the rules inside as scoped. A
+  /// prelude without a root scopes nothing, as the rules then apply to the
+  /// subtree of the style element, which a sheet cannot see.
+  void _scopeBlock(String prelude, List<MediaCondition> media) {
+    final saved = _scope;
+    _scope = _scopeRule(prelude) ?? saved;
+    _rulesUntil(media, endOfBlock: true);
+    _scope = saved;
+  }
+
+  ScopeRule? _scopeRule(String prelude) {
+    final text = prelude.trim();
+    if (!text.startsWith('(')) return null;
+    final rootEnd = _closingParen(text, 0);
+    if (rootEnd < 0) return null;
+    final roots = _selectors.parseList(text.substring(1, rootEnd));
+    if (roots.isEmpty) return null;
+    var limits = const <ComplexSelector>[];
+    final rest = text.substring(rootEnd + 1).trim();
+    if (rest.toLowerCase().startsWith('to')) {
+      final open = rest.indexOf('(');
+      final close = _closingParen(rest, open);
+      if (open > 0 && close > open) {
+        limits = _selectors.parseList(
+          _scopeRelative(rest.substring(open + 1, close)),
+        );
+      }
+    }
+    return ScopeRule(roots: roots, limits: limits);
+  }
+
+  /// The index of the parenthesis closing the one at [open], or `-1`.
+  static int _closingParen(String text, int open) {
+    var depth = 0;
+    for (var index = open; index >= 0 && index < text.length; index++) {
+      switch (text[index]) {
+        case '(':
+          depth++;
+        case ')':
+          depth--;
+          if (depth == 0) return index;
+      }
+    }
+    return -1;
+  }
+
+  /// Writes each selector of [list] relative to the scoping root: `&` stands
+  /// for the root, and a selector that does not name `:scope` is a descendant
+  /// of it. The implied root adds no specificity.
+  String _scopeRelative(String list) {
+    final parts = <String>[];
+    for (final part in SelectorParser.splitList(list)) {
+      final text = part.trim();
+      if (text.isEmpty) continue;
+      parts.add(switch ((text.contains('&'), text.contains(':scope'))) {
+        (true, _) => text.replaceAll('&', ':where(:scope)'),
+        (_, true) => text,
+        _ => ':where(:scope) $text',
+      });
+    }
+    return parts.join(', ');
   }
 
   // ───────────── layers ─────────────
