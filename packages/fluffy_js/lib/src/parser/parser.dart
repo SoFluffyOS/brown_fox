@@ -1178,6 +1178,7 @@ final class Parser {
   /// immediately invoked one is, `(function () {...})()` or `!function ...`,
   /// so its body will run at once and skipping it would only add work.
   bool _isLikelyIife(int start) {
+    if (_immediateArgumentStarts.contains(start)) return true;
     if (start < 1) return false;
     final before = _tokens[start - 1];
     if (before.type == TokenType.keyword) return identical(before.text, 'void');
@@ -1672,7 +1673,11 @@ final class Parser {
         continue;
       }
       if (token.isPunct('(')) {
-        expression = Call(line, expression, _arguments());
+        expression = Call(
+          line,
+          expression,
+          _arguments(immediate: expression is FunctionExpr),
+        );
         continue;
       }
       if (token.type == TokenType.template) {
@@ -1736,13 +1741,19 @@ final class Parser {
     return New(line, callee, arguments);
   }
 
-  List<Expr> _arguments() {
+  /// Where the arguments of a call to a function expression start. Such a
+  /// call is a wrapper like `(function (root, factory) {...})(this, function
+  /// () {...})`, whose function arguments run at once.
+  final List<int> _immediateArgumentStarts = [];
+
+  List<Expr> _arguments({bool immediate = false}) {
     _expectPunct('(');
     final saved = _noIn;
     _noIn = false;
     final arguments = <Expr>[];
     while (!_isPunct(')')) {
       final line = _current.line;
+      if (immediate) _immediateArgumentStarts.add(_position);
       if (_eatPunct('...')) {
         arguments.add(SpreadElement(line, _assignment()));
       } else {

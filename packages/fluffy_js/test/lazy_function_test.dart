@@ -359,6 +359,16 @@ void main() {
       expect((callback as FunctionExpr).function.lazy, isNotNull);
     });
 
+    test('function arguments of a wrapper call are parsed at once', () {
+      final program = Parser(
+        '(function (root, factory) { $longBody })(this, function () { $longBody });',
+        lazy: true,
+      ).parseProgram();
+      final call = (program.body.first as ExprStmt).expression as Call;
+      final factory = call.arguments.last as FunctionExpr;
+      expect(factory.function.lazy, isNull);
+    });
+
     test('compiling leaves the body for the first call', () {
       final source = 'function big(value) { $longBody } big(1);';
       final program = Parser(source, lazy: true).parseProgram();
