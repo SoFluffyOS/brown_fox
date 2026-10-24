@@ -9,7 +9,21 @@ final class IndexedRule {
           (origin << 60) |
           (_layerRank(rule.layer) << 52) |
           (rule.selector.specificity << 22) |
-          (rule.order & 0x3FFFFF);
+          (rule.order & 0x3FFFFF),
+      subjectLow = _subjectBloom(rule.selector.subject, Bloom.low),
+      subjectHigh = _subjectBloom(rule.selector.subject, Bloom.high);
+
+  /// The Bloom bits an element must carry to be the subject: its tag, id and
+  /// classes are all required, so a missing bit rules the rule out.
+  static int _subjectBloom(CompoundSelector subject, int Function(int) bits) {
+    var mask = 0;
+    if (subject.tag >= 0) mask |= bits(subject.tag);
+    if (subject.id != 0) mask |= bits(subject.id);
+    for (final name in subject.classes) {
+      mask |= bits(name);
+    }
+    return mask;
+  }
 
   /// Unlayered rules rank above every layer, later layers above earlier.
   static int _layerRank(int layer) => switch (layer) {
@@ -27,6 +41,11 @@ final class IndexedRule {
   /// `origin`, then layer, then specificity, then source order, packed so a
   /// plain integer sort is the cascade order.
   final int key;
+
+  /// The element Bloom words (see [Bloom]) the subject's own tag, id and
+  /// classes require.
+  final int subjectLow;
+  final int subjectHigh;
 
   bool active = true;
 
@@ -61,6 +80,9 @@ final class RuleIndex {
   final List<IndexedRule> partRules = [];
 
   int get length => _all.length;
+
+  /// Every rule added, in order.
+  Iterable<IndexedRule> get entries => _all;
 
   void add(StyleRule rule, int origin, [int scope = 0]) {
     final entry = IndexedRule(rule, origin, scope);

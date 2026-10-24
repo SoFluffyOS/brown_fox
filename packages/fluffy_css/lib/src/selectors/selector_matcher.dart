@@ -1,8 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/selectors/selector.dart';
 
 /// Matches selectors against arena nodes, right to left.
 final class SelectorMatcher {
+  static final RegExp _whitespace = RegExp(r'\s+');
+
   SelectorMatcher(this.arena);
 
   final DocumentArena arena;
@@ -88,6 +92,10 @@ final class SelectorMatcher {
     return true;
   }
 
+  /// Whether the pseudo-class [pseudo] holds for [node].
+  bool pseudoHolds(PseudoSelector pseudo, int node) =>
+      _pseudoMatches(pseudo, node);
+
   bool _hasClasses(List<int> required, int node) {
     if (arena.classCount[node] == 0) return false;
     for (final wanted in required) {
@@ -99,6 +107,12 @@ final class SelectorMatcher {
   bool _attributeMatches(AttributeSelector selector, int node) {
     final raw = arena.attribute(node, selector.name);
     if (raw == null) return false;
+    return attributeValueMatches(selector, raw);
+  }
+
+  /// Whether an attribute with value [raw] satisfies [selector], which is
+  /// taken to name that attribute.
+  bool attributeValueMatches(AttributeSelector selector, String raw) {
     if (selector.operator == AttributeOperator.exists) return true;
     final actual = switch (selector.ignoreCase) {
       true => raw.toLowerCase(),
@@ -112,7 +126,7 @@ final class SelectorMatcher {
       AttributeOperator.exists => true,
       AttributeOperator.equals => actual == expected,
       AttributeOperator.includes =>
-        actual.split(RegExp(r'\s+')).contains(expected),
+        actual.split(_whitespace).contains(expected),
       AttributeOperator.dashMatch =>
         actual == expected || actual.startsWith('$expected-'),
       AttributeOperator.prefix =>
@@ -225,24 +239,78 @@ final class SelectorMatcher {
     return false;
   }
 
+  /// Answers of `:has()` per relative selector and anchor, kept while a
+  /// style pass runs so several rules asking the same question share one
+  /// subtree walk. `null` outside a pass, when the tree may change.
+  Map<ComplexSelector, Map<int, bool>>? _hasMemo;
+
+  /// Marks the start of a pass over a tree that stays as it is until
+  /// [endPass]. Answers that cost a walk over siblings or descendants are
+  /// kept meanwhile, so each is worked out once.
+  void beginPass() {
+    _hasMemo = {};
+    _passSerial++;
+    final needed = arena.length;
+    if (_stamp.length < needed) {
+      _stamp = Int32List(needed);
+      _elementIndex = Int32List(needed);
+      _typeIndex = Int32List(needed);
+      _elementFromEnd = Int32List(needed);
+      _typeFromEnd = Int32List(needed);
+    }
+    _inPass = true;
+  }
+
+  void endPass() {
+    _hasMemo = null;
+    _inPass = false;
+  }
+
+  var _inPass = false;
+  var _passSerial = 0;
+  var _stamp = Int32List(0);
+  var _elementIndex = Int32List(0);
+  var _typeIndex = Int32List(0);
+  var _elementFromEnd = Int32List(0);
+  var _typeFromEnd = Int32List(0);
+  final Map<int, int> _typeCounts = {};
+
   /// Whether some element related to [anchor] by the leading combinator of
   /// [relative] (a selector written `:scope <combinator> ...`) matches it.
   bool _hasMatch(ComplexSelector relative, int anchor) {
+    final memo = _hasMemo;
+    if (memo == null || hostRoot != DocumentArena.noNode) {
+      return _hasUncached(relative, anchor);
+    }
+    final answers = memo.putIfAbsent(relative, () => {});
+    final known = answers[anchor];
+    if (known != null) return known;
+    return answers[anchor] = _hasUncached(relative, anchor);
+  }
+
+  bool _hasUncached(ComplexSelector relative, int anchor) {
     final saved = scope;
     scope = anchor;
     try {
-      final reachesDescendants = switch (relative.combinators.isEmpty) {
+      final combinators = relative.combinators;
+      final reachesDescendants = switch (combinators.isEmpty) {
         true => true,
         false =>
-          relative.combinators.first == Combinator.child ||
-              relative.combinators.first == Combinator.descendant,
+          combinators.first == Combinator.child ||
+              combinators.first == Combinator.descendant,
       };
       if (reachesDescendants) return _anyDescendant(relative, anchor);
+      // A chain of `+` and `~` only names following siblings; no element
+      // inside one of them can link back to the anchor.
+      final staysOnSiblings = combinators.every(
+        (combinator) =>
+            combinator == Combinator.adjacent ||
+            combinator == Combinator.sibling,
+      );
       var sibling = _nextElement(anchor);
       while (sibling != DocumentArena.noNode) {
-        if (matches(relative, sibling) || _anyDescendant(relative, sibling)) {
-          return true;
-        }
+        if (matches(relative, sibling)) return true;
+        if (!staysOnSiblings && _anyDescendant(relative, sibling)) return true;
         sibling = _nextElement(sibling);
       }
       return false;
@@ -299,6 +367,10 @@ final class SelectorMatcher {
   }
 
   int _position(int node, {required bool ofType, required bool fromEnd}) {
+    if (_inPass) {
+      final known = _knownPosition(node, ofType: ofType, fromEnd: fromEnd);
+      if (known != 0) return known;
+    }
     final tag = arena.tagAtom[node];
     var count = 1;
     var cursor = switch (fromEnd) {
@@ -313,6 +385,58 @@ final class SelectorMatcher {
       };
     }
     return count;
+  }
+
+  /// The position of [node] among its siblings, from the numbers worked out
+  /// for all of a parent's children at once, or `0` when they cannot be.
+  int _knownPosition(
+    int node, {
+    required bool ofType,
+    required bool fromEnd,
+  }) {
+    final parent = arena.parentIdx[node];
+    if (parent == DocumentArena.noNode ||
+        parent >= _stamp.length ||
+        node >= _stamp.length) {
+      return 0;
+    }
+    if (_stamp[parent] != _passSerial && !_indexChildren(parent)) return 0;
+    return switch ((ofType, fromEnd)) {
+      (false, false) => _elementIndex[node],
+      (false, true) => _elementFromEnd[node],
+      (true, false) => _typeIndex[node],
+      (true, true) => _typeFromEnd[node],
+    };
+  }
+
+  /// Numbers every element child of [parent] from both ends, overall and
+  /// among those of its own tag. Returns whether that was possible.
+  bool _indexChildren(int parent) {
+    var count = 0;
+    _typeCounts.clear();
+    var child = arena.firstChildIdx[parent];
+    while (child != DocumentArena.noNode) {
+      if (child >= _stamp.length) return false;
+      if (arena.isElement(child)) {
+        count++;
+        _elementIndex[child] = count;
+        final seen = (_typeCounts[arena.tagAtom[child]] ?? 0) + 1;
+        _typeCounts[arena.tagAtom[child]] = seen;
+        _typeIndex[child] = seen;
+      }
+      child = arena.nextSiblingIdx[child];
+    }
+    child = arena.firstChildIdx[parent];
+    while (child != DocumentArena.noNode) {
+      if (arena.isElement(child)) {
+        _elementFromEnd[child] = count - _elementIndex[child] + 1;
+        final total = _typeCounts[arena.tagAtom[child]] ?? 0;
+        _typeFromEnd[child] = total - _typeIndex[child] + 1;
+      }
+      child = arena.nextSiblingIdx[child];
+    }
+    _stamp[parent] = _passSerial;
+    return true;
   }
 
   bool _nth(PseudoSelector pseudo, int position) {

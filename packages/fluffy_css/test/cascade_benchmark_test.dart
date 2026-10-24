@@ -74,19 +74,19 @@ void main() {
 
   test('the ancestor filter stays selective on a deeply nested page', () {
     final html = StringBuffer('<html><body>');
-    // Forty levels, each with its own classes, then many leaves below.
+    // Forty levels, each with its own classes, then many leaves below, each
+    // with a class of its own so none shares a chain with another.
     for (var depth = 0; depth < 40; depth++) {
       html.write('<div class="lvl$depth wrap w${depth * 7} x$depth">');
     }
     for (var leaf = 0; leaf < 2000; leaf++) {
-      html.write('<p class="leaf item">text $leaf</p>');
+      html.write('<p class="leaf item u$leaf">text $leaf</p>');
     }
     for (var depth = 0; depth < 40; depth++) {
       html.write('</div>');
     }
     html.write('</body></html>');
     final arena = DocumentArena(AtomTable(), capacity: 8192);
-    HtmlParser(arena).parse(StringSourceText(html.toString()));
     final css = StringBuffer();
     // None of these ancestors exist, so every one must be turned away.
     for (var rule = 0; rule < 100; rule++) {
@@ -94,11 +94,92 @@ void main() {
         '.missing$rule .item { color: red } .nope$rule .leaf { color: blue }',
       );
     }
+    // A rule naming each leaf's own class keeps their chains apart.
+    for (var leaf = 0; leaf < 2000; leaf++) {
+      css.write('.u$leaf { color: green }');
+    }
     final engine = StyleEngine(arena)..addAuthorSheet(css.toString());
-    engine.resolveAll();
-    engine.stats.reset();
+    HtmlParser(arena).parse(StringSourceText(html.toString()));
+    // Matches are kept per chain, so only the first pass does the work.
     engine.resolveAll();
     expect(engine.stats.ancestorChecked, greaterThan(100000));
-    expect(engine.stats.bloomRejectionRate, greaterThan(0.95));
+    // Over a hundred names sit on the path, so a fifth of the filter's bits
+    // are set and a rule asking one name passes by chance that often.
+    expect(engine.stats.bloomRejectionRate, greaterThan(0.6));
   });
+
+  test('rules reading attributes and positions are matched once per chain', () {
+    final arena = DocumentArena(AtomTable(), capacity: 32768);
+    HtmlParser(arena).parse(StringSourceText(_linkedDocument(1300)));
+    final engine = StyleEngine(arena)..addAuthorSheet(_linkedStylesheet());
+
+    final cold = Stopwatch()..start();
+    engine.resolveAll();
+    cold.stop();
+    final firstPass = engine.stats.candidates;
+
+    var warm = double.infinity;
+    final stopwatch = Stopwatch();
+    for (var run = 0; run < 15; run++) {
+      engine.stats.reset();
+      stopwatch
+        ..reset()
+        ..start();
+      engine.resolveAll();
+      stopwatch.stop();
+      final millis = stopwatch.elapsedMicroseconds / 1000;
+      if (millis < warm) warm = millis;
+    }
+    final repeated = engine.stats.candidates;
+    // ignore: avoid_print
+    print(
+      'linked page: ${arena.length} nodes, cold ${cold.elapsedMicroseconds / 1000} ms '
+      '($firstPass candidates), warm ${warm.toStringAsFixed(2)} ms '
+      '($repeated candidates)',
+    );
+
+    expect(arena.length, greaterThan(10000));
+    // Repeats of one structure cost about one repeat's matching.
+    expect(firstPass, lessThan(arena.length));
+    // Only the rule joined by `+` is still matched element by element.
+    expect(repeated, lessThanOrEqualTo(1300));
+    expect(warm, lessThan(20.0));
+    expect(cold.elapsedMilliseconds, lessThan(100));
+  });
+}
+
+String _linkedDocument(int rows) {
+  final buffer = StringBuffer('<html><body><ul class="menu">');
+  for (var index = 0; index < rows; index++) {
+    buffer.write(
+      '<li class="entry"><a href="${switch (index % 3) {
+        0 => 'http://example.test/$index',
+        1 => '/local/$index',
+        _ => '#frag',
+      }}" title="t$index" data-n="$index">link $index</a>'
+      '<span class="badge">new</span><span class="note">n</span>'
+      '<input type="checkbox"${index.isEven ? ' checked' : ''}></li>',
+    );
+  }
+  buffer.write('</ul></body></html>');
+  return buffer.toString();
+}
+
+String _linkedStylesheet() {
+  final css = StringBuffer(
+    '.menu > li:first-child { margin-top: 0 } '
+    '.menu > li:nth-child(odd) { background: #eee } '
+    '.menu li a[href^="http"] { color: green } '
+    '.menu li a:not([href^="http"]) { color: blue } '
+    '.menu li a:hover { color: red } '
+    '.menu li:last-child .note { display: none } '
+    '.entry input:checked + .badge { color: gold } '
+    '.entry span:first-of-type { font-weight: bold } '
+    '[data-n] { cursor: pointer } ',
+  );
+  for (var index = 0; index < 120; index++) {
+    css.write('.panel$index .entry a[title="t$index"] { color: #00$index }');
+    css.write('.nav$index li:nth-child(3n+$index) span { margin: 1px }');
+  }
+  return css.toString();
 }

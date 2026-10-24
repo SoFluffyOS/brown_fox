@@ -4,11 +4,15 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/cascade/candidate_filter.dart';
 import 'package:fluffy_css/src/cascade/computed_style.dart';
 import 'package:fluffy_css/src/cascade/container_queries.dart';
+import 'package:fluffy_css/src/cascade/element_signals.dart';
 import 'package:fluffy_css/src/cascade/part_matcher.dart';
+import 'package:fluffy_css/src/cascade/path_trie.dart';
 import 'package:fluffy_css/src/cascade/presentational_hints.dart';
 import 'package:fluffy_css/src/cascade/relation_contexts.dart';
 import 'package:fluffy_css/src/cascade/rule_index.dart';
+import 'package:fluffy_css/src/cascade/rule_set.dart';
 import 'package:fluffy_css/src/cascade/scope_matcher.dart';
+import 'package:fluffy_css/src/cascade/stable_rules.dart';
 import 'package:fluffy_css/src/cascade/style_pool.dart';
 import 'package:fluffy_css/src/cascade/style_stats.dart';
 import 'package:fluffy_css/src/cascade/user_agent_stylesheet.dart';
@@ -24,6 +28,13 @@ final class _AuthorSheet {
 
   final StyleSheet sheet;
   final int scope;
+}
+
+/// The text a `content` value generates, when it needs no element.
+final class _ContentText {
+  const _ContentText(this.text);
+
+  final String? text;
 }
 
 final class _SharedStyle {
@@ -79,6 +90,13 @@ final class StyleEngine {
   late final PresentationalHints _hints = PresentationalHints(arena.atoms);
   final Map<String, DeclarationBlock> _hintCache = {};
   var _quirksMode = false;
+  final Map<int, _ContentText> _contentTexts = {};
+
+  /// Whether rules that read only an element's names, its ancestors' names
+  /// and a few of their answers are matched once per distinct chain of such
+  /// elements. Off, every element is matched on its own; the two give the
+  /// same styles, which tests check.
+  bool matchByChain = true;
 
   /// Whether the page is laid out with the old compatibility rules.
   bool get quirksMode => _quirksMode;
@@ -93,9 +111,28 @@ final class StyleEngine {
   final Set<int> _everStyled = {};
   var _nextOrder = 0;
   var _indexStale = true;
-  var _index = RuleIndex();
-  var _beforeIndex = RuleIndex();
-  var _afterIndex = RuleIndex();
+  var _index = RuleSet();
+  var _beforeIndex = RuleSet();
+  var _afterIndex = RuleSet();
+
+  /// The `::before` and `::after` rules that set `content`: a box exists only
+  /// when one of these matches, so most elements never run the full gather.
+  var _beforeContent = RuleSet();
+  var _afterContent = RuleSet();
+  late final ElementSignals _signals = ElementSignals(arena, matcher);
+  late final PathTrie _trie = PathTrie(arena, _signals);
+  var _ownAtomMask = Uint8List(0);
+  var _ancestorAtomMask = Uint8List(0);
+
+  /// Distinct chains kept before the lot is dropped, so a page that makes
+  /// endless new classes cannot grow the caches without bound.
+  static const int _maxChains = 200000;
+  var _ownLow = 0;
+  var _ownHigh = 0;
+
+  /// The node whose own-name Bloom words are in [_ownLow] and [_ownHigh], or
+  /// none while they are not worked out yet.
+  var _ownNode = DocumentArena.noNode;
   var _hasSiblingCombinators = false;
   late final RelationContexts _contexts = RelationContexts(arena, matcher);
   late final CandidateFilter _hasCandidates = CandidateFilter(arena, matcher);
@@ -147,16 +184,19 @@ final class StyleEngine {
   /// A description of how the rule index is bucketed, for profiling.
   String indexShape() {
     _prepare();
-    final tags = _index.byTag.entries.toList()
+    final volatile = _index.volatile;
+    final tags = volatile.byTag.entries.toList()
       ..sort((a, b) => b.value.length.compareTo(a.value.length));
-    final classes = _index.byClass.entries.toList()
+    final classes = volatile.byClass.entries.toList()
       ..sort((a, b) => b.value.length.compareTo(a.value.length));
     String top(List<MapEntry<int, List<IndexedRule>>> entries) => [
       for (final entry in entries.take(6))
         '${arena.atoms.resolve(entry.key)}:${entry.value.length}',
     ].join(',');
-    return 'universal=${_index.universal.length} byId=${_index.byId.length} '
-        'byClass=${_index.byClass.length} byTag=${_index.byTag.length} '
+    return 'stable=${_index.stable.length} volatile=${volatile.length} '
+        'universal=${volatile.universal.length} byId=${volatile.byId.length} '
+        'byClass=${volatile.byClass.length} byTag=${volatile.byTag.length} '
+        'chains=${_trie.length} '
         'topTags=${top(tags)} topClasses=${top(classes)}';
   }
 
@@ -244,6 +284,8 @@ final class StyleEngine {
     var rulesChanged = _index.applyEnvironment(environment);
     if (_beforeIndex.applyEnvironment(environment)) rulesChanged = true;
     if (_afterIndex.applyEnvironment(environment)) rulesChanged = true;
+    _beforeContent.applyEnvironment(environment);
+    _afterContent.applyEnvironment(environment);
     if (!rulesChanged && !(resized && _usesViewportUnits)) return false;
     _shareCache.clear();
     return true;
@@ -262,7 +304,7 @@ final class StyleEngine {
   void resolveAll() {
     _prepare();
     if (arena.length == 0) return;
-    _visit(0, _Mode.all, 0, pool.initialId);
+    _visitWithMemo(_Mode.all);
     arena.pipelineDirtyMask &= ~DirtyFlags.style;
   }
 
@@ -274,28 +316,46 @@ final class StyleEngine {
     final before = stats.nodesStyled;
     // `:has()` and sibling selectors flag the few elements whose answer may
     // have moved; the elements below them follow when it did.
-    _visit(0, _Mode.none, 0, pool.initialId);
+    _visitWithMemo(_Mode.none);
     arena.pipelineDirtyMask &= ~DirtyFlags.style;
     return stats.nodesStyled != before;
   }
 
+  void _visitWithMemo(_Mode mode) {
+    matcher.beginPass();
+    final chain = switch ((arena.shadow.isEmpty, matchByChain)) {
+      (true, true) => PathTrie.root,
+      _ => PathTrie.none,
+    };
+    try {
+      _visit(0, mode, 0, pool.initialId, chain);
+    } finally {
+      matcher.endPass();
+    }
+  }
+
   void _prepare() {
     if (_indexStale) _rebuildIndex();
+    if (_trie.length > _maxChains) _forgetChains();
     while (_scopes.length < arena.length) {
       _scopes.add(null);
     }
   }
 
   void _rebuildIndex() {
-    final index = RuleIndex();
-    final beforeIndex = RuleIndex();
-    final afterIndex = RuleIndex();
+    final index = RuleSet();
+    final beforeIndex = RuleSet();
+    final afterIndex = RuleSet();
+    final beforeContent = RuleSet();
+    final afterContent = RuleSet();
     void add(StyleRule rule, int origin, [int scope = 0]) {
       switch (rule.selector.pseudoElement) {
         case PseudoElement.before:
           beforeIndex.add(rule, origin, scope);
+          if (rule.block.setsContent) beforeContent.add(rule, origin, scope);
         case PseudoElement.after:
           afterIndex.add(rule, origin, scope);
+          if (rule.block.setsContent) afterContent.add(rule, origin, scope);
         default:
           index.add(rule, origin, scope);
       }
@@ -341,6 +401,8 @@ final class StyleEngine {
     index.applyEnvironment(_environment);
     beforeIndex.applyEnvironment(_environment);
     afterIndex.applyEnvironment(_environment);
+    beforeContent.applyEnvironment(_environment);
+    afterContent.applyEnvironment(_environment);
     _registered.clear();
     _nonInheriting.clear();
     for (final scoped in _authorSheets) {
@@ -350,9 +412,28 @@ final class StyleEngine {
         if (!rule.inherits) _nonInheriting.add(atom);
       }
     }
+    final footprint = ChainFootprint();
+    for (final set in [
+      index,
+      beforeIndex,
+      afterIndex,
+      beforeContent,
+      afterContent,
+    ]) {
+      for (final entry in set.stable.entries) {
+        footprint.add(entry.rule.selector);
+      }
+    }
+    footprint.predicates.freeze(arena.atoms.length);
+    _signals.reset(footprint.predicates);
+    _ownAtomMask = _atomMask(footprint.ownAtoms);
+    _ancestorAtomMask = _atomMask(footprint.ancestorAtoms);
+    _trie.reset(_ownAtomMask, _ancestorAtomMask);
     _index = index;
     _beforeIndex = beforeIndex;
     _afterIndex = afterIndex;
+    _beforeContent = beforeContent;
+    _afterContent = afterContent;
     _hasSiblingCombinators = siblings;
     _contexts.reset(contexts);
     _hasCandidates.reset(hasBases);
@@ -367,11 +448,35 @@ final class StyleEngine {
     _shareCache.clear();
   }
 
+  void _forgetChains() {
+    _trie.reset(_ownAtomMask, _ancestorAtomMask);
+    _signals.forgetSets();
+    for (final set in [
+      _index,
+      _beforeIndex,
+      _afterIndex,
+      _beforeContent,
+      _afterContent,
+    ]) {
+      set.forgetChains();
+    }
+  }
+
+  /// A byte per atom, nonzero for each of [atoms].
+  Uint8List _atomMask(Iterable<int> atoms) {
+    final mask = Uint8List(arena.atoms.length);
+    for (final atom in atoms) {
+      if (atom < mask.length) mask[atom] = 1;
+    }
+    return mask;
+  }
+
   void _visit(
     int node,
     _Mode mode,
     int bloom,
     int parentStyleId,
+    int parentChain,
   ) {
     final tag = arena.tagAtom[node];
     final flags = arena.dirtyFlags[node];
@@ -392,18 +497,23 @@ final class StyleEngine {
         (flags & DirtyFlags.relationStyle != 0 &&
             _hasCandidates.mightMatch(node));
     if (!isElement) {
-      _descend(node, mode, bloom, pool.initialId);
+      final chain = switch (node) {
+        0 => parentChain,
+        _ => PathTrie.none,
+      };
+      _descend(node, mode, bloom, pool.initialId, chain);
       return;
     }
     final needsStyle = mode != _Mode.none || explicit || selfOnly;
     if (!needsStyle && flags & DirtyFlags.subtreeStyle == 0) return;
+    final chain = _trie.child(parentChain, node, _bloomWords, bloom);
 
     var styleId = arena.styleId[node];
     var childMode = mode;
     if (needsStyle) {
       final oldId = styleId;
       final isFirst = !_everStyled.contains(node);
-      styleId = _compute(node, parentStyleId, bloom);
+      styleId = _compute(node, parentStyleId, bloom, chain);
       arena.styleId[node] = styleId;
       _flagChange(node, oldId, styleId);
       if (onStyleChanged != null) {
@@ -411,7 +521,7 @@ final class StyleEngine {
         onStyleChanged?.call(node, oldId, styleId, isFirst);
       }
       if (_beforeIndex.length + _afterIndex.length > 0) {
-        _syncPseudo(node, styleId, bloom);
+        _syncPseudo(node, styleId, bloom, chain);
       }
       final contextChanged = !_contexts.isEmpty && _contexts.update(node);
       final reachesDown = explicit || contextChanged;
@@ -426,13 +536,13 @@ final class StyleEngine {
     arena.dirtyFlags[node] = arena.dirtyFlags[node] & ~_styleBits;
 
     final childBloom = _extendBloom(bloom, node);
-    _descend(node, childMode, childBloom, styleId);
+    _descend(node, childMode, childBloom, styleId, _trie.descent(chain));
   }
 
-  void _descend(int node, _Mode mode, int bloom, int styleId) {
+  void _descend(int node, _Mode mode, int bloom, int styleId, int chain) {
     var child = arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
-      _visit(child, mode, bloom, styleId);
+      _visit(child, mode, bloom, styleId, chain);
       child = arena.flatNextSibling(child);
     }
   }
@@ -504,7 +614,7 @@ final class StyleEngine {
 
   /// Keeps the generated `::before` and `::after` boxes of [element] in step
   /// with the rules that match it now.
-  void _syncPseudo(int element, int styleId, int bloom) {
+  void _syncPseudo(int element, int styleId, int bloom, int chain) {
     final tag = arena.tagAtom[element];
     final hasBox =
         !(tag == Atoms.img ||
@@ -529,13 +639,21 @@ final class StyleEngine {
         if (box != DocumentArena.noNode) _dropPseudo(element, before);
         continue;
       }
-      _gather(element, bloom, pseudoKind: kind);
       // Rules that only size or colour a box leave it without `content`.
-      final hasContent = _matchBlocks.any((block) => block.setsContent);
+      final contentRules = switch (before) {
+        true => _beforeContent,
+        false => _afterContent,
+      };
+      var hasContent = false;
+      if (!contentRules.knownEmpty(chain)) {
+        _gather(element, bloom, chain, pseudoKind: kind, contentOnly: true);
+        hasContent = _matchBlocks.isNotEmpty;
+      }
       if (!hasContent) {
         if (box != DocumentArena.noNode) _dropPseudo(element, before);
         continue;
       }
+      _gather(element, bloom, chain, pseudoKind: kind);
       final fresh = box == DocumentArena.noNode;
       if (fresh) box = arena.createPseudo(element, before: before, text: '');
       final oldId = switch (fresh) {
@@ -546,6 +664,7 @@ final class StyleEngine {
         box,
         styleId,
         bloom,
+        chain,
         pseudoKind: kind,
         gathered: true,
       );
@@ -588,9 +707,21 @@ final class StyleEngine {
   String? _generatedText(int element, ComputedStyle style) {
     final atom = style.rawAtom(Prop.content);
     if (atom < 0) return null;
+    // Text without `attr()` is the same for every element, so it is kept.
+    if (_contentTexts[atom] case final known?) return known.text;
     final raw = arena.atoms.resolve(atom).trim();
     final lower = raw.toLowerCase();
-    if (lower == 'none' || lower == 'normal' || lower.isEmpty) return null;
+    if (lower == 'none' || lower == 'normal' || lower.isEmpty) {
+      _contentTexts[atom] = const _ContentText(null);
+      return null;
+    }
+    final readsAttributes = lower.contains('attr(');
+    final text = _contentText(element, raw);
+    if (!readsAttributes) _contentTexts[atom] = _ContentText(text);
+    return text;
+  }
+
+  String _contentText(int element, String raw) {
     final buffer = StringBuffer();
     for (final token in ValueParser.tokens(raw)) {
       if (token.startsWith('"') || token.startsWith("'")) {
@@ -652,7 +783,8 @@ final class StyleEngine {
   int _compute(
     int node,
     int parentStyleId,
-    int bloom, {
+    int bloom,
+    int chain, {
     int pseudoKind = PseudoElement.none,
     bool gathered = false,
     bool plain = false,
@@ -660,7 +792,7 @@ final class StyleEngine {
     stats.nodesStyled++;
     final parent = pool[parentStyleId];
     if (!gathered) {
-      _gather(node, bloom, pseudoKind: pseudoKind);
+      _gather(node, bloom, chain, pseudoKind: pseudoKind);
     }
     final inline = switch (pseudoKind) {
       PseudoElement.none => _inlineBlock(node),
@@ -679,6 +811,7 @@ final class StyleEngine {
             node,
             parentStyleId,
             bloom,
+            chain,
             gathered: true,
             plain: true,
           );
@@ -1164,15 +1297,19 @@ final class StyleEngine {
 
   void _gather(
     int node,
-    int bloom, {
+    int bloom,
+    int chain, {
     int pseudoKind = PseudoElement.none,
+    bool contentOnly = false,
   }) {
     _matchKeys.clear();
     _matchBlocks.clear();
     _gatherSerial++;
-    final index = switch (pseudoKind) {
-      PseudoElement.before => _beforeIndex,
-      PseudoElement.after => _afterIndex,
+    final set = switch ((pseudoKind, contentOnly)) {
+      (PseudoElement.before, true) => _beforeContent,
+      (PseudoElement.after, true) => _afterContent,
+      (PseudoElement.before, false) => _beforeIndex,
+      (PseudoElement.after, false) => _afterIndex,
       _ => _index,
     };
     final scope = switch (arena.shadow.isEmpty) {
@@ -1183,29 +1320,15 @@ final class StyleEngine {
       0 => DocumentArena.noNode,
       _ => scope,
     };
-    final idAtom = arena.idAtom[node];
-    if (idAtom != 0) {
-      _scan(index.byId[idAtom], node, bloom, scope);
+    _ownNode = DocumentArena.noNode;
+    if (chain == PathTrie.none) {
+      _scanIndex(set.stable, node, bloom, scope);
     }
-    final classEnd = arena.classStart[node] + arena.classCount[node];
-    for (var at = arena.classStart[node]; at < classEnd; at++) {
-      _scan(
-        index.byClass[arena.classPool[at]],
-        node,
-        bloom,
-        scope,
-      );
+    if (chain != PathTrie.none) _addChainMatches(set, node, bloom, chain);
+    _scanIndex(set.volatile, node, bloom, scope);
+    if (!arena.shadow.isEmpty) {
+      _scanShadowRules(set.volatile, node, pseudoKind);
     }
-    _scan(index.byTag[arena.tagAtom[node]], node, bloom, scope);
-    if (index.byAttribute.isNotEmpty) {
-      var slot = arena.firstAttr[node];
-      while (slot != DocumentArena.noNode) {
-        _scan(index.byAttribute[arena.attrName[slot]], node, bloom, scope);
-        slot = arena.attrNext[slot];
-      }
-    }
-    _scan(index.universal, node, bloom, scope);
-    if (!arena.shadow.isEmpty) _scanShadowRules(index, node, pseudoKind);
     matcher.hostRoot = DocumentArena.noNode;
     if (pseudoKind == PseudoElement.none) {
       if (_hints.cssFor(arena, node) case final css?) {
@@ -1267,6 +1390,70 @@ final class StyleEngine {
     }
   }
 
+  /// Adds what the stable rules match for the chain of ancestors [chain]
+  /// ends in, working it out from [node] the first time the chain is seen.
+  void _addChainMatches(RuleSet set, int node, int bloom, int chain) {
+    final known = set.matchesOf(chain);
+    if (known != null) {
+      _matchKeys.addAll(known.keys);
+      _matchBlocks.addAll(known.blocks);
+      return;
+    }
+    _scanIndex(set.stable, node, bloom, 0);
+    _sortMatches();
+    set.remember(
+      chain,
+      ChainMatches(
+        List<int>.of(_matchKeys, growable: false),
+        List<DeclarationBlock>.of(_matchBlocks, growable: false),
+      ),
+    );
+  }
+
+  void _scanIndex(RuleIndex index, int node, int bloom, int scope) {
+    if (index.length == 0) return;
+    final idAtom = arena.idAtom[node];
+    if (idAtom != 0) {
+      _scan(index.byId[idAtom], node, bloom, scope);
+    }
+    final classEnd = arena.classStart[node] + arena.classCount[node];
+    for (var at = arena.classStart[node]; at < classEnd; at++) {
+      _scan(
+        index.byClass[arena.classPool[at]],
+        node,
+        bloom,
+        scope,
+      );
+    }
+    _scan(index.byTag[arena.tagAtom[node]], node, bloom, scope);
+    if (index.byAttribute.isNotEmpty) {
+      var slot = arena.firstAttr[node];
+      while (slot != DocumentArena.noNode) {
+        _scan(index.byAttribute[arena.attrName[slot]], node, bloom, scope);
+        slot = arena.attrNext[slot];
+      }
+    }
+    _scan(index.universal, node, bloom, scope);
+  }
+
+  void _readOwnBloom(int node) {
+    var low = Bloom.low(arena.tagAtom[node]);
+    var high = Bloom.high(arena.tagAtom[node]);
+    final idAtom = arena.idAtom[node];
+    if (idAtom != 0) {
+      low |= Bloom.low(idAtom);
+      high |= Bloom.high(idAtom);
+    }
+    final classEnd = arena.classStart[node] + arena.classCount[node];
+    for (var at = arena.classStart[node]; at < classEnd; at++) {
+      low |= Bloom.low(arena.classPool[at]);
+      high |= Bloom.high(arena.classPool[at]);
+    }
+    _ownLow = low;
+    _ownHigh = high;
+    _ownNode = node;
+  }
+
   void _scan(
     List<IndexedRule>? rules,
     int node,
@@ -1274,9 +1461,14 @@ final class StyleEngine {
     int scope,
   ) {
     if (rules == null) return;
+    if (_ownNode != node) _readOwnBloom(node);
     for (final entry in rules) {
       // User agent rules (origin 0) reach every tree.
       if (!entry.active || (entry.scope != scope && entry.origin != 0)) {
+        continue;
+      }
+      if (entry.subjectLow & ~_ownLow != 0 ||
+          entry.subjectHigh & ~_ownHigh != 0) {
         continue;
       }
       if (entry.multiBucket) {
