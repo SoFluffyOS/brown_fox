@@ -60,6 +60,12 @@ enum PseudoKind {
   optional,
   placeholderShown,
 
+  /// `:host` and `:host(sel)`: the host of the shadow tree the rule is from.
+  host,
+
+  /// `:host-context(sel)`: a host with an ancestor matching the argument.
+  hostContext,
+
   /// `:defined`: built-in elements, and custom elements script has defined.
   defined,
 
@@ -118,11 +124,26 @@ final class ComplexSelector {
     required this.ancestorMaskLow,
     required this.ancestorMaskHigh,
     this.pseudoElement = 0,
+    this.slotted = const [],
   });
 
   /// `PseudoElement.before` or `PseudoElement.after` when the selector names
   /// a generated box of its subject; otherwise `0`.
   final int pseudoElement;
+
+  /// The argument of `::slotted()`: what a slotted node must match.
+  final List<ComplexSelector> slotted;
+
+  /// Whether the subject is `:host`, `:host()` or `:host-context()`.
+  bool get subjectIsHost {
+    for (final pseudo in subject.pseudos) {
+      if (pseudo.kind == PseudoKind.host ||
+          pseudo.kind == PseudoKind.hostContext) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   final List<CompoundSelector> compounds;
   final List<Combinator> combinators;
@@ -180,4 +201,7 @@ abstract final class PseudoElement {
   static const int none = 0;
   static const int before = 1;
   static const int after = 2;
+
+  /// `::slotted()`: nodes assigned to the subject slot.
+  static const int slotted = 3;
 }

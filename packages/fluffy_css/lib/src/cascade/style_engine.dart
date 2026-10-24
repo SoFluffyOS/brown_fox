@@ -13,6 +13,14 @@ import 'package:fluffy_css/src/values/values.dart';
 
 enum _Mode { none, inherited, all }
 
+/// An author sheet and the tree it styles: the document, or a shadow root.
+final class _AuthorSheet {
+  _AuthorSheet(this.sheet, this.scope);
+
+  final StyleSheet sheet;
+  final int scope;
+}
+
 final class _SharedStyle {
   _SharedStyle(
     this.parentStyleId,
@@ -69,7 +77,7 @@ final class StyleEngine {
     _indexStale = true;
   }
 
-  final List<StyleSheet> _authorSheets = [];
+  final List<_AuthorSheet> _authorSheets = [];
   final Set<int> _everStyled = {};
   var _nextOrder = 0;
   var _indexStale = true;
@@ -127,11 +135,14 @@ final class StyleEngine {
 
   /// Parses [css] as the next author stylesheet, in source order after the
   /// ones already added, and returns it.
-  StyleSheet addAuthorSheet(String css) {
+  ///
+  /// A [scope] other than `0` is a shadow root: the sheet styles only the
+  /// elements of that shadow tree, its `:host` and what it slots.
+  StyleSheet addAuthorSheet(String css, {int scope = 0}) {
     final sheet = parser.parse(css, firstOrder: _nextOrder);
     keyframes.addAll(sheet.keyframes);
     _nextOrder += sheet.rules.length;
-    _authorSheets.add(sheet);
+    _authorSheets.add(_AuthorSheet(sheet, scope));
     _indexStale = true;
     return sheet;
   }
@@ -220,14 +231,14 @@ final class StyleEngine {
     final index = RuleIndex();
     final beforeIndex = RuleIndex();
     final afterIndex = RuleIndex();
-    void add(StyleRule rule, int origin) {
+    void add(StyleRule rule, int origin, [int scope = 0]) {
       switch (rule.selector.pseudoElement) {
         case PseudoElement.before:
-          beforeIndex.add(rule, origin);
+          beforeIndex.add(rule, origin, scope);
         case PseudoElement.after:
-          afterIndex.add(rule, origin);
+          afterIndex.add(rule, origin, scope);
         default:
-          index.add(rule, origin);
+          index.add(rule, origin, scope);
       }
     }
 
@@ -242,12 +253,19 @@ final class StyleEngine {
         add(rule, 0);
       }
     }
-    for (final sheet in _authorSheets) {
+    for (final scoped in _authorSheets) {
+      final sheet = scoped.sheet;
       if (sheet.hasSiblingCombinators) siblings = true;
       if (sheet.hasRelational) relational = true;
       states |= sheet.stateMask;
+      // The document's rules outrank a shadow tree's where both reach an
+      // element, as `:host` and `::slotted()` rules do.
+      final origin = switch (scoped.scope) {
+        0 => 2,
+        _ => 1,
+      };
       for (final rule in sheet.rules) {
-        add(rule, 1);
+        add(rule, origin, scoped.scope);
       }
     }
     index.applyEnvironment(_environment);
@@ -339,10 +357,10 @@ final class StyleEngine {
     int bloomHigh,
     int styleId,
   ) {
-    var child = arena.firstChildIdx[node];
+    var child = arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
       _visit(child, mode, bloomLow, bloomHigh, styleId);
-      child = arena.nextSiblingIdx[child];
+      child = arena.flatNextSibling(child);
     }
   }
 
@@ -549,7 +567,10 @@ final class StyleEngine {
       }
     }
 
-    final parentNode = arena.parentIdx[node];
+    final parentNode = switch (arena.isPseudo(node)) {
+      true => arena.parentIdx[node],
+      false => arena.flatParent(node),
+    };
     final parentScope = switch (parentNode == DocumentArena.noNode) {
       true => _emptyScope,
       false => _scopes[parentNode] ?? _emptyScope,
@@ -1000,14 +1021,32 @@ final class StyleEngine {
       PseudoElement.after => _afterIndex,
       _ => _index,
     };
+    final scope = switch (arena.shadow.isEmpty) {
+      true => 0,
+      false => arena.shadow.scopeOf(node),
+    };
+    matcher.hostRoot = switch (scope) {
+      0 => DocumentArena.noNode,
+      _ => scope,
+    };
     final idAtom = arena.idAtom[node];
-    if (idAtom != 0) _scan(index.byId[idAtom], node, bloomLow, bloomHigh);
+    if (idAtom != 0) {
+      _scan(index.byId[idAtom], node, bloomLow, bloomHigh, scope);
+    }
     final classEnd = arena.classStart[node] + arena.classCount[node];
     for (var at = arena.classStart[node]; at < classEnd; at++) {
-      _scan(index.byClass[arena.classPool[at]], node, bloomLow, bloomHigh);
+      _scan(
+        index.byClass[arena.classPool[at]],
+        node,
+        bloomLow,
+        bloomHigh,
+        scope,
+      );
     }
-    _scan(index.byTag[arena.tagAtom[node]], node, bloomLow, bloomHigh);
-    _scan(index.universal, node, bloomLow, bloomHigh);
+    _scan(index.byTag[arena.tagAtom[node]], node, bloomLow, bloomHigh, scope);
+    _scan(index.universal, node, bloomLow, bloomHigh, scope);
+    if (!arena.shadow.isEmpty) _scanShadowRules(index, node, pseudoKind);
+    matcher.hostRoot = DocumentArena.noNode;
     if (pseudoKind == PseudoElement.none) {
       if (_hints.cssFor(arena, node) case final css?) {
         _matchKeys.add(_hintKey);
@@ -1026,10 +1065,55 @@ final class StyleEngine {
     return _hintCache[css] = parser.parseInline(css);
   }
 
-  void _scan(List<IndexedRule>? rules, int node, int bloomLow, int bloomHigh) {
+  /// `:host` rules of the shadow tree [node] hosts, and `::slotted()` rules
+  /// of the tree that slots [node].
+  void _scanShadowRules(RuleIndex index, int node, int pseudoKind) {
+    if (pseudoKind != PseudoElement.none) return;
+    final root = arena.shadow.rootOf(node);
+    if (root != DocumentArena.noNode) {
+      final rules = index.hostRules[root];
+      if (rules != null) {
+        matcher.hostRoot = root;
+        for (final entry in rules) {
+          if (!entry.active || !matcher.matches(entry.rule.selector, node)) {
+            continue;
+          }
+          _matchKeys.add(entry.key);
+          _matchBlocks.add(entry.rule.block);
+        }
+      }
+    }
+    if (index.slottedRules.isEmpty) return;
+    final slot = arena.shadow.slotOf(node);
+    if (slot == DocumentArena.noNode) return;
+    final slotScope = arena.shadow.scopeOf(slot);
+    matcher.hostRoot = slotScope;
+    for (final entry in index.slottedRules) {
+      if (!entry.active || entry.scope != slotScope) continue;
+      final selector = entry.rule.selector;
+      if (!matcher.matches(selector, slot)) continue;
+      final slotted = selector.slotted.any(
+        (argument) => matcher.matches(argument, node),
+      );
+      if (!slotted) continue;
+      _matchKeys.add(entry.key);
+      _matchBlocks.add(entry.rule.block);
+    }
+  }
+
+  void _scan(
+    List<IndexedRule>? rules,
+    int node,
+    int bloomLow,
+    int bloomHigh,
+    int scope,
+  ) {
     if (rules == null) return;
     for (final entry in rules) {
-      if (!entry.active) continue;
+      // User agent rules (origin 0) reach every tree.
+      if (!entry.active || (entry.scope != scope && entry.origin != 0)) {
+        continue;
+      }
       stats.candidates++;
       final selector = entry.rule.selector;
       final needsAncestors = selector.needsAncestors;

@@ -50,6 +50,7 @@ final class _Cursor {
   var _specificityClasses = 0;
   var _specificityTags = 0;
   var _pseudoElement = 0;
+  List<ComplexSelector> _slotted = const [];
 
   ComplexSelector? complex() {
     if (_text.isEmpty) return null;
@@ -91,6 +92,7 @@ final class _Cursor {
       ancestorMaskLow: maskLow,
       ancestorMaskHigh: maskHigh,
       pseudoElement: _pseudoElement,
+      slotted: _slotted,
     );
   }
 
@@ -268,6 +270,24 @@ final class _Cursor {
           'before' => PseudoElement.before,
           _ => PseudoElement.after,
         };
+      case 'slotted':
+        if (end >= _text.length || _text[end] != '(') return -1;
+        final close = _matchingParen(end);
+        if (close < 0) return -1;
+        final nested = _parser.parseList(_text.substring(end + 1, close));
+        if (nested.isEmpty) return -1;
+        _slotted = nested;
+        var strongest = 0;
+        for (final selector in nested) {
+          if (selector.specificity > strongest) {
+            strongest = selector.specificity;
+          }
+        }
+        _specificityIds += strongest >> 20;
+        _specificityClasses += (strongest >> 10) & 1023;
+        _specificityTags += strongest & 1023;
+        _index = close + 1;
+        return PseudoElement.slotted;
     }
     if (doubled) return -1;
     return switch (name) {
@@ -333,6 +353,27 @@ final class _Cursor {
         return const PseudoSelector(PseudoKind.placeholderShown);
       case 'defined':
         return const PseudoSelector(PseudoKind.defined);
+      case 'host' || 'host-context':
+        final kind = switch (name) {
+          'host' => PseudoKind.host,
+          _ => PseudoKind.hostContext,
+        };
+        if (argument == null) {
+          if (kind == PseudoKind.hostContext) return null;
+          return const PseudoSelector(PseudoKind.host);
+        }
+        final nested = _parser.parseList(argument);
+        if (nested.isEmpty) return null;
+        var strongest = 0;
+        for (final selector in nested) {
+          if (selector.specificity > strongest) {
+            strongest = selector.specificity;
+          }
+        }
+        _specificityIds += strongest >> 20;
+        _specificityClasses += (strongest >> 10) & 1023;
+        _specificityTags += strongest & 1023;
+        return PseudoSelector(kind, arguments: nested);
       case 'visited' ||
           'target' ||
           'target-within' ||

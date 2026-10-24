@@ -1,8 +1,9 @@
 import 'package:fluffy_css/src/parsing/parsing.dart';
+import 'package:fluffy_css/src/selectors/selectors.dart';
 
 /// A rule with its cascade sort key and whether its media conditions hold.
 final class IndexedRule {
-  IndexedRule(this.rule, this.origin)
+  IndexedRule(this.rule, this.origin, this.scope)
     : key =
           (origin << 52) |
           (rule.selector.specificity << 22) |
@@ -10,6 +11,10 @@ final class IndexedRule {
 
   final StyleRule rule;
   final int origin;
+
+  /// The tree the rule's sheet belongs to: `0` for the document, or the
+  /// shadow root whose `<style>` it came from.
+  final int scope;
 
   /// `origin`, then specificity, then source order, packed so a plain
   /// integer sort is the cascade order.
@@ -28,11 +33,25 @@ final class RuleIndex {
   final List<IndexedRule> universal = [];
   final List<IndexedRule> _all = [];
 
+  /// Rules whose subject is `:host`, by the shadow root they come from.
+  final Map<int, List<IndexedRule>> hostRules = {};
+
+  /// Rules ending in `::slotted()`.
+  final List<IndexedRule> slottedRules = [];
+
   int get length => _all.length;
 
-  void add(StyleRule rule, int origin) {
-    final entry = IndexedRule(rule, origin);
+  void add(StyleRule rule, int origin, [int scope = 0]) {
+    final entry = IndexedRule(rule, origin, scope);
     _all.add(entry);
+    if (rule.selector.pseudoElement == PseudoElement.slotted) {
+      slottedRules.add(entry);
+      return;
+    }
+    if (rule.selector.subjectIsHost) {
+      hostRules.putIfAbsent(scope, () => []).add(entry);
+      return;
+    }
     final subject = rule.selector.subject;
     if (subject.id != 0) {
       byId.putIfAbsent(subject.id, () => []).add(entry);

@@ -11,6 +11,10 @@ final class SelectorMatcher {
   /// element, as at the top of a document.
   int scope = DocumentArena.noNode;
 
+  /// The shadow root a rule being matched comes from. `:host` is that
+  /// root's host; it matches nothing for a rule outside any shadow tree.
+  int hostRoot = DocumentArena.noNode;
+
   bool matches(ComplexSelector selector, int node) =>
       _matchFrom(selector, selector.compounds.length - 1, node);
 
@@ -169,6 +173,21 @@ final class SelectorMatcher {
             arena.tagAtom[parent] == Atoms.document;
       case PseudoKind.has:
         return pseudo.arguments.any((relative) => _hasMatch(relative, node));
+      case PseudoKind.host:
+        final host = _hostOf(node);
+        if (host == DocumentArena.noNode) return false;
+        if (pseudo.arguments.isEmpty) return true;
+        return pseudo.arguments.any((argument) => matches(argument, host));
+      case PseudoKind.hostContext:
+        var cursor = _hostOf(node);
+        while (cursor != DocumentArena.noNode) {
+          final at = cursor;
+          if (pseudo.arguments.any((argument) => matches(argument, at))) {
+            return true;
+          }
+          cursor = arena.flatParent(cursor);
+        }
+        return false;
       case PseudoKind.defined:
         return _isDefined(node);
       case PseudoKind.always:
@@ -299,5 +318,14 @@ final class SelectorMatcher {
     final name = arena.atoms.resolve(arena.tagAtom[node]);
     if (!name.contains('-')) return true;
     return arena.definedElements.contains(node);
+  }
+
+  /// The host `:host` means when tested on [node]: the host itself as a
+  /// subject, or the shadow root that stands for it in an ancestor link.
+  int _hostOf(int node) {
+    if (hostRoot == DocumentArena.noNode) return DocumentArena.noNode;
+    final host = arena.shadow.hostOf(hostRoot);
+    if (node == host || node == hostRoot) return host;
+    return DocumentArena.noNode;
   }
 }
