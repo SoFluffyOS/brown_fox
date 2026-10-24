@@ -14,6 +14,7 @@ import 'package:fluffy_js/src/dom/event_target.dart';
 import 'package:fluffy_js/src/dom/geometry_api.dart';
 import 'package:fluffy_js/src/dom/idb/idb_api.dart';
 import 'package:fluffy_js/src/dom/messaging_api.dart';
+import 'package:fluffy_js/src/dom/navigator_api.dart';
 import 'package:fluffy_js/src/dom/network_api.dart';
 import 'package:fluffy_js/src/dom/node_api.dart';
 import 'package:fluffy_js/src/dom/observers.dart';
@@ -25,6 +26,7 @@ import 'package:fluffy_js/src/dom/timers.dart';
 import 'package:fluffy_js/src/dom/traversal_api.dart';
 import 'package:fluffy_js/src/dom/websocket_api.dart';
 import 'package:fluffy_js/src/dom/window_api.dart';
+import 'package:fluffy_js/src/dom/window_extras.dart';
 import 'package:fluffy_js/src/dom/xpath_api.dart';
 import 'package:fluffy_js/src/lexer/lexer_export.dart';
 import 'package:fluffy_js/src/module_loader.dart';
@@ -49,10 +51,7 @@ final class ScriptRuntime implements ScriptHost {
     _clock = clock ?? (() => stopwatch.elapsedMicroseconds / 1000);
     vm = Interpreter()..installBuiltins();
     vm.onConsole = _console;
-    vm.onUnhandledRejection = (reason) => report(
-      'Uncaught (in promise) ${_describeError(reason)}',
-      isError: true,
-    );
+    vm.onUnhandledRejection = _unhandledRejection;
     ctx = DomContext(
       vm: vm,
       arena: arena,
@@ -124,6 +123,12 @@ final class ScriptRuntime implements ScriptHost {
       ..install();
     network = NetworkApi(ctx, window, eventTargets, abort, exceptions)
       ..install();
+    NavigatorApi(ctx, eventTargets, exceptions).install();
+    WindowExtras(ctx, eventTargets, exceptions, timers).install();
+    vm.method(vm.globalObject, 'reportError', (_, args) {
+      _uncaught(args.isEmpty ? undefined : args.first);
+      return undefined;
+    }, arity: 1);
     PerformanceApi(ctx, eventTargets, exceptions, clock: _clock).install();
     MessagingApi(ctx, eventTargets, dispatchWindowEvent).install();
     IdbApi(ctx, eventTargets, exceptions).install();
@@ -688,6 +693,28 @@ final class ScriptRuntime implements ScriptHost {
       'popstate',
       'hashchange',
       'message',
+      'messageerror',
+      'unhandledrejection',
+      'rejectionhandled',
+      'storage',
+      'pageshow',
+      'pagehide',
+      'unload',
+      'online',
+      'offline',
+      'focus',
+      'blur',
+      'input',
+      'change',
+      'submit',
+      'mousedown',
+      'mouseup',
+      'mousemove',
+      'touchstart',
+      'pointerdown',
+      'languagechange',
+      'orientationchange',
+      'visibilitychange',
     ]) {
       Object? current;
       vm.accessor(vm.globalObject, 'on$name', (_, _) => current, (_, args) {
@@ -719,7 +746,7 @@ final class ScriptRuntime implements ScriptHost {
         vm.runMicrotasks();
       }
     } on JsThrow catch (error) {
-      report('Uncaught ${_describeError(error.value)}', isError: true);
+      _uncaught(error.value);
     } on JsSyntaxError catch (error) {
       report(
         'SyntaxError: ${error.message} (line ${error.line}) in $name',
@@ -738,6 +765,50 @@ final class ScriptRuntime implements ScriptHost {
       vm.fuel = saved;
     }
   }
+
+  var _firingErrorEvent = false;
+
+  /// Fires a cancelable window event for an error nobody caught and reports
+  /// it unless a listener called `preventDefault`.
+  void _failure(
+    String eventName,
+    String eventClass,
+    Map<String, Object?> properties,
+    String message,
+  ) {
+    var prevented = false;
+    if (!_firingErrorEvent) {
+      _firingErrorEvent = true;
+      try {
+        final event = eventTargets.make(
+          eventName,
+          eventClass: eventClass,
+          cancelable: true,
+          properties: properties,
+        );
+        dispatchWindowEvent(event);
+        prevented = event.defaultPrevented;
+      } finally {
+        _firingErrorEvent = false;
+      }
+    }
+    if (!prevented) report(message, isError: true);
+  }
+
+  void _uncaught(Object? value) {
+    final description = _describeError(value);
+    _failure('error', 'ErrorEvent', {
+      'message': 'Uncaught $description',
+      'error': value,
+    }, 'Uncaught $description');
+  }
+
+  void _unhandledRejection(Object? reason) => _failure(
+    'unhandledrejection',
+    'PromiseRejectionEvent',
+    {'reason': reason},
+    'Uncaught (in promise) ${_describeError(reason)}',
+  );
 
   void _runLater(void Function() action) {
     _task(callbackBudget, action, name: 'async result');

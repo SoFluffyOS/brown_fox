@@ -188,7 +188,6 @@ final class WindowApi {
     _timers();
     _dialogs();
     _location();
-    _navigator();
     _storage();
     _media();
     _url();
@@ -287,6 +286,10 @@ final class WindowApi {
         repeat: false,
       ),
     );
+    vm.method(window, 'clearImmediate', (_, args) {
+      timers.clear(_arg(args, 0));
+      return undefined;
+    });
     vm.method(window, 'clearTimeout', (_, args) {
       timers.clear(_arg(args, 0));
       return undefined;
@@ -414,54 +417,6 @@ final class WindowApi {
       'state',
       (_, _) => entries.isEmpty ? null : entries.last,
     );
-  }
-
-  void _navigator() {
-    final navigator = vm.newObject();
-    window.put('navigator', navigator);
-    navigator.put(
-      'userAgent',
-      'Mozilla/5.0 (X11; Linux x86_64) Lumide/1.0 HtmlPreview',
-    );
-    navigator.put('language', 'en-US');
-    navigator.put('languages', vm.newArray(['en-US', 'en']));
-    navigator.put('platform', 'Linux x86_64');
-    navigator.put('vendor', 'Lumide');
-    navigator.put('onLine', true);
-    navigator.put('cookieEnabled', true);
-    navigator.put('hardwareConcurrency', 4);
-    navigator.put('maxTouchPoints', 0);
-    final clipboard = vm.newObject();
-    navigator.put('clipboard', clipboard);
-    vm.method(
-      clipboard,
-      'writeText',
-      (_, _) => vm.promiseResolveValue(undefined),
-    );
-    vm.method(clipboard, 'readText', (_, _) => vm.promiseResolveValue(''));
-    final screen = vm.newObject();
-    window.put('screen', screen);
-    vm.accessor(
-      screen,
-      'width',
-      (_, _) => ctx.environment.viewportWidth.round(),
-    );
-    vm.accessor(
-      screen,
-      'height',
-      (_, _) => ctx.environment.viewportHeight.round(),
-    );
-    vm.accessor(
-      screen,
-      'availWidth',
-      (_, _) => ctx.environment.viewportWidth.round(),
-    );
-    vm.accessor(
-      screen,
-      'availHeight',
-      (_, _) => ctx.environment.viewportHeight.round(),
-    );
-    screen.put('colorDepth', 24);
   }
 
   void _storage() {
