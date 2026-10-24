@@ -1,4 +1,5 @@
 import 'package:fluffy_core/src/arena/document_arena.dart';
+import 'package:fluffy_core/src/arena/text_control_selection.dart';
 import 'package:fluffy_core/src/atoms/atoms.dart';
 import 'package:fluffy_core/src/flags/flags.dart';
 
@@ -20,6 +21,7 @@ final class ControlState {
   final Set<int> _indeterminate = {};
   final Map<int, String> _customValidity = {};
   final Set<int> _interacted = {};
+  final Map<int, TextControlSelection> _selections = {};
 
   late final int _selectedAtom = _arena.atoms.intern('selected');
 
@@ -103,8 +105,30 @@ final class ControlState {
     if (_interacted.add(node)) _changed(node);
   }
 
+  /// The selection of a text control, as offsets into its value, or `null`
+  /// when neither the user nor script placed one.
+  TextControlSelection? selectionOf(int node) => _selections[node];
+
+  /// Places the selection of a text control: [start] up to [end], with the
+  /// caret at [end] unless [backward]. Only repaints: a selection moves no
+  /// box.
+  void setSelection(int node, int start, int end, {bool backward = false}) {
+    final next = TextControlSelection(start, end, backward: backward);
+    if (_selections[node] == next) return;
+    _selections[node] = next;
+    _arena.markDirty(node, DirtyFlags.paint);
+  }
+
+  /// Forgets the selection of [node].
+  void clearSelection(int node) {
+    if (_selections.remove(node) != null) {
+      _arena.markDirty(node, DirtyFlags.paint);
+    }
+  }
+
   /// Drops the live state of [node], so it reads its attributes again.
   void reset(int node) {
+    _selections.remove(node);
     final hadState =
         _values.containsKey(node) ||
         _checkedness.containsKey(node) ||
@@ -144,6 +168,7 @@ final class ControlState {
     _indeterminate.clear();
     _customValidity.clear();
     _interacted.clear();
+    _selections.clear();
   }
 
   void _changed(int node) {

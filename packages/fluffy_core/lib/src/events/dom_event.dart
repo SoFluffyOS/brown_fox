@@ -8,7 +8,22 @@ final class DomEvent {
     this.button = 0,
     this.key = '',
     this.bubbles = true,
+    this.code = '',
+    this.modifiers = 0,
+    this.repeat = false,
+    this.isComposing = false,
+    this.inputType = '',
+    this.data,
+    this.detail = 0,
+    this.buttons = 0,
+    this.cancelable = true,
   }) : currentTarget = target;
+
+  /// [modifiers] bits.
+  static const int shiftKey = 1;
+  static const int ctrlKey = 2;
+  static const int altKey = 4;
+  static const int metaKey = 8;
 
   /// The event name as an atom: `click`, `mouseover`, `keydown`, ...
   final int type;
@@ -24,6 +39,41 @@ final class DomEvent {
   final int button;
   final String key;
   final bool bubbles;
+
+  /// The physical key of a keyboard event, such as `KeyA` or `ArrowLeft`;
+  /// empty to derive it from [key].
+  final String code;
+
+  /// The modifier keys held, as [shiftKey], [ctrlKey], [altKey] and
+  /// [metaKey] bits.
+  final int modifiers;
+
+  /// Whether a keyboard event comes from a key held down.
+  final bool repeat;
+
+  /// Whether a keyboard or input event happens during an IME composition.
+  final bool isComposing;
+
+  /// What an `input` or `beforeinput` event does, such as `insertText` or
+  /// `deleteContentBackward`.
+  final String inputType;
+
+  /// The text an input or composition event inserts, or `null`.
+  final String? data;
+
+  /// The click count of a mouse event; `0` lets the engine pick its default.
+  final int detail;
+
+  /// The mouse buttons held during a mouse event, as the DOM's bit mask.
+  final int buttons;
+
+  /// Whether a listener can cancel the event's default action.
+  final bool cancelable;
+
+  bool get shift => modifiers & shiftKey != 0;
+  bool get ctrl => modifiers & ctrlKey != 0;
+  bool get alt => modifiers & altKey != 0;
+  bool get meta => modifiers & metaKey != 0;
 
   /// Set by a listener to cancel the browser's default action.
   bool defaultPrevented = false;
