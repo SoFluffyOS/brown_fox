@@ -94,7 +94,15 @@ final class InlineLayouter {
     final boxes = paragraph.getBoxesForPlaceholders();
     for (var index = 0; index < builder.placeholders.length; index++) {
       final node = builder.placeholders[index];
-      if (node < 0 || index >= boxes.length) continue;
+      if (index >= boxes.length) continue;
+      if (node <= -2) {
+        run.brokenImages.add(-2 - node);
+        run.brokenOffsets
+          ..add(boxes[index].left)
+          ..add(boxes[index].top);
+        continue;
+      }
+      if (node < 0) continue;
       run.atomics.add(node);
       final box = boxes[index];
       run.atomicOffsets

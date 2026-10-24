@@ -95,7 +95,8 @@ final class InlineBuilder {
   final List<InlineSpan> spans = [];
   final List<InlineBoxRange> boxes = [];
 
-  /// Atomic nodes in placeholder order; `-1` marks an edge spacer.
+  /// Atomic nodes in placeholder order; `-1` marks an edge spacer and
+  /// `-2 - node` the icon slot of a broken image.
   final List<int> placeholders = [];
 
   var _length = 0;
@@ -177,17 +178,51 @@ final class InlineBuilder {
       true => style,
       false => engine.style(parent),
     };
-    _builder.pushStyle(engine.text.textStyle(shown));
-    _spacer(16);
-    _builder.addText(alt);
+    // Spacing around the text is not underlined, as in a browser.
+    final plain = engine.text.textStyle(shown, decorated: false);
+    _builder.pushStyle(plain);
+    final metrics = BoxMetrics(style, width);
+    final leading =
+        metrics.marginLeft + metrics.borderLeft + metrics.paddingLeft;
+    final trailing =
+        metrics.marginRight + metrics.borderRight + metrics.paddingRight;
+    if (leading > 0) _spacer(leading);
+    _flushPending();
+    // The icon slot is as tall as the text plus the box's own vertical
+    // padding, border and margin, which a line grows to hold.
+    final above = metrics.marginTop + metrics.borderTop + metrics.paddingTop;
+    final below =
+        metrics.marginBottom + metrics.borderBottom + metrics.paddingBottom;
+    final ascent = shown.fontSize * 0.905;
+    final descent = shown.fontSize * 0.212;
+    _builder.addPlaceholder(
+      brokenIconSize,
+      above + ascent + descent + below,
+      ui.PlaceholderAlignment.baseline,
+      baseline: ui.TextBaseline.alphabetic,
+      baselineOffset: above + ascent,
+    );
+    placeholders.add(-2 - node);
+    _length++;
+    _builder
+      ..pop()
+      ..pushStyle(engine.text.textStyle(shown))
+      ..addText(alt);
     final begin = _length;
     _length += alt.length;
     spans.add(InlineSpan(node, begin, _length));
     hasContent = true;
     _atLineStart = false;
     _afterSpace = false;
+    _builder
+      ..pop()
+      ..pushStyle(plain);
+    if (trailing > 0) _spacer(trailing);
     _builder.pop();
   }
+
+  /// Side of the icon a browser draws before the `alt` of a broken image.
+  static const double brokenIconSize = 16;
 
   bool _isAtomic(int node, ComputedStyle style) {
     final display = style.display;

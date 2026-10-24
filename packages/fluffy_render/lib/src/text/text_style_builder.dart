@@ -89,7 +89,11 @@ final class TextStyleBuilder {
     };
   }
 
-  ui.TextStyle textStyle(ComputedStyle style, {int? colorOverride}) {
+  ui.TextStyle textStyle(
+    ComputedStyle style, {
+    int? colorOverride,
+    bool decorated = true,
+  }) {
     final font = fonts.resolve(_familyList(style));
     final lineHeight = _heightMultiplier(style);
     // Hidden text still takes its space, so it is drawn invisibly.
@@ -115,7 +119,7 @@ final class TextStyleBuilder {
       height: lineHeight,
       leadingDistribution: ui.TextLeadingDistribution.even,
       textBaseline: ui.TextBaseline.alphabetic,
-      decoration: decoration(switch (hidden) {
+      decoration: decoration(switch (hidden || !decorated) {
         true => 0,
         false => style.decorationLine,
       }),

@@ -7,6 +7,7 @@ import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/paint/background_painter.dart';
 import 'package:fluffy_render/src/paint/box_decoration.dart';
+import 'package:fluffy_render/src/paint/broken_image_icon.dart';
 import 'package:fluffy_render/src/paint/control_painter.dart';
 import 'package:fluffy_render/src/paint/filter_effect.dart';
 import 'package:fluffy_render/src/svg/svg_image.dart';
@@ -662,6 +663,17 @@ final class HtmlPainter {
       }
       canvas.drawParagraph(paragraph, ui.Offset(left, top));
       canvas.restore();
+    }
+    for (var index = 0; index < run.brokenImages.length; index++) {
+      final metrics = BoxMetrics(_engine.style(run.brokenImages[index]), 0);
+      final above = metrics.marginTop + metrics.borderTop + metrics.paddingTop;
+      paintBrokenImageIcon(
+        canvas,
+        ui.Offset(
+          left + run.brokenOffsets[index * 2],
+          top + run.brokenOffsets[index * 2 + 1] + above,
+        ),
+      );
     }
     for (final atomic in run.atomics) {
       _paintBox(canvas, atomic, x, y, visible, context);

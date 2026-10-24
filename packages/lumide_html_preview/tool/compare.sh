@@ -9,10 +9,16 @@ height=${3:-800}
 full=${4:-}
 here=$(cd "$(dirname "$0")/.." && pwd)
 page="$dir/index.html"
-google-chrome --headless=new --disable-gpu --no-sandbox --hide-scrollbars \
-  --force-device-scale-factor=1 --virtual-time-budget=4000 \
-  --screenshot="$dir/chrome.png" --window-size="$width,$height" \
-  "file://$page" >/dev/null 2>&1
+shoot() {
+  timeout 40 google-chrome --headless=new --disable-gpu --no-sandbox \
+    --hide-scrollbars --force-device-scale-factor=1 "$@" \
+    --screenshot="$dir/chrome.png" --window-size="$width,$height" \
+    "file://$page" >/dev/null 2>&1 || true
+}
+rm -f "$dir/chrome.png"
+shoot --virtual-time-budget=4000
+# Pages with endless timers never finish under virtual time.
+[ -f "$dir/chrome.png" ] || shoot --timeout=4000
 cd "$here"
 SHOT_HTML="$page" SHOT_OUT="$dir/fluffy.png" SHOT_W="$width" SHOT_H="$height" \
   SHOT_FULL="$([ "$full" = full ] && echo 1 || echo 0)" \
