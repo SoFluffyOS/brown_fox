@@ -877,6 +877,7 @@ final class RangeApi {
         StringSourceText(vm.toStringValue(argAt(args, 0))),
         holder,
       );
+      ctx.adoptTemplates(holder);
       final fragment = _newFragment();
       var child = arena.firstChildIdx[holder];
       while (child != DocumentArena.noNode) {

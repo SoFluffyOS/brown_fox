@@ -139,6 +139,13 @@ final class DomContext {
   final DomEnvironment environment;
   final StyleEngine? styles;
   final HtmlParser parser;
+
+  /// Moves the children of every `<template>` under a node into its content
+  /// fragment. The node tree edits that parse markup call it afterwards.
+  void Function(int root) adoptTemplates = _ignoreNode;
+
+  /// The content fragment of a `<template>` node, created on first use.
+  int Function(int node) templateContent = _sameNode;
   final SelectorParser selectors;
   final SelectorMatcher matcher;
 

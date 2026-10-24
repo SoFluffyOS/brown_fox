@@ -17,7 +17,7 @@ abstract final class HtmlSerializer {
   /// The markup of the children of [node].
   static String inner(DocumentArena arena, int node) {
     final buffer = StringBuffer();
-    var child = arena.firstChildIdx[node];
+    var child = arena.firstChildIdx[_contentHolder(arena, node)];
     while (child != DocumentArena.noNode) {
       _write(arena, child, buffer, rawText: _isRawText(arena, node));
       child = arena.nextSiblingIdx[child];
@@ -31,6 +31,10 @@ abstract final class HtmlSerializer {
     _write(arena, node, buffer, rawText: false);
     return buffer.toString();
   }
+
+  /// A template's markup is its content fragment's children.
+  static int _contentHolder(DocumentArena arena, int node) =>
+      arena.templateContents[node] ?? node;
 
   static bool _isRawText(DocumentArena arena, int node) {
     final tag = arena.tagAtom[node];
@@ -80,7 +84,7 @@ abstract final class HtmlSerializer {
     }
     buffer.write('>');
     if (TagRules.isVoid(tag)) return;
-    var child = arena.firstChildIdx[node];
+    var child = arena.firstChildIdx[_contentHolder(arena, node)];
     final raw = _isRawText(arena, node);
     while (child != DocumentArena.noNode) {
       _write(arena, child, buffer, rawText: raw);

@@ -120,9 +120,6 @@ final class ElementClasses {
     'SVGForeignObjectElement',
   };
 
-  /// `<template>` contents, kept apart from the template's own children.
-  final Map<int, int> _contents = {};
-
   late final int _fragmentAtom = arena.atoms.intern('#fragment');
 
   void install() {
@@ -174,6 +171,10 @@ final class ElementClasses {
       _resolved(arena.atoms.intern(tag), 'src');
     }
     _template();
+    ctx
+      ..adoptTemplates = adoptTemplates
+      ..templateContent = contentOf;
+    adoptTemplates(0);
   }
 
   void _constructor(String name, JsObject proto) {
@@ -321,9 +322,31 @@ final class ElementClasses {
     );
   }
 
+  /// Gives every `<template>` under [root] its content fragment, so its
+  /// children stop being children of the document tree.
+  void adoptTemplates(int root) {
+    final found = <int>[];
+    final stack = <int>[root];
+    while (stack.isNotEmpty) {
+      final node = stack.removeLast();
+      if (arena.tagAtom[node] == Atoms.template &&
+          !arena.templateContents.containsKey(node)) {
+        found.add(node);
+      }
+      var child = arena.firstChildIdx[node];
+      while (child != DocumentArena.noNode) {
+        stack.add(child);
+        child = arena.nextSiblingIdx[child];
+      }
+    }
+    for (final template in found) {
+      adoptTemplates(contentOf(template));
+    }
+  }
+
   /// The fragment holding the contents of the `<template>` [node].
   int contentOf(int node) {
-    final existing = _contents[node];
+    final existing = arena.templateContents[node];
     if (existing != null) return existing;
     final fragment = arena.createElement(_fragmentAtom);
     final children = <int>[];
@@ -335,6 +358,6 @@ final class ElementClasses {
     for (final item in children) {
       arena.appendChild(fragment, item);
     }
-    return _contents[node] = fragment;
+    return arena.templateContents[node] = fragment;
   }
 }

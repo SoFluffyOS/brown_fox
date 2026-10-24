@@ -46,22 +46,22 @@ extension ArrayBuiltins on Interpreter {
 
     final proto = arrayProto;
     method(proto, 'push', (thisValue, args) {
-      final list = _list(thisValue);
+      final list = _mutable(thisValue);
       list.addAll(args);
       return list.length;
     }, arity: 1);
     method(proto, 'pop', (thisValue, _) {
-      final list = _list(thisValue);
+      final list = _mutable(thisValue);
       if (list.isEmpty) return undefined;
       return _unhole(list.removeLast());
     });
     method(proto, 'shift', (thisValue, _) {
-      final list = _list(thisValue);
+      final list = _mutable(thisValue);
       if (list.isEmpty) return undefined;
       return _unhole(list.removeAt(0));
     });
     method(proto, 'unshift', (thisValue, args) {
-      final list = _list(thisValue);
+      final list = _mutable(thisValue);
       list.insertAll(0, args);
       return list.length;
     }, arity: 1);
@@ -73,7 +73,7 @@ extension ArrayBuiltins on Interpreter {
       return _derive(thisValue, list.sublist(start, end));
     }, arity: 2);
     method(proto, 'splice', (thisValue, args) {
-      final list = _list(thisValue);
+      final list = _mutable(thisValue);
       final start = relativeIndex(argAt(args, 0), list.length, 0);
       final removeCount = switch (args.length) {
         0 => 0,
@@ -115,7 +115,7 @@ extension ArrayBuiltins on Interpreter {
       ).map((item) => isNullish(item) ? '' : toStringValue(item)).join(',');
     });
     method(proto, 'reverse', (thisValue, _) {
-      final list = _list(thisValue);
+      final list = _mutable(thisValue);
       final reversed = list.reversed.toList();
       list
         ..clear()
@@ -151,7 +151,7 @@ extension ArrayBuiltins on Interpreter {
       return -1;
     }, arity: 1);
     method(proto, 'copyWithin', (thisValue, args) {
-      final list = _list(thisValue);
+      final list = _mutable(thisValue);
       final target = relativeIndex(argAt(args, 0), list.length, 0);
       final start = relativeIndex(argAt(args, 1), list.length, 0);
       final end = relativeIndex(argAt(args, 2), list.length, list.length);
@@ -206,7 +206,7 @@ extension ArrayBuiltins on Interpreter {
       return newArray(list);
     }, arity: 2);
     method(proto, 'fill', (thisValue, args) {
-      final list = _list(thisValue);
+      final list = _mutable(thisValue);
       final start = relativeIndex(argAt(args, 1), list.length, 0);
       final end = relativeIndex(argAt(args, 2), list.length, list.length);
       for (var index = start; index < end; index++) {
@@ -217,7 +217,7 @@ extension ArrayBuiltins on Interpreter {
 
     _iterating(proto);
     method(proto, 'sort', (thisValue, args) {
-      final list = _list(thisValue);
+      final list = _mutable(thisValue);
       final comparator = argAt(args, 0);
       final sorted = List<Object?>.of(list);
       final holeCount = sorted.where((item) => identical(item, hole)).length;
@@ -321,6 +321,15 @@ extension ArrayBuiltins on Interpreter {
   /// The elements of the array [thisValue] with holes read as `undefined`.
   List<Object?> _values(Object? thisValue) {
     if (thisValue is JsArray) return thisValue.values;
+    return _list(thisValue);
+  }
+
+  /// The list an in-place method works on. A plain array-like (a jQuery
+  /// object, an `arguments`-shaped record) is written through its own
+  /// properties, so `push.call(arrayLike, x)` changes the receiver.
+  List<Object?> _mutable(Object? thisValue) {
+    if (thisValue is JsArray) return thisValue.list;
+    if (thisValue is JsObject) return _ObjectList(this, thisValue);
     return _list(thisValue);
   }
 

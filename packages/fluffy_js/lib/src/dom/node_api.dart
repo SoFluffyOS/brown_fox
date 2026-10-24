@@ -232,6 +232,7 @@ final class NodeApi {
     final hadStyle = _affectsStyleSheets(node);
     arena.clearChildren(node);
     ctx.parser.parseFragment(StringSourceText(html), node);
+    ctx.adoptTemplates(node);
     arena.markDirty(node, DirtyFlags.all);
     for (final child in _children(node)) {
       arena.markDirty(child, DirtyFlags.all);
@@ -254,6 +255,13 @@ final class NodeApi {
       slot = arena.attrNext[slot];
     }
     if (!deep) return copy;
+    final contents = arena.templateContents[node];
+    if (contents != null) {
+      final target = ctx.templateContent(copy);
+      for (final child in _children(contents)) {
+        arena.appendChild(target, _cloneNode(child, true));
+      }
+    }
     for (final child in _children(node)) {
       arena.appendChild(copy, _cloneNode(child, true));
     }
@@ -795,6 +803,7 @@ final class NodeApi {
   void _insertHtml(int node, String position, String html) {
     final holder = arena.createElement(Atoms.div);
     ctx.parser.parseFragment(StringSourceText(html), holder);
+    ctx.adoptTemplates(holder);
     final moving = _children(holder);
     for (final child in moving) {
       arena.detach(child);
@@ -1602,6 +1611,7 @@ final class NodeApi {
           final html = ctx.documentElement(root);
           arena.clearChildren(html);
           final fresh = ctx.parser.parse(StringSourceText(text));
+          ctx.adoptTemplates(fresh.root);
           for (final child in _children(fresh.root)) {
             arena.appendChild(root, child);
           }
