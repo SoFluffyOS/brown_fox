@@ -39,6 +39,15 @@ final class IntrinsicSizer {
       if (_isCompressible(style)) return extra;
       return replaced.width + extra;
     }
+    final borderBox = style.boxSizing == Kw.borderBox;
+    final hasDefiniteWidth =
+        style.kindOf(Prop.width) == ValueKind.length &&
+        style.percentOf(Prop.width) == 0;
+    final transferred = switch (hasDefiniteWidth) {
+      true => null,
+      false => _widthFromHeight(style, BoxMetrics(style, 0), extra, borderBox),
+    };
+    if (transferred != null) return transferred;
     return _content(node, style).$1 + extra;
   }
 
@@ -91,7 +100,15 @@ final class IntrinsicSizer {
         minimum = extra;
       }
     }
-    if (!hasDefiniteWidth && replaced == null) {
+    final transferred = switch (hasDefiniteWidth || replaced != null) {
+      true => null,
+      false => _widthFromHeight(style, metrics, extra, borderBox),
+    };
+    if (transferred != null) {
+      minimum = transferred;
+      maximum = transferred;
+    }
+    if (!hasDefiniteWidth && replaced == null && transferred == null) {
       final content = _content(node, style);
       minimum = content.$1 + extra;
       maximum = content.$2 + extra;
@@ -111,6 +128,28 @@ final class IntrinsicSizer {
         style.kindOf(Prop.maxWidth) == ValueKind.length &&
         style.percentOf(Prop.maxWidth) != 0;
     return widthIsPercent || maxIsPercent;
+  }
+
+  /// The border-box width a set height and an `aspect-ratio` give, or `null`
+  /// when either is missing.
+  double? _widthFromHeight(
+    ComputedStyle style,
+    BoxMetrics metrics,
+    double extraWidth,
+    bool borderBox,
+  ) {
+    final hasDefiniteHeight =
+        style.kindOf(Prop.height) == ValueKind.length &&
+        style.percentOf(Prop.height) == 0;
+    if (!hasDefiniteHeight) return null;
+    final ratio = engine.block.aspectRatio(style);
+    if (ratio == null) return null;
+    final specified = style.pxOf(Prop.height);
+    final contentHeight = switch (borderBox) {
+      true => specified - metrics.extraHeight,
+      false => specified,
+    };
+    return math.max(0, contentHeight) * ratio + extraWidth;
   }
 
   (double, double) _clamp(
