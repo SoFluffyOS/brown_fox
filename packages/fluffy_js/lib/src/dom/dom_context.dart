@@ -146,6 +146,19 @@ final class DomContext {
 
   /// The content fragment of a `<template>` node, created on first use.
   int Function(int node) templateContent = _sameNode;
+
+  /// `super()` in a custom element: the element a constructor call makes.
+  Object? Function(JsObject target)? constructHtmlElement;
+
+  /// An instance of the custom element defined for a tag, or `null`.
+  Object? Function(int tag) createCustom = _noCustom;
+
+  /// Runs queued custom element callbacks.
+  void Function() flushReactions = _noReactions;
+
+  /// Markup was parsed straight into a node; custom elements may now be
+  /// connected.
+  void Function(int root) markParsed = _ignoreNode;
   final SelectorParser selectors;
   final SelectorMatcher matcher;
 
@@ -307,6 +320,7 @@ final class DomContext {
 
   /// Marks the document changed and tells the host.
   void changed() {
+    flushReactions();
     onMutation?.call();
     environment.requestUpdate();
   }
@@ -371,3 +385,7 @@ final class DomContext {
 void _ignoreNode(int node) {}
 
 int _sameNode(int node) => node;
+
+Object? _noCustom(int tag) => null;
+
+void _noReactions() {}

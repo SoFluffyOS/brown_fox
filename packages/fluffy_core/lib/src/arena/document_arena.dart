@@ -41,6 +41,9 @@ final class DocumentArena {
   /// Bumped on every tree edit, so caches can tell when to rebuild.
   int structureVersion = 0;
 
+  /// Custom elements whose definition has run, for `:defined`.
+  final Set<int> definedElements = {};
+
   /// Sparse side table: a `<template>` node to the detached fragment node
   /// that holds its contents. Templates are rare, so no lane is spent on it.
   final Map<int, int> templateContents = {};

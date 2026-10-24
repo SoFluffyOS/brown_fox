@@ -233,6 +233,7 @@ final class NodeApi {
     arena.clearChildren(node);
     ctx.parser.parseFragment(StringSourceText(html), node);
     ctx.adoptTemplates(node);
+    ctx.markParsed(node);
     arena.markDirty(node, DirtyFlags.all);
     for (final child in _children(node)) {
       arena.markDirty(child, DirtyFlags.all);
@@ -1507,7 +1508,8 @@ final class NodeApi {
     }, arity: 1);
     vm.method(proto, 'createElement', (_, args) {
       final name = _string(args, 0).toLowerCase();
-      return ctx.wrap(arena.createElement(arena.atoms.intern(name)));
+      final tag = arena.atoms.intern(name);
+      return ctx.createCustom(tag) ?? ctx.wrap(arena.createElement(tag));
     }, arity: 1);
     vm.method(proto, 'createElementNS', (_, args) {
       final name = _string(args, 1).toLowerCase();

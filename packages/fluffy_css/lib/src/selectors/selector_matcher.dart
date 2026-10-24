@@ -169,6 +169,8 @@ final class SelectorMatcher {
             arena.tagAtom[parent] == Atoms.document;
       case PseudoKind.has:
         return pseudo.arguments.any((relative) => _hasMatch(relative, node));
+      case PseudoKind.defined:
+        return _isDefined(node);
       case PseudoKind.always:
         return true;
       case PseudoKind.never:
@@ -289,5 +291,13 @@ final class SelectorMatcher {
     final distance = position - offset;
     if (distance % step != 0) return false;
     return distance ~/ step >= 0;
+  }
+
+  /// A name with a dash is a custom element: defined once script ran its
+  /// constructor. Every other element counts as defined.
+  bool _isDefined(int node) {
+    final name = arena.atoms.resolve(arena.tagAtom[node]);
+    if (!name.contains('-')) return true;
+    return arena.definedElements.contains(node);
   }
 }

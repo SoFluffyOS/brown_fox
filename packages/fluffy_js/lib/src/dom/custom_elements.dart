@@ -1,0 +1,425 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/dom_exception.dart';
+import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/values.dart';
+
+/// One `customElements.define` call.
+final class _Definition {
+  _Definition({
+    required this.name,
+    required this.tag,
+    required this.constructor,
+    required this.observed,
+    this.connected,
+    this.disconnected,
+    this.attributeChanged,
+    this.adopted,
+  });
+
+  final String name;
+  final int tag;
+  final JsFunction constructor;
+  final Set<String> observed;
+  final JsFunction? connected;
+  final JsFunction? disconnected;
+  final JsFunction? attributeChanged;
+  final JsFunction? adopted;
+}
+
+enum _Kind { upgrade, connected, disconnected, attribute }
+
+final class _Reaction {
+  _Reaction(this.kind, this.node, [this.name = '', this.oldValue, this.value]);
+
+  final _Kind kind;
+  final int node;
+  final String name;
+  final String? oldValue;
+  final String? value;
+}
+
+/// `customElements`: the registry, element upgrades and the lifecycle
+/// callbacks. Reactions queue while the tree changes and run once the API
+/// call that changed it is done, as the platform does.
+final class CustomElementsApi {
+  CustomElementsApi(this.ctx, this.exceptions);
+
+  final DomContext ctx;
+  final DomExceptionApi exceptions;
+
+  Interpreter get vm => ctx.vm;
+  DocumentArena get arena => ctx.arena;
+
+  final Map<int, _Definition> _byTag = {};
+  final Map<String, _Definition> _byName = {};
+  final Map<JsObject, _Definition> _byConstructor = Map.identity();
+  final Map<String, List<JsPromise>> _waiting = {};
+  final Map<int, _Definition> _custom = {};
+  final List<_Reaction> _queue = [];
+
+  /// The element an upgrade is running the constructor for: the base
+  /// `HTMLElement` constructor hands it back instead of making a new one.
+  var _upgrading = DocumentArena.noNode;
+  var _draining = false;
+
+  static final RegExp _validName = RegExp(
+    r'^[a-z][a-z0-9._·-]*-[a-z0-9._·-]*$',
+  );
+  static const _reserved = {
+    'annotation-xml',
+    'color-profile',
+    'font-face',
+    'font-face-src',
+    'font-face-uri',
+    'font-face-format',
+    'font-face-name',
+    'missing-glyph',
+  };
+
+  void install() {
+    ctx
+      ..constructHtmlElement = _construct
+      ..createCustom = _create
+      ..flushReactions = drain
+      ..markParsed = _parsed;
+    final registry = vm.newObject();
+    vm.globalObject.put('customElements', registry);
+    final proto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    registry.proto = proto;
+    vm.defineConstructor(
+      'CustomElementRegistry',
+      proto,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
+    vm.method(proto, 'define', (_, args) {
+      _define(args);
+      return undefined;
+    }, arity: 2);
+    vm.method(proto, 'get', (_, args) {
+      final found = _byName[vm.toStringValue(argAt(args, 0))];
+      if (found == null) return undefined;
+      return found.constructor;
+    }, arity: 1);
+    vm.method(proto, 'getName', (_, args) {
+      final target = argAt(args, 0);
+      if (target is! JsObject) return null;
+      return _byConstructor[target]?.name;
+    }, arity: 1);
+    vm.method(proto, 'whenDefined', (_, args) {
+      final name = vm.toStringValue(argAt(args, 0));
+      if (!_isValid(name)) {
+        final promise = vm.newPromise();
+        vm.rejectPromise(
+          promise,
+          exceptions.make(
+            'SyntaxError',
+            "Failed to execute 'whenDefined' on 'CustomElementRegistry': "
+                '"$name" is not a valid custom element name',
+          ),
+        );
+        return promise;
+      }
+      final found = _byName[name];
+      if (found != null) return vm.promiseResolveValue(found.constructor);
+      final promise = vm.newPromise();
+      (_waiting[name] ??= []).add(promise);
+      return promise;
+    }, arity: 1);
+    vm.method(proto, 'upgrade', (_, args) {
+      final root = ctx.unwrap(argAt(args, 0));
+      if (root == DocumentArena.noNode) return undefined;
+      _upgradeTree(root);
+      drain();
+      return undefined;
+    }, arity: 1);
+  }
+
+  bool _isValid(String name) =>
+      _validName.hasMatch(name) && !_reserved.contains(name);
+
+  Never _fail(String name, String message) => throw JsThrow(
+    exceptions.make(
+      name,
+      "Failed to execute 'define' on 'CustomElementRegistry': $message",
+    ),
+  );
+
+  void _define(List<Object?> args) {
+    final name = vm.toStringValue(argAt(args, 0));
+    final constructor = argAt(args, 1);
+    if (constructor is! JsFunction || !constructor.isConstructor) {
+      vm.throwError(
+        'TypeError',
+        "Failed to execute 'define' on 'CustomElementRegistry': "
+            'parameter 2 is not of type \'Function\'.',
+      );
+    }
+    if (!_isValid(name)) {
+      _fail('SyntaxError', '"$name" is not a valid custom element name');
+    }
+    if (_byName.containsKey(name)) {
+      _fail(
+        'NotSupportedError',
+        'the name "$name" has already been used with this registry',
+      );
+    }
+    if (_byConstructor.containsKey(constructor)) {
+      _fail(
+        'NotSupportedError',
+        'this constructor has already been used with this registry',
+      );
+    }
+    final prototype = vm.getProp(constructor, 'prototype');
+    if (prototype is! JsObject) {
+      vm.throwError(
+        'TypeError',
+        "Failed to execute 'define' on 'CustomElementRegistry': "
+            "The provided constructor's 'prototype' is not an object.",
+      );
+    }
+    JsFunction? callback(String key) {
+      final value = vm.getProp(prototype, key);
+      if (value is JsFunction) return value;
+      return null;
+    }
+
+    final observed = <String>{};
+    final listed = vm.getProp(constructor, 'observedAttributes');
+    if (listed is JsObject) {
+      for (final item in vm.listFrom(listed)) {
+        observed.add(vm.toStringValue(item));
+      }
+    }
+    final definition = _Definition(
+      name: name,
+      tag: arena.atoms.intern(name),
+      constructor: constructor,
+      observed: observed,
+      connected: callback('connectedCallback'),
+      disconnected: callback('disconnectedCallback'),
+      attributeChanged: callback('attributeChangedCallback'),
+      adopted: callback('adoptedCallback'),
+    );
+    _byName[name] = definition;
+    _byTag[definition.tag] = definition;
+    _byConstructor[constructor] = definition;
+    // Elements already in the page become instances.
+    for (final node in ctx.elementsUnder(0)) {
+      if (arena.tagAtom[node] == definition.tag) {
+        _queue.add(_Reaction(_Kind.upgrade, node));
+      }
+    }
+    final waiting = _waiting.remove(name);
+    if (waiting != null) {
+      for (final promise in waiting) {
+        vm.resolvePromise(promise, constructor);
+      }
+    }
+    drain();
+  }
+
+  // ───────────── construction ─────────────
+
+  /// The `HTMLElement` constructor: `super()` in a custom element class.
+  Object? _construct(JsObject target) {
+    final definition = _byConstructor[target];
+    if (definition == null) {
+      vm.throwError('TypeError', 'Illegal constructor');
+    }
+    var node = _upgrading;
+    _upgrading = DocumentArena.noNode;
+    if (node == DocumentArena.noNode) {
+      node = arena.createElement(definition.tag);
+    }
+    final wrapper = ctx.wrap(node);
+    if (wrapper is JsDomNode) {
+      wrapper.proto = vm.prototypeFor(target, ctx.htmlElementProto);
+    }
+    _custom[node] = definition;
+    if (arena.definedElements.add(node)) {
+      arena.markDirty(node, DirtyFlags.all);
+    }
+    return wrapper;
+  }
+
+  /// `document.createElement` for a defined name runs the constructor.
+  Object? _create(int tag) {
+    final definition = _byTag[tag];
+    if (definition == null) return null;
+    return vm.construct(definition.constructor, const []);
+  }
+
+  // ───────────── reactions ─────────────
+
+  /// Hears the arena's tree and attribute edits.
+  void onArenaMutation(
+    int kind,
+    int target,
+    int related,
+    int name,
+    String? oldValue,
+  ) {
+    if (_byTag.isEmpty) return;
+    switch (kind) {
+      case DocumentArena.mutationChildAdded:
+        if (ctx.isConnected(related)) _enqueueTree(related, added: true);
+      case DocumentArena.mutationChildRemoved:
+        if (ctx.isConnected(target)) _enqueueTree(related, added: false);
+      case DocumentArena.mutationAttribute:
+        final definition = _custom[target];
+        if (definition == null) return;
+        final attribute = arena.atoms.resolve(name);
+        if (!definition.observed.contains(attribute)) return;
+        _queue.add(
+          _Reaction(
+            _Kind.attribute,
+            target,
+            attribute,
+            oldValue,
+            arena.attribute(target, name),
+          ),
+        );
+    }
+  }
+
+  /// Markup was parsed straight into [root], which may be in the document.
+  void _parsed(int root) {
+    if (_byTag.isEmpty || !ctx.isConnected(root)) return;
+    var child = arena.firstChildIdx[root];
+    while (child != DocumentArena.noNode) {
+      _enqueueTree(child, added: true);
+      child = arena.nextSiblingIdx[child];
+    }
+  }
+
+  void _enqueueTree(int root, {required bool added}) {
+    if (!arena.isElement(root)) return;
+    final stack = <int>[root];
+    while (stack.isNotEmpty) {
+      final node = stack.removeLast();
+      _enqueueNode(node, added: added);
+      // Push children in reverse so they pop in document order.
+      var child = arena.lastChildIdx[node];
+      while (child != DocumentArena.noNode) {
+        if (arena.isElement(child)) stack.add(child);
+        child = arena.prevSiblingIdx[child];
+      }
+    }
+  }
+
+  void _enqueueNode(int node, {required bool added}) {
+    final definition = _custom[node];
+    switch (added) {
+      case true:
+        switch (definition) {
+          case null:
+            if (_byTag.containsKey(arena.tagAtom[node])) {
+              _queue.add(_Reaction(_Kind.upgrade, node));
+            }
+          case _:
+            _queue.add(_Reaction(_Kind.connected, node));
+        }
+      case false:
+        if (definition != null) {
+          _queue.add(_Reaction(_Kind.disconnected, node));
+        }
+    }
+  }
+
+  void _upgradeTree(int root) {
+    for (final node in [root, ...ctx.elementsUnder(root)]) {
+      if (arena.isElement(node) && _byTag.containsKey(arena.tagAtom[node])) {
+        if (!_custom.containsKey(node)) {
+          _queue.add(_Reaction(_Kind.upgrade, node));
+        }
+      }
+    }
+  }
+
+  /// Runs the queued reactions in order, including ones they add.
+  void drain() {
+    if (_draining || _queue.isEmpty) return;
+    _draining = true;
+    try {
+      var guard = 0;
+      var index = 0;
+      while (index < _queue.length && guard < 200000) {
+        final reaction = _queue[index++];
+        guard++;
+        _run(reaction);
+        // Keep the list short on long runs.
+        if (index > 1024) {
+          _queue.removeRange(0, index);
+          index = 0;
+        }
+      }
+      _queue.clear();
+    } finally {
+      _draining = false;
+    }
+  }
+
+  void _run(_Reaction reaction) {
+    final node = reaction.node;
+    switch (reaction.kind) {
+      case _Kind.upgrade:
+        _upgradeNode(node);
+      case _Kind.connected:
+        _call(_custom[node]?.connected, node, const []);
+      case _Kind.disconnected:
+        _call(_custom[node]?.disconnected, node, const []);
+      case _Kind.attribute:
+        _call(_custom[node]?.attributeChanged, node, [
+          reaction.name,
+          reaction.oldValue,
+          reaction.value,
+        ]);
+    }
+  }
+
+  void _upgradeNode(int node) {
+    if (_custom.containsKey(node)) return;
+    final definition = _byTag[arena.tagAtom[node]];
+    if (definition == null) return;
+    // Attributes present now are reported once the constructor is done.
+    final seen = <(String, String?)>[];
+    var slot = arena.firstAttr[node];
+    while (slot != DocumentArena.noNode) {
+      final attribute = arena.atoms.resolve(arena.attrName[slot]);
+      if (definition.observed.contains(attribute)) {
+        seen.add((attribute, arena.attributeAt(slot)));
+      }
+      slot = arena.attrNext[slot];
+    }
+    _upgrading = node;
+    _guarded(() {
+      vm.construct(definition.constructor, const []);
+    });
+    _upgrading = DocumentArena.noNode;
+    if (!_custom.containsKey(node)) return;
+    for (final (attribute, value) in seen) {
+      _call(definition.attributeChanged, node, [attribute, null, value]);
+    }
+    if (ctx.isConnected(node)) _call(definition.connected, node, const []);
+  }
+
+  void _call(JsFunction? callback, int node, List<Object?> args) {
+    if (callback == null) return;
+    _guarded(() {
+      vm.callFunction(callback, ctx.wrap(node), args);
+    });
+  }
+
+  void _guarded(void Function() body) {
+    final run = ctx.runCallback;
+    switch (run) {
+      case final runner?:
+        runner(body);
+      case null:
+        body();
+    }
+  }
+}

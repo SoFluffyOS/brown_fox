@@ -332,7 +332,7 @@ final class _Cursor {
       case 'placeholder-shown':
         return const PseudoSelector(PseudoKind.placeholderShown);
       case 'defined':
-        return const PseudoSelector(PseudoKind.always);
+        return const PseudoSelector(PseudoKind.defined);
       case 'visited' ||
           'target' ||
           'target-within' ||

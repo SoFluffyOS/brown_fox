@@ -851,15 +851,6 @@ final class WindowApi {
         (_, target) => JsObject(vm.prototypeFor(target, proto)),
       );
     }
-    final custom = vm.newObject();
-    window.put('customElements', custom);
-    vm.method(custom, 'define', (_, _) => undefined);
-    vm.method(custom, 'get', (_, _) => undefined);
-    vm.method(
-      custom,
-      'whenDefined',
-      (_, _) => vm.promiseResolveValue(undefined),
-    );
     final crypto = vm.newObject();
     window.put('crypto', crypto);
     final random = math.Random.secure();

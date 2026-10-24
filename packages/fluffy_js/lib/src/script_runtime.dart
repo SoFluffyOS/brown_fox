@@ -5,6 +5,7 @@ import 'package:fluffy_js/src/builtins/builtins.dart';
 import 'package:fluffy_js/src/dom/abort_api.dart';
 import 'package:fluffy_js/src/dom/animation_api.dart';
 import 'package:fluffy_js/src/dom/cssom_api.dart';
+import 'package:fluffy_js/src/dom/custom_elements.dart';
 import 'package:fluffy_js/src/dom/document_extras.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
@@ -80,6 +81,7 @@ final class ScriptRuntime implements ScriptHost {
     eventTargets = EventTargets(ctx, events)..install();
     exceptions = DomExceptionApi(ctx)..install();
     abort = AbortApi(ctx, eventTargets, exceptions)..install();
+    customElements = CustomElementsApi(ctx, exceptions)..install();
     GeometryApi(ctx).install();
     TraversalApi(ctx).install();
     XPathApi(ctx, exceptions).install();
@@ -120,6 +122,7 @@ final class ScriptRuntime implements ScriptHost {
       ..install();
     arena.onMutation = (kind, target, related, name, oldValue) {
       observers.onArenaMutation(kind, target, related, name, oldValue);
+      customElements.onArenaMutation(kind, target, related, name, oldValue);
       final isImageSource =
           kind == DocumentArena.mutationAttribute &&
           name == Atoms.srcAttr &&
@@ -166,6 +169,7 @@ final class ScriptRuntime implements ScriptHost {
   late final EventApi events;
   late final EventTargets eventTargets;
   late final DomExceptionApi exceptions;
+  late final CustomElementsApi customElements;
   late final AbortApi abort;
   late final CssomApi cssom;
   late final RangeApi ranges;
@@ -667,7 +671,10 @@ final class ScriptRuntime implements ScriptHost {
       body();
       // Microtasks wait for the outermost task, so an event a script
       // dispatches does not run promise callbacks in the middle of it.
-      if (_taskDepth == 1) vm.runMicrotasks();
+      if (_taskDepth == 1) {
+        ctx.flushReactions();
+        vm.runMicrotasks();
+      }
     } on JsThrow catch (error) {
       report('Uncaught ${_describeError(error.value)}', isError: true);
     } on JsSyntaxError catch (error) {

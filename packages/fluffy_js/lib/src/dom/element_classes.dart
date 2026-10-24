@@ -182,7 +182,12 @@ final class ElementClasses {
     final function = vm.makeNative(
       name,
       (_, _) => illegal(),
-      construct: (_, _) => illegal(),
+      construct: (_, target) {
+        // Only `HTMLElement` can be subclassed, by custom element classes.
+        final make = ctx.constructHtmlElement;
+        if (name != 'HTMLElement' || make == null) illegal();
+        return make(target);
+      },
     );
     function.put('prototype', proto);
     function.nonEnumerable = {'prototype'};

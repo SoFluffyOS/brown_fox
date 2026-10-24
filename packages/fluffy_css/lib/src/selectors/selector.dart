@@ -60,7 +60,10 @@ enum PseudoKind {
   optional,
   placeholderShown,
 
-  /// Matches every element, as `:defined` does.
+  /// `:defined`: built-in elements, and custom elements script has defined.
+  defined,
+
+  /// Matches every element.
   always,
 
   /// Matches nothing, as `:visited` and `:target` do here.
