@@ -76,6 +76,66 @@ void main() {
       },
     );
 
+    test('strips replayed while scrolling match a direct paint', () async {
+      final doc = layoutHtml(_page, css: 'body { margin: 0 }', height: 100);
+      doc.pump(100, 100);
+      final tiles = PageTiles();
+      final painter = HtmlPainter(doc, showScrollbars: false);
+      for (final scrollY in [0.0, 30.0, 75.0, 130.0, 170.0, 400.0, 360.0]) {
+        final visible = ui.Rect.fromLTWH(0, scrollY, 100, 100);
+        final direct = await _bytes(
+          (canvas) {
+            canvas.translate(0, -scrollY);
+            HtmlPainter(doc, showScrollbars: false).paint(canvas, visible);
+          },
+          100,
+          100,
+        );
+        final replayed = await _bytes(
+          (canvas) {
+            canvas.translate(0, -scrollY);
+            tiles.paint(
+              canvas,
+              visible,
+              painter: painter,
+              changes: doc.changeCount,
+              zoom: 1,
+            );
+          },
+          100,
+          100,
+        );
+        expect(replayed, direct, reason: 'scroll $scrollY');
+      }
+      expect(tiles.stripCount, greaterThan(1));
+      tiles.dispose();
+    });
+
+    test('strips stay under their byte budget', () {
+      final rows = [
+        for (var i = 0; i < 400; i++) '<p>row $i with some words</p>',
+      ].join();
+      final doc = layoutHtml(rows, css: 'body { margin: 0 }', height: 100);
+      doc.pump(200, 100);
+      final tiles = PageTiles(maxBytes: 64 * 1024);
+      final painter = HtmlPainter(doc, showScrollbars: false);
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      for (var top = 0.0; top < 6000; top += 60) {
+        tiles.paint(
+          canvas,
+          ui.Rect.fromLTWH(0, top, 200, 100),
+          painter: painter,
+          changes: doc.changeCount,
+          zoom: 1,
+        );
+      }
+      recorder.endRecording().dispose();
+      expect(tiles.bytes, lessThanOrEqualTo(64 * 1024 + 32 * 1024));
+      tiles.dispose();
+      expect(tiles.bytes, 0);
+    });
+
     test(
       'a fixed box inside a transform keeps the page tied to its offset',
       () {
@@ -134,24 +194,56 @@ void main() {
       return tester.allRenderObjects.whereType<RenderHtmlViewport>().first;
     }
 
-    testWidgets('scrolling inside the recording does not paint again', (
+    testWidgets('a scroll step records about one step of the page', (
       tester,
     ) async {
       final doc = make();
       final controller = HtmlViewportController();
       final view = await mount(tester, doc, controller);
       expect(view.pagesRecorded, 1);
-      controller.scrollTo(20);
+      controller.scrollTo(30);
       await tester.pump();
-      expect(view.pagesRecorded, 2);
-      for (final y in [25.0, 40.0, 60.0, 10.0]) {
+      final first = view.recordedHeight;
+      for (var step = 2; step <= 20; step++) {
+        controller.scrollTo(step * 30.0);
+        await tester.pump();
+      }
+      // Nineteen steps of 30 pixels, and the step kept ahead of the view.
+      expect(view.recordedHeight - first, lessThan(19 * 30 + 60));
+      expect(view.recordedHeight - first, greaterThanOrEqualTo(19 * 30));
+    });
+
+    testWidgets('scrolling back over what was shown records nothing', (
+      tester,
+    ) async {
+      final doc = make();
+      final controller = HtmlViewportController();
+      final view = await mount(tester, doc, controller);
+      for (final y in [20.0, 40.0, 60.0, 80.0]) {
         controller.scrollTo(y);
         await tester.pump();
       }
-      expect(view.pagesRecorded, 2);
-      controller.scrollTo(400);
+      final before = view.pagesRecorded;
+      for (final y in [60.0, 45.0, 60.0, 75.0]) {
+        controller.scrollTo(y);
+        await tester.pump();
+      }
+      expect(view.pagesRecorded, before);
+    });
+
+    testWidgets('a jump past the recording starts over at the new place', (
+      tester,
+    ) async {
+      final doc = make();
+      final controller = HtmlViewportController();
+      final view = await mount(tester, doc, controller);
+      controller.scrollTo(20);
       await tester.pump();
-      expect(view.pagesRecorded, 3);
+      final before = view.recordedHeight;
+      controller.scrollTo(2000);
+      await tester.pump();
+      // The view and nothing ahead: a step that long jumps past it anyway.
+      expect(view.recordedHeight - before, 100);
     });
 
     testWidgets('a change to the document records the page again', (

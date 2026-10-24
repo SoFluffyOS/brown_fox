@@ -40,6 +40,29 @@ final class _Moving {
   final bool fixed;
 }
 
+/// The fixed and sticky boxes a [HtmlPainter.paintPage] call left out, to
+/// paint on top of the recording with [HtmlPainter.paintMoving].
+final class MovingBoxes {
+  const MovingBoxes._(this._boxes);
+
+  /// The boxes of several recordings shown together, each once, in the order
+  /// they were first found.
+  factory MovingBoxes.merge(Iterable<MovingBoxes> parts) {
+    final seen = <int>{};
+    return MovingBoxes._([
+      for (final part in parts)
+        for (final box in part._boxes)
+          if (seen.add(box.node)) box,
+    ]);
+  }
+
+  static const none = MovingBoxes._([]);
+
+  final List<_Moving> _boxes;
+
+  bool get isEmpty => _boxes.isEmpty;
+}
+
 /// Paints a laid-out document: backgrounds, borders, text, list markers,
 /// replaced content and form controls, in CSS stacking order. Subtrees outside
 /// the visible rectangle are skipped using the overflow extents recorded at
@@ -100,22 +123,27 @@ final class HtmlPainter {
 
   /// Paints the document for the document-space rectangle [region] without
   /// the fixed and sticky boxes, which [paintMoving] adds, so the result can
-  /// be replayed at any scroll offset inside [region].
-  void paintPage(ui.Canvas canvas, ui.Rect region) {
+  /// be replayed at any scroll offset inside [region]. Returns the boxes it
+  /// left out.
+  MovingBoxes paintPage(ui.Canvas canvas, ui.Rect region) {
     _splitsMoving = true;
     _moving.clear();
     _scrollBound = false;
     _wrapDepth = 0;
     _paintDocument(canvas, region);
     _splitsMoving = false;
+    if (_moving.isEmpty) return MovingBoxes.none;
+    return MovingBoxes._(List.of(_moving));
   }
 
-  /// Paints the boxes [paintPage] left out, for the viewport [visible].
-  void paintMoving(ui.Canvas canvas, ui.Rect visible) {
-    if (_moving.isEmpty) return;
+  /// Paints the boxes [paintPage] left out, for the viewport [visible]: the
+  /// last call's, or [boxes].
+  void paintMoving(ui.Canvas canvas, ui.Rect visible, {MovingBoxes? boxes}) {
+    final moving = boxes?._boxes ?? _moving;
+    if (moving.isEmpty) return;
     _scrollY = visible.top;
     final context = _Context();
-    for (final box in _moving) {
+    for (final box in moving) {
       if (!box.fixed) {
         _paintBox(canvas, box.node, box.parentX, box.parentY, visible, context);
         continue;
