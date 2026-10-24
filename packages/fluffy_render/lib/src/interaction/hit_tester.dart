@@ -66,9 +66,14 @@ final class HitTester {
 
   final LayoutEngine engine;
 
+  /// Whether the last [hitTest] landed on text rather than on a box, which
+  /// shows the text cursor where CSS leaves the cursor `auto`.
+  var hitText = false;
+
   /// The element at [viewportX], [viewportY] for a document scrolled by
   /// [scrollY], or [DocumentArena.noNode].
   int hitTest(double viewportX, double viewportY, {double scrollY = 0}) {
+    hitText = false;
     final root = engine.rootElement();
     if (root == DocumentArena.noNode) return DocumentArena.noNode;
     final documentY = viewportY + scrollY;
@@ -79,10 +84,15 @@ final class HitTester {
     for (var index = candidates.length - 1; index >= 0; index--) {
       final candidate = candidates[index];
       final hit = _test(candidate, candidate.pointerX, candidate.pointerY);
-      if (hit != DocumentArena.noNode) return _owner(hit);
+      if (hit == DocumentArena.noNode) continue;
+      hitText = candidate.run != null && _onText;
+      return _owner(hit);
     }
     return DocumentArena.noNode;
   }
+
+  /// Whether the last run tested was hit on a text node's glyphs.
+  var _onText = false;
 
   /// The run of text under ([viewportX], [viewportY]) and the point in its
   /// paragraph's coordinates, for placing a text selection. A point beside
@@ -439,11 +449,23 @@ final class HitTester {
       return false;
     }
 
+    _onText = false;
     for (final box in run.boxes) {
-      if (within(box.start, box.end)) return box.node;
+      if (!within(box.start, box.end)) continue;
+      _onText = run.spans.any(
+        (span) =>
+            span.start < box.end &&
+            span.end > box.start &&
+            within(
+              math.max(span.start, box.start),
+              math.min(span.end, box.end),
+            ),
+      );
+      return box.node;
     }
     for (final span in run.spans) {
       if (!within(span.start, span.end)) continue;
+      _onText = true;
       final parent = engine.arena.flatParent(span.node);
       return switch (parent == DocumentArena.noNode) {
         true => block,

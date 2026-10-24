@@ -92,6 +92,17 @@ void main() {
       expect(controller.selection.isEmpty, isTrue);
     });
 
+    test('user-select: none text is left out', () {
+      final doc = layoutHtml(
+        '$_page<p style="margin:0;font-size:10px;user-select:none">menu</p>',
+      );
+      final controller = InteractionController(doc);
+      controller.pointerDown(5, 45, 0, clickCount: 2);
+      expect(controller.selection.isEmpty, isTrue);
+      controller.selection.selectAll();
+      expect(controller.selection.text, 'one two three\nfour five six');
+    });
+
     test('select all takes in every block', () {
       final doc = layoutHtml(_page);
       final selection = InteractionController(doc).selection..selectAll();

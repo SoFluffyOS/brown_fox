@@ -218,6 +218,11 @@ final class PageSelection {
 
   static String _visible(String text) => text.replaceAll(RegExp('[​⁠­]'), '');
 
+  /// Whether the text of [node] may be selected: not under `user-select:
+  /// none`.
+  bool isSelectable(int node) =>
+      _engine.style(node).keywordOf(Prop.userSelect) != Kw.none;
+
   /// The offset into [point]'s text node data that [point] stands for,
   /// undoing the collapse of white space the paragraph made.
   int dataOffset(TextPoint point) {
@@ -310,7 +315,9 @@ final class PageSelection {
             true => end.$2,
             false => _length(run),
           };
-          if (last > first) ranges[run.id] = (first, last);
+          if (last > first && isSelectable(run.spans.first.node)) {
+            ranges[run.id] = (first, last);
+          }
         }
       }
     }

@@ -113,6 +113,8 @@ final class InteractionController {
 
   HitTester get _hits => HitTester(document.layout);
 
+  var _overText = false;
+
   /// The element with keyboard focus.
   int get focused => _focused;
 
@@ -128,7 +130,10 @@ final class InteractionController {
         visibleBottom: scrollY + y,
       );
     }
-    return _hits.hitTest(x, y, scrollY: scrollY);
+    final tester = _hits;
+    final hit = tester.hitTest(x, y, scrollY: scrollY);
+    _overText = tester.hitText;
+    return hit;
   }
 
   /// Gives keyboard focus to [node], or clears it for [DocumentArena.noNode].
@@ -283,10 +288,19 @@ final class InteractionController {
     if (_dragsField) _dragFieldTo(x, y, scrollY);
     if (_selectsText) _dragSelectionTo(x, y, scrollY);
     final node = hitTest(x, y, scrollY);
+    final overText = _overText;
     _setHover(node, x, y);
     if (node == DocumentArena.noNode) return Kw.auto;
     _dispatch(DomEvent(_mouseMove, node, clientX: x, clientY: y));
-    return document.styles.styleOf(node).keywordOf(Prop.cursor);
+    final style = document.styles.styleOf(node);
+    final cursor = style.keywordOf(Prop.cursor);
+    if (cursor != Kw.auto) return cursor;
+    // `auto` is the text cursor over text that can be selected.
+    final selectable = style.keywordOf(Prop.userSelect) != Kw.none;
+    return switch (overText && selectable) {
+      true => Kw.text,
+      false => Kw.auto,
+    };
   }
 
   void pointerLeave() => _setHover(DocumentArena.noNode, 0, 0);
@@ -363,6 +377,10 @@ final class InteractionController {
     if (point == null) {
       selection.clear();
       _selectsText = true;
+      return;
+    }
+    if (!selection.isSelectable(point.node)) {
+      selection.clear();
       return;
     }
     switch (clickCount) {
