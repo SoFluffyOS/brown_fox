@@ -113,6 +113,18 @@ final class FluffyDocument extends ChangeNotifier {
     });
   }
 
+  /// Replaces the document with an empty one that a parse running while
+  /// the page downloads fills, without styling it, as [parse] does with
+  /// markup at hand. The chunks of that parse go to what it returns.
+  StreamedHtml beginStream({required bool quirksMode}) {
+    late StreamedHtml streamed;
+    _replace(() {
+      streamed = StreamedHtml(arena, quirksMode: quirksMode);
+      return streamed.result;
+    });
+    return streamed;
+  }
+
   void _replace(HtmlParseResult Function() build) {
     // A new document already has engines for an empty arena.
     if (_hasParsed) layout.dispose();
