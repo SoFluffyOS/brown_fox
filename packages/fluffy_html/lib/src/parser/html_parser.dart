@@ -288,46 +288,91 @@ final class HtmlParser {
   int _markup(int lessThan) {
     final next = lessThan + 1;
     final isComment =
-        next + 2 < _length &&
+        next + 1 < _length &&
         _source.codeUnitAt(next) == _bang &&
         _source.codeUnitAt(next + 1) == _dash &&
+        next + 2 < _length &&
         _source.codeUnitAt(next + 2) == _dash;
-    if (isComment) {
-      final contentStart = lessThan + 4;
-      final end = _indexOfSequence('-->', contentStart);
-      final contentEnd = switch (end < 0) {
-        true => _length,
-        false => end,
-      };
-      arena.addLeaf(
-        tag: Atoms.comment,
-        parent: _stack[_depth - 1],
-        buffer: _buffer,
-        start: contentStart,
-        length: contentEnd - contentStart,
-      );
-      return switch (end < 0) {
-        true => _length,
-        false => end + 3,
-      };
-    }
+    if (isComment) return _comment(lessThan);
+    final isDoctype =
+        _source.codeUnitAt(next) == _bang &&
+        _matchesIgnoreCase(next + 1, 'doctype');
     final close = _indexOf(_gt, lessThan);
     final after = switch (close < 0) {
       true => _length,
       false => close + 1,
     };
-    final isDoctype =
-        _source.codeUnitAt(next) == _bang &&
-        _matchesIgnoreCase(next + 1, 'doctype');
-    if (isDoctype && _mode == _Mode.initial) {
-      arena.addLeaf(
-        tag: Atoms.doctype,
-        parent: _root,
-        buffer: _buffer,
-        start: lessThan,
-        length: after - lessThan,
-      );
+    if (isDoctype) {
+      if (_mode == _Mode.initial) {
+        arena.addLeaf(
+          tag: Atoms.doctype,
+          parent: _root,
+          buffer: _buffer,
+          start: lessThan,
+          length: after - lessThan,
+        );
+      }
+      return after;
     }
+    // `<?...>`, `<!...>` and `<![CDATA[...]]>` outside foreign content are
+    // bogus comments. The data of `<?x>` keeps its `?`.
+    final start = switch (_source.codeUnitAt(next) == _question) {
+      true => next,
+      false => next + 1,
+    };
+    final end = switch (close < 0) {
+      true => _length,
+      false => close,
+    };
+    arena.addLeaf(
+      tag: Atoms.comment,
+      parent: _stack[_depth - 1],
+      buffer: _buffer,
+      start: start,
+      length: switch (end > start) {
+        true => end - start,
+        false => 0,
+      },
+    );
+    return after;
+  }
+
+  /// `<!-- ... -->`, where `<!-->` and `<!--->` are empty comments and
+  /// `--!>` also ends one.
+  int _comment(int lessThan) {
+    final contentStart = lessThan + 4;
+    var contentEnd = contentStart;
+    var after = _length;
+    if (_source.codeUnitAt(contentStart) == _gt) {
+      after = contentStart + 1;
+    } else if (_matchesAt(contentStart, '->')) {
+      after = contentStart + 2;
+    } else {
+      var cursor = contentStart;
+      contentEnd = _length;
+      while (cursor < _length) {
+        final dashes = _indexOfSequence('--', cursor);
+        if (dashes < 0) break;
+        if (dashes + 2 < _length && _source.codeUnitAt(dashes + 2) == _gt) {
+          contentEnd = dashes;
+          after = dashes + 3;
+          break;
+        }
+        if (_matchesAt(dashes + 2, '!>')) {
+          contentEnd = dashes;
+          after = dashes + 4;
+          break;
+        }
+        cursor = dashes + 1;
+      }
+    }
+    arena.addLeaf(
+      tag: Atoms.comment,
+      parent: _stack[_depth - 1],
+      buffer: _buffer,
+      start: contentStart,
+      length: contentEnd - contentStart,
+    );
     return after;
   }
 

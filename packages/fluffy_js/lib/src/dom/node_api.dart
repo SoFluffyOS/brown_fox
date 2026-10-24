@@ -244,11 +244,12 @@ final class NodeApi {
 
   int _cloneNode(int node, bool deep) {
     final tag = arena.tagAtom[node];
-    if (tag == Atoms.text || tag == Atoms.comment) {
-      final text = arena.createTextNode(arena.textOf(node));
-      if (tag == Atoms.comment) return text;
-      return text;
+    if (tag == Atoms.comment) {
+      return arena.createComment(
+        arena.textOverrides[node] ?? arena.rawText(node),
+      );
     }
+    if (tag == Atoms.text) return arena.createTextNode(arena.textOf(node));
     final copy = arena.createElement(tag);
     var slot = arena.firstAttr[node];
     while (slot != DocumentArena.noNode) {

@@ -59,7 +59,7 @@ abstract final class HtmlSerializer {
       case Atoms.comment:
         buffer
           ..write('<!--')
-          ..write(arena.rawText(node))
+          ..write(arena.textOverrides[node] ?? arena.rawText(node))
           ..write('-->');
         return;
       case Atoms.doctype || Atoms.document:

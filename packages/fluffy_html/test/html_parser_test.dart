@@ -179,6 +179,26 @@ void main() {
       expect(dumpBody('<div><!-- hi -->x</div>'), 'body(div(<!-- hi -->"x"))');
     });
 
+    test('bogus comments keep their data', () {
+      expect(
+        dumpBody('<p><?lit\$1\$>x<?lit\$1\$></p>'),
+        'body(p(<!--?lit\$1\$-->"x"<!--?lit\$1\$-->))',
+      );
+      expect(dumpBody('a<!>b'), 'body("a"<!---->"b")');
+      expect(dumpBody('a<!x y>b'), 'body("a"<!--x y-->"b")');
+      expect(
+        dumpBody('<p><![CDATA[x]]>y</p>'),
+        'body(p(<!--[CDATA[x]]-->"y"))',
+      );
+    });
+
+    test('abrupt and bang-ended comments', () {
+      expect(dumpBody('a<!-->b'), 'body("a"<!---->"b")');
+      expect(dumpBody('a<!--->b'), 'body("a"<!---->"b")');
+      expect(dumpBody('a<!-- x --!>b'), 'body("a"<!-- x -->"b")');
+      expect(dumpBody('a<!-- x -- y -->b'), 'body("a"<!-- x -- y -->"b")');
+    });
+
     test('a lone < is text', () {
       expect(dumpBody('<p>1 < 2 and 3 <4</p>'), 'body(p("1 < 2 and 3 <4"))');
     });

@@ -261,7 +261,6 @@ final class ScriptRuntime implements ScriptHost {
     _fireWindowEvent('load');
   }
 
-  /// Tells a script element's listeners that its code ran or failed.
   /// The style text of `document.adoptedStyleSheets`, in order.
   List<String> adoptedStyleText() => cssom.adoptedStyleText();
 
@@ -274,6 +273,7 @@ final class ScriptRuntime implements ScriptHost {
 
   var _reports = 0;
 
+  /// Tells a script element's listeners that its code ran or failed.
   void _scriptSettled(int node, {required bool loaded}) {
     final type = switch (loaded) {
       true => 'load',
