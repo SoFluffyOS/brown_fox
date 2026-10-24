@@ -196,8 +196,10 @@ abstract final class Prop {
   static const int transitionDuration = 137;
   static const int transitionTimingFunction = 138;
   static const int transitionDelay = 139;
+  static const int backgroundClip = 140;
+  static const int backdropFilter = 141;
 
-  static const int count = 140;
+  static const int count = 142;
 }
 
 abstract final class PropertyTable {
@@ -1499,6 +1501,22 @@ abstract final class PropertyTable {
     ),
     PropertyInfo(
       'transition-delay',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'background-clip',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'backdrop-filter',
       Grammar.raw,
       inherited: false,
       affectsLayout: false,

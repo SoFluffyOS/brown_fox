@@ -187,6 +187,8 @@ final class SvgRenderer {
         ui.Paint()..color = ui.Color.fromRGBO(0, 0, 0, opacity),
       );
     }
+    final mask = _maskOf(node);
+    if (mask != DocumentArena.noNode) canvas.saveLayer(null, ui.Paint());
     final visible = style.isVisible;
     switch (name) {
       case 'g' || 'a' || 'switch':
@@ -212,9 +214,54 @@ final class SvgRenderer {
       case 'text':
         if (visible) _drawText(canvas, node, style);
     }
+    if (mask != DocumentArena.noNode) _applyMask(canvas, mask);
     if (layered) canvas.restore();
     canvas.restore();
     _depth--;
+  }
+
+  late final int _maskAttribute = _atoms.intern('mask');
+
+  /// The `<mask>` element a `mask="url(#id)"` attribute names, if any.
+  int _maskOf(int node) {
+    final value = arena.attribute(node, _maskAttribute);
+    if (value == null) return DocumentArena.noNode;
+    final match = RegExp(
+      r'''url\(\s*["']?#([^"')\s]+)["']?\s*\)''',
+    ).firstMatch(value);
+    if (match == null) return DocumentArena.noNode;
+    final target = arena.elementById(_atoms.intern(match.group(1) ?? ''));
+    if (target == DocumentArena.noNode) return target;
+    if (_atoms.resolve(arena.tagAtom[target]) != 'mask') {
+      return DocumentArena.noNode;
+    }
+    return target;
+  }
+
+  /// Keeps of the layer drawn so far only what [mask] covers: by its
+  /// luminance, or by its alpha for `mask-type: alpha`.
+  void _applyMask(ui.Canvas canvas, int mask) {
+    final declared =
+        '${arena.attribute(mask, _atoms.intern('mask-type')) ?? ''} '
+                '${arena.attribute(mask, _atoms.intern('style')) ?? ''}'
+            .toLowerCase();
+    final alpha =
+        RegExp(r'mask-type\s*:?\s*alpha').hasMatch(declared) ||
+        declared.trim() == 'alpha';
+    final paint = ui.Paint()..blendMode = ui.BlendMode.dstIn;
+    if (!alpha) {
+      paint.colorFilter = const ui.ColorFilter.matrix(<double>[
+        0, 0, 0, 0, 0, //
+        0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0,
+        0.2126, 0.7152, 0.0722, 0, 0,
+      ]);
+    }
+    canvas.saveLayer(null, paint);
+    _children(canvas, mask);
+    canvas
+      ..restore()
+      ..restore();
   }
 
   Affine _matrixOf(int node, ComputedStyle style) {

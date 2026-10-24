@@ -274,4 +274,74 @@ void main() {
       expect(px.at(30, 20), nearColor(0xFFFFFFFF));
     });
   });
+
+  group('background-clip: text', () {
+    test('shows the background only where the glyphs are', () async {
+      final pixels = await render(
+        '<div id="t">MMMM</div>',
+        css:
+            '#t { font-size: 40px; width: 160px; background: #00ff00; '
+            'background-clip: text; -webkit-text-fill-color: transparent; '
+            'color: #000 }',
+        width: 200,
+        height: 80,
+      );
+      final inside = <int>[];
+      var green = 0;
+      var other = 0;
+      for (var y = 0; y < 60; y++) {
+        for (var x = 0; x < 160; x++) {
+          final c = pixels.at(x, y);
+          inside.add(c);
+          if ((c >> 8) & 0xFF > 200 && (c >> 16) & 0xFF < 60) {
+            green++;
+          } else if (c != 0xFFFFFFFF) {
+            other++;
+          }
+        }
+      }
+      // Some pixels carry the background colour, and the box itself is not
+      // a solid block of it.
+      expect(green, greaterThan(200));
+      expect(inside.where((c) => c == 0xFFFFFFFF).length, greaterThan(2000));
+      expect(other, lessThan(green));
+    });
+  });
+
+  group('filter', () {
+    test('blur softens an edge', () async {
+      final pixels = await render(
+        '<div id="b"></div>',
+        css:
+            '#b { width: 60px; height: 60px; margin: 20px; background: #000; '
+            'filter: blur(6px) }',
+        width: 100,
+        height: 100,
+      );
+      // Mid-edge pixels are neither black nor white.
+      final edge = pixels.at(20, 50) & 0xFF;
+      expect(edge, inInclusiveRange(40, 215));
+      expect(pixels.at(50, 50) & 0xFF, lessThan(40));
+    });
+
+    test('invert flips colours and grayscale removes them', () async {
+      final inverted = await render(
+        '<div id="b"></div>',
+        css:
+            '#b { width: 40px; height: 40px; background: #ff0000; filter: invert(1) }',
+        width: 60,
+        height: 60,
+      );
+      expect(inverted.at(10, 10), nearColor(0xFF00FFFF));
+      final gray = await render(
+        '<div id="b"></div>',
+        css:
+            '#b { width: 40px; height: 40px; background: #ff0000; filter: grayscale(1) }',
+        width: 60,
+        height: 60,
+      );
+      final c = gray.at(10, 10);
+      expect((red(c) - green(c)).abs(), lessThan(10));
+    });
+  });
 }

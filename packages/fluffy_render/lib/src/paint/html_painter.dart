@@ -8,6 +8,7 @@ import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/paint/background_painter.dart';
 import 'package:fluffy_render/src/paint/box_decoration.dart';
 import 'package:fluffy_render/src/paint/control_painter.dart';
+import 'package:fluffy_render/src/paint/filter_effect.dart';
 import 'package:fluffy_render/src/svg/svg_image.dart';
 import 'package:fluffy_render/src/svg/svg_renderer.dart';
 import 'package:fluffy_render/src/svg/svg_transform.dart';
@@ -172,6 +173,18 @@ final class HtmlPainter {
         _layerPaint,
       );
     }
+    final filter = _filterOf(style);
+    if (filter != null) {
+      canvas.saveLayer(
+        ui.Rect.fromLTWH(
+          x,
+          y,
+          extentRight,
+          extentBottom,
+        ).inflate(filter.reach),
+        filter.paint(),
+      );
+    }
     final masked = _backgrounds.hasMask(style);
     if (masked) {
       canvas.saveLayer(
@@ -192,6 +205,15 @@ final class HtmlPainter {
     final visibleBox = style.isVisible;
     final rounded = _decoration.roundedBox(style, x, y, width, height);
     final propagated = _backgroundPropagated(node);
+    // `background-clip: text` shows the background only where the text is:
+    // the background goes into a layer, and the text cuts it out.
+    final textClip = visibleBox && !propagated && _clipsToText(style);
+    if (textClip) {
+      canvas.saveLayer(
+        ui.Rect.fromLTWH(x, y, extentRight, extentBottom),
+        ui.Paint(),
+      );
+    }
     if (visibleBox) {
       if (!propagated) {
         _backgrounds.paintShadows(canvas, style, rounded);
@@ -255,7 +277,18 @@ final class HtmlPainter {
       true => area.shift(scroll),
       false => area,
     };
+    if (textClip) {
+      canvas.saveLayer(
+        ui.Rect.fromLTWH(x, y, extentRight, extentBottom),
+        ui.Paint()..blendMode = ui.BlendMode.dstIn,
+      );
+    }
     _paintChildren(canvas, node, x, y, contentArea, active);
+    if (textClip) {
+      canvas
+        ..restore()
+        ..restore();
+    }
     final floating = store.outOfFlow[node];
     if (floating != null) {
       for (final child in floating) {
@@ -273,9 +306,30 @@ final class HtmlPainter {
       canvas.restore();
     }
     if (visibleBox) _backgrounds.paintOutline(canvas, style, rounded);
+    if (filter != null) canvas.restore();
     if (layered) canvas.restore();
     if (transform != null) canvas.restore();
     if (isRoot) return;
+  }
+
+  final Map<int, FilterEffect?> _filterCache = {};
+
+  /// The `filter` of [style], parsed once per distinct value.
+  FilterEffect? _filterOf(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.filter);
+    if (atom < 0) return null;
+    if (_filterCache.containsKey(atom)) return _filterCache[atom];
+    final parsed = FilterEffect.parse(
+      _engine.arena.atoms.resolve(atom),
+      style.fontSize,
+    );
+    return _filterCache[atom] = parsed;
+  }
+
+  bool _clipsToText(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.backgroundClip);
+    if (atom < 0) return false;
+    return _engine.arena.atoms.resolve(atom).trim().toLowerCase() == 'text';
   }
 
   /// The transform of a box about its `transform-origin`, in document space,

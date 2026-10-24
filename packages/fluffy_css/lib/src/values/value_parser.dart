@@ -74,9 +74,15 @@ abstract final class ValueParser {
     return _dimensionValue(value, unit, allowBare: value == 0);
   }
 
-  /// A bare number, or `null`.
+  /// A bare number, or `null`. A `calc()` of plain numbers counts.
   static CssValue? number(String token) {
     final text = token.trim();
+    final lower = text.toLowerCase();
+    if (lower.startsWith('calc(') && lower.endsWith(')')) {
+      final result = _CalcParser(lower.substring(5, lower.length - 1)).parse();
+      if (result == null || !result.isScalar) return null;
+      return CssValue.number(result.scalar);
+    }
     final match = _dimension.firstMatch(text);
     if (match == null || (match.group(2) ?? '').isNotEmpty) return null;
     final value = double.tryParse(match.group(1) ?? '');

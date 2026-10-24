@@ -186,9 +186,14 @@ final class IntrinsicSizer {
     if (!builder.hasContent && !builder.hasPendingBreaks) return (0, 0);
     final paragraph = builder.finish();
     paragraph.layout(const ui.ParagraphConstraints(width: _unbounded));
+    final longest = paragraph.maxIntrinsicWidth.ceilToDouble();
+    // Text that never wraps cannot be squeezed below its full width.
     final result = (
-      paragraph.minIntrinsicWidth.ceilToDouble(),
-      paragraph.maxIntrinsicWidth.ceilToDouble(),
+      switch (builder.blockNoWrap) {
+        true => longest,
+        false => paragraph.minIntrinsicWidth.ceilToDouble(),
+      },
+      longest,
     );
     paragraph.dispose();
     return result;

@@ -63,6 +63,9 @@ final class DeclarationParser {
             property == '-webkit-transform' ||
             property == '-webkit-border-radius' ||
             property == '-webkit-flex' ||
+            property == '-webkit-background-clip' ||
+            property == '-webkit-backdrop-filter' ||
+            property == '-webkit-filter' ||
             property == '-webkit-box-sizing')) {
       property = property.substring(8);
     }

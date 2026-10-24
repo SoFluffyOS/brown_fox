@@ -525,4 +525,15 @@ void main() {
       expect(doc.arena.pseudoOf(a, before: false), DocumentArena.noNode);
     });
   });
+
+  group('calc of plain numbers', () {
+    test('z-index and opacity accept calc()', () {
+      final doc = StyledDocument(
+        '<div id="d" style="position:relative;z-index:calc(2 + 3);opacity:calc(1 / 4)">x</div>',
+      );
+      final style = doc.styleOfId('d');
+      expect(style.numberOf(Prop.zIndex), 5);
+      expect(style.opacity, 0.25);
+    });
+  });
 }

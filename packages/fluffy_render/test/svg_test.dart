@@ -129,4 +129,29 @@ void main() {
       expect(px.at(80, 80), 0xFFFFFFFF);
     });
   });
+
+  group('mask', () {
+    const defs =
+        '<mask id="m" x="0" y="0" width="100" height="100">'
+        '<rect width="50" height="100" fill="white"/></mask>';
+
+    test('a luminance mask keeps what its white area covers', () async {
+      final px = await renderSvgFile(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+        '$defs<rect width="100" height="100" fill="#ff0000" mask="url(#m)"/></svg>',
+      );
+      expect(px.at(20, 50), 0xFFFF0000);
+      expect(px.at(80, 50), 0xFFFFFFFF);
+    });
+
+    test('mask-type alpha uses opacity, not brightness', () async {
+      final px = await renderSvgFile(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+        '<mask id="m" style="mask-type:alpha"><rect width="50" height="100" fill="black"/></mask>'
+        '<rect width="100" height="100" fill="#0000ff" mask="url(#m)"/></svg>',
+      );
+      expect(px.at(20, 50), 0xFF0000FF);
+      expect(px.at(80, 50), 0xFFFFFFFF);
+    });
+  });
 }

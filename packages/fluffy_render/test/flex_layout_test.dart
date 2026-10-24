@@ -252,4 +252,14 @@ void main() {
     // text strut adds nothing.
     expect(doc.rect('c')[3], 30);
   });
+
+  test('items with white-space: nowrap do not shrink below their text', () {
+    final doc = layoutHtml(
+      '<div style="display:flex;width:100px">'
+      '<div id="a" style="white-space:nowrap">abc defgh</div>'
+      '<div id="b" style="white-space:nowrap">abc defgh abc</div></div>',
+    );
+    expect(doc.boxOf('a').width, 90);
+    expect(doc.boxOf('b').width, 130);
+  });
 }
