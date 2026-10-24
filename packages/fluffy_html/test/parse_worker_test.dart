@@ -18,6 +18,8 @@ const _page = '''
 
 String _decodeLatin1(Uint8List bytes) => latin1.decode(bytes);
 
+String _failingDecode(Uint8List bytes) => throw const FormatException('bad');
+
 /// What a page looks like to the engine: its tree, the ids and classes as
 /// atoms, and the nodes the parse listed.
 String _describe(DocumentArena arena, HtmlParseResult result) {
@@ -137,6 +139,14 @@ void main() {
       'item n2999',
     );
   });
+
+  test(
+    'a decoder that throws gets null back, for the caller to parse',
+    () async {
+      expect(await worker.parseBytes(Uint8List(4), _failingDecode), isNull);
+      expect(_ok(await worker.parse('<p>after</p>')).nodeCount, greaterThan(1));
+    },
+  );
 
   test(
     'a closed worker answers null, for the caller to parse itself',
