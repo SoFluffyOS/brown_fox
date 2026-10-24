@@ -239,6 +239,7 @@ final class WindowApi {
         vm.toNumber(_arg(args, 1)),
         args.skip(2).toList(),
         repeat: false,
+        clamp: true,
       );
     });
     vm.method(window, 'setInterval', (_, args) {
@@ -248,6 +249,7 @@ final class WindowApi {
         vm.toNumber(_arg(args, 1)),
         args.skip(2).toList(),
         repeat: true,
+        clamp: true,
       );
     });
     vm.method(

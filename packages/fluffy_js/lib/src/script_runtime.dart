@@ -31,6 +31,7 @@ import 'package:fluffy_js/src/dom/performance_api.dart';
 import 'package:fluffy_js/src/dom/range_api.dart';
 import 'package:fluffy_js/src/dom/shadow_api.dart';
 import 'package:fluffy_js/src/dom/style_api.dart';
+import 'package:fluffy_js/src/dom/task_wake.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
 import 'package:fluffy_js/src/dom/traversal_api.dart';
 import 'package:fluffy_js/src/dom/url_api.dart';
@@ -140,6 +141,12 @@ final class ScriptRuntime
     };
     ctx.document = ctx.wrap(0) as JsDomNode;
     timers = TimerQueue(vm, () => _virtualMs);
+    _wake = TaskWake(
+      timers: timers,
+      runTimer: _runTimer,
+      canRun: () => !_frozen && !_disposed,
+    );
+    timers.onDueNow = _wake.wake;
     ctx.now = () => _virtualMs;
     ctx.loadScript = (url) => resolveScript?.call(url);
     ctx.schedule = (action, delay) => timers.setTimeout(
@@ -634,6 +641,7 @@ final class ScriptRuntime
     final waiting = List.of(_deferred);
     _deferred.clear();
     waiting.forEach(_runLater);
+    if (timers.hasDue) _wake.wake();
   }
 
   /// Shows or hides the page, as a host does for a tab in the background:
@@ -1238,15 +1246,31 @@ final class ScriptRuntime
     final elapsed = hostMs + _timeOffset;
     if (elapsed > _virtualMs) _virtualMs = elapsed;
     final frameTime = _virtualMs;
-    timers.tick((callback, arguments) {
-      _task(callbackBudget, () {
-        if (callback is JsFunction) {
-          vm.callFunction(callback, vm.globalObject, arguments);
-        }
-      }, name: 'timer');
-    }, frameTime);
+    _wake.frame();
+    timers.tick(_runTimer, frameTime);
     observers.check();
     window.checkMediaQueries();
+  }
+
+  void _runTimer(Object? callback, List<Object?> arguments) {
+    _task(callbackBudget, () {
+      if (callback is JsFunction) {
+        vm.callFunction(callback, vm.globalObject, arguments);
+      }
+    }, name: 'timer');
+  }
+
+  late final TaskWake _wake;
+
+  /// Whether timers that are due now, zero delays, `setImmediate`, messages
+  /// and the answers of requests, run as soon as the event loop is free, as
+  /// in a browser, rather than at the host's next [tick]. A host that draws
+  /// frames turns it on; tests that step the clock by hand leave it off.
+  bool get runsTasksBetweenFrames => _wake.enabled;
+
+  set runsTasksBetweenFrames(bool value) {
+    _wake.enabled = value;
+    if (value && timers.hasDue) _wake.wake();
   }
 
   var _disposed = false;

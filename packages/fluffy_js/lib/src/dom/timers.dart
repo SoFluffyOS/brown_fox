@@ -2,13 +2,24 @@ import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
 final class _Timer {
-  _Timer(this.id, this.due, this.callback, this.arguments, this.interval);
+  _Timer(
+    this.id,
+    this.due,
+    this.callback,
+    this.arguments,
+    this.interval,
+    this.nesting,
+  );
 
   final int id;
   int due;
   final Object? callback;
   final List<Object?> arguments;
   final int? interval;
+
+  /// How many timers deep this one was set from, as browsers count to clamp
+  /// a chain of zero delays.
+  final int nesting;
 }
 
 /// `setTimeout`, `setInterval` and `requestAnimationFrame` on a virtual
@@ -25,6 +36,18 @@ final class TimerQueue {
   final List<_Timer> _timers = [];
   var _frames = <(int, Object?)>[];
 
+  /// The nesting level of the timer whose callback is running, or 0.
+  var _running = 0;
+
+  /// Called when a timer is set that is due already, so a host that runs
+  /// tasks between frames can run it without waiting for the next [tick].
+  void Function()? onDueNow;
+
+  /// Past this nesting level a delay is at least [clampedDelay], as in
+  /// browsers, so a chain of zero delays cannot keep the page busy.
+  static const nestingClamp = 5;
+  static const clampedDelay = 4;
+
   bool get hasWork => _timers.isNotEmpty || _frames.isNotEmpty;
 
   /// Whether an animation frame callback waits for the next frame.
@@ -40,30 +63,53 @@ final class TimerQueue {
     return earliest;
   }
 
+  /// Sets a timer. [clamp] follows the browsers' rule for `setTimeout` and
+  /// `setInterval` that a deeply nested timer waits at least
+  /// [clampedDelay]; `setImmediate` and messages are not clamped.
   int setTimeout(
     Object? callback,
     num delay,
     List<Object?> arguments, {
     required bool repeat,
+    bool clamp = false,
   }) {
-    final milliseconds = switch (delay.isNaN || delay < 0) {
+    final requested = switch (delay.isNaN || delay < 0) {
       true => 0,
       false => delay.toInt(),
     };
+    final nesting = _running + 1;
+    final isClamped =
+        clamp && nesting > nestingClamp && requested < clampedDelay;
+    final milliseconds = switch (isClamped) {
+      true => clampedDelay,
+      false => requested,
+    };
     final id = _nextId++;
+    final now = clock().toInt();
     _timers.add(
       _Timer(
         id,
-        clock().toInt() + milliseconds,
+        now + milliseconds,
         callback,
         arguments,
         switch (repeat) {
           true => milliseconds < 1 ? 1 : milliseconds,
           false => null,
         },
+        nesting,
       ),
     );
+    if (milliseconds == 0) onDueNow?.call();
     return id;
+  }
+
+  /// Whether a timer is due at the clock's time.
+  bool get hasDue {
+    final now = clock().toInt();
+    for (final timer in _timers) {
+      if (timer.due <= now) return true;
+    }
+    return false;
   }
 
   void clear(Object? id) {
@@ -88,6 +134,17 @@ final class TimerQueue {
     void Function(Object? callback, List<Object?> arguments) run,
     double frameTime,
   ) {
+    runDue(run);
+    final frames = _frames;
+    _frames = [];
+    for (final (_, callback) in frames) {
+      run(callback, [frameTime]);
+    }
+  }
+
+  /// Runs the timers due at the clock's time, in order, and not the
+  /// animation frame callbacks; timers they set wait for the next call.
+  void runDue(void Function(Object? callback, List<Object?> arguments) run) {
     final now = clock().toInt();
     final due = _timers.where((timer) => timer.due <= now).toList()
       ..sort((a, b) {
@@ -103,12 +160,13 @@ final class TimerQueue {
       } else {
         timer.due = now + interval;
       }
-      run(timer.callback, timer.arguments);
-    }
-    final frames = _frames;
-    _frames = [];
-    for (final (_, callback) in frames) {
-      run(callback, [frameTime]);
+      final outer = _running;
+      _running = timer.nesting;
+      try {
+        run(timer.callback, timer.arguments);
+      } finally {
+        _running = outer;
+      }
     }
   }
 
