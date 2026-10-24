@@ -30,6 +30,10 @@ enum Grammar {
 
   /// Kept as the trimmed source text, read by whatever uses the property.
   raw,
+
+  /// One of the property's keywords, or a length such as
+  /// `vertical-align: -2px`.
+  keywordOrLength,
 }
 
 /// One longhand property: its grammar, inheritance and initial value.
@@ -234,6 +238,7 @@ abstract final class PropertyTable {
         Kw.grid,
         Kw.inlineGrid,
         Kw.contents,
+        Kw.flowRoot,
       },
     ),
     PropertyInfo(
@@ -427,7 +432,7 @@ abstract final class PropertyTable {
     ),
     PropertyInfo(
       'vertical-align',
-      Grammar.keyword,
+      Grammar.keywordOrLength,
       inherited: false,
       affectsLayout: true,
       initial: CssValue.keyword(Kw.baseline),

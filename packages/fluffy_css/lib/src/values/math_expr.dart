@@ -173,11 +173,13 @@ final class MathScale extends MathExpr {
   String toString() => '($inner * $factor)';
 }
 
-/// `min(...)`, `max(...)` or `clamp(low, value, high)`.
+/// `min(...)`, `max(...)`, `clamp(low, value, high)`, or a stepped value
+/// function: `abs()`, `mod()`, `rem()`, or `round-nearest()` and the other
+/// rounding strategies of `round()`.
 final class MathFunction extends MathExpr {
   const MathFunction(this.name, this.arguments);
 
-  /// `min`, `max` or `clamp`.
+  /// `min`, `max`, `clamp`, `abs`, `mod`, `rem` or `round-<strategy>`.
   final String name;
   final List<MathExpr> arguments;
 
@@ -207,8 +209,41 @@ final class MathFunction extends MathExpr {
     return switch (name) {
       'min' => values.reduce(math.min),
       'max' => values.reduce(math.max),
-      _ => math.max(values[0], math.min(values[1], values[2])),
+      'clamp' => math.max(values[0], math.min(values[1], values[2])),
+      'abs' || 'mod' || 'rem' => step(name, 'nearest', values),
+      _ => step('round', name.substring(6), values),
     };
+  }
+
+  /// `abs()`, `sign()`, `round()` with its [rounding], `mod()` and `rem()`
+  /// of [values].
+  static double step(String name, String rounding, List<double> values) {
+    final value = values[0];
+    final interval = switch (values.length > 1) {
+      true => values[1],
+      false => 1.0,
+    };
+    switch (name) {
+      case 'abs':
+        return value.abs();
+      case 'sign':
+        return value.sign;
+      case 'mod':
+        if (interval == 0) return double.nan;
+        return value - interval * (value / interval).floorToDouble();
+      case 'rem':
+        if (interval == 0) return double.nan;
+        return value.remainder(interval);
+    }
+    if (interval == 0) return double.nan;
+    final steps = value / interval;
+    final whole = switch (rounding) {
+      'up' => steps.ceilToDouble(),
+      'down' => steps.floorToDouble(),
+      'to-zero' => steps.truncateToDouble(),
+      _ => (steps + 0.5).floorToDouble(),
+    };
+    return whole * interval;
   }
 
   @override

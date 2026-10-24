@@ -135,6 +135,7 @@ abstract final class Kw {
   static const int minContent = 131;
   static const int maxContent = 132;
   static const int fitContent = 133;
+  static const int flowRoot = 134;
 
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
@@ -271,6 +272,7 @@ abstract final class Kw {
     'min-content': minContent,
     'max-content': maxContent,
     'fit-content': fitContent,
+    'flow-root': flowRoot,
   };
 
   static String nameOf(int keyword) {

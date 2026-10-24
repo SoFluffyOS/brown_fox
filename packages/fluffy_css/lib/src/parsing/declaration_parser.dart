@@ -237,7 +237,8 @@ final class DeclarationParser {
 
   CssValue? _longhand(int prop, String raw) {
     final info = PropertyTable.infos[prop];
-    final text = raw.trim();
+    final source = raw.trim();
+    final text = _alias(info.name, source.toLowerCase()) ?? source;
     final lower = text.toLowerCase();
     if (prop == Prop.width) {
       switch (lower) {
@@ -255,13 +256,25 @@ final class DeclarationParser {
         return CssValue.keyword(keyword);
       case Grammar.length:
         return _firstOnly(text, (token) => ValueParser.length(token));
+      case Grammar.keywordOrLength:
+        if (Kw.byName[lower] case final keyword?) {
+          if (info.keywords case final allowed?
+              when !allowed.contains(keyword)) {
+            return null;
+          }
+          return CssValue.keyword(keyword);
+        }
+        return _firstOnly(text, (token) => ValueParser.length(token));
       case Grammar.lengthNonNegative:
+        if (lower == 'normal' && _gaps.contains(info.name)) {
+          return CssValue.normal;
+        }
         return _firstOnly(
           text,
           (token) => _nonNegative(ValueParser.length(token)),
         );
       case Grammar.lengthAuto:
-        if (lower == 'auto') return CssValue.auto;
+        if (lower == 'auto' || _stretches.contains(lower)) return CssValue.auto;
         return _firstOnly(text, (token) => ValueParser.length(token));
       case Grammar.lengthNone:
         if (lower == 'none') return CssValue.none;
@@ -309,6 +322,118 @@ final class DeclarationParser {
       case Grammar.svgLength:
         return _svgLength(text);
     }
+  }
+
+  /// Sizes that fill the containing block, as `auto` does for a block.
+  static const Set<String> _stretches = {
+    'stretch',
+    '-webkit-fill-available',
+    '-moz-available',
+  };
+
+  static const Set<String> _gaps = {'column-gap', 'row-gap'};
+
+  static const Set<String> _alignments = {
+    'justify-content',
+    'align-content',
+    'align-items',
+    'align-self',
+    'justify-items',
+    'justify-self',
+  };
+
+  /// Spellings browsers accept for [property] that mean a value this engine
+  /// models, written that way; `null` when [lower] needs no change.
+  String? _alias(String property, String lower) {
+    switch (property) {
+      case 'display':
+        return _displayAlias(lower);
+      case 'float' || 'clear':
+        return switch (lower) {
+          'inline-start' => 'left',
+          'inline-end' => 'right',
+          _ => null,
+        };
+      case 'outline-style':
+        return switch (lower) {
+          'auto' => 'solid',
+          _ => null,
+        };
+      case 'overflow-x' || 'overflow-y':
+        return switch (lower) {
+          'overlay' => 'auto',
+          _ => null,
+        };
+      case 'font-style':
+        if (lower.startsWith('oblique ')) return 'oblique';
+        return null;
+      case 'text-indent':
+        final words = lower.split(RegExp(r'\s+'));
+        final kept = [
+          for (final word in words)
+            if (word != 'hanging' && word != 'each-line') word,
+        ];
+        if (kept.length == words.length || kept.isEmpty) return null;
+        return kept.join(' ');
+      case 'cursor':
+        final comma = lower.lastIndexOf(',');
+        if (comma < 0) return null;
+        return lower.substring(comma + 1).trim();
+      case 'border-spacing':
+        final tokens = ValueParser.tokens(lower);
+        if (tokens.length != 2) return null;
+        return tokens.first;
+    }
+    if (!_alignments.contains(property)) return null;
+    final words = lower.split(RegExp(r'\s+'));
+    if (words.length != 2) return null;
+    final [first, second] = words;
+    return switch ((first, second)) {
+      ('safe' || 'unsafe', final position) => position,
+      ('first' || 'last', 'baseline') => 'baseline',
+      ('legacy', final position) => position,
+      (final position, 'legacy') => position,
+      _ => null,
+    };
+  }
+
+  /// The one-keyword `display` for the two-keyword forms and the display
+  /// types laid out as one this engine knows.
+  static String? _displayAlias(String lower) {
+    final single = switch (lower) {
+      'ruby' || 'ruby-text' || 'ruby-base' || 'math' => 'inline',
+      'run-in' || 'table-caption' => 'block',
+      'inline-table' => 'table',
+      'table-row-group' ||
+      'table-header-group' ||
+      'table-footer-group' => 'contents',
+      'table-column' || 'table-column-group' => 'none',
+      _ => null,
+    };
+    if (single != null) return single;
+    final words = lower.split(RegExp(r'\s+')).toSet();
+    if (words.length < 2) return null;
+    if (words.remove('list-item')) {
+      words.removeAll(const {'block', 'flow'});
+      if (words.isEmpty) return 'list-item';
+      return null;
+    }
+    if (words.length != 2) return null;
+    final inline = words.remove('inline');
+    if (!inline && !words.remove('block')) return null;
+    return switch ((inline, words.single)) {
+      (false, 'flow') => 'block',
+      (true, 'flow') => 'inline',
+      (false, 'flow-root') => 'flow-root',
+      (true, 'flow-root') => 'inline-block',
+      (false, 'flex') => 'flex',
+      (true, 'flex') => 'inline-flex',
+      (false, 'grid') => 'grid',
+      (true, 'grid') => 'inline-grid',
+      (_, 'table') => 'table',
+      (true, 'ruby') => 'inline',
+      _ => null,
+    };
   }
 
   CssValue? _paint(String text) {
@@ -982,7 +1107,11 @@ final class DeclarationParser {
         width = asWidth;
         continue;
       }
-      final asStyle = _borderStyle(token);
+      // `auto` is the focus ring style, drawn solid here.
+      final asStyle = switch (token.toLowerCase()) {
+        'auto' => const CssValue.keyword(Kw.solid),
+        _ => _borderStyle(token),
+      };
       if (asStyle != null && style == null) {
         style = asStyle;
         continue;

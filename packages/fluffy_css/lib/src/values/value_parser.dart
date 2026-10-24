@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fluffy_css/src/values/css_color.dart';
 import 'package:fluffy_css/src/values/css_value.dart';
 import 'package:fluffy_css/src/values/math_expr.dart';
@@ -159,6 +161,17 @@ abstract final class ValueParser {
         MathLinear(cqh: value),
       ]),
     ),
+    // A line height and cap height without the font: the normal line
+    // height and the cap height of the default sans-serif font.
+    'lh' => CssValue(ValueKind.length, em: value * 1.2),
+    'rlh' => CssValue(ValueKind.length, rem: value * 1.2),
+    'cap' => CssValue(ValueKind.length, em: value * 0.7),
+    'rcap' => CssValue(ValueKind.length, rem: value * 0.7),
+    'ic' => CssValue(ValueKind.length, em: value),
+    'ric' => CssValue(ValueKind.length, rem: value),
+    'rex' => CssValue(ValueKind.length, rem: value * 0.528),
+    'rch' => CssValue(ValueKind.length, rem: value * 0.556),
+    'q' => CssValue.px(value * 96 / 2.54 / 40),
     'pt' => CssValue.px(value * 4 / 3),
     'pc' => CssValue.px(value * 16),
     'in' => CssValue.px(value * 96),
@@ -171,7 +184,19 @@ abstract final class ValueParser {
       text.endsWith(')') &&
       (text.startsWith('min(') ||
           text.startsWith('max(') ||
-          text.startsWith('clamp('));
+          text.startsWith('clamp(') ||
+          text.startsWith('abs(') ||
+          text.startsWith('round(') ||
+          text.startsWith('mod(') ||
+          text.startsWith('rem('));
+
+  /// The largest length browsers keep; `infinity` in a `calc()` clamps here.
+  static const double _largest = 33554400;
+
+  static double _clampPx(double px) {
+    if (px.isNaN) return 0;
+    return px.clamp(-_largest, _largest);
+  }
 
   static CssValue? _calc(String expression) {
     final parser = _CalcParser(expression);
@@ -183,7 +208,7 @@ abstract final class ValueParser {
     return CssValue(
       ValueKind.length,
       percent: result.percent,
-      px: result.px,
+      px: _clampPx(result.px),
       em: result.em,
       rem: result.rem,
       vw: result.vw,
@@ -228,6 +253,18 @@ final class _Linear {
 
   final double scalar;
   final bool isScalar;
+
+  /// Whether the length is a number of pixels, known without an element.
+  bool get isPlainPx =>
+      !isScalar &&
+      expr == null &&
+      percent == 0 &&
+      em == 0 &&
+      rem == 0 &&
+      vw == 0 &&
+      vh == 0 &&
+      cqw == 0 &&
+      cqh == 0;
   final double percent;
   final double px;
   final double em;
@@ -373,7 +410,124 @@ final class _CalcParser {
         return _function(name);
       }
     }
+    for (final name in const ['abs', 'sign', 'round', 'mod', 'rem']) {
+      if (_text.startsWith('$name(', _index)) {
+        _index += name.length;
+        return _stepped(name);
+      }
+    }
+    if (_constant() case final value?) {
+      return _Linear(isScalar: true, scalar: value);
+    }
     return _dimension();
+  }
+
+  static const Map<String, double> _constants = {
+    'pi': math.pi,
+    'e': math.e,
+    'infinity': double.infinity,
+    '-infinity': double.negativeInfinity,
+    'nan': double.nan,
+  };
+
+  /// `pi`, `e`, `infinity`, `-infinity` or `nan` at the cursor.
+  double? _constant() {
+    for (final MapEntry(key: name, value: value) in _constants.entries) {
+      if (!_text.startsWith(name, _index)) continue;
+      final end = _index + name.length;
+      final unit = switch (end < _text.length) {
+        true => _text.codeUnitAt(end),
+        false => 0x20,
+      };
+      final continues =
+          (unit >= 0x61 && unit <= 0x7A) || unit == 0x2D || unit == 0x28;
+      if (continues) continue;
+      _index = end;
+      return value;
+    }
+    return null;
+  }
+
+  static const Set<String> _roundings = {'nearest', 'up', 'down', 'to-zero'};
+
+  /// `abs()`, `sign()`, `round()`, `mod()` and `rem()`. Arguments known
+  /// now are worked out at once; ones that wait for a percentage basis or
+  /// font size become a [MathFunction].
+  _Linear _stepped(String name) {
+    _index++;
+    var rounding = 'nearest';
+    if (name == 'round') {
+      _skipSpace();
+      for (final strategy in _roundings) {
+        if (!_text.startsWith('$strategy,', _index) &&
+            !_text.startsWith('$strategy ,', _index)) {
+          continue;
+        }
+        rounding = strategy;
+        _index = _text.indexOf(',', _index) + 1;
+        break;
+      }
+    }
+    final arguments = <_Linear>[];
+    while (true) {
+      arguments.add(_sum());
+      _skipSpace();
+      if (_index >= _text.length) {
+        _failed = true;
+        return const _Linear();
+      }
+      final next = _text[_index++];
+      if (next == ')') break;
+      if (next != ',') {
+        _failed = true;
+        return const _Linear();
+      }
+    }
+    final count = switch (name) {
+      'abs' || 'sign' => arguments.length == 1,
+      'round' => arguments.length == 1 || arguments.length == 2,
+      _ => arguments.length == 2,
+    };
+    final scalars = arguments.where((argument) => argument.isScalar).length;
+    final sameType = scalars == 0 || scalars == arguments.length;
+    if (!count || !sameType) {
+      _failed = true;
+      return const _Linear();
+    }
+    final isScalar = scalars > 0;
+    if (!isScalar && name == 'round' && arguments.length == 1) {
+      _failed = true;
+      return const _Linear();
+    }
+    final known = [
+      for (final argument in arguments)
+        switch (argument) {
+          _ when argument.isScalar => argument.scalar,
+          _ when argument.isPlainPx => argument.px,
+          _ => null,
+        },
+    ];
+    if (!known.contains(null)) {
+      final values = [for (final value in known) value ?? 0];
+      final result = MathFunction.step(name, rounding, values);
+      if (isScalar || name == 'sign') {
+        return _Linear(isScalar: true, scalar: result);
+      }
+      return _Linear(px: result);
+    }
+    if (name == 'sign') {
+      _failed = true;
+      return const _Linear();
+    }
+    final label = switch (name) {
+      'round' => 'round-$rounding',
+      _ => name,
+    };
+    return _Linear(
+      expr: MathFunction(label, [
+        for (final argument in arguments) argument.asExpression,
+      ]),
+    );
   }
 
   _Linear _function(String name) {
