@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/content_image.dart';
 import 'package:fluffy_render/src/svg/svg_geometry.dart';
 import 'package:fluffy_render/src/svg/svg_image.dart';
 
@@ -52,6 +53,8 @@ class ReplacedSizes {
   /// The content size of [node] if it is a replaced or form-control element,
   /// otherwise `null`.
   ReplacedBox? measure(DocumentArena arena, int node, ComputedStyle style) {
+    final contentUrl = ContentImage.urlOf(arena, node, style);
+    if (contentUrl != null) return _urlImage(contentUrl);
     final tag = arena.tagAtom[node];
     final attributeWidth = _pixels(arena, node, Atoms.width);
     final attributeHeight = _pixels(arena, node, Atoms.height);
@@ -82,6 +85,22 @@ class ReplacedSizes {
         );
     }
     return null;
+  }
+
+  /// A generated box whose `content` is the picture at [url], sized by the
+  /// picture; empty until it has loaded.
+  ReplacedBox _urlImage(String url) {
+    final vector = svgForUrl(url);
+    if (vector != null) {
+      return (width: vector.width, height: vector.height, ratio: true);
+    }
+    final image = imageForUrl(url);
+    if (image == null) return (width: 0, height: 0, ratio: false);
+    return (
+      width: image.width.toDouble(),
+      height: image.height.toDouble(),
+      ratio: true,
+    );
   }
 
   ReplacedBox _image(

@@ -1,4 +1,5 @@
 export 'package:fluffy_render/src/layout/box_metrics.dart';
+export 'package:fluffy_render/src/layout/content_image.dart';
 export 'package:fluffy_render/src/layout/layout_engine.dart';
 export 'package:fluffy_render/src/layout/layout_store.dart';
 export 'package:fluffy_render/src/layout/replaced.dart';

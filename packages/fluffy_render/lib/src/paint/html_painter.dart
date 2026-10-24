@@ -864,7 +864,8 @@ final class HtmlPainter {
       _paintCanvas(canvas, node, content);
       return;
     }
-    if (arena.tagAtom[node] != Atoms.img) return;
+    final contentUrl = ContentImage.urlOf(arena, node, style);
+    if (contentUrl == null && arena.tagAtom[node] != Atoms.img) return;
     final rounded = _decoration.roundedBox(style, x, y, width, height);
     final clipped = !rounded.isRect;
     if (clipped) {
@@ -872,7 +873,7 @@ final class HtmlPainter {
         ..save()
         ..clipRRect(rounded);
     }
-    _paintImage(canvas, node, style, content);
+    _paintImage(canvas, node, style, content, url: contentUrl);
     if (clipped) canvas.restore();
   }
 
@@ -880,14 +881,21 @@ final class HtmlPainter {
     ui.Canvas canvas,
     int node,
     ComputedStyle style,
-    ui.Rect content,
-  ) {
-    final vector = _engine.replaced.svgImage(node);
+    ui.Rect content, {
+    String? url,
+  }) {
+    final vector = switch (url) {
+      final String address => _lookupSvg(address),
+      null => _engine.replaced.svgImage(node),
+    };
     if (vector != null) {
       vector.paint(canvas, content);
       return;
     }
-    final image = _engine.replaced.image(node);
+    final image = switch (url) {
+      final String address => _lookupImage(address),
+      null => _engine.replaced.image(node),
+    };
     if (image == null) return;
     final naturalWidth = image.width.toDouble();
     final naturalHeight = image.height.toDouble();
