@@ -344,4 +344,53 @@ void main() {
       expect((red(c) - green(c)).abs(), lessThan(10));
     });
   });
+
+  group('inline backgrounds', () {
+    test('a gradient on an inline span shows behind its text', () async {
+      final pixels = await render(
+        '<p style="margin:0;font-size:30px"><span id="s" style="background: linear-gradient(#00ff00, #00ff00)">M M M</span></p>',
+        width: 200,
+        height: 60,
+      );
+      var green = 0;
+      for (var y = 0; y < 40; y++) {
+        for (var x = 0; x < 140; x++) {
+          final c = pixels.at(x, y);
+          if (green1(c)) green++;
+        }
+      }
+      // The spaces between the solid glyphs show the gradient.
+      expect(green, greaterThan(300));
+    });
+
+    test('background-clip: text on a span fills only the glyphs', () async {
+      final pixels = await render(
+        '<p style="margin:0;font-size:30px"><span style="background: #00ff00; background-clip: text; -webkit-text-fill-color: transparent">M M M</span></p>',
+        width: 200,
+        height: 60,
+      );
+      var green = 0;
+      var black = 0;
+      var white = 0;
+      for (var y = 0; y < 40; y++) {
+        for (var x = 0; x < 140; x++) {
+          final c = pixels.at(x, y);
+          if (green1(c)) {
+            green++;
+          } else if (c == 0xFFFFFFFF) {
+            white++;
+          } else if ((c & 0xFF) < 60 && ((c >> 8) & 0xFF) < 60) {
+            black++;
+          }
+        }
+      }
+      // Three solid glyphs fill green, the two spaces stay unpainted.
+      expect(green, greaterThan(1500));
+      expect(white, greaterThan(500));
+      // The text itself is not also painted in its own colour.
+      expect(black, lessThan(10));
+    });
+  });
 }
+
+bool green1(int c) => ((c >> 8) & 0xFF) > 200 && ((c >> 16) & 0xFF) < 60;

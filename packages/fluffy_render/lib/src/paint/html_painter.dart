@@ -646,16 +646,31 @@ final class HtmlPainter {
     final top = y + run.y;
     if (top > visible.bottom || top + run.height < visible.top) return;
     final paragraph = _engine.inline.paragraphFor(run);
+    // Inline boxes whose background shows through their text are painted
+    // separately, so the plain text pass leaves their glyphs out.
+    List<ui.Rect>? cutouts;
     for (final box in run.boxes) {
-      _paintInlineBox(canvas, paragraph, box, left, top);
+      final taken = _paintInlineBox(canvas, paragraph, box, left, top);
+      if (taken.isNotEmpty) (cutouts ??= []).addAll(taken);
     }
-    canvas.drawParagraph(paragraph, ui.Offset(left, top));
+    if (cutouts == null) {
+      canvas.drawParagraph(paragraph, ui.Offset(left, top));
+    } else {
+      canvas.save();
+      for (final rect in cutouts) {
+        canvas.clipRect(rect, clipOp: ui.ClipOp.difference);
+      }
+      canvas.drawParagraph(paragraph, ui.Offset(left, top));
+      canvas.restore();
+    }
     for (final atomic in run.atomics) {
       _paintBox(canvas, atomic, x, y, visible, context);
     }
   }
 
-  void _paintInlineBox(
+  /// Paints the background and border of an inline box. Returns the
+  /// rectangles whose glyphs it drew itself, for `background-clip: text`.
+  List<ui.Rect> _paintInlineBox(
     ui.Canvas canvas,
     ui.Paragraph paragraph,
     InlineBoxRange box,
@@ -663,17 +678,20 @@ final class HtmlPainter {
     double top,
   ) {
     final style = _engine.style(box.node);
-    if (!style.isVisible) return;
+    if (!style.isVisible) return const [];
     final hasBackground = style.backgroundColor >> 24 != 0;
+    final hasImages = _backgrounds.hasImages(style);
     final hasBorder =
         style.pxOf(Prop.borderTopWidth) +
             style.pxOf(Prop.borderRightWidth) +
             style.pxOf(Prop.borderBottomWidth) +
             style.pxOf(Prop.borderLeftWidth) >
         0;
-    if (!hasBackground && !hasBorder) return;
+    if (!hasBackground && !hasBorder && !hasImages) return const [];
     final boxes = paragraph.getBoxesForRange(box.start, box.end);
-    if (boxes.isEmpty) return;
+    if (boxes.isEmpty) return const [];
+    final textClip = _clipsToText(style);
+    final taken = <ui.Rect>[];
     final metrics = BoxMetrics(style, 0);
     for (var index = 0; index < boxes.length; index++) {
       final textBox = boxes[index];
@@ -702,9 +720,41 @@ final class HtmlPainter {
         rect.width,
         rect.height,
       );
-      _decoration.paintBackground(canvas, style, rounded);
+      if (textClip) {
+        canvas.saveLayer(rect, ui.Paint());
+        _decoration.paintBackground(canvas, style, rounded);
+        _paintInlineImages(canvas, style, rounded, rect);
+        canvas.saveLayer(rect, ui.Paint()..blendMode = ui.BlendMode.dstIn);
+        canvas.clipRect(rect);
+        canvas.drawParagraph(paragraph, ui.Offset(left, top));
+        canvas
+          ..restore()
+          ..restore();
+        taken.add(rect);
+      } else {
+        _decoration.paintBackground(canvas, style, rounded);
+        _paintInlineImages(canvas, style, rounded, rect);
+      }
       _decoration.paintBorders(canvas, style, rounded);
     }
+    return taken;
+  }
+
+  void _paintInlineImages(
+    ui.Canvas canvas,
+    ComputedStyle style,
+    ui.RRect rounded,
+    ui.Rect rect,
+  ) {
+    if (!_backgrounds.hasImages(style)) return;
+    _backgrounds.paintImages(
+      canvas,
+      style,
+      rounded,
+      rect,
+      _lookupImage,
+      _lookupSvg,
+    );
   }
 
   void _paintReplaced(
