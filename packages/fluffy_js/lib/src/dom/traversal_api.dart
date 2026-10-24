@@ -75,11 +75,11 @@ final class TraversalApi {
     final Object? result;
     switch (filter) {
       case final JsFunction function:
-        result = vm.callFunction(function, undefined, [target]);
+        result = vm.call1(function, undefined, target);
       case final JsObject object:
         final accept = vm.getProp(object, 'acceptNode');
         if (accept is! JsFunction) return _accept;
-        result = vm.callFunction(accept, object, [target]);
+        result = vm.call1(accept, object, target);
       default:
         return _accept;
     }

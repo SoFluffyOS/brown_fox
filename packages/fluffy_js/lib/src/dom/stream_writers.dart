@@ -206,7 +206,7 @@ final class StreamWriters {
       final start = vm.getProp(sink, 'start');
       if (start is JsFunction) {
         try {
-          vm.callFunction(start, sink, [controller]);
+          vm.call1(start, sink, controller);
         } on JsThrow catch (thrown) {
           _error(stream, thrown.value);
         }
@@ -361,10 +361,7 @@ final class StreamWriters {
       };
       if (transform is JsFunction) {
         try {
-          return vm.callFunction(transform, transformer, [
-            _arg(args, 0),
-            controller,
-          ]);
+          return vm.call2(transform, transformer, _arg(args, 0), controller);
         } on JsThrow catch (thrown) {
           // A failing transform errors the readable side as well.
           streams.fail(readable, thrown.value);
@@ -382,10 +379,10 @@ final class StreamWriters {
       final Object? result;
       try {
         result = switch (flush) {
-          final JsFunction function => vm.callFunction(
+          final JsFunction function => vm.call1(
             function,
             transformer,
-            [controller],
+            controller,
           ),
           _ => undefined,
         };
@@ -417,7 +414,7 @@ final class StreamWriters {
     if (transformer != null) {
       final start = vm.getProp(transformer, 'start');
       if (start is JsFunction) {
-        vm.callFunction(start, transformer, [controller]);
+        vm.call1(start, transformer, controller);
       }
     }
     return stream;
@@ -612,7 +609,7 @@ final class StreamWriters {
           );
           final enqueue = vm.getProp(controller, 'enqueue');
           if (enqueue is JsFunction) {
-            vm.callFunction(enqueue, controller, [vm.newUint8Array(bytes)]);
+            vm.call1(enqueue, controller, vm.newUint8Array(bytes));
           }
           return undefined;
         });
@@ -651,7 +648,7 @@ final class StreamWriters {
           if (text is String && text.isEmpty) return;
           final enqueue = vm.getProp(controller, 'enqueue');
           if (enqueue is JsFunction) {
-            vm.callFunction(enqueue, controller, [text]);
+            vm.call1(enqueue, controller, text);
           }
         }
 
@@ -660,7 +657,7 @@ final class StreamWriters {
         vm.method(transformer, 'transform', (_, args) {
           emit(
             _arg(args, 1),
-            vm.callFunction(decode, decoder, [_arg(args, 0), streaming]),
+            vm.call2(decode, decoder, _arg(args, 0), streaming),
           );
           return undefined;
         });

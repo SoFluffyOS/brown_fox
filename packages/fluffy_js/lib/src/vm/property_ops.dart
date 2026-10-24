@@ -93,7 +93,7 @@ extension PropertyOps on Interpreter {
       if (setter != null) {
         final function = setter.setter;
         if (function != null) {
-          callFunction(function, target, [value]);
+          call1(function, target, value);
           return;
         }
         if (strict) {
@@ -282,7 +282,7 @@ extension PropertyOps on Interpreter {
     }
     final custom = constructor.rawGet('@@hasInstance');
     if (custom is JsFunction) {
-      return toBoolean(callFunction(custom, constructor, [value]));
+      return toBoolean(call1(custom, constructor, value));
     }
     if (value is! JsObject) return false;
     final target = constructor is BoundFunction

@@ -46,7 +46,7 @@ final class MessagingApi {
   Object? _clone(Object? value) {
     final clone = vm.globalObject.lookup('structuredClone');
     if (clone is! JsFunction) return value;
-    return vm.callFunction(clone, undefined, [value]);
+    return vm.call1(clone, undefined, value);
   }
 
   String _origin() {

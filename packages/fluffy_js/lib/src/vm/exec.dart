@@ -93,7 +93,7 @@ extension Exec on Interpreter {
   }
 
   Object? _exec(Fiber fiber, int stopDepth) {
-    var frame = fiber.frames.last;
+    var frame = fiber.top;
     var template = frame.closure.template;
     var code = template.code;
     var constants = template.constants;
@@ -402,7 +402,7 @@ extension Exec on Interpreter {
             profiler?.tick('call ${function.template.name}');
             fuel--;
             if (fuel < 0) throw const FuelExhausted();
-            if (fiber.frames.length > 360) {
+            if (fiber.depth > 360) {
               fiber.sp = sp;
               throwError('RangeError', 'Maximum call stack size exceeded');
             }
@@ -412,10 +412,9 @@ extension Exec on Interpreter {
             fiber.sp = sp;
             fiber.ensure(newBase + callee.localCount + callee.maxStack + 16);
             stack = fiber.stack;
-            final next = Frame(function, newBase, functionIndex)
+            final next = fiber.pushFrame(function, newBase, functionIndex)
               ..thisValue = _boundThis(callee, stack[functionIndex + 1]);
             _initFrame(fiber, next, argc, null);
-            fiber.frames.add(next);
             frame = next;
             template = callee;
             code = callee.code;
@@ -426,7 +425,10 @@ extension Exec on Interpreter {
             continue;
           }
           fiber.sp = sp;
-          final args = stack.sublist(sp - argc, sp);
+          final args = switch (argc) {
+            0 => const <Object?>[],
+            _ => stack.sublist(sp - argc, sp),
+          };
           final thisValue = stack[functionIndex + 1];
           sp = functionIndex;
           fiber.sp = sp;
@@ -434,7 +436,12 @@ extension Exec on Interpreter {
             final name = constants[nameIndex] as String;
             throwError('TypeError', '$name is not a function');
           }
-          final result = callFunction(function, thisValue, args);
+          final Object? result;
+          if (function is NativeFunction && profiler == null) {
+            result = function.call(thisValue, args);
+          } else {
+            result = callFunction(function, thisValue, args);
+          }
           stack = fiber.stack;
           stack[sp++] = result;
         case Op.callSpread:
@@ -987,14 +994,14 @@ extension Exec on Interpreter {
           );
         case Op.returnOp:
           final value = stack[--sp];
-          final finished = fiber.frames.removeLast();
+          final finished = fiber.frames[--fiber.depth];
           if (finished.isEntry) {
             fiber.sp = finished.returnSp;
             return value;
           }
           sp = finished.returnSp;
           stack[sp++] = value;
-          frame = fiber.frames.last;
+          frame = fiber.top;
           template = frame.closure.template;
           code = template.code;
           constants = template.constants;
@@ -1005,10 +1012,10 @@ extension Exec on Interpreter {
           fiber.sp = sp;
           throw JsThrow(stack[--sp]);
         case Op.tryBegin:
-          fiber.handlers.add(_Handler(fiber.frames.length, code[ip++], sp));
+          fiber.handlers.add(_Handler(fiber.depth, code[ip++], sp));
         case Op.tryBeginFinally:
           fiber.handlers.add(
-            _Handler(fiber.frames.length, code[ip++], sp, isFinally: true),
+            _Handler(fiber.depth, code[ip++], sp, isFinally: true),
           );
         case Op.tryEnd:
           fiber.handlers.removeLast();
@@ -1298,7 +1305,7 @@ extension Exec on Interpreter {
       final raw = cursor.rawGet(key);
       if (raw is Accessor && raw is! RopeProperty) {
         final setter = raw.setter;
-        if (setter != null) callFunction(setter, frame.thisValue, [value]);
+        if (setter != null) call1(setter, frame.thisValue, value);
         return;
       }
       if (cursor.hasOwn(key)) break;

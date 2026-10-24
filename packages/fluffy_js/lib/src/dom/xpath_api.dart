@@ -958,7 +958,7 @@ final class XPathApi {
     if (attribute == null) return ctx.wrap(node);
     final attr = vm.getProp(ctx.wrap(attribute.element), 'getAttributeNode');
     if (attr is! JsFunction) return null;
-    return vm.callFunction(attr, ctx.wrap(attribute.element), [attribute.name]);
+    return vm.call1(attr, ctx.wrap(attribute.element), attribute.name);
   }
 
   JsXPathResult _evaluate(XPath expression, int context, int requested) {

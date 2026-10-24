@@ -924,7 +924,7 @@ final class RangeApi {
       final created = vm.construct(event, ['selectionchange']);
       final dispatch = vm.getProp(document, 'dispatchEvent');
       if (dispatch is JsFunction) {
-        vm.callFunction(dispatch, document, [created]);
+        vm.call1(dispatch, document, created);
       }
     }, 0);
   }

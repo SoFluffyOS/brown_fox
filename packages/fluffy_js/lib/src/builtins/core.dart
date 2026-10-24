@@ -253,7 +253,7 @@ extension CoreBuiltins on Interpreter {
         if (!names.contains(key) && !key.startsWith('\u0000')) names.add(key);
       }
       for (final key in names) {
-        final descriptor = callFunction(describe, undefined, [target, key]);
+        final descriptor = call2(describe, undefined, target, key);
         if (descriptor is JsObject) result.put(key, descriptor);
       }
       return result;
@@ -267,7 +267,7 @@ extension CoreBuiltins on Interpreter {
       var index = 0;
       for (final item in listFromIterable(argAt(args, 0))) {
         final key = toPropertyKey(
-          callFunction(callback, undefined, [item, index++]),
+          call2(callback, undefined, item, index++),
         );
         final bucket = result.lookup(key);
         switch (bucket) {

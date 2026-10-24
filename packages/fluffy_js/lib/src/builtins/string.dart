@@ -568,7 +568,7 @@ extension StringBuiltins on Interpreter {
   ) {
     if (replacement is JsFunction) {
       return toStringValue(
-        callFunction(replacement, undefined, [needle, index, value]),
+        call3(replacement, undefined, needle, index, value),
       );
     }
     return _expand(toStringValue(replacement), needle, value, index, const []);

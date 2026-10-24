@@ -533,7 +533,7 @@ extension TypedArrayBuiltins on Interpreter {
       final copy = array.values;
       if (comparator is JsFunction) {
         copy.sort((a, b) {
-          final result = toNumber(callFunction(comparator, undefined, [a, b]));
+          final result = toNumber(call2(comparator, undefined, a, b));
           if (result.isNaN) return 0;
           return result.sign.toInt();
         });
@@ -650,7 +650,7 @@ extension TypedArrayBuiltins on Interpreter {
 
     each('forEach', (array, function, thisArg) {
       for (var index = 0; index < array.length; index++) {
-        callFunction(function, thisArg, [array.get(index), index, array]);
+        call3(function, thisArg, array.get(index), index, array);
       }
       return undefined;
     });
@@ -661,7 +661,7 @@ extension TypedArrayBuiltins on Interpreter {
           index,
           coerce(
             result,
-            callFunction(function, thisArg, [array.get(index), index, array]),
+            call3(function, thisArg, array.get(index), index, array),
           ),
         );
       }
@@ -671,7 +671,7 @@ extension TypedArrayBuiltins on Interpreter {
       final kept = <Object?>[];
       for (var index = 0; index < array.length; index++) {
         final item = array.get(index);
-        if (toBoolean(callFunction(function, thisArg, [item, index, array]))) {
+        if (toBoolean(call3(function, thisArg, item, index, array))) {
           kept.add(item);
         }
       }
@@ -680,7 +680,7 @@ extension TypedArrayBuiltins on Interpreter {
     each('find', (array, function, thisArg) {
       for (var index = 0; index < array.length; index++) {
         final item = array.get(index);
-        if (toBoolean(callFunction(function, thisArg, [item, index, array]))) {
+        if (toBoolean(call3(function, thisArg, item, index, array))) {
           return item;
         }
       }
@@ -689,7 +689,7 @@ extension TypedArrayBuiltins on Interpreter {
     each('findIndex', (array, function, thisArg) {
       for (var index = 0; index < array.length; index++) {
         if (toBoolean(
-          callFunction(function, thisArg, [array.get(index), index, array]),
+          call3(function, thisArg, array.get(index), index, array),
         )) {
           return index;
         }
@@ -699,7 +699,7 @@ extension TypedArrayBuiltins on Interpreter {
     each('findLast', (array, function, thisArg) {
       for (var index = array.length - 1; index >= 0; index--) {
         final item = array.get(index);
-        if (toBoolean(callFunction(function, thisArg, [item, index, array]))) {
+        if (toBoolean(call3(function, thisArg, item, index, array))) {
           return item;
         }
       }
@@ -708,7 +708,7 @@ extension TypedArrayBuiltins on Interpreter {
     each('findLastIndex', (array, function, thisArg) {
       for (var index = array.length - 1; index >= 0; index--) {
         if (toBoolean(
-          callFunction(function, thisArg, [array.get(index), index, array]),
+          call3(function, thisArg, array.get(index), index, array),
         )) {
           return index;
         }
@@ -718,7 +718,7 @@ extension TypedArrayBuiltins on Interpreter {
     each('every', (array, function, thisArg) {
       for (var index = 0; index < array.length; index++) {
         if (!toBoolean(
-          callFunction(function, thisArg, [array.get(index), index, array]),
+          call3(function, thisArg, array.get(index), index, array),
         )) {
           return false;
         }
@@ -728,7 +728,7 @@ extension TypedArrayBuiltins on Interpreter {
     each('some', (array, function, thisArg) {
       for (var index = 0; index < array.length; index++) {
         if (toBoolean(
-          callFunction(function, thisArg, [array.get(index), index, array]),
+          call3(function, thisArg, array.get(index), index, array),
         )) {
           return true;
         }
@@ -759,12 +759,14 @@ extension TypedArrayBuiltins on Interpreter {
         index += step;
       }
       for (; index >= 0 && index < array.length; index += step) {
-        accumulator = callFunction(function, undefined, [
+        accumulator = call4(
+          function,
+          undefined,
           accumulator,
           array.get(index),
           index,
           array,
-        ]);
+        );
       }
       return accumulator;
     }
@@ -831,7 +833,7 @@ extension TypedArrayBuiltins on Interpreter {
         if (mapper is JsFunction) {
           items = [
             for (var index = 0; index < items.length; index++)
-              callFunction(mapper, undefined, [items[index], index]),
+              call2(mapper, undefined, items[index], index),
           ];
         }
         return fromList(kind, items);

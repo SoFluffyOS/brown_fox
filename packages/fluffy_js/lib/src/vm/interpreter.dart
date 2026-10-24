@@ -56,17 +56,19 @@ final class VmProfiler {
   }
 }
 
-/// One activation of a JavaScript function.
+/// One activation of a JavaScript function. Frames are reused: a [Fiber]
+/// keeps the ones it has built and hands them out again, so a call allocates
+/// nothing for its frame.
 final class Frame {
-  Frame(this.closure, this.base, this.returnSp);
+  Frame(this.closure) : base = 0, returnSp = 0;
 
-  final JsClosure closure;
+  JsClosure closure;
 
   /// Stack index of local slot 0.
-  final int base;
+  int base;
 
   /// Where the result is stored when the frame returns.
-  final int returnSp;
+  int returnSp;
 
   int ip = 0;
   Object? thisValue;
@@ -106,8 +108,35 @@ final class Fiber {
 
   List<Object?> stack;
   var sp = 0;
+
+  /// The frames built so far; the first [depth] are active calls.
   final List<Frame> frames = [];
+
+  /// How many calls are active.
+  var depth = 0;
   final List<_Handler> handlers = [];
+
+  /// The innermost active call.
+  Frame get top => frames[depth - 1];
+
+  /// Starts a call of [closure] whose locals begin at [base], in a recycled
+  /// frame.
+  Frame pushFrame(JsClosure closure, int base, int returnSp) {
+    if (depth == frames.length) {
+      frames.add(Frame(closure));
+    }
+    final frame = frames[depth++];
+    frame
+      ..closure = closure
+      ..base = base
+      ..returnSp = returnSp
+      ..ip = 0
+      ..newTarget = null
+      ..arguments = null
+      ..isEntry = false
+      ..isConstruct = false;
+    return frame;
+  }
 
   /// The promise an async function settles, for suspended fibers.
   JsPromise? promise;
@@ -446,10 +475,11 @@ final class Interpreter {
 
   /// The active calls, newest first, as `stack` lists them.
   String stackTrace() {
-    final frames = mainFiber.frames;
+    final fiber = mainFiber;
+    final frames = fiber.frames;
     final out = StringBuffer();
     for (
-      var index = frames.length - 1, shown = 0;
+      var index = fiber.depth - 1, shown = 0;
       index >= 0 && shown < 10;
       index--, shown++
     ) {
@@ -480,9 +510,9 @@ final class Interpreter {
   }
 
   Frame? get currentFrame {
-    final frames = mainFiber.frames;
-    if (frames.isEmpty) return null;
-    return frames.last;
+    final fiber = mainFiber;
+    if (fiber.depth == 0) return null;
+    return fiber.top;
   }
 
   String _whereSuffix() => '';

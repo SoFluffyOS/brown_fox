@@ -90,7 +90,7 @@ final class EventTargets {
         });
         final add = vm.getProp(signal, 'addEventListener');
         if (add is JsFunction) {
-          vm.callFunction(add, signal, ['abort', remove]);
+          vm.call2(add, signal, 'abort', remove);
         }
       }
       return undefined;
@@ -173,10 +173,10 @@ final class EventTargets {
     void body() {
       switch (callback) {
         case final JsFunction function:
-          vm.callFunction(function, target, [event]);
+          vm.call1(function, target, event);
         case final JsObject object:
           final handle = vm.getProp(object, 'handleEvent');
-          if (handle is JsFunction) vm.callFunction(handle, object, [event]);
+          if (handle is JsFunction) vm.call1(handle, object, event);
       }
     }
 

@@ -287,7 +287,7 @@ final class NavigatorApi {
       final lock = _plain('Lock')
         ..put('name', vm.toStringValue(_arg(args, 0)))
         ..put('mode', 'exclusive');
-      return _later(() => vm.callFunction(callback, undefined, [lock]));
+      return _later(() => vm.call1(callback, undefined, lock));
     }, arity: 2);
     vm.method(locks, 'query', (_, _) {
       return _resolved(
@@ -311,7 +311,7 @@ final class NavigatorApi {
           ..put('PERMISSION_DENIED', 1)
           ..put('POSITION_UNAVAILABLE', 2)
           ..put('TIMEOUT', 3);
-        vm.callFunction(failure, undefined, [error]);
+        vm.call1(failure, undefined, error);
       });
     }
 

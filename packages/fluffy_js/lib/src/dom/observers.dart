@@ -516,10 +516,7 @@ final class ObserverHub {
   void _deliver(_Observer observer, List<Object?> entries) {
     final task = runTask;
     void call() {
-      _vm.callFunction(observer.callback, observer, [
-        _vm.newArray(entries),
-        observer,
-      ]);
+      _vm.call2(observer.callback, observer, _vm.newArray(entries), observer);
     }
 
     switch (task) {

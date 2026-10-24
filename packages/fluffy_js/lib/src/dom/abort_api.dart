@@ -99,7 +99,7 @@ final class AbortApi {
           );
           return undefined;
         });
-        vm.callFunction(setTimeout, undefined, [fire, delay]);
+        vm.call2(setTimeout, undefined, fire, delay);
       }
       return signal;
     });

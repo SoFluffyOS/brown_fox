@@ -419,7 +419,7 @@ final class UrlApi {
         );
       }
       for (final pair in List.of(_params(thisValue).pairs)) {
-        vm.callFunction(callback, _arg(args, 1), [pair.$2, pair.$1, thisValue]);
+        vm.call3(callback, _arg(args, 1), pair.$2, pair.$1, thisValue);
       }
       return undefined;
     }, arity: 1);

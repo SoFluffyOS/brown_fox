@@ -1199,7 +1199,7 @@ final class CssomApi {
       final callback = argAt(args, 0);
       if (callback is JsFunction) {
         for (final face in List.of(faces)) {
-          vm.callFunction(callback, argAt(args, 1), [face, face, thisValue]);
+          vm.call3(callback, argAt(args, 1), face, face, thisValue);
         }
       }
       return undefined;

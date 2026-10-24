@@ -311,7 +311,7 @@ final class WindowApi {
           (_, _) => math.max(0, 50 - started.elapsedMicroseconds / 1000),
         );
         deadline.put('didTimeout', false);
-        return vm.callFunction(callback, window, [deadline]);
+        return vm.call1(callback, window, deadline);
       });
       return timers.setTimeout(
         runner,
@@ -428,14 +428,14 @@ final class WindowApi {
     vm.method(_mediaProto, 'addListener', (thisValue, args) {
       final add = vm.getProp(thisValue, 'addEventListener');
       if (add is JsFunction) {
-        vm.callFunction(add, thisValue, ['change', _arg(args, 0)]);
+        vm.call2(add, thisValue, 'change', _arg(args, 0));
       }
       return undefined;
     }, arity: 1);
     vm.method(_mediaProto, 'removeListener', (thisValue, args) {
       final remove = vm.getProp(thisValue, 'removeEventListener');
       if (remove is JsFunction) {
-        vm.callFunction(remove, thisValue, ['change', _arg(args, 0)]);
+        vm.call2(remove, thisValue, 'change', _arg(args, 0));
       }
       return undefined;
     }, arity: 1);

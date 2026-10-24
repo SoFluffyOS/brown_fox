@@ -606,12 +606,12 @@ final class ScriptRuntime implements ScriptHost {
 
   void _callListener(Object? callback, Object? thisValue, JsEvent event) {
     if (callback is JsFunction) {
-      vm.callFunction(callback, thisValue, [event]);
+      vm.call1(callback, thisValue, event);
       return;
     }
     if (callback is JsObject) {
       final handle = vm.getProp(callback, 'handleEvent');
-      if (handle is JsFunction) vm.callFunction(handle, callback, [event]);
+      if (handle is JsFunction) vm.call1(handle, callback, event);
     }
   }
 
@@ -627,7 +627,7 @@ final class ScriptRuntime implements ScriptHost {
       _inlineCache[key] = handler;
     }
     if (handler == null) return;
-    vm.callFunction(handler, ctx.wrap(node), [event]);
+    vm.call1(handler, ctx.wrap(node), event);
   }
 
   JsFunction? _compileInline(String code) {

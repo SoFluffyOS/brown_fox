@@ -190,11 +190,13 @@ final class CollectionApi {
         vm.throwError('TypeError', 'forEach callback is not a function');
       }
       for (var index = 0; index < list.nodes.length; index++) {
-        vm.callFunction(callback, argAt(args, 1), [
+        vm.call3(
+          callback,
+          argAt(args, 1),
           ctx.wrap(list.nodes[index]),
           index,
           list,
-        ]);
+        );
       }
       return undefined;
     }, arity: 1);

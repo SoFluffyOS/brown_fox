@@ -782,7 +782,7 @@ final class StyleApi {
       final callback = argAt(args, 0);
       final list = self(thisValue).tokens();
       for (var index = 0; index < list.length; index++) {
-        vm.callFunction(callback, undefined, [list[index], index, thisValue]);
+        vm.call3(callback, undefined, list[index], index, thisValue);
       }
       return undefined;
     }, arity: 1);

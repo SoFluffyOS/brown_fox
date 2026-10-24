@@ -150,10 +150,11 @@ final class DocumentExtras {
           if (attr.node == DocumentArena.noNode) {
             attr.value = text;
           } else {
-            vm.callFunction(
+            vm.call2(
               vm.getProp(ctx.wrap(attr.node), 'setAttribute') as JsFunction,
               ctx.wrap(attr.node),
-              [attr.name, text],
+              attr.name,
+              text,
             );
           }
           return undefined;
@@ -254,13 +255,10 @@ final class DocumentExtras {
         final insert = vm.getProp(ctx.wrap(parent), 'insertBefore');
         final next = arena.nextSiblingIdx[node];
         if (insert is JsFunction) {
-          vm.callFunction(insert, ctx.wrap(parent), [
-            created,
-            switch (next) {
-              DocumentArena.noNode => null,
-              final sibling => ctx.wrap(sibling),
-            },
-          ]);
+          vm.call2(insert, ctx.wrap(parent), created, switch (next) {
+            DocumentArena.noNode => null,
+            final sibling => ctx.wrap(sibling),
+          });
         }
       }
       return created;
@@ -555,9 +553,7 @@ final class DocumentExtras {
       final node = ctx.requireNode(argAt(args, 0));
       final clone = vm.getProp(ctx.wrap(node), 'cloneNode');
       if (clone is! JsFunction) return ctx.wrap(node);
-      return vm.callFunction(clone, ctx.wrap(node), [
-        vm.toBoolean(argAt(args, 1)),
-      ]);
+      return vm.call1(clone, ctx.wrap(node), vm.toBoolean(argAt(args, 1)));
     }, arity: 1);
     vm.method(proto, 'adoptNode', (_, args) {
       final node = ctx.requireNode(argAt(args, 0));

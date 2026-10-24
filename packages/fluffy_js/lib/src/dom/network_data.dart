@@ -421,11 +421,7 @@ final class NetworkData {
         );
       }
       for (final entry in _headersSelf(thisValue).sorted()) {
-        vm.callFunction(callback, argAt(args, 1), [
-          entry.$2,
-          entry.$1,
-          thisValue,
-        ]);
+        vm.call3(callback, argAt(args, 1), entry.$2, entry.$1, thisValue);
       }
       return undefined;
     }, arity: 1);
@@ -753,11 +749,7 @@ final class NetworkData {
       final callback = argAt(args, 0);
       if (callback is! JsFunction) return undefined;
       for (final entry in List.of(_formSelf(thisValue).entries)) {
-        vm.callFunction(callback, argAt(args, 1), [
-          entry.$2,
-          entry.$1,
-          thisValue,
-        ]);
+        vm.call3(callback, argAt(args, 1), entry.$2, entry.$1, thisValue);
       }
       return undefined;
     }, arity: 1);

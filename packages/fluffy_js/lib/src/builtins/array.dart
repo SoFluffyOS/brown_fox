@@ -48,7 +48,7 @@ extension ArrayBuiltins on Interpreter {
         final thisArg = argAt(args, 2);
         items = [
           for (var index = 0; index < items.length; index++)
-            callFunction(mapper, thisArg, [items[index], index]),
+            call2(mapper, thisArg, items[index], index),
         ];
       }
       return _viaReceiver(thisValue, newArray(items));
@@ -261,7 +261,7 @@ extension ArrayBuiltins on Interpreter {
           sorted.length - withoutUndefined.length - holeCount;
       _mergeSort(withoutUndefined, (a, b) {
         if (comparator is JsFunction) {
-          final result = toNumber(callFunction(comparator, undefined, [a, b]));
+          final result = toNumber(call2(comparator, undefined, a, b));
           if (result.isNaN) return 0;
           return result.sign.toInt();
         }
@@ -288,11 +288,13 @@ extension ArrayBuiltins on Interpreter {
       final result = <Object?>[];
       for (var index = 0; index < list.length; index++) {
         if (identical(list[index], hole)) continue;
-        final mapped = callFunction(callback, argAt(args, 1), [
+        final mapped = call3(
+          callback,
+          argAt(args, 1),
           list[index],
           index,
           thisValue,
-        ]);
+        );
         if (mapped is JsArray) {
           result.addAll(mapped.list);
         } else {
@@ -521,7 +523,7 @@ extension ArrayBuiltins on Interpreter {
       for (var index = 0; index < list.length; index++) {
         final item = list[index];
         if (identical(item, hole)) continue;
-        callFunction(callback, thisArg, [item, index, self]);
+        call3(callback, thisArg, item, index, self);
       }
       return undefined;
     });
@@ -535,7 +537,7 @@ extension ArrayBuiltins on Interpreter {
           holes = true;
           continue;
         }
-        result.add(callFunction(callback, thisArg, [item, index, self]));
+        result.add(call3(callback, thisArg, item, index, self));
       }
       final array = newArray(result);
       array.hasHoles = holes;
@@ -546,7 +548,7 @@ extension ArrayBuiltins on Interpreter {
       for (var index = 0; index < list.length; index++) {
         final item = list[index];
         if (identical(item, hole)) continue;
-        if (toBoolean(callFunction(callback, thisArg, [item, index, self]))) {
+        if (toBoolean(call3(callback, thisArg, item, index, self))) {
           result.add(item);
         }
       }
@@ -555,7 +557,7 @@ extension ArrayBuiltins on Interpreter {
     iterate('find', (list, callback, thisArg, self) {
       for (var index = 0; index < list.length; index++) {
         final item = _unhole(list[index]);
-        if (toBoolean(callFunction(callback, thisArg, [item, index, self]))) {
+        if (toBoolean(call3(callback, thisArg, item, index, self))) {
           return item;
         }
       }
@@ -564,7 +566,7 @@ extension ArrayBuiltins on Interpreter {
     iterate('findIndex', (list, callback, thisArg, self) {
       for (var index = 0; index < list.length; index++) {
         if (toBoolean(
-          callFunction(callback, thisArg, [_unhole(list[index]), index, self]),
+          call3(callback, thisArg, _unhole(list[index]), index, self),
         )) {
           return index;
         }
@@ -574,7 +576,7 @@ extension ArrayBuiltins on Interpreter {
     iterate('findLast', (list, callback, thisArg, self) {
       for (var index = list.length - 1; index >= 0; index--) {
         final item = _unhole(list[index]);
-        if (toBoolean(callFunction(callback, thisArg, [item, index, self]))) {
+        if (toBoolean(call3(callback, thisArg, item, index, self))) {
           return item;
         }
       }
@@ -583,7 +585,7 @@ extension ArrayBuiltins on Interpreter {
     iterate('findLastIndex', (list, callback, thisArg, self) {
       for (var index = list.length - 1; index >= 0; index--) {
         if (toBoolean(
-          callFunction(callback, thisArg, [_unhole(list[index]), index, self]),
+          call3(callback, thisArg, _unhole(list[index]), index, self),
         )) {
           return index;
         }
@@ -594,7 +596,7 @@ extension ArrayBuiltins on Interpreter {
       for (var index = 0; index < list.length; index++) {
         if (identical(list[index], hole)) continue;
         if (toBoolean(
-          callFunction(callback, thisArg, [list[index], index, self]),
+          call3(callback, thisArg, list[index], index, self),
         )) {
           return true;
         }
@@ -605,7 +607,7 @@ extension ArrayBuiltins on Interpreter {
       for (var index = 0; index < list.length; index++) {
         if (identical(list[index], hole)) continue;
         if (!toBoolean(
-          callFunction(callback, thisArg, [list[index], index, self]),
+          call3(callback, thisArg, list[index], index, self),
         )) {
           return false;
         }
@@ -633,12 +635,14 @@ extension ArrayBuiltins on Interpreter {
       }
       for (; index < list.length; index++) {
         if (identical(list[index], hole)) continue;
-        accumulator = callFunction(callback, undefined, [
+        accumulator = call4(
+          callback,
+          undefined,
           accumulator,
           list[index],
           index,
           thisValue,
-        ]);
+        );
       }
       return accumulator;
     }, arity: 1);
@@ -663,12 +667,14 @@ extension ArrayBuiltins on Interpreter {
       }
       for (; index >= 0; index--) {
         if (identical(list[index], hole)) continue;
-        accumulator = callFunction(callback, undefined, [
+        accumulator = call4(
+          callback,
+          undefined,
           accumulator,
           list[index],
           index,
           thisValue,
-        ]);
+        );
       }
       return accumulator;
     }, arity: 1);

@@ -273,7 +273,7 @@ final class ElementClasses {
               _ => null,
             };
             if (setter != null) {
-              vm.callFunction(setter, thisValue, [UrlParts.href(updated)]);
+              vm.call1(setter, thisValue, UrlParts.href(updated));
             }
             return undefined;
           },

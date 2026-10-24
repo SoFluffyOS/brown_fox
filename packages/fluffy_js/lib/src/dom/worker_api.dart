@@ -257,7 +257,7 @@ final class WorkerApi {
         ..put('ports', inner.newArray());
       final handler = inner.globalObject.lookup('onmessage');
       if (handler is JsFunction) {
-        inner.callFunction(handler, inner.globalObject, [event]);
+        inner.call1(handler, inner.globalObject, event);
       }
       for (final listener in List.of(scope.listeners['message'] ?? const [])) {
         _invoke(inner, listener, event);
@@ -268,10 +268,10 @@ final class WorkerApi {
   void _invoke(Interpreter inner, Object? listener, JsObject event) {
     switch (listener) {
       case final JsFunction function:
-        inner.callFunction(function, inner.globalObject, [event]);
+        inner.call1(function, inner.globalObject, event);
       case final JsObject object:
         final handle = inner.getProp(object, 'handleEvent');
-        if (handle is JsFunction) inner.callFunction(handle, object, [event]);
+        if (handle is JsFunction) inner.call1(handle, object, event);
     }
   }
 

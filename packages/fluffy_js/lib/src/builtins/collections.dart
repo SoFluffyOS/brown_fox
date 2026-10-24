@@ -45,7 +45,7 @@ extension CollectionBuiltins on Interpreter {
         var index = 0;
         for (final item in listFromIterable(argAt(args, 0))) {
           final key = keyCollection(
-            callFunction(callback, undefined, [item, index++]),
+            call2(callback, undefined, item, index++),
           );
           switch (result.entries[key]) {
             case final JsArray bucket:
@@ -99,11 +99,13 @@ extension CollectionBuiltins on Interpreter {
     method(proto, 'forEach', (thisValue, args) {
       final callback = argAt(args, 0);
       for (final entry in List.of(self(thisValue).entries.entries)) {
-        callFunction(callback, argAt(args, 1), [
+        call3(
+          callback,
+          argAt(args, 1),
           entry.value,
           unkeyCollection(entry.key),
           thisValue,
-        ]);
+        );
       }
       return undefined;
     }, arity: 1);
@@ -199,11 +201,13 @@ extension CollectionBuiltins on Interpreter {
     method(proto, 'forEach', (thisValue, args) {
       final callback = argAt(args, 0);
       for (final item in self(thisValue).items.toList()) {
-        callFunction(callback, argAt(args, 1), [
+        call3(
+          callback,
+          argAt(args, 1),
           unkeyCollection(item),
           unkeyCollection(item),
           thisValue,
-        ]);
+        );
       }
       return undefined;
     }, arity: 1);
@@ -274,7 +278,7 @@ extension CollectionBuiltins on Interpreter {
           return undefined;
         }, arity: 1);
         try {
-          callFunction(executor, undefined, [resolve, reject]);
+          call2(executor, undefined, resolve, reject);
         } on JsThrow catch (thrown) {
           rejectPromise(promise, thrown.value);
         }

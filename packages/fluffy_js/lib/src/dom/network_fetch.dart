@@ -519,9 +519,11 @@ final class FetchApi {
       'json',
       (thisValue, _) => run(thisValue, 'json', (bytes) {
         final parse = vm.getProp(vm.globalObject.lookup('JSON'), 'parse');
-        return vm.callFunction(parse, undefined, [
+        return vm.call1(
+          parse,
+          undefined,
           utf8.decode(bytes, allowMalformed: true),
-        ]);
+        );
       }),
     );
     vm.method(
@@ -775,7 +777,7 @@ final class FetchApi {
     });
     vm.method(constructor, 'json', (_, args) {
       final stringify = vm.getProp(vm.globalObject.lookup('JSON'), 'stringify');
-      final text = vm.callFunction(stringify, undefined, [argAt(args, 0)]);
+      final text = vm.call1(stringify, undefined, argAt(args, 0));
       if (text is! String) {
         vm.throwError(
           'TypeError',

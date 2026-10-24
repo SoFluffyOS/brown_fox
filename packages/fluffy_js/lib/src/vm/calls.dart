@@ -39,6 +39,101 @@ extension Calls on Interpreter {
     throwError('TypeError', '${describe(function)} is not a function');
   }
 
+  /// [callFunction] with one argument, without building an argument list when
+  /// [function] is script code.
+  Object? call1(Object? function, Object? thisValue, Object? a) =>
+      _callDirect(function, thisValue, 1, a, undefined, undefined, undefined);
+
+  /// [callFunction] with two arguments.
+  Object? call2(Object? function, Object? thisValue, Object? a, Object? b) =>
+      _callDirect(function, thisValue, 2, a, b, undefined, undefined);
+
+  /// [callFunction] with three arguments.
+  Object? call3(
+    Object? function,
+    Object? thisValue,
+    Object? a,
+    Object? b,
+    Object? c,
+  ) => _callDirect(function, thisValue, 3, a, b, c, undefined);
+
+  /// [callFunction] with four arguments.
+  Object? call4(
+    Object? function,
+    Object? thisValue,
+    Object? a,
+    Object? b,
+    Object? c,
+    Object? d,
+  ) => _callDirect(function, thisValue, 4, a, b, c, d);
+
+  Object? _callDirect(
+    Object? function,
+    Object? thisValue,
+    int argc,
+    Object? a,
+    Object? b,
+    Object? c,
+    Object? d,
+  ) {
+    if (function is JsClosure) {
+      final template = function.template;
+      final plain =
+          !template.isAsync &&
+          !template.isGenerator &&
+          template.kind != FunctionKindCode.constructor;
+      if (plain && _depth < Interpreter.maxCallDepth) {
+        return _runDirect(function, thisValue, argc, a, b, c, d);
+      }
+    }
+    return callFunction(function, thisValue, switch (argc) {
+      1 => [a],
+      2 => [a, b],
+      3 => [a, b, c],
+      _ => [a, b, c, d],
+    });
+  }
+
+  /// Runs script code called from Dart with up to four arguments written
+  /// straight onto the stack.
+  Object? _runDirect(
+    JsClosure closure,
+    Object? thisValue,
+    int argc,
+    Object? a,
+    Object? b,
+    Object? c,
+    Object? d,
+  ) {
+    final template = closure.template;
+    if (template.isPending) _compileLazily(template);
+    _depth++;
+    try {
+      final fiber = mainFiber;
+      final stopDepth = fiber.depth;
+      final savedSp = fiber.sp;
+      fiber.ensure(
+        savedSp + argc + template.localCount + template.maxStack + 16,
+      );
+      final stack = fiber.stack;
+      stack[savedSp] = a;
+      if (argc > 1) stack[savedSp + 1] = b;
+      if (argc > 2) stack[savedSp + 2] = c;
+      if (argc > 3) stack[savedSp + 3] = d;
+      final frame = fiber.pushFrame(closure, savedSp, savedSp)
+        ..isEntry = true
+        ..thisValue = _boundThis(template, thisValue);
+      _initFrame(fiber, frame, argc, null);
+      try {
+        return _run(fiber, stopDepth);
+      } finally {
+        fiber.sp = savedSp;
+      }
+    } finally {
+      _depth--;
+    }
+  }
+
   /// Calls [function] as a constructor, `new function(...args)`.
   Object? construct(
     Object? function,
@@ -124,7 +219,7 @@ extension Calls on Interpreter {
     _depth++;
     try {
       final fiber = mainFiber;
-      final stopDepth = fiber.frames.length;
+      final stopDepth = fiber.depth;
       final savedSp = fiber.sp;
       final frame = _pushEntryFrame(fiber, closure, thisValue, args, newTarget);
       frame.isConstruct = isConstruct;
@@ -168,12 +263,11 @@ extension Calls on Interpreter {
     for (var index = 0; index < count; index++) {
       stack[base + index] = args[index];
     }
-    final frame = Frame(closure, base, base)
+    final frame = fiber.pushFrame(closure, base, base)
       ..isEntry = true
       ..newTarget = newTarget
       ..thisValue = _boundThis(template, thisValue);
     _initFrame(fiber, frame, count, args);
-    fiber.frames.add(frame);
     return frame;
   }
 
@@ -246,9 +340,7 @@ extension Calls on Interpreter {
   }
 
   void _discardFrames(Fiber fiber, int stopDepth) {
-    while (fiber.frames.length > stopDepth) {
-      fiber.frames.removeLast();
-    }
+    if (fiber.depth > stopDepth) fiber.depth = stopDepth;
     while (fiber.handlers.isNotEmpty &&
         fiber.handlers.last.frameDepth > stopDepth) {
       fiber.handlers.removeLast();
@@ -264,13 +356,11 @@ extension Calls on Interpreter {
       fiber.handlers.removeLast();
       // A generator's `return` passes over `catch` blocks.
       if (returning && !handler.isFinally) continue;
-      while (fiber.frames.length > handler.frameDepth) {
-        fiber.frames.removeLast();
-      }
+      if (fiber.depth > handler.frameDepth) fiber.depth = handler.frameDepth;
       fiber.sp = handler.sp;
       fiber.ensure(fiber.sp + 4);
       fiber.stack[fiber.sp++] = exception;
-      fiber.frames.last.ip = handler.catchIp;
+      fiber.top.ip = handler.catchIp;
       return true;
     }
   }
@@ -730,7 +820,7 @@ extension Calls on Interpreter {
             return undefined;
           });
           try {
-            callFunction(then, value, [resolve, reject]);
+            call2(then, value, resolve, reject);
           } on JsThrow catch (thrown) {
             if (!called) {
               called = true;
@@ -798,7 +888,7 @@ extension Calls on Interpreter {
         try {
           resolvePromise(
             derived,
-            callFunction(onFulfilled, undefined, [value]),
+            call1(onFulfilled, undefined, value),
           );
         } on JsThrow catch (thrown) {
           rejectPromise(derived, thrown.value);
@@ -812,7 +902,7 @@ extension Calls on Interpreter {
         try {
           resolvePromise(
             derived,
-            callFunction(onRejected, undefined, [reason]),
+            call1(onRejected, undefined, reason),
           );
         } on JsThrow catch (thrown) {
           rejectPromise(derived, thrown.value);

@@ -239,10 +239,7 @@ extension ModernBuiltins on Interpreter {
           }
           try {
             return stepResult(
-              callFunction(mapper, undefined, [
-                getProp(step, 'value'),
-                counter++,
-              ]),
+              call2(mapper, undefined, getProp(step, 'value'), counter++),
               done: false,
             );
           } on JsThrow {
@@ -265,7 +262,7 @@ extension ModernBuiltins on Interpreter {
             final value = getProp(step, 'value');
             try {
               if (toBoolean(
-                callFunction(predicate, undefined, [value, counter++]),
+                call2(predicate, undefined, value, counter++),
               )) {
                 return stepResult(value, done: false);
               }
@@ -346,10 +343,12 @@ extension ModernBuiltins on Interpreter {
             if (toBoolean(getProp(outer, 'done'))) {
               return stepResult(undefined, done: true);
             }
-            final mapped = callFunction(mapper, undefined, [
+            final mapped = call2(
+              mapper,
+              undefined,
               getProp(outer, 'value'),
               counter++,
-            ]);
+            );
             final method = getProp(mapped, '@@iterator');
             if (method is! JsFunction) {
               close();
@@ -392,7 +391,7 @@ extension ModernBuiltins on Interpreter {
     method(proto, 'forEach', (thisValue, args) {
       final function = callback(args, 'forEach');
       consume(thisValue, (value, index) {
-        callFunction(function, undefined, [value, index]);
+        call2(function, undefined, value, index);
         return true;
       });
       return undefined;
@@ -401,7 +400,7 @@ extension ModernBuiltins on Interpreter {
       final function = callback(args, 'some');
       var found = false;
       consume(thisValue, (value, index) {
-        if (toBoolean(callFunction(function, undefined, [value, index]))) {
+        if (toBoolean(call2(function, undefined, value, index))) {
           found = true;
           return false;
         }
@@ -413,7 +412,7 @@ extension ModernBuiltins on Interpreter {
       final function = callback(args, 'every');
       var all = true;
       consume(thisValue, (value, index) {
-        if (!toBoolean(callFunction(function, undefined, [value, index]))) {
+        if (!toBoolean(call2(function, undefined, value, index))) {
           all = false;
           return false;
         }
@@ -425,7 +424,7 @@ extension ModernBuiltins on Interpreter {
       final function = callback(args, 'find');
       Object? found = undefined;
       consume(thisValue, (value, index) {
-        if (toBoolean(callFunction(function, undefined, [value, index]))) {
+        if (toBoolean(call2(function, undefined, value, index))) {
           found = value;
           return false;
         }
@@ -443,11 +442,7 @@ extension ModernBuiltins on Interpreter {
           hasAccumulator = true;
           return true;
         }
-        accumulator = callFunction(function, undefined, [
-          accumulator,
-          value,
-          index,
-        ]);
+        accumulator = call3(function, undefined, accumulator, value, index);
         return true;
       });
       if (!hasAccumulator) {
@@ -520,7 +515,7 @@ extension ModernBuiltins on Interpreter {
         if (toBoolean(getProp(step, 'done'))) break;
         items.add(getProp(step, 'value'));
       }
-      return (items, (value) => toBoolean(callFunction(has, other, [value])));
+      return (items, (value) => toBoolean(call1(has, other, value)));
     }
 
     Object? makeSet(Iterable<Object?> items) =>
@@ -592,7 +587,7 @@ extension ModernBuiltins on Interpreter {
         final mapper = argAt(args, 1);
         final iteratorFactory = globalObject.lookup('*asyncIterator');
         try {
-          final iterator = callFunction(iteratorFactory, undefined, [source]);
+          final iterator = call1(iteratorFactory, undefined, source);
           final items = <Object?>[];
           void step() {
             final next = getProp(iterator, 'next');
@@ -609,10 +604,7 @@ extension ModernBuiltins on Interpreter {
                 }
                 var value = getProp(record, 'value');
                 if (mapper is JsFunction) {
-                  value = callFunction(mapper, undefined, [
-                    value,
-                    items.length,
-                  ]);
+                  value = call2(mapper, undefined, value, items.length);
                 }
                 items.add(value);
                 step();

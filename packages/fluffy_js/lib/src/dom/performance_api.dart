@@ -521,10 +521,12 @@ final class PerformanceApi {
       if (observer.queue.isEmpty || !_observers.contains(observer)) return;
       final entries = List.of(observer.queue);
       observer.queue.clear();
-      vm.callFunction(observer.callback, observer, [
+      vm.call2(
+        observer.callback,
+        observer,
         _EntryList(_listProto, entries),
         observer,
-      ]);
+      );
     }
 
     switch (ctx.schedule) {

@@ -87,7 +87,7 @@ final class CompressionStreams {
       final controller = argAt(args, 0);
       final enqueue = vm.getProp(controller, 'enqueue');
       if (enqueue is JsFunction && output.isNotEmpty) {
-        vm.callFunction(enqueue, controller, [vm.newUint8Array(output)]);
+        vm.call1(enqueue, controller, vm.newUint8Array(output));
       }
       return undefined;
     }, arity: 1);

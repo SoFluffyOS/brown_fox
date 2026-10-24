@@ -74,7 +74,7 @@ extension JsonBuiltins on Interpreter {
         }
       }
     }
-    return callFunction(reviver, holder, [key, value]);
+    return call2(reviver, holder, key, value);
   }
 
   String? _stringify(
@@ -90,9 +90,9 @@ extension JsonBuiltins on Interpreter {
     var value = initial;
     if (value is JsObject) {
       final toJson = value.lookup('toJSON');
-      if (toJson is JsFunction) value = callFunction(toJson, value, [key]);
+      if (toJson is JsFunction) value = call1(toJson, value, key);
     }
-    if (replacer != null) value = callFunction(replacer, holder, [key, value]);
+    if (replacer != null) value = call2(replacer, holder, key, value);
     if (value is JsHostObject && value.data != null) value = value.data;
     if (value == null) return 'null';
     if (value is bool) return '$value';

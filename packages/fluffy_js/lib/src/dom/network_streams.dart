@@ -104,7 +104,7 @@ final class StreamsApi {
     if (pull is! JsFunction) return;
     stream.pulling = true;
     try {
-      final result = vm.callFunction(pull, source, [stream.controller]);
+      final result = vm.call1(pull, source, stream.controller);
       if (result is JsPromise) {
         vm.promiseThen(
           result,
@@ -171,7 +171,7 @@ final class StreamsApi {
           controller.nonEnumerable = {'\u0000stream'};
           stream.controller = controller;
           final start = vm.getProp(source, 'start');
-          if (start is JsFunction) vm.callFunction(start, source, [controller]);
+          if (start is JsFunction) vm.call1(start, source, controller);
         }
         return stream;
       },
@@ -329,7 +329,7 @@ final class StreamsApi {
     final source = stream.source;
     if (source != null) {
       final cancel = vm.getProp(source, 'cancel');
-      if (cancel is JsFunction) vm.callFunction(cancel, source, [reason]);
+      if (cancel is JsFunction) vm.call1(cancel, source, reason);
     }
     _settle(stream);
   }

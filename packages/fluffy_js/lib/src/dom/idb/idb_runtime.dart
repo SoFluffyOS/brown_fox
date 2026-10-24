@@ -266,7 +266,7 @@ final class IdbRuntime {
   Object? clone(Object? value) {
     final function = vm.globalObject.lookup('structuredClone');
     if (function is! JsFunction) return value;
-    return vm.callFunction(function, undefined, [value]);
+    return vm.call1(function, undefined, value);
   }
 
   // ───────────── events ─────────────

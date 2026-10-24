@@ -36,11 +36,13 @@ final class ProxyCore {
   Object? get(String key, Object? receiver) {
     final handlerTrap = trap('get');
     if (handlerTrap == null) return target.lookup(key);
-    return interpreter.callFunction(handlerTrap, handler, [
+    return interpreter.call3(
+      handlerTrap,
+      handler,
       target,
       keyValue(key),
       receiver,
-    ]);
+    );
   }
 
   void set(String key, Object? value, Object? receiver) {
@@ -49,12 +51,14 @@ final class ProxyCore {
       interpreter.setProp(target, key, value);
       return;
     }
-    final accepted = interpreter.callFunction(handlerTrap, handler, [
+    final accepted = interpreter.call4(
+      handlerTrap,
+      handler,
       target,
       keyValue(key),
       value,
       receiver,
-    ]);
+    );
     if (!interpreter.toBoolean(accepted)) {
       interpreter.throwError(
         'TypeError',
@@ -67,7 +71,7 @@ final class ProxyCore {
     final handlerTrap = trap('has');
     if (handlerTrap == null) return target.has(key);
     return interpreter.toBoolean(
-      interpreter.callFunction(handlerTrap, handler, [target, keyValue(key)]),
+      interpreter.call2(handlerTrap, handler, target, keyValue(key)),
     );
   }
 
@@ -75,24 +79,26 @@ final class ProxyCore {
     final handlerTrap = trap('deleteProperty');
     if (handlerTrap == null) return target.delete(key);
     return interpreter.toBoolean(
-      interpreter.callFunction(handlerTrap, handler, [target, keyValue(key)]),
+      interpreter.call2(handlerTrap, handler, target, keyValue(key)),
     );
   }
 
   bool hasOwn(String key) {
     final handlerTrap = trap('getOwnPropertyDescriptor');
     if (handlerTrap == null) return target.hasOwn(key);
-    final descriptor = interpreter.callFunction(handlerTrap, handler, [
+    final descriptor = interpreter.call2(
+      handlerTrap,
+      handler,
       target,
       keyValue(key),
-    ]);
+    );
     return !isNullish(descriptor);
   }
 
   List<String> ownKeys() {
     final handlerTrap = trap('ownKeys');
     if (handlerTrap == null) return target.ownKeys();
-    final result = interpreter.callFunction(handlerTrap, handler, [target]);
+    final result = interpreter.call1(handlerTrap, handler, target);
     final keys = <String>[];
     for (final item in interpreter.listFrom(result)) {
       if (item is JsSymbol) continue;
@@ -108,14 +114,10 @@ final class ProxyCore {
         interpreter.getProp(interpreter.globalObject, 'Object'),
         'defineProperty',
       );
-      interpreter.callFunction(define, undefined, [target, key, descriptor]);
+      interpreter.call3(define, undefined, target, key, descriptor);
       return;
     }
-    interpreter.callFunction(handlerTrap, handler, [
-      target,
-      keyValue(key),
-      descriptor,
-    ]);
+    interpreter.call3(handlerTrap, handler, target, keyValue(key), descriptor);
   }
 }
 
@@ -175,11 +177,13 @@ final class JsProxyFunction extends NativeFunction {
       if (handlerTrap == null) {
         return interpreter.callFunction(target, thisValue, args);
       }
-      return interpreter.callFunction(handlerTrap, core.handler, [
+      return interpreter.call3(
+        handlerTrap,
+        core.handler,
         target,
         thisValue,
         interpreter.newArray(List<Object?>.of(args)),
-      ]);
+      );
     }
 
     Object? construct(List<Object?> args, JsObject newTarget) {
@@ -190,11 +194,13 @@ final class JsProxyFunction extends NativeFunction {
           _ => newTarget,
         });
       }
-      final result = interpreter.callFunction(handlerTrap, core.handler, [
+      final result = interpreter.call3(
+        handlerTrap,
+        core.handler,
         target,
         interpreter.newArray(List<Object?>.of(args)),
         newTarget,
-      ]);
+      );
       if (result is! JsObject) {
         interpreter.throwError(
           'TypeError',
@@ -332,7 +338,7 @@ extension ProxyBuiltins on Interpreter {
         if (raw is Accessor) {
           final setter = raw.setter;
           if (setter == null) return false;
-          callFunction(setter, receiver, [value]);
+          call1(setter, receiver, value);
           return true;
         }
         if (raw != null || cursor.rawHas(key)) break;
@@ -390,21 +396,25 @@ extension ProxyBuiltins on Interpreter {
     method(reflect, 'defineProperty', (_, args) {
       final target = object(argAt(args, 0), 'defineProperty');
       try {
-        callFunction(objectMethod('defineProperty'), undefined, [
+        call3(
+          objectMethod('defineProperty'),
+          undefined,
           target,
           argAt(args, 1),
           argAt(args, 2),
-        ]);
+        );
         return true;
       } on JsThrow {
         return false;
       }
     }, arity: 3);
     method(reflect, 'getOwnPropertyDescriptor', (_, args) {
-      return callFunction(objectMethod('getOwnPropertyDescriptor'), undefined, [
+      return call2(
+        objectMethod('getOwnPropertyDescriptor'),
+        undefined,
         object(argAt(args, 0), 'getOwnPropertyDescriptor'),
         argAt(args, 1),
-      ]);
+      );
     }, arity: 2);
     method(
       reflect,

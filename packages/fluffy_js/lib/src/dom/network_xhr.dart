@@ -214,7 +214,7 @@ final class XhrApi {
       case 'json':
         try {
           final parse = vm.getProp(vm.globalObject.lookup('JSON'), 'parse');
-          return vm.callFunction(parse, undefined, [text]);
+          return vm.call1(parse, undefined, text);
         } on JsThrow {
           return null;
         }
@@ -232,7 +232,7 @@ final class XhrApi {
           final instance = vm.construct(parser, const []);
           final parse = vm.getProp(instance, 'parseFromString');
           if (parse is JsFunction) {
-            return vm.callFunction(parse, instance, [text, 'text/html']);
+            return vm.call2(parse, instance, text, 'text/html');
           }
         }
         return null;
@@ -305,10 +305,12 @@ final class XhrApi {
       final instance = vm.construct(parser, const []);
       final parse = vm.getProp(instance, 'parseFromString');
       if (parse is! JsFunction) return null;
-      return vm.callFunction(parse, instance, [
+      return vm.call2(
+        parse,
+        instance,
         utf8.decode(xhr.responseBytes, allowMalformed: true),
         'text/html',
-      ]);
+      );
     });
     vm.accessor(xhrProto, 'responseText', (thisValue, _) {
       final xhr = _self(thisValue);

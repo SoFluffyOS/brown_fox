@@ -187,7 +187,7 @@ final class WindowExtras {
       (_, args) {
         final callback = _arg(args, 0);
         if (callback is JsFunction) {
-          vm.callFunction(callback, undefined, ['denied']);
+          vm.call1(callback, undefined, 'denied');
         }
         return vm.promiseResolveValue('denied');
       },
