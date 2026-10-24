@@ -39,7 +39,7 @@ final class Compiler {
       strict: program.isStrict,
     );
     for (final name in info.globalVars) {
-      _b.emit1(Op.declareGlobal, _b.constant(name), 0);
+      _b.emitMisc1(MiscOp.declareGlobal, _b.constant(name), 0);
     }
     _prologue(info, hoistedBody: program.body, node: null);
     _hoistFunctions(program.body);
@@ -53,7 +53,7 @@ final class Compiler {
     } else {
       _b.emit1(Op.loadLocal, kept, 1);
     }
-    _b.emit0(Op.returnOp, -1);
+    _b.emitReturn();
     return _finish(
       name: 'script',
       kind: FunctionKindCode.script,
@@ -189,7 +189,7 @@ final class Compiler {
     if (expression != null) {
       _b.markLine(node.line);
       _expression(expression);
-      _b.emit0(Op.returnOp, -1);
+      _b.emitReturn();
     } else {
       _enterLexicalScope(node.body);
       _hoistFunctions(node.body);
@@ -197,7 +197,7 @@ final class Compiler {
         _statement(statement);
       }
       _b.emit0(Op.loadUndef, 1);
-      _b.emit0(Op.returnOp, -1);
+      _b.emitReturn();
     }
     return _finish(
       name: name,
@@ -380,7 +380,7 @@ final class Compiler {
   /// Pops the top of the stack into [binding].
   void _storeBinding(Binding binding, String name, {required bool isInit}) {
     if (binding.isConst && !isInit) {
-      _b.emit1(Op.throwConstAssign, _b.constant(name), 0);
+      _b.emitMisc1(MiscOp.throwConstAssign, _b.constant(name), 0);
       _b.emit0(Op.pop, -1);
       return;
     }
@@ -796,14 +796,14 @@ final class Compiler {
     );
     final closesIterator = _b.loops.any((loop) => loop.closesIterator);
     if (!hasFinalizer && !closesIterator) {
-      _b.emit0(Op.returnOp, -1);
+      _b.emitReturn();
       return;
     }
     final temp = _b.newTemp();
     _b.emit1(Op.storeLocal, temp, -1);
     _leaveInnerLoops(null);
     _b.emit1(Op.loadLocal, temp, 1);
-    _b.emit0(Op.returnOp, -1);
+    _b.emitReturn();
   }
 
   /// Leaves every try block above [depth], running finalizers on the way out.
@@ -842,31 +842,42 @@ final class Compiler {
     return loop;
   }
 
+  /// A loop tests its condition at the bottom, so each pass ends in one
+  /// conditional jump back; entering it jumps to that test first.
   void _while(While statement, List<String> labels) {
     final loop = _enterLoop(labels);
-    final start = _b.here;
-    _expression(statement.test);
-    final exit = _b.jump(Op.jumpIfFalse, -1);
+    final endless = switch (statement.test) {
+      BoolLit(value: true) => true,
+      _ => false,
+    };
+    final toTest = switch (endless) {
+      true => null,
+      false => _b.jump(Op.jump, 0),
+    };
+    final body = _b.label();
     _statement(statement.body);
     for (final jump in loop.continueJumps) {
-      _b.putAt(jump, start);
+      _b.patchHere(jump);
     }
-    _b.emit1(Op.jumpBack, start, 0);
-    _b.patchHere(exit);
+    if (toTest == null) {
+      _b.emit1(Op.jumpBack, body, 0);
+    } else {
+      _b.patchHere(toTest);
+      _expression(statement.test);
+      _b.putAt(_b.jump(Op.jumpIfTrue, -1), body);
+    }
     _exitLoop(loop);
   }
 
   void _doWhile(DoWhile statement, List<String> labels) {
     final loop = _enterLoop(labels);
-    final start = _b.here;
+    final start = _b.label();
     _statement(statement.body);
     for (final jump in loop.continueJumps) {
       _b.patchHere(jump);
     }
     _expression(statement.test);
-    final exit = _b.jump(Op.jumpIfFalse, -1);
-    _b.emit1(Op.jumpBack, start, 0);
-    _b.patchHere(exit);
+    _b.putAt(_b.jump(Op.jumpIfTrue, -1), start);
     _exitLoop(loop);
   }
 
@@ -882,13 +893,15 @@ final class Compiler {
       }
     }
     final loop = _enterLoop(labels);
-    final start = _b.here;
-    int? exit;
-    final test = statement.test;
-    if (test != null) {
-      _expression(test);
-      exit = _b.jump(Op.jumpIfFalse, -1);
-    }
+    final test = switch (statement.test) {
+      BoolLit(value: true) => null,
+      final other => other,
+    };
+    final toTest = switch (test) {
+      null => null,
+      _ => _b.jump(Op.jump, 0),
+    };
+    final body = _b.label();
     _statement(statement.body);
     for (final jump in loop.continueJumps) {
       _b.patchHere(jump);
@@ -898,8 +911,13 @@ final class Compiler {
     }
     final update = statement.update;
     if (update != null) _discard(update);
-    _b.emit1(Op.jumpBack, start, 0);
-    if (exit != null) _b.patchHere(exit);
+    if (test != null && toTest != null) {
+      _b.patchHere(toTest);
+      _expression(test);
+      _b.putAt(_b.jump(Op.jumpIfTrue, -1), body);
+    } else {
+      _b.emit1(Op.jumpBack, body, 0);
+    }
     _exitLoop(loop);
   }
 
@@ -940,7 +958,7 @@ final class Compiler {
     final loop = _enterLoop(labels);
     loop.keptValues = 1;
     loop.closesIterator = statement.isOf;
-    final start = _b.here;
+    final start = _b.label();
     final exit = _b.jump(statement.isOf ? Op.forOfNext : Op.forInNext, 1);
     final isVar = statement.declaration == VarKind.varKind;
     final declare = statement.declaration != null && !isVar;
@@ -1092,7 +1110,7 @@ final class Compiler {
     final fallthrough = _b.jump(Op.jump, 0);
     final bodyStarts = <int>[];
     for (final switchCase in statement.cases) {
-      bodyStarts.add(_b.here);
+      bodyStarts.add(_b.label());
       _hoistFunctions(switchCase.body);
       for (final inner in switchCase.body) {
         _statement(inner);
@@ -1138,8 +1156,8 @@ final class Compiler {
       case PatArray():
         // Without a rest element only as many values as there are targets are
         // taken, so a pattern can read the start of an endless iterator.
-        _b.emit1(
-          Op.iterToArray,
+        _b.emitMisc1(
+          MiscOp.iterToArray,
           switch (pattern.rest == null) {
             true => pattern.elements.length,
             false => -1,
@@ -1157,7 +1175,7 @@ final class Compiler {
         final rest = pattern.rest;
         if (rest != null) {
           _b.emit0(Op.dup, 1);
-          _b.emit1(Op.arraySliceFrom, pattern.elements.length, 0);
+          _b.emitMisc1(MiscOp.arraySliceFrom, pattern.elements.length, 0);
           _assignPattern(rest, declare: declare);
         }
         _b.emit0(Op.pop, -1);
@@ -1175,7 +1193,7 @@ final class Compiler {
             _propertyKey(property.key, property.computed);
             _b.emit0(Op.arrayPush, -1);
           }
-          _b.emit0(Op.objectRest, -1);
+          _b.emitMisc0(MiscOp.objectRest, -1);
           _assignPattern(rest, declare: declare);
         }
         _b.emit0(Op.pop, -1);
@@ -1212,7 +1230,7 @@ final class Compiler {
         _expression(target.object);
         _expression(target.index);
         _b.emit0(Op.rot3, 0);
-        _b.emit0(Op.setElem, -2);
+        _b.emitSetElem();
         _b.emit0(Op.pop, -1);
       default:
         throw JsSyntaxError('Invalid assignment target', target.line);
@@ -1262,8 +1280,8 @@ final class Compiler {
       case NullLit():
         _b.emit0(Op.loadNull, 1);
       case RegexLit():
-        _b.emit1(
-          Op.regex,
+        _b.emitMisc1(
+          MiscOp.regex,
           _b.constant([expression.pattern, expression.flags]),
           1,
         );
@@ -1281,7 +1299,7 @@ final class Compiler {
           _loadBinding(binding, 'this');
         }
       case NewTargetExpr():
-        _b.emit0(Op.newTarget, 1);
+        _b.emitMisc0(MiscOp.newTarget, 1);
       case SuperExpr():
         throw JsSyntaxError("'super' keyword unexpected here", expression.line);
       case ArrayLit():
@@ -1372,15 +1390,15 @@ final class Compiler {
       case null:
         _b.emit0(Op.loadUndef, 1);
     }
-    _b.emit2(Op.call, 1, _b.constant('*syncIterator'), -2);
+    _b.emit2(Op.call, 3, _b.constant('*syncIterator'), -2);
     _b.emit1(Op.storeLocal, iterator, -1);
     _b.emit0(Op.loadUndef, 1);
     _b.emit1(Op.storeLocal, sent, -1);
-    final start = _b.here;
+    final start = _b.label();
     _b.emit1(Op.loadLocal, iterator, 1);
     _b.emitSite(Op.getMethod, 'next', 1);
     _b.emit1(Op.loadLocal, sent, 1);
-    _b.emit2(Op.call, 1, _b.constant('next'), -2);
+    _b.emit2(Op.call, 3, _b.constant('next'), -2);
     _b.emit0(Op.dup, 1);
     _b.emitSite(Op.getProp, 'done', 0);
     final exit = _b.jump(Op.jumpIfTrue, -1);
@@ -1406,11 +1424,11 @@ final class Compiler {
       case null:
         _b.emit0(Op.loadUndef, 1);
     }
-    _b.emit2(Op.call, 1, _b.constant('*asyncIterator'), -2);
-    final start = _b.here;
+    _b.emit2(Op.call, 3, _b.constant('*asyncIterator'), -2);
+    final start = _b.label();
     _b.emit0(Op.dup, 1);
     _b.emitSite(Op.getMethod, 'next', 1);
-    _b.emit2(Op.call, 0, _b.constant('next'), -1);
+    _b.emit2(Op.call, 1, _b.constant('next'), -1);
     _b.emit0(Op.await, 0);
     _b.emit0(Op.dup, 1);
     _b.emitSite(Op.getProp, 'done', 0);
@@ -1463,8 +1481,8 @@ final class Compiler {
 
   void _taggedTemplate(TaggedTemplate expression) {
     _callee(expression.tag);
-    _b.emit1(
-      Op.templateObject,
+    _b.emitMisc1(
+      MiscOp.templateObject,
       _b.constant([expression.strings, expression.raws]),
       1,
     );
@@ -1473,7 +1491,7 @@ final class Compiler {
     }
     _b.emit2(
       Op.call,
-      expression.expressions.length + 1,
+      ((expression.expressions.length + 1) << 1) | 1,
       _b.constant('tag'),
       -(expression.expressions.length + 2),
     );
@@ -1488,7 +1506,7 @@ final class Compiler {
       for (final element in expression.elements) {
         if (element == null) {
           hasHoles = true;
-          _b.emit0(Op.loadHole, 1);
+          _b.emitMisc0(MiscOp.loadHole, 1);
         } else {
           _expression(element);
         }
@@ -1498,16 +1516,16 @@ final class Compiler {
         expression.elements.length,
         1 - expression.elements.length,
       );
-      if (hasHoles) _b.emit0(Op.markHoles, 0);
+      if (hasHoles) _b.emitMisc0(MiscOp.markHoles, 0);
       return;
     }
     _b.emit1(Op.newArray, 0, 1);
     for (final element in expression.elements) {
       switch (element) {
         case null:
-          _b.emit0(Op.loadHole, 1);
+          _b.emitMisc0(MiscOp.loadHole, 1);
           _b.emit0(Op.arrayPush, -1);
-          _b.emit0(Op.markHoles, 0);
+          _b.emitMisc0(MiscOp.markHoles, 0);
         case SpreadElement():
           _expression(element.argument);
           _b.emit0(Op.arraySpread, -1);
@@ -1523,7 +1541,7 @@ final class Compiler {
     for (final property in expression.properties) {
       if (property.spread) {
         _expression(property.value);
-        _b.emit0(Op.objectSpread, -1);
+        _b.emitMisc0(MiscOp.objectSpread, -1);
         continue;
       }
       final isAccessor = property.kind != PropertyKind.init;
@@ -1535,7 +1553,7 @@ final class Compiler {
         _expression(property.key);
         _expression(property.value);
         if (isAccessor) {
-          _b.emit1(Op.initAccessorElem, kind, -2);
+          _b.emitMisc1(MiscOp.initAccessorElem, kind, -2);
         } else {
           _b.emit0(Op.initElem, -2);
         }
@@ -1546,11 +1564,11 @@ final class Compiler {
       // `__proto__: value` in a literal sets the prototype and makes no
       // property of its own.
       if (key == '__proto__' && !isAccessor && !property.shorthand) {
-        _b.emit0(Op.setProto, -1);
+        _b.emitMisc0(MiscOp.setProto, -1);
         continue;
       }
       if (isAccessor) {
-        _b.emit2(Op.initAccessor, _b.constant(key), kind, -1);
+        _b.emitMisc2(MiscOp.initAccessor, _b.constant(key), kind, -1);
       } else {
         _b.emitSite(Op.initProp, key, -1);
       }
@@ -1564,7 +1582,7 @@ final class Compiler {
         if (operand is Ident &&
             (operand.binding == null ||
                 operand.binding?.kind == BindingKind.global)) {
-          _b.emit1(Op.typeofGlobal, _b.constant(operand.name), 1);
+          _b.emitMisc1(MiscOp.typeofGlobal, _b.constant(operand.name), 1);
           return;
         }
         _expression(operand);
@@ -1573,11 +1591,11 @@ final class Compiler {
         switch (operand) {
           case Member():
             _expression(operand.object);
-            _b.emit1(Op.deleteProp, _b.constant(operand.property), 0);
+            _b.emitMisc1(MiscOp.deleteProp, _b.constant(operand.property), 0);
           case Index():
             _expression(operand.object);
             _expression(operand.index);
-            _b.emit0(Op.deleteElem, -1);
+            _b.emitMisc0(MiscOp.deleteElem, -1);
           default:
             _expression(operand);
             _b.emit0(Op.pop, -1);
@@ -1703,7 +1721,7 @@ final class Compiler {
             _expression(expression.object);
             _expression(expression.index);
             _expression(value);
-            _b.emit0(Op.setElem, -2);
+            _b.emitSetElem();
           default:
             throw JsSyntaxError('Invalid assignment target', target.line);
         }
@@ -1827,6 +1845,24 @@ final class Compiler {
   /// `name += value` that keeps a long string in a rope. The length read with
   /// the old value lets the add notice appends that `value` itself made.
   void _appendInPlace(String name, Binding? binding, List<Expr> pieces) {
+    final variable = switch (binding) {
+      Binding(kind: BindingKind.local, isCell: true) => AppendTarget.cell,
+      Binding(kind: BindingKind.local) => AppendTarget.local,
+      Binding(kind: BindingKind.upvalue) => AppendTarget.upvalue,
+      _ => -1,
+    };
+    final isUntouchedByPiece =
+        pieces.length == 1 &&
+        isStablePiece(
+          pieces.first,
+          name,
+          allowCalls: variable == AppendTarget.local,
+        );
+    if (binding != null && variable >= 0 && isUntouchedByPiece) {
+      _expression(pieces.first);
+      _b.emit2(Op.appendVar, variable, binding.index, -1);
+      return;
+    }
     switch (binding) {
       case null || Binding(kind: BindingKind.global):
         _b.emit2(Op.loadSpecial, SpecialLoad.ropeGlobal, _b.constant(name), 2);
@@ -1942,7 +1978,7 @@ final class Compiler {
     if (isLogical) {
       final end = _b.jump(_logicalJump(expression.operator), -1);
       _expression(expression.value);
-      _b.emit0(Op.setElem, -2);
+      _b.emitSetElem();
       final done = _b.jump(Op.jump, 0);
       _b.depth += 2;
       _b.patchHere(end);
@@ -1961,7 +1997,7 @@ final class Compiler {
       ),
       -1,
     );
-    _b.emit0(Op.setElem, -2);
+    _b.emitSetElem();
     if (!keepValue) _b.emit0(Op.pop, -1);
   }
 
@@ -2019,7 +2055,7 @@ final class Compiler {
           delta,
           expression,
           keepValue,
-          () => _b.emit0(Op.setElem, -2),
+          () => _b.emitSetElem(),
         );
       default:
         throw JsSyntaxError('Invalid update target', expression.line);
@@ -2108,7 +2144,7 @@ final class Compiler {
     switch (expression) {
       case Member():
         if (expression.object is SuperExpr) {
-          _b.emit1(Op.superGet, _b.constant(expression.property), 1);
+          _b.emitMisc1(MiscOp.superGet, _b.constant(expression.property), 1);
           return;
         }
         _chainObject(expression.object, onNullish);
@@ -2141,25 +2177,34 @@ final class Compiler {
     onNullish?.call(jump, _b.depth);
   }
 
-  /// Pushes `[fn, this]` for a callee expression.
-  void _callee(Expr callee, [void Function(int, int)? onNullish]) {
+  /// Pushes `[fn, this]` for a callee expression, or just `[fn]` when the
+  /// call has no receiver and [withThis] is false. Tells which it pushed.
+  bool _callee(
+    Expr callee, [
+    void Function(int, int)? onNullish,
+    bool withThis = true,
+  ]) {
     switch (callee) {
       case Member():
         if (callee.object is SuperExpr) {
-          _b.emit1(Op.superGetMethod, _b.constant(callee.property), 2);
-          return;
+          _b.emitMisc1(MiscOp.superGetMethod, _b.constant(callee.property), 2);
+          return true;
         }
         _chainObject(callee.object, onNullish);
         if (callee.optional) _nullishCheck(onNullish);
         _b.emitSite(Op.getMethod, callee.property, 1);
+        return true;
       case Index():
         _chainObject(callee.object, onNullish);
         if (callee.optional) _nullishCheck(onNullish);
         _expression(callee.index);
         _b.emit0(Op.getMethodElem, 0);
+        return true;
       default:
         _chainObject(callee, onNullish);
+        if (!withThis) return false;
         _b.emit0(Op.loadUndef, 1);
+        return true;
     }
   }
 
@@ -2170,7 +2215,11 @@ final class Compiler {
       return;
     }
     _b.markLine(expression.line);
-    _callee(callee, onNullish);
+    final needsThis =
+        expression.optional ||
+        expression.evalScope != null ||
+        expression.arguments.any((argument) => argument is SpreadElement);
+    final hasThis = _callee(callee, onNullish, needsThis);
     if (expression.optional) {
       _b.emit0(Op.swap, 0);
       _nullishCheck(onNullish);
@@ -2185,6 +2234,7 @@ final class Compiler {
       spreadOp: Op.callSpread,
       plainOp: Op.call,
       nameIndex: _b.constant(_describe(callee)),
+      hasThis: hasThis,
     );
   }
 
@@ -2218,8 +2268,12 @@ final class Compiler {
     required int spreadOp,
     required int plainOp,
     required int nameIndex,
-    int implicit = 2,
+    bool hasThis = true,
   }) {
+    final implicit = switch (hasThis) {
+      true => 2,
+      false => 1,
+    };
     final hasSpread = arguments.any((argument) => argument is SpreadElement);
     if (!hasSpread) {
       for (final argument in arguments) {
@@ -2227,7 +2281,7 @@ final class Compiler {
       }
       _b.emit2(
         plainOp,
-        arguments.length,
+        (arguments.length << 1) | (implicit - 1),
         nameIndex,
         -(arguments.length + implicit) + 1,
       );
@@ -2254,8 +2308,8 @@ final class Compiler {
       for (final argument in expression.arguments) {
         _expression(argument);
       }
-      _b.emit1(
-        Op.superCall,
+      _b.emitMisc1(
+        MiscOp.superCall,
         expression.arguments.length,
         1 - expression.arguments.length,
       );
@@ -2271,7 +2325,7 @@ final class Compiler {
         _b.emit0(Op.arrayPush, -1);
       }
     }
-    _b.emit0(Op.superCallSpread, 0);
+    _b.emitMisc0(MiscOp.superCallSpread, 0);
   }
 
   void _new(New expression) {
@@ -2300,7 +2354,7 @@ final class Compiler {
         _b.emit0(Op.arrayPush, -1);
       }
     }
-    _b.emit0(Op.newSpread, -1);
+    _b.emitMisc0(MiscOp.newSpread, -1);
   }
 
   // ───────────── classes ─────────────
@@ -2318,8 +2372,8 @@ final class Compiler {
       constructorNode,
       overrideKind: FunctionKindCode.constructor,
     );
-    _b.emit2(
-      Op.classCreate,
+    _b.emitMisc2(
+      MiscOp.classCreate,
       constructorIndex,
       switch (superClass != null) {
         true => 1,
@@ -2361,12 +2415,12 @@ final class Compiler {
     if (member.computed) {
       _expression(member.key);
       _b.emit1(Op.closure, index, 1);
-      _b.emit1(Op.defineMethodElem, flags, -2);
+      _b.emitMisc1(MiscOp.defineMethodElem, flags, -2);
       return;
     }
     _b.emit1(Op.closure, index, 1);
-    _b.emit2(
-      Op.defineMethod,
+    _b.emitMisc2(
+      MiscOp.defineMethod,
       _b.constant((member.key as StringLit).value),
       flags,
       -1,
@@ -2387,9 +2441,9 @@ final class Compiler {
     void define() {
       switch (computed) {
         case true:
-          _b.emit1(Op.defineMethodElem, flags, -2);
+          _b.emitMisc1(MiscOp.defineMethodElem, flags, -2);
         case false:
-          _b.emit2(Op.defineMethod, _b.constant(key), flags, -1);
+          _b.emitMisc2(MiscOp.defineMethod, _b.constant(key), flags, -1);
       }
     }
 

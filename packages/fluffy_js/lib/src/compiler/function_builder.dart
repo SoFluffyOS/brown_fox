@@ -125,25 +125,101 @@ final class FunctionBuilder {
     if (depth > maxDepth) maxDepth = depth;
   }
 
-  /// Where the newest instruction starts, and the newest position some jump
-  /// lands on. A comparison may only be fused with the jump after it when no
-  /// jump lands between them.
+  /// Where the newest three instructions start (relative to this function's
+  /// code), and the newest position some jump lands on. Instructions are only
+  /// fused with their neighbours when no jump lands between them.
   var _lastOp = -1;
+  var _prevOp = -1;
+  var _prev2Op = -1;
   var _lastLabel = -1;
 
+  int _at(int position) => _buffer.at(_base + position);
+
+  void _set(int position, int value) {
+    _buffer[_base + position] = value;
+  }
+
+  /// Notes that an instruction starts at [here].
+  void _begin() {
+    _prev2Op = _prevOp;
+    _prevOp = _lastOp;
+    _lastOp = here;
+  }
+
+  /// Drops the instructions from [start] on, and forgets what came before
+  /// them, which the caller replaces with one fused instruction. Line marks
+  /// that pointed into the dropped code move to its start.
+  void _cut(int start) {
+    _buffer.truncate(_base + start);
+    for (var index = lines.length - 2; index >= 0; index -= 2) {
+      if (lines[index] <= start) break;
+      lines[index] = start;
+    }
+    _lastOp = -1;
+    _prevOp = -1;
+    _prev2Op = -1;
+  }
+
+  /// Marks the current position as one a jump will land on, and returns it.
+  /// Instructions around it are never fused.
+  int label() {
+    _lastLabel = here;
+    return here;
+  }
+
+  /// Whether the newest instruction starts with [op] and no jump lands
+  /// between it and the next one.
+  bool _endsWith(int op) =>
+      _lastOp >= 0 && _lastLabel != here && _at(_lastOp) == op;
+
   void emit0(int op, int delta) {
-    _lastOp = _buffer.length;
+    if (op == Op.pop && _endsWith(Op.setProp) && _at(_lastOp + 2) & 1 == 0) {
+      _set(_lastOp + 2, _at(_lastOp + 2) | 1);
+      adjust(delta);
+      return;
+    }
+    if (op == Op.pop && _endsWith(Op.setElem) && _at(_lastOp + 1) == 0) {
+      _set(_lastOp + 1, 1);
+      adjust(delta);
+      return;
+    }
+    _begin();
     _buffer.add(op);
     adjust(delta);
   }
 
   void emit1(int op, int a, int delta) {
-    _lastOp = _buffer.length;
+    if (op == Op.loadLocal && _endsWith(Op.loadLocal)) {
+      _set(_lastOp, Op.loadLocal2);
+      _buffer.add(a);
+      adjust(delta);
+      return;
+    }
+    _begin();
     _buffer
       ..add(op)
       ..add(a);
     adjust(delta);
   }
+
+  /// Emits a return of the value on top of the stack. A value just loaded
+  /// from a local or `undefined` is returned straight from where it is.
+  void emitReturn() {
+    var mode = ReturnMode.top;
+    if (_endsWith(Op.loadUndef)) {
+      _cut(_lastOp);
+      mode = ReturnMode.undefined;
+    } else if (_endsWith(Op.loadLocal)) {
+      final slot = _at(_lastOp + 1);
+      _cut(_lastOp);
+      mode = slot;
+    }
+    emit1(Op.returnOp, mode, -1);
+  }
+
+  /// Emits a `setElem`; a `pop` right after it asks the operation not to
+  /// push its value.
+  void emitSetElem() => emit1(Op.setElem, 0, -2);
 
   /// How many property access sites the code has so far.
   var sites = 0;
@@ -157,8 +233,25 @@ final class FunctionBuilder {
     emit2(op, constant(key), site, delta);
   }
 
+  /// Emits an [Op.misc] operation of [kind] with no operands.
+  void emitMisc0(int kind, int delta) => emit1(Op.misc, kind, delta);
+
+  /// An [Op.misc] operation with one operand.
+  void emitMisc1(int kind, int a, int delta) => emit2(Op.misc, kind, a, delta);
+
+  /// An [Op.misc] operation with two operands.
+  void emitMisc2(int kind, int a, int b, int delta) {
+    _begin();
+    _buffer
+      ..add(Op.misc)
+      ..add(kind)
+      ..add(a)
+      ..add(b);
+    adjust(delta);
+  }
+
   void emit2(int op, int a, int b, int delta) {
-    _lastOp = _buffer.length;
+    _begin();
     _buffer
       ..add(op)
       ..add(a)
@@ -168,28 +261,77 @@ final class FunctionBuilder {
 
   /// Emits a forward jump and returns the position of its target operand.
   /// A conditional jump straight after a comparison becomes one instruction
-  /// that compares and jumps.
+  /// that compares and jumps, which reads its operands from locals or an
+  /// integer when they were loaded just before.
   int jump(int op, int delta) {
     final isConditional = op == Op.jumpIfFalse || op == Op.jumpIfTrue;
-    if (isConditional && _lastOp >= 0 && _lastOp == _buffer.length - 1) {
-      final kind = CompareKind.of(_buffer.at(_lastOp));
-      final labelBetween = _lastLabel == here;
-      if (kind >= 0 && !labelBetween) {
-        _buffer
-          ..truncate(_lastOp)
-          ..add(Op.jumpCmp)
-          ..add(switch (op == Op.jumpIfTrue) {
-            true => kind + CompareKind.jumpIfTrue,
-            false => kind,
-          })
-          ..add(0);
-        adjust(delta);
-        return here - 1;
+    final compare = switch (_lastOp >= 0 && _lastLabel != here) {
+      true => CompareKind.of(_at(_lastOp)),
+      false => -1,
+    };
+    if (isConditional && compare >= 0 && _lastOp == here - 1) {
+      final kind = switch (op == Op.jumpIfTrue) {
+        true => compare + CompareKind.jumpIfTrue,
+        false => compare,
+      };
+      final compareStart = _lastOp;
+      final first = _prevOp;
+      final second = _prev2Op;
+      final pairOfLocals =
+          first >= 0 &&
+          _lastLabel != compareStart &&
+          _at(first) == Op.loadLocal2 &&
+          first + 3 == compareStart;
+      if (pairOfLocals) {
+        final left = _at(first + 1);
+        final right = _at(first + 2);
+        _cut(first);
+        return _emitLocalJump(kind, left, right, delta);
       }
+      final localAndInt =
+          first >= 0 &&
+          second >= 0 &&
+          _lastLabel != compareStart &&
+          _lastLabel != first &&
+          _at(first) == Op.loadInt &&
+          first + 2 == compareStart &&
+          _at(second) == Op.loadLocal &&
+          second + 2 == first;
+      if (localAndInt) {
+        final left = _at(second + 1);
+        final value = _at(first + 1);
+        _cut(second);
+        return _emitLocalJump(
+          kind + CompareKind.immediate,
+          left,
+          value,
+          delta,
+        );
+      }
+      _cut(compareStart);
+      _begin();
+      _buffer
+        ..add(Op.jumpCmp)
+        ..add(kind)
+        ..add(0);
+      adjust(delta);
+      return here - 1;
     }
-    _lastOp = _buffer.length;
+    _begin();
     _buffer
       ..add(op)
+      ..add(0);
+    adjust(delta);
+    return here - 1;
+  }
+
+  int _emitLocalJump(int kind, int left, int right, int delta) {
+    _begin();
+    _buffer
+      ..add(Op.jumpCmpLocal)
+      ..add(kind)
+      ..add(left)
+      ..add(right)
       ..add(0);
     adjust(delta);
     return here - 1;

@@ -81,6 +81,12 @@ String? _targetKey(Pattern target) => switch (target) {
   _ => null,
 };
 
+/// Whether [piece] can run before `target += piece` reads the target: it
+/// does not mention [key] and, unless [allowCalls], calls nothing that could
+/// change the target.
+bool isStablePiece(Expr piece, String key, {required bool allowCalls}) =>
+    _isStable(piece, key, allowCalls);
+
 bool _isStable(Expr piece, String? key, bool allowCalls) {
   bool stable(Expr inner) => _isStable(inner, key, allowCalls);
   return switch (piece) {

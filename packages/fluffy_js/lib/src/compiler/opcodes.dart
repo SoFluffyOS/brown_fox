@@ -24,122 +24,131 @@ abstract final class Op {
   static const int loadGlobal = 15; // k (name)
   static const int storeGlobal = 16; // k (pops)
   static const int defineGlobal = 17; // k (pops)
-  static const int typeofGlobal = 18; // k
-  static const int loadThis = 19;
-  static const int initThis = 20; // slot
-  static const int initArguments = 21; // slot
-  static const int loadCallee = 22;
-  static const int getProp = 23; // k
-  static const int setProp = 24; // k  [obj, value] -> value
-  static const int getElem = 25;
-  static const int setElem = 26; // [obj, key, value] -> value
-  static const int deleteProp = 27; // k
-  static const int deleteElem = 28;
-  static const int getMethod = 29; // k  [obj] -> [fn, obj]
-  static const int getMethodElem = 30; // [obj, key] -> [fn, obj]
-  static const int call = 31; // argc  [fn, this, args...]
-  static const int callSpread = 32; // [fn, this, argsArray]
-  static const int newOp = 33; // argc  [fn, args...]
-  static const int newSpread = 34; // [fn, argsArray]
-  static const int superCall = 35; // argc
-  static const int superCallSpread = 36;
-  static const int superGet = 37; // k
-  static const int superGetMethod = 38; // k  -> [fn, this]
-  static const int add = 39;
-  static const int sub = 40;
-  static const int mul = 41;
-  static const int div = 42;
-  static const int mod = 43;
-  static const int exp = 44;
-  static const int eq = 45;
-  static const int ne = 46;
-  static const int seq = 47;
-  static const int sne = 48;
-  static const int lt = 49;
-  static const int le = 50;
-  static const int gt = 51;
-  static const int ge = 52;
-  static const int bitAnd = 53;
-  static const int bitOr = 54;
-  static const int bitXor = 55;
-  static const int shl = 56;
-  static const int shr = 57;
-  static const int ushr = 58;
-  static const int inOp = 59;
-  static const int instanceOf = 60;
-  static const int not = 61;
-  static const int neg = 62;
-  static const int pos = 63;
-  static const int bitNot = 64;
-  static const int typeOf = 65;
-  static const int voidOp = 66;
-  static const int toNumeric = 67;
-  static const int toStr = 68;
-  static const int jump = 69; // target
-  static const int jumpBack = 70; // target (counts fuel)
-  static const int jumpIfFalse = 71; // target (pops)
-  static const int jumpIfTrue = 72; // target (pops)
-  static const int jumpIfFalseKeep = 73; // target (keeps if jumping, else pops)
-  static const int jumpIfTrueKeep = 74;
-  static const int jumpIfNotNullishKeep = 75;
-  static const int jumpIfNullish = 76; // target (pops; for optional chaining)
-  static const int jumpIfNotUndefinedKeep = 77;
-  static const int pop = 78;
-  static const int dup = 79;
-  static const int dup2 = 80;
-  static const int swap = 81;
-  static const int rot3 = 82; // [a, b, c] -> [b, c, a]
-  static const int newObject = 83;
-  static const int newArray = 84; // count
-  static const int initProp = 85; // k  [obj, v] -> obj
-  static const int initElem = 86; // [obj, key, v] -> obj
-  static const int initAccessor = 87; // k, kind(1 getter, 2 setter)
-  static const int initAccessorElem = 88; // kind
-  static const int arrayPush = 89;
-  static const int arraySpread = 90;
-  static const int objectSpread = 91;
-  static const int closure = 92; // fnIndex
-  static const int classCreate = 93; // ctorFnIndex, hasSuper
-  static const int defineMethod = 94; // k, flags
-  static const int defineMethodElem = 95; // flags  [class, key, fn] -> class
-  static const int defineField =
-      96; // k  (stores into class field list: [class, fn] -> class)
-  static const int returnOp = 97;
-  static const int throwOp = 98;
-  static const int tryBegin = 99; // catchTarget
-  static const int tryEnd = 100;
-  static const int forInInit = 101;
-  static const int forInNext = 102; // exitTarget
-  static const int forOfInit = 103;
-  static const int forOfNext = 104; // exitTarget
-  static const int iterToArray = 105; // limit (-1 for all)
-  static const int arraySliceFrom = 106; // n
-  static const int objectRest = 107; // [obj, excludedArray] -> newObject
-  static const int regex = 108; // k  (constant holds [pattern, flags])
-  static const int await = 109;
-  static const int throwConstAssign = 110; // k
-  static const int templateObject = 111; // k
-  static const int jumpCmp = 112; // kind, target (pops two; see [CompareKind])
-  static const int newTarget = 113;
-  static const int storeSpecial = 114; // kind, operand: see [SpecialStore]
-  static const int declareGlobal = 115; // k
-  static const int incLocal = 116; // slot, delta (+1 or -1)
-  static const int yieldValue = 117;
-  static const int setProto = 118; // [obj, v] -> obj
-  static const int inc = 119; // [n] -> n + 1 (also for BigInt)
-  static const int dec = 120; // [n] -> n - 1
-  static const int resetCell = 121; // slot: forget a stale cell
-  static const int tryBeginFinally = 122; // handlerTarget
-  static const int iterClose = 123; // [iterator] -> [iterator], calls return()
-  static const int loadHole = 124; // -> hole
-  static const int markHoles = 125; // [array] -> [array], may contain holes
-  static const int loadSpecial = 126; // kind, operand: see [SpecialLoad]
-  static const int ropeAdd = 127; // [left, length, right] -> left + right
+  static const int loadThis = 18;
+  static const int initThis = 19; // slot
+  static const int initArguments = 20; // slot
+  static const int loadCallee = 21;
+  static const int getProp = 22; // k
+  static const int setProp =
+      23; // k, site  [obj, value] -> value (site bit 0: drop it)
+  static const int getElem = 24;
+  static const int setElem =
+      25; // drop  [obj, key, value] -> value (or nothing)
+  static const int getMethod = 26; // k  [obj] -> [fn, obj]
+  static const int getMethodElem = 27; // [obj, key] -> [fn, obj]
+  static const int call = 28; // argc  [fn, this, args...]
+  static const int callSpread = 29; // [fn, this, argsArray]
+  static const int newOp = 30; // argc  [fn, args...]
+  static const int add = 31;
+  static const int sub = 32;
+  static const int mul = 33;
+  static const int div = 34;
+  static const int mod = 35;
+  static const int exp = 36;
+  static const int eq = 37;
+  static const int ne = 38;
+  static const int seq = 39;
+  static const int sne = 40;
+  static const int lt = 41;
+  static const int le = 42;
+  static const int gt = 43;
+  static const int ge = 44;
+  static const int bitAnd = 45;
+  static const int bitOr = 46;
+  static const int bitXor = 47;
+  static const int shl = 48;
+  static const int shr = 49;
+  static const int ushr = 50;
+  static const int inOp = 51;
+  static const int instanceOf = 52;
+  static const int not = 53;
+  static const int neg = 54;
+  static const int pos = 55;
+  static const int bitNot = 56;
+  static const int typeOf = 57;
+  static const int voidOp = 58;
+  static const int toNumeric = 59;
+  static const int toStr = 60;
+  static const int jump = 61; // target
+  static const int jumpBack = 62; // target (counts fuel)
+  static const int jumpIfFalse = 63; // target (pops)
+  static const int jumpIfTrue = 64; // target (pops)
+  static const int jumpIfFalseKeep = 65; // target (keeps if jumping, else pops)
+  static const int jumpIfTrueKeep = 66;
+  static const int jumpIfNotNullishKeep = 67;
+  static const int jumpIfNullish = 68; // target (pops; for optional chaining)
+  static const int jumpIfNotUndefinedKeep = 69;
+  static const int pop = 70;
+  static const int dup = 71;
+  static const int dup2 = 72;
+  static const int swap = 73;
+  static const int rot3 = 74; // [a, b, c] -> [b, c, a]
+  static const int newObject = 75;
+  static const int newArray = 76; // count
+  static const int initProp = 77; // k  [obj, v] -> obj
+  static const int initElem = 78; // [obj, key, v] -> obj
+  static const int arrayPush = 79;
+  static const int arraySpread = 80;
+  static const int closure = 81; // fnIndex
+  static const int returnOp = 82; // mode: see [ReturnMode]
+  static const int throwOp = 83;
+  static const int tryBegin = 84; // catchTarget
+  static const int tryEnd = 85;
+  static const int forInInit = 86;
+  static const int forInNext = 87; // exitTarget
+  static const int forOfInit = 88;
+  static const int forOfNext = 89; // exitTarget
+  static const int await = 90;
+  static const int jumpCmp = 91; // kind, target (pops two; see [CompareKind])
+  static const int storeSpecial = 92; // kind, operand: see [SpecialStore]
+  static const int incLocal = 93; // slot, delta (+1 or -1)
+  static const int yieldValue = 94;
+  static const int inc = 95; // [n] -> n + 1 (also for BigInt)
+  static const int dec = 96; // [n] -> n - 1
+  static const int resetCell = 97; // slot: forget a stale cell
+  static const int tryBeginFinally = 98; // handlerTarget
+  static const int iterClose = 99; // [iterator] -> [iterator], calls return()
+  static const int loadSpecial = 100; // kind, operand: see [SpecialLoad]
+  static const int ropeAdd = 101; // [left, length, right] -> left + right
+  static const int misc = 102; // kind, operands: see [MiscOp]
+  static const int loadLocal2 = 103; // slot, slot
+  static const int jumpCmpLocal = 104; // kind, local, local or int, target
+  static const int appendVar = 105; // [AppendTarget], index  [value] -> []
+}
+
+/// The [Op.misc] kinds: operations too rare to deserve an opcode of their
+/// own. They share one so the dispatch switch stays small.
+abstract final class MiscOp {
+  static const int typeofGlobal = 0; // k
+  static const int deleteProp = 1; // k
+  static const int deleteElem = 2;
+  static const int newSpread = 3; // [fn, argsArray]
+  static const int superCall = 4; // argc
+  static const int superCallSpread = 5;
+  static const int superGet = 6; // k
+  static const int superGetMethod = 7; // k  -> [fn, this]
+  static const int initAccessor = 8; // k, kind(1 getter, 2 setter)
+  static const int initAccessorElem = 9; // kind
+  static const int objectSpread = 10;
+  static const int classCreate = 11; // ctorFnIndex, hasSuper
+  static const int defineMethod = 12; // k, flags
+  static const int defineMethodElem = 13; // flags  [class, key, fn] -> class
+  static const int iterToArray = 14; // limit (-1 for all)
+  static const int arraySliceFrom = 15; // n
+  static const int objectRest = 16; // [obj, excludedArray] -> newObject
+  static const int regex = 17; // k  (constant holds [pattern, flags])
+  static const int throwConstAssign = 18; // k
+  static const int templateObject = 19; // k
+  static const int newTarget = 20;
+  static const int declareGlobal = 21; // k
+  static const int setProto = 22; // [obj, v] -> obj
+  static const int loadHole = 23; // -> hole
+  static const int markHoles = 24; // [array] -> [array], may contain holes
 }
 
 /// The [Op.jumpCmp] kinds: which comparison of the two values on top of the
 /// stack, plus [jumpIfTrue] when the jump is taken for a true result instead
-/// of a false one.
+/// of a false one. [Op.jumpCmpLocal] reads its operands from locals instead.
 abstract final class CompareKind {
   static const int lt = 0;
   static const int le = 1;
@@ -150,6 +159,10 @@ abstract final class CompareKind {
   static const int eq = 6;
   static const int ne = 7;
   static const int jumpIfTrue = 8;
+
+  /// Added for [Op.jumpCmpLocal] when the right operand is an integer
+  /// instead of a local slot.
+  static const int immediate = 16;
 
   /// The kind of the comparison [op], or -1 when [op] is not one.
   static int of(int op) => switch (op) {
@@ -163,6 +176,25 @@ abstract final class CompareKind {
     Op.ne => ne,
     _ => -1,
   };
+}
+
+/// Where [Op.appendVar] keeps the variable it adds to.
+abstract final class AppendTarget {
+  /// A local slot.
+  static const int local = 0;
+
+  /// A local slot holding the cell of a captured variable.
+  static const int cell = 1;
+
+  /// An upvalue index.
+  static const int upvalue = 2;
+}
+
+/// What [Op.returnOp] returns, besides a local slot (`0` or more).
+abstract final class ReturnMode {
+  /// The value on top of the stack.
+  static const int top = -1;
+  static const int undefined = -2;
 }
 
 /// The [Op.loadSpecial] kinds: reads of a variable that may hold a string
