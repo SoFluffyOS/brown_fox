@@ -39,8 +39,9 @@ extension ModernBuiltins on Interpreter {
       };
       if (source is! String) return source;
       try {
-        if (last is JsArray && isDirect)
+        if (last is JsArray && isDirect) {
           return evalWithScope(source, last.list);
+        }
         return evalSource(source);
       } on JsSyntaxError catch (error) {
         throwError('SyntaxError', error.message);
