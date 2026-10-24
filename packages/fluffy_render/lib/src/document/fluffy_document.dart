@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
@@ -462,6 +464,16 @@ final class FluffyDocument extends ChangeNotifier {
       layout.layoutDocument(width, height);
     }
     layoutMicros += clock.elapsedMicroseconds;
+  }
+
+  /// The estimated box holding [node] when, without laying out more, it is
+  /// certain that [node] starts below the document y [y], as an
+  /// IntersectionObserver needs to know of a target far down the page;
+  /// `null` when only a layout can tell.
+  ui.Rect? estimatedBoxBelow(int node, double y) {
+    final holder = layout.deferral.estimatedBelow(node, y);
+    if (holder == DocumentArena.noNode) return null;
+    return layout.borderBoxInDocument(holder);
   }
 
   /// Geometry reads that a targeted pass did not settle, so the whole page

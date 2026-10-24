@@ -460,10 +460,18 @@ final class ObserverHub {
     final right = rootLeft + rootWidth + grow(1, rootWidth);
     final bottom = rootTop + rootHeight + grow(2, rootHeight);
     final left = rootLeft - grow(3, rootWidth);
+    // A target that is certain to start below the root's bottom does not
+    // intersect it, which an estimate of the page below the view can tell
+    // without laying the page out down to it.
+    final viewportRoot = observer.rootNode == DocumentArena.noNode;
     for (final entry in observer.targets.entries.toList()) {
       final state = entry.value;
       if (state is! _Intersect) continue;
-      final box = environment.boundingBox(entry.key);
+      final far = switch (viewportRoot) {
+        true => environment.boxBelow(entry.key, bottom),
+        false => null,
+      };
+      final box = far ?? environment.boundingBox(entry.key);
       final x = box?.x ?? 0;
       final y = box?.y ?? 0;
       final width = box?.width ?? 0;
@@ -474,7 +482,7 @@ final class ObserverHub {
       final overlapBottom = math.min(bottom, y + height);
       final overlapWidth = overlapRight - overlapLeft;
       final overlapHeight = overlapBottom - overlapTop;
-      final touches = overlapWidth >= 0 && overlapHeight >= 0;
+      final touches = far == null && overlapWidth >= 0 && overlapHeight >= 0;
       final area = width * height;
       final ratio = switch ((touches, area > 0)) {
         (true, true) => (overlapWidth * overlapHeight / area).clamp(0.0, 1.0),

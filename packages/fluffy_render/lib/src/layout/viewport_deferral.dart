@@ -35,6 +35,7 @@ final class ViewportDeferral {
   Int32List _scanBlocks = Int32List(0);
   Uint8List _flowLike = Uint8List(0);
   Int32List _staticPass = Int32List(0);
+  Uint8List _scanRises = Uint8List(0);
 
   /// Document y below which a block box may be estimated.
   double limit = double.infinity;
@@ -88,6 +89,7 @@ final class ViewportDeferral {
     _scanBlocks = Int32List(next)..setRange(0, used, _scanBlocks);
     _flowLike = Uint8List(next)..setRange(0, used, _flowLike);
     _staticPass = Int32List(next)..setRange(0, used, _staticPass);
+    _scanRises = Uint8List(next)..setRange(0, used, _scanRises);
     _capacity = next;
   }
 
@@ -102,6 +104,7 @@ final class ViewportDeferral {
     _hold.clear();
     _holding = false;
     _wholeOutOfFlow = false;
+    _mayRise = false;
     limit = switch (enabled) {
       true => until,
       false => double.infinity,
@@ -349,6 +352,7 @@ final class ViewportDeferral {
   ) {
     final metrics = BoxMetrics(style, containingWidth);
     _scan(node);
+    if (_scanRises[node] != 0) _mayRise = true;
     if (_scanOutOfFlow[node] != 0) return false;
     final width = math.max(
       0.0,
@@ -466,6 +470,7 @@ final class ViewportDeferral {
     var outOfFlow = 0;
     var chars = 0;
     var blocks = 0;
+    var rises = 0;
     if (arena.tagAtom[node] == Atoms.text) {
       chars = switch (arena.textOverrides[node]) {
         final String text => text.length,
@@ -479,6 +484,7 @@ final class ViewportDeferral {
         void add(int child) {
           _scan(child);
           outOfFlow |= _scanOutOfFlow[child];
+          rises |= _scanRises[child];
           chars += _scanChars[child];
           blocks += _scanBlocks[child];
         }
@@ -504,11 +510,62 @@ final class ViewportDeferral {
         if (position != Kw.staticPosition) outOfFlow &= ~_escapingAbsolute;
         if (position == Kw.absolute) outOfFlow |= _escapingAbsolute;
         if (position == Kw.fixed) outOfFlow |= _escapingFixed;
+        if (_rises(style)) rises = 1;
       }
     }
+    _scanRises[node] = rises;
     _scanOutOfFlow[node] = outOfFlow;
     _scanChars[node] = chars;
     _scanBlocks[node] = blocks;
+  }
+
+  /// Whether a box styled so may show higher than the flow puts it, or pull
+  /// what follows it up: a negative vertical margin, an offset upwards, a
+  /// box placed by insets, or a transform.
+  static bool _rises(ComputedStyle style) {
+    double length(int prop) => switch (style.isAuto(prop)) {
+      true => 0.0,
+      false => style.lengthOf(prop, 0),
+    };
+    if (length(Prop.marginTop) < 0 || length(Prop.marginBottom) < 0) {
+      return true;
+    }
+    final position = style.position;
+    if (position == Kw.absolute || position == Kw.fixed) return true;
+    final offsets = position == Kw.relative || position == Kw.sticky;
+    if (offsets && (length(Prop.top) < 0 || length(Prop.bottom) != 0)) {
+      return true;
+    }
+    return style.rawAtom(Prop.transform) >= 0;
+  }
+
+  /// Whether a box estimated in this pass may show above where the flow
+  /// puts it, or pull later boxes up.
+  var _mayRise = false;
+
+  /// The outermost estimated box holding [node], or [node] itself, when the
+  /// estimates cannot end with [node] at or above the document y [y]: the
+  /// last pass estimated only boxes that start below its reach, which is
+  /// past [y], and nothing estimated or around [node] can pull it up.
+  /// [DocumentArena.noNode] when only a layout can tell.
+  int estimatedBelow(int node, double y) {
+    if (isComplete || _mayRise || y > limit || node >= _capacity) {
+      return DocumentArena.noNode;
+    }
+    final arena = engine.arena;
+    var holder = DocumentArena.noNode;
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
+      final style = engine.style(cursor);
+      final moves =
+          style.position != Kw.staticPosition ||
+          style.rawAtom(Prop.transform) >= 0 ||
+          _isScrollFrame(cursor, style);
+      if (moves) return DocumentArena.noNode;
+      if (_deferred[cursor] != 0) holder = cursor;
+      cursor = arena.flatParent(cursor);
+    }
+    return holder;
   }
 
   /// Whether the last pass gave [node] its exact place and size, the same a

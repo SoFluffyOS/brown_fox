@@ -1353,6 +1353,21 @@ final class _SessionEnvironment implements DomEnvironment {
   }
 
   @override
+  ({double x, double y, double width, double height})? boxBelow(
+    int node,
+    double y,
+  ) {
+    if (node < 0 ||
+        node >= _document.arena.length ||
+        !_document.arena.isElement(node)) {
+      return null;
+    }
+    final rect = _document.estimatedBoxBelow(node, y);
+    if (rect == null) return null;
+    return (x: rect.left, y: rect.top, width: rect.width, height: rect.height);
+  }
+
+  @override
   void scrollTo(double y) {
     session._flushSheetChanges();
     // Layout may not have reached that far down the page yet.

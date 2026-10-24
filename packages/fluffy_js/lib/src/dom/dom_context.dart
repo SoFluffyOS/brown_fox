@@ -33,6 +33,14 @@ abstract interface class DomEnvironment {
   /// The border box of [node] in document coordinates, if laid out.
   ({double x, double y, double width, double height})? boundingBox(int node);
 
+  /// An estimate of [node]'s box when the host can tell, without laying the
+  /// page out, that the box starts below the document y [y]; `null` when
+  /// only [boundingBox] can tell.
+  ({double x, double y, double width, double height})? boxBelow(
+    int node,
+    double y,
+  );
+
   void scrollTo(double y);
 
   /// The scroll state of the element box [node], or `null` when it is not
@@ -104,6 +112,12 @@ final class HeadlessEnvironment implements DomEnvironment {
   @override
   ({double x, double y, double width, double height})? boundingBox(int node) =>
       boxes[node];
+
+  @override
+  ({double x, double y, double width, double height})? boxBelow(
+    int node,
+    double y,
+  ) => null;
 
   @override
   void scrollTo(double y) => scrollY = y;
