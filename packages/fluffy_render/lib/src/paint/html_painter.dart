@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
+import 'package:fluffy_render/src/interaction/selection/selection.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/paint/background_painter.dart';
 import 'package:fluffy_render/src/paint/border_image.dart';
@@ -89,6 +90,9 @@ final class HtmlPainter {
   final BoxDecorationPainter _decoration = BoxDecorationPainter();
   final ui.Paint _layerPaint = ui.Paint();
   final ui.Paint _imagePaint = ui.Paint();
+  final ui.Paint _selectionPaint = ui.Paint()
+    ..color = const ui.Color(ControlPainter.selectionColor);
+  late final PageSelection _selection = PageSelection.of(document);
 
   LayoutEngine get _engine => document.layout;
 
@@ -890,6 +894,15 @@ final class HtmlPainter {
       true => (top + run.baseline).roundToDouble() - run.baseline,
       false => top,
     };
+    if (_selection.rangeIn(run) case (final start, final end)) {
+      final paragraph = _engine.inline.paragraphFor(run);
+      for (final box in paragraph.getBoxesForRange(start, end)) {
+        canvas.drawRect(
+          box.toRect().shift(ui.Offset(left, textTop)),
+          _selectionPaint,
+        );
+      }
+    }
     switch (_boxesNeedParagraph(run)) {
       case true:
         _paintLiveText(canvas, run, left, textTop);

@@ -4,6 +4,7 @@ import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/interaction/editing/editing.dart';
 import 'package:fluffy_render/src/interaction/focus_order.dart';
 import 'package:fluffy_render/src/interaction/hit_tester.dart';
+import 'package:fluffy_render/src/interaction/selection/selection.dart';
 import 'package:fluffy_render/src/paint/paint.dart';
 
 /// Turns pointer and keyboard input into DOM events, interaction state for
@@ -28,6 +29,26 @@ final class InteractionController {
     _name = atoms.intern('name');
     _for = atoms.intern('for');
     _target = atoms.intern('target');
+    selection.onChanged = _selectionChanged;
+  }
+
+  /// Tells the script engine what the user selected, for `getSelection()`.
+  void _selectionChanged(TextPoint? anchor, TextPoint? focus) {
+    final host = switch (document.scripts) {
+      final SelectionHost mirror => mirror,
+      _ => null,
+    };
+    if (host == null) return;
+    if (anchor == null || focus == null) {
+      host.userClearedSelection();
+      return;
+    }
+    host.userSelected(
+      anchor.node,
+      selection.dataOffset(anchor),
+      focus.node,
+      selection.dataOffset(focus),
+    );
   }
 
   final FluffyDocument document;
@@ -41,6 +62,11 @@ final class InteractionController {
   });
 
   FieldGeometry get _fields => FieldGeometry.of(document.layout);
+
+  /// The text selected on the page outside fields.
+  PageSelection get selection => PageSelection.of(document);
+
+  var _selectsText = false;
 
   /// Called with the `href` of a clicked link.
   void Function(String href)? onNavigate;
@@ -186,6 +212,7 @@ final class InteractionController {
   /// Moves the pointer. Returns the cursor keyword of the element below it.
   int pointerMove(double x, double y, double scrollY) {
     if (_dragsField) _dragFieldTo(x, y, scrollY);
+    if (_selectsText) _dragSelectionTo(x, y, scrollY);
     final node = hitTest(x, y, scrollY);
     _setHover(node, x, y);
     if (node == DocumentArena.noNode) return Kw.auto;
@@ -212,8 +239,10 @@ final class InteractionController {
     final node = hitTest(x, y, scrollY);
     _pressed = node;
     _dragsField = false;
+    _selectsText = false;
     if (node == DocumentArena.noNode) {
       _setFocus(DocumentArena.noNode);
+      if (button == 0) _pressText(x, y, scrollY, clickCount, extend: extend);
       return;
     }
     _setActive(node, true);
@@ -235,8 +264,59 @@ final class InteractionController {
     final pressesField =
         button == 0 && editor.isEditing && focusable == editor.node;
     if (pressesField) {
+      selection.clear();
       _pressField(focusable, x, y, scrollY, clickCount, extend: extend);
+      return;
     }
+    final pressesControl =
+        focusable != DocumentArena.noNode && _isFormControl(focusable);
+    if (button != 0 || pressesControl) return;
+    _pressText(x, y, scrollY, clickCount, extend: extend);
+  }
+
+  bool _isFormControl(int node) => switch (_arena.tagAtom[node]) {
+    Atoms.input || Atoms.button || Atoms.select || Atoms.textarea => true,
+    _ => false,
+  };
+
+  /// A press on the page's text: places a caret to drag a selection from,
+  /// selects a word on a double click and a paragraph on a triple one, or
+  /// with [extend] grows the selection to the press.
+  void _pressText(
+    double x,
+    double y,
+    double scrollY,
+    int clickCount, {
+    required bool extend,
+  }) {
+    final point = selection.pointAt(x, y, scrollY, nearest: extend);
+    if (point == null) {
+      selection.clear();
+      _selectsText = true;
+      return;
+    }
+    switch (clickCount) {
+      case 1 when extend:
+        selection.extendTo(point);
+        _selectsText = true;
+      case 1:
+        selection.select(point, point);
+        _selectsText = true;
+      case 2:
+        selection.selectWordAt(point);
+      default:
+        selection.selectParagraphAt(point);
+    }
+  }
+
+  void _dragSelectionTo(double x, double y, double scrollY) {
+    final point = selection.pointAt(x, y, scrollY, nearest: true);
+    if (point == null) return;
+    if (selection.anchor == null) {
+      selection.select(point, point);
+      return;
+    }
+    selection.extendTo(point);
   }
 
   var _dragsField = false;
@@ -311,6 +391,8 @@ final class InteractionController {
   }) {
     if (_dragsField) _dragFieldTo(x, y, scrollY);
     _dragsField = false;
+    final selected = _selectsText && !selection.isEmpty;
+    _selectsText = false;
     final node = hitTest(x, y, scrollY);
     final pressed = _pressed;
     _pressed = DocumentArena.noNode;
@@ -352,6 +434,8 @@ final class InteractionController {
     if (button != 0) return;
     final target = common;
     if (target == DocumentArena.noNode) return;
+    // A drag that selected text in a link selects it rather than follows it.
+    if (selected && _linkAt(target) != null) return;
     _click(
       target,
       x: x,

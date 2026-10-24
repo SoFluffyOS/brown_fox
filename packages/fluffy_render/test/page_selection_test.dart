@@ -1,0 +1,216 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const _page =
+    '<p id="a" style="margin:0;height:20px;font-size:10px">one two three</p>'
+    '<p id="b" style="margin:0;height:20px;font-size:10px">four <b>five</b> six</p>';
+
+void main() {
+  group('selecting with the pointer', () {
+    test('a drag selects across paragraphs, read back line by line', () {
+      final doc = layoutHtml(_page);
+      final controller = InteractionController(doc);
+      controller.pointerDown(41, 5, 0);
+      controller.pointerMove(90, 12, 0);
+      controller.pointerMove(31, 25, 0);
+      controller.pointerUp(31, 25, 0);
+      expect(controller.selection.text, 'two three\nfou');
+    });
+
+    test('dragging backwards selects the same text', () {
+      final doc = layoutHtml(_page);
+      final controller = InteractionController(doc);
+      controller.pointerDown(31, 25, 0);
+      controller.pointerMove(41, 5, 0);
+      controller.pointerUp(41, 5, 0);
+      expect(controller.selection.text, 'two three\nfou');
+    });
+
+    test('a drag past the end of the text selects up to it', () {
+      final doc = layoutHtml(_page);
+      final controller = InteractionController(doc);
+      controller.pointerDown(101, 25, 0);
+      controller.pointerMove(300, 300, 0);
+      controller.pointerUp(300, 300, 0);
+      expect(controller.selection.text, 'six');
+    });
+
+    test('a double click selects a word, a triple click the paragraph', () {
+      final doc = layoutHtml(_page);
+      final controller = InteractionController(doc);
+      controller.pointerDown(55, 25, 0, clickCount: 2);
+      controller.pointerUp(55, 25, 0, clickCount: 2);
+      expect(controller.selection.text, 'five');
+      controller.pointerDown(55, 25, 0, clickCount: 3);
+      controller.pointerUp(55, 25, 0, clickCount: 3);
+      expect(controller.selection.text, 'four five six');
+    });
+
+    test('a shift click grows the selection; a plain click clears it', () {
+      final doc = layoutHtml(_page);
+      final controller = InteractionController(doc);
+      controller.pointerDown(1, 5, 0);
+      controller.pointerUp(1, 5, 0);
+      controller.pointerDown(31, 5, 0, extend: true);
+      controller.pointerUp(31, 5, 0);
+      expect(controller.selection.text, 'one');
+      controller.pointerDown(61, 5, 0);
+      controller.pointerUp(61, 5, 0);
+      expect(controller.selection.isEmpty, isTrue);
+    });
+
+    test('selecting text in a link does not follow it', () {
+      final doc = layoutHtml(
+        '<a href="/x" style="display:block;font-size:10px">a long link</a>',
+      );
+      final followed = <String>[];
+      final controller = InteractionController(doc, onNavigate: followed.add);
+      controller.pointerDown(1, 5, 0);
+      controller.pointerMove(41, 5, 0);
+      controller.pointerUp(41, 5, 0);
+      expect(controller.selection.text, 'a lo');
+      expect(followed, isEmpty);
+      controller.pointerDown(1, 5, 0);
+      controller.pointerUp(1, 5, 0);
+      expect(followed, ['/x']);
+    });
+
+    test('pressing a field leaves the page selection', () {
+      final doc = layoutHtml(
+        '$_page<input id="f" style="display:block;margin:0;height:20px">',
+      );
+      final controller = InteractionController(doc);
+      controller.selection.selectAll();
+      expect(controller.selection.isEmpty, isFalse);
+      final field = doc.layout.borderBoxInDocument(doc.byId('f'));
+      controller.pointerDown(field.left + 5, field.top + 5, 0);
+      expect(controller.selection.isEmpty, isTrue);
+    });
+
+    test('select all takes in every block', () {
+      final doc = layoutHtml(_page);
+      final selection = InteractionController(doc).selection..selectAll();
+      expect(selection.text, 'one two three\nfour five six');
+    });
+  });
+
+  test('script hears of the selection in the offsets of the text data', () {
+    final doc = layoutHtml(
+      '<p id="p" style="margin:0;font-size:10px">one   \n  two</p>',
+    );
+    final mirror = _Mirror();
+    doc.scripts = mirror;
+    final controller = InteractionController(doc);
+    controller.pointerDown(45, 5, 0, clickCount: 2);
+    final text = doc.arena.firstChildIdx[doc.byId('p')];
+    expect(mirror.selected, [(text, 9, text, 12)]);
+    controller.pointerDown(300, 300, 0);
+    expect(mirror.cleared, 1);
+  });
+
+  test('the selection is painted behind its text', () async {
+    final doc = layoutHtml(
+      '<p style="margin:0;font-size:10px;color:transparent">aaaa bbbb</p>',
+    );
+    final controller = InteractionController(doc);
+    controller.pointerDown(51, 5, 0, clickCount: 2);
+    final pixels = await renderPixels(doc, width: 120, height: 20);
+    expect(pixels.at(55, 5), ControlPainter.selectionColor);
+    expect(pixels.at(85, 5), ControlPainter.selectionColor);
+    expect(pixels.at(45, 5), 0xFFFFFFFF);
+    expect(pixels.at(5, 5), 0xFFFFFFFF);
+  });
+
+  group('the keyboard', () {
+    Future<InteractionController> show(WidgetTester tester) async {
+      final document = FluffyDocument(
+        fonts: FontResolver(
+          sansSerif: 'Ahem',
+          monospace: 'Ahem',
+          serif: 'Ahem',
+        ),
+      );
+      document.extraSheets.add('html { font-size: 10px } body { margin: 0 }');
+      document.loadString(_page);
+      late InteractionController interaction;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+            width: 300,
+            height: 200,
+            child: HtmlView(
+              document: document,
+              onInteraction: (controller) => interaction = controller,
+            ),
+          ),
+        ),
+      );
+      return interaction;
+    }
+
+    testWidgets(
+      'select all and copy put the page text on the clipboard',
+      (tester) async {
+        final copied = <String>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copied.add((call.arguments as Map)['text'] as String);
+            }
+            return null;
+          },
+        );
+        final interaction = await show(tester);
+        await tester.tapAt(const Offset(150, 150));
+        final command = switch (defaultTargetPlatform) {
+          TargetPlatform.macOS => LogicalKeyboardKey.metaLeft,
+          _ => LogicalKeyboardKey.controlLeft,
+        };
+        await tester.sendKeyDownEvent(command);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+        await tester.sendKeyUpEvent(command);
+        expect(interaction.selection.isEmpty, isFalse);
+        expect(copied, ['one two three\nfour five six']);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.macOS,
+        TargetPlatform.linux,
+      }),
+    );
+  });
+}
+
+final class _Mirror implements ScriptHost, SelectionHost {
+  final List<(int, int, int, int)> selected = [];
+  var cleared = 0;
+
+  @override
+  void userSelected(int anchor, int anchorOffset, int focus, int focusOffset) =>
+      selected.add((anchor, anchorOffset, focus, focusOffset));
+
+  @override
+  void userClearedSelection() => cleared++;
+
+  @override
+  bool get needsFrame => false;
+
+  @override
+  void tick(Duration now) {}
+
+  @override
+  void dispose() {}
+
+  @override
+  void invokeListeners(DomEvent event) {}
+
+  @override
+  void invokeWindowListeners(DomEvent event) {}
+}

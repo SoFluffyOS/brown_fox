@@ -91,6 +91,8 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     interaction: () => _interaction,
     textInput: _textInput,
     scrollKey: _scrollKey,
+    copyPage: () => _interaction.selection.text,
+    selectAllPage: () => _interaction.selection.selectAll(),
   );
   MouseCursor _cursor = SystemMouseCursors.basic;
   var _clickCount = 0;

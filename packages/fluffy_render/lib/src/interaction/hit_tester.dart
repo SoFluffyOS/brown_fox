@@ -84,6 +84,45 @@ final class HitTester {
     return DocumentArena.noNode;
   }
 
+  /// The run of text under ([viewportX], [viewportY]) and the point in its
+  /// paragraph's coordinates, for placing a text selection. A point beside
+  /// the text of a line still finds its run, as a press past the end of a
+  /// line selects up to it; a positioned box over the text hides it.
+  ({InlineRun run, double x, double y})? textAt(
+    double viewportX,
+    double viewportY, {
+    double scrollY = 0,
+  }) {
+    final root = engine.rootElement();
+    if (root == DocumentArena.noNode) return null;
+    final documentY = viewportY + scrollY;
+    final candidates = <_Candidate>[];
+    final context = <_Deferred>[];
+    _visit(root, 0, 0, viewportX, documentY, scrollY, 0, candidates, context);
+    _flush(candidates, context, viewportX, documentY, scrollY);
+    for (var index = candidates.length - 1; index >= 0; index--) {
+      final candidate = candidates[index];
+      final px = candidate.pointerX;
+      final py = candidate.pointerY;
+      final run = candidate.run;
+      if (run != null) {
+        final left = candidate.x + run.x;
+        final top = candidate.y + run.y;
+        final inside =
+            px >= left &&
+            py >= top &&
+            px <= left + run.layoutWidth &&
+            py <= top + run.height;
+        if (inside) return (run: run, x: px - left, y: py - top);
+        continue;
+      }
+      if (_test(candidate, px, py) == DocumentArena.noNode) continue;
+      final covers = engine.style(candidate.node).position != Kw.staticPosition;
+      if (covers) return null;
+    }
+    return null;
+  }
+
   /// A generated `::before` or `::after` box answers for its element.
   int _owner(int node) {
     final arena = engine.arena;
