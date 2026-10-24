@@ -1,6 +1,8 @@
 // Samples the CPU while a scenario loops on a saved page and prints the
 // hottest functions. PROFILE_HTML is the page, PROFILE_SCENARIO one of
-// edit, scroll, layout or load, PROFILE_SECONDS the sampling time.
+// edit, scroll, layout, style, cold, state or load, PROFILE_SECONDS the
+// sampling time. The state scenario flips :hover and :active on the element
+// with id `go` and its ancestors.
 import 'dart:developer';
 import 'dart:io';
 import 'dart:isolate';
@@ -77,6 +79,7 @@ void main() {
         return;
       }
       final document = session.document;
+      document.styles.matchByChain = env['PROFILE_CHAIN'] != '0';
       final arena = document.arena;
       var textNode = DocumentArena.noNode;
       for (var node = arena.length ~/ 2; node < arena.length; node++) {
@@ -86,6 +89,7 @@ void main() {
           break;
         }
       }
+      var target = DocumentArena.noNode;
       var counter = 0;
       var pumpMicros = 0;
       final painter = HtmlPainter(document);
@@ -116,6 +120,20 @@ void main() {
             document.layout.layoutDocument(width, height);
           case 'style':
             document.styles.resolveAll();
+          case 'state':
+            // A press and release on one element: hover and active flip on it
+            // and its ancestors, as the pointer's chain does, so the whole
+            // page is restyled.
+            if (target == DocumentArena.noNode) {
+              target = arena.elementById(arena.atoms.intern('go'));
+            }
+            var cursor = target;
+            while (cursor != DocumentArena.noNode) {
+              arena.stateFlags[cursor] ^= StateFlags.hover | StateFlags.active;
+              arena.markDirty(cursor, DirtyFlags.style);
+              cursor = arena.parentIdx[cursor];
+            }
+            document.styles.resolveDirty();
           case 'cold':
             // A stylesheet change: the rule index and every cache start over.
             final quirks = document.styles.quirksMode;

@@ -84,8 +84,13 @@ final class RuleIndex {
   /// Every rule added, in order.
   Iterable<IndexedRule> get entries => _all;
 
-  void add(StyleRule rule, int origin, [int scope = 0]) {
-    final entry = IndexedRule(rule, origin, scope);
+  void add(StyleRule rule, int origin, [int scope = 0]) =>
+      addEntry(IndexedRule(rule, origin, scope));
+
+  /// Files [entry], which another index may hold too.
+  void addEntry(IndexedRule entry) {
+    final rule = entry.rule;
+    final scope = entry.scope;
     _all.add(entry);
     if (rule.selector.pseudoElement == PseudoElement.slotted) {
       slottedRules.add(entry);

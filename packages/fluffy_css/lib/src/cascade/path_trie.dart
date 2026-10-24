@@ -35,7 +35,7 @@ final class PathTrie {
   final List<int> _inner = [];
   final List<int> _classes = [];
   final Map<int, int> _heads = {};
-  final List<int> _scratch = [];
+  var _classBuffer = Int32List(16);
   var _own = Uint8List(0);
   var _relevant = Uint8List(0);
 
@@ -100,15 +100,19 @@ final class PathTrie {
       true => _arena.idAtom[node],
       false => 0,
     };
-    final scratch = _scratch..clear();
+    if (_classBuffer.length < classCount) {
+      _classBuffer = Int32List(classCount * 2);
+    }
+    final classes = _classBuffer;
+    var count = 0;
     for (var at = 0; at < classCount; at++) {
       final name = classPool[classStart + at];
-      if (_isOwn(name)) scratch.add(name);
+      if (_isOwn(name)) classes[count++] = name;
     }
     final signal = _signals.read(node, words, bloom, parent);
-    final known = _find(parent, tag, id, signal, scratch);
+    final known = _find(parent, tag, id, signal, classes, count);
     if (known != none) return known;
-    final created = _create(parent, tag, id, signal, scratch);
+    final created = _create(parent, tag, id, signal, classes, count);
     _setInner(created, node);
     return created;
   }
@@ -119,34 +123,59 @@ final class PathTrie {
     return _inner[entry];
   }
 
-  int _hash(int parent, int tag, int id, int signal, List<int> classes) {
+  int _hash(
+    int parent,
+    int tag,
+    int id,
+    int signal,
+    List<int> classes,
+    int count,
+  ) {
     var hash = parent * 0x9E3779B1 + tag;
     hash = (((hash * 0x01000193) ^ id) * 0x01000193) ^ signal;
-    for (final name in classes) {
-      hash = ((hash * 0x01000193) ^ name) & 0x3FFFFFFFFFFF;
+    for (var at = 0; at < count; at++) {
+      hash = ((hash * 0x01000193) ^ classes[at]) & 0x3FFFFFFFFFFF;
     }
     return hash;
   }
 
-  int _find(int parent, int tag, int id, int signal, List<int> classes) {
-    var found = _heads[_hash(parent, tag, id, signal, classes)] ?? none;
+  int _find(
+    int parent,
+    int tag,
+    int id,
+    int signal,
+    List<int> classes,
+    int count,
+  ) {
+    var found = _heads[_hash(parent, tag, id, signal, classes, count)] ?? none;
     while (found != none) {
-      if (_matches(found, parent, tag, id, signal, classes)) return found;
+      if (_matches(found, parent, tag, id, signal, classes, count)) {
+        return found;
+      }
       found = _next[found];
     }
     return none;
   }
 
-  int _create(int parent, int tag, int id, int signal, List<int> classes) {
-    final hash = _hash(parent, tag, id, signal, classes);
+  int _create(
+    int parent,
+    int tag,
+    int id,
+    int signal,
+    List<int> classes,
+    int count,
+  ) {
+    final hash = _hash(parent, tag, id, signal, classes, count);
     final created = _parent.length;
     _parent.add(parent);
     _tag.add(tag);
     _id.add(id);
     _signal.add(signal);
     _classStart.add(_classes.length);
-    _classCount.add(classes.length);
-    _classes.addAll(classes);
+    _classCount.add(count);
+    for (var at = 0; at < count; at++) {
+      _classes.add(classes[at]);
+    }
     _next.add(_heads[hash] ?? none);
     _heads[hash] = created;
     _inner.add(created);
@@ -184,12 +213,26 @@ final class PathTrie {
       true => id,
       false => 0,
     };
-    final existing = _find(parent, keptTag, keptId, keptSignal, kept);
+    final existing = _find(
+      parent,
+      keptTag,
+      keptId,
+      keptSignal,
+      kept,
+      kept.length,
+    );
     if (existing != none) {
       _inner[entry] = existing;
       return;
     }
-    _inner[entry] = _create(parent, keptTag, keptId, keptSignal, kept);
+    _inner[entry] = _create(
+      parent,
+      keptTag,
+      keptId,
+      keptSignal,
+      kept,
+      kept.length,
+    );
   }
 
   bool _matches(
@@ -199,16 +242,17 @@ final class PathTrie {
     int id,
     int signal,
     List<int> classes,
+    int count,
   ) {
     if (_parent[entry] != parent ||
         _tag[entry] != tag ||
         _id[entry] != id ||
         _signal[entry] != signal ||
-        _classCount[entry] != classes.length) {
+        _classCount[entry] != count) {
       return false;
     }
     final own = _classStart[entry];
-    for (var at = 0; at < classes.length; at++) {
+    for (var at = 0; at < count; at++) {
       if (_classes[own + at] != classes[at]) return false;
     }
     return true;

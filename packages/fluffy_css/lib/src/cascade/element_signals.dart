@@ -15,21 +15,31 @@ final class ElementSignals {
   final DocumentArena _arena;
   final SelectorMatcher _matcher;
   final SignalSets sets = SignalSets();
-  final List<int> _scratch = [];
-  final List<int> _active = [];
-  final Map<int, Uint8List> _liveUnder = {};
+
+  /// Ids of the predicates found to hold, and of those worth reading, for the
+  /// element being read; [_held] and [_worth] say how many are filled.
+  var _holding = Int32List(0);
+  var _worthReading = Int32List(0);
+  var _held = 0;
+  var _worth = 0;
+
+  /// Whether predicates may matter below a parent chain, by parent chain id:
+  /// `1` yes, `2` no, `0` not known yet.
+  final List<Uint8List?> _liveUnder = [];
   var _liveHere = Uint8List(0);
   var _words = Int32List(0);
   var _bloom = 0;
   final List<int> _names = [];
-  var _stamps = <int>[];
+  var _stamps = Int32List(0);
   var _serial = 0;
   var _table = PredicateTable();
 
   /// Starts over with the predicates of [table], which must be frozen.
   void reset(PredicateTable table) {
     _table = table;
-    _stamps = List<int>.filled(table.length, 0);
+    _stamps = Int32List(table.length);
+    _holding = Int32List(table.length);
+    _worthReading = Int32List(table.length);
     _serial = 0;
     _liveUnder.clear();
     sets.clear();
@@ -44,12 +54,16 @@ final class ElementSignals {
   /// The set of predicates that hold for [node], whose ancestors the filter
   /// at [bloom] in [words] describes. A predicate is read only when [node]
   /// carries a name its rule needs and the ancestors it needs may be there.
+  /// [parent] is the chain above [node].
   int read(int node, Int32List words, int bloom, int parent) {
     final table = _table;
     if (table.length == 0) return 0;
     _serial++;
-    _scratch.clear();
-    _active.clear();
+    _held = 0;
+    _worth = 0;
+    while (_liveUnder.length <= parent) {
+      _liveUnder.add(null);
+    }
     _liveHere = _liveUnder[parent] ??= Uint8List(table.length);
     _words = words;
     _bloom = bloom;
@@ -61,11 +75,12 @@ final class ElementSignals {
       _activate(table.triggeredBy(_arena.classPool[at]));
     }
     _activate(table.pseudosAnywhere);
-    for (final id in _active) {
+    for (var index = 0; index < _worth; index++) {
+      final id = _worthReading[index];
       final pseudo = table.pseudoOf(id);
       if (pseudo == null) continue;
       if (!_isLive(id)) continue;
-      if (_holds(pseudo, node)) _scratch.add(id);
+      if (_holds(pseudo, node)) _hold(id);
     }
     var slot = _arena.firstAttr[node];
     while (slot != DocumentArena.noNode) {
@@ -74,6 +89,10 @@ final class ElementSignals {
       slot = _arena.attrNext[slot];
     }
     return _intern();
+  }
+
+  void _hold(int id) {
+    if (_held < _holding.length) _holding[_held++] = id;
   }
 
   /// Whether predicate [id] may matter below the parent chain being read.
@@ -94,7 +113,7 @@ final class ElementSignals {
     for (final id in ids) {
       if (_stamps[id] == _serial) continue;
       _stamps[id] = _serial;
-      _active.add(id);
+      _worthReading[_worth++] = id;
     }
   }
 
@@ -107,11 +126,11 @@ final class ElementSignals {
       final asked = _stamps[id] == _serial || table.attributeIsAnywhere(id);
       if (!asked || !_isLive(id)) continue;
       if (selector.operator == AttributeOperator.exists) {
-        _scratch.add(id);
+        _hold(id);
         continue;
       }
       final value = raw ??= _arena.attributeAt(slot);
-      if (_matcher.attributeValueMatches(selector, value)) _scratch.add(id);
+      if (_matcher.attributeValueMatches(selector, value)) _hold(id);
     }
   }
 
@@ -123,10 +142,18 @@ final class ElementSignals {
   };
 
   int _intern() {
-    final count = _scratch.length;
-    if (count == 0) return 0;
-    _scratch.sort();
-    return sets.intern(_scratch, count);
+    if (_held == 0) return 0;
+    // A handful of ids: insertion sort.
+    for (var index = 1; index < _held; index++) {
+      final id = _holding[index];
+      var cursor = index - 1;
+      while (cursor >= 0 && _holding[cursor] > id) {
+        _holding[cursor + 1] = _holding[cursor];
+        cursor--;
+      }
+      _holding[cursor + 1] = id;
+    }
+    return sets.intern(_holding, _held);
   }
 
   /// The members of [set] that an ancestor carrying the names of [node]
@@ -141,10 +168,10 @@ final class ElementSignals {
     for (var at = _arena.classStart[node]; at < classEnd; at++) {
       _names.add(_arena.classPool[at]);
     }
-    _scratch.clear();
+    _held = 0;
     for (final id in sets.membersOf(set)) {
-      if (_table.askedOfAncestor(id, _names)) _scratch.add(id);
+      if (_table.askedOfAncestor(id, _names)) _hold(id);
     }
-    return sets.intern(_scratch, _scratch.length);
+    return sets.intern(_holding, _held);
   }
 }

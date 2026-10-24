@@ -16,6 +16,10 @@ final class ChainMatches {
 final class RuleSet {
   final RuleIndex stable = RuleIndex();
   final RuleIndex volatile = RuleIndex();
+
+  /// Every rule, for elements matched on their own. It shares its entries with
+  /// the two halves, so one set of lookups serves where two would.
+  final RuleIndex everything = RuleIndex();
   final List<ChainMatches?> _byChain = [];
 
   /// Rules in the set.
@@ -27,7 +31,9 @@ final class RuleSet {
       true => stable,
       false => volatile,
     };
-    target.add(rule, origin, scope);
+    final entry = IndexedRule(rule, origin, scope);
+    target.addEntry(entry);
+    everything.addEntry(entry);
   }
 
   /// Re-evaluates media conditions; returns whether any rule switched.

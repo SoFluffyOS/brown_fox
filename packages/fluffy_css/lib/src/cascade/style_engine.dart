@@ -1344,10 +1344,12 @@ final class StyleEngine {
     };
     _ownNode = DocumentArena.noNode;
     if (chain == PathTrie.none) {
-      _scanIndex(set.stable, node, bloom, scope);
+      _scanIndex(set.everything, node, bloom, scope);
     }
-    if (chain != PathTrie.none) _addChainMatches(set, node, bloom, chain);
-    _scanIndex(set.volatile, node, bloom, scope);
+    if (chain != PathTrie.none) {
+      _addChainMatches(set, node, bloom, chain);
+      _scanIndex(set.volatile, node, bloom, scope);
+    }
     if (!arena.shadow.isEmpty) {
       _scanShadowRules(set.volatile, node, pseudoKind);
     }
