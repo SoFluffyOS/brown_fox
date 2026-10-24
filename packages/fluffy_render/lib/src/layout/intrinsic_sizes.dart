@@ -35,7 +35,10 @@ final class IntrinsicSizer {
     if (style.isDisplayNone) return 0;
     final replaced = engine.measureReplaced(node, style);
     final extra = BoxMetrics(style, 0).extraWidth;
-    if (replaced != null) return replaced.width + extra;
+    if (replaced != null) {
+      if (_isCompressible(style)) return extra;
+      return replaced.width + extra;
+    }
     return _content(node, style).$1 + extra;
   }
 
@@ -83,7 +86,10 @@ final class IntrinsicSizer {
       minimum = replaced.width + extra;
       maximum = minimum;
       // Its width follows the container, so it can shrink to nothing.
-      if (engine.replaced.fillsContainer(engine.arena, node)) minimum = extra;
+      if (engine.replaced.fillsContainer(engine.arena, node) ||
+          _isCompressible(style)) {
+        minimum = extra;
+      }
     }
     if (!hasDefiniteWidth && replaced == null) {
       final content = _content(node, style);
@@ -93,6 +99,18 @@ final class IntrinsicSizer {
     (minimum, maximum) = _clamp(style, minimum, maximum, extra, borderBox);
     store.minContent[node] = math.max(minimum, extra);
     store.maxContent[node] = math.max(maximum, extra);
+  }
+
+  /// A replaced element whose width or maximum width is a percentage can
+  /// shrink to nothing, so it adds nothing to a minimum size.
+  bool _isCompressible(ComputedStyle style) {
+    final widthIsPercent =
+        style.kindOf(Prop.width) == ValueKind.length &&
+        style.percentOf(Prop.width) != 0;
+    final maxIsPercent =
+        style.kindOf(Prop.maxWidth) == ValueKind.length &&
+        style.percentOf(Prop.maxWidth) != 0;
+    return widthIsPercent || maxIsPercent;
   }
 
   (double, double) _clamp(
