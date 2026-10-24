@@ -458,7 +458,11 @@ final class InlineBuilder {
       case false:
         _addSmallCaps(text, style, allLetters: caps == Kw.allSmallCaps);
     }
-    spans.add(InlineSpan(node, begin, _length));
+    final shown = switch (caps == Kw.normal) {
+      true => text,
+      false => '',
+    };
+    spans.add(InlineSpan(node, begin, _length, text: shown));
     hasContent = true;
   }
 

@@ -2,6 +2,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/interaction/interaction.dart';
+import 'package:fluffy_render/src/widgets/find_highlights.dart';
 import 'package:fluffy_render/src/widgets/render_html_viewport.dart';
 import 'package:fluffy_render/src/widgets/viewport_controller.dart';
 import 'package:flutter/gestures.dart';
@@ -23,6 +24,7 @@ class HtmlView extends StatefulWidget {
     this.onInspect,
     this.onHoverNode,
     this.modifierInspects = true,
+    this.findHighlights,
     super.key,
   });
 
@@ -54,6 +56,9 @@ class HtmlView extends StatefulWidget {
   /// that is a browser sets it to `false`, and a modified click on a link
   /// opens it in the background instead.
   final bool modifierInspects;
+
+  /// Matches of a find to paint over the page.
+  final FindHighlights? findHighlights;
 
   @override
   State<HtmlView> createState() => _HtmlViewState();
@@ -350,6 +355,7 @@ class _HtmlViewState extends State<HtmlView>
             true => _hoverNode,
             false => widget.highlightNode,
           },
+          findHighlights: widget.findHighlights,
         ),
       ),
     ),
@@ -361,11 +367,13 @@ class _HtmlViewport extends LeafRenderObjectWidget {
     required this.document,
     required this.controller,
     required this.highlightNode,
+    required this.findHighlights,
   });
 
   final FluffyDocument document;
   final HtmlViewportController controller;
   final int highlightNode;
+  final FindHighlights? findHighlights;
 
   @override
   RenderHtmlViewport createRenderObject(BuildContext context) =>
@@ -373,6 +381,7 @@ class _HtmlViewport extends LeafRenderObjectWidget {
         document: document,
         controller: controller,
         highlightNode: highlightNode,
+        findHighlights: findHighlights,
       );
 
   @override
@@ -383,6 +392,7 @@ class _HtmlViewport extends LeafRenderObjectWidget {
     renderObject
       ..document = document
       ..controller = controller
-      ..highlightNode = highlightNode;
+      ..highlightNode = highlightNode
+      ..findHighlights = findHighlights;
   }
 }

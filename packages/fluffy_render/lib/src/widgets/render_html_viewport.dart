@@ -1,6 +1,7 @@
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/paint/box_overlay.dart';
 import 'package:fluffy_render/src/paint/html_painter.dart';
+import 'package:fluffy_render/src/widgets/find_highlights.dart';
 import 'package:fluffy_render/src/widgets/viewport_controller.dart';
 import 'package:flutter/rendering.dart';
 
@@ -12,7 +13,9 @@ class RenderHtmlViewport extends RenderBox {
     required FluffyDocument document,
     required HtmlViewportController controller,
     int highlightNode = -1,
+    FindHighlights? findHighlights,
   }) : _document = document,
+       _findHighlights = findHighlights,
        _highlightNode = highlightNode,
        _controller = controller,
        _painter = HtmlPainter(document);
@@ -21,6 +24,8 @@ class RenderHtmlViewport extends RenderBox {
   HtmlViewportController _controller;
   HtmlPainter _painter;
 
+  FindHighlights? _findHighlights;
+  final Paint _findPaint = Paint();
   final Paint _thumb = Paint();
   final BoxModelOverlay _overlay = BoxModelOverlay();
   int _highlightNode;
@@ -31,6 +36,17 @@ class RenderHtmlViewport extends RenderBox {
   set highlightNode(int value) {
     if (value == _highlightNode) return;
     _highlightNode = value;
+    markNeedsPaint();
+  }
+
+  /// Matches painted over the page.
+  FindHighlights? get findHighlights => _findHighlights;
+
+  set findHighlights(FindHighlights? value) {
+    if (identical(value, _findHighlights)) return;
+    if (attached) _findHighlights?.removeListener(markNeedsPaint);
+    _findHighlights = value;
+    if (attached) value?.addListener(markNeedsPaint);
     markNeedsPaint();
   }
 
@@ -61,12 +77,14 @@ class RenderHtmlViewport extends RenderBox {
     super.attach(owner);
     _document.addListener(_documentChanged);
     _controller.addListener(_controllerChanged);
+    _findHighlights?.addListener(markNeedsPaint);
   }
 
   @override
   void detach() {
     _document.removeListener(_documentChanged);
     _controller.removeListener(_controllerChanged);
+    _findHighlights?.removeListener(markNeedsPaint);
     super.detach();
   }
 
@@ -105,6 +123,7 @@ class RenderHtmlViewport extends RenderBox {
     _laidOutZoom = zoom;
     final height = _document.pump(size.width / zoom, size.height / zoom);
     _controller.updateExtent(height, size.height / zoom);
+    _findHighlights?.layoutChanged((size.width / zoom, zoom));
     markNeedsPaint();
   }
 
@@ -126,8 +145,26 @@ class RenderHtmlViewport extends RenderBox {
     );
     _painter.paint(canvas, visible);
     _overlay.paint(canvas, _document, _highlightNode, visible);
+    _paintFindMatches(canvas, visible);
     canvas.restore();
     _paintScrollbar(canvas, offset);
+  }
+
+  void _paintFindMatches(Canvas canvas, Rect visible) {
+    final highlights = _findHighlights;
+    if (highlights == null) return;
+    final matches = highlights.matches;
+    for (var index = 0; index < matches.length; index++) {
+      final isCurrent = index == highlights.current;
+      _findPaint.color = switch (isCurrent) {
+        true => const Color(0xB3FF9632),
+        false => const Color(0x80FFE600),
+      };
+      for (final rect in matches[index].rects) {
+        if (rect.bottom < visible.top || rect.top > visible.bottom) continue;
+        canvas.drawRect(rect, _findPaint);
+      }
+    }
   }
 
   void _paintScrollbar(Canvas canvas, Offset offset) {

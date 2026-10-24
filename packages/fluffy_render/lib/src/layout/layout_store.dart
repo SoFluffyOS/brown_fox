@@ -49,11 +49,15 @@ final class InlineRun {
 
 /// A text node's slice of a paragraph.
 final class InlineSpan {
-  const InlineSpan(this.node, this.start, this.end);
+  const InlineSpan(this.node, this.start, this.end, {this.text = ''});
 
   final int node;
   final int start;
   final int end;
+
+  /// What the paragraph holds for this span, whitespace collapsed, for text
+  /// search. Empty when the span's text is not kept.
+  final String text;
 }
 
 /// An inline element's slice of a paragraph, for backgrounds and hit tests.
