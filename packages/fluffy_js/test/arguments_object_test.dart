@@ -39,5 +39,27 @@ void main() {
         '1,2|3,4',
       );
     });
+
+    test('every call gets its own object with the same properties', () {
+      expect(
+        run('''
+          function f() { return arguments; }
+          var out = [];
+          for (var i = 0; i < 3; i++) {
+            var a = f(i, 'x');
+            a.extra = i;
+            delete a.callee;
+            out.push(Object.keys(a).join() + ':' + ('callee' in a) + ':' + a.length);
+            var b = f();
+            out.push(Object.getOwnPropertyNames(b).sort().join() + ':' + (b.callee === f) + ':' + b.extra);
+            for (var k in f(7)) out.push('key ' + k);
+          }
+          result = out.join('|');'''),
+        List.filled(
+          3,
+          '0,1,extra:false:2|callee,length:true:undefined|key 0',
+        ).join('|'),
+      );
+    });
   });
 }

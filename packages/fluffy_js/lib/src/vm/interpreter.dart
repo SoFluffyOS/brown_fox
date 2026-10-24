@@ -281,6 +281,9 @@ final class Interpreter {
 
   /// `Array.prototype.values`, which every `arguments` object iterates with.
   Object? _argumentsIterator;
+
+  /// The shape of a fresh `arguments` object: `@@iterator`, then `callee`.
+  Shape? _argumentsShape;
   late final JsObject stringProto;
   late final JsObject numberProto;
   late final JsObject booleanProto;

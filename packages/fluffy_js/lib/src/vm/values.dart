@@ -612,6 +612,13 @@ final class JsArguments extends JsArray {
   /// Over [list], which the caller built and gives up.
   JsArguments.wide(super.proto, super.list) : super.wide();
 
+  static const Set<String> _calleeOnly = {'callee'};
+
+  /// `callee` is hidden from enumeration without a set of its own per
+  /// object; one that changes its attributes keeps its own.
+  @override
+  Set<String>? get nonEnumerable => super.nonEnumerable ?? _calleeOnly;
+
   @override
   String get className => 'Arguments';
 }

@@ -42,9 +42,6 @@ final class _ValueIterator {
 
 final Object _iterationDone = iterationDone;
 
-/// Shared by every `arguments` object; a change to one copies it first.
-const Set<String> _calleeOnly = {'callee'};
-
 int _ropeLength(Object? held) => switch (held) {
   final JsRope rope => rope.length,
   _ => -1,
@@ -544,12 +541,22 @@ extension Exec on Interpreter {
             objectProto,
             frame.arguments ?? <Object?>[],
           );
-          arguments.put(
+          final iterator = _argumentsIterator ??= arrayProto.lookup(
             '@@iterator',
-            _argumentsIterator ??= arrayProto.lookup('@@iterator'),
           );
-          arguments.put('callee', frame.closure);
-          arguments.nonEnumerable = _calleeOnly;
+          // Every arguments object starts with the same two properties, so
+          // the shape they make is found once and reused.
+          final known = _argumentsShape;
+          if (known != null) {
+            arguments
+              ..propShape = known
+              ..slots = <Object?>[iterator, frame.closure];
+          } else {
+            arguments
+              ..put('@@iterator', iterator)
+              ..put('callee', frame.closure);
+            _argumentsShape = arguments.propShape;
+          }
           stack[base + code[ip++]] = arguments;
         case Op.loadCallee:
           stack[sp++] = frame.closure;
