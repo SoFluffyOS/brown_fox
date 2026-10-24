@@ -317,13 +317,18 @@ final class StyleEngine implements StyleInvalidation {
   /// A [scope] other than `0` is a shadow root: the sheet styles only the
   /// elements of that shadow tree, its `:host` and what it slots.
   StyleSheet addAuthorSheet(String css, {int scope = 0}) {
-    final sheet = parser.parse(css, firstOrder: _nextOrder);
+    final sheet = parseSheet(css, firstOrder: _nextOrder);
     keyframes.addAll(sheet.keyframes);
     _nextOrder += sheet.rules.length;
     _authorSheets.add(_AuthorSheet(sheet, scope));
     _indexStale = true;
     return sheet;
   }
+
+  /// Parses [css] as [StyleSheetParser.parse] does, through the sheets of
+  /// the process already parsed, without adding it.
+  StyleSheet parseSheet(String css, {int firstOrder = 0}) =>
+      SheetCache.shared.parse(parser, css, firstOrder: firstOrder);
 
   /// Drops every author stylesheet.
   void clearAuthorSheets() {

@@ -1,5 +1,4 @@
 import 'package:fluffy_core/fluffy_core.dart';
-import 'package:fluffy_css/src/selectors/bloom.dart';
 import 'package:fluffy_css/src/selectors/selector.dart';
 
 /// Parses selector lists. Selectors using unsupported features, such as
@@ -74,26 +73,11 @@ final class _Cursor {
       _skipSpace();
       if (_index >= _text.length) return null;
     }
-    final slots = <int>{};
-    for (var index = compounds.length - 2; index >= 0; index--) {
-      final combinator = combinators[index];
-      final isAncestorLink =
-          combinator == Combinator.descendant || combinator == Combinator.child;
-      if (!isAncestorLink) break;
-      final compound = compounds[index];
-      for (final atom in [
-        if (compound.tag >= 0) compound.tag,
-        if (compound.id != 0) compound.id,
-        ...compound.classes,
-      ]) {
-        slots.add(AncestorBloom.slot(atom));
-      }
-    }
     return ComplexSelector(
       compounds: compounds,
       combinators: combinators,
       specificity: _pack(),
-      ancestorSlots: slots.toList(growable: false),
+      ancestorSlots: ComplexSelector.ancestorSlotsOf(compounds, combinators),
       pseudoElement: _pseudoElement,
       slotted: _slotted,
       partNames: _partNames,

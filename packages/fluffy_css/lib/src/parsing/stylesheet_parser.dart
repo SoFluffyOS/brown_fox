@@ -39,6 +39,51 @@ final class StyleSheetParser {
   var _layerPath = '';
   var _layer = 0;
   var _anonymousLayers = 0;
+
+  /// The layers the last sheet named, by path in the order it first named
+  /// each, with their ids, and the anonymous layers it made, so a copy of
+  /// the sheet for another parser can name them in the same order.
+  var _touchedLayers = <String, int>{};
+  var _madeAnonymous = <String>[];
+
+  /// What [parse] last recorded of layers: each path the sheet named with
+  /// its id, in the order first named, and the names of anonymous layers.
+  ({Map<String, int> paths, List<String> anonymous}) get lastLayers =>
+      (paths: _touchedLayers, anonymous: _madeAnonymous);
+
+  /// Names the layers a sheet another parser read named, as [lastLayers]
+  /// gave them, in the same order. Returns the id each old id has here, and
+  /// the record as [lastLayers] would give it for this parser.
+  ({
+    Map<int, int> ids,
+    ({Map<String, int> paths, List<String> anonymous}) layers,
+  })
+  nameLayers(Map<String, int> paths, List<String> anonymous) {
+    final renamed = {
+      for (final name in anonymous) name: '*anonymous${_anonymousLayers++}',
+    };
+    final ids = <int, int>{0: 0};
+    final named = <String, int>{};
+    for (final MapEntry(key: path, value: id) in paths.entries) {
+      final here = switch (renamed.isEmpty) {
+        true => path,
+        false => [
+          for (final part in path.split('.')) renamed[part] ?? part,
+        ].join('.'),
+      };
+      final layer = _layerIndex.putIfAbsent(
+        here,
+        () => _layerIndex.length + 1,
+      );
+      ids[id] = layer;
+      named[here] = layer;
+    }
+    return (
+      ids: ids,
+      layers: (paths: named, anonymous: renamed.values.toList()),
+    );
+  }
+
   ScopeRule? _scope;
   var _containers = const <ContainerQuery>[];
 
@@ -63,6 +108,8 @@ final class StyleSheetParser {
     _stateMask = 0;
     _scope = null;
     _containers = const [];
+    _touchedLayers = {};
+    _madeAnonymous = [];
     _rulesUntil(const [], endOfBlock: false);
     return StyleSheet(
       rules: _rules,
@@ -554,7 +601,9 @@ final class StyleSheetParser {
       true => name,
       false => '$_layerPath.$name',
     };
-    return _layerIndex.putIfAbsent(path, () => _layerIndex.length + 1);
+    final id = _layerIndex.putIfAbsent(path, () => _layerIndex.length + 1);
+    _touchedLayers.putIfAbsent(path, () => id);
+    return id;
   }
 
   void _layerBlock(String prelude, List<MediaCondition> media) {
@@ -564,6 +613,7 @@ final class StyleSheetParser {
       true => '*anonymous${_anonymousLayers++}',
       false => prelude.trim(),
     };
+    if (prelude.trim().isEmpty) _madeAnonymous.add(name);
     _layer = _layerFor(name);
     _layerPath = switch (savedPath.isEmpty) {
       true => name,

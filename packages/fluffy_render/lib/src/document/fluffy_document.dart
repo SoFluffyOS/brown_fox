@@ -191,7 +191,7 @@ final class FluffyDocument extends ChangeNotifier {
     int scope = 0,
   }) {
     if (depth < 4 && css.contains('@import')) {
-      final parsedSheet = styles.parser.parse(css);
+      final parsedSheet = styles.parseSheet(css);
       final imports = parsedSheet.imports;
       final conditions = parsedSheet.importMedia;
       for (var index = 0; index < imports.length; index++) {

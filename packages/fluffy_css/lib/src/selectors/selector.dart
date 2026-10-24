@@ -220,6 +220,28 @@ final class ComplexSelector {
 
   final bool _needsAncestors;
 
+  /// The [AncestorBloom] bits of the names the compounds left of the
+  /// subject require of its ancestors, through descendant and child links.
+  static List<int> ancestorSlotsOf(
+    List<CompoundSelector> compounds,
+    List<Combinator> combinators,
+  ) {
+    final slots = <int>{};
+    for (var index = compounds.length - 2; index >= 0; index--) {
+      final combinator = combinators[index];
+      final isAncestorLink =
+          combinator == Combinator.descendant || combinator == Combinator.child;
+      if (!isAncestorLink) break;
+      final compound = compounds[index];
+      if (compound.tag >= 0) slots.add(AncestorBloom.slot(compound.tag));
+      if (compound.id != 0) slots.add(AncestorBloom.slot(compound.id));
+      for (final name in compound.classes) {
+        slots.add(AncestorBloom.slot(name));
+      }
+    }
+    return slots.toList(growable: false);
+  }
+
   /// `PseudoElement.before` or `PseudoElement.after` when the selector names
   /// a generated box of its subject; otherwise `0`.
   final int pseudoElement;

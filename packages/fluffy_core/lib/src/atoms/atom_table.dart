@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:fluffy_core/src/source/source.dart';
@@ -298,6 +299,25 @@ final class AtomTable {
 
   /// Number of interned atoms.
   int get length => _names.length;
+
+  /// The table this one was copied from, and how many names it held then;
+  /// `null` and `0` for a table made on its own.
+  ({AtomTable? base, int length}) get origin =>
+      (base: _origin, length: _originLength);
+
+  /// How many leading ids mean the same name here and in [other]: all of
+  /// them for the same table, those of the shared table both were copied
+  /// from, else the seeded names every table starts with.
+  int commonPrefix(AtomTable other) {
+    if (identical(this, other)) return 1 << 62;
+    final origin = _origin;
+    if (origin != null && identical(origin, other._origin)) {
+      return math.min(_originLength, other._originLength);
+    }
+    if (identical(origin, other)) return _originLength;
+    if (identical(other._origin, this)) return other._originLength;
+    return Atoms.seed.length;
+  }
 
   /// Atom id for [name], interning it on first sight.
   int intern(String name) {
