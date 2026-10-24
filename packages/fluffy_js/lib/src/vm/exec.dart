@@ -649,6 +649,43 @@ extension Exec on Interpreter {
         case Op.newOp:
           final argc = code[ip++];
           frame.ip = ip;
+          final constructor = stack[sp - argc - 1];
+          if (constructor is JsClosure &&
+              constructor.isConstructor &&
+              fiber.depth <= 360) {
+            // A constructor written in script runs in this loop, like a call.
+            fuel--;
+            if (fuel < 0) throw const FuelExhausted();
+            final functionIndex = sp - argc - 1;
+            final callee = constructor.template;
+            if (callee.isPending) _compileLazily(callee);
+            fiber.sp = sp;
+            JsObject? instance;
+            if (!constructor.isDerived) {
+              final prototype = getProp(constructor, 'prototype');
+              instance = JsObject(switch (prototype) {
+                final JsObject proto => proto,
+                _ => objectProto,
+              });
+              _runFieldInitializers(constructor, instance);
+            }
+            final newBase = functionIndex + 1;
+            fiber.ensure(newBase + callee.frameSize);
+            stack = fiber.stack;
+            final next = fiber.pushFrame(constructor, newBase, functionIndex)
+              ..exit = FrameExit.construct
+              ..newTarget = constructor
+              ..thisValue = instance;
+            _initFrame(fiber, next, argc, null);
+            frame = next;
+            template = callee;
+            code = callee.code;
+            constants = callee.constants;
+            ip = 0;
+            base = newBase;
+            sp = fiber.sp;
+            continue;
+          }
           final args = stack.sublist(sp - argc, sp);
           sp -= argc;
           final function = stack[--sp];
@@ -1192,6 +1229,29 @@ extension Exec on Interpreter {
               fiber.depth--;
               fiber.sp = finished.returnSp;
               return value;
+            }
+            if (finished.exit == FrameExit.construct) {
+              fiber.depth--;
+              sp = finished.returnSp;
+              final Object? made;
+              switch ((value, finished.thisValue)) {
+                case (final JsObject result, _):
+                  made = result;
+                case (_, final JsObject instance):
+                  made = instance;
+                default:
+                  fiber.sp = sp;
+                  frame = fiber.top;
+                  throwError('ReferenceError', _missingSuperCall);
+              }
+              stack[sp++] = made;
+              frame = fiber.top;
+              template = frame.closure.template;
+              code = template.code;
+              constants = template.constants;
+              ip = frame.ip;
+              base = frame.base;
+              continue;
             }
             if (finished.exit >= FrameExit.setterKeep) {
               fiber.depth--;

@@ -1,5 +1,9 @@
 part of 'interpreter.dart';
 
+/// What a derived constructor that returns without calling `super` throws.
+const String _missingSuperCall =
+    "Must call super constructor in derived class before accessing 'this'";
+
 /// Result of an `await` that parked the fiber.
 final Object _suspended = Object();
 
@@ -175,10 +179,7 @@ extension Calls on Interpreter {
     );
     if (result is JsObject) return result;
     if (instance != null) return instance;
-    throwError(
-      'ReferenceError',
-      "Must call super constructor in derived class before accessing 'this'",
-    );
+    throwError('ReferenceError', _missingSuperCall);
   }
 
   void _runFieldInitializers(JsClosure owner, JsObject instance) {
