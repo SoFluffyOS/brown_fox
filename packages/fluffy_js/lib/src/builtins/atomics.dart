@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:fluffy_js/src/builtins/bigint.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/builtins/typed_arrays.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
@@ -80,12 +81,17 @@ extension AtomicsBuiltins on Interpreter {
     Object? update(
       List<Object?> args,
       num Function(num current, num operand) combine,
+      BigInt Function(BigInt current, BigInt operand) combineBig,
     ) {
       final array = integerArray(argAt(args, 0));
       final index = position(array, argAt(args, 1));
-      final old = array.view[index];
+      final old = array.get(index);
+      if (old is BigInt) {
+        array.store(index, combineBig(old, toBigIntStrict(argAt(args, 2))));
+        return old;
+      }
       final operand = toNumber(argAt(args, 2));
-      array.store(index, combine(old, operand));
+      array.store(index, combine(old as num, operand));
       return old;
     }
 
@@ -94,55 +100,62 @@ extension AtomicsBuiltins on Interpreter {
     method(
       atomics,
       'add',
-      (_, args) => update(args, (a, b) => a + b),
+      (_, args) => update(args, (a, b) => a + b, (a, b) => a + b),
       arity: 3,
     );
     method(
       atomics,
       'sub',
-      (_, args) => update(args, (a, b) => a - b),
+      (_, args) => update(args, (a, b) => a - b, (a, b) => a - b),
       arity: 3,
     );
     method(
       atomics,
       'and',
-      (_, args) => update(args, (a, b) => bits(a) & bits(b)),
+      (_, args) => update(args, (a, b) => bits(a) & bits(b), (a, b) => a & b),
       arity: 3,
     );
     method(
       atomics,
       'or',
-      (_, args) => update(args, (a, b) => bits(a) | bits(b)),
+      (_, args) => update(args, (a, b) => bits(a) | bits(b), (a, b) => a | b),
       arity: 3,
     );
     method(
       atomics,
       'xor',
-      (_, args) => update(args, (a, b) => bits(a) ^ bits(b)),
+      (_, args) => update(args, (a, b) => bits(a) ^ bits(b), (a, b) => a ^ b),
       arity: 3,
     );
     method(
       atomics,
       'exchange',
-      (_, args) => update(args, (a, b) => b),
+      (_, args) => update(args, (a, b) => b, (a, b) => b),
       arity: 3,
     );
     method(atomics, 'load', (_, args) {
       final array = integerArray(argAt(args, 0));
-      return array.view[position(array, argAt(args, 1))];
+      return array.get(position(array, argAt(args, 1)));
     }, arity: 2);
     method(atomics, 'store', (_, args) {
       final array = integerArray(argAt(args, 0));
       final index = position(array, argAt(args, 1));
-      final value = toNumber(argAt(args, 2));
+      final value = switch (array.kind.isBig) {
+        true => toBigIntStrict(argAt(args, 2)),
+        false => toNumber(argAt(args, 2)),
+      };
       array.store(index, value);
       return value;
     }, arity: 3);
     method(atomics, 'compareExchange', (_, args) {
       final array = integerArray(argAt(args, 0));
       final index = position(array, argAt(args, 1));
-      final old = array.view[index];
-      final expected = toNumber(argAt(args, 2));
+      final old = array.get(index);
+      final big = array.kind.isBig;
+      final expected = switch (big) {
+        true => toBigIntStrict(argAt(args, 2)),
+        false => toNumber(argAt(args, 2)),
+      };
       // Compare as the array would store it, so 256 matches 0 in a Uint8Array.
       final probe = JsTypedArray(
         array.proto,
@@ -151,7 +164,15 @@ extension AtomicsBuiltins on Interpreter {
         0,
         1,
       )..store(0, expected);
-      if (probe.view[0] == old) array.store(index, toNumber(argAt(args, 3)));
+      if (probe.get(0) == old) {
+        array.store(
+          index,
+          switch (big) {
+            true => toBigIntStrict(argAt(args, 3)),
+            false => toNumber(argAt(args, 3)),
+          },
+        );
+      }
       return old;
     }, arity: 4);
     method(atomics, 'isLockFree', (_, args) {
@@ -166,8 +187,11 @@ extension AtomicsBuiltins on Interpreter {
     method(atomics, 'wait', (_, args) {
       final array = integerArray(argAt(args, 0));
       final index = position(array, argAt(args, 1));
-      final expected = toNumber(argAt(args, 2));
-      if (array.view[index] != expected) return 'not-equal';
+      final expected = switch (array.kind.isBig) {
+        true => toBigIntStrict(argAt(args, 2)),
+        false => toNumber(argAt(args, 2)),
+      };
+      if (array.get(index) != expected) return 'not-equal';
       return 'timed-out';
     }, arity: 4);
   }

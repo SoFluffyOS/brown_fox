@@ -2,7 +2,9 @@ import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:fluffy_js/src/ast/ast.dart';
+import 'package:fluffy_js/src/builtins/bigint.dart';
 import 'package:fluffy_js/src/builtins/regexp.dart';
+import 'package:fluffy_js/src/builtins/typed_arrays.dart';
 import 'package:fluffy_js/src/compiler/compiler.dart';
 import 'package:fluffy_js/src/compiler/opcodes.dart';
 import 'package:fluffy_js/src/lexer/lexer_export.dart';

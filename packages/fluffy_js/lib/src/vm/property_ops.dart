@@ -51,6 +51,10 @@ extension PropertyOps on Interpreter {
 
   /// `target[key]` for any key value.
   Object? getElem(Object? target, Object? key) {
+    if (key is int && target is JsTypedArray) {
+      if (key >= 0 && key < target.length) return target.get(key);
+      return undefined;
+    }
     if (key is int && target is JsArray) {
       final list = target.list;
       if (key >= 0 && key < list.length) {
@@ -212,6 +216,15 @@ extension PropertyOps on Interpreter {
     Object? value, {
     bool strict = false,
   }) {
+    if (key is int && target is JsTypedArray) {
+      if (key >= 0 && key < target.length) {
+        target.store(key, switch (target.kind.isBig) {
+          true => toBigIntStrict(value),
+          false => toNumber(value),
+        });
+      }
+      return;
+    }
     if (key is int && target is JsArray && !target.frozen) {
       final list = target.list;
       if (key >= 0 && key < list.length) {

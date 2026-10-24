@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:fluffy_js/src/builtins/bigint.dart';
 import 'package:fluffy_js/src/builtins/collections.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
@@ -27,7 +28,9 @@ enum TypedKind {
   int32('Int32Array', 4),
   uint32('Uint32Array', 4),
   float32('Float32Array', 4),
-  float64('Float64Array', 8);
+  float64('Float64Array', 8),
+  bigInt64('BigInt64Array', 8),
+  bigUint64('BigUint64Array', 8);
 
   const TypedKind(this.jsName, this.size);
 
@@ -35,6 +38,9 @@ enum TypedKind {
   final int size;
 
   bool get isFloat => this == float32 || this == float64;
+
+  /// Whether elements are BigInts rather than numbers.
+  bool get isBig => this == bigInt64 || this == bigUint64;
 }
 
 /// A typed array: a window of [length] elements onto an [JsArrayBuffer].
@@ -73,8 +79,26 @@ final class JsTypedArray extends JsObject {
       TypedKind.uint32 => bytes.asUint32List(start, length),
       TypedKind.float32 => bytes.asFloat32List(start, length),
       TypedKind.float64 => bytes.asFloat64List(start, length),
+      TypedKind.bigInt64 => bytes.asInt64List(start, length),
+      TypedKind.bigUint64 => bytes.asUint64List(start, length),
     };
   }
+
+  /// Element [index] as a JavaScript value: a number, or a BigInt for the
+  /// 64-bit integer kinds, whose native lists hold plain `int`s.
+  Object get(int index) {
+    final value = view[index];
+    return switch (kind) {
+      TypedKind.bigInt64 => BigInt.from(value),
+      TypedKind.bigUint64 => BigInt.from(value).toUnsigned(64),
+      _ => value,
+    };
+  }
+
+  /// Every element as a JavaScript value.
+  List<Object> get values => [
+    for (var index = 0; index < length; index++) get(index),
+  ];
 
   int get byteLength => length * kind.size;
 
@@ -99,7 +123,7 @@ final class JsTypedArray extends JsObject {
   Object? lookup(String key) {
     final index = _index(key);
     if (index >= 0) {
-      if (index < length) return view[index];
+      if (index < length) return get(index);
       return missing;
     }
     return super.lookup(key);
@@ -137,6 +161,13 @@ final class JsTypedArray extends JsObject {
 
   /// Writes element [index] from a JavaScript number.
   void store(int index, Object? value) {
+    if (kind.isBig) {
+      view[index] = switch (value) {
+        final BigInt big => big.toSigned(64).toInt(),
+        _ => 0,
+      };
+      return;
+    }
     final number = switch (value) {
       final num n => n,
       _ => double.nan,
@@ -269,10 +300,29 @@ extension TypedArrayBuiltins on Interpreter {
           length,
         );
 
+    /// What `array` stores for [value]: a number, or a BigInt for a BigInt
+    /// array, which refuses numbers.
+    Object coerce(JsTypedArray array, Object? value) =>
+        switch (array.kind.isBig) {
+          true => toBigIntStrict(value),
+          false => toNumber(value),
+        };
+
+    Never mixed() => throwError(
+      'TypeError',
+      'Cannot mix BigInt and other types, use explicit conversions',
+    );
+
+    String show(Object? element) => switch (element) {
+      final BigInt big => big.toString(),
+      final num number => numberToString(number),
+      _ => toStringValue(element),
+    };
+
     JsTypedArray fromList(TypedKind kind, List<Object?> values) {
       final array = make(kind, values.length);
       for (var index = 0; index < values.length; index++) {
-        array.store(index, toNumber(values[index]));
+        array.store(index, coerce(array, values[index]));
       }
       return array;
     }
@@ -322,9 +372,15 @@ extension TypedArrayBuiltins on Interpreter {
         return JsTypedArray(proto, kind, first, offset, length);
       }
       if (first is JsTypedArray) {
+        if (first.kind.isBig != kind.isBig) mixed();
         final copy = make(kind, first.length, proto);
         for (var index = 0; index < first.length; index++) {
-          copy.store(index, first.view[index]);
+          switch (kind.isBig) {
+            case true:
+              copy.view[index] = first.view[index];
+            case false:
+              copy.store(index, first.view[index]);
+          }
         }
         return copy;
       }
@@ -336,7 +392,7 @@ extension TypedArrayBuiltins on Interpreter {
         };
         final copy = make(kind, items.length, proto);
         for (var index = 0; index < items.length; index++) {
-          copy.store(index, toNumber(items[index]));
+          copy.store(index, coerce(copy, items[index]));
         }
         return copy;
       }
@@ -373,14 +429,18 @@ extension TypedArrayBuiltins on Interpreter {
       final source = argAt(args, 0);
       final offset = checkedLength(argAt(args, 1), 'offset');
       final values = switch (source) {
-        final JsTypedArray array => List<Object?>.of(array.view),
+        final JsTypedArray array => switch (array.kind.isBig ==
+            target.kind.isBig) {
+          true => List<Object?>.of(array.values),
+          false => mixed(),
+        },
         _ => List<Object?>.of(listFrom(source)),
       };
       if (offset + values.length > target.length) {
         throwError('RangeError', 'offset is out of bounds');
       }
       for (var index = 0; index < values.length; index++) {
-        target.store(offset + index, toNumber(values[index]));
+        target.store(offset + index, coerce(target, values[index]));
       }
       return undefined;
     }, arity: 1);
@@ -410,7 +470,7 @@ extension TypedArrayBuiltins on Interpreter {
     }, arity: 2);
     method(typedProto, 'fill', (thisValue, args) {
       final array = typed(thisValue);
-      final value = toNumber(argAt(args, 0));
+      final value = coerce(array, argAt(args, 0));
       final start = relativeIndex(argAt(args, 1), array.length, 0);
       final end = relativeIndex(argAt(args, 2), array.length, array.length);
       for (var index = start; index < end; index++) {
@@ -461,8 +521,14 @@ extension TypedArrayBuiltins on Interpreter {
       return 0;
     }
 
-    List<num> sortedCopy(JsTypedArray array, Object? comparator) {
-      final copy = List<num>.of(array.view);
+    int compareElements(Object a, Object b) => switch ((a, b)) {
+      (final BigInt left, final BigInt right) => left.compareTo(right),
+      (final num left, final num right) => compareNumbers(left, right),
+      _ => 0,
+    };
+
+    List<Object> sortedCopy(JsTypedArray array, Object? comparator) {
+      final copy = array.values;
       if (comparator is JsFunction) {
         copy.sort((a, b) {
           final result = toNumber(callFunction(comparator, undefined, [a, b]));
@@ -470,7 +536,7 @@ extension TypedArrayBuiltins on Interpreter {
           return result.sign.toInt();
         });
       } else {
-        copy.sort(compareNumbers);
+        copy.sort(compareElements);
       }
       return copy;
     }
@@ -479,7 +545,7 @@ extension TypedArrayBuiltins on Interpreter {
       final array = typed(thisValue);
       final sorted = sortedCopy(array, argAt(args, 0));
       for (var index = 0; index < sorted.length; index++) {
-        array.view[index] = sorted[index];
+        array.store(index, sorted[index]);
       }
       return array;
     }, arity: 1);
@@ -489,7 +555,7 @@ extension TypedArrayBuiltins on Interpreter {
     }, arity: 1);
     method(typedProto, 'toReversed', (thisValue, _) {
       final array = typed(thisValue);
-      return fromList(array.kind, array.view.reversed.toList());
+      return fromList(array.kind, array.values.reversed.toList());
     });
     method(typedProto, 'with', (thisValue, args) {
       final array = typed(thisValue);
@@ -498,8 +564,8 @@ extension TypedArrayBuiltins on Interpreter {
       if (index < 0 || index >= array.length) {
         throwError('RangeError', 'Invalid typed array index');
       }
-      final copy = fromList(array.kind, array.view);
-      copy.store(index, toNumber(argAt(args, 1)));
+      final copy = fromList(array.kind, array.values);
+      copy.store(index, coerce(copy, argAt(args, 1)));
       return copy;
     }, arity: 2);
     method(typedProto, 'at', (thisValue, args) {
@@ -507,8 +573,16 @@ extension TypedArrayBuiltins on Interpreter {
       var index = toInteger(argAt(args, 0));
       if (index < 0) index += array.length;
       if (index < 0 || index >= array.length) return undefined;
-      return array.view[index];
+      return array.get(index);
     }, arity: 1);
+    bool sameElement(Object element, Object? needle) => switch ((
+      element,
+      needle,
+    )) {
+      (final num left, final num right) => left == right,
+      (final BigInt left, final BigInt right) => left == right,
+      _ => false,
+    };
     method(typedProto, 'indexOf', (thisValue, args) {
       final array = typed(thisValue);
       final needle = argAt(args, 0);
@@ -517,7 +591,7 @@ extension TypedArrayBuiltins on Interpreter {
         index < array.length;
         index++
       ) {
-        if (needle is num && array.view[index] == needle) return index;
+        if (sameElement(array.get(index), needle)) return index;
       }
       return -1;
     }, arity: 1);
@@ -525,17 +599,16 @@ extension TypedArrayBuiltins on Interpreter {
       final array = typed(thisValue);
       final needle = argAt(args, 0);
       for (var index = array.length - 1; index >= 0; index--) {
-        if (needle is num && array.view[index] == needle) return index;
+        if (sameElement(array.get(index), needle)) return index;
       }
       return -1;
     }, arity: 1);
     method(typedProto, 'includes', (thisValue, args) {
       final array = typed(thisValue);
       final needle = argAt(args, 0);
-      for (final item in array.view) {
-        if (needle is num && (item == needle || (item.isNaN && needle.isNaN))) {
-          return true;
-        }
+      for (final item in array.values) {
+        final nan = item is num && item.isNaN && needle is num && needle.isNaN;
+        if (nan || sameElement(item, needle)) return true;
       }
       return false;
     }, arity: 1);
@@ -545,13 +618,13 @@ extension TypedArrayBuiltins on Interpreter {
         final Object? v when identical(v, undefined) => ',',
         final v => toStringValue(v),
       };
-      return array.view.map(numberToString).join(separator);
+      return array.values.map(show).join(separator);
     }, arity: 1);
     method(typedProto, 'toString', (thisValue, _) {
-      return typed(thisValue).view.map(numberToString).join(',');
+      return typed(thisValue).values.map(show).join(',');
     });
     method(typedProto, 'toLocaleString', (thisValue, _) {
-      return typed(thisValue).view.map(numberToString).join(',');
+      return typed(thisValue).values.map(show).join(',');
     });
 
     JsFunction callback(Object? value) {
@@ -575,7 +648,7 @@ extension TypedArrayBuiltins on Interpreter {
 
     each('forEach', (array, function, thisArg) {
       for (var index = 0; index < array.length; index++) {
-        callFunction(function, thisArg, [array.view[index], index, array]);
+        callFunction(function, thisArg, [array.get(index), index, array]);
       }
       return undefined;
     });
@@ -584,8 +657,9 @@ extension TypedArrayBuiltins on Interpreter {
       for (var index = 0; index < array.length; index++) {
         result.store(
           index,
-          toNumber(
-            callFunction(function, thisArg, [array.view[index], index, array]),
+          coerce(
+            result,
+            callFunction(function, thisArg, [array.get(index), index, array]),
           ),
         );
       }
@@ -594,7 +668,7 @@ extension TypedArrayBuiltins on Interpreter {
     each('filter', (array, function, thisArg) {
       final kept = <Object?>[];
       for (var index = 0; index < array.length; index++) {
-        final item = array.view[index];
+        final item = array.get(index);
         if (toBoolean(callFunction(function, thisArg, [item, index, array]))) {
           kept.add(item);
         }
@@ -603,7 +677,7 @@ extension TypedArrayBuiltins on Interpreter {
     });
     each('find', (array, function, thisArg) {
       for (var index = 0; index < array.length; index++) {
-        final item = array.view[index];
+        final item = array.get(index);
         if (toBoolean(callFunction(function, thisArg, [item, index, array]))) {
           return item;
         }
@@ -613,7 +687,7 @@ extension TypedArrayBuiltins on Interpreter {
     each('findIndex', (array, function, thisArg) {
       for (var index = 0; index < array.length; index++) {
         if (toBoolean(
-          callFunction(function, thisArg, [array.view[index], index, array]),
+          callFunction(function, thisArg, [array.get(index), index, array]),
         )) {
           return index;
         }
@@ -622,7 +696,7 @@ extension TypedArrayBuiltins on Interpreter {
     });
     each('findLast', (array, function, thisArg) {
       for (var index = array.length - 1; index >= 0; index--) {
-        final item = array.view[index];
+        final item = array.get(index);
         if (toBoolean(callFunction(function, thisArg, [item, index, array]))) {
           return item;
         }
@@ -632,7 +706,7 @@ extension TypedArrayBuiltins on Interpreter {
     each('findLastIndex', (array, function, thisArg) {
       for (var index = array.length - 1; index >= 0; index--) {
         if (toBoolean(
-          callFunction(function, thisArg, [array.view[index], index, array]),
+          callFunction(function, thisArg, [array.get(index), index, array]),
         )) {
           return index;
         }
@@ -642,7 +716,7 @@ extension TypedArrayBuiltins on Interpreter {
     each('every', (array, function, thisArg) {
       for (var index = 0; index < array.length; index++) {
         if (!toBoolean(
-          callFunction(function, thisArg, [array.view[index], index, array]),
+          callFunction(function, thisArg, [array.get(index), index, array]),
         )) {
           return false;
         }
@@ -652,7 +726,7 @@ extension TypedArrayBuiltins on Interpreter {
     each('some', (array, function, thisArg) {
       for (var index = 0; index < array.length; index++) {
         if (toBoolean(
-          callFunction(function, thisArg, [array.view[index], index, array]),
+          callFunction(function, thisArg, [array.get(index), index, array]),
         )) {
           return true;
         }
@@ -679,13 +753,13 @@ extension TypedArrayBuiltins on Interpreter {
             'Reduce of empty array with no initial value',
           );
         }
-        accumulator = array.view[index];
+        accumulator = array.get(index);
         index += step;
       }
       for (; index >= 0 && index < array.length; index += step) {
         accumulator = callFunction(function, undefined, [
           accumulator,
-          array.view[index],
+          array.get(index),
           index,
           array,
         ]);
@@ -709,7 +783,7 @@ extension TypedArrayBuiltins on Interpreter {
     method(
       typedProto,
       'values',
-      (thisValue, _) => listIterator(List<Object?>.of(typed(thisValue).view)),
+      (thisValue, _) => listIterator(List<Object?>.of(typed(thisValue).values)),
     );
     typedProto.put('@@iterator', typedProto.lookup('values'));
     method(
@@ -721,7 +795,7 @@ extension TypedArrayBuiltins on Interpreter {
     method(typedProto, 'entries', (thisValue, _) {
       final array = typed(thisValue);
       return listIterator([
-        for (var i = 0; i < array.length; i++) newArray([i, array.view[i]]),
+        for (var i = 0; i < array.length; i++) newArray([i, array.get(i)]),
       ]);
     });
     typedProto.nonEnumerable = typedProto.props?.keys.toSet();
@@ -745,7 +819,7 @@ extension TypedArrayBuiltins on Interpreter {
         final source = argAt(args, 0);
         final mapper = argAt(args, 1);
         var items = switch (source) {
-          final JsTypedArray array => List<Object?>.of(array.view),
+          final JsTypedArray array => List<Object?>.of(array.values),
           final JsObject object
               when object.lookup('@@iterator') is JsFunction =>
             _iterate(object),
@@ -906,6 +980,49 @@ extension TypedArrayBuiltins on Interpreter {
       (d, at, l) => d.getFloat64(at, order(l)),
       (d, at, v, l) => d.setFloat64(at, v.toDouble(), order(l)),
     );
+
+    void bigPair(String name, {required bool signed}) {
+      method(viewProto, 'get$name', (thisValue, args) {
+        final target = view(thisValue);
+        final at = checkedLength(argAt(args, 0), 'offset');
+        if (at + 8 > target.byteLength) {
+          throwError(
+            'RangeError',
+            'Offset is outside the bounds of the DataView',
+          );
+        }
+        final little = order(toBoolean(argAt(args, 1)));
+        return switch (signed) {
+          true => BigInt.from(target.data.getInt64(at, little)),
+          false => BigInt.from(
+            target.data.getUint64(at, little),
+          ).toUnsigned(64),
+        };
+      }, arity: 1);
+      method(viewProto, 'set$name', (thisValue, args) {
+        final target = view(thisValue);
+        final at = checkedLength(argAt(args, 0), 'offset');
+        final value = toBigIntStrict(argAt(args, 1));
+        if (at + 8 > target.byteLength) {
+          throwError(
+            'RangeError',
+            'Offset is outside the bounds of the DataView',
+          );
+        }
+        final little = order(toBoolean(argAt(args, 2)));
+        final bits = value.toSigned(64).toInt();
+        switch (signed) {
+          case true:
+            target.data.setInt64(at, bits, little);
+          case false:
+            target.data.setUint64(at, bits, little);
+        }
+        return undefined;
+      }, arity: 2);
+    }
+
+    bigPair('BigInt64', signed: true);
+    bigPair('BigUint64', signed: false);
 
     _installTextCodecs();
   }

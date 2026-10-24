@@ -101,7 +101,14 @@ extension Inspect on Interpreter {
       flushEmpty();
       result = _wrap('[', ']', items, value.list.length > 6);
     } else if (value is JsTypedArray) {
-      final items = [for (final item in value.view) numberToString(item)];
+      final items = [
+        for (final item in value.values)
+          switch (item) {
+            final BigInt big => '${big}n',
+            final num number => numberToString(number),
+            _ => '$item',
+          },
+      ];
       result =
           '${value.kind.jsName}(${value.length}) '
           '${_wrap('[', ']', items, value.length > 6)}';
