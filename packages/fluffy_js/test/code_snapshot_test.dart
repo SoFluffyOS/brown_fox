@@ -189,6 +189,21 @@ void main() {
       expect(run(store).run(source), 'first');
     });
 
+    test('read back code is a list of its own, not a view of the bytes', () {
+      final source = library('function f(a) { return a + 1; } result = f(1);');
+      final template = JsHarness().vm.compile(source);
+      final bytes = CodeSnapshot.encode(template, source);
+      expect(bytes, isNotNull);
+      final read = CodeSnapshot.decode(
+        bytes ?? Uint8List(0),
+        source,
+        () => template,
+      );
+      final code = read?.template.code;
+      expect(code?.runtimeType, Int32List(0).runtimeType);
+      expect(code, template.code);
+    });
+
     test('short scripts stay out of the store', () {
       final store = _MapStore();
       final js = JsHarness()..vm.codeCache = MemoryCodeCache(codeStore: store);

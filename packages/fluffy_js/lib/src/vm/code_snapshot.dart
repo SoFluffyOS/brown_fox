@@ -75,7 +75,8 @@ abstract final class CodeSnapshot {
     FunctionTemplate Function() rebuild,
   ) {
     if (bytes.length < _headerBytes) return null;
-    // Code arrays are read in place, which needs them four-byte aligned.
+    // Code arrays and strings are viewed in place before they are copied,
+    // which needs them aligned.
     final aligned = switch (bytes.offsetInBytes % 4) {
       0 => bytes,
       _ => Uint8List.fromList(bytes),

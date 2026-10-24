@@ -35,8 +35,7 @@ final class RebuiltCode implements PendingCode {
   }
 }
 
-/// Reads what a [SnapshotWriter] wrote. Code arrays are views into the bytes,
-/// not copies.
+/// Reads what a [SnapshotWriter] wrote.
 final class SnapshotReader {
   SnapshotReader(this._bytes, this._position, this._source, this._rebuild)
     : _data = ByteData.sublistView(_bytes);
@@ -86,7 +85,10 @@ final class SnapshotReader {
       count,
     );
     _position += count * 4;
-    return view;
+    // A copy, not the view: the interpreter loop then reads one kind of
+    // list, where a view among its code arrays costs every instruction a
+    // type check and the JIT its optimized loop.
+    return Int32List(count)..setAll(0, view);
   }
 
   /// Reads the string table of [count] entries.
