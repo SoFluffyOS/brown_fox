@@ -488,6 +488,40 @@ final class BlockLayouter {
     }
   }
 
+  /// Records again how far the content reaches for every box above [moved],
+  /// deepest first, once out-of-flow boxes inside them were laid out.
+  void refreshOverflowAbove(List<int> moved) {
+    if (moved.isEmpty) return;
+    final arena = engine.arena;
+    bool isBox(int node) =>
+        node != DocumentArena.noNode && arena.isElement(node);
+    int depthOf(int node) {
+      var depth = 0;
+      for (
+        var cursor = node;
+        isBox(cursor);
+        cursor = arena.flatParent(cursor)
+      ) {
+        depth++;
+      }
+      return depth;
+    }
+
+    final depths = <int, int>{};
+    for (final node in moved) {
+      var cursor = arena.flatParent(node);
+      while (isBox(cursor) && !depths.containsKey(cursor)) {
+        depths[cursor] = depthOf(cursor);
+        cursor = arena.flatParent(cursor);
+      }
+    }
+    final boxes = depths.keys.toList()
+      ..sort((a, b) => (depths[b] ?? 0).compareTo(depths[a] ?? 0));
+    for (final box in boxes) {
+      _recordOverflow(box, engine.style(box).clipsContent);
+    }
+  }
+
   /// Records how far the content of [node] reaches past its border box.
   void _recordOverflow(int node, bool clips) {
     final store = engine.store;

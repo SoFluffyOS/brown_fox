@@ -356,7 +356,7 @@ final class LayoutEngine {
     // Where an out-of-flow box shows does not follow the flow, so it lays its
     // content out whole unless it scrolls a view of its own.
     deferral.active = false;
-    absolute.layoutAll(root);
+    block.refreshOverflowAbove(absolute.layoutAll(root));
     deferral.endPass();
     measured.clear();
     final topMargin = store.marginTop[root];

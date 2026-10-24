@@ -20,6 +20,21 @@ void main() {
     expect(doc.pump(400, 600), 2600);
   });
 
+  test('a stretched absolute box shrinks the document with its container', () {
+    final doc = layoutHtml(
+      '<div style="position:relative"><div id="c" style="height:3000px"></div>'
+      '<div style="position:absolute;top:0;bottom:0;width:10px"></div></div>',
+      css: 'body { margin: 0 }',
+    );
+    expect(doc.pump(400, 600), 3000);
+    doc.arena.setAttribute(
+      doc.byId('c'),
+      doc.arena.atoms.intern('style'),
+      'height:1000px',
+    );
+    expect(doc.pump(400, 600), 1000);
+  });
+
   test('a clipped body keeps the document at the viewport', () {
     final doc = layoutHtml(
       '<div style="height:3000px"></div>',

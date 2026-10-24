@@ -13,13 +13,29 @@ final class AbsoluteLayouter {
 
   final LayoutEngine engine;
 
-  /// Lays out every out-of-flow box under [root], parents before children.
-  void layoutAll(int root) {
+  /// Lays out every out-of-flow box under [root], parents before children,
+  /// and returns those whose box or overflow moved, as the boxes holding
+  /// them recorded their extents before.
+  List<int> layoutAll(int root) {
     final queue = <(int, int)>[];
     _collect(root, root, queue);
+    final moved = <int>[];
     for (final (node, container) in queue) {
+      final before = _extent(node);
       _layout(node, container, root);
+      if (_extent(node) != before) moved.add(node);
     }
+    return moved;
+  }
+
+  (double, double, double, double) _extent(int node) {
+    final store = engine.store;
+    return (
+      engine.x(node) + store.offsetX[node],
+      engine.y(node) + store.offsetY[node],
+      math.max(engine.width(node), store.overflowRight[node]),
+      math.max(engine.height(node), store.overflowBottom[node]),
+    );
   }
 
   void _collect(int node, int container, List<(int, int)> queue) {
