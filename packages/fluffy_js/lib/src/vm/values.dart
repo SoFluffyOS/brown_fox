@@ -476,6 +476,43 @@ final class JsHostObject extends JsObject {
 
   @override
   String get className => kind;
+
+  /// The index [key] names inside a boxed string, or -1.
+  int _stringIndex(String text, String key) {
+    final index = JsArray._arrayIndex(key);
+    if (index >= 0 && index < text.length) return index;
+    return -1;
+  }
+
+  @override
+  Object? lookup(String key) {
+    final text = data;
+    if (text is String) {
+      if (key == 'length') return text.length;
+      final index = _stringIndex(text, key);
+      if (index >= 0) return text[index];
+    }
+    return super.lookup(key);
+  }
+
+  @override
+  bool hasOwn(String key) {
+    final text = data;
+    if (text is String && (key == 'length' || _stringIndex(text, key) >= 0)) {
+      return true;
+    }
+    return super.hasOwn(key);
+  }
+
+  @override
+  List<String> ownKeys() {
+    final text = data;
+    if (text is! String) return super.ownKeys();
+    return [
+      for (var index = 0; index < text.length; index++) '$index',
+      ...super.ownKeys(),
+    ];
+  }
 }
 
 final class JsRegExp extends JsObject {

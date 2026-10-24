@@ -43,24 +43,17 @@ extension CoreBuiltins on Interpreter {
       arity: 1,
     );
     method(constructor, 'keys', (_, args) {
-      final target = argAt(args, 0);
-      if (target is String) {
-        return arrayOf([
-          for (var index = 0; index < target.length; index++) '$index',
-        ]);
-      }
-      return arrayOf(target is JsObject ? target.ownKeys() : const <String>[]);
+      final target = toObject(argAt(args, 0));
+      return arrayOf(target.ownKeys());
     }, arity: 1);
     method(constructor, 'values', (_, args) {
-      final target = argAt(args, 0);
-      if (target is! JsObject) return newArray();
+      final target = toObject(argAt(args, 0));
       return arrayOf([
         for (final key in target.ownKeys()) getProp(target, key),
       ]);
     }, arity: 1);
     method(constructor, 'entries', (_, args) {
-      final target = argAt(args, 0);
-      if (target is! JsObject) return newArray();
+      final target = toObject(argAt(args, 0));
       return arrayOf([
         for (final key in target.ownKeys())
           newArray([key, getProp(target, key)]),
@@ -69,10 +62,14 @@ extension CoreBuiltins on Interpreter {
     method(constructor, 'assign', (_, args) {
       final target = toObject(argAt(args, 0));
       for (final source in args.skip(1)) {
-        if (source is JsObject) {
-          for (final key in source.ownKeys()) {
-            setProp(target, key, getProp(source, key));
-          }
+        if (isNullish(source)) continue;
+        final from = toObject(source);
+        for (final key in from.ownKeys()) {
+          setProp(target, key, getProp(from, key));
+        }
+        for (final key in from.props?.keys ?? const <String>[]) {
+          if (!key.startsWith('@@')) continue;
+          setProp(target, key, getProp(from, key));
         }
       }
       return target;
@@ -166,8 +163,7 @@ extension CoreBuiltins on Interpreter {
       ]);
     }, arity: 1);
     method(constructor, 'getOwnPropertyNames', (_, args) {
-      final target = argAt(args, 0);
-      if (target is! JsObject) return newArray();
+      final target = toObject(argAt(args, 0));
       final names = <String>[...target.ownKeys()];
       for (final key in target.props?.keys ?? const <String>[]) {
         if (!names.contains(key) &&
@@ -176,13 +172,18 @@ extension CoreBuiltins on Interpreter {
           names.add(key);
         }
       }
-      if (target is JsArray) names.add('length');
+      final hasLength = target is JsArray || target.hasOwn('length');
+      if (hasLength && !names.contains('length')) names.add('length');
       return arrayOf(names);
     }, arity: 1);
     method(constructor, 'getOwnPropertyDescriptor', (_, args) {
-      final target = argAt(args, 0);
+      final target = switch (argAt(args, 0)) {
+        final JsObject object => object,
+        final Object? other when isNullish(other) => null,
+        final Object? other => toObject(other),
+      };
       final key = toPropertyKey(argAt(args, 1));
-      if (target is! JsObject || !target.hasOwn(key)) return undefined;
+      if (target == null || !target.hasOwn(key)) return undefined;
       final descriptor = newObject();
       final raw = target.lookup(key);
       switch (raw) {
@@ -268,8 +269,8 @@ extension CoreBuiltins on Interpreter {
       return false;
     }, arity: 1);
     method(constructor, 'hasOwn', (_, args) {
-      final target = argAt(args, 0);
-      return target is JsObject && target.hasOwn(toPropertyKey(argAt(args, 1)));
+      final target = toObject(argAt(args, 0));
+      return target.hasOwn(toPropertyKey(argAt(args, 1)));
     }, arity: 2);
     method(objectProto, 'isPrototypeOf', (thisValue, args) {
       final value = argAt(args, 0);
