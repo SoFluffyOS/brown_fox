@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:lumide_html_preview/src/session/content_encoding.dart';
+import 'package:lumide_html_preview/src/session/remote_stream.dart';
 
 /// What a network request came back with.
 final class RemoteResponse {
@@ -49,7 +50,7 @@ abstract interface class RemoteFetcher {
 ///
 /// With [followRedirects] off a redirect comes back as the response, for a
 /// caller that must see each hop, such as one that keeps cookies.
-final class HttpRemoteFetcher implements RemoteFetcher {
+final class HttpRemoteFetcher implements StreamingRemoteFetcher {
   HttpRemoteFetcher({
     this.timeout = const Duration(seconds: 10),
     this.maxBytes = 16 * 1024 * 1024,
@@ -63,6 +64,22 @@ final class HttpRemoteFetcher implements RemoteFetcher {
 
   @override
   Future<RemoteResponse?> fetch(
+    Uri url, {
+    String method = 'GET',
+    String? body,
+    Map<String, String> headers = const {},
+  }) async {
+    final stream = await open(
+      url,
+      method: method,
+      body: body,
+      headers: headers,
+    );
+    return stream?.readAll();
+  }
+
+  @override
+  Future<RemoteStream?> open(
     Uri url, {
     String method = 'GET',
     String? body,
@@ -85,13 +102,6 @@ final class HttpRemoteFetcher implements RemoteFetcher {
       headers.forEach(request.headers.set);
       if (body != null) request.add(utf8.encode(body));
       final response = await request.close().timeout(timeout);
-      final builder = BytesBuilder(copy: false);
-      var total = 0;
-      await for (final chunk in response.timeout(timeout)) {
-        total += chunk.length;
-        if (total > maxBytes) return null;
-        builder.add(chunk);
-      }
       final received = <String, String>{};
       response.headers.forEach((name, values) {
         received[name.toLowerCase()] = values.join(', ');
@@ -104,21 +114,21 @@ final class HttpRemoteFetcher implements RemoteFetcher {
         true => null,
         false => received[HttpHeaders.contentEncodingHeader],
       };
-      final raw = builder.takeBytes();
-      final bytes = decodeContentEncoding(raw, encoding);
-      if (bytes == null) return null;
-      received.remove(HttpHeaders.contentEncodingHeader);
+      if (alreadyUnpacked) received.remove(HttpHeaders.contentEncodingHeader);
       final finalUrl = switch (response.redirects.isEmpty) {
         true => url,
         false => url.resolveUri(response.redirects.last.location),
       };
-      return RemoteResponse(
+      return RemoteStream(
         status: response.statusCode,
-        bytes: bytes,
+        statusText: response.reasonPhrase,
         url: finalUrl.toString(),
         headers: received,
-        statusText: response.reasonPhrase,
         setCookies: response.headers[HttpHeaders.setCookieHeader] ?? const [],
+        body: response,
+        encoding: encoding,
+        maxBytes: maxBytes,
+        idleTimeout: timeout,
       );
     } on Exception {
       return null;

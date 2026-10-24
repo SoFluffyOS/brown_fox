@@ -43,6 +43,14 @@ void main() {
               ..add(Cookie('a', '1'))
               ..add(Cookie('b', '2')..expires = DateTime.utc(2031, 1, 5));
             response.add(text);
+          case '/big':
+            response.headers
+              ..set(HttpHeaders.contentTypeHeader, 'application/octet-stream')
+              ..set(
+                HttpHeaders.contentDisposition,
+                'attachment; filename="a.bin"',
+              );
+            response.add(List<int>.filled(300, 7));
           case '/redirect':
             response.statusCode = HttpStatus.found;
             response.headers.set(HttpHeaders.locationHeader, '/gzip');
@@ -109,5 +117,37 @@ void main() {
     expect(response?.status, 302);
     expect(response?.headers['location'], '/gzip');
     expect(response?.setCookies.single, startsWith('hop=1'));
+  });
+
+  test('open gives the headers before the body is read', () async {
+    final stream = await fetcher.open(
+      Uri.parse('http://127.0.0.1:${server.port}/big'),
+    );
+    expect(stream?.status, 200);
+    expect(stream?.headers['content-disposition'], contains('a.bin'));
+    expect(stream?.headers['content-type'], 'application/octet-stream');
+    var received = 0;
+    await for (final chunk in stream?.body ?? const Stream<List<int>>.empty()) {
+      received += chunk.length;
+    }
+    expect(received, 300);
+  });
+
+  test('a stream read whole is the same response fetch returns', () async {
+    final stream = await fetcher.open(
+      Uri.parse('http://127.0.0.1:${server.port}/gzip'),
+    );
+    final response = await stream?.readAll();
+    expect(response?.bytes, text);
+    expect(response?.headers, isNot(contains('content-encoding')));
+  });
+
+  test('a body over the cap is not read whole', () async {
+    final small = HttpRemoteFetcher(maxBytes: 100);
+    addTearDown(small.close);
+    final stream = await small.open(
+      Uri.parse('http://127.0.0.1:${server.port}/big'),
+    );
+    expect(await stream?.readAll(), isNull);
   });
 }
