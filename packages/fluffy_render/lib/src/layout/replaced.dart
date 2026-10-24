@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -160,7 +161,7 @@ class ReplacedSizes {
             };
         return (
           width: label.length * fontSize * 0.55,
-          height: fontSize * 1.15,
+          height: _lineHeightOf(style) ?? fontSize * 1.15,
           ratio: false,
         );
       case 'range':
@@ -173,12 +174,22 @@ class ReplacedSizes {
     final size =
         int.tryParse(arena.attribute(node, arena.atoms.intern('size')) ?? '') ??
         20;
+    // The width allows for one more of the widest glyph, as browsers do.
+    final lineHeight = _lineHeightOf(style) ?? 0;
     return (
-      width: attributeWidth ?? size * fontSize * 0.574,
-      height: fontSize * 1.15,
+      width: attributeWidth ?? (size * 0.574 + 1.4) * fontSize,
+      height: math.max(fontSize * 1.15, lineHeight),
       ratio: false,
     );
   }
+
+  /// The `line-height` of [style] in pixels, or `null` for `normal`.
+  static double? _lineHeightOf(ComputedStyle style) =>
+      switch (style.kindOf(Prop.lineHeight)) {
+        ValueKind.number => style.numberOf(Prop.lineHeight) * style.fontSize,
+        ValueKind.length => style.pxOf(Prop.lineHeight),
+        _ => null,
+      };
 
   ReplacedBox _textarea(DocumentArena arena, int node, ComputedStyle style) {
     final cols =

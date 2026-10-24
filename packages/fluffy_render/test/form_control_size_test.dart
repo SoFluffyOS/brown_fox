@@ -1,0 +1,31 @@
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  const css = 'input { padding: 0; border: 0; font-size: 20px }';
+
+  test('a text input is as tall as its line-height when that is larger', () {
+    final doc = layoutHtml(
+      '<input id="a"><input id="b" style="line-height:40px">'
+      '<input id="c" style="line-height:10px">',
+      css: css,
+    );
+    expect(doc.boxOf('b').height, 40);
+    expect(doc.boxOf('c').height, doc.boxOf('a').height);
+  });
+
+  test('a button takes exactly the line-height it is given', () {
+    final doc = layoutHtml(
+      '<input id="a" type="submit" value="x" style="line-height:40px">'
+      '<input id="b" type="submit" value="x" style="line-height:10px">',
+      css: css,
+    );
+    expect(doc.boxOf('a').height, 40);
+    expect(doc.boxOf('b').height, 10);
+  });
+
+  test('a text input is a little wider than size times the average glyph', () {
+    final doc = layoutHtml('<input id="a" size="10">', css: css);
+    expect(doc.boxOf('a').width, closeTo((10 * 0.574 + 1.4) * 20, 0.01));
+  });
+}
