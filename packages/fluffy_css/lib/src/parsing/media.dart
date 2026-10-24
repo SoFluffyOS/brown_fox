@@ -148,25 +148,8 @@ final class _Feature {
   bool matches(MediaEnvironment environment) => _test(environment);
 
   static _Feature parse(String text) {
-    final range = RegExp(
-      r'^(width|height)\s*(>=|<=|>|<|=)\s*(.+)$',
-    ).firstMatch(text);
-    if (range != null) {
-      final axis = range.group(1) ?? '';
-      final operator = range.group(2) ?? '';
-      final limit = _px(range.group(3) ?? '');
-      if (limit == null) return const _Feature(_never);
-      return _Feature(
-        (environment) => _compare(
-          switch (axis) {
-            'width' => environment.width,
-            _ => environment.height,
-          },
-          operator,
-          limit,
-        ),
-      );
-    }
+    final range = _rangeFeature(text);
+    if (range != null) return range;
     final colon = text.indexOf(':');
     if (colon < 0) {
       return switch (text) {
@@ -177,10 +160,17 @@ final class _Feature {
     final name = text.substring(0, colon).trim();
     final value = text.substring(colon + 1).trim();
     switch (name) {
-      case 'min-width' || 'max-width' || 'min-height' || 'max-height':
+      case 'min-width' ||
+          'max-width' ||
+          'min-height' ||
+          'max-height' ||
+          'min-inline-size' ||
+          'max-inline-size' ||
+          'min-block-size' ||
+          'max-block-size':
         final limit = _px(value);
         if (limit == null) return const _Feature(_never);
-        final isWidth = name.endsWith('width');
+        final isWidth = name.endsWith('width') || name.endsWith('inline-size');
         final isMin = name.startsWith('min');
         return _Feature((environment) {
           final actual = switch (isWidth) {
@@ -199,6 +189,24 @@ final class _Feature {
             'light' => !environment.prefersDark,
             _ => false,
           },
+        );
+      case 'width' || 'height' || 'inline-size' || 'block-size':
+        final limit = _px(value);
+        if (limit == null) return const _Feature(_never);
+        final isWidth = name == 'width' || name == 'inline-size';
+        return _Feature(
+          (environment) =>
+              switch (isWidth) {
+                true => environment.width,
+                false => environment.height,
+              } ==
+              limit,
+        );
+      case 'aspect-ratio':
+        final ratio = _ratio(value);
+        if (ratio == null) return const _Feature(_never);
+        return _Feature(
+          (environment) => environment.width / environment.height == ratio,
         );
       case 'orientation':
         return _Feature(
@@ -229,6 +237,66 @@ final class _Feature {
         return _Feature((_) => limit == 1);
     }
     return const _Feature(_never);
+  }
+
+  /// `width > 400px`, `400px <= width`, `200px < width <= 600px` and the same
+  /// for `height`, `inline-size`, `block-size` and `aspect-ratio`.
+  static _Feature? _rangeFeature(String text) {
+    final match = RegExp(
+      r'^(?:(.+?)\s*(<=|>=|<|>|=)\s*)?'
+      r'(width|height|inline-size|block-size|aspect-ratio)'
+      r'(?:\s*(<=|>=|<|>|=)\s*(.+))?$',
+    ).firstMatch(text);
+    if (match == null) return null;
+    final leftText = match.group(1);
+    final leftOperator = match.group(2);
+    final feature = match.group(3) ?? '';
+    final rightOperator = match.group(4);
+    final rightText = match.group(5);
+    if (leftText == null && rightText == null) return null;
+    final isRatio = feature == 'aspect-ratio';
+    double? parse(String raw) => switch (isRatio) {
+      true => _ratio(raw.trim()),
+      false => _px(raw.trim()),
+    };
+    final bounds = <(String, double)>[];
+    if (leftText != null && leftOperator != null) {
+      final limit = parse(leftText);
+      if (limit == null) return const _Feature(_never);
+      bounds.add((_flip(leftOperator), limit));
+    }
+    if (rightText != null && rightOperator != null) {
+      final limit = parse(rightText);
+      if (limit == null) return const _Feature(_never);
+      bounds.add((rightOperator, limit));
+    }
+    return _Feature((environment) {
+      final actual = switch (feature) {
+        'width' || 'inline-size' => environment.width,
+        'aspect-ratio' => environment.width / environment.height,
+        _ => environment.height,
+      };
+      return bounds.every((bound) => _compare(actual, bound.$1, bound.$2));
+    });
+  }
+
+  static String _flip(String operator) => switch (operator) {
+    '<' => '>',
+    '<=' => '>=',
+    '>' => '<',
+    '>=' => '<=',
+    _ => operator,
+  };
+
+  /// `16/9`, `16 / 9` or `1.5` as a width over height.
+  static double? _ratio(String value) {
+    final parts = value.split('/');
+    final numerator = double.tryParse(parts.first.trim());
+    if (numerator == null) return null;
+    if (parts.length == 1) return numerator;
+    final denominator = double.tryParse(parts[1].trim());
+    if (denominator == null || denominator == 0) return null;
+    return numerator / denominator;
   }
 
   /// A resolution in dots per CSS pixel; the preview is always 1.
