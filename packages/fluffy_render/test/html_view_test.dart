@@ -108,7 +108,7 @@ void main() {
     );
     await tester.tapAt(const Offset(20, 20));
     await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
-    await tester.pump();
-    expect(controller.scrollY, 90);
+    await tester.pumpAndSettle();
+    expect(controller.scrollY, 87.5);
   });
 }

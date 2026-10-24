@@ -8,6 +8,7 @@ import 'package:fluffy_render/src/widgets/page_keyboard.dart';
 import 'package:fluffy_render/src/widgets/page_text_input.dart';
 import 'package:fluffy_render/src/widgets/render_html_viewport.dart';
 import 'package:fluffy_render/src/widgets/scroll_gestures.dart';
+import 'package:fluffy_render/src/widgets/smooth_scroll.dart';
 import 'package:fluffy_render/src/widgets/viewport_controller.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
@@ -81,6 +82,10 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     vsync: this,
     scrollAt: _scrollAt,
     onPinch: widget.onPinch,
+  );
+  late final SmoothScroll _smooth = SmoothScroll(
+    vsync: this,
+    apply: _applyScroll,
   );
   final FocusNode _focus = FocusNode(debugLabel: 'HtmlView');
   late final PageTextInput _textInput = PageTextInput(
@@ -163,6 +168,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     _textInput.close();
     _ticker.dispose();
     _gestures.dispose();
+    _smooth.dispose();
     _focus.removeListener(_focusChanged);
     _focus.dispose();
     _controller.removeListener(_syncTextInput);
@@ -291,6 +297,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   void _down(PointerDownEvent event) {
     _focus.requestFocus();
     _gestures.stop();
+    _smooth.stop();
     if (event.kind == PointerDeviceKind.touch) _gestures.touchDown(event);
     final zoom = _controller.zoom;
     final x = event.localPosition.dx / zoom;
@@ -386,6 +393,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     GestureBinding.instance.pointerSignalResolver.register(event, (resolved) {
       if (resolved is PointerScrollEvent) {
         _gestures.stop();
+        _smooth.stop();
         _scrollAt(resolved.localPosition, resolved.scrollDelta);
       }
     });
@@ -410,41 +418,68 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   KeyEventResult _key(FocusNode node, KeyEvent event) =>
       _keyboard.handle(event);
 
+  /// How far an arrow key scrolls.
+  static const double arrowStep = 40;
+
+  /// The share of the view a page key scrolls, leaving some of what was
+  /// shown in sight, as browsers do.
+  static const double pageShare = 0.875;
+
+  bool _applyScroll(int scroller, Offset step) {
+    if (scroller != DocumentArena.noNode) {
+      return _interaction.scrollBox(scroller, step.dx, step.dy);
+    }
+    final before = _controller.scrollY;
+    _controller.scrollBy(step.dy);
+    return _controller.scrollY != before;
+  }
+
+  /// Scrolls for a key the page left alone: arrows by a step, Space, Shift
+  /// Space and the page keys by most of a view, Home and End to the ends,
+  /// in the scroll box the keyboard is in, gliding there.
   bool _scrollKey(LogicalKeyboardKey key, int modifiers) {
-    final page = _controller.viewportHeight * 0.9;
     final shift = modifiers & DomEvent.shiftKey != 0;
-    if (key == LogicalKeyboardKey.space) {
-      _controller.scrollBy(switch (shift) {
-        true => -page,
-        false => page,
-      });
-      return true;
-    }
-    if (key == LogicalKeyboardKey.pageDown) {
-      _controller.scrollBy(page);
-      return true;
-    }
-    if (key == LogicalKeyboardKey.pageUp) {
-      _controller.scrollBy(-page);
-      return true;
-    }
-    if (key == LogicalKeyboardKey.arrowDown) {
-      _controller.scrollBy(40);
-      return true;
-    }
-    if (key == LogicalKeyboardKey.arrowUp) {
-      _controller.scrollBy(-40);
-      return true;
-    }
-    if (key == LogicalKeyboardKey.home) {
-      _controller.scrollTo(0);
-      return true;
-    }
-    if (key == LogicalKeyboardKey.end) {
-      _controller.scrollTo(_controller.maxScroll);
-      return true;
-    }
-    return false;
+    final direction = switch (key) {
+      LogicalKeyboardKey.arrowDown => (0.0, 1.0, _Reach.step),
+      LogicalKeyboardKey.arrowUp => (0.0, -1.0, _Reach.step),
+      LogicalKeyboardKey.arrowRight => (1.0, 0.0, _Reach.step),
+      LogicalKeyboardKey.arrowLeft => (-1.0, 0.0, _Reach.step),
+      LogicalKeyboardKey.pageDown => (0.0, 1.0, _Reach.page),
+      LogicalKeyboardKey.pageUp => (0.0, -1.0, _Reach.page),
+      LogicalKeyboardKey.space when shift => (0.0, -1.0, _Reach.page),
+      LogicalKeyboardKey.space => (0.0, 1.0, _Reach.page),
+      LogicalKeyboardKey.home => (0.0, -1.0, _Reach.end),
+      LogicalKeyboardKey.end => (0.0, 1.0, _Reach.end),
+      _ => null,
+    };
+    if (direction == null) return false;
+    final (dx, dy, reach) = direction;
+    final scroller = _interaction.scrollerFor(dx, dy);
+    final isPage = scroller == DocumentArena.noNode;
+    // The page itself only scrolls up and down.
+    if (isPage && dy == 0) return false;
+    final metrics = switch (isPage) {
+      true => (
+        scroll: Offset(0, _controller.scrollY),
+        range: Offset(0, _controller.maxScroll),
+        height: _controller.viewportHeight,
+      ),
+      false => _interaction.scrollerMetrics(scroller),
+    };
+    final delta = switch (reach) {
+      _Reach.step => Offset(dx * arrowStep, dy * arrowStep),
+      _Reach.page => Offset(0, dy * metrics.height * pageShare),
+      _Reach.end => Offset(0, switch (dy > 0) {
+        true => metrics.range.dy - metrics.scroll.dy,
+        false => -metrics.scroll.dy,
+      }),
+    };
+    _smooth.scrollBy(
+      scroller,
+      delta,
+      instant: MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+    );
+    return true;
   }
 
   @override
@@ -512,3 +547,6 @@ class _HtmlViewport extends LeafRenderObjectWidget {
       ..findHighlights = findHighlights;
   }
 }
+
+/// How far a scrolling key goes.
+enum _Reach { step, page, end }

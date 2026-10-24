@@ -129,7 +129,8 @@ void main() {
       expect(seen, contains(LogicalKeyboardKey.keyT));
       expect(seen, contains(LogicalKeyboardKey.f5));
       expect(seen, isNot(contains(LogicalKeyboardKey.pageDown)));
-      expect(controller.scrollY, 90);
+      await tester.pumpAndSettle();
+      expect(controller.scrollY, 87.5);
     });
 
     testWidgets('a middle click on a link asks for a background tab', (

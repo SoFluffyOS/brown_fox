@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
@@ -209,6 +211,73 @@ final class InteractionController {
     return false;
   }
 
+  var _lastPressed = DocumentArena.noNode;
+
+  /// The scroll box the keyboard scrolls by ([dx], [dy]): the innermost one
+  /// that can still move that way around the focused element, or else
+  /// around the element pressed last, or else the one under the pointer.
+  /// [DocumentArena.noNode] stands for the page.
+  int scrollerFor(double dx, double dy) {
+    for (final start in [_focused, _lastPressed, _hovered]) {
+      if (start == DocumentArena.noNode || !_arena.isConnected(start)) {
+        continue;
+      }
+      return _scrollerFrom(start, dx, dy);
+    }
+    return DocumentArena.noNode;
+  }
+
+  int _scrollerFrom(int start, double dx, double dy) {
+    final engine = document.layout;
+    var cursor = start;
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      final tag = _arena.tagAtom[cursor];
+      if (tag == Atoms.html || tag == Atoms.body) break;
+      final style = engine.style(cursor);
+      final scrollsX =
+          style.overflowX == Kw.auto || style.overflowX == Kw.scroll;
+      final scrollsY =
+          style.overflowY == Kw.auto || style.overflowY == Kw.scroll;
+      final current = engine.scrollOf(cursor);
+      final range = engine.maxScroll(cursor);
+      final roomX = switch (dx) {
+        > 0 => current.dx < range.dx,
+        < 0 => current.dx > 0,
+        _ => false,
+      };
+      final roomY = switch (dy) {
+        > 0 => current.dy < range.dy,
+        < 0 => current.dy > 0,
+        _ => false,
+      };
+      if ((scrollsX && roomX) || (scrollsY && roomY)) return cursor;
+      cursor = _arena.flatParent(cursor);
+    }
+    return DocumentArena.noNode;
+  }
+
+  /// Scrolls the box [node] by ([dx], [dy]); returns whether it moved.
+  bool scrollBox(int node, double dx, double dy) {
+    final engine = document.layout;
+    final current = engine.scrollOf(node);
+    final moved = engine.setScroll(node, current.dx + dx, current.dy + dy);
+    if (moved) document.notifyChanged();
+    return moved;
+  }
+
+  /// How far the box [node] is scrolled, how far it can go, and how big its
+  /// view is, for keys that scroll by a page or to an end.
+  ({ui.Offset scroll, ui.Offset range, double height}) scrollerMetrics(
+    int node,
+  ) {
+    final engine = document.layout;
+    return (
+      scroll: engine.scrollOf(node),
+      range: engine.maxScroll(node),
+      height: engine.height(node),
+    );
+  }
+
   /// Moves the pointer. Returns the cursor keyword of the element below it.
   int pointerMove(double x, double y, double scrollY) {
     if (_dragsField) _dragFieldTo(x, y, scrollY);
@@ -238,6 +307,7 @@ final class InteractionController {
   }) {
     final node = hitTest(x, y, scrollY);
     _pressed = node;
+    _lastPressed = node;
     _dragsField = false;
     _selectsText = false;
     if (node == DocumentArena.noNode) {
