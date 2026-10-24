@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:lumide_html_preview/src/session/content_encoding.dart';
+
 /// What a network request came back with.
 final class RemoteResponse {
   const RemoteResponse({
@@ -68,6 +70,7 @@ final class HttpRemoteFetcher implements RemoteFetcher {
         '(KHTML, like Gecko) Chrome/124.0 Safari/537.36',
       );
       request.headers.set(HttpHeaders.acceptHeader, '*/*');
+      request.headers.set(HttpHeaders.acceptEncodingHeader, acceptedEncodings);
       headers.forEach(request.headers.set);
       if (body != null) request.add(utf8.encode(body));
       final response = await request.close().timeout(timeout);
@@ -82,13 +85,25 @@ final class HttpRemoteFetcher implements RemoteFetcher {
       response.headers.forEach((name, values) {
         received[name.toLowerCase()] = values.join(', ');
       });
+      // The client unpacks a lone gzip itself; br and deflate are left to us.
+      final alreadyUnpacked =
+          response.compressionState ==
+          HttpClientResponseCompressionState.decompressed;
+      final encoding = switch (alreadyUnpacked) {
+        true => null,
+        false => received[HttpHeaders.contentEncodingHeader],
+      };
+      final raw = builder.takeBytes();
+      final bytes = decodeContentEncoding(raw, encoding);
+      if (bytes == null) return null;
+      received.remove(HttpHeaders.contentEncodingHeader);
       final finalUrl = switch (response.redirects.isEmpty) {
         true => url,
         false => url.resolveUri(response.redirects.last.location),
       };
       return RemoteResponse(
         status: response.statusCode,
-        bytes: builder.takeBytes(),
+        bytes: bytes,
         url: finalUrl.toString(),
         headers: received,
         statusText: response.reasonPhrase,
