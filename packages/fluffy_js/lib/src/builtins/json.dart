@@ -1,4 +1,5 @@
 import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/builtins/json_text.dart';
 import 'package:fluffy_js/src/builtins/proxy.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
@@ -82,7 +83,7 @@ final class _JsonWriter {
   final String indent;
   final Set<String>? allowed;
   final JsFunction? replacer;
-  final StringBuffer out = StringBuffer();
+  final JsonText out = JsonText();
   final List<JsObject> _open = [];
 
   /// The value of [holder]'s property [key] after `toJSON` and the replacer
@@ -117,7 +118,10 @@ final class _JsonWriter {
       case null:
         out.write('null');
       case final bool flag:
-        out.write(flag);
+        out.write(switch (flag) {
+          true => 'true',
+          false => 'false',
+        });
       case final num number:
         switch (number.isNaN || number.isInfinite) {
           case true:
@@ -147,8 +151,11 @@ final class _JsonWriter {
       }
     }
     _open.add(value);
-    final inner = '$current$indent';
     final pretty = indent.isNotEmpty;
+    final inner = switch (pretty) {
+      true => '$current$indent',
+      false => current,
+    };
     if (value is JsArray || vm.unwrapProxy(value) is JsArray) {
       final length = switch (value) {
         final JsArray array => array.list.length,
@@ -193,11 +200,10 @@ final class _JsonWriter {
   }
 
   void _quote(String text) {
-    final units = text.codeUnits;
-    final length = units.length;
+    final length = text.length;
     var plain = true;
     for (var index = 0; index < length; index++) {
-      final unit = units[index];
+      final unit = text.codeUnitAt(index);
       if (unit < 0x20 ||
           unit == 0x22 ||
           unit == 0x5C ||
@@ -206,15 +212,15 @@ final class _JsonWriter {
         break;
       }
     }
-    out.write('"');
+    out.writeCharCode(0x22);
     if (plain) {
       out
         ..write(text)
-        ..write('"');
+        ..writeCharCode(0x22);
       return;
     }
     for (var index = 0; index < length; index++) {
-      final unit = units[index];
+      final unit = text.codeUnitAt(index);
       switch (unit) {
         case 0x22:
           out.write(r'\"');
@@ -234,7 +240,7 @@ final class _JsonWriter {
           // A lone surrogate is written as an escape so the output stays
           // well-formed; a pair is copied through.
           final next = switch (index + 1 < length) {
-            true => units[index + 1],
+            true => text.codeUnitAt(index + 1),
             false => 0,
           };
           final paired = next >= 0xDC00 && next <= 0xDFFF;
@@ -296,24 +302,21 @@ final class _JsonParser {
   Object? _value() {
     _space();
     if (_index >= text.length) _fail();
-    final char = text[_index];
-    switch (char) {
-      case '{':
+    switch (text.codeUnitAt(_index)) {
+      case 0x7B:
         return _object();
-      case '[':
+      case 0x5B:
         return _array();
-      case '"':
+      case 0x22:
         return _string();
-      case 't':
+      case 0x74:
         return _literal('true', true);
-      case 'f':
+      case 0x66:
         return _literal('false', false);
-      case 'n':
+      case 0x6E:
         return _literal('null', null);
-    }
-    if (char == '-' ||
-        (char.codeUnitAt(0) >= 0x30 && char.codeUnitAt(0) <= 0x39)) {
-      return _number();
+      case 0x2D || >= 0x30 && <= 0x39:
+        return _number();
     }
     _fail();
   }
@@ -386,6 +389,46 @@ final class _JsonParser {
 
   static bool _isDigit(int unit) => unit >= 0x30 && unit <= 0x39;
 
+  /// The code unit at [index], or -1 past the end.
+  int _at(int index) => switch (index < text.length) {
+    true => text.codeUnitAt(index),
+    false => -1,
+  };
+
+  /// Keys seen so far by a hash of their text, so the objects of an array
+  /// share their key strings, whose hash codes are then computed once.
+  final List<String?> _keys = List<String?>.filled(64, null);
+
+  /// An object key, the same string as an earlier equal key when there was
+  /// one.
+  String _key() {
+    final start = _index + 1;
+    final length = text.length;
+    var hash = 0;
+    var scan = start;
+    while (scan < length) {
+      final unit = text.codeUnitAt(scan);
+      if (unit == 0x22 || unit == 0x5C || unit < 0x20) break;
+      hash = (hash * 31 + unit) & 0x3FFFFFFF;
+      scan++;
+    }
+    final plain = scan < length && text.codeUnitAt(scan) == 0x22;
+    if (!plain) return _string();
+    final slot = (hash ^ (hash >> 7)) & 63;
+    final known = _keys[slot];
+    final size = scan - start;
+    if (known != null &&
+        known.length == size &&
+        text.startsWith(known, start)) {
+      _index = scan + 1;
+      return known;
+    }
+    final key = text.substring(start, scan);
+    _keys[slot] = key;
+    _index = scan + 1;
+    return key;
+  }
+
   String _string() {
     _index++;
     final start = _index;
@@ -456,23 +499,22 @@ final class _JsonParser {
     _index++;
     final items = <Object?>[];
     _space();
-    if (_index < text.length && text[_index] == ']') {
+    if (_at(_index) == 0x5D) {
       _index++;
-      return vm.newArray(items);
+      return JsArray.wide(vm.arrayProto, items);
     }
     while (true) {
       items.add(_value());
       _space();
-      if (_index >= text.length) _fail();
-      if (text[_index] == ',') {
-        _index++;
-        continue;
+      switch (_at(_index)) {
+        case 0x2C:
+          _index++;
+        case 0x5D:
+          _index++;
+          return JsArray.wide(vm.arrayProto, items);
+        default:
+          _fail();
       }
-      if (text[_index] == ']') {
-        _index++;
-        return vm.newArray(items);
-      }
-      _fail();
     }
   }
 
@@ -480,29 +522,28 @@ final class _JsonParser {
     _index++;
     final object = vm.newObject();
     _space();
-    if (_index < text.length && text[_index] == '}') {
+    if (_at(_index) == 0x7D) {
       _index++;
       return object;
     }
     while (true) {
       _space();
-      if (_index >= text.length || text[_index] != '"') _fail();
-      final key = _string();
+      if (_at(_index) != 0x22) _fail();
+      final key = _key();
       _space();
-      if (_index >= text.length || text[_index] != ':') _fail();
+      if (_at(_index) != 0x3A) _fail();
       _index++;
       object.putComputed(key, _value());
       _space();
-      if (_index >= text.length) _fail();
-      if (text[_index] == ',') {
-        _index++;
-        continue;
+      switch (_at(_index)) {
+        case 0x2C:
+          _index++;
+        case 0x7D:
+          _index++;
+          return object;
+        default:
+          _fail();
       }
-      if (text[_index] == '}') {
-        _index++;
-        return object;
-      }
-      _fail();
     }
   }
 }
