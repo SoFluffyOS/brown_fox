@@ -498,7 +498,10 @@ extension CoreBuiltins on Interpreter {
         throwError('TypeError', 'Cannot redefine property: $key');
       }
     }
-    if (isAccessor) {
+    // A descriptor of flags alone changes only those flags of the property
+    // that is there, accessor or data.
+    final keepsAccessor = !isAccessor && !isData && currentIsAccessor;
+    if (isAccessor || keepsAccessor) {
       final base = switch (current) {
         final Accessor existing when currentIsAccessor => existing,
         _ => Accessor(),

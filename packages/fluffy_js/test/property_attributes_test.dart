@@ -71,6 +71,54 @@ void main() {
       );
     });
 
+    test('a descriptor with only flags keeps an accessor an accessor', () {
+      // React tracks an input's value this way: an accessor, then the
+      // enumerable flag alone in a second call.
+      expect(
+        eval('''
+          const o = {};
+          let store = 1;
+          Object.defineProperty(o, 'v', { configurable: true, get() { return store; }, set(x) { store = x * 2; } });
+          Object.defineProperty(o, 'v', { enumerable: false });
+          (function () { 'use strict'; o.v = 5; })();
+          const d = Object.getOwnPropertyDescriptor(o, 'v');
+          result = [o.v, typeof d.get, typeof d.set, d.enumerable, d.configurable, 'value' in d].join();
+        '''),
+        "'10,function,function,false,true,false'",
+      );
+    });
+
+    test('a descriptor with only flags keeps a data property writable', () {
+      expect(
+        eval('''
+          const o = { a: 1 };
+          Object.defineProperty(o, 'a', { enumerable: false });
+          o.a = 3;
+          const d = Object.getOwnPropertyDescriptor(o, 'a');
+          const n = {};
+          Object.defineProperty(n, 'n', { enumerable: true });
+          const e = Object.getOwnPropertyDescriptor(n, 'n');
+          result = [o.a, d.writable, d.enumerable, d.configurable, n.n, e.writable, e.enumerable, e.configurable].join();
+        '''),
+        "'3,true,false,true,,false,true,false'",
+      );
+    });
+
+    test('an input keeps its value through React-style tracking', () {
+      final dom = DomHarness('<input id="i" value="a">');
+      final shown = dom.show('''
+        const node = document.getElementById('i');
+        const d = Object.getOwnPropertyDescriptor(node.constructor.prototype, 'value');
+        let tracked = '';
+        Object.defineProperty(node, 'value', { configurable: true, get() { return d.get.call(this); }, set(v) { tracked = '' + v; d.set.call(this, v); } });
+        Object.defineProperty(node, 'value', { enumerable: d.enumerable });
+        (function () { 'use strict'; node.value = 'b'; })();
+        result = [node.value, tracked].join();
+      ''');
+      expect(dom.reports, isEmpty);
+      expect(shown, "'b,b'");
+    });
+
     test('mixing accessors and a value is rejected', () {
       expect(
         eval(
