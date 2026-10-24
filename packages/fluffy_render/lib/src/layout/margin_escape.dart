@@ -35,12 +35,19 @@ double collapsedTopMargin(
 
 /// The first in-flow block child of [node] when nothing but floats,
 /// out-of-flow boxes and blank text comes before it.
-int firstBlockChild(LayoutEngine engine, int node) =>
-    _firstBlockChild(engine, node);
+int firstBlockChild(
+  LayoutEngine engine,
+  int node, {
+  bool skipEmpty = false,
+}) => _firstBlockChild(engine, node, skipEmpty: skipEmpty);
 
 /// The last in-flow block child of [node] when nothing but floats,
 /// out-of-flow boxes and blank text comes after it.
-int lastBlockChild(LayoutEngine engine, int node) {
+int lastBlockChild(
+  LayoutEngine engine,
+  int node, {
+  bool skipEmpty = false,
+}) {
   final arena = engine.arena;
   if (arena.pseudoNodes.isNotEmpty &&
       arena.pseudoOf(node, before: false) != DocumentArena.noNode) {
@@ -61,11 +68,39 @@ int lastBlockChild(LayoutEngine engine, int node) {
       case FlowKind.inline:
         result = DocumentArena.noNode;
       case FlowKind.block:
-        result = child;
+        if (!(skipEmpty && _isEmptyBlock(engine, child))) result = child;
     }
     child = next;
   }
   return result;
+}
+
+/// Whether [node] is a block with nothing in it that takes room: no border,
+/// padding or set height, and only boxes that are not shown, blank text or
+/// more such blocks inside.
+bool _isEmptyBlock(LayoutEngine engine, int node) {
+  final style = engine.style(node);
+  if (style.kindOf(Prop.height) == ValueKind.length) return false;
+  final box = BoxMetrics(style, 0);
+  if (box.hasVerticalSeparation) return false;
+  var child = engine.arena.flatFirstChild(node);
+  while (child != DocumentArena.noNode) {
+    final next = engine.arena.flatNextSibling(child);
+    if (!engine.arena.isElement(child)) {
+      if (!engine.isCollapsibleBlank(child)) return false;
+    } else {
+      switch (engine.classify(child)) {
+        case FlowKind.skip:
+          break;
+        case FlowKind.block:
+          if (!_isEmptyBlock(engine, child)) return false;
+        case FlowKind.inline || FlowKind.outOfFlow || FlowKind.floated:
+          return false;
+      }
+    }
+    child = next;
+  }
+  return true;
 }
 
 bool _joinsFirstChild(ComputedStyle style) {
@@ -76,7 +111,7 @@ bool _joinsFirstChild(ComputedStyle style) {
 
 /// The first in-flow block child of [node] when nothing but floats,
 /// out-of-flow boxes and blank text comes before it.
-int _firstBlockChild(LayoutEngine engine, int node) {
+int _firstBlockChild(LayoutEngine engine, int node, {bool skipEmpty = false}) {
   final arena = engine.arena;
   final hasPseudo = arena.pseudoNodes.isNotEmpty;
   if (hasPseudo && arena.pseudoOf(node, before: true) != DocumentArena.noNode) {
@@ -98,6 +133,10 @@ int _firstBlockChild(LayoutEngine engine, int node) {
       case FlowKind.block:
         final cleared = engine.style(child).clearSide != Kw.none;
         if (cleared) return DocumentArena.noNode;
+        if (skipEmpty && _isEmptyBlock(engine, child)) {
+          child = next;
+          continue;
+        }
         return child;
     }
   }

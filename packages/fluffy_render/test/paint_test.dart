@@ -35,7 +35,10 @@ void main() {
     });
 
     test('the body background paints the whole canvas', () async {
-      final px = await render('<p>x</p>', css: 'body { background: #00ff00 }');
+      final px = await render(
+        '<div style="margin-top:50px">x</div>',
+        css: 'body { background: #00ff00 }',
+      );
       expect(px.at(5, 5), 0xFF00FF00);
       expect(px.at(190, 95), 0xFF00FF00);
     });

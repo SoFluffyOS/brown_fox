@@ -31,12 +31,12 @@ abstract final class QuirkMargins {
     final dropsTop =
         metrics.marginTop > 0 &&
         (metrics.marginTop - fromUserAgent).abs() < 0.01 &&
-        firstBlockChild(engine, parent) == node;
+        firstBlockChild(engine, parent, skipEmpty: true) == node;
     if (dropsTop) metrics.marginTop = 0;
     final dropsBottom =
         metrics.marginBottom > 0 &&
         (metrics.marginBottom - fromUserAgent).abs() < 0.01 &&
-        lastBlockChild(engine, parent) == node;
+        lastBlockChild(engine, parent, skipEmpty: true) == node;
     if (dropsBottom) metrics.marginBottom = 0;
   }
 
