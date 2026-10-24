@@ -305,4 +305,22 @@ void main() {
     // Padding is 10% of the 200px containing block on each side.
     expect(doc.rect('a')[2], 90);
   });
+
+  test('a button centres its content in the height it is given', () {
+    final doc = layoutHtml(
+      '<button id="b" style="display:block;height:60px;padding:0;border:0">'
+      '<div id="c" style="height:20px"></div></button>',
+    );
+    expect(doc.rect('b')[3], 60);
+    expect(doc.rect('c')[1], 20);
+  });
+
+  test('a button is only as tall as its content when no height is set', () {
+    final doc = layoutHtml(
+      '<button id="b" style="display:block;padding:0;border:0">'
+      '<div id="c" style="height:20px"></div></button>',
+    );
+    expect(doc.rect('b')[3], 20);
+    expect(doc.rect('c')[1], 0);
+  });
 }

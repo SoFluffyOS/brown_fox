@@ -257,6 +257,16 @@ final class BlockLayouter {
       extraHeight,
       borderBox,
     );
+    // A button centres its content vertically in the room a set height gives.
+    final centresContent =
+        arena.tagAtom[node] == Atoms.button &&
+        replaced == null &&
+        !isFlex &&
+        !isGrid &&
+        !isTable;
+    if (centresContent && finalContentHeight > contentHeight) {
+      engine.shiftContent(node, (finalContentHeight - contentHeight) / 2);
+    }
     final borderBoxHeight = finalContentHeight + extraHeight;
 
     final effectiveTop = switch (collapseTop) {

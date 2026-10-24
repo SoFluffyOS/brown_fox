@@ -464,7 +464,7 @@ final class TableLayouter {
           Kw.bottom => free,
           _ => 0.0,
         };
-        if (shift > 0) _shiftContent(cell.node, shift);
+        if (shift > 0) engine.shiftContent(cell.node, shift);
       }
       var left = spacing;
       for (var column = 0; column < cell.column; column++) {
@@ -502,28 +502,5 @@ final class TableLayouter {
     store.overflowBottom[row.node] = reach;
     store.paintItems[row.node] = [for (final cell in row.cells) cell.node];
     engine.arena.dirtyFlags[row.node] &= ~DirtyFlags.layout;
-  }
-
-  /// Moves everything a cell lays out down by [shift], for `vertical-align`.
-  void _shiftContent(int cell, double shift) {
-    final store = engine.store;
-    final items = store.paintItems[cell];
-    if (items != null) {
-      for (final item in items) {
-        if (item >= 0) {
-          engine.setPosition(item, engine.x(item), engine.y(item) + shift);
-          continue;
-        }
-        final run = store.runs[cell]?[-1 - item];
-        if (run == null) continue;
-        run.y += shift;
-        engine.inline.placeRun(run);
-      }
-    }
-    final floating = store.outOfFlow[cell];
-    if (floating == null) return;
-    for (final child in floating) {
-      store.staticY[child] += shift;
-    }
   }
 }

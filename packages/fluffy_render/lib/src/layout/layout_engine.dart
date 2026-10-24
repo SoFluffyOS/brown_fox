@@ -59,6 +59,29 @@ final class LayoutEngine {
 
   final Map<(String, int), double> _labelWidths = {};
 
+  /// Moves everything laid out inside [node] down by [shift], as vertical
+  /// centring in a table cell or a button needs.
+  void shiftContent(int node, double shift) {
+    final items = store.paintItems[node];
+    if (items != null) {
+      for (final item in items) {
+        if (item >= 0) {
+          setPosition(item, x(item), y(item) + shift);
+          continue;
+        }
+        final run = store.runs[node]?[-1 - item];
+        if (run == null) continue;
+        run.y += shift;
+        inline.placeRun(run);
+      }
+    }
+    final floating = store.outOfFlow[node];
+    if (floating == null) return;
+    for (final child in floating) {
+      store.staticY[child] += shift;
+    }
+  }
+
   /// The content size of a replaced or form-control element. A `<select>` is
   /// as wide as its widest option plus room for the arrow.
   ReplacedBox? measureReplaced(int node, ComputedStyle style) {
