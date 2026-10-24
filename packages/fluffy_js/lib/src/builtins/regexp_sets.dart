@@ -118,10 +118,7 @@ final class _SetTranslator {
 
   _CharSet _union(List<_CharSet> parts) {
     final strings = [for (final part in parts) ...part.strings];
-    final singles = [
-      for (final part in parts)
-        if (part.single != null) part.single!,
-    ];
+    final singles = [for (final part in parts) ?part.single];
     return _CharSet(
       strings: strings,
       single: switch (singles.length) {
