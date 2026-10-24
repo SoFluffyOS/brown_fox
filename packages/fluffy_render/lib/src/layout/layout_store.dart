@@ -146,6 +146,13 @@ final class LayoutStore {
   late Float32List overflowRight;
   late Float32List overflowBottom;
 
+  /// Bit [escapesCull] is set when something below a box can show or take a
+  /// pointer outside the box's extent (above it, through a transform, out of
+  /// a fixed position), so culling must still walk into it. Bit
+  /// [escapesSkip] is set when that something hangs off an in-flow child, so
+  /// the painter may not skip children by their position.
+  late Uint8List escapes;
+
   /// How far the content of a box reaches, relative to its border box and
   /// whether it clips or not: the extent a scroll container can scroll over.
   late Float32List contentRight;
@@ -154,6 +161,9 @@ final class LayoutStore {
   /// Positions of floating-free "static" placement for out-of-flow boxes.
   late Float32List staticX;
   late Float32List staticY;
+
+  static const int escapesCull = 1;
+  static const int escapesSkip = 2;
 
   static const int heightUnsafe = 1;
   static const int heightPercent = 2;
@@ -198,6 +208,7 @@ final class LayoutStore {
     contentRight = _grow(contentRight, next, old);
     contentBottom = _grow(contentBottom, next, old);
     staticY = _grow(staticY, next, old);
+    escapes = Uint8List(next)..setRange(0, old, escapes);
     cacheFlags = Uint8List(next)..setRange(0, old, cacheFlags);
     collapsesThrough = Uint8List(next)..setRange(0, old, collapsesThrough);
     heightFlags = Uint8List(next)..setRange(0, old, heightFlags);
@@ -229,6 +240,7 @@ final class LayoutStore {
     cacheForcedWidth = Float32List(capacity);
     cacheForcedHeight = Float32List(capacity);
     cacheContainingHeight = Float32List(capacity);
+    escapes = Uint8List(capacity);
     cacheFlags = Uint8List(capacity);
     collapsesThrough = Uint8List(capacity);
     heightFlags = Uint8List(capacity);

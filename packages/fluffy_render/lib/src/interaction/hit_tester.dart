@@ -136,7 +136,8 @@ final class HitTester {
       px = localX;
       py = localY;
     }
-    if (px < x || py < y || px > x + right || py > y + bottom) return;
+    final outside = px < x || py < y || px > x + right || py > y + bottom;
+    if (outside && store.escapes[node] & LayoutStore.escapesCull == 0) return;
 
     final stacking = _isStacking(style);
     final clips = style.clipsContent;
@@ -146,7 +147,9 @@ final class HitTester {
       true => <_Deferred>[],
       false => context,
     };
-    candidates.add(_Candidate.box(node, x, y, width, height, shift, px, py));
+    if (!outside) {
+      candidates.add(_Candidate.box(node, x, y, width, height, shift, px, py));
+    }
     final insideBox = px >= x && py >= y && px <= x + width && py <= y + height;
     if (clips && !insideBox) return;
 

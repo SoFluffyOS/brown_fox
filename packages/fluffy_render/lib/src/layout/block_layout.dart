@@ -475,12 +475,14 @@ final class BlockLayouter {
     final edges = BoxMetrics(engine.style(node), engine.width(node));
     var right = engine.width(node) - edges.borderRight;
     var bottom = engine.height(node) - edges.borderBottom;
+    var escapes = 0;
     final items = store.paintItems[node];
     if (items != null) {
       for (final item in items) {
         if (item >= 0) {
           right = math.max(right, _extentRight(item));
           bottom = math.max(bottom, _extentBottom(item));
+          escapes |= _escapes(item, inFlow: true);
           continue;
         }
         final run = store.runs[node]?[-1 - item];
@@ -490,17 +492,20 @@ final class BlockLayouter {
         for (final atomic in run.atomics) {
           right = math.max(right, _extentRight(atomic));
           bottom = math.max(bottom, _extentBottom(atomic));
+          escapes |= _escapes(atomic, inFlow: true);
         }
       }
     }
     final floating = store.outOfFlow[node];
     if (floating != null) {
       for (final child in floating) {
+        escapes |= _escapes(child, inFlow: false);
         if (engine.style(child).position == Kw.fixed) continue;
         right = math.max(right, _extentRight(child));
         bottom = math.max(bottom, _extentBottom(child));
       }
     }
+    store.escapes[node] = escapes;
     store.contentRight[node] = right;
     store.contentBottom[node] = bottom;
     // A clipping box shows nothing past its own edge to the parent's culling.
@@ -511,6 +516,25 @@ final class BlockLayouter {
     store.overflowBottom[node] = switch (clips) {
       true => engine.height(node),
       false => bottom,
+    };
+  }
+
+  /// The escape bits [child] adds to the box that holds it, when it or
+  /// something below it can sit outside that box in a way the overflow
+  /// extents do not describe.
+  int _escapes(int child, {required bool inFlow}) {
+    final store = engine.store;
+    final below = store.escapes[child];
+    final style = engine.style(child);
+    final tiny = engine.width(child) <= 1 && engine.height(child) <= 1;
+    final moves =
+        style.position == Kw.fixed ||
+        style.rawAtom(Prop.transform) >= 0 ||
+        (!tiny && engine.y(child) + store.offsetY[child] < 0);
+    if (below == 0 && !moves) return 0;
+    return switch (inFlow) {
+      true => LayoutStore.escapesCull | LayoutStore.escapesSkip,
+      false => LayoutStore.escapesCull,
     };
   }
 

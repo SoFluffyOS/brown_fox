@@ -206,6 +206,7 @@ final class HtmlPainter {
     final culled =
         transform == null &&
         !sticky &&
+        store.escapes[node] & LayoutStore.escapesCull == 0 &&
         (x > visible.right ||
             y > visible.bottom ||
             x + extentRight < visible.left ||
@@ -701,14 +702,17 @@ final class HtmlPainter {
         _engine.style(items[tail - 1]).isFloat) {
       tail--;
     }
+    final skippable = store.escapes[node] & LayoutStore.escapesSkip == 0;
     var start = 0;
-    if (tail > 48) start = _firstVisible(items, tail, runs, y, visible.top);
+    if (tail > 48 && skippable) {
+      start = _firstVisible(items, tail, runs, y, visible.top);
+    }
     for (var index = start; index < items.length; index++) {
       final item = items[index];
       if (item < 0) {
         final run = runs?[-1 - item];
         if (run == null) continue;
-        if (y + run.y > visible.bottom) {
+        if (skippable && y + run.y > visible.bottom) {
           if (index < tail) index = tail - 1;
           continue;
         }
@@ -716,7 +720,8 @@ final class HtmlPainter {
         continue;
       }
       final top = y + _engine.y(item);
-      if (top > visible.bottom &&
+      if (skippable &&
+          top > visible.bottom &&
           _engine.store.offsetY[item] == 0 &&
           index < tail) {
         index = tail - 1;

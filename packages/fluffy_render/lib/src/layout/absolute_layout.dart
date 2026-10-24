@@ -4,6 +4,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/layout/layout_store.dart';
 
 /// Positions `absolute` and `fixed` boxes against their containing block:
 /// the padding box of the nearest positioned ancestor, or the viewport.
@@ -204,7 +205,12 @@ final class AbsoluteLayouter {
     store.offsetX[node] = 0;
     store.offsetY[node] = 0;
     if (extra < 0) return;
-    if (style.position != Kw.fixed) _extendAncestors(node);
+    switch (style.position == Kw.fixed) {
+      case true:
+        _markEscapes(node);
+      case false:
+        _extendAncestors(node);
+    }
   }
 
   /// The top margin of an out-of-flow box: automatic margins share the room
@@ -238,9 +244,21 @@ final class AbsoluteLayouter {
     var bottom =
         engine.y(node) +
         math.max(engine.height(node), store.overflowBottom[node]);
+    final style = engine.style(node);
+    final tiny = engine.width(node) <= 1 && engine.height(node) <= 1;
+    var escapes =
+        store.escapes[node] != 0 ||
+        style.rawAtom(Prop.transform) >= 0 ||
+        (!tiny && engine.y(node) < 0);
+    var top = engine.y(node);
+    var bits = LayoutStore.escapesCull;
     var cursor = engine.arena.flatParent(node);
     while (cursor != DocumentArena.noNode && engine.arena.isElement(cursor)) {
       if (engine.style(cursor).clipsContent) return;
+      if (escapes) store.escapes[cursor] |= bits;
+      bits = LayoutStore.escapesCull | LayoutStore.escapesSkip;
+      top += engine.y(cursor) + store.offsetY[cursor];
+      escapes = escapes || (!tiny && top < 0);
       store.overflowRight[cursor] = math.max(
         store.overflowRight[cursor],
         right,
@@ -251,6 +269,18 @@ final class AbsoluteLayouter {
       );
       right += engine.x(cursor) + store.offsetX[cursor];
       bottom += engine.y(cursor) + store.offsetY[cursor];
+      cursor = engine.arena.flatParent(cursor);
+    }
+  }
+
+  /// Flags the ancestors of [node] so culling walks into them: a fixed box
+  /// is placed against the viewport, wherever its parents are.
+  void _markEscapes(int node) {
+    var bits = LayoutStore.escapesCull;
+    var cursor = engine.arena.flatParent(node);
+    while (cursor != DocumentArena.noNode && engine.arena.isElement(cursor)) {
+      engine.store.escapes[cursor] |= bits;
+      bits = LayoutStore.escapesCull | LayoutStore.escapesSkip;
       cursor = engine.arena.flatParent(cursor);
     }
   }
