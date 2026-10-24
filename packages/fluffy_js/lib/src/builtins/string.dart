@@ -27,7 +27,11 @@ extension StringBuiltins on Interpreter {
     );
     method(stringProto, '@@iterator', (thisValue, _) {
       final text = toStringValue(thisValue);
-      return listIterator(text.runes.map(String.fromCharCode).toList());
+      final iterator = listIterator(
+        text.runes.map(String.fromCharCode).toList(),
+      );
+      iterator.put('@@toStringTag', 'String Iterator');
+      return iterator;
     });
     method(
       constructor,

@@ -32,6 +32,16 @@ final class _ValueIterator {
       text = null,
       items = null;
 
+  _ValueIterator.cursor(LiveCursor this.cursor, this.project)
+    : array = null,
+      text = null,
+      items = null,
+      protocol = null;
+
+  /// A live view of a `Map` or `Set`, and how a key becomes a value.
+  LiveCursor? cursor;
+  Object? Function(Object?)? project;
+
   final JsArray? array;
   final String? text;
   final List<Object?>? items;
@@ -39,7 +49,7 @@ final class _ValueIterator {
   var index = 0;
 }
 
-final Object _iterationDone = Object();
+final Object _iterationDone = iterationDone;
 
 int _ropeLength(Object? held) => switch (held) {
   final JsRope rope => rope.length,
@@ -1140,12 +1150,25 @@ extension Exec on Interpreter {
     if (source is JsArray) return _ValueIterator.array(source);
     if (source is String) return _ValueIterator.text(source);
     if (source is JsMap) {
-      return _ValueIterator.list([
-        for (final entry in source.entries.entries)
-          JsArray(arrayProto, [entry.key, entry.value]),
-      ]);
+      final cursor = LiveCursor(
+        () => source.entries.keys.toList(),
+        source.entries.containsKey,
+      );
+      return _ValueIterator.cursor(
+        cursor,
+        (key) => JsArray(arrayProto, [
+          unkeyCollection(key),
+          source.entries[key],
+        ]),
+      );
     }
-    if (source is JsSet) return _ValueIterator.list(source.items.toList());
+    if (source is JsSet) {
+      final cursor = LiveCursor(
+        () => source.items.toList(),
+        source.items.contains,
+      );
+      return _ValueIterator.cursor(cursor, unkeyCollection);
+    }
     if (source is JsObject) {
       final factory = source.lookup('@@iterator');
       if (factory is JsFunction) {
@@ -1185,6 +1208,13 @@ extension Exec on Interpreter {
     if (items != null) {
       if (iterator.index >= items.length) return _iterationDone;
       return items[iterator.index++];
+    }
+    final cursor = iterator.cursor;
+    final project = iterator.project;
+    if (cursor != null && project != null) {
+      final key = cursor.next();
+      if (identical(key, _iterationDone)) return _iterationDone;
+      return project(key);
     }
     final protocol = iterator.protocol;
     if (protocol == null) return _iterationDone;

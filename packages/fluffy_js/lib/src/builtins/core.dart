@@ -243,7 +243,7 @@ extension CoreBuiltins on Interpreter {
     }, arity: 2);
     method(constructor, 'fromEntries', (_, args) {
       final result = newObject();
-      for (final entry in listFrom(argAt(args, 0))) {
+      for (final entry in iterableToList(argAt(args, 0))) {
         result.put(toPropertyKey(getElem(entry, 0)), getElem(entry, 1));
       }
       return result;

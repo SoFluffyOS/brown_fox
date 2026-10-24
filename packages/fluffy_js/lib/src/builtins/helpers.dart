@@ -1,4 +1,5 @@
 import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/live_cursor.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
 /// The argument at [index], or `undefined`.
@@ -98,6 +99,33 @@ extension BuiltinHelpers on Interpreter {
     }
     if (number > length) return length;
     return number;
+  }
+
+  /// An iterator object whose `next` asks [step] for each value until it
+  /// returns [iterationDone]. [tag] is the `Symbol.toStringTag` it reports.
+  JsObject stepIterator(Object? Function() step, {required String tag}) {
+    final iterator = JsObject(iteratorProto);
+    var finished = false;
+    method(iterator, 'next', (_, _) {
+      final result = newObject();
+      final value = switch (finished) {
+        true => iterationDone,
+        false => step(),
+      };
+      if (identical(value, iterationDone)) {
+        finished = true;
+        return result
+          ..put('value', undefined)
+          ..put('done', true);
+      }
+      return result
+        ..put('value', value)
+        ..put('done', false);
+    });
+    method(iterator, '@@iterator', (thisValue, _) => thisValue);
+    iterator.put('@@toStringTag', tag);
+    iterator.nonEnumerable = {'next', '@@iterator'};
+    return iterator;
   }
 
   /// An iterator object over [items], with `next` and `Symbol.iterator`, as

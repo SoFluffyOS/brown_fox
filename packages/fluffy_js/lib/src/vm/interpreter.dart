@@ -6,8 +6,10 @@ import 'package:fluffy_js/src/builtins/regexp.dart';
 import 'package:fluffy_js/src/compiler/compiler.dart';
 import 'package:fluffy_js/src/compiler/opcodes.dart';
 import 'package:fluffy_js/src/parser/parser_export.dart';
+import 'package:fluffy_js/src/vm/collection_keys.dart';
 import 'package:fluffy_js/src/vm/function_template.dart';
 import 'package:fluffy_js/src/vm/global_object.dart';
+import 'package:fluffy_js/src/vm/live_cursor.dart';
 import 'package:fluffy_js/src/vm/rope.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/builtins/proxy.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/live_cursor.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
 extension ArrayBuiltins on Interpreter {
@@ -21,8 +22,13 @@ extension ArrayBuiltins on Interpreter {
       (_, args) => unwrapProxy(argAt(args, 0)) is JsArray,
       arity: 1,
     );
-    method(constructor, 'of', (_, args) => newArray(List<Object?>.of(args)));
-    method(constructor, 'from', (_, args) {
+    method(
+      constructor,
+      'of',
+      (thisValue, args) =>
+          _viaReceiver(thisValue, newArray(List<Object?>.of(args))),
+    );
+    method(constructor, 'from', (thisValue, args) {
       final source = argAt(args, 0);
       final mapper = argAt(args, 1);
       var items = <Object?>[];
@@ -41,7 +47,7 @@ extension ArrayBuiltins on Interpreter {
             callFunction(mapper, undefined, [items[index], index]),
         ];
       }
-      return newArray(items);
+      return _viaReceiver(thisValue, newArray(items));
     }, arity: 1);
 
     final proto = arrayProto;
@@ -270,26 +276,109 @@ extension ArrayBuiltins on Interpreter {
       }
       return newArray(result);
     }, arity: 1);
+    // An array iterator reads the array as it is when each step runs, so
+    // elements pushed while looping are visited.
+    JsObject arrayIterator(
+      Object? thisValue,
+      Object? Function(int index, Object? element) project,
+    ) {
+      final list = _list(thisValue);
+      var index = 0;
+      return stepIterator(() {
+        if (index >= list.length) return iterationDone;
+        final position = index++;
+        final element = list[position];
+        return project(position, switch (identical(element, hole)) {
+          true => undefined,
+          false => element,
+        });
+      }, tag: 'Array Iterator');
+    }
+
     method(
       proto,
       'keys',
-      (thisValue, _) => listIterator([
-        for (var index = 0; index < _list(thisValue).length; index++) index,
-      ]),
+      (thisValue, _) => arrayIterator(thisValue, (index, _) => index),
     );
     method(
       proto,
       'values',
-      (thisValue, _) => listIterator(List<Object?>.of(_values(thisValue))),
+      (thisValue, _) => arrayIterator(thisValue, (_, element) => element),
     );
     proto.put('@@iterator', proto.lookup('values'));
-    method(proto, 'entries', (thisValue, _) {
-      final list = _values(thisValue);
-      return listIterator([
-        for (var index = 0; index < list.length; index++)
-          newArray([index, list[index]]),
-      ]);
-    });
+    method(
+      proto,
+      'entries',
+      (thisValue, _) => arrayIterator(
+        thisValue,
+        (index, element) => newArray([index, element]),
+      ),
+    );
+    accessor(constructor, '@@species', (thisValue, _) => thisValue);
+    _installSpecies(proto);
+  }
+
+  /// Makes `map`, `filter` and the other methods that build a new array
+  /// create it through `this.constructor[Symbol.species]`, so a subclass of
+  /// Array gets its own kind back.
+  void _installSpecies(JsObject proto) {
+    for (final name in const [
+      'map',
+      'filter',
+      'slice',
+      'splice',
+      'concat',
+      'flat',
+      'flatMap',
+    ]) {
+      final original = proto.lookup(name);
+      if (original is! NativeFunction) continue;
+      proto.put(
+        name,
+        makeNative(name, (thisValue, args) {
+          final result = original.call(thisValue, args);
+          if (thisValue is! JsArray || result is! JsArray) return result;
+          if (identical(thisValue.proto, arrayProto)) return result;
+          return _speciesCopy(thisValue, result);
+        }, arity: original.arity),
+      );
+    }
+  }
+
+  /// `Array.from` and `Array.of` build their result with the constructor they
+  /// are called on, so `MyArray.from(...)` is a `MyArray`.
+  Object? _viaReceiver(Object? receiver, JsArray result) {
+    if (receiver is! JsFunction) return result;
+    if (identical(receiver, globalObject.lookup('Array'))) return result;
+    if (!receiver.isConstructor) return result;
+    final created = construct(receiver, const []);
+    if (created is! JsArray) return result;
+    created.list.addAll(result.list);
+    return created;
+  }
+
+  /// [result] rebuilt as an instance of the species constructor of
+  /// [original], or [result] itself when that is plain Array.
+  Object? _speciesCopy(JsArray original, JsArray result) {
+    var species = getProp(original, 'constructor');
+    if (species is JsObject) species = getProp(species, '@@species');
+    if (species is! JsFunction) return result;
+    final arrayConstructor = globalObject.lookup('Array');
+    if (identical(species, arrayConstructor)) return result;
+    final created = construct(species, [0]);
+    if (created is JsArray) {
+      created.list
+        ..clear()
+        ..addAll(result.list);
+      created.hasHoles = result.hasHoles;
+      return created;
+    }
+    if (created is! JsObject) return result;
+    for (var index = 0; index < result.list.length; index++) {
+      setElem(created, index, result.list[index]);
+    }
+    setProp(created, 'length', result.list.length);
+    return created;
   }
 
   JsArray _makeArray(List<Object?> args, JsObject proto) {
@@ -335,6 +424,7 @@ extension ArrayBuiltins on Interpreter {
 
   List<Object?> _list(Object? thisValue) {
     if (thisValue is JsArray) return thisValue.list;
+    if (thisValue is String) return thisValue.split('');
     // A proxy is read and written through its own operations, so traps see
     // what `push` and friends do.
     if (thisValue is JsProxy) return _ObjectList(this, thisValue);

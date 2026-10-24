@@ -1,21 +1,9 @@
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/builtins/modern.dart';
+import 'package:fluffy_js/src/vm/collection_keys.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/live_cursor.dart';
 import 'package:fluffy_js/src/vm/values.dart';
-
-final Object _nanKey = Object();
-
-Object? _key(Object? value) {
-  if (value is num && value.isNaN) return _nanKey;
-  if (value is double &&
-      value == value.truncateToDouble() &&
-      value.abs() < 9007199254740992) {
-    return value.toInt();
-  }
-  return value;
-}
-
-Object? _unkey(Object? value) => identical(value, _nanKey) ? double.nan : value;
 
 extension CollectionBuiltins on Interpreter {
   void installCollections() {
@@ -27,7 +15,7 @@ extension CollectionBuiltins on Interpreter {
 
   void _installMap(String name) {
     final proto = JsObject(objectProto)..hidesFromEnumeration = true;
-    defineConstructor(
+    final constructor = defineConstructor(
       name,
       proto,
       (_, _) => throwError('TypeError', "Constructor $name requires 'new'"),
@@ -36,7 +24,7 @@ extension CollectionBuiltins on Interpreter {
         final initial = argAt(args, 0);
         if (!isNullish(initial)) {
           for (final entry in listFromIterable(initial)) {
-            map.entries[_key(getElem(entry, 0))] = getElem(entry, 1);
+            map.entries[keyCollection(getElem(entry, 0))] = getElem(entry, 1);
           }
         }
         return map;
@@ -47,28 +35,58 @@ extension CollectionBuiltins on Interpreter {
       throwError('TypeError', 'Method called on incompatible receiver');
     }
 
+    if (name == 'Map') {
+      method(constructor, 'groupBy', (_, args) {
+        final callback = argAt(args, 1);
+        if (callback is! JsFunction) {
+          throwError('TypeError', '${describe(callback)} is not a function');
+        }
+        final result = JsMap(proto);
+        var index = 0;
+        for (final item in listFromIterable(argAt(args, 0))) {
+          final key = keyCollection(
+            callFunction(callback, undefined, [item, index++]),
+          );
+          switch (result.entries[key]) {
+            case final JsArray bucket:
+              bucket.list.add(item);
+            default:
+              result.entries[key] = newArray([item]);
+          }
+        }
+        return result;
+      }, arity: 2);
+    }
+    final weak = name.startsWith('Weak');
+    void requireWeakKey(Object? key) {
+      if (!weak) return;
+      if (key is JsObject || key is JsSymbol) return;
+      throwError('TypeError', 'Invalid value used as weak map key');
+    }
+
     method(
       proto,
       'get',
       (thisValue, args) =>
-          self(thisValue).entries[_key(argAt(args, 0))] ??
+          self(thisValue).entries[keyCollection(argAt(args, 0))] ??
           _missingToUndefined(self(thisValue), argAt(args, 0)),
       arity: 1,
     );
     method(proto, 'set', (thisValue, args) {
-      self(thisValue).entries[_key(argAt(args, 0))] = argAt(args, 1);
+      requireWeakKey(argAt(args, 0));
+      self(thisValue).entries[keyCollection(argAt(args, 0))] = argAt(args, 1);
       return thisValue;
     }, arity: 2);
     method(
       proto,
       'has',
       (thisValue, args) =>
-          self(thisValue).entries.containsKey(_key(argAt(args, 0))),
+          self(thisValue).entries.containsKey(keyCollection(argAt(args, 0))),
       arity: 1,
     );
     method(proto, 'delete', (thisValue, args) {
       final map = self(thisValue);
-      final key = _key(argAt(args, 0));
+      final key = keyCollection(argAt(args, 0));
       final had = map.entries.containsKey(key);
       map.entries.remove(key);
       return had;
@@ -83,37 +101,48 @@ extension CollectionBuiltins on Interpreter {
       for (final entry in List.of(self(thisValue).entries.entries)) {
         callFunction(callback, argAt(args, 1), [
           entry.value,
-          _unkey(entry.key),
+          unkeyCollection(entry.key),
           thisValue,
         ]);
       }
       return undefined;
     }, arity: 1);
+    JsObject mapIterator(
+      JsMap map,
+      Object? Function(Object?) project,
+    ) {
+      final cursor = LiveCursor(
+        () => map.entries.keys.toList(),
+        map.entries.containsKey,
+      );
+      return stepIterator(() {
+        final key = cursor.next();
+        if (identical(key, iterationDone)) return key;
+        return project(key);
+      }, tag: 'Map Iterator');
+    }
+
     method(
       proto,
       'keys',
-      (thisValue, _) => listIterator([
-        for (final key in self(thisValue).entries.keys) _unkey(key),
-      ]),
+      (thisValue, _) => mapIterator(self(thisValue), unkeyCollection),
     );
-    method(
-      proto,
-      'values',
-      (thisValue, _) => listIterator(self(thisValue).entries.values.toList()),
-    );
-    method(
-      proto,
-      'entries',
-      (thisValue, _) => listIterator([
-        for (final entry in self(thisValue).entries.entries)
-          newArray([_unkey(entry.key), entry.value]),
-      ]),
-    );
+    method(proto, 'values', (thisValue, _) {
+      final map = self(thisValue);
+      return mapIterator(map, (key) => map.entries[key]);
+    });
+    method(proto, 'entries', (thisValue, _) {
+      final map = self(thisValue);
+      return mapIterator(
+        map,
+        (key) => newArray([unkeyCollection(key), map.entries[key]]),
+      );
+    });
     proto.put('@@iterator', proto.lookup('entries'));
   }
 
   Object? _missingToUndefined(JsMap map, Object? key) {
-    final normalized = _key(key);
+    final normalized = keyCollection(key);
     if (map.entries.containsKey(normalized)) return map.entries[normalized];
     return undefined;
   }
@@ -129,7 +158,7 @@ extension CollectionBuiltins on Interpreter {
         final initial = argAt(args, 0);
         if (!isNullish(initial)) {
           for (final item in listFromIterable(initial)) {
-            set.items.add(_key(item));
+            set.items.add(keyCollection(item));
           }
         }
         return set;
@@ -141,19 +170,25 @@ extension CollectionBuiltins on Interpreter {
     }
 
     method(proto, 'add', (thisValue, args) {
-      self(thisValue).items.add(_key(argAt(args, 0)));
+      final key = argAt(args, 0);
+      if (name.startsWith('Weak') && key is! JsObject && key is! JsSymbol) {
+        throwError('TypeError', 'Invalid value used in weak set');
+      }
+      self(thisValue).items.add(keyCollection(argAt(args, 0)));
       return thisValue;
     }, arity: 1);
     method(
       proto,
       'has',
-      (thisValue, args) => self(thisValue).items.contains(_key(argAt(args, 0))),
+      (thisValue, args) =>
+          self(thisValue).items.contains(keyCollection(argAt(args, 0))),
       arity: 1,
     );
     method(
       proto,
       'delete',
-      (thisValue, args) => self(thisValue).items.remove(_key(argAt(args, 0))),
+      (thisValue, args) =>
+          self(thisValue).items.remove(keyCollection(argAt(args, 0))),
       arity: 1,
     );
     method(proto, 'clear', (thisValue, _) {
@@ -165,29 +200,36 @@ extension CollectionBuiltins on Interpreter {
       final callback = argAt(args, 0);
       for (final item in self(thisValue).items.toList()) {
         callFunction(callback, argAt(args, 1), [
-          _unkey(item),
-          _unkey(item),
+          unkeyCollection(item),
+          unkeyCollection(item),
           thisValue,
         ]);
       }
       return undefined;
     }, arity: 1);
+    JsObject setIterator(JsSet set, Object? Function(Object?) project) {
+      final cursor = LiveCursor(() => set.items.toList(), set.items.contains);
+      return stepIterator(() {
+        final key = cursor.next();
+        if (identical(key, iterationDone)) return key;
+        return project(key);
+      }, tag: 'Set Iterator');
+    }
+
     method(
       proto,
       'values',
-      (thisValue, _) => listIterator([
-        for (final item in self(thisValue).items) _unkey(item),
-      ]),
+      (thisValue, _) => setIterator(self(thisValue), unkeyCollection),
     );
     proto.put('@@iterator', proto.lookup('values'));
     proto.put('keys', proto.lookup('values'));
     method(
       proto,
       'entries',
-      (thisValue, _) => listIterator([
-        for (final item in self(thisValue).items)
-          newArray([_unkey(item), _unkey(item)]),
-      ]),
+      (thisValue, _) => setIterator(
+        self(thisValue),
+        (key) => newArray([unkeyCollection(key), unkeyCollection(key)]),
+      ),
     );
   }
 
@@ -195,11 +237,12 @@ extension CollectionBuiltins on Interpreter {
   List<Object?> listFromIterable(Object? source) {
     if (source is JsArray) return source.values;
     if (source is String) return source.split('');
-    if (source is JsSet) return [for (final item in source.items) _unkey(item)];
+    if (source is JsSet)
+      return [for (final item in source.items) unkeyCollection(item)];
     if (source is JsMap) {
       return [
         for (final entry in source.entries.entries)
-          newArray([_unkey(entry.key), entry.value]),
+          newArray([unkeyCollection(entry.key), entry.value]),
       ];
     }
     return listFrom(source);
