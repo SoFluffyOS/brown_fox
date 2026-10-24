@@ -3,6 +3,9 @@
 //   SHOT_HTML  path of the page      SHOT_OUT  PNG to write
 //   SHOT_W     viewport width        SHOT_H    viewport height
 //   SHOT_FULL  1 to render the whole page height (capped at 8000)
+//   SHOT_SETTLE_MS  page time to run timers for at most (default 10000)
+//   SHOT_WALL_MS    real time to wait for the page at most (default 5000,
+//                   20000 with the network)
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -65,6 +68,63 @@ String _firstRun(FluffyDocument document, int node) {
       'base=${run.baseline.toStringAsFixed(1)}';
 }
 
+/// Drives the page's virtual clock until it is idle: no timer or animation
+/// frame waiting, nothing in flight, and the layout unchanged a few rounds
+/// running. Frames advance 16 ms; with none waiting the clock jumps to the
+/// next timer. [virtualCapMs] bounds the page's clock and [wallCapMs] the
+/// real time spent, so a page that animates forever still gets its shot.
+Future<void> _settle(
+  PreviewSession session,
+  double width,
+  double height, {
+  required bool network,
+  required int virtualCapMs,
+  required int wallCapMs,
+}) async {
+  const frameMs = 16;
+  final wall = Stopwatch()..start();
+  var now = 0;
+  var quiet = 0;
+  var lastShape = '';
+  // Real time lets files arrive and pictures decode between rounds.
+  final pause = Duration(
+    milliseconds: switch (network) {
+      true => 50,
+      false => 5,
+    },
+  );
+  while (wall.elapsedMilliseconds < wallCapMs) {
+    await Future<void>.delayed(pause);
+    final runtime = session.runtime;
+    final timers = runtime?.timers;
+    final next = timers?.nextDue;
+    final framesWaiting = timers?.hasFrames ?? false;
+    final target = switch ((framesWaiting, next)) {
+      (true, _) => now + frameMs,
+      (false, final int due) when due > now => due,
+      (false, final int _) => now,
+      (false, null) => now,
+    };
+    now = target.clamp(0, virtualCapMs);
+    runtime?.tick(Duration(milliseconds: now));
+    final document = session.document..pump(width, height);
+    final shape =
+        '${identityHashCode(document)} ${document.arena.length} '
+        '${document.layout.documentHeight} '
+        '${document.layout.paragraphs.length}';
+    quiet = switch (shape == lastShape) {
+      true => quiet + 1,
+      false => 0,
+    };
+    lastShape = shape;
+    // Observers are checked every tick but never keep the page busy.
+    final timersIdle = !framesWaiting && next == null;
+    final clockSpent = now >= virtualCapMs;
+    final idle = (timersIdle || clockSpent) && session.isNetworkIdle;
+    if (idle && quiet >= 3) return;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final env = Platform.environment;
@@ -125,31 +185,20 @@ void main() {
       final stopwatch = Stopwatch()..start();
       session.reload(File(html).readAsStringSync());
       final parseMs = stopwatch.elapsedMilliseconds;
-      session.runtime?.tick(const Duration(milliseconds: 100));
-      session.document.pump(width, height);
-      // Let images decode and timers run, then lay out again.
-      final settleSteps = switch (network) {
-        true => 100,
-        false => 5,
-      };
-      var quiet = 0;
-      var lastShape = '';
-      for (var step = 0; step < settleSteps; step++) {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-        session.runtime?.tick(const Duration(milliseconds: 200));
-        final current = session.document..pump(width, height);
-        // Network pages settle when nothing changes for a while.
-        final shape =
-            '${identityHashCode(current)} ${current.arena.length} '
-            '${current.layout.documentHeight} '
-            '${current.layout.paragraphs.length}';
-        quiet = switch (shape == lastShape) {
-          true => quiet + 1,
-          false => 0,
-        };
-        lastShape = shape;
-        if (network && quiet >= 15) break;
-      }
+      await _settle(
+        session,
+        width,
+        height,
+        network: network,
+        virtualCapMs: int.parse(env['SHOT_SETTLE_MS'] ?? '10000'),
+        wallCapMs: int.parse(
+          env['SHOT_WALL_MS'] ??
+              switch (network) {
+                true => '20000',
+                false => '5000',
+              },
+        ),
+      );
       // A reload while settling swaps the document, so read it afresh.
       final document = session.document;
       final layoutMs = stopwatch.elapsedMilliseconds - parseMs;

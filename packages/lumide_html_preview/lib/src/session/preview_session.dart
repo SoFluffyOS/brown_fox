@@ -772,7 +772,34 @@ class PreviewSession extends ChangeNotifier {
     return sources.readText(path);
   }
 
+  /// Script fetches the host has not answered yet.
+  var _fetchesInFlight = 0;
+
+  /// Whether nothing the page asked for is still on its way: no file, no
+  /// script fetch, no sheet change waiting to apply. Timers are the
+  /// runtime's to report.
+  bool get isNetworkIdle {
+    final remote = _remote;
+    final filesPending =
+        remote != null && remote.requestedCount != remote.arrivedCount;
+    return !filesPending && _fetchesInFlight == 0 && !_stylesDirty;
+  }
+
   Future<FetchResponse> _fetch(
+    String url,
+    String method,
+    String? body,
+    Map<String, String> headers,
+  ) async {
+    _fetchesInFlight++;
+    try {
+      return await _answerFetch(url, method, body, headers);
+    } finally {
+      _fetchesInFlight--;
+    }
+  }
+
+  Future<FetchResponse> _answerFetch(
     String url,
     String method,
     String? body,

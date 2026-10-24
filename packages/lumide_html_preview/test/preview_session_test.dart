@@ -165,6 +165,16 @@ void main() {
       preview.dispose();
     });
 
+    test('the page is network idle once its fetches are answered', () async {
+      write('data.json', '{"n": 1}');
+      final preview = session();
+      load(preview, '<script>fetch("data.json");</script>');
+      expect(preview.isNetworkIdle, isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(preview.isNetworkIdle, isTrue);
+      preview.dispose();
+    });
+
     test('fetch of a missing file is a 404', () async {
       final preview = session();
       load(
