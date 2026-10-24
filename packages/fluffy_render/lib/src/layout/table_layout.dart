@@ -16,6 +16,10 @@ final class _Cell {
   double maximum = 0;
   double natural = 0;
   double width = 0;
+
+  /// Estimated rather than laid out: its row starts below what layout
+  /// reaches.
+  bool estimated = false;
 }
 
 final class _Row {
@@ -24,6 +28,7 @@ final class _Row {
   final int node;
   final List<_Cell> cells = [];
   double height = 0;
+  bool estimated = false;
 }
 
 /// A simplified automatic table layout: columns sized from the cells'
@@ -259,7 +264,15 @@ final class TableLayouter {
           engine.store.marginBottom[caption];
     }
     cursor += spacing;
-    cursor = _layoutRows(rows, widths, spacing, contentWidth, metrics, cursor);
+    cursor = _layoutRows(
+      node,
+      rows,
+      widths,
+      spacing,
+      contentWidth,
+      metrics,
+      cursor,
+    );
     for (final other in others) {
       engine.block.layout(other, contentWidth, bfcRoot: true);
       engine.setPosition(
@@ -372,6 +385,7 @@ final class TableLayouter {
   /// span rows then grow the last row they cover when they need more room.
   /// Returns where the next content starts.
   double _layoutRows(
+    int table,
     List<_Row> rows,
     List<double> widths,
     double spacing,
@@ -379,19 +393,41 @@ final class TableLayouter {
     BoxMetrics tableMetrics,
     double top,
   ) {
+    // Rows stack down the page, so those that start below what layout
+    // reaches are estimated. Cells that span rows only ever grow the rows
+    // below them, so the tops worked out here are never below the real ones.
+    final deferral = engine.deferral;
+    deferral.setFlowLike(table, value: true);
+    final flowY = deferral.flowY;
+    var rowTop = flowY + tableMetrics.contentTop + top;
     for (final row in rows) {
       var height = 0.0;
+      final estimates = deferral.mayEstimateAt(rowTop);
+      var estimatedAll = row.cells.isNotEmpty;
       for (final cell in row.cells) {
         cell.width = _cellWidth(cell, widths, spacing);
-        engine.block.layout(
-          cell.node,
-          cell.width,
-          forcedWidth: cell.width,
-          bfcRoot: true,
-        );
+        cell.estimated =
+            estimates &&
+            deferral.estimate(
+              cell.node,
+              engine.style(cell.node),
+              cell.width,
+              cell.width,
+            );
+        if (!cell.estimated) {
+          estimatedAll = false;
+          deferral.flowY = rowTop;
+          engine.block.layout(
+            cell.node,
+            cell.width,
+            forcedWidth: cell.width,
+            bfcRoot: true,
+          );
+        }
         cell.natural = engine.height(cell.node);
         if (cell.rowSpan == 1) height = math.max(height, cell.natural);
       }
+      row.estimated = estimatedAll;
       if (row.node != DocumentArena.noNode) {
         final style = engine.style(row.node);
         if (style.kindOf(Prop.height) == ValueKind.length &&
@@ -400,7 +436,9 @@ final class TableLayouter {
         }
       }
       row.height = height;
+      rowTop += height + spacing;
     }
+    deferral.flowY = flowY;
     for (var index = 0; index < rows.length; index++) {
       for (final cell in rows[index].cells) {
         if (cell.rowSpan == 1) continue;
@@ -446,7 +484,11 @@ final class TableLayouter {
       for (var below = index + 1; below <= last; below++) {
         height += spacing + rows[below].height;
       }
-      if ((cell.natural - height).abs() > 0.001) {
+      final resizes = (cell.natural - height).abs() > 0.001;
+      if (resizes && cell.estimated) {
+        engine.deferral.resizeEstimate(cell.node, height);
+      }
+      if (resizes && !cell.estimated) {
         engine.block.layout(
           cell.node,
           cell.width,
@@ -484,6 +526,7 @@ final class TableLayouter {
       reach = math.max(reach, height);
     }
     if (row.node == DocumentArena.noNode) return;
+    engine.deferral.markRow(row.node, estimated: row.estimated);
     final rowWidth = contentWidth;
     engine.setSize(row.node, rowWidth, row.height);
     engine.setPosition(

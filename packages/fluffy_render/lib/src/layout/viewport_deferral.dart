@@ -33,6 +33,7 @@ final class ViewportDeferral {
   Uint8List _scanOutOfFlow = Uint8List(0);
   Int32List _scanChars = Int32List(0);
   Int32List _scanBlocks = Int32List(0);
+  Uint8List _flowLike = Uint8List(0);
 
   /// Document y below which a block box may be estimated.
   double limit = double.infinity;
@@ -84,6 +85,7 @@ final class ViewportDeferral {
     _scanOutOfFlow = Uint8List(next)..setRange(0, used, _scanOutOfFlow);
     _scanChars = Int32List(next)..setRange(0, used, _scanChars);
     _scanBlocks = Int32List(next)..setRange(0, used, _scanBlocks);
+    _flowLike = Uint8List(next)..setRange(0, used, _flowLike);
     _capacity = next;
   }
 
@@ -140,7 +142,8 @@ final class ViewportDeferral {
     while (cursor != DocumentArena.noNode && engine.arena.isElement(cursor)) {
       final style = engine.style(cursor);
       if (style.isOutOfFlow) return null;
-      if (cursor != target && !_isBlockFlow(cursor, style)) root = cursor;
+      final places = cursor != target && !_stacksInOrder(cursor, style);
+      if (places) root = cursor;
       cursor = engine.arena.flatParent(cursor);
     }
     return root;
@@ -153,7 +156,10 @@ final class ViewportDeferral {
   /// Called as [node]'s layout starts; returns what [exit] needs.
   int enter(int node) {
     _deferred[node] = 0;
-    if (count != 0) _exactPass[node] = -1;
+    // A box laid out exactly earlier in this pass and again now, as a grid
+    // or table stretches it to its row, keeps what it was.
+    final settled = _exactPass[node] == engine.pass;
+    if (count != 0 && !settled) _exactPass[node] = -1;
     return count;
   }
 
@@ -165,6 +171,7 @@ final class ViewportDeferral {
       false => 0,
     };
     if (!deferredInside) _lastHeight[node] = engine.height(node);
+    if (deferredInside) _exactPass[node] = -1;
     if (countAtEntry == 0 && !deferredInside) _exactPass[node] = engine.pass;
     _release(node);
   }
@@ -184,8 +191,8 @@ final class ViewportDeferral {
   }
 
   /// Called before [node]'s content is laid out; returns what [leaveBox]
-  /// restores. A table, a button and a replaced box lay their content out
-  /// whole; a box that sizes by its content's width may estimate, as
+  /// restores. A table cell, a button and a replaced box lay their content
+  /// out whole; a box that sizes by its content's width may estimate, as
   /// intrinsic widths do not come from layout. A box that scrolls
   /// estimates what lies past its own view, below its scroll offset.
   DeferralFrame enterBox(
@@ -198,7 +205,7 @@ final class ViewportDeferral {
     final wholeContent =
         !_passDefers ||
         replaced ||
-        style.display == Kw.table ||
+        style.display == Kw.tableCell ||
         engine.arena.tagAtom[node] == Atoms.button;
     if (wholeContent) {
       active = false;
@@ -255,10 +262,28 @@ final class ViewportDeferral {
     double containingWidth,
     double? forcedWidth,
   ) {
-    if (!active || _holding) return false;
     final metrics = BoxMetrics(style, containingWidth);
     final top = flowY + math.min(0.0, metrics.marginTop);
-    if (top <= limit) return false;
+    if (!mayEstimateAt(top)) return false;
+    return estimate(node, style, containingWidth, forcedWidth);
+  }
+
+  /// Whether a box that starts no higher than the document y [top] may be
+  /// estimated now. A flex, grid or table box asks once for each line, row
+  /// or track it is about to lay out, so a line is either exact or estimated.
+  bool mayEstimateAt(double top) => active && !_holding && top > limit;
+
+  /// Estimates [node] where its container already knows it starts below
+  /// the limit: writes its box, margins and extents as a layout would and
+  /// returns whether it did. A box holding an out-of-flow box placed
+  /// against something outside it is laid out instead.
+  bool estimate(
+    int node,
+    ComputedStyle style,
+    double containingWidth,
+    double? forcedWidth,
+  ) {
+    final metrics = BoxMetrics(style, containingWidth);
     _scan(node);
     if (_scanOutOfFlow[node] != 0) return false;
     final width = math.max(
@@ -294,6 +319,33 @@ final class ViewportDeferral {
     count++;
     estimated++;
     return true;
+  }
+
+  /// Gives the estimated [node] the [height] its container settled on, as a
+  /// flex item clamped to its minimum and maximum.
+  void resizeEstimate(int node, double height) {
+    final store = engine.store;
+    engine.setSize(node, engine.width(node), height);
+    store.overflowBottom[node] = height;
+    store.contentBottom[node] = height;
+  }
+
+  /// Records whether the flex, grid or table box [node] places its items in
+  /// order down the page, so an estimate after an item cannot move it.
+  void setFlowLike(int node, {required bool value}) {
+    _flowLike[node] = switch (value) {
+      true => 1,
+      false => 0,
+    };
+  }
+
+  /// A table row whose cells were all estimated, or [estimated] false for
+  /// one laid out: rows are placed by their table, never laid out alone.
+  void markRow(int row, {required bool estimated}) {
+    _deferred[row] = switch (estimated) {
+      true => 1,
+      false => 0,
+    };
   }
 
   double _width(
@@ -418,10 +470,20 @@ final class ViewportDeferral {
       final style = engine.style(parent);
       if (_deferred[parent] != 0 || style.isOutOfFlow) return false;
       final settled = _exactPass[parent] == engine.pass;
-      if (!settled && !_isBlockFlow(parent, style)) return false;
+      if (!settled && !_stacksInOrder(parent, style)) return false;
       parent = arena.flatParent(parent);
     }
     return true;
+  }
+
+  /// Whether an estimate below a child of [node] leaves the child where it
+  /// is: block flow, a flex, grid or table box that placed its items in
+  /// order, and boxes that only pass their children on (`display:
+  /// contents`, table rows).
+  bool _stacksInOrder(int node, ComputedStyle style) {
+    final display = style.display;
+    final passesOn = display == Kw.contents || display == Kw.tableRow;
+    return passesOn || _flowLike[node] != 0 || _isBlockFlow(node, style);
   }
 
   /// Whether [node] stacks its children in block flow, where an estimate

@@ -44,6 +44,9 @@ final class _Item {
   double crossPosition = 0;
   int alignSelf = Kw.auto;
 
+  /// Estimated rather than laid out: it starts below what layout reaches.
+  bool estimated = false;
+
   /// The cross alignment that applies: its own `align-self`, or the
   /// container's `align-items`.
   int align = Kw.stretch;
@@ -168,11 +171,29 @@ final class FlexLayouter {
     for (final line in lines) {
       _resolveFlexibleLengths(line, containerMain, mainGap);
     }
-    for (final line in lines) {
-      for (final item in line.items) {
-        _layoutItem(item, node, contentWidth, isRow, containerCross, style);
-      }
+    // Items placed one after another down the page, each line below the
+    // one before, can be estimated where they start below what layout
+    // reaches: nothing after them moves them.
+    final stacksItems = !isRow && !reverse && containerMain.isInfinite;
+    final stacksLines =
+        isRow && wraps && !wrapReverse && containerCross == null;
+    final deferral = engine.deferral;
+    deferral.setFlowLike(node, value: stacksItems || stacksLines);
+    final flowY = deferral.flowY;
+    final top = flowY + metrics.contentTop;
+    switch ((stacksItems || stacksLines) && deferral.active) {
+      case true when stacksItems:
+        _layoutStacked(lines, node, contentWidth, style, top, mainGap);
+      case true:
+        _layoutLines(lines, node, contentWidth, style, top, crossGap);
+      case false:
+        for (final line in lines) {
+          for (final item in line.items) {
+            _layoutItem(item, node, contentWidth, isRow, containerCross, style);
+          }
+        }
     }
+    deferral.flowY = flowY;
     _lineCrossSizes(lines, containerCross, wraps);
     _alignContent(lines, containerCross, crossGap, style, wrapReverse);
     for (final line in lines) {
@@ -537,6 +558,146 @@ final class FlexLayouter {
     return sum;
   }
 
+  /// Lays out the items of a column that grows with them, estimating those
+  /// that start below what layout reaches. [top] is the document y of the
+  /// container's content, never below where it is.
+  void _layoutStacked(
+    List<_Line> lines,
+    int container,
+    double contentWidth,
+    ComputedStyle containerStyle,
+    double top,
+    double mainGap,
+  ) {
+    final deferral = engine.deferral;
+    var cursor = 0.0;
+    var first = true;
+    for (final line in lines) {
+      for (final item in line.items) {
+        if (!first) cursor += mainGap;
+        first = false;
+        final itemTop = top + cursor + item.mainMarginStart;
+        final estimated =
+            item.textItems.isEmpty &&
+            deferral.mayEstimateAt(itemTop) &&
+            _estimateStacked(item, contentWidth, containerStyle);
+        if (!estimated) {
+          deferral.flowY = itemTop;
+          _layoutItem(
+            item,
+            container,
+            contentWidth,
+            false,
+            null,
+            containerStyle,
+          );
+        }
+        cursor += item.outerTarget;
+      }
+    }
+  }
+
+  bool _estimateStacked(
+    _Item item,
+    double contentWidth,
+    ComputedStyle containerStyle,
+  ) {
+    final style = item.style;
+    final stretch =
+        _align(item, containerStyle) == Kw.stretch &&
+        style.isAuto(Prop.width) &&
+        !item.autoCrossStart &&
+        !item.autoCrossEnd;
+    final crossWidth = math.max(
+      0.0,
+      contentWidth - item.crossMarginStart - item.crossMarginEnd,
+    );
+    final deferral = engine.deferral;
+    final node = item.node;
+    final estimated = deferral.estimate(
+      node,
+      style,
+      contentWidth,
+      switch (stretch) {
+        true => crossWidth,
+        false => null,
+      },
+    );
+    if (!estimated) return false;
+    if (item.basis.isNaN) {
+      item.basis = engine.height(node);
+      item.hypothetical = math.min(
+        math.max(item.basis, item.minMain),
+        item.maxMain,
+      );
+    }
+    item.target = item.hypothetical;
+    deferral.resizeEstimate(node, item.target);
+    item
+      ..estimated = true
+      ..cross = engine.width(node)
+      ..baseline = double.nan;
+    return true;
+  }
+
+  /// Lays out wrapped lines of a row that grows with them, estimating the
+  /// lines that start below what layout reaches. [top] is the document y
+  /// of the container's content, never below where it is.
+  void _layoutLines(
+    List<_Line> lines,
+    int container,
+    double contentWidth,
+    ComputedStyle containerStyle,
+    double top,
+    double crossGap,
+  ) {
+    final deferral = engine.deferral;
+    var lineTop = top;
+    for (final line in lines) {
+      var rise = 0.0;
+      for (final item in line.items) {
+        rise = math.min(rise, item.crossMarginStart);
+      }
+      final estimates = deferral.mayEstimateAt(lineTop + rise);
+      var cross = 0.0;
+      for (final item in line.items) {
+        final estimated =
+            estimates &&
+            item.textItems.isEmpty &&
+            _estimateInLine(item, contentWidth);
+        if (!estimated) {
+          deferral.flowY = lineTop + math.min(0.0, item.crossMarginStart);
+          _layoutItem(
+            item,
+            container,
+            contentWidth,
+            true,
+            null,
+            containerStyle,
+          );
+        }
+        cross = math.max(cross, item.outerCross);
+      }
+      lineTop += cross + crossGap;
+    }
+  }
+
+  bool _estimateInLine(_Item item, double contentWidth) {
+    final node = item.node;
+    final estimated = engine.deferral.estimate(
+      node,
+      item.style,
+      contentWidth,
+      item.target,
+    );
+    if (!estimated) return false;
+    item
+      ..estimated = true
+      ..cross = engine.height(node)
+      ..baseline = double.nan;
+    return true;
+  }
+
   void _layoutItem(
     _Item item,
     int container,
@@ -754,7 +915,7 @@ final class FlexLayouter {
 
   void _stretch(_Line line, double contentWidth, bool isRow) {
     for (final item in line.items) {
-      if (item.textItems.isNotEmpty) continue;
+      if (item.textItems.isNotEmpty || item.estimated) continue;
       if (item.align != Kw.stretch) continue;
       if (item.autoCrossStart || item.autoCrossEnd) continue;
       final available =

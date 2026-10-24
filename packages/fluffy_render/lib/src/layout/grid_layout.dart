@@ -109,6 +109,10 @@ final class _GridItem {
   double marginTop = 0;
   bool stretchesWidth = false;
   bool stretchesHeight = false;
+
+  /// Estimated rather than laid out: its row starts below what layout
+  /// reaches.
+  bool estimated = false;
 }
 
 final class _Track {
@@ -1286,14 +1290,35 @@ final class GridLayouter {
     );
 
     // Then lay the items out at their column widths to learn their heights.
-    for (final item in items) {
-      final width = _span(
-        columnTracks,
-        item.column ?? 0,
-        item.columnSpan,
-        columnGap,
-      );
-      _layoutItem(item, width, null, definiteHeight);
+    // Rows that grow with their items stack down the page, so those that
+    // start below what layout reaches can be estimated.
+    final stacksRows =
+        definiteHeight == null &&
+        !rowTracks.any((track) => track.fit) &&
+        items.every((item) => item.rowSpan == 1);
+    final deferral = engine.deferral;
+    deferral.setFlowLike(node, value: stacksRows);
+    switch (stacksRows && deferral.active) {
+      case true:
+        _layoutRows(
+          items,
+          columnTracks,
+          rowTracks,
+          columnGap,
+          rowGap,
+          metrics,
+          fontSize,
+        );
+      case false:
+        for (final item in items) {
+          final width = _span(
+            columnTracks,
+            item.column ?? 0,
+            item.columnSpan,
+            columnGap,
+          );
+          _layoutItem(item, width, null, definiteHeight);
+        }
     }
     _sizeAxis(
       rowTracks,
@@ -1331,6 +1356,7 @@ final class GridLayouter {
       final restretch =
           item.stretchesHeight &&
           item.textItems.isEmpty &&
+          !item.estimated &&
           (areaHeight - natural).abs() > 0.01;
       if (restretch) {
         _layoutItem(item, areaWidth, areaHeight, definiteHeight);
@@ -1403,6 +1429,95 @@ final class GridLayouter {
     for (final track in tracks) {
       if (track.fit && !track.used) track.collapsed = true;
     }
+  }
+
+  /// Lays out the items row by row, estimating the rows that start below
+  /// what layout reaches. A row's top is worked out from the rows above it,
+  /// never below where it ends up.
+  void _layoutRows(
+    List<_GridItem> items,
+    List<_Track> columnTracks,
+    List<_Track> rowTracks,
+    double columnGap,
+    double rowGap,
+    BoxMetrics metrics,
+    double fontSize,
+  ) {
+    final deferral = engine.deferral;
+    final flowY = deferral.flowY;
+    final byRow = [for (final _ in rowTracks) <_GridItem>[]];
+    for (final item in items) {
+      byRow[(item.row ?? 0).clamp(0, byRow.length - 1)].add(item);
+    }
+    var rowTop = flowY + metrics.contentTop;
+    for (var row = 0; row < byRow.length; row++) {
+      final inRow = byRow[row];
+      var rise = 0.0;
+      for (final item in inRow) {
+        rise = math.min(rise, item.metrics.marginTop);
+      }
+      final estimates = deferral.mayEstimateAt(rowTop + rise);
+      var tallest = 0.0;
+      for (final item in inRow) {
+        final width = _span(
+          columnTracks,
+          item.column ?? 0,
+          item.columnSpan,
+          columnGap,
+        );
+        final estimated =
+            estimates && item.textItems.isEmpty && _estimate(item, width);
+        if (!estimated) {
+          deferral.flowY = rowTop + math.min(0.0, item.metrics.marginTop);
+          _layoutItem(item, width, null, null);
+        }
+        tallest = math.max(
+          tallest,
+          item.height + item.marginTop + item.metrics.marginBottom,
+        );
+      }
+      rowTop += _rowFloor(rowTracks[row].def, tallest, fontSize) + rowGap;
+    }
+    deferral.flowY = flowY;
+  }
+
+  /// The least height a row of a grid that grows with its rows can end up
+  /// with, when its tallest item asks for [tallest].
+  double _rowFloor(_TrackDef def, double tallest, double fontSize) {
+    if (def.fitContent) return 0;
+    final grows = switch (def.max.kind) {
+      _Size.length => math.min(tallest, _px(def.max, null, fontSize)),
+      _Size.auto || _Size.minContent || _Size.maxContent => tallest,
+      _Size.fr => 0.0,
+    };
+    final least = switch (def.min.kind) {
+      _Size.length => _px(def.min, null, fontSize),
+      _ => 0.0,
+    };
+    return math.max(0.0, math.max(grows, least));
+  }
+
+  bool _estimate(_GridItem item, double width) {
+    final metrics = item.metrics;
+    final node = item.node;
+    final estimated = engine.deferral.estimate(
+      node,
+      item.style,
+      width,
+      switch (item.stretchesWidth) {
+        true => math.max(0.0, width - metrics.marginWidth),
+        false => null,
+      },
+    );
+    if (!estimated) return false;
+    final store = engine.store;
+    item
+      ..estimated = true
+      ..width = engine.width(node)
+      ..height = engine.height(node)
+      ..marginLeft = store.marginLeft[node]
+      ..marginTop = store.marginTop[node];
+    return true;
   }
 
   /// Lays out [item] for an area [width] wide, and [height] tall when it is
