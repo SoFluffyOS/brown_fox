@@ -21,6 +21,7 @@ import 'package:lumide_html_preview/src/session/preview_sources.dart';
 import 'package:lumide_html_preview/src/session/remote_resources.dart';
 import 'package:lumide_html_preview/src/session/resource_hints.dart';
 import 'package:lumide_html_preview/src/session/resource_scanner.dart';
+import 'package:lumide_html_preview/src/session/shared_images.dart';
 import 'package:lumide_html_preview/src/session/staged_page.dart';
 import 'package:path/path.dart' as p;
 
@@ -38,7 +39,9 @@ class PreviewSession extends ChangeNotifier {
     this.cookies,
     this.hints,
     this.blockingTimeout = const Duration(seconds: 8),
+    SharedImages? sharedImages,
   }) : _entryPath = entryPath,
+       _sharedImages = sharedImages,
        _fonts = fonts ?? FontResolver(),
        _storage = localStorage ?? {},
        controller = HtmlViewportController() {
@@ -63,6 +66,7 @@ class PreviewSession extends ChangeNotifier {
   /// before showing the page without them.
   final Duration blockingTimeout;
   final HtmlViewportController controller;
+  final SharedImages? _sharedImages;
 
   /// Told when a page load reaches a milestone: started, committed, first
   /// paint, settled. For benchmarks and the host's own indicators.
@@ -244,6 +248,7 @@ class PreviewSession extends ChangeNotifier {
       onRedecoded: _imageRedecoded,
       fonts: _fonts,
       remote: _remote,
+      shared: _sharedImages,
     );
     final document = FluffyDocument(
       fonts: _fonts,

@@ -7,6 +7,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:lumide_html_preview/src/session/preview_sources.dart';
 import 'package:lumide_html_preview/src/session/remote_resources.dart';
+import 'package:lumide_html_preview/src/session/shared_images.dart';
 
 /// Loads and decodes the images a page shows, keeping each decoded once and
 /// disposing it with the document. Decoded pixels are the biggest memory a
@@ -25,13 +26,24 @@ final class PreviewImages extends ReplacedSizes {
     this.allowLocal = true,
     this.maxDecodedBytes = 96 * 1024 * 1024,
     this.keepFor = const Duration(seconds: 2),
-  }) : _fonts = fonts ?? FontResolver();
+    this.maxDecodedSide = 2048,
+    SharedImages? shared,
+  }) : _fonts = fonts ?? FontResolver(),
+       _shared = shared ?? SharedImages.instance;
 
   /// Decoded pixels kept at most, counting four bytes a pixel.
   final int maxDecodedBytes;
 
   /// An image shown this recently is never dropped.
   final Duration keepFor;
+
+  /// The longest side of the pixels kept for a picture. A larger file is
+  /// decoded at a smaller size, so a photo of twelve megapixels does not take
+  /// fifty megabytes; its natural size, and so the layout, is the file's.
+  final int maxDecodedSide;
+
+  /// Where pictures of web addresses are kept for every page to use.
+  final SharedImages _shared;
 
   /// Called after an image that was dropped is decoded again; it needs a
   /// repaint, not a layout.
@@ -87,12 +99,11 @@ final class PreviewImages extends ReplacedSizes {
   ui.Size? imageSize(int node) {
     final vector = svgImage(node);
     if (vector != null) return ui.Size(vector.width, vector.height);
-    final image = this.image(node);
-    if (image != null) {
-      return ui.Size(image.width.toDouble(), image.height.toDouble());
-    }
     final source = _sourceOf(node);
     if (source == null) return null;
+    // Asking starts the load, and remembers the box so it alone is laid out
+    // again when the picture arrives.
+    image(node);
     return _sizes[source];
   }
 
@@ -142,7 +153,9 @@ final class PreviewImages extends ReplacedSizes {
   SvgImage? svgImage(int node) {
     final source = _sourceOf(node);
     if (source == null || source.isEmpty || !_isSvg(source)) return null;
-    return svgForUrl(source);
+    final ready = svgForUrl(source);
+    if (ready == null) _waiting.putIfAbsent(source, () => {}).add(node);
+    return ready;
   }
 
   @override
@@ -161,8 +174,24 @@ final class PreviewImages extends ReplacedSizes {
     if (source == null || source.isEmpty || _isSvg(source)) return null;
     final ready = _shown(source);
     if (ready != null) return ready;
+    _waiting.putIfAbsent(source, () => {}).add(node);
     unawaited(_ensureLoaded(source));
     return null;
+  }
+
+  /// Boxes that asked for a picture that was not there yet, by source.
+  final Map<String, Set<int>> _waiting = {};
+
+  /// Addresses layout sized a generated box by, which need layout again.
+  final Set<String> _layoutUrls = {};
+
+  @override
+  void layoutUsesUrl(String url) => _layoutUrls.add(url);
+
+  @override
+  ui.Size? naturalSizeForUrl(String url) {
+    imageForUrl(url);
+    return _sizes[url];
   }
 
   @override
@@ -196,9 +225,30 @@ final class PreviewImages extends ReplacedSizes {
     if (!ok && !_disposed) {
       _failed.add(source);
       // The alt text takes the place of the missing picture.
-      onLoaded();
+      _arrived(source);
     }
     return ok;
+  }
+
+  /// A picture, or its failure, is known: the boxes that waited for it are
+  /// laid out again and painted, and nothing else is. Without a document to
+  /// tell, [onLoaded] answers for the whole page.
+  void _arrived(String source) {
+    final nodes = _waiting.remove(source);
+    final usedByLayout = _layoutUrls.remove(source);
+    final shown = document;
+    if (shown == null || usedByLayout) {
+      onLoaded();
+      return;
+    }
+    if (nodes != null) {
+      final arena = shown.arena;
+      for (final node in nodes) {
+        if (node >= arena.length || !arena.isElement(node)) continue;
+        arena.markDirty(node, DirtyFlags.layout | DirtyFlags.paint);
+      }
+    }
+    shown.notifyChanged();
   }
 
   /// Starts loading [source] now, before layout asks for it, so the file
@@ -220,6 +270,13 @@ final class PreviewImages extends ReplacedSizes {
       final resolve? => resolve(source),
       null => _remoteUrl(source),
     };
+    if (url != null && !_isSvg(source)) {
+      final kept = _shared.take(url);
+      if (kept != null) {
+        _keep(source, kept.image, kept.natural);
+        return true;
+      }
+    }
     Uint8List? bytes;
     var fromNetwork = false;
     if (url != null) {
@@ -238,35 +295,74 @@ final class PreviewImages extends ReplacedSizes {
       );
       if (vector == null || _disposed) return false;
       _vectors[source] = vector;
-      if (fromNetwork) onLoaded();
+      if (fromNetwork) _arrived(source);
       return true;
     }
+    return _decode(source, url, bytes);
+  }
+
+  /// Decodes [bytes] off the main thread, at most [maxDecodedSide] a side.
+  Future<bool> _decode(String source, String? url, Uint8List bytes) async {
+    ui.ImmutableBuffer? buffer;
+    ui.ImageDescriptor? descriptor;
+    ui.Codec? codec;
     try {
-      final codec = await ui.instantiateImageCodec(bytes);
+      buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+      descriptor = await ui.ImageDescriptor.encoded(buffer);
+      final natural = ui.Size(
+        descriptor.width.toDouble(),
+        descriptor.height.toDouble(),
+      );
+      final isWide = descriptor.width >= descriptor.height;
+      final longest = switch (isWide) {
+        true => descriptor.width,
+        false => descriptor.height,
+      };
+      final shrink = longest > maxDecodedSide;
+      codec = await descriptor.instantiateCodec(
+        targetWidth: switch (shrink && isWide) {
+          true => maxDecodedSide,
+          false => null,
+        },
+        targetHeight: switch (shrink && !isWide) {
+          true => maxDecodedSide,
+          false => null,
+        },
+      );
       final frame = await codec.getNextFrame();
-      codec.dispose();
       if (_disposed) {
         frame.image.dispose();
         return false;
       }
-      final known = _sizes.containsKey(source);
-      _decoded[source] = frame.image;
-      _decodedBytes += frame.image.width * frame.image.height * 4;
-      _shownAt[source] = _clock.elapsedMilliseconds;
-      _sizes[source] = ui.Size(
-        frame.image.width.toDouble(),
-        frame.image.height.toDouble(),
-      );
-      _trim();
-      switch (known) {
-        case true:
-          onRedecoded?.call();
-        case false:
-          onLoaded();
-      }
+      if (url != null) _shared.put(url, frame.image, natural);
+      _keep(source, frame.image, natural);
       return true;
     } on Exception {
       return false;
+    } finally {
+      codec?.dispose();
+      descriptor?.dispose();
+      buffer?.dispose();
+    }
+  }
+
+  /// Holds [image] for [source] and tells the page about it.
+  void _keep(String source, ui.Image image, ui.Size natural) {
+    if (_disposed) {
+      image.dispose();
+      return;
+    }
+    final known = _sizes.containsKey(source);
+    _decoded[source] = image;
+    _decodedBytes += image.width * image.height * 4;
+    _shownAt[source] = _clock.elapsedMilliseconds;
+    _sizes[source] = natural;
+    _trim();
+    switch (known) {
+      case true:
+        onRedecoded?.call();
+      case false:
+        _arrived(source);
     }
   }
 
@@ -287,6 +383,8 @@ final class PreviewImages extends ReplacedSizes {
     }
     _decoded.clear();
     _decodedBytes = 0;
+    _waiting.clear();
+    _layoutUrls.clear();
   }
 }
 
