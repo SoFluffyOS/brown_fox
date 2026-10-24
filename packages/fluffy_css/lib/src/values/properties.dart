@@ -213,7 +213,9 @@ abstract final class Prop {
   static const int counterIncrement = 147;
   static const int counterSet = 148;
 
-  static const int count = 149;
+  static const int userSelect = 149;
+
+  static const int count = 150;
 }
 
 abstract final class PropertyTable {
@@ -464,6 +466,32 @@ abstract final class PropertyTable {
         Kw.crosshair,
         Kw.help,
         Kw.wait,
+        Kw.grabbing,
+        Kw.zoomIn,
+        Kw.zoomOut,
+        Kw.progress,
+        Kw.cell,
+        Kw.copy,
+        Kw.alias,
+        Kw.contextMenu,
+        Kw.noDrop,
+        Kw.allScroll,
+        Kw.colResize,
+        Kw.rowResize,
+        Kw.nResize,
+        Kw.eResize,
+        Kw.sResize,
+        Kw.wResize,
+        Kw.neResize,
+        Kw.nwResize,
+        Kw.seResize,
+        Kw.swResize,
+        Kw.ewResize,
+        Kw.nsResize,
+        Kw.neswResize,
+        Kw.nwseResize,
+        Kw.verticalText,
+        Kw.none,
       },
     ),
     PropertyInfo(
@@ -1593,6 +1621,16 @@ abstract final class PropertyTable {
       affectsLayout: false,
       initial: CssValue.none,
       keywords: null,
+    ),
+    // Inherited, so an element reads what its ancestors chose, as the used
+    // value of `auto` does.
+    PropertyInfo(
+      'user-select',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: {Kw.auto, Kw.none, Kw.text, Kw.all, Kw.contain},
     ),
   ];
 

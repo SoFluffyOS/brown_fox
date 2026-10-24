@@ -70,14 +70,19 @@ final class DeclarationParser {
             property == '-webkit-border-image' ||
             property == '-webkit-backdrop-filter' ||
             property == '-webkit-filter' ||
+            property == '-webkit-user-select' ||
             property == '-webkit-box-sizing')) {
       property = property.substring(8);
     }
     // Text painted by the fill colour is the text colour for this engine.
     if (property == '-webkit-text-fill-color') property = 'color';
     property = _logical[property] ?? property;
-    final value = raw.trim();
+    var value = raw.trim();
     if (value.isEmpty) return null;
+    // Cursor images are not drawn; the keyword after them stands in.
+    if (property == 'cursor' && value.contains(',')) {
+      value = value.substring(value.lastIndexOf(',') + 1).trim();
+    }
     final global = value.toLowerCase();
     if (_globals.contains(global)) {
       return _global(property, global);

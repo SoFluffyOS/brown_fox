@@ -136,6 +136,32 @@ abstract final class Kw {
   static const int maxContent = 132;
   static const int fitContent = 133;
   static const int flowRoot = 134;
+  static const int grabbing = 135;
+  static const int zoomIn = 136;
+  static const int zoomOut = 137;
+  static const int progress = 138;
+  static const int cell = 139;
+  static const int copy = 140;
+  static const int alias = 141;
+  static const int contextMenu = 142;
+  static const int noDrop = 143;
+  static const int allScroll = 144;
+  static const int colResize = 145;
+  static const int rowResize = 146;
+  static const int nResize = 147;
+  static const int eResize = 148;
+  static const int sResize = 149;
+  static const int wResize = 150;
+  static const int neResize = 151;
+  static const int nwResize = 152;
+  static const int seResize = 153;
+  static const int swResize = 154;
+  static const int ewResize = 155;
+  static const int nsResize = 156;
+  static const int neswResize = 157;
+  static const int nwseResize = 158;
+  static const int verticalText = 159;
+  static const int all = 160;
 
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
@@ -273,6 +299,32 @@ abstract final class Kw {
     'max-content': maxContent,
     'fit-content': fitContent,
     'flow-root': flowRoot,
+    'grabbing': grabbing,
+    'zoom-in': zoomIn,
+    'zoom-out': zoomOut,
+    'progress': progress,
+    'cell': cell,
+    'copy': copy,
+    'alias': alias,
+    'context-menu': contextMenu,
+    'no-drop': noDrop,
+    'all-scroll': allScroll,
+    'col-resize': colResize,
+    'row-resize': rowResize,
+    'n-resize': nResize,
+    'e-resize': eResize,
+    's-resize': sResize,
+    'w-resize': wResize,
+    'ne-resize': neResize,
+    'nw-resize': nwResize,
+    'se-resize': seResize,
+    'sw-resize': swResize,
+    'ew-resize': ewResize,
+    'ns-resize': nsResize,
+    'nesw-resize': neswResize,
+    'nwse-resize': nwseResize,
+    'vertical-text': verticalText,
+    'all': all,
   };
 
   static String nameOf(int keyword) {
