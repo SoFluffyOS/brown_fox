@@ -68,6 +68,20 @@ void main() {
     expect(doc.missingSheets().map((sheet) => sheet.href), ['more.css']);
   });
 
+  test('a link added or removed after a call is seen by the next', () {
+    final doc = parsed('<p id="p">x</p>', {});
+    expect(doc.missingSheets(), isEmpty);
+    final arena = doc.arena;
+    final link = arena.createElement(Atoms.link);
+    arena
+      ..setAttribute(link, Atoms.relAttr, 'stylesheet')
+      ..setAttribute(link, Atoms.hrefAttr, 'added.css')
+      ..appendChild(doc.byId('p'), link);
+    expect(doc.missingSheets().map((sheet) => sheet.href), ['added.css']);
+    arena.detach(link);
+    expect(doc.missingSheets(), isEmpty);
+  });
+
   test('an import in a sheet at a web address follows that address', () {
     final files = {
       'https://cdn.example/a/main.css':

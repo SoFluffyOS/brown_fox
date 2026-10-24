@@ -361,6 +361,28 @@ final class FluffyDocument extends ChangeNotifier {
     caseSensitive: false,
   );
 
+  /// The `<style>` and `<link>` elements under the root in document order,
+  /// and the tree version they were found at: [missingSheets] runs for
+  /// every file that arrives before the first paint, and the tree seldom
+  /// changes in between.
+  List<int> _sheetNodes = const [];
+  var _sheetNodesVersion = -1;
+  var _sheetNodesLength = -1;
+
+  List<int> _sheetElements(int root) {
+    final isCurrent =
+        _sheetNodesVersion == arena.structureVersion &&
+        _sheetNodesLength == arena.length;
+    if (isCurrent) return _sheetNodes;
+    _sheetNodes = [
+      for (final node in arena.descendants(root))
+        if (arena.tagAtom[node] case Atoms.style || Atoms.link) node,
+    ];
+    _sheetNodesVersion = arena.structureVersion;
+    _sheetNodesLength = arena.length;
+    return _sheetNodes;
+  }
+
   /// The stylesheets the document links or imports that [resolveStyleSheet]
   /// cannot supply yet. Asking the resolver is what lets a host start
   /// fetching them. A link meant only for print is neither read nor listed;
@@ -389,9 +411,8 @@ final class FluffyDocument extends ChangeNotifier {
       visitText(css, href, blocking, depth);
     };
 
-    for (final node in arena.descendants(result.root)) {
+    for (final node in _sheetElements(result.root)) {
       final tag = arena.tagAtom[node];
-      if (tag != Atoms.style && tag != Atoms.link) continue;
       if (arena.hasAttribute(node, arena.atoms.intern('disabled'))) continue;
       final media = arena.attribute(node, arena.atoms.intern('media'));
       if (tag == Atoms.style) {
