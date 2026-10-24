@@ -57,6 +57,8 @@ final class _MutationOptions {
     required this.subtree,
     required this.oldValue,
     required this.filter,
+    this.characterData = false,
+    this.characterDataOldValue = false,
   });
 
   final bool childList;
@@ -64,6 +66,8 @@ final class _MutationOptions {
   final bool subtree;
   final bool oldValue;
   final Set<String>? filter;
+  final bool characterData;
+  final bool characterDataOldValue;
 }
 
 /// The three observer APIs. Resize and intersection observers read the
@@ -247,7 +251,8 @@ final class ObserverHub {
     }
     final attributes =
         flag('attributes') || flag('attributeOldValue') || filter != null;
-    final characterData = flag('characterData');
+    final characterDataOldValue = flag('characterDataOldValue');
+    final characterData = flag('characterData') || characterDataOldValue;
     if (!attributes && !characterData && !flag('childList')) {
       _vm.throwError(
         'TypeError',
@@ -260,6 +265,8 @@ final class ObserverHub {
       subtree: flag('subtree'),
       oldValue: flag('attributeOldValue'),
       filter: filter,
+      characterData: characterData,
+      characterDataOldValue: characterDataOldValue,
     );
   }
 
@@ -530,6 +537,87 @@ final class ObserverHub {
   // ───────────── mutations ─────────────
 
   /// Hears the arena's changes and queues records for matching observers.
+  /// Kind of the records [characterDataChanged] makes, besides the arena's.
+  static const int _characterData = -1;
+
+  /// The parent whose children [batchChildren] is replacing; its own
+  /// child records are folded into one.
+  var _batchParent = DocumentArena.noNode;
+
+  /// Runs [body], which replaces the children of [parent], and records it
+  /// as the one change browsers report for `innerHTML` and `textContent`.
+  void batchChildren(int parent, void Function() body) {
+    final arena = ctx.arena;
+    final watched =
+        _observers.isNotEmpty && _batchParent == DocumentArena.noNode;
+    if (!watched) {
+      body();
+      return;
+    }
+    List<int> children() {
+      final list = <int>[];
+      var child = arena.firstChildIdx[parent];
+      while (child != DocumentArena.noNode) {
+        list.add(child);
+        child = arena.nextSiblingIdx[child];
+      }
+      return list;
+    }
+
+    final removed = children();
+    _batchParent = parent;
+    try {
+      body();
+    } finally {
+      _batchParent = DocumentArena.noNode;
+    }
+    final added = children();
+    if (removed.isEmpty && added.isEmpty) return;
+    _offer(parent, (options) {
+      if (!options.childList) return null;
+      return JsObject(_recordProto)
+        ..put('type', 'childList')
+        ..put('target', ctx.wrap(parent))
+        ..put('addedNodes', _vm.newArray([for (final n in added) ctx.wrap(n)]))
+        ..put(
+          'removedNodes',
+          _vm.newArray([for (final n in removed) ctx.wrap(n)]),
+        )
+        ..put('previousSibling', null)
+        ..put('nextSibling', null)
+        ..put('attributeName', null)
+        ..put('attributeNamespace', null)
+        ..put('oldValue', null);
+    });
+  }
+
+  /// A text or comment node's data changed from [oldValue].
+  void characterDataChanged(int node, String oldValue) {
+    _changes++;
+    if (_observers.isEmpty) return;
+    onArenaMutation(_characterData, node, DocumentArena.noNode, 0, oldValue);
+  }
+
+  /// Hands the record [make] builds for each observer of [target] to it.
+  void _offer(int target, JsObject? Function(_MutationOptions) make) {
+    for (final observer in _observers) {
+      if (observer.kind != _Kind.mutation) continue;
+      for (final entry in observer.targets.entries) {
+        final options = entry.value;
+        if (options is! _MutationOptions) continue;
+        final direct = entry.key == target;
+        if (!direct && !(options.subtree && _within(target, entry.key))) {
+          continue;
+        }
+        final record = make(options);
+        if (record == null) continue;
+        observer.records.add(record);
+        _queue(observer);
+        break;
+      }
+    }
+  }
+
   void onArenaMutation(
     int kind,
     int target,
@@ -539,6 +627,9 @@ final class ObserverHub {
   ) {
     _changes++;
     if (_observers.isEmpty) return;
+    final batched =
+        target == _batchParent && kind != DocumentArena.mutationAttribute;
+    if (batched) return;
     for (final observer in _observers) {
       if (observer.kind != _Kind.mutation) continue;
       for (final entry in observer.targets.entries) {
@@ -619,6 +710,20 @@ final class ObserverHub {
     final record = JsObject(_recordProto);
     record.put('target', ctx.wrap(target));
     switch (kind) {
+      case _characterData:
+        if (!options.characterData) return null;
+        record
+          ..put('type', 'characterData')
+          ..put('attributeName', null)
+          ..put('attributeNamespace', null)
+          ..put('oldValue', switch (options.characterDataOldValue) {
+            true => oldValue,
+            false => null,
+          })
+          ..put('addedNodes', _vm.newArray())
+          ..put('removedNodes', _vm.newArray())
+          ..put('previousSibling', null)
+          ..put('nextSibling', null);
       case DocumentArena.mutationAttribute:
         if (!options.attributes) return null;
         final attribute = ctx.arena.atoms.resolve(name);
@@ -650,11 +755,19 @@ final class ObserverHub {
           true => empty,
           false => nodes,
         });
-        record.put(
-          'previousSibling',
-          ctx.wrap(ctx.arena.prevSiblingIdx[related]),
-        );
-        record.put('nextSibling', ctx.wrap(ctx.arena.nextSiblingIdx[related]));
+        // A removed node has lost its siblings by now; the node API noted
+        // them just before.
+        final siblings = switch ((added, ctx.removing)) {
+          (false, (node: final node, previous: final p, next: final n))
+              when node == related =>
+            (previous: p, next: n),
+          _ => (
+            previous: ctx.arena.prevSiblingIdx[related],
+            next: ctx.arena.nextSiblingIdx[related],
+          ),
+        };
+        record.put('previousSibling', ctx.wrap(siblings.previous));
+        record.put('nextSibling', ctx.wrap(siblings.next));
         record.put('attributeName', null);
         record.put('oldValue', null);
     }

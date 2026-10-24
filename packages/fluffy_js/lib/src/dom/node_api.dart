@@ -246,7 +246,13 @@ final class NodeApi {
       (final JsNodeCollection list, true) => _positionIn(list.nodes, node),
       _ => -1,
     };
+    ctx.removing = (
+      node: node,
+      previous: arena.prevSiblingIdx[node],
+      next: arena.nextSiblingIdx[node],
+    );
     arena.detach(node);
+    ctx.removing = null;
     if (nodes != null && nodeIndex >= 0) nodes.patchRemove(nodeIndex);
     if (elements != null) {
       switch ((arena.isElement(node), elementIndex)) {
@@ -323,7 +329,9 @@ final class NodeApi {
   void _setText(int node, String text) {
     final tag = arena.tagAtom[node];
     if (tag == Atoms.text || tag == Atoms.comment) {
+      final before = _textContent(node);
       arena.textOverrides[node] = text;
+      ctx.onCharacterData?.call(node, before);
       arena.markDirty(node, DirtyFlags.all);
       final parent = arena.parentIdx[node];
       if (parent != DocumentArena.noNode) {
@@ -333,11 +341,13 @@ final class NodeApi {
       return;
     }
     final hadStyle = _affectsStyleSheets(node) || _isStyleElement(node);
-    arena.clearChildren(node);
-    if (text.isNotEmpty) {
-      final created = arena.createTextNode(text);
-      arena.appendChild(node, created);
-    }
+    ctx.batchChildren(node, () {
+      arena.clearChildren(node);
+      if (text.isNotEmpty) {
+        final created = arena.createTextNode(text);
+        arena.appendChild(node, created);
+      }
+    });
     if (hadStyle || _isStyleElement(node)) ctx.onStyleSheetsChanged?.call();
     _changed();
   }
@@ -353,8 +363,10 @@ final class NodeApi {
 
   void _setInnerHtml(int node, String html) {
     final hadStyle = _affectsStyleSheets(node);
-    arena.clearChildren(node);
-    ctx.parser.parseFragment(StringSourceText(html), node);
+    ctx.batchChildren(node, () {
+      arena.clearChildren(node);
+      ctx.parser.parseFragment(StringSourceText(html), node);
+    });
     ctx.adoptTemplates(node);
     ctx.markParsed(node);
     arena.markDirty(node, DirtyFlags.all);
@@ -1491,10 +1503,9 @@ final class NodeApi {
     );
     vm.method(proto, 'remove', (thisValue, _) {
       final node = _self(thisValue);
-      if (arena.parentIdx[node] != DocumentArena.noNode) {
-        arena.detach(node);
-        _changed();
-      }
+      if (arena.parentIdx[node] == DocumentArena.noNode) return undefined;
+      _unlinkChild(node);
+      _noteMutation(node);
       return undefined;
     });
   }

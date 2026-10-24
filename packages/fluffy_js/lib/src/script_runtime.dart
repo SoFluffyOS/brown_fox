@@ -176,6 +176,9 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
     observers = ObserverHub(ctx, _clock)
       ..runTask = ((body) => _task(callbackBudget, body, name: 'observer'))
       ..install();
+    ctx
+      ..batchChildren = observers.batchChildren
+      ..onCharacterData = observers.characterDataChanged;
     arena.onMutation = (kind, target, related, name, oldValue) {
       observers.onArenaMutation(kind, target, related, name, oldValue);
       customElements.onArenaMutation(kind, target, related, name, oldValue);

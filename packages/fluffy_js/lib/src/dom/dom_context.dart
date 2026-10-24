@@ -173,6 +173,16 @@ final class DomContext {
   /// controls are checked, then a `submit` event, then the host submits.
   void Function(int form, int submitter)? requestSubmit;
 
+  /// The node being removed and its siblings before it left, for the
+  /// mutation records of the removal.
+  ({int node, int previous, int next})? removing;
+
+  /// Runs [body], which replaces the children of the parent, as one change.
+  void Function(int parent, void Function() body) batchChildren = _runBatch;
+
+  /// Told that a text or comment node's data changed from the old value.
+  void Function(int node, String oldValue)? onCharacterData;
+
   /// Fires `formdata` at [form] once `new FormData(form)` collected it.
   void Function(int form, JsObject formData)? onFormData;
 
@@ -508,6 +518,8 @@ final class DomContext {
 }
 
 void _ignoreNode(int node) {}
+
+void _runBatch(int parent, void Function() body) => body();
 
 int _sameNode(int node) => node;
 
