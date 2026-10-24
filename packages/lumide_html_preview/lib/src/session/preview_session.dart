@@ -574,7 +574,9 @@ class PreviewSession extends ChangeNotifier {
         }),
       );
     };
-    runtime.loadLocalStorage(_storage);
+    runtime
+      ..loadLocalStorage(_storage)
+      ..setVisible(visible: _pageVisible);
     final result = document.parsed;
     if (result != null) runtime.runDocument(result);
     trace.script += scriptClock.elapsed;
@@ -1219,13 +1221,22 @@ class PreviewSession extends ChangeNotifier {
       ..restoreScroll(page.scrollY);
     host.titleChanged(page.title);
     page.runtime?.thaw();
+    if (!_pageVisible) page.runtime?.setVisible(visible: false);
     notifyListeners();
   }
 
-  /// Shows or hides the page on screen to its scripts, through
-  /// `document.visibilityState`, as for a tab in the background.
-  void setPageVisible({required bool visible}) =>
-      _runtime?.setVisible(visible: visible);
+  /// Shows or hides the page on screen, and the pages loaded after it, to
+  /// their scripts through `document.visibilityState`, as for a tab in the
+  /// background.
+  void setPageVisible({required bool visible}) {
+    _pageVisible = visible;
+    _runtime?.setVisible(visible: visible);
+  }
+
+  var _pageVisible = true;
+
+  /// Whether the pages of this session are shown, as [setPageVisible] said.
+  bool get isPageVisible => _pageVisible;
 
   /// Lets go of what the page on screen can build again, shaped text,
   /// layout and decoded pictures, for a tab in the background. The page

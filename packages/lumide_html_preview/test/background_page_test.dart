@@ -57,6 +57,17 @@ void main() {
     expect(document.pump(400, 300), height);
   });
 
+  test('a page loaded while hidden starts hidden', () {
+    session
+      ..setPageVisible(visible: false)
+      ..reload(
+        '<script>console.log("loaded " + document.visibilityState)</script>',
+        entryPath: _url,
+      );
+    expect(session.isPageVisible, isFalse);
+    expect(host.consoleLines, ['hidden', 'loaded hidden']);
+  });
+
   test('a discarded page leaves an empty one until the next load', () {
     final document = session.document;
     session.discardPage();
