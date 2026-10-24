@@ -28,4 +28,15 @@ void main() {
     final doc = layoutHtml('<input id="a" size="10">', css: css);
     expect(doc.boxOf('a').width, closeTo((10 * 0.574 + 1.4) * 20, 0.01));
   });
+
+  test('text beside a control sits on the baseline of the control text', () {
+    final doc = layoutHtml(
+      '<div id="d" style="font-size:20px"><input id="a" '
+      'style="line-height:60px"> after</div>',
+      css: css,
+    );
+    // Hanging off the bottom edge would add the descent below a 60px box.
+    expect(doc.boxOf('d').height, closeTo(60, 0.5));
+    expect(doc.boxOf('a').y, 0);
+  });
 }

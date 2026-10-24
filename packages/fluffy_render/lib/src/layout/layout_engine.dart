@@ -242,6 +242,36 @@ final class LayoutEngine {
 
   ComputedStyle style(int node) => styles.styleOf(node);
 
+  final Map<int, (double, double)> _controlText = {};
+  var _controlFontVersion = -1;
+
+  /// The height and baseline of one line of the text a form control of
+  /// [node] shows, as the painter lays it out.
+  (double, double) controlTextMetrics(int node, ComputedStyle style) {
+    if (_controlFontVersion != text.fonts.version ||
+        _controlText.length > 128) {
+      _controlText.clear();
+      _controlFontVersion = text.fonts.version;
+    }
+    final key = arena.styleId[node];
+    final known = _controlText[key];
+    if (known != null) return known;
+    final paragraph =
+        (ui.ParagraphBuilder(
+                ui.ParagraphStyle(
+                  textDirection: ui.TextDirection.ltr,
+                  fontSize: style.fontSize,
+                ),
+              )
+              ..pushStyle(text.textStyle(style))
+              ..addText('x'))
+            .build()
+          ..layout(const ui.ParagraphConstraints(width: 1000));
+    final metrics = (paragraph.height, paragraph.alphabeticBaseline);
+    paragraph.dispose();
+    return _controlText[key] = metrics;
+  }
+
   /// The height of one line of text in [style].
   double fontHeight(ComputedStyle style) => style.lineHeightPx;
 

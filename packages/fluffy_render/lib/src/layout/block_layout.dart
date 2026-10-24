@@ -215,6 +215,13 @@ final class BlockLayouter {
         true => contentWidth * replaced.height / replaced.width,
         false => replaced.height,
       };
+      if (engine.replaced.showsCentredText(engine.arena, node)) {
+        final (lineHeight, lineBaseline) = engine.controlTextMetrics(
+          node,
+          style,
+        );
+        baseline = (contentHeight - lineHeight) / 2 + lineBaseline;
+      }
     }
     if (replaced == null && isFlex) {
       contentHeight = engine.flex.layout(

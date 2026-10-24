@@ -206,6 +206,25 @@ class ReplacedSizes {
     );
   }
 
+  /// Whether [node] is a control that shows a line of text centred in its
+  /// box, which then sits on the baseline of that text among inline boxes.
+  bool showsCentredText(DocumentArena arena, int node) {
+    final tag = arena.tagAtom[node];
+    if (tag == Atoms.select) return true;
+    if (tag != Atoms.input) return false;
+    final type = (arena.attribute(node, Atoms.typeAttr) ?? 'text')
+        .toLowerCase();
+    return switch (type) {
+      'hidden' ||
+      'checkbox' ||
+      'radio' ||
+      'range' ||
+      'color' ||
+      'image' => false,
+      _ => true,
+    };
+  }
+
   /// Whether [node] is an inline `<svg>` that has a `viewBox` but no size of
   /// its own, which then fills the width of its container.
   bool fillsContainer(DocumentArena arena, int node) {
