@@ -321,39 +321,6 @@ final class DocumentExtras {
       return null;
     }, arity: 1);
     vm.defineConstructor(
-      'Option',
-      ctx.tagProtos[arena.atoms.intern('option')] ?? ctx.htmlElementProto,
-      (_, _) => vm.throwError(
-        'TypeError',
-        "Failed to construct 'Option': Please use the 'new' operator.",
-      ),
-      (args, _) {
-        final option = arena.createElement(arena.atoms.intern('option'));
-        final element = ctx.wrap(option);
-        if (args.isNotEmpty && !identical(args[0], undefined)) {
-          arena.appendChild(
-            option,
-            arena.createTextNode(vm.toStringValue(args[0])),
-          );
-        }
-        if (args.length > 1 && !identical(args[1], undefined)) {
-          arena.setAttribute(
-            option,
-            Atoms.valueAttr,
-            vm.toStringValue(args[1]),
-          );
-        }
-        if (args.length > 2 && vm.toBoolean(args[2])) {
-          arena.setAttribute(option, arena.atoms.intern('selected'), '');
-        }
-        if (args.length > 3 && vm.toBoolean(args[3])) {
-          vm.setProp(element, 'selected', true);
-        }
-        return element;
-      },
-      arity: 4,
-    );
-    vm.defineConstructor(
       'Audio',
       ctx.tagProtos[arena.atoms.intern('audio')] ?? ctx.htmlElementProto,
       (_, _) => vm.throwError(
@@ -368,11 +335,7 @@ final class DocumentExtras {
         return ctx.wrap(audio);
       },
     );
-    // The constructors above replaced `constructor` on shared prototypes.
-    ctx.tagProtos[arena.atoms.intern('option')]?.put(
-      'constructor',
-      vm.globalObject.lookup('HTMLOptionElement'),
-    );
+    // The constructor above replaced `constructor` on shared prototypes.
     ctx.tagProtos[arena.atoms.intern('audio')]?.put(
       'constructor',
       vm.globalObject.lookup('HTMLAudioElement'),

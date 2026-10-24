@@ -14,6 +14,7 @@ import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
 import 'package:fluffy_js/src/dom/event_dispatcher.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
+import 'package:fluffy_js/src/dom/forms/forms.dart';
 import 'package:fluffy_js/src/dom/geometry_api.dart';
 import 'package:fluffy_js/src/dom/history_api.dart';
 import 'package:fluffy_js/src/dom/idb/idb_api.dart';
@@ -112,6 +113,7 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
       ..install();
     shadow = ShadowApi(ctx, exceptions, events)..install();
     cssom.installRootAdopted(shadow.rootProto);
+    FormsApi(ctx, eventTargets, _dispatchSynthetic).install();
     ctx.clickWithoutHost = ClickActivation(
       ctx,
       events,

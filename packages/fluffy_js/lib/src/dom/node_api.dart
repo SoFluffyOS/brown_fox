@@ -25,6 +25,13 @@ final class NodeApi {
   final Map<int, JsNodeCollection> _childElementLists = {};
 
   void install() {
+    ctx
+      ..insertChild = _insertBefore
+      ..removeNode = (node) {
+        _unlinkChild(node);
+        _noteMutation(node);
+      }
+      ..setText = _setText;
     CollectionApi(ctx).install();
     ctx.nodeProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
     ctx.elementProto = JsObject(ctx.nodeProto)..hidesFromEnumeration = true;
@@ -41,7 +48,6 @@ final class NodeApi {
     _nodeMembers(ctx.nodeProto);
     _elementMembers(ctx.elementProto);
     _reflectedProperties(ctx.elementProto);
-    _formProperties(ctx.elementProto);
     _layoutProperties(ctx.elementProto);
     ElementClasses(ctx).install();
     _textMembers(ctx.characterDataProto);
@@ -1160,183 +1166,6 @@ final class NodeApi {
         },
       );
     }
-  }
-
-  void _formProperties(JsObject proto) {
-    vm.accessor(
-      proto,
-      'value',
-      (thisValue, _) {
-        final node = _self(thisValue);
-        final tag = arena.tagAtom[node];
-        if (tag == Atoms.textarea) return arena.textContent(node);
-        if (tag == Atoms.select) return _selectValue(node);
-        final value = arena.attribute(node, Atoms.valueAttr);
-        if (value != null) return value;
-        if (tag == Atoms.li || tag == Atoms.button || tag == Atoms.option) {
-          return switch (tag) {
-            Atoms.option => arena.textContent(node).trim(),
-            _ => '',
-          };
-        }
-        return switch ((arena.attribute(node, Atoms.typeAttr) ?? '')
-            .toLowerCase()) {
-          'checkbox' || 'radio' => 'on',
-          _ => '',
-        };
-      },
-      (thisValue, args) {
-        final node = _self(thisValue);
-        final text = switch (argAt(args, 0)) {
-          null => '',
-          final value => vm.toStringValue(value),
-        };
-        final tag = arena.tagAtom[node];
-        if (tag == Atoms.textarea) {
-          _setText(node, text);
-          return undefined;
-        }
-        if (tag == Atoms.select) {
-          _setSelectValue(node, text);
-          return undefined;
-        }
-        arena.setAttribute(node, Atoms.valueAttr, text);
-        _changed();
-        return undefined;
-      },
-    );
-    vm.accessor(
-      proto,
-      'checked',
-      (thisValue, _) => arena.hasAttribute(_self(thisValue), Atoms.checked),
-      (thisValue, args) {
-        final node = _self(thisValue);
-        final want = vm.toBoolean(argAt(args, 0));
-        final has = arena.hasAttribute(node, Atoms.checked);
-        if (want && !has) arena.setAttribute(node, Atoms.checked, '');
-        if (!want && has) arena.removeAttribute(node, Atoms.checked);
-        _changed();
-        return undefined;
-      },
-    );
-    vm.accessor(
-      proto,
-      'defaultValue',
-      (thisValue, _) =>
-          arena.attribute(_self(thisValue), Atoms.valueAttr) ?? '',
-    );
-    vm.accessor(
-      proto,
-      'selectedIndex',
-      (thisValue, _) {
-        final options = _options(_self(thisValue));
-        for (var index = 0; index < options.length; index++) {
-          if (arena.hasAttribute(options[index], _atom('selected'))) {
-            return index;
-          }
-        }
-        return switch (options.isEmpty) {
-          true => -1,
-          false => 0,
-        };
-      },
-      (thisValue, args) {
-        final node = _self(thisValue);
-        final options = _options(node);
-        final wanted = vm.toInteger(argAt(args, 0));
-        final selected = _atom('selected');
-        for (var index = 0; index < options.length; index++) {
-          if (index == wanted) {
-            arena.setAttribute(options[index], selected, '');
-          } else {
-            arena.removeAttribute(options[index], selected);
-          }
-        }
-        _changed();
-        return undefined;
-      },
-    );
-    vm.accessor(
-      proto,
-      'options',
-      (thisValue, _) {
-        final node = _self(thisValue);
-        return ctx.htmlCollection(() => _options(node));
-      },
-    );
-    vm.accessor(proto, 'form', (thisValue, _) {
-      var cursor = arena.parentIdx[_self(thisValue)];
-      while (cursor != DocumentArena.noNode) {
-        if (arena.tagAtom[cursor] == Atoms.form) return ctx.wrap(cursor);
-        cursor = arena.parentIdx[cursor];
-      }
-      return null;
-    });
-    vm.accessor(proto, 'elements', (thisValue, _) {
-      final scope = _self(thisValue);
-      return ctx.htmlCollection(
-        () => [
-          for (final node in ctx.elementsUnder(scope))
-            if (const [
-              Atoms.input,
-              Atoms.select,
-              Atoms.textarea,
-              Atoms.button,
-            ].contains(arena.tagAtom[node]))
-              node,
-        ],
-      );
-    });
-    vm.method(proto, 'submit', (thisValue, _) {
-      ctx.onSubmit?.call(_self(thisValue));
-      return undefined;
-    });
-    vm.method(proto, 'reset', (thisValue, _) {
-      for (final node in ctx.elementsUnder(_self(thisValue))) {
-        if (arena.tagAtom[node] == Atoms.input) {
-          arena.removeAttribute(node, Atoms.valueAttr);
-        }
-      }
-      _changed();
-      return undefined;
-    });
-    vm.method(proto, 'select', (_, _) => undefined);
-    vm.method(proto, 'setSelectionRange', (_, _) => undefined);
-  }
-
-  List<int> _options(int select) => [
-    for (final node in ctx.elementsUnder(select))
-      if (arena.tagAtom[node] == Atoms.option) node,
-  ];
-
-  String _selectValue(int select) {
-    final options = _options(select);
-    if (options.isEmpty) return '';
-    final selected = _atom('selected');
-    var chosen = options.first;
-    for (final option in options) {
-      if (arena.hasAttribute(option, selected)) {
-        chosen = option;
-        break;
-      }
-    }
-    return arena.attribute(chosen, Atoms.valueAttr) ??
-        arena.textContent(chosen).trim();
-  }
-
-  void _setSelectValue(int select, String value) {
-    final selected = _atom('selected');
-    for (final option in _options(select)) {
-      final optionValue =
-          arena.attribute(option, Atoms.valueAttr) ??
-          arena.textContent(option).trim();
-      if (optionValue == value) {
-        arena.setAttribute(option, selected, '');
-      } else {
-        arena.removeAttribute(option, selected);
-      }
-    }
-    _changed();
   }
 
   void _layoutProperties(JsObject proto) {

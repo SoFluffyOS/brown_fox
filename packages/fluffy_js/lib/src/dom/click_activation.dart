@@ -2,8 +2,6 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
-import 'package:fluffy_js/src/vm/interpreter.dart';
-import 'package:fluffy_js/src/vm/values.dart';
 
 /// `element.click()` for a page without an interaction host: dispatches the
 /// click and runs the activation behavior of checkboxes, radios, labels,
@@ -197,6 +195,11 @@ final class ClickActivation {
   void _submit(int button) {
     final form = _formOf(button);
     if (form == DocumentArena.noNode) return;
+    final submit = ctx.requestSubmit;
+    if (submit != null) {
+      submit(form, button);
+      return;
+    }
     final event = targets.make(
       'submit',
       eventClass: 'SubmitEvent',
@@ -211,16 +214,7 @@ final class ClickActivation {
   void _reset(int button) {
     final form = _formOf(button);
     if (form == DocumentArena.noNode) return;
-    final event = targets.make(
-      'reset',
-      bubbles: true,
-      cancelable: true,
-    )..composed = true;
-    dispatch(event, form);
-    if (event.defaultPrevented) return;
-    final wrapped = ctx.wrap(form);
-    final reset = ctx.vm.getProp(wrapped, 'reset');
-    if (reset is JsFunction) ctx.vm.callFunction(reset, wrapped, const []);
+    ctx.resetForm?.call(form);
   }
 
   void _forward(int label) {

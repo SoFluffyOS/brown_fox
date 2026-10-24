@@ -9,7 +9,7 @@ import 'package:fluffy_js/src/vm/values.dart';
 /// A JavaScript view of one arena node. The node is only an integer; the
 /// wrapper is created the first time a script touches it and then reused, so
 /// `===` between two lookups of the same element holds.
-final class JsDomNode extends JsObject {
+base class JsDomNode extends JsObject {
   JsDomNode(super.proto, this.id);
 
   /// The arena index.
@@ -161,6 +161,31 @@ final class DomContext {
   /// Markup was parsed straight into a node; custom elements may now be
   /// connected.
   void Function(int root) markParsed = _ignoreNode;
+
+  /// Makes the wrapper of a `<form>`, which answers its controls' names.
+  JsDomNode Function(JsObject proto, int node)? formWrapper;
+
+  /// Resets [form] the way `form.reset()` does: a `reset` event, then the
+  /// controls' defaults unless it was cancelled.
+  void Function(int form)? resetForm;
+
+  /// Submits [form] the way `form.requestSubmit(submitter)` does: the
+  /// controls are checked, then a `submit` event, then the host submits.
+  void Function(int form, int submitter)? requestSubmit;
+
+  /// Fires `formdata` at [form] once `new FormData(form)` collected it.
+  void Function(int form, JsObject formData)? onFormData;
+
+  /// Moves [child] under [parent] before [reference] (the end when it is
+  /// `noNode`) the way `insertBefore` does, with observers and child lists
+  /// told. Set by the node API.
+  late void Function(int parent, int child, int reference) insertChild;
+
+  /// Takes [node] out of its parent the way `removeChild` does.
+  late void Function(int node) removeNode;
+
+  /// Replaces the children of [node] with one text node, as `textContent`.
+  late void Function(int node, String text) setText;
   final SelectorParser selectors;
   final SelectorMatcher matcher;
 
@@ -287,7 +312,10 @@ final class DomContext {
       Atoms.comment => commentProto,
       _ => tagProtos[tag] ?? htmlElementProto,
     };
-    final wrapper = JsDomNode(proto, node);
+    final wrapper = switch ((tag, formWrapper)) {
+      (Atoms.form, final make?) => make(proto, node),
+      _ => JsDomNode(proto, node),
+    };
     _wrappers[node] = wrapper;
     return wrapper;
   }

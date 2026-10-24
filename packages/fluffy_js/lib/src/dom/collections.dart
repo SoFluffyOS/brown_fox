@@ -28,6 +28,14 @@ final class JsNodeCollection extends JsObject {
   final List<int> Function()? _select;
   final bool isHtmlCollection;
 
+  /// Takes `list[index] = value`, which `HTMLOptionsCollection` allows.
+  void Function(int index, Object? value)? indexSetter;
+
+  /// Answers a name in place of [named], for `HTMLFormControlsCollection`,
+  /// which hands out a `RadioNodeList` when several controls share it.
+  /// Returns [missing] for no match.
+  Object? Function(String name)? namedLookup;
+
   /// Whether an attribute change can alter the list. A node's children do
   /// not depend on attributes, so for them only the tree matters.
   final bool attributeSensitive;
@@ -120,6 +128,7 @@ final class JsNodeCollection extends JsObject {
     }
     final found = super.lookup(key);
     if (!isHtmlCollection || !identical(found, missing)) return found;
+    if (namedLookup case final lookupName?) return lookupName(key);
     final node = named(key);
     if (node == DocumentArena.noNode) return missing;
     return _ctx.wrap(node);
@@ -134,7 +143,11 @@ final class JsNodeCollection extends JsObject {
 
   @override
   void put(String key, Object? value) {
-    if (_indexOf(key) >= 0) return;
+    final index = _indexOf(key);
+    if (index >= 0) {
+      indexSetter?.call(index, value);
+      return;
+    }
     super.put(key, value);
   }
 

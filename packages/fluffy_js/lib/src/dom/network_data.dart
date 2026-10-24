@@ -625,6 +625,30 @@ final class NetworkData {
   }
 
   /// The controls of the `<form>` node [form] as name and value pairs.
+  /// `new FormData(form, submitter)`: the submit button's own entry.
+  void _addSubmitter(JsFormData out, int form, JsDomNode submitter) {
+    final type = vm.toStringValue(vm.getProp(submitter, 'type'));
+    final submits = type == 'submit' || type == 'image';
+    if (!submits) {
+      vm.throwError(
+        'TypeError',
+        "Failed to construct 'FormData': The specified element is not a "
+            'submit button.',
+      );
+    }
+    final owner = vm.getProp(submitter, 'form');
+    if (!identical(owner, ctx.wrap(form))) {
+      vm.throwDomError(
+        'NotFoundError',
+        "Failed to construct 'FormData': The specified element is not owned "
+            'by this form element.',
+      );
+    }
+    final name = vm.toStringValue(vm.getProp(submitter, 'name'));
+    if (name.isEmpty) return;
+    out.entries.add((name, vm.toStringValue(vm.getProp(submitter, 'value'))));
+  }
+
   void collectForm(JsFormData out, int form) {
     final arena = ctx.arena;
     for (final node in ctx.elementsUnder(form)) {
@@ -691,6 +715,9 @@ final class NetworkData {
         final source = argAt(args, 0);
         if (source is JsDomNode) {
           collectForm(form, source.id);
+          final submitter = argAt(args, 1);
+          if (submitter is JsDomNode) _addSubmitter(form, source.id, submitter);
+          ctx.onFormData?.call(source.id, form);
         }
         return form;
       },
