@@ -186,8 +186,9 @@ void main() {
           final box = document.layout.borderBoxInDocument(node);
           final intrinsic = document.layout.intrinsic;
           stdout.writeln(
-            'BOX $tag#$id.${classes.join('.')} [${box.left.round()},${box.top.round()} '
-            '${box.width.round()}x${box.height.round()}] '
+            'BOX $tag#$id.${classes.join('.')} '
+            '[${box.left.toStringAsFixed(1)},${box.top.toStringAsFixed(1)} '
+            '${box.width.toStringAsFixed(1)}x${box.height.toStringAsFixed(1)}] '
             'min=${intrinsic.minContent(node).round()} '
             'max=${intrinsic.maxContent(node).round()} '
             'scroll=${document.layout.maxScroll(node)}',
