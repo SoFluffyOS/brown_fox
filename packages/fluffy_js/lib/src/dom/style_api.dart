@@ -388,6 +388,9 @@ final class JsClassList extends JsObject {
 
   @override
   Object? lookup(String key) {
+    final first = key.isEmpty ? 0 : key.codeUnitAt(0);
+    final mayBeIndex = (first >= 0x30 && first <= 0x39) || first == 0x2D;
+    if (!mayBeIndex) return super.lookup(key);
     final index = int.tryParse(key);
     if (index != null) {
       final list = tokens();
