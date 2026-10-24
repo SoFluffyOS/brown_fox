@@ -701,6 +701,7 @@ class PreviewSession extends ChangeNotifier {
           host.report(message, isError: isError))
       ..onChanged = document.notifyChanged
       ..scriptSlice = scriptSlice
+      ..runsTasksBetweenFrames = true
       ..onDocumentComplete = _checkSettled
       ..onStyleSheetsChanged = _styleSheetsChanged
       ..onTitleChanged = _titleChanged
