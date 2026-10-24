@@ -1,6 +1,6 @@
 // Samples the CPU while a scenario loops on a saved page and prints the
 // hottest functions. PROFILE_HTML is the page, PROFILE_SCENARIO one of
-// edit, scroll, layout, coldlayout, viewportlayout, toggle, click, animate, style, cold, state or load,
+// edit, scroll, layout, coldlayout, viewportlayout, toggle, click, animate, style, cold, state, load or firstframe,
 // PROFILE_FONTS=1 shapes real fonts, PROFILE_SECONDS the
 // sampling time. The state scenario flips :hover and :active on the element
 // with id `go` and its ancestors.
@@ -35,7 +35,7 @@ void main() {
       const width = 1280.0;
       const height = 900.0;
       final source = File(html).readAsStringSync();
-      PreviewSession open() {
+      PreviewSession open({bool laidOut = true}) {
         final session = PreviewSession(
           sources: FileSystemSources(),
           host: RecordingPreviewHost(),
@@ -50,7 +50,7 @@ void main() {
           },
         );
         session.reload(source);
-        session.document.pump(width, height);
+        if (laidOut) session.document.pump(width, height);
         return session;
       }
 
@@ -205,6 +205,14 @@ void main() {
             document.styles.resolveAll();
           case 'load':
             open().dispose();
+          case 'firstframe':
+            // A page just loaded, its first frame: the view and the margin
+            // past it, styled and laid out from nothing.
+            final fresh = open(laidOut: false);
+            final pumpWatch = Stopwatch()..start();
+            fresh.document.pump(width, height, visibleBottom: height);
+            pumpMicros += pumpWatch.elapsedMicroseconds;
+            fresh.dispose();
         }
       }
 
