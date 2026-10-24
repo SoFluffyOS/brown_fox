@@ -143,9 +143,24 @@ extension ArrayBuiltins on Interpreter {
       if (joining.any((open) => identical(open, thisValue))) return '';
       joining.add(thisValue);
       try {
-        return _values(thisValue)
-            .map((item) => isNullish(item) ? '' : toStringValue(item))
-            .join(separator);
+        final items = _values(thisValue);
+        final count = items.length;
+        if (count == 0) return '';
+        final buffer = StringBuffer();
+        for (var index = 0; index < count; index++) {
+          if (index > 0) buffer.write(separator);
+          switch (items[index]) {
+            case final String text:
+              buffer.write(text);
+            case final int whole:
+              buffer.write(whole);
+            case final Object? item when isNullish(item):
+              break;
+            case final item:
+              buffer.write(toStringValue(item));
+          }
+        }
+        return buffer.toString();
       } finally {
         joining.removeLast();
       }

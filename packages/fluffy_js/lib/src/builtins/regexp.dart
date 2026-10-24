@@ -258,28 +258,30 @@ extension RegExpBuiltins on Interpreter {
         return null;
       }
     }
-    final match = switch (regexp.isSticky) {
-      true => regexp.regExp.matchAsPrefix(text, start),
-      false => regexp.regExp.firstMatch(text.substring(start)),
-    };
+    final Match? match;
+    if (regexp.isSticky) {
+      match = regexp.regExp.matchAsPrefix(text, start);
+    } else if (start == 0) {
+      match = regexp.regExp.firstMatch(text);
+    } else {
+      // Searching from `start` in place keeps `^` and lookbehind honest and
+      // avoids copying the rest of the text on every step of an exec loop.
+      final found = regexp.regExp.allMatches(text, start).iterator;
+      match = switch (found.moveNext()) {
+        true => found.current,
+        false => null,
+      };
+    }
     if (match == null) {
       if (useLastIndex) regexp.put('lastIndex', 0);
       return null;
     }
     if (useLastIndex) {
-      final end = switch (regexp.isSticky) {
-        true => match.end,
-        false => start + match.end,
-      };
+      final end = match.end;
       regexp.put('lastIndex', switch (match.end == match.start) {
         true => end + 1 > text.length ? text.length + 1 : end + 1,
         false => end,
       });
-    }
-    if (useLastIndex && !regexp.isSticky && start > 0) {
-      final shifted = regexp.regExp.allMatches(text, start).first;
-      lastRegExpMatch = shifted;
-      return shifted;
     }
     lastRegExpMatch = match;
     return match;
