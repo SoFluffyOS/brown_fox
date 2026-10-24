@@ -399,6 +399,19 @@ final class DocumentArena {
   static const int mutationChildAdded = 1;
   static const int mutationChildRemoved = 2;
   static const int mutationAttribute = 3;
+  static const int mutationCharacterData = 4;
+
+  /// Changes the data of a text or comment node outside script, as typing
+  /// into editable content does, and tells [onMutation] with the old data.
+  void setText(int node, String text) {
+    final old = textOf(node);
+    if (old == text) return;
+    textOverrides[node] = text;
+    markDirty(node, DirtyFlags.all);
+    final parent = parentIdx[node];
+    if (parent != noNode) markDirty(parent, DirtyFlags.all);
+    _mutated(mutationCharacterData, node, noNode, 0, old);
+  }
 
   void _mutated(int kind, int target, int related, int name, [String? old]) {
     final listener = onMutation;
