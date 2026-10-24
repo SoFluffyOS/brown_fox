@@ -326,7 +326,13 @@ final class Interpreter {
 
   int _depth = 0;
 
+  /// Calls from Dart back into script, each of which nests the interpreter
+  /// loop on the Dart stack.
   static const int maxCallDepth = 400;
+
+  /// Calls the interpreter loop runs as frames of its own, off the Dart
+  /// stack: about as deep as V8 lets a simple function recurse.
+  static const int maxFrameDepth = 12000;
 
   // ───────────── running code ─────────────
 

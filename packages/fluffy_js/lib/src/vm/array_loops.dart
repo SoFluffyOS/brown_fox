@@ -13,6 +13,11 @@ abstract final class LoopKind {
   static const int every = 7;
   static const int reduce = 8;
   static const int sort = 9;
+
+  /// `Function.prototype.call` and `apply`, which hand a script function a
+  /// frame of its own instead of a nested interpreter loop.
+  static const int call = 10;
+  static const int apply = 11;
 }
 
 /// What a frame does when it finishes.
@@ -261,7 +266,7 @@ extension ArrayLoops on Interpreter {
     final List<Object?> stack;
     if (reuse == null) {
       if (template.isPending) _compileLazily(template);
-      if (fiber.depth > 360) {
+      if (fiber.depth > Interpreter.maxFrameDepth) {
         fiber.sp = base;
         throwError('RangeError', 'Maximum call stack size exceeded');
       }
@@ -418,7 +423,7 @@ extension SortLoops on Interpreter {
     final Frame frame;
     if (reuse == null) {
       if (template.isPending) _compileLazily(template);
-      if (fiber.depth > 360) {
+      if (fiber.depth > Interpreter.maxFrameDepth) {
         fiber.sp = base;
         throwError('RangeError', 'Maximum call stack size exceeded');
       }

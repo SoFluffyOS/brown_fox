@@ -648,6 +648,14 @@ extension CoreBuiltins on Interpreter {
         _ => <Object?>[],
       });
     }, arity: 2);
+    for (final (name, kind) in const [
+      ('call', LoopKind.call),
+      ('apply', LoopKind.apply),
+    ]) {
+      if (functionProto.lookup(name) case final NativeFunction native) {
+        native.loopKind = kind;
+      }
+    }
     method(functionProto, 'bind', (thisValue, args) {
       if (thisValue is! JsFunction) {
         throwError('TypeError', 'Bind must be called on a function');

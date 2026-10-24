@@ -106,4 +106,72 @@ extension FrameEntries on Interpreter {
       ..thisValue = _boundThis(callee, target);
     _initFrame(fiber, next, 1, null);
   }
+
+  /// Starts `target.call(...)` or `target.apply(...)`, whose operands sit at
+  /// [functionIndex], as a plain call of the script function [target] in a
+  /// frame of its own. Returns false when [target] cannot run that way.
+  bool _enterForwarded(
+    Fiber fiber,
+    int kind,
+    Object? target,
+    int argc,
+    int functionIndex,
+    int slots,
+  ) {
+    if (target is! JsClosure || slots != 2) return false;
+    final callee = target.template;
+    if (!callee.runsInline || fiber.depth > Interpreter.maxFrameDepth) {
+      return false;
+    }
+    final firstArg = functionIndex + 2;
+    final thisArg = switch (argc) {
+      0 => undefined,
+      _ => fiber.stack[firstArg],
+    };
+    final spread = switch ((kind, argc)) {
+      (LoopKind.apply, >= 2) => switch (fiber.stack[firstArg + 1]) {
+        final JsObject list => _argumentList(list),
+        _ => const <Object?>[],
+      },
+      (LoopKind.apply, _) => const <Object?>[],
+      _ => null,
+    };
+    fuel--;
+    if (fuel < 0) throw const FuelExhausted();
+    if (callee.isPending) _compileLazily(callee);
+    final newBase = functionIndex + 2;
+    final count = switch (spread) {
+      null => switch (argc) {
+        0 => 0,
+        _ => argc - 1,
+      },
+      final List<Object?> list => list.length,
+    };
+    fiber.ensure(newBase + count + callee.frameSize);
+    final stack = fiber.stack;
+    if (spread == null) {
+      for (var index = 0; index < count; index++) {
+        stack[newBase + index] = stack[firstArg + 1 + index];
+      }
+    } else {
+      for (var index = 0; index < count; index++) {
+        stack[newBase + index] = spread[index];
+      }
+    }
+    stack[functionIndex] = target;
+    stack[functionIndex + 1] = thisArg;
+    fiber.sp = newBase + count;
+    final next = fiber.pushFrame(target, newBase, functionIndex)
+      ..thisValue = _boundThis(callee, thisArg);
+    _initFrame(fiber, next, count, null);
+    return true;
+  }
+
+  /// The arguments an array-like [list] hands to `apply`.
+  List<Object?> _argumentList(JsObject list) {
+    if (list is JsArray) return List<Object?>.of(list.values);
+    final length = getProp(list, 'length');
+    if (length is! num) return const <Object?>[];
+    return [for (var index = 0; index < length; index++) getElem(list, index)];
+  }
 }

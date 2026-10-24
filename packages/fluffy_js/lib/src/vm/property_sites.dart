@@ -19,9 +19,11 @@ extension PropertySites on Interpreter {
     List<PropertyCache?> caches,
     int index,
   ) {
-    final value = getProp(target, key);
+    // Remembered before the read, so a getter that reads the same site again
+    // finds the cache and runs in a frame instead of nesting on the Dart
+    // stack.
     if (target is JsObject) _rememberRead(target, key, caches, index);
-    return value;
+    return getProp(target, key);
   }
 
   /// What reading an accessor [found] on [target] yields.
@@ -90,6 +92,12 @@ extension PropertySites on Interpreter {
       setProp(target, key, value, strict: strict);
       return;
     }
+    // A setter is remembered before it runs, so a setter that assigns the
+    // same site again finds the cache and runs in a frame of its own.
+    if (_rememberSetter(target, key, caches, index)) {
+      setProp(target, key, value, strict: strict);
+      return;
+    }
     final before = target.propShape;
     setProp(target, key, value, strict: strict);
     final existing = caches[index];
@@ -127,9 +135,31 @@ extension PropertySites on Interpreter {
     );
   }
 
+  /// Remembers the setter a write to [key] on [target] is about to run, and
+  /// returns whether there was one.
+  bool _rememberSetter(
+    JsObject target,
+    String key,
+    List<PropertyCache?> caches,
+    int index,
+  ) {
+    final existing = caches[index];
+    if (existing != null && existing.isMegamorphic) return false;
+    final shape = target.propShape;
+    if (shape.isDictionary || _classAnswers(shape.kind, key)) return false;
+    final own = shape.indexOf(key);
+    if (own < 0) {
+      return _rememberInheritedSetter(target, key, caches, index, existing);
+    }
+    if (target.slots[own] is! Accessor) return false;
+    (existing ?? (caches[index] = PropertyCache())).rememberOwn(shape, own);
+    return true;
+  }
+
   /// A write that found a setter on a prototype: remembers where it is, so
   /// the next write on an object of the same shape can call it directly.
-  void _rememberInheritedSetter(
+  /// Returns whether it found one.
+  bool _rememberInheritedSetter(
     JsObject target,
     String key,
     List<PropertyCache?> caches,
@@ -141,10 +171,12 @@ extension PropertySites on Interpreter {
     JsObject? cursor = first;
     while (cursor != null) {
       final current = cursor.propShape;
-      if (_classAnswers(current.kind, key) || current.isDictionary) return;
+      final unknowable =
+          _classAnswers(current.kind, key) || current.isDictionary;
+      if (unknowable) return false;
       final found = current.indexOf(key);
       if (found >= 0 && first != null) {
-        if (cursor.slots[found] is! Accessor) return;
+        if (cursor.slots[found] is! Accessor) return false;
         _watchChain(first, cursor);
         (existing ?? (caches[index] = PropertyCache())).rememberInherited(
           shape,
@@ -152,10 +184,11 @@ extension PropertySites on Interpreter {
           cursor,
           found,
         );
-        return;
+        return true;
       }
       cursor = cursor.proto;
     }
+    return false;
   }
 
   JsObject _lastOf(JsObject first) {

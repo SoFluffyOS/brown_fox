@@ -576,7 +576,7 @@ extension Exec on Interpreter {
             final getter = found.getter;
             if (getter is JsClosure &&
                 getter.template.runsInline &&
-                fiber.depth <= 360) {
+                fiber.depth <= Interpreter.maxFrameDepth) {
               _enterGetter(fiber, getter, target, sp);
               stack = fiber.stack;
               frame = fiber.top;
@@ -637,7 +637,7 @@ extension Exec on Interpreter {
               final setter = cache.accessorFor(target)?.setter;
               if (setter is JsClosure &&
                   setter.template.runsInline &&
-                  fiber.depth <= 360) {
+                  fiber.depth <= Interpreter.maxFrameDepth) {
                 frame.ip = ip;
                 _enterSetter(fiber, setter, target, value, keepValue, sp);
                 stack = fiber.stack;
@@ -744,7 +744,7 @@ extension Exec on Interpreter {
             profiler?.tick('call ${function.template.name}');
             fuel--;
             if (fuel < 0) throw const FuelExhausted();
-            if (fiber.depth > 360) {
+            if (fiber.depth > Interpreter.maxFrameDepth) {
               fiber.sp = sp;
               throwError('RangeError', 'Maximum call stack size exceeded');
             }
@@ -795,7 +795,28 @@ extension Exec on Interpreter {
               _ => undefined,
             };
             final loopKind = function.loopKind;
-            if (loopKind != LoopKind.none && argc >= 1) {
+            if (loopKind >= LoopKind.call &&
+                _enterForwarded(
+                  fiber,
+                  loopKind,
+                  thisValue,
+                  argc,
+                  functionIndex,
+                  slots,
+                )) {
+              stack = fiber.stack;
+              frame = fiber.top;
+              template = frame.closure.template;
+              code = template.code;
+              constants = template.constants;
+              ip = 0;
+              base = frame.base;
+              sp = fiber.sp;
+              continue;
+            }
+            if (loopKind != LoopKind.none &&
+                loopKind < LoopKind.call &&
+                argc >= 1) {
               final started = _beginArrayLoop(
                 loopKind,
                 thisValue,
@@ -885,7 +906,7 @@ extension Exec on Interpreter {
           final constructor = stack[sp - argc - 1];
           if (constructor is JsClosure &&
               constructor.isConstructor &&
-              fiber.depth <= 360) {
+              fiber.depth <= Interpreter.maxFrameDepth) {
             _enterConstructor(fiber, constructor, argc, sp);
             stack = fiber.stack;
             frame = fiber.top;
