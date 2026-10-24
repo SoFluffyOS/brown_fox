@@ -318,6 +318,14 @@ final class JsArray extends JsObject {
   ];
 }
 
+/// The `arguments` object: array-like, iterable, and not an Array.
+final class JsArguments extends JsArray {
+  JsArguments(super.proto, super.items);
+
+  @override
+  String get className => 'Arguments';
+}
+
 /// Anything callable.
 abstract class JsFunction extends JsObject {
   JsFunction(super.proto);
@@ -432,10 +440,20 @@ final class JsClosure extends JsFunction {
 
   @override
   bool get hasLazyPrototype =>
-      isConstructor && template.kind != FunctionKindCode.constructor;
+      template.isGenerator ||
+      (isConstructor && template.kind != FunctionKindCode.constructor);
 
   @override
   JsObject? createPrototype() {
+    if (template.isGenerator) {
+      // The objects a generator function makes inherit from this one, which
+      // inherits from %GeneratorPrototype%; it has no `constructor`.
+      final parent = proto?.lookup('prototype');
+      return JsObject(switch (parent) {
+        final JsObject found => found,
+        _ => null,
+      })..hidesFromEnumeration = true;
+    }
     if (!isConstructor || template.kind == FunctionKindCode.constructor) {
       return null;
     }

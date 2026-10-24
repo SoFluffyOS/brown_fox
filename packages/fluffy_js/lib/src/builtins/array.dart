@@ -19,7 +19,10 @@ extension ArrayBuiltins on Interpreter {
     method(
       constructor,
       'isArray',
-      (_, args) => unwrapProxy(argAt(args, 0)) is JsArray,
+      (_, args) {
+        final target = unwrapProxy(argAt(args, 0));
+        return target is JsArray && target is! JsArguments;
+      },
       arity: 1,
     );
     method(
@@ -42,9 +45,10 @@ extension ArrayBuiltins on Interpreter {
         items = List<Object?>.of(listFrom(source));
       }
       if (mapper is JsFunction) {
+        final thisArg = argAt(args, 2);
         items = [
           for (var index = 0; index < items.length; index++)
-            callFunction(mapper, undefined, [items[index], index]),
+            callFunction(mapper, thisArg, [items[index], index]),
         ];
       }
       return _viaReceiver(thisValue, newArray(items));
@@ -100,7 +104,7 @@ extension ArrayBuiltins on Interpreter {
         };
         final spreads = switch (spreadable) {
           final Object? flag when identical(flag, undefined) =>
-            argument is JsArray,
+            argument is JsArray && argument is! JsArguments,
           final flag => toBoolean(flag),
         };
         if (!spreads) {
@@ -118,20 +122,28 @@ extension ArrayBuiltins on Interpreter {
       array.hasHoles = holes;
       return array;
     }, arity: 1);
+    // Arrays being joined right now: one that holds itself joins as empty.
+    final joining = <Object?>[];
     method(proto, 'join', (thisValue, args) {
       final separator = switch (argAt(args, 0)) {
         final String text => text,
         final Object? value when identical(value, undefined) => ',',
         final value => toStringValue(value),
       };
-      return _values(thisValue)
-          .map((item) => isNullish(item) ? '' : toStringValue(item))
-          .join(separator);
+      if (joining.any((open) => identical(open, thisValue))) return '';
+      joining.add(thisValue);
+      try {
+        return _values(thisValue)
+            .map((item) => isNullish(item) ? '' : toStringValue(item))
+            .join(separator);
+      } finally {
+        joining.removeLast();
+      }
     }, arity: 1);
     method(proto, 'toString', (thisValue, _) {
-      return _values(
-        thisValue,
-      ).map((item) => isNullish(item) ? '' : toStringValue(item)).join(',');
+      final join = getProp(thisValue, 'join');
+      if (join is JsFunction) return callFunction(join, thisValue, const []);
+      return '[object ${className(thisValue)}]';
     });
     method(proto, 'reverse', (thisValue, _) {
       final list = _mutable(thisValue);
@@ -393,6 +405,11 @@ extension ArrayBuiltins on Interpreter {
     setProp(created, 'length', result.list.length);
     return created;
   }
+
+  String className(Object? value) => switch (value) {
+    final JsObject object => object.className,
+    _ => 'Object',
+  };
 
   JsArray _makeArray(List<Object?> args, JsObject proto) {
     if (args.length == 1 && args.first is num) {

@@ -444,6 +444,16 @@ final class Interpreter {
     return out.toString();
   }
 
+  /// Builds a `DOMException` once the DOM layer is installed.
+  JsErrorObject Function(String name, String message)? domErrorFactory;
+
+  /// Throws a `DOMException` named [name], or a plain error without a DOM.
+  Never throwDomError(String name, String message) {
+    final factory = domErrorFactory;
+    if (factory == null) throwError(name, message);
+    throw JsThrow(factory(name, message));
+  }
+
   /// Throws a JavaScript error of [type].
   Never throwError(String type, String message) {
     throw JsThrow(makeError(type, '$message${_whereSuffix()}'));

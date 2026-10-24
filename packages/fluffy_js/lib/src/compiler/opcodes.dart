@@ -112,7 +112,7 @@ abstract final class Op {
   static const int forInNext = 102; // exitTarget
   static const int forOfInit = 103;
   static const int forOfNext = 104; // exitTarget
-  static const int iterToArray = 105;
+  static const int iterToArray = 105; // limit (-1 for all)
   static const int arraySliceFrom = 106; // n
   static const int objectRest = 107; // [obj, excludedArray] -> newObject
   static const int regex = 108; // k  (constant holds [pattern, flags])
@@ -176,6 +176,9 @@ abstract final class SpecialStore {
 
   /// `[object, key, joined] -> []`.
   static const int elem = 1;
+
+  /// `[value] -> []` for `super.name = value`, name constant.
+  static const int superProp = 2;
 }
 
 /// Flags of [Op.defineMethod].

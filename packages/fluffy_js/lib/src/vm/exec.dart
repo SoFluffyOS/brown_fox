@@ -238,9 +238,14 @@ extension Exec on Interpreter {
         case Op.initThis:
           stack[base + code[ip++]] = frame.thisValue;
         case Op.initArguments:
-          stack[base + code[ip++]] = newArray(
+          final arguments = JsArguments(
+            objectProto,
             List<Object?>.of(frame.arguments ?? const []),
           );
+          arguments.put('@@iterator', arrayProto.lookup('@@iterator'));
+          arguments.put('callee', frame.closure);
+          arguments.nonEnumerable = {'callee'};
+          stack[base + code[ip++]] = arguments;
         case Op.loadCallee:
           stack[sp++] = frame.closure;
         case Op.getProp:
@@ -939,12 +944,13 @@ extension Exec on Interpreter {
           }
           stack = fiber.stack;
         case Op.iterToArray:
+          final limit = code[ip++];
           frame.ip = ip;
           fiber.sp = sp;
           final source = stack[sp - 1];
           if (source is! JsArray) {
             final items = <Object?>[];
-            _iterateInto(source, items);
+            _iterateInto(source, items, limit: limit);
             stack[sp - 1] = JsArray(arrayProto, items);
           }
           stack = fiber.stack;
@@ -1025,7 +1031,13 @@ extension Exec on Interpreter {
           final operand = code[ip++];
           frame.ip = ip;
           fiber.sp = sp;
-          sp = _storeAppended(fiber, kind, constants, operand);
+          if (kind == SpecialStore.superProp) {
+            final value = stack[--sp];
+            fiber.sp = sp;
+            _superStore(frame, constants[operand] as String, value);
+          } else {
+            sp = _storeAppended(fiber, kind, constants, operand);
+          }
           stack = fiber.stack;
         default:
           throw StateError('Unknown opcode $op at ${ip - 1}');
@@ -1114,6 +1126,23 @@ extension Exec on Interpreter {
     frame.thisValue = instance;
     if (instance is JsObject) _runFieldInitializers(closure, instance);
     return instance;
+  }
+
+  /// `super.key = value`: a setter on the parent runs with `this`; otherwise
+  /// the value lands on `this` itself.
+  void _superStore(Frame frame, String key, Object? value) {
+    JsObject? cursor = frame.closure.home?.proto;
+    while (cursor != null) {
+      final raw = cursor.props?[key];
+      if (raw is Accessor && raw is! RopeProperty) {
+        final setter = raw.setter;
+        if (setter != null) callFunction(setter, frame.thisValue, [value]);
+        return;
+      }
+      if (cursor.hasOwn(key)) break;
+      cursor = cursor.proto;
+    }
+    setProp(frame.thisValue, key, value);
   }
 
   Object? _superLookup(Frame frame, String key) {
@@ -1225,17 +1254,24 @@ extension Exec on Interpreter {
   }
 
   /// Appends every value [source] iterates to [target].
-  void _iterateInto(Object? source, List<Object?> target) {
+  void _iterateInto(Object? source, List<Object?> target, {int limit = -1}) {
     if (source is JsArray) {
       target.addAll(source.values);
       return;
     }
     final iterator = _makeIterator(source);
-    while (true) {
+    var taken = 0;
+    while (limit < 0 || taken < limit) {
       final value = _iteratorNext(iterator);
       if (identical(value, _iterationDone)) return;
       target.add(value);
+      taken++;
     }
+    // Stopping early lets the iterator clean up, as leaving a loop does.
+    final protocol = iterator.protocol;
+    if (protocol == null) return;
+    final close = getProp(protocol, 'return');
+    if (close is JsFunction) callFunction(close, protocol, const []);
   }
 
   void _copyProperties(JsObject target, Object? source) {

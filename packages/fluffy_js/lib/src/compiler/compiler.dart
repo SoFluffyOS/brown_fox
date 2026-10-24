@@ -1066,7 +1066,16 @@ final class Compiler {
         _b.patchHere(done);
         _assignPattern(pattern.target, declare: declare);
       case PatArray():
-        _b.emit0(Op.iterToArray, 0);
+        // Without a rest element only as many values as there are targets are
+        // taken, so a pattern can read the start of an endless iterator.
+        _b.emit1(
+          Op.iterToArray,
+          switch (pattern.rest == null) {
+            true => pattern.elements.length,
+            false => -1,
+          },
+          0,
+        );
         for (var index = 0; index < pattern.elements.length; index++) {
           final element = pattern.elements[index];
           if (element == null) continue;
@@ -1606,6 +1615,16 @@ final class Compiler {
       case PatExpr():
         final expression = target.expression;
         switch (expression) {
+          case Member() when expression.object is SuperExpr:
+            _expression(value);
+            if (keepValue) _b.emit0(Op.dup, 1);
+            _b.emit2(
+              Op.storeSpecial,
+              SpecialStore.superProp,
+              _b.constant(expression.property),
+              -1,
+            );
+            return;
           case Member():
             _expression(expression.object);
             _expression(value);

@@ -352,9 +352,12 @@ extension Calls on Interpreter {
         }
       }
       target.put(key, accessor);
+      target.nonEnumerable = {...?target.nonEnumerable, key};
       return;
     }
     target.put(key, function);
+    // Class methods are not enumerable, unlike fields.
+    target.nonEnumerable = {...?target.nonEnumerable, key};
   }
 
   // ───────────── generators ─────────────
@@ -368,7 +371,11 @@ extension Calls on Interpreter {
     final body = JsClosure(closure.proto, closure.template, closure.upvalues)
       ..home = closure.home;
     _pushEntryFrame(fiber, body, thisValue, args, null);
-    return JsGenerator(generatorProto, fiber);
+    final own = closure.lookup('prototype');
+    return JsGenerator(switch (own) {
+      final JsObject found => found,
+      _ => generatorProto,
+    }, fiber);
   }
 
   JsObject _iterResult(Object? value, {required bool done}) {
@@ -507,7 +514,11 @@ extension Calls on Interpreter {
     final body = JsClosure(closure.proto, closure.template, closure.upvalues)
       ..home = closure.home;
     _pushEntryFrame(fiber, body, thisValue, args, null);
-    final generator = JsAsyncGenerator(asyncGeneratorProto, fiber);
+    final own = closure.lookup('prototype');
+    final generator = JsAsyncGenerator(switch (own) {
+      final JsObject found => found,
+      _ => asyncGeneratorProto,
+    }, fiber);
     fiber.asyncGenerator = generator;
     return generator;
   }

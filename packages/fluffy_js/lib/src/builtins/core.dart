@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:fluffy_js/src/builtins/collections.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/builtins/inspect.dart';
+import 'package:fluffy_js/src/builtins/proxy.dart';
 import 'package:fluffy_js/src/builtins/structured_clone.dart';
 import 'package:fluffy_js/src/builtins/typed_arrays.dart';
 import 'package:fluffy_js/src/lexer/token.dart';
@@ -369,6 +370,53 @@ extension CoreBuiltins on Interpreter {
       ),
     );
     objectProto.nonEnumerable = {'__proto__'};
+    for (final isGetter in const [true, false]) {
+      final label = switch (isGetter) {
+        true => 'Getter',
+        false => 'Setter',
+      };
+      method(objectProto, '__define${label}__', (thisValue, args) {
+        final handler = argAt(args, 1);
+        if (handler is! JsFunction) {
+          throwError(
+            'TypeError',
+            'Object.prototype.__define${label}__: Expecting function',
+          );
+        }
+        final target = toObject(thisValue);
+        final key = toPropertyKey(argAt(args, 0));
+        final current = target.rawOwn(key);
+        final base = switch (current) {
+          final Accessor existing when existing is! RopeProperty => existing,
+          _ => Accessor(),
+        };
+        switch (isGetter) {
+          case true:
+            base.getter = handler;
+          case false:
+            base.setter = handler;
+        }
+        target.put(key, base);
+        return undefined;
+      }, arity: 2);
+      method(objectProto, '__lookup${label}__', (thisValue, args) {
+        final key = toPropertyKey(argAt(args, 0));
+        JsObject? cursor = toObject(thisValue);
+        while (cursor != null) {
+          final raw = cursor.rawOwn(key);
+          if (raw is Accessor && raw is! RopeProperty) {
+            final found = switch (isGetter) {
+              true => raw.getter,
+              false => raw.setter,
+            };
+            return found ?? undefined;
+          }
+          if (cursor.hasOwn(key)) return undefined;
+          cursor = cursor.proto;
+        }
+        return undefined;
+      }, arity: 1);
+    }
   }
 
   void _defineProperty(JsObject target, String key, Object? descriptorValue) {
@@ -376,6 +424,13 @@ extension CoreBuiltins on Interpreter {
       throwError('TypeError', 'Property description must be an object');
     }
     final descriptor = descriptorValue;
+    switch (target) {
+      case JsProxy(:final core) || JsProxyFunction(:final core):
+        core.defineProperty(key, descriptor);
+        return;
+      default:
+        break;
+    }
     final existed = target.hasOwn(key);
     if (!existed && (!target.extensible || target.frozen)) {
       throwError(
@@ -569,6 +624,8 @@ extension CoreBuiltins on Interpreter {
         ..nonEnumerable = {'constructor', '@@toStringTag'};
     }
 
+    generatorFunctionProto.put('prototype', generatorProto);
+    asyncGeneratorFunctionProto.put('prototype', asyncGeneratorProto);
     kind('AsyncFunction', 'async function', asyncFunctionProto);
     kind('GeneratorFunction', 'function*', generatorFunctionProto);
     kind(

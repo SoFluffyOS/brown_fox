@@ -671,7 +671,10 @@ final class StyleApi {
       for (final argument in args) {
         final token = vm.toStringValue(argument);
         if (token.isEmpty) {
-          vm.throwError('SyntaxError', 'The token provided must not be empty.');
+          vm.throwDomError(
+            'SyntaxError',
+            'The token provided must not be empty.',
+          );
         }
         if (!tokens.contains(token)) {
           tokens.add(token);

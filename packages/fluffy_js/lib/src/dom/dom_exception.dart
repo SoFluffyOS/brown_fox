@@ -52,6 +52,7 @@ final class DomExceptionApi {
   };
 
   late final JsObject proto;
+  final Map<String, JsObject> _named = {};
 
   void install() {
     final errorProto = vm.errorProto;
@@ -86,13 +87,17 @@ final class DomExceptionApi {
       proto.put(entry.value.$2, entry.value.$1);
       final named = JsObject(proto)..hidesFromEnumeration = true;
       named.put('name', entry.key);
-      vm.errorProtos[entry.key] = named;
+      _named[entry.key] = named;
+      // `SyntaxError` is also a native error, which keeps its own prototype.
+      if (entry.key != 'SyntaxError') vm.errorProtos[entry.key] = named;
     }
     for (final name in _modern) {
       final named = JsObject(proto)..hidesFromEnumeration = true;
       named.put('name', name);
+      _named[name] = named;
       vm.errorProtos[name] = named;
     }
+    vm.domErrorFactory = make;
     proto.nonEnumerable = {
       ...?proto.nonEnumerable,
       for (final entry in _codes.values) entry.$2,
@@ -117,5 +122,5 @@ final class DomExceptionApi {
 
   /// A DOMException named [name], ready to throw or reject with.
   JsErrorObject make(String name, String message) =>
-      build(vm.errorProtos[name] ?? proto, name, message);
+      build(_named[name] ?? proto, name, message);
 }

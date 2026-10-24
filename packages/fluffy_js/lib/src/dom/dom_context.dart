@@ -300,7 +300,7 @@ final class DomContext {
     if (cached != null) return cached;
     final parsed = selectors.parseList(text);
     if (parsed.isEmpty) {
-      vm.throwError('SyntaxError', "'$text' is not a valid selector.");
+      vm.throwDomError('SyntaxError', "'$text' is not a valid selector.");
     }
     if (_selectorCache.length > 512) _selectorCache.clear();
     return _selectorCache[text] = parsed;

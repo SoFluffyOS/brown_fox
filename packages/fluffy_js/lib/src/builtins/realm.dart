@@ -72,6 +72,7 @@ extension Realm on Interpreter {
       arity: 1,
     );
     method(generatorProto, '@@iterator', (thisValue, _) => thisValue);
+    generatorProto.put('@@toStringTag', 'Generator');
 
     JsAsyncGenerator asyncSelf(Object? thisValue) {
       if (thisValue is JsAsyncGenerator) return thisValue;
