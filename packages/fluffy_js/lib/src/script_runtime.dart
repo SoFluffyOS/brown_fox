@@ -37,6 +37,7 @@ import 'package:fluffy_js/src/dom/xml_serializer.dart';
 import 'package:fluffy_js/src/dom/xpath_api.dart';
 import 'package:fluffy_js/src/lexer/lexer_export.dart';
 import 'package:fluffy_js/src/module_loader.dart';
+import 'package:fluffy_js/src/page_scripts.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -170,7 +171,18 @@ final class ScriptRuntime implements ScriptHost {
       vm,
       () => ctx.baseUrl,
       (url) => resolveScript?.call(url),
-    );
+    )..runTask = ((action) => _runLater(action));
+    modules.fetch = (url, done) {
+      final loader = loadScriptAsync;
+      if (loader == null) {
+        done(null);
+        return;
+      }
+      loader(url, (text) {
+        if (_disposed) return;
+        done(text);
+      });
+    };
     vm.globalObject.put(
       '*dynamicImport',
       vm.makeNative(
@@ -257,8 +269,14 @@ final class ScriptRuntime implements ScriptHost {
   int Function()? activeElement;
   int Function(double x, double y)? hitTest;
 
-  /// Resolves `<script src>` to source text, or `null` to skip it.
+  /// Resolves `<script src>` to source text, or `null` when it is not at
+  /// hand.
   String? Function(String src)? resolveScript;
+
+  /// Fetches a script or module file that [resolveScript] could not supply;
+  /// calls back with its text, or `null` when it failed. Without it a file
+  /// that is not at hand is an error.
+  void Function(String src, void Function(String? text) done)? loadScriptAsync;
 
   /// Document time in milliseconds, advanced by the host's [tick].
   double _virtualMs = 0;
@@ -272,37 +290,56 @@ final class ScriptRuntime implements ScriptHost {
     _task(scriptBudget, () => vm.runScript(source), name: name);
   }
 
-  /// Runs the scripts of a parsed document in order, then fires
-  /// `DOMContentLoaded` and `load`.
+  /// Runs the scripts of a parsed document the way a browser orders them,
+  /// then fires `DOMContentLoaded` and `load`. Files that are not at hand
+  /// are fetched through [loadScriptAsync], if set, and the scripts that
+  /// wait for them run when they arrive; without it a missing file is an
+  /// error and the page goes on.
   void runDocument(HtmlParseResult parsed) {
     ctx.readyState = 'loading';
     ctx.quirks = parsed.quirksMode;
     _attachInlineHandlers();
-    final deferred = <int>[];
     for (final node in parsed.scriptNodes) {
       final type = (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
       if (type == 'importmap') {
         modules.addImportMap(arena.textContent(node));
       }
     }
-    for (final node in parsed.scriptNodes) {
-      final type = (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
-      if (type == 'module') {
-        deferred.add(node);
-        continue;
-      }
-      _runScriptElement(node);
-    }
-    // Module scripts wait until the page is parsed, then run in order.
-    deferred.forEach(_runModuleElement);
-    observers.deliverParsedContent();
-    ctx.readyState = 'interactive';
-    _fireDocumentEvent('readystatechange');
-    _fireDocumentEvent('DOMContentLoaded');
-    ctx.readyState = 'complete';
-    _fireDocumentEvent('readystatechange');
-    _fireWindowEvent('load');
+    _page?.cancel();
+    final loader = loadScriptAsync;
+    final page = PageScripts(
+      arena: arena,
+      nodes: parsed.scriptNodes,
+      readText: (src) => resolveScript?.call(src),
+      fetchText: switch (loader) {
+        null => null,
+        _ => (src, done) => loader(src, (text) {
+          if (_disposed) return;
+          done(text);
+        }),
+      },
+      prepareModule: _prepareModuleElement,
+      runClassic: _executeClassic,
+      runModule: _runModuleElement,
+      failed: (node, src) => _scriptFailed(node, src),
+      parsed: () {
+        observers.deliverParsedContent();
+        ctx.readyState = 'interactive';
+        _fireDocumentEvent('readystatechange');
+        _fireDocumentEvent('DOMContentLoaded');
+      },
+      complete: () {
+        ctx.readyState = 'complete';
+        _fireDocumentEvent('readystatechange');
+        _fireWindowEvent('load');
+      },
+    );
+    _page = page;
+    page.start();
   }
+
+  /// Whether the scripts of the document have all run and `load` fired.
+  bool get isDocumentComplete => _page?.isDone ?? false;
 
   /// The style text of `document.adoptedStyleSheets`, in order.
   List<String> adoptedStyleText() => cssom.adoptedStyleText();
@@ -325,6 +362,25 @@ final class ScriptRuntime implements ScriptHost {
     ctx.schedule?.call(() => fireEvent(node, type), 0);
   }
 
+  final Map<int, String> _inlineModuleNames = {};
+
+  /// Fetches the module [node] names and its imports, then calls [ready].
+  void _prepareModuleElement(int node, void Function() ready) {
+    final src = arena.attribute(node, Atoms.srcAttr);
+    if (src != null) {
+      modules.prepare(src, ready);
+      return;
+    }
+    final text = arena.textContent(node);
+    if (text.trim().isEmpty) {
+      ready();
+      return;
+    }
+    final name = 'inline-module-${++_inlineModules}.js';
+    _inlineModuleNames[node] = name;
+    modules.prepare(name, ready, given: text);
+  }
+
   void _runModuleElement(int node) {
     if (!_ranScripts.add(node)) return;
     final src = arena.attribute(node, Atoms.srcAttr);
@@ -336,32 +392,27 @@ final class ScriptRuntime implements ScriptHost {
     }
     final text = arena.textContent(node);
     if (text.trim().isEmpty) return;
-    final name = 'inline-module-${++_inlineModules}.js';
+    final name = _inlineModuleNames.remove(node);
+    if (name == null) {
+      // Added by script: fetch what it imports first, then run it.
+      final dynamicName = 'inline-module-${++_inlineModules}.js';
+      modules.prepare(
+        dynamicName,
+        () => _task(
+          scriptBudget,
+          () => modules.runSource(dynamicName, text),
+          name: dynamicName,
+        ),
+        given: text,
+      );
+      return;
+    }
     _task(scriptBudget, () => modules.runSource(name, text), name: name);
   }
 
-  void _runScriptElement(int node) {
+  /// Runs a classic script's [code], for the element [node].
+  void _executeClassic(int node, String? src, String code) {
     if (!_ranScripts.add(node)) return;
-    final type = (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
-    if (type == 'module') {
-      _ranScripts.remove(node);
-      _runModuleElement(node);
-      return;
-    }
-    final isScript = type.isEmpty || type.contains('javascript');
-    if (!isScript) return;
-    final src = arena.attribute(node, Atoms.srcAttr);
-    String? code;
-    if (src != null) {
-      code = resolveScript?.call(src);
-      if (code == null) {
-        report('Could not load script "$src"', isError: false);
-        _scriptSettled(node, loaded: false);
-        return;
-      }
-    } else {
-      code = arena.textContent(node);
-    }
     if (code.trim().isEmpty) return;
     final previous = ctx.currentScript;
     ctx.currentScript = node;
@@ -372,6 +423,55 @@ final class ScriptRuntime implements ScriptHost {
     }
     if (src != null) _scriptSettled(node, loaded: true);
   }
+
+  void _scriptFailed(int node, String src) {
+    if (!_ranScripts.add(node)) return;
+    report('Could not load script "$src"', isError: false);
+    _scriptSettled(node, loaded: false);
+  }
+
+  /// Runs a script added after the page was parsed, such as one a script
+  /// created; a file it needs is fetched first, as for an `async` script.
+  void _runScriptElement(int node) {
+    if (_ranScripts.contains(node)) return;
+    final type = (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
+    if (type == 'module') {
+      _runModuleElement(node);
+      return;
+    }
+    final isScript = type.isEmpty || type.contains('javascript');
+    if (!isScript) return;
+    final src = arena.attribute(node, Atoms.srcAttr);
+    if (src == null) {
+      _executeClassic(node, null, arena.textContent(node));
+      return;
+    }
+    final code = resolveScript?.call(src);
+    if (code != null) {
+      _executeClassic(node, src, code);
+      return;
+    }
+    final loader = loadScriptAsync;
+    if (loader == null || src.trim().isEmpty) {
+      _scriptFailed(node, src);
+      return;
+    }
+    // Claimed now so a second insertion of the element does not fetch again.
+    if (!_loadingScripts.add(node)) return;
+    loader(src, (text) {
+      _loadingScripts.remove(node);
+      if (_disposed) return;
+      switch (text) {
+        case final loaded?:
+          _executeClassic(node, src, loaded);
+          onChanged?.call();
+        case null:
+          _scriptFailed(node, src);
+      }
+    });
+  }
+
+  final Set<int> _loadingScripts = {};
 
   void _nodeInserted(int node) {
     if (arena.tagAtom[node] == Atoms.script) {
@@ -897,8 +997,13 @@ final class ScriptRuntime implements ScriptHost {
     window.checkMediaQueries();
   }
 
+  var _disposed = false;
+  PageScripts? _page;
+
   @override
   void dispose() {
+    _disposed = true;
+    _page?.cancel();
     arena.onMutation = null;
     timers.clearAll();
   }

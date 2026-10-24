@@ -1,0 +1,240 @@
+import 'package:fluffy_core/fluffy_core.dart';
+
+enum _Kind { sync, deferred, async }
+
+final class _Item {
+  _Item(this.node, this.kind, this.src, {required this.isModule});
+
+  final int node;
+  final _Kind kind;
+  final String? src;
+  final bool isModule;
+
+  /// What a classic script with a `src` came back with.
+  String? text;
+
+  /// Whether the script can run now, or is known to have failed.
+  var ready = false;
+  var failed = false;
+  var done = false;
+}
+
+/// Runs the scripts of a parsed page in the order a browser does, as their
+/// files arrive.
+///
+/// Classic scripts without `defer` or `async` run first, one after the other,
+/// each waiting for its own file. Then come `defer` scripts and modules in
+/// document order, and `DOMContentLoaded` follows them. `async` scripts run
+/// as soon as they are in, once the first group is done, and the `load` event
+/// waits for them. When every file is at hand all of this happens before
+/// [start] returns.
+final class PageScripts {
+  PageScripts({
+    required this.arena,
+    required this.nodes,
+    required this.readText,
+    required this.fetchText,
+    required this.prepareModule,
+    required this.runClassic,
+    required this.runModule,
+    required this.failed,
+    required this.parsed,
+    required this.complete,
+  });
+
+  final DocumentArena arena;
+
+  /// The `<script>` elements of the page, in document order.
+  final List<int> nodes;
+
+  /// The text of a script file when it is at hand, or `null`.
+  final String? Function(String src) readText;
+
+  /// Starts fetching a script file that is not at hand; calls back with its
+  /// text, or `null` when it failed. `null` here means files are never
+  /// fetched late, so a missing one has failed.
+  final void Function(String src, void Function(String? text) done)? fetchText;
+
+  /// Fetches a module and what it imports; calls back when they are in.
+  final void Function(int node, void Function() ready) prepareModule;
+
+  /// Runs the classic script [node] with its [code].
+  final void Function(int node, String? src, String code) runClassic;
+
+  /// Runs the module [node] whose files [prepareModule] brought in.
+  final void Function(int node) runModule;
+
+  /// Tells that the file of [node] could not be had.
+  final void Function(int node, String src) failed;
+
+  /// Called once the scripts that run before `DOMContentLoaded` have run.
+  final void Function() parsed;
+
+  /// Called once the `async` scripts are done as well.
+  final void Function() complete;
+
+  final List<_Item> _sync = [];
+  final List<_Item> _deferred = [];
+  final List<_Item> _async = [];
+  var _syncCursor = 0;
+  var _deferredCursor = 0;
+  var _parsedFired = false;
+  var _completeFired = false;
+  var _advancing = false;
+  var _again = false;
+  var _cancelled = false;
+
+  /// Whether every script ran, and both load events fired.
+  bool get isDone => _completeFired;
+
+  /// Stops running anything; files that arrive later are ignored.
+  void cancel() => _cancelled = true;
+
+  /// Collects the scripts, asks for their files and runs what can run.
+  void start() {
+    for (final node in nodes) {
+      final item = _itemFor(node);
+      if (item == null) continue;
+      switch (item.kind) {
+        case _Kind.sync:
+          _sync.add(item);
+        case _Kind.deferred:
+          _deferred.add(item);
+        case _Kind.async:
+          _async.add(item);
+      }
+    }
+    // Files that are at hand call back at once; the first script waits until
+    // every request is out, so they download side by side.
+    _advancing = true;
+    for (final item in [..._sync, ..._deferred, ..._async]) {
+      _request(item);
+    }
+    _advancing = false;
+    _advance();
+  }
+
+  _Item? _itemFor(int node) {
+    final type = (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
+    final isModule = type == 'module';
+    final isClassic = type.isEmpty || type.contains('javascript');
+    if (!isModule && !isClassic) return null;
+    final src = arena.attribute(node, Atoms.srcAttr);
+    final hasAsync = arena.hasAttribute(node, arena.atoms.intern('async'));
+    final hasDefer = arena.hasAttribute(node, arena.atoms.intern('defer'));
+    final kind = switch ((isModule, src != null)) {
+      (true, _) when hasAsync => _Kind.async,
+      (true, _) => _Kind.deferred,
+      (false, true) when hasAsync => _Kind.async,
+      (false, true) when hasDefer => _Kind.deferred,
+      _ => _Kind.sync,
+    };
+    return _Item(node, kind, src, isModule: isModule);
+  }
+
+  void _request(_Item item) {
+    if (item.isModule) {
+      prepareModule(item.node, () {
+        item.ready = true;
+        _advance();
+      });
+      return;
+    }
+    final src = item.src;
+    if (src == null) {
+      item.ready = true;
+      return;
+    }
+    if (src.trim().isEmpty) {
+      item
+        ..ready = true
+        ..failed = true;
+      return;
+    }
+    final text = readText(src);
+    if (text != null) {
+      item
+        ..text = text
+        ..ready = true;
+      return;
+    }
+    final fetch = fetchText;
+    if (fetch == null) {
+      item
+        ..ready = true
+        ..failed = true;
+      return;
+    }
+    fetch(src, (loaded) {
+      item
+        ..text = loaded
+        ..failed = loaded == null
+        ..ready = true;
+      _advance();
+    });
+  }
+
+  void _advance() {
+    if (_advancing) {
+      _again = true;
+      return;
+    }
+    _advancing = true;
+    do {
+      _again = false;
+      _step();
+    } while (_again);
+    _advancing = false;
+  }
+
+  void _step() {
+    if (_cancelled) return;
+    while (_syncCursor < _sync.length) {
+      final item = _sync[_syncCursor];
+      if (!item.ready) return;
+      _syncCursor++;
+      _run(item);
+      if (_cancelled) return;
+    }
+    _runReadyAsync();
+    while (_deferredCursor < _deferred.length) {
+      final item = _deferred[_deferredCursor];
+      if (!item.ready) return;
+      _deferredCursor++;
+      _run(item);
+      if (_cancelled) return;
+    }
+    if (!_parsedFired) {
+      _parsedFired = true;
+      parsed();
+      if (_cancelled) return;
+    }
+    _runReadyAsync();
+    final asyncDone = _async.every((item) => item.done);
+    if (!asyncDone || _completeFired) return;
+    _completeFired = true;
+    complete();
+  }
+
+  void _runReadyAsync() {
+    for (final item in _async) {
+      if (item.done || !item.ready) continue;
+      _run(item);
+      if (_cancelled) return;
+    }
+  }
+
+  void _run(_Item item) {
+    item.done = true;
+    final src = item.src;
+    if (item.failed) {
+      failed(item.node, src ?? '');
+      return;
+    }
+    if (item.isModule) {
+      runModule(item.node);
+      return;
+    }
+    runClassic(item.node, src, item.text ?? arena.textContent(item.node));
+  }
+}

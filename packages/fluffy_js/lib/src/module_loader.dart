@@ -47,6 +47,18 @@ final class ModuleLoader {
 
   final Map<String, ModuleRecord> _records = {};
 
+  /// Modules parsed ahead of linking, by address, with their source.
+  final Map<String, (ModuleUnit, String)> _parsed = {};
+
+  /// Fetches a module that [read] cannot supply yet and calls back with its
+  /// text, or `null` when it failed. It may call back at once. Without it a
+  /// missing module is an error when it is linked.
+  void Function(String url, void Function(String? source) done)? fetch;
+
+  /// Runs [action] as a task of the page: with a fuel budget, reporting what
+  /// it throws, and running promise callbacks after it.
+  void Function(void Function() action)? runTask;
+
   /// `<script type="importmap">` entries for bare specifiers.
   final Map<String, String> importMap = {};
 
@@ -102,6 +114,80 @@ final class ModuleLoader {
     return '${importMap[best]}${specifier.substring(best.length)}';
   }
 
+  /// Fetches and parses the module at [url], or [given] as its text, and
+  /// everything it imports, then calls [done]. A module that cannot be had
+  /// is left for linking to report, so [done] always runs. It runs at once
+  /// when nothing is missing.
+  void prepare(String url, void Function() done, {String? given}) {
+    final visited = <String>{};
+    // The walk itself counts as pending until it has visited everything it
+    // can reach without waiting.
+    var pending = 1;
+    var finished = false;
+
+    void finish() {
+      if (pending > 0 || finished) return;
+      finished = true;
+      done();
+    }
+
+    late void Function(String address, String? text) visit;
+
+    void parseAndFollow(String address, String text) {
+      final ModuleUnit unit;
+      try {
+        unit = vm.parseModule(text);
+      } on JsSyntaxError {
+        return;
+      }
+      _parsed[address] = (unit, text);
+      for (final request in unit.requests) {
+        final String target;
+        try {
+          target = resolve(request, address);
+        } on JsThrow {
+          continue;
+        }
+        visit(target, null);
+      }
+    }
+
+    visit = (address, text) {
+      if (_records.containsKey(address) || !visited.add(address)) return;
+      final cached = _parsed[address];
+      if (cached != null) {
+        parseAndFollow(address, cached.$2);
+        return;
+      }
+      final source = text ?? read(address);
+      if (source != null) {
+        parseAndFollow(address, source);
+        return;
+      }
+      final loader = fetch;
+      if (loader == null) return;
+      pending++;
+      loader(address, (loaded) {
+        void arrived() {
+          pending--;
+          if (loaded != null) parseAndFollow(address, loaded);
+          finish();
+        }
+
+        switch (runTask) {
+          case final task?:
+            task(arrived);
+          case null:
+            arrived();
+        }
+      });
+    };
+
+    visit(url, given);
+    pending--;
+    finish();
+  }
+
   /// Runs the module [source] known as [url], with its imports.
   Object? runSource(String url, String source) {
     final existing = _records[url];
@@ -125,7 +211,11 @@ final class ModuleLoader {
       if (existing.state == 4) throw JsThrow(existing.error);
       return existing;
     }
-    final source = given ?? read(url);
+    final prepared = _parsed.remove(url);
+    final source = switch (prepared) {
+      (_, final text) => text,
+      null => given ?? read(url),
+    };
     if (source == null) {
       throw JsThrow(
         vm.makeError('TypeError', 'Failed to fetch module "$url"'),
@@ -133,7 +223,10 @@ final class ModuleLoader {
     }
     final ModuleUnit unit;
     try {
-      unit = vm.parseModule(source);
+      unit = switch (prepared) {
+        (final ready, _) => ready,
+        null => vm.parseModule(source),
+      };
     } on JsSyntaxError catch (error) {
       throw JsThrow(
         vm.makeError(
@@ -351,28 +444,50 @@ final class ModuleLoader {
   /// `import(specifier)` from the module at [from].
   JsPromise dynamicImport(String specifier, String from) {
     final result = vm.newPromise();
+    final String target;
     try {
-      final record = _link(resolve(specifier, from), null);
-      final pending = _evaluate(record);
-      if (record.state == 4) throw JsThrow(record.error);
-      if (pending != null && pending.state == 0) {
-        vm.promiseThen(
-          pending,
-          vm.makeNative('', (_, _) {
-            vm.resolvePromise(result, record.namespace);
-            return undefined;
-          }),
-          vm.makeNative('', (_, args) {
-            vm.rejectPromise(result, argAt(args, 0));
-            return undefined;
-          }),
-        );
-      } else {
-        vm.resolvePromise(result, record.namespace);
-      }
+      target = resolve(specifier, from);
     } on JsThrow catch (thrown) {
       vm.rejectPromise(result, thrown.value);
+      return result;
     }
+    // The module and its imports may still be on their way; the promise
+    // settles when they are in.
+    var waited = false;
+    void link() {
+      try {
+        final record = _link(target, null);
+        final pending = _evaluate(record);
+        if (record.state == 4) throw JsThrow(record.error);
+        if (pending != null && pending.state == 0) {
+          vm.promiseThen(
+            pending,
+            vm.makeNative('', (_, _) {
+              vm.resolvePromise(result, record.namespace);
+              return undefined;
+            }),
+            vm.makeNative('', (_, args) {
+              vm.rejectPromise(result, argAt(args, 0));
+              return undefined;
+            }),
+          );
+        } else {
+          vm.resolvePromise(result, record.namespace);
+        }
+      } on JsThrow catch (thrown) {
+        vm.rejectPromise(result, thrown.value);
+      }
+    }
+
+    prepare(target, () {
+      final task = runTask;
+      if (waited && task != null) {
+        task(link);
+        return;
+      }
+      link();
+    });
+    waited = true;
     return result;
   }
 }
