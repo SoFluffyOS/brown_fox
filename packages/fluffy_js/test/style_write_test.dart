@@ -35,7 +35,7 @@ void main() {
           el.style.setProperty('margin', '1px', 'important');
           result = [el.getAttribute('style'), el.style.length, el.style.getPropertyPriority('margin')].join('|');''',
         ),
-        'width: 2px; margin: 1px !important;|2|important',
+        'width: 2px; margin: 1px !important;|5|important',
       );
     });
 

@@ -67,6 +67,15 @@ final class JsCssRule extends JsObject {
       CssRuleKind.import ||
       CssRuleKind.namespace ||
       CssRuleKind.charset => '$prelude;',
+      CssRuleKind.style ||
+      CssRuleKind.fontFace ||
+      CssRuleKind.page ||
+      CssRuleKind.keyframe => switch (serializeDeclarations(
+        parseDeclarations(body),
+      )) {
+        '' => '$prelude { }',
+        final declarations => '$prelude { $declarations }',
+      },
       _ => '$prelude { ${body.trim()} }',
     };
   }
@@ -101,11 +110,54 @@ final class JsCssSheet extends JsObject {
   void mutated() => api.markDirty(this);
 }
 
+/// A `CSSRuleList` or `StyleSheetList`: a live, read-only list that reads
+/// its items afresh on every access.
+final class JsLiveList extends JsObject {
+  JsLiveList(super.proto, this.items, this.name) {
+    propShape = Shape.exotic;
+  }
+
+  final List<Object?> Function() items;
+  final String name;
+
+  @override
+  String get className => name;
+
+  @override
+  Object? lookup(String key) {
+    final index = int.tryParse(key);
+    if (index != null && '$index' == key) {
+      final list = items();
+      if (index < 0 || index >= list.length) return missing;
+      return list[index];
+    }
+    return super.lookup(key);
+  }
+
+  @override
+  bool hasOwn(String key) {
+    final index = int.tryParse(key);
+    if (index != null && '$index' == key) {
+      return index >= 0 && index < items().length;
+    }
+    return super.hasOwn(key);
+  }
+
+  @override
+  List<String> ownKeys() => [
+    for (var index = 0; index < items().length; index++) '$index',
+    ...super.ownKeys(),
+  ];
+}
+
 /// A declaration block that belongs to a rule.
 final class JsRuleStyle extends JsStyleBase {
   JsRuleStyle(super.proto, super.ctx, this.rule);
 
   final JsCssRule rule;
+
+  @override
+  JsObject? get parentRule => rule;
 
   @override
   List<(String, String)> declarations() => parseDeclarations(rule.body);
@@ -401,7 +453,53 @@ final class CssomApi {
     );
   }
 
-  JsArray _ruleArray(List<JsCssRule> rules) => vm.newArray([...rules]);
+  late final JsObject _ruleListProto = _listProto('CSSRuleList');
+  late final JsObject _sheetListProto = _listProto('StyleSheetList');
+  final Map<Object, JsLiveList> _ruleLists = Map.identity();
+
+  JsObject _listProto(String name) {
+    final proto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    vm.defineConstructor(
+      name,
+      proto,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
+    JsLiveList self(Object? value) {
+      if (value is JsLiveList) return value;
+      vm.throwError('TypeError', 'Illegal invocation');
+    }
+
+    vm.accessor(
+      proto,
+      'length',
+      (thisValue, _) => self(thisValue).items().length,
+    );
+    vm.method1(proto, 'item', (thisValue, first) {
+      final list = self(thisValue).items();
+      final index = vm.toInteger(first);
+      if (index < 0 || index >= list.length) return null;
+      return list[index];
+    }, arity: 1);
+    final arrayIterator = vm.arrayProto.lookup('@@iterator');
+    vm.method(proto, '@@iterator', (thisValue, _) {
+      if (arrayIterator is! JsFunction) return undefined;
+      return vm.callFunction(
+        arrayIterator,
+        vm.newArray([...self(thisValue).items()]),
+        const [],
+      );
+    });
+    return proto;
+  }
+
+  /// The live `cssRules` of [owner], a sheet or a grouping rule.
+  JsLiveList _ruleList(Object owner, List<JsCssRule> Function() rules) =>
+      _ruleLists[owner] ??= JsLiveList(
+        _ruleListProto,
+        () => [...rules()],
+        'CSSRuleList',
+      );
 
   void _installSheet() {
     final styleSheet = JsObject(vm.objectProto)..hidesFromEnumeration = true;
@@ -491,7 +589,7 @@ final class CssomApi {
     for (final name in const ['cssRules', 'rules']) {
       vm.accessor(sheetProto, name, (thisValue, _) {
         final sheet = _sheetSelf(thisValue);
-        return _ruleArray(rulesOf(sheet));
+        return _ruleList(sheet, () => rulesOf(sheet));
       });
     }
     vm.method(sheetProto, 'insertRule', (thisValue, args) {
@@ -860,8 +958,8 @@ final class CssomApi {
       _kindProtos[CssRuleKind.keyframes] ?? ruleProto,
     ]) {
       vm.accessor(proto, 'cssRules', (thisValue, _) {
-        final children = _ruleSelf(thisValue).children;
-        return _ruleArray(children ?? const []);
+        final rule = _ruleSelf(thisValue);
+        return _ruleList(rule, () => rule.children ?? const []);
       });
     }
     for (final proto in [grouping, condition]) {
@@ -937,23 +1035,15 @@ final class CssomApi {
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
     );
-    vm.accessor(ctx.documentProto, 'styleSheets', (_, _) {
-      final sheets = <Object?>[];
-      for (final node in ctx.elementsUnder(0)) {
-        if (_isSheetElement(node)) sheets.add(sheetFor(node));
-      }
-      final list = vm.newArray(sheets);
-      list.put(
-        'item',
-        vm.makeNative('item', (_, args) {
-          final index = vm.toNumber(argAt(args, 0)).toInt();
-          if (index < 0 || index >= sheets.length) return null;
-          return sheets[index];
-        }),
-      );
-      list.nonEnumerable = {...?list.nonEnumerable, 'item'};
-      return list;
-    });
+    late final sheetList = JsLiveList(
+      _sheetListProto,
+      () => [
+        for (final node in ctx.elementsUnder(0))
+          if (_isSheetElement(node)) sheetFor(node),
+      ],
+      'StyleSheetList',
+    );
+    vm.accessor(ctx.documentProto, 'styleSheets', (_, _) => sheetList);
     for (final tag in [Atoms.style, Atoms.link]) {
       final proto = ctx.tagProtos[tag];
       if (proto == null) continue;

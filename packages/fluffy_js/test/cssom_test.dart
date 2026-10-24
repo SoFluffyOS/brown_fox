@@ -42,11 +42,11 @@ void main() {
           sheet.deleteRule(2);
           result = [i, sheet.cssRules.length, sheet.cssRules[0].cssText].join('|');
         '''),
-        "'0|2|div { color: blue }'",
+        "'0|2|div { color: blue; }'",
       );
       expect(
         dom.show("result = document.getElementById('t').textContent"),
-        "'div { color: blue }\\nspan { top: 0 }'",
+        "'div { color: blue; }\\nspan { top: 0; }'",
       );
     });
 

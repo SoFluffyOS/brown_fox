@@ -2,6 +2,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/style_longhands.dart';
 import 'package:fluffy_js/src/dom/token_list.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
@@ -231,6 +232,9 @@ abstract base class JsStyleBase extends JsObject {
   @override
   String get className => 'CSSStyleDeclaration';
 
+  /// The rule the declarations belong to; `null` for an element's style.
+  JsObject? get parentRule => null;
+
   /// The declarations now.
   List<(String, String)> declarations();
 
@@ -246,8 +250,27 @@ abstract base class JsStyleBase extends JsObject {
     final own = super.lookup(key);
     if (!identical(own, missing)) return own;
     final kebab = cssPropertyOf(key);
-    if (kebab.isEmpty) return missing;
+    if (kebab.isEmpty) {
+      final index = int.tryParse(key);
+      if (index == null || '$index' != key) return missing;
+      final names = longhandNames();
+      if (index < 0 || index >= names.length) return missing;
+      return names[index];
+    }
     return property(kebab);
+  }
+
+  /// The longhands the declarations set, in order, as `item()` and
+  /// `length` count them.
+  List<String> longhandNames() {
+    final seen = <String>{};
+    final names = <String>[];
+    for (final (name, _) in declarations()) {
+      for (final longhand in StyleLonghands.namesOf(name.toLowerCase())) {
+        if (seen.add(longhand)) names.add(longhand);
+      }
+    }
+    return names;
   }
 
   @override
@@ -273,11 +296,18 @@ abstract base class JsStyleBase extends JsObject {
   String property(String kebab) {
     final list = declarations();
     for (var index = list.length - 1; index >= 0; index--) {
-      final (name, value) = list[index];
-      if (name.toLowerCase() != kebab) continue;
-      final important = _importantAt(value);
-      if (important < 0) return value;
-      return value.substring(0, important).trimRight();
+      final (name, raw) = list[index];
+      final important = _importantAt(raw);
+      final value = switch (important < 0) {
+        true => raw,
+        false => raw.substring(0, important).trimRight(),
+      };
+      final lower = name.toLowerCase();
+      if (lower == kebab) return value;
+      // A longhand set through its shorthand, like `marginLeft` after
+      // `margin`.
+      final part = StyleLonghands.valueOf(lower, value, kebab);
+      if (part != null) return part;
     }
     return '';
   }
@@ -372,9 +402,6 @@ final class JsStyleObject extends JsStyleBase {
     _knownText = ctx.arena.attribute(node, Atoms.style) ?? '';
     _known = declarations;
   }
-
-  @override
-  String get text => ctx.arena.attribute(node, Atoms.style) ?? '';
 
   @override
   set text(String value) {
@@ -828,15 +855,20 @@ final class StyleApi {
       arity: 1,
     );
     vm.method1(styleProto, 'item', (thisValue, first) {
-      final list = self(thisValue).declarations();
+      final names = self(thisValue).longhandNames();
       final index = vm.toInteger(first);
-      if (index < 0 || index >= list.length) return '';
-      return list[index].$1;
+      if (index < 0 || index >= names.length) return '';
+      return names[index];
     }, arity: 1);
     vm.accessor(
       styleProto,
       'length',
-      (thisValue, _) => self(thisValue).declarations().length,
+      (thisValue, _) => self(thisValue).longhandNames().length,
+    );
+    vm.accessor(
+      styleProto,
+      'parentRule',
+      (thisValue, _) => self(thisValue).parentRule,
     );
     vm.accessor(
       styleProto,
