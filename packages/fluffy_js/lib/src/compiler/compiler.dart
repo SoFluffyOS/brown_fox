@@ -1,126 +1,11 @@
-import 'dart:typed_data';
-
 import 'package:fluffy_js/src/ast/ast.dart';
 import 'package:fluffy_js/src/compiler/append_pattern.dart';
+import 'package:fluffy_js/src/compiler/function_builder.dart';
 import 'package:fluffy_js/src/compiler/lazy_function.dart';
 import 'package:fluffy_js/src/compiler/opcodes.dart';
 import 'package:fluffy_js/src/compiler/resolver.dart';
 import 'package:fluffy_js/src/lexer/lexer_export.dart';
 import 'package:fluffy_js/src/vm/function_template.dart';
-
-final class _Loop {
-  _Loop(this.labels, this.tryDepth, this.isLoop);
-
-  final List<String> labels;
-  final int tryDepth;
-  final bool isLoop;
-  final List<int> breakJumps = [];
-  final List<int> continueJumps = [];
-
-  /// A labeled non-loop statement, which only a labeled `break` targets.
-  bool isLabeledBlock = false;
-
-  /// Values this loop keeps on the stack across iterations, popped on break.
-  int keptValues = 0;
-
-  /// Whether the kept value is an iterator that leaving early must close.
-  bool closesIterator = false;
-}
-
-final class _TryEntry {
-  _TryEntry({required this.hasHandler, this.finalizer});
-
-  final bool hasHandler;
-  final Block? finalizer;
-}
-
-final class _Builder {
-  _Builder(this.info, this.kind, this.name, this.source);
-
-  final FunctionInfo info;
-  final FunctionKindCode kind;
-  final String name;
-  final String source;
-
-  /// The local that holds the completion value of an `eval` script.
-  int? completion;
-
-  final List<int> code = [];
-  final List<Object?> constants = [];
-  final Map<Object, int> _constIndex = {};
-  final List<FunctionTemplate> functions = [];
-  final List<int> lines = [];
-  final List<_Loop> loops = [];
-  final List<_TryEntry> tries = [];
-  var depth = 0;
-  var maxDepth = 0;
-  var temps = 0;
-  var lastLine = -1;
-
-  int get localCount => info.localCount + temps;
-
-  int newTemp() => info.localCount + temps++;
-
-  void adjust(int delta) {
-    depth += delta;
-    if (depth > maxDepth) maxDepth = depth;
-  }
-
-  void emit0(int op, int delta) {
-    code.add(op);
-    adjust(delta);
-  }
-
-  void emit1(int op, int a, int delta) {
-    code.add(op);
-    code.add(a);
-    adjust(delta);
-  }
-
-  void emit2(int op, int a, int b, int delta) {
-    code.add(op);
-    code.add(a);
-    code.add(b);
-    adjust(delta);
-  }
-
-  /// Emits a forward jump and returns the position of its target operand.
-  int jump(int op, int delta) {
-    code.add(op);
-    code.add(0);
-    adjust(delta);
-    return code.length - 1;
-  }
-
-  void patchHere(int position) {
-    code[position] = code.length;
-  }
-
-  int constant(Object? value) {
-    final key = switch (value) {
-      String() => 's:$value',
-      int() => 'i:$value',
-      double() => 'd:$value',
-      _ => null,
-    };
-    if (key != null) {
-      final existing = _constIndex[key];
-      if (existing != null) return existing;
-      constants.add(value);
-      return _constIndex[key] = constants.length - 1;
-    }
-    constants.add(value);
-    return constants.length - 1;
-  }
-
-  void markLine(int line) {
-    if (line == lastLine || line <= 0) return;
-    lastLine = line;
-    lines
-      ..add(code.length)
-      ..add(line);
-  }
-}
 
 /// Compiles resolved ASTs into [FunctionTemplate]s.
 final class Compiler {
@@ -128,7 +13,10 @@ final class Compiler {
 
   final String _source;
   final Resolver _resolver = Resolver();
-  late _Builder _b;
+  late FunctionBuilder _b;
+
+  /// Code of every function being compiled, one after the other.
+  final CodeBuffer _code = CodeBuffer();
 
   /// Compiles [program] as a script function. With [completion] the script
   /// returns the value of its last expression statement, as `eval` does.
@@ -141,7 +29,7 @@ final class Compiler {
     _resolver.resolveProgram(program, outer: outer);
     final info = program.info;
     if (info == null) throw StateError('unresolved program');
-    _b = _Builder(info, FunctionKindCode.script, 'script', _source);
+    _b = FunctionBuilder(info, FunctionKindCode.script, 'script', _code);
     for (final name in info.globalVars) {
       _b.emit1(Op.declareGlobal, _b.constant(name), 0);
     }
@@ -184,7 +72,7 @@ final class Compiler {
     final builder = _b;
     return FunctionTemplate(
       name: name,
-      code: Int32List.fromList(builder.code),
+      code: builder.takeCode(),
       constants: List.unmodifiable(builder.constants),
       functions: List.unmodifiable(builder.functions),
       paramCount: paramCount,
@@ -200,7 +88,7 @@ final class Compiler {
       isGenerator: isGenerator,
       usesArguments: builder.info.usesArguments,
       restIndex: restIndex,
-      lines: Int32List.fromList(builder.lines),
+      lines: builder.lineTable(),
       sourceBase: _source,
       sourceStart: sourceStart,
       sourceEnd: sourceEnd,
@@ -281,7 +169,7 @@ final class Compiler {
     FunctionKindCode kind,
     String name,
   ) {
-    _b = _Builder(info, kind, name, _source);
+    _b = FunctionBuilder(info, kind, name, _code);
     var restIndex = -1;
     var paramCount = node.params.length;
     final length = node.params
@@ -552,6 +440,7 @@ final class Compiler {
   /// The expression that stands for [expression] when a name in it must be
   /// looked up in `with` objects first, or `null` when none is involved.
   Expr? _withRewrite(Expr expression) {
+    if (!_resolver.sawWith) return null;
     switch (expression) {
       case Ident() when expression.withBindings.isNotEmpty:
         final name = expression.name;
@@ -763,7 +652,7 @@ final class Compiler {
       case Switch():
         _switch(inner, labels);
       default:
-        final loop = _Loop(labels, _b.tries.length, false)
+        final loop = LoopScope(labels, _b.tries.length, false)
           ..isLabeledBlock = true;
         _b.loops.add(loop);
         _statement(inner);
@@ -813,7 +702,7 @@ final class Compiler {
 
   /// Leaves every try block above [depth], running finalizers on the way out.
   void _unwindTries(int depth, {int? from}) {
-    final saved = List<_TryEntry>.of(_b.tries);
+    final saved = List<TryScope>.of(_b.tries);
     for (var index = (from ?? saved.length) - 1; index >= depth; index--) {
       final entry = saved[index];
       if (entry.hasHandler) _b.emit0(Op.tryEnd, 0);
@@ -841,20 +730,20 @@ final class Compiler {
     _b.patchHere(endJump);
   }
 
-  _Loop _enterLoop(List<String> labels, {bool isLoop = true}) {
-    final loop = _Loop(labels, _b.tries.length, isLoop);
+  LoopScope _enterLoop(List<String> labels, {bool isLoop = true}) {
+    final loop = LoopScope(labels, _b.tries.length, isLoop);
     _b.loops.add(loop);
     return loop;
   }
 
   void _while(While statement, List<String> labels) {
     final loop = _enterLoop(labels);
-    final start = _b.code.length;
+    final start = _b.here;
     _expression(statement.test);
     final exit = _b.jump(Op.jumpIfFalse, -1);
     _statement(statement.body);
     for (final jump in loop.continueJumps) {
-      _b.code[jump] = start;
+      _b.putAt(jump, start);
     }
     _b.emit1(Op.jumpBack, start, 0);
     _b.patchHere(exit);
@@ -863,7 +752,7 @@ final class Compiler {
 
   void _doWhile(DoWhile statement, List<String> labels) {
     final loop = _enterLoop(labels);
-    final start = _b.code.length;
+    final start = _b.here;
     _statement(statement.body);
     for (final jump in loop.continueJumps) {
       _b.patchHere(jump);
@@ -887,7 +776,7 @@ final class Compiler {
       }
     }
     final loop = _enterLoop(labels);
-    final start = _b.code.length;
+    final start = _b.here;
     int? exit;
     final test = statement.test;
     if (test != null) {
@@ -932,7 +821,7 @@ final class Compiler {
     }
   }
 
-  void _exitLoop(_Loop loop) {
+  void _exitLoop(LoopScope loop) {
     _b.loops.removeLast();
     for (final jump in loop.breakJumps) {
       _b.patchHere(jump);
@@ -945,14 +834,14 @@ final class Compiler {
     final loop = _enterLoop(labels);
     loop.keptValues = 1;
     loop.closesIterator = statement.isOf;
-    final start = _b.code.length;
+    final start = _b.here;
     final exit = _b.jump(statement.isOf ? Op.forOfNext : Op.forInNext, 1);
     final isVar = statement.declaration == VarKind.varKind;
     final declare = statement.declaration != null && !isVar;
     _assignPattern(statement.target, declare: declare);
     _statement(statement.body);
     for (final jump in loop.continueJumps) {
-      _b.code[jump] = start;
+      _b.putAt(jump, start);
     }
     _b.emit1(Op.jumpBack, start, 0);
     _b.patchHere(exit);
@@ -976,7 +865,7 @@ final class Compiler {
 
   /// Runs the finalizers and drops the iterators of every loop between here
   /// and [target], so the jump lands with the stack the target expects.
-  void _leaveInnerLoops(_Loop? target) {
+  void _leaveInnerLoops(LoopScope? target) {
     final depthBefore = _b.depth;
     var unwound = _b.tries.length;
     for (var index = _b.loops.length - 1; index >= 0; index--) {
@@ -993,7 +882,7 @@ final class Compiler {
   }
 
   void _breakContinue(String? label, {required bool isBreak}) {
-    _Loop? target;
+    LoopScope? target;
     for (var index = _b.loops.length - 1; index >= 0; index--) {
       final loop = _b.loops[index];
       final matches = switch (label) {
@@ -1030,11 +919,11 @@ final class Compiler {
     int? finalizerJump;
     if (finalizer != null) {
       finalizerJump = _b.jump(Op.tryBeginFinally, 0);
-      _b.tries.add(_TryEntry(hasHandler: true, finalizer: finalizer));
+      _b.tries.add(TryScope(hasHandler: true, finalizer: finalizer));
     }
     if (handler != null) {
       final catchJump = _b.jump(Op.tryBegin, 0);
-      _b.tries.add(_TryEntry(hasHandler: true));
+      _b.tries.add(TryScope(hasHandler: true));
       final depthBefore = _b.depth;
       _statement(statement.block);
       _b.emit0(Op.tryEnd, 0);
@@ -1092,15 +981,17 @@ final class Compiler {
     final fallthrough = _b.jump(Op.jump, 0);
     final bodyStarts = <int>[];
     for (final switchCase in statement.cases) {
-      bodyStarts.add(_b.code.length);
+      bodyStarts.add(_b.here);
       _blockStatement(switchCase.body);
     }
     for (var index = 0; index < caseJumps.length; index++) {
-      if (caseJumps[index] >= 0) _b.code[caseJumps[index]] = bodyStarts[index];
+      if (caseJumps[index] >= 0) {
+        _b.putAt(caseJumps[index], bodyStarts[index]);
+      }
     }
     switch (defaultIndex) {
       case final int found:
-        _b.code[fallthrough] = bodyStarts[found];
+        _b.putAt(fallthrough, bodyStarts[found]);
       case null:
         _b.patchHere(fallthrough);
     }
@@ -1371,7 +1262,7 @@ final class Compiler {
     _b.emit1(Op.storeLocal, iterator, -1);
     _b.emit0(Op.loadUndef, 1);
     _b.emit1(Op.storeLocal, sent, -1);
-    final start = _b.code.length;
+    final start = _b.here;
     _b.emit1(Op.loadLocal, iterator, 1);
     _b.emit1(Op.getMethod, _b.constant('next'), 1);
     _b.emit1(Op.loadLocal, sent, 1);
@@ -1402,7 +1293,7 @@ final class Compiler {
         _b.emit0(Op.loadUndef, 1);
     }
     _b.emit2(Op.call, 1, _b.constant('*asyncIterator'), -2);
-    final start = _b.code.length;
+    final start = _b.here;
     _b.emit0(Op.dup, 1);
     _b.emit1(Op.getMethod, _b.constant('next'), 1);
     _b.emit2(Op.call, 0, _b.constant('next'), -1);

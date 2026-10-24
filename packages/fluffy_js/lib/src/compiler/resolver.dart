@@ -72,6 +72,10 @@ final class _FuncContext {
 final class Resolver {
   late _FuncContext _context;
 
+  /// Whether the code resolved so far has a `with` statement, the only place
+  /// a name can resolve through an object at run time.
+  var sawWith = false;
+
   /// Resolves a script. For a direct `eval`, [outer] names the caller's
   /// variables, which the script reaches as upvalues whose cells the caller
   /// passes in the same order.
@@ -484,6 +488,7 @@ final class Resolver {
       case Labeled():
         _statement(statement.body);
       case With():
+        sawWith = true;
         _expression(statement.object);
         _context.scopes.add(_Scope()..withVar = statement.name);
         _context.declare(statement.name);
