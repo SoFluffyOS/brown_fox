@@ -1,3 +1,4 @@
+import 'package:fluffy_js/src/builtins/civil_time.dart';
 import 'package:fluffy_js/src/builtins/date_parse.dart';
 import 'package:fluffy_js/src/builtins/date_zone.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
@@ -87,28 +88,34 @@ extension DateBuiltins on Interpreter {
     DateTime utc(JsDate date) =>
         DateTime.fromMillisecondsSinceEpoch(date.millis.toInt(), isUtc: true);
 
+    // A getter reads its field from the time value shifted to the wall clock
+    // for local time, without building a date.
     void getter(
       String name,
-      num Function(DateTime) read, {
+      int Function(int millis) read, {
       bool inUtc = false,
     }) {
       method(proto, name, (thisValue, _) {
         final date = self(thisValue);
         if (date.millis.isNaN) return double.nan;
-        return read(inUtc ? utc(date) : wall(date));
+        final millis = date.millis.toInt();
+        return read(switch (inUtc) {
+          true => millis,
+          false => millis + zone.offsetAt(millis),
+        });
       });
     }
 
     for (final inUtc in const [false, true]) {
       final prefix = inUtc ? 'getUTC' : 'get';
-      getter('${prefix}FullYear', (d) => d.year, inUtc: inUtc);
-      getter('${prefix}Month', (d) => d.month - 1, inUtc: inUtc);
-      getter('${prefix}Date', (d) => d.day, inUtc: inUtc);
-      getter('${prefix}Day', (d) => d.weekday % 7, inUtc: inUtc);
-      getter('${prefix}Hours', (d) => d.hour, inUtc: inUtc);
-      getter('${prefix}Minutes', (d) => d.minute, inUtc: inUtc);
-      getter('${prefix}Seconds', (d) => d.second, inUtc: inUtc);
-      getter('${prefix}Milliseconds', (d) => d.millisecond, inUtc: inUtc);
+      getter('${prefix}FullYear', CivilTime.year, inUtc: inUtc);
+      getter('${prefix}Month', (t) => CivilTime.month(t) - 1, inUtc: inUtc);
+      getter('${prefix}Date', CivilTime.day, inUtc: inUtc);
+      getter('${prefix}Day', CivilTime.weekday, inUtc: inUtc);
+      getter('${prefix}Hours', CivilTime.hour, inUtc: inUtc);
+      getter('${prefix}Minutes', CivilTime.minute, inUtc: inUtc);
+      getter('${prefix}Seconds', CivilTime.second, inUtc: inUtc);
+      getter('${prefix}Milliseconds', CivilTime.millisecond, inUtc: inUtc);
     }
     method(proto, 'getTime', (thisValue, _) => self(thisValue).millis);
     method(proto, 'valueOf', (thisValue, _) => self(thisValue).millis);
