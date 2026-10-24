@@ -104,4 +104,50 @@ void main() {
     doc.pump(800, 600);
     expect(doc.boxOf('i').width, 111);
   });
+
+  test('cqi lengths are a share of the container, not the viewport', () {
+    final doc = layoutHtml(
+      '<div class="wrap"><div class="item" id="i"></div></div>',
+      css:
+          '.wrap { container-type: inline-size; width: 400px } '
+          '.item { height: 10px; width: 25cqi }',
+    );
+    expect(doc.boxOf('i').width, 100);
+  });
+
+  test('a custom property built from cqi resolves at each use', () {
+    final doc = layoutHtml(
+      '<div class="a" id="a"><div class="item" id="i"></div></div>'
+      '<div class="a b"><div class="item" id="j"></div></div>',
+      css:
+          '.a { --px: calc(100cqi / 100); container-type: inline-size; '
+          'width: 200px } '
+          '.b { width: 500px } '
+          '.item { height: 10px; width: calc(20 * var(--px)) }',
+    );
+    expect(doc.boxOf('i').width, 40);
+    expect(doc.boxOf('j').width, 100);
+  });
+
+  test('cq units without a container measure the viewport', () {
+    final doc = layoutHtml(
+      '<div class="item" id="i"></div>',
+      css: '.item { height: 10px; width: 10cqw }',
+    );
+    expect(doc.boxOf('i').width, 80);
+  });
+
+  test('cqi follows a container that resizes', () {
+    final doc = layoutHtml(
+      '<div class="wrap" id="w"><div class="item" id="i"></div></div>',
+      css:
+          '.wrap { container-type: inline-size; width: 200px } '
+          '.wide { width: 400px } '
+          '.item { height: 10px; width: 50cqi }',
+    );
+    expect(doc.boxOf('i').width, 100);
+    doc.arena.setAttribute(doc.byId('w'), Atoms.classAttr, 'wrap wide');
+    doc.pump(800, 600);
+    expect(doc.boxOf('i').width, 200);
+  });
 }

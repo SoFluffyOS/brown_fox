@@ -32,6 +32,8 @@ final class CssValue {
     this.rem = 0,
     this.vw = 0,
     this.vh = 0,
+    this.cqw = 0,
+    this.cqh = 0,
     this.math,
   });
 
@@ -70,9 +72,24 @@ final class CssValue {
   final double vw;
   final double vh;
 
+  /// Percent of the nearest container's inline and block size: `cqi`/`cqw`
+  /// and `cqb`/`cqh`.
+  final double cqw;
+  final double cqh;
+
+  /// Whether the value needs the size of the element's container.
+  bool get usesContainerUnits =>
+      cqw != 0 || cqh != 0 || (math?.usesContainerUnits ?? false);
+
   /// Whether the value depends on the element, viewport or its parent.
   bool get isRelative =>
-      em != 0 || rem != 0 || vw != 0 || vh != 0 || math != null;
+      em != 0 ||
+      rem != 0 ||
+      vw != 0 ||
+      vh != 0 ||
+      cqw != 0 ||
+      cqh != 0 ||
+      math != null;
 
   /// The pixel part once font sizes and the viewport are known.
   double resolvePx({
@@ -80,12 +97,16 @@ final class CssValue {
     required double rootFontSize,
     required double viewportWidth,
     required double viewportHeight,
+    double containerWidth = 0,
+    double containerHeight = 0,
   }) =>
       px +
       em * fontSize +
       rem * rootFontSize +
       vw * viewportWidth / 100 +
-      vh * viewportHeight / 100;
+      vh * viewportHeight / 100 +
+      cqw * containerWidth / 100 +
+      cqh * containerHeight / 100;
 
   @override
   String toString() =>

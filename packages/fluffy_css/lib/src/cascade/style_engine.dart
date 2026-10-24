@@ -280,6 +280,12 @@ final class StyleEngine {
   /// changes computed values.
   var _usesViewportUnits = false;
 
+  /// The element being styled and whether a length of it was resolved against
+  /// its container, which keeps the result from being shared with elements
+  /// in other containers.
+  var _styledNode = -1;
+  var _usedContainerUnits = false;
+
   /// Changes what media queries and viewport units see. Returns whether
   /// styles must be redone: a resize that flips no media rule and meets no
   /// viewport unit costs nothing.
@@ -876,6 +882,8 @@ final class StyleEngine {
       _first[prop] = parent.numberOf(prop);
       _second[prop] = parent.pxOf(prop);
     }
+    _styledNode = node;
+    _usedContainerUnits = false;
     final rootFont = switch (isRoot) {
       true => 16.0,
       false => _rootFontSize,
@@ -909,7 +917,7 @@ final class StyleEngine {
       if (fontSize != _rootFontSize) _shareCache.clear();
       _rootFontSize = fontSize;
     }
-    if (shareable) {
+    if (shareable && !_usedContainerUnits) {
       _shareCache[shareKey] = _SharedStyle(
         parentStyleId,
         parentScope,
@@ -1001,11 +1009,17 @@ final class StyleEngine {
   /// A `min()`, `max()` or `clamp()` length: pixels when no percentage is in
   /// it, otherwise kept as a registered expression for layout to evaluate.
   void _assignMath(int prop, MathExpr math, double fontSize, double rootFont) {
+    final (containerWidth, containerHeight) = switch (math.usesContainerUnits) {
+      true => _containerBasis(),
+      false => (0.0, 0.0),
+    };
     final resolved = math.resolved(
       fontSize,
       rootFont,
       _environment.width,
       _environment.height,
+      containerWidth: containerWidth,
+      containerHeight: containerHeight,
     );
     _kinds[prop] = ValueKind.length;
     if (!resolved.hasPercent || prop == Prop.fontSize) {
@@ -1015,6 +1029,22 @@ final class StyleEngine {
     }
     _first[prop] = MathRegistry.register(resolved) * 1.0;
     _second[prop] = MathRegistry.marker;
+  }
+
+  /// What container query units of the element being styled measure
+  /// against: its container's content box, or the viewport without one.
+  (double, double) _containerBasis() {
+    _usedContainerUnits = true;
+    final size = _containers.sizeForUnits(_styledNode);
+    if (size == null) return (_environment.width, _environment.height);
+    final (width, height) = size;
+    return (
+      width,
+      switch (height < 0) {
+        true => _environment.height,
+        false => height,
+      },
+    );
   }
 
   void _assign(
@@ -1055,6 +1085,11 @@ final class StyleEngine {
           _assignMath(prop, math, fontSize, rootFont);
           return;
         }
+        final (containerWidth, containerHeight) = switch (value
+            .usesContainerUnits) {
+          true => _containerBasis(),
+          false => (0.0, 0.0),
+        };
         _kinds[prop] = ValueKind.length;
         _first[prop] = value.percent;
         _second[prop] = value.resolvePx(
@@ -1062,6 +1097,8 @@ final class StyleEngine {
           rootFontSize: rootFont,
           viewportWidth: _environment.width,
           viewportHeight: _environment.height,
+          containerWidth: containerWidth,
+          containerHeight: containerHeight,
         );
       case ValueKind.keyword:
         _kinds[prop] = ValueKind.number;

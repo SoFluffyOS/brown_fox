@@ -391,6 +391,8 @@ final class DeclarationParser {
       rem: value.rem,
       vw: value.vw,
       vh: value.vh,
+      cqw: value.cqw,
+      cqh: value.cqh,
     );
   }
 

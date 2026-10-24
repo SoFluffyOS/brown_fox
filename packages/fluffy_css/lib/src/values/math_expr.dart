@@ -12,17 +12,22 @@ sealed class MathExpr {
     double fontSize,
     double rootFontSize,
     double viewportWidth,
-    double viewportHeight,
-  );
+    double viewportHeight, {
+    double containerWidth = 0,
+    double containerHeight = 0,
+  });
 
   /// The value against a percentage [basis]; leaves must be resolved.
   double evaluate(double basis);
 
   /// Whether a percentage appears anywhere in the expression.
   bool get hasPercent;
+
+  /// Whether a container query unit appears anywhere in the expression.
+  bool get usesContainerUnits;
 }
 
-/// `percent% + px + em + rem + vw + vh` as a leaf.
+/// `percent% + px + em + rem + vw + vh + cqw + cqh` as a leaf.
 final class MathLinear extends MathExpr {
   const MathLinear({
     this.percent = 0,
@@ -31,6 +36,8 @@ final class MathLinear extends MathExpr {
     this.rem = 0,
     this.vw = 0,
     this.vh = 0,
+    this.cqw = 0,
+    this.cqh = 0,
   });
 
   final double percent;
@@ -39,22 +46,31 @@ final class MathLinear extends MathExpr {
   final double rem;
   final double vw;
   final double vh;
+  final double cqw;
+  final double cqh;
 
   @override
   MathExpr resolved(
     double fontSize,
     double rootFontSize,
     double viewportWidth,
-    double viewportHeight,
-  ) => MathLinear(
+    double viewportHeight, {
+    double containerWidth = 0,
+    double containerHeight = 0,
+  }) => MathLinear(
     percent: percent,
     px:
         px +
         em * fontSize +
         rem * rootFontSize +
         vw * viewportWidth / 100 +
-        vh * viewportHeight / 100,
+        vh * viewportHeight / 100 +
+        cqw * containerWidth / 100 +
+        cqh * containerHeight / 100,
   );
+
+  @override
+  bool get usesContainerUnits => cqw != 0 || cqh != 0;
 
   @override
   double evaluate(double basis) => percent * basis / 100 + px;
@@ -63,7 +79,7 @@ final class MathLinear extends MathExpr {
   bool get hasPercent => percent != 0;
 
   @override
-  String toString() => '$percent%+${px}px';
+  String toString() => '$percent%+${px}px+${cqw}cqw+${cqh}cqh';
 }
 
 /// `first + sign * second`.
@@ -79,10 +95,26 @@ final class MathSum extends MathExpr {
     double fontSize,
     double rootFontSize,
     double viewportWidth,
-    double viewportHeight,
-  ) => MathSum(
-    first.resolved(fontSize, rootFontSize, viewportWidth, viewportHeight),
-    second.resolved(fontSize, rootFontSize, viewportWidth, viewportHeight),
+    double viewportHeight, {
+    double containerWidth = 0,
+    double containerHeight = 0,
+  }) => MathSum(
+    first.resolved(
+      fontSize,
+      rootFontSize,
+      viewportWidth,
+      viewportHeight,
+      containerWidth: containerWidth,
+      containerHeight: containerHeight,
+    ),
+    second.resolved(
+      fontSize,
+      rootFontSize,
+      viewportWidth,
+      viewportHeight,
+      containerWidth: containerWidth,
+      containerHeight: containerHeight,
+    ),
     sign,
   );
 
@@ -92,6 +124,10 @@ final class MathSum extends MathExpr {
 
   @override
   bool get hasPercent => first.hasPercent || second.hasPercent;
+
+  @override
+  bool get usesContainerUnits =>
+      first.usesContainerUnits || second.usesContainerUnits;
 
   @override
   String toString() => '($first ${sign > 0 ? '+' : '-'} $second)';
@@ -109,9 +145,18 @@ final class MathScale extends MathExpr {
     double fontSize,
     double rootFontSize,
     double viewportWidth,
-    double viewportHeight,
-  ) => MathScale(
-    inner.resolved(fontSize, rootFontSize, viewportWidth, viewportHeight),
+    double viewportHeight, {
+    double containerWidth = 0,
+    double containerHeight = 0,
+  }) => MathScale(
+    inner.resolved(
+      fontSize,
+      rootFontSize,
+      viewportWidth,
+      viewportHeight,
+      containerWidth: containerWidth,
+      containerHeight: containerHeight,
+    ),
     factor,
   );
 
@@ -120,6 +165,9 @@ final class MathScale extends MathExpr {
 
   @override
   bool get hasPercent => inner.hasPercent;
+
+  @override
+  bool get usesContainerUnits => inner.usesContainerUnits;
 
   @override
   String toString() => '($inner * $factor)';
@@ -138,10 +186,19 @@ final class MathFunction extends MathExpr {
     double fontSize,
     double rootFontSize,
     double viewportWidth,
-    double viewportHeight,
-  ) => MathFunction(name, [
+    double viewportHeight, {
+    double containerWidth = 0,
+    double containerHeight = 0,
+  }) => MathFunction(name, [
     for (final argument in arguments)
-      argument.resolved(fontSize, rootFontSize, viewportWidth, viewportHeight),
+      argument.resolved(
+        fontSize,
+        rootFontSize,
+        viewportWidth,
+        viewportHeight,
+        containerWidth: containerWidth,
+        containerHeight: containerHeight,
+      ),
   ]);
 
   @override
@@ -156,6 +213,10 @@ final class MathFunction extends MathExpr {
 
   @override
   bool get hasPercent => arguments.any((argument) => argument.hasPercent);
+
+  @override
+  bool get usesContainerUnits =>
+      arguments.any((argument) => argument.usesContainerUnits);
 
   @override
   String toString() => '$name(${arguments.join(', ')})';

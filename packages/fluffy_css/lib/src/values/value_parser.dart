@@ -115,6 +115,8 @@ abstract final class ValueParser {
     'ch' => CssValue(ValueKind.length, em: value * 0.556),
     'vw' => CssValue(ValueKind.length, vw: value),
     'vh' => CssValue(ValueKind.length, vh: value),
+    'cqw' || 'cqi' => CssValue(ValueKind.length, cqw: value),
+    'cqh' || 'cqb' => CssValue(ValueKind.length, cqh: value),
     'pt' => CssValue.px(value * 4 / 3),
     'pc' => CssValue.px(value * 16),
     'in' => CssValue.px(value * 96),
@@ -144,6 +146,8 @@ abstract final class ValueParser {
       rem: result.rem,
       vw: result.vw,
       vh: result.vh,
+      cqw: result.cqw,
+      cqh: result.cqh,
     );
   }
 }
@@ -158,6 +162,8 @@ final class _Linear {
     this.rem = 0,
     this.vw = 0,
     this.vh = 0,
+    this.cqw = 0,
+    this.cqh = 0,
     this.expr,
   });
 
@@ -167,7 +173,16 @@ final class _Linear {
 
   MathExpr get asExpression =>
       expr ??
-      MathLinear(percent: percent, px: px, em: em, rem: rem, vw: vw, vh: vh);
+      MathLinear(
+        percent: percent,
+        px: px,
+        em: em,
+        rem: rem,
+        vw: vw,
+        vh: vh,
+        cqw: cqw,
+        cqh: cqh,
+      );
 
   final double scalar;
   final bool isScalar;
@@ -177,6 +192,8 @@ final class _Linear {
   final double rem;
   final double vw;
   final double vh;
+  final double cqw;
+  final double cqh;
 
   _Linear scaled(double factor) => switch (expr) {
     final inner? => _Linear(expr: MathScale(inner, factor)),
@@ -190,6 +207,8 @@ final class _Linear {
     rem: rem * factor,
     vw: vw * factor,
     vh: vh * factor,
+    cqw: cqw * factor,
+    cqh: cqh * factor,
   );
 
   _Linear plus(_Linear other, double sign) {
@@ -204,6 +223,8 @@ final class _Linear {
     rem: rem + other.rem * sign,
     vw: vw + other.vw * sign,
     vh: vh + other.vh * sign,
+    cqw: cqw + other.cqw * sign,
+    cqh: cqh + other.cqh * sign,
   );
 }
 
@@ -365,6 +386,8 @@ final class _CalcParser {
         rem: value.rem,
         vw: value.vw,
         vh: value.vh,
+        cqw: value.cqw,
+        cqh: value.cqh,
       );
     }
     final number = double.tryParse(token);

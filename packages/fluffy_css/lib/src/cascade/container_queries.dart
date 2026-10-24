@@ -21,6 +21,10 @@ final class ContainerQueries {
   /// height of `-1` is a block size the container does not report.
   final Map<int, (double, double)> _judged = {};
 
+  /// Containers whose size some length in their subtree was resolved
+  /// against, through `cqw`, `cqi` and their relatives.
+  final Set<int> _measuredByUnits = {};
+
   /// Every query of every rule, to tell whether a size change matters.
   final List<ContainerQuery> _queries = [];
   var _laidOut = false;
@@ -31,6 +35,7 @@ final class ContainerQueries {
   /// Forgets what was judged and takes the queries of [rules].
   void reset(Iterable<StyleRule> rules) {
     _judged.clear();
+    _measuredByUnits.clear();
     _queries.clear();
     final seen = Set<ContainerQuery>.identity();
     for (final rule in rules) {
@@ -53,6 +58,16 @@ final class ContainerQueries {
     return true;
   }
 
+  /// The content box of the container [node]'s container units measure, or
+  /// `null` when [node] has none. A container that only reports its inline
+  /// size has a negative height.
+  (double, double)? sizeForUnits(int node) {
+    final container = _nearest(node, '');
+    if (container == DocumentArena.noNode) return null;
+    _measuredByUnits.add(container);
+    return _judge(container);
+  }
+
   /// Compares the settled container sizes with those the styles were judged
   /// on, and queues the subtrees whose answers differ. Returns whether any
   /// was queued, so the caller restyles and lays out once more.
@@ -70,7 +85,9 @@ final class ContainerQueries {
       final before = entry.value;
       if (now == before) continue;
       _judged[container] = now;
-      if (!_answersDiffer(before, now)) continue;
+      final resized = (now.$1 - before.$1).abs() > 0.01;
+      final unitsMoved = resized && _measuredByUnits.contains(container);
+      if (!unitsMoved && !_answersDiffer(before, now)) continue;
       var child = _arena.flatFirstChild(container);
       while (child != DocumentArena.noNode) {
         _arena.markDirty(child, DirtyFlags.style);
