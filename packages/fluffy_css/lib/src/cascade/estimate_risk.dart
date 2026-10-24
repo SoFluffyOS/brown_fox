@@ -288,7 +288,7 @@ final class EstimateRisk {
                 value.kind == ValueKind.keyword &&
                 value.number.toInt() == Kw.staticPosition) &&
             !(prop == Prop.animationName && value.kind == ValueKind.none);
-      case Prop.transform:
+      case Prop.transform || Prop.translate || Prop.rotate || Prop.scale:
         return value.kind != ValueKind.none && value.kind != ValueKind.initial;
       case Prop.display:
         return value.kind == ValueKind.none ||

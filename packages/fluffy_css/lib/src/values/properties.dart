@@ -218,7 +218,11 @@ abstract final class Prop {
   static const int columnCount = 150;
   static const int columnWidth = 151;
 
-  static const int count = 152;
+  static const int translate = 152;
+  static const int rotate = 153;
+  static const int scale = 154;
+
+  static const int count = 155;
 }
 
 abstract final class PropertyTable {
@@ -1649,6 +1653,31 @@ abstract final class PropertyTable {
       inherited: false,
       affectsLayout: true,
       initial: CssValue.auto,
+      keywords: null,
+    ),
+    // The individual transforms, applied before `transform` in this order.
+    PropertyInfo(
+      'translate',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'rotate',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'scale',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
       keywords: null,
     ),
   ];

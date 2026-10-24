@@ -246,6 +246,9 @@ final class DeclarationParser {
     final source = raw.trim();
     final text = _alias(info.name, source.toLowerCase()) ?? source;
     final lower = text.toLowerCase();
+    final individualTransform =
+        prop == Prop.translate || prop == Prop.rotate || prop == Prop.scale;
+    if (individualTransform && lower == 'none') return CssValue.none;
     if (prop == Prop.width) {
       switch (lower) {
         case 'min-content' || 'max-content' || 'fit-content':
