@@ -3,6 +3,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/src/builtins/builtins.dart';
 import 'package:fluffy_js/src/dom/abort_api.dart';
+import 'package:fluffy_js/src/dom/document_extras.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
@@ -63,6 +64,7 @@ final class ScriptRuntime implements ScriptHost {
 
     NodeApi(ctx).install();
     final styleApi = StyleApi(ctx)..install();
+    DocumentExtras(ctx).install();
     registry = ListenerRegistry(ctx);
     events = EventApi(ctx, registry)..install();
     events.dispatchSynthetic = _dispatchSynthetic;
@@ -197,6 +199,7 @@ final class ScriptRuntime implements ScriptHost {
   /// `DOMContentLoaded` and `load`.
   void runDocument(HtmlParseResult parsed) {
     ctx.readyState = 'loading';
+    ctx.quirks = parsed.quirksMode;
     _attachInlineHandlers();
     final deferred = <int>[];
     for (final node in parsed.scriptNodes) {
@@ -224,11 +227,24 @@ final class ScriptRuntime implements ScriptHost {
     _fireWindowEvent('load');
   }
 
+  /// Tells a script element's listeners that its code ran or failed.
+  var _reports = 0;
+
+  void _scriptSettled(int node, {required bool loaded}) {
+    final type = switch (loaded) {
+      true => 'load',
+      false => 'error',
+    };
+    ctx.schedule?.call(() => fireEvent(node, type), 0);
+  }
+
   void _runModuleElement(int node) {
     if (!_ranScripts.add(node)) return;
     final src = arena.attribute(node, Atoms.srcAttr);
     if (src != null) {
+      final before = _reports;
       _task(scriptBudget, () => modules.run(src), name: src);
+      _scriptSettled(node, loaded: _reports == before);
       return;
     }
     final text = arena.textContent(node);
@@ -253,13 +269,21 @@ final class ScriptRuntime implements ScriptHost {
       code = resolveScript?.call(src);
       if (code == null) {
         report('Could not load script "$src"', isError: false);
+        _scriptSettled(node, loaded: false);
         return;
       }
     } else {
       code = arena.textContent(node);
     }
     if (code.trim().isEmpty) return;
-    runScript(code, name: src ?? 'inline script');
+    final previous = ctx.currentScript;
+    ctx.currentScript = node;
+    try {
+      runScript(code, name: src ?? 'inline script');
+    } finally {
+      ctx.currentScript = previous;
+    }
+    if (src != null) _scriptSettled(node, loaded: true);
   }
 
   void _nodeInserted(int node) {
@@ -267,10 +291,23 @@ final class ScriptRuntime implements ScriptHost {
       _runScriptElement(node);
       return;
     }
+    _linkInserted(node);
     for (final inner in ctx.elementsUnder(node)) {
       if (arena.tagAtom[inner] == Atoms.script) _runScriptElement(inner);
+      _linkInserted(inner);
     }
     _attachInlineHandlersUnder(node);
+  }
+
+  /// A stylesheet link added by script reports that it loaded.
+  void _linkInserted(int node) {
+    if (arena.tagAtom[node] != Atoms.link) return;
+    final rel = (arena.attribute(node, Atoms.relAttr) ?? '').toLowerCase();
+    if (!rel.contains('stylesheet') ||
+        !arena.hasAttribute(node, Atoms.hrefAttr)) {
+      return;
+    }
+    ctx.schedule?.call(() => fireEvent(node, 'load'), 0);
   }
 
   void _fireDocumentEvent(String type) {
@@ -618,6 +655,7 @@ final class ScriptRuntime implements ScriptHost {
 
   /// Sends a message to the host and the console.
   void report(String message, {required bool isError}) {
+    if (isError) _reports++;
     onReport?.call(message, isError: isError);
     _console(isError ? 'error' : 'warn', message);
   }

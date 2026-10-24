@@ -275,7 +275,7 @@ final class NodeApi {
         Atoms.text => '#text',
         Atoms.comment => '#comment',
         Atoms.document => '#document',
-        _ => ctx.tagName(node).toUpperCase(),
+        _ => ctx.displayName(node),
       };
     });
     vm.accessor(
@@ -443,7 +443,7 @@ final class NodeApi {
     vm.accessor(
       proto,
       'tagName',
-      (thisValue, _) => ctx.tagName(_self(thisValue)).toUpperCase(),
+      (thisValue, _) => ctx.displayName(_self(thisValue)),
     );
     vm.accessor(
       proto,

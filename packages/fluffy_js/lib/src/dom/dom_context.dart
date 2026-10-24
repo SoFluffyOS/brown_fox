@@ -208,6 +208,15 @@ final class DomContext {
 
   final Map<String, String> cookies = {};
   var baseUrl = 'about:blank';
+
+  /// The `<script>` element running now, for `document.currentScript`.
+  int currentScript = DocumentArena.noNode;
+
+  /// Whether the page is shown, for `document.visibilityState`.
+  var visible = true;
+
+  /// Whether the document was parsed in quirks mode.
+  var quirks = false;
   var readyState = 'loading';
 
   AtomTable get atoms => arena.atoms;
@@ -308,6 +317,19 @@ final class DomContext {
   int head([int root = 0]) => _childWithTag(documentElement(root), Atoms.head);
 
   String tagName(int node) => arena.atoms.resolve(arena.tagAtom[node]);
+
+  /// Whether [node] is one of the SVG elements.
+  bool isSvg(int node) {
+    final proto = tagProtos[arena.tagAtom[node]];
+    return identical(proto?.proto, svgElementProto) ||
+        identical(proto?.proto?.proto, svgElementProto);
+  }
+
+  /// `tagName` as script sees it: upper case for HTML, as written for SVG.
+  String displayName(int node) => switch (isSvg(node)) {
+    true => tagName(node),
+    false => tagName(node).toUpperCase(),
+  };
 
   JsArray arrayOfNodes(Iterable<int> nodes) =>
       vm.newArray([for (final node in nodes) wrap(node)]);

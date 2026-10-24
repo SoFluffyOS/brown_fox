@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:fluffy_js/fluffy_js.dart';
@@ -233,7 +232,7 @@ void main() {
           .then(c => out.push(String(c.done)));
       ''');
       await settle(dom);
-      expect(dom.show("result = out.join()"), "'a,b,true'");
+      expect(dom.show('result = out.join()'), "'a,b,true'");
     });
   });
 
@@ -395,7 +394,7 @@ void main() {
       ''');
       await settle(dom);
       expect(
-        dom.show("result = log.join()"),
+        dom.show('result = log.join()'),
         "'s1,loadstart,s2,s3,progress,s4,load:200,loadend'",
       );
       expect(
@@ -419,7 +418,7 @@ void main() {
       ''');
       await settle(dom);
       expect(
-        dom.show("result = out.sort().join()"),
+        dom.show('result = out.sort().join()'),
         "'arraybuffer:7,blob:7,json:2'",
       );
     });
@@ -449,7 +448,7 @@ void main() {
         x.open('GET', '/x'); x.send();
       ''');
       await settle(dom);
-      expect(dom.show("result = log.join()"), "'error,loadend04'");
+      expect(dom.show('result = log.join()'), "'error,loadend04'");
     });
 
     test('abort fires abort and resets', () async {
@@ -470,7 +469,7 @@ void main() {
       await settle(dom);
       await Future<void>.delayed(const Duration(milliseconds: 40));
       await settle(dom);
-      expect(dom.show("result = log.join()"), "'abort,state0'");
+      expect(dom.show('result = log.join()'), "'abort,state0'");
     });
 
     test('synchronous requests use the sync handler', () {
@@ -498,14 +497,14 @@ void main() {
       ''');
       dom.advance(50);
       await settle(dom);
-      expect(dom.show("result = log.join()"), "'timeout'");
+      expect(dom.show('result = log.join()'), "'timeout'");
     });
 
     test('constants and instance checks', () {
       final dom = page();
       expect(
         dom.show(
-          "const x = new XMLHttpRequest(); result = [XMLHttpRequest.DONE, x.readyState, x instanceof EventTarget, typeof x.upload.addEventListener].join()",
+          'const x = new XMLHttpRequest(); result = [XMLHttpRequest.DONE, x.readyState, x instanceof EventTarget, typeof x.upload.addEventListener].join()',
         ),
         "'4,0,true,function'",
       );
