@@ -2,6 +2,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/src/dom/collections.dart';
+import 'package:fluffy_js/src/dom/element_walk.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -347,13 +348,18 @@ final class DomContext {
       arena.tagAtom[node] == _fragmentTag ||
       arena.tagAtom[node] == arena.shadow.rootTag;
 
-  /// Elements under [root] in document order.
-  Iterable<int> elementsUnder(int root) sync* {
+  /// Elements under [root] in document order. The tree must not change
+  /// while it is walked; use [elementsUnderLive] when the loop runs script.
+  Iterable<int> elementsUnder(int root) => ElementWalk(arena, root);
+
+  /// Elements under [root] in document order, tolerating changes made between
+  /// steps: each step reads the links as they are then.
+  Iterable<int> elementsUnderLive(int root) sync* {
     var child = arena.firstChildIdx[root];
     while (child != DocumentArena.noNode) {
       if (arena.isElement(child)) {
         yield child;
-        yield* elementsUnder(child);
+        yield* elementsUnderLive(child);
       }
       child = arena.nextSiblingIdx[child];
     }

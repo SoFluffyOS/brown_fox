@@ -370,7 +370,7 @@ final class ScriptRuntime implements ScriptHost {
       return;
     }
     _linkInserted(node);
-    for (final inner in ctx.elementsUnder(node)) {
+    for (final inner in ctx.elementsUnderLive(node)) {
       if (arena.tagAtom[inner] == Atoms.script) _runScriptElement(inner);
       _linkInserted(inner);
     }
@@ -426,7 +426,7 @@ final class ScriptRuntime implements ScriptHost {
     }
 
     if (arena.isElement(root)) visit(root);
-    for (final node in ctx.elementsUnder(root)) {
+    for (final node in ctx.elementsUnderLive(root)) {
       visit(node);
     }
   }
