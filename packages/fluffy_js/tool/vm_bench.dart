@@ -90,6 +90,18 @@ final _cases = <(String, String, bool)>[
     false,
   ),
   (
+    'branch.logic',
+    '''
+    var n = 0, o = {k: 1, j: 0};
+    for (var i = 0; i < 1000000; i++) {
+      if ((i % 3 == 0 || i % 5 == 0) && !(i % 7 == 0) && o.k) n++;
+      while (o.j < 1 && !o.k) o.j++;
+      n += (i & 1 && o.k) ? 1 : 0;
+    }
+    result = n;''',
+    false,
+  ),
+  (
     'array.push/index',
     '''
     var a = [];

@@ -822,18 +822,56 @@ final class Compiler {
   }
 
   void _if(If statement) {
-    _expression(statement.test);
-    final elseJump = _b.jump(Op.jumpIfFalse, -1);
+    final elseJumps = _branch(statement.test, whenTrue: false);
     _statement(statement.consequent);
     final alternate = statement.alternate;
     if (alternate == null) {
-      _b.patchHere(elseJump);
+      elseJumps.forEach(_b.patchHere);
       return;
     }
     final endJump = _b.jump(Op.jump, 0);
-    _b.patchHere(elseJump);
+    elseJumps.forEach(_b.patchHere);
     _statement(alternate);
     _b.patchHere(endJump);
+  }
+
+  /// Emits [test] so that it jumps when its truth is [whenTrue] and falls
+  /// through otherwise, and returns the jumps for the caller to point. `!`,
+  /// `&&` and `||` are branches themselves, so a condition never builds the
+  /// boolean it only tests.
+  List<int> _branch(Expr test, {required bool whenTrue}) {
+    switch (test) {
+      case Unary(operator: '!', :final argument):
+        return _branch(argument, whenTrue: !whenTrue);
+      case Logical(operator: '&&' || '||', :final left, :final right):
+        final isAnd = test.operator == '&&';
+        // The whole is decided by `left` alone when it is false for `&&`
+        // and true for `||`; the jumps that stand for that go straight to
+        // the target when the caller wants that outcome, and past `right`
+        // otherwise.
+        final decidedTarget = whenTrue != isAnd;
+        if (decidedTarget) {
+          return [
+            ..._branch(left, whenTrue: whenTrue),
+            ..._branch(right, whenTrue: whenTrue),
+          ];
+        }
+        final skips = _branch(left, whenTrue: !whenTrue);
+        final jumps = _branch(right, whenTrue: whenTrue);
+        skips.forEach(_b.patchHere);
+        return jumps;
+      default:
+        _expression(test);
+        return [
+          _b.jump(
+            switch (whenTrue) {
+              true => Op.jumpIfTrue,
+              false => Op.jumpIfFalse,
+            },
+            -1,
+          ),
+        ];
+    }
   }
 
   LoopScope _enterLoop(List<String> labels, {bool isLoop = true}) {
@@ -863,8 +901,9 @@ final class Compiler {
       _b.emit1(Op.jumpBack, body, 0);
     } else {
       _b.patchHere(toTest);
-      _expression(statement.test);
-      _b.putAt(_b.jump(Op.jumpIfTrue, -1), body);
+      for (final jump in _branch(statement.test, whenTrue: true)) {
+        _b.putAt(jump, body);
+      }
     }
     _exitLoop(loop);
   }
@@ -876,8 +915,9 @@ final class Compiler {
     for (final jump in loop.continueJumps) {
       _b.patchHere(jump);
     }
-    _expression(statement.test);
-    _b.putAt(_b.jump(Op.jumpIfTrue, -1), start);
+    for (final jump in _branch(statement.test, whenTrue: true)) {
+      _b.putAt(jump, start);
+    }
     _exitLoop(loop);
   }
 
@@ -913,8 +953,9 @@ final class Compiler {
     if (update != null) _discard(update);
     if (test != null && toTest != null) {
       _b.patchHere(toTest);
-      _expression(test);
-      _b.putAt(_b.jump(Op.jumpIfTrue, -1), body);
+      for (final jump in _branch(test, whenTrue: true)) {
+        _b.putAt(jump, body);
+      }
     } else {
       _b.emit1(Op.jumpBack, body, 0);
     }
@@ -1252,6 +1293,10 @@ final class Compiler {
         _assign(expression, keepValue: false);
       case Update():
         _update(expression, keepValue: false);
+      case Logical(operator: '&&' || '||', :final left, :final right):
+        final skips = _branch(left, whenTrue: expression.operator == '||');
+        _discard(right);
+        skips.forEach(_b.patchHere);
       case Sequence():
         for (final inner in expression.expressions) {
           _discard(inner);
@@ -1326,13 +1371,12 @@ final class Compiler {
       case Assign():
         _assign(expression, keepValue: true);
       case Conditional():
-        _expression(expression.test);
-        final elseJump = _b.jump(Op.jumpIfFalse, -1);
+        final elseJumps = _branch(expression.test, whenTrue: false);
         final base = _b.depth;
         _expression(expression.consequent);
         final end = _b.jump(Op.jump, 0);
         _b.depth = base;
-        _b.patchHere(elseJump);
+        elseJumps.forEach(_b.patchHere);
         _expression(expression.alternate);
         _b.patchHere(end);
       case Call() || Member() || Index():
