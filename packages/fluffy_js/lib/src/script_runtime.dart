@@ -2,6 +2,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/src/builtins/builtins.dart';
+import 'package:fluffy_js/src/compile/script_compile_worker.dart';
 import 'package:fluffy_js/src/dom/abort_api.dart';
 import 'package:fluffy_js/src/dom/animation_api.dart';
 import 'package:fluffy_js/src/dom/click_activation.dart';
@@ -223,7 +224,7 @@ final class ScriptRuntime
       (url) => resolveScript?.call(url),
     )..runTask = ((action) => _runLater(action));
     modules.fetch = (url, done) {
-      final loader = loadScriptAsync;
+      final loader = loadModuleAsync ?? loadScriptAsync;
       if (loader == null) {
         done(null);
         return;
@@ -362,6 +363,18 @@ final class ScriptRuntime
       );
     }
     return allowed;
+  }
+
+  /// How a module's file is fetched, when the host fetches modules other
+  /// than classic scripts, such as to compile them as modules elsewhere;
+  /// [loadScriptAsync] otherwise.
+  void Function(String src, void Function(String? text) done)? loadModuleAsync;
+
+  /// Takes code compiled on a [ScriptCompileWorker], so running its source
+  /// compiles nothing here.
+  void adoptCompiled(CompiledScript compiled) {
+    final cache = vm.codeCache;
+    if (cache != null) compiled.storeIn(cache);
   }
 
   /// Document time in milliseconds, advanced by the host's [tick].

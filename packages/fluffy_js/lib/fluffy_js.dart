@@ -6,6 +6,7 @@ export 'package:fluffy_js/src/ast/ast.dart';
 export 'package:fluffy_js/src/builtins/builtins.dart';
 export 'package:fluffy_js/src/builtins/typed_arrays.dart'
     show JsArrayBuffer, JsTypedArray, TypedKind;
+export 'package:fluffy_js/src/compile/script_compile_worker.dart';
 export 'package:fluffy_js/src/dom/dom_context.dart'
     show DomEnvironment, HeadlessEnvironment, JsDomNode;
 export 'package:fluffy_js/src/dom/geometry_api.dart' show JsDomMatrix;
