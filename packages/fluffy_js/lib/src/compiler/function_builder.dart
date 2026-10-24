@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:fluffy_js/src/ast/ast.dart';
 import 'package:fluffy_js/src/compiler/opcodes.dart';
 import 'package:fluffy_js/src/vm/function_template.dart';
+import 'package:fluffy_js/src/vm/values.dart';
 
 /// Where a loop, switch or labeled statement sends `break` and `continue`.
 final class LoopScope {
@@ -371,6 +372,26 @@ final class FunctionBuilder {
           delta,
         );
       }
+      final constant = switch (first >= 0 && _lastLabel != compareStart) {
+        true => _loadedConstant(first, compareStart),
+        false => -1,
+      };
+      final localAndConstant =
+          constant >= 0 &&
+          second >= 0 &&
+          _lastLabel != first &&
+          _isLocalLoad(_at(second)) &&
+          second + 2 == first;
+      if (localAndConstant) {
+        final left = _at(second + 1);
+        _cut(second);
+        return _emitLocalJump(
+          kind + CompareKind.constant,
+          left,
+          constant,
+          delta,
+        );
+      }
       _cut(compareStart);
       _begin();
       _buffer
@@ -415,6 +436,18 @@ final class FunctionBuilder {
     emit2(Op.getElemLocal, object, key, delta);
     return true;
   }
+
+  /// The constant index of the value the instruction at [at] loads when it
+  /// ends right at [end], or -1.
+  int _loadedConstant(int at, int end) => switch (_at(at)) {
+    Op.loadConst when at + 2 == end => _at(at + 1),
+    Op.loadNull when at + 1 == end => _nullConstant ??= _add(null),
+    Op.loadUndef when at + 1 == end => _undefinedConstant ??= _add(undefined),
+    _ => -1,
+  };
+
+  int? _nullConstant;
+  int? _undefinedConstant;
 
   static bool _isLocalLoad(int op) =>
       op == Op.loadLocal || op == Op.loadLocalFlat;

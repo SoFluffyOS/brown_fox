@@ -1347,9 +1347,11 @@ extension Exec on Interpreter {
           final a = stack[base + code[ip++]];
           final operand = code[ip++];
           final target = code[ip++];
-          final b = switch (kind & CompareKind.immediate) {
+          final b = switch (kind &
+              (CompareKind.immediate | CompareKind.constant)) {
             0 => stack[base + operand],
-            _ => operand,
+            CompareKind.immediate => operand,
+            _ => constants[operand],
           };
           final bool outcome;
           if (a is int && b is int) {

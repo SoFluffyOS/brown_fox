@@ -112,7 +112,8 @@ abstract final class Op {
   static const int ropeAdd = 101; // [left, length, right] -> left + right
   static const int misc = 102; // kind, operands: see [MiscOp]
   static const int loadLocal2 = 103; // slot, slot
-  static const int jumpCmpLocal = 104; // kind, local, local or int, target
+  static const int jumpCmpLocal =
+      104; // kind, local, local/int/constant, target
   static const int appendVar = 105; // [AppendTarget], index  [value] -> []
   static const int getPropFrom = 106; // mode, k, site (see [ReceiverMode])
   static const int loadLocalFlat = 107; // slot: a local `+=` may hold a rope in
@@ -166,6 +167,10 @@ abstract final class CompareKind {
   /// Added for [Op.jumpCmpLocal] when the right operand is an integer
   /// instead of a local slot.
   static const int immediate = 16;
+
+  /// Added for [Op.jumpCmpLocal] when the right operand is a constant
+  /// index: a string, a number, `null` or `undefined`.
+  static const int constant = 32;
 
   /// The kind of the comparison [op], or -1 when [op] is not one.
   static int of(int op) => switch (op) {
