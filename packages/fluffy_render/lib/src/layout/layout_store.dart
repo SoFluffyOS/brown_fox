@@ -19,6 +19,12 @@ final class InlineRun {
   double y = 0;
   double width = 0;
 
+  /// Room left before the first line, for `text-indent` and inside markers,
+  /// and whether words that do not fit were broken, so the paragraph can be
+  /// built the same way again after the pool dropped it.
+  double indent = 0;
+  bool breaksLongWords = false;
+
   /// The width the paragraph was laid out at: the run's width, or the widest
   /// unbreakable word when that is wider, as CSS overflows rather than breaks
   /// inside a word.

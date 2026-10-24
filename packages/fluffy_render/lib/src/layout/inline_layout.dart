@@ -28,7 +28,7 @@ final class InlineLayouter {
       id: engine.store.nextRunId(),
       items: items,
       block: block,
-    );
+    )..indent = indent;
     // Measuring a stretch of plain text shaped its paragraph already.
     final measured = switch (indent > 0) {
       true => null,
@@ -65,6 +65,7 @@ final class InlineLayouter {
       placeholders = builder.placeholders;
       noWrap = builder.blockNoWrap;
       shaped = _shape(script, null, width, noWrap);
+      run.breaksLongWords = true;
     }
     run.width = width;
     run.layoutWidth = shaped.layoutWidth;
@@ -252,6 +253,8 @@ final class InlineLayouter {
       blockNode: run.block,
       width: run.width,
       mode: AtomicMode.reuse,
+      indent: run.indent,
+      breakLongWords: run.breaksLongWords,
       items: run.items,
     )..addAll(run.items);
     final paragraph = builder.finish().build();

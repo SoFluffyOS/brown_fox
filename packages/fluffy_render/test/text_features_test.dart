@@ -25,6 +25,23 @@ void main() {
     expect(lines.length, greaterThan(1));
   });
 
+  test('a paragraph the pool dropped is built again with its indent', () {
+    final doc = layoutHtml(
+      '<details open><summary id="s">Title</summary></details>'
+      '<p id="p">aaaa bbbb cccc</p>',
+      css: 'p { margin: 0; width: 100px; text-indent: 30px }',
+    );
+    for (final id in ['s', 'p']) {
+      final run = doc.layout.store.runs[doc.byId(id)]!.first;
+      doc.layout.paragraphs.remove(run.id);
+      final spacer = doc.layout.inline
+          .paragraphFor(run)
+          .getBoxesForPlaceholders()
+          .first;
+      expect(spacer.right - spacer.left, greaterThan(10), reason: id);
+    }
+  });
+
   test('small-caps draws lowercase letters as smaller capitals', () {
     double widthOf(String text, String css) {
       final doc = layoutHtml(
