@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:fluffy_css/fluffy_css.dart';
+
 /// A 2D affine transform `[a c e; b d f; 0 0 1]`.
 final class Affine {
   const Affine(this.a, this.b, this.c, this.d, this.e, this.f);
@@ -78,20 +80,19 @@ final class Affine {
 
   /// Parses an SVG `transform` attribute or a CSS `transform` value:
   /// `translate()`, `scale()`, `rotate()`, `skewX()`, `skewY()`, `matrix()`
-  /// and the CSS axis forms. Unknown functions are skipped.
+  /// and the CSS axis forms. Unknown functions are skipped. Translations
+  /// take `calc()`, `min()`, `max()` and `clamp()` of lengths and
+  /// percentages, as CSS writes them.
   static Affine parse(
     String text, {
     double width = 0,
     double height = 0,
     double fontSize = 16,
+    double rootFontSize = 16,
   }) {
     var result = identity;
-    final pattern = RegExp(r'([a-zA-Z0-9]+)\s*\(([^)]*)\)');
-    for (final match in pattern.allMatches(text)) {
-      final name = (match.group(1) ?? '').toLowerCase();
-      final arguments = RegExp(
-        r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[a-z%]*',
-      ).allMatches(match.group(2) ?? '').map((m) => m.group(0) ?? '').toList();
+    for (final (name, inner) in _functions(text)) {
+      final arguments = _arguments(inner);
       double value(int index, [double fallback = 0]) {
         if (index >= arguments.length) return fallback;
         return _number(arguments[index]);
@@ -101,14 +102,22 @@ final class Affine {
       double length(int index, double basis) {
         if (index >= arguments.length) return 0;
         final token = arguments[index];
+        final hasMath = token.contains('(');
+        if (hasMath) {
+          return _mathLength(token, basis, fontSize, rootFontSize);
+        }
         if (token.endsWith('%')) {
           return (double.tryParse(token.substring(0, token.length - 1)) ?? 0) *
               basis /
               100;
         }
-        if (token.endsWith('rem') || token.endsWith('em')) {
-          final digits = token.replaceAll(RegExp(r'r?em$'), '');
-          return (double.tryParse(digits) ?? 0) * fontSize;
+        if (token.endsWith('rem')) {
+          return (double.tryParse(token.substring(0, token.length - 3)) ?? 0) *
+              rootFontSize;
+        }
+        if (token.endsWith('em')) {
+          return (double.tryParse(token.substring(0, token.length - 2)) ?? 0) *
+              fontSize;
         }
         return _number(token);
       }
@@ -154,6 +163,99 @@ final class Affine {
       cx,
       cy,
     ).multiply(rotate(degrees)).multiply(translate(-cx, -cy));
+  }
+
+  /// The functions of a transform list as name (lower case) and the text
+  /// between its parentheses, nested ones included.
+  static List<(String, String)> _functions(String text) {
+    final out = <(String, String)>[];
+    var index = 0;
+    while (index < text.length) {
+      final open = text.indexOf('(', index);
+      if (open < 0) break;
+      var start = open;
+      while (start > index && _isNameUnit(text.codeUnitAt(start - 1))) {
+        start--;
+      }
+      final close = _closing(text, open);
+      out.add((
+        text.substring(start, open).toLowerCase(),
+        text.substring(open + 1, close),
+      ));
+      index = close + 1;
+    }
+    return out;
+  }
+
+  /// The index of the parenthesis closing the one at [open], or the end.
+  static int _closing(String text, int open) {
+    var depth = 0;
+    for (var index = open; index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      if (unit == 0x28) depth++;
+      if (unit == 0x29) depth--;
+      if (depth == 0) return index;
+    }
+    return text.length;
+  }
+
+  static bool _isNameUnit(int unit) =>
+      (unit >= 0x61 && unit <= 0x7a) ||
+      (unit >= 0x41 && unit <= 0x5a) ||
+      (unit >= 0x30 && unit <= 0x39) ||
+      unit == 0x2d;
+
+  static final RegExp _numberToken = RegExp(
+    r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[a-z%]*',
+  );
+
+  /// The arguments of one function: numbers with their units, as SVG lets
+  /// them run together (`10-5`), and nested math functions kept whole.
+  static List<String> _arguments(String inner) {
+    final out = <String>[];
+    var index = 0;
+    void plain(String part) {
+      for (final match in _numberToken.allMatches(part)) {
+        out.add(match.group(0) ?? '');
+      }
+    }
+
+    while (index < inner.length) {
+      final open = inner.indexOf('(', index);
+      if (open < 0) break;
+      var start = open;
+      while (start > index && _isNameUnit(inner.codeUnitAt(start - 1))) {
+        start--;
+      }
+      plain(inner.substring(index, start));
+      final close = _closing(inner, open);
+      out.add(inner.substring(start, math.min(close + 1, inner.length)));
+      index = close + 1;
+    }
+    if (index < inner.length) plain(inner.substring(index));
+    return out;
+  }
+
+  /// A math function of lengths and percentages in pixels, percentages of
+  /// [basis].
+  static double _mathLength(
+    String token,
+    double basis,
+    double fontSize,
+    double rootFontSize,
+  ) {
+    final parsed = ValueParser.length(token);
+    if (parsed == null) return 0;
+    if (parsed.math case final expression?) {
+      return expression.resolved(fontSize, rootFontSize, 0, 0).evaluate(basis);
+    }
+    return parsed.percent * basis / 100 +
+        parsed.resolvePx(
+          fontSize: fontSize,
+          rootFontSize: rootFontSize,
+          viewportWidth: 0,
+          viewportHeight: 0,
+        );
   }
 
   static double _number(String token) {

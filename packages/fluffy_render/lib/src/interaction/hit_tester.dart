@@ -282,6 +282,7 @@ final class HitTester {
       width: width,
       height: height,
       fontSize: style.fontSize,
+      rootFontSize: engine.rootFontSize,
     );
     if (matrix.isIdentity) return null;
     var originX = width / 2;

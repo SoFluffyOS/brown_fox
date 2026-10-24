@@ -28,6 +28,35 @@ void main() {
     expect(px.at(70, 10), 0xFFFFFFFF);
   });
 
+  test('translate takes calc() mixing a percentage and a length', () async {
+    final px = await render(
+      '<div style="margin:40px 0 0 40px;$box;'
+      'transform:translateY(calc(-100% - 10px))"></div>',
+    );
+    expect(px.at(50, 12), 0xFFFF0000);
+    expect(px.at(50, 35), 0xFFFFFFFF);
+  });
+
+  test('translate takes calc() through a custom property', () async {
+    final px = await render(
+      '<div style="--gap:1em;font-size:10px;margin:40px 0 0 40px;$box;'
+      'transform:translate(calc(100% + var(--gap)), 0)"></div>',
+    );
+    expect(px.at(75, 45), 0xFFFF0000);
+    expect(px.at(55, 45), 0xFFFFFFFF);
+  });
+
+  test('a box translated off the top by calc() is not hit', () {
+    final doc = layoutHtml(
+      '<a id="skip" style="position:fixed;top:30px;left:0;$box;'
+      'transform:translateY(calc(-100% - 20px))">skip</a>',
+      width: 200,
+      height: 100,
+    );
+    final hits = InteractionController(doc);
+    expect(hits.hitTest(10, 15, 0), isNot(doc.byId('skip')));
+  });
+
   test('scale grows the box about its center', () async {
     final px = await render(
       '<div style="margin:40px 0 0 40px;$box;transform:scale(2)"></div>',

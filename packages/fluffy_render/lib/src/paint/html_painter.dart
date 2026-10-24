@@ -533,6 +533,7 @@ final class HtmlPainter {
       width: width,
       height: height,
       fontSize: style.fontSize,
+      rootFontSize: _engine.rootFontSize,
     );
     if (matrix.isIdentity) return null;
     final (originX, originY) = _originOf(style, width, height);
