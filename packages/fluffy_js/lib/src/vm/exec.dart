@@ -375,10 +375,49 @@ extension Exec on Interpreter {
           final value = stack[--sp];
           final target = stack[--sp];
           final keepValue = site & 1 == 0;
-          if (target is JsObject &&
-              (template.caches[site >> 1]?.write(target, value) ?? false)) {
-            if (keepValue) stack[sp++] = value;
-            continue;
+          if (target is JsObject) {
+            final cache = template.caches[site >> 1];
+            if (cache != null) {
+              if (cache.write(target, value)) {
+                if (keepValue) stack[sp++] = value;
+                continue;
+              }
+              final setter = cache.accessorFor(target)?.setter;
+              if (setter is JsClosure &&
+                  setter.template.runsInline &&
+                  fiber.depth <= 360) {
+                // A setter written in script runs in this loop, like a call;
+                // the assignment still yields the assigned value.
+                frame.ip = ip;
+                fuel--;
+                if (fuel < 0) {
+                  fiber.sp = sp;
+                  throw const FuelExhausted();
+                }
+                final callee = setter.template;
+                if (callee.isPending) _compileLazily(callee);
+                fiber.sp = sp;
+                fiber.ensure(sp + 1 + callee.frameSize);
+                stack = fiber.stack;
+                stack[sp] = value;
+                final next = fiber.pushFrame(setter, sp, sp)
+                  ..exit = switch (keepValue) {
+                    true => FrameExit.setterKeep,
+                    false => FrameExit.setterDrop,
+                  }
+                  ..pending = value
+                  ..thisValue = _boundThis(callee, target);
+                _initFrame(fiber, next, 1, null);
+                frame = next;
+                template = callee;
+                code = callee.code;
+                constants = callee.constants;
+                ip = 0;
+                base = next.base;
+                sp = fiber.sp;
+                continue;
+              }
+            }
           }
           frame.ip = ip;
           fiber.sp = sp;
@@ -1153,6 +1192,20 @@ extension Exec on Interpreter {
               fiber.depth--;
               fiber.sp = finished.returnSp;
               return value;
+            }
+            if (finished.exit >= FrameExit.setterKeep) {
+              fiber.depth--;
+              sp = finished.returnSp;
+              if (finished.exit == FrameExit.setterKeep) {
+                stack[sp++] = finished.pending;
+              }
+              frame = fiber.top;
+              template = frame.closure.template;
+              code = template.code;
+              constants = template.constants;
+              ip = frame.ip;
+              base = frame.base;
+              continue;
             }
             if (finished.loop case final loop?) {
               _stepCallbackLoop(fiber, loop, value, finished);

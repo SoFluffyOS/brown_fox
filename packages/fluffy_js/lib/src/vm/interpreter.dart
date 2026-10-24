@@ -83,6 +83,10 @@ final class Frame {
   /// [FrameExit.arrayLoop].
   CallbackLoop? loop;
 
+  /// The value an assignment yields once its setter frame returns, when
+  /// [exit] is [FrameExit.setterKeep].
+  Object? pending;
+
   /// Whether it runs under `new`, which fixes up the result.
   bool isConstruct = false;
 }

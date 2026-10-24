@@ -1,3 +1,4 @@
+import 'package:fluffy_js/src/vm/rope.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
 /// What one property access in bytecode remembered about the last object it
@@ -77,6 +78,7 @@ final class PropertyCache {
   bool write(JsObject target, Object? value) {
     if (!identical(target.propShape, shape) || target.isLocked) return false;
     final after = next;
+    if (after == null && holder != null) return false;
     if (after == null) {
       final list = target.slots;
       if (list[slot] is Accessor) return false;
@@ -86,6 +88,26 @@ final class PropertyCache {
     if (epoch != Shape.epoch || !identical(target.proto, proto)) return false;
     target.appendSlot(after, value);
     return true;
+  }
+
+  /// The accessor the remembered write would run on [target], an own one or
+  /// one a prototype holds, or `null` when the cache does not apply.
+  Accessor? accessorFor(JsObject target) {
+    if (!identical(target.propShape, shape) || target.isLocked) return null;
+    if (next != null) return null;
+    final owner = holder;
+    final Object? stored;
+    if (owner == null) {
+      stored = target.slots[slot];
+    } else {
+      if (epoch != Shape.epoch || !identical(target.proto, proto)) return null;
+      stored = owner.slots[slot];
+    }
+    return switch (stored) {
+      final RopeProperty _ => null,
+      final Accessor accessor => accessor,
+      _ => null,
+    };
   }
 
   /// Adds the property [after] describes to a fresh [target], for object

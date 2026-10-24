@@ -25,6 +25,13 @@ abstract final class FrameExit {
 
   /// Hands the result to a [CallbackLoop], which starts the next callback.
   static const int arrayLoop = 2;
+
+  /// A setter called by an assignment: the assigned value, not the setter's
+  /// return value, is the result of the assignment, and stays on the stack.
+  static const int setterKeep = 3;
+
+  /// The same for an assignment used as a statement: nothing stays.
+  static const int setterDrop = 4;
 }
 
 /// A built-in running a script callback over and over in the interpreter

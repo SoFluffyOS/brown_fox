@@ -102,11 +102,14 @@ extension PropertySites on Interpreter {
     }
     if (identical(before, after)) {
       final position = before.indexOf(key);
-      if (position < 0) return;
-      (existing ?? (caches[index] = PropertyCache())).rememberOwn(
-        before,
-        position,
-      );
+      if (position >= 0) {
+        (existing ?? (caches[index] = PropertyCache())).rememberOwn(
+          before,
+          position,
+        );
+        return;
+      }
+      _rememberInheritedSetter(target, key, caches, index, existing);
       return;
     }
     if (!identical(after.parent, before) || after.key != key) return;
@@ -122,6 +125,37 @@ extension PropertySites on Interpreter {
       after,
       first,
     );
+  }
+
+  /// A write that found a setter on a prototype: remembers where it is, so
+  /// the next write on an object of the same shape can call it directly.
+  void _rememberInheritedSetter(
+    JsObject target,
+    String key,
+    List<PropertyCache?> caches,
+    int index,
+    PropertyCache? existing,
+  ) {
+    final shape = target.propShape;
+    final first = target.proto;
+    JsObject? cursor = first;
+    while (cursor != null) {
+      final current = cursor.propShape;
+      if (_classAnswers(current.kind, key) || current.isDictionary) return;
+      final found = current.indexOf(key);
+      if (found >= 0 && first != null) {
+        if (cursor.slots[found] is! Accessor) return;
+        _watchChain(first, cursor);
+        (existing ?? (caches[index] = PropertyCache())).rememberInherited(
+          shape,
+          first,
+          cursor,
+          found,
+        );
+        return;
+      }
+      cursor = cursor.proto;
+    }
   }
 
   JsObject _lastOf(JsObject first) {
