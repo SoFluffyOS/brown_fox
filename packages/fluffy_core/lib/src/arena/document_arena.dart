@@ -439,8 +439,6 @@ final class DocumentArena {
     return false;
   }
 
-  static final RegExp _whitespace = RegExp(r'[ \t\r\n\f]+');
-
   /// Creates a detached element for script, outside the parsed order.
   int createElement(int tag) {
     isLinear = false;
@@ -730,9 +728,18 @@ final class DocumentArena {
     }
     final value = attributeAt(slot);
     final atomsFound = <int>[];
-    for (final name in value.split(_whitespace)) {
-      if (name.isEmpty) continue;
-      atomsFound.add(atoms.intern(name));
+    var cursor = 0;
+    while (cursor < value.length) {
+      while (cursor < value.length && _isClassSpace(value.codeUnitAt(cursor))) {
+        cursor++;
+      }
+      final tokenStart = cursor;
+      while (cursor < value.length &&
+          !_isClassSpace(value.codeUnitAt(cursor))) {
+        cursor++;
+      }
+      if (cursor == tokenStart) break;
+      atomsFound.add(atoms.intern(value.substring(tokenStart, cursor)));
     }
     _storeClasses(node, atomsFound);
   }

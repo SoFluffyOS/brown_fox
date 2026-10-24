@@ -2,10 +2,23 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/token_list.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
+final Map<String, String> _kebabNames = {};
+
+/// The CSS name of a style property key: `backgroundColor` to
+/// `background-color`. Scripts reuse a few dozen keys, so results are kept.
 String kebabCase(String name) {
+  final known = _kebabNames[name];
+  if (known != null) return known;
+  final made = _kebabOf(name);
+  if (_kebabNames.length > 4096) _kebabNames.clear();
+  return _kebabNames[name] = made;
+}
+
+String _kebabOf(String name) {
   if (name == 'cssFloat') return 'float';
   final buffer = StringBuffer();
   for (final unit in name.codeUnits) {
@@ -108,44 +121,55 @@ List<(String, String)> readInlineStyle(DomContext ctx, int node) =>
 /// The `name: value` pairs of a declaration block's [text].
 List<(String, String)> parseDeclarations(String text) {
   final result = <(String, String)>[];
+  final length = text.length;
   var depth = 0;
   var start = 0;
-  String? quote;
+  var quote = 0;
   void flush(int end) {
-    final part = text.substring(start, end);
-    final colon = part.indexOf(':');
-    if (colon <= 0) return;
+    final colon = text.indexOf(':', start);
+    if (colon <= start || colon >= end) return;
     result.add((
-      part.substring(0, colon).trim(),
-      part.substring(colon + 1).trim(),
+      text.substring(start, colon).trim(),
+      text.substring(colon + 1, end).trim(),
     ));
   }
 
-  for (var index = 0; index < text.length; index++) {
-    final char = text[index];
-    if (quote != null) {
-      if (char == quote) quote = null;
+  for (var index = 0; index < length; index++) {
+    final unit = text.codeUnitAt(index);
+    if (quote != 0) {
+      if (unit == quote) quote = 0;
       continue;
     }
-    if (char == '"' || char == "'") {
-      quote = char;
-    } else if (char == '(') {
-      depth++;
-    } else if (char == ')') {
-      depth--;
-    } else if (char == ';' && depth == 0) {
-      flush(index);
-      start = index + 1;
+    switch (unit) {
+      case 0x22 || 0x27:
+        quote = unit;
+      case 0x28:
+        depth++;
+      case 0x29:
+        depth--;
+      case 0x3B when depth == 0:
+        flush(index);
+        start = index + 1;
     }
   }
-  flush(text.length);
+  flush(length);
   return result;
 }
 
 /// A declaration block written as text.
 String serializeDeclarations(List<(String, String)> declarations) {
   if (declarations.isEmpty) return '';
-  return '${declarations.map((d) => '${d.$1}: ${d.$2}').join('; ')};';
+  final out = StringBuffer();
+  for (var index = 0; index < declarations.length; index++) {
+    if (index > 0) out.write('; ');
+    final (name, value) = declarations[index];
+    out
+      ..write(name)
+      ..write(': ')
+      ..write(value);
+  }
+  out.write(';');
+  return out.toString();
 }
 
 void writeInlineStyle(
@@ -215,30 +239,41 @@ abstract base class JsStyleBase extends JsObject {
   }
 
   String property(String kebab) {
-    for (final (name, value) in declarations().reversed) {
-      if (name.toLowerCase() == kebab) {
-        return value.replaceAll(RegExp(r'\s*!important$'), '');
-      }
+    final list = declarations();
+    for (var index = list.length - 1; index >= 0; index--) {
+      final (name, value) = list[index];
+      if (name.toLowerCase() != kebab) continue;
+      final important = _importantAt(value);
+      if (important < 0) return value;
+      return value.substring(0, important).trimRight();
     }
     return '';
   }
 
   String priority(String kebab) {
-    for (final (name, value) in declarations().reversed) {
-      if (name.toLowerCase() == kebab) {
-        return switch (RegExp(r'!important\s*$').hasMatch(value)) {
-          true => 'important',
-          false => '',
-        };
-      }
+    final list = declarations();
+    for (var index = list.length - 1; index >= 0; index--) {
+      final (name, value) = list[index];
+      if (name.toLowerCase() != kebab) continue;
+      return switch (_importantAt(value) >= 0) {
+        true => 'important',
+        false => '',
+      };
     }
     return '';
   }
 
+  /// Where a trailing `!important` starts in [value], or -1.
+  static int _importantAt(String value) {
+    const marker = '!important';
+    final end = value.trimRight();
+    if (!end.endsWith(marker)) return -1;
+    return end.length - marker.length;
+  }
+
   void setProperty(String kebab, String value, {String priority = ''}) {
-    final kept = declarations()
-        .where((entry) => entry.$1.toLowerCase() != kebab)
-        .toList();
+    final kept = declarations();
+    kept.removeWhere((entry) => entry.$1.toLowerCase() == kebab);
     final trimmed = value.trim();
     if (trimmed.isNotEmpty) {
       kept.add((
@@ -254,9 +289,9 @@ abstract base class JsStyleBase extends JsObject {
 
   String removeProperty(String kebab) {
     final previous = property(kebab);
-    store(
-      declarations().where((entry) => entry.$1.toLowerCase() != kebab).toList(),
-    );
+    final kept = declarations();
+    kept.removeWhere((entry) => entry.$1.toLowerCase() == kebab);
+    store(kept);
     return previous;
   }
 
@@ -308,12 +343,11 @@ final class JsClassList extends JsObject {
   @override
   String get className => 'DOMTokenList';
 
-  List<String> tokens() => [
-    for (final token in (ctx.arena.attribute(node, attribute) ?? '').split(
-      RegExp(r'\s+'),
-    ))
-      if (token.isNotEmpty) token,
-  ];
+  List<String> tokens() =>
+      splitTokens(ctx.arena.attribute(node, attribute) ?? '');
+
+  bool contains(String token) =>
+      hasToken(ctx.arena.attribute(node, attribute) ?? '', token);
 
   void write(List<String> tokens) {
     ctx.arena.setAttribute(node, attribute, tokens.join(' '));
@@ -718,7 +752,7 @@ final class StyleApi {
       classListProto,
       'contains',
       (thisValue, args) =>
-          self(thisValue).tokens().contains(vm.toStringValue(argAt(args, 0))),
+          self(thisValue).contains(vm.toStringValue(argAt(args, 0))),
       arity: 1,
     );
     vm.method(classListProto, 'replace', (thisValue, args) {
