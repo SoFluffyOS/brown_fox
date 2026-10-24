@@ -25,9 +25,19 @@ final RegExp _letter = RegExp(r'\p{L}', unicode: true);
 
 bool _isLetter(int code) => _letter.hasMatch(String.fromCharCode(code));
 
+/// Whether every code unit of [text] is ASCII, where Dart's own case mapping
+/// agrees with JavaScript's.
+bool _isAscii(String text) {
+  for (var index = 0; index < text.length; index++) {
+    if (text.codeUnitAt(index) >= 0x80) return false;
+  }
+  return true;
+}
+
 /// `String.prototype.toUpperCase`: full case mapping, so `ß` becomes `SS`.
 String upperCase(String text, {String? locale}) {
   final turkic = _isTurkic(locale);
+  if (!turkic && _isAscii(text)) return text.toUpperCase();
   final table = _uppercaseTable();
   final buffer = StringBuffer();
   for (final code in text.runes) {
@@ -49,6 +59,7 @@ String upperCase(String text, {String? locale}) {
 /// form of sigma.
 String lowerCase(String text, {String? locale}) {
   final turkic = _isTurkic(locale);
+  if (!turkic && _isAscii(text)) return text.toLowerCase();
   final runes = text.runes.toList();
   final buffer = StringBuffer();
   for (var index = 0; index < runes.length; index++) {

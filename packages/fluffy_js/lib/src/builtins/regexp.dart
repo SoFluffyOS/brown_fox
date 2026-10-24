@@ -4,33 +4,44 @@ import 'package:fluffy_js/src/builtins/string.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
+/// Patterns already compiled, by flags and source. A literal in a loop makes
+/// a new object each time but compiles once.
+final Map<String, (String, String, RegExp)> _compiled = {};
+
+const int _compiledLimit = 512;
+
+const Set<String> _lastIndexOnly = {'lastIndex'};
+
 extension RegExpBuiltins on Interpreter {
   /// A new regular expression object, or a `SyntaxError` for a bad pattern.
   JsRegExp makeRegExp(String pattern, String requestedFlags) {
-    final flags = _canonicalFlags(requestedFlags);
-    try {
-      final regExp = RegExp(
-        _translate(pattern, unicodeSets: flags.contains('v')),
-        caseSensitive: !flags.contains('i'),
-        multiLine: flags.contains('m'),
-        dotAll: flags.contains('s'),
-        unicode: flags.contains('u') || flags.contains('v'),
-      );
-      final object = JsRegExp(
-        regExpProto,
-        _escapedSource(pattern),
-        flags,
-        regExp,
-      );
-      object.put('lastIndex', 0);
-      object.nonEnumerable = {'lastIndex'};
-      return object;
-    } on FormatException catch (error) {
-      throwError(
-        'SyntaxError',
-        'Invalid regular expression: /$pattern/: ${error.message}',
-      );
+    final key = '$requestedFlags/$pattern';
+    var known = _compiled[key];
+    if (known == null) {
+      final flags = _canonicalFlags(requestedFlags);
+      try {
+        final regExp = RegExp(
+          _translate(pattern, unicodeSets: flags.contains('v')),
+          caseSensitive: !flags.contains('i'),
+          multiLine: flags.contains('m'),
+          dotAll: flags.contains('s'),
+          unicode: flags.contains('u') || flags.contains('v'),
+        );
+        known = (flags, _escapedSource(pattern), regExp);
+      } on FormatException catch (error) {
+        throwError(
+          'SyntaxError',
+          'Invalid regular expression: /$pattern/: ${error.message}',
+        );
+      }
+      if (_compiled.length >= _compiledLimit) _compiled.clear();
+      _compiled[key] = known;
     }
+    final (flags, source, regExp) = known;
+    final object = JsRegExp(regExpProto, source, flags, regExp);
+    object.put('lastIndex', 0);
+    object.nonEnumerable = _lastIndexOnly;
+    return object;
   }
 
   /// The flags in the order `RegExp.prototype.flags` reports them, or a

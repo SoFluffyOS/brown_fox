@@ -528,12 +528,16 @@ extension StringBuiltins on Interpreter {
     required bool all,
   }) {
     if (pattern is JsRegExp) {
-      final global = pattern.isGlobal;
-      var count = 0;
-      return value.replaceAllMapped(pattern.regExp, (match) {
-        count++;
+      if (!pattern.isGlobal) {
+        final match = pattern.regExp.firstMatch(value);
+        if (match == null) return value;
         lastRegExpMatch = match;
-        if (!global && count > 1) return match.group(0) ?? '';
+        final replaced = _replacement(match, value, replacement);
+        return '${value.substring(0, match.start)}$replaced'
+            '${value.substring(match.end)}';
+      }
+      return value.replaceAllMapped(pattern.regExp, (match) {
+        lastRegExpMatch = match;
         return _replacement(match, value, replacement);
       });
     }
