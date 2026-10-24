@@ -149,6 +149,55 @@ final class DocumentArena {
 
   int get attrCount => _attrLength;
 
+  /// Class atoms in use in [classPool].
+  int get classPoolLength => _classPoolLength;
+
+  /// Makes room for [count] nodes at the end and returns the first index.
+  /// Their lanes are the caller's to fill; the style, state and layout
+  /// lanes start as [openNode] leaves them.
+  int reserveNodes(int count) {
+    while (_length + count > _capacity) {
+      _growNodes();
+    }
+    final first = _length;
+    _length += count;
+    final end = _length;
+    styleId.fillRange(first, end, 0);
+    inlineStyleId.fillRange(first, end, -1);
+    dirtyFlags.fillRange(first, end, DirtyFlags.all);
+    stateFlags.fillRange(first, end, StateFlags.none);
+    layoutBoxes.fillRange(first * 4, end * 4, 0);
+    scrollOffsets.fillRange(first * 2, end * 2, 0);
+    pipelineDirtyMask |= DirtyFlags.all;
+    return first;
+  }
+
+  /// Makes room for [count] attribute slots and returns the first one; the
+  /// caller fills and links them.
+  int reserveAttrs(int count) {
+    while (_attrLength + count > _attrCapacity) {
+      _growAttrs();
+    }
+    final first = _attrLength;
+    _attrLength += count;
+    return first;
+  }
+
+  /// Makes room for [count] class atoms in [classPool] and returns where
+  /// they start.
+  int reserveClasses(int count) {
+    var capacity = classPool.length;
+    while (_classPoolLength + count > capacity) {
+      capacity *= 2;
+    }
+    if (capacity != classPool.length) {
+      classPool = Int32List(capacity)..setRange(0, _classPoolLength, classPool);
+    }
+    final first = _classPoolLength;
+    _classPoolLength += count;
+    return first;
+  }
+
   /// Registers a source buffer and returns its id for spans.
   int registerSource(SourceText source) {
     _sources.add(source);

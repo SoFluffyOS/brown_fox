@@ -8,4 +8,5 @@ export 'package:fluffy_core/src/events/events.dart';
 export 'package:fluffy_core/src/fenwick/fenwick.dart';
 export 'package:fluffy_core/src/flags/flags.dart';
 export 'package:fluffy_core/src/source/source.dart';
+export 'package:fluffy_core/src/stream/stream.dart';
 export 'package:fluffy_core/src/text/text.dart';
