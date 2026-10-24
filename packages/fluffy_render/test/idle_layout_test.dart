@@ -63,6 +63,34 @@ void main() {
     expect(controller.contentHeight, full.layout.documentHeight);
   });
 
+  testWidgets('the first frame lays out the view and a little past it, idle '
+      'time the margin, and a frame in between lays out nothing', (
+    tester,
+  ) async {
+    final document = _document(_rows(3000));
+    final controller = HtmlViewportController();
+    await tester.pumpWidget(
+      _host(HtmlView(document: document, controller: controller)),
+    );
+    final deferral = document.layout.deferral;
+    const view = 200.0;
+    expect(
+      deferral.laidOutTo,
+      view + view * FluffyDocument.firstAheadScreens,
+    );
+    // A frame wanted before idle time ran keeps what the first one laid
+    // out: the view is covered.
+    final passes = document.layout.pass;
+    document.notifyChanged();
+    await tester.pump();
+    expect(document.layout.pass, passes);
+    await _idle(tester, frames: 3);
+    expect(
+      deferral.laidOutTo,
+      greaterThanOrEqualTo(view + view * FluffyDocument.aheadScreens),
+    );
+  });
+
   testWidgets('a scroll after idle time lays nothing out', (tester) async {
     final document = _document(_rows(3000));
     final controller = HtmlViewportController();

@@ -74,9 +74,14 @@ final class IdleLayout {
       return;
     }
     final view = document.layout.viewportHeight;
+    // Until a slice was timed, half a screen: on a heavy page that is
+    // already more than one slice should take.
     final distance = switch (_pixelsPerMicro > 0) {
-      true => (slice.inMicroseconds * _pixelsPerMicro).clamp(view, view * 100),
-      false => view * 2,
+      true => (slice.inMicroseconds * _pixelsPerMicro).clamp(
+        view / 4,
+        view * 100,
+      ),
+      false => view / 2,
     };
     final clock = Stopwatch()..start();
     // Nothing to do now: all is laid out, or a change waits for a frame,

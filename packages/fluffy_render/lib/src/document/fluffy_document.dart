@@ -500,9 +500,15 @@ final class FluffyDocument extends ChangeNotifier {
         height != layout.viewportHeight ||
         _reaches(wanted, height);
     if (!needsLayout) return layout.documentHeight;
+    // The first frame of a page lays out its view and a little past it;
+    // the rest of the margin comes in idle time, so that frame is short.
+    final ahead = switch (_laidOut) {
+      true => aheadScreens,
+      false => firstAheadScreens,
+    };
     final until = switch (visibleBottom) {
       null => double.infinity,
-      final bottom => bottom + height * aheadScreens,
+      final bottom => bottom + height * ahead,
     };
     if (visibleBottom != null) _visibleBottom = visibleBottom;
     final result = _layoutPass(width, height, until);
@@ -520,8 +526,16 @@ final class FluffyDocument extends ChangeNotifier {
       result = _layOut(width, height, until: until);
     }
     arena.pipelineDirtyMask &= ~DirtyFlags.layout;
+    final full = (_visibleBottom ?? 0) + height * aheadScreens;
+    _shortOfMargin = until.isFinite && until < full;
     return result;
   }
+
+  /// Whether the last pass stopped short of the margin a viewport pump lays
+  /// out past the view, as the first frame of a page does; idle layout
+  /// brings the rest, and frames wait for it unless the view itself runs
+  /// past what was laid out.
+  var _shortOfMargin = false;
 
   /// One layout pass, then again while elements it styled on its way got
   /// generated boxes, which change what it lays out.
@@ -591,12 +605,20 @@ final class FluffyDocument extends ChangeNotifier {
   /// How many screens past the view a viewport pump lays out.
   static const double aheadScreens = ViewportDeferral.aheadScreens;
 
+  /// How many screens past the view the first pump of a page lays out.
+  static const double firstAheadScreens = 0.25;
+
   /// Whether showing down to [bottom] needs more of the page laid out: the
-  /// last pass stopped less than half a screen past it.
+  /// last pass stopped less than half a screen past it, or, while idle
+  /// layout fills the margin of a first frame, before it.
   bool _reaches(double bottom, double height) {
     final deferral = layout.deferral;
     if (deferral.isComplete) return false;
-    return bottom > deferral.laidOutTo - height / 2;
+    final margin = switch (_shortOfMargin) {
+      true => 0.0,
+      false => height / 2,
+    };
+    return bottom > deferral.laidOutTo - margin;
   }
 
   /// Whether showing the page down to the document y [bottom] needs a layout
