@@ -74,7 +74,9 @@ extension CollectionBuiltins on Interpreter {
     );
     method2(proto, 'set', (thisValue, first, second) {
       requireWeakKey(first);
-      self(thisValue).entries[keyCollection(first)] = second;
+      final map = self(thisValue);
+      map.entries[keyCollection(first)] = second;
+      map.additions++;
       return thisValue;
     }, arity: 2);
     method1(
@@ -116,6 +118,7 @@ extension CollectionBuiltins on Interpreter {
       final cursor = LiveCursor(
         () => map.entries.keys.toList(),
         map.entries.containsKey,
+        () => map.additions,
       );
       return stepIterator(() {
         final key = cursor.next();
@@ -171,12 +174,15 @@ extension CollectionBuiltins on Interpreter {
       throwError('TypeError', 'Method called on incompatible receiver');
     }
 
+    final weakSet = name.startsWith('Weak');
     method1(proto, 'add', (thisValue, first) {
       final key = first;
-      if (name.startsWith('Weak') && key is! JsObject && key is! JsSymbol) {
+      if (weakSet && key is! JsObject && key is! JsSymbol) {
         throwError('TypeError', 'Invalid value used in weak set');
       }
-      self(thisValue).items.add(keyCollection(first));
+      final set = self(thisValue);
+      set.items.add(keyCollection(first));
+      set.additions++;
       return thisValue;
     }, arity: 1);
     method1(
@@ -211,7 +217,11 @@ extension CollectionBuiltins on Interpreter {
       return undefined;
     }, arity: 1);
     JsObject setIterator(JsSet set, Object? Function(Object?) project) {
-      final cursor = LiveCursor(() => set.items.toList(), set.items.contains);
+      final cursor = LiveCursor(
+        () => set.items.toList(),
+        set.items.contains,
+        () => set.additions,
+      );
       return stepIterator(() {
         final key = cursor.next();
         if (identical(key, iterationDone)) return key;

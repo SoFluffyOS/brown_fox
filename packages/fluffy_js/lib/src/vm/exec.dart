@@ -1422,6 +1422,7 @@ extension Exec on Interpreter {
       final cursor = LiveCursor(
         () => source.entries.keys.toList(),
         source.entries.containsKey,
+        () => source.additions,
       );
       return _ValueIterator.cursor(
         cursor,
@@ -1435,6 +1436,7 @@ extension Exec on Interpreter {
       final cursor = LiveCursor(
         () => source.items.toList(),
         source.items.contains,
+        () => source.additions,
       );
       return _ValueIterator.cursor(cursor, unkeyCollection);
     }

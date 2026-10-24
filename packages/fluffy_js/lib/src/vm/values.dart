@@ -834,6 +834,9 @@ final class JsMap extends JsObject {
 
   final Map<Object?, Object?> entries = {};
 
+  /// Bumped when script sets a key, for iterators that must notice new keys.
+  int additions = 0;
+
   @override
   String get className => 'Map';
 }
@@ -842,6 +845,9 @@ final class JsSet extends JsObject {
   JsSet(super.proto);
 
   final Set<Object?> items = {};
+
+  /// Bumped when script adds a value, for iterators that must notice new ones.
+  int additions = 0;
 
   @override
   String get className => 'Set';
