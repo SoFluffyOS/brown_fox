@@ -321,6 +321,7 @@ final class EventApi {
         'lastEventId': '',
         'source': null,
       },
+      'IDBVersionChangeEvent': {'oldVersion': 0, 'newVersion': null},
       'HashChangeEvent': {'oldURL': '', 'newURL': ''},
       'PopStateEvent': {'state': null},
       'TransitionEvent': {

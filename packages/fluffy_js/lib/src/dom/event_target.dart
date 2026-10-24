@@ -139,10 +139,11 @@ final class EventTargets {
   }
 
   /// Runs the listeners of [target] for [event], then its `on<type>`
-  /// handler property.
-  void dispatch(JsEventTarget target, JsEvent event) {
+  /// handler property. [origin] is the object the event began at when
+  /// [target] is one further up the chain it bubbles through.
+  void dispatch(JsEventTarget target, JsEvent event, {JsEventTarget? origin}) {
     event
-      ..targetObject = target
+      ..targetObject = origin ?? target
       ..currentTargetObject = target
       ..dispatching = true;
     try {

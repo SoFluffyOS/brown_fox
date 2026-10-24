@@ -12,6 +12,7 @@ import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
 import 'package:fluffy_js/src/dom/geometry_api.dart';
+import 'package:fluffy_js/src/dom/idb/idb_api.dart';
 import 'package:fluffy_js/src/dom/messaging_api.dart';
 import 'package:fluffy_js/src/dom/network_api.dart';
 import 'package:fluffy_js/src/dom/node_api.dart';
@@ -121,6 +122,7 @@ final class ScriptRuntime implements ScriptHost {
     network = NetworkApi(ctx, window, eventTargets, abort, exceptions)
       ..install();
     MessagingApi(ctx, eventTargets, dispatchWindowEvent).install();
+    IdbApi(ctx, eventTargets, exceptions).install();
     WebSocketApi(ctx, window, eventTargets, network.data).install();
     AnimationApi(ctx, eventTargets, exceptions, cssom).install();
     _windowHandlers();
