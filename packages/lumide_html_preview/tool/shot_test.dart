@@ -6,12 +6,18 @@
 //   SHOT_SETTLE_MS  page time to run timers for at most (default 10000)
 //   SHOT_WALL_MS    real time to wait for the page at most (default 5000,
 //                   20000 with the network)
+//   SHOT_SCROLL_OUT prefix of two more PNGs: the page shown in a view and
+//                   scrolled to the bottom as a tab does (`_bottom.png`), and
+//                   the whole page painted from the layout that left behind
+//                   (`_full.png`, at most SHOT_FULL_CAP px, default 16000)
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/fluffy_render.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
 
@@ -138,6 +144,8 @@ void main() {
     }
     final width = double.parse(env['SHOT_W'] ?? '1280');
     var height = double.parse(env['SHOT_H'] ?? '800');
+    final scrollOut = env['SHOT_SCROLL_OUT'];
+    PreviewSession? scrolled;
     await tester.runAsync(() async {
       await _loadFonts();
       final host = RecordingPreviewHost();
@@ -293,7 +301,98 @@ void main() {
       for (final line in host.reports.take(40)) {
         stdout.writeln('REPORT $line');
       }
-      session.dispose();
+      if (scrollOut == null) {
+        session.dispose();
+        return;
+      }
+      scrolled = session;
     });
+    if (scrolled case final session? when scrollOut != null) {
+      await _scrollShot(tester, session, width, height, scrollOut);
+    }
   });
+}
+
+/// Shows the page in an [HtmlView] as a browser tab does, scrolls it to the
+/// bottom half a screen per frame with no idle time between, so estimates
+/// below the view are what each step finds, and writes the bottom view to
+/// `[out]_bottom.png` and the whole page, painted from the layout that
+/// scrolling built, to `[out]_full.png` (capped by SHOT_FULL_CAP). Disposes
+/// [session].
+Future<void> _scrollShot(
+  WidgetTester tester,
+  PreviewSession session,
+  double width,
+  double height,
+  String out,
+) async {
+  tester.view
+    ..physicalSize = ui.Size(width, height)
+    ..devicePixelRatio = 1;
+  final controller = HtmlViewportController();
+  final boundary = GlobalKey();
+  final document = session.document;
+  await tester.pumpWidget(
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: RepaintBoundary(
+        key: boundary,
+        // A browser's canvas is white where the page paints nothing.
+        child: ColoredBox(
+          color: const Color(0xFFFFFFFF),
+          child: HtmlView(document: document, controller: controller),
+        ),
+      ),
+    ),
+  );
+  var steps = 0;
+  while (controller.scrollY < controller.maxScroll && steps < 2000) {
+    controller.scrollBy(height / 2);
+    await tester.pump(const Duration(milliseconds: 16));
+    steps++;
+  }
+  // A last correction of the estimates can grow the page under the view.
+  for (var settle = 0; settle < 5; settle++) {
+    controller.scrollTo(controller.maxScroll);
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  final render = boundary.currentContext?.findRenderObject();
+  if (render is! RenderRepaintBoundary) return;
+  final cap = double.parse(Platform.environment['SHOT_FULL_CAP'] ?? '16000');
+  await tester.runAsync(() async {
+    final bottom = await render.toImage();
+    await _writePng(bottom, '${out}_bottom.png');
+    final fullHeight = document.layout.documentHeight.clamp(height, cap);
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder)
+      ..drawRect(
+        ui.Rect.fromLTWH(0, 0, width, fullHeight),
+        ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+      );
+    HtmlPainter(
+      document,
+      showScrollbars: false,
+    ).paint(canvas, ui.Rect.fromLTWH(0, 0, width, fullHeight));
+    final full = await recorder.endRecording().toImage(
+      width.round(),
+      fullHeight.round(),
+    );
+    await _writePng(full, '${out}_full.png');
+  });
+  stdout.writeln(
+    'SCROLL steps=$steps scrollY=${controller.scrollY.round()} '
+    'docHeight=${document.layout.documentHeight.round()} '
+    'complete=${document.layout.deferral.isComplete}',
+  );
+  await tester.pumpWidget(const SizedBox());
+  controller.dispose();
+  session.dispose();
+  // Timers the page or the view set while frames were pumped run out here.
+  await tester.pump(const Duration(seconds: 30));
+}
+
+Future<void> _writePng(ui.Image image, String path) async {
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  if (data == null) return;
+  File(path).writeAsBytesSync(Uint8List.sublistView(data));
 }
