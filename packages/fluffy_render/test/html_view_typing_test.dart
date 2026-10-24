@@ -139,6 +139,21 @@ void main() {
     expect(page.log.last, 'input:insertText:😀');
   });
 
+  testWidgets('an autofocus field is focused and ready for typing', (
+    tester,
+  ) async {
+    final (:document, :interaction) = await _show(
+      tester,
+      '<input id="f" autofocus style="$_field">',
+    );
+    await tester.pump();
+    expect(interaction.focused, _field0(document));
+    expect(tester.testTextInput.hasAnyClients, isTrue);
+    tester.testTextInput.enterText('hi');
+    await tester.pump();
+    expect(document.arena.controls.value(_field0(document)), 'hi');
+  });
+
   testWidgets('a value script sets reaches the platform', (tester) async {
     final (:document, interaction: _) = await _show(
       tester,

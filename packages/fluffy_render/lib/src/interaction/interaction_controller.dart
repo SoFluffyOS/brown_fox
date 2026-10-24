@@ -112,6 +112,43 @@ final class InteractionController {
     _setFocus(_focusableAncestor(node));
   }
 
+  var _autofocusDone = false;
+  var _autofocusScanned = 0;
+
+  /// Focuses the first element with `autofocus` once the document has one,
+  /// unless something already took focus. Cheap to call on every change:
+  /// only attributes added since the last call are looked at. Returns
+  /// whether it moved focus.
+  bool autofocus() {
+    if (_autofocusDone) return false;
+    if (_focused != DocumentArena.noNode) {
+      _autofocusDone = true;
+      return false;
+    }
+    final arena = _arena;
+    final atom = arena.atoms.lookup('autofocus');
+    final count = arena.attrCount;
+    final from = _autofocusScanned;
+    _autofocusScanned = count;
+    if (atom < 0) return false;
+    var present = false;
+    for (var slot = from; slot < count && !present; slot++) {
+      present = arena.attrName[slot] == atom;
+    }
+    if (!present) return false;
+    for (final node in arena.descendants(0)) {
+      final candidate =
+          arena.isElement(node) &&
+          arena.hasAttribute(node, atom) &&
+          _order.isFocusable(node);
+      if (!candidate) continue;
+      _autofocusDone = true;
+      _setFocus(node);
+      return true;
+    }
+    return false;
+  }
+
   /// Clicks [node] as a script's `element.click()` does.
   void clickNode(int node) => _click(node);
 

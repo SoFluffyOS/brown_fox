@@ -224,6 +224,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   }
 
   void _documentChanged() {
+    if (_interaction.autofocus()) _focus.requestFocus();
     _syncTextInput();
     widget.document.animations.onActive = _wake;
     if (!_needsFrame || _ticker.isActive) return;

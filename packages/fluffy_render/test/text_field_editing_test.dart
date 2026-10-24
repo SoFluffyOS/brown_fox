@@ -318,6 +318,30 @@ void main() {
     });
   });
 
+  group('autofocus', () {
+    test('the first autofocus field takes focus once', () {
+      final (:doc, :controller, page: _, node: _) = _setUp(
+        '<input id="a" style="$_field"><input id="f" autofocus style="$_field">'
+        '<input id="g" autofocus style="$_field">',
+      );
+      expect(controller.autofocus(), isTrue);
+      expect(controller.focused, doc.byId('f'));
+      expect(controller.editor.node, doc.byId('f'));
+      controller.focusNode(doc.byId('a'));
+      expect(controller.autofocus(), isFalse);
+      expect(controller.focused, doc.byId('a'));
+    });
+
+    test('a page whose user already focused something keeps it', () {
+      final (:doc, :controller, page: _, node: _) = _setUp(
+        '<input id="a" style="$_field"><input id="f" autofocus style="$_field">',
+      );
+      controller.focusNode(doc.byId('a'));
+      expect(controller.autofocus(), isFalse);
+      expect(controller.focused, doc.byId('a'));
+    });
+  });
+
   group('textarea', () {
     test('Enter breaks the line and the arrows move between lines', () {
       final (:doc, :controller, page: _, :node) = _setUp(
