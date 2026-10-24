@@ -326,7 +326,7 @@ extension ProxyBuiltins on Interpreter {
       // A setter on the target runs with the receiver as `this`.
       JsObject? cursor = target;
       while (cursor != null) {
-        final raw = cursor.props?[key];
+        final raw = cursor.rawOwn(key);
         if (raw is Accessor) {
           final setter = raw.setter;
           if (setter == null) return false;

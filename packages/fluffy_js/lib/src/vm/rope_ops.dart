@@ -34,19 +34,4 @@ extension RopeOps on Interpreter {
     final JsRope rope => rope.flatten(),
     _ => raw,
   };
-
-  /// Stores [value], possibly a rope, into global [name]. A rope only goes in
-  /// when the property is an own plain string, so setters, frozen objects and
-  /// non-extensible globals keep their rules.
-  void storeGlobalRope(String name, Object? value) {
-    if (value is JsRope) {
-      final existing = globalObject.props?[name];
-      final plainText = existing is String || existing is JsRope;
-      if (plainText && !globalObject.frozen) {
-        globalObject.put(name, value);
-        return;
-      }
-    }
-    setProp(globalObject, name, flat(value));
-  }
 }

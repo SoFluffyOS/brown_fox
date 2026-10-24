@@ -47,6 +47,40 @@ int _ropeLength(Object? held) => switch (held) {
 };
 
 extension Exec on Interpreter {
+  /// The slow path of reading a global: finds it through the prototype chain
+  /// or fails, runs a getter, and remembers the slot for the next read. A
+  /// rope stays one when [keepRope], for `+=` to append to.
+  Object? _readGlobal(
+    FunctionTemplate template,
+    int nameIndex, {
+    bool keepRope = false,
+  }) {
+    final cached = template.globalSlots[nameIndex];
+    if (cached != null && cached.live) {
+      final held = cached.value;
+      if (held is! Accessor && (keepRope || held is! JsRope)) return held;
+    }
+    final name = template.constants[nameIndex] as String;
+    final slot = globalObject.slotOf(name);
+    if (slot != null) {
+      template.globalSlots[nameIndex] = slot;
+      final held = slot.value;
+      if (keepRope && held is JsRope) return held;
+    }
+    final value = globalObject.lookup(name);
+    if (identical(value, missing)) {
+      throwError('ReferenceError', '$name is not defined');
+    }
+    if (value is Accessor) {
+      final getter = value.getter;
+      return switch (getter) {
+        null => undefined,
+        _ => callFunction(getter, globalObject, const []),
+      };
+    }
+    return value;
+  }
+
   Object? _exec(Fiber fiber, int stopDepth) {
     var frame = fiber.frames.last;
     var template = frame.closure.template;
@@ -103,72 +137,57 @@ extension Exec on Interpreter {
         case Op.storeUpval:
           frame.closure.upvalues[code[ip++]].value = stack[--sp];
         case Op.loadGlobal:
-          final name = constants[code[ip++]] as String;
+          final nameIndex = code[ip++];
+          final cached = template.globalSlots[nameIndex];
+          if (cached != null && cached.live) {
+            final value = cached.value;
+            if (value is! Accessor && value is! JsRope) {
+              stack[sp++] = value;
+              continue;
+            }
+          }
           frame.ip = ip;
           fiber.sp = sp;
-          final value = globalObject.lookup(name);
-          if (identical(value, missing)) {
-            throwError('ReferenceError', '$name is not defined');
-          }
-          if (value is Accessor) {
-            final getter = value.getter;
-            stack[sp++] = switch (getter) {
-              null => undefined,
-              _ => callFunction(getter, globalObject, const []),
-            };
-            stack = fiber.stack;
-          } else {
-            stack[sp++] = value;
-          }
+          final value = _readGlobal(template, nameIndex);
+          stack = fiber.stack;
+          stack[sp++] = value;
         case Op.storeGlobal:
-          final name = constants[code[ip++]] as String;
+          final nameIndex = code[ip++];
+          final cached = template.globalSlots[nameIndex];
+          if (cached != null && cached.live && !globalObject.frozen) {
+            if (cached.value is! Accessor) {
+              cached.value = stack[--sp];
+              continue;
+            }
+          }
+          final name = constants[nameIndex] as String;
           frame.ip = ip;
           fiber.sp = sp - 1;
-          setProp(globalObject, name, stack[--sp]);
+          setProp(globalObject, name, flat(stack[--sp]));
           stack = fiber.stack;
-        case Op.loadLocalFlat:
-          stack[sp++] = flat(stack[base + code[ip++]]);
-        case Op.loadCellFlat:
-          stack[sp++] = flat((stack[base + code[ip++]] as Cell).value);
-        case Op.loadUpvalFlat:
-          stack[sp++] = flat(frame.closure.upvalues[code[ip++]].value);
-        case Op.loadLocalRope:
-          final held = stack[base + code[ip++]];
-          stack[sp++] = held;
-          stack[sp++] = _ropeLength(held);
-        case Op.loadCellRope:
-          final held = (stack[base + code[ip++]] as Cell).value;
-          stack[sp++] = held;
-          stack[sp++] = _ropeLength(held);
-        case Op.loadUpvalRope:
-          final held = frame.closure.upvalues[code[ip++]].value;
-          stack[sp++] = held;
-          stack[sp++] = _ropeLength(held);
-        case Op.loadGlobalRope:
-          final name = constants[code[ip++]] as String;
+          final created = globalObject.slotOf(name);
+          if (created != null) template.globalSlots[nameIndex] = created;
+        case Op.loadSpecial:
+          final kind = code[ip++];
+          final operand = code[ip++];
           frame.ip = ip;
           fiber.sp = sp;
-          final held = globalObject.props?[name];
-          if (held is JsRope) {
-            stack[sp++] = held;
-            stack[sp++] = held.length;
-            continue;
-          }
-          final value = globalObject.lookup(name);
-          if (identical(value, missing)) {
-            throwError('ReferenceError', '$name is not defined');
-          }
-          if (value is Accessor) {
-            final getter = value.getter;
-            stack[sp++] = switch (getter) {
-              null => undefined,
-              _ => callFunction(getter, globalObject, const []),
-            };
-            stack = fiber.stack;
+          final held = switch (kind) {
+            SpecialLoad.flatLocal ||
+            SpecialLoad.ropeLocal => stack[base + operand],
+            SpecialLoad.flatCell ||
+            SpecialLoad.ropeCell => (stack[base + operand] as Cell).value,
+            SpecialLoad.flatUpval ||
+            SpecialLoad.ropeUpval => frame.closure.upvalues[operand].value,
+            _ => _readGlobal(template, operand, keepRope: true),
+          };
+          stack = fiber.stack;
+          if (kind < SpecialLoad.ropeLocal) {
+            stack[sp++] = flat(held);
           } else {
-            stack[sp++] = value;
+            stack[sp++] = held;
+            stack[sp++] = _ropeLength(held);
           }
-          stack[sp++] = -1;
         case Op.ropeAdd:
           final right = stack[--sp];
           final length = stack[--sp] as int;
@@ -182,12 +201,6 @@ extension Exec on Interpreter {
             stack = fiber.stack;
             stack[sp - 1] = joined;
           }
-        case Op.storeGlobalRope:
-          final name = constants[code[ip++]] as String;
-          frame.ip = ip;
-          fiber.sp = sp - 1;
-          storeGlobalRope(name, stack[--sp]);
-          stack = fiber.stack;
         case Op.defineGlobal:
           globalObject.put(constants[code[ip++]] as String, stack[--sp]);
         case Op.declareGlobal:

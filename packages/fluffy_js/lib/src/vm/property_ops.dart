@@ -97,7 +97,10 @@ extension PropertyOps on Interpreter {
     while (cursor != null) {
       final map = cursor.props;
       if (map != null) {
-        final found = map[key];
+        final found = switch (cursor) {
+          JsGlobalObject() => cursor.rawOwn(key),
+          _ => map[key],
+        };
         if (found is Accessor) return found;
         if (found != null || map.containsKey(key)) return null;
       }

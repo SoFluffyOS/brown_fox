@@ -123,7 +123,7 @@ extension Inspect on Interpreter {
       final keys = value.ownKeys();
       final items = <String>[];
       for (final key in keys) {
-        final raw = switch (value.props?[key]) {
+        final raw = switch (value.rawOwn(key)) {
           final JsRope rope => rope.flatten(),
           final stored => stored,
         };

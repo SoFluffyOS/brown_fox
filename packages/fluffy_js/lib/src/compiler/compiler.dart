@@ -328,13 +328,16 @@ final class Compiler {
   // ───────────── variables ─────────────
 
   void _loadVar(VarInfo variable) {
-    final op = switch ((variable.captured, variable.appendsText)) {
-      (true, true) => Op.loadCellFlat,
-      (true, false) => Op.loadCell,
-      (false, true) => Op.loadLocalFlat,
-      (false, false) => Op.loadLocal,
-    };
-    _b.emit1(op, variable.slot, 1);
+    switch ((variable.captured, variable.appendsText)) {
+      case (true, true):
+        _b.emit2(Op.loadSpecial, SpecialLoad.flatCell, variable.slot, 1);
+      case (true, false):
+        _b.emit1(Op.loadCell, variable.slot, 1);
+      case (false, true):
+        _b.emit2(Op.loadSpecial, SpecialLoad.flatLocal, variable.slot, 1);
+      case (false, false):
+        _b.emit1(Op.loadLocal, variable.slot, 1);
+    }
   }
 
   void _storeVar(VarInfo variable, {required bool isInit}) {
@@ -348,19 +351,23 @@ final class Compiler {
   void _loadBinding(Binding binding, String name) {
     switch (binding.kind) {
       case BindingKind.local:
-        final op = switch ((binding.isCell, binding.appendsText)) {
-          (true, true) => Op.loadCellFlat,
-          (true, false) => Op.loadCell,
-          (false, true) => Op.loadLocalFlat,
-          (false, false) => Op.loadLocal,
-        };
-        _b.emit1(op, binding.index, 1);
+        switch ((binding.isCell, binding.appendsText)) {
+          case (true, true):
+            _b.emit2(Op.loadSpecial, SpecialLoad.flatCell, binding.index, 1);
+          case (true, false):
+            _b.emit1(Op.loadCell, binding.index, 1);
+          case (false, true):
+            _b.emit2(Op.loadSpecial, SpecialLoad.flatLocal, binding.index, 1);
+          case (false, false):
+            _b.emit1(Op.loadLocal, binding.index, 1);
+        }
       case BindingKind.upvalue:
-        final op = switch (binding.appendsText) {
-          true => Op.loadUpvalFlat,
-          false => Op.loadUpval,
-        };
-        _b.emit1(op, binding.index, 1);
+        switch (binding.appendsText) {
+          case true:
+            _b.emit2(Op.loadSpecial, SpecialLoad.flatUpval, binding.index, 1);
+          case false:
+            _b.emit1(Op.loadUpval, binding.index, 1);
+        }
       case BindingKind.global:
         _b.emit1(Op.loadGlobal, _b.constant(name), 1);
     }
@@ -1606,24 +1613,22 @@ final class Compiler {
   void _appendInPlace(Ident target, Binding? binding, Expr value) {
     final name = target.name;
     switch (binding) {
-      case null:
-        _b.emit1(Op.loadGlobalRope, _b.constant(name), 2);
+      case null || Binding(kind: BindingKind.global):
+        _b.emit2(Op.loadSpecial, SpecialLoad.ropeGlobal, _b.constant(name), 2);
       case Binding(kind: BindingKind.local, isCell: true):
-        _b.emit1(Op.loadCellRope, binding.index, 2);
+        _b.emit2(Op.loadSpecial, SpecialLoad.ropeCell, binding.index, 2);
       case Binding(kind: BindingKind.local):
-        _b.emit1(Op.loadLocalRope, binding.index, 2);
+        _b.emit2(Op.loadSpecial, SpecialLoad.ropeLocal, binding.index, 2);
       case Binding(kind: BindingKind.upvalue):
-        _b.emit1(Op.loadUpvalRope, binding.index, 2);
-      case Binding(kind: BindingKind.global):
-        _b.emit1(Op.loadGlobalRope, _b.constant(name), 2);
+        _b.emit2(Op.loadSpecial, SpecialLoad.ropeUpval, binding.index, 2);
     }
     _expression(value);
     _b.emit0(Op.ropeAdd, -2);
     switch (binding) {
-      case null || Binding(kind: BindingKind.global):
-        _b.emit1(Op.storeGlobalRope, _b.constant(name), -1);
-      default:
-        _storeBinding(binding, name, isInit: false);
+      case null:
+        _b.emit1(Op.storeGlobal, _b.constant(name), -1);
+      case final bound:
+        _storeBinding(bound, name, isInit: false);
     }
   }
 

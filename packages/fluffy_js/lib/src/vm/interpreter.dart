@@ -7,6 +7,7 @@ import 'package:fluffy_js/src/compiler/compiler.dart';
 import 'package:fluffy_js/src/compiler/opcodes.dart';
 import 'package:fluffy_js/src/parser/parser_export.dart';
 import 'package:fluffy_js/src/vm/function_template.dart';
+import 'package:fluffy_js/src/vm/global_object.dart';
 import 'package:fluffy_js/src/vm/rope.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -210,7 +211,7 @@ final class Interpreter {
       ..hidesFromEnumeration = true;
     symbolProto = JsObject(objectProto)..hidesFromEnumeration = true;
     bigintProto = JsObject(objectProto)..hidesFromEnumeration = true;
-    globalObject = JsObject(objectProto);
+    globalObject = JsGlobalObject(objectProto);
   }
 
   late final JsObject objectProto;
@@ -234,7 +235,7 @@ final class Interpreter {
   late JsObject iteratorProto;
   late final JsObject symbolProto;
   late final JsObject bigintProto;
-  late final JsObject globalObject;
+  late final JsGlobalObject globalObject;
 
   final Map<String, JsObject> errorProtos = {};
 
@@ -307,7 +308,7 @@ final class Interpreter {
       const [],
     );
     final made = globalObject.lookup('*module');
-    globalObject.props?.remove('*module');
+    globalObject.delete('*module');
     if (made is JsClosure) return made;
     throwError('TypeError', 'Could not create the module function');
   }

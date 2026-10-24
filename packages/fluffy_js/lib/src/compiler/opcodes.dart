@@ -1,6 +1,10 @@
 /// Bytecode operations. Code is a flat `Int32List`: an opcode followed by its
 /// operands. Operands are constant-pool indices, local slots, jump targets
 /// (absolute code positions) or counts.
+///
+/// Keep the count at 128 or fewer: past that the dispatch switch gains a
+/// comparison level and every instruction slows by several percent. Fold rare
+/// operations into one opcode with a kind operand instead.
 abstract final class Op {
   static const int loadConst = 0; // k
   static const int loadUndef = 1;
@@ -129,15 +133,24 @@ abstract final class Op {
   static const int iterClose = 123; // [iterator] -> [iterator], calls return()
   static const int loadHole = 124; // -> hole
   static const int markHoles = 125; // [array] -> [array], may contain holes
-  static const int loadLocalFlat = 126; // slot: a variable that may hold a rope
-  static const int loadCellFlat = 127; // slot
-  static const int loadUpvalFlat = 128; // index
-  static const int loadLocalRope = 129; // slot -> raw value, length
-  static const int loadCellRope = 130; // slot -> raw value, length
-  static const int loadUpvalRope = 131; // index -> raw value, length
-  static const int loadGlobalRope = 132; // k -> raw value, length
-  static const int ropeAdd = 133; // [left, length, right] -> left + right
-  static const int storeGlobalRope = 134; // k (pops, may be a rope)
+  static const int loadSpecial = 126; // kind, operand: see [SpecialLoad]
+  static const int ropeAdd = 127; // [left, length, right] -> left + right
+}
+
+/// The [Op.loadSpecial] kinds: reads of a variable that may hold a string
+/// built by `+=`. They share one opcode so the dispatch switch stays small.
+abstract final class SpecialLoad {
+  /// Push the plain string: local slot, cell slot, upvalue index.
+  static const int flatLocal = 0;
+  static const int flatCell = 1;
+  static const int flatUpval = 2;
+
+  /// Push the value as stored, then its rope length (`-1` for other values):
+  /// local slot, cell slot, upvalue index, global name constant.
+  static const int ropeLocal = 3;
+  static const int ropeCell = 4;
+  static const int ropeUpval = 5;
+  static const int ropeGlobal = 6;
 }
 
 /// Flags of [Op.defineMethod].

@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:fluffy_js/src/vm/global_object.dart';
+
 /// What kind of function a template compiles.
 enum FunctionKindCode {
   normal,
@@ -64,6 +66,12 @@ final class FunctionTemplate {
 
   /// The function's source text, for `toString`.
   final String source;
+
+  /// Global slots found so far, by the constant index of the name.
+  late final List<GlobalSlot?> globalSlots = List<GlobalSlot?>.filled(
+    constants.length,
+    null,
+  );
 
   int lineAt(int ip) {
     var line = 0;
