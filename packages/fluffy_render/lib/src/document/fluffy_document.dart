@@ -404,8 +404,14 @@ final class FluffyDocument extends ChangeNotifier {
     return result;
   }
 
-  /// Whether the page below what was laid out still holds estimates.
-  bool get hasEstimates => _laidOut && !layout.deferral.isComplete;
+  /// Whether the page below what was laid out still holds estimates. Those
+  /// past the view of a box that scrolls on its own are not counted: only
+  /// scrolling that box lays them out.
+  bool get hasEstimates {
+    final deferral = layout.deferral;
+    if (!_laidOut || deferral.isComplete) return false;
+    return deferral.laidOutTo < layout.documentHeight;
+  }
 
   /// Lays out [distance] more of the page past what the last pass reached,
   /// for idle time, so a scroll finds it laid out. Returns the document

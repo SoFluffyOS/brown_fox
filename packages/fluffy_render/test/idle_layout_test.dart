@@ -123,6 +123,28 @@ void main() {
     expect(idle.slices, greaterThan(before));
   });
 
+  testWidgets('idle layout stops once only a scroll box holds estimates', (
+    tester,
+  ) async {
+    final document = _document(
+      '<div style="height:150px;overflow:auto">${_rows(2000)}</div>'
+      '${_rows(300)}',
+    );
+    final controller = HtmlViewportController();
+    await tester.pumpWidget(
+      _host(HtmlView(document: document, controller: controller)),
+    );
+    final idle = _idleOf(tester);
+    for (var frame = 0; frame < 100; frame++) {
+      await _idle(tester);
+    }
+    expect(document.layout.deferral.isComplete, isFalse);
+    expect(document.hasEstimates, isFalse);
+    final slices = idle.slices;
+    await _idle(tester, frames: 20);
+    expect(idle.slices, slices);
+  });
+
   test('layoutAhead leaves a change waiting for its frame alone', () {
     final document = _document(_rows(3000));
     document.pump(300, 200, visibleBottom: 200);
