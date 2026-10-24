@@ -24,8 +24,15 @@ String _items(int count, String prefix, {String style = ''}) => [
     '<div id="$prefix$index" style="$style">${_words(index)}</div>',
 ].join();
 
-/// Long pages whose length is in the items of one flex, grid or table box.
+/// Long pages whose length is in the items of one flex, grid or table box,
+/// or in the inline blocks of one paragraph.
 final Map<String, String> _pages = {
+  'inline blocks of a fixed width':
+      '<main>${_items(800, 'i', style: 'display:inline-block;width:90px;'
+          'margin:2px;padding:1px;border:1px solid')}</main>',
+  'inline blocks of their own width, with words between':
+      '<p style="margin:4px">${[for (var index = 0; index < 600; index++) 'w$index <span id="i$index" style="display:inline-block;'
+            'vertical-align:top">${_words(index)}<br>${'x ' * (index % 3)}</span> '].join()}</p>',
   'column flex':
       '<div style="display:flex;flex-direction:column;gap:4px;padding:3px">'
       '${_items(400, 'i')}</div>',

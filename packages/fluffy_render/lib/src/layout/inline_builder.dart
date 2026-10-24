@@ -306,12 +306,36 @@ final class InlineBuilder {
     _length++;
   }
 
+  /// The atomic boxes added so far packed into lines of [width] by their
+  /// own widths alone: text only lengthens a line, so the lines of the
+  /// paragraph are never higher up than these.
+  var _packX = 0.0;
+  var _packY = 0.0;
+  var _packHeight = 0.0;
+
+  /// The size the last box laid out exactly had, by its style, for boxes
+  /// like it estimated further down.
+  final Map<int, (double, double)> _sizeByStyle = {};
+
+  /// Whether a box of this run was laid out while the pass held for its
+  /// target.
+  var _holdsTarget = false;
+
+  /// Where the run starts on the page; never below where it really is.
+  late final double _runTop = engine.deferral.flowY;
+
   void _addAtomic(int node, ComputedStyle style) {
     _flushPending();
     final store = engine.store;
     switch (mode) {
       case AtomicMode.layout:
-        engine.block.layout(node, width, shrinkToFit: true, bfcRoot: true);
+        if (!_estimateAtomic(node, style)) {
+          engine.block.layout(node, width, shrinkToFit: true, bfcRoot: true);
+          _sizeByStyle[engine.arena.styleId[node]] = (
+            engine.width(node),
+            engine.height(node),
+          );
+        }
       case AtomicMode.reuse:
         break;
       case AtomicMode.measure:
@@ -335,6 +359,7 @@ final class InlineBuilder {
     final topMargin = engine.store.marginTop[node];
     final boxHeight =
         engine.height(node) + topMargin + engine.store.marginBottom[node];
+    _pack(boxWidth, boxHeight);
     final baseline = store.baseline[node];
     final offset = switch (baseline.isNaN) {
       true => boxHeight - engine.store.marginBottom[node],
@@ -357,6 +382,38 @@ final class InlineBuilder {
     placeholders.add(node);
     _length++;
     _markContent();
+  }
+
+  /// Estimates the atomic box [node] instead of laying it out when the line
+  /// it goes on starts below the part of the page being laid out: as big as
+  /// the last box of its style, or from its text. A page of thousands of
+  /// inline blocks then lays out only those near the view.
+  bool _estimateAtomic(int node, ComputedStyle style) {
+    final deferral = engine.deferral;
+    // Boxes estimated on the line of a box a script measures would move
+    // it, so a run that holds the target of the pass is laid out whole.
+    if (deferral.holdsForTarget) _holdsTarget = true;
+    if (_holdsTarget || !deferral.mayEstimateAt(_runTop + _packY)) {
+      return false;
+    }
+    final like = _sizeByStyle[engine.arena.styleId[node]];
+    return deferral.estimate(
+      node,
+      style,
+      width,
+      like?.$1,
+      likeHeight: like?.$2,
+    );
+  }
+
+  void _pack(double boxWidth, double boxHeight) {
+    if (_packX > 0 && _packX + boxWidth > width) {
+      _packY += _packHeight;
+      _packX = 0;
+      _packHeight = 0;
+    }
+    _packX += boxWidth;
+    if (boxHeight > _packHeight) _packHeight = boxHeight;
   }
 
   void _markContent() {

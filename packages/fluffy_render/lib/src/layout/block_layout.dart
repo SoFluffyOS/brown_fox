@@ -1186,12 +1186,15 @@ final class BlockLayouter {
             blockStyle.lengthOf(Prop.textIndent, contentWidth) + markerRoom,
           false => 0.0,
         };
+        // Atomic boxes of the run far below the view may be estimated.
+        deferral.flowY = ownTop + metrics.contentTop + cursor;
         var run = engine.inline.layoutRun(
           node,
           items,
           contentWidth,
           indent: indent,
         );
+        deferral.flowY = ownTop;
         var runOffset = 0.0;
         var shift = 0.0;
         final context = floats;

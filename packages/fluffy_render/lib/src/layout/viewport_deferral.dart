@@ -343,16 +343,23 @@ final class ViewportDeferral {
   /// or track it is about to lay out, so a line is either exact or estimated.
   bool mayEstimateAt(double top) => active && !_holding && top > limit;
 
+  /// Whether the pass lays out what places its target and has not reached
+  /// it yet.
+  bool get holdsForTarget => _holding;
+
   /// Estimates [node] where its container already knows it starts below
   /// the limit: writes its box, margins and extents as a layout would and
   /// returns whether it did. A box holding an out-of-flow box placed
-  /// against something outside it is laid out instead.
+  /// against something outside it is laid out instead. Without a height
+  /// of its own from an earlier layout it takes [likeHeight], that of a
+  /// box like it, or one from its text.
   bool estimate(
     int node,
     ComputedStyle style,
     double containingWidth,
-    double? forcedWidth,
-  ) {
+    double? forcedWidth, {
+    double? likeHeight,
+  }) {
     final metrics = BoxMetrics(style, containingWidth);
     _scan(node);
     if (_scanRises[node] != 0) _mayRise = true;
@@ -363,7 +370,7 @@ final class ViewportDeferral {
     );
     final known = _lastHeight[node];
     final height = switch (known.isNaN) {
-      true => _estimateHeight(node, style, metrics, width),
+      true => likeHeight ?? _estimateHeight(node, style, metrics, width),
       false => known,
     };
     final store = engine.store;
