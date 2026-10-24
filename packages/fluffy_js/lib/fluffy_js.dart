@@ -9,6 +9,12 @@ export 'package:fluffy_js/src/builtins/typed_arrays.dart'
 export 'package:fluffy_js/src/dom/dom_context.dart'
     show DomEnvironment, HeadlessEnvironment, JsDomNode;
 export 'package:fluffy_js/src/dom/geometry_api.dart' show JsDomMatrix;
+export 'package:fluffy_js/src/dom/image_bitmap_api.dart'
+    show
+        ImageBitmapApi,
+        ImageBitmapObject,
+        ImageBitmapPixels,
+        ImageBitmapReader;
 export 'package:fluffy_js/src/dom/image_data_api.dart'
     show ImageDataApi, ImageDataObject;
 export 'package:fluffy_js/src/dom/websocket_api.dart'

@@ -15,6 +15,7 @@ import 'package:fluffy_js/src/dom/event_target.dart';
 import 'package:fluffy_js/src/dom/geometry_api.dart';
 import 'package:fluffy_js/src/dom/history_api.dart';
 import 'package:fluffy_js/src/dom/idb/idb_api.dart';
+import 'package:fluffy_js/src/dom/image_bitmap_api.dart';
 import 'package:fluffy_js/src/dom/image_data_api.dart';
 import 'package:fluffy_js/src/dom/messaging_api.dart';
 import 'package:fluffy_js/src/dom/navigator_api.dart';
@@ -94,6 +95,7 @@ final class ScriptRuntime implements ScriptHost {
     customElements = CustomElementsApi(ctx, exceptions)..install();
     GeometryApi(ctx).install();
     imageData = ImageDataApi(vm)..install();
+    imageBitmaps = ImageBitmapApi(ctx, imageData, _runLater)..install();
     TraversalApi(ctx).install();
     XPathApi(ctx, exceptions).install();
     ranges = RangeApi(ctx, exceptions)..install();
@@ -202,6 +204,9 @@ final class ScriptRuntime implements ScriptHost {
 
   /// The `ImageData` class, for hosts that read or write pixels.
   late final ImageDataApi imageData;
+
+  /// `ImageBitmap` and `createImageBitmap`; a canvas host sets its reader.
+  late final ImageBitmapApi imageBitmaps;
   late final CustomElementsApi customElements;
   late final ShadowApi shadow;
   late final AbortApi abort;
