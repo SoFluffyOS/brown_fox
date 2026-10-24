@@ -84,11 +84,7 @@ final class InteractionController {
   }
 
   /// Clicks [node] as a script's `element.click()` does.
-  void clickNode(int node) {
-    final click = DomEvent(Atoms.click, node);
-    _dispatch(click);
-    if (!click.defaultPrevented) _defaultAction(node);
-  }
+  void clickNode(int node) => _click(node);
 
   /// Scrolls the innermost box under the pointer that can move by [dx] and
   /// [dy]. Returns whether one did, so the page scrolls only when none does.
@@ -185,15 +181,7 @@ final class InteractionController {
     if (button != 0) return;
     final target = _commonAncestor(pressed, node);
     if (target == DocumentArena.noNode) return;
-    final click = DomEvent(
-      Atoms.click,
-      target,
-      clientX: x,
-      clientY: y,
-      button: button,
-    );
-    _dispatch(click);
-    if (!click.defaultPrevented) _defaultAction(target);
+    _click(target, x: x, y: y, button: button);
   }
 
   /// A key press: dispatches `keydown`, then moves focus on Tab (backwards
@@ -368,40 +356,169 @@ final class InteractionController {
     return null;
   }
 
-  void _defaultAction(int target) {
+  /// The element whose activation behavior a click on [target] runs: the
+  /// nearest link, form control, label or summary around it.
+  int _activationTarget(int target) {
     final arena = _arena;
     var cursor = target;
     while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
       final tag = arena.tagAtom[cursor];
-      if (tag == Atoms.a) {
-        final href = arena.attribute(cursor, Atoms.hrefAttr);
-        if (href == null) return;
-        switch (onLink) {
-          case final link?:
-            link(href, arena.attribute(cursor, _target));
-          case null:
-            onNavigate?.call(href);
-        }
-        return;
-      }
-      if (tag == Atoms.input) {
-        _activateInput(cursor);
-        return;
-      }
-      if (tag == Atoms.label) {
-        _activateLabel(cursor);
-        return;
-      }
-      if (tag == Atoms.button) {
-        _submitFormOf(cursor);
-        return;
-      }
-      if (tag == Atoms.summary) {
-        _toggleDetails(cursor);
-        return;
-      }
+      final activates =
+          tag == Atoms.a ||
+          tag == Atoms.input ||
+          tag == Atoms.label ||
+          tag == Atoms.button ||
+          tag == Atoms.summary;
+      if (activates) return cursor;
       cursor = arena.flatParent(cursor);
     }
+    return DocumentArena.noNode;
+  }
+
+  /// Whether a click on [target] is swallowed by a disabled control around
+  /// it: such a control receives no click at all.
+  bool _isDisabledControl(int target) {
+    final arena = _arena;
+    var cursor = target;
+    while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
+      final tag = arena.tagAtom[cursor];
+      final isControl =
+          tag == Atoms.button ||
+          tag == Atoms.input ||
+          tag == Atoms.select ||
+          tag == Atoms.textarea;
+      if (isControl && _isDisabled(cursor)) return true;
+      cursor = arena.flatParent(cursor);
+    }
+    return false;
+  }
+
+  bool _isDisabled(int control) {
+    final arena = _arena;
+    if (arena.hasAttribute(control, Atoms.disabled)) return true;
+    var cursor = arena.flatParent(control);
+    while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
+      final inDisabledFieldset =
+          arena.tagAtom[cursor] == Atoms.fieldset &&
+          arena.hasAttribute(cursor, Atoms.disabled);
+      if (inDisabledFieldset) return true;
+      cursor = arena.flatParent(cursor);
+    }
+    return false;
+  }
+
+  /// Dispatches a click at [target] and, unless a script cancelled it, runs
+  /// the activation behavior. A checkbox or radio changes before the event
+  /// so listeners see the new state, and goes back if the click is cancelled.
+  void _click(int target, {double x = 0, double y = 0, int button = 0}) {
+    if (_isDisabledControl(target)) return;
+    final activation = _activationTarget(target);
+    final undo = _preActivate(activation);
+    final click = DomEvent(
+      Atoms.click,
+      target,
+      clientX: x,
+      clientY: y,
+      button: button,
+    );
+    _dispatch(click);
+    if (click.defaultPrevented) {
+      undo?.call();
+      return;
+    }
+    _activate(activation);
+  }
+
+  /// Changes a checkbox or radio ahead of its click event; returns how to
+  /// put it back.
+  void Function()? _preActivate(int activation) {
+    final arena = _arena;
+    if (activation == DocumentArena.noNode ||
+        arena.tagAtom[activation] != Atoms.input) {
+      return null;
+    }
+    final type = (arena.attribute(activation, Atoms.typeAttr) ?? '')
+        .toLowerCase();
+    switch (type) {
+      case 'checkbox':
+        final wasChecked = arena.hasAttribute(activation, Atoms.checked);
+        _setChecked(activation, !wasChecked);
+        return () => _setChecked(activation, wasChecked);
+      case 'radio':
+        final previous = _checkedRadios(activation);
+        _checkRadio(activation);
+        return () {
+          arena.removeAttribute(activation, Atoms.checked);
+          for (final radio in previous) {
+            arena.setAttribute(radio, Atoms.checked, '');
+          }
+        };
+    }
+    return null;
+  }
+
+  void _setChecked(int input, bool checked) {
+    final arena = _arena;
+    switch (checked) {
+      case true:
+        arena.setAttribute(input, Atoms.checked, '');
+      case false:
+        arena.removeAttribute(input, Atoms.checked);
+    }
+  }
+
+  /// The checked radios of [radio]'s group, [radio] itself included.
+  List<int> _checkedRadios(int radio) {
+    final arena = _arena;
+    final name = arena.attribute(radio, _name);
+    final group = <int>[];
+    if (arena.hasAttribute(radio, Atoms.checked)) group.add(radio);
+    if (name == null || name.isEmpty) return group;
+    final scope = _formOf(radio);
+    final base = switch (scope == DocumentArena.noNode) {
+      true => 0,
+      false => scope,
+    };
+    for (final other in arena.descendants(base)) {
+      if (other == radio || arena.tagAtom[other] != Atoms.input) continue;
+      final sameGroup =
+          (arena.attribute(other, Atoms.typeAttr) ?? '').toLowerCase() ==
+              'radio' &&
+          arena.attribute(other, _name) == name &&
+          arena.hasAttribute(other, Atoms.checked);
+      if (sameGroup) group.add(other);
+    }
+    return group;
+  }
+
+  void _activate(int activation) {
+    if (activation == DocumentArena.noNode) return;
+    final arena = _arena;
+    final tag = arena.tagAtom[activation];
+    if (tag == Atoms.a) {
+      final href = arena.attribute(activation, Atoms.hrefAttr);
+      if (href == null) return;
+      switch (onLink) {
+        case final link?:
+          link(href, arena.attribute(activation, _target));
+        case null:
+          onNavigate?.call(href);
+      }
+      return;
+    }
+    if (tag == Atoms.input) {
+      _activateInput(activation);
+      return;
+    }
+    if (tag == Atoms.label) {
+      _activateLabel(activation);
+      return;
+    }
+    if (tag == Atoms.button) {
+      _submitFormOf(activation);
+      return;
+    }
+    if (tag == Atoms.summary) _toggleDetails(activation);
   }
 
   /// Clicking a `<summary>` opens or closes the `<details>` around it.
@@ -431,13 +548,8 @@ final class InteractionController {
     final type = (arena.attribute(input, Atoms.typeAttr) ?? 'text')
         .toLowerCase();
     switch (type) {
-      case 'checkbox':
-        final wasChecked = arena.hasAttribute(input, Atoms.checked);
-        if (wasChecked) arena.removeAttribute(input, Atoms.checked);
-        if (!wasChecked) arena.setAttribute(input, Atoms.checked, '');
-        _dispatch(DomEvent(Atoms.change, input));
-      case 'radio':
-        _checkRadio(input);
+      case 'checkbox' || 'radio':
+        _dispatch(DomEvent(_input, input));
         _dispatch(DomEvent(Atoms.change, input));
       case 'submit' || 'image':
         _submitFormOf(input);
@@ -482,11 +594,8 @@ final class InteractionController {
       }
     }
     if (control == DocumentArena.noNode) return;
-    final click = DomEvent(Atoms.click, control);
-    _dispatch(click);
-    if (click.defaultPrevented) return;
+    _click(control);
     _setFocus(control);
-    _activateInput(control);
   }
 
   int _formOf(int node) {

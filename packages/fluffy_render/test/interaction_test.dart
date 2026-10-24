@@ -257,6 +257,61 @@ void main() {
       expect(doc.arena.hasAttribute(doc.byId('r2'), Atoms.checked), isFalse);
     });
 
+    test('a click listener sees the new checked state and can undo it', () {
+      final doc = layoutHtml(
+        '<input id="c" type="checkbox"><input id="r1" type="radio" name="g">'
+        '<input id="r2" type="radio" name="g" checked>',
+      );
+      final host = _RecordingHost();
+      final seen = <String>[];
+      final controller = controllerFor(doc, host: host);
+      host.handlers['click'] = (event) {
+        final node = event.currentTarget;
+        seen.add('$node:${doc.arena.hasAttribute(node, Atoms.checked)}');
+        event.defaultPrevented = true;
+      };
+      doc.arena.addEventListener(doc.byId('c'), Atoms.click, 1);
+      doc.arena.addEventListener(doc.byId('r1'), Atoms.click, 1);
+      controller.clickNode(doc.byId('c'));
+      controller.clickNode(doc.byId('r1'));
+      expect(seen, ['${doc.byId('c')}:true', '${doc.byId('r1')}:true']);
+      expect(doc.arena.hasAttribute(doc.byId('c'), Atoms.checked), isFalse);
+      expect(doc.arena.hasAttribute(doc.byId('r1'), Atoms.checked), isFalse);
+      expect(doc.arena.hasAttribute(doc.byId('r2'), Atoms.checked), isTrue);
+    });
+
+    test('a toggled checkbox fires input then change', () {
+      final doc = layoutHtml('<input id="c" type="checkbox">');
+      final host = _RecordingHost();
+      final controller = controllerFor(doc, host: host);
+      final c = doc.byId('c');
+      for (final type in [Atoms.click, Atoms.change, Atoms.input]) {
+        doc.arena.addEventListener(c, type, 1);
+      }
+      controller.clickNode(c);
+      expect(host.log, ['click@$c', 'input@$c', 'change@$c']);
+    });
+
+    test('a disabled control receives no click and does nothing', () {
+      final doc = layoutHtml(
+        '<form><fieldset disabled><input id="a" type="checkbox"></fieldset>'
+        '<input id="b" type="checkbox" disabled>'
+        '<button id="s" disabled>go</button></form>',
+      );
+      final host = _RecordingHost();
+      final submitted = <int>[];
+      final controller = controllerFor(doc, host: host)
+        ..onFormSubmit = (form, submitter) => submitted.add(form);
+      for (final id in ['a', 'b', 's']) {
+        doc.arena.addEventListener(doc.byId(id), Atoms.click, 1);
+        controller.clickNode(doc.byId(id));
+      }
+      expect(host.log, isEmpty);
+      expect(submitted, isEmpty);
+      expect(doc.arena.hasAttribute(doc.byId('a'), Atoms.checked), isFalse);
+      expect(doc.arena.hasAttribute(doc.byId('b'), Atoms.checked), isFalse);
+    });
+
     test('labels forward clicks to their control', () {
       final doc = layoutHtml(
         '<label id="l" for="c" style="display:block;height:20px">tick</label><input id="c" type="checkbox">',
