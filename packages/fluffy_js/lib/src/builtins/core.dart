@@ -69,7 +69,7 @@ extension CoreBuiltins on Interpreter {
         for (final key in from.ownKeys()) {
           setProp(target, key, getProp(from, key));
         }
-        for (final key in from.props?.keys ?? const <String>[]) {
+        for (final key in from.rawKeys) {
           if (!key.startsWith('@@')) continue;
           setProp(target, key, getProp(from, key));
         }
@@ -85,7 +85,7 @@ extension CoreBuiltins on Interpreter {
       return target;
     }, arity: 1);
     bool hasNoOwnProperties(JsObject target) =>
-        (target.props?.isEmpty ?? true) &&
+        target.hasNoRawProperties &&
         (target is! JsArray || target.list.isEmpty);
     method(constructor, 'isFrozen', (_, args) {
       final target = argAt(args, 0);
@@ -173,7 +173,7 @@ extension CoreBuiltins on Interpreter {
       final target = argAt(args, 0);
       if (target is! JsObject) return newArray();
       return arrayOf([
-        for (final key in target.props?.keys ?? const <String>[])
+        for (final key in target.rawKeys)
           if (key.startsWith('@@') && symbolsByKey[key] != null)
             symbolsByKey[key],
       ]);
@@ -181,7 +181,7 @@ extension CoreBuiltins on Interpreter {
     method(constructor, 'getOwnPropertyNames', (_, args) {
       final target = toObject(argAt(args, 0));
       final names = <String>[...target.ownKeys()];
-      for (final key in target.props?.keys ?? const <String>[]) {
+      for (final key in target.rawKeys) {
         if (!names.contains(key) &&
             !key.startsWith('\u0000') &&
             !key.startsWith('@@')) {
@@ -249,7 +249,7 @@ extension CoreBuiltins on Interpreter {
       if (target is! JsObject) return result;
       final describe = getProp(constructor, 'getOwnPropertyDescriptor');
       final names = <String>[...target.ownKeys()];
-      for (final key in target.props?.keys ?? const <String>[]) {
+      for (final key in target.rawKeys) {
         if (!names.contains(key) && !key.startsWith('\u0000')) names.add(key);
       }
       for (final key in names) {

@@ -53,6 +53,19 @@ class Accessor {
   JsFunction? setter;
 }
 
+/// Rarely used per-object state, kept out of line so a plain object stays
+/// small.
+final class ObjectExtras {
+  /// Own properties that are not writable (`defineProperty`).
+  Set<String>? readOnly;
+
+  /// Own properties that are not configurable (`defineProperty`).
+  Set<String>? fixed;
+
+  /// Own properties hidden from enumeration (`defineProperty`).
+  Set<String>? nonEnumerable;
+}
+
 /// An ordinary object: properties keyed by name, with a prototype.
 class JsObject {
   JsObject([this.proto]);
@@ -60,50 +73,101 @@ class JsObject {
   JsObject? proto;
 
   /// Own properties; values may be an [Accessor]. Created on first write.
-  Map<String, Object?>? props;
+  Map<String, Object?>? _props;
 
-  bool extensible = true;
-  bool frozen = false;
+  static const int _notExtensible = 1;
+  static const int _isFrozen = 2;
+  static const int _isSealed = 4;
+  static const int _hidesFromEnumeration = 8;
+
+  int _flags = 0;
+  ObjectExtras? _extras;
+
+  bool get extensible => _flags & _notExtensible == 0;
+
+  set extensible(bool value) => _setFlag(_notExtensible, !value);
+
+  bool get frozen => _flags & _isFrozen != 0;
+
+  set frozen(bool value) => _setFlag(_isFrozen, value);
 
   /// Set by `Object.seal`: properties cannot be deleted.
-  bool sealed = false;
+  bool get sealed => _flags & _isSealed != 0;
 
-  /// Own properties that are not writable (`defineProperty`).
-  Set<String>? readOnly;
-
-  /// Own properties that are not configurable (`defineProperty`).
-  Set<String>? fixed;
+  set sealed(bool value) => _setFlag(_isSealed, value);
 
   /// Built-in and class prototypes: their methods are not enumerated by
   /// `for...in`.
-  bool hidesFromEnumeration = false;
+  bool get hidesFromEnumeration => _flags & _hidesFromEnumeration != 0;
+
+  set hidesFromEnumeration(bool value) =>
+      _setFlag(_hidesFromEnumeration, value);
+
+  void _setFlag(int bit, bool on) {
+    _flags = switch (on) {
+      true => _flags | bit,
+      false => _flags & ~bit,
+    };
+  }
+
+  /// Own properties that are not writable (`defineProperty`).
+  Set<String>? get readOnly => _extras?.readOnly;
+
+  set readOnly(Set<String>? value) {
+    (_extras ??= ObjectExtras()).readOnly = value;
+  }
+
+  /// Own properties that are not configurable (`defineProperty`).
+  Set<String>? get fixed => _extras?.fixed;
+
+  set fixed(Set<String>? value) {
+    (_extras ??= ObjectExtras()).fixed = value;
+  }
 
   /// Own properties hidden from enumeration (`defineProperty`).
-  Set<String>? nonEnumerable;
+  Set<String>? get nonEnumerable => _extras?.nonEnumerable;
+
+  set nonEnumerable(Set<String>? value) {
+    (_extras ??= ObjectExtras()).nonEnumerable = value;
+  }
+
+  /// The own property as stored, or `null` when absent or stored as `null`.
+  /// An [Accessor] stays one. Use [rawHas] to tell the two apart.
+  Object? rawGet(String key) => _props?[key];
+
+  bool rawHas(String key) => _props?.containsKey(key) ?? false;
+
+  void rawSet(String key, Object? value) {
+    (_props ??= <String, Object?>{})[key] = value;
+  }
+
+  /// Removes the own property [key] and returns what it held.
+  Object? rawRemove(String key) => _props?.remove(key);
+
+  /// Every own key in insertion order, hidden and symbol keys included.
+  Iterable<String> get rawKeys => _props?.keys ?? const <String>[];
+
+  bool get hasNoRawProperties => _props?.isEmpty ?? true;
 
   /// What `Object.prototype.toString` reports.
   String get className => 'Object';
 
   /// The own property [key], or `null`; use [hasOwn] to tell a stored `null`
   /// from a missing property.
-  Object? getOwn(String key) => props?[key];
+  Object? getOwn(String key) => rawGet(key);
 
   /// The own property as stored: an [Accessor] stays one. Only the global
   /// object stores values in something else.
-  Object? rawOwn(String key) => props?[key];
+  Object? rawOwn(String key) => rawGet(key);
 
-  bool hasOwn(String key) {
-    final map = props;
-    if (map == null) return false;
-    return map.containsKey(key);
-  }
+  bool hasOwn(String key) => rawHas(key);
 
   /// Finds [key] on this object or its prototypes. Returns [_missing] when
   /// absent so a stored `null` is distinguishable.
   Object? lookup(String key) {
     JsObject? cursor = this;
     while (cursor != null) {
-      final map = cursor.props;
+      final map = cursor._props;
       if (map != null) {
         final value = map[key];
         if (value != null || map.containsKey(key)) return value;
@@ -113,9 +177,7 @@ class JsObject {
     return missing;
   }
 
-  void put(String key, Object? value) {
-    (props ??= <String, Object?>{})[key] = value;
-  }
+  void put(String key, Object? value) => rawSet(key, value);
 
   /// Whether [key] is a property of this object or its prototypes, which
   /// `in` asks. Proxies answer it from their `has` trap.
@@ -125,13 +187,13 @@ class JsObject {
     if (frozen || sealed) return !hasOwn(key);
     final locked = fixed;
     if (locked != null && locked.contains(key)) return false;
-    props?.remove(key);
+    rawRemove(key);
     return true;
   }
 
   /// Own enumerable string keys in insertion order, integer keys first.
   List<String> ownKeys() {
-    final map = props;
+    final map = _props;
     if (map == null) return const [];
     final hidden = nonEnumerable;
     if (hidden != null) {
@@ -352,8 +414,8 @@ abstract class JsFunction extends JsObject {
 
   @override
   Object? lookup(String key) {
-    final own = props?[key];
-    if (own != null || (props?.containsKey(key) ?? false)) return own;
+    final own = rawGet(key);
+    if (own != null || rawHas(key)) return own;
     switch (key) {
       case 'name':
         return name;

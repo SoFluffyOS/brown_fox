@@ -86,7 +86,7 @@ extension PropertyRopes on Interpreter {
   /// Writes the held value of `target[key]` at [slot] and its length after it.
   void _pushHeld(Fiber fiber, int slot, Object? target, String key) {
     if (_ropeHolder(target) case final holder?) {
-      switch (holder.props?[key]) {
+      switch (holder.rawGet(key)) {
         case final RopeProperty held:
           fiber.stack[slot] = held.rope;
           fiber.stack[slot + 1] = held.rope.length;
@@ -134,7 +134,7 @@ extension PropertyRopes on Interpreter {
   void _storeJoined(Object? target, String key, Object? joined) {
     final holder = _ropeHolder(target);
     if (joined is JsRope && holder != null) {
-      switch (holder.props?[key]) {
+      switch (holder.rawGet(key)) {
         case final RopeProperty held when identical(held.rope, joined):
           return;
         case RopeProperty() || String():

@@ -351,7 +351,7 @@ extension Calls on Interpreter {
     }
     if (function is JsClosure) function.home = target;
     if (flags & (MethodFlags.getter | MethodFlags.setter) != 0) {
-      final existing = target.props?[key];
+      final existing = target.rawGet(key);
       final accessor = switch (existing) {
         final Accessor current when current is! RopeProperty => current,
         _ => Accessor(),

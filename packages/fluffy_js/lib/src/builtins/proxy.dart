@@ -333,7 +333,7 @@ extension ProxyBuiltins on Interpreter {
           callFunction(setter, receiver, [value]);
           return true;
         }
-        if (raw != null || (cursor.props?.containsKey(key) ?? false)) break;
+        if (raw != null || cursor.rawHas(key)) break;
         cursor = cursor.proto;
       }
       if (!target.extensible && !target.hasOwn(key)) return false;
@@ -357,7 +357,7 @@ extension ProxyBuiltins on Interpreter {
     method(reflect, 'ownKeys', (_, args) {
       final target = object(argAt(args, 0), 'ownKeys');
       final names = <Object?>[...target.ownKeys()];
-      for (final key in target.props?.keys ?? const <String>[]) {
+      for (final key in target.rawKeys) {
         if (key.startsWith('\u0000')) continue;
         if (key.startsWith('@@')) {
           final symbol = symbolsByKey[key];

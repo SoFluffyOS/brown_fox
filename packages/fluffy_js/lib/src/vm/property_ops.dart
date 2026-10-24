@@ -186,14 +186,10 @@ extension PropertyOps on Interpreter {
   Accessor? _findSetter(JsObject target, String key) {
     JsObject? cursor = target;
     while (cursor != null) {
-      final map = cursor.props;
-      if (map != null) {
-        final found = switch (cursor) {
-          JsGlobalObject() => cursor.rawOwn(key),
-          _ => map[key],
-        };
+      if (!cursor.hasNoRawProperties) {
+        final found = cursor.rawOwn(key);
         if (found is Accessor && found is! RopeProperty) return found;
-        if (found != null || map.containsKey(key)) {
+        if (found != null || cursor.rawHas(key)) {
           final readOnly = cursor.readOnly;
           final locked =
               !identical(cursor, target) &&
@@ -272,7 +268,7 @@ extension PropertyOps on Interpreter {
         "Right-hand side of 'instanceof' is not callable",
       );
     }
-    final custom = constructor.props?['@@hasInstance'];
+    final custom = constructor.rawGet('@@hasInstance');
     if (custom is JsFunction) {
       return toBoolean(callFunction(custom, constructor, [value]));
     }

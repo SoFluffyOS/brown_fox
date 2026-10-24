@@ -798,7 +798,7 @@ extension TypedArrayBuiltins on Interpreter {
         for (var i = 0; i < array.length; i++) newArray([i, array.get(i)]),
       ]);
     });
-    typedProto.nonEnumerable = typedProto.props?.keys.toSet();
+    typedProto.nonEnumerable = typedProto.rawKeys.toSet();
 
     for (final kind in TypedKind.values) {
       final proto = JsObject(typedProto)..hidesFromEnumeration = true;

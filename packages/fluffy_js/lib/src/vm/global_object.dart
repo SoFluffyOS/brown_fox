@@ -16,13 +16,13 @@ final class GlobalSlot {
 }
 
 /// The global object. Every own property sits in a [GlobalSlot] inside
-/// [props], so a slot stays valid for as long as the property exists.
+/// the raw property store, so a slot stays valid for as long as the property exists.
 final class JsGlobalObject extends JsObject {
   JsGlobalObject(super.proto);
 
   /// The slot of own property [key], or `null`.
   GlobalSlot? slotOf(String key) {
-    final stored = props?[key];
+    final stored = rawGet(key);
     if (stored is GlobalSlot) return stored;
     return null;
   }
@@ -49,13 +49,13 @@ final class JsGlobalObject extends JsObject {
       slot.value = value;
       return;
     }
-    (props ??= <String, Object?>{})[key] = GlobalSlot(value);
+    rawSet(key, GlobalSlot(value));
   }
 
   @override
   bool delete(String key) {
     if (frozen) return false;
-    final removed = props?.remove(key);
+    final removed = rawRemove(key);
     if (removed is GlobalSlot) removed.live = false;
     return true;
   }

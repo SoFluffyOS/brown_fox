@@ -220,10 +220,10 @@ final class ModuleLoader {
     if (reExport.exported == '*') {
       // Everything the other module exports except its default, forwarded
       // as the other module defines it.
-      final names = source.namespace.props?.keys.toList() ?? const <String>[];
+      final names = source.namespace.rawKeys.toList();
       for (final name in names) {
         if (name == 'default' || name.startsWith('@@')) continue;
-        if (record.namespace.props?.containsKey(name) ?? false) continue;
+        if (record.namespace.rawHas(name)) continue;
         _forwardName(record, name, source, name);
       }
       return;

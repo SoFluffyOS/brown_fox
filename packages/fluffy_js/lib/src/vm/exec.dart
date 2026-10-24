@@ -1210,7 +1210,7 @@ extension Exec on Interpreter {
     Object? function,
     int kind,
   ) {
-    final existing = target.props?[key];
+    final existing = target.rawGet(key);
     final accessor = switch (existing) {
       final Accessor current when current is! RopeProperty => current,
       _ => Accessor(),
@@ -1245,7 +1245,7 @@ extension Exec on Interpreter {
   void _superStore(Frame frame, String key, Object? value) {
     JsObject? cursor = frame.closure.home?.proto;
     while (cursor != null) {
-      final raw = cursor.props?[key];
+      final raw = cursor.rawGet(key);
       if (raw is Accessor && raw is! RopeProperty) {
         final setter = raw.setter;
         if (setter != null) callFunction(setter, frame.thisValue, [value]);
@@ -1405,10 +1405,9 @@ extension Exec on Interpreter {
 
   /// The keys of the symbol-valued own enumerable properties of [source].
   Iterable<String> _enumerableSymbolKeys(JsObject source) sync* {
-    final props = source.props;
-    if (props == null) return;
+    if (source.hasNoRawProperties) return;
     final hidden = source.nonEnumerable;
-    for (final key in props.keys.toList()) {
+    for (final key in source.rawKeys.toList()) {
       if (!key.startsWith('@@') || symbolsByKey[key] == null) continue;
       if (hidden != null && hidden.contains(key)) continue;
       yield key;
