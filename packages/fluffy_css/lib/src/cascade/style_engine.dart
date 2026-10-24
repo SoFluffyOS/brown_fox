@@ -7,6 +7,7 @@ import 'package:fluffy_css/src/cascade/container_queries.dart';
 import 'package:fluffy_css/src/cascade/counter_pass.dart';
 import 'package:fluffy_css/src/cascade/counters.dart';
 import 'package:fluffy_css/src/cascade/element_signals.dart';
+import 'package:fluffy_css/src/cascade/invalidation_sets.dart';
 import 'package:fluffy_css/src/cascade/part_matcher.dart';
 import 'package:fluffy_css/src/cascade/path_trie.dart';
 import 'package:fluffy_css/src/cascade/presentational_hints.dart';
@@ -24,7 +25,11 @@ import 'package:fluffy_css/src/parsing/parsing.dart';
 import 'package:fluffy_css/src/selectors/selectors.dart';
 import 'package:fluffy_css/src/values/values.dart';
 
-enum _Mode { none, inherited, all }
+/// What a restyle owes the children of an element: nothing, a restyle of
+/// those that took a value of it with `inherit` ([readers]), a restyle
+/// because what they inherit changed ([inherited]), or a restyle of the
+/// whole subtree ([all]).
+enum _Mode { none, readers, inherited, all }
 
 /// An author sheet and the tree it styles: the document, or a shadow root.
 final class _AuthorSheet {
@@ -48,14 +53,19 @@ final class _SharedStyle {
     this.blockIds,
     this.inlineId,
     this.styleId,
-    this.scope,
-  );
+    this.scope, {
+    required this.readsParent,
+  });
 
   final int parentStyleId;
   final Map<int, String> parentScope;
 
   /// The custom property scope the shared style was computed with.
   final Map<int, String> scope;
+
+  /// Whether a value of the style was taken from the parent with `inherit`
+  /// for a property that does not inherit.
+  final bool readsParent;
   final List<int> blockIds;
 
   /// The id of the `style` attribute's block, or `-1`.
@@ -66,7 +76,7 @@ final class _SharedStyle {
 /// Resolves computed styles for every element of a [DocumentArena] and keeps
 /// them current: a full pass after a sheet changes, an incremental pass that
 /// restyles only dirty subtrees after a script or state change.
-final class StyleEngine {
+final class StyleEngine implements StyleInvalidation {
   StyleEngine(
     this.arena, {
     MediaEnvironment environment = const MediaEnvironment(),
@@ -82,6 +92,7 @@ final class StyleEngine {
       _quirks = parser.parse(quirksCss, firstOrder: _userAgent.rules.length);
     }
     _nextOrder = _userAgent.rules.length + _quirks.rules.length;
+    arena.styleInvalidation = this;
     final initial = pool[pool.initialId];
     for (var prop = 0; prop < Prop.count; prop++) {
       _initialKinds[prop] = initial.kindOf(prop);
@@ -433,7 +444,9 @@ final class StyleEngine {
     final afterIndex = RuleSet();
     final beforeContent = RuleSet();
     final afterContent = RuleSet();
+    _invalidation.clear();
     void add(StyleRule rule, int origin, [int scope = 0]) {
+      _invalidation.addRule(rule, scoped: scope != 0);
       switch (rule.selector.pseudoElement) {
         case PseudoElement.before:
           beforeIndex.add(rule, origin, scope);
@@ -575,6 +588,7 @@ final class StyleEngine {
     final isElement = tag != Atoms.document;
     final explicit = flags & DirtyFlags.style != 0;
     final selfOnly =
+        flags & DirtyFlags.ownStyle != 0 ||
         (flags & DirtyFlags.selfStyle != 0 &&
             _siblingCandidates.mightMatch(node)) ||
         (flags & DirtyFlags.relationStyle != 0 &&
@@ -587,7 +601,12 @@ final class StyleEngine {
       _descend(node, mode, bloom, pool.initialId, chain);
       return;
     }
-    final needsStyle = mode != _Mode.none || explicit || selfOnly;
+    final owed = switch (mode) {
+      _Mode.none => false,
+      _Mode.readers => _readsParent(node),
+      _Mode.inherited || _Mode.all => true,
+    };
+    final needsStyle = owed || explicit || selfOnly;
     if (!needsStyle && flags & DirtyFlags.subtreeStyle == 0) return;
     final chain = switch (_isOnChain(node)) {
       true => _trie.child(parentChain, node, _bloomWords, bloom),
@@ -598,6 +617,7 @@ final class StyleEngine {
     var childMode = mode;
     if (needsStyle) {
       final oldId = styleId;
+      final oldScope = _customScopeOf(node);
       final isFirst = !_everStyled.contains(node);
       styleId = _compute(node, parentStyleId, bloom, chain);
       arena.styleId[node] = styleId;
@@ -611,11 +631,18 @@ final class StyleEngine {
       }
       final contextChanged =
           !_contexts.isEmpty && _contexts.update(node, _bloomWords, bloom);
-      final reachesDown = explicit || contextChanged;
+      final reachesDown =
+          explicit || contextChanged || _containerChanged(oldId, styleId);
+      // Custom properties live outside the computed values, so a new scope
+      // reaches the children as a changed inherited value does.
+      final passesOn =
+          !identical(oldScope, _customScopeOf(node)) ||
+          !_sameInherited(oldId, styleId);
       childMode = switch ((reachesDown, mode)) {
         (true, _) => _Mode.all,
         (_, _Mode.all) => _Mode.all,
-        _ when styleId != oldId => _Mode.inherited,
+        _ when passesOn => _Mode.inherited,
+        _ when styleId != oldId => _Mode.readers,
         _ => _Mode.none,
       };
       if (explicit && _hasSiblingCombinators) _flagFollowingSiblings(node);
@@ -691,7 +718,149 @@ final class StyleEngine {
     }
   }
 
+  /// Whether styles [oldId] and [newId] agree on every inherited property,
+  /// so children that inherit from the element keep their style.
+  bool _sameInherited(int oldId, int newId) {
+    if (oldId == newId) return true;
+    final before = pool[oldId];
+    final after = pool[newId];
+    for (final prop in _inheritedProps) {
+      if (before.kindOf(prop) != after.kindOf(prop) ||
+          before.numberOf(prop) != after.numberOf(prop) ||
+          before.pxOf(prop) != after.pxOf(prop)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Per node, whether its style took a value of its parent's with
+  /// `inherit` for a property that does not inherit.
+  var _parentReaders = Uint8List(0);
+
+  bool _readsParent(int node) =>
+      node < _parentReaders.length && _parentReaders[node] != 0;
+
+  void _noteReadsParent(int node, bool reads) {
+    if (node >= _parentReaders.length) {
+      if (!reads) return;
+      final grown = Uint8List(arena.length + 64)
+        ..setRange(0, _parentReaders.length, _parentReaders);
+      _parentReaders = grown;
+    }
+    _parentReaders[node] = switch (reads) {
+      true => 1,
+      false => 0,
+    };
+  }
+
+  /// Whether the style being computed took a value with `inherit` for a
+  /// property that does not inherit.
+  var _tookFromParent = false;
+
+  /// Whether an element became or stopped being a query container, or was
+  /// renamed: what the `@container` rules below it see changed.
+  bool _containerChanged(int oldId, int newId) {
+    if (oldId == newId || _containers.isEmpty) return false;
+    final before = pool[oldId];
+    final after = pool[newId];
+    return before.numberOf(Prop.containerType) !=
+            after.numberOf(Prop.containerType) ||
+        before.numberOf(Prop.containerName) !=
+            after.numberOf(Prop.containerName);
+  }
+
+  final InvalidationSets _invalidation = InvalidationSets();
+  final InvalidationSubjects _reached = InvalidationSubjects();
+
+  @override
+  bool attributeChanged(
+    int node,
+    int name,
+    Int32List oldClasses,
+    int oldClassCount,
+    int oldId,
+  ) {
+    if (_indexStale || !arena.isElement(node)) return false;
+    _reached.clear();
+    var use = InvalidationSets.self;
+    switch (name) {
+      case Atoms.classAttr:
+        use |= _classesChanged(node, oldClasses, oldClassCount);
+      case Atoms.idAttr:
+        final newId = arena.idAtom[node];
+        if (newId == oldId) return true;
+        if (oldId != 0) use |= _invalidation.ofId(oldId, _reached);
+        if (newId != 0) use |= _invalidation.ofId(newId, _reached);
+        use |= _invalidation.ofAttribute(name, _reached);
+      default:
+        use |= _invalidation.ofAttribute(name, _reached);
+    }
+    if (use & InvalidationSets.everything != 0) return false;
+    arena.markDirty(node, DirtyFlags.ownStyle);
+    if (use & InvalidationSets.relational != 0) arena.flagRelational(node);
+    if (use & InvalidationSets.siblings != 0) {
+      var sibling = arena.nextSiblingIdx[node];
+      while (sibling != DocumentArena.noNode) {
+        if (arena.isElement(sibling)) {
+          arena.markDirty(sibling, DirtyFlags.selfStyle);
+        }
+        sibling = arena.nextSiblingIdx[sibling];
+      }
+    }
+    if (use & InvalidationSets.descendants == 0) return true;
+    if (_reached.any) {
+      arena.markDirty(node, DirtyFlags.style);
+      return true;
+    }
+    _flagReached(node);
+    return true;
+  }
+
+  /// The reach of the classes [node] gained or lost, the subjects below it
+  /// gathered into [_reached].
+  int _classesChanged(int node, Int32List oldClasses, int oldClassCount) {
+    var use = 0;
+    var changed = false;
+    final start = arena.classStart[node];
+    final end = start + arena.classCount[node];
+    for (var at = start; at < end; at++) {
+      final atom = arena.classPool[at];
+      var had = false;
+      for (var old = 0; old < oldClassCount && !had; old++) {
+        had = oldClasses[old] == atom;
+      }
+      if (had) continue;
+      changed = true;
+      use |= _invalidation.ofClass(atom, _reached);
+    }
+    for (var old = 0; old < oldClassCount; old++) {
+      final atom = oldClasses[old];
+      if (arena.hasClass(node, atom)) continue;
+      changed = true;
+      use |= _invalidation.ofClass(atom, _reached);
+    }
+    if (!changed) return 0;
+    return use | _invalidation.ofAttribute(Atoms.classAttr, _reached);
+  }
+
+  /// Flags the elements below [node], in the tree styles walk, that carry a
+  /// name of [_reached].
+  void _flagReached(int node) {
+    var child = arena.flatFirstChild(node);
+    while (child != DocumentArena.noNode) {
+      if (arena.isElement(child)) {
+        if (_reached.names(arena, child)) {
+          arena.markDirty(child, DirtyFlags.ownStyle);
+        }
+        _flagReached(child);
+      }
+      child = arena.flatNextSibling(child);
+    }
+  }
+
   static const int _styleBits =
+      DirtyFlags.ownStyle |
       DirtyFlags.style |
       DirtyFlags.subtreeStyle |
       DirtyFlags.selfStyle |
@@ -946,6 +1115,9 @@ final class StyleEngine {
           _scopes.add(null);
         }
         _scopes[node] = shared.scope;
+        if (!plain && pseudoKind == PseudoElement.none) {
+          _noteReadsParent(node, shared.readsParent);
+        }
         return shared.styleId;
       }
     }
@@ -966,6 +1138,7 @@ final class StyleEngine {
     }
     _styledNode = node;
     _usedContainerUnits = false;
+    _tookFromParent = false;
     final rootFont = switch (isRoot) {
       true => 16.0,
       false => _rootFontSize,
@@ -993,6 +1166,10 @@ final class StyleEngine {
       );
     }
     _finalize(parent);
+    final readsParent = _tookFromParent;
+    if (!plain && pseudoKind == PseudoElement.none) {
+      _noteReadsParent(node, readsParent);
+    }
     final id = pool.intern(_kinds, _first, _second);
     if (isRoot) {
       final fontSize = pool[id].fontSize;
@@ -1010,6 +1187,7 @@ final class StyleEngine {
         inline?.id ?? -1,
         id,
         scope,
+        readsParent: readsParent,
       );
     }
     return id;
@@ -1168,6 +1346,7 @@ final class StyleEngine {
   ) {
     switch (value.kind) {
       case ValueKind.inherit:
+        if (!PropertyTable.infos[prop].inherited) _tookFromParent = true;
         _kinds[prop] = parent.kindOf(prop);
         _first[prop] = parent.numberOf(prop);
         _second[prop] = parent.pxOf(prop);

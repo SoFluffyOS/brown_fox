@@ -11,6 +11,11 @@ abstract final class DirtyFlags {
   /// Repaint only, no layout work.
   static const int paint = 0x04;
 
+  /// Recompute this node's own style; its subtree follows only when the
+  /// result, or a relation it decides for the elements below, changed. Set
+  /// for the elements a class, id or attribute change can restyle.
+  static const int ownStyle = 0x08;
+
   /// A descendant has [style] set, so a restyle must look below this node.
   static const int subtreeStyle = 0x10;
 

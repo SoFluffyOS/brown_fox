@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:fluffy_core/src/arena/control_state.dart';
 import 'package:fluffy_core/src/arena/shadow_tree.dart';
+import 'package:fluffy_core/src/arena/style_invalidation.dart';
 import 'package:fluffy_core/src/atoms/atoms.dart';
 import 'package:fluffy_core/src/flags/flags.dart';
 import 'package:fluffy_core/src/source/source.dart';
@@ -310,12 +311,71 @@ final class DocumentArena {
     listener(kind, target, related, name, old);
   }
 
+  /// Decides what a change to a class, the id, the `style` attribute or a
+  /// `data-` or `aria-` attribute restyles;
+  /// set by the style engine.
+  StyleInvalidation? styleInvalidation;
+
+  /// The classes and id of the element whose attribute is changing, before
+  /// the change, for [styleInvalidation].
+  var _oldClasses = Int32List(16);
+  var _oldClassCount = 0;
+  var _oldId = 0;
+
+  /// Whether a change to the attribute [name] can be handed to
+  /// [styleInvalidation], and if so notes what [node] carried before.
+  bool _noteBefore(int node, int name) {
+    if (styleInvalidation == null || !_isSelectorOnly(name)) return false;
+    final count = classCount[node];
+    if (_oldClasses.length < count) _oldClasses = Int32List(count * 2);
+    final start = classStart[node];
+    for (var index = 0; index < count; index++) {
+      _oldClasses[index] = classPool[start + index];
+    }
+    _oldClassCount = count;
+    _oldId = idAtom[node];
+    return true;
+  }
+
+  /// Whether an attribute reaches layout only through the styles it
+  /// selects or sets: classes, the id, the `style` attribute, and `data-`
+  /// and `aria-` attributes, which neither layout nor the pseudo-classes
+  /// read.
+  bool _isSelectorOnly(int name) {
+    if (name == Atoms.classAttr || name == Atoms.idAttr) return true;
+    if (name == Atoms.style) return true;
+    final text = atoms.resolve(name);
+    return text.startsWith('data-') || text.startsWith('aria-');
+  }
+
+  /// Raises the flags an attribute change needs, through
+  /// [styleInvalidation] when [noted] says it can tell.
+  void _attributeDirty(int node, int name, {required bool noted}) {
+    final handled =
+        noted &&
+        (styleInvalidation?.attributeChanged(
+              node,
+              name,
+              _oldClasses,
+              _oldClassCount,
+              _oldId,
+            ) ??
+            false);
+    switch (handled) {
+      case true:
+        markDirty(node, DirtyFlags.paint);
+      case false:
+        markDirty(node, _attributeFlags(name));
+    }
+  }
+
   /// Sets or adds an attribute value from script.
   void setAttribute(int node, int name, String value) {
     final oldValue = switch (onMutation == null) {
       true => null,
       false => attribute(node, name),
     };
+    final noted = _noteBefore(node, name);
     var slot = findAttribute(node, name);
     if (slot == noNode) {
       slot = addAttribute(
@@ -329,7 +389,7 @@ final class DocumentArena {
     attrOverrides[slot] = value;
     attributeVersion++;
     _indexAttribute(node, name, slot);
-    markDirty(node, _attributeFlags(name));
+    _attributeDirty(node, name, noted: noted);
     shadow.attributeChanged(node, name);
     _mutated(mutationAttribute, node, noNode, name, oldValue);
   }
@@ -350,12 +410,13 @@ final class DocumentArena {
       true => null,
       false => attributeAt(slot),
     };
+    final noted = _noteBefore(node, name);
     _unlinkAttribute(node, slot);
     attributeVersion++;
     attrOverrides.remove(slot);
     if (name == Atoms.idAttr) idAtom[node] = Atoms.none;
     if (name == Atoms.classAttr) classCount[node] = 0;
-    markDirty(node, _attributeFlags(name));
+    _attributeDirty(node, name, noted: noted);
     shadow.attributeChanged(node, name);
     _mutated(mutationAttribute, node, noNode, name, oldValue);
   }
@@ -588,6 +649,10 @@ final class DocumentArena {
       _flagAncestors(node, DirtyFlags.subtreeStyle);
       if (relationalInvalidation != 0) _flagRelational(node);
     }
+    if (flag & (DirtyFlags.ownStyle | DirtyFlags.selfStyle) != 0) {
+      pipelineDirtyMask |= DirtyFlags.style;
+      _flagAncestors(node, DirtyFlags.subtreeStyle);
+    }
     if (flag & DirtyFlags.layout != 0) {
       _flagAncestors(node, DirtyFlags.layout);
     }
@@ -598,6 +663,16 @@ final class DocumentArena {
   /// siblings of the node and of its ancestors as well. The style engine sets
   /// it from the sheets in use.
   int relationalInvalidation = 0;
+
+  /// Flags the elements a `:has()` selector may now answer differently for
+  /// after a change to [node] that restyled nothing else, so the walk
+  /// reaches them.
+  void flagRelational(int node) {
+    if (relationalInvalidation == 0) return;
+    pipelineDirtyMask |= DirtyFlags.style;
+    _flagAncestors(node, DirtyFlags.subtreeStyle);
+    _flagRelational(node);
+  }
 
   /// Flags the elements a `:has()` selector may now answer differently for:
   /// the ancestors of [node], and with `relationalInvalidation == 2` the
