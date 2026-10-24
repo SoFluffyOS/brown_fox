@@ -6,7 +6,9 @@
 // default) in one pass, `scroll` viewport first and then a screen at a time
 // down to the end, `reads` viewport first and then a geometry read of every
 // 37th element, `whole` with viewport-first layout turned off. All four must
-// give the same boxes.
+// give the same boxes. The `R` lines hold what each of those reads returned
+// at the time of the read (the boxes of the finished layout in the other
+// modes), so a read that claimed an exact box too early shows up too.
 import 'dart:io';
 
 import 'package:fluffy_render/fluffy_render.dart';
@@ -59,7 +61,19 @@ void main() {
         final document = session.document;
         final mode = env['BOXES_LAYOUT'] ?? 'full';
         document.layout.deferral.enabled = mode != 'whole';
+        final reads = <String>[];
+        String boxLine(int node) {
+          final box = document.layout.borderBoxInDocument(node);
+          final tag = document.arena.atoms.resolve(
+            document.arena.tagAtom[node],
+          );
+          return '$node $tag ${box.left.toStringAsFixed(2)} '
+              '${box.top.toStringAsFixed(2)} ${box.width.toStringAsFixed(2)} '
+              '${box.height.toStringAsFixed(2)}';
+        }
+
         void settle(double width) {
+          reads.clear();
           switch (mode) {
             case 'scroll':
               // Down to the end of the page; boxes that scroll a view of
@@ -75,11 +89,17 @@ void main() {
             case 'reads':
               document.pump(width, 900, visibleBottom: 900);
               for (var node = 0; node < document.arena.length; node += 37) {
-                if (document.arena.isElement(node)) document.layoutFor(node);
+                if (!document.arena.isElement(node)) continue;
+                document.layoutFor(node);
+                reads.add('R ${boxLine(node)}');
               }
               document.pump(width, 900);
             default:
               document.pump(width, 900);
+          }
+          if (mode == 'reads') return;
+          for (var node = 0; node < document.arena.length; node += 37) {
+            if (document.arena.isElement(node)) reads.add('R ${boxLine(node)}');
           }
         }
 
@@ -89,15 +109,9 @@ void main() {
           lines.writeln('## $label ${document.layout.documentHeight}');
           final arena = document.arena;
           for (var node = 0; node < arena.length; node++) {
-            if (!arena.isElement(node)) continue;
-            final box = document.layout.borderBoxInDocument(node);
-            final tag = arena.atoms.resolve(arena.tagAtom[node]);
-            lines.writeln(
-              '$node $tag ${box.left.toStringAsFixed(2)} '
-              '${box.top.toStringAsFixed(2)} ${box.width.toStringAsFixed(2)} '
-              '${box.height.toStringAsFixed(2)}',
-            );
+            if (arena.isElement(node)) lines.writeln(boxLine(node));
           }
+          reads.forEach(lines.writeln);
         }
 
         dump('initial', 1280);
