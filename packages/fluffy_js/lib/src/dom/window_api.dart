@@ -275,10 +275,52 @@ final class WindowApi {
       timers.cancelFrame(_arg(args, 0));
       return undefined;
     });
+    final deadlineProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    vm.defineConstructor(
+      'IdleDeadline',
+      deadlineProto,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
     vm.method(window, 'requestIdleCallback', (_, args) {
       final callback = _arg(args, 0);
-      return timers.setTimeout(callback, 1, const [], repeat: false);
-    });
+      if (callback is! JsFunction) {
+        vm.throwError(
+          'TypeError',
+          "Failed to execute 'requestIdleCallback' on 'Window': The callback provided as parameter 1 is not a function.",
+        );
+      }
+      final options = _arg(args, 1);
+      final timeout = switch (options) {
+        final JsObject bag => switch (vm.getProp(bag, 'timeout')) {
+          final num milliseconds => milliseconds,
+          _ => null,
+        },
+        _ => null,
+      };
+      final runner = vm.makeNative('', (_, _) {
+        // Real time, so a loop that polls timeRemaining() ends even though
+        // the page clock stands still inside one callback.
+        final started = Stopwatch()..start();
+        final deadline = JsObject(deadlineProto);
+        vm.method(
+          deadline,
+          'timeRemaining',
+          (_, _) => math.max(0, 50 - started.elapsedMicroseconds / 1000),
+        );
+        deadline.put('didTimeout', false);
+        return vm.callFunction(callback, window, [deadline]);
+      });
+      return timers.setTimeout(
+        runner,
+        switch (timeout) {
+          final num milliseconds => math.min(milliseconds, 1),
+          null => 1,
+        },
+        const [],
+        repeat: false,
+      );
+    }, arity: 1);
     vm.method(window, 'cancelIdleCallback', (_, args) {
       timers.clear(_arg(args, 0));
       return undefined;
@@ -398,7 +440,8 @@ final class WindowApi {
   }
 
   late final JsObject _mediaProto = JsObject(targets.proto)
-    ..hidesFromEnumeration = true;
+    ..hidesFromEnumeration = true
+    ..put('onchange', null);
   final List<WeakReference<JsMediaQueryList>> _mediaLists = [];
 
   void _evaluate(JsMediaQueryList list) {

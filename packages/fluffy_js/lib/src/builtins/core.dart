@@ -872,6 +872,12 @@ extension CoreBuiltins on Interpreter {
     }, arity: 1);
     method(globalObject, 'queueMicrotask', (_, args) {
       final callback = argAt(args, 0);
+      if (callback is! JsFunction) {
+        throwError(
+          'TypeError',
+          "Failed to execute 'queueMicrotask' on 'Window': parameter 1 is not of type 'Function'.",
+        );
+      }
       microtasks.add(() => callFunction(callback, undefined, const []));
       return undefined;
     }, arity: 1);

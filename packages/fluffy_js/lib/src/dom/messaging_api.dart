@@ -87,7 +87,10 @@ final class MessagingApi {
   }
 
   void _installPorts() {
-    portProto = JsObject(targets.proto)..hidesFromEnumeration = true;
+    portProto = JsObject(targets.proto)
+      ..hidesFromEnumeration = true
+      ..put('onmessage', null)
+      ..put('onmessageerror', null);
     channelProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
     vm.defineConstructor(
       'MessagePort',
@@ -148,7 +151,10 @@ final class MessagingApi {
   }
 
   void _installBroadcast() {
-    broadcastProto = JsObject(targets.proto)..hidesFromEnumeration = true;
+    broadcastProto = JsObject(targets.proto)
+      ..hidesFromEnumeration = true
+      ..put('onmessage', null)
+      ..put('onmessageerror', null);
     vm.defineConstructor(
       'BroadcastChannel',
       broadcastProto,

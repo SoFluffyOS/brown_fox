@@ -93,6 +93,23 @@ final class ObserverHub {
 
   // ───────────── installing ─────────────
 
+  late final JsObject _recordProto = _entryClass('MutationRecord');
+  late final JsObject _resizeEntryProto = _entryClass('ResizeObserverEntry');
+  late final JsObject _intersectionEntryProto = _entryClass(
+    'IntersectionObserverEntry',
+  );
+
+  JsObject _entryClass(String name) {
+    final proto = JsObject(_vm.objectProto)..hidesFromEnumeration = true;
+    _vm.defineConstructor(
+      name,
+      proto,
+      (_, _) => _vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => _vm.throwError('TypeError', 'Illegal constructor'),
+    );
+    return proto;
+  }
+
   void install() {
     for (final kind in _Kind.values) {
       _define(kind);
@@ -152,6 +169,28 @@ final class ObserverHub {
       observer.records.clear();
       return _vm.newArray(taken);
     });
+    if (kind == _Kind.intersection) {
+      _vm.accessor(proto, 'root', (thisValue, _) {
+        final node = self(thisValue).rootNode;
+        if (node == DocumentArena.noNode) return null;
+        return ctx.wrap(node);
+      });
+      _vm.accessor(proto, 'rootMargin', (thisValue, _) {
+        final observer = self(thisValue);
+        return [
+          for (var i = 0; i < 4; i++)
+            switch (observer.marginIsPercent[i]) {
+              true => '${_number(observer.margin[i])}%',
+              false => '${_number(observer.margin[i])}px',
+            },
+        ].join(' ');
+      });
+      _vm.accessor(
+        proto,
+        'thresholds',
+        (thisValue, _) => _vm.newArray(List.of(self(thisValue).thresholds)),
+      );
+    }
     _vm.defineConstructor(
       name,
       proto,
@@ -185,6 +224,11 @@ final class ObserverHub {
     );
   }
 
+  String _number(double value) => switch (value == value.roundToDouble()) {
+    true => '${value.round()}',
+    false => '$value',
+  };
+
   _MutationOptions _mutationOptions(JsObject? options) {
     bool flag(String name) => switch (options) {
       final JsObject object => _vm.toBoolean(_vm.getProp(object, name)),
@@ -200,13 +244,30 @@ final class ObserverHub {
     final attributes =
         flag('attributes') || flag('attributeOldValue') || filter != null;
     final characterData = flag('characterData');
+    if (!attributes && !characterData && !flag('childList')) {
+      _vm.throwError(
+        'TypeError',
+        "Failed to execute 'observe' on 'MutationObserver': The options object must set at least one of 'attributes', 'characterData', or 'childList' to true.",
+      );
+    }
     return _MutationOptions(
       childList: flag('childList'),
-      attributes: attributes || (!flag('childList') && !characterData),
+      attributes: attributes,
       subtree: flag('subtree'),
       oldValue: flag('attributeOldValue'),
       filter: filter,
     );
+  }
+
+  double _threshold(Object? value) {
+    final number = _vm.toNumber(value).toDouble();
+    if (number.isNaN || number < 0 || number > 1) {
+      _vm.throwError(
+        'RangeError',
+        "Failed to construct 'IntersectionObserver': Threshold values must be numbers between 0.0 and 1.0.",
+      );
+    }
+    return number;
   }
 
   void _readIntersectionOptions(_Observer observer) {
@@ -216,20 +277,24 @@ final class ObserverHub {
     switch (threshold) {
       case final JsArray list:
         observer.thresholds = [
-          for (final item in list.list)
-            _vm.toNumber(item).toDouble().clamp(0.0, 1.0),
+          for (final item in list.list) _threshold(item),
         ]..sort();
         if (observer.thresholds.isEmpty) observer.thresholds = const [0];
       case JsUndefined():
         break;
       default:
-        observer.thresholds = [
-          _vm.toNumber(threshold).toDouble().clamp(0.0, 1.0),
-        ];
+        observer.thresholds = [_threshold(threshold)];
     }
     final margin = _vm.getProp(options, 'rootMargin');
     if (margin is String) {
       final parts = margin.trim().split(RegExp(r'\s+'));
+      final valid = RegExp(r'^[+-]?(\d+\.?\d*|\.\d+)(px|%)$');
+      if (parts.length > 4 || !parts.every(valid.hasMatch)) {
+        _vm.throwError(
+          'SyntaxError',
+          "Failed to construct 'IntersectionObserver': rootMargin must be specified in pixels or percent.",
+        );
+      }
       double value(String part) =>
           double.tryParse(part.replaceAll(RegExp(r'[^0-9.+-]'), '')) ?? 0;
       bool percent(String part) => part.endsWith('%');
@@ -343,7 +408,7 @@ final class ObserverHub {
       state
         ..width = width
         ..height = height;
-      final result = _vm.newObject();
+      final result = JsObject(_resizeEntryProto);
       result.put('target', ctx.wrap(entry.key));
       result.put('contentRect', _rect(0, 0, width, height));
       JsObject size() {
@@ -418,7 +483,7 @@ final class ObserverHub {
         ..intersecting = intersecting
         ..thresholdIndex = index;
       final scroll = environment.scrollY;
-      final result = _vm.newObject();
+      final result = JsObject(_intersectionEntryProto);
       result.put('time', clock());
       result.put('target', ctx.wrap(entry.key));
       result.put('isIntersecting', intersecting);
@@ -518,7 +583,7 @@ final class ObserverHub {
           child = arena.nextSiblingIdx[child];
         }
         if (added.isEmpty) continue;
-        final record = _vm.newObject()
+        final record = JsObject(_recordProto)
           ..put('type', 'childList')
           ..put('target', ctx.wrap(entry.key))
           ..put('addedNodes', _vm.newArray(added))
@@ -550,7 +615,7 @@ final class ObserverHub {
     String? oldValue,
     _MutationOptions options,
   ) {
-    final record = _vm.newObject();
+    final record = JsObject(_recordProto);
     record.put('target', ctx.wrap(target));
     switch (kind) {
       case DocumentArena.mutationAttribute:
