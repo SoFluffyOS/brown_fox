@@ -1219,11 +1219,10 @@ class PreviewSession extends ChangeNotifier {
     if (atom < 0) return;
     final node = _document.arena.elementById(atom);
     if (node == DocumentArena.noNode) return;
-    _document.pump(
-      _document.layout.viewportWidth,
-      _document.layout.viewportHeight,
-    );
-    controller.scrollTo(_document.layout.borderBoxInDocument(node).top);
+    _document.layoutFor(node);
+    controller
+      ..updateExtent(_document.layout.documentHeight, controller.viewportHeight)
+      ..scrollTo(_document.layout.borderBoxInDocument(node).top);
   }
 
   /// Highlights the element at the editor cursor [offset], if any.
@@ -1280,7 +1279,11 @@ final class _SessionEnvironment implements DomEnvironment {
   double get scrollY => session.controller.scrollY;
 
   @override
-  void ensureLayout() => _document.pump(viewportWidth, viewportHeight);
+  void ensureLayout() => _document.pump(
+    viewportWidth,
+    viewportHeight,
+    visibleBottom: scrollY + viewportHeight,
+  );
 
   @override
   ({double x, double y, double width, double height})? boundingBox(int node) {
@@ -1289,16 +1292,20 @@ final class _SessionEnvironment implements DomEnvironment {
         !_document.arena.isElement(node)) {
       return null;
     }
+    _document.layoutFor(node);
     final rect = _document.layout.borderBoxInDocument(node);
     return (x: rect.left, y: rect.top, width: rect.width, height: rect.height);
   }
 
   @override
   void scrollTo(double y) {
-    session.controller.updateExtent(
-      session.controller.contentHeight,
-      session.controller.viewportHeight,
+    // Layout may not have reached that far down the page yet.
+    final height = _document.pump(
+      viewportWidth,
+      viewportHeight,
+      visibleBottom: y + viewportHeight,
     );
+    session.controller.updateExtent(height, session.controller.viewportHeight);
     session.controller.scrollTo(y);
   }
 
@@ -1318,6 +1325,7 @@ final class _SessionEnvironment implements DomEnvironment {
     final engine = _document.layout;
     if (!_document.arena.isElement(node)) return null;
     if (!engine.style(node).clipsContent) return null;
+    _document.layoutFor(node);
     final box = engine.borderBoxInDocument(node);
     final metrics = BoxMetrics(engine.style(node), box.width);
     final clientWidth = box.width - metrics.borderLeft - metrics.borderRight;
