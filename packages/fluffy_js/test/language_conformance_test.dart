@@ -225,4 +225,45 @@ void main() {
       );
     });
   });
+
+  group('functions declared in blocks', () {
+    test('also set a var of the enclosing function when reached', () {
+      expect(
+        eval('''
+          function f1() { var before = typeof x2; { function x2() { return 1 } } return [before, typeof x2, x2()].join() }
+          function f2(c) { if (c) { function g() { return 'g' } } return typeof g }
+          function f3() { { function h() { return 1 } } { function h() { return 2 } } return h() }
+          result = [f1(), f2(true), f2(false), f3()].join('|');
+        '''),
+        "'undefined,function,1|function|undefined|2'",
+      );
+    });
+
+    test(
+      'a parameter of the same name wins, and script blocks reach the global',
+      () {
+        expect(
+          eval('''
+          function f4(a) { { function a() {} } return typeof a }
+          { function top1() { return 't' } }
+          result = [f4(5), typeof top1].join();
+        '''),
+          "'number,function'",
+        );
+      },
+    );
+  });
+
+  group('class source text', () {
+    test('toString shows the whole class', () {
+      expect(
+        eval('''
+          class A { m() {} constructor(x) { this.x = x } }
+          const B = class extends A {};
+          result = [A.toString(), B.toString(), /^class\\s/.test(String(A))].join('|');
+        '''),
+        "'class A { m() {} constructor(x) { this.x = x } }|class extends A {}|true'",
+      );
+    });
+  });
 }

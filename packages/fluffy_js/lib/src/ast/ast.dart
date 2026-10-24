@@ -395,6 +395,10 @@ final class FunctionDecl extends Stmt {
 
   final FunctionNode function;
   Binding? binding;
+
+  /// The `var` of the same name a function declared in a block also sets
+  /// when the declaration is reached (Annex B.3.3), if there is one.
+  Binding? annexBBinding;
 }
 
 final class ClassDecl extends Stmt {
@@ -569,8 +573,8 @@ final class FunctionNode {
 
   /// The expression of a concise arrow body.
   final Expr? expressionBody;
-  final int sourceStart;
-  final int sourceEnd;
+  int sourceStart;
+  int sourceEnd;
   final int line;
 
   bool get isArrow => kind == FunctionKind.arrow;
@@ -604,7 +608,13 @@ final class ClassNode {
     required this.superClass,
     required this.members,
     this.line = 0,
+    this.sourceStart = 0,
+    this.sourceEnd = 0,
   });
+
+  /// Where the class text sits in the source, for `toString`.
+  final int sourceStart;
+  final int sourceEnd;
 
   /// The inner binding of a named class expression, for the class body.
   VarInfo? selfVar;

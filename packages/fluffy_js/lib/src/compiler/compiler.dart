@@ -437,7 +437,12 @@ final class Compiler {
       case VarDecl():
         _varDecl(statement);
       case FunctionDecl():
-        break;
+        final outer = statement.annexBBinding;
+        final inner = statement.binding;
+        if (outer != null && inner != null) {
+          _loadBinding(inner, statement.function.name);
+          _storeBinding(outer, statement.function.name, isInit: false);
+        }
       case ClassDecl():
         _class(statement.classNode);
         final binding = statement.binding;

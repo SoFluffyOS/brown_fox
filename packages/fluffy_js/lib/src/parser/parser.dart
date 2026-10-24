@@ -1005,6 +1005,7 @@ final class Parser {
   }
 
   ClassNode _classNode({bool isDeclaration = false}) {
+    final startToken = _current;
     final line = _advance().line;
     var name = '';
     if (_current.type == TokenType.identifier) name = _advance().text;
@@ -1023,6 +1024,8 @@ final class Parser {
       superClass: superClass,
       members: members,
       line: line,
+      sourceStart: startToken.start,
+      sourceEnd: _tokens[_position - 1].end,
     );
   }
 

@@ -138,7 +138,13 @@ final class Resolver {
           _hoistVars(switchCase.body);
         }
       case Block():
-        _hoistVars(statement.body);
+        for (final inner in statement.body) {
+          if (inner is FunctionDecl) {
+            _declareAnnexBVar(inner.function.name);
+            continue;
+          }
+          _hoistStatement(inner);
+        }
       case Labeled():
         _hoistStatement(statement.body);
       case With():
@@ -169,6 +175,32 @@ final class Resolver {
       case PatExpr():
         break;
     }
+  }
+
+  /// A function declared in a block is also a `var` of the enclosing
+  /// function, unless a parameter or lexical name already holds the name.
+  void _declareAnnexBVar(String name) {
+    if (!_context.isScript) {
+      final scope = _context.scopes[_context.functionScope];
+      if (scope.vars.containsKey(name)) return;
+    }
+    _declareVar(name);
+  }
+
+  /// The binding a block-level function also assigns, once the block's own
+  /// binding exists.
+  Binding? _annexBBinding(String name) {
+    if (_context.isScript) {
+      return switch (_context.info.globalVars.contains(name)) {
+        true => Binding(BindingKind.global, -1),
+        false => null,
+      };
+    }
+    final variable = _context.scopes[_context.functionScope].vars[name];
+    if (variable == null || !_context.info.hoisted.contains(variable)) {
+      return null;
+    }
+    return Binding(BindingKind.local, variable.slot, variable: variable);
   }
 
   void _declareVar(String name) {
@@ -340,6 +372,9 @@ final class Resolver {
     _context.scopes.add(_Scope());
     _declareBlockNames(body, hoistFunctions: hoistFunctions);
     for (final statement in body) {
+      if (statement is FunctionDecl) {
+        statement.annexBBinding = _annexBBinding(statement.function.name);
+      }
       _statement(statement);
     }
     _context.scopes.removeLast();
@@ -795,6 +830,11 @@ final class Resolver {
         }
         if (member.kind == MemberKind.constructor && node.name.isEmpty) {
           function.inferredName = node.inferredName;
+        }
+        if (member.kind == MemberKind.constructor) {
+          // `toString` of a class shows the whole class, not its constructor.
+          function.sourceStart = node.sourceStart;
+          function.sourceEnd = node.sourceEnd;
         }
         _function(function);
       }
