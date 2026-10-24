@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:fluffy_core/src/arena/arena_lanes.dart';
 import 'package:fluffy_core/src/arena/control_state.dart';
 import 'package:fluffy_core/src/arena/shadow_tree.dart';
 import 'package:fluffy_core/src/arena/style_invalidation.dart';
@@ -178,6 +179,104 @@ final class DocumentArena {
     shadow.clear();
     controls.clear();
     _sources.clear();
+  }
+
+  /// The lanes a parse filled, trimmed to what is in use, for a parse made
+  /// on a worker isolate.
+  ArenaLanes exportLanes() {
+    final nodes = _length;
+    final attrs = _attrLength;
+    Int32List nodeLane(Int32List lane) => lane.sublist(0, nodes);
+    Int32List attrLane(Int32List Function() lane) => switch (attrs) {
+      0 => Int32List(0),
+      _ => lane().sublist(0, attrs),
+    };
+    return ArenaLanes(
+      nodeCount: nodes,
+      attrCount: attrs,
+      classPoolLength: _classPoolLength,
+      isLinear: isLinear,
+      tagAtom: nodeLane(tagAtom),
+      idAtom: nodeLane(idAtom),
+      parentIdx: nodeLane(parentIdx),
+      firstChildIdx: nodeLane(firstChildIdx),
+      lastChildIdx: nodeLane(lastChildIdx),
+      nextSiblingIdx: nodeLane(nextSiblingIdx),
+      prevSiblingIdx: nodeLane(prevSiblingIdx),
+      subtreeSize: nodeLane(subtreeSize),
+      bufferId: nodeLane(bufferId),
+      sourceStart: nodeLane(sourceStart),
+      sourceLength: nodeLane(sourceLength),
+      sourceEnd: nodeLane(sourceEnd),
+      firstAttr: nodeLane(firstAttr),
+      classStart: nodeLane(classStart),
+      classCount: nodeLane(classCount),
+      attrName: attrLane(() => attrName),
+      attrNext: attrLane(() => attrNext),
+      attrBuffer: attrLane(() => attrBuffer),
+      attrStart: attrLane(() => attrStart),
+      attrLength: attrLane(() => attrLength),
+      classPool: classPool.sublist(0, _classPoolLength),
+      idIndex: Int32List.fromList([
+        for (final MapEntry(key: atom, value: node) in idIndex.entries) ...[
+          atom,
+          node,
+        ],
+      ]),
+    );
+  }
+
+  /// Takes the lanes of a parse made elsewhere as this arena's nodes. The
+  /// arena must be empty, new or [reset], and hold the sources the spans
+  /// name; the lanes become the arena's own.
+  void adoptLanes(ArenaLanes lanes) {
+    assert(_length == 0, 'adoptLanes needs an empty arena');
+    final nodes = lanes.nodeCount;
+    final capacity = lanes.tagAtom.length;
+    tagAtom = lanes.tagAtom;
+    idAtom = lanes.idAtom;
+    parentIdx = lanes.parentIdx;
+    firstChildIdx = lanes.firstChildIdx;
+    lastChildIdx = lanes.lastChildIdx;
+    nextSiblingIdx = lanes.nextSiblingIdx;
+    prevSiblingIdx = lanes.prevSiblingIdx;
+    subtreeSize = lanes.subtreeSize;
+    bufferId = lanes.bufferId;
+    sourceStart = lanes.sourceStart;
+    sourceLength = lanes.sourceLength;
+    sourceEnd = lanes.sourceEnd;
+    firstAttr = lanes.firstAttr;
+    classStart = lanes.classStart;
+    classCount = lanes.classCount;
+    styleId = Int32List(capacity);
+    inlineStyleId = Int32List(capacity)..fillRange(0, nodes, -1);
+    dirtyFlags = Uint8List(capacity)..fillRange(0, nodes, DirtyFlags.all);
+    stateFlags = Uint8List(capacity);
+    layoutBoxes = Float32List(capacity * 4);
+    scrollOffsets = Float32List(capacity * 2);
+    _capacity = capacity;
+    _length = nodes;
+    if (lanes.attrName.isNotEmpty) {
+      attrName = lanes.attrName;
+      attrNext = lanes.attrNext;
+      attrBuffer = lanes.attrBuffer;
+      attrStart = lanes.attrStart;
+      attrLength = lanes.attrLength;
+      _attrCapacity = lanes.attrName.length;
+    }
+    _attrLength = lanes.attrCount;
+    classPool = switch (lanes.classPool.isEmpty) {
+      true => Int32List(256),
+      false => lanes.classPool,
+    };
+    _classPoolLength = lanes.classPoolLength;
+    final ids = lanes.idIndex;
+    for (var index = 0; index + 1 < ids.length; index += 2) {
+      idIndex[ids[index]] = ids[index + 1];
+    }
+    isLinear = lanes.isLinear;
+    structureVersion++;
+    pipelineDirtyMask |= DirtyFlags.all;
   }
 
   /// Appends a node under [parent] (or as a root when [parent] is

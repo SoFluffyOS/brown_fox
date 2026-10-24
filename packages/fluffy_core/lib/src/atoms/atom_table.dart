@@ -353,6 +353,10 @@ final class AtomTable {
 
   String resolve(int atom) => _names[atom];
 
+  /// The names of the atoms from id [start] on, in id order, so another
+  /// isolate can build a table with the same ids.
+  List<String> namesFrom(int start) => _names.sublist(start);
+
   int _register(String name) {
     final id = _names.length;
     _names.add(name);
