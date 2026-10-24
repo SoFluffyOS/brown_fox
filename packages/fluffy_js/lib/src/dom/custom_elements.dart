@@ -285,6 +285,16 @@ final class CustomElementsApi {
     }
   }
 
+  /// The page's parser added the nodes from [from] up to [to], in document
+  /// order: defined elements among them that are in the document upgrade.
+  void parsedRange(int from, int to) {
+    if (_byTag.isEmpty) return;
+    for (var node = from; node < to; node++) {
+      if (!arena.isElement(node) || !ctx.isConnected(node)) continue;
+      _enqueueNode(node, added: true);
+    }
+  }
+
   /// Markup was parsed straight into [root], which may be in the document.
   void _parsed(int root) {
     if (_byTag.isEmpty || !ctx.isConnected(root)) return;

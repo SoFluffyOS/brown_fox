@@ -46,7 +46,9 @@ final class PageScripts {
     required this.parsed,
     required this.complete,
     this.slice,
-  });
+    bool parsing = false,
+    this.parserUnblocked,
+  }) : _parserDone = !parsing;
 
   /// Time scripts may run in one event-loop task before the rest wait for
   /// the next; `null` runs all that can run at once.
@@ -82,6 +84,14 @@ final class PageScripts {
 
   /// Called once the `async` scripts are done as well.
   final void Function() complete;
+
+  /// For a page still being parsed: told each time every script the
+  /// parser waits for has run, so the parser can go on.
+  final void Function()? parserUnblocked;
+
+  /// Whether the parser added every script; until then `defer` scripts,
+  /// modules and `DOMContentLoaded` wait.
+  var _parserDone = true;
 
   final List<_Item> _sync = [];
   final List<_Item> _deferred = [];
@@ -135,6 +145,48 @@ final class PageScripts {
     _advancing = false;
     _advance();
   }
+
+  /// Takes scripts the parser reached since [start] or the last call, in
+  /// document order, and runs what can run.
+  void addNodes(Iterable<int> added) {
+    final items = [
+      for (final node in added) ?_itemFor(node),
+    ];
+    for (final item in items) {
+      switch (item.kind) {
+        case _Kind.sync:
+          _sync.add(item);
+        case _Kind.deferred:
+          _deferred.add(item);
+        case _Kind.async:
+          _async.add(item);
+      }
+    }
+    if (items.isEmpty) return;
+    // Called from [parserUnblocked] inside a run, the run goes on with them.
+    final nested = _advancing;
+    _advancing = true;
+    for (final item in items) {
+      _request(item);
+    }
+    if (nested) {
+      _again = true;
+      return;
+    }
+    _advancing = false;
+    _advance();
+  }
+
+  /// Says the parser reached the end of the page: `defer` scripts, modules
+  /// and `DOMContentLoaded` follow once the scripts before them ran.
+  void parsingDone() {
+    if (_parserDone) return;
+    _parserDone = true;
+    _advance();
+  }
+
+  /// Whether a script the parser waits for has not run yet.
+  bool get blocksParser => _syncCursor < _sync.length;
 
   _Item? _itemFor(int node) {
     final type = (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
@@ -243,6 +295,10 @@ final class PageScripts {
       if (_cancelled) return;
     }
     if (!_runReadyAsync()) return;
+    if (!_parserDone) {
+      parserUnblocked?.call();
+      return;
+    }
     while (_deferredCursor < _deferred.length) {
       final item = _deferred[_deferredCursor];
       if (!item.ready) return;

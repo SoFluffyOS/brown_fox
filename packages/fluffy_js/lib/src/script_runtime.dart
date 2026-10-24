@@ -381,16 +381,15 @@ final class ScriptRuntime
   /// are fetched through [loadScriptAsync], if set, and the scripts that
   /// wait for them run when they arrive; without it a missing file is an
   /// error and the page goes on.
-  void runDocument(HtmlParseResult parsed) {
+  ///
+  /// With [parsing] set the page is still arriving: the parser adds what it
+  /// reaches with [documentGrew], is told through [onParserUnblocked] when
+  /// the scripts it waits for have run, and calls [parsingDone] at the end.
+  void runDocument(HtmlParseResult parsed, {bool parsing = false}) {
     ctx.readyState = 'loading';
     ctx.quirks = parsed.quirksMode;
     _attachInlineHandlers();
-    for (final node in parsed.scriptNodes) {
-      final type = (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
-      if (type == 'importmap') {
-        modules.addImportMap(arena.textContent(node));
-      }
-    }
+    _addImportMaps(parsed.scriptNodes);
     _page?.cancel();
     final loader = loadScriptAsync;
     final page = PageScripts(
@@ -422,10 +421,53 @@ final class ScriptRuntime
         onDocumentComplete?.call();
       },
       slice: scriptSlice,
+      parsing: parsing,
+      parserUnblocked: () => onParserUnblocked?.call(),
     );
     _page = page;
     page.start();
   }
+
+  void _addImportMaps(Iterable<int> scripts) {
+    for (final node in scripts) {
+      final type = (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
+      if (type == 'importmap') {
+        modules.addImportMap(arena.textContent(node));
+      }
+    }
+  }
+
+  /// Told, while the page is parsed, each time the scripts the parser waits
+  /// for have run, so the host adds the next nodes.
+  void Function()? onParserUnblocked;
+
+  /// Whether a script the parser waits for has not run yet.
+  bool get blocksParser => _page?.blocksParser ?? false;
+
+  /// The parser added the nodes from [from] to the end of the arena, with
+  /// the [scripts] among them, while the document is still parsing: their
+  /// inline handlers are attached, custom elements among them upgraded and
+  /// the scripts queued in document order.
+  void documentGrew(int from, List<int> scripts) {
+    for (var node = from; node < arena.length; node++) {
+      if (!arena.isElement(node)) continue;
+      var slot = arena.firstAttr[node];
+      while (slot != DocumentArena.noNode) {
+        final name = arena.atoms.resolve(arena.attrName[slot]);
+        if (name.startsWith('on') && name.length > 2) {
+          _markInlineHandler(node, name.substring(2));
+        }
+        slot = arena.attrNext[slot];
+      }
+    }
+    customElements.parsedRange(from, arena.length);
+    customElements.drain();
+    _addImportMaps(scripts);
+    _page?.addNodes(scripts);
+  }
+
+  /// The parser reached the end of the page.
+  void parsingDone() => _page?.parsingDone();
 
   /// Time spent running the document's scripts, in microseconds, whichever
   /// event-loop task each ran in.
