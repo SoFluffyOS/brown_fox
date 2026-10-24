@@ -12,6 +12,7 @@ import 'package:fluffy_render/src/layout/grid_layout.dart';
 import 'package:fluffy_render/src/layout/inline_layout.dart';
 import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/layout/measured_runs.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 import 'package:fluffy_render/src/layout/table_layout.dart';
 import 'package:fluffy_render/src/text/text.dart';
@@ -220,6 +221,12 @@ final class LayoutEngine {
   /// Inline runs built and shaped since the engine was made.
   int runsLaidOut = 0;
 
+  /// Paragraphs built for measuring min and max content widths.
+  int measuredParagraphs = 0;
+
+  /// Measured paragraphs waiting for the layout that needs them.
+  late final MeasuredRuns measured = MeasuredRuns(paragraphs);
+
   /// Counts layout passes; intrinsic sizes are valid within one.
   int pass = 0;
 
@@ -284,6 +291,7 @@ final class LayoutEngine {
     documentWidth = viewportWidth;
     final root = rootElement();
     if (root == DocumentArena.noNode) return 0;
+    measured.clear();
     rootFontSize = style(root).fontSize;
     block.layout(
       root,
@@ -295,6 +303,7 @@ final class LayoutEngine {
     store.offsetX[root] = 0;
     store.offsetY[root] = 0;
     absolute.layoutAll(root);
+    measured.clear();
     final topMargin = store.marginTop[root];
     final bottomMargin = store.marginBottom[root];
     documentHeight = topMargin + height(root) + bottomMargin;

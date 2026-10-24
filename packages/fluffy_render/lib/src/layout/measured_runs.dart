@@ -1,0 +1,144 @@
+import 'dart:ui' as ui;
+
+import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/text/paragraph_pool.dart';
+
+/// What measuring a stretch of inline nodes left behind: its shaped
+/// paragraph and the ranges the builder recorded.
+final class MeasuredRun {
+  MeasuredRun({
+    required this.paragraph,
+    required this.spans,
+    required this.boxes,
+    required this.noWrap,
+  });
+
+  final ui.Paragraph paragraph;
+  final List<InlineSpan> spans;
+  final List<InlineBoxRange> boxes;
+
+  /// Whether the block the text sits in never wraps.
+  final bool noWrap;
+}
+
+/// Paragraphs shaped to learn min-content and max-content widths, kept for
+/// the layout that follows in the same pass. A run with nothing but text has
+/// the same paragraph whatever its width, so that layout lays the shaped one
+/// out again at its width instead of shaping the text a second time.
+///
+/// The paragraphs live in the [ParagraphPool], pinned, so no more than its
+/// capacity exist whatever the page does; at most [maxPending] are pinned, and
+/// the oldest is let go first.
+final class MeasuredRuns {
+  MeasuredRuns(this._pool);
+
+  final ParagraphPool _pool;
+  final Map<int, _Entry> _entries = {};
+
+  /// How many measured paragraphs wait at most: a quarter of the pool stays
+  /// free for the paragraphs of finished runs.
+  int get maxPending => _pool.capacity * 3 ~/ 4;
+
+  /// Measured paragraphs that a layout took over, for tests and profiling.
+  int reused = 0;
+
+  /// Off, every layout shapes its text itself; tests compare the two.
+  bool enabled = true;
+
+  /// Pool key of the run starting at node [first]; negative, so it cannot
+  /// meet a run id.
+  static int _key(int first) => -1 - first;
+
+  /// Keeps [paragraph] for the run of [items] in [block], measured in [pass].
+  void keep({
+    required int pass,
+    required int block,
+    required List<int> items,
+    required ui.Paragraph paragraph,
+    required List<InlineSpan> spans,
+    required List<InlineBoxRange> boxes,
+    required bool noWrap,
+  }) {
+    if (!enabled) {
+      paragraph.dispose();
+      return;
+    }
+    final first = items.first;
+    _entries[first] = _Entry(
+      pass,
+      block,
+      List<int>.of(items),
+      spans,
+      boxes,
+      noWrap,
+    );
+    _pool.put(_key(first), paragraph, pinned: true);
+    if (_entries.length > maxPending) {
+      final oldest = _entries.keys.first;
+      _entries.remove(oldest);
+      _pool.remove(_key(oldest));
+    }
+  }
+
+  /// The measured paragraph for exactly [items] of [block] in [pass], handed
+  /// over for good, or `null`.
+  MeasuredRun? take(int pass, int block, List<int> items) {
+    if (items.isEmpty) return null;
+    final first = items.first;
+    final entry = _entries.remove(first);
+    if (entry == null) {
+      return null;
+    }
+    final paragraph = _pool.take(_key(first));
+    if (paragraph == null) return null;
+    final same =
+        entry.pass == pass &&
+        entry.block == block &&
+        _sameItems(entry.items, items);
+    if (!same) {
+      paragraph.dispose();
+      return null;
+    }
+    reused++;
+    return MeasuredRun(
+      paragraph: paragraph,
+      spans: entry.spans,
+      boxes: entry.boxes,
+      noWrap: entry.noWrap,
+    );
+  }
+
+  /// Disposes whatever was measured and not taken.
+  void clear() {
+    for (final first in _entries.keys) {
+      _pool.remove(_key(first));
+    }
+    _entries.clear();
+  }
+
+  static bool _sameItems(List<int> left, List<int> right) {
+    if (left.length != right.length) return false;
+    for (var index = 0; index < left.length; index++) {
+      if (left[index] != right[index]) return false;
+    }
+    return true;
+  }
+}
+
+final class _Entry {
+  _Entry(
+    this.pass,
+    this.block,
+    this.items,
+    this.spans,
+    this.boxes,
+    this.noWrap,
+  );
+
+  final int pass;
+  final int block;
+  final List<int> items;
+  final List<InlineSpan> spans;
+  final List<InlineBoxRange> boxes;
+  final bool noWrap;
+}

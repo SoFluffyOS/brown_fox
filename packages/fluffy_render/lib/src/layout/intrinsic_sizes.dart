@@ -198,6 +198,7 @@ final class IntrinsicSizer {
       items: items,
     )..addAll(items);
     if (!builder.hasContent && !builder.hasPendingBreaks) return (0, 0);
+    engine.measuredParagraphs++;
     final paragraph = builder.finish();
     paragraph.layout(const ui.ParagraphConstraints(width: _unbounded));
     final longest = paragraph.maxIntrinsicWidth.ceilToDouble();
@@ -209,7 +210,22 @@ final class IntrinsicSizer {
       },
       longest,
     );
-    paragraph.dispose();
+    // Text alone makes the same paragraph at any width; the layout that
+    // follows lays this one out again.
+    final textOnly = builder.placeholders.isEmpty && items.isNotEmpty;
+    if (!textOnly) {
+      paragraph.dispose();
+      return result;
+    }
+    engine.measured.keep(
+      pass: engine.pass,
+      block: block,
+      items: items,
+      paragraph: paragraph,
+      spans: builder.spans,
+      boxes: builder.boxes,
+      noWrap: builder.blockNoWrap,
+    );
     return result;
   }
 }

@@ -27,46 +27,74 @@ final class InlineLayouter {
       items: items,
       block: block,
     );
-    var builder = InlineBuilder(
-      engine,
-      blockNode: block,
-      width: width,
-      mode: AtomicMode.layout,
-      indent: indent,
-      items: items,
-    )..addAll(items);
-    if (!builder.hasContent && !builder.hasPendingBreaks) return null;
-    var paragraph = builder.finish();
-    var layoutWidth = _layoutWidth(paragraph, width, builder.blockNoWrap);
+    // Measuring a stretch of plain text shaped its paragraph already.
+    final measured = switch (indent > 0) {
+      true => null,
+      false => engine.measured.take(engine.pass, block, items),
+    };
+    var spans = measured?.spans;
+    var boxes = measured?.boxes;
+    var placeholders = const <int>[];
+    var noWrap = measured?.noWrap ?? false;
+    var paragraph = measured?.paragraph;
+    if (paragraph == null) {
+      final builder = _build(
+        block,
+        items,
+        width,
+        indent,
+        breakLongWords: false,
+      );
+      if (!builder.hasContent && !builder.hasPendingBreaks) return null;
+      paragraph = builder.finish();
+      spans = builder.spans;
+      boxes = builder.boxes;
+      placeholders = builder.placeholders;
+      noWrap = builder.blockNoWrap;
+    }
+    var layoutWidth = _layoutWidth(paragraph, width, noWrap);
     if (layoutWidth > width + 0.5 && _mayBreakWords(block)) {
       // A word is wider than the line: lay it out again with break points.
       paragraph.dispose();
-      builder = InlineBuilder(
-        engine,
-        blockNode: block,
-        width: width,
-        mode: AtomicMode.layout,
-        indent: indent,
-        breakLongWords: true,
-        items: items,
-      )..addAll(items);
+      final builder = _build(block, items, width, indent, breakLongWords: true);
       paragraph = builder.finish();
-      layoutWidth = _layoutWidth(paragraph, width, builder.blockNoWrap);
+      spans = builder.spans;
+      boxes = builder.boxes;
+      placeholders = builder.placeholders;
+      noWrap = builder.blockNoWrap;
+      layoutWidth = _layoutWidth(paragraph, width, noWrap);
     }
     run.width = width;
     run.layoutWidth = layoutWidth;
     run.height = paragraph.height;
-    final lines = paragraph.computeLineMetrics();
-    run.baseline = switch (lines.isEmpty) {
-      true => paragraph.alphabeticBaseline,
-      false => lines.first.baseline,
+    // The first line only; asking for every line allocates one object each.
+    final first = paragraph.getLineMetricsAt(0);
+    run.baseline = switch (first) {
+      null => paragraph.alphabeticBaseline,
+      final line => line.baseline,
     };
-    run.spans.addAll(builder.spans);
-    run.boxes.addAll(builder.boxes);
-    _recordPlaceholders(run, builder, paragraph);
+    run.spans.addAll(spans ?? const []);
+    run.boxes.addAll(boxes ?? const []);
+    _recordPlaceholders(run, placeholders, paragraph);
     engine.paragraphs.put(run.id, paragraph);
     return run;
   }
+
+  InlineBuilder _build(
+    int block,
+    List<int> items,
+    double width,
+    double indent, {
+    required bool breakLongWords,
+  }) => InlineBuilder(
+    engine,
+    blockNode: block,
+    width: width,
+    mode: AtomicMode.layout,
+    indent: indent,
+    breakLongWords: breakLongWords,
+    items: items,
+  )..addAll(items);
 
   bool _mayBreakWords(int block) {
     final style = engine.style(block);
@@ -89,12 +117,13 @@ final class InlineLayouter {
 
   void _recordPlaceholders(
     InlineRun run,
-    InlineBuilder builder,
+    List<int> placeholders,
     ui.Paragraph paragraph,
   ) {
+    if (placeholders.isEmpty) return;
     final boxes = paragraph.getBoxesForPlaceholders();
-    for (var index = 0; index < builder.placeholders.length; index++) {
-      final node = builder.placeholders[index];
+    for (var index = 0; index < placeholders.length; index++) {
+      final node = placeholders[index];
       if (index >= boxes.length) continue;
       if (node <= -2) {
         run.brokenImages.add(-2 - node);
