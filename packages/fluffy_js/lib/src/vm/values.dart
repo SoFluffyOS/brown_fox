@@ -271,7 +271,8 @@ final class JsArray extends JsObject {
         null => <Object?>[],
         // A list typed more narrowly (a `List<String>`) would reject the
         // values a script later pushes, so it is copied into a wide one.
-        _ when items.runtimeType == _wideList => items,
+        // Asking a list for its type costs more than copying a short one.
+        _ when items.length > 64 && items.runtimeType == _wideList => items,
         _ => List<Object?>.of(items),
       };
 
