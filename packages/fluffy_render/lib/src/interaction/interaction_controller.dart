@@ -7,6 +7,7 @@ import 'package:fluffy_render/src/interaction/context_menu_target.dart';
 import 'package:fluffy_render/src/interaction/editing/editing.dart';
 import 'package:fluffy_render/src/interaction/focus_order.dart';
 import 'package:fluffy_render/src/interaction/hit_tester.dart';
+import 'package:fluffy_render/src/interaction/select_request.dart';
 import 'package:fluffy_render/src/interaction/selection/selection.dart';
 import 'package:fluffy_render/src/paint/paint.dart';
 
@@ -179,6 +180,10 @@ final class InteractionController {
   /// Called with the `href` of the link under the pointer whenever it
   /// changes, `null` once the pointer left it, for a status bubble.
   void Function(String? href)? onHoveredLinkChanged;
+
+  /// Called when a `<select>` asks to show its choices; the host shows
+  /// them and answers with [chooseOption].
+  void Function(SelectRequest request)? onSelectOpen;
 
   String? _hoveredTitle;
 
@@ -796,9 +801,23 @@ final class InteractionController {
       case 'Enter' || ' ' when _pressesOnKey(focused, key):
         _click(focused);
         return true;
+      case 'ArrowDown' || 'ArrowUp' when _isSelect(focused):
+        final alt = modifiers & DomEvent.altKey != 0;
+        if (alt) {
+          openSelect(focused);
+          return true;
+        }
+        stepSelect(focused, forward: key == 'ArrowDown');
+        return true;
+      case ' ' || 'Enter' when _isSelect(focused):
+        openSelect(focused);
+        return true;
     }
     return false;
   }
+
+  bool _isSelect(int node) =>
+      node != DocumentArena.noNode && _arena.tagAtom[node] == Atoms.select;
 
   /// Whether [key] activates [node]: Enter follows a link or presses a
   /// button, Space presses a button or ticks a box.
@@ -1128,6 +1147,7 @@ final class InteractionController {
           tag == Atoms.input ||
           tag == Atoms.label ||
           tag == Atoms.button ||
+          tag == Atoms.select ||
           tag == Atoms.summary;
       if (activates) return cursor;
       cursor = arena.flatParent(cursor);
@@ -1280,7 +1300,115 @@ final class InteractionController {
       _submitFormOf(activation);
       return;
     }
+    if (tag == Atoms.select) {
+      openSelect(activation);
+      return;
+    }
     if (tag == Atoms.summary) _toggleDetails(activation);
+  }
+
+  late final int _label = _arena.atoms.intern('label');
+  late final int _multiple = _arena.atoms.intern('multiple');
+
+  /// The options of [select] in order, with the groups they are in.
+  List<SelectChoice> selectChoices(int select) {
+    final arena = _arena;
+    final choices = <SelectChoice>[];
+    var anySelected = false;
+    for (final node in arena.descendants(select)) {
+      if (arena.tagAtom[node] != Atoms.option) continue;
+      final parent = arena.parentIdx[node];
+      final inGroup = arena.tagAtom[parent] == Atoms.optgroup;
+      final selected = arena.controls.isSelected(node);
+      anySelected = anySelected || selected;
+      final label =
+          arena.attribute(node, _label) ??
+          arena.textContent(node).replaceAll(RegExp(r'\s+'), ' ').trim();
+      choices.add(
+        SelectChoice(
+          option: node,
+          label: label,
+          selected: selected,
+          disabled:
+              arena.hasAttribute(node, Atoms.disabled) ||
+              (inGroup && arena.hasAttribute(parent, Atoms.disabled)),
+          group: switch (inGroup) {
+            true => arena.attribute(parent, _label),
+            false => null,
+          },
+        ),
+      );
+    }
+    // A select with nothing chosen shows its first option as chosen.
+    if (!anySelected && choices.isNotEmpty) {
+      final first = choices.first;
+      choices[0] = SelectChoice(
+        option: first.option,
+        label: first.label,
+        selected: true,
+        disabled: first.disabled,
+        group: first.group,
+      );
+    }
+    return choices;
+  }
+
+  /// Asks the host to show [select]'s choices.
+  void openSelect(int select) {
+    final open = onSelectOpen;
+    if (open == null || _isDisabled(select)) return;
+    if (_arena.hasAttribute(select, _multiple)) return;
+    final box = document.layout.borderBoxInDocument(select);
+    open(
+      SelectRequest(
+        select: select,
+        choices: selectChoices(select),
+        left: box.left,
+        top: box.top,
+        width: box.width,
+        height: box.height,
+        fontSize: document.layout.style(select).fontSize,
+      ),
+    );
+  }
+
+  /// Chooses [option] of [select], as picking it from the popup does:
+  /// `input` and `change` follow when the choice changed.
+  void chooseOption(int select, int option) {
+    final arena = _arena;
+    final before = [
+      for (final choice in selectChoices(select))
+        if (choice.selected) choice.option,
+    ];
+    if (before.length == 1 && before.single == option) return;
+    for (final node in arena.descendants(select)) {
+      if (arena.tagAtom[node] != Atoms.option) continue;
+      arena.controls.setSelected(node, node == option);
+    }
+    arena.controls.markInteracted(select);
+    document.notifyChanged();
+    _dispatch(DomEvent(_input, select, cancelable: false));
+    _dispatch(DomEvent(Atoms.change, select, cancelable: false));
+  }
+
+  /// Moves a closed select to the next or previous choice it can take, as
+  /// the arrow keys do. Returns whether it moved.
+  bool stepSelect(int select, {required bool forward}) {
+    final choices = selectChoices(select);
+    final current = choices.indexWhere((choice) => choice.selected);
+    final direction = switch (forward) {
+      true => 1,
+      false => -1,
+    };
+    var index = current + direction;
+    while (index >= 0 && index < choices.length) {
+      if (!choices[index].disabled) {
+        chooseOption(select, choices[index].option);
+        return true;
+      }
+      index += direction;
+    }
+    return false;
   }
 
   /// Clicking a `<summary>` opens or closes the `<details>` around it.

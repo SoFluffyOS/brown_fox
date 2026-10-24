@@ -11,6 +11,7 @@ import 'package:fluffy_render/src/widgets/page_keyboard.dart';
 import 'package:fluffy_render/src/widgets/page_text_input.dart';
 import 'package:fluffy_render/src/widgets/render_html_viewport.dart';
 import 'package:fluffy_render/src/widgets/scroll_gestures.dart';
+import 'package:fluffy_render/src/widgets/select_popup.dart';
 import 'package:fluffy_render/src/widgets/smooth_scroll.dart';
 import 'package:fluffy_render/src/widgets/title_tip.dart';
 import 'package:fluffy_render/src/widgets/viewport_controller.dart';
@@ -178,8 +179,9 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
       widget.document,
       onNavigate: widget.onNavigate,
     );
-    _interaction.onHoveredLinkChanged = (href) =>
-        widget.onHoverLink?.call(href);
+    _interaction
+      ..onHoveredLinkChanged = ((href) => widget.onHoverLink?.call(href))
+      ..onSelectOpen = _openSelect;
     widget.onInteraction?.call(_interaction);
   }
 
@@ -519,6 +521,28 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     );
   }
 
+  SelectRequest? _selectRequest;
+
+  void _openSelect(SelectRequest request) {
+    if (!mounted) return;
+    setState(() => _selectRequest = request);
+  }
+
+  void _closeSelect() {
+    setState(() => _selectRequest = null);
+    _focus.requestFocus();
+  }
+
+  Rect _selectAnchor(SelectRequest request) {
+    final zoom = _controller.zoom;
+    return Rect.fromLTWH(
+      request.left * zoom,
+      (request.top - _controller.scrollY) * zoom,
+      request.width * zoom,
+      request.height * zoom,
+    );
+  }
+
   /// The text editing intents an app menu sends to whatever has focus, such
   /// as the Edit menu of macOS, done to the page's field or selection.
   late final Map<Type, Action<Intent>> _editActions = {
@@ -780,38 +804,56 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     child: Focus(
       focusNode: _focus,
       onKeyEvent: _key,
-      child: MouseRegion(
-        cursor: _cursor,
-        onHover: _hover,
-        onExit: (_) => _leave(),
-        child: Listener(
-          onPointerDown: _down,
-          onPointerUp: _up,
-          onPointerMove: _move,
-          onPointerCancel: _cancel,
-          onPointerSignal: _signal,
-          onPointerPanZoomStart: _gestures.panZoomStart,
-          onPointerPanZoomUpdate: _gestures.panZoomUpdate,
-          onPointerPanZoomEnd: _gestures.panZoomEnd,
-          child: Stack(
-            fit: StackFit.passthrough,
-            children: [
-              _HtmlViewport(
-                document: widget.document,
-                controller: _controller,
-                highlightNode: switch (widget.inspectMode) {
-                  true => _hoverNode,
-                  false => widget.highlightNode,
-                },
-                findHighlights: widget.findHighlights,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          MouseRegion(
+            cursor: _cursor,
+            onHover: _hover,
+            onExit: (_) => _leave(),
+            child: Listener(
+              onPointerDown: _down,
+              onPointerUp: _up,
+              onPointerMove: _move,
+              onPointerCancel: _cancel,
+              onPointerSignal: _signal,
+              onPointerPanZoomStart: _gestures.panZoomStart,
+              onPointerPanZoomUpdate: _gestures.panZoomUpdate,
+              onPointerPanZoomEnd: _gestures.panZoomEnd,
+              child: Stack(
+                fit: StackFit.passthrough,
+                children: [
+                  _HtmlViewport(
+                    document: widget.document,
+                    controller: _controller,
+                    highlightNode: switch (widget.inspectMode) {
+                      true => _hoverNode,
+                      false => widget.highlightNode,
+                    },
+                    findHighlights: widget.findHighlights,
+                  ),
+                  if (_titleShown case final title?)
+                    Positioned.fill(
+                      child: TitleTip(text: title, at: _titleAt),
+                    ),
+                ],
               ),
-              if (_titleShown case final title?)
-                Positioned.fill(
-                  child: TitleTip(text: title, at: _titleAt),
-                ),
-            ],
+            ),
           ),
-        ),
+          if (_selectRequest case final request?)
+            Positioned.fill(
+              child: SelectPopup(
+                request: request,
+                anchor: _selectAnchor(request),
+                scale: _controller.zoom,
+                onChosen: (option) {
+                  _interaction.chooseOption(request.select, option);
+                  _closeSelect();
+                },
+                onClose: _closeSelect,
+              ),
+            ),
+        ],
       ),
     ),
   );
