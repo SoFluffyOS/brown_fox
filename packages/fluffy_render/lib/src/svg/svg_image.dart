@@ -21,7 +21,12 @@ final class SvgImage {
 
   /// Parses [source], or returns `null` when it holds no `<svg>` element.
   static SvgImage? parse(String source, FontResolver fonts) {
-    final arena = DocumentArena(AtomTable());
+    // An icon has a handful of nodes; the default lanes hold a thousand,
+    // about 100 KB a picture. The lanes grow if more are needed.
+    final arena = DocumentArena(
+      AtomTable(),
+      capacity: (source.length ~/ 32).clamp(16, 1024),
+    );
     final result = HtmlParser(arena).parse(StringSourceText(source));
     final engine = StyleEngine(arena);
     var root = DocumentArena.noNode;
