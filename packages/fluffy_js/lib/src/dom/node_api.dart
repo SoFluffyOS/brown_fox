@@ -411,6 +411,7 @@ final class NodeApi {
       arena.setAttribute(copy, arena.attrName[slot], arena.attributeAt(slot));
       slot = arena.attrNext[slot];
     }
+    arena.controls.copy(node, copy);
     if (!deep) return copy;
     final contents = arena.templateContents[node];
     if (contents != null) {

@@ -235,7 +235,7 @@ final class FormElementApi extends ElementApiBase {
       'value',
       (thisValue, _) {
         for (final radio in radios(thisValue)) {
-          if (!arena.hasAttribute(radio, Atoms.checked)) continue;
+          if (!state.controls.isChecked(radio)) continue;
           return arena.attribute(radio, Atoms.valueAttr) ?? 'on';
         }
         return '';
@@ -414,7 +414,7 @@ final class FormElementApi extends ElementApiBase {
       (thisValue, _) => arena.textContent(self(thisValue)),
       (thisValue, args) {
         final node = self(thisValue);
-        state.defaultValues.putIfAbsent(node, () => arena.textContent(node));
+        state.outputDefaults.putIfAbsent(node, () => arena.textContent(node));
         ctx.setText(node, text(arg(args, 0)));
         return undefined;
       },
@@ -424,13 +424,13 @@ final class FormElementApi extends ElementApiBase {
       'defaultValue',
       (thisValue, _) {
         final node = self(thisValue);
-        return state.defaultValues[node] ?? arena.textContent(node);
+        return state.outputDefaults[node] ?? arena.textContent(node);
       },
       (thisValue, args) {
         final node = self(thisValue);
         final value = text(arg(args, 0));
-        if (state.defaultValues.containsKey(node)) {
-          state.defaultValues[node] = value;
+        if (state.outputDefaults.containsKey(node)) {
+          state.outputDefaults[node] = value;
           return undefined;
         }
         ctx.setText(node, value);

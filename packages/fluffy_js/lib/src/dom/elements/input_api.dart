@@ -78,7 +78,7 @@ final class InputApi extends ElementApiBase {
     }
     return InputValues.sanitize(
       type,
-      arena.attribute(node, Atoms.valueAttr) ?? '',
+      state.rawValue(node),
       range: switch (type) {
         'range' => _rangeLimits(node),
         _ => null,
@@ -158,7 +158,7 @@ final class InputApi extends ElementApiBase {
     vm.accessor(
       proto,
       'checked',
-      (thisValue, _) => arena.hasAttribute(self(thisValue), Atoms.checked),
+      (thisValue, _) => state.controls.isChecked(self(thisValue)),
       (thisValue, args) {
         state.setChecked(self(thisValue), vm.toBoolean(arg(args, 0)));
         return undefined;
@@ -167,37 +167,29 @@ final class InputApi extends ElementApiBase {
     vm.accessor(
       proto,
       'defaultChecked',
-      (thisValue, _) {
-        final node = self(thisValue);
-        return state.defaultChecked[node] ??
-            arena.hasAttribute(node, Atoms.checked);
-      },
+      (thisValue, _) => arena.hasAttribute(self(thisValue), Atoms.checked),
       (thisValue, args) {
         final node = self(thisValue);
-        final wanted = vm.toBoolean(arg(args, 0));
-        if (state.defaultChecked.containsKey(node)) {
-          state.defaultChecked[node] = wanted;
-          return undefined;
+        switch (vm.toBoolean(arg(args, 0))) {
+          case true:
+            arena.setAttribute(node, Atoms.checked, '');
+            state.followCheckedAttribute(node);
+          case false:
+            arena.removeAttribute(node, Atoms.checked);
         }
-        // An unchanged control follows its default, and a radio that
-        // becomes checked that way unchecks the rest of its group.
-        state.setChecked(node, wanted);
-        state.defaultChecked.remove(node);
+        ctx.changed();
         return undefined;
       },
     );
     vm.accessor(
       proto,
       'indeterminate',
-      (thisValue, _) => state.indeterminate.contains(self(thisValue)),
+      (thisValue, _) => state.controls.isIndeterminate(self(thisValue)),
       (thisValue, args) {
-        final node = self(thisValue);
-        switch (vm.toBoolean(arg(args, 0))) {
-          case true:
-            state.indeterminate.add(node);
-          case false:
-            state.indeterminate.remove(node);
-        }
+        state.controls.setIndeterminate(
+          self(thisValue),
+          vm.toBoolean(arg(args, 0)),
+        );
         ctx.changed();
         return undefined;
       },
@@ -245,10 +237,6 @@ final class InputApi extends ElementApiBase {
       (thisValue, args) {
         final node = self(thisValue);
         final value = text(arg(args, 0));
-        if (state.isDirty(node)) {
-          state.defaultValues[node] = value;
-          return undefined;
-        }
         switch (arena.tagAtom[node]) {
           case Atoms.textarea:
             ctx.setText(node, value);

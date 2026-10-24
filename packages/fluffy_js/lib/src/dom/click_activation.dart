@@ -84,14 +84,8 @@ final class ClickActivation {
   String _type(int node) =>
       (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
 
-  void _setChecked(int node, bool checked) {
-    switch (checked) {
-      case true:
-        arena.setAttribute(node, Atoms.checked, '');
-      case false:
-        arena.removeAttribute(node, Atoms.checked);
-    }
-  }
+  void _setChecked(int node, bool checked) =>
+      arena.controls.setChecked(node, checked);
 
   void Function()? _preActivate(int activation) {
     if (activation == DocumentArena.noNode ||
@@ -100,7 +94,7 @@ final class ClickActivation {
     }
     switch (_type(activation)) {
       case 'checkbox':
-        final was = arena.hasAttribute(activation, Atoms.checked);
+        final was = arena.controls.isChecked(activation);
         _setChecked(activation, !was);
         return () => _setChecked(activation, was);
       case 'radio':
@@ -124,7 +118,7 @@ final class ClickActivation {
     final name = arena.attribute(radio, _name) ?? '';
     if (name.isEmpty) {
       return [
-        if (arena.hasAttribute(radio, Atoms.checked)) radio,
+        if (arena.controls.isChecked(radio)) radio,
       ];
     }
     final form = _formOf(radio);
@@ -137,7 +131,7 @@ final class ClickActivation {
         if (arena.tagAtom[other] == Atoms.input &&
             _type(other) == 'radio' &&
             arena.attribute(other, _name) == name &&
-            arena.hasAttribute(other, Atoms.checked))
+            arena.controls.isChecked(other))
           other,
     ];
   }

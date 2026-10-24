@@ -16,6 +16,26 @@ void main() {
     );
   }
 
+  test('the live value, checkedness and selectedness are submitted', () {
+    final doc = layoutHtml(
+      '<form id="f"><input id="q" name="q" value="default">'
+      '<input id="c" type="checkbox" name="c" checked>'
+      '<select name="s"><option id="o1">one</option><option selected>two</option></select>'
+      '<textarea id="t" name="t">text</textarea></form>',
+    );
+    final controls = doc.arena.controls;
+    controls
+      ..setValue(doc.byId('q'), 'typed')
+      ..setChecked(doc.byId('c'), false)
+      ..setValue(doc.byId('t'), 'edited');
+    for (final option in doc.arena.descendants(doc.byId('f'))) {
+      if (doc.arena.tagAtom[option] != Atoms.option) continue;
+      controls.setSelected(option, option == doc.byId('o1'));
+    }
+    final form = FormSubmission.collect(doc.arena, doc.byId('f'));
+    expect(form.fields, [('q', 'typed'), ('s', 'one'), ('t', 'edited')]);
+  });
+
   test('text, checked boxes, selects and textareas are collected in order', () {
     final form = collect(
       '<form id="f" action="/go" method="POST">'

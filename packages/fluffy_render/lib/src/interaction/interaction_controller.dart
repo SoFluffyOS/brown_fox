@@ -450,38 +450,31 @@ final class InteractionController {
         .toLowerCase();
     switch (type) {
       case 'checkbox':
-        final wasChecked = arena.hasAttribute(activation, Atoms.checked);
+        final wasChecked = arena.controls.isChecked(activation);
         _setChecked(activation, !wasChecked);
         return () => _setChecked(activation, wasChecked);
       case 'radio':
         final previous = _checkedRadios(activation);
         _checkRadio(activation);
         return () {
-          arena.removeAttribute(activation, Atoms.checked);
+          arena.controls.setChecked(activation, false);
           for (final radio in previous) {
-            arena.setAttribute(radio, Atoms.checked, '');
+            arena.controls.setChecked(radio, true);
           }
         };
     }
     return null;
   }
 
-  void _setChecked(int input, bool checked) {
-    final arena = _arena;
-    switch (checked) {
-      case true:
-        arena.setAttribute(input, Atoms.checked, '');
-      case false:
-        arena.removeAttribute(input, Atoms.checked);
-    }
-  }
+  void _setChecked(int input, bool checked) =>
+      _arena.controls.setChecked(input, checked);
 
   /// The checked radios of [radio]'s group, [radio] itself included.
   List<int> _checkedRadios(int radio) {
     final arena = _arena;
     final name = arena.attribute(radio, _name);
     final group = <int>[];
-    if (arena.hasAttribute(radio, Atoms.checked)) group.add(radio);
+    if (arena.controls.isChecked(radio)) group.add(radio);
     if (name == null || name.isEmpty) return group;
     final scope = _formOf(radio);
     final base = switch (scope == DocumentArena.noNode) {
@@ -494,7 +487,7 @@ final class InteractionController {
           (arena.attribute(other, Atoms.typeAttr) ?? '').toLowerCase() ==
               'radio' &&
           arena.attribute(other, _name) == name &&
-          arena.hasAttribute(other, Atoms.checked);
+          arena.controls.isChecked(other);
       if (sameGroup) group.add(other);
     }
     return group;
@@ -581,10 +574,10 @@ final class InteractionController {
             (arena.attribute(other, Atoms.typeAttr) ?? '').toLowerCase() ==
                 'radio' &&
             arena.attribute(other, _name) == name;
-        if (sameGroup) arena.removeAttribute(other, Atoms.checked);
+        if (sameGroup) arena.controls.setChecked(other, false);
       }
     }
-    arena.setAttribute(radio, Atoms.checked, '');
+    arena.controls.setChecked(radio, true);
   }
 
   void _activateLabel(int label) {
@@ -645,10 +638,7 @@ final class InteractionController {
     final isTextarea = tag == Atoms.textarea;
     final isField = tag == Atoms.input && _isTextType(node);
     if (!isTextarea && !isField) return;
-    var value = switch (isTextarea) {
-      true => arena.textContent(node),
-      false => arena.attribute(node, Atoms.valueAttr) ?? '',
-    };
+    var value = arena.controls.value(node);
     final before = value;
     switch (key) {
       case 'Backspace':
@@ -683,14 +673,6 @@ final class InteractionController {
     };
   }
 
-  void _setValue(int node, String value) {
-    final arena = _arena;
-    if (arena.tagAtom[node] != Atoms.textarea) {
-      arena.setAttribute(node, Atoms.valueAttr, value);
-      return;
-    }
-    arena.clearChildren(node);
-    final text = arena.createTextNode(value);
-    arena.appendChild(node, text);
-  }
+  void _setValue(int node, String value) =>
+      _arena.controls.setValue(node, value);
 }

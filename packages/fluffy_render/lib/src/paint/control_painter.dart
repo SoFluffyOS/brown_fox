@@ -50,7 +50,7 @@ final class ControlPainter {
           canvas,
           node,
           style,
-          arena.textContent(node),
+          arena.controls.value(node),
           left,
           top,
           width,
@@ -101,7 +101,7 @@ final class ControlPainter {
           centerVertically: height,
         );
       default:
-        final value = arena.attribute(node, Atoms.valueAttr) ?? '';
+        final value = arena.controls.value(node);
         final placeholder =
             arena.attribute(node, arena.atoms.intern('placeholder')) ?? '';
         final shown = switch (type) {
@@ -148,7 +148,7 @@ final class ControlPainter {
     double width,
     double height,
   ) {
-    final checked = engine.arena.hasAttribute(node, Atoms.checked);
+    final checked = engine.arena.controls.isChecked(node);
     final rect = ui.RRect.fromRectAndRadius(
       ui.Rect.fromLTWH(left, top, width, height),
       const ui.Radius.circular(2),
@@ -184,7 +184,7 @@ final class ControlPainter {
     double width,
     double height,
   ) {
-    final checked = engine.arena.hasAttribute(node, Atoms.checked);
+    final checked = engine.arena.controls.isChecked(node);
     final center = ui.Offset(left + width / 2, top + height / 2);
     final radius = width / 2;
     _paint.color = const ui.Color(0xFFFFFFFF);
@@ -265,7 +265,7 @@ final class ControlPainter {
         first = label;
         seenFirst = true;
       }
-      if (arena.hasAttribute(option, arena.atoms.intern('selected'))) {
+      if (arena.controls.isSelected(option)) {
         return label;
       }
     }

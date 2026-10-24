@@ -108,7 +108,7 @@ void main() {
         dom.run(
           'const i = document.getElementById("name"); i.value = "new"; result = i.value + i.getAttribute("value");',
         ),
-        'newnew',
+        'newv',
       );
       expect(
         dom.run(

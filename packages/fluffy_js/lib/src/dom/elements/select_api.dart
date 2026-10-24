@@ -270,19 +270,16 @@ final class SelectApi extends ElementApiBase {
     vm.accessor(
       proto,
       'defaultSelected',
-      (thisValue, _) {
-        final option = self(thisValue);
-        return state.defaultSelected[option] ?? state.isSelected(option);
-      },
+      (thisValue, _) => arena.hasAttribute(self(thisValue), state.selectedAtom),
       (thisValue, args) {
         final option = self(thisValue);
-        final wanted = vm.toBoolean(arg(args, 0));
-        if (state.defaultSelected.containsKey(option)) {
-          state.defaultSelected[option] = wanted;
-          return undefined;
+        switch (vm.toBoolean(arg(args, 0))) {
+          case true:
+            arena.setAttribute(option, state.selectedAtom, '');
+          case false:
+            arena.removeAttribute(option, state.selectedAtom);
         }
-        state.selectOption(option, wanted);
-        state.defaultSelected.remove(option);
+        ctx.changed();
         return undefined;
       },
     );

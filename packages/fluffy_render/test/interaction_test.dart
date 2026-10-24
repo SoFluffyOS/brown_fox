@@ -246,15 +246,15 @@ void main() {
       final rect = doc.rect('c');
       controller.pointerDown(rect[0] + 3, rect[1] + 3, 0);
       controller.pointerUp(rect[0] + 3, rect[1] + 3, 0);
-      expect(doc.arena.hasAttribute(c, Atoms.checked), isTrue);
+      expect(doc.arena.controls.isChecked(c), isTrue);
       controller.pointerDown(rect[0] + 3, rect[1] + 3, 0);
       controller.pointerUp(rect[0] + 3, rect[1] + 3, 0);
-      expect(doc.arena.hasAttribute(c, Atoms.checked), isFalse);
+      expect(doc.arena.controls.isChecked(c), isFalse);
       final r1 = doc.rect('r1');
       controller.pointerDown(r1[0] + 3, r1[1] + 3, 0);
       controller.pointerUp(r1[0] + 3, r1[1] + 3, 0);
-      expect(doc.arena.hasAttribute(doc.byId('r1'), Atoms.checked), isTrue);
-      expect(doc.arena.hasAttribute(doc.byId('r2'), Atoms.checked), isFalse);
+      expect(doc.arena.controls.isChecked(doc.byId('r1')), isTrue);
+      expect(doc.arena.controls.isChecked(doc.byId('r2')), isFalse);
     });
 
     test('a click listener sees the new checked state and can undo it', () {
@@ -267,7 +267,7 @@ void main() {
       final controller = controllerFor(doc, host: host);
       host.handlers['click'] = (event) {
         final node = event.currentTarget;
-        seen.add('$node:${doc.arena.hasAttribute(node, Atoms.checked)}');
+        seen.add('$node:${doc.arena.controls.isChecked(node)}');
         event.defaultPrevented = true;
       };
       doc.arena.addEventListener(doc.byId('c'), Atoms.click, 1);
@@ -275,9 +275,9 @@ void main() {
       controller.clickNode(doc.byId('c'));
       controller.clickNode(doc.byId('r1'));
       expect(seen, ['${doc.byId('c')}:true', '${doc.byId('r1')}:true']);
-      expect(doc.arena.hasAttribute(doc.byId('c'), Atoms.checked), isFalse);
-      expect(doc.arena.hasAttribute(doc.byId('r1'), Atoms.checked), isFalse);
-      expect(doc.arena.hasAttribute(doc.byId('r2'), Atoms.checked), isTrue);
+      expect(doc.arena.controls.isChecked(doc.byId('c')), isFalse);
+      expect(doc.arena.controls.isChecked(doc.byId('r1')), isFalse);
+      expect(doc.arena.controls.isChecked(doc.byId('r2')), isTrue);
     });
 
     test('a toggled checkbox fires input then change', () {
@@ -308,8 +308,8 @@ void main() {
       }
       expect(host.log, isEmpty);
       expect(submitted, isEmpty);
-      expect(doc.arena.hasAttribute(doc.byId('a'), Atoms.checked), isFalse);
-      expect(doc.arena.hasAttribute(doc.byId('b'), Atoms.checked), isFalse);
+      expect(doc.arena.controls.isChecked(doc.byId('a')), isFalse);
+      expect(doc.arena.controls.isChecked(doc.byId('b')), isFalse);
     });
 
     test('labels forward clicks to their control', () {
@@ -319,7 +319,7 @@ void main() {
       final controller = InteractionController(doc);
       controller.pointerDown(5, 5, 0);
       controller.pointerUp(5, 5, 0);
-      expect(doc.arena.hasAttribute(doc.byId('c'), Atoms.checked), isTrue);
+      expect(doc.arena.controls.isChecked(doc.byId('c')), isTrue);
     });
 
     test('typing edits the focused field', () {
@@ -335,7 +335,8 @@ void main() {
       controller.keyDown('a', character: 'a');
       controller.keyDown('b', character: 'b');
       controller.keyDown('Backspace');
-      expect(doc.arena.attribute(doc.byId('i'), Atoms.valueAttr), 'a');
+      expect(doc.arena.controls.value(doc.byId('i')), 'a');
+      expect(doc.arena.attribute(doc.byId('i'), Atoms.valueAttr), isNull);
     });
 
     test('focus applies :focus styles', () {

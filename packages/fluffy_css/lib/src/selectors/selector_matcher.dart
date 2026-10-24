@@ -184,7 +184,11 @@ final class SelectorMatcher {
         return _isFormControl(node) &&
             !arena.hasAttribute(node, Atoms.disabled);
       case PseudoKind.checked:
-        return arena.hasAttribute(node, Atoms.checked);
+        return switch (arena.tagAtom[node]) {
+          Atoms.input => arena.controls.isChecked(node),
+          Atoms.option => arena.controls.isSelected(node),
+          _ => false,
+        };
       case PseudoKind.link:
         return arena.tagAtom[node] == Atoms.a &&
             arena.hasAttribute(node, Atoms.hrefAttr);
@@ -229,8 +233,7 @@ final class SelectorMatcher {
         final tag = arena.tagAtom[node];
         if (tag != Atoms.input && tag != Atoms.textarea) return false;
         if (!arena.hasAttribute(node, Atoms.placeholder)) return false;
-        final value = arena.attribute(node, Atoms.valueAttr) ?? '';
-        return value.isEmpty;
+        return arena.controls.value(node).isEmpty;
     }
   }
 

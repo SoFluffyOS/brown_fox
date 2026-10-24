@@ -232,7 +232,7 @@ final class ValidityApi extends ElementApiBase {
     final type = state.inputType(node);
     final value = inputs.inputValue(node);
     final missing = switch (type) {
-      'checkbox' => required && !arena.hasAttribute(node, Atoms.checked),
+      'checkbox' => required && !state.controls.isChecked(node),
       'radio' => _radioMissing(node),
       'file' => required,
       'hidden' ||
@@ -312,7 +312,7 @@ final class ValidityApi extends ElementApiBase {
       (node) => arena.hasAttribute(node, state.requiredAtom),
     );
     if (!anyRequired) return false;
-    return !group.any((node) => arena.hasAttribute(node, Atoms.checked));
+    return !group.any(state.controls.isChecked);
   }
 
   bool _emailsValid(int node, String value) {

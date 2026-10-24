@@ -50,7 +50,6 @@ final class FormSubmission {
     final formAction = atoms.intern('formaction');
     final formMethod = atoms.intern('formmethod');
     final formTarget = atoms.intern('formtarget');
-    final selectedAtom = atoms.intern('selected');
     final hasSubmitter = submitter != DocumentArena.noNode;
 
     String? own(int attribute, int override) {
@@ -71,11 +70,11 @@ final class FormSubmission {
           .toLowerCase();
       switch (tag) {
         case Atoms.textarea:
-          fields.add((name, arena.textContent(control)));
+          fields.add((name, arena.controls.value(control)));
         case Atoms.select:
           for (final option in arena.descendants(control)) {
             if (arena.tagAtom[option] != Atoms.option) continue;
-            if (!arena.hasAttribute(option, selectedAtom)) continue;
+            if (!arena.controls.isSelected(option)) continue;
             fields.add((name, _optionValue(arena, option)));
           }
           if (!fields.any((field) => field.$1 == name)) {
@@ -99,16 +98,13 @@ final class FormSubmission {
             case 'button' || 'reset' || 'file':
               continue;
             case 'checkbox' || 'radio':
-              if (!arena.hasAttribute(control, Atoms.checked)) continue;
+              if (!arena.controls.isChecked(control)) continue;
               fields.add((
                 name,
                 arena.attribute(control, Atoms.valueAttr) ?? 'on',
               ));
             default:
-              fields.add((
-                name,
-                arena.attribute(control, Atoms.valueAttr) ?? '',
-              ));
+              fields.add((name, arena.controls.value(control)));
           }
       }
     }

@@ -8,10 +8,10 @@ typedef TextSelection = ({int start, int end, String direction});
 /// every form API asks: which form owns a control, whether it is disabled,
 /// what its value and type are.
 ///
-/// The `value` and `checked` attributes and the `selected` attribute of an
-/// option hold the current state, which layout, painting and submission
-/// read. Once script changes one, the attribute's original value is kept
-/// here as the default that `defaultValue` reports and `reset()` restores.
+/// The live value, checkedness and selectedness live in the arena's
+/// [ControlState], which layout, painting, selectors and submission read; the
+/// `value`, `checked` and `selected` attributes are the defaults that
+/// `defaultValue` reports and `reset()` restores.
 final class FormState {
   FormState(this.ctx);
 
@@ -38,15 +38,11 @@ final class FormState {
   late final int listAtom = arena.atoms.intern('list');
   late final int sizeAtom = arena.atoms.intern('size');
 
-  /// The `value` attribute (or text, for a textarea) before script changed
-  /// the value, by control.
-  final Map<int, String?> defaultValues = {};
+  ControlState get controls => arena.controls;
 
-  /// Whether the control had a `checked` attribute before script changed it.
-  final Map<int, bool> defaultChecked = {};
-
-  /// Whether the option had a `selected` attribute before script changed it.
-  final Map<int, bool> defaultSelected = {};
+  /// The text of an `<output>` before script set its value, which its
+  /// `defaultValue` reports and a reset restores.
+  final Map<int, String> outputDefaults = {};
 
   /// Drop-downs script left with no option selected, which then show none
   /// instead of falling back to the first.
@@ -54,9 +50,6 @@ final class FormState {
 
   /// Messages from `setCustomValidity`.
   final Map<int, String> customValidity = {};
-
-  /// Checkboxes whose `indeterminate` is set.
-  final Set<int> indeterminate = {};
 
   /// Text control selections script set or caused.
   final Map<int, TextSelection> selections = {};
@@ -269,7 +262,11 @@ final class FormState {
   String optionValue(int option) =>
       arena.attribute(option, Atoms.valueAttr) ?? optionText(option);
 
-  bool isSelected(int option) => has(option, selectedAtom);
+  bool isSelected(int option) => controls.isSelected(option);
+
+  /// Sets the selectedness of [option].
+  void setSelected(int option, bool selected) =>
+      controls.setSelected(option, selected);
 
   /// The options of [select] that are selected. A drop-down with none
   /// marked shows its first enabled option, which counts as selected.
@@ -292,14 +289,6 @@ final class FormState {
     final chosen = selectedOptions(select);
     if (chosen.isEmpty) return -1;
     return options(select).indexOf(chosen.first);
-  }
-
-  /// Marks [option] selected or not, keeping its default the first time.
-  void setSelected(int option, bool selected) {
-    defaultSelected.putIfAbsent(option, () => isSelected(option));
-    final has = isSelected(option);
-    if (selected && !has) arena.setAttribute(option, selectedAtom, '');
-    if (!selected && has) arena.removeAttribute(option, selectedAtom);
   }
 
   /// Selects exactly [index] of [select]'s options; -1 selects none.
@@ -336,21 +325,29 @@ final class FormState {
     ctx.changed();
   }
 
-  /// Sets the checked state, keeping the default the first time. Checking a
-  /// radio unchecks the others of its group.
+  /// Sets the checkedness. Checking a radio unchecks the others of its
+  /// group.
   void setChecked(int node, bool checked) {
-    defaultChecked.putIfAbsent(node, () => has(node, Atoms.checked));
     if (checked && tag(node) == Atoms.input && inputType(node) == 'radio') {
       for (final other in radioGroup(node)) {
-        if (other == node || !has(other, Atoms.checked)) continue;
-        defaultChecked.putIfAbsent(other, () => true);
-        arena.removeAttribute(other, Atoms.checked);
+        if (other == node || !controls.isChecked(other)) continue;
+        controls.setChecked(other, false);
       }
     }
-    final present = has(node, Atoms.checked);
-    if (checked && !present) arena.setAttribute(node, Atoms.checked, '');
-    if (!checked && present) arena.removeAttribute(node, Atoms.checked);
+    controls.setChecked(node, checked);
     ctx.changed();
+  }
+
+  /// A radio that follows its `checked` attribute becomes checked when the
+  /// attribute is added, which unchecks the rest of its group.
+  void followCheckedAttribute(int node) {
+    if (controls.hasDirtyCheckedness(node) || !isCheckable(node)) return;
+    if (inputType(node) != 'radio') return;
+    for (final other in radioGroup(node)) {
+      if (other != node && controls.isChecked(other)) {
+        controls.setChecked(other, false);
+      }
+    }
   }
 
   /// The radios in [radio]'s group: same name, same form owner, same tree.
@@ -373,34 +370,19 @@ final class FormState {
   }
 
   /// The current value of a text-like control, before sanitizing.
-  String rawValue(int node) {
-    if (tag(node) == Atoms.textarea) {
-      return arena.textContent(node).replaceAll('\r\n', '\n');
-    }
-    return attribute(node, Atoms.valueAttr);
-  }
+  String rawValue(int node) => controls.value(node);
 
-  /// Sets a control's current value, keeping its default the first time.
+  /// Sets a control's current value, which leaves its default as it is.
   void setRawValue(int node, String value) {
-    if (tag(node) == Atoms.textarea) {
-      defaultValues.putIfAbsent(node, () => arena.textContent(node));
-      ctx.setText(node, value);
-      return;
-    }
-    defaultValues.putIfAbsent(
-      node,
-      () => arena.attribute(node, Atoms.valueAttr),
-    );
-    arena.setAttribute(node, Atoms.valueAttr, value);
+    controls.setValue(node, value);
     ctx.changed();
   }
 
-  /// Whether script changed the value since the last reset.
-  bool isDirty(int node) => defaultValues.containsKey(node);
+  /// Whether script or the user changed the value since the last reset.
+  bool isDirty(int node) => controls.hasDirtyValue(node);
 
   /// The value the control falls back to on reset.
   String? defaultValue(int node) {
-    if (defaultValues.containsKey(node)) return defaultValues[node];
     if (tag(node) == Atoms.textarea) return arena.textContent(node);
     return arena.attribute(node, Atoms.valueAttr);
   }
@@ -417,42 +399,18 @@ final class FormState {
     final element = tag(node);
     if (element == Atoms.select) {
       emptiedSelects.remove(node);
-      for (final option in options(node)) {
-        final wanted = defaultSelected.remove(option);
-        if (wanted == null) continue;
-        final present = isSelected(option);
-        if (wanted && !present) arena.setAttribute(option, selectedAtom, '');
-        if (!wanted && present) arena.removeAttribute(option, selectedAtom);
-      }
+      options(node).forEach(controls.reset);
       return;
     }
     if (element == outputAtom) {
-      if (defaultValues.containsKey(node)) {
-        ctx.setText(node, defaultValues.remove(node) ?? '');
+      if (outputDefaults.remove(node) case final original?) {
+        ctx.setText(node, original);
       }
       return;
     }
     if (element != Atoms.input && element != Atoms.textarea) return;
     selections.remove(node);
-    indeterminate.remove(node);
-    final checked = defaultChecked.remove(node);
-    if (checked != null) {
-      final present = has(node, Atoms.checked);
-      if (checked && !present) arena.setAttribute(node, Atoms.checked, '');
-      if (!checked && present) arena.removeAttribute(node, Atoms.checked);
-    }
-    if (!defaultValues.containsKey(node)) return;
-    final original = defaultValues.remove(node);
-    if (element == Atoms.textarea) {
-      ctx.setText(node, original ?? '');
-      return;
-    }
-    switch (original) {
-      case final String value:
-        arena.setAttribute(node, Atoms.valueAttr, value);
-      case null:
-        arena.removeAttribute(node, Atoms.valueAttr);
-    }
+    controls.reset(node);
   }
 
   /// The `<label>` elements that name [node], in tree order.
