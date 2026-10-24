@@ -35,7 +35,7 @@ void main() {
 
   test('an empty block before the first block does not stop the quirk', () {
     final doc = layoutHtml(
-      '<body style="margin:0"><div><span style="display:none">t</span></div>'
+      '<body style="margin:0"><div><span style="display:none">t</span><i> </i></div>'
       '<h1 id="h" style="margin:0.67em 0;font-size:32px">T</h1>',
     );
     expect(doc.rect('h')[1], 0);

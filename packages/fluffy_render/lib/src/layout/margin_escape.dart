@@ -94,7 +94,10 @@ bool _isEmptyBlock(LayoutEngine engine, int node) {
           break;
         case FlowKind.block:
           if (!_isEmptyBlock(engine, child)) return false;
-        case FlowKind.inline || FlowKind.outOfFlow || FlowKind.floated:
+        case FlowKind.inline:
+          // An inline with nothing in it makes no line.
+          if (!_isEmptyBlock(engine, child)) return false;
+        case FlowKind.outOfFlow || FlowKind.floated:
           return false;
       }
     }
