@@ -212,6 +212,14 @@ final class LayoutEngine {
   /// Blocks laid out, rather than reused, since the engine was made.
   int blocksLaidOut = 0;
 
+  /// Raised by every box that sizes itself by a percentage of a height, and
+  /// again for each ancestor it passes through; a box compares it before and
+  /// after its content to learn whether anything inside reads its height.
+  int percentReads = 0;
+
+  /// Inline runs built and shaped since the engine was made.
+  int runsLaidOut = 0;
+
   /// Counts layout passes; intrinsic sizes are valid within one.
   int pass = 0;
 

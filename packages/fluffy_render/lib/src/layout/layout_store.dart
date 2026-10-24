@@ -94,6 +94,12 @@ final class LayoutStore {
   late Float32List cacheContainingHeight;
   late Uint8List cacheFlags;
 
+  /// What a box's layout reads from its own forced height: [heightUnsafe]
+  /// when changing it would reflow the content, [heightPercent] when the box
+  /// itself sizes by a percentage of a height, [heightPercentBelow] when a
+  /// descendant does.
+  late Uint8List heightFlags;
+
   /// Whether the box's margins collapsed through it (empty block).
   late Uint8List collapsesThrough;
 
@@ -101,6 +107,13 @@ final class LayoutStore {
   late Float32List minContent;
   late Float32List maxContent;
   late Int32List intrinsicStamp;
+
+  /// Set to [epoch] when the widths were measured with nothing dirty below
+  /// the box, so they stay good across layout passes.
+  late Int32List intrinsicCleanEpoch;
+
+  /// Bumped by [invalidateAll], which retires every cross-pass cache.
+  int epoch = 1;
 
   /// Inline runs by block container.
   final Map<int, List<InlineRun>> runs = {};
@@ -125,6 +138,10 @@ final class LayoutStore {
   /// Positions of floating-free "static" placement for out-of-flow boxes.
   late Float32List staticX;
   late Float32List staticY;
+
+  static const int heightUnsafe = 1;
+  static const int heightPercent = 2;
+  static const int heightPercentBelow = 4;
 
   static const int cacheValid = 1;
   static const int cacheShrink = 2;
@@ -165,7 +182,10 @@ final class LayoutStore {
     staticY = _grow(staticY, next, old);
     cacheFlags = Uint8List(next)..setRange(0, old, cacheFlags);
     collapsesThrough = Uint8List(next)..setRange(0, old, collapsesThrough);
+    heightFlags = Uint8List(next)..setRange(0, old, heightFlags);
     intrinsicStamp = Int32List(next)..setRange(0, old, intrinsicStamp);
+    intrinsicCleanEpoch = Int32List(next)
+      ..setRange(0, old, intrinsicCleanEpoch);
     _capacity = next;
     baseline.fillRange(old, next, double.nan);
   }
@@ -173,6 +193,7 @@ final class LayoutStore {
   /// Marks every cached layout stale.
   void invalidateAll() {
     cacheFlags.fillRange(0, cacheFlags.length, 0);
+    epoch++;
   }
 
   void _allocate(int capacity) {
@@ -190,9 +211,11 @@ final class LayoutStore {
     cacheContainingHeight = Float32List(capacity);
     cacheFlags = Uint8List(capacity);
     collapsesThrough = Uint8List(capacity);
+    heightFlags = Uint8List(capacity);
     minContent = Float32List(capacity);
     maxContent = Float32List(capacity);
     intrinsicStamp = Int32List(capacity);
+    intrinsicCleanEpoch = Int32List(capacity);
     staticX = Float32List(capacity);
     overflowRight = Float32List(capacity);
     overflowBottom = Float32List(capacity);

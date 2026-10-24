@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
@@ -104,9 +105,11 @@ final class BlockLayouter {
           containingHeight,
           shrinkToFit,
         )) {
+      if (store.heightFlags[node] & _percentBits != 0) engine.percentReads++;
       return;
     }
     engine.blocksLaidOut++;
+    final percentBefore = engine.percentReads;
     final savedFloats = engine.floats;
     final savedFloatX = engine.floatX;
     final savedFloatY = engine.floatY;
@@ -318,6 +321,31 @@ final class BlockLayouter {
       true => !reachesFloats && (outer?.length ?? 0) == floatsBefore,
       false => true,
     };
+    final percentBelow = engine.percentReads != percentBefore;
+    final readsHeight =
+        isFlex ||
+        isGrid ||
+        isTable ||
+        replaced != null ||
+        centresContent ||
+        _sizesByHeight(style, Prop.minHeight) ||
+        _sizesByHeight(style, Prop.maxHeight) ||
+        percentBelow;
+    final percentHeight = _hasPercent(style);
+    store.heightFlags[node] =
+        switch (readsHeight) {
+          true => LayoutStore.heightUnsafe,
+          false => 0,
+        } |
+        switch (percentHeight) {
+          true => LayoutStore.heightPercent,
+          false => 0,
+        } |
+        switch (percentBelow) {
+          true => LayoutStore.heightPercentBelow,
+          false => 0,
+        };
+    if (percentHeight || percentBelow) engine.percentReads++;
     _remember(
       node,
       containingWidth,
@@ -328,6 +356,52 @@ final class BlockLayouter {
       floatFree,
     );
     arena.dirtyFlags[node] &= ~DirtyFlags.layout;
+  }
+
+  static const int _percentBits =
+      LayoutStore.heightPercent | LayoutStore.heightPercentBelow;
+
+  bool _sizesByHeight(ComputedStyle style, int prop) {
+    if (style.kindOf(prop) != ValueKind.length) return false;
+    return style.pxOf(prop) != 0 || style.percentOf(prop) != 0;
+  }
+
+  bool _hasPercent(ComputedStyle style) =>
+      style.kindOf(Prop.height) == ValueKind.length &&
+      style.percentOf(Prop.height) != 0;
+
+  /// Gives [node] the border-box height [forcedHeight] without laying its
+  /// content out again, when the last layout used the other inputs given and
+  /// nothing inside reads the box's own height. Returns whether it did.
+  bool resizeHeight(
+    int node,
+    double containingWidth, {
+    double? forcedWidth,
+    double? containingHeight,
+    bool shrinkToFit = false,
+    required double forcedHeight,
+  }) {
+    final store = engine.store;
+    if (store.heightFlags[node] & LayoutStore.heightUnsafe != 0) return false;
+    if (engine.arena.dirtyFlags[node] & DirtyFlags.layout != 0) return false;
+    final flags = store.cacheFlags[node];
+    if (flags & LayoutStore.cacheValid == 0) return false;
+    if ((flags & LayoutStore.cacheShrink != 0) != shrinkToFit) return false;
+    final sameInputs =
+        _same(store.cacheWidth[node], containingWidth) &&
+        _same(store.cacheForcedWidth[node], forcedWidth) &&
+        _same(store.cacheContainingHeight[node], containingHeight);
+    if (!sameInputs) return false;
+    final extra = BoxMetrics(engine.style(node), containingWidth).extraHeight;
+    engine.setSize(
+      node,
+      engine.width(node),
+      math.max(forcedHeight, extra),
+    );
+    _recordOverflow(node, engine.style(node).clipsContent);
+    store.cacheForcedHeight[node] = forcedHeight;
+    if (store.heightFlags[node] & _percentBits != 0) engine.percentReads++;
+    return true;
   }
 
   /// The width over height of `aspect-ratio`, or `null` for `auto`.
@@ -475,9 +549,14 @@ final class BlockLayouter {
         };
   }
 
+  static final Float32List _narrow = Float32List(1);
+
+  /// Whether the single-precision [stored] input is what [wanted] becomes
+  /// when stored, so a fractional width still finds its cached layout.
   static bool _same(double stored, double? wanted) {
     if (wanted == null) return stored.isNaN;
-    return stored == wanted;
+    _narrow[0] = wanted;
+    return stored == _narrow[0];
   }
 
   double _borderBoxWidth(

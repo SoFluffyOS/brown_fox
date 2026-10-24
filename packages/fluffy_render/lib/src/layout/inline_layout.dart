@@ -21,6 +21,7 @@ final class InlineLayouter {
     double width, {
     double indent = 0,
   }) {
+    engine.runsLaidOut++;
     final run = InlineRun(
       id: engine.store.nextRunId(),
       items: items,

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
@@ -42,7 +43,18 @@ final class IntrinsicSizer {
     final store = engine.store;
     store.ensure(node + 1);
     if (store.intrinsicStamp[node] == engine.pass + 1) return;
+    // Nothing below changed since the widths were measured, so they hold
+    // for this pass too.
+    final clean = engine.arena.dirtyFlags[node] & DirtyFlags.layout == 0;
+    if (clean && store.intrinsicCleanEpoch[node] == store.epoch) {
+      store.intrinsicStamp[node] = engine.pass + 1;
+      return;
+    }
     store.intrinsicStamp[node] = engine.pass + 1;
+    store.intrinsicCleanEpoch[node] = switch (clean) {
+      true => store.epoch,
+      false => 0,
+    };
     final style = engine.style(node);
     if (style.isDisplayNone) {
       store.minContent[node] = 0;

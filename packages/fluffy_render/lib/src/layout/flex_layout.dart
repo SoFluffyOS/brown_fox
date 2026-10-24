@@ -593,7 +593,9 @@ final class FlexLayouter {
         !item.autoCrossEnd;
     final crossWidth =
         contentWidth - item.crossMarginStart - item.crossMarginEnd;
+    var measured = false;
     if (item.basis.isNaN) {
+      measured = true;
       engine.block.layout(
         node,
         contentWidth,
@@ -611,17 +613,38 @@ final class FlexLayouter {
       );
       item.target = item.hypothetical;
     }
-    engine.block.layout(
+    final finalWidth = switch (stretch) {
+      true => math.max(0.0, crossWidth),
+      false => null,
+    };
+    // A box measured a moment ago that keeps the height it measured has
+    // nothing left to lay out, unless a percentage inside waits for it.
+    final keepsMeasure =
+        measured &&
+        (item.target - engine.height(node)).abs() < 0.001 &&
+        engine.store.heightFlags[node] & LayoutStore.heightPercentBelow == 0;
+    if (keepsMeasure) {
+      item.cross = engine.width(node);
+      item.baseline = engine.store.baseline[node];
+      return;
+    }
+    final resized = engine.block.resizeHeight(
       node,
       contentWidth,
-      forcedWidth: switch (stretch) {
-        true => math.max(0.0, crossWidth),
-        false => null,
-      },
-      forcedHeight: item.target,
+      forcedWidth: finalWidth,
       shrinkToFit: !stretch,
-      bfcRoot: true,
+      forcedHeight: item.target,
     );
+    if (!resized) {
+      engine.block.layout(
+        node,
+        contentWidth,
+        forcedWidth: finalWidth,
+        forcedHeight: item.target,
+        shrinkToFit: !stretch,
+        bfcRoot: true,
+      );
+    }
     item.cross = engine.width(node);
     item.baseline = engine.store.baseline[node];
   }
@@ -745,13 +768,22 @@ final class FlexLayouter {
       if (isRow) {
         if (!item.style.isAuto(Prop.height)) continue;
         if ((item.cross - available).abs() < 0.001) continue;
-        engine.block.layout(
+        final stretched = math.max(0.0, available);
+        final resized = engine.block.resizeHeight(
           item.node,
           contentWidth,
           forcedWidth: item.target,
-          forcedHeight: math.max(0.0, available),
-          bfcRoot: true,
+          forcedHeight: stretched,
         );
+        if (!resized) {
+          engine.block.layout(
+            item.node,
+            contentWidth,
+            forcedWidth: item.target,
+            forcedHeight: stretched,
+            bfcRoot: true,
+          );
+        }
         item.cross = engine.height(item.node);
         continue;
       }
