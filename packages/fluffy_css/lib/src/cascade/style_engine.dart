@@ -444,9 +444,8 @@ final class StyleEngine implements StyleInvalidation {
     final afterIndex = RuleSet();
     final beforeContent = RuleSet();
     final afterContent = RuleSet();
-    _invalidation.clear();
+    _invalidationStale = true;
     void add(StyleRule rule, int origin, [int scope = 0]) {
-      _invalidation.addRule(rule, scoped: scope != 0);
       switch (rule.selector.pseudoElement) {
         case PseudoElement.before:
           beforeIndex.add(rule, origin, scope);
@@ -771,6 +770,29 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   final InvalidationSets _invalidation = InvalidationSets();
+
+  /// Whether [_invalidation] waits to be read from the rules in use, which
+  /// happens on the first change it is asked about: most pages are styled
+  /// many times before a script changes anything.
+  var _invalidationStale = true;
+
+  void _buildInvalidation() {
+    _invalidationStale = false;
+    _invalidation.clear();
+    for (final rule in _userAgent.rules) {
+      _invalidation.addRule(rule, scoped: false);
+    }
+    if (_quirksMode) {
+      for (final rule in _quirks.rules) {
+        _invalidation.addRule(rule, scoped: false);
+      }
+    }
+    for (final scoped in _authorSheets) {
+      for (final rule in scoped.sheet.rules) {
+        _invalidation.addRule(rule, scoped: scoped.scope != 0);
+      }
+    }
+  }
   final InvalidationSubjects _reached = InvalidationSubjects();
 
   @override
@@ -782,6 +804,7 @@ final class StyleEngine implements StyleInvalidation {
     int oldId,
   ) {
     if (_indexStale || !arena.isElement(node)) return false;
+    if (_invalidationStale) _buildInvalidation();
     _reached.clear();
     var use = InvalidationSets.self;
     switch (name) {

@@ -127,16 +127,16 @@ final class InvalidationSets {
         rule.scope != null ||
         selector.slotted.isNotEmpty ||
         selector.partNames.isNotEmpty;
-    final subjects = _subjectsOf(selector);
+    final subject = _subjectOf(selector);
     if (rule.scope case final scope?) {
       for (final bound in [...scope.roots, ...scope.limits]) {
-        _addComplex(bound, everything, subjects, everything);
+        _addComplex(bound, everything, subject, everything);
       }
     }
     _addComplex(
       selector,
       self,
-      subjects,
+      subject,
       switch (untracked) {
         true => everything,
         false => 0,
@@ -144,35 +144,31 @@ final class InvalidationSets {
     );
   }
 
-  static InvalidationSubjects _subjectsOf(ComplexSelector selector) {
+  /// What an element must carry to be [selector]'s subject: a class, the
+  /// id, the tag or an attribute, as one of the kinds below and an atom.
+  static (int, int) _subjectOf(ComplexSelector selector) {
     final names = selector.subject.namesOnly;
-    final subjects = InvalidationSubjects();
-    if (names.classes.isNotEmpty) {
-      subjects.classes.add(names.classes.first);
-      return subjects;
-    }
-    if (names.id != 0) {
-      subjects.ids.add(names.id);
-      return subjects;
-    }
-    if (names.tag >= 0) {
-      subjects.tags.add(names.tag);
-      return subjects;
-    }
+    if (names.classes.isNotEmpty) return (_class, names.classes.first);
+    if (names.id != 0) return (_id, names.id);
+    if (names.tag >= 0) return (_tag, names.tag);
     if (names.attributes.isNotEmpty) {
-      subjects.attributes.add(names.attributes.first.name);
-      return subjects;
+      return (_attribute, names.attributes.first.name);
     }
-    subjects.any = true;
-    return subjects;
+    return (_anything, 0);
   }
+
+  static const int _class = 0;
+  static const int _id = 1;
+  static const int _tag = 2;
+  static const int _attribute = 3;
+  static const int _anything = 4;
 
   /// Records [selector], whose subject sits at [position] of the rule, with
   /// every name taking [forced] when that is not `0`.
   void _addComplex(
     ComplexSelector selector,
     int position,
-    InvalidationSubjects subjects,
+    (int, int) subject,
     int forced,
   ) {
     final last = selector.compounds.length - 1;
@@ -185,24 +181,24 @@ final class InvalidationSets {
           Combinator.adjacent || Combinator.sibling => siblings,
         },
       };
-      _addCompound(selector.compounds[index], use, subjects, forced);
+      _addCompound(selector.compounds[index], use, subject, forced);
     }
   }
 
   void _addCompound(
     CompoundSelector compound,
     int use,
-    InvalidationSubjects subjects,
+    (int, int) subject,
     int forced,
   ) {
     for (final name in compound.classes) {
-      _record(_classes, _classSubjects, name, use, subjects);
+      _record(_classes, _classSubjects, name, use, subject);
     }
     if (compound.id != 0) {
-      _record(_ids, _idSubjects, compound.id, use, subjects);
+      _record(_ids, _idSubjects, compound.id, use, subject);
     }
     for (final attribute in compound.attributes) {
-      _record(_attributes, _attributeSubjects, attribute.name, use, subjects);
+      _record(_attributes, _attributeSubjects, attribute.name, use, subject);
     }
     for (final pseudo in compound.pseudos) {
       final inner = switch (pseudo.kind) {
@@ -211,7 +207,7 @@ final class InvalidationSets {
         _ => everything,
       };
       for (final argument in pseudo.arguments) {
-        _addComplex(argument, use, subjects, inner);
+        _addComplex(argument, use, subject, inner);
       }
     }
   }
@@ -221,10 +217,23 @@ final class InvalidationSets {
     Map<int, InvalidationSubjects> known,
     int atom,
     int use,
-    InvalidationSubjects subjects,
+    (int, int) subject,
   ) {
     uses[atom] = (uses[atom] ?? 0) | use;
     if (use & descendants == 0) return;
-    (known[atom] ??= InvalidationSubjects()).addAll(subjects);
+    final (kind, name) = subject;
+    final subjects = known[atom] ??= InvalidationSubjects();
+    switch (kind) {
+      case _class:
+        subjects.classes.add(name);
+      case _id:
+        subjects.ids.add(name);
+      case _tag:
+        subjects.tags.add(name);
+      case _attribute:
+        subjects.attributes.add(name);
+      default:
+        subjects.any = true;
+    }
   }
 }
