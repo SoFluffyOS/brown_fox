@@ -202,5 +202,24 @@ window.addEventListener('load', () => log.push('load'));
       ).load();
       expect(dom.run('result = log.join();'), 'inline,deferred,dcl,load');
     });
+
+    test('on-handler properties exist for lifecycle and pointer events', () {
+      final dom = DomHarness(
+        '<html><body><script>'
+        'globalThis.log = [];'
+        'document.onreadystatechange = () => log.push(document.readyState);'
+        'window.onpointerup = () => log.push("pu");'
+        'document.body.onfocusin = () => log.push("fi");'
+        '</script></body></html>',
+      ).load();
+      expect(dom.run('result = log.join();'), 'interactive,complete');
+      expect(
+        dom.run(
+          'document.body.dispatchEvent(new Event("focusin"));'
+          'result = typeof window.onpointerup + typeof document.onreadystatechange + log.length;',
+        ),
+        'functionfunction3',
+      );
+    });
   });
 }
