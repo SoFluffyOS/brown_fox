@@ -1,5 +1,6 @@
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/abort_api.dart';
+import 'package:fluffy_js/src/dom/cache_api.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
@@ -33,6 +34,7 @@ final class NetworkApi {
     streams = StreamsApi(ctx)..install();
     fetch = FetchApi(ctx, window, data, streams, abort, exceptions)..install();
     xhr = XhrApi(ctx, window, targets, data, fetch, exceptions)..install();
+    CacheApi(ctx, fetch, data).install();
     final vm = ctx.vm;
     final urlConstructor = vm.globalObject.lookup('URL');
     if (urlConstructor is JsObject) {
