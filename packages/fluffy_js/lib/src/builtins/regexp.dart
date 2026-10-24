@@ -1,4 +1,5 @@
 import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/builtins/regexp_sets.dart';
 import 'package:fluffy_js/src/builtins/string.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
@@ -9,7 +10,7 @@ extension RegExpBuiltins on Interpreter {
     final flags = _canonicalFlags(requestedFlags);
     try {
       final regExp = RegExp(
-        _translate(pattern),
+        _translate(pattern, unicodeSets: flags.contains('v')),
         caseSensitive: !flags.contains('i'),
         multiLine: flags.contains('m'),
         dotAll: flags.contains('s'),
@@ -37,8 +38,9 @@ extension RegExpBuiltins on Interpreter {
   String _canonicalFlags(String flags) {
     const order = 'dgimsuvy';
     final seen = <String>{};
+    final both = flags.contains('u') && flags.contains('v');
     for (final flag in flags.split('')) {
-      if (!order.contains(flag) || !seen.add(flag)) {
+      if (!order.contains(flag) || !seen.add(flag) || both) {
         throwError(
           'SyntaxError',
           "Invalid flags supplied to RegExp constructor '$flags'",
@@ -91,8 +93,13 @@ extension RegExpBuiltins on Interpreter {
   }
 
   /// Adapts JavaScript-only syntax to Dart's engine.
-  String _translate(String pattern) =>
-      pattern.replaceAll(r'\/', '/').replaceAll(r'(?<!\k', r'(?<!\k');
+  String _translate(String pattern, {required bool unicodeSets}) {
+    final text = pattern.replaceAll(r'\/', '/');
+    return switch (unicodeSets) {
+      true => translateUnicodeSets(text),
+      false => text,
+    };
+  }
 
   void installRegExp() {
     final constructor = defineConstructor(
