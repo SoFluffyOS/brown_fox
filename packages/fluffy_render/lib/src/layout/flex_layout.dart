@@ -44,6 +44,10 @@ final class _Item {
   double crossPosition = 0;
   int alignSelf = Kw.auto;
 
+  /// The cross alignment that applies: its own `align-self`, or the
+  /// container's `align-items`.
+  int align = Kw.stretch;
+
   double get outerHypothetical =>
       hypothetical + mainMarginStart + mainMarginEnd;
   double get outerTarget => target + mainMarginStart + mainMarginEnd;
@@ -541,6 +545,7 @@ final class FlexLayouter {
     double? containerCross,
     ComputedStyle containerStyle,
   ) {
+    item.align = _align(item, containerStyle);
     if (item.textItems.isNotEmpty) {
       final width = switch (isRow) {
         true => item.target,
@@ -561,7 +566,7 @@ final class FlexLayouter {
     }
     final node = item.node;
     final style = item.style;
-    final alignment = _align(item, containerStyle);
+    final alignment = item.align;
     if (isRow) {
       final stretches =
           alignment == Kw.stretch &&
@@ -664,7 +669,7 @@ final class FlexLayouter {
       var hasBaseline = false;
       for (final item in line.items) {
         cross = math.max(cross, item.outerCross);
-        final alignment = _alignOf(item);
+        final alignment = item.align;
         if (alignment == Kw.baseline && !item.baseline.isNaN) {
           hasBaseline = true;
           ascent = math.max(ascent, item.crossMarginStart + item.baseline);
@@ -683,16 +688,6 @@ final class FlexLayouter {
     }
   }
 
-  int _alignOf(_Item item) {
-    if (item.textItems.isNotEmpty) return Kw.flexStart;
-    return switch (item.alignSelf == Kw.auto) {
-      true => _containerAlign,
-      false => item.alignSelf,
-    };
-  }
-
-  int _containerAlign = Kw.stretch;
-
   void _alignContent(
     List<_Line> lines,
     double? containerCross,
@@ -700,7 +695,6 @@ final class FlexLayouter {
     ComputedStyle style,
     bool wrapReverse,
   ) {
-    _containerAlign = style.keywordOf(Prop.alignItems);
     var used = 0.0;
     for (var index = 0; index < lines.length; index++) {
       used += lines[index].cross;
@@ -761,7 +755,7 @@ final class FlexLayouter {
   void _stretch(_Line line, double contentWidth, bool isRow) {
     for (final item in line.items) {
       if (item.textItems.isNotEmpty) continue;
-      if (_alignOf(item) != Kw.stretch) continue;
+      if (item.align != Kw.stretch) continue;
       if (item.autoCrossStart || item.autoCrossEnd) continue;
       final available =
           line.cross - item.crossMarginStart - item.crossMarginEnd;
@@ -860,7 +854,7 @@ final class FlexLayouter {
         true => mainEnd - item.mainPosition - item.target,
         false => item.mainPosition,
       };
-      final alignment = _alignOf(item);
+      final alignment = item.align;
       final slack = line.cross - item.outerCross;
       var crossOffset = item.crossMarginStart;
       final autoCentered =

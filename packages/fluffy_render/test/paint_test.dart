@@ -159,6 +159,19 @@ void main() {
       );
       expect(painter.boxesPainted, lessThan(30));
     });
+
+    test('rows of baseline-aligned flex items are culled too', () {
+      final rows = [
+        for (var i = 0; i < 500; i++)
+          '<div style="display:flex;flex-direction:column;height:20px">'
+              '<div style="display:flex;align-items:baseline">'
+              '<b>row</b><span>$i</span></div></div>',
+      ].join();
+      final doc = layoutHtml(rows, width: 200, height: 100);
+      final painter = HtmlPainter(doc);
+      painter.paint(_blackhole(), const Rect.fromLTWH(0, 5000, 200, 100));
+      expect(painter.boxesPainted, lessThan(40));
+    });
   });
 
   test('hidden inline text keeps its space but is not drawn', () async {

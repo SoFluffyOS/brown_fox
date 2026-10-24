@@ -135,6 +135,30 @@ void main() {
       expect(doc.boxOf('i0').y, 80);
     });
 
+    test('baseline alignment keeps items inside the line', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;align-items:baseline">'
+        '<b id="a">first</b><span id="b">0</span>'
+        '<span id="c" style="font-size:32px">big</span></div>',
+        css: 'body { margin: 0; font: 13px/1.4 sans-serif }',
+      );
+      expect(doc.boxOf('c').y, 0);
+      expect(doc.boxOf('a').y, doc.boxOf('b').y);
+      expect(doc.boxOf('a').y, greaterThan(0));
+    });
+
+    test('a flex item that is a flex box keeps the outer alignment', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;align-items:baseline">'
+        '<span id="a">first</span>'
+        '<div id="b" style="display:flex;align-items:center;height:40px">'
+        '<i>inner</i></div></div>',
+        css: 'body { margin: 0; font: 13px/1.4 sans-serif }',
+      );
+      expect(doc.boxOf('a').y, greaterThanOrEqualTo(0));
+      expect(doc.boxOf('b').y, greaterThanOrEqualTo(0));
+    });
+
     test('stretch applies to unspecified heights only', () {
       final doc = layoutHtml(
         '<div style="display:flex;height:100px">${_items(['width:50px', 'width:50px;height:20px'])}</div>',
