@@ -21,6 +21,23 @@ void main() {
     expect(box(doc, 'f'), const Rect.fromLTWH(0, 0, 50, 30));
   });
 
+  test(
+    'floats in a block keep their place when its first child has a margin',
+    () {
+      final doc = layoutHtml(
+        '<div style="width:600px"><div class="l" style="width:300px;height:100px"></div>'
+        '<div style="overflow:hidden"><div id="o" style="clear:both">'
+        '<h3 style="margin:20px 0;height:20px">T</h3>'
+        '<div class="l" id="f" style="width:50px;height:15px"></div></div>'
+        '<nav><h4 id="n" style="margin:20px 0 0">x</h4></nav></div></div>',
+        css: css,
+      );
+      expect(box(doc, 'f').top, 60);
+      final run = doc.layout.store.runs[doc.byId('n')]!.first;
+      expect(run.x, 50);
+    },
+  );
+
   test('a right float sits at the right edge', () {
     final doc = layoutHtml(
       '<div class="r" id="f" style="width:50px;height:30px"></div><p>x</p>',

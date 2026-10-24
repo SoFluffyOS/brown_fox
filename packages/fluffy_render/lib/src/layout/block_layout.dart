@@ -8,6 +8,7 @@ import 'package:fluffy_render/src/layout/float_context.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/list_marker.dart';
+import 'package:fluffy_render/src/layout/margin_escape.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 
 typedef _FlowResult = ({
@@ -974,7 +975,9 @@ final class BlockLayouter {
       var clearTo = double.negativeInfinity;
       if (floats != null) {
         final childBox = BoxMetrics(style, contentWidth);
-        final estimate = bandTop(childBox.marginTop);
+        final estimate = bandTop(
+          collapsedTopMargin(engine, child, childBox.marginTop, contentWidth),
+        );
         final clear = style.clearSide;
         if (clear != Kw.none) clearTo = floats.clearBottom(clear);
         final top = math.max(estimate, clearTo);
