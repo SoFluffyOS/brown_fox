@@ -50,7 +50,7 @@ import 'package:fluffy_js/src/vm/values.dart';
 /// timers and browser globals bound to a fluffy arena. It is the document's
 /// [ScriptHost]: it delivers events to listeners and runs timers when the
 /// widget ticks it.
-final class ScriptRuntime implements ScriptHost, EventPathHost {
+final class ScriptRuntime implements ScriptHost, EventPathHost, SelectionHost {
   ScriptRuntime({
     required this.arena,
     required this.environment,
@@ -871,6 +871,17 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
     if (code.startsWith('Numpad')) return 3;
     return 0;
   }
+
+  @override
+  void userSelected(
+    int anchorNode,
+    int anchorOffset,
+    int focusNode,
+    int focusOffset,
+  ) => ranges.selectFromUser(anchorNode, anchorOffset, focusNode, focusOffset);
+
+  @override
+  void userClearedSelection() => ranges.clearFromUser();
 
   @override
   void dispatchEvent(DomEvent event) {

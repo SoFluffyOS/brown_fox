@@ -953,6 +953,34 @@ final class RangeApi {
 
   // ───────────── Selection ─────────────
 
+  /// Mirrors a selection the user made with the pointer or keyboard.
+  void selectFromUser(
+    int anchorNode,
+    int anchorOffset,
+    int focusNode,
+    int focusOffset,
+  ) {
+    final backward =
+        _compare(anchorNode, anchorOffset, focusNode, focusOffset) > 0;
+    final (startNode, startOffset, endNode, endOffset) = switch (backward) {
+      true => (focusNode, focusOffset, anchorNode, anchorOffset),
+      false => (anchorNode, anchorOffset, focusNode, focusOffset),
+    };
+    selection
+      ..range = JsRange(rangeProto, startNode, startOffset, endNode, endOffset)
+      ..backward = backward;
+    _changed();
+  }
+
+  /// Empties the selection after the user's went away.
+  void clearFromUser() {
+    if (selection.range == null) return;
+    selection
+      ..range = null
+      ..backward = false;
+    _changed();
+  }
+
   JsSelection _selfSelection(Object? value) {
     if (value is JsSelection) return value;
     vm.throwError('TypeError', 'Illegal invocation');
