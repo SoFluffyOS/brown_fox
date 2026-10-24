@@ -16,6 +16,9 @@ final class DeclarationParser {
   /// Flow-relative properties in the horizontal, left-to-right writing mode
   /// the engine lays out.
   static const Map<String, String> _logical = {
+    'grid-gap': 'gap',
+    'grid-row-gap': 'row-gap',
+    'grid-column-gap': 'column-gap',
     'margin-inline-start': 'margin-left',
     'margin-inline-end': 'margin-right',
     'margin-block-start': 'margin-top',

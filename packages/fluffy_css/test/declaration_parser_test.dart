@@ -239,6 +239,14 @@ void main() {
   });
 
   group('logical properties', () {
+    test('the grid- prefixed gap names are the unprefixed ones', () {
+      expect(expand('grid-row-gap', '2px')[Prop.rowGap]?.px, 2);
+      expect(expand('grid-column-gap', '3px')[Prop.columnGap]?.px, 3);
+      final both = expand('grid-gap', '4px 5px');
+      expect(both[Prop.rowGap]?.px, 4);
+      expect(both[Prop.columnGap]?.px, 5);
+    });
+
     test('flow-relative names map to the physical sides', () {
       expect(expand('margin-inline-start', '7px')[Prop.marginLeft]?.px, 7);
       expect(expand('padding-block-end', '3px')[Prop.paddingBottom]?.px, 3);
