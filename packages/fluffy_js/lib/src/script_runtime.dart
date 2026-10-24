@@ -51,7 +51,12 @@ import 'package:fluffy_js/src/vm/values.dart';
 /// [ScriptHost]: it delivers events to listeners and runs timers when the
 /// widget ticks it.
 final class ScriptRuntime
-    implements ScriptHost, EventPathHost, SelectionHost, DisplayHost {
+    implements
+        ScriptHost,
+        EventPathHost,
+        SelectionHost,
+        SelectionSource,
+        DisplayHost {
   ScriptRuntime({
     required this.arena,
     required this.environment,
@@ -887,6 +892,11 @@ final class ScriptRuntime
 
   @override
   void userClearedSelection() => ranges.clearFromUser();
+
+  @override
+  set onScriptSelection(
+    void Function(BoundaryPoint? anchor, BoundaryPoint? focus)? listener,
+  ) => ranges.onScriptChange = listener;
 
   @override
   void setDevicePixelRatio(double ratio) {

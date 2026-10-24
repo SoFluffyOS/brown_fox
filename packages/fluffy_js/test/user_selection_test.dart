@@ -29,4 +29,20 @@ document.addEventListener('selectionchange', () => changes++);
     dom.advance(1);
     expect(dom.run('result = changes;'), 1);
   });
+
+  test('the host hears what script selects, not what the user did', () {
+    final dom = DomHarness('<p id="p">one two</p>');
+    final heard = <String>[];
+    dom.runtime.onScriptSelection = (anchor, focus) => heard.add(
+      '${anchor?.node}:${anchor?.offset}-${focus?.node}:${focus?.offset}',
+    );
+    final p = dom.byId('p');
+    final text = dom.arena.firstChildIdx[p];
+    dom.runtime.userSelected(text, 0, text, 3);
+    expect(heard, isEmpty);
+    dom.run("getSelection().selectAllChildren(document.getElementById('p'));");
+    expect(heard, ['$p:0-$p:1']);
+    dom.run('getSelection().removeAllRanges();');
+    expect(heard.last, 'null:null-null:null');
+  });
 }

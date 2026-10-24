@@ -953,6 +953,29 @@ final class RangeApi {
 
   // ───────────── Selection ─────────────
 
+  void _tellHost() {
+    final listener = onScriptChange;
+    if (listener == null) return;
+    final range = selection.range;
+    if (range == null) {
+      listener(null, null);
+      return;
+    }
+    final start = (node: range.startNode, offset: range.startOffset);
+    final end = (node: range.endNode, offset: range.endOffset);
+    switch (selection.backward) {
+      case true:
+        listener(end, start);
+      case false:
+        listener(start, end);
+    }
+  }
+
+  /// Called after script changed the selection, with its anchor and focus.
+  void Function(BoundaryPoint? anchor, BoundaryPoint? focus)? onScriptChange;
+
+  var _fromUser = false;
+
   /// Mirrors a selection the user made with the pointer or keyboard.
   void selectFromUser(
     int anchorNode,
@@ -969,7 +992,9 @@ final class RangeApi {
     selection
       ..range = JsRange(rangeProto, startNode, startOffset, endNode, endOffset)
       ..backward = backward;
+    _fromUser = true;
     _changed();
+    _fromUser = false;
   }
 
   /// Empties the selection after the user's went away.
@@ -978,7 +1003,9 @@ final class RangeApi {
     selection
       ..range = null
       ..backward = false;
+    _fromUser = true;
     _changed();
+    _fromUser = false;
   }
 
   JsSelection _selfSelection(Object? value) {
@@ -987,6 +1014,7 @@ final class RangeApi {
   }
 
   void _changed() {
+    if (!_fromUser) _tellHost();
     ctx.schedule?.call(() {
       final document = ctx.document;
       final event = vm.globalObject.lookup('Event');
