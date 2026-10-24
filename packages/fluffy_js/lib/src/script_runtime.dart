@@ -3,12 +3,15 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/src/builtins/builtins.dart';
 import 'package:fluffy_js/src/dom/abort_api.dart';
+import 'package:fluffy_js/src/dom/animation_api.dart';
 import 'package:fluffy_js/src/dom/cssom_api.dart';
 import 'package:fluffy_js/src/dom/document_extras.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
+import 'package:fluffy_js/src/dom/geometry_api.dart';
+import 'package:fluffy_js/src/dom/messaging_api.dart';
 import 'package:fluffy_js/src/dom/network_api.dart';
 import 'package:fluffy_js/src/dom/node_api.dart';
 import 'package:fluffy_js/src/dom/observers.dart';
@@ -16,6 +19,7 @@ import 'package:fluffy_js/src/dom/range_api.dart';
 import 'package:fluffy_js/src/dom/style_api.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
 import 'package:fluffy_js/src/dom/traversal_api.dart';
+import 'package:fluffy_js/src/dom/websocket_api.dart';
 import 'package:fluffy_js/src/dom/window_api.dart';
 import 'package:fluffy_js/src/lexer/lexer_export.dart';
 import 'package:fluffy_js/src/module_loader.dart';
@@ -71,9 +75,11 @@ final class ScriptRuntime implements ScriptHost {
     registry = ListenerRegistry(ctx);
     events = EventApi(ctx, registry)..install();
     events.dispatchSynthetic = _dispatchSynthetic;
+    events.dispatchWindow = dispatchWindowEvent;
     eventTargets = EventTargets(ctx, events)..install();
     exceptions = DomExceptionApi(ctx)..install();
     abort = AbortApi(ctx, eventTargets, exceptions)..install();
+    GeometryApi(ctx).install();
     TraversalApi(ctx).install();
     ranges = RangeApi(ctx, exceptions)..install();
     cssom = CssomApi(ctx, exceptions, styleApi)
@@ -81,6 +87,7 @@ final class ScriptRuntime implements ScriptHost {
       ..install();
     ctx.document = ctx.wrap(0) as JsDomNode;
     timers = TimerQueue(vm, () => _virtualMs);
+    ctx.now = () => _virtualMs;
     ctx.schedule = (action, delay) => timers.setTimeout(
       vm.makeNative('', (_, _) {
         _task(callbackBudget, action, name: 'async result');
@@ -102,6 +109,9 @@ final class ScriptRuntime implements ScriptHost {
       ..install();
     network = NetworkApi(ctx, window, eventTargets, abort, exceptions)
       ..install();
+    MessagingApi(ctx, eventTargets, dispatchWindowEvent).install();
+    WebSocketApi(ctx, window, eventTargets, network.data).install();
+    AnimationApi(ctx, eventTargets, exceptions, cssom).install();
     _windowHandlers();
     observers = ObserverHub(ctx, _clock)
       ..runTask = ((body) => _task(callbackBudget, body, name: 'observer'))
@@ -576,6 +586,20 @@ final class ScriptRuntime implements ScriptHost {
     final event = DomEvent(arena.atoms.intern(type), node, bubbles: false)
       ..currentTarget = node;
     invokeListeners(event);
+  }
+
+  /// Delivers [event] to the window's listeners.
+  void dispatchWindowEvent(JsEvent event) {
+    final source = DomEvent(arena.atoms.intern(event.type), 0, bubbles: false);
+    _lastSource = source;
+    _lastEvent = event;
+    event
+      ..targetObject = vm.globalObject
+      ..dispatching = true;
+    invokeWindowListeners(source);
+    event.dispatching = false;
+    _lastSource = null;
+    _lastEvent = null;
   }
 
   void _dispatchSynthetic(JsEvent event, int target) {

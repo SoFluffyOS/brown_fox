@@ -169,6 +169,12 @@ final class DomContext {
   /// budget, errors reported, and microtasks drained afterwards.
   void Function(void Function() body)? runCallback;
 
+  /// Makes a `DOMRect`, once the geometry classes are installed.
+  JsObject Function(double x, double y, double width, double height)? makeRect;
+
+  /// Page time in milliseconds.
+  double Function()? now;
+
   /// Runs [action] as its own task after [delay] milliseconds of page time.
   void Function(void Function() action, int delay)? schedule;
 

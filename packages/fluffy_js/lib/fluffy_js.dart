@@ -6,8 +6,10 @@ export 'package:fluffy_js/src/ast/ast.dart';
 export 'package:fluffy_js/src/builtins/builtins.dart';
 export 'package:fluffy_js/src/dom/dom_context.dart'
     show DomEnvironment, HeadlessEnvironment, JsDomNode;
+export 'package:fluffy_js/src/dom/websocket_api.dart'
+    show HostSocket, SocketConnector;
 export 'package:fluffy_js/src/dom/window_api.dart'
-    show FetchHandler, FetchResponse;
+    show FetchHandler, FetchResponse, FetchSyncHandler;
 export 'package:fluffy_js/src/lexer/lexer_export.dart';
 export 'package:fluffy_js/src/parser/parser_export.dart';
 export 'package:fluffy_js/src/script_runtime.dart';

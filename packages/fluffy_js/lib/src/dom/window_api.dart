@@ -9,6 +9,7 @@ import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
 import 'package:fluffy_js/src/dom/url_parts.dart';
+import 'package:fluffy_js/src/dom/websocket_api.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -146,6 +147,9 @@ final class WindowApi {
 
   /// Host hook for synchronous requests.
   FetchSyncHandler? fetchSyncHandler;
+
+  /// Host hook that opens a socket for `new WebSocket(url)`.
+  SocketConnector? socketConnector;
 
   /// Runs [action] as its own task, for results arriving from Dart futures.
   void Function(void Function() action)? runLater;

@@ -278,11 +278,16 @@ final class CssomApi {
     ctx.onStyleSheetsChanged?.call();
   }
 
+  /// Rules the engine adds itself, such as the keyframes behind
+  /// `element.animate`.
+  final List<String> internalRules = [];
+
   /// The style text of every adopted sheet, in order.
   List<String> adoptedStyleText() {
     final list = _adopted;
-    if (list == null) return const [];
     final out = <String>[];
+    if (internalRules.isNotEmpty) out.add(internalRules.join('\n'));
+    if (list == null) return out;
     for (final item in list.list) {
       if (item is! JsCssSheet || item.disabled) continue;
       final rules = item.rules;

@@ -318,6 +318,8 @@ final class ObserverHub {
   }
 
   JsObject _rect(double x, double y, double width, double height) {
+    final make = ctx.makeRect;
+    if (make != null) return make(x, y, width, height);
     final rect = _vm.newObject();
     rect.put('x', x);
     rect.put('y', y);

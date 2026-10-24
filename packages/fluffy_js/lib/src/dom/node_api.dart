@@ -838,6 +838,15 @@ final class NodeApi {
     final y = (box?.y ?? 0) - scroll;
     final width = box?.width ?? 0;
     final height = box?.height ?? 0;
+    final make = ctx.makeRect;
+    if (make != null) {
+      return make(
+        x.toDouble(),
+        y.toDouble(),
+        width.toDouble(),
+        height.toDouble(),
+      );
+    }
     final rect = vm.newObject();
     rect.put('x', x);
     rect.put('y', y);

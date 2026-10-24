@@ -156,6 +156,10 @@ final class EventApi {
   /// Dispatches a synthetic event along its bubbling path.
   void Function(JsEvent event, int target)? dispatchSynthetic;
 
+  /// Dispatches an event whose target is the window: only window listeners
+  /// see it.
+  void Function(JsEvent event)? dispatchWindow;
+
   Interpreter get vm => ctx.vm;
 
   static const List<String> _handlerNames = [
@@ -333,6 +337,7 @@ final class EventApi {
         'storageArea': null,
       },
       'SubmitEvent': {'submitter': null},
+      'AnimationPlaybackEvent': {'currentTime': null, 'timelineTime': null},
       'MediaQueryListEvent': {'matches': false, 'media': ''},
       'PageTransitionEvent': {'persisted': false},
       'ToggleEvent': {'oldState': '', 'newState': ''},
@@ -623,7 +628,15 @@ final class EventApi {
         ..defaultPrevented = false
         ..propagationStopped = false
         ..immediateStopped = false;
-      dispatchSynthetic?.call(event, self(thisValue));
+      if (isWindow) {
+        event
+          ..targetObject = vm.globalObject
+          ..currentTargetObject = vm.globalObject;
+        dispatchWindow?.call(event);
+        event.currentTargetObject = null;
+      } else {
+        dispatchSynthetic?.call(event, self(thisValue));
+      }
       return !event.defaultPrevented;
     }, arity: 1);
   }

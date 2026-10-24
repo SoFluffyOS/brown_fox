@@ -9,6 +9,7 @@ import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/foundation.dart';
 import 'package:lumide_html_preview/src/canvas/canvas2d.dart';
 import 'package:lumide_html_preview/src/fonts/woff2.dart';
+import 'package:lumide_html_preview/src/session/host_socket.dart';
 import 'package:lumide_html_preview/src/session/preview_host.dart';
 import 'package:lumide_html_preview/src/session/preview_images.dart';
 import 'package:lumide_html_preview/src/session/preview_sources.dart';
@@ -146,6 +147,10 @@ class PreviewSession extends ChangeNotifier {
     runtime.window
       ..fetchHandler = _fetch
       ..fetchSyncHandler = ((url, method, body, headers) => _fetchLocal(url))
+      ..socketConnector = switch (_remote) {
+        null => null,
+        _ => IoHostSocket.connect,
+      }
       ..onLocalStorageChanged = null;
     images.blobBytes = (url) => runtime.network.data.blobUrls[url]?.bytes;
     final canvases = Canvas2dBackend(
