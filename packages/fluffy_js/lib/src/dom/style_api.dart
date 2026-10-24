@@ -110,6 +110,23 @@ const Set<String> _shorthands = {
   'resize',
 };
 
+final Map<String, String> _cssKeys = {};
+
+/// The CSS name behind the style object key [key] (`backgroundColor` gives
+/// `background-color`), or an empty string when [key] is no CSS property or
+/// is `cssText`. Scripts use a few dozen keys, so results are kept.
+String cssPropertyOf(String key) {
+  final known = _cssKeys[key];
+  if (known != null) return known;
+  final kebab = kebabCase(key);
+  final answer = switch (isCssProperty(kebab) && key != 'cssText') {
+    true => kebab,
+    false => '',
+  };
+  if (_cssKeys.length > 4096) _cssKeys.clear();
+  return _cssKeys[key] = answer;
+}
+
 bool isCssProperty(String kebab) =>
     kebab.startsWith('--') ||
     PropertyTable.idOf(kebab) >= 0 ||
@@ -228,15 +245,15 @@ abstract base class JsStyleBase extends JsObject {
   Object? lookup(String key) {
     final own = super.lookup(key);
     if (!identical(own, missing)) return own;
-    final kebab = kebabCase(key);
-    if (!isCssProperty(kebab)) return missing;
+    final kebab = cssPropertyOf(key);
+    if (kebab.isEmpty) return missing;
     return property(kebab);
   }
 
   @override
   void put(String key, Object? value) {
-    final kebab = kebabCase(key);
-    if (!isCssProperty(kebab) || key == 'cssText') {
+    final kebab = cssPropertyOf(key);
+    if (kebab.isEmpty) {
       super.put(key, value);
       return;
     }
@@ -288,7 +305,7 @@ abstract base class JsStyleBase extends JsObject {
 
   void setProperty(String kebab, String value, {String priority = ''}) {
     final kept = declarations();
-    kept.removeWhere((entry) => entry.$1.toLowerCase() == kebab);
+    _removeNamed(kept, kebab);
     final trimmed = value.trim();
     if (trimmed.isNotEmpty) {
       kept.add((
@@ -305,9 +322,21 @@ abstract base class JsStyleBase extends JsObject {
   String removeProperty(String kebab) {
     final previous = property(kebab);
     final kept = declarations();
-    kept.removeWhere((entry) => entry.$1.toLowerCase() == kebab);
+    _removeNamed(kept, kebab);
     store(kept);
     return previous;
+  }
+
+  /// Drops every declaration of [kebab] from [list], in place.
+  static void _removeNamed(List<(String, String)> list, String kebab) {
+    var kept = 0;
+    for (var index = 0; index < list.length; index++) {
+      final entry = list[index];
+      final name = entry.$1;
+      if (name == kebab || name.toLowerCase() == kebab) continue;
+      list[kept++] = entry;
+    }
+    list.length = kept;
   }
 
   @override
