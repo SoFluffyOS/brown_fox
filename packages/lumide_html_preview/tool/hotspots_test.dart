@@ -116,6 +116,12 @@ void main() {
             document.layout.layoutDocument(width, height);
           case 'style':
             document.styles.resolveAll();
+          case 'cold':
+            // A stylesheet change: the rule index and every cache start over.
+            final quirks = document.styles.quirksMode;
+            document.styles.quirksMode = !quirks;
+            document.styles.quirksMode = quirks;
+            document.styles.resolveAll();
           case 'load':
             open().dispose();
         }
