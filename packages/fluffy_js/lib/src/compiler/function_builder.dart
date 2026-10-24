@@ -49,6 +49,11 @@ final class CodeBuffer {
     if (_data.length > 65536) _data = Int32List(2048);
   }
 
+  /// Drops everything after the first [newLength] values.
+  void truncate(int newLength) {
+    length = newLength;
+  }
+
   void add(int value) {
     if (length == _data.length) {
       final grown = Int32List(_data.length * 2)..setRange(0, length, _data);
@@ -60,6 +65,8 @@ final class CodeBuffer {
   void operator []=(int index, int value) {
     _data[index] = value;
   }
+
+  int at(int index) => _data[index];
 
   /// A copy of the code from [start] to the end, which is then dropped.
   Int32List takeFrom(int start) {
@@ -118,12 +125,20 @@ final class FunctionBuilder {
     if (depth > maxDepth) maxDepth = depth;
   }
 
+  /// Where the newest instruction starts, and the newest position some jump
+  /// lands on. A comparison may only be fused with the jump after it when no
+  /// jump lands between them.
+  var _lastOp = -1;
+  var _lastLabel = -1;
+
   void emit0(int op, int delta) {
+    _lastOp = _buffer.length;
     _buffer.add(op);
     adjust(delta);
   }
 
   void emit1(int op, int a, int delta) {
+    _lastOp = _buffer.length;
     _buffer
       ..add(op)
       ..add(a);
@@ -143,6 +158,7 @@ final class FunctionBuilder {
   }
 
   void emit2(int op, int a, int b, int delta) {
+    _lastOp = _buffer.length;
     _buffer
       ..add(op)
       ..add(a)
@@ -151,7 +167,27 @@ final class FunctionBuilder {
   }
 
   /// Emits a forward jump and returns the position of its target operand.
+  /// A conditional jump straight after a comparison becomes one instruction
+  /// that compares and jumps.
   int jump(int op, int delta) {
+    final isConditional = op == Op.jumpIfFalse || op == Op.jumpIfTrue;
+    if (isConditional && _lastOp >= 0 && _lastOp == _buffer.length - 1) {
+      final kind = CompareKind.of(_buffer.at(_lastOp));
+      final labelBetween = _lastLabel == here;
+      if (kind >= 0 && !labelBetween) {
+        _buffer
+          ..truncate(_lastOp)
+          ..add(Op.jumpCmp)
+          ..add(switch (op == Op.jumpIfTrue) {
+            true => kind + CompareKind.jumpIfTrue,
+            false => kind,
+          })
+          ..add(0);
+        adjust(delta);
+        return here - 1;
+      }
+    }
+    _lastOp = _buffer.length;
     _buffer
       ..add(op)
       ..add(0);
@@ -161,6 +197,7 @@ final class FunctionBuilder {
 
   /// Stores [value] in the operand at [position].
   void putAt(int position, int value) {
+    if (value == here) _lastLabel = value;
     _buffer[_base + position] = value;
   }
 

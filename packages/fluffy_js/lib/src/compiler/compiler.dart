@@ -1974,12 +1974,24 @@ final class Compiler {
     switch (target) {
       case Ident():
         final binding = target.binding;
+        if (binding != null && !keepValue && _isPlainLocal(binding)) {
+          _b.emit2(
+            Op.incLocal,
+            binding.index,
+            switch (delta == Op.add) {
+              true => 1,
+              false => -1,
+            },
+            0,
+          );
+          return;
+        }
         if (binding == null) {
           _b.emit1(Op.loadGlobal, _b.constant(target.name), 1);
         } else {
           _loadBinding(binding, target.name);
         }
-        if (keepValue || !expression.prefix) _b.emit0(Op.toNumeric, 0);
+        if (keepValue) _b.emit0(Op.toNumeric, 0);
         if (keepValue && !expression.prefix) _b.emit0(Op.dup, 1);
         _b.emit0(delta == Op.add ? Op.inc : Op.dec, 0);
         if (keepValue && expression.prefix) _b.emit0(Op.dup, 1);
@@ -2014,13 +2026,23 @@ final class Compiler {
     }
   }
 
+  /// Whether [binding] is a local that lives in its stack slot, which
+  /// bytecode can read and write without any check.
+  bool _isPlainLocal(Binding binding) =>
+      binding.kind == BindingKind.local &&
+      !binding.isCell &&
+      !binding.appendsText &&
+      !binding.needsTdzCheck &&
+      !binding.isConst &&
+      binding.importKey == null;
+
   void _updateRest(
     int delta,
     Update expression,
     bool keepValue,
     void Function() store,
   ) {
-    _b.emit0(Op.toNumeric, 0);
+    if (keepValue) _b.emit0(Op.toNumeric, 0);
     if (keepValue && !expression.prefix) {
       final temp = _b.newTemp();
       _b.emit0(Op.dup, 1);

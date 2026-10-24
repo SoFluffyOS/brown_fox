@@ -119,11 +119,11 @@ abstract final class Op {
   static const int await = 109;
   static const int throwConstAssign = 110; // k
   static const int templateObject = 111; // k
-  static const int throwError = 112; // k  (message)
+  static const int jumpCmp = 112; // kind, target (pops two; see [CompareKind])
   static const int newTarget = 113;
   static const int storeSpecial = 114; // kind, operand: see [SpecialStore]
   static const int declareGlobal = 115; // k
-  static const int loadArgument = 116;
+  static const int incLocal = 116; // slot, delta (+1 or -1)
   static const int yieldValue = 117;
   static const int setProto = 118; // [obj, v] -> obj
   static const int inc = 119; // [n] -> n + 1 (also for BigInt)
@@ -135,6 +135,34 @@ abstract final class Op {
   static const int markHoles = 125; // [array] -> [array], may contain holes
   static const int loadSpecial = 126; // kind, operand: see [SpecialLoad]
   static const int ropeAdd = 127; // [left, length, right] -> left + right
+}
+
+/// The [Op.jumpCmp] kinds: which comparison of the two values on top of the
+/// stack, plus [jumpIfTrue] when the jump is taken for a true result instead
+/// of a false one.
+abstract final class CompareKind {
+  static const int lt = 0;
+  static const int le = 1;
+  static const int gt = 2;
+  static const int ge = 3;
+  static const int seq = 4;
+  static const int sne = 5;
+  static const int eq = 6;
+  static const int ne = 7;
+  static const int jumpIfTrue = 8;
+
+  /// The kind of the comparison [op], or -1 when [op] is not one.
+  static int of(int op) => switch (op) {
+    Op.lt => lt,
+    Op.le => le,
+    Op.gt => gt,
+    Op.ge => ge,
+    Op.seq => seq,
+    Op.sne => sne,
+    Op.eq => eq,
+    Op.ne => ne,
+    _ => -1,
+  };
 }
 
 /// The [Op.loadSpecial] kinds: reads of a variable that may hold a string

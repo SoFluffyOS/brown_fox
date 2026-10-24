@@ -768,24 +768,54 @@ extension Exec on Interpreter {
           final a = stack[sp - 1];
           if (a is int && a < _maxSafeInteger) {
             stack[sp - 1] = a + 1;
-          } else if (a is num) {
-            stack[sp - 1] = fitNumber(a + 1);
-          } else if (a is BigInt) {
-            stack[sp - 1] = a + BigInt.one;
           } else {
-            stack[sp - 1] = toNumber(a) + 1;
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = stepNumeric(a, 1);
+            stack = fiber.stack;
           }
         case Op.dec:
           final a = stack[sp - 1];
           if (a is int && a > -_maxSafeInteger) {
             stack[sp - 1] = a - 1;
-          } else if (a is num) {
-            stack[sp - 1] = fitNumber(a - 1);
-          } else if (a is BigInt) {
-            stack[sp - 1] = a - BigInt.one;
           } else {
-            stack[sp - 1] = toNumber(a) - 1;
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = stepNumeric(a, -1);
+            stack = fiber.stack;
           }
+        case Op.incLocal:
+          final slot = base + code[ip++];
+          final delta = code[ip++];
+          final a = stack[slot];
+          if (a is int && a < _maxSafeInteger && a > -_maxSafeInteger) {
+            stack[slot] = a + delta;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[slot] = stepNumeric(a, delta);
+            stack = fiber.stack;
+          }
+        case Op.jumpCmp:
+          final kind = code[ip++];
+          final target = code[ip++];
+          final b = stack[--sp];
+          final a = stack[--sp];
+          final bool outcome;
+          if (a is int && b is int && kind < CompareKind.seq) {
+            outcome = switch (kind) {
+              CompareKind.lt => a < b,
+              CompareKind.le => a <= b,
+              CompareKind.gt => a > b,
+              _ => a >= b,
+            };
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            outcome = _compare(kind & 7, a, b);
+            stack = fiber.stack;
+          }
+          if (outcome == (kind >= CompareKind.jumpIfTrue)) ip = target;
         case Op.typeOf:
           stack[sp - 1] = typeOf(stack[sp - 1]);
         case Op.voidOp:
@@ -1147,10 +1177,6 @@ extension Exec on Interpreter {
           array.extensible = false;
           template.templateObjects[siteIndex] = array;
           stack[sp++] = array;
-        case Op.throwError:
-          frame.ip = ip;
-          fiber.sp = sp;
-          throwError('Error', constants[code[ip++]] as String);
         case Op.newTarget:
           stack[sp++] = frame.newTarget ?? undefined;
         case Op.storeSpecial:
@@ -1205,6 +1231,27 @@ extension Exec on Interpreter {
           throw StateError('Unknown opcode $op at ${ip - 1}');
       }
     }
+  }
+
+  /// The result of the comparison [kind] (a [CompareKind] without the jump
+  /// polarity) of [a] and [b].
+  bool _compare(int kind, Object? a, Object? b) => switch (kind) {
+    CompareKind.lt => lessThan(a, b) ?? false,
+    CompareKind.le => lessThan(b, a) == false,
+    CompareKind.gt => lessThan(b, a) ?? false,
+    CompareKind.ge => lessThan(a, b) == false,
+    CompareKind.seq => strictEquals(a, b),
+    CompareKind.sne => !strictEquals(a, b),
+    CompareKind.eq => looseEquals(a, b),
+    _ => !looseEquals(a, b),
+  };
+
+  /// [value] plus [delta] after converting it to a number, for `++` and `--`.
+  Object? stepNumeric(Object? value, int delta) {
+    if (value is num) return fitNumber(value + delta);
+    final primitive = toPrimitive(value, 'number');
+    if (primitive is BigInt) return primitive + BigInt.from(delta);
+    return fitNumber(toNumber(primitive) + delta);
   }
 
   Never _throwUninitialized(String name) => throwError(
