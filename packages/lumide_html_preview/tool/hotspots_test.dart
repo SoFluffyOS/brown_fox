@@ -1,6 +1,6 @@
 // Samples the CPU while a scenario loops on a saved page and prints the
 // hottest functions. PROFILE_HTML is the page, PROFILE_SCENARIO one of
-// edit, scroll, layout, coldlayout, toggle, style, cold, state or load,
+// edit, scroll, layout, coldlayout, toggle, click, style, cold, state or load,
 // PROFILE_FONTS=1 shapes real fonts, PROFILE_SECONDS the
 // sampling time. The state scenario flips :hover and :active on the element
 // with id `go` and its ancestors.
@@ -100,6 +100,8 @@ void main() {
       var target = DocumentArena.noNode;
       var counter = 0;
       var pumpMicros = 0;
+      var scriptMicros = 0;
+      var paintMicros = 0;
       final painter = HtmlPainter(document);
       void paint(double top) {
         final recorder = ui.PictureRecorder();
@@ -131,6 +133,21 @@ void main() {
             document.layout.scripts.clear();
             document.layout.store.invalidateAll();
             document.layout.layoutDocument(width, height);
+          case 'click':
+            // The page's own click handler on #bench-btn, then the frame:
+            // styles, layout and paint, as a click on the page costs.
+            final scriptWatch = Stopwatch()..start();
+            session.runtime?.runScript(
+              'document.getElementById("bench-btn").onclick();',
+              name: 'click',
+            );
+            scriptMicros += scriptWatch.elapsedMicroseconds;
+            final pumpWatch = Stopwatch()..start();
+            document.pump(width, height);
+            pumpMicros += pumpWatch.elapsedMicroseconds;
+            final paintWatch = Stopwatch()..start();
+            paint(0);
+            paintMicros += paintWatch.elapsedMicroseconds;
           case 'toggle':
             // A class on the body whose rules touch most of the page, then
             // styles and layout, as the benchmark's class toggle does.
@@ -207,7 +224,9 @@ void main() {
         'layoutMs=${document.layoutMicros / 1000}',
       );
       stdout.writeln(
-        'HOT pumpPerIteration=${pumpMicros / iterations / 1000}ms',
+        'HOT script=${scriptMicros / iterations / 1000}ms '
+        'pump=${pumpMicros / iterations / 1000}ms '
+        'paint=${paintMicros / iterations / 1000}ms (per iteration, warmup included)',
       );
       stdout.writeln(
         'HOT scenario=$scenario iterations=$iterations '
@@ -246,6 +265,19 @@ void main() {
         }
       }
 
+      var nativeSelf = 0;
+      var dartSelf = 0;
+      self.forEach((function, count) {
+        switch (name(function).startsWith('[NativeFunction')) {
+          case true:
+            nativeSelf += count;
+          case false:
+            dartSelf += count;
+        }
+      });
+      stdout.writeln(
+        'HOT self split: dart $dartSelf native $nativeSelf of ${list.length}',
+      );
       top('self', self, 25);
       top('inclusive', total, 90);
       await service.dispose();
