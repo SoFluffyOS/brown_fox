@@ -1236,6 +1236,10 @@ final class Compiler {
       _b.emit0(Op.yieldValue, 0);
       return;
     }
+    if (expression.isAsync) {
+      _asyncDelegate(argument);
+      return;
+    }
     // yield* walks the iterable and yields each item in turn.
     final base = _b.depth;
     if (argument != null) _expression(argument);
@@ -1248,6 +1252,39 @@ final class Compiler {
     _b.patchHere(exit);
     _b.emit0(Op.pop, -1);
     _b.emit0(Op.loadUndef, 1);
+    _b.depth = base + 1;
+  }
+
+  /// `yield*` in an async generator: steps the async iterator of the operand,
+  /// awaiting each result, yields its values and evaluates to the value it
+  /// returns.
+  void _asyncDelegate(Expr? argument) {
+    final base = _b.depth;
+    _b.emit1(Op.loadGlobal, _b.constant('*asyncIterator'), 1);
+    _b.emit0(Op.loadUndef, 1);
+    switch (argument) {
+      case final operand?:
+        _expression(operand);
+      case null:
+        _b.emit0(Op.loadUndef, 1);
+    }
+    _b.emit2(Op.call, 1, _b.constant('*asyncIterator'), -2);
+    final start = _b.code.length;
+    _b.emit0(Op.dup, 1);
+    _b.emit1(Op.getMethod, _b.constant('next'), 1);
+    _b.emit2(Op.call, 0, _b.constant('next'), -1);
+    _b.emit0(Op.await, 0);
+    _b.emit0(Op.dup, 1);
+    _b.emit1(Op.getProp, _b.constant('done'), 0);
+    final exit = _b.jump(Op.jumpIfTrue, -1);
+    _b.emit1(Op.getProp, _b.constant('value'), 0);
+    _b.emit0(Op.yieldValue, 0);
+    _b.emit0(Op.pop, -1);
+    _b.emit1(Op.jumpBack, start, 0);
+    _b.patchHere(exit);
+    _b.emit1(Op.getProp, _b.constant('value'), 0);
+    _b.emit0(Op.swap, 0);
+    _b.emit0(Op.pop, -1);
     _b.depth = base + 1;
   }
 

@@ -187,4 +187,89 @@ void main() {
       expect(log(dom), "'a|b|end'");
     });
   });
+
+  group('yield* in async generators', () {
+    test('delegates to an async generator and takes its return value', () {
+      final dom = run('''
+        globalThis.log = [];
+        async function* inner() { yield 'a'; await null; yield 'b'; return 'R'; }
+        async function* outer() { yield 0; const r = yield* inner(); log.push('ret ' + r); yield 9; }
+        (async () => { for await (const v of outer()) log.push(v); log.push('end'); })();
+      ''');
+      expect(log(dom), "'0|a|b|ret R|9|end'");
+    });
+
+    test('delegates to sync iterables and awaits promised items', () {
+      final dom = run('''
+        globalThis.log = [];
+        async function* outer() {
+          yield* [1, Promise.resolve(2)];
+          yield* 'xy';
+          yield* new Set([7]);
+        }
+        (async () => { for await (const v of outer()) log.push(v); })();
+      ''');
+      expect(log(dom), "'1|2|x|y|7'");
+    });
+
+    test('delegates to a custom async iterable', () {
+      final dom = run('''
+        globalThis.log = [];
+        const source = {
+          [Symbol.asyncIterator]() {
+            let i = 0;
+            return { next: async () => ({ value: i, done: i++ >= 3 }) };
+          },
+        };
+        async function* outer() { yield* source; yield 'tail'; }
+        (async () => { for await (const v of outer()) log.push(v); })();
+      ''');
+      expect(log(dom), "'0|1|2|tail'");
+    });
+
+    test('recursive delegation walks a tree in order', () {
+      final dom = run('''
+        globalThis.log = [];
+        async function* walk(node) {
+          yield node.name;
+          for (const child of node.children ?? []) yield* walk(child);
+        }
+        const tree = { name: 'a', children: [
+          { name: 'b', children: [{ name: 'c' }] }, { name: 'd' }] };
+        (async () => { for await (const n of walk(tree)) log.push(n); })();
+      ''');
+      expect(log(dom), "'a|b|c|d'");
+    });
+
+    test('errors from the inner generator reach the outer consumer', () {
+      final dom = run('''
+        globalThis.log = [];
+        async function* inner() { yield 1; throw new Error('inner bad'); }
+        async function* outer() {
+          try { yield* inner(); } catch (e) { log.push('caught ' + e.message); }
+          yield 'after';
+        }
+        (async () => { for await (const v of outer()) log.push(v); })();
+      ''');
+      expect(log(dom), "'1|caught inner bad|after'");
+    });
+
+    test('a manual consumer drives the delegation with next', () {
+      final dom = run('''
+        globalThis.log = [];
+        async function* inner() { yield 'i1'; yield 'i2'; }
+        async function* outer() { yield* inner(); }
+        const g = outer();
+        (async () => {
+          log.push(JSON.stringify(await g.next()));
+          log.push(JSON.stringify(await g.next()));
+          log.push(JSON.stringify(await g.next()));
+        })();
+      ''');
+      expect(
+        log(dom),
+        "'{\"value\":\"i1\",\"done\":false}|{\"value\":\"i2\",\"done\":false}|{\"done\":true}'",
+      );
+    });
+  });
 }

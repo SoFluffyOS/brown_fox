@@ -1217,7 +1217,12 @@ final class Parser {
             const {')', ']', '}', ',', ';', ':'}.contains(next.text));
     Expr? argument;
     if (!ends) argument = _assignment();
-    return Yield(line, argument, delegate: delegate);
+    return Yield(
+      line,
+      argument,
+      delegate: delegate,
+      isAsync: _asyncStack.last,
+    );
   }
 
   Expr? _tryArrow() {

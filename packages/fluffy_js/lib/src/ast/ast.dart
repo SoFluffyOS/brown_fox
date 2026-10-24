@@ -276,10 +276,19 @@ final class Await extends Expr {
 
 /// `yield value` or `yield* iterable` inside a generator.
 final class Yield extends Expr {
-  Yield(super.line, this.argument, {this.delegate = false});
+  Yield(
+    super.line,
+    this.argument, {
+    this.delegate = false,
+    this.isAsync = false,
+  });
 
   final Expr? argument;
   final bool delegate;
+
+  /// Whether it sits in an async generator, where `yield*` walks an async
+  /// iterator and awaits each step.
+  final bool isAsync;
 }
 
 /// Marks a rest parameter inside a [PatDefault].
