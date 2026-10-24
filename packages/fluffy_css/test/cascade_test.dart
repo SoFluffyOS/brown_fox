@@ -40,6 +40,21 @@ void main() {
     });
   });
 
+  group('custom property scopes', () {
+    test('a value set again on every element still reaches and changes', () {
+      final doc = StyledDocument(
+        '<div id="a"><div id="b"><p id="c" class="o">x</p><p id="d">y</p></div></div>',
+        extraCss:
+            'div, p { --gap: 4px } #b { --gap: 9px } .o { --gap: 4px } '
+            'p { margin-left: var(--gap) }',
+      );
+      // #c and #d repeat the value #b gave or set their own again.
+      expect(doc.styleOfId('c').pxOf(Prop.marginLeft), 4);
+      expect(doc.styleOfId('d').pxOf(Prop.marginLeft), 4);
+      expect(doc.styleOfId('b').pxOf(Prop.marginLeft), 0);
+    });
+  });
+
   group('rule index', () {
     test(':is() on the subject and attribute-only subjects still match', () {
       final doc = StyledDocument(

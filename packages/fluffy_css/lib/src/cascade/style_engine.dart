@@ -945,6 +945,22 @@ final class StyleEngine {
     return _inlineCache[text] = parser.parseInline(text);
   }
 
+  /// Whether every custom property in [declared] is a plain value the
+  /// parent's scope already holds, so declaring it changes nothing.
+  bool _repeatsParent(Map<int, String> declared, Map<int, String> parent) {
+    for (final entry in declared.entries) {
+      final text = entry.value;
+      if (parent[entry.key] != text) return false;
+      if (_nonInheriting.contains(entry.key)) return false;
+      if (text.contains('var(')) return false;
+      final keyword = text.trim().toLowerCase();
+      if (keyword == 'initial' || keyword == 'inherit' || keyword == 'unset') {
+        return false;
+      }
+    }
+    return true;
+  }
+
   Map<int, String> _buildScope(
     Map<int, String> parentScope,
     DeclarationBlock? inline,
@@ -969,6 +985,14 @@ final class StyleEngine {
     final declared = own;
     final dirtyParent = parentScope.containsKey(_dirtyScope);
     if (declared == null && !dirtyParent) return parentScope;
+
+    // Rules like `*, ::before { --gap: 0 }` set the same values on every
+    // element; when nothing changes the parent's scope is shared as it is.
+    if (declared != null &&
+        !dirtyParent &&
+        _repeatsParent(declared, parentScope)) {
+      return parentScope;
+    }
 
     // A custom property may name one declared later, even in another sheet,
     // so each is resolved on demand; a cycle leaves it invalid.
