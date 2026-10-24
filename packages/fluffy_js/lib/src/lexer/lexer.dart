@@ -109,6 +109,10 @@ final class Lexer {
     final appended = <String>[];
     _collected = found;
     _collectStamp = _names.newStamp();
+    final source = _source;
+    final length = _length;
+    final names = _names;
+    final stamp = _collectStamp;
     // The last three tokens, to spot `x += ...` and `x = x + ...`.
     var last = '';
     var lastIsName = false;
@@ -118,9 +122,108 @@ final class Lexer {
     var earlier = '';
     try {
       while (true) {
-        _scan(false);
-        final text = _prevText;
-        final isName = _prevType == TokenType.identifier;
+        // Names, braces and the like make up most of the text; they are read
+        // here without the general scan.
+        final unit = switch (_index < length) {
+          true => source.codeUnitAt(_index),
+          false => 0,
+        };
+        if (unit == 0x20 || unit == 0x09 || unit == 0x0D) {
+          _index++;
+          continue;
+        }
+        if (unit == 0x0A) {
+          _line++;
+          _index++;
+          continue;
+        }
+        final String text;
+        var isName = false;
+        var member = false;
+        if (unit < 128 && _charClass[unit] == 1) {
+          // An identifier that is plain ASCII, or whatever else the general
+          // scan makes of it.
+          final start = _index;
+          var index = start;
+          var hash = 0;
+          while (index < length) {
+            final inner = source.codeUnitAt(index);
+            if (inner >= 128 || _charClass[inner] == 0) break;
+            hash = (hash * 31 + inner) & 0x3fffffff;
+            index++;
+          }
+          final next = switch (index < length) {
+            true => source.codeUnitAt(index),
+            false => 0,
+          };
+          if (next == 0x5C || next >= 128) {
+            _scan(false);
+            text = _prevText;
+            isName = _prevType == TokenType.identifier;
+            member = isName && _memberAccess;
+          } else {
+            final slot = names.find(source, start, index, hash);
+            final name = names.nameAt(slot);
+            final reserved = names.isReserved(slot);
+            member =
+                _prevType == TokenType.punctuator &&
+                (identical(_prevText, '.') || identical(_prevText, '?.'));
+            final wanted = switch (reserved) {
+              true => identical(name, 'this') || identical(name, 'import'),
+              false => !member,
+            };
+            if (wanted && names.firstSight(slot, stamp)) found.add(name);
+            _index = index;
+            _prevType = switch (reserved) {
+              true => TokenType.keyword,
+              false => TokenType.identifier,
+            };
+            _prevText = name;
+            text = name;
+            isName = !reserved;
+            member = isName && member;
+          }
+        } else if (unit == 0x28 ||
+            unit == 0x29 ||
+            unit == 0x3B ||
+            unit == 0x2C ||
+            unit == 0x7B ||
+            unit == 0x7D ||
+            unit == 0x5B ||
+            unit == 0x5D ||
+            unit == 0x3A) {
+          text = switch (unit) {
+            0x28 => '(',
+            0x29 => ')',
+            0x3B => ';',
+            0x2C => ',',
+            0x7B => '{',
+            0x7D => '}',
+            0x5B => '[',
+            0x5D => ']',
+            _ => ':',
+          };
+          if (unit == 0x28) {
+            final previous = _prevText;
+            _parenHeads.add(
+              _prevType == TokenType.keyword &&
+                  (identical(previous, 'if') ||
+                      identical(previous, 'for') ||
+                      identical(previous, 'while') ||
+                      identical(previous, 'with')),
+            );
+          } else if (unit == 0x29) {
+            _closedHead = _parenHeads.isNotEmpty && _parenHeads.removeLast();
+          }
+          _index++;
+          _prevType = TokenType.punctuator;
+          _prevText = text;
+        } else {
+          _scan(false);
+          text = _prevText;
+          isName = _prevType == TokenType.identifier;
+          member = isName && _memberAccess;
+        }
         switch (_prevType) {
           case TokenType.eof:
             throw JsSyntaxError("Expected '}'", _line, offset: _index);
@@ -148,7 +251,7 @@ final class Lexer {
         beforeIsName = lastIsName;
         last = text;
         lastIsName = isName;
-        lastIsMember = isName && _memberAccess;
+        lastIsMember = member;
       }
     } finally {
       _collected = null;
@@ -164,7 +267,11 @@ final class Lexer {
   var _memberAccess = false;
 
   Token? _scan(bool build) {
-    _skipTrivia();
+    // Most tokens follow another with nothing but a space between.
+    if (_index < _length) {
+      final next = _source.codeUnitAt(_index);
+      if (next <= 0x20 || next == 0x2F || next >= 0x80) _skipTrivia();
+    }
     final start = _index;
     final newline = _newline;
     _newline = false;
