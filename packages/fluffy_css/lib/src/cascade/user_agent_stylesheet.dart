@@ -58,6 +58,7 @@ button, input, select, textarea {
   font-size: 13.3333px;
   font-weight: 400;
   font-style: normal;
+  line-height: normal;
   letter-spacing: normal;
   word-spacing: normal;
   text-transform: none;

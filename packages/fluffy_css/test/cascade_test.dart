@@ -242,6 +242,22 @@ void main() {
       expect(style.pxOf(Prop.paddingLeft), 5);
     });
 
+    test('form controls do not inherit the line height around them', () {
+      final doc = StyledDocument(
+        '<div style="line-height: 2"><button id="b">x</button>'
+        '<input id="i"><span id="s">y</span></div>',
+      );
+      expect(
+        doc.styleOfId('b').kindOf(Prop.lineHeight),
+        isNot(ValueKind.number),
+      );
+      expect(
+        doc.styleOfId('i').kindOf(Prop.lineHeight),
+        isNot(ValueKind.number),
+      );
+      expect(doc.styleOfId('s').numberOf(Prop.lineHeight), 2);
+    });
+
     test('inherit, initial and unset keywords', () {
       final doc = StyledDocument(
         '<div id="a"><p id="b">x</p><p id="c">y</p><p id="d">z</p></div>',
