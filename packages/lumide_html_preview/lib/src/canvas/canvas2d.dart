@@ -373,8 +373,9 @@ final class Canvas2dBackend implements OffscreenHost {
       // An offscreen canvas sizes its own surface; only elements follow
       // their attributes.
       final surface = thisValue.surface;
-      if (surface.node != DocumentArena.noNode)
+      if (surface.node != DocumentArena.noNode) {
         _syncSize(surface.node, surface);
+      }
       return thisValue;
     }
     _vm.throwError('TypeError', 'Illegal invocation');
