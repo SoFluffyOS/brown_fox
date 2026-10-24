@@ -194,6 +194,15 @@ void main() {
           );
         }
       }
+      // Images that only styles name (backgrounds, border images) start
+      // loading when first painted, so paint once and give them time.
+      final warm = ui.PictureRecorder();
+      HtmlPainter(
+        document,
+      ).paint(ui.Canvas(warm), ui.Rect.fromLTWH(0, 0, width, height));
+      warm.endRecording().dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      session.document.pump(width, height);
       final recorder = ui.PictureRecorder();
       final canvas = ui.Canvas(recorder);
       canvas.drawRect(
