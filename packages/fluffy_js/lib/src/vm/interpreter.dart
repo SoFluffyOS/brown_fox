@@ -364,7 +364,8 @@ final class Interpreter {
       source,
     ).compileProgram(program, completion: true, outer: names);
     final upvalues = [
-      for (final capture in template.captures) scope[2 + capture.index] as Cell,
+      for (final capture in template.captures)
+        scope[2 + capture.captureIndex] as Cell,
     ];
     return callFunction(
       JsClosure(functionProto, template, upvalues),

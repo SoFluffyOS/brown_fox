@@ -35,8 +35,18 @@ final class TryScope {
 /// built appends after the code of the functions around it and copies its
 /// own part out when done, so no function grows a list of its own.
 final class CodeBuffer {
+  /// The buffer every compile uses. Compiling never runs script code, so
+  /// two compiles are never under way at once.
+  static final CodeBuffer shared = CodeBuffer();
+
   Int32List _data = Int32List(2048);
   var length = 0;
+
+  /// Starts over, and lets go of an unusually large store.
+  void reset() {
+    length = 0;
+    if (_data.length > 65536) _data = Int32List(2048);
+  }
 
   void add(int value) {
     if (length == _data.length) {

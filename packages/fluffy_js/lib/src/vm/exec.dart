@@ -827,7 +827,7 @@ extension Exec on Interpreter {
           final count = code[ip++];
           final items = stack.sublist(sp - count, sp);
           sp -= count;
-          stack[sp++] = JsArray(arrayProto, items);
+          stack[sp++] = JsArray.wide(arrayProto, items);
         case Op.setProto:
           final prototype = stack[--sp];
           final owner = stack[sp - 1] as JsObject;
@@ -1021,14 +1021,14 @@ extension Exec on Interpreter {
           if (source is! JsArray) {
             final items = <Object?>[];
             _iterateInto(source, items, limit: limit);
-            stack[sp - 1] = JsArray(arrayProto, items);
+            stack[sp - 1] = JsArray.wide(arrayProto, items);
           }
           stack = fiber.stack;
         case Op.arraySliceFrom:
           final start = code[ip++];
           final source = stack[sp - 1] as JsArray;
           final list = source.list;
-          stack[sp - 1] = JsArray(
+          stack[sp - 1] = JsArray.wide(
             arrayProto,
             switch (start >= list.length) {
               true => <Object?>[],
@@ -1170,23 +1170,25 @@ extension Exec on Interpreter {
     int base,
   ) {
     final captures = child.captures;
-    final cells = <Cell>[];
+    final cells = switch (captures.isEmpty) {
+      true => const <Cell>[],
+      false => <Cell>[],
+    };
     for (final capture in captures) {
-      switch (capture.fromParentLocal) {
-        case true:
-          final slot = base + capture.index;
-          final held = stack[slot];
-          if (held is Cell) {
-            cells.add(held);
-            continue;
-          }
-          // A hoisted function reached a variable declared further down.
-          final early = Cell(held)..pending = true;
-          stack[slot] = early;
-          cells.add(early);
-        case false:
-          cells.add(frame.closure.upvalues[capture.index]);
+      if (!capture.capturesParentLocal) {
+        cells.add(frame.closure.upvalues[capture.captureIndex]);
+        continue;
       }
+      final slot = base + capture.captureIndex;
+      final held = stack[slot];
+      if (held is Cell) {
+        cells.add(held);
+        continue;
+      }
+      // A hoisted function reached a variable declared further down.
+      final early = Cell(held)..pending = true;
+      stack[slot] = early;
+      cells.add(early);
     }
     final closure = JsClosure(
       switch ((child.isAsync, child.isGenerator)) {

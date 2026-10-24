@@ -720,11 +720,34 @@ final class TdzCheck {
 
 /// A declared variable, shared by every reference to it.
 final class VarInfo {
-  VarInfo(this.name, this.slot, {this.isConst = false});
+  VarInfo(this.name, this.slot, {bool isConst = false})
+    : _flags = switch (isConst) {
+        true => _constFlag,
+        false => 0,
+      };
+
+  static const int _constFlag = 1;
+  static const int _capturedFlag = 2;
+  static const int _appendsTextFlag = 4;
+  static const int _lexicalFlag = 8;
+  static const int _hoistedFunctionFlag = 16;
+  static const int _usesTdzFlag = 32;
+  static const int _noTdzFlag = 64;
 
   final String name;
   final int slot;
-  final bool isConst;
+  int _flags;
+
+  bool _has(int flag) => _flags & flag != 0;
+
+  void _set(int flag, bool on) {
+    _flags = switch (on) {
+      true => _flags | flag,
+      false => _flags & ~flag,
+    };
+  }
+
+  bool get isConst => _has(_constFlag);
 
   /// For an imported name: the hidden variable holding the exporting module's
   /// namespace and the key to read from it.
@@ -732,32 +755,38 @@ final class VarInfo {
   String? importKey;
 
   /// Whether an inner function captures it, so it lives in a cell.
-  bool captured = false;
+  bool get captured => _has(_capturedFlag);
+  set captured(bool value) => _set(_capturedFlag, value);
 
   /// Whether a `+=` appends to it, so it may hold a string under
   /// construction and reads must flatten it.
-  bool appendsText = false;
+  bool get appendsText => _has(_appendsTextFlag);
+  set appendsText(bool value) => _set(_appendsTextFlag, value);
 
   /// Whether it is declared by `let`, `const` or `class` inside a function,
   /// so it is uninitialized until its declaration runs.
-  bool isLexical = false;
+  bool get isLexical => _has(_lexicalFlag);
+  set isLexical(bool value) => _set(_lexicalFlag, value);
 
   /// Whether it is the name of a function declaration, which exists from the
   /// start of its scope.
-  bool isHoistedFunction = false;
+  bool get isHoistedFunction => _has(_hoistedFunctionFlag);
+  set isHoistedFunction(bool value) => _set(_hoistedFunctionFlag, value);
+
+  /// Whether some reference checks it, so the scope has to start it out
+  /// uninitialized.
+  bool get usesTdz => _has(_usesTdzFlag);
+  set usesTdz(bool value) => _set(_usesTdzFlag, value);
+
+  /// Whether a direct `eval` can reach it, which cannot test for the marker.
+  bool get noTdz => _has(_noTdzFlag);
+  set noTdz(bool value) => _set(_noTdzFlag, value);
 
   /// When resolution passed the end of its declaration, or `-1` before that.
   int initTick = -1;
 
   /// When resolution first met a reference to it, for a hoisted function.
   int firstRefTick = -1;
-
-  /// Whether some reference checks it, so the scope has to start it out
-  /// uninitialized.
-  bool usesTdz = false;
-
-  /// Whether a direct `eval` can reach it, which cannot test for the marker.
-  bool noTdz = false;
 
   /// The scope that declares it, to tell a hoisted function in that scope
   /// from a function in a nested one.
@@ -774,22 +803,34 @@ final class VarInfo {
 
 /// Per-function facts the resolver collects for the compiler.
 final class FunctionInfo {
-  /// Upvalues: `(fromParentLocal, index)` in capture order.
-  final List<(bool, int)> captures = [];
+  /// Upvalues in capture order, each `(index << 1) | fromParentLocal`: the
+  /// index into the creating frame's locals when the bit is set, else into
+  /// the creating closure's upvalues.
+  final List<int> captures = [];
   var localCount = 0;
   var usesArguments = false;
   VarInfo? thisVar;
   VarInfo? argumentsVar;
   VarInfo? selfVar;
 
+  List<VarInfo>? _paramVars;
+  List<VarInfo>? _hoisted;
+  List<String>? _globalVars;
+
   /// Slots of parameters, in order.
-  final List<VarInfo> paramVars = [];
+  List<VarInfo> get paramVars => _paramVars ?? const [];
+
+  void addParam(VarInfo variable) => (_paramVars ??= []).add(variable);
 
   /// `var` and function-scope variables needing a cell at entry.
-  final List<VarInfo> hoisted = [];
+  List<VarInfo> get hoisted => _hoisted ?? const [];
+
+  void addHoisted(VarInfo variable) => (_hoisted ??= []).add(variable);
 
   /// Names of top-level `var` declarations in a script, which are globals.
-  final List<String> globalVars = [];
+  List<String> get globalVars => _globalVars ?? const [];
+
+  void addGlobalVar(String name) => (_globalVars ??= []).add(name);
 }
 
 /// One name an `import` declaration brings in. [host] is the hidden variable

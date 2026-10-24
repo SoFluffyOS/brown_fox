@@ -213,6 +213,11 @@ final class JsArray extends JsObject {
         _ => List<Object?>.of(items),
       };
 
+  /// An array over [list], which must be a `List<Object?>` the caller
+  /// builds itself, so the narrowing check of the default constructor is
+  /// skipped.
+  JsArray.wide(super.proto, this.list);
+
   static final Type _wideList = <Object?>[].runtimeType;
 
   final List<Object?> list;

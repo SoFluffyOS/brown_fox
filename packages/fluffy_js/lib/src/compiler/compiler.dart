@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:fluffy_js/src/ast/ast.dart';
 import 'package:fluffy_js/src/compiler/append_pattern.dart';
 import 'package:fluffy_js/src/compiler/function_builder.dart';
@@ -16,7 +18,7 @@ final class Compiler {
   late FunctionBuilder _b;
 
   /// Code of every function being compiled, one after the other.
-  final CodeBuffer _code = CodeBuffer();
+  final CodeBuffer _code = CodeBuffer.shared..reset();
 
   /// Compiles [program] as a script function. With [completion] the script
   /// returns the value of its last expression statement, as `eval` does.
@@ -85,10 +87,7 @@ final class Compiler {
       length: length,
       localCount: builder.localCount,
       maxStack: builder.maxDepth + 8,
-      captures: [
-        for (final (fromLocal, index) in builder.info.captures)
-          CaptureDescriptor(fromParentLocal: fromLocal, index: index),
-      ],
+      captures: Int32List.fromList(builder.info.captures),
       kind: kind,
       isAsync: isAsync,
       isGenerator: isGenerator,
@@ -141,10 +140,7 @@ final class Compiler {
       name: name,
       paramCount: paramCount,
       length: node.params.takeWhile((param) => param is! PatDefault).length,
-      captures: [
-        for (final (fromLocal, index) in info.captures)
-          CaptureDescriptor(fromParentLocal: fromLocal, index: index),
-      ],
+      captures: Int32List.fromList(info.captures),
       kind: kind,
       isAsync: node.isAsync,
       isGenerator: node.isGenerator,

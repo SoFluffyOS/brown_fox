@@ -13,14 +13,14 @@ enum FunctionKindCode {
   script,
 }
 
-/// How a closure finds one captured variable when it is created.
-final class CaptureDescriptor {
-  const CaptureDescriptor({required this.fromParentLocal, required this.index});
+/// How closures find the variables they capture: one code per capture, as
+/// the resolver numbers them, `(index << 1) | fromParentLocal`. With the bit
+/// set the cell is in the creating frame's local slot `index`; otherwise it
+/// is the creating closure's upvalue `index`.
+extension CaptureCode on int {
+  bool get capturesParentLocal => this & 1 == 1;
 
-  /// `true` if the cell is in the creating frame's local slot [index];
-  /// otherwise it is the creating closure's upvalue [index].
-  final bool fromParentLocal;
-  final int index;
+  int get captureIndex => this >> 1;
 }
 
 /// Work a template defers until its function is first called, such as parsing
@@ -100,7 +100,7 @@ final class FunctionTemplate {
   final int length;
   int localCount;
   int maxStack;
-  final List<CaptureDescriptor> captures;
+  final Int32List captures;
   final FunctionKindCode kind;
   final bool isAsync;
   final bool isGenerator;

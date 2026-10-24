@@ -22,7 +22,7 @@ final class _FuncContext {
   final bool isArrow;
   final bool isScript;
   final List<_Scope> scopes = [];
-  final Map<(bool, int), int> _captureIndex = {};
+  final Map<int, int> _captureIndex = {};
 
   /// For the root context of a function compiled on its first call: how
   /// each outer variable it may use looks from inside, fixed when the parent
@@ -68,7 +68,10 @@ final class _FuncContext {
   }
 
   int addCapture(bool fromParentLocal, int index) {
-    final key = (fromParentLocal, index);
+    final key = switch (fromParentLocal) {
+      true => (index << 1) | 1,
+      false => index << 1,
+    };
     final existing = _captureIndex[key];
     if (existing != null) return existing;
     final created = info.captures.length;
@@ -234,14 +237,14 @@ final class Resolver {
   void _declareVar(String name) {
     if (_context.isScript) {
       if (!_context.info.globalVars.contains(name)) {
-        _context.info.globalVars.add(name);
+        _context.info.addGlobalVar(name);
       }
       return;
     }
     final scope = _context.scopes[_context.functionScope];
     if (scope.vars.containsKey(name)) return;
     final variable = _context.declare(name, scopeIndex: _context.functionScope);
-    _context.info.hoisted.add(variable);
+    _context.info.addHoisted(variable);
   }
 
   void _declareBlockNames(List<Stmt> body, {required bool hoistFunctions}) {
@@ -1063,14 +1066,14 @@ final class Resolver {
         variable.slot,
         variable: variable,
       );
-      info.paramVars.add(variable);
+      info.addParam(variable);
       return;
     }
     final scratch = _context.declare(
       '\u0000param${info.paramVars.length}',
       scopeIndex: _context.functionScope,
     );
-    info.paramVars.add(scratch);
+    info.addParam(scratch);
   }
 
   void _bindParamDefaults(Pattern param) {
