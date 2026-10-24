@@ -179,4 +179,28 @@ void main() {
     expect(box(doc, 'c').left, 120);
     expect(box(doc, 'f').left, 120);
   });
+
+  test(
+    'bare text in a grid becomes an anonymous item that is laid out and painted',
+    () async {
+      final doc = page(
+        '<div class="g">01<span id="s">x</span></div>',
+        css:
+            '.g { display: grid; grid-template-columns: 50px 1fr; font: 10px Ahem; color: #000 }',
+        width: 200,
+      );
+      final grid = doc.layout.borderBoxInDocument(doc.byTag('div'));
+      expect(grid.height, 10);
+      // The span is the second item, after the text's own column.
+      expect(box(doc, 's').left, 50);
+      final pixels = await renderPixels(doc, width: 200, height: 40);
+      var dark = 0;
+      for (var y = 0; y < 10; y++) {
+        for (var x = 0; x < 50; x++) {
+          if ((pixels.at(x, y) & 0xFF) < 100) dark++;
+        }
+      }
+      expect(dark, greaterThan(100));
+    },
+  );
 }

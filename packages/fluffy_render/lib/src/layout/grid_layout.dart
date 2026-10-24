@@ -4,6 +4,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/layout/layout_store.dart';
 
 enum _Size { length, fr, auto, minContent, maxContent }
 
@@ -88,6 +89,10 @@ final class _GridItem {
   final ComputedStyle style;
   final BoxMetrics metrics;
   final int order;
+
+  /// Set for bare text, which a grid wraps in an anonymous item of its own.
+  List<int> textItems = const [];
+  InlineRun? run;
 
   int? column;
   int? row;
@@ -994,6 +999,35 @@ final class GridLayouter {
 
   // ───────────── layout ─────────────
 
+  static final ComputedStyle _blank = _makeBlank();
+
+  static ComputedStyle _makeBlank() {
+    final pool = StylePool();
+    return pool[pool.initialId];
+  }
+
+  double _minContentOf(_GridItem item) => switch (item.textItems.isEmpty) {
+    true => engine.intrinsic.minContent(item.node),
+    false =>
+      engine.intrinsic
+          .runIntrinsic(
+            engine.arena.flatParent(item.node),
+            item.textItems,
+          )
+          .$1,
+  };
+
+  double _maxContentOf(_GridItem item) => switch (item.textItems.isEmpty) {
+    true => engine.intrinsic.maxContent(item.node),
+    false =>
+      engine.intrinsic
+          .runIntrinsic(
+            engine.arena.flatParent(item.node),
+            item.textItems,
+          )
+          .$2,
+  };
+
   List<_GridItem> _collect(
     int node,
     ComputedStyle containerStyle,
@@ -1010,7 +1044,14 @@ final class GridLayouter {
         floating.add(child);
         continue;
       }
-      if (engine.arena.tagAtom[child] == Atoms.text) continue;
+      if (engine.arena.tagAtom[child] == Atoms.text) {
+        if (engine.isCollapsibleBlank(child)) continue;
+        items.add(
+          _GridItem(child, _blank, BoxMetrics(_blank, width), 0)
+            ..textItems = [child],
+        );
+        continue;
+      }
       final style = engine.style(child);
       items.add(
         _GridItem(
@@ -1168,7 +1209,9 @@ final class GridLayouter {
     for (final item in items) {
       final align = _align(item, style);
       final justify = _justify(item, style);
-      final replaced = engine.measureReplaced(item.node, item.style) != null;
+      final replaced =
+          item.textItems.isEmpty &&
+          engine.measureReplaced(item.node, item.style) != null;
       item
         ..stretchesWidth =
             _isStretch(justify, replaced) &&
@@ -1192,8 +1235,8 @@ final class GridLayouter {
           _AxisItem(
             item.column ?? 0,
             item.columnSpan,
-            engine.intrinsic.minContent(item.node) + item.metrics.marginWidth,
-            engine.intrinsic.maxContent(item.node) + item.metrics.marginWidth,
+            _minContentOf(item) + item.metrics.marginWidth,
+            _maxContentOf(item) + item.metrics.marginWidth,
           ),
       ],
       fontSize,
@@ -1242,13 +1285,18 @@ final class GridLayouter {
 
     // Finally place every item in its area, stretching where asked.
     final paint = <int>[];
+    final runs = <InlineRun>[];
     for (final item in items) {
       final column = item.column ?? 0;
       final row = item.row ?? 0;
       final areaWidth = _span(columnTracks, column, item.columnSpan, columnGap);
       final areaHeight = _span(rowTracks, row, item.rowSpan, rowGap);
       final natural = item.height + item.marginTop + item.metrics.marginBottom;
-      if (item.stretchesHeight && (areaHeight - natural).abs() > 0.01) {
+      final restretch =
+          item.stretchesHeight &&
+          item.textItems.isEmpty &&
+          (areaHeight - natural).abs() > 0.01;
+      if (restretch) {
         _layoutItem(item, areaWidth, areaHeight, definiteHeight);
       }
       _placeItem(
@@ -1260,7 +1308,13 @@ final class GridLayouter {
         areaWidth,
         areaHeight,
       );
-      paint.add(item.node);
+      switch (item.run) {
+        case final run?:
+          paint.add(-1 - runs.length);
+          runs.add(run);
+        case null:
+          if (item.textItems.isEmpty) paint.add(item.node);
+      }
     }
     switch (paint.isEmpty) {
       case true:
@@ -1268,7 +1322,12 @@ final class GridLayouter {
       case false:
         engine.store.paintItems[node] = paint;
     }
-    engine.store.runs.remove(node);
+    switch (runs.isEmpty) {
+      case true:
+        engine.store.runs.remove(node);
+      case false:
+        engine.store.runs[node] = runs;
+    }
     engine.store.baseline[node] = double.nan;
     return definiteHeight ?? rowsUsed;
   }
@@ -1319,6 +1378,24 @@ final class GridLayouter {
     double? containerHeight,
   ) {
     final metrics = item.metrics;
+    if (item.textItems.isNotEmpty) {
+      final available = switch (item.stretchesWidth) {
+        true => width,
+        false => math.min(width, _maxContentOf(item)),
+      };
+      final run = engine.inline.layoutRun(
+        engine.arena.flatParent(item.node),
+        item.textItems,
+        available,
+      );
+      item
+        ..run = run
+        ..width = available
+        ..height = run?.height ?? 0
+        ..marginLeft = 0
+        ..marginTop = 0;
+      return;
+    }
     final forcedWidth = switch (item.stretchesWidth) {
       true => math.max(0.0, width - metrics.marginWidth),
       false => null,
@@ -1362,8 +1439,15 @@ final class GridLayouter {
   ) {
     final store = engine.store;
     final node = item.node;
-    final outerWidth = item.width + item.marginLeft + store.marginRight[node];
-    final outerHeight = item.height + item.marginTop + store.marginBottom[node];
+    final isText = item.textItems.isNotEmpty;
+    final outerWidth = switch (isText) {
+      true => item.width,
+      false => item.width + item.marginLeft + store.marginRight[node],
+    };
+    final outerHeight = switch (isText) {
+      true => item.height,
+      false => item.height + item.marginTop + store.marginBottom[node],
+    };
     var x = 0.0;
     var y = 0.0;
     final freeWidth = areaWidth - outerWidth;
@@ -1399,11 +1483,21 @@ final class GridLayouter {
         _ => 0,
       };
     }
-    engine.setPosition(
-      node,
-      metrics.contentLeft + columnPosition + math.max(0.0, x) + item.marginLeft,
-      metrics.contentTop + rowPosition + math.max(0.0, y) + item.marginTop,
-    );
+    final left =
+        metrics.contentLeft +
+        columnPosition +
+        math.max(0.0, x) +
+        item.marginLeft;
+    final top =
+        metrics.contentTop + rowPosition + math.max(0.0, y) + item.marginTop;
+    if (item.run case final run?) {
+      run.x = left;
+      run.y = top;
+      engine.inline.placeRun(run);
+      return;
+    }
+    if (isText) return;
+    engine.setPosition(node, left, top);
   }
 
   // ───────────── intrinsic sizes ─────────────
@@ -1439,8 +1533,8 @@ final class GridLayouter {
         _AxisItem(
           item.column ?? 0,
           item.columnSpan,
-          engine.intrinsic.minContent(item.node) + item.metrics.marginWidth,
-          engine.intrinsic.maxContent(item.node) + item.metrics.marginWidth,
+          _minContentOf(item) + item.metrics.marginWidth,
+          _maxContentOf(item) + item.metrics.marginWidth,
         ),
     ];
     final autoColumns = _autoTrackDefs(style.rawAtom(Prop.gridAutoColumns));
