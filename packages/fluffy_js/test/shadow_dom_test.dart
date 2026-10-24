@@ -250,4 +250,41 @@ void main() {
       },
     );
   });
+
+  group('element.part', () {
+    const page =
+        '<html><head><style>#h::part(x) { color: rgb(0, 255, 0) }</style></head>'
+        '<body><div id="h"></div></body></html>';
+
+    test('is a token list over the part attribute', () {
+      expect(
+        eval('''
+          const el = document.createElement('div');
+          el.part.add('a', 'b');
+          el.part.toggle('c');
+          el.part.remove('a');
+          const first = [el.getAttribute('part'), el.part.length,
+            el.part.contains('b'), el.part instanceof DOMTokenList].join();
+          el.part = 'x y';
+          result = first + '|' + el.part.value + '|' + el.part[1];
+        '''),
+        "'b c,2,true,true|x y|y'",
+      );
+    });
+
+    test('adding a part restyles the element through ::part()', () {
+      final dom = DomHarness(page);
+      dom.run('''
+        const root = document.getElementById('h').attachShadow({ mode: 'open' });
+        root.innerHTML = '<p id="p">x</p>';
+        globalThis.p = root.getElementById('p');
+      ''');
+      dom.styles.resolveDirty();
+      const read = 'result = getComputedStyle(p).color';
+      expect(dom.show(read), "'rgb(0, 0, 0)'");
+      dom.run("p.part.add('x')");
+      dom.styles.resolveDirty();
+      expect(dom.show(read), "'rgb(0, 255, 0)'");
+    });
+  });
 }

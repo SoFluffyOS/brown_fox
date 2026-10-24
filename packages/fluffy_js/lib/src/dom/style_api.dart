@@ -289,26 +289,34 @@ final class JsStyleObject extends JsStyleBase {
   }
 }
 
-/// `element.classList`.
+/// `element.classList`, and `element.part`, a token list over another
+/// attribute.
 final class JsClassList extends JsObject {
-  JsClassList(super.proto, this.ctx, this.node);
+  JsClassList(
+    super.proto,
+    this.ctx,
+    this.node, [
+    this.attribute = Atoms.classAttr,
+  ]);
 
   final DomContext ctx;
   final int node;
+
+  /// The attribute the tokens live in.
+  final int attribute;
 
   @override
   String get className => 'DOMTokenList';
 
   List<String> tokens() => [
-    for (final token
-        in (ctx.arena.attribute(node, Atoms.classAttr) ?? '').split(
-          RegExp(r'\s+'),
-        ))
+    for (final token in (ctx.arena.attribute(node, attribute) ?? '').split(
+      RegExp(r'\s+'),
+    ))
       if (token.isNotEmpty) token,
   ];
 
   void write(List<String> tokens) {
-    ctx.arena.setAttribute(node, Atoms.classAttr, tokens.join(' '));
+    ctx.arena.setAttribute(node, attribute, tokens.join(' '));
     ctx.changed();
   }
 
@@ -495,6 +503,7 @@ final class StyleApi {
 
   final Map<int, JsStyleObject> _styles = {};
   final Map<int, JsClassList> _classLists = {};
+  final Map<int, JsClassList> _partLists = {};
   final Map<int, JsDataset> _datasets = {};
 
   Interpreter get vm => ctx.vm;
@@ -557,6 +566,27 @@ final class StyleApi {
         () => JsClassList(classListProto, ctx, node),
       );
     });
+    final partAtom = ctx.arena.atoms.intern('part');
+    vm.accessor(
+      element,
+      'part',
+      (thisValue, _) {
+        final node = ctx.unwrap(thisValue);
+        return _partLists.putIfAbsent(
+          node,
+          () => JsClassList(classListProto, ctx, node, partAtom),
+        );
+      },
+      (thisValue, args) {
+        ctx.arena.setAttribute(
+          ctx.unwrap(thisValue),
+          partAtom,
+          vm.toStringValue(argAt(args, 0)),
+        );
+        ctx.changed();
+        return undefined;
+      },
+    );
     vm.accessor(element, 'dataset', (thisValue, _) {
       final node = ctx.unwrap(thisValue);
       return _datasets.putIfAbsent(
@@ -751,7 +781,7 @@ final class StyleApi {
         final list = self(thisValue);
         ctx.arena.setAttribute(
           list.node,
-          Atoms.classAttr,
+          list.attribute,
           vm.toStringValue(argAt(args, 0)),
         );
         ctx.changed();
