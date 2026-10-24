@@ -75,11 +75,11 @@ void main() {
       }
 
       final margin = at(10, 60);
-      expect(margin.red, greaterThan(margin.blue));
+      expect(margin.r, greaterThan(margin.b));
       final content = at(70, 60);
-      expect(content.blue, greaterThan(content.red));
+      expect(content.b, greaterThan(content.r));
       final padding = at(25, 60);
-      expect(padding.green, greaterThan(padding.red));
+      expect(padding.g, greaterThan(padding.r));
     });
 
     test('the absolute box includes ancestors and relative shifts', () {

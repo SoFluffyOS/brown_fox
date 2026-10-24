@@ -3,6 +3,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/src/builtins/builtins.dart';
 import 'package:fluffy_js/src/dom/abort_api.dart';
+import 'package:fluffy_js/src/dom/cssom_api.dart';
 import 'package:fluffy_js/src/dom/document_extras.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
@@ -71,6 +72,9 @@ final class ScriptRuntime implements ScriptHost {
     eventTargets = EventTargets(ctx, events)..install();
     exceptions = DomExceptionApi(ctx)..install();
     abort = AbortApi(ctx, eventTargets, exceptions)..install();
+    cssom = CssomApi(ctx, exceptions, styleApi)
+      ..readSheet = ((href) => resolveScript?.call(href))
+      ..install();
     ctx.document = ctx.wrap(0) as JsDomNode;
     timers = TimerQueue(vm, () => _virtualMs);
     ctx.schedule = (action, delay) => timers.setTimeout(
@@ -82,7 +86,7 @@ final class ScriptRuntime implements ScriptHost {
       const [],
       repeat: false,
     );
-    window = WindowApi(ctx, timers, clock: _clock)
+    window = WindowApi(ctx, timers, eventTargets, clock: _clock)
       ..runLater = _runLater
       ..computedStyleOf = ((node) => styleApi.computed(node))
       ..mediaEnvironment = (() =>
@@ -147,6 +151,7 @@ final class ScriptRuntime implements ScriptHost {
   late final EventTargets eventTargets;
   late final DomExceptionApi exceptions;
   late final AbortApi abort;
+  late final CssomApi cssom;
   late final TimerQueue timers;
   late final WindowApi window;
   late final NetworkApi network;
@@ -228,6 +233,13 @@ final class ScriptRuntime implements ScriptHost {
   }
 
   /// Tells a script element's listeners that its code ran or failed.
+  /// The style text of `document.adoptedStyleSheets`, in order.
+  List<String> adoptedStyleText() => cssom.adoptedStyleText();
+
+  /// Writes pending changes made through `insertRule` and friends back to
+  /// the style elements, before a host re-reads them.
+  void flushStyleSheets() => cssom.flush();
+
   var _reports = 0;
 
   void _scriptSettled(int node, {required bool loaded}) {
@@ -695,6 +707,7 @@ final class ScriptRuntime implements ScriptHost {
       }, name: 'timer');
     }, frameTime);
     observers.check();
+    window.checkMediaQueries();
   }
 
   @override

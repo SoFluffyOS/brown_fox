@@ -307,6 +307,13 @@ class PreviewSession extends ChangeNotifier {
     scheduleMicrotask(() {
       if (!_stylesDirty || !_created) return;
       _stylesDirty = false;
+      final scripts = _runtime;
+      if (scripts != null) {
+        scripts.flushStyleSheets();
+        _document.extraSheets
+          ..clear()
+          ..addAll(scripts.adoptedStyleText());
+      }
       _document.reloadStyles();
       _document.notifyChanged();
     });

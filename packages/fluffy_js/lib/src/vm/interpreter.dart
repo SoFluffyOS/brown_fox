@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:fluffy_js/src/ast/ast.dart';
@@ -194,7 +195,7 @@ final class Interpreter {
   VmProfiler? profiler;
 
   /// Callbacks run after the current task, in order.
-  final List<void Function()> microtasks = [];
+  final Queue<void Function()> microtasks = Queue();
 
   /// Receives `console.*` output as `(level, text)`.
   void Function(String level, String text)? onConsole;
@@ -257,7 +258,7 @@ final class Interpreter {
   void runMicrotasks() {
     var guard = 0;
     while (microtasks.isNotEmpty && guard < 100000) {
-      final task = microtasks.removeAt(0);
+      final task = microtasks.removeFirst();
       task();
       guard++;
     }

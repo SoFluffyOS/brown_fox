@@ -6,7 +6,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
-import 'package:fluffy_js/src/dom/style_api.dart';
+import 'package:fluffy_js/src/dom/event_target.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
 import 'package:fluffy_js/src/dom/url_parts.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
@@ -121,12 +121,24 @@ final class JsSearchParams extends JsObject {
       .join('&');
 }
 
+/// A `MediaQueryList` from `matchMedia`.
+final class JsMediaQueryList extends JsEventTarget {
+  JsMediaQueryList(super.proto, this.media);
+
+  final String media;
+  var matches = false;
+
+  @override
+  String get className => 'MediaQueryList';
+}
+
 /// The browser-global objects a page's scripts expect around the DOM.
 final class WindowApi {
-  WindowApi(this.ctx, this.timers, {required this.clock});
+  WindowApi(this.ctx, this.timers, this.targets, {required this.clock});
 
   final DomContext ctx;
   final TimerQueue timers;
+  final EventTargets targets;
   final double Function() clock;
 
   /// Host hook for `fetch`.
@@ -518,27 +530,76 @@ final class WindowApi {
   void _media() {
     vm.method(window, 'matchMedia', (_, args) {
       final query = vm.toStringValue(_arg(args, 0));
-      final result = vm.newObject();
-      vm.accessor(result, 'matches', (_, _) {
-        final environment =
-            mediaEnvironment?.call() ??
-            MediaEnvironment(
-              width: ctx.environment.viewportWidth,
-              height: ctx.environment.viewportHeight,
-            );
-        return MediaCondition.parse(query).matches(environment);
-      });
-      result.put('media', query);
-      for (final name in const [
-        'addListener',
-        'removeListener',
-        'addEventListener',
-        'removeEventListener',
-      ]) {
-        vm.method(result, name, (_, _) => undefined);
-      }
-      return result;
+      final list = JsMediaQueryList(_mediaProto, query);
+      _evaluate(list);
+      _mediaLists.add(WeakReference(list));
+      return list;
     }, arity: 1);
+    vm.defineConstructor(
+      'MediaQueryList',
+      _mediaProto,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
+    JsMediaQueryList self(Object? value) {
+      if (value is JsMediaQueryList) return value;
+      vm.throwError('TypeError', 'Illegal invocation');
+    }
+
+    vm.accessor(_mediaProto, 'media', (thisValue, _) => self(thisValue).media);
+    vm.accessor(_mediaProto, 'matches', (thisValue, _) {
+      final list = self(thisValue);
+      _evaluate(list);
+      return list.matches;
+    });
+    vm.method(_mediaProto, 'addListener', (thisValue, args) {
+      final add = vm.getProp(thisValue, 'addEventListener');
+      if (add is JsFunction) {
+        vm.callFunction(add, thisValue, ['change', _arg(args, 0)]);
+      }
+      return undefined;
+    }, arity: 1);
+    vm.method(_mediaProto, 'removeListener', (thisValue, args) {
+      final remove = vm.getProp(thisValue, 'removeEventListener');
+      if (remove is JsFunction) {
+        vm.callFunction(remove, thisValue, ['change', _arg(args, 0)]);
+      }
+      return undefined;
+    }, arity: 1);
+  }
+
+  late final JsObject _mediaProto = JsObject(targets.proto)
+    ..hidesFromEnumeration = true;
+  final List<WeakReference<JsMediaQueryList>> _mediaLists = [];
+
+  void _evaluate(JsMediaQueryList list) {
+    final environment =
+        mediaEnvironment?.call() ??
+        MediaEnvironment(
+          width: ctx.environment.viewportWidth,
+          height: ctx.environment.viewportHeight,
+        );
+    list.matches = MediaCondition.parse(list.media).matches(environment);
+  }
+
+  /// Re-evaluates every `matchMedia` result and fires `change` where one
+  /// differs from what scripts last saw.
+  void checkMediaQueries() {
+    if (_mediaLists.isEmpty) return;
+    _mediaLists.removeWhere((reference) => reference.target == null);
+    for (final reference in List.of(_mediaLists)) {
+      final list = reference.target;
+      if (list == null) continue;
+      final before = list.matches;
+      _evaluate(list);
+      if (list.matches == before) continue;
+      targets.fire(
+        list,
+        'change',
+        eventClass: 'MediaQueryListEvent',
+        properties: {'matches': list.matches, 'media': list.media},
+      );
+    }
   }
 
   void _url() {
@@ -795,21 +856,6 @@ final class WindowApi {
       custom,
       'whenDefined',
       (_, _) => vm.promiseResolveValue(undefined),
-    );
-    final css = vm.newObject();
-    window.put('CSS', css);
-    vm.method(css, 'supports', (_, args) {
-      if (args.length == 2) {
-        return isCssProperty(kebabCase(vm.toStringValue(_arg(args, 0))));
-      }
-      return true;
-    });
-    vm.method(
-      css,
-      'escape',
-      (_, args) => vm
-          .toStringValue(_arg(args, 0))
-          .replaceAllMapped(RegExp(r'[^\w-]'), (match) => '\\${match[0]}'),
     );
     final crypto = vm.newObject();
     window.put('crypto', crypto);

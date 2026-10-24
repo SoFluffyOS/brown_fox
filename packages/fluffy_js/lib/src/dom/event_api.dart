@@ -333,6 +333,7 @@ final class EventApi {
         'storageArea': null,
       },
       'SubmitEvent': {'submitter': null},
+      'MediaQueryListEvent': {'matches': false, 'media': ''},
       'PageTransitionEvent': {'persisted': false},
       'ToggleEvent': {'oldState': '', 'newState': ''},
       'FormDataEvent': {'formData': null},

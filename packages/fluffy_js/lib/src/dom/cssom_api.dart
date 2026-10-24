@@ -1,0 +1,1171 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/dom/css_rules.dart';
+import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/dom_exception.dart';
+import 'package:fluffy_js/src/dom/style_api.dart';
+import 'package:fluffy_js/src/dom/url_parts.dart';
+import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/values.dart';
+
+/// What kind of rule a [JsCssRule] is, numbered as `CSSRule.type`.
+enum CssRuleKind {
+  style(1),
+  charset(2),
+  import(3),
+  media(4),
+  fontFace(5),
+  page(6),
+  keyframes(7),
+  keyframe(8),
+  namespace(10),
+  supports(12),
+  layerBlock(0),
+  container(0),
+  grouping(0);
+
+  const CssRuleKind(this.code);
+
+  final int code;
+}
+
+/// One rule of a style sheet.
+final class JsCssRule extends JsObject {
+  JsCssRule(
+    super.proto,
+    this.sheet,
+    this.parent,
+    this.kind,
+    this.prelude,
+    this.body,
+  ) : children = null;
+
+  final JsCssSheet sheet;
+  final JsCssRule? parent;
+  final CssRuleKind kind;
+
+  /// Selector text or at-rule name and condition.
+  String prelude;
+
+  /// The text inside the braces of a rule that holds declarations, or the
+  /// whole text of a statement rule.
+  String body;
+
+  /// The rules inside a grouping rule, `null` for the other kinds.
+  List<JsCssRule>? children;
+
+  @override
+  String get className => 'CSSRule';
+
+  String get cssText {
+    final inner = children;
+    if (inner != null) {
+      return '$prelude { ${inner.map((rule) => rule.cssText).join(' ')} }';
+    }
+    return switch (kind) {
+      CssRuleKind.import ||
+      CssRuleKind.namespace ||
+      CssRuleKind.charset => '$prelude;',
+      _ => '$prelude { ${body.trim()} }',
+    };
+  }
+}
+
+/// A `CSSStyleSheet`, owned by a `<style>` or `<link>` element or made by
+/// script.
+final class JsCssSheet extends JsObject {
+  JsCssSheet(
+    super.proto,
+    this.api,
+    this.ownerNode, {
+    this.constructed = false,
+  });
+
+  final CssomApi api;
+  final int ownerNode;
+  final bool constructed;
+  var disabled = false;
+  var mediaText = '';
+  List<JsCssRule>? rules;
+  String parsedFrom = '';
+
+  /// Source text of a constructed sheet.
+  String text = '';
+  var dirty = false;
+
+  @override
+  String get className => 'CSSStyleSheet';
+
+  /// Tells the page this sheet's rules changed.
+  void mutated() => api.markDirty(this);
+}
+
+/// A declaration block that belongs to a rule.
+final class JsRuleStyle extends JsStyleBase {
+  JsRuleStyle(super.proto, super.ctx, this.rule);
+
+  final JsCssRule rule;
+
+  @override
+  List<(String, String)> declarations() => parseDeclarations(rule.body);
+
+  @override
+  void store(List<(String, String)> declarations) {
+    rule.body = serializeDeclarations(declarations);
+    rule.sheet.mutated();
+  }
+
+  @override
+  String get text => rule.body.trim();
+
+  @override
+  set text(String value) {
+    rule.body = value;
+    rule.sheet.mutated();
+  }
+}
+
+/// The CSS object model: `document.styleSheets`, `element.sheet`,
+/// `CSSStyleSheet`, `insertRule`, `adoptedStyleSheets` and `CSS`.
+final class CssomApi {
+  CssomApi(this.ctx, this.exceptions, this.styleApi);
+
+  final DomContext ctx;
+  final DomExceptionApi exceptions;
+  final StyleApi styleApi;
+
+  late final JsObject sheetProto;
+  late final JsObject ruleProto;
+  late final JsObject listProto;
+  late final JsObject mediaListProto;
+  final Map<CssRuleKind, JsObject> _kindProtos = {};
+  final Map<int, JsCssSheet> _owned = {};
+  final List<JsCssSheet> _dirty = [];
+  JsArray? _adopted;
+  late final JsObject _fontSetProto;
+
+  Interpreter get vm => ctx.vm;
+  DocumentArena get arena => ctx.arena;
+
+  /// Reads stylesheet files for `<link>` elements.
+  String? Function(String href)? readSheet;
+
+  // ───────────── sheet text and rules ─────────────
+
+  String _sourceOf(JsCssSheet sheet) {
+    if (sheet.constructed) return sheet.text;
+    final node = sheet.ownerNode;
+    if (arena.tagAtom[node] == Atoms.link) {
+      final href = arena.attribute(node, Atoms.hrefAttr);
+      if (href == null) return '';
+      return readSheet?.call(href) ?? '';
+    }
+    return arena.textContent(node);
+  }
+
+  List<JsCssRule> rulesOf(JsCssSheet sheet) {
+    final existing = sheet.rules;
+    if (existing != null && (sheet.dirty || sheet.constructed)) return existing;
+    final source = _sourceOf(sheet);
+    if (existing != null && source == sheet.parsedFrom) return existing;
+    sheet.parsedFrom = source;
+    return sheet.rules = _parseRules(sheet, null, source);
+  }
+
+  List<JsCssRule> _parseRules(
+    JsCssSheet sheet,
+    JsCssRule? parent,
+    String text,
+  ) => [
+    for (final rule in CssText.splitRules(text)) _makeRule(sheet, parent, rule),
+  ];
+
+  JsCssRule _makeRule(
+    JsCssSheet sheet,
+    JsCssRule? parent,
+    String text, {
+    bool keyframe = false,
+  }) {
+    final (prelude, body) = CssText.parts(text);
+    final lower = prelude.toLowerCase();
+    final CssRuleKind kind;
+    if (keyframe) {
+      kind = CssRuleKind.keyframe;
+    } else if (lower.startsWith('@media')) {
+      kind = CssRuleKind.media;
+    } else if (lower.startsWith('@import')) {
+      kind = CssRuleKind.import;
+    } else if (lower.startsWith('@font-face')) {
+      kind = CssRuleKind.fontFace;
+    } else if (lower.startsWith('@page')) {
+      kind = CssRuleKind.page;
+    } else if (lower.startsWith('@keyframes') ||
+        lower.startsWith('@-webkit-keyframes')) {
+      kind = CssRuleKind.keyframes;
+    } else if (lower.startsWith('@namespace')) {
+      kind = CssRuleKind.namespace;
+    } else if (lower.startsWith('@charset')) {
+      kind = CssRuleKind.charset;
+    } else if (lower.startsWith('@supports')) {
+      kind = CssRuleKind.supports;
+    } else if (lower.startsWith('@layer') && body != null) {
+      kind = CssRuleKind.layerBlock;
+    } else if (lower.startsWith('@container')) {
+      kind = CssRuleKind.container;
+    } else if (lower.startsWith('@') && body != null) {
+      kind = CssRuleKind.grouping;
+    } else if (lower.startsWith('@')) {
+      kind = CssRuleKind.namespace;
+    } else {
+      kind = CssRuleKind.style;
+    }
+    final rule = JsCssRule(
+      _kindProtos[kind] ?? ruleProto,
+      sheet,
+      parent,
+      kind,
+      prelude,
+      body ?? text,
+    );
+    switch (kind) {
+      case CssRuleKind.media ||
+          CssRuleKind.supports ||
+          CssRuleKind.layerBlock ||
+          CssRuleKind.container ||
+          CssRuleKind.grouping:
+        rule.children = _parseRules(sheet, rule, body ?? '');
+      case CssRuleKind.keyframes:
+        rule.children = [
+          for (final inner in CssText.splitRules(body ?? ''))
+            _makeRule(sheet, rule, inner, keyframe: true),
+        ];
+      default:
+        break;
+    }
+    return rule;
+  }
+
+  /// Records a change to [sheet] and has it written back soon.
+  void markDirty(JsCssSheet sheet) {
+    if (sheet.dirty) return;
+    sheet.dirty = true;
+    _dirty.add(sheet);
+    vm.microtasks.add(flush);
+    ctx.onStyleSheetsChanged?.call();
+  }
+
+  /// Writes the rules of changed sheets back to their style elements.
+  void flush() {
+    if (_dirty.isEmpty) return;
+    final sheets = List.of(_dirty);
+    _dirty.clear();
+    for (final sheet in sheets) {
+      sheet.dirty = false;
+      final rules = sheet.rules;
+      if (rules == null) continue;
+      final text = rules.map((rule) => rule.cssText).join('\n');
+      sheet.parsedFrom = text;
+      if (sheet.constructed) {
+        sheet.text = text;
+        continue;
+      }
+      final node = sheet.ownerNode;
+      if (arena.tagAtom[node] != Atoms.style) continue;
+      arena.clearChildren(node);
+      if (text.isNotEmpty) arena.appendChild(node, arena.createTextNode(text));
+    }
+    ctx.onStyleSheetsChanged?.call();
+  }
+
+  /// The style text of every adopted sheet, in order.
+  List<String> adoptedStyleText() {
+    final list = _adopted;
+    if (list == null) return const [];
+    final out = <String>[];
+    for (final item in list.list) {
+      if (item is! JsCssSheet || item.disabled) continue;
+      final rules = item.rules;
+      out.add(switch (rules) {
+        final List<JsCssRule> parsed when item.dirty =>
+          parsed.map((rule) => rule.cssText).join('\n'),
+        _ => item.text,
+      });
+    }
+    return out;
+  }
+
+  // ───────────── installation ─────────────
+
+  JsCssSheet sheetFor(int node) =>
+      _owned.putIfAbsent(node, () => JsCssSheet(sheetProto, this, node));
+
+  JsCssSheet _sheetSelf(Object? value) {
+    if (value is JsCssSheet) return value;
+    vm.throwError('TypeError', 'Illegal invocation');
+  }
+
+  JsCssRule _ruleSelf(Object? value) {
+    if (value is JsCssRule) return value;
+    vm.throwError('TypeError', 'Illegal invocation');
+  }
+
+  void install() {
+    sheetProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    ruleProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    listProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    mediaListProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    _installSheet();
+    _installRules();
+    _installMediaList();
+    _installDocument();
+    _installCss();
+    _installFonts();
+    vm.accessor(
+      ctx.documentProto,
+      'adoptedStyleSheets',
+      (_, _) {
+        return _adopted ??= vm.newArray();
+      },
+      (_, args) {
+        final value = argAt(args, 0);
+        if (value is! JsArray) {
+          vm.throwError(
+            'TypeError',
+            "Failed to set the 'adoptedStyleSheets' property on 'Document': The provided value is not an array.",
+          );
+        }
+        for (final item in value.list) {
+          if (item is! JsCssSheet || !item.constructed) {
+            vm.throwError(
+              'TypeError',
+              "Failed to set the 'adoptedStyleSheets' property on 'Document': Failed to convert value to 'CSSStyleSheet'.",
+            );
+          }
+        }
+        _adopted = value;
+        ctx.onStyleSheetsChanged?.call();
+        return undefined;
+      },
+    );
+  }
+
+  JsArray _ruleArray(List<JsCssRule> rules) => vm.newArray([...rules]);
+
+  void _installSheet() {
+    final styleSheet = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    vm.defineConstructor(
+      'StyleSheet',
+      styleSheet,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
+    sheetProto.proto = styleSheet;
+    vm.defineConstructor(
+      'CSSStyleSheet',
+      sheetProto,
+      (_, _) => vm.throwError(
+        'TypeError',
+        "Failed to construct 'CSSStyleSheet': Please use the 'new' operator.",
+      ),
+      (args, target) {
+        final sheet = JsCssSheet(
+          vm.prototypeFor(target, sheetProto),
+          this,
+          DocumentArena.noNode,
+          constructed: true,
+        );
+        sheet.rules = [];
+        final options = argAt(args, 0);
+        if (options is JsObject) {
+          sheet.disabled = vm.toBoolean(vm.getProp(options, 'disabled'));
+          final media = vm.getProp(options, 'media');
+          if (!identical(media, undefined)) {
+            sheet.mediaText = vm.toStringValue(media);
+          }
+        }
+        return sheet;
+      },
+    );
+    vm.accessor(styleSheet, 'type', (_, _) => 'text/css');
+    vm.accessor(styleSheet, 'href', (thisValue, _) {
+      final sheet = _sheetSelf(thisValue);
+      if (sheet.constructed || arena.tagAtom[sheet.ownerNode] != Atoms.link) {
+        return null;
+      }
+      final href = arena.attribute(sheet.ownerNode, Atoms.hrefAttr);
+      if (href == null) return null;
+      return UrlParts.resolve(ctx.baseUrl, href);
+    });
+    vm.accessor(styleSheet, 'ownerNode', (thisValue, _) {
+      final sheet = _sheetSelf(thisValue);
+      if (sheet.constructed) return null;
+      return ctx.wrap(sheet.ownerNode);
+    });
+    vm.accessor(styleSheet, 'ownerRule', (_, _) => null);
+    vm.accessor(styleSheet, 'parentStyleSheet', (_, _) => null);
+    vm.accessor(styleSheet, 'title', (thisValue, _) {
+      final sheet = _sheetSelf(thisValue);
+      if (sheet.constructed) return null;
+      return arena.attribute(sheet.ownerNode, arena.atoms.intern('title'));
+    });
+    vm.accessor(styleSheet, 'media', (thisValue, _) {
+      final sheet = _sheetSelf(thisValue);
+      final text = switch (sheet.constructed) {
+        true => sheet.mediaText,
+        false =>
+          arena.attribute(sheet.ownerNode, arena.atoms.intern('media')) ?? '',
+      };
+      return _mediaList(text);
+    });
+    vm.accessor(
+      styleSheet,
+      'disabled',
+      (thisValue, _) => _sheetSelf(thisValue).disabled,
+      (thisValue, args) {
+        final sheet = _sheetSelf(thisValue);
+        sheet.disabled = vm.toBoolean(argAt(args, 0));
+        if (!sheet.constructed) {
+          final atom = arena.atoms.intern('disabled');
+          if (sheet.disabled) {
+            arena.setAttribute(sheet.ownerNode, atom, '');
+          } else {
+            arena.removeAttribute(sheet.ownerNode, atom);
+          }
+        }
+        ctx.onStyleSheetsChanged?.call();
+        return undefined;
+      },
+    );
+    for (final name in const ['cssRules', 'rules']) {
+      vm.accessor(sheetProto, name, (thisValue, _) {
+        final sheet = _sheetSelf(thisValue);
+        return _ruleArray(rulesOf(sheet));
+      });
+    }
+    vm.method(sheetProto, 'insertRule', (thisValue, args) {
+      final sheet = _sheetSelf(thisValue);
+      final rules = rulesOf(sheet);
+      final text = vm.toStringValue(argAt(args, 0));
+      final index = switch (argAt(args, 1)) {
+        final value when identical(value, undefined) => 0,
+        final value => vm.toNumber(value).toInt(),
+      };
+      return _insert(sheet, null, rules, text, index);
+    }, arity: 1);
+    vm.method(sheetProto, 'deleteRule', (thisValue, args) {
+      final sheet = _sheetSelf(thisValue);
+      _delete(sheet, rulesOf(sheet), vm.toNumber(argAt(args, 0)).toInt());
+      return undefined;
+    }, arity: 1);
+    vm.method(sheetProto, 'addRule', (thisValue, args) {
+      final sheet = _sheetSelf(thisValue);
+      final rules = rulesOf(sheet);
+      final index = switch (argAt(args, 2)) {
+        final value when identical(value, undefined) => rules.length,
+        final value => vm.toNumber(value).toInt(),
+      };
+      _insert(
+        sheet,
+        null,
+        rules,
+        '${vm.toStringValue(argAt(args, 0))} { ${vm.toStringValue(argAt(args, 1))} }',
+        index,
+      );
+      return -1;
+    }, arity: 2);
+    vm.method(sheetProto, 'removeRule', (thisValue, args) {
+      final sheet = _sheetSelf(thisValue);
+      _delete(sheet, rulesOf(sheet), vm.toNumber(argAt(args, 0)).toInt());
+      return undefined;
+    });
+    vm.method(sheetProto, 'replaceSync', (thisValue, args) {
+      final sheet = _sheetSelf(thisValue);
+      if (!sheet.constructed) {
+        vm.throwError(
+          'NotAllowedError',
+          "Failed to execute 'replaceSync' on 'CSSStyleSheet': Can't call replaceSync on non-constructed CSSStyleSheets.",
+        );
+      }
+      sheet.text = vm.toStringValue(argAt(args, 0));
+      sheet.rules = _parseRules(sheet, null, sheet.text);
+      sheet.parsedFrom = sheet.text;
+      markDirty(sheet);
+      return undefined;
+    }, arity: 1);
+    vm.method(sheetProto, 'replace', (thisValue, args) {
+      final promise = vm.newPromise();
+      try {
+        final sheet = _sheetSelf(thisValue);
+        if (!sheet.constructed) {
+          vm.throwError(
+            'NotAllowedError',
+            "Failed to execute 'replace' on 'CSSStyleSheet': Can't call replace on non-constructed CSSStyleSheets.",
+          );
+        }
+        sheet.text = vm.toStringValue(argAt(args, 0));
+        sheet.rules = _parseRules(sheet, null, sheet.text);
+        sheet.parsedFrom = sheet.text;
+        markDirty(sheet);
+        vm.resolvePromise(promise, sheet);
+      } on JsThrow catch (thrown) {
+        vm.rejectPromise(promise, thrown.value);
+      }
+      return promise;
+    }, arity: 1);
+    sheetProto.put('@@toStringTag', 'CSSStyleSheet');
+  }
+
+  int _insert(
+    JsCssSheet sheet,
+    JsCssRule? parent,
+    List<JsCssRule> rules,
+    String text,
+    int index,
+  ) {
+    if (index < 0 || index > rules.length) {
+      throw JsThrow(
+        exceptions.make(
+          'IndexSizeError',
+          "Failed to execute 'insertRule' on 'CSSStyleSheet': The index provided ($index) is larger than the maximum index (${rules.length}).",
+        ),
+      );
+    }
+    final parsed = CssText.splitRules(text);
+    if (parsed.length != 1) {
+      throw JsThrow(
+        exceptions.make(
+          'SyntaxError',
+          "Failed to execute 'insertRule' on 'CSSStyleSheet': Failed to parse the rule '$text'.",
+        ),
+      );
+    }
+    final rule = _makeRule(
+      sheet,
+      parent,
+      parsed.single,
+      keyframe: parent?.kind == CssRuleKind.keyframes,
+    );
+    rules.insert(index, rule);
+    sheet.rules = switch (parent) {
+      null => rules,
+      _ => sheet.rules,
+    };
+    sheet.mutated();
+    return index;
+  }
+
+  void _delete(JsCssSheet sheet, List<JsCssRule> rules, int index) {
+    if (index < 0 || index >= rules.length) {
+      throw JsThrow(
+        exceptions.make(
+          'IndexSizeError',
+          "Failed to execute 'deleteRule' on 'CSSStyleSheet': The index provided ($index) is larger than the maximum index (${rules.length - 1}).",
+        ),
+      );
+    }
+    rules.removeAt(index);
+    sheet.mutated();
+  }
+
+  // ───────────── rules ─────────────
+
+  JsObject _mediaList(String text) {
+    final list = JsObject(mediaListProto);
+    list.put('\u0000text', text);
+    list.nonEnumerable = {'\u0000text'};
+    return list;
+  }
+
+  void _installMediaList() {
+    vm.defineConstructor(
+      'MediaList',
+      mediaListProto,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
+    List<String> items(Object? thisValue) {
+      final text = switch (thisValue) {
+        final JsObject object => object.lookup('\u0000text'),
+        _ => '',
+      };
+      if (text is! String || text.trim().isEmpty) return const [];
+      return text.split(',').map((part) => part.trim()).toList();
+    }
+
+    vm.accessor(
+      mediaListProto,
+      'mediaText',
+      (thisValue, _) => items(thisValue).join(', '),
+      (thisValue, args) {
+        if (thisValue is JsObject) {
+          thisValue.put('\u0000text', vm.toStringValue(argAt(args, 0)));
+        }
+        return undefined;
+      },
+    );
+    vm.accessor(
+      mediaListProto,
+      'length',
+      (thisValue, _) => items(thisValue).length,
+    );
+    vm.method(mediaListProto, 'item', (thisValue, args) {
+      final list = items(thisValue);
+      final index = vm.toNumber(argAt(args, 0)).toInt();
+      if (index < 0 || index >= list.length) return null;
+      return list[index];
+    }, arity: 1);
+    vm.method(mediaListProto, 'appendMedium', (thisValue, args) {
+      final list = items(thisValue);
+      final medium = vm.toStringValue(argAt(args, 0));
+      if (!list.contains(medium) && thisValue is JsObject) {
+        thisValue.put('\u0000text', [...list, medium].join(', '));
+      }
+      return undefined;
+    }, arity: 1);
+    vm.method(mediaListProto, 'deleteMedium', (thisValue, args) {
+      final medium = vm.toStringValue(argAt(args, 0));
+      if (thisValue is JsObject) {
+        thisValue.put(
+          '\u0000text',
+          items(thisValue).where((item) => item != medium).join(', '),
+        );
+      }
+      return undefined;
+    }, arity: 1);
+    vm.method(
+      mediaListProto,
+      'toString',
+      (thisValue, _) => items(thisValue).join(', '),
+    );
+  }
+
+  void _installRules() {
+    void kindProto(String name, CssRuleKind kind, {JsObject? parent}) {
+      final proto = JsObject(parent ?? ruleProto)..hidesFromEnumeration = true;
+      vm.defineConstructor(
+        name,
+        proto,
+        (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+        (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      );
+      _kindProtos[kind] = proto;
+    }
+
+    final rule = vm.defineConstructor(
+      'CSSRule',
+      ruleProto,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
+    const constants = {
+      'STYLE_RULE': 1,
+      'CHARSET_RULE': 2,
+      'IMPORT_RULE': 3,
+      'MEDIA_RULE': 4,
+      'FONT_FACE_RULE': 5,
+      'PAGE_RULE': 6,
+      'KEYFRAMES_RULE': 7,
+      'KEYFRAME_RULE': 8,
+      'NAMESPACE_RULE': 10,
+      'SUPPORTS_RULE': 12,
+    };
+    constants.forEach((name, value) {
+      rule.put(name, value);
+      ruleProto.put(name, value);
+    });
+    kindProto('CSSStyleRule', CssRuleKind.style);
+    final grouping = JsObject(ruleProto)..hidesFromEnumeration = true;
+    vm.defineConstructor(
+      'CSSGroupingRule',
+      grouping,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
+    final condition = JsObject(grouping)..hidesFromEnumeration = true;
+    vm.defineConstructor(
+      'CSSConditionRule',
+      condition,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
+    kindProto('CSSMediaRule', CssRuleKind.media, parent: condition);
+    kindProto('CSSSupportsRule', CssRuleKind.supports, parent: condition);
+    kindProto('CSSContainerRule', CssRuleKind.container, parent: condition);
+    kindProto('CSSLayerBlockRule', CssRuleKind.layerBlock, parent: grouping);
+    _kindProtos[CssRuleKind.grouping] = grouping;
+    kindProto('CSSImportRule', CssRuleKind.import);
+    kindProto('CSSFontFaceRule', CssRuleKind.fontFace);
+    kindProto('CSSPageRule', CssRuleKind.page);
+    kindProto('CSSKeyframesRule', CssRuleKind.keyframes);
+    kindProto('CSSKeyframeRule', CssRuleKind.keyframe);
+    kindProto('CSSNamespaceRule', CssRuleKind.namespace);
+
+    vm.accessor(
+      ruleProto,
+      'type',
+      (thisValue, _) => _ruleSelf(thisValue).kind.code,
+    );
+    vm.accessor(
+      ruleProto,
+      'cssText',
+      (thisValue, _) => _ruleSelf(thisValue).cssText,
+      (_, _) => undefined,
+    );
+    vm.accessor(
+      ruleProto,
+      'parentStyleSheet',
+      (thisValue, _) => _ruleSelf(thisValue).sheet,
+    );
+    vm.accessor(
+      ruleProto,
+      'parentRule',
+      (thisValue, _) => _ruleSelf(thisValue).parent,
+    );
+
+    final styleRule = _kindProtos[CssRuleKind.style] ?? ruleProto;
+    vm.accessor(
+      styleRule,
+      'selectorText',
+      (thisValue, _) => _ruleSelf(thisValue).prelude,
+      (thisValue, args) {
+        final rule = _ruleSelf(thisValue);
+        rule.prelude = vm.toStringValue(argAt(args, 0)).trim();
+        rule.sheet.mutated();
+        return undefined;
+      },
+    );
+    for (final kind in const [
+      CssRuleKind.style,
+      CssRuleKind.fontFace,
+      CssRuleKind.page,
+      CssRuleKind.keyframe,
+    ]) {
+      vm.accessor(_kindProtos[kind] ?? ruleProto, 'style', (thisValue, _) {
+        final rule = _ruleSelf(thisValue);
+        return JsRuleStyle(styleApi.styleProto, ctx, rule);
+      });
+    }
+    vm.accessor(
+      _kindProtos[CssRuleKind.keyframe] ?? ruleProto,
+      'keyText',
+      (thisValue, _) => _ruleSelf(thisValue).prelude,
+      (thisValue, args) {
+        final rule = _ruleSelf(thisValue);
+        rule.prelude = vm.toStringValue(argAt(args, 0)).trim();
+        rule.sheet.mutated();
+        return undefined;
+      },
+    );
+    vm.accessor(_kindProtos[CssRuleKind.keyframes] ?? ruleProto, 'name', (
+      thisValue,
+      _,
+    ) {
+      final prelude = _ruleSelf(thisValue).prelude;
+      return prelude
+          .replaceFirst(
+            RegExp(r'^@(-webkit-)?keyframes\s*', caseSensitive: false),
+            '',
+          )
+          .trim();
+    });
+    for (final kind in const [
+      CssRuleKind.media,
+      CssRuleKind.supports,
+      CssRuleKind.container,
+    ]) {
+      vm.accessor(_kindProtos[kind] ?? ruleProto, 'conditionText', (
+        thisValue,
+        _,
+      ) {
+        final prelude = _ruleSelf(thisValue).prelude;
+        return prelude.replaceFirst(RegExp(r'^@[\w-]+\s*'), '').trim();
+      });
+    }
+    vm.accessor(_kindProtos[CssRuleKind.media] ?? ruleProto, 'media', (
+      thisValue,
+      _,
+    ) {
+      final prelude = _ruleSelf(thisValue).prelude;
+      return _mediaList(
+        prelude
+            .replaceFirst(RegExp(r'^@media\s*', caseSensitive: false), '')
+            .trim(),
+      );
+    });
+    final importRule = _kindProtos[CssRuleKind.import] ?? ruleProto;
+    vm.accessor(importRule, 'href', (thisValue, _) {
+      final prelude = _ruleSelf(thisValue).prelude;
+      final match = RegExp(
+        'url\\(\\s*["\']?([^"\')]+)["\']?\\s*\\)|["\']([^"\']+)["\']',
+      ).firstMatch(prelude);
+      return match?.group(1) ?? match?.group(2) ?? '';
+    });
+    vm.accessor(importRule, 'styleSheet', (_, _) => null);
+    vm.accessor(importRule, 'media', (thisValue, _) => _mediaList(''));
+    for (final proto in [
+      grouping,
+      condition,
+      _kindProtos[CssRuleKind.keyframes] ?? ruleProto,
+    ]) {
+      vm.accessor(proto, 'cssRules', (thisValue, _) {
+        final children = _ruleSelf(thisValue).children;
+        return _ruleArray(children ?? const []);
+      });
+    }
+    for (final proto in [grouping, condition]) {
+      vm.method(proto, 'insertRule', (thisValue, args) {
+        final rule = _ruleSelf(thisValue);
+        final children = rule.children ?? (rule.children = []);
+        final index = switch (argAt(args, 1)) {
+          final value when identical(value, undefined) => 0,
+          final value => vm.toNumber(value).toInt(),
+        };
+        return _insert(
+          rule.sheet,
+          rule,
+          children,
+          vm.toStringValue(argAt(args, 0)),
+          index,
+        );
+      }, arity: 1);
+      vm.method(proto, 'deleteRule', (thisValue, args) {
+        final rule = _ruleSelf(thisValue);
+        _delete(
+          rule.sheet,
+          rule.children ?? [],
+          vm.toNumber(argAt(args, 0)).toInt(),
+        );
+        return undefined;
+      }, arity: 1);
+    }
+    final keyframes = _kindProtos[CssRuleKind.keyframes] ?? ruleProto;
+    vm.method(keyframes, 'appendRule', (thisValue, args) {
+      final rule = _ruleSelf(thisValue);
+      final children = rule.children ?? (rule.children = []);
+      _insert(
+        rule.sheet,
+        rule,
+        children,
+        vm.toStringValue(argAt(args, 0)),
+        children.length,
+      );
+      return undefined;
+    }, arity: 1);
+    vm.method(keyframes, 'deleteRule', (thisValue, args) {
+      final rule = _ruleSelf(thisValue);
+      final selector = vm.toStringValue(argAt(args, 0)).trim();
+      final children = rule.children ?? [];
+      final at = children.indexWhere((item) => item.prelude == selector);
+      if (at >= 0) _delete(rule.sheet, children, at);
+      return undefined;
+    }, arity: 1);
+    vm.method(keyframes, 'findRule', (thisValue, args) {
+      final selector = vm.toStringValue(argAt(args, 0)).trim();
+      for (final item in _ruleSelf(thisValue).children ?? const <JsCssRule>[]) {
+        if (item.prelude == selector) return item;
+      }
+      return null;
+    }, arity: 1);
+  }
+
+  // ───────────── document.styleSheets and element.sheet ─────────────
+
+  bool _isSheetElement(int node) {
+    final tag = arena.tagAtom[node];
+    if (tag == Atoms.style) return true;
+    if (tag != Atoms.link) return false;
+    final rel = (arena.attribute(node, Atoms.relAttr) ?? '').toLowerCase();
+    return rel.split(RegExp(r'\s+')).contains('stylesheet');
+  }
+
+  void _installDocument() {
+    vm.defineConstructor(
+      'StyleSheetList',
+      listProto,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
+    vm.accessor(ctx.documentProto, 'styleSheets', (_, _) {
+      final sheets = <Object?>[];
+      for (final node in ctx.elementsUnder(0)) {
+        if (_isSheetElement(node)) sheets.add(sheetFor(node));
+      }
+      final list = vm.newArray(sheets);
+      list.put(
+        'item',
+        vm.makeNative('item', (_, args) {
+          final index = vm.toNumber(argAt(args, 0)).toInt();
+          if (index < 0 || index >= sheets.length) return null;
+          return sheets[index];
+        }),
+      );
+      list.nonEnumerable = {...?list.nonEnumerable, 'item'};
+      return list;
+    });
+    for (final tag in [Atoms.style, Atoms.link]) {
+      final proto = ctx.tagProtos[tag];
+      if (proto == null) continue;
+      vm.accessor(proto, 'sheet', (thisValue, _) {
+        final node = ctx.unwrap(thisValue);
+        if (node == DocumentArena.noNode ||
+            !_isSheetElement(node) ||
+            !ctx.isConnected(node)) {
+          return null;
+        }
+        return sheetFor(node);
+      });
+      vm.accessor(
+        proto,
+        'disabled',
+        (thisValue, _) {
+          final node = ctx.unwrap(thisValue);
+          return arena.hasAttribute(node, arena.atoms.intern('disabled'));
+        },
+        (thisValue, args) {
+          final node = ctx.unwrap(thisValue);
+          final atom = arena.atoms.intern('disabled');
+          if (vm.toBoolean(argAt(args, 0))) {
+            arena.setAttribute(node, atom, '');
+          } else {
+            arena.removeAttribute(node, atom);
+          }
+          ctx.onStyleSheetsChanged?.call();
+          return undefined;
+        },
+      );
+    }
+  }
+
+  // ───────────── CSS, MediaQueryList helpers, fonts ─────────────
+
+  void _installCss() {
+    final css = vm.newObject();
+    vm.globalObject.put('CSS', css);
+    vm.globalObject.nonEnumerable = {...?vm.globalObject.nonEnumerable, 'CSS'};
+    final parser = DeclarationParser(arena.atoms);
+    bool supports(String property, String value) {
+      final name = property.trim().toLowerCase();
+      if (name.startsWith('--')) return true;
+      return parser.expand(name, value.trim()) != null;
+    }
+
+    bool condition(String text) {
+      var source = text.trim();
+      if (source.startsWith('selector(')) {
+        final inner = source.substring(9, source.length - 1);
+        return inner.trim().isNotEmpty;
+      }
+      while (source.startsWith('(') && source.endsWith(')')) {
+        final inner = source.substring(1, source.length - 1).trim();
+        if (inner.startsWith('(') ||
+            inner.startsWith('not') ||
+            inner.contains(') and (') ||
+            inner.contains(') or (')) {
+          source = inner;
+          continue;
+        }
+        break;
+      }
+      if (source.startsWith('not ')) return !condition(source.substring(4));
+      final orParts = source.split(RegExp(r'\)\s+or\s+\('));
+      if (orParts.length > 1) {
+        return orParts.any(
+          (part) => condition('(${part.replaceAll(RegExp(r'^\(|\)$'), '')})'),
+        );
+      }
+      final andParts = source.split(RegExp(r'\)\s+and\s+\('));
+      if (andParts.length > 1) {
+        return andParts.every(
+          (part) => condition('(${part.replaceAll(RegExp(r'^\(|\)$'), '')})'),
+        );
+      }
+      final inner = source.replaceAll(RegExp(r'^\(|\)$'), '');
+      final colon = inner.indexOf(':');
+      if (colon < 0) return false;
+      return supports(inner.substring(0, colon), inner.substring(colon + 1));
+    }
+
+    vm.method(css, 'supports', (_, args) {
+      if (args.length >= 2) {
+        return supports(vm.toStringValue(args[0]), vm.toStringValue(args[1]));
+      }
+      return condition(vm.toStringValue(argAt(args, 0)));
+    }, arity: 1);
+    vm.method(css, 'escape', (_, args) {
+      final text = vm.toStringValue(argAt(args, 0));
+      final out = StringBuffer();
+      for (var index = 0; index < text.length; index++) {
+        final unit = text.codeUnitAt(index);
+        final char = text[index];
+        if (unit == 0) {
+          out.write('�');
+        } else if (unit <= 0x1F || unit == 0x7F) {
+          out.write('\\${unit.toRadixString(16)} ');
+        } else if (index == 0 && unit >= 0x30 && unit <= 0x39) {
+          out.write('\\${unit.toRadixString(16)} ');
+        } else if (index == 1 &&
+            unit >= 0x30 &&
+            unit <= 0x39 &&
+            text.codeUnitAt(0) == 0x2D) {
+          out.write('\\${unit.toRadixString(16)} ');
+        } else if (index == 0 && text.length == 1 && unit == 0x2D) {
+          out.write('\\-');
+        } else if (unit >= 0x80 ||
+            unit == 0x2D ||
+            unit == 0x5F ||
+            unit >= 0x30 && unit <= 0x39 ||
+            unit >= 0x41 && unit <= 0x5A ||
+            unit >= 0x61 && unit <= 0x7A) {
+          out.write(char);
+        } else {
+          out.write('\\$char');
+        }
+      }
+      return out.toString();
+    }, arity: 1);
+    vm.method(css, 'registerProperty', (_, _) => undefined, arity: 1);
+    for (final unit in const [
+      'px',
+      'em',
+      'rem',
+      'percent',
+      'vw',
+      'vh',
+      's',
+      'ms',
+      'deg',
+      'number',
+    ]) {
+      vm.method(css, unit, (_, args) {
+        final value = vm.toNumber(argAt(args, 0));
+        final object = vm.newObject()
+          ..put('value', value)
+          ..put('unit', unit);
+        vm.method(
+          object,
+          'toString',
+          (_, _) => switch (unit) {
+            'number' => '$value',
+            'percent' => '$value%',
+            _ => '$value$unit',
+          },
+        );
+        return object;
+      }, arity: 1);
+    }
+    css.put('@@toStringTag', 'CSS');
+  }
+
+  void _installFonts() {
+    _fontSetProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    final fontFaceProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    vm.defineConstructor(
+      'FontFace',
+      fontFaceProto,
+      (_, _) => vm.throwError(
+        'TypeError',
+        "Failed to construct 'FontFace': Please use the 'new' operator.",
+      ),
+      (args, target) {
+        final face = JsObject(vm.prototypeFor(target, fontFaceProto));
+        final descriptors = argAt(args, 2);
+        face
+          ..put('family', vm.toStringValue(argAt(args, 0)))
+          ..put('\u0000source', argAt(args, 1))
+          ..put('style', 'normal')
+          ..put('weight', 'normal')
+          ..put('stretch', 'normal')
+          ..put('unicodeRange', 'U+0-10FFFF')
+          ..put('display', 'auto')
+          ..put('status', 'unloaded');
+        face.nonEnumerable = {'\u0000source'};
+        if (descriptors is JsObject) {
+          for (final key in descriptors.ownKeys()) {
+            face.put(key, vm.getProp(descriptors, key));
+          }
+        }
+        return face;
+      },
+      arity: 2,
+    );
+    vm.method(fontFaceProto, 'load', (thisValue, _) {
+      if (thisValue is JsObject) thisValue.put('status', 'loaded');
+      return vm.promiseResolveValue(thisValue);
+    });
+    vm.accessor(
+      fontFaceProto,
+      'loaded',
+      (thisValue, _) => vm.promiseResolveValue(thisValue),
+    );
+    final faces = <Object?>[];
+    final fonts = JsObject(_fontSetProto);
+    vm.defineConstructor(
+      'FontFaceSet',
+      _fontSetProto,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
+    vm.accessor(_fontSetProto, 'status', (_, _) => 'loaded');
+    vm.accessor(_fontSetProto, 'size', (_, _) => faces.length);
+    vm.accessor(
+      _fontSetProto,
+      'ready',
+      (thisValue, _) => vm.promiseResolveValue(thisValue),
+    );
+    vm.method(_fontSetProto, 'check', (_, _) => true);
+    vm.method(
+      _fontSetProto,
+      'load',
+      (_, _) => vm.promiseResolveValue(vm.newArray([...faces])),
+    );
+    vm.method(_fontSetProto, 'add', (thisValue, args) {
+      final face = argAt(args, 0);
+      if (!faces.contains(face)) faces.add(face);
+      return thisValue;
+    }, arity: 1);
+    vm.method(
+      _fontSetProto,
+      'delete',
+      (_, args) => faces.remove(argAt(args, 0)),
+      arity: 1,
+    );
+    vm.method(
+      _fontSetProto,
+      'has',
+      (_, args) => faces.contains(argAt(args, 0)),
+      arity: 1,
+    );
+    vm.method(_fontSetProto, 'clear', (_, _) {
+      faces.clear();
+      return undefined;
+    });
+    vm.method(_fontSetProto, 'forEach', (thisValue, args) {
+      final callback = argAt(args, 0);
+      if (callback is JsFunction) {
+        for (final face in List.of(faces)) {
+          vm.callFunction(callback, argAt(args, 1), [face, face, thisValue]);
+        }
+      }
+      return undefined;
+    }, arity: 1);
+    vm.method(
+      _fontSetProto,
+      'values',
+      (_, _) => vm.listIterator(List.of(faces)),
+    );
+    vm.method(
+      _fontSetProto,
+      '@@iterator',
+      (_, _) => vm.listIterator(List.of(faces)),
+    );
+    for (final name in const ['addEventListener', 'removeEventListener']) {
+      vm.method(_fontSetProto, name, (_, _) => undefined);
+    }
+    vm.accessor(ctx.documentProto, 'fonts', (_, _) => fonts);
+    fontFaces = faces;
+  }
+
+  /// `FontFace` objects scripts added to `document.fonts`.
+  List<Object?> fontFaces = const [];
+}

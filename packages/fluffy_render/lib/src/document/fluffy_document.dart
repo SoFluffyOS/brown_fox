@@ -84,6 +84,11 @@ final class FluffyDocument extends ChangeNotifier {
     fontFaces.clear();
     for (final node in arena.descendants(result.root)) {
       final tag = arena.tagAtom[node];
+      final disabled = arena.hasAttribute(
+        node,
+        arena.atoms.intern('disabled'),
+      );
+      if (disabled && (tag == Atoms.style || tag == Atoms.link)) continue;
       if (tag == Atoms.style) {
         _addSheet(arena.textContent(node), [
           arena.attribute(node, arena.atoms.intern('media')) ?? '',

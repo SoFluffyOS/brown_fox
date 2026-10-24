@@ -102,8 +102,11 @@ bool isCssProperty(String kebab) =>
     PropertyTable.idOf(kebab) >= 0 ||
     _shorthands.contains(kebab);
 
-List<(String, String)> readInlineStyle(DomContext ctx, int node) {
-  final text = ctx.arena.attribute(node, Atoms.style) ?? '';
+List<(String, String)> readInlineStyle(DomContext ctx, int node) =>
+    parseDeclarations(ctx.arena.attribute(node, Atoms.style) ?? '');
+
+/// The `name: value` pairs of a declaration block's [text].
+List<(String, String)> parseDeclarations(String text) {
   final result = <(String, String)>[];
   var depth = 0;
   var start = 0;
@@ -139,6 +142,12 @@ List<(String, String)> readInlineStyle(DomContext ctx, int node) {
   return result;
 }
 
+/// A declaration block written as text.
+String serializeDeclarations(List<(String, String)> declarations) {
+  if (declarations.isEmpty) return '';
+  return '${declarations.map((d) => '${d.$1}: ${d.$2}').join('; ')};';
+}
+
 void writeInlineStyle(
   DomContext ctx,
   int node,
@@ -150,21 +159,31 @@ void writeInlineStyle(
     ctx.arena.setAttribute(
       node,
       Atoms.style,
-      '${declarations.map((d) => '${d.$1}: ${d.$2}').join('; ')};',
+      serializeDeclarations(declarations),
     );
   }
   ctx.changed();
 }
 
-/// `element.style`: reads and writes the element's `style` attribute.
-final class JsStyleObject extends JsObject {
-  JsStyleObject(super.proto, this.ctx, this.node);
+/// A declaration block script can read and change: an element's inline
+/// style, or the style of a rule in a style sheet.
+abstract base class JsStyleBase extends JsObject {
+  JsStyleBase(super.proto, this.ctx);
 
   final DomContext ctx;
-  final int node;
 
   @override
   String get className => 'CSSStyleDeclaration';
+
+  /// The declarations now.
+  List<(String, String)> declarations();
+
+  /// Replaces the declarations.
+  void store(List<(String, String)> declarations);
+
+  String get text => serializeDeclarations(declarations());
+
+  set text(String value) => store(parseDeclarations(value));
 
   @override
   Object? lookup(String key) {
@@ -196,7 +215,7 @@ final class JsStyleObject extends JsObject {
   }
 
   String property(String kebab) {
-    for (final (name, value) in readInlineStyle(ctx, node).reversed) {
+    for (final (name, value) in declarations().reversed) {
       if (name.toLowerCase() == kebab) {
         return value.replaceAll(RegExp(r'\s*!important$'), '');
       }
@@ -204,14 +223,25 @@ final class JsStyleObject extends JsObject {
     return '';
   }
 
+  String priority(String kebab) {
+    for (final (name, value) in declarations().reversed) {
+      if (name.toLowerCase() == kebab) {
+        return switch (RegExp(r'!important\s*$').hasMatch(value)) {
+          true => 'important',
+          false => '',
+        };
+      }
+    }
+    return '';
+  }
+
   void setProperty(String kebab, String value, {String priority = ''}) {
-    final declarations = readInlineStyle(
-      ctx,
-      node,
-    ).where((entry) => entry.$1.toLowerCase() != kebab).toList();
+    final kept = declarations()
+        .where((entry) => entry.$1.toLowerCase() != kebab)
+        .toList();
     final trimmed = value.trim();
     if (trimmed.isNotEmpty) {
-      declarations.add((
+      kept.add((
         kebab,
         switch (priority) {
           'important' => '$trimmed !important',
@@ -219,23 +249,44 @@ final class JsStyleObject extends JsObject {
         },
       ));
     }
-    writeInlineStyle(ctx, node, declarations);
+    store(kept);
   }
 
   String removeProperty(String kebab) {
     final previous = property(kebab);
-    final declarations = readInlineStyle(
-      ctx,
-      node,
-    ).where((entry) => entry.$1.toLowerCase() != kebab).toList();
-    writeInlineStyle(ctx, node, declarations);
+    store(
+      declarations().where((entry) => entry.$1.toLowerCase() != kebab).toList(),
+    );
     return previous;
   }
 
   @override
   List<String> ownKeys() => [
-    for (final (name, _) in readInlineStyle(ctx, node)) camelCase(name),
+    for (final (name, _) in declarations()) camelCase(name),
   ];
+}
+
+/// `element.style`: reads and writes the element's `style` attribute.
+final class JsStyleObject extends JsStyleBase {
+  JsStyleObject(super.proto, super.ctx, this.node);
+
+  final int node;
+
+  @override
+  List<(String, String)> declarations() => readInlineStyle(ctx, node);
+
+  @override
+  void store(List<(String, String)> declarations) =>
+      writeInlineStyle(ctx, node, declarations);
+
+  @override
+  String get text => ctx.arena.attribute(node, Atoms.style) ?? '';
+
+  @override
+  set text(String value) {
+    ctx.arena.setAttribute(node, Atoms.style, value);
+    ctx.changed();
+  }
 }
 
 /// `element.classList`.
@@ -452,7 +503,19 @@ final class StyleApi {
     styleProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
     classListProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
     datasetProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
-    computedProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    computedProto = JsObject(styleProto)..hidesFromEnumeration = true;
+    for (final entry in {
+      'CSSStyleDeclaration': styleProto,
+      'DOMTokenList': classListProto,
+      'DOMStringMap': datasetProto,
+    }.entries) {
+      vm.defineConstructor(
+        entry.key,
+        entry.value,
+        (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+        (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      );
+    }
     _styleMembers();
     _classListMembers();
     vm.method(computedProto, 'getPropertyValue', (thisValue, args) {
@@ -507,7 +570,11 @@ final class StyleApi {
       JsComputedStyle(computedProto, ctx, node);
 
   void _styleMembers() {
-    JsStyleObject self(Object? value) => value as JsStyleObject;
+    JsStyleBase self(Object? value) {
+      if (value is JsStyleBase) return value;
+      vm.throwError('TypeError', 'Illegal invocation');
+    }
+
     vm.method(styleProto, 'setProperty', (thisValue, args) {
       self(thisValue).setProperty(
         vm.toStringValue(argAt(args, 0)).toLowerCase(),
@@ -529,6 +596,14 @@ final class StyleApi {
     );
     vm.method(
       styleProto,
+      'getPropertyPriority',
+      (thisValue, args) => self(
+        thisValue,
+      ).priority(vm.toStringValue(argAt(args, 0)).toLowerCase()),
+      arity: 1,
+    );
+    vm.method(
+      styleProto,
       'removeProperty',
       (thisValue, args) => self(
         thisValue,
@@ -536,7 +611,7 @@ final class StyleApi {
       arity: 1,
     );
     vm.method(styleProto, 'item', (thisValue, args) {
-      final list = readInlineStyle(ctx, self(thisValue).node);
+      final list = self(thisValue).declarations();
       final index = vm.toInteger(argAt(args, 0));
       if (index < 0 || index >= list.length) return '';
       return list[index].$1;
@@ -544,21 +619,14 @@ final class StyleApi {
     vm.accessor(
       styleProto,
       'length',
-      (thisValue, _) => readInlineStyle(ctx, self(thisValue).node).length,
+      (thisValue, _) => self(thisValue).declarations().length,
     );
     vm.accessor(
       styleProto,
       'cssText',
-      (thisValue, _) =>
-          ctx.arena.attribute(self(thisValue).node, Atoms.style) ?? '',
+      (thisValue, _) => self(thisValue).text,
       (thisValue, args) {
-        final node = self(thisValue).node;
-        ctx.arena.setAttribute(
-          node,
-          Atoms.style,
-          vm.toStringValue(argAt(args, 0)),
-        );
-        ctx.changed();
+        self(thisValue).text = vm.toStringValue(argAt(args, 0));
         return undefined;
       },
     );
