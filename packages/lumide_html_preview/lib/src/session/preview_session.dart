@@ -176,7 +176,9 @@ class PreviewSession extends ChangeNotifier {
     runtime.loadLocalStorage(_storage);
     final result = document.parsed;
     if (result != null) runtime.runDocument(result);
-    document.reloadStyles();
+    // The sheets were applied when the document loaded; only a script that
+    // changed one needs them read again.
+    if (_stylesDirty) _applySheetChanges();
     dependencies
       ..addAll(
         document.dependencies.map(
@@ -311,20 +313,25 @@ class PreviewSession extends ChangeNotifier {
     _stylesDirty = true;
     scheduleMicrotask(() {
       if (!_stylesDirty || !_created) return;
-      _stylesDirty = false;
-      final scripts = _runtime;
-      if (scripts != null) {
-        scripts.flushStyleSheets();
-        _document.extraSheets
-          ..clear()
-          ..addAll(scripts.adoptedStyleText());
-        _document.extraScopedSheets
-          ..clear()
-          ..addAll(scripts.adoptedScopedText());
-      }
-      _document.reloadStyles();
+      _applySheetChanges();
       _document.notifyChanged();
     });
+  }
+
+  /// Re-reads every stylesheet after a script changed one.
+  void _applySheetChanges() {
+    _stylesDirty = false;
+    final scripts = _runtime;
+    if (scripts != null) {
+      scripts.flushStyleSheets();
+      _document.extraSheets
+        ..clear()
+        ..addAll(scripts.adoptedStyleText());
+      _document.extraScopedSheets
+        ..clear()
+        ..addAll(scripts.adoptedScopedText());
+    }
+    _document.reloadStyles();
   }
 
   void _titleChanged(String value) {
