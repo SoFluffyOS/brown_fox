@@ -10,6 +10,7 @@ import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/foundation.dart';
 import 'package:lumide_html_preview/src/canvas/canvas2d.dart';
 import 'package:lumide_html_preview/src/fonts/woff2.dart';
+import 'package:lumide_html_preview/src/session/background_timers.dart';
 import 'package:lumide_html_preview/src/session/cookie_access.dart';
 import 'package:lumide_html_preview/src/session/frozen_page.dart';
 import 'package:lumide_html_preview/src/session/host_socket.dart';
@@ -1422,10 +1423,24 @@ class PreviewSession extends ChangeNotifier {
   /// Shows or hides the page on screen, and the pages loaded after it, to
   /// their scripts through `document.visibilityState`, as for a tab in the
   /// background.
+  ///
+  /// While hidden, its `setTimeout` and `setInterval` run at the throttled
+  /// rate of [BackgroundTimers] and its animation frames wait for it to be
+  /// shown.
   void setPageVisible({required bool visible}) {
     _pageVisible = visible;
     _runtime?.setVisible(visible: visible);
+    switch (visible) {
+      case true:
+        _backgroundTimers.stop();
+      case false:
+        _backgroundTimers.start();
+    }
   }
+
+  late final BackgroundTimers _backgroundTimers = BackgroundTimers(
+    (hiddenFor) => _runtime?.backgroundTick(hiddenFor),
+  );
 
   var _pageVisible = true;
 
@@ -1664,6 +1679,7 @@ class PreviewSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    _backgroundTimers.stop();
     _reloadGeneration++;
     _abandonStaged();
     _remote?.dispose();
