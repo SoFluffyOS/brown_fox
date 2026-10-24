@@ -237,8 +237,9 @@ extension CollectionBuiltins on Interpreter {
   List<Object?> listFromIterable(Object? source) {
     if (source is JsArray) return source.values;
     if (source is String) return source.split('');
-    if (source is JsSet)
+    if (source is JsSet) {
       return [for (final item in source.items) unkeyCollection(item)];
+    }
     if (source is JsMap) {
       return [
         for (final entry in source.entries.entries)

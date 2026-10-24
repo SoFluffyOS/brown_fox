@@ -14,28 +14,15 @@ final class _ValueIterator {
   _ValueIterator.array(JsArray array)
     : array = array,
       text = null,
-      items = null,
       protocol = null;
 
-  _ValueIterator.text(String this.text)
-    : array = null,
-      items = null,
-      protocol = null;
+  _ValueIterator.text(String this.text) : array = null, protocol = null;
 
-  _ValueIterator.list(List<Object?> this.items)
-    : array = null,
-      text = null,
-      protocol = null;
-
-  _ValueIterator.protocol(JsObject this.protocol)
-    : array = null,
-      text = null,
-      items = null;
+  _ValueIterator.protocol(JsObject this.protocol) : array = null, text = null;
 
   _ValueIterator.cursor(LiveCursor this.cursor, this.project)
     : array = null,
       text = null,
-      items = null,
       protocol = null;
 
   /// A live view of a `Map` or `Set`, and how a key becomes a value.
@@ -44,7 +31,6 @@ final class _ValueIterator {
 
   final JsArray? array;
   final String? text;
-  final List<Object?>? items;
   final JsObject? protocol;
   var index = 0;
 }
@@ -1203,11 +1189,6 @@ extension Exec on Interpreter {
       final piece = text.substring(iterator.index, iterator.index + length);
       iterator.index += length;
       return piece;
-    }
-    final items = iterator.items;
-    if (items != null) {
-      if (iterator.index >= items.length) return _iterationDone;
-      return items[iterator.index++];
     }
     final cursor = iterator.cursor;
     final project = iterator.project;

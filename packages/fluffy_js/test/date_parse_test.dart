@@ -84,7 +84,7 @@ void main() {
     test('toISOString writes expanded years', () {
       expect(
         eval(
-          "result = [new Date(-62198755200000).toISOString(), new Date(8.64e15).toISOString(), new Date(253402300800000).toISOString()].join()",
+          'result = [new Date(-62198755200000).toISOString(), new Date(8.64e15).toISOString(), new Date(253402300800000).toISOString()].join()',
         ),
         "'-000001-01-01T00:00:00.000Z,+275760-09-13T00:00:00.000Z,+010000-01-01T00:00:00.000Z'",
       );
@@ -113,7 +113,7 @@ void main() {
     test('toString names the zone', () {
       expect(
         eval(
-          r"result = /^\w{3} \w{3} \d{2} \d{4} \d{2}:\d{2}:\d{2} GMT[+-]\d{4} \(.+\)$/.test(new Date(0).toString())",
+          r'result = /^\w{3} \w{3} \d{2} \d{4} \d{2}:\d{2}:\d{2} GMT[+-]\d{4} \(.+\)$/.test(new Date(0).toString())',
         ),
         'true',
       );
