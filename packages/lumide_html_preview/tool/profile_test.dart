@@ -85,7 +85,156 @@ void main() {
         'paragraphs=${document.layout.paragraphs.length} '
         'rssGrowth=${((ProcessInfo.currentRss - rssBefore) / 1048576).toStringAsFixed(0)}MB',
       );
+      _warmPhases(document, width, height);
       session.dispose();
     });
   });
+}
+
+double _best(int runs, void Function() body) {
+  var best = double.infinity;
+  for (var run = 0; run < runs; run++) {
+    final watch = Stopwatch()..start();
+    body();
+    final ms = watch.elapsedMicroseconds / 1000;
+    if (ms < best) best = ms;
+  }
+  return best;
+}
+
+void _paint(FluffyDocument document, double width, double top, double height) {
+  final recorder = ui.PictureRecorder();
+  HtmlPainter(document).paint(
+    ui.Canvas(recorder),
+    ui.Rect.fromLTWH(0, top, width, height),
+  );
+  recorder.endRecording().dispose();
+}
+
+/// Warmed numbers: relayout, scroll frames and one-node edits.
+void _warmPhases(FluffyDocument document, double width, double height) {
+  final arena = document.arena;
+  final fullLayout = _best(5, () {
+    document.layout.store.invalidateAll();
+    document.styles.resolveAll();
+    document.layout.layoutDocument(width, height);
+  });
+  final docHeight = document.layout.documentHeight;
+  final firstPaint = _best(5, () => _paint(document, width, 0, height));
+  // A page whose root clips (html and body at 100% height) scrolls inside a
+  // box, so find the element with the most to scroll.
+  var scroller = DocumentArena.noNode;
+  var reach = 0.0;
+  final engine = document.layout;
+  for (var node = 0; node < arena.length; node++) {
+    if (!arena.isElement(node)) continue;
+    if (!engine.style(node).clipsContent) continue;
+    final range = engine.maxScroll(node).dy;
+    if (range > reach) {
+      reach = range;
+      scroller = node;
+    }
+  }
+  final scrollRange = switch (docHeight > height * 2) {
+    true => docHeight - height,
+    false => reach,
+  };
+  var scrollWorst = 0.0;
+  var scrollTotal = 0.0;
+  var frames = 0;
+  if (scrollRange > height) {
+    final step = scrollRange / 40;
+    for (var pass = 0; pass < 2; pass++) {
+      for (var top = 0.0; top < scrollRange; top += step) {
+        final watch = Stopwatch()..start();
+        switch (docHeight > height * 2) {
+          case true:
+            _paint(document, width, top, height);
+          case false:
+            engine.setScroll(scroller, 0, top);
+            _paint(document, width, 0, height);
+        }
+        final ms = watch.elapsedMicroseconds / 1000;
+        if (pass == 1) {
+          scrollTotal += ms;
+          frames++;
+          if (ms > scrollWorst) scrollWorst = ms;
+        }
+      }
+    }
+    if (scroller != DocumentArena.noNode) engine.setScroll(scroller, 0, 0);
+  }
+  // One text edit in the middle of the document, then pump and paint.
+  var textNode = DocumentArena.noNode;
+  var elementNode = DocumentArena.noNode;
+  bool visibleText(int node) {
+    if (arena.tagAtom[node] != Atoms.text) return false;
+    if (arena.textOf(node).trim().length < 8) return false;
+    final parent = arena.parentIdx[node];
+    final tag = arena.tagAtom[parent];
+    return tag != Atoms.script && tag != Atoms.style && tag != Atoms.title;
+  }
+
+  for (var node = arena.length ~/ 3; node < arena.length; node++) {
+    if (textNode == DocumentArena.noNode && visibleText(node)) {
+      textNode = node;
+    }
+    if (elementNode == DocumentArena.noNode &&
+        arena.isElement(node) &&
+        engine.width(node) > 0 &&
+        arena.tagAtom[node] != Atoms.script &&
+        arena.tagAtom[node] != Atoms.style) {
+      elementNode = node;
+    }
+    if (textNode != DocumentArena.noNode &&
+        elementNode != DocumentArena.noNode) {
+      break;
+    }
+  }
+  stdout.writeln(
+    'DBG nodes=${arena.length} text=$textNode el=$elementNode '
+    'parentTag=${arena.atoms.resolve(arena.tagAtom[arena.parentIdx[textNode]])} '
+    'parentSubtree=${arena.subtreeSize[arena.parentIdx[textNode]]} '
+    'siblingsAfterParent=${_after(arena, arena.parentIdx[textNode])}',
+  );
+  var edit = 0;
+  final styledBefore = document.styles.stats.nodesStyled;
+  final textEdit = _best(10, () {
+    if (textNode == DocumentArena.noNode) return;
+    arena.textOverrides[textNode] = 'edited text number ${edit++}';
+    arena.markDirty(textNode, DirtyFlags.all);
+    arena.markDirty(arena.parentIdx[textNode], DirtyFlags.all);
+    document.pump(width, height);
+    _paint(document, width, 0, height);
+  });
+  final styledPerEdit = (document.styles.stats.nodesStyled - styledBefore) / 10;
+  final classAtom = arena.atoms.intern('class');
+  final classEdit = _best(10, () {
+    if (elementNode == DocumentArena.noNode) return;
+    arena.setAttribute(elementNode, classAtom, 'edited-${edit++}');
+    document.pump(width, height);
+    _paint(document, width, 0, height);
+  });
+  stdout.writeln(
+    'WARM fullLayout=${fullLayout.toStringAsFixed(1)}ms '
+    'paint=${firstPaint.toStringAsFixed(2)}ms '
+    'scrollAvg=${(scrollTotal / (frames == 0 ? 1 : frames)).toStringAsFixed(2)}ms '
+    'scrollWorst=${scrollWorst.toStringAsFixed(2)}ms '
+    'textEdit=${textEdit.toStringAsFixed(2)}ms '
+    'classEdit=${classEdit.toStringAsFixed(2)}ms '
+    'styledPerTextEdit=${styledPerEdit.toStringAsFixed(0)} '
+    'shadow=${!arena.shadow.isEmpty} '
+    'arenaCap=${arena.capacity} paragraphs=${document.layout.paragraphs.length} '
+    'rss=${(ProcessInfo.currentRss / 1048576).toStringAsFixed(0)}MB',
+  );
+}
+
+int _after(DocumentArena arena, int node) {
+  var count = 0;
+  var cursor = arena.nextSiblingIdx[node];
+  while (cursor != DocumentArena.noNode) {
+    count++;
+    cursor = arena.nextSiblingIdx[cursor];
+  }
+  return count;
 }

@@ -1,0 +1,153 @@
+// Samples the CPU while a scenario loops on a saved page and prints the
+// hottest functions. PROFILE_HTML is the page, PROFILE_SCENARIO one of
+// edit, scroll, layout or load, PROFILE_SECONDS the sampling time.
+import 'dart:developer';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:ui' as ui;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lumide_html_preview/lumide_html_preview.dart';
+import 'package:vm_service/vm_service.dart' as vms;
+import 'package:vm_service/vm_service_io.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final env = Platform.environment;
+  final html = env['PROFILE_HTML'];
+  testWidgets('hotspots', (tester) async {
+    if (html == null) {
+      markTestSkipped('PROFILE_HTML is not set');
+      return;
+    }
+    await tester.runAsync(() async {
+      final scenario = env['PROFILE_SCENARIO'] ?? 'edit';
+      final seconds = int.parse(env['PROFILE_SECONDS'] ?? '4');
+      const width = 1280.0;
+      const height = 900.0;
+      final source = File(html).readAsStringSync();
+      PreviewSession open() {
+        final session = PreviewSession(
+          sources: FileSystemSources(),
+          host: RecordingPreviewHost(),
+          entryPath: html,
+          fonts: FontResolver(
+            sansSerif: 'Ahem',
+            monospace: 'Ahem',
+            serif: 'Ahem',
+          ),
+        );
+        session.reload(source);
+        session.document.pump(width, height);
+        return session;
+      }
+
+      final session = open();
+      final document = session.document;
+      final arena = document.arena;
+      var textNode = DocumentArena.noNode;
+      for (var node = arena.length ~/ 2; node < arena.length; node++) {
+        if (arena.tagAtom[node] == Atoms.text &&
+            arena.textOf(node).trim().length > 8) {
+          textNode = node;
+          break;
+        }
+      }
+      var counter = 0;
+      void paint(double top) {
+        final recorder = ui.PictureRecorder();
+        HtmlPainter(document).paint(
+          ui.Canvas(recorder),
+          ui.Rect.fromLTWH(0, top, width, height),
+        );
+        recorder.endRecording().dispose();
+      }
+
+      void step() {
+        switch (scenario) {
+          case 'edit':
+            arena.textOverrides[textNode] = 'edited text ${counter++}';
+            arena.markDirty(textNode, DirtyFlags.all);
+            arena.markDirty(arena.parentIdx[textNode], DirtyFlags.all);
+            document.pump(width, height);
+            paint(0);
+          case 'scroll':
+            final range = document.layout.documentHeight - height;
+            paint((counter++ * 97) % (range > 0 ? range : 1));
+          case 'layout':
+            document.layout.store.invalidateAll();
+            document.layout.layoutDocument(width, height);
+          case 'load':
+            open().dispose();
+        }
+      }
+
+      for (var warm = 0; warm < 20; warm++) {
+        step();
+      }
+      final info = await Service.controlWebServer(enable: true);
+      final uri = info.serverUri;
+      if (uri == null) {
+        stdout.writeln('HOT no service');
+        return;
+      }
+      final socket = uri
+          .replace(scheme: 'ws', path: '${uri.path}ws')
+          .toString();
+      final service = await vmServiceConnectUri(socket);
+      final isolate = Service.getIsolateId(Isolate.current);
+      if (isolate == null) return;
+      final start = Timeline.now;
+      final watch = Stopwatch()..start();
+      var iterations = 0;
+      while (watch.elapsed.inSeconds < seconds) {
+        step();
+        iterations++;
+      }
+      final span = Timeline.now - start;
+      stdout.writeln(
+        'HOT scenario=$scenario iterations=$iterations '
+        'perIteration=${(watch.elapsedMicroseconds / iterations / 1000).toStringAsFixed(3)}ms',
+      );
+      final samples = await service.getCpuSamples(isolate, start, span);
+      final functions = samples.functions ?? const [];
+      final list = samples.samples ?? const [];
+      final self = <int, int>{};
+      final total = <int, int>{};
+      for (final sample in list) {
+        final stack = sample.stack;
+        if (stack == null || stack.isEmpty) continue;
+        self[stack.first] = (self[stack.first] ?? 0) + 1;
+        for (final function in stack.toSet()) {
+          total[function] = (total[function] ?? 0) + 1;
+        }
+      }
+      String name(int index) {
+        final ref = functions[index].function;
+        if (ref is vms.FuncRef) {
+          final owner = ref.owner;
+          final cls = owner is vms.ClassRef ? '${owner.name}.' : '';
+          return '$cls${ref.name}';
+        }
+        return '$ref';
+      }
+
+      void top(String title, Map<int, int> counts, int limit) {
+        stdout.writeln('HOT --- $title (${list.length} samples)');
+        final ranked = counts.entries.toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
+        for (final entry in ranked.take(limit)) {
+          final percent = (entry.value * 100 / list.length).toStringAsFixed(1);
+          stdout.writeln('HOT ${percent.padLeft(5)}%  ${name(entry.key)}');
+        }
+      }
+
+      top('self', self, 25);
+      top('inclusive', total, 35);
+      await service.dispose();
+      session.dispose();
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+}
