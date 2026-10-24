@@ -129,6 +129,15 @@ abstract final class Op {
   static const int iterClose = 123; // [iterator] -> [iterator], calls return()
   static const int loadHole = 124; // -> hole
   static const int markHoles = 125; // [array] -> [array], may contain holes
+  static const int loadLocalFlat = 126; // slot: a variable that may hold a rope
+  static const int loadCellFlat = 127; // slot
+  static const int loadUpvalFlat = 128; // index
+  static const int loadLocalRope = 129; // slot -> raw value, length
+  static const int loadCellRope = 130; // slot -> raw value, length
+  static const int loadUpvalRope = 131; // index -> raw value, length
+  static const int loadGlobalRope = 132; // k -> raw value, length
+  static const int ropeAdd = 133; // [left, length, right] -> left + right
+  static const int storeGlobalRope = 134; // k (pops, may be a rope)
 }
 
 /// Flags of [Op.defineMethod].

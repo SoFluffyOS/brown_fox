@@ -7,12 +7,14 @@ import 'package:fluffy_js/src/compiler/compiler.dart';
 import 'package:fluffy_js/src/compiler/opcodes.dart';
 import 'package:fluffy_js/src/parser/parser_export.dart';
 import 'package:fluffy_js/src/vm/function_template.dart';
+import 'package:fluffy_js/src/vm/rope.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
 part 'calls.dart';
 part 'conversions.dart';
 part 'exec.dart';
 part 'property_ops.dart';
+part 'rope_ops.dart';
 
 /// Time and call counts per native function, for finding what is slow. Set
 /// [Interpreter.profiler] to collect them.

@@ -328,7 +328,13 @@ final class Compiler {
   // ───────────── variables ─────────────
 
   void _loadVar(VarInfo variable) {
-    _b.emit1(variable.captured ? Op.loadCell : Op.loadLocal, variable.slot, 1);
+    final op = switch ((variable.captured, variable.appendsText)) {
+      (true, true) => Op.loadCellFlat,
+      (true, false) => Op.loadCell,
+      (false, true) => Op.loadLocalFlat,
+      (false, false) => Op.loadLocal,
+    };
+    _b.emit1(op, variable.slot, 1);
   }
 
   void _storeVar(VarInfo variable, {required bool isInit}) {
@@ -342,9 +348,19 @@ final class Compiler {
   void _loadBinding(Binding binding, String name) {
     switch (binding.kind) {
       case BindingKind.local:
-        _b.emit1(binding.isCell ? Op.loadCell : Op.loadLocal, binding.index, 1);
+        final op = switch ((binding.isCell, binding.appendsText)) {
+          (true, true) => Op.loadCellFlat,
+          (true, false) => Op.loadCell,
+          (false, true) => Op.loadLocalFlat,
+          (false, false) => Op.loadLocal,
+        };
+        _b.emit1(op, binding.index, 1);
       case BindingKind.upvalue:
-        _b.emit1(Op.loadUpval, binding.index, 1);
+        final op = switch (binding.appendsText) {
+          true => Op.loadUpvalFlat,
+          false => Op.loadUpval,
+        };
+        _b.emit1(op, binding.index, 1);
       case BindingKind.global:
         _b.emit1(Op.loadGlobal, _b.constant(name), 1);
     }
@@ -1530,6 +1546,10 @@ final class Compiler {
       }
     }
 
+    if (!keepValue && _appendsInPlace(target, expression)) {
+      _appendInPlace(target, binding, expression.value);
+      return;
+    }
     load();
     if (isLogical) {
       final skip = _b.jump(_logicalJump(expression.operator), -1);
@@ -1557,6 +1577,54 @@ final class Compiler {
     );
     if (keepValue) _b.emit0(Op.dup, 1);
     store();
+  }
+
+  /// Whether `name += value` can append to a rope: the result is unused and
+  /// the right side is not plainly a number, so numeric accumulators keep the
+  /// plain add.
+  bool _appendsInPlace(Ident target, Assign expression) {
+    if (expression.operator != '+=' || target.withBindings.isNotEmpty) {
+      return false;
+    }
+    final binding = target.binding;
+    if (binding != null && (binding.isConst || binding.importKey != null)) {
+      return false;
+    }
+    return !_isNumeric(expression.value);
+  }
+
+  bool _isNumeric(Expr value) => switch (value) {
+    NumberLit() || Update() => true,
+    Unary(operator: '-' || '+' || '~') => true,
+    Binary(operator: '-' || '*' || '/' || '%' || '**') => true,
+    Binary(operator: '&' || '|' || '^' || '<<' || '>>' || '>>>') => true,
+    _ => false,
+  };
+
+  /// `name += value` that keeps a long string in a rope. The length read with
+  /// the old value lets the add notice appends that `value` itself made.
+  void _appendInPlace(Ident target, Binding? binding, Expr value) {
+    final name = target.name;
+    switch (binding) {
+      case null:
+        _b.emit1(Op.loadGlobalRope, _b.constant(name), 2);
+      case Binding(kind: BindingKind.local, isCell: true):
+        _b.emit1(Op.loadCellRope, binding.index, 2);
+      case Binding(kind: BindingKind.local):
+        _b.emit1(Op.loadLocalRope, binding.index, 2);
+      case Binding(kind: BindingKind.upvalue):
+        _b.emit1(Op.loadUpvalRope, binding.index, 2);
+      case Binding(kind: BindingKind.global):
+        _b.emit1(Op.loadGlobalRope, _b.constant(name), 2);
+    }
+    _expression(value);
+    _b.emit0(Op.ropeAdd, -2);
+    switch (binding) {
+      case null || Binding(kind: BindingKind.global):
+        _b.emit1(Op.storeGlobalRope, _b.constant(name), -1);
+      default:
+        _storeBinding(binding, name, isInit: false);
+    }
   }
 
   int _logicalJump(String operator) => switch (operator) {

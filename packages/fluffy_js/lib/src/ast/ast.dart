@@ -8,6 +8,7 @@ final class Binding {
     this.index, {
     this.isConst = false,
     this.variable,
+    this.origin,
     this.importKey,
   });
 
@@ -24,7 +25,14 @@ final class Binding {
   /// The declaration, for locals, so codegen can read whether it is captured.
   final VarInfo? variable;
 
+  /// For an upvalue: the declaration in the enclosing function it reaches.
+  final VarInfo? origin;
+
   bool get isCell => kind == BindingKind.local && (variable?.captured ?? false);
+
+  /// Whether the variable may hold a string being built by `+=`.
+  bool get appendsText =>
+      importKey == null && ((variable ?? origin)?.appendsText ?? false);
 }
 
 sealed class Node {
@@ -607,6 +615,10 @@ final class VarInfo {
 
   /// Whether an inner function captures it, so it lives in a cell.
   bool captured = false;
+
+  /// Whether a `+=` appends to it, so it may hold a string under
+  /// construction and reads must flatten it.
+  bool appendsText = false;
 }
 
 /// Per-function facts the resolver collects for the compiler.

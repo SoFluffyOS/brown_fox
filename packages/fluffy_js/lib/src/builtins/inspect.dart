@@ -1,6 +1,7 @@
 import 'package:fluffy_js/src/builtins/proxy.dart';
 import 'package:fluffy_js/src/builtins/typed_arrays.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/rope.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
 /// Hook for host objects (DOM nodes) to describe themselves.
@@ -122,7 +123,10 @@ extension Inspect on Interpreter {
       final keys = value.ownKeys();
       final items = <String>[];
       for (final key in keys) {
-        final raw = value.props?[key];
+        final raw = switch (value.props?[key]) {
+          final JsRope rope => rope.flatten(),
+          final stored => stored,
+        };
         final shown = switch (raw) {
           final Accessor accessor => switch ((
             accessor.getter,

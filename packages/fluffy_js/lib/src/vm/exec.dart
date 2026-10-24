@@ -41,6 +41,11 @@ final class _ValueIterator {
 
 final Object _iterationDone = Object();
 
+int _ropeLength(Object? held) => switch (held) {
+  final JsRope rope => rope.length,
+  _ => -1,
+};
+
 extension Exec on Interpreter {
   Object? _exec(Fiber fiber, int stopDepth) {
     var frame = fiber.frames.last;
@@ -92,7 +97,7 @@ extension Exec on Interpreter {
         case Op.freshCell:
           final slot = base + code[ip++];
           final cell = stack[slot];
-          if (cell is Cell) stack[slot] = Cell(cell.value);
+          if (cell is Cell) stack[slot] = Cell(flat(cell.value));
         case Op.loadUpval:
           stack[sp++] = frame.closure.upvalues[code[ip++]].value;
         case Op.storeUpval:
@@ -120,6 +125,68 @@ extension Exec on Interpreter {
           frame.ip = ip;
           fiber.sp = sp - 1;
           setProp(globalObject, name, stack[--sp]);
+          stack = fiber.stack;
+        case Op.loadLocalFlat:
+          stack[sp++] = flat(stack[base + code[ip++]]);
+        case Op.loadCellFlat:
+          stack[sp++] = flat((stack[base + code[ip++]] as Cell).value);
+        case Op.loadUpvalFlat:
+          stack[sp++] = flat(frame.closure.upvalues[code[ip++]].value);
+        case Op.loadLocalRope:
+          final held = stack[base + code[ip++]];
+          stack[sp++] = held;
+          stack[sp++] = _ropeLength(held);
+        case Op.loadCellRope:
+          final held = (stack[base + code[ip++]] as Cell).value;
+          stack[sp++] = held;
+          stack[sp++] = _ropeLength(held);
+        case Op.loadUpvalRope:
+          final held = frame.closure.upvalues[code[ip++]].value;
+          stack[sp++] = held;
+          stack[sp++] = _ropeLength(held);
+        case Op.loadGlobalRope:
+          final name = constants[code[ip++]] as String;
+          frame.ip = ip;
+          fiber.sp = sp;
+          final held = globalObject.props?[name];
+          if (held is JsRope) {
+            stack[sp++] = held;
+            stack[sp++] = held.length;
+            continue;
+          }
+          final value = globalObject.lookup(name);
+          if (identical(value, missing)) {
+            throwError('ReferenceError', '$name is not defined');
+          }
+          if (value is Accessor) {
+            final getter = value.getter;
+            stack[sp++] = switch (getter) {
+              null => undefined,
+              _ => callFunction(getter, globalObject, const []),
+            };
+            stack = fiber.stack;
+          } else {
+            stack[sp++] = value;
+          }
+          stack[sp++] = -1;
+        case Op.ropeAdd:
+          final right = stack[--sp];
+          final length = stack[--sp] as int;
+          final left = stack[sp - 1];
+          if (left is num && right is num) {
+            stack[sp - 1] = left + right;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            final joined = ropeAppend(left, length, right);
+            stack = fiber.stack;
+            stack[sp - 1] = joined;
+          }
+        case Op.storeGlobalRope:
+          final name = constants[code[ip++]] as String;
+          frame.ip = ip;
+          fiber.sp = sp - 1;
+          storeGlobalRope(name, stack[--sp]);
           stack = fiber.stack;
         case Op.defineGlobal:
           globalObject.put(constants[code[ip++]] as String, stack[--sp]);

@@ -294,6 +294,7 @@ final class Resolver {
       BindingKind.upvalue,
       index,
       isConst: outer.isConst,
+      origin: outer.variable ?? outer.origin,
       importKey: outer.importKey,
     );
   }
@@ -544,6 +545,10 @@ final class Resolver {
             _resolveTarget(target);
           case Expr():
             _expression(target);
+            if (expression.operator == '+=' && target is Ident) {
+              final binding = target.binding;
+              (binding?.variable ?? binding?.origin)?.appendsText = true;
+            }
         }
         _expression(expression.value);
       case Conditional():

@@ -1,4 +1,5 @@
 import 'package:fluffy_js/src/vm/function_template.dart';
+import 'package:fluffy_js/src/vm/rope.dart';
 
 /// The `undefined` value. JavaScript `null` is Dart `null`.
 final class JsUndefined {
@@ -47,7 +48,9 @@ class JsObject {
 
   JsObject? proto;
 
-  /// Own properties; values may be an [Accessor]. Created on first write.
+  /// Own properties; values may be an [Accessor]. Created on first write. The
+  /// global object may hold a [JsRope] for a string built by `+=`; read it
+  /// through [lookup] or [getOwn].
   Map<String, Object?>? props;
 
   bool extensible = true;
@@ -65,7 +68,10 @@ class JsObject {
 
   /// The own property [key], or `null`; use [hasOwn] to tell a stored `null`
   /// from a missing property.
-  Object? getOwn(String key) => props?[key];
+  Object? getOwn(String key) => switch (props?[key]) {
+    final JsRope rope => rope.flatten(),
+    final value => value,
+  };
 
   bool hasOwn(String key) {
     final map = props;
@@ -81,6 +87,7 @@ class JsObject {
       final map = cursor.props;
       if (map != null) {
         final value = map[key];
+        if (value is JsRope) return value.flatten();
         if (value != null || map.containsKey(key)) return value;
       }
       cursor = cursor.proto;
