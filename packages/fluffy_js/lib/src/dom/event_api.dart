@@ -193,6 +193,10 @@ final class ListenerRegistry {
     return listener;
   }
 
+  /// Whether a window listener for [type] is registered, by
+  /// `addEventListener` or an `on<type>` property.
+  bool hasWindowListeners(String type) => _window[type]?.isNotEmpty ?? false;
+
   void removeWindow(String type, Object? callback, {bool capture = false}) {
     final list = _window[type];
     if (list == null) return;

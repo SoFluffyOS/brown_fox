@@ -170,7 +170,7 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
     PerformanceApi(ctx, eventTargets, exceptions, clock: _clock).install();
     MessagingApi(ctx, eventTargets, dispatchWindowEvent).install();
     IdbApi(ctx, eventTargets, exceptions).install();
-    WebSocketApi(ctx, window, eventTargets, network.data).install();
+    sockets = WebSocketApi(ctx, window, eventTargets, network.data)..install();
     AnimationApi(ctx, eventTargets, exceptions, cssom).install();
     _windowHandlers();
     observers = ObserverHub(ctx, _clock)
@@ -257,6 +257,7 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
   late final WindowApi window;
   late final NetworkApi network;
   late final ObserverHub observers;
+  late final WebSocketApi sockets;
 
   /// Loads `<script type="module">` code and what it imports.
   late final ModuleLoader modules;
@@ -364,6 +365,7 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
         ctx.readyState = 'complete';
         _fireDocumentEvent('readystatechange');
         _fireWindowEvent('load');
+        _firePageTransition('pageshow', persisted: false);
       },
     );
     _page = page;
@@ -537,6 +539,82 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
   void _fireWindowEvent(String type) {
     final source = DomEvent(arena.atoms.intern(type), 0, bubbles: false);
     dispatcher.dispatchAtWindow(source, _eventFor(source));
+  }
+
+  void _firePageTransition(String type, {required bool persisted}) {
+    final source = DomEvent(arena.atoms.intern(type), 0, bubbles: false);
+    final event =
+        eventTargets.make(
+            type,
+            eventClass: 'PageTransitionEvent',
+            properties: {'persisted': persisted},
+          )
+          ..target = source.target
+          ..origin = source.target
+          ..currentTarget = source.target;
+    _task(
+      callbackBudget,
+      () => dispatcher.dispatchAtWindow(source, event),
+      name: type,
+    );
+  }
+
+  // ───────────── page lifecycle ─────────────
+
+  /// Whether the page must not be kept for back and forward, as browsers
+  /// decide: it listens for `unload` or holds a socket open.
+  bool get blocksPageCache =>
+      registry.hasWindowListeners('unload') ||
+      _bodyHandles('onunload') ||
+      sockets.hasOpenSocket;
+
+  bool _bodyHandles(String attribute) {
+    final name = arena.atoms.lookup(attribute);
+    if (name < 0) return false;
+    for (final node in arena.descendants(0)) {
+      if (arena.isElement(node) && arena.tagAtom[node] == Atoms.body) {
+        return arena.attribute(node, name) != null;
+      }
+    }
+    return false;
+  }
+
+  var _frozen = false;
+
+  /// Moves the script clock on resume, so time spent frozen does not count.
+  var _rebase = false;
+  var _timeOffset = 0.0;
+
+  /// Whether the page is kept for back and forward and runs nothing.
+  bool get isFrozen => _frozen;
+
+  /// Puts the page away for back and forward: it is hidden, hears
+  /// `pagehide` with `persisted` set, and its timers and animation frames
+  /// wait until [thaw].
+  void freeze() {
+    if (_frozen) return;
+    setVisible(visible: false);
+    _firePageTransition('pagehide', persisted: true);
+    _frozen = true;
+  }
+
+  /// Brings a frozen page back: it is shown, hears `pageshow` with
+  /// `persisted` set, and its timers carry on from where they stopped once
+  /// the next [tick] has started the clock again.
+  void thaw() {
+    if (!_frozen) return;
+    _frozen = false;
+    _rebase = true;
+    setVisible(visible: true);
+    _firePageTransition('pageshow', persisted: true);
+  }
+
+  /// Shows or hides the page, as a host does for a tab in the background:
+  /// `document.visibilityState` and a `visibilitychange` when it changes.
+  void setVisible({required bool visible}) {
+    if (ctx.visible == visible) return;
+    ctx.visible = visible;
+    _fireDocumentEvent('visibilitychange', bubbles: true);
   }
 
   /// Tells scripts the viewport size changed.
@@ -1005,11 +1083,17 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
   // ───────────── host interface ─────────────
 
   @override
-  bool get needsFrame => timers.hasWork || observers.hasWork;
+  bool get needsFrame => !_frozen && (timers.hasWork || observers.hasWork);
 
   @override
   void tick(Duration now) {
-    final elapsed = now.inMicroseconds / 1000;
+    if (_frozen) return;
+    final hostMs = now.inMicroseconds / 1000;
+    if (_rebase) {
+      _rebase = false;
+      _timeOffset = _virtualMs - hostMs;
+    }
+    final elapsed = hostMs + _timeOffset;
     if (elapsed > _virtualMs) _virtualMs = elapsed;
     final frameTime = _virtualMs;
     timers.tick((callback, arguments) {

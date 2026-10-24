@@ -56,6 +56,13 @@ final class WebSocketApi {
   final NetworkData data;
 
   late final JsObject proto;
+  final List<JsWebSocket> _sockets = [];
+
+  /// Whether a socket the page made is connecting or open.
+  bool get hasOpenSocket {
+    _sockets.removeWhere((socket) => socket.readyState == 3);
+    return _sockets.isNotEmpty;
+  }
 
   Interpreter get vm => ctx.vm;
 
@@ -118,6 +125,7 @@ final class WebSocketApi {
           _ => const <String>[],
         };
         final socket = JsWebSocket(vm.prototypeFor(target, proto), normalized);
+        _sockets.add(socket);
         _connect(socket, protocols);
         return socket;
       },
