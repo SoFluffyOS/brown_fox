@@ -425,6 +425,27 @@ extension Exec on Interpreter {
             continue;
           }
           fiber.sp = sp;
+          if (function is NativeFunction && profiler == null) {
+            final thisValue = stack[functionIndex + 1];
+            final one = function.call1;
+            if (argc == 1 && one != null) {
+              final result = one(thisValue, stack[sp - 1]);
+              sp = functionIndex;
+              fiber.sp = sp;
+              stack = fiber.stack;
+              stack[sp++] = result;
+              continue;
+            }
+            final two = function.call2;
+            if (argc == 2 && two != null) {
+              final result = two(thisValue, stack[sp - 2], stack[sp - 1]);
+              sp = functionIndex;
+              fiber.sp = sp;
+              stack = fiber.stack;
+              stack[sp++] = result;
+              continue;
+            }
+          }
           final args = switch (argc) {
             0 => const <Object?>[],
             _ => stack.sublist(sp - argc, sp),

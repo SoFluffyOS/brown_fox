@@ -435,8 +435,72 @@ final class Interpreter {
   );
 
   /// Defines a method on [target].
-  void method(JsObject target, String name, NativeCall call, {int arity = 0}) {
-    target.put(name, makeNative(name, call, arity: arity));
+  ///
+  /// [call1] and [call2] are optional forms for exactly one and two arguments
+  /// that must give the same result as [call].
+  void method(
+    JsObject target,
+    String name,
+    NativeCall call, {
+    int arity = 0,
+    NativeCall1? call1,
+    NativeCall2? call2,
+  }) {
+    target.put(
+      name,
+      NativeFunction(
+        functionProto,
+        name,
+        call,
+        arity: arity,
+        call1: call1,
+        call2: call2,
+      ),
+    );
+  }
+
+  /// Defines a method that reads at most one argument; the interpreter calls
+  /// it without building an argument list.
+  void method1(
+    JsObject target,
+    String name,
+    NativeCall1 call, {
+    int arity = 0,
+  }) {
+    final native = NativeFunction(
+      functionProto,
+      name,
+      (thisValue, args) => switch (args.length) {
+        0 => call(thisValue, undefined),
+        _ => call(thisValue, args[0]),
+      },
+      arity: arity,
+      call1: call,
+    );
+    target.put(name, native);
+  }
+
+  /// Defines a method that reads at most two arguments; the interpreter calls
+  /// it without building an argument list.
+  void method2(
+    JsObject target,
+    String name,
+    NativeCall2 call, {
+    int arity = 0,
+  }) {
+    final native = NativeFunction(
+      functionProto,
+      name,
+      (thisValue, args) => switch (args.length) {
+        0 => call(thisValue, undefined, undefined),
+        1 => call(thisValue, args[0], undefined),
+        _ => call(thisValue, args[0], args[1]),
+      },
+      arity: arity,
+      call1: (thisValue, first) => call(thisValue, first, undefined),
+      call2: call,
+    );
+    target.put(name, native);
   }
 
   /// Defines a getter (and optional setter) on [target].

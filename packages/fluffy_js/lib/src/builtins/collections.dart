@@ -36,14 +36,14 @@ extension CollectionBuiltins on Interpreter {
     }
 
     if (name == 'Map') {
-      method(constructor, 'groupBy', (_, args) {
-        final callback = argAt(args, 1);
+      method2(constructor, 'groupBy', (_, first, second) {
+        final callback = second;
         if (callback is! JsFunction) {
           throwError('TypeError', '${describe(callback)} is not a function');
         }
         final result = JsMap(proto);
         var index = 0;
-        for (final item in listFromIterable(argAt(args, 0))) {
+        for (final item in listFromIterable(first)) {
           final key = keyCollection(
             call2(callback, undefined, item, index++),
           );
@@ -64,29 +64,29 @@ extension CollectionBuiltins on Interpreter {
       throwError('TypeError', 'Invalid value used as weak map key');
     }
 
-    method(
+    method1(
       proto,
       'get',
-      (thisValue, args) =>
-          self(thisValue).entries[keyCollection(argAt(args, 0))] ??
-          _missingToUndefined(self(thisValue), argAt(args, 0)),
+      (thisValue, first) =>
+          self(thisValue).entries[keyCollection(first)] ??
+          _missingToUndefined(self(thisValue), first),
       arity: 1,
     );
-    method(proto, 'set', (thisValue, args) {
-      requireWeakKey(argAt(args, 0));
-      self(thisValue).entries[keyCollection(argAt(args, 0))] = argAt(args, 1);
+    method2(proto, 'set', (thisValue, first, second) {
+      requireWeakKey(first);
+      self(thisValue).entries[keyCollection(first)] = second;
       return thisValue;
     }, arity: 2);
-    method(
+    method1(
       proto,
       'has',
-      (thisValue, args) =>
-          self(thisValue).entries.containsKey(keyCollection(argAt(args, 0))),
+      (thisValue, first) =>
+          self(thisValue).entries.containsKey(keyCollection(first)),
       arity: 1,
     );
-    method(proto, 'delete', (thisValue, args) {
+    method1(proto, 'delete', (thisValue, first) {
       final map = self(thisValue);
-      final key = keyCollection(argAt(args, 0));
+      final key = keyCollection(first);
       final had = map.entries.containsKey(key);
       map.entries.remove(key);
       return had;
@@ -96,12 +96,12 @@ extension CollectionBuiltins on Interpreter {
       return undefined;
     });
     accessor(proto, 'size', (thisValue, _) => self(thisValue).entries.length);
-    method(proto, 'forEach', (thisValue, args) {
-      final callback = argAt(args, 0);
+    method2(proto, 'forEach', (thisValue, first, second) {
+      final callback = first;
       for (final entry in List.of(self(thisValue).entries.entries)) {
         call3(
           callback,
-          argAt(args, 1),
+          second,
           entry.value,
           unkeyCollection(entry.key),
           thisValue,
@@ -171,26 +171,25 @@ extension CollectionBuiltins on Interpreter {
       throwError('TypeError', 'Method called on incompatible receiver');
     }
 
-    method(proto, 'add', (thisValue, args) {
-      final key = argAt(args, 0);
+    method1(proto, 'add', (thisValue, first) {
+      final key = first;
       if (name.startsWith('Weak') && key is! JsObject && key is! JsSymbol) {
         throwError('TypeError', 'Invalid value used in weak set');
       }
-      self(thisValue).items.add(keyCollection(argAt(args, 0)));
+      self(thisValue).items.add(keyCollection(first));
       return thisValue;
     }, arity: 1);
-    method(
+    method1(
       proto,
       'has',
-      (thisValue, args) =>
-          self(thisValue).items.contains(keyCollection(argAt(args, 0))),
+      (thisValue, first) =>
+          self(thisValue).items.contains(keyCollection(first)),
       arity: 1,
     );
-    method(
+    method1(
       proto,
       'delete',
-      (thisValue, args) =>
-          self(thisValue).items.remove(keyCollection(argAt(args, 0))),
+      (thisValue, first) => self(thisValue).items.remove(keyCollection(first)),
       arity: 1,
     );
     method(proto, 'clear', (thisValue, _) {
@@ -198,12 +197,12 @@ extension CollectionBuiltins on Interpreter {
       return undefined;
     });
     accessor(proto, 'size', (thisValue, _) => self(thisValue).items.length);
-    method(proto, 'forEach', (thisValue, args) {
-      final callback = argAt(args, 0);
+    method2(proto, 'forEach', (thisValue, first, second) {
+      final callback = first;
       for (final item in self(thisValue).items.toList()) {
         call3(
           callback,
-          argAt(args, 1),
+          second,
           unkeyCollection(item),
           unkeyCollection(item),
           thisValue,
@@ -305,38 +304,38 @@ extension CollectionBuiltins on Interpreter {
       );
       return result;
     });
-    method(
+    method1(
       constructor,
       'resolve',
-      (_, args) => promiseResolveValue(argAt(args, 0)),
+      (_, first) => promiseResolveValue(first),
       arity: 1,
     );
-    method(constructor, 'reject', (_, args) {
+    method1(constructor, 'reject', (_, first) {
       final promise = newPromise();
-      rejectPromise(promise, argAt(args, 0));
+      rejectPromise(promise, first);
       return promise;
     }, arity: 1);
-    method(
+    method1(
       constructor,
       'all',
-      (_, args) => _combine(listFromIterable(argAt(args, 0)), _Mode.all),
+      (_, first) => _combine(listFromIterable(first), _Mode.all),
       arity: 1,
     );
-    method(
+    method1(
       constructor,
       'allSettled',
-      (_, args) => _combine(listFromIterable(argAt(args, 0)), _Mode.allSettled),
+      (_, first) => _combine(listFromIterable(first), _Mode.allSettled),
       arity: 1,
     );
-    method(
+    method1(
       constructor,
       'any',
-      (_, args) => _combine(listFromIterable(argAt(args, 0)), _Mode.any),
+      (_, first) => _combine(listFromIterable(first), _Mode.any),
       arity: 1,
     );
-    method(constructor, 'race', (_, args) {
+    method1(constructor, 'race', (_, first) {
       final result = newPromise();
-      for (final item in listFromIterable(argAt(args, 0))) {
+      for (final item in listFromIterable(first)) {
         final promise = promiseResolveValue(item);
         promiseThen(
           promise,
@@ -352,32 +351,32 @@ extension CollectionBuiltins on Interpreter {
       }
       return result;
     }, arity: 1);
-    method(promiseProto, 'then', (thisValue, args) {
+    method2(promiseProto, 'then', (thisValue, first, second) {
       if (thisValue is! JsPromise) {
         throwError(
           'TypeError',
           'Promise.prototype.then called on incompatible receiver',
         );
       }
-      return promiseThen(thisValue, argAt(args, 0), argAt(args, 1));
+      return promiseThen(thisValue, first, second);
     }, arity: 2);
-    method(promiseProto, 'catch', (thisValue, args) {
+    method1(promiseProto, 'catch', (thisValue, first) {
       if (thisValue is! JsPromise) {
         throwError(
           'TypeError',
           'Promise.prototype.catch called on incompatible receiver',
         );
       }
-      return promiseThen(thisValue, undefined, argAt(args, 0));
+      return promiseThen(thisValue, undefined, first);
     }, arity: 1);
-    method(promiseProto, 'finally', (thisValue, args) {
+    method1(promiseProto, 'finally', (thisValue, first) {
       if (thisValue is! JsPromise) {
         throwError(
           'TypeError',
           'Promise.prototype.finally called on incompatible receiver',
         );
       }
-      final callback = argAt(args, 0);
+      final callback = first;
       if (callback is! JsFunction) {
         return promiseThen(thisValue, callback, callback);
       }

@@ -373,16 +373,15 @@ final class NodeApi {
         return undefined;
       },
     );
-    vm.method(
+    vm.method1(
       proto,
       'appendChild',
-      (thisValue, args) =>
-          _append(_self(thisValue), ctx.requireNode(argAt(args, 0))),
+      (thisValue, first) => _append(_self(thisValue), ctx.requireNode(first)),
       arity: 1,
     );
-    vm.method(proto, 'removeChild', (thisValue, args) {
+    vm.method1(proto, 'removeChild', (thisValue, first) {
       final parent = _self(thisValue);
-      final child = ctx.requireNode(argAt(args, 0));
+      final child = ctx.requireNode(first);
       if (arena.parentIdx[child] != parent) {
         vm.throwError(
           'NotFoundError',
@@ -393,10 +392,10 @@ final class NodeApi {
       _noteMutation(child);
       return ctx.wrap(child);
     }, arity: 1);
-    vm.method(proto, 'insertBefore', (thisValue, args) {
+    vm.method2(proto, 'insertBefore', (thisValue, first, second) {
       final parent = _self(thisValue);
-      final child = ctx.requireNode(argAt(args, 0));
-      final reference = switch (argAt(args, 1)) {
+      final child = ctx.requireNode(first);
+      final reference = switch (second) {
         null => DocumentArena.noNode,
         final value when identical(value, undefined) => DocumentArena.noNode,
         final value => ctx.requireNode(value),
@@ -411,10 +410,10 @@ final class NodeApi {
       _insertBefore(parent, child, reference);
       return ctx.wrap(child);
     }, arity: 2);
-    vm.method(proto, 'replaceChild', (thisValue, args) {
+    vm.method2(proto, 'replaceChild', (thisValue, first, second) {
       final parent = _self(thisValue);
-      final replacement = ctx.requireNode(argAt(args, 0));
-      final old = ctx.requireNode(argAt(args, 1));
+      final replacement = ctx.requireNode(first);
+      final old = ctx.requireNode(second);
       if (arena.parentIdx[old] != parent) {
         vm.throwError(
           'NotFoundError',
@@ -426,15 +425,15 @@ final class NodeApi {
       _noteMutation(old);
       return ctx.wrap(old);
     }, arity: 2);
-    vm.method(
+    vm.method1(
       proto,
       'cloneNode',
-      (thisValue, args) =>
-          ctx.wrap(_cloneNode(_self(thisValue), vm.toBoolean(argAt(args, 0)))),
+      (thisValue, first) =>
+          ctx.wrap(_cloneNode(_self(thisValue), vm.toBoolean(first))),
       arity: 1,
     );
-    vm.method(proto, 'contains', (thisValue, args) {
-      final other = ctx.unwrap(argAt(args, 0));
+    vm.method1(proto, 'contains', (thisValue, first) {
+      final other = ctx.unwrap(first);
       if (other == DocumentArena.noNode) return false;
       return arena.isInside(other, _self(thisValue));
     }, arity: 1);
@@ -445,15 +444,15 @@ final class NodeApi {
           arena.firstChildIdx[_self(thisValue)] != DocumentArena.noNode,
     );
     vm.method(proto, 'normalize', (_, _) => undefined);
-    vm.method(
+    vm.method1(
       proto,
       'isSameNode',
-      (thisValue, args) => ctx.unwrap(argAt(args, 0)) == _self(thisValue),
+      (thisValue, first) => ctx.unwrap(first) == _self(thisValue),
       arity: 1,
     );
-    vm.method(proto, 'compareDocumentPosition', (thisValue, args) {
+    vm.method1(proto, 'compareDocumentPosition', (thisValue, first) {
       final a = _self(thisValue);
-      final b = ctx.requireNode(argAt(args, 0));
+      final b = ctx.requireNode(first);
       if (a == b) return 0;
       if (arena.isInside(b, a)) return 20;
       if (arena.isInside(a, b)) return 10;
@@ -757,15 +756,15 @@ final class NodeApi {
       ctx.onClick?.call(_self(thisValue));
       return undefined;
     });
-    vm.method(proto, 'getContext', (thisValue, args) {
+    vm.method1(proto, 'getContext', (thisValue, first) {
       final node = _self(thisValue);
       if (arena.tagAtom[node] != _atom('canvas')) return null;
-      final type = vm.toStringValue(argAt(args, 0));
+      final type = vm.toStringValue(first);
       return ctx.onGetContext?.call(node, type);
     }, arity: 1);
-    vm.method(proto, 'toDataURL', (thisValue, args) {
+    vm.method1(proto, 'toDataURL', (thisValue, first) {
       final node = _self(thisValue);
-      final type = switch (argAt(args, 0)) {
+      final type = switch (first) {
         final String value => value,
         _ => 'image/png',
       };
@@ -1579,10 +1578,10 @@ final class NodeApi {
     ]) {
       proto.put(name, ctx.elementProto.lookup(name));
     }
-    vm.method(proto, 'elementFromPoint', (_, args) {
+    vm.method2(proto, 'elementFromPoint', (_, first, second) {
       final node = ctx.hitTest?.call(
-        vm.toNumber(argAt(args, 0)).toDouble(),
-        vm.toNumber(argAt(args, 1)).toDouble(),
+        vm.toNumber(first).toDouble(),
+        vm.toNumber(second).toDouble(),
       );
       if (node == null || node == DocumentArena.noNode) return null;
       return ctx.wrap(node);
@@ -1620,8 +1619,8 @@ final class NodeApi {
 
   void _implementation(JsObject documentProto) {
     final implementation = vm.newObject();
-    vm.method(implementation, 'createHTMLDocument', (_, args) {
-      final title = switch (argAt(args, 0)) {
+    vm.method1(implementation, 'createHTMLDocument', (_, first) {
+      final title = switch (first) {
         final value when identical(value, undefined) => null,
         final value => vm.toStringValue(value),
       };

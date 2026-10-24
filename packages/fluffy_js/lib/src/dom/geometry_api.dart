@@ -416,8 +416,8 @@ final class GeometryApi {
 
     for (final constructor in [readOnly, writable]) {
       final isWritable = constructor == writable;
-      vm.method(constructor, 'fromRect', (_, args) {
-        final init = argAt(args, 0);
+      vm.method1(constructor, 'fromRect', (_, first) {
+        final init = first;
         double read(String name) => switch (init) {
           final JsObject object => _number(vm.getProp(object, name)),
           _ => 0,
@@ -541,8 +541,8 @@ final class GeometryApi {
 
     for (final constructor in [readOnly, writable]) {
       final isWritable = constructor == writable;
-      vm.method(constructor, 'fromPoint', (_, args) {
-        final init = argAt(args, 0);
+      vm.method1(constructor, 'fromPoint', (_, first) {
+        final init = first;
         double read(String name, [double fallback = 0]) => switch (init) {
           final JsObject object => _number(vm.getProp(object, name), fallback),
           _ => fallback,
@@ -590,9 +590,9 @@ final class GeometryApi {
         return undefined;
       });
     }
-    vm.method(pointReadOnlyProto, 'matrixTransform', (thisValue, args) {
+    vm.method1(pointReadOnlyProto, 'matrixTransform', (thisValue, first) {
       final point = self(thisValue);
-      final matrix = argAt(args, 0);
+      final matrix = first;
       final m = switch (matrix) {
         final JsDomMatrix value => value.m,
         _ => identity(),
@@ -684,8 +684,8 @@ final class GeometryApi {
         true => matrixProto,
         false => matrixReadOnlyProto,
       };
-      vm.method(constructor, 'fromMatrix', (_, args) {
-        final init = argAt(args, 0);
+      vm.method1(constructor, 'fromMatrix', (_, first) {
+        final init = first;
         if (init is JsDomMatrix) {
           return newMatrix(List.of(init.m), is2D: init.is2D, proto: proto);
         }
@@ -702,17 +702,15 @@ final class GeometryApi {
         }
         return newMatrix(values, proto: proto);
       });
-      vm.method(
+      vm.method1(
         constructor,
         'fromFloat32Array',
-        (_, args) =>
-            newMatrix(_fromInit(argAt(args, 0)) ?? identity(), proto: proto),
+        (_, first) => newMatrix(_fromInit(first) ?? identity(), proto: proto),
       );
-      vm.method(
+      vm.method1(
         constructor,
         'fromFloat64Array',
-        (_, args) =>
-            newMatrix(_fromInit(argAt(args, 0)) ?? identity(), proto: proto),
+        (_, first) => newMatrix(_fromInit(first) ?? identity(), proto: proto),
       );
     }
     const names2D = {'a': 0, 'b': 1, 'c': 4, 'd': 5, 'e': 12, 'f': 13};
@@ -919,9 +917,9 @@ final class GeometryApi {
       if (inverse == null) matrix.is2D = false;
       return matrix;
     });
-    vm.method(matrixProto, 'preMultiplySelf', (thisValue, args) {
+    vm.method1(matrixProto, 'preMultiplySelf', (thisValue, first) {
       final matrix = _matrix(thisValue);
-      final other = argAt(args, 0);
+      final other = first;
       final values = switch (other) {
         final JsDomMatrix value => value.m,
         _ => _fromInit(other) ?? identity(),
@@ -929,21 +927,21 @@ final class GeometryApi {
       matrix.m = multiply(values, matrix.m);
       return matrix;
     }, arity: 1);
-    vm.method(matrixProto, 'setMatrixValue', (thisValue, args) {
+    vm.method1(matrixProto, 'setMatrixValue', (thisValue, first) {
       final matrix = _matrix(thisValue);
-      final values = _fromInit(argAt(args, 0));
+      final values = _fromInit(first);
       if (values == null) {
         vm.throwError(
           'SyntaxError',
-          "Failed to execute 'setMatrixValue' on 'DOMMatrix': Failed to parse '${vm.toStringValue(argAt(args, 0))}'.",
+          "Failed to execute 'setMatrixValue' on 'DOMMatrix': Failed to parse '${vm.toStringValue(first)}'.",
         );
       }
       matrix.m = List.of(values);
       return matrix;
     }, arity: 1);
-    vm.method(matrixReadOnlyProto, 'transformPoint', (thisValue, args) {
+    vm.method1(matrixReadOnlyProto, 'transformPoint', (thisValue, first) {
       final matrix = _matrix(thisValue);
-      final init = argAt(args, 0);
+      final init = first;
       double read(String name, [double fallback = 0]) => switch (init) {
         final JsObject object => _number(vm.getProp(object, name), fallback),
         _ => fallback,

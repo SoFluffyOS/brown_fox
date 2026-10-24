@@ -620,18 +620,18 @@ final class EventApi {
       }
       return undefined;
     }, arity: 2);
-    vm.method(proto, 'removeEventListener', (thisValue, args) {
-      final type = vm.toStringValue(argAt(args, 0));
+    vm.method2(proto, 'removeEventListener', (thisValue, first, second) {
+      final type = vm.toStringValue(first);
       switch (isWindow) {
         case true:
-          registry.removeWindow(type, argAt(args, 1));
+          registry.removeWindow(type, second);
         case false:
-          registry.remove(self(thisValue), type, argAt(args, 1));
+          registry.remove(self(thisValue), type, second);
       }
       return undefined;
     }, arity: 2);
-    vm.method(proto, 'dispatchEvent', (thisValue, args) {
-      final event = argAt(args, 0);
+    vm.method1(proto, 'dispatchEvent', (thisValue, first) {
+      final event = first;
       if (event is! JsEvent) {
         vm.throwError(
           'TypeError',

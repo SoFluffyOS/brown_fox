@@ -651,19 +651,19 @@ final class RangeApi {
       (thisValue, _) => ctx.wrap(_commonAncestor(_self(thisValue))),
     );
 
-    vm.method(rangeProto, 'setStart', (thisValue, args) {
+    vm.method2(rangeProto, 'setStart', (thisValue, first, second) {
       _setStart(
         _self(thisValue),
-        ctx.requireNode(argAt(args, 0)),
-        vm.toNumber(argAt(args, 1)).toInt(),
+        ctx.requireNode(first),
+        vm.toNumber(second).toInt(),
       );
       return undefined;
     }, arity: 2);
-    vm.method(rangeProto, 'setEnd', (thisValue, args) {
+    vm.method2(rangeProto, 'setEnd', (thisValue, first, second) {
       _setEnd(
         _self(thisValue),
-        ctx.requireNode(argAt(args, 0)),
-        vm.toNumber(argAt(args, 1)).toInt(),
+        ctx.requireNode(first),
+        vm.toNumber(second).toInt(),
       );
       return undefined;
     }, arity: 2);
@@ -675,29 +675,29 @@ final class RangeApi {
       return parent;
     }
 
-    vm.method(rangeProto, 'setStartBefore', (thisValue, args) {
-      final node = ctx.requireNode(argAt(args, 0));
+    vm.method1(rangeProto, 'setStartBefore', (thisValue, first) {
+      final node = ctx.requireNode(first);
       _setStart(_self(thisValue), parentOf(node), _index(node));
       return undefined;
     }, arity: 1);
-    vm.method(rangeProto, 'setStartAfter', (thisValue, args) {
-      final node = ctx.requireNode(argAt(args, 0));
+    vm.method1(rangeProto, 'setStartAfter', (thisValue, first) {
+      final node = ctx.requireNode(first);
       _setStart(_self(thisValue), parentOf(node), _index(node) + 1);
       return undefined;
     }, arity: 1);
-    vm.method(rangeProto, 'setEndBefore', (thisValue, args) {
-      final node = ctx.requireNode(argAt(args, 0));
+    vm.method1(rangeProto, 'setEndBefore', (thisValue, first) {
+      final node = ctx.requireNode(first);
       _setEnd(_self(thisValue), parentOf(node), _index(node));
       return undefined;
     }, arity: 1);
-    vm.method(rangeProto, 'setEndAfter', (thisValue, args) {
-      final node = ctx.requireNode(argAt(args, 0));
+    vm.method1(rangeProto, 'setEndAfter', (thisValue, first) {
+      final node = ctx.requireNode(first);
       _setEnd(_self(thisValue), parentOf(node), _index(node) + 1);
       return undefined;
     }, arity: 1);
-    vm.method(rangeProto, 'collapse', (thisValue, args) {
+    vm.method1(rangeProto, 'collapse', (thisValue, first) {
       final range = _self(thisValue);
-      if (vm.toBoolean(argAt(args, 0))) {
+      if (vm.toBoolean(first)) {
         range
           ..endNode = range.startNode
           ..endOffset = range.startOffset;
@@ -708,9 +708,9 @@ final class RangeApi {
       }
       return undefined;
     });
-    vm.method(rangeProto, 'selectNode', (thisValue, args) {
+    vm.method1(rangeProto, 'selectNode', (thisValue, first) {
       final range = _self(thisValue);
-      final node = ctx.requireNode(argAt(args, 0));
+      final node = ctx.requireNode(first);
       final parent = parentOf(node);
       final index = _index(node);
       range
@@ -720,9 +720,9 @@ final class RangeApi {
         ..endOffset = index + 1;
       return undefined;
     }, arity: 1);
-    vm.method(rangeProto, 'selectNodeContents', (thisValue, args) {
+    vm.method1(rangeProto, 'selectNodeContents', (thisValue, first) {
       final range = _self(thisValue);
-      final node = ctx.requireNode(argAt(args, 0));
+      final node = ctx.requireNode(first);
       if (arena.tagAtom[node] == Atoms.doctype) {
         _fail('InvalidNodeTypeError', 'The node provided is a doctype.');
       }
@@ -749,10 +749,10 @@ final class RangeApi {
       'toString',
       (thisValue, _) => _text(_self(thisValue)),
     );
-    vm.method(rangeProto, 'compareBoundaryPoints', (thisValue, args) {
+    vm.method2(rangeProto, 'compareBoundaryPoints', (thisValue, first, second) {
       final range = _self(thisValue);
-      final how = vm.toNumber(argAt(args, 0)).toInt();
-      final other = argAt(args, 1);
+      final how = vm.toNumber(first).toInt();
+      final other = second;
       if (other is! JsRange) {
         vm.throwError(
           'TypeError',
@@ -790,10 +790,10 @@ final class RangeApi {
         ),
       };
     }, arity: 2);
-    vm.method(rangeProto, 'comparePoint', (thisValue, args) {
+    vm.method2(rangeProto, 'comparePoint', (thisValue, first, second) {
       final range = _self(thisValue);
-      final node = ctx.requireNode(argAt(args, 0));
-      final offset = vm.toNumber(argAt(args, 1)).toInt();
+      final node = ctx.requireNode(first);
+      final offset = vm.toNumber(second).toInt();
       if (_root(node) != _root(range.startNode)) {
         _fail(
           'WrongDocumentError',
@@ -812,10 +812,10 @@ final class RangeApi {
       if (_compare(node, offset, range.endNode, range.endOffset) > 0) return 1;
       return 0;
     }, arity: 2);
-    vm.method(rangeProto, 'isPointInRange', (thisValue, args) {
+    vm.method2(rangeProto, 'isPointInRange', (thisValue, first, second) {
       final range = _self(thisValue);
-      final node = ctx.requireNode(argAt(args, 0));
-      final offset = vm.toNumber(argAt(args, 1)).toInt();
+      final node = ctx.requireNode(first);
+      final offset = vm.toNumber(second).toInt();
       if (_root(node) != _root(range.startNode)) return false;
       if (offset > _length(node)) {
         _fail(
@@ -826,9 +826,9 @@ final class RangeApi {
       return _compare(node, offset, range.startNode, range.startOffset) >= 0 &&
           _compare(node, offset, range.endNode, range.endOffset) <= 0;
     }, arity: 2);
-    vm.method(rangeProto, 'intersectsNode', (thisValue, args) {
+    vm.method1(rangeProto, 'intersectsNode', (thisValue, first) {
       final range = _self(thisValue);
-      final node = ctx.requireNode(argAt(args, 0));
+      final node = ctx.requireNode(first);
       if (_root(node) != _root(range.startNode)) return false;
       final parent = arena.parentIdx[node];
       if (parent == DocumentArena.noNode) return true;
@@ -850,13 +850,13 @@ final class RangeApi {
       _deleteContents(_self(thisValue));
       return undefined;
     });
-    vm.method(rangeProto, 'insertNode', (thisValue, args) {
-      _insertNode(_self(thisValue), ctx.requireNode(argAt(args, 0)));
+    vm.method1(rangeProto, 'insertNode', (thisValue, first) {
+      _insertNode(_self(thisValue), ctx.requireNode(first));
       return undefined;
     }, arity: 1);
-    vm.method(rangeProto, 'surroundContents', (thisValue, args) {
+    vm.method1(rangeProto, 'surroundContents', (thisValue, first) {
       final range = _self(thisValue);
-      final parent = ctx.requireNode(argAt(args, 0));
+      final parent = ctx.requireNode(first);
       final fragment = _extractContents(range);
       while (arena.firstChildIdx[parent] != DocumentArena.noNode) {
         _call(arena.firstChildIdx[parent], 'remove', const []);
@@ -871,10 +871,10 @@ final class RangeApi {
         ..endOffset = _index(parent) + 1;
       return undefined;
     }, arity: 1);
-    vm.method(rangeProto, 'createContextualFragment', (thisValue, args) {
+    vm.method1(rangeProto, 'createContextualFragment', (thisValue, first) {
       final holder = arena.createElement(Atoms.div);
       ctx.parser.parseFragment(
-        StringSourceText(vm.toStringValue(argAt(args, 0))),
+        StringSourceText(vm.toStringValue(first)),
         holder,
       );
       ctx.adoptTemplates(holder);
@@ -1025,9 +1025,9 @@ final class RangeApi {
         false => 'forward',
       };
     });
-    vm.method(selectionProto, 'getRangeAt', (thisValue, args) {
+    vm.method1(selectionProto, 'getRangeAt', (thisValue, first) {
       final range = _selfSelection(thisValue).range;
-      final index = vm.toNumber(argAt(args, 0)).toInt();
+      final index = vm.toNumber(first).toInt();
       if (range == null || index != 0) {
         _fail(
           'IndexSizeError',
@@ -1036,9 +1036,9 @@ final class RangeApi {
       }
       return range;
     }, arity: 1);
-    vm.method(selectionProto, 'addRange', (thisValue, args) {
+    vm.method1(selectionProto, 'addRange', (thisValue, first) {
       final selection = _selfSelection(thisValue);
-      final range = argAt(args, 0);
+      final range = first;
       if (range is! JsRange) return undefined;
       if (selection.range == null) {
         selection
@@ -1048,9 +1048,9 @@ final class RangeApi {
       }
       return undefined;
     }, arity: 1);
-    vm.method(selectionProto, 'removeRange', (thisValue, args) {
+    vm.method1(selectionProto, 'removeRange', (thisValue, first) {
       final selection = _selfSelection(thisValue);
-      if (identical(selection.range, argAt(args, 0))) {
+      if (identical(selection.range, first)) {
         selection.range = null;
         _changed();
       }
@@ -1068,15 +1068,15 @@ final class RangeApi {
     }
     JsRange ensure(JsSelection selection) =>
         selection.range ??= JsRange(rangeProto, 0, 0, 0, 0);
-    vm.method(selectionProto, 'collapse', (thisValue, args) {
+    vm.method2(selectionProto, 'collapse', (thisValue, first, second) {
       final selection = _selfSelection(thisValue);
-      final target = argAt(args, 0);
+      final target = first;
       if (target == null) {
         selection.range = null;
         return undefined;
       }
       final nodeId = ctx.requireNode(target);
-      final offset = switch (argAt(args, 1)) {
+      final offset = switch (second) {
         final value when identical(value, undefined) => 0,
         final value => vm.toNumber(value).toInt(),
       };
@@ -1112,7 +1112,7 @@ final class RangeApi {
       _changed();
       return undefined;
     });
-    vm.method(selectionProto, 'extend', (thisValue, args) {
+    vm.method2(selectionProto, 'extend', (thisValue, first, second) {
       final selection = _selfSelection(thisValue);
       final range = selection.range;
       if (range == null) {
@@ -1121,8 +1121,8 @@ final class RangeApi {
           "Failed to execute 'extend' on 'Selection': This Selection object doesn't have any Ranges.",
         );
       }
-      final nodeId = ctx.requireNode(argAt(args, 0));
-      final offset = switch (argAt(args, 1)) {
+      final nodeId = ctx.requireNode(first);
+      final offset = switch (second) {
         final value when identical(value, undefined) => 0,
         final value => vm.toNumber(value).toInt(),
       };
@@ -1173,20 +1173,20 @@ final class RangeApi {
       _changed();
       return undefined;
     }, arity: 4);
-    vm.method(selectionProto, 'selectAllChildren', (thisValue, args) {
+    vm.method1(selectionProto, 'selectAllChildren', (thisValue, first) {
       final selection = _selfSelection(thisValue);
-      final nodeId = ctx.requireNode(argAt(args, 0));
+      final nodeId = ctx.requireNode(first);
       selection
         ..range = JsRange(rangeProto, nodeId, 0, nodeId, _length(nodeId))
         ..backward = false;
       _changed();
       return undefined;
     }, arity: 1);
-    vm.method(selectionProto, 'containsNode', (thisValue, args) {
+    vm.method2(selectionProto, 'containsNode', (thisValue, first, second) {
       final range = _selfSelection(thisValue).range;
       if (range == null) return false;
-      final nodeId = ctx.requireNode(argAt(args, 0));
-      final partial = vm.toBoolean(argAt(args, 1));
+      final nodeId = ctx.requireNode(first);
+      final partial = vm.toBoolean(second);
       if (_root(nodeId) != _root(range.startNode)) return false;
       if (partial) {
         final parent = arena.parentIdx[nodeId];

@@ -44,18 +44,18 @@ extension CoreBuiltins on Interpreter {
       },
       arity: 1,
     );
-    method(constructor, 'keys', (_, args) {
-      final target = toObject(argAt(args, 0));
+    method1(constructor, 'keys', (_, first) {
+      final target = toObject(first);
       return arrayOf(target.ownKeys());
     }, arity: 1);
-    method(constructor, 'values', (_, args) {
-      final target = toObject(argAt(args, 0));
+    method1(constructor, 'values', (_, first) {
+      final target = toObject(first);
       return arrayOf([
         for (final key in target.ownKeys()) getProp(target, key),
       ]);
     }, arity: 1);
-    method(constructor, 'entries', (_, args) {
-      final target = toObject(argAt(args, 0));
+    method1(constructor, 'entries', (_, first) {
+      final target = toObject(first);
       return arrayOf([
         for (final key in target.ownKeys())
           newArray([key, getProp(target, key)]),
@@ -76,8 +76,8 @@ extension CoreBuiltins on Interpreter {
       }
       return target;
     }, arity: 2);
-    method(constructor, 'freeze', (_, args) {
-      final target = argAt(args, 0);
+    method1(constructor, 'freeze', (_, first) {
+      final target = first;
       if (target is JsObject) {
         target.frozen = true;
         target.extensible = false;
@@ -87,42 +87,42 @@ extension CoreBuiltins on Interpreter {
     bool hasNoOwnProperties(JsObject target) =>
         target.hasNoRawProperties &&
         (target is! JsArray || target.list.isEmpty);
-    method(constructor, 'isFrozen', (_, args) {
-      final target = argAt(args, 0);
+    method1(constructor, 'isFrozen', (_, first) {
+      final target = first;
       if (target is! JsObject) return true;
       return target.frozen ||
           (!target.extensible && hasNoOwnProperties(target));
     }, arity: 1);
-    method(constructor, 'seal', (_, args) {
-      final target = argAt(args, 0);
+    method1(constructor, 'seal', (_, first) {
+      final target = first;
       if (target is JsObject) {
         target.sealed = true;
         target.extensible = false;
       }
       return target;
     }, arity: 1);
-    method(constructor, 'isSealed', (_, args) {
-      final target = argAt(args, 0);
+    method1(constructor, 'isSealed', (_, first) {
+      final target = first;
       if (target is! JsObject) return true;
       final locked = target.frozen || target.sealed;
       return locked || (!target.extensible && hasNoOwnProperties(target));
     }, arity: 1);
-    method(constructor, 'preventExtensions', (_, args) {
-      final target = argAt(args, 0);
+    method1(constructor, 'preventExtensions', (_, first) {
+      final target = first;
       if (target is JsObject) target.extensible = false;
       return target;
     }, arity: 1);
-    method(constructor, 'isExtensible', (_, args) {
-      final target = argAt(args, 0);
+    method1(constructor, 'isExtensible', (_, first) {
+      final target = first;
       return target is JsObject && target.extensible;
     }, arity: 1);
-    method(constructor, 'create', (_, args) {
-      final proto = argAt(args, 0);
+    method2(constructor, 'create', (_, first, second) {
+      final proto = first;
       final object = JsObject(switch (proto) {
         final JsObject parent => parent,
         _ => null,
       });
-      final properties = argAt(args, 1);
+      final properties = second;
       if (properties is JsObject) {
         for (final key in properties.ownKeys()) {
           _defineProperty(object, key, getProp(properties, key));
@@ -130,8 +130,8 @@ extension CoreBuiltins on Interpreter {
       }
       return object;
     }, arity: 2);
-    method(constructor, 'getPrototypeOf', (_, args) {
-      final target = argAt(args, 0);
+    method1(constructor, 'getPrototypeOf', (_, first) {
+      final target = first;
       return switch (target) {
         final JsObject object => object.proto,
         String() => stringProto,
@@ -140,9 +140,9 @@ extension CoreBuiltins on Interpreter {
         _ => null,
       };
     }, arity: 1);
-    method(constructor, 'setPrototypeOf', (_, args) {
-      final target = argAt(args, 0);
-      final proto = argAt(args, 1);
+    method2(constructor, 'setPrototypeOf', (_, first, second) {
+      final target = first;
+      final proto = second;
       if (target is JsObject) {
         target.proto = switch (proto) {
           final JsObject parent => parent,
@@ -159,9 +159,9 @@ extension CoreBuiltins on Interpreter {
       _defineProperty(target, toPropertyKey(argAt(args, 1)), argAt(args, 2));
       return target;
     }, arity: 3);
-    method(constructor, 'defineProperties', (_, args) {
-      final target = argAt(args, 0);
-      final properties = argAt(args, 1);
+    method2(constructor, 'defineProperties', (_, first, second) {
+      final target = first;
+      final properties = second;
       if (target is JsObject && properties is JsObject) {
         for (final key in properties.ownKeys()) {
           _defineProperty(target, key, getProp(properties, key));
@@ -169,8 +169,8 @@ extension CoreBuiltins on Interpreter {
       }
       return target;
     }, arity: 2);
-    method(constructor, 'getOwnPropertySymbols', (_, args) {
-      final target = argAt(args, 0);
+    method1(constructor, 'getOwnPropertySymbols', (_, first) {
+      final target = first;
       if (target is! JsObject) return newArray();
       return arrayOf([
         for (final key in target.rawKeys)
@@ -178,8 +178,8 @@ extension CoreBuiltins on Interpreter {
             symbolsByKey[key],
       ]);
     }, arity: 1);
-    method(constructor, 'getOwnPropertyNames', (_, args) {
-      final target = toObject(argAt(args, 0));
+    method1(constructor, 'getOwnPropertyNames', (_, first) {
+      final target = toObject(first);
       final names = <String>[...target.ownKeys()];
       for (final key in target.rawKeys) {
         if (!names.contains(key) &&
@@ -199,13 +199,13 @@ extension CoreBuiltins on Interpreter {
       }
       return arrayOf(names);
     }, arity: 1);
-    method(constructor, 'getOwnPropertyDescriptor', (_, args) {
-      final target = switch (argAt(args, 0)) {
+    method2(constructor, 'getOwnPropertyDescriptor', (_, first, second) {
+      final target = switch (first) {
         final JsObject object => object,
         final Object? other when isNullish(other) => null,
         final Object? other => toObject(other),
       };
-      final key = toPropertyKey(argAt(args, 1));
+      final key = toPropertyKey(second);
       if (target == null || !target.hasOwn(key)) return undefined;
       final descriptor = newObject();
       final raw = target.lookup(key);
@@ -243,8 +243,8 @@ extension CoreBuiltins on Interpreter {
       );
       return descriptor;
     }, arity: 2);
-    method(constructor, 'getOwnPropertyDescriptors', (_, args) {
-      final target = argAt(args, 0);
+    method1(constructor, 'getOwnPropertyDescriptors', (_, first) {
+      final target = first;
       final result = newObject();
       if (target is! JsObject) return result;
       final describe = getProp(constructor, 'getOwnPropertyDescriptor');
@@ -258,14 +258,14 @@ extension CoreBuiltins on Interpreter {
       }
       return result;
     }, arity: 1);
-    method(constructor, 'groupBy', (_, args) {
+    method2(constructor, 'groupBy', (_, first, second) {
       final result = JsObject(null);
-      final callback = argAt(args, 1);
+      final callback = second;
       if (callback is! JsFunction) {
         throwError('TypeError', 'callback is not a function');
       }
       var index = 0;
-      for (final item in listFromIterable(argAt(args, 0))) {
+      for (final item in listFromIterable(first)) {
         final key = toPropertyKey(
           call2(callback, undefined, item, index++),
         );
@@ -279,16 +279,16 @@ extension CoreBuiltins on Interpreter {
       }
       return result;
     }, arity: 2);
-    method(constructor, 'fromEntries', (_, args) {
+    method1(constructor, 'fromEntries', (_, first) {
       final result = newObject();
-      for (final entry in iterableToList(argAt(args, 0))) {
+      for (final entry in iterableToList(first)) {
         result.put(toPropertyKey(getElem(entry, 0)), getElem(entry, 1));
       }
       return result;
     }, arity: 1);
-    method(constructor, 'is', (_, args) {
-      final a = argAt(args, 0);
-      final b = argAt(args, 1);
+    method2(constructor, 'is', (_, first, second) {
+      final a = first;
+      final b = second;
       if (a is num && b is num) {
         if (a.isNaN && b.isNaN) return true;
         if (a == 0 && b == 0) return a.isNegative == b.isNegative;
@@ -297,8 +297,8 @@ extension CoreBuiltins on Interpreter {
       return strictEquals(a, b);
     }, arity: 2);
 
-    method(objectProto, 'hasOwnProperty', (thisValue, args) {
-      final key = toPropertyKey(argAt(args, 0));
+    method1(objectProto, 'hasOwnProperty', (thisValue, first) {
+      final key = toPropertyKey(first);
       if (thisValue is JsObject) return thisValue.hasOwn(key);
       if (thisValue is String) {
         return key == 'length' ||
@@ -307,12 +307,12 @@ extension CoreBuiltins on Interpreter {
       }
       return false;
     }, arity: 1);
-    method(constructor, 'hasOwn', (_, args) {
-      final target = toObject(argAt(args, 0));
-      return target.hasOwn(toPropertyKey(argAt(args, 1)));
+    method2(constructor, 'hasOwn', (_, first, second) {
+      final target = toObject(first);
+      return target.hasOwn(toPropertyKey(second));
     }, arity: 2);
-    method(objectProto, 'isPrototypeOf', (thisValue, args) {
-      final value = argAt(args, 0);
+    method1(objectProto, 'isPrototypeOf', (thisValue, first) {
+      final value = first;
       if (value is! JsObject || thisValue is! JsObject) return false;
       JsObject? cursor = value.proto;
       while (cursor != null) {
@@ -321,8 +321,8 @@ extension CoreBuiltins on Interpreter {
       }
       return false;
     }, arity: 1);
-    method(objectProto, 'propertyIsEnumerable', (thisValue, args) {
-      final key = toPropertyKey(argAt(args, 0));
+    method1(objectProto, 'propertyIsEnumerable', (thisValue, first) {
+      final key = toPropertyKey(first);
       return thisValue is JsObject &&
           thisValue.hasOwn(key) &&
           !(thisValue.nonEnumerable?.contains(key) ?? false);
@@ -375,8 +375,8 @@ extension CoreBuiltins on Interpreter {
         true => 'Getter',
         false => 'Setter',
       };
-      method(objectProto, '__define${label}__', (thisValue, args) {
-        final handler = argAt(args, 1);
+      method2(objectProto, '__define${label}__', (thisValue, first, second) {
+        final handler = second;
         if (handler is! JsFunction) {
           throwError(
             'TypeError',
@@ -384,7 +384,7 @@ extension CoreBuiltins on Interpreter {
           );
         }
         final target = toObject(thisValue);
-        final key = toPropertyKey(argAt(args, 0));
+        final key = toPropertyKey(first);
         final current = target.rawOwn(key);
         final base = switch (current) {
           final Accessor existing when existing is! RopeProperty => existing,
@@ -399,8 +399,8 @@ extension CoreBuiltins on Interpreter {
         target.put(key, base);
         return undefined;
       }, arity: 2);
-      method(objectProto, '__lookup${label}__', (thisValue, args) {
-        final key = toPropertyKey(argAt(args, 0));
+      method1(objectProto, '__lookup${label}__', (thisValue, first) {
+        final key = toPropertyKey(first);
         JsObject? cursor = toObject(thisValue);
         while (cursor != null) {
           final raw = cursor.rawOwn(key);
@@ -637,9 +637,9 @@ extension CoreBuiltins on Interpreter {
     method(functionProto, 'call', (thisValue, args) {
       return callFunction(thisValue, argAt(args, 0), args.skip(1).toList());
     }, arity: 1);
-    method(functionProto, 'apply', (thisValue, args) {
-      final list = argAt(args, 1);
-      return callFunction(thisValue, argAt(args, 0), switch (list) {
+    method2(functionProto, 'apply', (thisValue, first, second) {
+      final list = second;
+      return callFunction(thisValue, first, switch (list) {
         null => <Object?>[],
         final JsObject object => List<Object?>.of(listFrom(object)),
         _ => <Object?>[],
@@ -703,10 +703,10 @@ extension CoreBuiltins on Interpreter {
     }
     method(base, 'captureStackTrace', (_, _) => undefined);
     base.put('stackTraceLimit', 10);
-    method(
+    method1(
       base,
       'isError',
-      (_, args) => argAt(args, 0) is JsErrorObject,
+      (_, first) => first is JsErrorObject,
       arity: 1,
     );
   }
@@ -801,15 +801,15 @@ extension CoreBuiltins on Interpreter {
       symbol.put(name, symbolFor('Symbol.$name', key: '@@$name'));
     }
     final registered = <String, JsSymbol>{};
-    method(symbol, 'for', (_, args) {
-      final text = toStringValue(argAt(args, 0));
+    method1(symbol, 'for', (_, first) {
+      final text = toStringValue(first);
       return registered.putIfAbsent(
         text,
         () => symbolFor(text, key: '@@for:$text'),
       );
     }, arity: 1);
-    method(symbol, 'keyFor', (_, args) {
-      final value = argAt(args, 0);
+    method1(symbol, 'keyFor', (_, first) {
+      final value = first;
       if (value is! JsSymbol) {
         throwError('TypeError', '${describe(value)} is not a symbol');
       }
@@ -859,8 +859,11 @@ extension CoreBuiltins on Interpreter {
     final random = math.Random();
 
     void unary(String name, num Function(double) function) {
-      method(mathObject, name, (_, args) {
-        final value = toNumber(argAt(args, 0)).toDouble();
+      method1(mathObject, name, (_, argument) {
+        final value = switch (argument) {
+          final double number => number,
+          _ => toNumber(argument).toDouble(),
+        };
         return _normalize(function(value));
       }, arity: 1);
     }
@@ -974,19 +977,19 @@ extension CoreBuiltins on Interpreter {
       return single[0];
     });
     unary('f16round', _roundToHalf);
-    method(
+    method2(
       mathObject,
       'atan2',
-      (_, args) => math.atan2(
-        toNumber(argAt(args, 0)).toDouble(),
-        toNumber(argAt(args, 1)).toDouble(),
+      (_, first, second) => math.atan2(
+        toNumber(first).toDouble(),
+        toNumber(second).toDouble(),
       ),
       arity: 2,
     );
-    method(
+    method2(
       mathObject,
       'pow',
-      (_, args) => power(toNumber(argAt(args, 0)), toNumber(argAt(args, 1))),
+      (_, first, second) => power(toNumber(first), toNumber(second)),
       arity: 2,
     );
     method(mathObject, 'random', (_, _) => random.nextDouble());
@@ -998,37 +1001,83 @@ extension CoreBuiltins on Interpreter {
       }
       return _normalize(math.sqrt(sum));
     }, arity: 2);
-    method(mathObject, 'max', (_, args) {
-      num result = double.negativeInfinity;
-      for (final argument in args) {
-        final value = toNumber(argument);
-        if (value.isNaN) return double.nan;
-        final tiesWithNegativeZero =
-            value == 0 && result == 0 && result.isNegative;
-        if (value > result || tiesWithNegativeZero) result = value;
-      }
-      return result;
-    }, arity: 2);
-    method(mathObject, 'min', (_, args) {
-      num result = double.infinity;
-      for (final argument in args) {
-        final value = toNumber(argument);
-        if (value.isNaN) return double.nan;
-        final tiesWithNegativeZero =
-            value == 0 && result == 0 && value.isNegative;
-        if (value < result || tiesWithNegativeZero) result = value;
-      }
-      return result;
-    }, arity: 2);
-    method(mathObject, 'clz32', (_, args) {
-      final value = toUint32(argAt(args, 0));
+    method(
+      mathObject,
+      'max',
+      (_, args) {
+        num result = double.negativeInfinity;
+        for (final argument in args) {
+          final value = toNumber(argument);
+          if (value.isNaN) return double.nan;
+          final tiesWithNegativeZero =
+              value == 0 && result == 0 && result.isNegative;
+          if (value > result || tiesWithNegativeZero) result = value;
+        }
+        return result;
+      },
+      arity: 2,
+      call2: (_, a, b) => _extreme(toNumber(a), toNumber(b), true),
+    );
+    method(
+      mathObject,
+      'min',
+      (_, args) {
+        num result = double.infinity;
+        for (final argument in args) {
+          final value = toNumber(argument);
+          if (value.isNaN) return double.nan;
+          final tiesWithNegativeZero =
+              value == 0 && result == 0 && value.isNegative;
+          if (value < result || tiesWithNegativeZero) result = value;
+        }
+        return result;
+      },
+      arity: 2,
+      call2: (_, a, b) => _extreme(toNumber(a), toNumber(b), false),
+    );
+    method1(mathObject, 'clz32', (_, first) {
+      final value = toUint32(first);
       if (value == 0) return 32;
       return 32 - value.bitLength;
     }, arity: 1);
-    method(mathObject, 'imul', (_, args) {
-      final product = toInt32(argAt(args, 0)) * toInt32(argAt(args, 1));
+    method2(mathObject, 'imul', (_, first, second) {
+      final product = toInt32(first) * toInt32(second);
       return toInt32(product);
     }, arity: 2);
+  }
+
+  /// `Math.max` (or `Math.min`) of two numbers.
+  num _extreme(num first, num second, bool largest) {
+    if (first is int && second is int) {
+      final firstWins = switch (largest) {
+        true => first > second,
+        false => first < second,
+      };
+      return switch (firstWins) {
+        true => first,
+        false => second,
+      };
+    }
+    if (first.isNaN || second.isNaN) return double.nan;
+    if (first == second) {
+      // Only zeros can tie while differing: the sign decides.
+      final keepFirst = switch (largest) {
+        true => !first.isNegative,
+        false => first.isNegative,
+      };
+      return switch (keepFirst) {
+        true => first,
+        false => second,
+      };
+    }
+    final firstWins = switch (largest) {
+      true => first > second,
+      false => first < second,
+    };
+    return switch (firstWins) {
+      true => first,
+      false => second,
+    };
   }
 
   /// Snaps [value], a `log` estimate, to the whole exponent when [x] is
@@ -1167,18 +1216,18 @@ extension CoreBuiltins on Interpreter {
     globalObject.put('undefined', undefined);
     globalObject.put('NaN', double.nan);
     globalObject.put('Infinity', double.infinity);
-    method(
+    method1(
       globalObject,
       'isNaN',
-      (_, args) => toNumber(argAt(args, 0)).isNaN,
+      (_, first) => toNumber(first).isNaN,
       arity: 1,
     );
-    method(globalObject, 'isFinite', (_, args) {
-      final value = toNumber(argAt(args, 0));
+    method1(globalObject, 'isFinite', (_, first) {
+      final value = toNumber(first);
       return !value.isNaN && !value.isInfinite;
     }, arity: 1);
-    method(globalObject, 'queueMicrotask', (_, args) {
-      final callback = argAt(args, 0);
+    method1(globalObject, 'queueMicrotask', (_, first) {
+      final callback = first;
       if (callback is! JsFunction) {
         throwError(
           'TypeError',
@@ -1188,24 +1237,24 @@ extension CoreBuiltins on Interpreter {
       microtasks.add(() => callFunction(callback, undefined, const []));
       return undefined;
     }, arity: 1);
-    method(globalObject, 'structuredClone', (_, args) {
-      final options = argAt(args, 1);
+    method2(globalObject, 'structuredClone', (_, first, second) {
+      final options = second;
       final list = switch (options) {
         final JsObject bag => listFrom(getProp(bag, 'transfer')),
         _ => const <Object?>[],
       };
       return structuredCloneOf(
-        argAt(args, 0),
+        first,
         transfer: [
           for (final item in list)
             if (item is JsArrayBuffer) item,
         ],
       );
     }, arity: 1);
-    method(
+    method1(
       globalObject,
       'encodeURIComponent',
-      (_, args) => Uri.encodeComponent(toStringValue(argAt(args, 0)))
+      (_, first) => Uri.encodeComponent(toStringValue(first))
           .replaceAll('%21', '!')
           .replaceAll('%27', "'")
           .replaceAll('%28', '(')
@@ -1213,8 +1262,8 @@ extension CoreBuiltins on Interpreter {
           .replaceAll('%2A', '*'),
       arity: 1,
     );
-    method(globalObject, 'escape', (_, args) {
-      final text = toStringValue(argAt(args, 0));
+    method1(globalObject, 'escape', (_, first) {
+      final text = toStringValue(first);
       final out = StringBuffer();
       const safe =
           'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
@@ -1232,8 +1281,8 @@ extension CoreBuiltins on Interpreter {
       }
       return out.toString();
     }, arity: 1);
-    method(globalObject, 'unescape', (_, args) {
-      final text = toStringValue(argAt(args, 0));
+    method1(globalObject, 'unescape', (_, first) {
+      final text = toStringValue(first);
       return text.replaceAllMapped(
         RegExp(r'%u([0-9a-fA-F]{4})|%([0-9a-fA-F]{2})'),
         (match) => String.fromCharCode(
@@ -1241,22 +1290,22 @@ extension CoreBuiltins on Interpreter {
         ),
       );
     }, arity: 1);
-    method(globalObject, 'decodeURIComponent', (_, args) {
+    method1(globalObject, 'decodeURIComponent', (_, first) {
       try {
-        return Uri.decodeComponent(toStringValue(argAt(args, 0)));
+        return Uri.decodeComponent(toStringValue(first));
       } on ArgumentError {
         throwError('URIError', 'URI malformed');
       }
     }, arity: 1);
-    method(
+    method1(
       globalObject,
       'encodeURI',
-      (_, args) => Uri.encodeFull(toStringValue(argAt(args, 0))),
+      (_, first) => Uri.encodeFull(toStringValue(first)),
       arity: 1,
     );
-    method(globalObject, 'decodeURI', (_, args) {
+    method1(globalObject, 'decodeURI', (_, first) {
       try {
-        return Uri.decodeFull(toStringValue(argAt(args, 0)));
+        return Uri.decodeFull(toStringValue(first));
       } on ArgumentError {
         throwError('URIError', 'URI malformed');
       }

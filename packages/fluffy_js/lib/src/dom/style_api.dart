@@ -569,9 +569,9 @@ final class StyleApi {
     }
     _styleMembers();
     _classListMembers();
-    vm.method(computedProto, 'getPropertyValue', (thisValue, args) {
+    vm.method1(computedProto, 'getPropertyValue', (thisValue, first) {
       final self = thisValue as JsComputedStyle;
-      return self.value(vm.toStringValue(argAt(args, 0)).toLowerCase());
+      return self.value(vm.toStringValue(first).toLowerCase());
     }, arity: 1);
 
     final element = ctx.elementProto;
@@ -658,33 +658,33 @@ final class StyleApi {
       );
       return undefined;
     }, arity: 2);
-    vm.method(
+    vm.method1(
       styleProto,
       'getPropertyValue',
-      (thisValue, args) => self(
+      (thisValue, first) => self(
         thisValue,
-      ).property(vm.toStringValue(argAt(args, 0)).toLowerCase()),
+      ).property(vm.toStringValue(first).toLowerCase()),
       arity: 1,
     );
-    vm.method(
+    vm.method1(
       styleProto,
       'getPropertyPriority',
-      (thisValue, args) => self(
+      (thisValue, first) => self(
         thisValue,
-      ).priority(vm.toStringValue(argAt(args, 0)).toLowerCase()),
+      ).priority(vm.toStringValue(first).toLowerCase()),
       arity: 1,
     );
-    vm.method(
+    vm.method1(
       styleProto,
       'removeProperty',
-      (thisValue, args) => self(
+      (thisValue, first) => self(
         thisValue,
-      ).removeProperty(vm.toStringValue(argAt(args, 0)).toLowerCase()),
+      ).removeProperty(vm.toStringValue(first).toLowerCase()),
       arity: 1,
     );
-    vm.method(styleProto, 'item', (thisValue, args) {
+    vm.method1(styleProto, 'item', (thisValue, first) {
       final list = self(thisValue).declarations();
-      final index = vm.toInteger(argAt(args, 0));
+      final index = vm.toInteger(first);
       if (index < 0 || index >= list.length) return '';
       return list[index].$1;
     }, arity: 1);
@@ -736,11 +736,11 @@ final class StyleApi {
       if (changed) list.write(tokens);
       return undefined;
     }, arity: 1);
-    vm.method(classListProto, 'toggle', (thisValue, args) {
+    vm.method2(classListProto, 'toggle', (thisValue, first, second) {
       final list = self(thisValue);
       final tokens = list.tokens();
-      final token = vm.toStringValue(argAt(args, 0));
-      final force = argAt(args, 1);
+      final token = vm.toStringValue(first);
+      final force = second;
       final has = tokens.contains(token);
       final want = switch (force) {
         final value when identical(value, undefined) => !has,
@@ -756,30 +756,29 @@ final class StyleApi {
       }
       return want;
     }, arity: 1);
-    vm.method(
+    vm.method1(
       classListProto,
       'contains',
-      (thisValue, args) =>
-          self(thisValue).contains(vm.toStringValue(argAt(args, 0))),
+      (thisValue, first) => self(thisValue).contains(vm.toStringValue(first)),
       arity: 1,
     );
-    vm.method(classListProto, 'replace', (thisValue, args) {
+    vm.method2(classListProto, 'replace', (thisValue, first, second) {
       final list = self(thisValue);
       final tokens = list.tokens();
-      final index = tokens.indexOf(vm.toStringValue(argAt(args, 0)));
+      final index = tokens.indexOf(vm.toStringValue(first));
       if (index < 0) return false;
-      tokens[index] = vm.toStringValue(argAt(args, 1));
+      tokens[index] = vm.toStringValue(second);
       list.write(tokens);
       return true;
     }, arity: 2);
-    vm.method(classListProto, 'item', (thisValue, args) {
+    vm.method1(classListProto, 'item', (thisValue, first) {
       final list = self(thisValue).tokens();
-      final index = vm.toInteger(argAt(args, 0));
+      final index = vm.toInteger(first);
       if (index < 0 || index >= list.length) return null;
       return list[index];
     }, arity: 1);
-    vm.method(classListProto, 'forEach', (thisValue, args) {
-      final callback = argAt(args, 0);
+    vm.method1(classListProto, 'forEach', (thisValue, first) {
+      final callback = first;
       final list = self(thisValue).tokens();
       for (var index = 0; index < list.length; index++) {
         vm.call3(callback, undefined, list[index], index, thisValue);

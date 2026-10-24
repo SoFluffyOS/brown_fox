@@ -629,6 +629,13 @@ abstract class JsFunction extends JsObject {
 /// Signature of a built-in function.
 typedef NativeCall = Object? Function(Object? thisValue, List<Object?> args);
 
+/// A built-in called with one argument; skips building the argument list.
+typedef NativeCall1 = Object? Function(Object? thisValue, Object? first);
+
+/// A built-in called with two arguments; skips building the argument list.
+typedef NativeCall2 =
+    Object? Function(Object? thisValue, Object? first, Object? second);
+
 /// Signature of a built-in constructor, which also receives `new.target`.
 typedef NativeConstruct =
     Object? Function(List<Object?> args, JsObject newTarget);
@@ -640,11 +647,20 @@ class NativeFunction extends JsFunction {
     this.call, {
     this.arity = 0,
     this.construct,
+    this.call1,
+    this.call2,
   });
 
   @override
   final String name;
   final NativeCall call;
+
+  /// Does what [call] does for exactly one argument, when the built-in has a
+  /// form that needs no argument list.
+  final NativeCall1? call1;
+
+  /// The same for exactly two arguments.
+  final NativeCall2? call2;
   @override
   final int arity;
   final NativeConstruct? construct;

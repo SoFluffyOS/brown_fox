@@ -8,9 +8,9 @@ extension JsonBuiltins on Interpreter {
     final json = newObject();
     globalObject.put('JSON', json);
     json.put('@@toStringTag', 'JSON');
-    method(json, 'parse', (_, args) {
-      final text = toStringValue(argAt(args, 0));
-      final reviver = argAt(args, 1);
+    method2(json, 'parse', (_, first, second) {
+      final text = toStringValue(first);
+      final reviver = second;
       final parser = _JsonParser(this, text);
       final value = parser.parse();
       if (reviver is JsFunction) {

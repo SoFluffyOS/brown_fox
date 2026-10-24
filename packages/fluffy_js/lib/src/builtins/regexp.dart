@@ -110,14 +110,14 @@ extension RegExpBuiltins on Interpreter {
       arity: 2,
     );
     constructor.proto = functionProto;
-    method(regExpProto, 'test', (thisValue, args) {
+    method1(regExpProto, 'test', (thisValue, first) {
       final regexp = _regexp(thisValue);
-      final text = toStringValue(argAt(args, 0));
+      final text = toStringValue(first);
       return _exec(regexp, text) != null;
     }, arity: 1);
-    method(regExpProto, 'exec', (thisValue, args) {
+    method1(regExpProto, 'exec', (thisValue, first) {
       final regexp = _regexp(thisValue);
-      final text = toStringValue(argAt(args, 0));
+      final text = toStringValue(first);
       final match = _exec(regexp, text);
       if (match == null) return null;
       return matchResult(match, text, indices: regexp.flags.contains('d'));

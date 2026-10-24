@@ -81,15 +81,15 @@ extension StringBuiltins on Interpreter {
 
     method(proto, 'toString', (thisValue, _) => text(thisValue));
     method(proto, 'valueOf', (thisValue, _) => text(thisValue));
-    method(proto, 'charAt', (thisValue, args) {
+    method1(proto, 'charAt', (thisValue, first) {
       final value = text(thisValue);
-      final index = toInteger(argAt(args, 0));
+      final index = toInteger(first);
       if (index < 0 || index >= value.length) return '';
       return value[index];
     }, arity: 1);
-    method(proto, 'charCodeAt', (thisValue, args) {
+    method1(proto, 'charCodeAt', (thisValue, first) {
       final value = text(thisValue);
-      final index = toInteger(argAt(args, 0));
+      final index = toInteger(first);
       if (index < 0 || index >= value.length) return double.nan;
       return value.codeUnitAt(index);
     }, arity: 1);
@@ -101,30 +101,30 @@ extension StringBuiltins on Interpreter {
           ? value.codeUnitAt(index)
           : String.fromCharCodes(value.codeUnits.sublist(index)).runes.first;
     }, arity: 1);
-    method(proto, 'at', (thisValue, args) {
+    method1(proto, 'at', (thisValue, first) {
       final value = text(thisValue);
-      var index = toInteger(argAt(args, 0));
+      var index = toInteger(first);
       if (index < 0) index += value.length;
       if (index < 0 || index >= value.length) return undefined;
       return value[index];
     }, arity: 1);
-    method(proto, 'indexOf', (thisValue, args) {
+    method2(proto, 'indexOf', (thisValue, first, second) {
       final value = text(thisValue);
-      final start = toInteger(argAt(args, 1)).clamp(0, value.length);
-      return value.indexOf(toStringValue(argAt(args, 0)), start);
+      final start = toInteger(second).clamp(0, value.length);
+      return value.indexOf(toStringValue(first), start);
     }, arity: 1);
-    method(proto, 'lastIndexOf', (thisValue, args) {
+    method2(proto, 'lastIndexOf', (thisValue, first, second) {
       final value = text(thisValue);
-      final position = toNumber(argAt(args, 1));
+      final position = toNumber(second);
       final start = switch (position.isNaN) {
         true => value.length,
         false => position.clamp(0, value.length).toInt(),
       };
-      return value.lastIndexOf(toStringValue(argAt(args, 0)), start);
+      return value.lastIndexOf(toStringValue(first), start);
     }, arity: 1);
-    method(proto, 'includes', (thisValue, args) {
+    method2(proto, 'includes', (thisValue, first, second) {
       final value = text(thisValue);
-      final needle = argAt(args, 0);
+      final needle = first;
       if (needle is JsRegExp) {
         throwError(
           'TypeError',
@@ -133,33 +133,33 @@ extension StringBuiltins on Interpreter {
       }
       return value.indexOf(
             toStringValue(needle),
-            toInteger(argAt(args, 1)).clamp(0, value.length),
+            toInteger(second).clamp(0, value.length),
           ) >=
           0;
     }, arity: 1);
-    method(proto, 'startsWith', (thisValue, args) {
+    method2(proto, 'startsWith', (thisValue, first, second) {
       final value = text(thisValue);
       return value.startsWith(
-        toStringValue(argAt(args, 0)),
-        toInteger(argAt(args, 1)).clamp(0, value.length),
+        toStringValue(first),
+        toInteger(second).clamp(0, value.length),
       );
     }, arity: 1);
-    method(proto, 'endsWith', (thisValue, args) {
+    method2(proto, 'endsWith', (thisValue, first, second) {
       final value = text(thisValue);
-      final end = relativeIndex(argAt(args, 1), value.length, value.length);
-      return value.substring(0, end).endsWith(toStringValue(argAt(args, 0)));
+      final end = relativeIndex(second, value.length, value.length);
+      return value.substring(0, end).endsWith(toStringValue(first));
     }, arity: 1);
-    method(proto, 'slice', (thisValue, args) {
+    method2(proto, 'slice', (thisValue, first, second) {
       final value = text(thisValue);
-      final start = relativeIndex(argAt(args, 0), value.length, 0);
-      final end = relativeIndex(argAt(args, 1), value.length, value.length);
+      final start = relativeIndex(first, value.length, 0);
+      final end = relativeIndex(second, value.length, value.length);
       if (start >= end) return '';
       return value.substring(start, end);
     }, arity: 2);
-    method(proto, 'substring', (thisValue, args) {
+    method2(proto, 'substring', (thisValue, first, second) {
       final value = text(thisValue);
-      var start = toInteger(argAt(args, 0)).clamp(0, value.length);
-      var end = switch (argAt(args, 1)) {
+      var start = toInteger(first).clamp(0, value.length);
+      var end = switch (second) {
         final Object? v when identical(v, undefined) => value.length,
         final v => toInteger(v).clamp(0, value.length),
       };
@@ -170,10 +170,10 @@ extension StringBuiltins on Interpreter {
       }
       return value.substring(start, end);
     }, arity: 2);
-    method(proto, 'substr', (thisValue, args) {
+    method2(proto, 'substr', (thisValue, first, second) {
       final value = text(thisValue);
-      final start = relativeIndex(argAt(args, 0), value.length, 0);
-      final length = switch (argAt(args, 1)) {
+      final start = relativeIndex(first, value.length, 0);
+      final length = switch (second) {
         final Object? v when identical(v, undefined) => value.length - start,
         final v => toInteger(v).clamp(0, value.length - start),
       };
@@ -262,8 +262,8 @@ extension StringBuiltins on Interpreter {
       (thisValue, args) => _pad(text(thisValue), args, atStart: false),
       arity: 2,
     );
-    method(proto, 'repeat', (thisValue, args) {
-      final count = toInteger(argAt(args, 0));
+    method1(proto, 'repeat', (thisValue, first) {
+      final count = toInteger(first);
       if (count < 0) throwError('RangeError', 'Invalid count value');
       return text(thisValue) * count;
     }, arity: 1);
@@ -273,13 +273,13 @@ extension StringBuiltins on Interpreter {
       (thisValue, args) => text(thisValue) + args.map(toStringValue).join(),
       arity: 1,
     );
-    method(proto, 'localeCompare', (thisValue, args) {
-      final result = text(thisValue).compareTo(toStringValue(argAt(args, 0)));
+    method1(proto, 'localeCompare', (thisValue, first) {
+      final result = text(thisValue).compareTo(toStringValue(first));
       return result.sign;
     }, arity: 1);
-    method(proto, 'normalize', (thisValue, args) {
+    method1(proto, 'normalize', (thisValue, first) {
       final value = text(thisValue);
-      final requested = switch (argAt(args, 0)) {
+      final requested = switch (first) {
         final Object? v when identical(v, undefined) => 'NFC',
         final v => toStringValue(v),
       };
@@ -295,12 +295,12 @@ extension StringBuiltins on Interpreter {
       };
       return UnicodeNormalizer.instance.normalize(value, form);
     });
-    method(proto, 'split', (thisValue, args) {
+    method2(proto, 'split', (thisValue, first, second) {
       final value = text(thisValue);
-      final separator = argAt(args, 0);
-      final custom = _protocol(separator, '@@split', [value, argAt(args, 1)]);
+      final separator = first;
+      final custom = _protocol(separator, '@@split', [value, second]);
       if (!identical(custom, missing)) return custom;
-      final limit = switch (argAt(args, 1)) {
+      final limit = switch (second) {
         final Object? v when identical(v, undefined) => 0x7FFFFFFF,
         final v => toUint32(v),
       };
@@ -319,26 +319,26 @@ extension StringBuiltins on Interpreter {
       if (parts.length > limit) parts = parts.sublist(0, limit);
       return newArray(List<Object?>.of(parts));
     }, arity: 2);
-    method(
+    method2(
       proto,
       'replace',
-      (thisValue, args) {
+      (thisValue, first, second) {
         final value = text(thisValue);
-        final custom = _protocol(argAt(args, 0), '@@replace', [
+        final custom = _protocol(first, '@@replace', [
           value,
-          argAt(args, 1),
+          second,
         ]);
         if (!identical(custom, missing)) return custom;
-        return _replace(value, argAt(args, 0), argAt(args, 1), all: false);
+        return _replace(value, first, second, all: false);
       },
       arity: 2,
     );
-    method(
+    method2(
       proto,
       'replaceAll',
-      (thisValue, args) {
+      (thisValue, first, second) {
         final value = text(thisValue);
-        final pattern = argAt(args, 0);
+        final pattern = first;
         if (pattern is JsRegExp && !pattern.isGlobal) {
           throwError(
             'TypeError',
@@ -347,16 +347,16 @@ extension StringBuiltins on Interpreter {
         }
         final custom = _protocol(pattern, '@@replace', [
           value,
-          argAt(args, 1),
+          second,
         ]);
         if (!identical(custom, missing)) return custom;
-        return _replace(value, pattern, argAt(args, 1), all: true);
+        return _replace(value, pattern, second, all: true);
       },
       arity: 2,
     );
-    method(proto, 'match', (thisValue, args) {
+    method1(proto, 'match', (thisValue, first) {
       final value = text(thisValue);
-      final pattern = argAt(args, 0);
+      final pattern = first;
       final custom = _protocol(pattern, '@@match', [value]);
       if (!identical(custom, missing)) return custom;
       final regexp = switch (pattern) {
@@ -381,9 +381,9 @@ extension StringBuiltins on Interpreter {
         indices: regexp.flags.contains('d'),
       );
     }, arity: 1);
-    method(proto, 'matchAll', (thisValue, args) {
+    method1(proto, 'matchAll', (thisValue, first) {
       final value = text(thisValue);
-      final pattern = argAt(args, 0);
+      final pattern = first;
       if (pattern is JsRegExp && !pattern.isGlobal) {
         throwError(
           'TypeError',
@@ -403,9 +403,9 @@ extension StringBuiltins on Interpreter {
       iterator.put('@@toStringTag', 'RegExp String Iterator');
       return iterator;
     }, arity: 1);
-    method(proto, 'search', (thisValue, args) {
+    method1(proto, 'search', (thisValue, first) {
       final value = text(thisValue);
-      final pattern = argAt(args, 0);
+      final pattern = first;
       final custom = _protocol(pattern, '@@search', [value]);
       if (!identical(custom, missing)) return custom;
       final regexp = switch (pattern) {

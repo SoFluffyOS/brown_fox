@@ -536,10 +536,10 @@ final class DocumentExtras {
         );
       });
     }, arity: 1);
-    vm.method(proto, 'elementsFromPoint', (_, args) {
+    vm.method2(proto, 'elementsFromPoint', (_, first, second) {
       final node = ctx.hitTest?.call(
-        vm.toNumber(argAt(args, 0)).toDouble(),
-        vm.toNumber(argAt(args, 1)).toDouble(),
+        vm.toNumber(first).toDouble(),
+        vm.toNumber(second).toDouble(),
       );
       final out = <int>[];
       var cursor = node ?? DocumentArena.noNode;
@@ -549,14 +549,14 @@ final class DocumentExtras {
       }
       return ctx.arrayOfNodes(out);
     }, arity: 2);
-    vm.method(proto, 'importNode', (_, args) {
-      final node = ctx.requireNode(argAt(args, 0));
+    vm.method2(proto, 'importNode', (_, first, second) {
+      final node = ctx.requireNode(first);
       final clone = vm.getProp(ctx.wrap(node), 'cloneNode');
       if (clone is! JsFunction) return ctx.wrap(node);
-      return vm.call1(clone, ctx.wrap(node), vm.toBoolean(argAt(args, 1)));
+      return vm.call1(clone, ctx.wrap(node), vm.toBoolean(second));
     }, arity: 1);
-    vm.method(proto, 'adoptNode', (_, args) {
-      final node = ctx.requireNode(argAt(args, 0));
+    vm.method1(proto, 'adoptNode', (_, first) {
+      final node = ctx.requireNode(first);
       if (arena.parentIdx[node] != DocumentArena.noNode) arena.detach(node);
       return ctx.wrap(node);
     }, arity: 1);
@@ -621,8 +621,8 @@ final class DocumentExtras {
   void _installNode(JsObject element) {
     final node = ctx.nodeProto;
     vm.accessor(node, 'baseURI', (_, _) => ctx.baseUrl);
-    vm.method(node, 'getRootNode', (thisValue, args) {
-      final options = argAt(args, 0);
+    vm.method1(node, 'getRootNode', (thisValue, first) {
+      final options = first;
       final composed =
           options is JsObject && vm.toBoolean(vm.getProp(options, 'composed'));
       var cursor = arena.shadow.scopeOf(_self(thisValue));
@@ -632,8 +632,8 @@ final class DocumentExtras {
       }
       return ctx.wrap(cursor);
     });
-    vm.method(node, 'isEqualNode', (thisValue, args) {
-      final other = ctx.unwrap(argAt(args, 0));
+    vm.method1(node, 'isEqualNode', (thisValue, first) {
+      final other = ctx.unwrap(first);
       if (other == DocumentArena.noNode) return false;
       return _equal(_self(thisValue), other);
     }, arity: 1);
@@ -665,9 +665,9 @@ final class DocumentExtras {
       vm.throwError('TypeError', 'Illegal invocation');
     }
 
-    vm.method(attributeMapProto, 'item', (thisValue, args) {
+    vm.method1(attributeMapProto, 'item', (thisValue, first) {
       final list = map(thisValue).attributes();
-      final index = vm.toNumber(argAt(args, 0)).toInt();
+      final index = vm.toNumber(first).toInt();
       if (index < 0 || index >= list.length) return null;
       return list[index];
     }, arity: 1);
@@ -687,8 +687,8 @@ final class DocumentExtras {
       ctx.changed();
       return JsAttr(attrProto, DocumentArena.noNode, name, value);
     }, arity: 1);
-    vm.method(attributeMapProto, 'setNamedItem', (thisValue, args) {
-      final attr = argAt(args, 0);
+    vm.method1(attributeMapProto, 'setNamedItem', (thisValue, first) {
+      final attr = first;
       if (attr is JsAttr) _attach(map(thisValue).owner, attr);
       return null;
     }, arity: 1);
@@ -712,8 +712,8 @@ final class DocumentExtras {
       if (atom < 0 || !arena.hasAttribute(id, atom)) return null;
       return attrOf(id, name);
     }, arity: 2);
-    vm.method(element, 'setAttributeNode', (thisValue, args) {
-      final attr = argAt(args, 0);
+    vm.method1(element, 'setAttributeNode', (thisValue, first) {
+      final attr = first;
       if (attr is! JsAttr) {
         vm.throwError(
           'TypeError',
@@ -723,8 +723,8 @@ final class DocumentExtras {
       _attach(_self(thisValue), attr);
       return null;
     }, arity: 1);
-    vm.method(element, 'removeAttributeNode', (thisValue, args) {
-      final attr = argAt(args, 0);
+    vm.method1(element, 'removeAttributeNode', (thisValue, first) {
+      final attr = first;
       if (attr is! JsAttr) {
         vm.throwError(
           'TypeError',

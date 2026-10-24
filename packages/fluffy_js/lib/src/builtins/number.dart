@@ -44,23 +44,23 @@ extension NumberBuiltins on Interpreter {
     constructor.put('POSITIVE_INFINITY', double.infinity);
     constructor.put('NEGATIVE_INFINITY', double.negativeInfinity);
     constructor.put('NaN', double.nan);
-    method(constructor, 'isInteger', (_, args) {
-      final value = argAt(args, 0);
+    method1(constructor, 'isInteger', (_, first) {
+      final value = first;
       return value is num && value.isFinite && value == value.truncate();
     }, arity: 1);
-    method(constructor, 'isSafeInteger', (_, args) {
-      final value = argAt(args, 0);
+    method1(constructor, 'isSafeInteger', (_, first) {
+      final value = first;
       return value is num &&
           value.isFinite &&
           value == value.truncate() &&
           value.abs() <= 9007199254740991;
     }, arity: 1);
-    method(constructor, 'isFinite', (_, args) {
-      final value = argAt(args, 0);
+    method1(constructor, 'isFinite', (_, first) {
+      final value = first;
       return value is num && value.isFinite;
     }, arity: 1);
-    method(constructor, 'isNaN', (_, args) {
-      final value = argAt(args, 0);
+    method1(constructor, 'isNaN', (_, first) {
+      final value = first;
       return value is num && value.isNaN;
     }, arity: 1);
     final parseFloat = makeNative(
@@ -90,9 +90,9 @@ extension NumberBuiltins on Interpreter {
     }
 
     method(numberProto, 'valueOf', (thisValue, _) => value(thisValue));
-    method(numberProto, 'toString', (thisValue, args) {
+    method1(numberProto, 'toString', (thisValue, first) {
       final number = value(thisValue);
-      final radixArgument = argAt(args, 0);
+      final radixArgument = first;
       if (identical(radixArgument, undefined)) return numberToString(number);
       final radix = toInteger(radixArgument);
       if (radix < 2 || radix > 36) {
@@ -101,9 +101,9 @@ extension NumberBuiltins on Interpreter {
       if (radix == 10) return numberToString(number);
       return _toRadix(number, radix);
     }, arity: 1);
-    method(numberProto, 'toFixed', (thisValue, args) {
+    method1(numberProto, 'toFixed', (thisValue, first) {
       final number = value(thisValue);
-      final digits = toInteger(argAt(args, 0));
+      final digits = toInteger(first);
       if (digits < 0 || digits > 100) {
         throwError(
           'RangeError',
@@ -115,10 +115,10 @@ extension NumberBuiltins on Interpreter {
       if (number.abs() >= 1e21) return numberToString(number);
       return _fixed(number.toDouble(), digits);
     }, arity: 1);
-    method(numberProto, 'toPrecision', (thisValue, args) {
+    method1(numberProto, 'toPrecision', (thisValue, first) {
       final number = value(thisValue);
-      if (identical(argAt(args, 0), undefined)) return numberToString(number);
-      final precision = toInteger(argAt(args, 0));
+      if (identical(first, undefined)) return numberToString(number);
+      final precision = toInteger(first);
       if (precision < 1 || precision > 100) {
         throwError(
           'RangeError',
@@ -140,9 +140,9 @@ extension NumberBuiltins on Interpreter {
       }
       return d.toStringAsFixed(math.max(0, precision - 1 - exponent));
     }, arity: 1);
-    method(numberProto, 'toExponential', (thisValue, args) {
+    method1(numberProto, 'toExponential', (thisValue, first) {
       final number = value(thisValue).toDouble();
-      final digits = switch (argAt(args, 0)) {
+      final digits = switch (first) {
         final Object? v when identical(v, undefined) => null,
         final v => toInteger(v),
       };

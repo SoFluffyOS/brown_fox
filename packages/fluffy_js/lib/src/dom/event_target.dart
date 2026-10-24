@@ -114,9 +114,9 @@ final class EventTargets {
       list.removeWhere((entry) => entry.removed);
       return undefined;
     }, arity: 2);
-    vm.method(proto, 'dispatchEvent', (thisValue, args) {
+    vm.method1(proto, 'dispatchEvent', (thisValue, first) {
       final target = self(thisValue);
-      final event = argAt(args, 0);
+      final event = first;
       if (event is! JsEvent) {
         vm.throwError(
           'TypeError',

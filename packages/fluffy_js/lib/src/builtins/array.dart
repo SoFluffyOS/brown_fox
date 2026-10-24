@@ -16,11 +16,11 @@ extension ArrayBuiltins on Interpreter {
       (args, target) => _makeArray(args, prototypeFor(target, arrayProto)),
       arity: 1,
     );
-    method(
+    method1(
       constructor,
       'isArray',
-      (_, args) {
-        final target = unwrapProxy(argAt(args, 0));
+      (_, first) {
+        final target = unwrapProxy(first);
         return target is JsArray && target is! JsArguments;
       },
       arity: 1,
@@ -75,10 +75,10 @@ extension ArrayBuiltins on Interpreter {
       list.insertAll(0, args);
       return list.length;
     }, arity: 1);
-    method(proto, 'slice', (thisValue, args) {
+    method2(proto, 'slice', (thisValue, first, second) {
       final list = _list(thisValue);
-      final start = relativeIndex(argAt(args, 0), list.length, 0);
-      final end = relativeIndex(argAt(args, 1), list.length, list.length);
+      final start = relativeIndex(first, list.length, 0);
+      final end = relativeIndex(second, list.length, list.length);
       if (start >= end) return newArray();
       return _derive(thisValue, list.sublist(start, end));
     }, arity: 2);
@@ -124,8 +124,8 @@ extension ArrayBuiltins on Interpreter {
     }, arity: 1);
     // Arrays being joined right now: one that holds itself joins as empty.
     final joining = <Object?>[];
-    method(proto, 'join', (thisValue, args) {
-      final separator = switch (argAt(args, 0)) {
+    method1(proto, 'join', (thisValue, first) {
+      final separator = switch (first) {
         final String text => text,
         final Object? value when identical(value, undefined) => ',',
         final value => toStringValue(value),
@@ -153,11 +153,11 @@ extension ArrayBuiltins on Interpreter {
         ..addAll(reversed);
       return thisValue;
     });
-    method(proto, 'indexOf', (thisValue, args) {
+    method2(proto, 'indexOf', (thisValue, first, second) {
       final list = _list(thisValue);
-      final target = argAt(args, 0);
+      final target = first;
       for (
-        var index = relativeIndex(argAt(args, 1), list.length, 0);
+        var index = relativeIndex(second, list.length, 0);
         index < list.length;
         index++
       ) {
@@ -195,11 +195,11 @@ extension ArrayBuiltins on Interpreter {
       }
       return thisValue;
     }, arity: 2);
-    method(proto, 'includes', (thisValue, args) {
+    method2(proto, 'includes', (thisValue, first, second) {
       final list = _values(thisValue);
-      final target = argAt(args, 0);
+      final target = first;
       for (
-        var index = relativeIndex(argAt(args, 1), list.length, 0);
+        var index = relativeIndex(second, list.length, 0);
         index < list.length;
         index++
       ) {
@@ -207,9 +207,9 @@ extension ArrayBuiltins on Interpreter {
       }
       return false;
     }, arity: 1);
-    method(proto, 'at', (thisValue, args) {
+    method1(proto, 'at', (thisValue, first) {
       final list = _values(thisValue);
-      var index = toInteger(argAt(args, 0));
+      var index = toInteger(first);
       if (index < 0) index += list.length;
       if (index < 0 || index >= list.length) return undefined;
       return list[index];
@@ -226,14 +226,14 @@ extension ArrayBuiltins on Interpreter {
       callFunction(getProp(proto, 'splice'), copy, args);
       return copy;
     }, arity: 2);
-    method(proto, 'with', (thisValue, args) {
+    method2(proto, 'with', (thisValue, first, second) {
       final list = List<Object?>.of(_values(thisValue));
-      var index = toInteger(argAt(args, 0));
+      var index = toInteger(first);
       if (index < 0) index += list.length;
       if (index < 0 || index >= list.length) {
-        throwError('RangeError', 'Invalid index : ${argAt(args, 0)}');
+        throwError('RangeError', 'Invalid index : $first');
       }
-      list[index] = argAt(args, 1);
+      list[index] = second;
       return newArray(list);
     }, arity: 2);
     method(proto, 'fill', (thisValue, args) {
@@ -247,9 +247,9 @@ extension ArrayBuiltins on Interpreter {
     }, arity: 1);
 
     _iterating(proto);
-    method(proto, 'sort', (thisValue, args) {
+    method1(proto, 'sort', (thisValue, first) {
       final list = _mutable(thisValue);
-      final comparator = argAt(args, 0);
+      final comparator = first;
       final sorted = List<Object?>.of(list);
       final holeCount = sorted.where((item) => identical(item, hole)).length;
       final withoutUndefined = sorted
@@ -275,22 +275,22 @@ extension ArrayBuiltins on Interpreter {
       if (holeCount > 0 && thisValue is JsArray) thisValue.hasHoles = true;
       return thisValue;
     }, arity: 1);
-    method(proto, 'flat', (thisValue, args) {
-      final depth = switch (argAt(args, 0)) {
+    method1(proto, 'flat', (thisValue, first) {
+      final depth = switch (first) {
         final Object? value when identical(value, undefined) => 1,
         final value => toInteger(value),
       };
       return newArray(_flatten(_list(thisValue), depth));
     });
-    method(proto, 'flatMap', (thisValue, args) {
-      final callback = _callable(argAt(args, 0));
+    method2(proto, 'flatMap', (thisValue, first, second) {
+      final callback = _callable(first);
       final list = _list(thisValue);
       final result = <Object?>[];
       for (var index = 0; index < list.length; index++) {
         if (identical(list[index], hole)) continue;
         final mapped = call3(
           callback,
-          argAt(args, 1),
+          second,
           list[index],
           index,
           thisValue,

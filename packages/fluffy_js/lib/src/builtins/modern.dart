@@ -274,12 +274,12 @@ extension ModernBuiltins on Interpreter {
         });
       });
     }, arity: 1);
-    method(proto, 'take', (thisValue, args) {
-      final limit = toNumber(argAt(args, 0));
+    method1(proto, 'take', (thisValue, first) {
+      final limit = toNumber(first);
       if (limit.isNaN || limit < 0) {
         throwError(
           'RangeError',
-          '${inspect(argAt(args, 0), top: false)} must be positive',
+          '${inspect(first, top: false)} must be positive',
         );
       }
       var remaining = limit;
@@ -298,12 +298,12 @@ extension ModernBuiltins on Interpreter {
         });
       });
     }, arity: 1);
-    method(proto, 'drop', (thisValue, args) {
-      final limit = toNumber(argAt(args, 0));
+    method1(proto, 'drop', (thisValue, first) {
+      final limit = toNumber(first);
       if (limit.isNaN || limit < 0) {
         throwError(
           'RangeError',
-          '${inspect(argAt(args, 0), top: false)} must be positive',
+          '${inspect(first, top: false)} must be positive',
         );
       }
       var toSkip = limit;
@@ -454,8 +454,8 @@ extension ModernBuiltins on Interpreter {
       return accumulator;
     }, arity: 1);
 
-    method(constructor, 'from', (_, args) {
-      final source = argAt(args, 0);
+    method1(constructor, 'from', (_, first) {
+      final source = first;
       final method = switch (source) {
         final JsObject object => getProp(object, '@@iterator'),
         final String _ => getProp(source, '@@iterator'),
@@ -524,37 +524,37 @@ extension ModernBuiltins on Interpreter {
     bool contains(List<Object?> items, Object? value) =>
         items.any((item) => sameValueZero(item, value));
 
-    method(setProto, 'union', (thisValue, args) {
-      final (items, _) = setLike(argAt(args, 0));
+    method1(setProto, 'union', (thisValue, first) {
+      final (items, _) = setLike(first);
       return makeSet([...own(thisValue), ...items]);
     }, arity: 1);
-    method(setProto, 'intersection', (thisValue, args) {
-      final (_, has) = setLike(argAt(args, 0));
+    method1(setProto, 'intersection', (thisValue, first) {
+      final (_, has) = setLike(first);
       return makeSet(own(thisValue).where(has));
     }, arity: 1);
-    method(setProto, 'difference', (thisValue, args) {
-      final (_, has) = setLike(argAt(args, 0));
+    method1(setProto, 'difference', (thisValue, first) {
+      final (_, has) = setLike(first);
       return makeSet(own(thisValue).where((item) => !has(item)));
     }, arity: 1);
-    method(setProto, 'symmetricDifference', (thisValue, args) {
-      final (items, has) = setLike(argAt(args, 0));
+    method1(setProto, 'symmetricDifference', (thisValue, first) {
+      final (items, has) = setLike(first);
       final mine = own(thisValue);
       return makeSet([
         ...mine.where((item) => !has(item)),
         ...items.where((item) => !contains(mine, item)),
       ]);
     }, arity: 1);
-    method(setProto, 'isSubsetOf', (thisValue, args) {
-      final (_, has) = setLike(argAt(args, 0));
+    method1(setProto, 'isSubsetOf', (thisValue, first) {
+      final (_, has) = setLike(first);
       return own(thisValue).every(has);
     }, arity: 1);
-    method(setProto, 'isSupersetOf', (thisValue, args) {
-      final (items, _) = setLike(argAt(args, 0));
+    method1(setProto, 'isSupersetOf', (thisValue, first) {
+      final (items, _) = setLike(first);
       final mine = own(thisValue);
       return items.every((item) => contains(mine, item));
     }, arity: 1);
-    method(setProto, 'isDisjointFrom', (thisValue, args) {
-      final (_, has) = setLike(argAt(args, 0));
+    method1(setProto, 'isDisjointFrom', (thisValue, first) {
+      final (_, has) = setLike(first);
       return !own(thisValue).any(has);
     }, arity: 1);
   }
@@ -564,8 +564,8 @@ extension ModernBuiltins on Interpreter {
   void _installStatics() {
     final error = globalObject.lookup('Error');
     if (error is JsObject) {
-      method(error, 'captureStackTrace', (_, args) {
-        final target = argAt(args, 0);
+      method1(error, 'captureStackTrace', (_, first) {
+        final target = first;
         if (target is! JsObject) return undefined;
         final name = toStringValue(getProp(target, 'name'));
         final message = toStringValue(getProp(target, 'message'));
@@ -581,10 +581,10 @@ extension ModernBuiltins on Interpreter {
     }
     final array = globalObject.lookup('Array');
     if (array is JsObject) {
-      method(array, 'fromAsync', (_, args) {
+      method2(array, 'fromAsync', (_, first, second) {
         final result = newPromise();
-        final source = argAt(args, 0);
-        final mapper = argAt(args, 1);
+        final source = first;
+        final mapper = second;
         final iteratorFactory = globalObject.lookup('*asyncIterator');
         try {
           final iterator = call1(iteratorFactory, undefined, source);
