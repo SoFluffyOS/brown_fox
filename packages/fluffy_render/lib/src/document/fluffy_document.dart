@@ -71,12 +71,18 @@ final class FluffyDocument extends ChangeNotifier {
     styles = StyleEngine(arena, environment: _environment)
       ..styleOnDemand = styleOnDemand;
     animations = AnimationEngine(this);
-    layout = LayoutEngine(
-      arena: arena,
-      styles: styles,
-      fonts: fonts,
-      replacedSizes: _replacedSizes,
-    );
+    // A geometry read before the first frame lays out at the size the page
+    // will be shown at: at the engine's default size it restyled the whole
+    // page for that size, and again for the real one at the first frame.
+    layout =
+        LayoutEngine(
+            arena: arena,
+            styles: styles,
+            fonts: fonts,
+            replacedSizes: _replacedSizes,
+          )
+          ..viewportWidth = _environment.width
+          ..viewportHeight = _environment.height;
   }
 
   /// Replaces the document with [source] without styling it, so a host can
