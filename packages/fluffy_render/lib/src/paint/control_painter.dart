@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
+import 'package:fluffy_render/src/paint/field_geometry.dart';
 
 /// Paints the inside of form controls: text fields, buttons, checkboxes,
 /// radios, selects, ranges and textareas.
@@ -15,6 +16,10 @@ final class ControlPainter {
   static const int _markerKeyBase = 0x40000000;
 
   final Map<int, (String, int, double)> _signatures = {};
+  late final FieldGeometry _fields = FieldGeometry.of(engine);
+
+  /// The highlight behind selected text in a field.
+  static const int selectionColor = 0xFFB3D7FF;
   final ui.Paint _paint = ui.Paint();
   final ui.Paint _stroke = ui.Paint()..style = ui.PaintingStyle.stroke;
 
@@ -41,22 +46,14 @@ final class ControlPainter {
     final width = w - metrics.extraWidth;
     final height = h - metrics.extraHeight;
     switch (arena.tagAtom[node]) {
+      case Atoms.input when _fields.isTextField(node):
+        _field(canvas, node, style, x, y, w, h);
       case Atoms.input:
         _input(canvas, node, style, left, top, width, height);
       case Atoms.select:
         _select(canvas, node, style, left, top, width, height);
       case Atoms.textarea:
-        _text(
-          canvas,
-          node,
-          style,
-          arena.controls.value(node),
-          left,
-          top,
-          width,
-          ui.TextAlign.left,
-          wrap: true,
-        );
+        _field(canvas, node, style, x, y, w, h);
     }
   }
 
@@ -101,41 +98,17 @@ final class ControlPainter {
           centerVertically: height,
         );
       default:
-        final value = arena.controls.value(node);
-        final placeholder =
-            arena.attribute(node, arena.atoms.intern('placeholder')) ?? '';
-        final shown = switch (type) {
-          'password' => '•' * value.length,
-          _ => value,
-        };
-        if (shown.isEmpty && placeholder.isNotEmpty) {
-          _text(
-            canvas,
-            node,
-            style,
-            placeholder,
-            left,
-            top,
-            width,
-            ui.TextAlign.left,
-            colorOverride: 0xFF757575,
-            centerVertically: height,
-          );
-          _caret(canvas, node, style, left, top, height, 0);
-          return;
-        }
-        final drawn = _text(
+        _text(
           canvas,
           node,
           style,
-          shown,
+          arena.controls.value(node),
           left,
           top,
           width,
           ui.TextAlign.left,
           centerVertically: height,
         );
-        _caret(canvas, node, style, left, top, height, drawn);
     }
   }
 
@@ -272,24 +245,111 @@ final class ControlPainter {
     return first;
   }
 
-  /// Draws the text cursor at the end of a focused field's text.
-  void _caret(
+  /// Paints a text field whose border box is at `(x, y)`: its text scrolled
+  /// as [FieldGeometry] keeps it, or its placeholder, and when focused the
+  /// selection, the composition underline and the caret.
+  void _field(
     ui.Canvas canvas,
     int node,
     ComputedStyle style,
-    double left,
-    double top,
-    double height,
-    double textWidth,
+    double x,
+    double y,
+    double w,
+    double h,
   ) {
-    if (engine.arena.stateFlags[node] & StateFlags.focus == 0) return;
-    final lineHeight = style.fontSize * 1.15;
-    final y = top + (height - lineHeight) / 2;
-    _stroke
-      ..color = ui.Color(style.color)
-      ..strokeWidth = 1;
-    final x = left + textWidth + 0.5;
-    canvas.drawLine(ui.Offset(x, y), ui.Offset(x, y + lineHeight), _stroke);
+    final arena = engine.arena;
+    final box = _fields.contentBox(node);
+    final focused = arena.stateFlags[node] & StateFlags.focus != 0;
+    final value = arena.controls.value(node);
+    final multiline = _fields.isMultiline(node);
+    final clip = switch (multiline) {
+      true => box.shift(ui.Offset(x, y)),
+      false => ui.Rect.fromLTWH(x + box.left, y, box.width, h),
+    };
+    canvas.save();
+    canvas.clipRect(clip);
+    final placeholder =
+        arena.attribute(node, arena.atoms.intern('placeholder')) ?? '';
+    final showsPlaceholder = value.isEmpty && placeholder.isNotEmpty;
+    if (showsPlaceholder) {
+      _text(
+        canvas,
+        node,
+        style,
+        placeholder,
+        x + box.left,
+        y + box.top,
+        box.width,
+        ui.TextAlign.left,
+        colorOverride: 0xFF757575,
+        wrap: multiline,
+        centerVertically: switch (multiline) {
+          true => null,
+          false => box.height,
+        },
+      );
+    }
+    final selection = _selection(node, value.length);
+    if (focused && !selection.isCollapsed) {
+      _paint.color = const ui.Color(selectionColor);
+      for (final rect in _fields.selectionRects(
+        node,
+        selection.start,
+        selection.end,
+      )) {
+        canvas.drawRect(rect.shift(ui.Offset(x, y)), _paint);
+      }
+    }
+    if (!showsPlaceholder) {
+      final paragraph = _fields.paragraph(node, box.width);
+      final scroll = _fields.scrollOf(node);
+      canvas.drawParagraph(
+        paragraph,
+        ui.Offset(
+          x + box.left - scroll.dx,
+          y +
+              box.top +
+              _fields.textTop(node, paragraph, box.height) -
+              scroll.dy,
+        ),
+      );
+    }
+    if (focused) {
+      if (_fields.composingOf(node) case (final start, final end)) {
+        _stroke
+          ..color = ui.Color(style.color)
+          ..strokeWidth = 1;
+        for (final rect in _fields.selectionRects(node, start, end)) {
+          final shifted = rect.shift(ui.Offset(x, y));
+          canvas.drawLine(
+            shifted.bottomLeft.translate(0, -0.5),
+            shifted.bottomRight.translate(0, -0.5),
+            _stroke,
+          );
+        }
+      }
+      if (selection.isCollapsed) {
+        final caret = _fields
+            .caretRect(node, selection.extent)
+            .shift(ui.Offset(x, y));
+        _paint.color = ui.Color(style.color);
+        canvas.drawRect(caret, _paint);
+      }
+    }
+    canvas.restore();
+  }
+
+  /// The field's selection, the caret at the end of its value when nothing
+  /// placed one.
+  TextControlSelection _selection(int node, int length) {
+    final stored = engine.arena.controls.selectionOf(node);
+    if (stored == null) return TextControlSelection(length, length);
+    final end = stored.end.clamp(0, length);
+    return TextControlSelection(
+      stored.start.clamp(0, end),
+      end,
+      backward: stored.backward,
+    );
   }
 
   double _text(

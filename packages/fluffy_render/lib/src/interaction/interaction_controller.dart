@@ -1,8 +1,10 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
+import 'package:fluffy_render/src/interaction/editing/editing.dart';
 import 'package:fluffy_render/src/interaction/focus_order.dart';
 import 'package:fluffy_render/src/interaction/hit_tester.dart';
+import 'package:fluffy_render/src/paint/paint.dart';
 
 /// Turns pointer and keyboard input into DOM events, interaction state for
 /// `:hover`, `:active` and `:focus`, and the browser's default actions: link
@@ -16,6 +18,11 @@ final class InteractionController {
     _focus = atoms.intern('focus');
     _blur = atoms.intern('blur');
     _keyUp = atoms.intern('keyup');
+    _keyPress = atoms.intern('keypress');
+    _dblClick = atoms.intern('dblclick');
+    _auxClick = atoms.intern('auxclick');
+    _focusIn = atoms.intern('focusin');
+    _focusOut = atoms.intern('focusout');
     _mouseEnter = atoms.intern('mouseenter');
     _mouseLeave = atoms.intern('mouseleave');
     _name = atoms.intern('name');
@@ -26,6 +33,14 @@ final class InteractionController {
   final FluffyDocument document;
 
   late final FocusOrder _order = FocusOrder(document.arena, document.styles);
+
+  /// Edits the focused text field.
+  late final TextFieldEditor editor = TextFieldEditor(document, (event) {
+    _dispatch(event);
+    return event;
+  });
+
+  FieldGeometry get _fields => FieldGeometry.of(document.layout);
 
   /// Called with the `href` of a clicked link.
   void Function(String href)? onNavigate;
@@ -51,6 +66,11 @@ final class InteractionController {
   late final int _focus;
   late final int _blur;
   late final int _keyUp;
+  late final int _keyPress;
+  late final int _dblClick;
+  late final int _auxClick;
+  late final int _focusIn;
+  late final int _focusOut;
   late final int _mouseEnter;
   late final int _mouseLeave;
   late final int _name;
@@ -128,6 +148,7 @@ final class InteractionController {
 
   /// Moves the pointer. Returns the cursor keyword of the element below it.
   int pointerMove(double x, double y, double scrollY) {
+    if (_dragsField) _dragFieldTo(x, y, scrollY);
     final node = hitTest(x, y, scrollY);
     _setHover(node, x, y);
     if (node == DocumentArena.noNode) return Kw.auto;
@@ -137,25 +158,109 @@ final class InteractionController {
 
   void pointerLeave() => _setHover(DocumentArena.noNode, 0, 0);
 
-  void pointerDown(double x, double y, double scrollY, {int button = 0}) {
+  /// A button pressed at ([x], [y]). [clickCount] says whether this is the
+  /// first, second or third press of a quick series: in a text field the
+  /// second selects a word and the third the line. With [extend], as a
+  /// shift press, the selection of a focused field grows to the press.
+  void pointerDown(
+    double x,
+    double y,
+    double scrollY, {
+    int button = 0,
+    int clickCount = 1,
+    int modifiers = 0,
+    int buttons = 0,
+    bool extend = false,
+  }) {
     final node = hitTest(x, y, scrollY);
     _pressed = node;
+    _dragsField = false;
     if (node == DocumentArena.noNode) {
       _setFocus(DocumentArena.noNode);
       return;
     }
     _setActive(node, true);
-    final focusable = _focusableAncestor(node);
-    _setFocus(focusable, visible: _typesText(focusable));
-    _dispatch(
-      DomEvent(
-        _arena.atoms.intern('mousedown'),
-        node,
-        clientX: x,
-        clientY: y,
-        button: button,
-      ),
+    final down = DomEvent(
+      _arena.atoms.intern('mousedown'),
+      node,
+      clientX: x,
+      clientY: y,
+      button: button,
+      detail: clickCount,
+      modifiers: modifiers,
+      buttons: buttons,
     );
+    _dispatch(down);
+    final focusable = _focusableAncestor(node);
+    // A cancelled mousedown keeps focus and the caret where they were.
+    if (down.defaultPrevented) return;
+    _setFocus(focusable, visible: _typesText(focusable));
+    final pressesField =
+        button == 0 && editor.isEditing && focusable == editor.node;
+    if (pressesField) {
+      _pressField(focusable, x, y, scrollY, clickCount, extend: extend);
+    }
+  }
+
+  var _dragsField = false;
+
+  void _pressField(
+    int field,
+    double x,
+    double y,
+    double scrollY,
+    int clickCount, {
+    required bool extend,
+  }) {
+    final offset = _fieldOffsetAt(field, x, y, scrollY);
+    switch (clickCount) {
+      case 1:
+        editor.placeCaret(offset, extend: extend);
+        _dragsField = true;
+      case 2:
+        editor.selectWord(offset);
+      default:
+        editor.selectLine(offset);
+    }
+  }
+
+  void _dragFieldTo(double x, double y, double scrollY) {
+    final field = editor.node;
+    if (field == DocumentArena.noNode) {
+      _dragsField = false;
+      return;
+    }
+    editor.placeCaret(_fieldOffsetAt(field, x, y, scrollY), extend: true);
+  }
+
+  int _fieldOffsetAt(int field, double x, double y, double scrollY) {
+    final box = document.layout.borderBoxInDocument(field);
+    return _fields.offsetAt(field, x - box.left, y + scrollY - box.top);
+  }
+
+  /// The caret of the focused text field in document coordinates, for an
+  /// input method to put its candidate window by, or `null`.
+  ({double left, double top, double width, double height})? get caretRect {
+    final field = editor.node;
+    if (field == DocumentArena.noNode) return null;
+    final box = document.layout.borderBoxInDocument(field);
+    final caret = _fields
+        .caretRect(field, editor.selection.extent)
+        .shift(box.topLeft);
+    return (
+      left: caret.left,
+      top: caret.top,
+      width: caret.width,
+      height: caret.height,
+    );
+  }
+
+  /// The border box of the focused text field in document coordinates.
+  ({double left, double top, double width, double height})? get fieldRect {
+    final field = editor.node;
+    if (field == DocumentArena.noNode) return null;
+    final box = document.layout.borderBoxInDocument(field);
+    return (left: box.left, top: box.top, width: box.width, height: box.height);
   }
 
   void pointerUp(
@@ -164,7 +269,11 @@ final class InteractionController {
     double scrollY, {
     int button = 0,
     bool background = false,
+    int clickCount = 1,
+    int modifiers = 0,
   }) {
+    if (_dragsField) _dragFieldTo(x, y, scrollY);
+    _dragsField = false;
     final node = hitTest(x, y, scrollY);
     final pressed = _pressed;
     _pressed = DocumentArena.noNode;
@@ -177,21 +286,55 @@ final class InteractionController {
         clientX: x,
         clientY: y,
         button: button,
+        detail: clickCount,
+        modifiers: modifiers,
       ),
     );
     if (pressed == DocumentArena.noNode) return;
+    final common = _commonAncestor(pressed, node);
+    if (button != 0 && common != DocumentArena.noNode) {
+      _dispatch(
+        DomEvent(
+          _auxClick,
+          common,
+          clientX: x,
+          clientY: y,
+          button: button,
+          detail: clickCount,
+          modifiers: modifiers,
+        ),
+      );
+    }
     final opensBehind = button == 1 || (button == 0 && background);
     if (opensBehind) {
-      final common = _commonAncestor(pressed, node);
       if (common == DocumentArena.noNode) return;
       final href = _linkAt(common);
       if (href != null) onBackgroundLink?.call(href);
       return;
     }
     if (button != 0) return;
-    final target = _commonAncestor(pressed, node);
+    final target = common;
     if (target == DocumentArena.noNode) return;
-    _click(target, x: x, y: y, button: button);
+    _click(
+      target,
+      x: x,
+      y: y,
+      button: button,
+      detail: clickCount,
+      modifiers: modifiers,
+    );
+    if (clickCount == 2) {
+      _dispatch(
+        DomEvent(
+          _dblClick,
+          target,
+          clientX: x,
+          clientY: y,
+          detail: 2,
+          modifiers: modifiers,
+        ),
+      );
+    }
     final activation = _activationTarget(target);
     final isControl =
         activation != DocumentArena.noNode &&
@@ -210,22 +353,169 @@ final class InteractionController {
   /// A key press: dispatches `keydown`, then moves focus on Tab (backwards
   /// with [shift]) or edits the focused text field.
   void keyDown(String key, {String? character, bool shift = false}) {
-    final target = switch (_focused == DocumentArena.noNode) {
-      true => document.byTag('body'),
-      false => _focused,
+    final modifiers = switch (shift) {
+      true => DomEvent.shiftKey,
+      false => 0,
     };
-    if (target == DocumentArena.noNode) return;
-    final event = DomEvent(Atoms.keydown, target, key: key);
-    _dispatch(event);
-    if (!event.defaultPrevented) {
-      switch (key) {
-        case 'Tab':
-          _setFocus(_order.next(_focused, backwards: shift));
-        default:
-          _edit(key, character);
-      }
+    final prevented = dispatchKeyDown(
+      key,
+      modifiers: modifiers,
+      character: character,
+    );
+    if (!prevented) {
+      final handled = keyDefault(key, modifiers: modifiers);
+      if (!handled) _typeCharacter(key, character);
     }
-    _dispatch(DomEvent(_keyUp, target, key: key));
+    dispatchKeyUp(key, modifiers: modifiers);
+  }
+
+  /// The element key events go to: the focused one, or the body.
+  int get keyTarget => switch (_focused == DocumentArena.noNode) {
+    true => document.byTag('body'),
+    false => _focused,
+  };
+
+  /// Dispatches `keydown` (and `keypress` for a key that types) at the
+  /// focused element. Returns whether a listener cancelled it, in which case
+  /// the key does nothing more.
+  bool dispatchKeyDown(
+    String key, {
+    String code = '',
+    int modifiers = 0,
+    bool repeat = false,
+    String? character,
+  }) {
+    final target = keyTarget;
+    if (target == DocumentArena.noNode) return false;
+    final event = DomEvent(
+      Atoms.keydown,
+      target,
+      key: key,
+      code: code,
+      modifiers: modifiers,
+      repeat: repeat,
+      isComposing: editor.isComposing,
+    );
+    _dispatch(event);
+    if (event.defaultPrevented) return true;
+    final chord = modifiers & (DomEvent.ctrlKey | DomEvent.metaKey) != 0;
+    final types =
+        !chord &&
+        (key == 'Enter' ||
+            (character != null &&
+                character.isNotEmpty &&
+                character.codeUnitAt(0) >= 0x20));
+    if (!types) return false;
+    final press = DomEvent(
+      _keyPress,
+      keyTarget,
+      key: key,
+      code: code,
+      modifiers: modifiers,
+      repeat: repeat,
+    );
+    _dispatch(press);
+    return press.defaultPrevented;
+  }
+
+  void dispatchKeyUp(String key, {String code = '', int modifiers = 0}) {
+    final target = keyTarget;
+    if (target == DocumentArena.noNode) return;
+    _dispatch(
+      DomEvent(
+        _keyUp,
+        target,
+        key: key,
+        code: code,
+        modifiers: modifiers,
+        isComposing: editor.isComposing,
+      ),
+    );
+  }
+
+  /// What a key does when no listener cancelled it, apart from text
+  /// editing: Tab moves focus, Enter submits from a field and follows a
+  /// focused link, Enter and Space press a focused button, Space toggles a
+  /// focused checkbox. Returns whether the key did something.
+  bool keyDefault(String key, {int modifiers = 0}) {
+    final shift = modifiers & DomEvent.shiftKey != 0;
+    final focused = _focused;
+    switch (key) {
+      case 'Tab':
+        final next = _order.next(focused, backwards: shift);
+        _setFocus(next, keyboard: true);
+        return true;
+      case 'Enter' when editor.isEditing && !editor.isMultiline:
+        if (editor.isComposing) return false;
+        editor.commitChange();
+        _submitImplicitly(editor.node);
+        return true;
+      case 'Enter' when editor.isEditing:
+        if (editor.isComposing) return false;
+        editor.insert('\n', inputType: 'insertLineBreak');
+        return true;
+      case 'Enter' || ' ' when _pressesOnKey(focused, key):
+        _click(focused);
+        return true;
+    }
+    return false;
+  }
+
+  /// Whether [key] activates [node]: Enter follows a link or presses a
+  /// button, Space presses a button or ticks a box.
+  bool _pressesOnKey(int node, String key) {
+    if (node == DocumentArena.noNode) return false;
+    final tag = _arena.tagAtom[node];
+    final type = _fields.inputType(node);
+    final isButton =
+        tag == Atoms.button ||
+        (tag == Atoms.input &&
+            (type == 'submit' ||
+                type == 'button' ||
+                type == 'reset' ||
+                type == 'image'));
+    final isToggle =
+        tag == Atoms.input && (type == 'checkbox' || type == 'radio');
+    final isLink = tag == Atoms.a && _arena.hasAttribute(node, Atoms.hrefAttr);
+    return switch (key) {
+      'Enter' => isButton || isLink,
+      _ => isButton || isToggle,
+    };
+  }
+
+  void _typeCharacter(String key, String? character) {
+    if (!editor.isEditing) return;
+    switch (key) {
+      case 'Backspace':
+        editor.delete(TextUnit.character, forward: false);
+      case 'Delete':
+        editor.delete(TextUnit.character, forward: true);
+      default:
+        final printable =
+            character != null &&
+            character.isNotEmpty &&
+            character.codeUnitAt(0) >= 0x20;
+        if (printable) editor.insert(character);
+    }
+  }
+
+  /// Submits the form of [field] as Enter in it does: through its first
+  /// submit button when it has one, so the button's click handlers run.
+  void _submitImplicitly(int field) {
+    final form = _formOf(field);
+    if (form == DocumentArena.noNode) return;
+    for (final node in _arena.descendants(form)) {
+      final tag = _arena.tagAtom[node];
+      final type = (_arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
+      final submits =
+          (tag == Atoms.button && (type.isEmpty || type == 'submit')) ||
+          (tag == Atoms.input && (type == 'submit' || type == 'image'));
+      if (!submits) continue;
+      if (_isDisabled(node)) return;
+      _click(node);
+      return;
+    }
+    _submitFormOf(field);
   }
 
   void _setHover(int node, double x, double y) {
@@ -301,16 +591,19 @@ final class InteractionController {
 
   /// Moves focus to [node]. Focus a pointer gave shows only on fields that
   /// take typing, as browsers draw `:focus-visible`.
-  void _setFocus(int node, {bool visible = true}) {
+  void _setFocus(int node, {bool visible = true, bool keyboard = false}) {
     if (node == _focused) return;
     final old = _focused;
+    // Leaving a field commits it: `change` comes before `blur`.
+    editor.end();
     _focused = node;
     final usesFocus = document.styles.usesFocus;
     if (old != DocumentArena.noNode) {
       _arena.stateFlags[old] &= ~(StateFlags.focus | StateFlags.focusVisible);
       _markState(old, usesFocus);
       _setFocusWithin(old, false, usesFocus);
-      _dispatch(DomEvent(_blur, old, bubbles: false));
+      _dispatch(DomEvent(_blur, old, bubbles: false, cancelable: false));
+      _dispatch(DomEvent(_focusOut, old, cancelable: false));
     }
     if (node != DocumentArena.noNode) {
       _arena.stateFlags[node] |= switch (visible) {
@@ -319,7 +612,9 @@ final class InteractionController {
       };
       _markState(node, usesFocus);
       _setFocusWithin(node, true, usesFocus);
-      _dispatch(DomEvent(_focus, node, bubbles: false));
+      if (_focused == node) editor.begin(node, selectAll: keyboard);
+      _dispatch(DomEvent(_focus, node, bubbles: false, cancelable: false));
+      _dispatch(DomEvent(_focusIn, node, cancelable: false));
     }
     document.notifyChanged();
   }
@@ -465,7 +760,14 @@ final class InteractionController {
   /// Dispatches a click at [target] and, unless a script cancelled it, runs
   /// the activation behavior. A checkbox or radio changes before the event
   /// so listeners see the new state, and goes back if the click is cancelled.
-  void _click(int target, {double x = 0, double y = 0, int button = 0}) {
+  void _click(
+    int target, {
+    double x = 0,
+    double y = 0,
+    int button = 0,
+    int detail = 1,
+    int modifiers = 0,
+  }) {
     if (_isDisabledControl(target)) return;
     final activation = _activationTarget(target);
     final undo = _preActivate(activation);
@@ -475,6 +777,8 @@ final class InteractionController {
       clientX: x,
       clientY: y,
       button: button,
+      detail: detail,
+      modifiers: modifiers,
     );
     _dispatch(click);
     if (click.defaultPrevented) {
@@ -676,35 +980,6 @@ final class InteractionController {
     });
   }
 
-  void _edit(String key, String? character) {
-    final node = _focused;
-    if (node == DocumentArena.noNode) return;
-    final arena = _arena;
-    final tag = arena.tagAtom[node];
-    final isTextarea = tag == Atoms.textarea;
-    final isField = tag == Atoms.input && _isTextType(node);
-    if (!isTextarea && !isField) return;
-    var value = arena.controls.value(node);
-    final before = value;
-    switch (key) {
-      case 'Backspace':
-        if (value.isNotEmpty) value = value.substring(0, value.length - 1);
-      case 'Enter':
-        if (isTextarea) value = '$value\n';
-        if (isField) _submitFormOf(node);
-      default:
-        if (character != null &&
-            character.isNotEmpty &&
-            character.codeUnitAt(0) >= 0x20) {
-          value = '$value$character';
-        }
-    }
-    if (value == before) return;
-    _setValue(node, value);
-    arena.controls.markInteracted(node);
-    _dispatch(DomEvent(_input, node));
-  }
-
   bool _isTextType(int input) {
     final type = (_arena.attribute(input, Atoms.typeAttr) ?? 'text')
         .toLowerCase();
@@ -719,7 +994,4 @@ final class InteractionController {
       _ => false,
     };
   }
-
-  void _setValue(int node, String value) =>
-      _arena.controls.setValue(node, value);
 }
