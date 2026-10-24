@@ -185,6 +185,7 @@ final class Parser {
 
   String _describe(Token token) => switch (token.type) {
     TokenType.eof => 'end of input',
+    TokenType.number => '${token.number}',
     _ => token.text,
   };
 

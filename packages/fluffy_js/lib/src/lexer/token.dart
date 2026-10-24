@@ -11,47 +11,114 @@ enum TokenType {
 }
 
 /// One lexical token. [text] is the identifier, keyword, punctuator or the
-/// decoded string value; numbers carry [number].
-final class Token {
+/// decoded string value. Keywords and punctuators carry the canonical string
+/// the lexer owns, so [isPunct] and [isKeyword] compare by identity.
+class Token {
   const Token(
     this.type,
     this.text,
     this.start,
     this.end,
-    this.line, {
-    this.number = 0,
-    this.bigInt,
-    this.newlineBefore = false,
-    this.template,
-    this.flags = '',
-  });
+    this.line,
+    this.newlineBefore,
+  );
 
   final TokenType type;
   final String text;
   final int start;
   final int end;
   final int line;
-  final num number;
-
-  /// The value of a BigInt literal such as `10n`.
-  final BigInt? bigInt;
 
   /// Whether a line break separates this token from the previous one, which
   /// drives automatic semicolon insertion.
   final bool newlineBefore;
 
+  /// The value of a numeric literal.
+  num get number => 0;
+
+  /// The value of a BigInt literal such as `10n`.
+  BigInt? get bigInt => null;
+
   /// The parts of a template literal.
-  final TemplateParts? template;
+  TemplateParts? get template => null;
 
   /// Regex flags.
-  final String flags;
+  String get flags => '';
 
-  bool isPunct(String value) => type == TokenType.punctuator && text == value;
+  bool isPunct(String value) =>
+      type == TokenType.punctuator && identical(text, value);
 
-  bool isKeyword(String value) => type == TokenType.keyword && text == value;
+  bool isKeyword(String value) =>
+      type == TokenType.keyword && identical(text, value);
 
   @override
   String toString() => '$type($text)';
+}
+
+/// A numeric literal; its text is left empty because only the value is used.
+final class NumberToken extends Token {
+  const NumberToken(
+    int start,
+    int end,
+    int line,
+    bool newlineBefore,
+    this.value,
+  ) : super(TokenType.number, '', start, end, line, newlineBefore);
+
+  final num value;
+
+  @override
+  num get number => value;
+
+  @override
+  String toString() => 'TokenType.number($value)';
+}
+
+final class BigIntToken extends Token {
+  const BigIntToken(
+    String text,
+    int start,
+    int end,
+    int line,
+    bool newlineBefore,
+    this.value,
+  ) : super(TokenType.bigint, text, start, end, line, newlineBefore);
+
+  final BigInt value;
+
+  @override
+  BigInt? get bigInt => value;
+}
+
+final class TemplateToken extends Token {
+  const TemplateToken(
+    int start,
+    int end,
+    int line,
+    bool newlineBefore,
+    this.parts,
+  ) : super(TokenType.template, '', start, end, line, newlineBefore);
+
+  final TemplateParts parts;
+
+  @override
+  TemplateParts? get template => parts;
+}
+
+final class RegexToken extends Token {
+  const RegexToken(
+    String pattern,
+    int start,
+    int end,
+    int line,
+    bool newlineBefore,
+    this.regexFlags,
+  ) : super(TokenType.regex, pattern, start, end, line, newlineBefore);
+
+  final String regexFlags;
+
+  @override
+  String get flags => regexFlags;
 }
 
 /// A template literal split into its string pieces and the token lists of

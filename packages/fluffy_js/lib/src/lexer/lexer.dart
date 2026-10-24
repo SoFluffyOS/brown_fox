@@ -1,226 +1,254 @@
+import 'dart:typed_data';
+
+import 'package:fluffy_js/src/lexer/name_table.dart';
 import 'package:fluffy_js/src/lexer/token.dart';
 
-const Set<String> _keywords = {
-  'break',
-  'case',
-  'catch',
-  'class',
-  'const',
-  'continue',
-  'debugger',
-  'default',
-  'delete',
-  'do',
-  'else',
-  'export',
-  'extends',
-  'finally',
-  'for',
-  'function',
-  'if',
-  'import',
-  'in',
-  'instanceof',
-  'new',
-  'return',
-  'super',
-  'switch',
-  'this',
-  'throw',
-  'try',
-  'typeof',
-  'var',
-  'void',
-  'while',
-  'with',
-  'null',
-  'true',
-  'false',
-};
-
-/// The punctuators by their first character, in the order they are tried, so
-/// a token is tested against the few that could start it.
-final Map<int, List<String>> _punctuatorsByFirst = () {
-  final grouped = <int, List<String>>{};
-  for (final candidate in _punctuators) {
-    (grouped[candidate.codeUnitAt(0)] ??= []).add(candidate);
+/// Per-character facts for ASCII: 1 starts or continues an identifier, 2 is a
+/// digit (which only continues one).
+final Uint8List _charClass = () {
+  final table = Uint8List(128);
+  for (var unit = 0x41; unit <= 0x5A; unit++) {
+    table[unit] = 1;
   }
-  return grouped;
+  for (var unit = 0x61; unit <= 0x7A; unit++) {
+    table[unit] = 1;
+  }
+  table[0x24] = 1;
+  table[0x5F] = 1;
+  for (var unit = 0x30; unit <= 0x39; unit++) {
+    table[unit] = 2;
+  }
+  return table;
 }();
 
-const List<String> _punctuators = [
-  '>>>=',
-  '...',
-  '===',
-  '!==',
-  '**=',
-  '<<=',
-  '>>=',
-  '>>>',
-  '&&=',
-  '||=',
-  '??=',
-  '=>',
-  '==',
-  '!=',
-  '<=',
-  '>=',
-  '&&',
-  '||',
-  '??',
-  '?.',
-  '++',
-  '--',
-  '+=',
-  '-=',
-  '*=',
-  '/=',
-  '%=',
-  '&=',
-  '|=',
-  '^=',
-  '<<',
-  '>>',
-  '**',
-  '{',
-  '}',
-  '(',
-  ')',
-  '[',
-  ']',
-  ';',
-  ',',
-  '<',
-  '>',
-  '+',
-  '-',
-  '*',
-  '/',
-  '%',
-  '&',
-  '|',
-  '^',
-  '!',
-  '~',
-  '?',
-  ':',
-  '=',
-  '.',
-  '@',
-  '#',
-];
+/// A snapshot of where the lexer stands, to return to after a failed skip.
+typedef LexerMark = (int index, int line, TokenType type, String text);
+
+/// What [Lexer.skipBlock] learned about the text it passed over.
+final class SkippedBlock {
+  SkippedBlock(this.names, this.end, this.endLine);
+
+  /// The distinct identifiers the block mentions, other than property names
+  /// after a dot, plus `this` when it appears.
+  final List<String> names;
+
+  /// Offset just past the closing brace.
+  final int end;
+
+  /// Offset of the closing brace.
+  int get closeBrace => end - 1;
+
+  final int endLine;
+}
 
 /// Turns source text into tokens, deciding between division and regex
 /// literals from the previous token.
 final class Lexer {
-  Lexer(this._source, {int line = 1}) : _line = line;
+  Lexer(this._source, {int line = 1, int start = 0, NameTable? names})
+    : _line = line,
+      _index = start,
+      _length = _source.length,
+      _names = names ?? NameTable();
 
   final String _source;
-  var _index = 0;
+  final int _length;
+  final NameTable _names;
+  int _index;
   var _line = 1;
   var _newline = false;
   final List<bool> _parenHeads = [];
   var _closedHead = false;
+  var _prevType = TokenType.eof;
+  var _prevText = '';
+  var _stamp = 0;
+
+  /// Where the next token starts, once trivia is skipped by a scan.
+  int get index => _index;
+
+  int get line => _line;
+
+  /// The text the lexer reads.
+  String get source => _source;
+
+  NameTable get names => _names;
 
   /// Tokenizes the whole source, ending with an `eof` token.
   List<Token> tokenize() {
     final tokens = <Token>[];
     while (true) {
-      final token = _next(tokens.isEmpty ? null : tokens.last);
+      final token = next();
       tokens.add(token);
       if (token.type == TokenType.eof) return tokens;
     }
   }
 
-  Token _next(Token? previous) {
+  /// Reads one token.
+  Token next() => _scan(true) ?? _eof();
+
+  Token _eof() => Token(TokenType.eof, '', _length, _length, _line, false);
+
+  LexerMark mark() => (_index, _line, _prevType, _prevText);
+
+  void reset(LexerMark mark) {
+    _index = mark.$1;
+    _line = mark.$2;
+    _prevType = mark.$3;
+    _prevText = mark.$4;
+    _newline = false;
+  }
+
+  /// Passes over a block whose opening brace has just been read, up to and
+  /// including its matching closing brace, without building tokens. Returns
+  /// the names the block mentions, which a caller needs to know what an
+  /// unparsed function can capture.
+  SkippedBlock skipBlock() {
+    var depth = 1;
+    final found = <String>[];
+    _collected = found;
+    _collectStamp = ++_stamp;
+    try {
+      while (true) {
+        _scan(false);
+        switch (_prevType) {
+          case TokenType.eof:
+            throw JsSyntaxError("Expected '}'", _line, offset: _index);
+          case TokenType.punctuator:
+            if (identical(_prevText, '{')) {
+              depth++;
+            } else if (identical(_prevText, '}')) {
+              depth--;
+              if (depth == 0) return SkippedBlock(found, _index, _line);
+            }
+          default:
+            break;
+        }
+      }
+    } finally {
+      _collected = null;
+    }
+  }
+
+  /// Where a skip gathers the names it sees, or null when not skipping.
+  List<String>? _collected;
+  var _collectStamp = 0;
+
+  Token? _scan(bool build) {
     _skipTrivia();
     final start = _index;
     final newline = _newline;
     _newline = false;
-    if (_index >= _source.length) {
-      return Token(
-        TokenType.eof,
-        '',
-        start,
-        start,
-        _line,
-        newlineBefore: newline,
-      );
+    if (start >= _length) {
+      _prevType = TokenType.eof;
+      _prevText = '';
+      return switch (build) {
+        true => Token(TokenType.eof, '', start, start, _line, newline),
+        false => null,
+      };
     }
-    final unit = _source.codeUnitAt(_index);
-    if (_isIdentStart(unit)) return _identifier(start, newline);
-    if (_isDigit(unit) || (unit == 0x2E && _isDigit(_peek(1)))) {
-      return _numberToken(start, newline);
+    final unit = _source.codeUnitAt(start);
+    if (unit < 128) {
+      if (_charClass[unit] == 1) return _identifier(start, newline, build);
+      if (_charClass[unit] == 2) return _numberToken(start, newline, build);
+      switch (unit) {
+        case 0x2E:
+          if (_isDigit(_peek(1))) return _numberToken(start, newline, build);
+        case 0x22 || 0x27:
+          return _stringToken(start, newline, unit, build);
+        case 0x60:
+          return _templateToken(start, newline, build);
+        case 0x5C:
+          return _identifier(start, newline, build);
+        case 0x2F:
+          if (_regexAllowed()) {
+            final regex = _regexToken(start, newline, build);
+            if (regex != null || _prevType == TokenType.regex) return regex;
+          }
+      }
+      return _punctuator(start, newline, unit, build);
     }
-    if (unit == 0x22 || unit == 0x27) return _stringToken(start, newline, unit);
-    if (unit == 0x60) return _templateToken(start, newline);
-    if (unit == 0x2F && _regexAllowed(previous)) {
-      final regex = _regexToken(start, newline);
-      if (regex != null) return regex;
+    if (unit != 0xA0 && unit != 0xFEFF && unit != 0x2028 && unit != 0x2029) {
+      return _identifier(start, newline, build);
     }
-    return _punctuator(start, newline, previous);
+    return _punctuator(start, newline, unit, build);
   }
 
   int _peek(int offset) {
     final position = _index + offset;
-    if (position >= _source.length) return 0;
+    if (position >= _length) return 0;
     return _source.codeUnitAt(position);
   }
 
   void _skipTrivia() {
-    while (_index < _source.length) {
-      final unit = _source.codeUnitAt(_index);
+    final source = _source;
+    final length = _length;
+    var index = _index;
+    while (index < length) {
+      final unit = source.codeUnitAt(index);
+      if (unit == 0x20 || unit == 0x09 || unit == 0x0D) {
+        index++;
+        continue;
+      }
       if (unit == 0x0A) {
         _line++;
         _newline = true;
-        _index++;
+        index++;
         continue;
       }
-      if (unit == 0x20 ||
-          unit == 0x09 ||
-          unit == 0x0D ||
-          unit == 0x0B ||
+      if (unit == 0x2F && index + 1 < length) {
+        final next = source.codeUnitAt(index + 1);
+        if (next == 0x2F) {
+          index += 2;
+          while (index < length && source.codeUnitAt(index) != 0x0A) {
+            index++;
+          }
+          continue;
+        }
+        if (next == 0x2A) {
+          index += 2;
+          while (index < length) {
+            final inner = source.codeUnitAt(index);
+            if (inner == 0x2A &&
+                index + 1 < length &&
+                source.codeUnitAt(index + 1) == 0x2F) {
+              break;
+            }
+            if (inner == 0x0A) {
+              _line++;
+              _newline = true;
+            }
+            index++;
+          }
+          index += 2;
+          continue;
+        }
+        break;
+      }
+      if (unit == 0x0B ||
           unit == 0x0C ||
           unit == 0xA0 ||
           unit == 0xFEFF ||
           unit == 0x2028 ||
           unit == 0x2029) {
         if (unit == 0x2028 || unit == 0x2029) _newline = true;
-        _index++;
+        index++;
         continue;
       }
-      if (unit == 0x2F && _peek(1) == 0x2F) {
-        while (_index < _source.length && _source.codeUnitAt(_index) != 0x0A) {
-          _index++;
+      if (unit == 0x23 &&
+          index == 0 &&
+          index + 1 < length &&
+          source.codeUnitAt(1) == 0x21) {
+        while (index < length && source.codeUnitAt(index) != 0x0A) {
+          index++;
         }
         continue;
       }
-      if (unit == 0x2F && _peek(1) == 0x2A) {
-        _index += 2;
-        while (_index < _source.length &&
-            !(_source.codeUnitAt(_index) == 0x2A && _peek(1) == 0x2F)) {
-          if (_source.codeUnitAt(_index) == 0x0A) {
-            _line++;
-            _newline = true;
-          }
-          _index++;
-        }
-        _index = _index + 2;
-        continue;
-      }
-      if (unit == 0x23 && _index == 0 && _peek(1) == 0x21) {
-        while (_index < _source.length && _source.codeUnitAt(_index) != 0x0A) {
-          _index++;
-        }
-        continue;
-      }
-      return;
+      break;
     }
+    _index = index;
   }
 
-  bool _regexAllowed(Token? previous) {
-    if (previous == null) return true;
-    switch (previous.type) {
+  bool _regexAllowed() {
+    switch (_prevType) {
       case TokenType.number ||
           TokenType.bigint ||
           TokenType.string ||
@@ -230,26 +258,84 @@ final class Lexer {
       case TokenType.identifier:
         // `yield /re/` and `await /re/` take an operand; after any other name
         // a slash divides.
-        return previous.text == 'yield' || previous.text == 'await';
+        return _prevText == 'yield' || _prevText == 'await';
       case TokenType.keyword:
-        return switch (previous.text) {
-          'this' || 'super' || 'null' || 'true' || 'false' => false,
-          _ => true,
-        };
+        final text = _prevText;
+        return !(identical(text, 'this') ||
+            identical(text, 'super') ||
+            identical(text, 'null') ||
+            identical(text, 'true') ||
+            identical(text, 'false'));
       case TokenType.punctuator:
-        return switch (previous.text) {
-          ')' => _closedHead,
-          ']' || '}' || '++' || '--' => false,
-          _ => true,
-        };
+        final text = _prevText;
+        if (identical(text, ')')) return _closedHead;
+        return !(identical(text, ']') ||
+            identical(text, '}') ||
+            identical(text, '++') ||
+            identical(text, '--'));
       case TokenType.eof:
         return true;
     }
   }
 
-  Token _identifier(int start, bool newline) {
+  Token? _identifier(int start, bool newline, bool build) {
+    final source = _source;
+    final length = _length;
+    var index = start;
+    var hash = 0;
+    var escaped = false;
+    while (index < length) {
+      final unit = source.codeUnitAt(index);
+      if (unit < 128) {
+        if (_charClass[unit] != 0) {
+          hash = (hash * 31 + unit) & 0x3fffffff;
+          index++;
+          continue;
+        }
+        escaped = unit == 0x5C;
+        break;
+      }
+      if (unit == 0xA0 || unit == 0xFEFF || unit == 0x2028 || unit == 0x2029) {
+        break;
+      }
+      hash = (hash * 31 + unit) & 0x3fffffff;
+      index++;
+    }
+    final int slot;
+    if (escaped) {
+      _index = start;
+      slot = _names.intern(_escapedIdentifier());
+    } else {
+      _index = index;
+      slot = _names.find(source, start, index, hash);
+    }
+    final text = _names.nameAt(slot);
+    final reserved = _names.isReserved(slot);
+    final type = switch (reserved) {
+      true => TokenType.keyword,
+      false => TokenType.identifier,
+    };
+    final collected = _collected;
+    if (collected != null) {
+      final wanted = switch (reserved) {
+        true => identical(text, 'this') || identical(text, 'import'),
+        false =>
+          !(_prevType == TokenType.punctuator &&
+              (identical(_prevText, '.') || identical(_prevText, '?.'))),
+      };
+      if (wanted && _names.firstSight(slot, _collectStamp)) {
+        collected.add(text);
+      }
+    }
+    _prevType = type;
+    _prevText = text;
+    if (!build) return null;
+    return Token(type, text, start, _index, _line, newline);
+  }
+
+  String _escapedIdentifier() {
     final buffer = StringBuffer();
-    while (_index < _source.length) {
+    while (_index < _length) {
       final unit = _source.codeUnitAt(_index);
       if (unit == 0x5C && _peek(1) == 0x75) {
         _index += 2;
@@ -260,12 +346,7 @@ final class Lexer {
       buffer.writeCharCode(unit);
       _index++;
     }
-    final text = buffer.toString();
-    final type = switch (_keywords.contains(text)) {
-      true => TokenType.keyword,
-      false => TokenType.identifier,
-    };
-    return Token(type, text, start, _index, _line, newlineBefore: newline);
+    return buffer.toString();
   }
 
   int _unicodeEscape() {
@@ -284,7 +365,53 @@ final class Lexer {
     return value;
   }
 
-  Token _numberToken(int start, bool newline) {
+  Token? _numberToken(int start, bool newline, bool build) {
+    final source = _source;
+    final length = _length;
+    final first = source.codeUnitAt(start);
+    var index = start;
+    // Plain decimal integers are most numbers; read them without a substring.
+    if (first != 0x2E) {
+      var value = 0;
+      var digits = 0;
+      while (index < length) {
+        final unit = source.codeUnitAt(index);
+        if (unit < 0x30 || unit > 0x39) break;
+        value = value * 10 + (unit - 0x30);
+        digits++;
+        index++;
+      }
+      final follower = switch (index < length) {
+        true => source.codeUnitAt(index),
+        false => 0,
+      };
+      final plain =
+          digits <= 15 &&
+          !(first == 0x30 && digits > 1) &&
+          follower != 0x2E &&
+          follower != 0x5F &&
+          follower != 0x6E &&
+          (follower | 0x20) != 0x65 &&
+          !(first == 0x30 &&
+              ((follower | 0x20) == 0x78 ||
+                  (follower | 0x20) == 0x6F ||
+                  (follower | 0x20) == 0x62)) &&
+          (follower >= 128 || _charClass[follower] == 0);
+      if (plain) {
+        _index = index;
+        _prevType = TokenType.number;
+        _prevText = '';
+        return switch (build) {
+          true => NumberToken(start, index, _line, newline, value),
+          false => null,
+        };
+      }
+    }
+    return _numberSlow(start, newline, build);
+  }
+
+  Token? _numberSlow(int start, bool newline, bool build) {
+    _index = start;
     var value = 0.0;
     final first = _source.codeUnitAt(_index);
     final second = _peek(1) | 0x20;
@@ -296,7 +423,7 @@ final class Lexer {
       };
       _index += 2;
       final digitsStart = _index;
-      while (_index < _source.length &&
+      while (_index < _length &&
           (_isHex(_source.codeUnitAt(_index)) ||
               _source.codeUnitAt(_index) == 0x5F)) {
         _index++;
@@ -316,24 +443,29 @@ final class Lexer {
     if (first == 0x30 && _isDigit(_peek(1))) {
       // Legacy octal such as 017; a digit 8 or 9 makes it decimal (08).
       var end = _index;
-      while (end < _source.length && _isDigit(_source.codeUnitAt(end))) {
+      var decimal = false;
+      while (end < _length && _isDigit(_source.codeUnitAt(end))) {
+        final unit = _source.codeUnitAt(end);
+        if (unit == 0x38 || unit == 0x39) decimal = true;
         end++;
       }
-      final digits = _source.substring(_index, end);
-      if (!digits.contains(RegExp('[89]'))) {
+      if (!decimal) {
+        final digits = _source.substring(_index, end);
         _index = end;
         value = (int.tryParse(digits, radix: 8) ?? 0).toDouble();
         return _numberResult(value, start, newline);
       }
     }
-    while (_index < _source.length &&
+    while (_index < _length &&
         (_isDigit(_source.codeUnitAt(_index)) ||
             _source.codeUnitAt(_index) == 0x5F)) {
       _index++;
     }
+    var isDecimalInteger = true;
     if (_peek(0) == 0x2E) {
+      isDecimalInteger = false;
       _index++;
-      while (_index < _source.length &&
+      while (_index < _length &&
           (_isDigit(_source.codeUnitAt(_index)) ||
               _source.codeUnitAt(_index) == 0x5F)) {
         _index++;
@@ -345,15 +477,15 @@ final class Lexer {
           _isDigit(sign) ||
           ((sign == 0x2B || sign == 0x2D) && _isDigit(_peek(2)));
       if (hasDigits) {
+        isDecimalInteger = false;
         _index += 2;
-        while (_index < _source.length &&
-            _isDigit(_source.codeUnitAt(_index))) {
+        while (_index < _length && _isDigit(_source.codeUnitAt(_index))) {
           _index++;
         }
       }
     }
     final text = _source.substring(start, _index).replaceAll('_', '');
-    if (_peek(0) == 0x6E && RegExp(r'^\d+$').hasMatch(text)) {
+    if (_peek(0) == 0x6E && isDecimalInteger) {
       _index++;
       return _bigIntToken(BigInt.parse(text), start, newline);
     }
@@ -361,15 +493,18 @@ final class Lexer {
     return _numberResult(value, start, newline);
   }
 
-  Token _bigIntToken(BigInt value, int start, bool newline) => Token(
-    TokenType.bigint,
-    _source.substring(start, _index),
-    start,
-    _index,
-    _line,
-    bigInt: value,
-    newlineBefore: newline,
-  );
+  Token _bigIntToken(BigInt value, int start, bool newline) {
+    _prevType = TokenType.bigint;
+    _prevText = '';
+    return BigIntToken(
+      _source.substring(start, _index),
+      start,
+      _index,
+      _line,
+      newline,
+      value,
+    );
+  }
 
   Token _numberResult(double value, int start, bool newline) {
     final isInteger =
@@ -378,31 +513,59 @@ final class Lexer {
       true => value.toInt(),
       false => value,
     };
-    return Token(
-      TokenType.number,
-      _source.substring(start, _index),
-      start,
-      _index,
-      _line,
-      number: number,
-      newlineBefore: newline,
-    );
+    _prevType = TokenType.number;
+    _prevText = '';
+    return NumberToken(start, _index, _line, newline, number);
   }
 
-  Token _stringToken(int start, bool newline, int quote) {
-    _index++;
-    final buffer = StringBuffer();
-    while (_index < _source.length) {
+  Token? _stringToken(int start, bool newline, int quote, bool build) {
+    final source = _source;
+    final length = _length;
+    var index = start + 1;
+    var hash = 0;
+    while (index < length) {
+      final unit = source.codeUnitAt(index);
+      if (unit == quote) {
+        _index = index + 1;
+        _prevType = TokenType.string;
+        _prevText = '';
+        if (!build) return null;
+        final size = index - start - 1;
+        final text = switch (size <= 40) {
+          true => _names.nameAt(_names.find(source, start + 1, index, hash)),
+          false => source.substring(start + 1, index),
+        };
+        return Token(TokenType.string, text, start, _index, _line, newline);
+      }
+      if (unit == 0x5C || unit == 0x0A) break;
+      hash = (hash * 31 + unit) & 0x3fffffff;
+      index++;
+    }
+    return _stringSlow(start, newline, quote, index, build);
+  }
+
+  /// A string with an escape in it, or the unterminated one the fast scan
+  /// stopped at.
+  Token? _stringSlow(int start, bool newline, int quote, int from, bool build) {
+    final buffer = switch (build) {
+      true => StringBuffer(_source.substring(start + 1, from)),
+      false => null,
+    };
+    _index = from;
+    while (_index < _length) {
       final unit = _source.codeUnitAt(_index);
       if (unit == quote) {
         _index++;
+        _prevType = TokenType.string;
+        _prevText = '';
+        if (buffer == null) return null;
         return Token(
           TokenType.string,
           buffer.toString(),
           start,
           _index,
           _line,
-          newlineBefore: newline,
+          newline,
         );
       }
       if (unit == 0x5C) {
@@ -413,28 +576,29 @@ final class Lexer {
       if (unit == 0x0A) {
         throw JsSyntaxError('Unterminated string', _line, offset: _index);
       }
-      buffer.writeCharCode(unit);
+      buffer?.writeCharCode(unit);
       _index++;
     }
     throw JsSyntaxError('Unterminated string', _line, offset: _index);
   }
 
-  void _escape(StringBuffer buffer) {
-    if (_index >= _source.length) return;
+  /// Reads the escape after a backslash. A null [buffer] only advances.
+  void _escape(StringBuffer? buffer) {
+    if (_index >= _length) return;
     final unit = _source.codeUnitAt(_index++);
     switch (unit) {
       case 0x6E:
-        buffer.write('\n');
+        buffer?.write('\n');
       case 0x74:
-        buffer.write('\t');
+        buffer?.write('\t');
       case 0x72:
-        buffer.write('\r');
+        buffer?.write('\r');
       case 0x62:
-        buffer.write('\b');
+        buffer?.write('\b');
       case 0x66:
-        buffer.write('\f');
+        buffer?.write('\f');
       case 0x76:
-        buffer.write('\v');
+        buffer?.write('\v');
       case >= 0x30 && <= 0x37:
         // `\0` alone is NUL; `\101` is the legacy octal escape for "A".
         var value = unit - 0x30;
@@ -444,20 +608,22 @@ final class Lexer {
         };
         var taken = 0;
         while (taken < limit &&
-            _index < _source.length &&
+            _index < _length &&
             _source.codeUnitAt(_index) >= 0x30 &&
             _source.codeUnitAt(_index) <= 0x37) {
           value = value * 8 + (_source.codeUnitAt(_index) - 0x30);
           _index++;
           taken++;
         }
-        buffer.writeCharCode(value);
+        buffer?.writeCharCode(value);
       case 0x78:
+        if (buffer == null) return;
         final value =
             int.tryParse(_source.substring(_index, _index + 2), radix: 16) ?? 0;
         _index += 2;
         buffer.writeCharCode(value);
       case 0x75:
+        if (buffer == null) return;
         buffer.writeCharCode(_unicodeEscape());
       case 0x0D:
         if (_peek(0) == 0x0A) _index++;
@@ -465,39 +631,51 @@ final class Lexer {
       case 0x0A:
         _line++;
       default:
-        buffer.writeCharCode(unit);
+        buffer?.writeCharCode(unit);
     }
   }
 
-  Token _templateToken(int start, bool newline) {
+  Token? _templateToken(int start, bool newline, bool build) {
     _index++;
     final strings = <String>[];
     final raws = <String>[];
     final expressions = <List<Token>>[];
-    var cooked = StringBuffer();
+    var cooked = switch (build) {
+      true => StringBuffer(),
+      false => null,
+    };
     var rawStart = _index;
-    while (_index < _source.length) {
+    while (_index < _length) {
       final unit = _source.codeUnitAt(_index);
       if (unit == 0x60) {
-        strings.add(cooked.toString());
-        raws.add(_source.substring(rawStart, _index));
+        if (build) {
+          strings.add(cooked?.toString() ?? '');
+          raws.add(_source.substring(rawStart, _index));
+        }
         _index++;
-        return Token(
-          TokenType.template,
-          '',
+        _prevType = TokenType.template;
+        _prevText = '';
+        if (!build) return null;
+        return TemplateToken(
           start,
           _index,
           _line,
-          newlineBefore: newline,
-          template: TemplateParts(strings, raws, expressions),
+          newline,
+          TemplateParts(strings, raws, expressions),
         );
       }
       if (unit == 0x24 && _peek(1) == 0x7B) {
-        strings.add(cooked.toString());
-        raws.add(_source.substring(rawStart, _index));
-        cooked = StringBuffer();
+        if (build) {
+          strings.add(cooked?.toString() ?? '');
+          raws.add(_source.substring(rawStart, _index));
+          cooked = StringBuffer();
+        }
         _index += 2;
-        expressions.add(_expressionTokens());
+        if (build) {
+          expressions.add(_expressionTokens());
+        } else {
+          _skipExpression();
+        }
         rawStart = _index;
         continue;
       }
@@ -507,7 +685,7 @@ final class Lexer {
         continue;
       }
       if (unit == 0x0A) _line++;
-      cooked.writeCharCode(unit);
+      cooked?.writeCharCode(unit);
       _index++;
     }
     throw JsSyntaxError('Unterminated template', _line, offset: _index);
@@ -519,8 +697,10 @@ final class Lexer {
   List<Token> _expressionTokens() {
     final tokens = <Token>[];
     var depth = 0;
+    _prevType = TokenType.eof;
+    _prevText = '';
     while (true) {
-      final token = _next(tokens.isEmpty ? null : tokens.last);
+      final token = _scan(true) ?? _eof();
       if (token.type == TokenType.eof) {
         throw JsSyntaxError(
           'Unterminated template expression',
@@ -529,12 +709,12 @@ final class Lexer {
         );
       }
       if (token.type == TokenType.punctuator) {
-        if (token.text == '{') {
+        if (identical(token.text, '{')) {
           depth++;
-        } else if (token.text == '}') {
+        } else if (identical(token.text, '}')) {
           if (depth == 0) {
             tokens.add(
-              Token(TokenType.eof, '', token.start, token.start, _line),
+              Token(TokenType.eof, '', token.start, token.start, _line, false),
             );
             return tokens;
           }
@@ -545,10 +725,37 @@ final class Lexer {
     }
   }
 
-  Token? _regexToken(int start, bool newline) {
+  /// Passes over a `${...}` expression without building tokens.
+  void _skipExpression() {
+    var depth = 0;
+    _prevType = TokenType.eof;
+    _prevText = '';
+    while (true) {
+      _scan(false);
+      switch (_prevType) {
+        case TokenType.eof:
+          throw JsSyntaxError(
+            'Unterminated template expression',
+            _line,
+            offset: _index,
+          );
+        case TokenType.punctuator:
+          if (identical(_prevText, '{')) {
+            depth++;
+          } else if (identical(_prevText, '}')) {
+            if (depth == 0) return;
+            depth--;
+          }
+        default:
+          break;
+      }
+    }
+  }
+
+  Token? _regexToken(int start, bool newline, bool build) {
     var cursor = _index + 1;
     var inClass = false;
-    while (cursor < _source.length) {
+    while (cursor < _length) {
       final unit = _source.codeUnitAt(cursor);
       if (unit == 0x0A) return null;
       if (unit == 0x5C) {
@@ -560,59 +767,191 @@ final class Lexer {
       if (unit == 0x2F && !inClass) break;
       cursor++;
     }
-    if (cursor >= _source.length) return null;
-    final pattern = _source.substring(_index + 1, cursor);
+    if (cursor >= _length) return null;
+    final patternEnd = cursor;
     cursor++;
     final flagsStart = cursor;
-    while (cursor < _source.length &&
-        _isIdentPart(_source.codeUnitAt(cursor))) {
+    while (cursor < _length && _isIdentPart(_source.codeUnitAt(cursor))) {
       cursor++;
     }
-    final flags = _source.substring(flagsStart, cursor);
     _index = cursor;
-    return Token(
-      TokenType.regex,
-      pattern,
+    _prevType = TokenType.regex;
+    _prevText = '';
+    if (!build) return null;
+    return RegexToken(
+      _source.substring(start + 1, patternEnd),
       start,
       _index,
       _line,
-      newlineBefore: newline,
-      flags: flags,
+      newline,
+      _source.substring(flagsStart, cursor),
     );
   }
 
-  Token _punctuator(int start, bool newline, Token? previous) {
-    final candidates = _punctuatorsByFirst[_source.codeUnitAt(_index)];
-    for (final candidate in candidates ?? const <String>[]) {
-      if (!_source.startsWith(candidate, _index)) continue;
-      if (candidate == '?.' && _isDigit(_peek(2))) continue;
-      if (candidate == '(') {
-        // A `)` that closes `if (...)`, `for (...)`, `while (...)` or
-        // `with (...)` is followed by a statement, so a `/` there starts a
-        // regular expression.
-        _parenHeads.add(
-          previous != null &&
-              previous.type == TokenType.keyword &&
-              const {'if', 'for', 'while', 'with'}.contains(previous.text),
+  Token? _punctuator(int start, bool newline, int unit, bool build) {
+    final String text;
+    switch (unit) {
+      case 0x7B:
+        text = '{';
+      case 0x7D:
+        text = '}';
+      case 0x28:
+        text = '(';
+      case 0x29:
+        text = ')';
+      case 0x5B:
+        text = '[';
+      case 0x5D:
+        text = ']';
+      case 0x3B:
+        text = ';';
+      case 0x2C:
+        text = ',';
+      case 0x7E:
+        text = '~';
+      case 0x3A:
+        text = ':';
+      case 0x40:
+        text = '@';
+      case 0x23:
+        text = '#';
+      case 0x2E:
+        text = switch (_peek(1) == 0x2E && _peek(2) == 0x2E) {
+          true => '...',
+          false => '.',
+        };
+      case 0x3C:
+        text = switch (_peek(1)) {
+          0x3C => switch (_peek(2) == 0x3D) {
+            true => '<<=',
+            false => '<<',
+          },
+          0x3D => '<=',
+          _ => '<',
+        };
+      case 0x3E:
+        text = switch (_peek(1)) {
+          0x3E => switch (_peek(2)) {
+            0x3E => switch (_peek(3) == 0x3D) {
+              true => '>>>=',
+              false => '>>>',
+            },
+            0x3D => '>>=',
+            _ => '>>',
+          },
+          0x3D => '>=',
+          _ => '>',
+        };
+      case 0x3D:
+        text = switch (_peek(1)) {
+          0x3D => switch (_peek(2) == 0x3D) {
+            true => '===',
+            false => '==',
+          },
+          0x3E => '=>',
+          _ => '=',
+        };
+      case 0x21:
+        text = switch (_peek(1) == 0x3D) {
+          true => switch (_peek(2) == 0x3D) {
+            true => '!==',
+            false => '!=',
+          },
+          false => '!',
+        };
+      case 0x2B:
+        text = switch (_peek(1)) {
+          0x2B => '++',
+          0x3D => '+=',
+          _ => '+',
+        };
+      case 0x2D:
+        text = switch (_peek(1)) {
+          0x2D => '--',
+          0x3D => '-=',
+          _ => '-',
+        };
+      case 0x2A:
+        text = switch (_peek(1)) {
+          0x2A => switch (_peek(2) == 0x3D) {
+            true => '**=',
+            false => '**',
+          },
+          0x3D => '*=',
+          _ => '*',
+        };
+      case 0x2F:
+        text = switch (_peek(1) == 0x3D) {
+          true => '/=',
+          false => '/',
+        };
+      case 0x25:
+        text = switch (_peek(1) == 0x3D) {
+          true => '%=',
+          false => '%',
+        };
+      case 0x26:
+        text = switch (_peek(1)) {
+          0x26 => switch (_peek(2) == 0x3D) {
+            true => '&&=',
+            false => '&&',
+          },
+          0x3D => '&=',
+          _ => '&',
+        };
+      case 0x7C:
+        text = switch (_peek(1)) {
+          0x7C => switch (_peek(2) == 0x3D) {
+            true => '||=',
+            false => '||',
+          },
+          0x3D => '|=',
+          _ => '|',
+        };
+      case 0x5E:
+        text = switch (_peek(1) == 0x3D) {
+          true => '^=',
+          false => '^',
+        };
+      case 0x3F:
+        text = switch (_peek(1)) {
+          0x3F => switch (_peek(2) == 0x3D) {
+            true => '??=',
+            false => '??',
+          },
+          0x2E => switch (_isDigit(_peek(2))) {
+            true => '?',
+            false => '?.',
+          },
+          _ => '?',
+        };
+      default:
+        throw JsSyntaxError(
+          "Unexpected character '${_source[_index]}'",
+          _line,
+          offset: _index,
         );
-      } else if (candidate == ')') {
-        _closedHead = _parenHeads.isNotEmpty && _parenHeads.removeLast();
-      }
-      _index += candidate.length;
-      return Token(
-        TokenType.punctuator,
-        candidate,
-        start,
-        _index,
-        _line,
-        newlineBefore: newline,
-      );
     }
-    throw JsSyntaxError(
-      "Unexpected character '${_source[_index]}'",
-      _line,
-      offset: _index,
-    );
+    if (identical(text, '(')) {
+      // A `)` that closes `if (...)`, `for (...)`, `while (...)` or
+      // `with (...)` is followed by a statement, so a `/` there starts a
+      // regular expression.
+      final previous = _prevText;
+      _parenHeads.add(
+        _prevType == TokenType.keyword &&
+            (identical(previous, 'if') ||
+                identical(previous, 'for') ||
+                identical(previous, 'while') ||
+                identical(previous, 'with')),
+      );
+    } else if (identical(text, ')')) {
+      _closedHead = _parenHeads.isNotEmpty && _parenHeads.removeLast();
+    }
+    _index += text.length;
+    _prevType = TokenType.punctuator;
+    _prevText = text;
+    if (!build) return null;
+    return Token(TokenType.punctuator, text, start, _index, _line, newline);
   }
 
   static bool _isDigit(int unit) => unit >= 0x30 && unit <= 0x39;
@@ -620,17 +959,8 @@ final class Lexer {
   static bool _isHex(int unit) =>
       _isDigit(unit) || ((unit | 0x20) >= 0x61 && (unit | 0x20) <= 0x66);
 
-  static bool _isIdentStart(int unit) =>
-      (unit >= 0x41 && unit <= 0x5A) ||
-      (unit >= 0x61 && unit <= 0x7A) ||
-      unit == 0x24 ||
-      unit == 0x5F ||
-      unit == 0x5C ||
-      unit > 0x7F &&
-          unit != 0xA0 &&
-          unit != 0xFEFF &&
-          unit != 0x2028 &&
-          unit != 0x2029;
-
-  static bool _isIdentPart(int unit) => _isIdentStart(unit) || _isDigit(unit);
+  static bool _isIdentPart(int unit) => switch (unit < 128) {
+    true => _charClass[unit] != 0 || unit == 0x5C,
+    false => unit != 0xA0 && unit != 0xFEFF && unit != 0x2028 && unit != 0x2029,
+  };
 }

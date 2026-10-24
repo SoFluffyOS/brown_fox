@@ -31,7 +31,7 @@ void main() {
         'lexed ${length ~/ 1024} KiB in ${best.toStringAsFixed(1)} ms '
         '(${(length / 1024 / 1024 / (best / 1000)).toStringAsFixed(1)} MiB/s)',
       );
-      expect(best, lessThan(400));
+      expect(best, lessThan(150));
     },
   );
 }
