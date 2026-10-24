@@ -205,6 +205,45 @@ void main() {
       shared.clear();
     });
 
+    testWidgets('pictures another page decoded are taken as boxes ask', (
+      tester,
+    ) async {
+      final files = {
+        for (var index = 0; index < 20; index++)
+          'https://site.example/p$index.png': _png(8, 8),
+      };
+      final fetcher = _Fetcher(files);
+      final shared = SharedImages();
+      PreviewImages open() => PreviewImages(
+        sources: FileSystemSources(),
+        resolver: PathResolver(p.join('/tmp', 'index.html')),
+        onLoaded: () {},
+        remote: RemoteResources(
+          fetcher: fetcher,
+          onArrived: (url, destination) {},
+        ),
+        remoteUrlOf: (source) => 'https://site.example/$source',
+        shared: shared,
+      );
+      final first = open();
+      for (var index = 0; index < 20; index++) {
+        await tester.runAsync(() => first.whenLoaded('p$index.png'));
+      }
+      expect(shared.length, 20);
+      final second = open();
+      for (var index = 0; index < 20; index++) {
+        second.preload('p$index.png');
+      }
+      expect(second.decodedBytes, 0);
+      expect(second.imageForUrl('p3.png')?.width, 8);
+      expect(second.naturalSizeForUrl('p3.png'), const ui.Size(8, 8));
+      expect(second.decodedBytes, 8 * 8 * 4);
+      expect(fetcher.requested.length, 20);
+      first.dispose();
+      second.dispose();
+      shared.clear();
+    });
+
     test('the shared cache drops the oldest picture past its budget', () async {
       final shared = SharedImages(maxBytes: 3 * 10 * 10 * 4);
       final images = <ui.Image>[];

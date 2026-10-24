@@ -29,6 +29,9 @@ final class SharedImages {
 
   int get length => _entries.length;
 
+  /// Whether the picture at [url] is kept.
+  bool contains(String url) => _entries.containsKey(url);
+
   /// A new handle on the picture at [url], or `null` when it is not kept.
   SharedImage? take(String url) {
     final entry = _entries.remove(url);

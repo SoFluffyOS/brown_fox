@@ -186,12 +186,32 @@ final class PreviewImages extends ReplacedSizes {
   ui.Image? image(int node) {
     final source = _sourceOf(node);
     if (source == null || source.isEmpty || _isSvg(source)) return null;
-    final ready = _shown(source);
+    final ready = _shown(source) ?? _fromShared(source);
     if (ready != null) return ready;
     _waiting.putIfAbsent(source, () => {}).add(node);
     unawaited(_ensureLoaded(source));
     return null;
   }
+
+  /// The picture another page already decoded for [source], taken now that
+  /// a box asks for it, so it is in place before that box is laid out.
+  ui.Image? _fromShared(String source) {
+    final url = _urlOf(source);
+    if (url == null || _isSvg(source) || _disposed) return null;
+    final kept = _shared.take(url);
+    if (kept == null) return null;
+    _decoded[source] = kept.image;
+    _decodedBytes += kept.image.width * kept.image.height * 4;
+    _shownAt[source] = _clock.elapsedMilliseconds;
+    _sizes[source] = kept.natural;
+    _trim();
+    return _decoded[source];
+  }
+
+  String? _urlOf(String source) => switch (remoteUrlOf) {
+    final resolve? => resolve(source),
+    null => _remoteUrl(source),
+  };
 
   /// Boxes that asked for a picture that was not there yet, by source.
   final Map<String, Set<int>> _waiting = {};
@@ -211,7 +231,7 @@ final class PreviewImages extends ReplacedSizes {
   @override
   ui.Image? imageForUrl(String url) {
     if (url.isEmpty || _isSvg(url)) return null;
-    final ready = _shown(url);
+    final ready = _shown(url) ?? _fromShared(url);
     if (ready != null) return ready;
     unawaited(_ensureLoaded(url));
     return null;
@@ -269,6 +289,10 @@ final class PreviewImages extends ReplacedSizes {
   /// downloads while the stylesheets do.
   void preload(String source) {
     if (source.isEmpty) return;
+    // A picture another page decoded is taken when its box asks for it: a
+    // page of thousands then copies only those it lays out.
+    final url = _urlOf(source);
+    if (url != null && !_isSvg(source) && _shared.contains(url)) return;
     unawaited(_ensureLoaded(source));
   }
 
@@ -280,10 +304,7 @@ final class PreviewImages extends ReplacedSizes {
   CanvasLayer? canvasLayer(int node) => canvasLayerOf?.call(node);
 
   Future<bool> _load(String source) async {
-    final url = switch (remoteUrlOf) {
-      final resolve? => resolve(source),
-      null => _remoteUrl(source),
-    };
+    final url = _urlOf(source);
     if (url != null && !_isSvg(source)) {
       final kept = _shared.take(url);
       if (kept != null) {
