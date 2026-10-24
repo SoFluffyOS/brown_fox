@@ -1179,7 +1179,21 @@ extension Exec on Interpreter {
         case Op.throwOp:
           frame.ip = ip;
           fiber.sp = sp;
-          throw JsThrow(stack[--sp]);
+          final thrown = stack[--sp];
+          // A handler in this run of the loop takes over without a Dart
+          // exception unwinding through the interpreter.
+          if (_unwind(fiber, thrown, stopDepth)) {
+            stack = fiber.stack;
+            frame = fiber.top;
+            template = frame.closure.template;
+            code = template.code;
+            constants = template.constants;
+            ip = frame.ip;
+            base = frame.base;
+            sp = fiber.sp;
+            continue;
+          }
+          throw JsThrow(thrown);
         case Op.tryBegin:
           fiber.handlers.add(_Handler(fiber.depth, code[ip++], sp));
         case Op.tryBeginFinally:
