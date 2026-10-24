@@ -80,6 +80,14 @@ final class SelectorMatcher {
     return true;
   }
 
+  /// Whether every pseudo-class of [pseudos] holds for [node].
+  bool pseudosMatch(List<PseudoSelector> pseudos, int node) {
+    for (final pseudo in pseudos) {
+      if (!_pseudoMatches(pseudo, node)) return false;
+    }
+    return true;
+  }
+
   bool _hasClasses(List<int> required, int node) {
     if (arena.classCount[node] == 0) return false;
     for (final wanted in required) {

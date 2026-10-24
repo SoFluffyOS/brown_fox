@@ -55,6 +55,8 @@ final class _Cursor {
   var _specificityTags = 0;
   var _pseudoElement = 0;
   List<ComplexSelector> _slotted = const [];
+  var _partNames = const <String>[];
+  final List<PseudoSelector> _partPseudos = [];
 
   ComplexSelector? complex() {
     if (_text.isEmpty) return null;
@@ -97,6 +99,8 @@ final class _Cursor {
       ancestorMaskHigh: maskHigh,
       pseudoElement: _pseudoElement,
       slotted: _slotted,
+      partNames: _partNames,
+      partPseudos: _partPseudos,
     );
   }
 
@@ -182,7 +186,12 @@ final class _Cursor {
         }
         final pseudo = _pseudo();
         if (pseudo == null) return null;
-        pseudos.add(pseudo);
+        switch (_pseudoElement == PseudoElement.part) {
+          case true:
+            _partPseudos.add(pseudo);
+          case false:
+            pseudos.add(pseudo);
+        }
         consumed = true;
         continue;
       }
@@ -292,6 +301,19 @@ final class _Cursor {
         _specificityTags += strongest & 1023;
         _index = close + 1;
         return PseudoElement.slotted;
+      case 'part':
+        if (end >= _text.length || _text[end] != '(') return -1;
+        final close = _matchingParen(end);
+        if (close < 0) return -1;
+        final names = _text
+            .substring(end + 1, close)
+            .split(RegExp(r'\s+'))
+            .where((word) => word.isNotEmpty)
+            .toList();
+        if (names.isEmpty) return -1;
+        _partNames = names;
+        _index = close + 1;
+        return PseudoElement.part;
     }
     if (doubled) return -1;
     return switch (name) {

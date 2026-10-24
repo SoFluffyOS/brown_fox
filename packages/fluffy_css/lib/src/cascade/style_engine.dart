@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/cascade/computed_style.dart';
+import 'package:fluffy_css/src/cascade/part_matcher.dart';
 import 'package:fluffy_css/src/cascade/presentational_hints.dart';
 import 'package:fluffy_css/src/cascade/rule_index.dart';
 import 'package:fluffy_css/src/cascade/style_pool.dart';
@@ -64,6 +65,7 @@ final class StyleEngine {
 
   late final StyleSheet _userAgent;
   late final StyleSheet _quirks;
+  late final PartMatcher _parts = PartMatcher(arena, matcher);
   late final PresentationalHints _hints = PresentationalHints(arena.atoms);
   final Map<String, DeclarationBlock> _hintCache = {};
   var _quirksMode = false;
@@ -1113,6 +1115,12 @@ final class StyleEngine {
           _matchBlocks.add(entry.rule.block);
         }
       }
+    }
+    if (index.partRules.isNotEmpty && arena.shadow.scopeOf(node) != 0) {
+      _parts.collect(index.partRules, node, (entry) {
+        _matchKeys.add(entry.key);
+        _matchBlocks.add(entry.rule.block);
+      });
     }
     if (index.slottedRules.isEmpty) return;
     final slot = arena.shadow.slotOf(node);

@@ -46,6 +46,9 @@ final class RuleIndex {
   /// Rules ending in `::slotted()`.
   final List<IndexedRule> slottedRules = [];
 
+  /// Rules ending in `::part()`.
+  final List<IndexedRule> partRules = [];
+
   int get length => _all.length;
 
   void add(StyleRule rule, int origin, [int scope = 0]) {
@@ -53,6 +56,10 @@ final class RuleIndex {
     _all.add(entry);
     if (rule.selector.pseudoElement == PseudoElement.slotted) {
       slottedRules.add(entry);
+      return;
+    }
+    if (rule.selector.pseudoElement == PseudoElement.part) {
+      partRules.add(entry);
       return;
     }
     if (rule.selector.subjectIsHost) {

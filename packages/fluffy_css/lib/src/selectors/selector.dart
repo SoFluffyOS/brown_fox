@@ -125,6 +125,8 @@ final class ComplexSelector {
     required this.ancestorMaskHigh,
     this.pseudoElement = 0,
     this.slotted = const [],
+    this.partNames = const [],
+    this.partPseudos = const [],
   });
 
   /// `PseudoElement.before` or `PseudoElement.after` when the selector names
@@ -133,6 +135,13 @@ final class ComplexSelector {
 
   /// The argument of `::slotted()`: what a slotted node must match.
   final List<ComplexSelector> slotted;
+
+  /// The names inside `::part()`: an element in a shadow tree must list all
+  /// of them in its `part` attribute.
+  final List<String> partNames;
+
+  /// Pseudo-classes written after `::part()`, tested on the part itself.
+  final List<PseudoSelector> partPseudos;
 
   /// Whether the subject is `:host`, `:host()` or `:host-context()`.
   bool get subjectIsHost {
@@ -204,4 +213,7 @@ abstract final class PseudoElement {
 
   /// `::slotted()`: nodes assigned to the subject slot.
   static const int slotted = 3;
+
+  /// `::part()`: elements of the subject host's shadow tree that name it.
+  static const int part = 4;
 }
