@@ -22,6 +22,7 @@ import 'package:lumide_html_preview/src/session/remote_fetcher.dart';
 import 'package:lumide_html_preview/src/session/remote_resources.dart';
 import 'package:lumide_html_preview/src/session/resource_hints.dart';
 import 'package:lumide_html_preview/src/session/resource_scanner.dart';
+import 'package:lumide_html_preview/src/session/session_memory.dart';
 import 'package:lumide_html_preview/src/session/shared_images.dart';
 import 'package:lumide_html_preview/src/session/staged_page.dart';
 import 'package:path/path.dart' as p;
@@ -72,6 +73,19 @@ class PreviewSession extends ChangeNotifier {
   /// Told when a page load reaches a milestone: started, committed, first
   /// paint, settled. For benchmarks and the host's own indicators.
   LoadTraceListener? onLoadTrace;
+
+  /// What the caches of the page on screen hold now.
+  SessionMemory memoryUsage() {
+    final shown = document;
+    return SessionMemory(
+      nodes: shown.arena.length,
+      paragraphs: shown.layout.paragraphs.length,
+      textPictureBytes: shown.layout.pictures.bytes,
+      decodedImageBytes: _images?.decodedBytes ?? 0,
+      sharedImageBytes: (_sharedImages ?? SharedImages.instance).bytes,
+      keptFileBytes: _remote?.keptBytes ?? 0,
+    );
+  }
 
   /// The trace of the load in progress or the last one, or `null`.
   LoadTrace? get loadTrace => _trace;

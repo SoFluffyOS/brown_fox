@@ -18,6 +18,9 @@ final class TextPictureCache {
   /// Pictures currently held.
   int get length => _pictures.length;
 
+  /// Bytes the held pictures report.
+  int get bytes => _bytes;
+
   ui.Picture? operator [](int key) {
     final picture = _pictures.remove(key);
     if (picture == null) return null;
