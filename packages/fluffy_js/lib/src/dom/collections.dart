@@ -1,6 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/index_deque.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -17,6 +18,7 @@ final class JsNodeCollection extends JsObject {
     required this.isHtmlCollection,
     List<int> Function()? select,
     List<int> items = const [],
+    this.attributeSensitive = true,
   }) : _select = select,
        _items = items {
     propShape = Shape.exotic;
@@ -25,6 +27,10 @@ final class JsNodeCollection extends JsObject {
   final DomContext _ctx;
   final List<int> Function()? _select;
   final bool isHtmlCollection;
+
+  /// Whether an attribute change can alter the list. A node's children do
+  /// not depend on attributes, so for them only the tree matters.
+  final bool attributeSensitive;
   List<int> _items;
   int _structure = -1;
   int _attributes = -1;
@@ -35,20 +41,47 @@ final class JsNodeCollection extends JsObject {
     false => 'NodeList',
   };
 
+  /// Whether the stored nodes still match the document.
+  bool get isCurrent {
+    if (_select == null) return true;
+    return _structure == _ctx.treeStamp &&
+        (!attributeSensitive || _attributes == _ctx.arena.attributeVersion);
+  }
+
   /// The node ids the list holds right now.
   List<int> get nodes {
     final select = _select;
     if (select == null) return _items;
-    final arena = _ctx.arena;
-    final isStale =
-        _structure != arena.structureVersion ||
-        _attributes != arena.attributeVersion;
-    if (isStale) {
-      _items = select();
-      _structure = arena.structureVersion;
-      _attributes = arena.attributeVersion;
-    }
+    if (isCurrent) return _items;
+    _items = select();
+    _structure = _ctx.treeStamp;
+    _attributes = _ctx.arena.attributeVersion;
     return _items;
+  }
+
+  /// The stored ids as a list that is cheap to change in place.
+  IndexDeque get _editable => switch (_items) {
+    final IndexDeque deque => deque,
+    final plain => _items = IndexDeque.of(plain),
+  };
+
+  /// Adds [node] at [index] to a list that was current before the document
+  /// changed by exactly that insertion, and makes it current again.
+  void patchInsert(int index, int node) {
+    _editable.insert(index, node);
+    _structure = _ctx.treeStamp;
+  }
+
+  /// Drops position [index] from a list that was current before the document
+  /// changed by exactly that removal, and makes it current again.
+  void patchRemove(int index) {
+    _editable.removeAt(index);
+    _structure = _ctx.treeStamp;
+  }
+
+  /// Makes a list current again after a change that did not touch it.
+  void keepCurrent() {
+    _structure = _ctx.treeStamp;
   }
 
   /// The element whose `id` or `name` is [name], for `namedItem`.

@@ -421,23 +421,56 @@ final class DomContext {
     items: List<int>.of(nodes),
   );
 
+  /// Tree changes that were only the creation of detached nodes, which no
+  /// live list can hold yet.
+  int _detachedBumps = 0;
+
+  /// A number that changes whenever the tree changes in a way a live list
+  /// could show: creating a node that is not in the tree yet is not one.
+  int get treeStamp => arena.structureVersion - _detachedBumps;
+
+  int _createDetached(int Function() create) {
+    final before = arena.structureVersion;
+    final node = create();
+    _detachedBumps += arena.structureVersion - before;
+    return node;
+  }
+
+  /// A new element outside the tree.
+  int createDetachedElement(int tag) =>
+      _createDetached(() => arena.createElement(tag));
+
+  /// A new text node outside the tree.
+  int createDetachedText(String text) =>
+      _createDetached(() => arena.createTextNode(text));
+
+  /// A new comment outside the tree.
+  int createDetachedComment(String text) =>
+      _createDetached(() => arena.createComment(text));
+
   /// A live `NodeList` that selects its nodes again after document changes.
-  JsNodeCollection liveNodeList(List<int> Function() select) =>
-      JsNodeCollection(
-        nodeListProto,
-        this,
-        isHtmlCollection: false,
-        select: select,
-      );
+  JsNodeCollection liveNodeList(
+    List<int> Function() select, {
+    bool attributeSensitive = true,
+  }) => JsNodeCollection(
+    nodeListProto,
+    this,
+    isHtmlCollection: false,
+    select: select,
+    attributeSensitive: attributeSensitive,
+  );
 
   /// A live `HTMLCollection`.
-  JsNodeCollection htmlCollection(List<int> Function() select) =>
-      JsNodeCollection(
-        htmlCollectionProto,
-        this,
-        isHtmlCollection: true,
-        select: select,
-      );
+  JsNodeCollection htmlCollection(
+    List<int> Function() select, {
+    bool attributeSensitive = true,
+  }) => JsNodeCollection(
+    htmlCollectionProto,
+    this,
+    isHtmlCollection: true,
+    select: select,
+    attributeSensitive: attributeSensitive,
+  );
 }
 
 void _ignoreNode(int node) {}

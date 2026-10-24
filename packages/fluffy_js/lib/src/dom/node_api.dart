@@ -136,11 +136,115 @@ final class NodeApi {
   Object? _append(int parent, int child) {
     _checkCycle(parent, child);
     for (final node in _moveTargets(child)) {
-      arena.appendChild(parent, node);
+      _linkChild(parent, node, DocumentArena.noNode);
       _noteMutation(node);
       _announce(node);
     }
     return ctx.wrap(child);
+  }
+
+  /// Where [node] sits in [list], looking at the ends first, or -1.
+  int _positionIn(List<int> list, int node) {
+    if (list.isEmpty) return -1;
+    if (list.first == node) return 0;
+    if (list.last == node) return list.length - 1;
+    return list.indexOf(node);
+  }
+
+  /// The child lists of [parent] that are current, or `null` for each that
+  /// was never asked for or is out of date.
+  (JsNodeCollection?, JsNodeCollection?) _currentChildLists(int parent) {
+    final nodes = _childNodeLists[parent];
+    final elements = _childElementLists[parent];
+    return (
+      switch (nodes) {
+        final JsNodeCollection list when list.isCurrent => list,
+        _ => null,
+      },
+      switch (elements) {
+        final JsNodeCollection list when list.isCurrent => list,
+        _ => null,
+      },
+    );
+  }
+
+  /// Moves [node] under [parent] before [reference] (the end when it is
+  /// [DocumentArena.noNode]). The child lists of [parent] that were current
+  /// are adjusted instead of being built again, which keeps a loop that
+  /// inserts and reads `childNodes.length` linear.
+  void _linkChild(int parent, int node, int before) {
+    // Inserting a node before itself leaves it where it is.
+    final reference = switch (before == node) {
+      true => arena.nextSiblingIdx[node],
+      false => before,
+    };
+    final (nodes, elements) = _currentChildLists(parent);
+    final isMove = arena.parentIdx[node] == parent;
+    final tracked = !isMove && (nodes != null || elements != null);
+    var nodeIndex = -1;
+    var elementIndex = -1;
+    if (tracked) {
+      if (nodes != null) {
+        nodeIndex = switch (reference == DocumentArena.noNode) {
+          true => nodes.nodes.length,
+          false => _positionIn(nodes.nodes, reference),
+        };
+      }
+      if (elements != null && arena.isElement(node)) {
+        var anchor = reference;
+        while (anchor != DocumentArena.noNode && !arena.isElement(anchor)) {
+          anchor = arena.nextSiblingIdx[anchor];
+        }
+        elementIndex = switch (anchor == DocumentArena.noNode) {
+          true => elements.nodes.length,
+          false => _positionIn(elements.nodes, anchor),
+        };
+      }
+    }
+    switch (reference == DocumentArena.noNode) {
+      case true:
+        arena.appendChild(parent, node);
+      case false:
+        arena.insertBefore(parent, node, reference);
+    }
+    if (!tracked) return;
+    if (nodes != null && nodeIndex >= 0) nodes.patchInsert(nodeIndex, node);
+    if (elements != null) {
+      switch ((arena.isElement(node), elementIndex)) {
+        case (true, >= 0):
+          elements.patchInsert(elementIndex, node);
+        case (false, _):
+          elements.keepCurrent();
+        default:
+      }
+    }
+  }
+
+  /// Unlinks [node] from its parent, adjusting the parent's current child
+  /// lists the way [_linkChild] does.
+  void _unlinkChild(int node) {
+    final parent = arena.parentIdx[node];
+    if (parent == DocumentArena.noNode) return;
+    final (nodes, elements) = _currentChildLists(parent);
+    final nodeIndex = switch (nodes) {
+      final JsNodeCollection list => _positionIn(list.nodes, node),
+      null => -1,
+    };
+    final elementIndex = switch ((elements, arena.isElement(node))) {
+      (final JsNodeCollection list, true) => _positionIn(list.nodes, node),
+      _ => -1,
+    };
+    arena.detach(node);
+    if (nodes != null && nodeIndex >= 0) nodes.patchRemove(nodeIndex);
+    if (elements != null) {
+      switch ((arena.isElement(node), elementIndex)) {
+        case (true, >= 0):
+          elements.patchRemove(elementIndex);
+        case (false, _):
+          elements.keepCurrent();
+        default:
+      }
+    }
   }
 
   void _announce(int node) {
@@ -151,7 +255,7 @@ final class NodeApi {
   void _insertBefore(int parent, int child, int reference) {
     _checkCycle(parent, child);
     for (final node in _moveTargets(child)) {
-      arena.insertBefore(parent, node, reference);
+      _linkChild(parent, node, reference);
       _noteMutation(node);
       _announce(node);
     }
@@ -359,7 +463,10 @@ final class NodeApi {
         final node = _self(thisValue);
         return _childNodeLists.putIfAbsent(
           node,
-          () => ctx.liveNodeList(() => _children(node)),
+          () => ctx.liveNodeList(
+            () => _children(node),
+            attributeSensitive: false,
+          ),
         );
       },
     );
@@ -396,7 +503,7 @@ final class NodeApi {
           'The node to be removed is not a child of this node.',
         );
       }
-      arena.detach(child);
+      _unlinkChild(child);
       _noteMutation(child);
       return ctx.wrap(child);
     }, arity: 1);
@@ -488,7 +595,10 @@ final class NodeApi {
         final node = _self(thisValue);
         return _childElementLists.putIfAbsent(
           node,
-          () => ctx.htmlCollection(() => _elementChildren(node)),
+          () => ctx.htmlCollection(
+            () => _elementChildren(node),
+            attributeSensitive: false,
+          ),
         );
       },
     );
@@ -719,7 +829,7 @@ final class NodeApi {
     vm.method(proto, 'remove', (thisValue, _) {
       final node = _self(thisValue);
       if (arena.parentIdx[node] == DocumentArena.noNode) return undefined;
-      arena.detach(node);
+      _unlinkChild(node);
       _noteMutation(node);
       return undefined;
     });
@@ -1567,29 +1677,30 @@ final class NodeApi {
     vm.method1(proto, 'createElement', (_, first) {
       final name = vm.toStringValue(first).toLowerCase();
       final tag = arena.atoms.intern(name);
-      return ctx.createCustom(tag) ?? ctx.wrap(arena.createElement(tag));
+      return ctx.createCustom(tag) ?? ctx.wrap(ctx.createDetachedElement(tag));
     }, arity: 1);
     vm.method(proto, 'createElementNS', (_, args) {
       final name = _string(args, 1).toLowerCase();
-      return ctx.wrap(arena.createElement(arena.atoms.intern(name)));
+      return ctx.wrap(ctx.createDetachedElement(arena.atoms.intern(name)));
     }, arity: 2);
     vm.method1(
       proto,
       'createTextNode',
-      (_, first) => ctx.wrap(arena.createTextNode(vm.toStringValue(first))),
+      (_, first) => ctx.wrap(ctx.createDetachedText(vm.toStringValue(first))),
       arity: 1,
     );
     vm.method1(
       proto,
       'createComment',
-      (_, first) => ctx.wrap(arena.createComment(vm.toStringValue(first))),
+      (_, first) =>
+          ctx.wrap(ctx.createDetachedComment(vm.toStringValue(first))),
       arity: 1,
     );
     _implementation(proto);
     vm.method(
       proto,
       'createDocumentFragment',
-      (_, _) => ctx.wrap(arena.createElement(_fragmentAtom)),
+      (_, _) => ctx.wrap(ctx.createDetachedElement(_fragmentAtom)),
     );
     for (final name in const [
       'querySelector',
