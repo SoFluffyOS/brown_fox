@@ -421,6 +421,7 @@ class PreviewSession extends ChangeNotifier {
     Object? key,
     bool leavingIdle = false,
   }) {
+    final here = Stopwatch()..start();
     final trace = LoadTrace(_entryPath);
     _trace = trace;
     _loadClock = clock;
@@ -462,7 +463,9 @@ class PreviewSession extends ChangeNotifier {
     final pageTitle = _titleOf(document);
     title = pageTitle ?? _fallbackTitle();
     if (pageTitle != null) host.titleChanged(pageTitle);
-    trace.parse = clock.elapsed;
+    trace
+      ..parse = clock.elapsed
+      ..parseHere = here.elapsed;
     return StagedPage(
       document: document,
       images: images,

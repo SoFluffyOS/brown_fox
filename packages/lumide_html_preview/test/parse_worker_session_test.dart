@@ -56,6 +56,8 @@ void main() {
       final html = _bigPage('worker');
       expect(HtmlParseWorker.shouldParse(html.length), isTrue);
       final blank = session.document;
+      LoadTrace? trace;
+      session.onLoadTrace = (milestone, loadTrace) => trace = loadTrace;
       session.reload(html);
       // The page on screen stays until the parse comes back.
       expect(identical(session.document, blank), isTrue);
@@ -66,6 +68,9 @@ void main() {
       expect(shown.styles.styleOf(last).pxOf(Prop.width), 21);
       expect(shown.arena.childCount(shown.byId('list')), 3001);
       expect(session.title, 'worker ran');
+      final parsedHere = trace?.parseHere ?? Duration.zero;
+      expect(parsedHere, greaterThan(Duration.zero));
+      expect(parsedHere, lessThanOrEqualTo(trace?.parse ?? Duration.zero));
 
       final here = FluffyDocument()..loadString(html);
       expect(

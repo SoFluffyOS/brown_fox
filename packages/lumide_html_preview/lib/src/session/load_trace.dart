@@ -26,6 +26,10 @@ final class LoadTrace {
   /// Parsing the markup and finding the files it names.
   Duration parse = Duration.zero;
 
+  /// The part of [parse] this isolate spent: all of it without a parse
+  /// worker; adopting and scanning the parsed page with one.
+  Duration parseHere = Duration.zero;
+
   /// Waiting for stylesheets and head scripts after the parse, with nothing
   /// else to do.
   Duration fetchWait = Duration.zero;
@@ -56,6 +60,7 @@ final class LoadTrace {
   Map<String, Object?> toJson() => {
     'address': address,
     'parse_ms': _ms(parse),
+    'parse_here_ms': _ms(parseHere),
     'fetch_wait_ms': _ms(fetchWait),
     'style_ms': _ms(style),
     'script_ms': _ms(script),
