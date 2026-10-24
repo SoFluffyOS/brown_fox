@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/foundation.dart';
@@ -11,6 +12,7 @@ import 'package:lumide_html_preview/src/canvas/canvas2d.dart';
 import 'package:lumide_html_preview/src/fonts/woff2.dart';
 import 'package:lumide_html_preview/src/session/cookie_access.dart';
 import 'package:lumide_html_preview/src/session/host_socket.dart';
+import 'package:lumide_html_preview/src/session/load_trace.dart';
 import 'package:lumide_html_preview/src/session/navigation_host.dart';
 import 'package:lumide_html_preview/src/session/page_find.dart';
 import 'package:lumide_html_preview/src/session/preview_host.dart';
@@ -18,6 +20,8 @@ import 'package:lumide_html_preview/src/session/preview_images.dart';
 import 'package:lumide_html_preview/src/session/preview_sources.dart';
 import 'package:lumide_html_preview/src/session/remote_resources.dart';
 import 'package:lumide_html_preview/src/session/resource_hints.dart';
+import 'package:lumide_html_preview/src/session/resource_scanner.dart';
+import 'package:lumide_html_preview/src/session/staged_page.dart';
 import 'package:path/path.dart' as p;
 
 /// One live preview: a document parsed from an HTML file, styled, scripted
@@ -33,13 +37,14 @@ class PreviewSession extends ChangeNotifier {
     RemoteFetcher? remote,
     this.cookies,
     this.hints,
+    this.blockingTimeout = const Duration(seconds: 8),
   }) : _entryPath = entryPath,
        _fonts = fonts ?? FontResolver(),
        _storage = localStorage ?? {},
        controller = HtmlViewportController() {
-    find = PageFind(document: () => _document, controller: controller);
+    find = PageFind(document: () => document, controller: controller);
     if (remote != null) {
-      _remote = RemoteResources(fetcher: remote, onArrived: _remoteArrived);
+      _remote = RemoteResources(fetcher: remote, onArrived: _resourceArrived);
     }
   }
 
@@ -53,7 +58,18 @@ class PreviewSession extends ChangeNotifier {
   /// Where `<link rel="preconnect">` and the like, and links the pointer is
   /// over, are reported; web pages only.
   final ResourceHints? hints;
+
+  /// How long the first paint waits for stylesheets and scripts in `<head>`
+  /// before showing the page without them.
+  final Duration blockingTimeout;
   final HtmlViewportController controller;
+
+  /// Told when a page load reaches a milestone: started, committed, first
+  /// paint, settled. For benchmarks and the host's own indicators.
+  LoadTraceListener? onLoadTrace;
+
+  /// The trace of the load in progress or the last one, or `null`.
+  LoadTrace? get loadTrace => _trace;
 
   /// Find in page: search, step through matches, clear.
   late final PageFind find;
@@ -70,10 +86,15 @@ class PreviewSession extends ChangeNotifier {
   String _entryPath;
   String _baseUrl = '';
   RemoteResources? _remote;
-  String _lastHtml = '';
-  Timer? _remoteTimer;
 
-  late FluffyDocument _document;
+  /// A page parsed and waiting for the files that hold back its first
+  /// paint; the document shown stays until it is ready.
+  StagedPage? _staged;
+  LoadTrace? _trace;
+  Stopwatch? _loadClock;
+  var _settledReported = false;
+
+  FluffyDocument? _current;
   ScriptRuntime? _runtime;
   Canvas2dBackend? _canvases;
   PreviewImages? _images;
@@ -96,8 +117,14 @@ class PreviewSession extends ChangeNotifier {
   /// Reports a click's source position, when a script-free jump is wanted.
   void Function(int offset)? onJumpToSource;
 
-  /// The document currently shown.
-  FluffyDocument get document => _document;
+  /// The document currently shown. A session that has not loaded a page yet
+  /// shows an empty one.
+  FluffyDocument get document => _current ??= _emptyDocument();
+
+  FluffyDocument _emptyDocument() =>
+      FluffyDocument(fonts: _fonts)..loadString('');
+
+  FluffyDocument get _document => document;
 
   /// Maps source offsets to elements and back.
   SourceMap get sourceMap =>
@@ -124,25 +151,40 @@ class PreviewSession extends ChangeNotifier {
   /// Loads [html], the text of the entry file, replacing the current page.
   ///
   /// The scroll position stays unless [resetScroll] is set, which a
-  /// navigation to another page wants.
-  void reload(String html, {String? entryPath, bool resetScroll = false}) {
-    if (entryPath != null) _entryPath = entryPath;
-    _lastHtml = html;
-    final scroll = switch (resetScroll) {
-      true => 0.0,
-      false => controller.scrollY,
-    };
-    _disposeCurrent();
+  /// navigation to another page wants, or [scroll] gives a position to
+  /// restore. A navigation passes its [entryPath]; the files of the previous
+  /// page are then dropped.
+  ///
+  /// A page that names stylesheets or head scripts not yet fetched replaces
+  /// the current one when they are in, or after [blockingTimeout]; until
+  /// then the old page stays. Everything else, images, fonts, late sheets,
+  /// is applied to the live page as it arrives, and scripts run once.
+  void reload(
+    String html, {
+    String? entryPath,
+    bool resetScroll = false,
+    double? scroll,
+  }) {
+    if (entryPath != null) {
+      _entryPath = entryPath;
+      _remote?.beginPage();
+    }
+    _abandonStaged();
     dependencies.clear();
-    _create(html);
+    final staged = _stage(html, resetScroll: resetScroll, scroll: scroll);
+    _staged = staged;
     _updateProgress();
-    find.refresh();
-    controller.updateExtent(
-      controller.contentHeight,
-      controller.viewportHeight,
-    );
-    controller.scrollTo(scroll);
-    notifyListeners();
+    _report(LoadMilestone.started, staged.trace);
+    if (_gateOpen(staged)) {
+      _commit(staged);
+      return;
+    }
+    staged.timeout = Timer(blockingTimeout, () => _commit(staged));
+  }
+
+  void _abandonStaged() {
+    _staged?.dispose();
+    _staged = null;
   }
 
   void _updateProgress() {
@@ -159,34 +201,206 @@ class PreviewSession extends ChangeNotifier {
   /// that is the whole document, so it is not fetched again.
   void seedResource(String url, Uint8List bytes) => _remote?.seed(url, bytes);
 
-  void _create(String html) {
-    final pathResolver = resolver;
-    _baseUrl = _documentBase(html);
-    _announceHints(html);
-    final images = PreviewImages(
+  void _report(LoadMilestone milestone, LoadTrace trace) {
+    final remote = _remote;
+    if (remote != null) {
+      trace
+        ..filesRequested = remote.requestedCount
+        ..filesArrived = remote.arrivedCount;
+    }
+    final document = _current;
+    if (document != null && _trace == trace && _created) {
+      trace
+        ..style = Duration(microseconds: document.styleMicros)
+        ..layout = Duration(microseconds: document.layoutMicros);
+    }
+    onLoadTrace?.call(milestone, trace);
+  }
+
+  /// Parses [html] into a document of its own, requests every file it names
+  /// and, for a web page, the page's icon and title are known from here on.
+  StagedPage _stage(String html, {required bool resetScroll, double? scroll}) {
+    final clock = Stopwatch()..start();
+    final trace = LoadTrace(_entryPath);
+    _trace = trace;
+    _loadClock = clock;
+    _settledReported = false;
+    final baseUrl = _documentBase(html);
+    _announceHints(html, baseUrl);
+    late final PreviewImages images;
+    images = PreviewImages(
       sources: sources,
-      resolver: pathResolver,
-      remoteUrlOf: (source) => _remoteUrl(source, null),
+      resolver: resolver,
+      remoteUrlOf: (source) => _remoteUrl(source, baseUrl),
       allowLocal: !isRemoteDocument,
-      onLoaded: _imageLoaded,
+      onLoaded: () => _imageLoaded(images),
       onRedecoded: _imageRedecoded,
       fonts: _fonts,
       remote: _remote,
     );
-    final document = FluffyDocument(fonts: _fonts, replacedSizes: images);
+    final document = FluffyDocument(
+      fonts: _fonts,
+      replacedSizes: images,
+      environment: _current?.styles.environment ?? const MediaEnvironment(),
+    );
     images.document = document;
-    _images = images;
-    _document = document;
-    _created = true;
     document.resolveStyleSheet = (href) =>
-        _readText(href, from: _baseUrl, destination: 'style');
-    document.loadString(html);
-    _loadFontFaces(document.fontFaces);
-    faviconUrl = _iconOf(document);
+        _readText(href, from: baseUrl, destination: 'style');
+    document.parse(StringSourceText(html));
+    final result = document.parsed;
+    final blocking = <String>[];
+    if (_remote != null && result != null) {
+      blocking.addAll(_requestFiles(document, result, images, baseUrl));
+    }
+    faviconUrl = _iconOf(document, baseUrl);
     final pageTitle = _titleOf(document);
     title = pageTitle ?? _fallbackTitle();
     if (pageTitle != null) host.titleChanged(pageTitle);
+    trace.parse = clock.elapsed;
+    return StagedPage(
+      document: document,
+      images: images,
+      baseUrl: baseUrl,
+      entryPath: _entryPath,
+      blockingScripts: blocking,
+      trace: trace,
+      clock: clock,
+      parsedAt: clock.elapsed,
+      resetScroll: resetScroll,
+      scroll: scroll,
+    );
+  }
 
+  /// Starts every download the markup asks for, all at once: sheets and
+  /// their imports, preloads, scripts and pictures. Returns the addresses
+  /// of the scripts the parser would stop at in `<head>`.
+  List<String> _requestFiles(
+    FluffyDocument document,
+    HtmlParseResult result,
+    PreviewImages images,
+    String baseUrl,
+  ) {
+    final remote = _remote;
+    if (remote == null) return const [];
+    // Asking for the sheets is how the resolver starts their downloads.
+    document.missingSheets();
+    final scanned = scanPage(document.arena, result);
+    for (final (:reference, :destination) in scanned.preloads) {
+      final address = _remoteUrl(reference, baseUrl);
+      if (address != null) remote.request(address, destination: destination);
+    }
+    for (final src in scanned.scripts) {
+      final address = _remoteUrl(src, baseUrl);
+      if (address != null) remote.request(address, destination: 'script');
+    }
+    for (final src in scanned.images) {
+      images.preload(src);
+    }
+    return [
+      for (final src in scanned.blockingScripts)
+        if (_remoteUrl(src, baseUrl) case final String address) address,
+    ];
+  }
+
+  /// Whether what a staged page waits for has arrived: its render-blocking
+  /// stylesheets and imports, and the head scripts.
+  bool _gateOpen(StagedPage page) {
+    final remote = _remote;
+    if (remote == null) return true;
+    for (final sheet in page.document.missingSheets()) {
+      if (!sheet.blocking) continue;
+      final address = _remoteUrl(sheet.href, page.baseUrl);
+      // A local file that is missing will not come.
+      if (address == null) continue;
+      if (!remote.isSettled(address)) return false;
+    }
+    for (final address in page.blockingScripts) {
+      if (!remote.isSettled(address)) return false;
+    }
+    return true;
+  }
+
+  /// Shows [staged]: styles it, starts its scripts and swaps it in for the
+  /// page on screen.
+  void _commit(StagedPage staged) {
+    if (!identical(_staged, staged)) return;
+    _staged = null;
+    staged.timeout?.cancel();
+    final trace = staged.trace;
+    final clock = staged.clock;
+    trace.fetchWait = clock.elapsed - staged.parsedAt;
+    final previousScroll = controller.scrollY;
+    _disposeCurrent();
+    _baseUrl = staged.baseUrl;
+    _current = staged.document;
+    _images = staged.images;
+    _created = true;
+    _trace = trace;
+    _create(staged);
+    trace.committedAt = clock.elapsed;
+    _updateProgress();
+    find.refresh();
+    controller.updateExtent(
+      controller.contentHeight,
+      controller.viewportHeight,
+    );
+    switch ((staged.scroll, staged.resetScroll)) {
+      case (final double wanted, _):
+        controller.restoreScroll(wanted);
+      case (_, true):
+        controller.scrollTo(0);
+      case _:
+        controller.scrollTo(previousScroll);
+    }
+    staged.document.onFirstPaint = () {
+      trace.firstPaintAt = clock.elapsed;
+      _report(LoadMilestone.firstPaint, trace);
+    };
+    notifyListeners();
+    _report(LoadMilestone.committed, trace);
+    _checkSettled();
+  }
+
+  /// Reports the end of the load once every file arrived and the scripts ran.
+  void _checkSettled() {
+    final trace = _trace;
+    final clock = _loadClock;
+    if (_settledReported || trace == null || clock == null || !_created) return;
+    if (_staged != null) return;
+    final remote = _remote;
+    if (remote != null && remote.requestedCount != remote.arrivedCount) return;
+    if (_stylesDirty) return;
+    if (!(_runtime?.isDocumentComplete ?? true)) return;
+    _settledReported = true;
+    trace.settledAt = clock.elapsed;
+    _report(LoadMilestone.settled, trace);
+  }
+
+  /// A file finished downloading, or failed. Before the page is shown it may
+  /// be the last one the first paint waits for; afterwards a stylesheet is
+  /// added to the page and the rest is picked up where it is used.
+  void _resourceArrived(String url, String destination) {
+    if (!_created && _staged == null) return;
+    _updateProgress();
+    final staged = _staged;
+    if (staged != null) {
+      if (_gateOpen(staged)) _commit(staged);
+      return;
+    }
+    if (destination == 'style') _styleSheetsChanged();
+    _checkSettled();
+  }
+
+  /// Builds what the page needs to run: the script runtime, the canvas
+  /// backend, the fonts. The sheets are applied here, with every file that
+  /// is in.
+  void _create(StagedPage staged) {
+    final document = staged.document;
+    final images = staged.images;
+    final pathResolver = resolver;
+    document.applyStyles();
+    _loadFontFaces(document.fontFaces);
+    final scriptClock = Stopwatch()..start();
     final runtime = ScriptRuntime(
       arena: document.arena,
       environment: _SessionEnvironment(this),
@@ -214,6 +428,7 @@ class PreviewSession extends ChangeNotifier {
           DocumentArena.noNode)
       ..resolveScript = ((src) =>
           _readText(src, from: _baseUrl, destination: 'script'))
+      ..loadScriptAsync = _scriptLoader(staged.trace, runtime)
       ..cookieReader = _readCookies
       ..cookieWriter = _writeCookie;
     runtime.window
@@ -248,6 +463,7 @@ class PreviewSession extends ChangeNotifier {
     runtime.loadLocalStorage(_storage);
     final result = document.parsed;
     if (result != null) runtime.runDocument(result);
+    staged.trace.script += scriptClock.elapsed;
     // The sheets were applied when the document loaded; only a script that
     // changed one needs them read again.
     if (_stylesDirty) _applySheetChanges();
@@ -259,6 +475,36 @@ class PreviewSession extends ChangeNotifier {
         ),
       )
       ..add(_entryPath);
+  }
+
+  /// How a script that is not at hand is fetched: through the page's file
+  /// cache, so a file the preload scan started is not asked for twice. Time
+  /// spent running what arrives counts as script time.
+  void Function(String, void Function(String?))? _scriptLoader(
+    LoadTrace trace,
+    ScriptRuntime runtime,
+  ) {
+    final remote = _remote;
+    if (remote == null) return null;
+    return (src, done) {
+      final address = _remoteUrl(src, _baseUrl);
+      if (address == null) {
+        done(null);
+        return;
+      }
+      unawaited(
+        remote.fetch(address, destination: 'script').then((bytes) {
+          if (!_created || _runtime != runtime) return;
+          final clock = Stopwatch()..start();
+          done(switch (bytes) {
+            final Uint8List loaded => utf8.decode(loaded, allowMalformed: true),
+            null => null,
+          });
+          trace.script += clock.elapsed;
+          _checkSettled();
+        }),
+      );
+    };
   }
 
   Uri? get _cookieScope => switch (isRemoteDocument) {
@@ -293,7 +539,7 @@ class PreviewSession extends ChangeNotifier {
   /// Reports the `<link rel>` hints of the page's head. This reads the text
   /// rather than the parsed tree so the hints go out before the stylesheets
   /// and scripts of the same page are requested.
-  void _announceHints(String html) {
+  void _announceHints(String html, String baseUrl) {
     final receiver = hints;
     if (receiver == null || !isRemoteDocument || _hintedFor == _entryPath) {
       return;
@@ -318,7 +564,7 @@ class PreviewSession extends ChangeNotifier {
       );
       final href = attributes['href']?.trim() ?? '';
       if (href.isEmpty) continue;
-      final target = switch (_remoteUrl(href, null)) {
+      final target = switch (_remoteUrl(href, baseUrl)) {
         final String address => Uri.tryParse(address),
         null => null,
       };
@@ -363,7 +609,7 @@ class PreviewSession extends ChangeNotifier {
 
   /// The icon the page names, resolved against its address. A touch icon
   /// is used only when there is no plain one.
-  String? _iconOf(FluffyDocument document) {
+  String? _iconOf(FluffyDocument document, String baseUrl) {
     final atoms = document.arena.atoms;
     final link = atoms.lookup('link');
     final rel = atoms.lookup('rel');
@@ -377,9 +623,9 @@ class PreviewSession extends ChangeNotifier {
           .split(RegExp(r'\s+'));
       final target = document.arena.attribute(node, href)?.trim() ?? '';
       if (target.isEmpty) continue;
-      if (tokens.contains('icon')) return _remoteUrl(target, null);
+      if (tokens.contains('icon')) return _remoteUrl(target, baseUrl);
       if (tokens.contains('apple-touch-icon')) {
-        touch ??= _remoteUrl(target, null);
+        touch ??= _remoteUrl(target, baseUrl);
       }
     }
     return touch;
@@ -463,18 +709,6 @@ class PreviewSession extends ChangeNotifier {
     final text = remote.textIfDone(url);
     if (text == null) remote.request(url, destination: destination);
     return text;
-  }
-
-  /// Something finished downloading: load the page again once the burst of
-  /// arrivals settles, so scripts and styles that were missing now run.
-  void _remoteArrived() {
-    if (!_created) return;
-    _updateProgress();
-    _remoteTimer?.cancel();
-    _remoteTimer = Timer(const Duration(milliseconds: 80), () {
-      if (!_created) return;
-      reload(_lastHtml);
-    });
   }
 
   String? _readText(
@@ -600,8 +834,11 @@ class PreviewSession extends ChangeNotifier {
     _document.notifyChanged();
   }
 
-  void _imageLoaded() {
-    if (!_created) return;
+  /// A picture, or a font, changed what the page looks like: every box that
+  /// measured it must measure again.
+  void _imageLoaded([PreviewImages? images]) {
+    final isStaged = images != null && !identical(images, _images);
+    if (!_created || isStaged) return;
     _document.layout.store.invalidateAll();
     _document.arena.markDirty(
       _document.layout.rootElement(),
@@ -717,15 +954,17 @@ class PreviewSession extends ChangeNotifier {
   }
 
   void _disposeCurrent() {
-    if (!_created) return;
-    _canvases?.dispose();
-    _canvases = null;
-    _runtime?.dispose();
-    _runtime = null;
-    _images?.dispose();
-    _images = null;
-    _interaction = null;
-    _document.dispose();
+    if (_created) {
+      _canvases?.dispose();
+      _canvases = null;
+      _runtime?.dispose();
+      _runtime = null;
+      _images?.dispose();
+      _images = null;
+      _interaction = null;
+    }
+    _current?.dispose();
+    _current = null;
     _created = false;
   }
 
@@ -925,7 +1164,7 @@ class PreviewSession extends ChangeNotifier {
 
   @override
   void dispose() {
-    _remoteTimer?.cancel();
+    _abandonStaged();
     _remote?.dispose();
     _disposeCurrent();
     find.dispose();

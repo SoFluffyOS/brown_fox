@@ -201,6 +201,13 @@ final class PreviewImages extends ReplacedSizes {
     return ok;
   }
 
+  /// Starts loading [source] now, before layout asks for it, so the file
+  /// downloads while the stylesheets do.
+  void preload(String source) {
+    if (source.isEmpty) return;
+    unawaited(_ensureLoaded(source));
+  }
+
   /// Completes when [source] has loaded: `true` if it can be drawn.
   Future<bool> whenLoaded(String source) => _ensureLoaded(source);
 

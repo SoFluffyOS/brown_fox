@@ -380,8 +380,8 @@ void main() {
           '</head><body><p id="p">plain</p>'
           '<script src="https://cdn.example/site.js"></script></body></html>',
         );
-        final node = preview.document.byId('p');
-        expect(preview.document.arena.textContent(node), 'plain');
+        // The page waits for its stylesheet instead of showing unstyled.
+        expect(preview.document.byId('p'), DocumentArena.noNode);
         await Future<void>.delayed(const Duration(milliseconds: 300));
         preview.document.pump(400, 300);
         final after = preview.document.byId('p');

@@ -138,18 +138,21 @@ final class HttpRemoteFetcher implements StreamingRemoteFetcher {
   void close() => _client?.close(force: true);
 }
 
-/// A page's remote files, fetched once each. Requests that finish tell the
-/// session, which loads the page again with what has arrived.
+/// A page's remote files, fetched once each. Files that finish tell the
+/// session, which applies them to the page without loading it again.
 final class RemoteResources {
   RemoteResources({required this.fetcher, required this.onArrived});
 
   final RemoteFetcher fetcher;
 
-  /// Called after a requested file arrived, or failed.
-  final void Function() onArrived;
+  /// Called after a requested file arrived, or failed, with its address and
+  /// what it was asked for.
+  final void Function(String url, String destination) onArrived;
 
   final Map<String, Future<Uint8List?>> _requests = {};
   final Map<String, Uint8List?> _done = {};
+  final Map<String, Uint8List> _seeds = {};
+  var _generation = 0;
   var _disposed = false;
 
   /// The bytes of [url] when they have arrived, or `null`.
@@ -162,12 +165,31 @@ final class RemoteResources {
     return utf8.decode(bytes, allowMalformed: true);
   }
 
+  /// Whether [url] has been answered, with a file or with a failure.
+  bool isSettled(String url) => _done.containsKey(url);
+
   /// Records [bytes] as the content of [url], for a file the host already
-  /// downloaded, so the page does not fetch it a second time.
+  /// downloaded, so the page does not fetch it a second time. The next page
+  /// started with [beginPage] keeps it too.
   void seed(String url, Uint8List bytes) {
     if (_disposed) return;
+    _seeds[url] = bytes;
     _done[url] = bytes;
     _requests[url] = Future.value(bytes);
+  }
+
+  /// Forgets what the previous page fetched, keeping the files seeded since,
+  /// so a tab that visits many pages does not hold all of them. Requests
+  /// still in flight for the old page land nowhere.
+  void beginPage() {
+    _generation++;
+    _requests.clear();
+    _done.clear();
+    _seeds.forEach((url, bytes) {
+      _done[url] = bytes;
+      _requests[url] = Future.value(bytes);
+    });
+    _seeds.clear();
   }
 
   /// How many files were asked for, and how many of those have come in.
@@ -183,7 +205,7 @@ final class RemoteResources {
   /// `font` or `empty`.
   void request(String url, {String destination = 'empty'}) {
     if (_disposed || _requests.containsKey(url)) return;
-    unawaited(fetch(url, destination: destination).then((_) => onArrived()));
+    fetch(url, destination: destination);
   }
 
   /// The bytes of [url], from the cache or the network. [destination] is
@@ -194,17 +216,32 @@ final class RemoteResources {
     if (existing != null) return existing;
     final uri = Uri.tryParse(url);
     if (uri == null || _disposed) return Future.value();
-    final future = fetcher
-        .fetch(uri, headers: {'Sec-Fetch-Dest': destination})
-        .then((response) {
-          final bytes = switch (response) {
-            final RemoteResponse ok when ok.isOk => ok.bytes,
-            _ => null,
-          };
-          _done[url] = bytes;
-          return bytes;
-        });
-    return _requests[url] = future;
+    return _requests[url] = _load(uri, url, destination, _generation);
+  }
+
+  Future<Uint8List?> _load(
+    Uri uri,
+    String url,
+    String destination,
+    int generation,
+  ) async {
+    RemoteResponse? response;
+    try {
+      response = await fetcher.fetch(
+        uri,
+        headers: {'Sec-Fetch-Dest': destination},
+      );
+    } on Exception {
+      response = null;
+    }
+    final bytes = switch (response) {
+      final RemoteResponse ok when ok.isOk => ok.bytes,
+      _ => null,
+    };
+    if (generation != _generation || _disposed) return bytes;
+    _done[url] = bytes;
+    onArrived(url, destination);
+    return bytes;
   }
 
   void dispose() => _disposed = true;
