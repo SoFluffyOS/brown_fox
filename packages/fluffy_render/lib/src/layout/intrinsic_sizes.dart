@@ -126,6 +126,11 @@ final class IntrinsicSizer {
   }
 
   (double, double) _content(int node, ComputedStyle style) {
+    // A container's inline size cannot depend on what it holds.
+    final containerType = style.keywordOf(Prop.containerType);
+    if (containerType == Kw.inlineSize || containerType == Kw.size) {
+      return (0, 0);
+    }
     final display = style.display;
     if (display == Kw.flex || display == Kw.inlineFlex) {
       return engine.flex.intrinsic(node);
