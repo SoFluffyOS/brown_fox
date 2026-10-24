@@ -2,6 +2,7 @@ import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/paint/box_overlay.dart';
 import 'package:fluffy_render/src/paint/html_painter.dart';
 import 'package:fluffy_render/src/widgets/find_highlights.dart';
+import 'package:fluffy_render/src/widgets/idle_layout.dart';
 import 'package:fluffy_render/src/widgets/page_tiles.dart';
 import 'package:fluffy_render/src/widgets/viewport_controller.dart';
 import 'package:flutter/rendering.dart';
@@ -98,6 +99,7 @@ class RenderHtmlViewport extends RenderBox {
 
   @override
   void detach() {
+    idleLayout.cancel();
     _document.removeListener(_documentChanged);
     _controller.removeListener(_controllerChanged);
     _findHighlights?.removeListener(markNeedsPaint);
@@ -106,6 +108,7 @@ class RenderHtmlViewport extends RenderBox {
 
   @override
   void dispose() {
+    idleLayout.cancel();
     _tiles.dispose();
     _painter.dispose();
     super.dispose();
@@ -120,6 +123,7 @@ class RenderHtmlViewport extends RenderBox {
   /// A zoom change reflows the page; a scroll only repaints it, unless it
   /// comes near the part of the page layout has not reached.
   void _controllerChanged() {
+    idleLayout.yieldToInput();
     final zoom = _controller.zoom;
     final bottom = _controller.scrollY + size.height / zoom;
     final reflows = zoom != _laidOutZoom || _document.needsLayoutFor(bottom);
@@ -179,6 +183,18 @@ class RenderHtmlViewport extends RenderBox {
     canvas.restore();
     _paintScrollbar(canvas, offset);
     _document.markPainted();
+    idleLayout.framePainted(_document);
+  }
+
+  /// Lays out the page below the view between frames.
+  late final IdleLayout idleLayout = IdleLayout(onLaidOut: _laidOutAhead);
+
+  /// Idle layout corrected estimates below the view, which moves nothing
+  /// shown but the scrollbar.
+  void _laidOutAhead(double height) {
+    if ((height - _controller.contentHeight).abs() < 0.5) return;
+    _controller.updateExtent(height, size.height / _controller.zoom);
+    markNeedsPaint();
   }
 
   /// Paints [visible] from the recorded bands that still hold, recording the

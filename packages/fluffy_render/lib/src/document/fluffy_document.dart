@@ -384,6 +384,13 @@ final class FluffyDocument extends ChangeNotifier {
       final bottom => bottom + height * aheadScreens,
     };
     if (visibleBottom != null) _visibleBottom = visibleBottom;
+    final result = _layoutPass(width, height, until);
+    _laidOut = true;
+    layoutMicros += layoutClock.elapsedMicroseconds;
+    return result;
+  }
+
+  double _layoutPass(double width, double height, double until) {
     var result = layout.layoutDocument(width, height, until: until);
     // Container queries read sizes layout just settled. A changed answer
     // restyles that container's subtree, which is laid out once more.
@@ -392,8 +399,28 @@ final class FluffyDocument extends ChangeNotifier {
       result = layout.layoutDocument(width, height, until: until);
     }
     arena.pipelineDirtyMask &= ~DirtyFlags.layout;
-    _laidOut = true;
-    layoutMicros += layoutClock.elapsedMicroseconds;
+    return result;
+  }
+
+  /// Whether the page below what was laid out still holds estimates.
+  bool get hasEstimates => _laidOut && !layout.deferral.isComplete;
+
+  /// Lays out [distance] more of the page past what the last pass reached,
+  /// for idle time, so a scroll finds it laid out. Returns the document
+  /// height, or `null` when there was nothing to do now: everything is laid
+  /// out, or a change waits for the next [pump], which lays it out itself.
+  double? layoutAhead(double distance) {
+    if (!hasEstimates) return null;
+    final waiting =
+        arena.pipelineDirtyMask & (DirtyFlags.style | DirtyFlags.layout) != 0;
+    if (waiting) return null;
+    final clock = Stopwatch()..start();
+    final result = _layoutPass(
+      layout.viewportWidth,
+      layout.viewportHeight,
+      layout.deferral.laidOutTo + distance,
+    );
+    layoutMicros += clock.elapsedMicroseconds;
     return result;
   }
 
