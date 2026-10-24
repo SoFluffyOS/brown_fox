@@ -42,6 +42,22 @@ void main() {
     }
   });
 
+  test('small capitals leave the line height and baseline the block sets', () {
+    ({double height, double baseline}) metricsOf(String css) {
+      final doc = layoutHtml(
+        '<p id="p">Contents</p>',
+        css: 'p { margin: 0; font: 22.4px/2 serif; $css }',
+      );
+      final run = doc.layout.store.runs[doc.byId('p')]!.first;
+      return (height: run.height, baseline: run.baseline);
+    }
+
+    final plain = metricsOf('');
+    final small = metricsOf('font-variant: all-small-caps');
+    expect(small.height, closeTo(plain.height, 0.01));
+    expect(small.baseline, closeTo(plain.baseline, 0.01));
+  });
+
   test('small-caps draws lowercase letters as smaller capitals', () {
     double widthOf(String text, String css) {
       final doc = layoutHtml(

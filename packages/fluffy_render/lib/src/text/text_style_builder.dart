@@ -130,9 +130,12 @@ final class TextStyleBuilder {
     double scale = 1,
   }) {
     final font = fonts.resolve(_familyList(style));
+    // A shrunken run (small-caps) keeps its natural height: the block's strut
+    // sets the line, and a run with the line height scaled up would stand on
+    // a different baseline and grow the line.
     final lineHeight = switch (_heightMultiplier(style)) {
-      final multiplier? => multiplier / scale,
-      null => null,
+      final multiplier? when scale == 1 => multiplier,
+      _ => null,
     };
     final fontSize = style.fontSize * scale;
     // Hidden text still takes its space, so it is drawn invisibly.
