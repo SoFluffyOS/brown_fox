@@ -21,7 +21,9 @@ final class _Strip {
 /// far it scrolled instead of arriving all at once when a large recording
 /// runs out. A change to the document while the view stands still records
 /// exactly the view. Strips are kept under [maxBytes]; the ones farthest
-/// from the view go first.
+/// from the view go first. Nothing past what layout reached is kept, since
+/// layout ahead of the view fills it in later without a change to the
+/// document.
 final class PageTiles {
   PageTiles({this.maxBytes = 12 * 1024 * 1024});
 
@@ -64,6 +66,7 @@ final class PageTiles {
     required HtmlPainter painter,
     required int changes,
     required double zoom,
+    double laidOutTo = double.infinity,
   }) {
     final step = switch (_lastTop.isNaN) {
       true => 0.0,
@@ -72,6 +75,10 @@ final class PageTiles {
     _lastTop = visible.top;
     _sync(visible, changes, zoom);
     if (_scrollBound) {
+      painter.paint(canvas, visible);
+      return;
+    }
+    if (visible.bottom > laidOutTo) {
       painter.paint(canvas, visible);
       return;
     }
@@ -88,7 +95,7 @@ final class PageTiles {
       _paintView(canvas, visible, painter);
       return;
     }
-    if (!_extend(visible, step, painter)) {
+    if (!_extend(visible, step, painter, laidOutTo)) {
       painter.paint(canvas, visible);
       return;
     }
@@ -140,7 +147,12 @@ final class PageTiles {
   /// Records what the strips lack to cover [visible] and, past the edge the
   /// view moves towards, one more [step]; false when the page turned out
   /// tied to its offset.
-  bool _extend(ui.Rect visible, double step, HtmlPainter painter) {
+  bool _extend(
+    ui.Rect visible,
+    double step,
+    HtmlPainter painter,
+    double laidOutTo,
+  ) {
     // A step longer than the view jumps past anything recorded ahead of it.
     final ahead = switch (step.abs() > visible.height) {
       true => 0.0,
@@ -155,11 +167,14 @@ final class PageTiles {
             false => ahead,
           },
       visible.right,
-      visible.bottom +
-          switch (down) {
-            true => ahead,
-            false => 0.0,
-          },
+      math.min(
+        laidOutTo,
+        visible.bottom +
+            switch (down) {
+              true => ahead,
+              false => 0.0,
+            },
+      ),
     );
     final touches =
         _strips.isNotEmpty &&

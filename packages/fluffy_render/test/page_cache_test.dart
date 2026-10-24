@@ -111,6 +111,73 @@ void main() {
       tiles.dispose();
     });
 
+    test('nothing past what layout reached is kept', () async {
+      final doc = FluffyDocument(
+        fonts: FontResolver(
+          sansSerif: 'Ahem',
+          monospace: 'Ahem',
+          serif: 'Ahem',
+        ),
+      );
+      doc.extraSheets.add(
+        'html { font-size: 10px } body { margin: 0 } p { margin: 0 }',
+      );
+      doc.loadString(
+        [
+          for (var row = 0; row < 200; row++)
+            '<p style="background:#${switch (row.isEven) {
+              true => 'f00',
+              false => '00f',
+            }}">row $row has words</p>',
+        ].join(),
+      );
+      doc.pump(100, 100, visibleBottom: 100);
+      expect(doc.layout.deferral.isComplete, isFalse);
+      final tiles = PageTiles();
+      final painter = HtmlPainter(doc, showScrollbars: false);
+      final recorder = ui.PictureRecorder();
+      final scratch = ui.Canvas(recorder);
+      for (final top in [0.0, 100.0]) {
+        tiles.paint(
+          scratch,
+          ui.Rect.fromLTWH(0, top, 100, 100),
+          painter: painter,
+          changes: doc.changeCount,
+          zoom: 1,
+          laidOutTo: doc.layout.deferral.laidOutTo,
+        );
+      }
+      recorder.endRecording().dispose();
+      // Layout ahead of the view fills in the rest without a change.
+      doc.pump(100, 100);
+      const visible = ui.Rect.fromLTWH(0, 200, 100, 100);
+      final direct = await _bytes(
+        (canvas) {
+          canvas.translate(0, -200);
+          HtmlPainter(doc, showScrollbars: false).paint(canvas, visible);
+        },
+        100,
+        100,
+      );
+      final replayed = await _bytes(
+        (canvas) {
+          canvas.translate(0, -200);
+          tiles.paint(
+            canvas,
+            visible,
+            painter: painter,
+            changes: doc.changeCount,
+            zoom: 1,
+            laidOutTo: doc.layout.deferral.laidOutTo,
+          );
+        },
+        100,
+        100,
+      );
+      expect(replayed, direct);
+      tiles.dispose();
+    });
+
     test('strips stay under their byte budget', () {
       final rows = [
         for (var i = 0; i < 400; i++) '<p>row $i with some words</p>',

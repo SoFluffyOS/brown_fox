@@ -197,8 +197,8 @@ class RenderHtmlViewport extends RenderBox {
     markNeedsPaint();
   }
 
-  /// Paints [visible] from the recorded bands that still hold, recording the
-  /// ones that scroll in.
+  /// Paints [visible] from the recorded strips that still hold, recording
+  /// the ones that scroll in.
   void _paintPage(Canvas canvas, Rect visible, double zoom) {
     _tiles.paint(
       canvas,
@@ -206,6 +206,7 @@ class RenderHtmlViewport extends RenderBox {
       painter: _painter,
       changes: _document.changeCount,
       zoom: zoom,
+      laidOutTo: _document.layout.deferral.laidOutTo,
     );
   }
 
