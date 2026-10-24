@@ -89,8 +89,8 @@ void main() {
       var changes = 0;
       highlights.addListener(() => changes++);
       final matches = [
-        FindMatch([const ui.Rect.fromLTWH(0, 0, 10, 10)]),
-        FindMatch([const ui.Rect.fromLTWH(0, 20, 10, 10)]),
+        const FindMatch([ui.Rect.fromLTWH(0, 0, 10, 10)]),
+        const FindMatch([ui.Rect.fromLTWH(0, 20, 10, 10)]),
       ];
       highlights.show(matches, 1, layout: (400, 1));
       expect(highlights.current, 1);

@@ -13,17 +13,41 @@ final class NavigationBody {
 /// local files load in place and web addresses go to [PreviewHost.openExternal].
 abstract interface class NavigationHost {
   /// The page asked to load [uri]: a followed link, a submitted form or a
-  /// script setting `location`. [newTab] is set for `target="_blank"`; [body]
-  /// is set when a form posts.
-  void navigate(Uri uri, {bool newTab = false, NavigationBody? body});
+  /// script setting `location`. [newTab] is set for `target="_blank"`;
+  /// [background] with it asks for the new tab to open behind the current
+  /// one, as a middle click does; [body] is set when a form posts.
+  void navigate(
+    Uri uri, {
+    bool newTab = false,
+    bool background = false,
+    NavigationBody? body,
+  });
+
+  /// A link to another place in the same page scrolled it: [uri] is the
+  /// page's address with the new fragment.
+  void fragmentNavigated(Uri uri);
 }
 
 /// A [NavigationHost] that records what it was asked, for tests.
 final class RecordingNavigationHost extends RecordingPreviewHost
     implements NavigationHost {
-  final List<({Uri uri, bool newTab, NavigationBody? body})> navigations = [];
+  final List<({Uri uri, bool newTab, bool background, NavigationBody? body})>
+  navigations = [];
+  final List<Uri> fragments = [];
 
   @override
-  void navigate(Uri uri, {bool newTab = false, NavigationBody? body}) =>
-      navigations.add((uri: uri, newTab: newTab, body: body));
+  void navigate(
+    Uri uri, {
+    bool newTab = false,
+    bool background = false,
+    NavigationBody? body,
+  }) => navigations.add((
+    uri: uri,
+    newTab: newTab,
+    background: background,
+    body: body,
+  ));
+
+  @override
+  void fragmentNavigated(Uri uri) => fragments.add(uri);
 }

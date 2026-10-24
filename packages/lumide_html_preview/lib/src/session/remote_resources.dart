@@ -160,6 +160,11 @@ final class RemoteResources {
     _requests[url] = Future.value(bytes);
   }
 
+  /// How many files were asked for, and how many of those have come in.
+  int get requestedCount => _requests.length;
+
+  int get arrivedCount => _done.length;
+
   /// Whether [url] was asked for already.
   bool wasRequested(String url) => _requests.containsKey(url);
 

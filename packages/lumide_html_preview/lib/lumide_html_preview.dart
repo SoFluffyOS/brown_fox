@@ -4,6 +4,7 @@ library;
 
 export 'package:lumide_html_preview/src/session/cookie_access.dart';
 export 'package:lumide_html_preview/src/session/navigation_host.dart';
+export 'package:lumide_html_preview/src/session/page_find.dart';
 export 'package:lumide_html_preview/src/session/preview_host.dart';
 export 'package:lumide_html_preview/src/session/preview_images.dart';
 export 'package:lumide_html_preview/src/session/preview_session.dart';

@@ -12,6 +12,7 @@ import 'package:lumide_html_preview/src/fonts/woff2.dart';
 import 'package:lumide_html_preview/src/session/cookie_access.dart';
 import 'package:lumide_html_preview/src/session/host_socket.dart';
 import 'package:lumide_html_preview/src/session/navigation_host.dart';
+import 'package:lumide_html_preview/src/session/page_find.dart';
 import 'package:lumide_html_preview/src/session/preview_host.dart';
 import 'package:lumide_html_preview/src/session/preview_images.dart';
 import 'package:lumide_html_preview/src/session/preview_sources.dart';
@@ -34,6 +35,7 @@ class PreviewSession extends ChangeNotifier {
        _fonts = fonts ?? FontResolver(),
        _storage = localStorage ?? {},
        controller = HtmlViewportController() {
+    find = PageFind(document: () => _document, controller: controller);
     if (remote != null) {
       _remote = RemoteResources(fetcher: remote, onArrived: _remoteArrived);
     }
@@ -46,6 +48,16 @@ class PreviewSession extends ChangeNotifier {
   /// remembers what the page itself wrote.
   final CookieAccess? cookies;
   final HtmlViewportController controller;
+
+  /// Find in page: search, step through matches, clear.
+  late final PageFind find;
+
+  /// How much of what the page asked for has arrived, from `0` to `1`; `1`
+  /// when it asked for nothing.
+  final ValueNotifier<double> loadProgress = ValueNotifier(1);
+
+  /// The address of the page's icon from its `<link rel="icon">`, or `null`.
+  String? faviconUrl;
   final FontResolver _fonts;
   final Map<String, String> _storage;
 
@@ -117,12 +129,24 @@ class PreviewSession extends ChangeNotifier {
     _disposeCurrent();
     dependencies.clear();
     _create(html);
+    _updateProgress();
+    find.refresh();
     controller.updateExtent(
       controller.contentHeight,
       controller.viewportHeight,
     );
     controller.scrollTo(scroll);
     notifyListeners();
+  }
+
+  void _updateProgress() {
+    final remote = _remote;
+    if (remote == null) return;
+    final total = remote.requestedCount;
+    loadProgress.value = switch (total) {
+      0 => 1.0,
+      _ => remote.arrivedCount / total,
+    };
   }
 
   /// Gives the page a file the host already downloaded, such as the picture
@@ -150,6 +174,7 @@ class PreviewSession extends ChangeNotifier {
     document.resolveStyleSheet = (href) => _readText(href, from: _baseUrl);
     document.loadString(html);
     _loadFontFaces(document.fontFaces);
+    faviconUrl = _iconOf(document);
     final pageTitle = _titleOf(document);
     title = pageTitle ?? _fallbackTitle();
     if (pageTitle != null) host.titleChanged(pageTitle);
@@ -247,6 +272,30 @@ class PreviewSession extends ChangeNotifier {
     return true;
   }
 
+  /// The icon the page names, resolved against its address. A touch icon
+  /// is used only when there is no plain one.
+  String? _iconOf(FluffyDocument document) {
+    final atoms = document.arena.atoms;
+    final link = atoms.lookup('link');
+    final rel = atoms.lookup('rel');
+    final href = atoms.lookup('href');
+    if (link < 0 || rel < 0 || href < 0) return null;
+    String? touch;
+    for (final node in document.arena.descendants(document.parsed?.root ?? 0)) {
+      if (document.arena.tagAtom[node] != link) continue;
+      final tokens = (document.arena.attribute(node, rel) ?? '')
+          .toLowerCase()
+          .split(RegExp(r'\s+'));
+      final target = document.arena.attribute(node, href)?.trim() ?? '';
+      if (target.isEmpty) continue;
+      if (tokens.contains('icon')) return _remoteUrl(target, null);
+      if (tokens.contains('apple-touch-icon')) {
+        touch ??= _remoteUrl(target, null);
+      }
+    }
+    return touch;
+  }
+
   String _fallbackTitle() {
     if (!isRemoteDocument) return p.basename(_entryPath);
     return Uri.tryParse(_entryPath)?.host ?? _entryPath;
@@ -331,6 +380,7 @@ class PreviewSession extends ChangeNotifier {
   /// arrivals settles, so scripts and styles that were missing now run.
   void _remoteArrived() {
     if (!_created) return;
+    _updateProgress();
     _remoteTimer?.cancel();
     _remoteTimer = Timer(const Duration(milliseconds: 80), () {
       if (!_created) return;
@@ -583,6 +633,7 @@ class PreviewSession extends ChangeNotifier {
     interaction
       ..onNavigate = _navigate
       ..onLink = ((href, target) => _navigate(href, target: target))
+      ..onBackgroundLink = ((href) => _navigate(href, background: true))
       ..onFormSubmit = _submitForm;
   }
 
@@ -594,10 +645,10 @@ class PreviewSession extends ChangeNotifier {
   /// Follows [href]: a fragment scrolls, a web address goes to the host, a
   /// local file replaces the page. Other schemes such as `mailto:` are
   /// handed to the host as external.
-  void _navigate(String href, {String? target}) {
+  void _navigate(String href, {String? target, bool background = false}) {
     final reference = href.trim();
     if (reference.startsWith('#')) {
-      _scrollToFragment(reference.substring(1));
+      _followFragment(reference.substring(1));
       return;
     }
     final scheme = Uri.tryParse(reference)?.scheme.toLowerCase() ?? '';
@@ -616,7 +667,11 @@ class PreviewSession extends ChangeNotifier {
       null => null,
     };
     if (web != null) {
-      _goToWebAddress(web, newTab: target == '_blank');
+      _goToWebAddress(
+        web,
+        newTab: target == '_blank' || background,
+        background: background,
+      );
       return;
     }
     if (isRemoteDocument) return;
@@ -632,6 +687,7 @@ class PreviewSession extends ChangeNotifier {
   void _goToWebAddress(
     Uri uri, {
     bool newTab = false,
+    bool background = false,
     NavigationBody? body,
   }) {
     final page = Uri.tryParse(_entryPath);
@@ -642,23 +698,42 @@ class PreviewSession extends ChangeNotifier {
         uri.hasFragment &&
         uri.removeFragment() == page.removeFragment();
     if (isSamePage) {
-      _scrollToFragment(_decodedFragment(uri));
+      _followFragment(uri.fragment);
       return;
     }
     switch (_navigator) {
       case final NavigationHost navigator:
-        navigator.navigate(uri, newTab: newTab, body: body);
+        navigator.navigate(
+          uri,
+          newTab: newTab,
+          background: background,
+          body: body,
+        );
       case null:
         host.openExternal(uri.toString());
     }
   }
 
-  static String _decodedFragment(Uri uri) {
+  static String _decodedFragment(String fragment) {
     try {
-      return Uri.decodeComponent(uri.fragment);
+      return Uri.decodeComponent(fragment);
     } on ArgumentError {
-      return uri.fragment;
+      return fragment;
     }
+  }
+
+  /// Scrolls to [fragment] and, in a page with an address, tells the host
+  /// the address now ends with it.
+  void _followFragment(String fragment) {
+    _scrollToFragment(_decodedFragment(fragment));
+    final page = Uri.tryParse(_entryPath);
+    if (page == null || !isRemoteDocument) return;
+    _navigator?.fragmentNavigated(
+      switch (fragment.isEmpty) {
+        true => page.removeFragment(),
+        false => page.replace(fragment: fragment),
+      },
+    );
   }
 
   /// Sends a form the way the browser would: `GET` puts the fields in the
@@ -700,6 +775,10 @@ class PreviewSession extends ChangeNotifier {
 
   /// Scrolls the element with id [id] into view, if the page has one.
   void _scrollToFragment(String id) {
+    if (id.isEmpty) {
+      controller.scrollTo(0);
+      return;
+    }
     final atom = _document.arena.atoms.lookup(id);
     if (atom < 0) return;
     final node = _document.arena.elementById(atom);
@@ -741,6 +820,8 @@ class PreviewSession extends ChangeNotifier {
     _remoteTimer?.cancel();
     _remote?.dispose();
     _disposeCurrent();
+    find.dispose();
+    loadProgress.dispose();
     controller.dispose();
     super.dispose();
   }

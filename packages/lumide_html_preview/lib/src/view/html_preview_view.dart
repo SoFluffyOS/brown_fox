@@ -5,9 +5,17 @@ import 'package:lumide_html_preview/src/session/preview_session.dart';
 /// Shows a [PreviewSession]: the page, its scrollbar and the inspector
 /// overlay, rebuilding when the session reloads or its inspector state moves.
 class HtmlPreviewView extends StatelessWidget {
-  const HtmlPreviewView({required this.session, super.key});
+  const HtmlPreviewView({
+    required this.session,
+    this.modifierInspects = true,
+    super.key,
+  });
 
   final PreviewSession session;
+
+  /// Whether Ctrl and Cmd clicks pick elements for the inspector. A browser
+  /// turns it off so a modified click opens a link in a background tab.
+  final bool modifierInspects;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -22,6 +30,8 @@ class HtmlPreviewView extends StatelessWidget {
         if (node != session.highlightNode) session.highlightNode = node;
       },
       onInteraction: session.attachInteraction,
+      modifierInspects: modifierInspects,
+      findHighlights: session.find.highlights,
     ),
   );
 }
