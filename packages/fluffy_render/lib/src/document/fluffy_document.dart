@@ -114,6 +114,32 @@ final class FluffyDocument extends ChangeNotifier {
     styleMicros += clock.elapsedMicroseconds;
   }
 
+  /// Whether a sliced cascade read the sheets and has elements left.
+  var _slicing = false;
+
+  /// Styles the parsed document a slice of time at a time, as [applyStyles]
+  /// does at once: the first call reads the sheets, and each call styles
+  /// elements in document order until [budget] is used. Returns whether
+  /// every element is styled, so a host can yield to input between calls.
+  bool applyStylesSlice(Duration budget) {
+    final clock = Stopwatch()..start();
+    if (!_slicing) {
+      _applySheets();
+      _slicing = true;
+    }
+    final left = budget - clock.elapsed;
+    final done = styles.resolveSlice(switch (left.isNegative) {
+      true => Duration.zero,
+      false => left,
+    });
+    if (done) {
+      _slicing = false;
+      if (animations.afterStyle()) styles.resolveDirty();
+    }
+    styleMicros += clock.elapsedMicroseconds;
+    return done;
+  }
+
   /// Replaces the document with [source] and styles it.
   void load(SourceText source) {
     parse(source);
