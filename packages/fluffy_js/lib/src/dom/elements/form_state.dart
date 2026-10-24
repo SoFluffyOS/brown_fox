@@ -61,10 +61,6 @@ final class FormState {
   /// Text control selections script set or caused.
   final Map<int, TextSelection> selections = {};
 
-  /// Media element state that has no attribute: paused, muted, volume and
-  /// the playback position.
-  final Map<int, Map<String, Object?>> media = {};
-
   int tag(int node) => arena.tagAtom[node];
 
   String attribute(int node, int name) => arena.attribute(node, name) ?? '';

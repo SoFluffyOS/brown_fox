@@ -2,15 +2,18 @@ import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/elements/form_element_api.dart';
 import 'package:fluffy_js/src/dom/elements/form_state.dart';
 import 'package:fluffy_js/src/dom/elements/input_api.dart';
+import 'package:fluffy_js/src/dom/elements/media_api.dart';
 import 'package:fluffy_js/src/dom/elements/select_api.dart';
+import 'package:fluffy_js/src/dom/elements/table_api.dart';
 import 'package:fluffy_js/src/dom/elements/validity_api.dart';
 import 'package:fluffy_js/src/dom/elements/value_elements_api.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
 
-/// Installs the form element interfaces on their element prototypes.
-final class FormsApi {
-  FormsApi(this.ctx, this.targets, this.dispatch);
+/// Installs the form, table and media element interfaces on their element
+/// prototypes.
+final class ElementsApi {
+  ElementsApi(this.ctx, this.targets, this.dispatch);
 
   final DomContext ctx;
   final EventTargets targets;
@@ -33,6 +36,8 @@ final class FormsApi {
       validity.validateForm,
     ).install();
     ValueElementsApi(ctx, state).install();
+    TableApi(ctx, state).install();
+    MediaApi(ctx, state, targets, dispatch).install();
     ctx.onFormData = (form, formData) {
       final event = targets.make(
         'formdata',

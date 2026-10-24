@@ -113,7 +113,7 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
       ..install();
     shadow = ShadowApi(ctx, exceptions, events)..install();
     cssom.installRootAdopted(shadow.rootProto);
-    FormsApi(ctx, eventTargets, _dispatchSynthetic).install();
+    ElementsApi(ctx, eventTargets, _dispatchSynthetic).install();
     ctx.clickWithoutHost = ClickActivation(
       ctx,
       events,

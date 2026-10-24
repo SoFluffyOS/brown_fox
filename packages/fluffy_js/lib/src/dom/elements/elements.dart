@@ -1,9 +1,11 @@
 export 'package:fluffy_js/src/dom/elements/element_api_base.dart';
+export 'package:fluffy_js/src/dom/elements/elements_api.dart';
 export 'package:fluffy_js/src/dom/elements/form_element_api.dart';
 export 'package:fluffy_js/src/dom/elements/form_state.dart';
-export 'package:fluffy_js/src/dom/elements/forms_api.dart';
 export 'package:fluffy_js/src/dom/elements/input_api.dart';
 export 'package:fluffy_js/src/dom/elements/input_values.dart';
+export 'package:fluffy_js/src/dom/elements/media_api.dart';
 export 'package:fluffy_js/src/dom/elements/select_api.dart';
+export 'package:fluffy_js/src/dom/elements/table_api.dart';
 export 'package:fluffy_js/src/dom/elements/validity_api.dart';
 export 'package:fluffy_js/src/dom/elements/value_elements_api.dart';

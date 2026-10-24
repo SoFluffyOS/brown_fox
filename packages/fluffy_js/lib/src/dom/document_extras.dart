@@ -329,6 +329,7 @@ final class DocumentExtras {
       ),
       (args, _) {
         final audio = arena.createElement(arena.atoms.intern('audio'));
+        arena.setAttribute(audio, arena.atoms.intern('preload'), 'auto');
         if (args.isNotEmpty && !identical(args[0], undefined)) {
           arena.setAttribute(audio, Atoms.srcAttr, vm.toStringValue(args[0]));
         }
