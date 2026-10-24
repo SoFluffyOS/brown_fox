@@ -13,11 +13,16 @@ final class JsEvent extends JsObject {
     this.cancelable = false,
   });
 
-  final String type;
-  final bool bubbles;
-  final bool cancelable;
+  String type;
+  bool bubbles;
+  bool cancelable;
   int target = DocumentArena.noNode;
   int currentTarget = DocumentArena.noNode;
+
+  /// The target when it is a script object rather than a document node.
+  Object? targetObject;
+  Object? currentTargetObject;
+  var dispatching = false;
   var defaultPrevented = false;
   var propagationStopped = false;
   var immediateStopped = false;
@@ -200,13 +205,166 @@ final class EventApi {
     final customProto = JsObject(eventProto)..hidesFromEnumeration = true;
     _eventMembers();
     _constructor('Event', eventProto);
-    _constructor('UIEvent', uiProto);
-    _constructor('MouseEvent', mouseProto);
-    _constructor('PointerEvent', mouseProto);
-    _constructor('KeyboardEvent', keyboardProto);
-    _constructor('InputEvent', uiProto);
-    _constructor('FocusEvent', uiProto);
-    _constructor('CustomEvent', customProto);
+    _constructor(
+      'UIEvent',
+      uiProto,
+      defaults: const {'detail': 0, 'view': null},
+    );
+    _constructor(
+      'MouseEvent',
+      mouseProto,
+      defaults: const {
+        'screenX': 0,
+        'screenY': 0,
+        'clientX': 0,
+        'clientY': 0,
+        'pageX': 0,
+        'pageY': 0,
+        'offsetX': 0,
+        'offsetY': 0,
+        'movementX': 0,
+        'movementY': 0,
+        'button': 0,
+        'buttons': 0,
+        'ctrlKey': false,
+        'shiftKey': false,
+        'altKey': false,
+        'metaKey': false,
+        'relatedTarget': null,
+      },
+    );
+    final pointerProto = JsObject(mouseProto)..hidesFromEnumeration = true;
+    _constructor(
+      'PointerEvent',
+      pointerProto,
+      defaults: const {
+        'pointerId': 0,
+        'width': 1,
+        'height': 1,
+        'pressure': 0,
+        'tangentialPressure': 0,
+        'tiltX': 0,
+        'tiltY': 0,
+        'twist': 0,
+        'pointerType': '',
+        'isPrimary': false,
+      },
+    );
+    _constructor(
+      'KeyboardEvent',
+      keyboardProto,
+      defaults: const {
+        'key': '',
+        'code': '',
+        'location': 0,
+        'repeat': false,
+        'isComposing': false,
+        'ctrlKey': false,
+        'shiftKey': false,
+        'altKey': false,
+        'metaKey': false,
+        'keyCode': 0,
+        'charCode': 0,
+        'which': 0,
+      },
+    );
+    _constructor(
+      'InputEvent',
+      uiProto,
+      defaults: const {'data': null, 'inputType': '', 'isComposing': false},
+    );
+    _constructor(
+      'FocusEvent',
+      uiProto,
+      defaults: const {'relatedTarget': null},
+    );
+    _constructor('CustomEvent', customProto, defaults: const {'detail': null});
+    final wheelProto = JsObject(mouseProto)..hidesFromEnumeration = true;
+    _constructor(
+      'WheelEvent',
+      wheelProto,
+      defaults: const {
+        'deltaX': 0,
+        'deltaY': 0,
+        'deltaZ': 0,
+        'deltaMode': 0,
+      },
+    );
+    final dragProto = JsObject(mouseProto)..hidesFromEnumeration = true;
+    _constructor(
+      'DragEvent',
+      dragProto,
+      defaults: const {'dataTransfer': null},
+    );
+    final plain = <String, Map<String, Object?>>{
+      'ErrorEvent': {
+        'message': '',
+        'filename': '',
+        'lineno': 0,
+        'colno': 0,
+        'error': null,
+      },
+      'ProgressEvent': {'lengthComputable': false, 'loaded': 0, 'total': 0},
+      'MessageEvent': {
+        'data': null,
+        'origin': '',
+        'lastEventId': '',
+        'source': null,
+      },
+      'HashChangeEvent': {'oldURL': '', 'newURL': ''},
+      'PopStateEvent': {'state': null},
+      'TransitionEvent': {
+        'propertyName': '',
+        'elapsedTime': 0,
+        'pseudoElement': '',
+      },
+      'AnimationEvent': {
+        'animationName': '',
+        'elapsedTime': 0,
+        'pseudoElement': '',
+      },
+      'ClipboardEvent': {'clipboardData': null},
+      'BeforeUnloadEvent': {},
+      'StorageEvent': {
+        'key': null,
+        'oldValue': null,
+        'newValue': null,
+        'url': '',
+        'storageArea': null,
+      },
+      'SubmitEvent': {'submitter': null},
+      'PageTransitionEvent': {'persisted': false},
+      'ToggleEvent': {'oldState': '', 'newState': ''},
+      'FormDataEvent': {'formData': null},
+      'CloseEvent': {'wasClean': false, 'code': 0, 'reason': ''},
+      'PromiseRejectionEvent': {'promise': null, 'reason': null},
+      'SecurityPolicyViolationEvent': {
+        'blockedURI': '',
+        'violatedDirective': '',
+      },
+    };
+    for (final entry in plain.entries) {
+      _constructor(
+        entry.key,
+        JsObject(eventProto)..hidesFromEnumeration = true,
+        defaults: entry.value,
+      );
+    }
+    for (final name in const ['CompositionEvent', 'TouchEvent']) {
+      _constructor(
+        name,
+        JsObject(uiProto)..hidesFromEnumeration = true,
+        defaults: switch (name) {
+          'CompositionEvent' => const {'data': ''},
+          _ => const {
+            'ctrlKey': false,
+            'shiftKey': false,
+            'altKey': false,
+            'metaKey': false,
+          },
+        },
+      );
+    }
     for (final proto in [ctx.elementProto, ctx.documentProto]) {
       _targetMethods(proto);
     }
@@ -245,21 +403,65 @@ final class EventApi {
     }
 
     vm.accessor(eventProto, 'type', (thisValue, _) => self(thisValue).type);
+    Object? targetOf(JsEvent event) =>
+        event.targetObject ?? ctx.wrap(event.target);
     vm.accessor(
       eventProto,
       'target',
-      (thisValue, _) => ctx.wrap(self(thisValue).target),
+      (thisValue, _) => targetOf(self(thisValue)),
     );
     vm.accessor(
       eventProto,
       'srcElement',
-      (thisValue, _) => ctx.wrap(self(thisValue).target),
+      (thisValue, _) => targetOf(self(thisValue)),
+    );
+    vm.accessor(eventProto, 'currentTarget', (thisValue, _) {
+      final event = self(thisValue);
+      return event.currentTargetObject ?? ctx.wrap(event.currentTarget);
+    });
+    vm.accessor(
+      eventProto,
+      'returnValue',
+      (thisValue, _) => !self(thisValue).defaultPrevented,
+      (thisValue, args) {
+        if (!vm.toBoolean(argAt(args, 0))) {
+          self(thisValue).defaultPrevented = true;
+        }
+        return undefined;
+      },
     );
     vm.accessor(
       eventProto,
-      'currentTarget',
-      (thisValue, _) => ctx.wrap(self(thisValue).currentTarget),
+      'cancelBubble',
+      (thisValue, _) => self(thisValue).propagationStopped,
+      (thisValue, args) {
+        if (vm.toBoolean(argAt(args, 0))) {
+          self(thisValue).propagationStopped = true;
+        }
+        return undefined;
+      },
     );
+    vm.method(eventProto, 'initEvent', (thisValue, args) {
+      final event = self(thisValue);
+      if (event.dispatching) return undefined;
+      event
+        ..type = vm.toStringValue(argAt(args, 0))
+        ..bubbles = vm.toBoolean(argAt(args, 1))
+        ..cancelable = vm.toBoolean(argAt(args, 2))
+        ..defaultPrevented = false
+        ..propagationStopped = false
+        ..immediateStopped = false;
+      return undefined;
+    }, arity: 3);
+    vm.method(eventProto, 'initCustomEvent', (thisValue, args) {
+      final event = self(thisValue);
+      event
+        ..type = vm.toStringValue(argAt(args, 0))
+        ..bubbles = vm.toBoolean(argAt(args, 1))
+        ..cancelable = vm.toBoolean(argAt(args, 2));
+      event.put('detail', argAt(args, 3));
+      return undefined;
+    }, arity: 4);
     vm.accessor(
       eventProto,
       'defaultPrevented',
@@ -285,7 +487,15 @@ final class EventApi {
       'isTrusted',
       (thisValue, _) => self(thisValue).lookup('\u0000trusted') == true,
     );
-    vm.accessor(eventProto, 'eventPhase', (_, _) => 2);
+    vm.accessor(eventProto, 'eventPhase', (thisValue, _) {
+      final event = self(thisValue);
+      if (!event.dispatching) return 0;
+      if (event.targetObject != null) return 2;
+      return switch (event.target == event.currentTarget) {
+        true => 2,
+        false => 3,
+      };
+    });
     vm.method(eventProto, 'preventDefault', (thisValue, _) {
       final event = self(thisValue);
       if (event.cancelable || event.lookup('\u0000trusted') == true) {
@@ -315,7 +525,11 @@ final class EventApi {
     });
   }
 
-  void _constructor(String name, JsObject proto) {
+  void _constructor(
+    String name,
+    JsObject proto, {
+    Map<String, Object?> defaults = const {},
+  }) {
     JsEvent build(List<Object?> args, JsObject target) {
       final type = vm.toStringValue(argAt(args, 0));
       final init = argAt(args, 1);
@@ -331,6 +545,7 @@ final class EventApi {
         bubbles: bubbles,
         cancelable: cancelable,
       );
+      defaults.forEach(event.put);
       if (init is JsObject) {
         for (final key in init.ownKeys()) {
           if (key == 'bubbles' || key == 'cancelable') continue;
@@ -351,7 +566,16 @@ final class EventApi {
       build,
       arity: 1,
     );
-    constructor.put('NONE', 0);
+    constructor
+      ..put('NONE', 0)
+      ..put('CAPTURING_PHASE', 1)
+      ..put('AT_TARGET', 2)
+      ..put('BUBBLING_PHASE', 3);
+    proto
+      ..put('NONE', 0)
+      ..put('CAPTURING_PHASE', 1)
+      ..put('AT_TARGET', 2)
+      ..put('BUBBLING_PHASE', 3);
   }
 
   void _targetMethods(JsObject proto, {bool isWindow = false}) {

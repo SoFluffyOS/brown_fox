@@ -828,22 +828,6 @@ final class WindowApi {
       },
     );
     imageProto.put('constructor', vm.globalObject.lookup('HTMLImageElement'));
-    final abortProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
-    vm.defineConstructor(
-      'AbortController',
-      abortProto,
-      (_, _) => vm.throwError('TypeError', "Please use the 'new' operator."),
-      (_, target) {
-        final controller = JsObject(vm.prototypeFor(target, abortProto));
-        final signal = vm.newObject()..put('aborted', false);
-        controller.put('signal', signal);
-        vm.method(controller, 'abort', (_, _) {
-          signal.put('aborted', true);
-          return undefined;
-        });
-        return controller;
-      },
-    );
   }
 
   void _encoding() {

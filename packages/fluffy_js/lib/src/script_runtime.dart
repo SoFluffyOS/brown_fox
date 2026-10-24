@@ -2,8 +2,11 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/src/builtins/builtins.dart';
+import 'package:fluffy_js/src/dom/abort_api.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
+import 'package:fluffy_js/src/dom/event_target.dart';
 import 'package:fluffy_js/src/dom/node_api.dart';
 import 'package:fluffy_js/src/dom/observers.dart';
 import 'package:fluffy_js/src/dom/style_api.dart';
@@ -42,6 +45,8 @@ final class ScriptRuntime implements ScriptHost {
       environment: environment,
       styles: styles,
     )..baseUrl = baseUrl;
+    ctx.runCallback = (body) =>
+        _task(callbackBudget, body, name: 'event handler');
     ctx.onMutation = () => onChanged?.call();
     ctx.onStyleSheetsChanged = () => onStyleSheetsChanged?.call();
     ctx.onGetContext = (node, type) => onGetContext?.call(node, type);
@@ -60,6 +65,9 @@ final class ScriptRuntime implements ScriptHost {
     registry = ListenerRegistry(ctx);
     events = EventApi(ctx, registry)..install();
     events.dispatchSynthetic = _dispatchSynthetic;
+    eventTargets = EventTargets(ctx, events)..install();
+    exceptions = DomExceptionApi(ctx)..install();
+    abort = AbortApi(ctx, eventTargets, exceptions)..install();
     ctx.document = ctx.wrap(0) as JsDomNode;
     timers = TimerQueue(vm, () => _virtualMs);
     window = WindowApi(ctx, timers, clock: _clock)
@@ -122,6 +130,9 @@ final class ScriptRuntime implements ScriptHost {
   late final DomContext ctx;
   late final ListenerRegistry registry;
   late final EventApi events;
+  late final EventTargets eventTargets;
+  late final DomExceptionApi exceptions;
+  late final AbortApi abort;
   late final TimerQueue timers;
   late final WindowApi window;
   late final ObserverHub observers;
@@ -414,7 +425,9 @@ final class ScriptRuntime implements ScriptHost {
   void invokeListeners(DomEvent event) {
     final node = event.currentTarget;
     final jsEvent = _eventFor(event);
-    jsEvent.currentTarget = node;
+    jsEvent
+      ..currentTarget = node
+      ..dispatching = true;
     final callbacks = registry.callbacksFor(node, event.type);
     for (final (callback, inline) in callbacks) {
       _task(callbackBudget, () {
@@ -428,6 +441,7 @@ final class ScriptRuntime implements ScriptHost {
       if (jsEvent.propagationStopped) event.propagationStopped = true;
       if (jsEvent.immediateStopped) break;
     }
+    jsEvent.dispatching = false;
   }
 
   @override
@@ -436,7 +450,9 @@ final class ScriptRuntime implements ScriptHost {
     final callbacks = registry.windowCallbacks(type);
     if (callbacks.isEmpty) return;
     final jsEvent = _eventFor(event);
-    jsEvent.currentTarget = DocumentArena.noNode;
+    jsEvent
+      ..currentTarget = DocumentArena.noNode
+      ..dispatching = true;
     for (final callback in callbacks) {
       _task(
         callbackBudget,
@@ -446,6 +462,7 @@ final class ScriptRuntime implements ScriptHost {
       if (jsEvent.defaultPrevented) event.defaultPrevented = true;
       if (jsEvent.immediateStopped) break;
     }
+    jsEvent.dispatching = false;
   }
 
   void _callListener(Object? callback, Object? thisValue, JsEvent event) {

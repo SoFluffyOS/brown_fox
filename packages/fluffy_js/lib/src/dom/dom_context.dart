@@ -162,6 +162,10 @@ final class DomContext {
   /// Called when `<style>` or stylesheet `<link>` content changed.
   void Function()? onStyleSheetsChanged;
 
+  /// Runs [body] the way an event handler runs: with its own instruction
+  /// budget, errors reported, and microtasks drained afterwards.
+  void Function(void Function() body)? runCallback;
+
   /// Called when a script gives or takes focus; `noNode` clears it.
   void Function(int node)? onFocus;
 
