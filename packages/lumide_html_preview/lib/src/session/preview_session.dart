@@ -45,6 +45,7 @@ class PreviewSession extends ChangeNotifier {
     SharedImages? sharedImages,
     this.parseWorker,
     this.scriptSlice,
+    this.styleSlice,
   }) : _entryPath = entryPath,
        _sharedImages = sharedImages,
        _fonts = fonts ?? FontResolver(),
@@ -81,6 +82,19 @@ class PreviewSession extends ChangeNotifier {
   /// page's scripts; `null` runs them all at once, as a host that reads the
   /// page right after loading it expects.
   final Duration? scriptSlice;
+
+  /// How long the cascade of a page about to be shown may run in one
+  /// event-loop task before it continues in the next; the page is shown
+  /// once it is styled. `null` styles it at once.
+  final Duration? styleSlice;
+
+  /// The staged page whose cascade runs in slices, and the one whose
+  /// cascade finished that way and is shown next.
+  StagedPage? _styling;
+  StagedPage? _styled;
+
+  /// A stylesheet arrived after the sliced cascade read the sheets.
+  var _sheetArrivedWhileStyling = false;
 
   /// Bumped by every reload, so a parse that comes back from the worker
   /// after a newer reload, or after [dispose], is dropped.
@@ -358,6 +372,8 @@ class PreviewSession extends ChangeNotifier {
   void _abandonStaged() {
     _staged?.dispose();
     _staged = null;
+    _styling = null;
+    _styled = null;
   }
 
   void _updateProgress() {
@@ -512,6 +528,14 @@ class PreviewSession extends ChangeNotifier {
   /// page on screen.
   void _commit(StagedPage staged) {
     if (!identical(_staged, staged)) return;
+    if (styleSlice case final slice? when !identical(_styled, staged)) {
+      if (identical(_styling, staged)) return;
+      staged.timeout?.cancel();
+      _styling = staged;
+      _sheetArrivedWhileStyling = false;
+      _styleSlice(staged, slice);
+      return;
+    }
     _staged = null;
     staged.timeout?.cancel();
     final trace = staged.trace;
@@ -552,7 +576,27 @@ class PreviewSession extends ChangeNotifier {
     };
     notifyListeners();
     _report(LoadMilestone.committed, trace);
+    if (_sheetArrivedWhileStyling) {
+      _sheetArrivedWhileStyling = false;
+      _styleSheetsChanged();
+    }
     _checkSettled();
+  }
+
+  /// Styles [staged] for one slice and shows it once it is styled; until
+  /// then input and frames of the page on screen run between slices.
+  void _styleSlice(StagedPage staged, Duration slice) {
+    if (!identical(_staged, staged)) {
+      if (identical(_styling, staged)) _styling = null;
+      return;
+    }
+    if (!staged.document.applyStylesSlice(slice)) {
+      Timer.run(() => _styleSlice(staged, slice));
+      return;
+    }
+    _styling = null;
+    _styled = staged;
+    _commit(staged);
   }
 
   /// Reports the end of the load once every file arrived and the scripts ran.
@@ -578,6 +622,10 @@ class PreviewSession extends ChangeNotifier {
     _updateProgress();
     final staged = _staged;
     if (staged != null) {
+      if (identical(_styling, staged)) {
+        if (destination == 'style') _sheetArrivedWhileStyling = true;
+        return;
+      }
       if (_gateOpen(staged)) _commit(staged);
       return;
     }
@@ -592,7 +640,8 @@ class PreviewSession extends ChangeNotifier {
   void _create(StagedPage staged) {
     final document = staged.document;
     final pathResolver = resolver;
-    document.applyStyles();
+    if (!identical(_styled, staged)) document.applyStyles();
+    _styled = null;
     _queueFontFaces(document.fontFaces);
     if (_pageNeedsScripts(document)) _startScripts(staged.trace);
     // The sheets were applied when the document loaded; only a script that
