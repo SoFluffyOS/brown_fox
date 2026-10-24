@@ -62,4 +62,46 @@ void main() {
       startsWith('0/'),
     );
   });
+
+  test('local dates built from fields agree with the platform', () {
+    final zone = LocalZoneOffsets();
+    var mismatches = 0, fast = 0, total = 0;
+    // Every hour and half hour around each month boundary, where daylight
+    // saving changes happen, plus the minutes of the changes themselves.
+    for (var year = 1995; year <= 2035; year++) {
+      for (var month = 1; month <= 12; month++) {
+        for (var day = -2; day <= 2; day++) {
+          for (var minute = 0; minute < 24 * 60; minute += 30) {
+            final wall = DateTime.utc(year, month, 1 + day, 0, minute);
+            final expected = DateTime(
+              wall.year,
+              wall.month,
+              wall.day,
+              wall.hour,
+              wall.minute,
+            ).millisecondsSinceEpoch;
+            total++;
+            final instant = zone.instantOf(wall.millisecondsSinceEpoch);
+            if (instant == null) continue;
+            fast++;
+            if (instant != expected) mismatches++;
+          }
+        }
+      }
+    }
+    expect(mismatches, 0);
+    expect(fast, greaterThan(total * 9 ~/ 10));
+    expect(
+      run(
+        '''
+        var out = [];
+        for (var m = 0; m < 12; m++) {
+          var d = new Date(2024, m, 10, 13, 45, 30, 250);
+          out.push(d.getMonth() === m && d.getDate() === 10 && d.getHours() === 13 && d.getMinutes() === 45 && d.getMilliseconds() === 250);
+        }
+        result = out.every(Boolean) + ' ' + new Date(2024, 0, 1).getTime() + ' ' + new Date(1, 2, 3).getFullYear();''',
+      ),
+      '${'true'} ${DateTime(2024).millisecondsSinceEpoch} 1901',
+    );
+  });
 }

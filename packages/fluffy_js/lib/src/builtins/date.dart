@@ -43,6 +43,13 @@ const Map<String, String> _zoneLongNames = {
   'NZDT': 'New Zealand Daylight Time',
 };
 
+/// The platform's zone, shared by every interpreter in the process.
+final LocalZoneOffsets _localZone = LocalZoneOffsets();
+
+/// Long zone names by abbreviation and offset, since finding one walks the
+/// zone table.
+final Map<String, String> _zoneNames = {};
+
 extension DateBuiltins on Interpreter {
   void installDate() {
     final proto = JsObject(objectProto)..hidesFromEnumeration = true;
@@ -72,7 +79,7 @@ extension DateBuiltins on Interpreter {
       throwError('TypeError', 'this is not a Date object');
     }
 
-    final zone = LocalZoneOffsets();
+    final zone = _localZone;
     DateTime local(JsDate date) =>
         DateTime.fromMillisecondsSinceEpoch(date.millis.toInt());
     // For reading fields only: a UTC date holding the local wall clock.
@@ -344,6 +351,9 @@ extension DateBuiltins on Interpreter {
       return double.nan;
     }
     if (inUtc) return _timeClip(naive);
+    if (_localZone.instantOf(naive.toInt()) case final instant?) {
+      return _timeClip(instant.toDouble());
+    }
     final fields = DateTime.fromMillisecondsSinceEpoch(
       naive.toInt(),
       isUtc: true,
@@ -441,6 +451,11 @@ extension DateBuiltins on Interpreter {
   /// offset in `Date.prototype.toString`.
   String _zoneName(DateTime date) {
     final short = date.timeZoneName;
+    final key = '$short ${date.timeZoneOffset.inMinutes}';
+    return _zoneNames[key] ??= _findZoneName(date, short);
+  }
+
+  String _findZoneName(DateTime date, String short) {
     final known = _zoneLongNames[short];
     if (known != null) return known;
     for (final name in Zones.names) {

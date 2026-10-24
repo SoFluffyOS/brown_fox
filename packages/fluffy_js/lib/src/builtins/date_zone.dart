@@ -45,6 +45,22 @@ final class LocalZoneOffsets {
     };
   }
 
+  /// The instant whose local wall clock reads [wall] (milliseconds of a
+  /// date read as UTC), or `null` within hours of a change of offset, where
+  /// a wall time can be skipped or repeated and the platform picks.
+  int? instantOf(int wall) {
+    if (wall.abs() > _limit - 4 * _msPerDay) return null;
+    final offset = offsetAt(wall);
+    final instant = wall - offset;
+    const margin = 3 * 3600000;
+    final settled =
+        offsetAt(instant) == offset &&
+        offsetAt(instant - margin) == offset &&
+        offsetAt(instant + margin) == offset;
+    if (!settled) return null;
+    return instant;
+  }
+
   /// The fields of local time at [millis], as a date in UTC whose fields
   /// read as the wall clock.
   DateTime wallClock(int millis) => DateTime.fromMillisecondsSinceEpoch(
