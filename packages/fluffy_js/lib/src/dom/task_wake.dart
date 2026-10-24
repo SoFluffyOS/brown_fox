@@ -16,6 +16,7 @@ final class TaskWake {
     required this.timers,
     required this.runTimer,
     required this.canRun,
+    this.holdsThrottled,
   });
 
   final TimerQueue timers;
@@ -23,6 +24,11 @@ final class TaskWake {
 
   /// Whether the page may run anything now: it is neither frozen nor gone.
   final bool Function() canRun;
+
+  /// Whether `setTimeout` and `setInterval` wait for the host's throttled
+  /// wake-ups instead, as for a page out of sight; messages and
+  /// `setImmediate` still run between frames.
+  final bool Function()? holdsThrottled;
 
   /// Whether tasks run between frames; off, they wait for the next frame.
   var enabled = false;
@@ -47,7 +53,8 @@ final class TaskWake {
     _pending = false;
     if (!canRun()) return;
     _sinceFrame++;
-    timers.runDue(runTimer);
-    if (timers.hasDue) wake();
+    final hold = holdsThrottled?.call() ?? false;
+    timers.runDue(runTimer, holdThrottled: hold);
+    if (timers.hasDueNow(holdThrottled: hold)) wake();
   }
 }

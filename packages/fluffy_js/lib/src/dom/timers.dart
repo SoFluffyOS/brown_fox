@@ -8,8 +8,9 @@ final class _Timer {
     this.callback,
     this.arguments,
     this.interval,
-    this.nesting,
-  );
+    this.nesting, {
+    required this.throttles,
+  });
 
   final int id;
   int due;
@@ -20,6 +21,11 @@ final class _Timer {
   /// How many timers deep this one was set from, as browsers count to clamp
   /// a chain of zero delays.
   final int nesting;
+
+  /// Whether a page out of sight runs it only at its throttled wake-ups:
+  /// `setTimeout` and `setInterval` are, messages and `setImmediate` are
+  /// not, as in browsers.
+  final bool throttles;
 }
 
 /// `setTimeout`, `setInterval` and `requestAnimationFrame` on a virtual
@@ -97,6 +103,7 @@ final class TimerQueue {
           false => null,
         },
         nesting,
+        throttles: clamp,
       ),
     );
     if (milliseconds == 0) onDueNow?.call();
@@ -104,9 +111,14 @@ final class TimerQueue {
   }
 
   /// Whether a timer is due at the clock's time.
-  bool get hasDue {
+  bool get hasDue => hasDueNow();
+
+  /// Whether a timer is due at the clock's time, leaving out the timers
+  /// that throttle when [holdThrottled] is set.
+  bool hasDueNow({bool holdThrottled = false}) {
     final now = clock().toInt();
     for (final timer in _timers) {
+      if (holdThrottled && timer.throttles) continue;
       if (timer.due <= now) return true;
     }
     return false;
@@ -144,9 +156,16 @@ final class TimerQueue {
 
   /// Runs the timers due at the clock's time, in order, and not the
   /// animation frame callbacks; timers they set wait for the next call.
-  void runDue(void Function(Object? callback, List<Object?> arguments) run) {
+  /// With [holdThrottled], `setTimeout` and `setInterval` wait too, for a
+  /// page out of sight between its throttled wake-ups.
+  void runDue(
+    void Function(Object? callback, List<Object?> arguments) run, {
+    bool holdThrottled = false,
+  }) {
     final now = clock().toInt();
-    final due = _timers.where((timer) => timer.due <= now).toList()
+    bool isDue(_Timer timer) =>
+        timer.due <= now && !(holdThrottled && timer.throttles);
+    final due = _timers.where(isDue).toList()
       ..sort((a, b) {
         final byTime = a.due.compareTo(b.due);
         if (byTime != 0) return byTime;

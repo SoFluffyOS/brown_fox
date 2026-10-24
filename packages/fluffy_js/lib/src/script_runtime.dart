@@ -145,6 +145,7 @@ final class ScriptRuntime
       timers: timers,
       runTimer: _runTimer,
       canRun: () => !_frozen && !_disposed,
+      holdsThrottled: () => !ctx.visible,
     );
     timers.onDueNow = _wake.wake;
     ctx.now = () => _virtualMs;
@@ -637,6 +638,8 @@ final class ScriptRuntime
     _frozen = false;
     _rebase = true;
     setVisible(visible: true);
+    // Time spent frozen does not count.
+    _rebaseCountsGap = false;
     _firePageTransition('pageshow', persisted: true);
     final waiting = List.of(_deferred);
     _deferred.clear();
@@ -646,9 +649,16 @@ final class ScriptRuntime
 
   /// Shows or hides the page, as a host does for a tab in the background:
   /// `document.visibilityState` and a `visibilitychange` when it changes.
+  ///
+  /// A page out of sight runs no animation frames, and its `setTimeout` and
+  /// `setInterval` wait for [backgroundTick], which the host calls at a
+  /// throttled rate, as browsers do for background tabs. Each change starts
+  /// the clock again from the next tick, whichever clock that tick reads.
   void setVisible({required bool visible}) {
     if (ctx.visible == visible) return;
     ctx.visible = visible;
+    _rebase = true;
+    _rebaseCountsGap = true;
     _fireDocumentEvent('visibilitychange', bubbles: true);
   }
 
@@ -1232,24 +1242,52 @@ final class ScriptRuntime
 
   // ───────────── host interface ─────────────
 
+  /// Whether the next rebase counts the time since the last tick, as for a
+  /// page that changed visibility and is ticked by another clock now, unlike
+  /// one thawed from the back/forward cache.
+  var _rebaseCountsGap = false;
+  final Stopwatch _sinceTick = Stopwatch();
+
+  void _advanceClock(Duration now) {
+    final hostMs = now.inMicroseconds / 1000;
+    if (_rebase) {
+      _rebase = false;
+      final gap = switch (_rebaseCountsGap && _sinceTick.isRunning) {
+        true => _sinceTick.elapsedMicroseconds / 1000,
+        false => 0.0,
+      };
+      _rebaseCountsGap = false;
+      _timeOffset = _virtualMs + gap - hostMs;
+    }
+    final elapsed = hostMs + _timeOffset;
+    if (elapsed > _virtualMs) _virtualMs = elapsed;
+    _sinceTick
+      ..reset()
+      ..start();
+  }
+
   @override
   bool get needsFrame => !_frozen && (timers.hasWork || observers.hasWork);
 
   @override
   void tick(Duration now) {
     if (_frozen) return;
-    final hostMs = now.inMicroseconds / 1000;
-    if (_rebase) {
-      _rebase = false;
-      _timeOffset = _virtualMs - hostMs;
-    }
-    final elapsed = hostMs + _timeOffset;
-    if (elapsed > _virtualMs) _virtualMs = elapsed;
+    _advanceClock(now);
     final frameTime = _virtualMs;
     _wake.frame();
     timers.tick(_runTimer, frameTime);
     observers.check();
     window.checkMediaQueries();
+  }
+
+  /// Runs the timers due at [now] for a page out of sight, without
+  /// animation frames, observers or media queries, which wait until the
+  /// page is shown and ticked by its view again.
+  void backgroundTick(Duration now) {
+    if (_frozen || _disposed) return;
+    _advanceClock(now);
+    _wake.frame();
+    timers.runDue(_runTimer);
   }
 
   void _runTimer(Object? callback, List<Object?> arguments) {
