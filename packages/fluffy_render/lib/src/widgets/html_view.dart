@@ -22,6 +22,7 @@ class HtmlView extends StatefulWidget {
     this.inspectMode = false,
     this.onInspect,
     this.onHoverNode,
+    this.modifierInspects = true,
     super.key,
   });
 
@@ -49,6 +50,11 @@ class HtmlView extends StatefulWidget {
   /// Called as the pointer moves over elements in inspect mode.
   final void Function(int node)? onHoverNode;
 
+  /// Whether holding Ctrl or Cmd turns clicks into inspector picks. A host
+  /// that is a browser sets it to `false`, and a modified click on a link
+  /// opens it in the background instead.
+  final bool modifierInspects;
+
   @override
   State<HtmlView> createState() => _HtmlViewState();
 }
@@ -62,6 +68,7 @@ class _HtmlViewState extends State<HtmlView>
   MouseCursor _cursor = SystemMouseCursors.basic;
   var _ownsController = false;
   var _hoverNode = -1;
+  var _pressedButton = 0;
   var _tickBase = Duration.zero;
   var _documentTime = Duration.zero;
 
@@ -146,16 +153,18 @@ class _HtmlViewState extends State<HtmlView>
     if (!_needsFrame) _ticker.stop();
   }
 
-  bool get _inspecting =>
-      widget.inspectMode ||
+  bool get _modifierHeld =>
       HardwareKeyboard.instance.isControlPressed ||
       HardwareKeyboard.instance.isMetaPressed;
+
+  bool get _inspecting =>
+      widget.inspectMode || (widget.modifierInspects && _modifierHeld);
 
   void _hover(PointerEvent event) {
     if (widget.inspectMode) {
       final node = _interaction.hitTest(
-        event.localPosition.dx,
-        event.localPosition.dy,
+        event.localPosition.dx / _controller.zoom,
+        event.localPosition.dy / _controller.zoom,
         _controller.scrollY,
       );
       if (node != _hoverNode) {
@@ -165,8 +174,8 @@ class _HtmlViewState extends State<HtmlView>
       return;
     }
     final kw = _interaction.pointerMove(
-      event.localPosition.dx,
-      event.localPosition.dy,
+      event.localPosition.dx / _controller.zoom,
+      event.localPosition.dy / _controller.zoom,
       _controller.scrollY,
     );
     final next = _cursorFor(kw);
@@ -187,34 +196,31 @@ class _HtmlViewState extends State<HtmlView>
 
   void _down(PointerDownEvent event) {
     _focus.requestFocus();
+    final zoom = _controller.zoom;
+    final x = event.localPosition.dx / zoom;
+    final y = event.localPosition.dy / zoom;
+    _pressedButton = _button(event.buttons);
     if (_inspecting) {
-      final node = _interaction.hitTest(
-        event.localPosition.dx,
-        event.localPosition.dy,
-        _controller.scrollY,
-      );
+      final node = _interaction.hitTest(x, y, _controller.scrollY);
       if (node != DocumentArena.noNode) widget.onInspect?.call(node);
       return;
     }
-    _interaction.pointerDown(
-      event.localPosition.dx,
-      event.localPosition.dy,
-      _controller.scrollY,
-      button: _button(event.buttons),
-    );
+    _interaction.pointerDown(x, y, _controller.scrollY, button: _pressedButton);
   }
 
   void _up(PointerUpEvent event) {
     if (_inspecting) return;
+    final zoom = _controller.zoom;
+    // The button is already released when the pointer goes up, so the
+    // event cannot say which one it was.
     _interaction.pointerUp(
-      event.localPosition.dx,
-      event.localPosition.dy,
+      event.localPosition.dx / zoom,
+      event.localPosition.dy / zoom,
       _controller.scrollY,
-      button: _button(switch (event.buttons) {
-        0 => kPrimaryButton,
-        final buttons => buttons,
-      }),
+      button: _pressedButton,
+      background: !widget.modifierInspects && _modifierHeld,
     );
+    _pressedButton = 0;
   }
 
   int _button(int buttons) => switch (buttons) {
@@ -227,8 +233,9 @@ class _HtmlViewState extends State<HtmlView>
     if (event is! PointerScrollEvent) return;
     GestureBinding.instance.pointerSignalResolver.register(event, (resolved) {
       if (resolved is PointerScrollEvent) {
-        final delta = resolved.scrollDelta;
-        final position = resolved.localPosition;
+        final zoom = _controller.zoom;
+        final delta = resolved.scrollDelta / zoom;
+        final position = resolved.localPosition / zoom;
         final moved = _interaction.wheel(
           position.dx,
           position.dy,
@@ -243,6 +250,9 @@ class _HtmlViewState extends State<HtmlView>
 
   KeyEventResult _key(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
+    // A chord or function key belongs to whoever hosts the view, such as a
+    // browser's tab shortcuts; the page only sees plain typing.
+    if (_isShortcut(event)) return KeyEventResult.ignored;
     final editing = _interaction.focused != DocumentArena.noNode;
     final key = event.logicalKey;
     if (!editing) {
@@ -255,6 +265,32 @@ class _HtmlViewState extends State<HtmlView>
       shift: HardwareKeyboard.instance.isShiftPressed,
     );
     return KeyEventResult.handled;
+  }
+
+  static final Set<LogicalKeyboardKey> _functionKeys = {
+    LogicalKeyboardKey.f1,
+    LogicalKeyboardKey.f2,
+    LogicalKeyboardKey.f3,
+    LogicalKeyboardKey.f4,
+    LogicalKeyboardKey.f5,
+    LogicalKeyboardKey.f6,
+    LogicalKeyboardKey.f7,
+    LogicalKeyboardKey.f8,
+    LogicalKeyboardKey.f9,
+    LogicalKeyboardKey.f10,
+    LogicalKeyboardKey.f11,
+    LogicalKeyboardKey.f12,
+  };
+
+  bool _isShortcut(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (_functionKeys.contains(event.logicalKey)) return true;
+    final control = keyboard.isControlPressed;
+    final alt = keyboard.isAltPressed;
+    // AltGr arrives as Ctrl and Alt together with a typed character.
+    final isAltGr = control && alt && event.character != null;
+    if (isAltGr) return false;
+    return control || alt || keyboard.isMetaPressed;
   }
 
   bool _scrollKey(LogicalKeyboardKey key) {

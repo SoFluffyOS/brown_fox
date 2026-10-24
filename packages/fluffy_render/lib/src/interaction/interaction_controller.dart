@@ -34,6 +34,10 @@ final class InteractionController {
   /// [onNavigate] when set.
   void Function(String href, String? target)? onLink;
 
+  /// Called with the `href` of a link opened with the middle button or a
+  /// modified click, which a browser shows in a tab behind the current one.
+  void Function(String href)? onBackgroundLink;
+
   /// Called when a form was submitted and no script cancelled it, with the
   /// form and the button pressed ([DocumentArena.noNode] for none).
   void Function(int form, int submitter)? onFormSubmit;
@@ -144,7 +148,13 @@ final class InteractionController {
     );
   }
 
-  void pointerUp(double x, double y, double scrollY, {int button = 0}) {
+  void pointerUp(
+    double x,
+    double y,
+    double scrollY, {
+    int button = 0,
+    bool background = false,
+  }) {
     final node = hitTest(x, y, scrollY);
     final pressed = _pressed;
     _pressed = DocumentArena.noNode;
@@ -159,7 +169,16 @@ final class InteractionController {
         button: button,
       ),
     );
-    if (pressed == DocumentArena.noNode || button != 0) return;
+    if (pressed == DocumentArena.noNode) return;
+    final opensBehind = button == 1 || (button == 0 && background);
+    if (opensBehind) {
+      final common = _commonAncestor(pressed, node);
+      if (common == DocumentArena.noNode) return;
+      final href = _linkAt(common);
+      if (href != null) onBackgroundLink?.call(href);
+      return;
+    }
+    if (button != 0) return;
     final target = _commonAncestor(pressed, node);
     if (target == DocumentArena.noNode) return;
     final click = DomEvent(
@@ -302,6 +321,18 @@ final class InteractionController {
       host.invokeWindowListeners(event);
     }
     document.notifyChanged();
+  }
+
+  /// The `href` of the link around [target], if it is inside one.
+  String? _linkAt(int target) {
+    var cursor = target;
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      if (_arena.tagAtom[cursor] == Atoms.a) {
+        return _arena.attribute(cursor, Atoms.hrefAttr);
+      }
+      cursor = _arena.flatParent(cursor);
+    }
+    return null;
   }
 
   void _defaultAction(int target) {

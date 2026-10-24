@@ -50,23 +50,23 @@ class RenderHtmlViewport extends RenderBox {
 
   set controller(HtmlViewportController value) {
     if (identical(value, _controller)) return;
-    if (attached) _controller.removeListener(markNeedsPaint);
+    if (attached) _controller.removeListener(_controllerChanged);
     _controller = value;
-    if (attached) value.addListener(markNeedsPaint);
-    markNeedsPaint();
+    if (attached) value.addListener(_controllerChanged);
+    markNeedsLayout();
   }
 
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _document.addListener(_documentChanged);
-    _controller.addListener(markNeedsPaint);
+    _controller.addListener(_controllerChanged);
   }
 
   @override
   void detach() {
     _document.removeListener(_documentChanged);
-    _controller.removeListener(markNeedsPaint);
+    _controller.removeListener(_controllerChanged);
     super.detach();
   }
 
@@ -77,6 +77,18 @@ class RenderHtmlViewport extends RenderBox {
   }
 
   void _documentChanged() => markNeedsLayout();
+
+  var _laidOutZoom = 1.0;
+
+  /// A zoom change reflows the page; a scroll only repaints it.
+  void _controllerChanged() {
+    switch (_controller.zoom == _laidOutZoom) {
+      case true:
+        markNeedsPaint();
+      case false:
+        markNeedsLayout();
+    }
+  }
 
   @override
   bool get sizedByParent => true;
@@ -89,8 +101,10 @@ class RenderHtmlViewport extends RenderBox {
 
   @override
   void performLayout() {
-    final height = _document.pump(size.width, size.height);
-    _controller.updateExtent(height, size.height);
+    final zoom = _controller.zoom;
+    _laidOutZoom = zoom;
+    final height = _document.pump(size.width / zoom, size.height / zoom);
+    _controller.updateExtent(height, size.height / zoom);
     markNeedsPaint();
   }
 
@@ -98,10 +112,18 @@ class RenderHtmlViewport extends RenderBox {
   void paint(PaintingContext context, Offset offset) {
     final canvas = context.canvas;
     final scrollY = _controller.scrollY;
+    final zoom = _controller.zoom;
     canvas.save();
     canvas.clipRect(offset & size);
-    canvas.translate(offset.dx, offset.dy - scrollY);
-    final visible = Rect.fromLTWH(0, scrollY, size.width, size.height);
+    canvas.translate(offset.dx, offset.dy);
+    canvas.scale(zoom);
+    canvas.translate(0, -scrollY);
+    final visible = Rect.fromLTWH(
+      0,
+      scrollY,
+      size.width / zoom,
+      size.height / zoom,
+    );
     _painter.paint(canvas, visible);
     _overlay.paint(canvas, _document, _highlightNode, visible);
     canvas.restore();
@@ -112,7 +134,7 @@ class RenderHtmlViewport extends RenderBox {
     final maxScroll = _controller.maxScroll;
     if (maxScroll <= 0) return;
     final track = size.height;
-    final content = _controller.contentHeight;
+    final content = _controller.contentHeight * _controller.zoom;
     final thumbHeight = (track * track / content).clamp(24.0, track);
     final travel = track - thumbHeight;
     final top = travel * (_controller.scrollY / maxScroll);
