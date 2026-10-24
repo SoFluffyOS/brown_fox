@@ -45,6 +45,37 @@ void main() {
       }
 
       final session = open();
+      if (scenario == 'memory') {
+        final info = await Service.controlWebServer(enable: true);
+        final uri = info.serverUri;
+        final isolate = Service.getIsolateId(Isolate.current);
+        if (uri == null || isolate == null) return;
+        final service = await vmServiceConnectUri(
+          uri.replace(scheme: 'ws', path: '${uri.path}ws').toString(),
+        );
+        await service.getAllocationProfile(isolate, gc: true);
+        final usage = await service.getMemoryUsage(isolate);
+        stdout.writeln(
+          'HOT heap=${(usage.heapUsage ?? 0) ~/ 1048576}MB '
+          'external=${(usage.externalUsage ?? 0) ~/ 1048576}MB '
+          'nodes=${session.document.arena.length} '
+          'rss=${ProcessInfo.currentRss ~/ 1048576}MB',
+        );
+        final profile = await service.getAllocationProfile(isolate);
+        final members = [...?profile.members]
+          ..sort(
+            (a, b) => (b.bytesCurrent ?? 0).compareTo(a.bytesCurrent ?? 0),
+          );
+        for (final member in members.take(25)) {
+          stdout.writeln(
+            'HOT ${((member.bytesCurrent ?? 0) / 1048576).toStringAsFixed(2)}MB '
+            '${member.instancesCurrent} ${member.classRef?.name}',
+          );
+        }
+        await service.dispose();
+        session.dispose();
+        return;
+      }
       final document = session.document;
       final arena = document.arena;
       var textNode = DocumentArena.noNode;

@@ -6,9 +6,13 @@ import 'dart:ui' as ui;
 /// frame. A picture keeps glyphs, not the shaping state, so it is far
 /// smaller than the paragraph it came from. Least recently used goes first.
 final class TextPictureCache {
-  TextPictureCache({this.capacity = 1024});
+  TextPictureCache({this.capacity = 1024, this.maxBytes = 24 * 1024 * 1024});
 
   final int capacity;
+
+  /// Most memory the recorded pictures may take together.
+  final int maxBytes;
+  var _bytes = 0;
   final LinkedHashMap<int, ui.Picture> _pictures = LinkedHashMap();
 
   /// Pictures currently held.
@@ -23,15 +27,20 @@ final class TextPictureCache {
 
   /// Keeps [picture] under [key], disposing what it replaces or evicts.
   void put(int key, ui.Picture picture) {
-    _pictures.remove(key)?.dispose();
+    remove(key);
     _pictures[key] = picture;
-    if (_pictures.length <= capacity) return;
-    final oldest = _pictures.keys.first;
-    _pictures.remove(oldest)?.dispose();
+    _bytes += picture.approximateBytesUsed;
+    while (_pictures.length > 1 &&
+        (_pictures.length > capacity || _bytes > maxBytes)) {
+      remove(_pictures.keys.first);
+    }
   }
 
   void remove(int key) {
-    _pictures.remove(key)?.dispose();
+    final picture = _pictures.remove(key);
+    if (picture == null) return;
+    _bytes -= picture.approximateBytesUsed;
+    picture.dispose();
   }
 
   void clear() {
@@ -39,5 +48,6 @@ final class TextPictureCache {
       picture.dispose();
     }
     _pictures.clear();
+    _bytes = 0;
   }
 }
