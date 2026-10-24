@@ -56,7 +56,9 @@ typedef FetchSyncHandler =
 
 /// `localStorage` and `sessionStorage`.
 final class JsStorage extends JsObject {
-  JsStorage(super.proto, this.items, this.onChange);
+  JsStorage(super.proto, this.items, this.onChange) {
+    shape = Shape.exotic;
+  }
 
   final Map<String, String> items;
   final void Function() onChange;

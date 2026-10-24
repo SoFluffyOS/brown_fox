@@ -51,7 +51,9 @@ final class JsTypedArray extends JsObject {
     this.buffer,
     this.byteOffset,
     this.length,
-  ) : view = _viewOf(kind, buffer, byteOffset, length);
+  ) : view = _viewOf(kind, buffer, byteOffset, length) {
+    shape = Shape.exotic;
+  }
 
   final TypedKind kind;
   final JsArrayBuffer buffer;

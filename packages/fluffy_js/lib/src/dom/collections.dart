@@ -18,7 +18,9 @@ final class JsNodeCollection extends JsObject {
     List<int> Function()? select,
     List<int> items = const [],
   }) : _select = select,
-       _items = items;
+       _items = items {
+    shape = Shape.exotic;
+  }
 
   final DomContext _ctx;
   final List<int> Function()? _select;

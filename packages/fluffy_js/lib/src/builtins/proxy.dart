@@ -121,7 +121,7 @@ final class ProxyCore {
 
 /// A proxy for an ordinary object.
 final class JsProxy extends JsObject {
-  JsProxy(this.core) : super(core.target.proto);
+  JsProxy(this.core) : super(core.target.proto, Shape.exotic);
 
   final ProxyCore core;
 
@@ -163,7 +163,9 @@ final class JsProxyFunction extends NativeFunction {
     String name,
     NativeCall call,
     NativeConstruct? construct,
-  ) : super(proto, name, call, construct: construct);
+  ) : super(proto, name, call, construct: construct) {
+    shape = Shape.exotic;
+  }
 
   factory JsProxyFunction(ProxyCore core) {
     final interpreter = core.interpreter;

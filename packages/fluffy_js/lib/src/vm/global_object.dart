@@ -18,7 +18,10 @@ final class GlobalSlot {
 /// The global object. Every own property sits in a [GlobalSlot] inside
 /// the raw property store, so a slot stays valid for as long as the property exists.
 final class JsGlobalObject extends JsObject {
-  JsGlobalObject(super.proto);
+  JsGlobalObject(super.proto) {
+    shape = Shape.exotic;
+    useDictionary();
+  }
 
   /// The slot of own property [key], or `null`.
   GlobalSlot? slotOf(String key) {

@@ -1,4 +1,7 @@
 import 'package:fluffy_js/src/vm/function_template.dart';
+import 'package:fluffy_js/src/vm/shape.dart';
+
+export 'package:fluffy_js/src/vm/shape.dart' show Shape, ShapeKind;
 
 /// The `undefined` value. JavaScript `null` is Dart `null`.
 final class JsUndefined {
@@ -64,16 +67,25 @@ final class ObjectExtras {
 
   /// Own properties hidden from enumeration (`defineProperty`).
   Set<String>? nonEnumerable;
+
+  /// The properties of an object that outgrew its shape, in insertion order.
+  Map<String, Object?>? dictionary;
 }
 
-/// An ordinary object: properties keyed by name, with a prototype.
+/// An ordinary object: a prototype and own properties. The names live in a
+/// shared [Shape] and the values in [slots], so objects built the same way
+/// cost one list each instead of a hash map.
 class JsObject {
-  JsObject([this.proto]);
+  JsObject([this.proto, Shape? shape]) : shape = shape ?? Shape.plain;
 
   JsObject? proto;
 
-  /// Own properties; values may be an [Accessor]. Created on first write.
-  Map<String, Object?>? _props;
+  /// The names and order of the own properties.
+  Shape shape;
+
+  /// The values of the own properties by position in [shape]; longer than the
+  /// shape needs when there is room to grow. Unused for hash-map objects.
+  List<Object?>? slots;
 
   static const int _notExtensible = 1;
   static const int _isFrozen = 2;
@@ -131,23 +143,116 @@ class JsObject {
     (_extras ??= ObjectExtras()).nonEnumerable = value;
   }
 
+  /// The own properties of a hash-map object, or `null` in shape form.
+  Map<String, Object?>? get _dictionary => _extras?.dictionary;
+
+  /// Moves the properties from the shape into a hash map, for objects that
+  /// delete properties or keep too many to share a layout.
+  void useDictionary() {
+    final current = shape;
+    if (current.isDictionary) return;
+    final map = <String, Object?>{};
+    final list = slots;
+    if (list != null) {
+      final keys = current.table.keys;
+      for (var index = 0; index < current.count; index++) {
+        map[keys[index]] = list[index];
+      }
+    }
+    (_extras ??= ObjectExtras()).dictionary = map;
+    shape = Shape.dictionary(current.kind);
+    slots = null;
+  }
+
   /// The own property as stored, or `null` when absent or stored as `null`.
   /// An [Accessor] stays one. Use [rawHas] to tell the two apart.
-  Object? rawGet(String key) => _props?[key];
+  Object? rawGet(String key) {
+    final current = shape;
+    if (current.isDictionary) return _dictionary?[key];
+    final index = current.indexOf(key);
+    if (index < 0) return null;
+    return slots?[index];
+  }
 
-  bool rawHas(String key) => _props?.containsKey(key) ?? false;
+  bool rawHas(String key) {
+    final current = shape;
+    if (current.isDictionary) return _dictionary?.containsKey(key) ?? false;
+    return current.indexOf(key) >= 0;
+  }
 
   void rawSet(String key, Object? value) {
-    (_props ??= <String, Object?>{})[key] = value;
+    final current = shape;
+    if (current.isDictionary) {
+      _dictionary?[key] = value;
+      return;
+    }
+    final index = current.indexOf(key);
+    if (index >= 0) {
+      slots?[index] = value;
+      return;
+    }
+    _addProperty(current, key, value);
+  }
+
+  void _addProperty(Shape current, String key, Object? value) {
+    final limit = switch (hidesFromEnumeration) {
+      true => Shape.maxPrototypeKeys,
+      false => Shape.maxKeys,
+    };
+    final next = current.add(key, limit);
+    if (next == null) {
+      useDictionary();
+      _dictionary?[key] = value;
+      return;
+    }
+    final position = current.count;
+    var list = slots;
+    if (list == null) {
+      list = List<Object?>.filled(4, null);
+      slots = list;
+    } else if (position == list.length) {
+      final grown = List<Object?>.filled(position * 2, null);
+      for (var index = 0; index < position; index++) {
+        grown[index] = list[index];
+      }
+      list = grown;
+      slots = grown;
+    }
+    list[position] = value;
+    shape = next;
   }
 
   /// Removes the own property [key] and returns what it held.
-  Object? rawRemove(String key) => _props?.remove(key);
+  Object? rawRemove(String key) {
+    final current = shape;
+    if (current.isDictionary) return _dictionary?.remove(key);
+    final index = current.indexOf(key);
+    if (index < 0) return null;
+    final list = slots;
+    final held = list?[index];
+    final previous = current.parent;
+    if (previous != null && index == current.count - 1) {
+      // Taking back the newest property keeps the shared layout.
+      list?[index] = null;
+      shape = previous;
+      return held;
+    }
+    useDictionary();
+    return _dictionary?.remove(key);
+  }
 
   /// Every own key in insertion order, hidden and symbol keys included.
-  Iterable<String> get rawKeys => _props?.keys ?? const <String>[];
+  Iterable<String> get rawKeys {
+    final current = shape;
+    if (current.isDictionary) return _dictionary?.keys ?? const <String>[];
+    return current.table.keys.take(current.count);
+  }
 
-  bool get hasNoRawProperties => _props?.isEmpty ?? true;
+  bool get hasNoRawProperties {
+    final current = shape;
+    if (current.isDictionary) return _dictionary?.isEmpty ?? true;
+    return current.count == 0;
+  }
 
   /// What `Object.prototype.toString` reports.
   String get className => 'Object';
@@ -167,10 +272,16 @@ class JsObject {
   Object? lookup(String key) {
     JsObject? cursor = this;
     while (cursor != null) {
-      final map = cursor._props;
-      if (map != null) {
-        final value = map[key];
-        if (value != null || map.containsKey(key)) return value;
+      final current = cursor.shape;
+      if (current.isDictionary) {
+        final map = cursor._dictionary;
+        if (map != null) {
+          final value = map[key];
+          if (value != null || map.containsKey(key)) return value;
+        }
+      } else if (current.count > 0) {
+        final index = current.indexOf(key);
+        if (index >= 0) return cursor.slots?[index];
       }
       cursor = cursor.proto;
     }
@@ -193,34 +304,43 @@ class JsObject {
 
   /// Own enumerable string keys in insertion order, integer keys first.
   List<String> ownKeys() {
-    final map = _props;
-    if (map == null) return const [];
-    final hidden = nonEnumerable;
-    if (hidden != null) {
-      return [
-        for (final key in _orderedKeys(map))
-          if (!hidden.contains(key)) key,
-      ];
+    final current = shape;
+    final List<String> ordered;
+    if (current.isDictionary) {
+      final map = _dictionary;
+      if (map == null) return const [];
+      ordered = _orderedKeys(map.keys);
+    } else {
+      if (current.count == 0) return const [];
+      ordered = switch (current.needsFilter) {
+        true => _orderedKeys(current.table.keys.take(current.count)),
+        false => current.keyList(),
+      };
     }
-    return _orderedKeys(map);
+    final hidden = nonEnumerable;
+    if (hidden == null) return ordered;
+    return [
+      for (final key in ordered)
+        if (!hidden.contains(key)) key,
+    ];
   }
 
-  List<String> _orderedKeys(Map<String, Object?> map) {
+  List<String> _orderedKeys(Iterable<String> keys) {
     var hasIndex = false;
-    for (final key in map.keys) {
-      if (_isIndexKey(key)) {
+    for (final key in keys) {
+      if (isIndexKey(key)) {
         hasIndex = true;
         break;
       }
     }
     if (!hasIndex) {
-      return map.keys.where((key) => !_isHidden(key)).toList();
+      return keys.where((key) => !isHiddenKey(key)).toList();
     }
     final indices = <int>[];
     final names = <String>[];
-    for (final key in map.keys) {
-      if (_isHidden(key)) continue;
-      if (_isIndexKey(key)) {
+    for (final key in keys) {
+      if (isHiddenKey(key)) continue;
+      if (isIndexKey(key)) {
         indices.add(int.parse(key));
       } else {
         names.add(key);
@@ -228,25 +348,6 @@ class JsObject {
     }
     indices.sort();
     return [for (final index in indices) '$index', ...names];
-  }
-
-  /// Internal slots and symbol-keyed properties are not string keys.
-  static bool _isHidden(String key) {
-    if (key.isEmpty) return false;
-    final first = key.codeUnitAt(0);
-    if (first == 0) return true;
-    return first == 0x40 && key.length > 1 && key.codeUnitAt(1) == 0x40;
-  }
-
-  static bool _isIndexKey(String key) {
-    if (key.isEmpty || key.length > 9) return false;
-    final first = key.codeUnitAt(0);
-    if (first == 0x30) return key.length == 1;
-    for (var index = 0; index < key.length; index++) {
-      final unit = key.codeUnitAt(index);
-      if (unit < 0x30 || unit > 0x39) return false;
-    }
-    return true;
   }
 }
 
@@ -266,7 +367,7 @@ final class _Hole {
 }
 
 final class JsArray extends JsObject {
-  JsArray(super.proto, [List<Object?>? items])
+  JsArray(JsObject? proto, [List<Object?>? items])
     : list = switch (items) {
         null => <Object?>[],
         // A list typed more narrowly (a `List<String>`) would reject the
@@ -274,12 +375,13 @@ final class JsArray extends JsObject {
         // Asking a list for its type costs more than copying a short one.
         _ when items.length > 64 && items.runtimeType == _wideList => items,
         _ => List<Object?>.of(items),
-      };
+      },
+      super(proto, Shape.array);
 
   /// An array over [list], which must be a `List<Object?>` the caller
   /// builds itself, so the narrowing check of the default constructor is
   /// skipped.
-  JsArray.wide(super.proto, this.list);
+  JsArray.wide(JsObject? proto, this.list) : super(proto, Shape.array);
 
   static final Type _wideList = <Object?>[].runtimeType;
 
@@ -408,7 +510,7 @@ final class JsArguments extends JsArray {
 
 /// Anything callable.
 abstract class JsFunction extends JsObject {
-  JsFunction(super.proto);
+  JsFunction(JsObject? proto) : super(proto, Shape.function);
 
   /// Declared parameter count, reported as `length`.
   int get arity => 0;
@@ -579,7 +681,9 @@ final class JsErrorObject extends JsObject {
 
 /// Boxed primitive wrappers and other host objects use this to carry data.
 final class JsHostObject extends JsObject {
-  JsHostObject(super.proto, this.data, {this.kind = 'Object'});
+  JsHostObject(super.proto, this.data, {this.kind = 'Object'}) {
+    shape = Shape.exotic;
+  }
 
   final Object? data;
   final String kind;
