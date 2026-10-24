@@ -55,6 +55,16 @@ Future<void> _loadFonts() async {
   }
 }
 
+/// ` run=x,y` of the first text run a block lays out itself, if any.
+String _firstRun(FluffyDocument document, int node) {
+  final runs = document.layout.store.runs[node];
+  if (runs == null || runs.isEmpty) return '';
+  final run = runs.first;
+  return ' run=${run.x.toStringAsFixed(1)},${run.y.toStringAsFixed(1)} '
+      '${run.width.toStringAsFixed(1)}x${run.height.toStringAsFixed(1)} '
+      'base=${run.baseline.toStringAsFixed(1)}';
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final env = Platform.environment;
@@ -191,7 +201,8 @@ void main() {
             '${box.width.toStringAsFixed(1)}x${box.height.toStringAsFixed(1)}] '
             'min=${intrinsic.minContent(node).round()} '
             'max=${intrinsic.maxContent(node).round()} '
-            'scroll=${document.layout.maxScroll(node)}',
+            'scroll=${document.layout.maxScroll(node)}'
+            '${_firstRun(document, node)}',
           );
         }
       }
