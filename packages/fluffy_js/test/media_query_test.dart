@@ -5,7 +5,7 @@ import 'package:test/test.dart';
 void main() {
   test('matchMedia returns a MediaQueryList that reports changes', () {
     final dom = DomHarness('<html><body></body></html>');
-    dom.styles.setEnvironment(MediaEnvironment(width: 500, height: 600));
+    dom.styles.setEnvironment(const MediaEnvironment(width: 500, height: 600));
     dom.run('''
       globalThis.log = [];
       globalThis.mql = matchMedia('(min-width: 600px)');
@@ -14,11 +14,11 @@ void main() {
       mql.addListener(e => log.push('legacy:' + e.matches));
       log.push('start:' + mql.matches);
     ''');
-    dom.styles.setEnvironment(MediaEnvironment(width: 700, height: 600));
+    dom.styles.setEnvironment(const MediaEnvironment(width: 700, height: 600));
     dom.advance(20);
-    dom.styles.setEnvironment(MediaEnvironment(width: 710, height: 600));
+    dom.styles.setEnvironment(const MediaEnvironment(width: 710, height: 600));
     dom.advance(20);
-    dom.styles.setEnvironment(MediaEnvironment(width: 100, height: 600));
+    dom.styles.setEnvironment(const MediaEnvironment(width: 100, height: 600));
     dom.advance(20);
     expect(
       dom.show("result = log.join('|')"),
@@ -26,7 +26,7 @@ void main() {
     );
     expect(
       dom.show(
-        "result = [mql instanceof MediaQueryList, mql instanceof EventTarget, mql.media].join()",
+        'result = [mql instanceof MediaQueryList, mql instanceof EventTarget, mql.media].join()',
       ),
       "'true,true,(min-width: 600px)'",
     );
@@ -34,7 +34,7 @@ void main() {
 
   test('prefers-color-scheme changes notify listeners', () {
     final dom = DomHarness('<html><body></body></html>');
-    dom.styles.setEnvironment(MediaEnvironment(width: 500, height: 600));
+    dom.styles.setEnvironment(const MediaEnvironment(width: 500, height: 600));
     dom.run('''
       globalThis.out = [];
       const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -42,10 +42,10 @@ void main() {
       dark.addEventListener('change', e => out.push(e.matches));
     ''');
     dom.styles.setEnvironment(
-      MediaEnvironment(width: 500, height: 600, prefersDark: true),
+      const MediaEnvironment(width: 500, height: 600, prefersDark: true),
     );
     dom.advance(20);
-    expect(dom.show("result = out.join() + dark.matches"), "'truetrue'");
+    expect(dom.show('result = out.join() + dark.matches'), "'truetrue'");
   });
 
   test('CSSStyleDeclaration, DOMTokenList and DOMStringMap exist', () {

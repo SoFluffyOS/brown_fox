@@ -12,8 +12,10 @@ import 'package:fluffy_js/src/dom/event_target.dart';
 import 'package:fluffy_js/src/dom/network_api.dart';
 import 'package:fluffy_js/src/dom/node_api.dart';
 import 'package:fluffy_js/src/dom/observers.dart';
+import 'package:fluffy_js/src/dom/range_api.dart';
 import 'package:fluffy_js/src/dom/style_api.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
+import 'package:fluffy_js/src/dom/traversal_api.dart';
 import 'package:fluffy_js/src/dom/window_api.dart';
 import 'package:fluffy_js/src/lexer/lexer_export.dart';
 import 'package:fluffy_js/src/module_loader.dart';
@@ -72,6 +74,8 @@ final class ScriptRuntime implements ScriptHost {
     eventTargets = EventTargets(ctx, events)..install();
     exceptions = DomExceptionApi(ctx)..install();
     abort = AbortApi(ctx, eventTargets, exceptions)..install();
+    TraversalApi(ctx).install();
+    ranges = RangeApi(ctx, exceptions)..install();
     cssom = CssomApi(ctx, exceptions, styleApi)
       ..readSheet = ((href) => resolveScript?.call(href))
       ..install();
@@ -152,6 +156,7 @@ final class ScriptRuntime implements ScriptHost {
   late final DomExceptionApi exceptions;
   late final AbortApi abort;
   late final CssomApi cssom;
+  late final RangeApi ranges;
   late final TimerQueue timers;
   late final WindowApi window;
   late final NetworkApi network;

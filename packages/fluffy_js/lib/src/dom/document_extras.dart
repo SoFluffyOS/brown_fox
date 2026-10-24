@@ -99,6 +99,8 @@ final class DocumentExtras {
     doctypeProto = JsObject(ctx.nodeProto)..hidesFromEnumeration = true;
     _installAttr();
     _installDoctype();
+    _installCharacterData();
+    _installConstructors();
     _installDocument(ctx.documentProto);
     _installNode(ctx.elementProto);
   }
@@ -175,6 +177,205 @@ final class DocumentExtras {
       slot = arena.attrNext[slot];
     }
     return out;
+  }
+
+  // ───────────── CharacterData, constructors ─────────────
+
+  void _installCharacterData() {
+    final proto = ctx.characterDataProto;
+    String data(Object? thisValue) =>
+        vm.toStringValue(vm.getProp(thisValue, 'data'));
+    void set(Object? thisValue, String text) =>
+        vm.setProp(thisValue, 'data', text);
+    int offset(List<Object?> args, int index, String text) {
+      final value = vm.toNumber(argAt(args, index)).toInt();
+      if (value < 0 || value > text.length) {
+        vm.throwError(
+          'IndexSizeError',
+          'The offset $value is larger than the node\'s length (${text.length}).',
+        );
+      }
+      return value;
+    }
+
+    vm.method(proto, 'substringData', (thisValue, args) {
+      final text = data(thisValue);
+      final start = offset(args, 0, text);
+      final count = vm.toNumber(argAt(args, 1)).toInt();
+      return text.substring(start, (start + count).clamp(start, text.length));
+    }, arity: 2);
+    vm.method(proto, 'appendData', (thisValue, args) {
+      set(thisValue, data(thisValue) + _string(args, 0));
+      return undefined;
+    }, arity: 1);
+    vm.method(proto, 'insertData', (thisValue, args) {
+      final text = data(thisValue);
+      final at = offset(args, 0, text);
+      set(
+        thisValue,
+        text.substring(0, at) + _string(args, 1) + text.substring(at),
+      );
+      return undefined;
+    }, arity: 2);
+    vm.method(proto, 'deleteData', (thisValue, args) {
+      final text = data(thisValue);
+      final start = offset(args, 0, text);
+      final end = (start + vm.toNumber(argAt(args, 1)).toInt()).clamp(
+        start,
+        text.length,
+      );
+      set(thisValue, text.substring(0, start) + text.substring(end));
+      return undefined;
+    }, arity: 2);
+    vm.method(proto, 'replaceData', (thisValue, args) {
+      final text = data(thisValue);
+      final start = offset(args, 0, text);
+      final end = (start + vm.toNumber(argAt(args, 1)).toInt()).clamp(
+        start,
+        text.length,
+      );
+      set(
+        thisValue,
+        text.substring(0, start) + _string(args, 2) + text.substring(end),
+      );
+      return undefined;
+    }, arity: 3);
+    vm.method(proto, 'splitText', (thisValue, args) {
+      final node = _self(thisValue);
+      final text = data(thisValue);
+      final at = offset(args, 0, text);
+      set(thisValue, text.substring(0, at));
+      final created = ctx.wrap(arena.createTextNode(text.substring(at)));
+      final parent = arena.parentIdx[node];
+      if (parent != DocumentArena.noNode) {
+        final insert = vm.getProp(ctx.wrap(parent), 'insertBefore');
+        final next = arena.nextSiblingIdx[node];
+        if (insert is JsFunction) {
+          vm.callFunction(insert, ctx.wrap(parent), [
+            created,
+            switch (next) {
+              DocumentArena.noNode => null,
+              final sibling => ctx.wrap(sibling),
+            },
+          ]);
+        }
+      }
+      return created;
+    }, arity: 1);
+    for (final name in const ['previousElementSibling', 'nextElementSibling']) {
+      final base = ctx.elementProto.lookup(name);
+      if (base is Accessor) proto.put(name, base);
+    }
+  }
+
+  void _installConstructors() {
+    vm.defineConstructor(
+      'Text',
+      ctx.textProto,
+      (_, _) => vm.throwError(
+        'TypeError',
+        "Failed to construct 'Text': Please use the 'new' operator.",
+      ),
+      (args, _) => ctx.wrap(
+        arena.createTextNode(switch (argAt(args, 0)) {
+          final value when identical(value, undefined) => '',
+          final value => vm.toStringValue(value),
+        }),
+      ),
+    );
+    vm.defineConstructor(
+      'Comment',
+      ctx.commentProto,
+      (_, _) => vm.throwError(
+        'TypeError',
+        "Failed to construct 'Comment': Please use the 'new' operator.",
+      ),
+      (args, _) => ctx.wrap(
+        arena.createComment(switch (argAt(args, 0)) {
+          final value when identical(value, undefined) => '',
+          final value => vm.toStringValue(value),
+        }),
+      ),
+    );
+    final fragmentAtom = arena.atoms.intern('#fragment');
+    ctx.fragmentProto = JsObject(ctx.elementProto)..hidesFromEnumeration = true;
+    ctx.tagProtos[fragmentAtom] = ctx.fragmentProto;
+    vm.defineConstructor(
+      'DocumentFragment',
+      ctx.fragmentProto,
+      (_, _) => vm.throwError(
+        'TypeError',
+        "Failed to construct 'DocumentFragment': Please use the 'new' operator.",
+      ),
+      (_, _) => ctx.wrap(arena.createElement(fragmentAtom)),
+    );
+    vm.accessor(ctx.fragmentProto, 'nodeType', (_, _) => 11);
+    vm.accessor(ctx.fragmentProto, 'nodeName', (_, _) => '#document-fragment');
+    vm.method(ctx.fragmentProto, 'getElementById', (thisValue, args) {
+      final id = arena.atoms.lookup(_string(args, 0));
+      if (id < 0) return null;
+      for (final node in ctx.elementsUnder(_self(thisValue))) {
+        if (arena.idAtom[node] == id) return ctx.wrap(node);
+      }
+      return null;
+    }, arity: 1);
+    vm.defineConstructor(
+      'Option',
+      ctx.tagProtos[arena.atoms.intern('option')] ?? ctx.htmlElementProto,
+      (_, _) => vm.throwError(
+        'TypeError',
+        "Failed to construct 'Option': Please use the 'new' operator.",
+      ),
+      (args, _) {
+        final option = arena.createElement(arena.atoms.intern('option'));
+        final element = ctx.wrap(option);
+        if (args.isNotEmpty && !identical(args[0], undefined)) {
+          arena.appendChild(
+            option,
+            arena.createTextNode(vm.toStringValue(args[0])),
+          );
+        }
+        if (args.length > 1 && !identical(args[1], undefined)) {
+          arena.setAttribute(
+            option,
+            Atoms.valueAttr,
+            vm.toStringValue(args[1]),
+          );
+        }
+        if (args.length > 2 && vm.toBoolean(args[2])) {
+          arena.setAttribute(option, arena.atoms.intern('selected'), '');
+        }
+        if (args.length > 3 && vm.toBoolean(args[3])) {
+          vm.setProp(element, 'selected', true);
+        }
+        return element;
+      },
+      arity: 4,
+    );
+    vm.defineConstructor(
+      'Audio',
+      ctx.tagProtos[arena.atoms.intern('audio')] ?? ctx.htmlElementProto,
+      (_, _) => vm.throwError(
+        'TypeError',
+        "Failed to construct 'Audio': Please use the 'new' operator.",
+      ),
+      (args, _) {
+        final audio = arena.createElement(arena.atoms.intern('audio'));
+        if (args.isNotEmpty && !identical(args[0], undefined)) {
+          arena.setAttribute(audio, Atoms.srcAttr, vm.toStringValue(args[0]));
+        }
+        return ctx.wrap(audio);
+      },
+    );
+    // The constructors above replaced `constructor` on shared prototypes.
+    ctx.tagProtos[arena.atoms.intern('option')]?.put(
+      'constructor',
+      vm.globalObject.lookup('HTMLOptionElement'),
+    );
+    ctx.tagProtos[arena.atoms.intern('audio')]?.put(
+      'constructor',
+      vm.globalObject.lookup('HTMLAudioElement'),
+    );
   }
 
   // ───────────── DocumentType ─────────────

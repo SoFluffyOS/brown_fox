@@ -1,0 +1,1214 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/dom_exception.dart';
+import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/values.dart';
+
+/// A `Range`: two boundary points in a tree.
+final class JsRange extends JsObject {
+  JsRange(
+    super.proto,
+    this.startNode,
+    this.startOffset,
+    this.endNode,
+    this.endOffset,
+  );
+
+  int startNode;
+  int startOffset;
+  int endNode;
+  int endOffset;
+
+  @override
+  String get className => 'Range';
+}
+
+/// The page's `Selection`: at most one range.
+final class JsSelection extends JsObject {
+  JsSelection(super.proto);
+
+  JsRange? range;
+  var backward = false;
+
+  @override
+  String get className => 'Selection';
+}
+
+/// `Range` and `Selection`.
+final class RangeApi {
+  RangeApi(this.ctx, this.exceptions);
+
+  final DomContext ctx;
+  final DomExceptionApi exceptions;
+
+  late final JsObject rangeProto;
+  late final JsObject selectionProto;
+  late final JsSelection selection;
+
+  Interpreter get vm => ctx.vm;
+  DocumentArena get arena => ctx.arena;
+
+  // ───────────── tree helpers ─────────────
+
+  bool _isCharacterData(int node) {
+    final tag = arena.tagAtom[node];
+    return tag == Atoms.text || tag == Atoms.comment;
+  }
+
+  String _data(int node) =>
+      vm.toStringValue(vm.getProp(ctx.wrap(node), 'data'));
+
+  void _setData(int node, String value) =>
+      vm.setProp(ctx.wrap(node), 'data', value);
+
+  int _length(int node) {
+    if (_isCharacterData(node)) return _data(node).length;
+    var count = 0;
+    var child = arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      count++;
+      child = arena.nextSiblingIdx[child];
+    }
+    return count;
+  }
+
+  int _index(int node) {
+    var count = 0;
+    var cursor = arena.prevSiblingIdx[node];
+    while (cursor != DocumentArena.noNode) {
+      count++;
+      cursor = arena.prevSiblingIdx[cursor];
+    }
+    return count;
+  }
+
+  int _root(int node) {
+    var cursor = node;
+    while (arena.parentIdx[cursor] != DocumentArena.noNode) {
+      cursor = arena.parentIdx[cursor];
+    }
+    return cursor;
+  }
+
+  bool _inclusiveAncestor(int ancestor, int node) =>
+      arena.isInside(node, ancestor);
+
+  int _childAt(int parent, int index) {
+    var child = arena.firstChildIdx[parent];
+    var at = 0;
+    while (child != DocumentArena.noNode && at < index) {
+      child = arena.nextSiblingIdx[child];
+      at++;
+    }
+    return child;
+  }
+
+  /// -1, 0 or 1 for the order of boundary point A against B.
+  int _compare(int nodeA, int offsetA, int nodeB, int offsetB) {
+    if (nodeA == nodeB) return offsetA.compareTo(offsetB).sign;
+    if (_inclusiveAncestor(nodeB, nodeA)) {
+      // A is inside B: find B's child that holds A.
+      var child = nodeA;
+      while (arena.parentIdx[child] != nodeB) {
+        child = arena.parentIdx[child];
+      }
+      return switch (_index(child) < offsetB) {
+        true => -1,
+        false => 1,
+      };
+    }
+    if (_inclusiveAncestor(nodeA, nodeB)) {
+      var child = nodeB;
+      while (arena.parentIdx[child] != nodeA) {
+        child = arena.parentIdx[child];
+      }
+      return switch (_index(child) < offsetA) {
+        true => 1,
+        false => -1,
+      };
+    }
+    // Neither contains the other: compare along the paths from the root.
+    final pathA = _path(nodeA);
+    final pathB = _path(nodeB);
+    var depth = 0;
+    while (depth < pathA.length &&
+        depth < pathB.length &&
+        pathA[depth] == pathB[depth]) {
+      depth++;
+    }
+    if (depth >= pathA.length || depth >= pathB.length) return 0;
+    return pathA[depth].compareTo(pathB[depth]).sign;
+  }
+
+  List<int> _path(int node) {
+    final out = <int>[];
+    var cursor = node;
+    while (arena.parentIdx[cursor] != DocumentArena.noNode) {
+      out.insert(0, _index(cursor));
+      cursor = arena.parentIdx[cursor];
+    }
+    return out;
+  }
+
+  Never _fail(String name, String message) =>
+      throw JsThrow(exceptions.make(name, message));
+
+  JsRange _self(Object? value) {
+    if (value is JsRange) return value;
+    vm.throwError('TypeError', 'Illegal invocation');
+  }
+
+  bool _collapsed(JsRange range) =>
+      range.startNode == range.endNode && range.startOffset == range.endOffset;
+
+  void _setStart(JsRange range, int node, int offset) {
+    if (arena.tagAtom[node] == Atoms.doctype) {
+      _fail('InvalidNodeTypeError', 'The node provided is a doctype.');
+    }
+    if (offset > _length(node)) {
+      _fail(
+        'IndexSizeError',
+        'The offset $offset is larger than the node\'s length (${_length(node)}).',
+      );
+    }
+    if (_root(node) != _root(range.endNode) ||
+        _compare(node, offset, range.endNode, range.endOffset) > 0) {
+      range
+        ..endNode = node
+        ..endOffset = offset;
+    }
+    range
+      ..startNode = node
+      ..startOffset = offset;
+  }
+
+  void _setEnd(JsRange range, int node, int offset) {
+    if (arena.tagAtom[node] == Atoms.doctype) {
+      _fail('InvalidNodeTypeError', 'The node provided is a doctype.');
+    }
+    if (offset > _length(node)) {
+      _fail(
+        'IndexSizeError',
+        'The offset $offset is larger than the node\'s length (${_length(node)}).',
+      );
+    }
+    if (_root(node) != _root(range.startNode) ||
+        _compare(node, offset, range.startNode, range.startOffset) < 0) {
+      range
+        ..startNode = node
+        ..startOffset = offset;
+    }
+    range
+      ..endNode = node
+      ..endOffset = offset;
+  }
+
+  int _commonAncestor(JsRange range) {
+    var cursor = range.startNode;
+    while (!_inclusiveAncestor(cursor, range.endNode)) {
+      cursor = arena.parentIdx[cursor];
+    }
+    return cursor;
+  }
+
+  bool _contained(JsRange range, int node) =>
+      _root(node) == _root(range.startNode) &&
+      _compare(node, 0, range.startNode, range.startOffset) > 0 &&
+      _compare(node, _length(node), range.endNode, range.endOffset) < 0;
+
+  bool _partiallyContained(JsRange range, int node) =>
+      _inclusiveAncestor(node, range.startNode) !=
+      _inclusiveAncestor(node, range.endNode);
+
+  Object? _call(int node, String method, List<Object?> args) {
+    final target = ctx.wrap(node);
+    final function = vm.getProp(target, method);
+    if (function is! JsFunction) return undefined;
+    return vm.callFunction(function, target, args);
+  }
+
+  int _newFragment() => ctx.unwrap(
+    vm.callFunction(
+      vm.getProp(ctx.wrap(0), 'createDocumentFragment') as JsFunction,
+      ctx.wrap(0),
+      const [],
+    ),
+  );
+
+  int _shallowClone(int node) => ctx.unwrap(_call(node, 'cloneNode', [false]));
+  int _deepClone(int node) => ctx.unwrap(_call(node, 'cloneNode', [true]));
+
+  void _append(int parent, int child) =>
+      _call(parent, 'appendChild', [ctx.wrap(child)]);
+
+  void _replaceData(int node, int offset, int count, String replacement) {
+    final text = _data(node);
+    final end = (offset + count).clamp(0, text.length);
+    _setData(
+      node,
+      '${text.substring(0, offset)}$replacement${text.substring(end)}',
+    );
+  }
+
+  // ───────────── contents ─────────────
+
+  int _cloneContents(JsRange range) {
+    final fragment = _newFragment();
+    if (_collapsed(range)) return fragment;
+    if (range.startNode == range.endNode && _isCharacterData(range.startNode)) {
+      final clone = _shallowClone(range.startNode);
+      _setData(
+        clone,
+        _data(range.startNode).substring(range.startOffset, range.endOffset),
+      );
+      _append(fragment, clone);
+      return fragment;
+    }
+    final common = _commonAncestor(range);
+    var firstPartial = DocumentArena.noNode;
+    if (!_inclusiveAncestor(range.startNode, range.endNode)) {
+      var child = arena.firstChildIdx[common];
+      while (child != DocumentArena.noNode) {
+        if (_partiallyContained(range, child)) {
+          firstPartial = child;
+          break;
+        }
+        child = arena.nextSiblingIdx[child];
+      }
+    }
+    var lastPartial = DocumentArena.noNode;
+    if (!_inclusiveAncestor(range.endNode, range.startNode)) {
+      var child = arena.lastChildIdx[common];
+      while (child != DocumentArena.noNode) {
+        if (_partiallyContained(range, child)) {
+          lastPartial = child;
+          break;
+        }
+        child = arena.prevSiblingIdx[child];
+      }
+    }
+    final contained = <int>[];
+    var child = arena.firstChildIdx[common];
+    while (child != DocumentArena.noNode) {
+      if (_contained(range, child)) contained.add(child);
+      child = arena.nextSiblingIdx[child];
+    }
+    if (firstPartial != DocumentArena.noNode) {
+      final clone = _shallowClone(firstPartial);
+      if (_isCharacterData(firstPartial)) {
+        _setData(clone, _data(firstPartial).substring(range.startOffset));
+        _append(fragment, clone);
+      } else {
+        _append(fragment, clone);
+        final sub = JsRange(
+          rangeProto,
+          range.startNode,
+          range.startOffset,
+          firstPartial,
+          _length(firstPartial),
+        );
+        _append(clone, _cloneContents(sub));
+      }
+    }
+    for (final node in contained) {
+      _append(fragment, _deepClone(node));
+    }
+    if (lastPartial != DocumentArena.noNode) {
+      final clone = _shallowClone(lastPartial);
+      if (_isCharacterData(lastPartial)) {
+        _setData(clone, _data(lastPartial).substring(0, range.endOffset));
+        _append(fragment, clone);
+      } else {
+        _append(fragment, clone);
+        final sub = JsRange(
+          rangeProto,
+          lastPartial,
+          0,
+          range.endNode,
+          range.endOffset,
+        );
+        _append(clone, _cloneContents(sub));
+      }
+    }
+    return fragment;
+  }
+
+  int _extractContents(JsRange range) {
+    final fragment = _newFragment();
+    if (_collapsed(range)) return fragment;
+    if (range.startNode == range.endNode && _isCharacterData(range.startNode)) {
+      final clone = _shallowClone(range.startNode);
+      _setData(
+        clone,
+        _data(range.startNode).substring(range.startOffset, range.endOffset),
+      );
+      _append(fragment, clone);
+      _replaceData(
+        range.startNode,
+        range.startOffset,
+        range.endOffset - range.startOffset,
+        '',
+      );
+      return fragment;
+    }
+    final common = _commonAncestor(range);
+    var firstPartial = DocumentArena.noNode;
+    if (!_inclusiveAncestor(range.startNode, range.endNode)) {
+      var child = arena.firstChildIdx[common];
+      while (child != DocumentArena.noNode) {
+        if (_partiallyContained(range, child)) {
+          firstPartial = child;
+          break;
+        }
+        child = arena.nextSiblingIdx[child];
+      }
+    }
+    var lastPartial = DocumentArena.noNode;
+    if (!_inclusiveAncestor(range.endNode, range.startNode)) {
+      var child = arena.lastChildIdx[common];
+      while (child != DocumentArena.noNode) {
+        if (_partiallyContained(range, child)) {
+          lastPartial = child;
+          break;
+        }
+        child = arena.prevSiblingIdx[child];
+      }
+    }
+    final contained = <int>[];
+    var child = arena.firstChildIdx[common];
+    while (child != DocumentArena.noNode) {
+      if (_contained(range, child)) contained.add(child);
+      child = arena.nextSiblingIdx[child];
+    }
+    int newNode;
+    int newOffset;
+    if (_inclusiveAncestor(range.startNode, range.endNode)) {
+      newNode = range.startNode;
+      newOffset = range.startOffset;
+    } else {
+      var reference = range.startNode;
+      while (!_inclusiveAncestor(arena.parentIdx[reference], range.endNode)) {
+        reference = arena.parentIdx[reference];
+      }
+      newNode = arena.parentIdx[reference];
+      newOffset = _index(reference) + 1;
+    }
+    final startNode = range.startNode;
+    final startOffset = range.startOffset;
+    final endNode = range.endNode;
+    final endOffset = range.endOffset;
+    if (firstPartial != DocumentArena.noNode) {
+      final clone = _shallowClone(firstPartial);
+      if (_isCharacterData(firstPartial)) {
+        _setData(clone, _data(firstPartial).substring(startOffset));
+        _append(fragment, clone);
+        _replaceData(
+          startNode,
+          startOffset,
+          _length(startNode) - startOffset,
+          '',
+        );
+      } else {
+        _append(fragment, clone);
+        final sub = JsRange(
+          rangeProto,
+          startNode,
+          startOffset,
+          firstPartial,
+          _length(firstPartial),
+        );
+        _append(clone, _extractContents(sub));
+      }
+    }
+    for (final node in contained) {
+      _append(fragment, node);
+    }
+    if (lastPartial != DocumentArena.noNode) {
+      final clone = _shallowClone(lastPartial);
+      if (_isCharacterData(lastPartial)) {
+        _setData(clone, _data(lastPartial).substring(0, endOffset));
+        _append(fragment, clone);
+        _replaceData(endNode, 0, endOffset, '');
+      } else {
+        _append(fragment, clone);
+        final sub = JsRange(rangeProto, lastPartial, 0, endNode, endOffset);
+        _append(clone, _extractContents(sub));
+      }
+    }
+    range
+      ..startNode = newNode
+      ..startOffset = newOffset
+      ..endNode = newNode
+      ..endOffset = newOffset;
+    return fragment;
+  }
+
+  void _deleteContents(JsRange range) {
+    if (_collapsed(range)) return;
+    if (range.startNode == range.endNode && _isCharacterData(range.startNode)) {
+      _replaceData(
+        range.startNode,
+        range.startOffset,
+        range.endOffset - range.startOffset,
+        '',
+      );
+      return;
+    }
+    final startNode = range.startNode;
+    final startOffset = range.startOffset;
+    final endNode = range.endNode;
+    final endOffset = range.endOffset;
+    final toRemove = <int>[];
+    final common = _commonAncestor(range);
+    void walk(int parent) {
+      var child = arena.firstChildIdx[parent];
+      while (child != DocumentArena.noNode) {
+        if (_contained(range, child)) {
+          toRemove.add(child);
+        } else {
+          walk(child);
+        }
+        child = arena.nextSiblingIdx[child];
+      }
+    }
+
+    walk(common);
+    int newNode;
+    int newOffset;
+    if (_inclusiveAncestor(startNode, endNode)) {
+      newNode = startNode;
+      newOffset = startOffset;
+    } else {
+      var reference = startNode;
+      while (!_inclusiveAncestor(arena.parentIdx[reference], endNode)) {
+        reference = arena.parentIdx[reference];
+      }
+      newNode = arena.parentIdx[reference];
+      newOffset = _index(reference) + 1;
+    }
+    if (_isCharacterData(startNode)) {
+      _replaceData(
+        startNode,
+        startOffset,
+        _length(startNode) - startOffset,
+        '',
+      );
+    }
+    for (final node in toRemove) {
+      _call(node, 'remove', const []);
+    }
+    if (_isCharacterData(endNode)) {
+      _replaceData(endNode, 0, endOffset, '');
+    }
+    range
+      ..startNode = newNode
+      ..startOffset = newOffset
+      ..endNode = newNode
+      ..endOffset = newOffset;
+  }
+
+  void _insertNode(JsRange range, int node) {
+    var reference = DocumentArena.noNode;
+    int parent;
+    if (_isCharacterData(range.startNode)) {
+      parent = arena.parentIdx[range.startNode];
+      if (parent == DocumentArena.noNode) {
+        _fail(
+          'HierarchyRequestError',
+          'The range start is in a detached text node.',
+        );
+      }
+      reference = ctx.unwrap(
+        _call(range.startNode, 'splitText', [range.startOffset]),
+      );
+    } else {
+      parent = range.startNode;
+      reference = _childAt(parent, range.startOffset);
+    }
+    if (reference == node) reference = arena.nextSiblingIdx[reference];
+    final isFragment = arena.atoms.resolve(arena.tagAtom[node]) == '#fragment';
+    final inserted = switch (isFragment) {
+      true => _length(node),
+      false => 1,
+    };
+    _call(parent, 'insertBefore', [
+      ctx.wrap(node),
+      switch (reference) {
+        DocumentArena.noNode => null,
+        final value => ctx.wrap(value),
+      },
+    ]);
+    var newOffset = switch (reference) {
+      DocumentArena.noNode => _length(parent),
+      final value => _index(value),
+    };
+    if (reference == DocumentArena.noNode) {
+      newOffset = _length(parent);
+    } else {
+      newOffset = _index(reference);
+    }
+    if (_collapsed(range)) {
+      range
+        ..endNode = parent
+        ..endOffset = newOffset + inserted;
+    }
+  }
+
+  String _text(JsRange range) {
+    if (_collapsed(range)) return '';
+    final buffer = StringBuffer();
+    void walk(int node) {
+      if (arena.tagAtom[node] == Atoms.text) {
+        final text = _data(node);
+        var from = 0;
+        var to = text.length;
+        if (node == range.startNode) from = range.startOffset;
+        if (node == range.endNode) to = range.endOffset;
+        final inside =
+            node == range.startNode ||
+            node == range.endNode ||
+            (_compare(node, 0, range.startNode, range.startOffset) > 0 &&
+                _compare(node, text.length, range.endNode, range.endOffset) <
+                    0);
+        if (inside && to > from) buffer.write(text.substring(from, to));
+        return;
+      }
+      var child = arena.firstChildIdx[node];
+      while (child != DocumentArena.noNode) {
+        walk(child);
+        child = arena.nextSiblingIdx[child];
+      }
+    }
+
+    walk(_commonAncestor(range));
+    return buffer.toString();
+  }
+
+  // ───────────── installation ─────────────
+
+  JsRange newRange() => JsRange(rangeProto, 0, 0, 0, 0);
+
+  void install() {
+    rangeProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    selectionProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    selection = JsSelection(selectionProto);
+    final constructor = vm.defineConstructor(
+      'Range',
+      rangeProto,
+      (_, _) => vm.throwError(
+        'TypeError',
+        "Failed to construct 'Range': Please use the 'new' operator.",
+      ),
+      (_, target) => JsRange(vm.prototypeFor(target, rangeProto), 0, 0, 0, 0),
+    );
+    const constants = {
+      'START_TO_START': 0,
+      'START_TO_END': 1,
+      'END_TO_END': 2,
+      'END_TO_START': 3,
+    };
+    constants.forEach((name, value) {
+      constructor.put(name, value);
+      rangeProto.put(name, value);
+    });
+    vm.method(ctx.documentProto, 'createRange', (_, _) => newRange());
+    _installRange();
+    _installSelection();
+    vm.method(ctx.documentProto, 'getSelection', (_, _) => selection);
+    vm.method(vm.globalObject, 'getSelection', (_, _) => selection);
+  }
+
+  void _installRange() {
+    vm.accessor(
+      rangeProto,
+      'startContainer',
+      (thisValue, _) => ctx.wrap(_self(thisValue).startNode),
+    );
+    vm.accessor(
+      rangeProto,
+      'startOffset',
+      (thisValue, _) => _self(thisValue).startOffset,
+    );
+    vm.accessor(
+      rangeProto,
+      'endContainer',
+      (thisValue, _) => ctx.wrap(_self(thisValue).endNode),
+    );
+    vm.accessor(
+      rangeProto,
+      'endOffset',
+      (thisValue, _) => _self(thisValue).endOffset,
+    );
+    vm.accessor(
+      rangeProto,
+      'collapsed',
+      (thisValue, _) => _collapsed(_self(thisValue)),
+    );
+    vm.accessor(
+      rangeProto,
+      'commonAncestorContainer',
+      (thisValue, _) => ctx.wrap(_commonAncestor(_self(thisValue))),
+    );
+
+    vm.method(rangeProto, 'setStart', (thisValue, args) {
+      _setStart(
+        _self(thisValue),
+        ctx.requireNode(argAt(args, 0)),
+        vm.toNumber(argAt(args, 1)).toInt(),
+      );
+      return undefined;
+    }, arity: 2);
+    vm.method(rangeProto, 'setEnd', (thisValue, args) {
+      _setEnd(
+        _self(thisValue),
+        ctx.requireNode(argAt(args, 0)),
+        vm.toNumber(argAt(args, 1)).toInt(),
+      );
+      return undefined;
+    }, arity: 2);
+    int parentOf(int node) {
+      final parent = arena.parentIdx[node];
+      if (parent == DocumentArena.noNode) {
+        _fail('InvalidNodeTypeError', 'The node has no parent.');
+      }
+      return parent;
+    }
+
+    vm.method(rangeProto, 'setStartBefore', (thisValue, args) {
+      final node = ctx.requireNode(argAt(args, 0));
+      _setStart(_self(thisValue), parentOf(node), _index(node));
+      return undefined;
+    }, arity: 1);
+    vm.method(rangeProto, 'setStartAfter', (thisValue, args) {
+      final node = ctx.requireNode(argAt(args, 0));
+      _setStart(_self(thisValue), parentOf(node), _index(node) + 1);
+      return undefined;
+    }, arity: 1);
+    vm.method(rangeProto, 'setEndBefore', (thisValue, args) {
+      final node = ctx.requireNode(argAt(args, 0));
+      _setEnd(_self(thisValue), parentOf(node), _index(node));
+      return undefined;
+    }, arity: 1);
+    vm.method(rangeProto, 'setEndAfter', (thisValue, args) {
+      final node = ctx.requireNode(argAt(args, 0));
+      _setEnd(_self(thisValue), parentOf(node), _index(node) + 1);
+      return undefined;
+    }, arity: 1);
+    vm.method(rangeProto, 'collapse', (thisValue, args) {
+      final range = _self(thisValue);
+      if (vm.toBoolean(argAt(args, 0))) {
+        range
+          ..endNode = range.startNode
+          ..endOffset = range.startOffset;
+      } else {
+        range
+          ..startNode = range.endNode
+          ..startOffset = range.endOffset;
+      }
+      return undefined;
+    });
+    vm.method(rangeProto, 'selectNode', (thisValue, args) {
+      final range = _self(thisValue);
+      final node = ctx.requireNode(argAt(args, 0));
+      final parent = parentOf(node);
+      final index = _index(node);
+      range
+        ..startNode = parent
+        ..startOffset = index
+        ..endNode = parent
+        ..endOffset = index + 1;
+      return undefined;
+    }, arity: 1);
+    vm.method(rangeProto, 'selectNodeContents', (thisValue, args) {
+      final range = _self(thisValue);
+      final node = ctx.requireNode(argAt(args, 0));
+      if (arena.tagAtom[node] == Atoms.doctype) {
+        _fail('InvalidNodeTypeError', 'The node provided is a doctype.');
+      }
+      range
+        ..startNode = node
+        ..startOffset = 0
+        ..endNode = node
+        ..endOffset = _length(node);
+      return undefined;
+    }, arity: 1);
+    vm.method(rangeProto, 'cloneRange', (thisValue, _) {
+      final range = _self(thisValue);
+      return JsRange(
+        rangeProto,
+        range.startNode,
+        range.startOffset,
+        range.endNode,
+        range.endOffset,
+      );
+    });
+    vm.method(rangeProto, 'detach', (_, _) => undefined);
+    vm.method(
+      rangeProto,
+      'toString',
+      (thisValue, _) => _text(_self(thisValue)),
+    );
+    vm.method(rangeProto, 'compareBoundaryPoints', (thisValue, args) {
+      final range = _self(thisValue);
+      final how = vm.toNumber(argAt(args, 0)).toInt();
+      final other = argAt(args, 1);
+      if (other is! JsRange) {
+        vm.throwError(
+          'TypeError',
+          "Failed to execute 'compareBoundaryPoints' on 'Range': parameter 2 is not of type 'Range'.",
+        );
+      }
+      return switch (how) {
+        0 => _compare(
+          range.startNode,
+          range.startOffset,
+          other.startNode,
+          other.startOffset,
+        ),
+        1 => _compare(
+          range.endNode,
+          range.endOffset,
+          other.startNode,
+          other.startOffset,
+        ),
+        2 => _compare(
+          range.endNode,
+          range.endOffset,
+          other.endNode,
+          other.endOffset,
+        ),
+        3 => _compare(
+          range.startNode,
+          range.startOffset,
+          other.endNode,
+          other.endOffset,
+        ),
+        _ => _fail(
+          'NotSupportedError',
+          'The comparison method provided must be one of START_TO_START, START_TO_END, END_TO_END, or END_TO_START.',
+        ),
+      };
+    }, arity: 2);
+    vm.method(rangeProto, 'comparePoint', (thisValue, args) {
+      final range = _self(thisValue);
+      final node = ctx.requireNode(argAt(args, 0));
+      final offset = vm.toNumber(argAt(args, 1)).toInt();
+      if (_root(node) != _root(range.startNode)) {
+        _fail(
+          'WrongDocumentError',
+          'The node provided is in a different tree.',
+        );
+      }
+      if (offset > _length(node)) {
+        _fail(
+          'IndexSizeError',
+          'The offset $offset is larger than the node\'s length.',
+        );
+      }
+      if (_compare(node, offset, range.startNode, range.startOffset) < 0) {
+        return -1;
+      }
+      if (_compare(node, offset, range.endNode, range.endOffset) > 0) return 1;
+      return 0;
+    }, arity: 2);
+    vm.method(rangeProto, 'isPointInRange', (thisValue, args) {
+      final range = _self(thisValue);
+      final node = ctx.requireNode(argAt(args, 0));
+      final offset = vm.toNumber(argAt(args, 1)).toInt();
+      if (_root(node) != _root(range.startNode)) return false;
+      if (offset > _length(node)) {
+        _fail(
+          'IndexSizeError',
+          'The offset $offset is larger than the node\'s length.',
+        );
+      }
+      return _compare(node, offset, range.startNode, range.startOffset) >= 0 &&
+          _compare(node, offset, range.endNode, range.endOffset) <= 0;
+    }, arity: 2);
+    vm.method(rangeProto, 'intersectsNode', (thisValue, args) {
+      final range = _self(thisValue);
+      final node = ctx.requireNode(argAt(args, 0));
+      if (_root(node) != _root(range.startNode)) return false;
+      final parent = arena.parentIdx[node];
+      if (parent == DocumentArena.noNode) return true;
+      final offset = _index(node);
+      return _compare(parent, offset, range.endNode, range.endOffset) < 0 &&
+          _compare(parent, offset + 1, range.startNode, range.startOffset) > 0;
+    }, arity: 1);
+    vm.method(
+      rangeProto,
+      'cloneContents',
+      (thisValue, _) => ctx.wrap(_cloneContents(_self(thisValue))),
+    );
+    vm.method(
+      rangeProto,
+      'extractContents',
+      (thisValue, _) => ctx.wrap(_extractContents(_self(thisValue))),
+    );
+    vm.method(rangeProto, 'deleteContents', (thisValue, _) {
+      _deleteContents(_self(thisValue));
+      return undefined;
+    });
+    vm.method(rangeProto, 'insertNode', (thisValue, args) {
+      _insertNode(_self(thisValue), ctx.requireNode(argAt(args, 0)));
+      return undefined;
+    }, arity: 1);
+    vm.method(rangeProto, 'surroundContents', (thisValue, args) {
+      final range = _self(thisValue);
+      final parent = ctx.requireNode(argAt(args, 0));
+      final fragment = _extractContents(range);
+      while (arena.firstChildIdx[parent] != DocumentArena.noNode) {
+        _call(arena.firstChildIdx[parent], 'remove', const []);
+      }
+      _insertNode(range, parent);
+      _append(parent, fragment);
+      final owner = arena.parentIdx[parent];
+      range
+        ..startNode = owner
+        ..startOffset = _index(parent)
+        ..endNode = owner
+        ..endOffset = _index(parent) + 1;
+      return undefined;
+    }, arity: 1);
+    vm.method(rangeProto, 'createContextualFragment', (thisValue, args) {
+      final holder = arena.createElement(Atoms.div);
+      ctx.parser.parseFragment(
+        StringSourceText(vm.toStringValue(argAt(args, 0))),
+        holder,
+      );
+      final fragment = _newFragment();
+      var child = arena.firstChildIdx[holder];
+      while (child != DocumentArena.noNode) {
+        final next = arena.nextSiblingIdx[child];
+        arena.detach(child);
+        arena.appendChild(fragment, child);
+        child = next;
+      }
+      return ctx.wrap(fragment);
+    }, arity: 1);
+    vm.method(rangeProto, 'getBoundingClientRect', (thisValue, _) {
+      final range = _self(thisValue);
+      var node = range.startNode;
+      if (!arena.isElement(node)) node = arena.parentIdx[node];
+      if (node == DocumentArena.noNode || node == 0) {
+        node = ctx.documentElement();
+      }
+      return _call(node, 'getBoundingClientRect', const []);
+    });
+    vm.method(rangeProto, 'getClientRects', (thisValue, _) {
+      final range = _self(thisValue);
+      var node = range.startNode;
+      if (!arena.isElement(node)) node = arena.parentIdx[node];
+      if (node == DocumentArena.noNode || node == 0) {
+        node = ctx.documentElement();
+      }
+      return _call(node, 'getClientRects', const []);
+    });
+    rangeProto.put('@@toStringTag', 'Range');
+  }
+
+  // ───────────── Selection ─────────────
+
+  JsSelection _selfSelection(Object? value) {
+    if (value is JsSelection) return value;
+    vm.throwError('TypeError', 'Illegal invocation');
+  }
+
+  void _changed() {
+    ctx.schedule?.call(() {
+      final document = ctx.document;
+      final event = vm.globalObject.lookup('Event');
+      if (event is! JsObject) return;
+      final created = vm.construct(event, ['selectionchange']);
+      final dispatch = vm.getProp(document, 'dispatchEvent');
+      if (dispatch is JsFunction) {
+        vm.callFunction(dispatch, document, [created]);
+      }
+    }, 0);
+  }
+
+  void _installSelection() {
+    vm.defineConstructor(
+      'Selection',
+      selectionProto,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
+    Object? node(JsSelection selection, {required bool anchor}) {
+      final range = selection.range;
+      if (range == null) return null;
+      final useStart = anchor != selection.backward;
+      return ctx.wrap(switch (useStart) {
+        true => range.startNode,
+        false => range.endNode,
+      });
+    }
+
+    int offset(JsSelection selection, {required bool anchor}) {
+      final range = selection.range;
+      if (range == null) return 0;
+      final useStart = anchor != selection.backward;
+      return switch (useStart) {
+        true => range.startOffset,
+        false => range.endOffset,
+      };
+    }
+
+    vm.accessor(
+      selectionProto,
+      'rangeCount',
+      (thisValue, _) => switch (_selfSelection(thisValue).range) {
+        null => 0,
+        _ => 1,
+      },
+    );
+    vm.accessor(
+      selectionProto,
+      'anchorNode',
+      (thisValue, _) => node(_selfSelection(thisValue), anchor: true),
+    );
+    vm.accessor(
+      selectionProto,
+      'anchorOffset',
+      (thisValue, _) => offset(_selfSelection(thisValue), anchor: true),
+    );
+    vm.accessor(
+      selectionProto,
+      'focusNode',
+      (thisValue, _) => node(_selfSelection(thisValue), anchor: false),
+    );
+    vm.accessor(
+      selectionProto,
+      'focusOffset',
+      (thisValue, _) => offset(_selfSelection(thisValue), anchor: false),
+    );
+    vm.accessor(
+      selectionProto,
+      'baseNode',
+      (thisValue, _) => node(_selfSelection(thisValue), anchor: true),
+    );
+    vm.accessor(
+      selectionProto,
+      'baseOffset',
+      (thisValue, _) => offset(_selfSelection(thisValue), anchor: true),
+    );
+    vm.accessor(
+      selectionProto,
+      'extentNode',
+      (thisValue, _) => node(_selfSelection(thisValue), anchor: false),
+    );
+    vm.accessor(
+      selectionProto,
+      'extentOffset',
+      (thisValue, _) => offset(_selfSelection(thisValue), anchor: false),
+    );
+    vm.accessor(selectionProto, 'isCollapsed', (thisValue, _) {
+      final range = _selfSelection(thisValue).range;
+      return range == null || _collapsed(range);
+    });
+    vm.accessor(selectionProto, 'type', (thisValue, _) {
+      final range = _selfSelection(thisValue).range;
+      if (range == null) return 'None';
+      return switch (_collapsed(range)) {
+        true => 'Caret',
+        false => 'Range',
+      };
+    });
+    vm.accessor(selectionProto, 'direction', (thisValue, _) {
+      final selection = _selfSelection(thisValue);
+      final range = selection.range;
+      if (range == null || _collapsed(range)) return 'none';
+      return switch (selection.backward) {
+        true => 'backward',
+        false => 'forward',
+      };
+    });
+    vm.method(selectionProto, 'getRangeAt', (thisValue, args) {
+      final range = _selfSelection(thisValue).range;
+      final index = vm.toNumber(argAt(args, 0)).toInt();
+      if (range == null || index != 0) {
+        _fail(
+          'IndexSizeError',
+          'Failed to execute \'getRangeAt\' on \'Selection\': $index is not a valid index.',
+        );
+      }
+      return range;
+    }, arity: 1);
+    vm.method(selectionProto, 'addRange', (thisValue, args) {
+      final selection = _selfSelection(thisValue);
+      final range = argAt(args, 0);
+      if (range is! JsRange) return undefined;
+      if (selection.range == null) {
+        selection
+          ..range = range
+          ..backward = false;
+        _changed();
+      }
+      return undefined;
+    }, arity: 1);
+    vm.method(selectionProto, 'removeRange', (thisValue, args) {
+      final selection = _selfSelection(thisValue);
+      if (identical(selection.range, argAt(args, 0))) {
+        selection.range = null;
+        _changed();
+      }
+      return undefined;
+    }, arity: 1);
+    for (final name in const ['removeAllRanges', 'empty']) {
+      vm.method(selectionProto, name, (thisValue, _) {
+        final selection = _selfSelection(thisValue);
+        if (selection.range != null) {
+          selection.range = null;
+          _changed();
+        }
+        return undefined;
+      });
+    }
+    JsRange ensure(JsSelection selection) =>
+        selection.range ??= JsRange(rangeProto, 0, 0, 0, 0);
+    vm.method(selectionProto, 'collapse', (thisValue, args) {
+      final selection = _selfSelection(thisValue);
+      final target = argAt(args, 0);
+      if (target == null) {
+        selection.range = null;
+        return undefined;
+      }
+      final nodeId = ctx.requireNode(target);
+      final offset = switch (argAt(args, 1)) {
+        final value when identical(value, undefined) => 0,
+        final value => vm.toNumber(value).toInt(),
+      };
+      final range = JsRange(rangeProto, nodeId, 0, nodeId, 0);
+      _setStart(range, nodeId, offset);
+      _setEnd(range, nodeId, offset);
+      selection
+        ..range = range
+        ..backward = false;
+      _changed();
+      return undefined;
+    }, arity: 2);
+    vm.method(selectionProto, 'setPosition', (thisValue, args) {
+      final collapse = vm.getProp(thisValue, 'collapse');
+      if (collapse is JsFunction) vm.callFunction(collapse, thisValue, args);
+      return undefined;
+    }, arity: 2);
+    vm.method(selectionProto, 'collapseToStart', (thisValue, _) {
+      final range = _selfSelection(thisValue).range;
+      if (range == null) return undefined;
+      range
+        ..endNode = range.startNode
+        ..endOffset = range.startOffset;
+      _changed();
+      return undefined;
+    });
+    vm.method(selectionProto, 'collapseToEnd', (thisValue, _) {
+      final range = _selfSelection(thisValue).range;
+      if (range == null) return undefined;
+      range
+        ..startNode = range.endNode
+        ..startOffset = range.endOffset;
+      _changed();
+      return undefined;
+    });
+    vm.method(selectionProto, 'extend', (thisValue, args) {
+      final selection = _selfSelection(thisValue);
+      final range = selection.range;
+      if (range == null) {
+        _fail(
+          'InvalidStateError',
+          "Failed to execute 'extend' on 'Selection': This Selection object doesn't have any Ranges.",
+        );
+      }
+      final nodeId = ctx.requireNode(argAt(args, 0));
+      final offset = switch (argAt(args, 1)) {
+        final value when identical(value, undefined) => 0,
+        final value => vm.toNumber(value).toInt(),
+      };
+      final anchorNode = switch (selection.backward) {
+        true => range.endNode,
+        false => range.startNode,
+      };
+      final anchorOffset = switch (selection.backward) {
+        true => range.endOffset,
+        false => range.startOffset,
+      };
+      final fresh = JsRange(
+        rangeProto,
+        anchorNode,
+        anchorOffset,
+        anchorNode,
+        anchorOffset,
+      );
+      if (_compare(nodeId, offset, anchorNode, anchorOffset) < 0) {
+        _setStart(fresh, nodeId, offset);
+        selection.backward = true;
+      } else {
+        _setEnd(fresh, nodeId, offset);
+        selection.backward = false;
+      }
+      selection.range = fresh;
+      _changed();
+      return undefined;
+    }, arity: 2);
+    vm.method(selectionProto, 'setBaseAndExtent', (thisValue, args) {
+      final selection = _selfSelection(thisValue);
+      final anchor = ctx.requireNode(argAt(args, 0));
+      final anchorOffset = vm.toNumber(argAt(args, 1)).toInt();
+      final focus = ctx.requireNode(argAt(args, 2));
+      final focusOffset = vm.toNumber(argAt(args, 3)).toInt();
+      final range = JsRange(rangeProto, anchor, 0, anchor, 0);
+      final backward = _compare(anchor, anchorOffset, focus, focusOffset) > 0;
+      if (backward) {
+        _setStart(range, focus, focusOffset);
+        _setEnd(range, anchor, anchorOffset);
+      } else {
+        _setStart(range, anchor, anchorOffset);
+        _setEnd(range, focus, focusOffset);
+      }
+      selection
+        ..range = range
+        ..backward = backward;
+      _changed();
+      return undefined;
+    }, arity: 4);
+    vm.method(selectionProto, 'selectAllChildren', (thisValue, args) {
+      final selection = _selfSelection(thisValue);
+      final nodeId = ctx.requireNode(argAt(args, 0));
+      selection
+        ..range = JsRange(rangeProto, nodeId, 0, nodeId, _length(nodeId))
+        ..backward = false;
+      _changed();
+      return undefined;
+    }, arity: 1);
+    vm.method(selectionProto, 'containsNode', (thisValue, args) {
+      final range = _selfSelection(thisValue).range;
+      if (range == null) return false;
+      final nodeId = ctx.requireNode(argAt(args, 0));
+      final partial = vm.toBoolean(argAt(args, 1));
+      if (_root(nodeId) != _root(range.startNode)) return false;
+      if (partial) {
+        final parent = arena.parentIdx[nodeId];
+        if (parent == DocumentArena.noNode) return true;
+        final index = _index(nodeId);
+        return _compare(parent, index, range.endNode, range.endOffset) < 0 &&
+            _compare(parent, index + 1, range.startNode, range.startOffset) > 0;
+      }
+      return _contained(range, nodeId);
+    }, arity: 1);
+    vm.method(selectionProto, 'deleteFromDocument', (thisValue, _) {
+      final range = _selfSelection(thisValue).range;
+      if (range != null) _deleteContents(range);
+      return undefined;
+    });
+    vm.method(selectionProto, 'toString', (thisValue, _) {
+      final range = _selfSelection(thisValue).range;
+      if (range == null) return '';
+      return _text(range);
+    });
+    vm.method(selectionProto, 'modify', (_, _) => undefined);
+    selectionProto.put('@@toStringTag', 'Selection');
+    ensure(selection);
+    selection.range = null;
+  }
+}

@@ -253,7 +253,6 @@ final class WindowApi {
       if (url is String) env.navigate(url);
       return null;
     });
-    vm.method(window, 'getSelection', (_, _) => null);
   }
 
   void _timers() {

@@ -21,7 +21,12 @@ final class NodeApi {
   void install() {
     ctx.nodeProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
     ctx.elementProto = JsObject(ctx.nodeProto)..hidesFromEnumeration = true;
-    ctx.textProto = JsObject(ctx.nodeProto)..hidesFromEnumeration = true;
+    ctx.characterDataProto = JsObject(ctx.nodeProto)
+      ..hidesFromEnumeration = true;
+    ctx.textProto = JsObject(ctx.characterDataProto)
+      ..hidesFromEnumeration = true;
+    ctx.commentProto = JsObject(ctx.characterDataProto)
+      ..hidesFromEnumeration = true;
     ctx.documentProto = JsObject(ctx.nodeProto)..hidesFromEnumeration = true;
     _constructors();
     _nodeMembers(ctx.nodeProto);
@@ -30,7 +35,7 @@ final class NodeApi {
     _formProperties(ctx.elementProto);
     _layoutProperties(ctx.elementProto);
     ElementClasses(ctx).install();
-    _textMembers(ctx.textProto);
+    _textMembers(ctx.characterDataProto);
     _documentMembers(ctx.documentProto);
   }
 
@@ -48,6 +53,8 @@ final class NodeApi {
     }
 
     illegal('Node', ctx.nodeProto);
+    illegal('CharacterData', ctx.characterDataProto);
+    illegal('Comment', ctx.commentProto);
     illegal('Text', ctx.textProto);
     illegal('Document', ctx.documentProto);
   }
@@ -1524,7 +1531,6 @@ final class NodeApi {
       (_, args) => ctx.createEvent?.call(_string(args, 0)),
       arity: 1,
     );
-    vm.method(proto, 'getSelection', (_, _) => null);
     vm.method(proto, 'execCommand', (_, _) => false);
     vm.method(proto, 'write', (_, _) => undefined);
     vm.method(proto, 'close', (_, _) => undefined);

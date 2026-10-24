@@ -151,6 +151,9 @@ final class DomContext {
   late JsObject svgElementProto;
   final Map<int, JsObject> tagProtos = {};
   late JsObject textProto;
+  late JsObject commentProto;
+  late JsObject characterDataProto;
+  late JsObject fragmentProto;
   late JsObject documentProto;
 
   final Map<int, JsDomNode> _wrappers = {};
@@ -229,7 +232,8 @@ final class DomContext {
     final tag = arena.tagAtom[node];
     final proto = switch (tag) {
       Atoms.document => documentProto,
-      Atoms.text || Atoms.comment => textProto,
+      Atoms.text => textProto,
+      Atoms.comment => commentProto,
       _ => tagProtos[tag] ?? htmlElementProto,
     };
     final wrapper = JsDomNode(proto, node);
