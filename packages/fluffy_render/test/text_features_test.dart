@@ -25,6 +25,28 @@ void main() {
     expect(lines.length, greaterThan(1));
   });
 
+  test('small-caps draws lowercase letters as smaller capitals', () {
+    double widthOf(String text, String css) {
+      final doc = layoutHtml(
+        '<p id="p">$text</p>',
+        css:
+            'p { margin: 0; display: inline-block; font: 20px sans-serif; $css }',
+      );
+      return doc.layout.borderBoxInDocument(doc.byId('p')).width;
+    }
+
+    final plain = widthOf('hello world', '');
+    final upper = widthOf('hello world', 'text-transform: uppercase');
+    final small = widthOf('hello world', 'font-variant: small-caps');
+    final allSmall = widthOf('hello world', 'font-variant: all-small-caps');
+    expect(small, lessThan(upper));
+    expect(small, isNot(closeTo(plain, 0.5)));
+    expect(allSmall, closeTo(small, 0.01));
+    final mixed = widthOf('Hello', 'font-variant: small-caps');
+    final everyLetter = widthOf('Hello', 'font-variant: all-small-caps');
+    expect(everyLetter, lessThan(mixed));
+  });
+
   test('word-break: break-all lets a word wrap anywhere', () {
     final doc = layoutHtml(
       '<p id="p">abcdefghijklmnop</p>',

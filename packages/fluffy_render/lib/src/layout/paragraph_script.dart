@@ -24,6 +24,7 @@ final class ParagraphScript {
   static const int _pop = 3;
   static const int _text = 4;
   static const int _placeholder = 5;
+  static const int _pushSmallCaps = 6;
 
   static final ui.TextStyle _undecorated = ui.TextStyle(
     decoration: ui.TextDecoration.none,
@@ -45,6 +46,10 @@ final class ParagraphScript {
   bool get isRepeatable => !hasPlaceholders;
 
   void pushStyle(ComputedStyle style) => _record(_push, style, style.hash);
+
+  /// Pushes [style] for the capitals that stand in for lowercase letters.
+  void pushSmallCaps(ComputedStyle style) =>
+      _record(_pushSmallCaps, style, style.hash ^ 0x5CA9);
 
   /// Pushes [style] without the text decoration, for the spacing around text.
   void pushPlainStyle(ComputedStyle style) =>
@@ -116,6 +121,8 @@ final class ParagraphScript {
       switch (_ops[index]) {
         case _push when arg is ComputedStyle:
           builder.pushStyle(_styles.cachedTextStyle(arg));
+        case _pushSmallCaps when arg is ComputedStyle:
+          builder.pushStyle(_styles.cachedSmallCapsStyle(arg));
         case _pushPlain when arg is ComputedStyle:
           builder.pushStyle(_styles.cachedTextStyle(arg, decorated: false));
         case _pushUndecorated:

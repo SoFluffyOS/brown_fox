@@ -448,12 +448,54 @@ final class InlineBuilder {
     var text = out.toString();
     if (text.isEmpty) return;
     text = _transform(text, style.textTransform);
-    text = _withBreaks(text, style);
-    script.addText(text);
+    final caps = style.fontVariantCaps;
     final begin = _length;
-    _length += text.length;
+    switch (caps == Kw.normal) {
+      case true:
+        text = _withBreaks(text, style);
+        script.addText(text);
+        _length += text.length;
+      case false:
+        _addSmallCaps(text, style, allLetters: caps == Kw.allSmallCaps);
+    }
     spans.add(InlineSpan(node, begin, _length));
     hasContent = true;
+  }
+
+  /// Writes [text] as small capitals: letters that would be lowercase (every
+  /// letter with [allLetters]) become capitals pushed at a smaller size.
+  void _addSmallCaps(
+    String text,
+    ComputedStyle style, {
+    required bool allLetters,
+  }) {
+    final piece = StringBuffer();
+    var small = false;
+    void flush() {
+      if (piece.isEmpty) return;
+      final run = _withBreaks(piece.toString(), style);
+      piece.clear();
+      if (small) script.pushSmallCaps(style);
+      script.addText(run);
+      if (small) script.pop();
+      _length += run.length;
+    }
+
+    for (var index = 0; index < text.length; index++) {
+      final char = text[index];
+      final upper = char.toUpperCase();
+      final isLetter = upper != char.toLowerCase();
+      final shrinks = isLetter && (allLetters || char != upper);
+      if (shrinks != small) {
+        flush();
+        small = shrinks;
+      }
+      piece.write(switch (shrinks) {
+        true => upper,
+        false => char,
+      });
+    }
+    flush();
   }
 
   static final RegExp _slashBeforeWord = RegExp(r'/(?=[A-Za-z0-9])');

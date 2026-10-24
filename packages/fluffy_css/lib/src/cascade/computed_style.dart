@@ -104,6 +104,9 @@ final class ComputedStyle {
 
   int get textTransform => keywordOf(Prop.textTransform);
 
+  /// `normal`, `small-caps` or `all-small-caps`.
+  int get fontVariantCaps => keywordOf(Prop.fontVariantCaps);
+
   double get letterSpacing => _second[Prop.letterSpacing];
 
   double get opacity => _first[Prop.opacity];

@@ -14,22 +14,37 @@ final class TextStyleBuilder {
   final Map<int, List<ui.Shadow>> _shadows = {};
   final Map<ComputedStyle, ui.TextStyle> _decorated = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _plain = HashMap.identity();
+  final Map<ComputedStyle, ui.TextStyle> _small = HashMap.identity();
   var _fontVersion = 0;
 
   /// The text style of [style], kept: one pool style makes one text style.
   /// With [decorated] off the style carries no text decoration.
   ui.TextStyle cachedTextStyle(ComputedStyle style, {bool decorated = true}) {
-    if (_fontVersion != fonts.version) {
-      _fontVersion = fonts.version;
-      _decorated.clear();
-      _plain.clear();
-    }
+    _dropStaleStyles();
     final kept = switch (decorated) {
       true => _decorated,
       false => _plain,
     };
     return kept[style] ??= textStyle(style, decorated: decorated);
   }
+
+  void _dropStaleStyles() {
+    if (_fontVersion == fonts.version) return;
+    _fontVersion = fonts.version;
+    _decorated.clear();
+    _plain.clear();
+    _small.clear();
+  }
+
+  /// Small capitals: no font here carries them, so the capital letters are
+  /// drawn at [smallCapsScale] of the size, as browsers do when they
+  /// synthesize them.
+  ui.TextStyle cachedSmallCapsStyle(ComputedStyle style) {
+    _dropStaleStyles();
+    return _small[style] ??= textStyle(style, scale: smallCapsScale);
+  }
+
+  static const double smallCapsScale = 0.7;
 
   /// The shadows of `text-shadow`, parsed once per value.
   List<ui.Shadow>? _shadowsOf(ComputedStyle style) {
@@ -112,9 +127,14 @@ final class TextStyleBuilder {
     ComputedStyle style, {
     int? colorOverride,
     bool decorated = true,
+    double scale = 1,
   }) {
     final font = fonts.resolve(_familyList(style));
-    final lineHeight = _heightMultiplier(style);
+    final lineHeight = switch (_heightMultiplier(style)) {
+      final multiplier? => multiplier / scale,
+      null => null,
+    };
+    final fontSize = style.fontSize * scale;
     // Hidden text still takes its space, so it is drawn invisibly.
     final hidden = !style.isVisible;
     return ui.TextStyle(
@@ -122,9 +142,9 @@ final class TextStyleBuilder {
         true => 0x00000000,
         false => colorOverride ?? _glyphColor(style),
       }),
-      fontSize: style.fontSize,
+      fontSize: fontSize,
       fontWeight: weight(style.fontWeight),
-      fontVariations: _variations(style.fontWeight, style.fontSize),
+      fontVariations: _variations(style.fontWeight, fontSize),
       fontStyle: switch (style.isItalic) {
         true => ui.FontStyle.italic,
         false => ui.FontStyle.normal,

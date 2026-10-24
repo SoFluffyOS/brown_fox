@@ -203,7 +203,9 @@ abstract final class Prop {
   static const int containerType = 143;
   static const int containerName = 144;
 
-  static const int count = 145;
+  static const int fontVariantCaps = 145;
+
+  static const int count = 146;
 }
 
 abstract final class PropertyTable {
@@ -1550,6 +1552,14 @@ abstract final class PropertyTable {
       affectsLayout: false,
       initial: CssValue.none,
       keywords: null,
+    ),
+    PropertyInfo(
+      'font-variant-caps',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.normal),
+      keywords: {Kw.normal, Kw.smallCaps, Kw.allSmallCaps},
     ),
   ];
 

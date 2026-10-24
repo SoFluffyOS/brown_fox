@@ -134,6 +134,19 @@ void main() {
       expect(child.backgroundColor, 0);
     });
 
+    test('font-variant keeps its caps part and inherits', () {
+      final doc = StyledDocument(
+        '<div id="a"><span id="b">x</span></div><p id="c">y</p><p id="d">z</p>',
+        extraCss:
+            '#a { font-variant: small-caps } #c { font: small-caps 12px serif } '
+            '#d { font-variant: all-small-caps; font-variant: common-ligatures }',
+      );
+      expect(doc.styleOfId('a').fontVariantCaps, Kw.smallCaps);
+      expect(doc.styleOfId('b').fontVariantCaps, Kw.smallCaps);
+      expect(doc.styleOfId('c').fontVariantCaps, Kw.smallCaps);
+      expect(doc.styleOfId('d').fontVariantCaps, Kw.normal);
+    });
+
     test('em resolves against the font size, font-size against the parent', () {
       final doc = StyledDocument(
         '<div id="a"><p id="b">x</p></div>',

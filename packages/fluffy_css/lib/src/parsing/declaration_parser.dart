@@ -228,7 +228,9 @@ final class DeclarationParser {
         'font-size',
         'line-height',
         'font-family',
+        'font-variant-caps',
       ]),
+      'font-variant' => ids(['font-variant-caps']),
       _ => const [],
     };
   }
@@ -512,6 +514,8 @@ final class DeclarationParser {
         return _listStyle(tokens);
       case 'font':
         return _font(tokens);
+      case 'font-variant':
+        return _fontVariant(tokens);
     }
     return null;
   }
@@ -1410,13 +1414,37 @@ final class DeclarationParser {
           if (ValueParser.number(token) case final number?) weight = number;
       }
     }
+    final hasSmallCaps = tokens
+        .take(sizeIndex)
+        .any((token) => token.toLowerCase() == 'small-caps');
     return [
       (prop: Prop.fontStyle, value: style),
       (prop: Prop.fontWeight, value: weight),
       (prop: Prop.fontSize, value: size),
       (prop: Prop.lineHeight, value: lineHeight),
       (prop: Prop.fontFamily, value: family),
+      (
+        prop: Prop.fontVariantCaps,
+        value: CssValue.keyword(switch (hasSmallCaps) {
+          true => Kw.smallCaps,
+          false => Kw.normal,
+        }),
+      ),
     ];
+  }
+
+  /// Only the caps part of `font-variant` is kept; ligatures, numerals and
+  /// the like do not change the layout this engine produces.
+  List<LonghandValue> _fontVariant(List<String> tokens) {
+    var caps = Kw.normal;
+    for (final token in tokens) {
+      caps = switch (token.toLowerCase()) {
+        'small-caps' || 'petite-caps' => Kw.smallCaps,
+        'all-small-caps' || 'all-petite-caps' => Kw.allSmallCaps,
+        _ => caps,
+      };
+    }
+    return [(prop: Prop.fontVariantCaps, value: CssValue.keyword(caps))];
   }
 }
 

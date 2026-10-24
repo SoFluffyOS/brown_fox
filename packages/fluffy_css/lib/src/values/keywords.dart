@@ -130,6 +130,8 @@ abstract final class Kw {
   static const int disclosureClosed = 126;
   static const int size = 127;
   static const int inlineSize = 128;
+  static const int smallCaps = 129;
+  static const int allSmallCaps = 130;
 
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
@@ -261,6 +263,8 @@ abstract final class Kw {
     'smaller': smaller,
     'size': size,
     'inline-size': inlineSize,
+    'small-caps': smallCaps,
+    'all-small-caps': allSmallCaps,
   };
 
   static String nameOf(int keyword) {
