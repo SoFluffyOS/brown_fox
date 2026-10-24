@@ -542,7 +542,10 @@ extension CoreBuiltins on Interpreter {
       final flag => toBoolean(flag),
     };
     if (becomesEnumerable) {
-      target.nonEnumerable?.remove(key);
+      final hidden = target.nonEnumerable;
+      if (hidden != null && hidden.contains(key)) {
+        target.nonEnumerable = {...hidden}..remove(key);
+      }
     } else {
       target.nonEnumerable = {...?target.nonEnumerable, key};
     }
@@ -728,7 +731,7 @@ extension CoreBuiltins on Interpreter {
         true => '$shown${stackTrace()}',
         false => '$shown: $text${stackTrace()}',
       });
-      error.nonEnumerable = {'message', 'stack', 'cause'};
+      error.nonEnumerable = errorHiddenKeys;
       return error;
     }
 

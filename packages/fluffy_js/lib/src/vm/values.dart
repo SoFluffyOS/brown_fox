@@ -452,6 +452,10 @@ class JsObject {
   }
 }
 
+/// The properties of an error that `for...in` and `Object.keys` skip. Shared
+/// by every error: a change to one object's set copies it first.
+const Set<String> errorHiddenKeys = {'message', 'stack', 'cause'};
+
 /// Marker for "no such property" in [JsObject.lookup].
 final Object missing = Object();
 
@@ -604,6 +608,9 @@ final class JsArray extends JsObject {
 /// The `arguments` object: array-like, iterable, and not an Array.
 final class JsArguments extends JsArray {
   JsArguments(super.proto, super.items);
+
+  /// Over [list], which the caller built and gives up.
+  JsArguments.wide(super.proto, super.list) : super.wide();
 
   @override
   String get className => 'Arguments';

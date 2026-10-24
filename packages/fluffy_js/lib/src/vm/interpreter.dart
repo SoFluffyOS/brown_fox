@@ -256,6 +256,9 @@ final class Interpreter {
   late final JsObject objectProto;
   late final JsObject functionProto;
   late final JsObject arrayProto;
+
+  /// `Array.prototype.values`, which every `arguments` object iterates with.
+  Object? _argumentsIterator;
   late final JsObject stringProto;
   late final JsObject numberProto;
   late final JsObject booleanProto;
@@ -532,7 +535,7 @@ final class Interpreter {
     }
     final error = JsErrorObject(proto);
     error.put('message', message);
-    error.nonEnumerable = {'message', 'stack'};
+    error.nonEnumerable = errorHiddenKeys;
     error.put('stack', '$type: $message${stackTrace()}');
     return error;
   }

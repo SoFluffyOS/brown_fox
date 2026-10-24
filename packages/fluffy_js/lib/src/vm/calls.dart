@@ -289,7 +289,10 @@ extension Calls on Interpreter {
     final stack = fiber.stack;
     final params = template.paramCount;
     if (template.usesArguments) {
-      frame.arguments = original ?? stack.sublist(base, base + argc);
+      frame.arguments = switch (original) {
+        null => stack.sublist(base, base + argc),
+        _ => List<Object?>.of(original),
+      };
     }
     List<Object?>? extras;
     if (template.restIndex >= 0 && argc > params) {
