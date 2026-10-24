@@ -178,7 +178,9 @@ extension Calls on Interpreter {
   }
 
   Object? _boundThis(FunctionTemplate template, Object? thisValue) {
-    if (template.kind != FunctionKindCode.normal) return thisValue;
+    if (template.kind != FunctionKindCode.normal || template.strict) {
+      return thisValue;
+    }
     if (thisValue == null || identical(thisValue, undefined)) {
       return globalObject;
     }

@@ -62,8 +62,16 @@ final class CodeBuffer {
 
 /// The code, constants and stack bookkeeping of one function being compiled.
 final class FunctionBuilder {
-  FunctionBuilder(this.info, this.kind, this.name, this._buffer)
-    : _base = _buffer.length;
+  FunctionBuilder(
+    this.info,
+    this.kind,
+    this.name,
+    this._buffer, {
+    required this.strict,
+  }) : _base = _buffer.length;
+
+  /// Whether the function is strict, which changes what some stores do.
+  final bool strict;
 
   final FunctionInfo info;
   final FunctionKindCode kind;

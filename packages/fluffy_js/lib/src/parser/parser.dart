@@ -96,6 +96,7 @@ final class Parser {
       ),
       _tokens = [] {
     _cur = _lexNext();
+    _strict = body.strict;
     _asyncStack
       ..clear()
       ..add(node.isAsync);
@@ -110,7 +111,9 @@ final class Parser {
     final body = node.lazy;
     if (body == null) return node.body;
     final parser = Parser._body(body.script, node, body, body.threshold);
-    return parser._blockStatements();
+    final statements = parser._blockStatements();
+    node.isStrict = parser._strict;
+    return statements;
   }
 
   final String _source;
@@ -125,6 +128,12 @@ final class Parser {
   var _prevEnd = 0;
   var _noIn = false;
   var _withDepth = 0;
+
+  /// Whether the code being parsed is strict.
+  var _strict = false;
+
+  /// Whether the function body parsed last was strict.
+  var _lastBodyStrict = false;
   final List<bool> _asyncStack = [false];
   final List<bool> _generatorStack = [false];
   LazyScript? _script;
@@ -137,15 +146,17 @@ final class Parser {
   var _asyncBase = 1;
 
   Program parseProgram() {
+    _strict = _startsWithUseStrict();
     final body = <Stmt>[];
     while (!_atEnd) {
       body.add(_statement());
     }
-    return Program(body);
+    return Program(body, isStrict: _strict);
   }
 
   /// Parses [_source] as an ES module.
   ModuleUnit parseModule() {
+    _strict = true;
     final builder = _module = _ModuleBuilder();
     _asyncStack
       ..clear()
@@ -171,6 +182,7 @@ final class Parser {
                 kind: FunctionKind.arrow,
                 expressionBody: Ident(line, local),
                 line: line,
+                isStrict: true,
               ),
             ),
           ]),
@@ -198,6 +210,7 @@ final class Parser {
       isGenerator: !isAsync,
       sourceEnd: _source.length,
       line: line,
+      isStrict: true,
     )..importAliases = builder.aliases;
     return ModuleUnit(function, builder.requests, builder.reExports, isAsync);
   }
@@ -626,6 +639,7 @@ final class Parser {
   var _withCount = 0;
 
   Stmt _withStatement() {
+    if (_strict) _fail('Strict mode code may not include a with statement');
     final line = _advance().line;
     _expectPunct('(');
     final object = _expression();
@@ -1075,6 +1089,7 @@ final class Parser {
         sourceStart: startToken.start,
         sourceEnd: _prevEnd,
         line: startToken.line,
+        isStrict: _lastBodyStrict,
       )
       ..isDeclaration = isDeclaration
       ..lazy = lazy;
@@ -1107,6 +1122,7 @@ final class Parser {
     // `in` is an operator again inside a function written in a `for` header.
     final savedNoIn = _noIn;
     _noIn = false;
+    final outerStrict = _strict;
     final lazy = switch (eager) {
       true => null,
       false => _skipBody(from),
@@ -1115,12 +1131,40 @@ final class Parser {
       null => _blockStatements(),
       _ => const <Stmt>[],
     };
+    _lastBodyStrict = _strict;
+    _strict = outerStrict;
     _noIn = savedNoIn;
     return (body, lazy);
   }
 
+  /// Whether the statements from the current token start with a
+  /// `"use strict"` directive, written without escapes.
+  bool _startsWithUseStrict() {
+    var index = _position;
+    while (true) {
+      final token = _tokenAt(index);
+      if (token.type != TokenType.string) return false;
+      final next = _tokenAt(index + 1);
+      final semicolon = next.isPunct(';');
+      final endsStatement =
+          semicolon ||
+          next.isPunct('}') ||
+          next.type == TokenType.eof ||
+          next.newlineBefore;
+      if (!endsStatement) return false;
+      final isDirective =
+          token.end - token.start == 12 && token.text == 'use strict';
+      if (isDirective) return true;
+      index += switch (semicolon) {
+        true => 2,
+        false => 1,
+      };
+    }
+  }
+
   List<Stmt> _blockStatements() {
     _expectPunct('{');
+    if (!_strict && _startsWithUseStrict()) _strict = true;
     final body = <Stmt>[];
     while (!_isPunct('}')) {
       if (_atEnd) _fail("Expected '}'");
@@ -1171,6 +1215,7 @@ final class Parser {
       names,
       skipped.appendTargets,
       _lazyThreshold,
+      _strict,
     );
   }
 
@@ -1205,6 +1250,8 @@ final class Parser {
     var name = '';
     if (_current.type == TokenType.identifier) name = _advance().text;
     if (isDeclaration && name.isEmpty) _fail('Class statements require a name');
+    final outerStrict = _strict;
+    _strict = true;
     Expr? superClass;
     if (_eatKeyword('extends')) superClass = _leftHandSide();
     _expectPunct('{');
@@ -1214,6 +1261,7 @@ final class Parser {
       members.add(_classMember());
     }
     _advance();
+    _strict = outerStrict;
     return ClassNode(
       name: name,
       superClass: superClass,
@@ -1317,6 +1365,7 @@ final class Parser {
     _asyncStack.add(false);
     _generatorStack.add(false);
     final (body, _) = _functionBody(from: _position, eager: true);
+    final strict = _lastBodyStrict;
     _generatorStack.removeLast();
     _asyncStack.removeLast();
     return ClassMember(
@@ -1332,6 +1381,7 @@ final class Parser {
         sourceStart: start.start,
         sourceEnd: _prevEnd,
         line: start.line,
+        isStrict: strict,
       ),
     );
   }
@@ -1360,6 +1410,7 @@ final class Parser {
       sourceStart: start.start,
       sourceEnd: _prevEnd,
       line: start.line,
+      isStrict: _lastBodyStrict,
     )..lazy = lazy;
   }
 
@@ -1475,6 +1526,7 @@ final class Parser {
         sourceStart: start.start,
         sourceEnd: _prevEnd,
         line: line,
+        isStrict: _lastBodyStrict,
       )..lazy = lazy;
     } else {
       final savedNoIn = _noIn;
@@ -1490,6 +1542,7 @@ final class Parser {
         sourceStart: start.start,
         sourceEnd: _prevEnd,
         line: line,
+        isStrict: _strict,
       );
     }
     _generatorStack.removeLast();
@@ -1768,6 +1821,7 @@ final class Parser {
 
   Expr _subExpression(List<Token> tokens) {
     final parser = Parser._tokens(_source, tokens)
+      .._strict = _strict
       .._asyncStack.add(_asyncStack.last)
       .._generatorStack.add(_generatorStack.last)
       .._module = _module

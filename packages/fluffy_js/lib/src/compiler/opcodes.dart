@@ -192,6 +192,10 @@ abstract final class SpecialStore {
   /// `[value] -> []` for `super.name = value`, name constant.
   static const int superProp = 2;
 
+  /// `[value] -> []` for an assignment to a global in strict code, which
+  /// must not create the variable: name constant.
+  static const int strictGlobal = 3;
+
   /// From here the kind is `checkedBase + (nameConstant << 2) + where`, with
   /// the operand the slot, and the store throws a `ReferenceError` while the
   /// variable is still uninitialized. `where` is as in [SpecialLoad].

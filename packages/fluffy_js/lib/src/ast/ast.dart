@@ -568,7 +568,12 @@ final class FunctionNode {
     this.sourceStart = 0,
     this.sourceEnd = 0,
     this.line = 0,
+    this.isStrict = false,
   });
+
+  /// Whether the function runs in strict mode: written under a `"use strict"`
+  /// directive, inside a class or module, or inside strict code.
+  bool isStrict;
 
   /// For a module's wrapper function: the names its imports declare.
   List<ImportAlias>? importAliases;
@@ -613,7 +618,11 @@ final class LazyBody {
     this.names,
     this.appendTargets,
     this.threshold,
+    this.strict,
   );
+
+  /// Whether the code around the function is strict, which it inherits.
+  final bool strict;
 
   final LazyScript script;
   final int start;
@@ -686,9 +695,12 @@ final class ClassNode {
 
 /// A whole script.
 final class Program {
-  Program(this.body);
+  Program(this.body, {this.isStrict = false});
 
   final List<Stmt> body;
+
+  /// Whether the script starts with a `"use strict"` directive.
+  final bool isStrict;
   FunctionInfo? info;
 }
 

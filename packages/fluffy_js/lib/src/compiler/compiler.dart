@@ -29,7 +29,13 @@ final class Compiler {
     _resolver.resolveProgram(program, outer: outer);
     final info = program.info;
     if (info == null) throw StateError('unresolved program');
-    _b = FunctionBuilder(info, FunctionKindCode.script, 'script', _code);
+    _b = FunctionBuilder(
+      info,
+      FunctionKindCode.script,
+      'script',
+      _code,
+      strict: program.isStrict,
+    );
     for (final name in info.globalVars) {
       _b.emit1(Op.declareGlobal, _b.constant(name), 0);
     }
@@ -89,6 +95,7 @@ final class Compiler {
       usesArguments: builder.info.usesArguments,
       restIndex: restIndex,
       lines: builder.lineTable(),
+      strict: builder.strict,
       sourceBase: _source,
       sourceStart: sourceStart,
       sourceEnd: sourceEnd,
@@ -141,6 +148,7 @@ final class Compiler {
       kind: kind,
       isAsync: node.isAsync,
       isGenerator: node.isGenerator,
+      strict: node.isStrict,
       sourceBase: _source,
       sourceStart: node.sourceStart,
       sourceEnd: node.sourceEnd,
@@ -169,7 +177,7 @@ final class Compiler {
     FunctionKindCode kind,
     String name,
   ) {
-    _b = FunctionBuilder(info, kind, name, _code);
+    _b = FunctionBuilder(info, kind, name, _code, strict: node.isStrict);
     var restIndex = -1;
     var paramCount = node.params.length;
     final length = node.params
@@ -401,6 +409,15 @@ final class Compiler {
       case BindingKind.upvalue:
         _b.emit1(Op.storeUpval, binding.index, -1);
       case BindingKind.global:
+        if (_b.strict && !isInit) {
+          _b.emit2(
+            Op.storeSpecial,
+            SpecialStore.strictGlobal,
+            _b.constant(name),
+            -1,
+          );
+          return;
+        }
         _b.emit1(
           isInit ? Op.defineGlobal : Op.storeGlobal,
           _b.constant(name),
@@ -2372,6 +2389,7 @@ final class Compiler {
       kind: FunctionKind.method,
       expressionBody: value,
       line: value.line,
+      isStrict: true,
     )..info = info;
     final index = _compileFunction(node);
     _b.emit1(Op.closure, index, 1);

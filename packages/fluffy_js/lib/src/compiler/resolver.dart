@@ -1163,6 +1163,7 @@ final class Resolver {
       body: body,
       kind: FunctionKind.constructor,
       line: line,
+      isStrict: true,
     );
     node.members.insert(
       0,

@@ -49,6 +49,7 @@ final class FunctionTemplate {
     required this.usesArguments,
     required this.restIndex,
     required this.lines,
+    required this.strict,
     required String sourceBase,
     required int sourceStart,
     required int sourceEnd,
@@ -68,6 +69,7 @@ final class FunctionTemplate {
     required this.kind,
     required this.isAsync,
     required this.isGenerator,
+    required this.strict,
     required String sourceBase,
     required int sourceStart,
     required int sourceEnd,
@@ -102,6 +104,10 @@ final class FunctionTemplate {
   final FunctionKindCode kind;
   final bool isAsync;
   final bool isGenerator;
+
+  /// Whether the function runs in strict mode. A function compiled on its
+  /// first call learns it from its body's own directive then.
+  bool strict;
   bool usesArguments;
 
   /// Slot receiving the rest array, or `-1`.
@@ -148,6 +154,7 @@ final class FunctionTemplate {
     usesArguments = built.usesArguments;
     restIndex = built.restIndex;
     lines = built.lines;
+    strict = built.strict;
   }
 
   /// Global slots found so far, by the constant index of the name.

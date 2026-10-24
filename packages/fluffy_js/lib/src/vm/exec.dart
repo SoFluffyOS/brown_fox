@@ -290,7 +290,7 @@ extension Exec on Interpreter {
           fiber.sp = sp;
           final value = stack[--sp];
           final target = stack[--sp];
-          setProp(target, key, value);
+          setProp(target, key, value, strict: template.strict);
           stack = fiber.stack;
           stack[sp++] = value;
         case Op.getElem:
@@ -305,15 +305,26 @@ extension Exec on Interpreter {
           final value = stack[--sp];
           final key = stack[--sp];
           final target = stack[--sp];
-          setElem(target, key, value);
+          setElem(target, key, value, strict: template.strict);
           stack = fiber.stack;
           stack[sp++] = value;
         case Op.deleteProp:
           final key = constants[code[ip++]] as String;
-          stack[sp - 1] = deleteProp(stack[sp - 1], key);
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = switch (template.strict) {
+            true => deletePropStrict(stack[sp - 1], key),
+            false => deleteProp(stack[sp - 1], key),
+          };
         case Op.deleteElem:
           final key = stack[--sp];
-          stack[sp - 1] = deleteProp(stack[sp - 1], toPropertyKey(key));
+          frame.ip = ip;
+          fiber.sp = sp;
+          final name = toPropertyKey(key);
+          stack[sp - 1] = switch (template.strict) {
+            true => deletePropStrict(stack[sp - 1], name),
+            false => deleteProp(stack[sp - 1], name),
+          };
         case Op.getMethod:
           final key = constants[code[ip++]] as String;
           frame.ip = ip;
@@ -1112,6 +1123,17 @@ extension Exec on Interpreter {
               default:
                 frame.closure.upvalues[operand].value = value;
             }
+            continue;
+          }
+          if (kind == SpecialStore.strictGlobal) {
+            final name = constants[operand] as String;
+            if (identical(globalObject.lookup(name), missing)) {
+              fiber.sp = sp - 1;
+              throwError('ReferenceError', '$name is not defined');
+            }
+            fiber.sp = sp - 1;
+            setProp(globalObject, name, flat(stack[--sp]), strict: true);
+            stack = fiber.stack;
             continue;
           }
           if (kind == SpecialStore.superProp) {

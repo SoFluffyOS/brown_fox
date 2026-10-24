@@ -67,18 +67,48 @@ extension PropertyOps on Interpreter {
     return getProp(target, toPropertyKey(key));
   }
 
-  void setProp(Object? target, String key, Object? value) {
+  /// Writes [key] on [target]. A write that cannot happen is ignored, or with
+  /// [strict] throws the `TypeError` strict code gets.
+  void setProp(
+    Object? target,
+    String key,
+    Object? value, {
+    bool strict = false,
+  }) {
     if (target is JsObject) {
-      if (target.frozen) return;
-      final setter = _findSetter(target, key);
-      if (setter != null) {
-        final function = setter.setter;
-        if (function != null) callFunction(function, target, [value]);
+      if (target.frozen) {
+        if (strict) _refuseWrite(target, key);
         return;
       }
-      if (!target.extensible && !target.hasOwn(key)) return;
+      final setter = _findSetter(target, key);
+      if (identical(setter, _inheritedReadOnly)) {
+        if (strict) _refuseWrite(target, key, inherited: true);
+        return;
+      }
+      if (setter != null) {
+        final function = setter.setter;
+        if (function != null) {
+          callFunction(function, target, [value]);
+          return;
+        }
+        if (strict) {
+          throwError(
+            'TypeError',
+            'Cannot set property $key of ${_objectLabel(target)} which has '
+                'only a getter',
+          );
+        }
+        return;
+      }
+      if (!target.extensible && !target.hasOwn(key)) {
+        if (strict) _refuseWrite(target, key);
+        return;
+      }
       final readOnly = target.readOnly;
-      if (readOnly != null && readOnly.contains(key)) return;
+      if (readOnly != null && readOnly.contains(key)) {
+        if (strict) _refuseWrite(target, key);
+        return;
+      }
       target.put(key, value);
       return;
     }
@@ -92,8 +122,63 @@ extension PropertyOps on Interpreter {
         "Cannot set properties of $name (setting '$key')",
       );
     }
+    if (strict) _refuseWriteOnPrimitive(target, key);
   }
 
+  /// How an error message names [object]: `#<Foo>`, or `[object Array]`.
+  String _objectLabel(JsObject object) {
+    if (object is JsArray) return '[object Array]';
+    final constructor = object.lookup('constructor');
+    final name = switch (constructor) {
+      final JsFunction function when function.name.isNotEmpty => function.name,
+      _ => 'Object',
+    };
+    return '#<$name>';
+  }
+
+  Never _refuseWrite(JsObject target, String key, {bool inherited = false}) {
+    if (inherited || target.hasOwn(key)) {
+      throwError(
+        'TypeError',
+        "Cannot assign to read only property '$key' of object "
+            "'${_objectLabel(target)}'",
+      );
+    }
+    throwError(
+      'TypeError',
+      'Cannot add property $key, object is not extensible',
+    );
+  }
+
+  Never _refuseWriteOnPrimitive(Object target, String key) {
+    final kind = typeOf(target);
+    final shown = switch (target) {
+      JsSymbol() => target.toString(),
+      _ => toStringValue(target),
+    };
+    final index = int.tryParse(key);
+    final fixed =
+        target is String &&
+        (key == 'length' ||
+            (index != null && index >= 0 && index < target.length));
+    if (fixed) {
+      throwError(
+        'TypeError',
+        "Cannot assign to read only property '$key' of string '$shown'",
+      );
+    }
+    throwError(
+      'TypeError',
+      "Cannot create property '$key' on $kind '$shown'",
+    );
+  }
+
+  /// Stands in for a setter when the property is a read-only one inherited
+  /// from a prototype, which a write may not shadow.
+  static final Accessor _inheritedReadOnly = Accessor();
+
+  /// The setter a write to [key] would run, [_inheritedReadOnly] when a
+  /// prototype holds it read-only, or null for an ordinary write.
   Accessor? _findSetter(JsObject target, String key) {
     JsObject? cursor = target;
     while (cursor != null) {
@@ -104,14 +189,29 @@ extension PropertyOps on Interpreter {
           _ => map[key],
         };
         if (found is Accessor && found is! RopeProperty) return found;
-        if (found != null || map.containsKey(key)) return null;
+        if (found != null || map.containsKey(key)) {
+          final readOnly = cursor.readOnly;
+          final locked =
+              !identical(cursor, target) &&
+              readOnly != null &&
+              readOnly.contains(key);
+          return switch (locked) {
+            true => _inheritedReadOnly,
+            false => null,
+          };
+        }
       }
       cursor = cursor.proto;
     }
     return null;
   }
 
-  void setElem(Object? target, Object? key, Object? value) {
+  void setElem(
+    Object? target,
+    Object? key,
+    Object? value, {
+    bool strict = false,
+  }) {
     if (key is int && target is JsArray && !target.frozen) {
       final list = target.list;
       if (key >= 0 && key < list.length) {
@@ -123,12 +223,23 @@ extension PropertyOps on Interpreter {
         return;
       }
     }
-    setProp(target, toPropertyKey(key), value);
+    setProp(target, toPropertyKey(key), value, strict: strict);
   }
 
   bool deleteProp(Object? target, String key) {
     if (target is JsObject) return target.delete(key);
     return true;
+  }
+
+  /// `delete` in strict code, where a property that cannot be removed is a
+  /// `TypeError` instead of `false`.
+  bool deletePropStrict(Object? target, String key) {
+    final removed = deleteProp(target, key);
+    if (removed || target is! JsObject) return removed;
+    throwError(
+      'TypeError',
+      "Cannot delete property '$key' of ${_objectLabel(target)}",
+    );
   }
 
   bool hasProperty(Object? target, String key) {
