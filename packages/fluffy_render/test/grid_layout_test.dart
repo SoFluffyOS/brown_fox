@@ -162,4 +162,21 @@ void main() {
     );
     expect(box(doc, 'a').left, 50);
   });
+
+  test('fit-content tracks size to their content, not to the limit', () {
+    // Ahem glyphs are one em wide: "ab" is 20px, the long text 140px.
+    final doc = page(
+      '<div class="g"><span id="a">ab</span><span id="b">abcd efgh ijkl</span>'
+      '<span id="c">c</span><span id="d">d</span><span id="e">e</span>'
+      '<span id="f">f</span></div>',
+      css:
+          '.g { display: grid; grid-template-columns: fit-content(200px) fit-content(100px) 1fr }',
+      width: 400,
+    );
+    expect(box(doc, 'a').width, 20);
+    expect(box(doc, 'b').left, 20);
+    expect(box(doc, 'b').width, 100);
+    expect(box(doc, 'c').left, 120);
+    expect(box(doc, 'f').left, 120);
+  });
 }

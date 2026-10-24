@@ -23,10 +23,13 @@ final class _Bound {
 
 /// A track size as `minmax(min, max)`; plain sizes repeat themselves.
 final class _TrackDef {
-  const _TrackDef(this.min, this.max);
+  const _TrackDef(this.min, this.max, {this.fitContent = false});
 
   final _Bound min;
   final _Bound max;
+
+  /// `fit-content(limit)`: as large as its content, but not past the limit.
+  final bool fitContent;
 
   static const _TrackDef auto = _TrackDef(
     _Bound(_Size.auto),
@@ -233,7 +236,7 @@ final class GridLayouter {
     if (lower.startsWith('fit-content(') && lower.endsWith(')')) {
       final limit = _bound(lower.substring(12, lower.length - 1));
       if (limit == null || limit.kind != _Size.length) return null;
-      return _TrackDef(const _Bound(_Size.auto), limit);
+      return _TrackDef(const _Bound(_Size.auto), limit, fitContent: true);
     }
     final bound = _bound(lower);
     if (bound == null) return null;
@@ -797,6 +800,9 @@ final class GridLayouter {
         if (def.max.kind == _Size.fr && def.min.kind != _Size.length) {
           track.growth = math.max(track.growth, item.maxContribution);
         }
+        if (def.fitContent) {
+          track.growth = math.max(track.growth, item.maxContribution);
+        }
         continue;
       }
       if (span.any((track) => track.fr > 0)) continue;
@@ -829,7 +835,9 @@ final class GridLayouter {
       }
     }
     for (final track in tracks) {
-      if (track.def.max.isIntrinsic) {
+      if (track.def.fitContent) {
+        track.limit = math.max(track.base, math.min(track.growth, track.limit));
+      } else if (track.def.max.isIntrinsic) {
         track.limit = math.max(track.base, track.growth);
       } else if (track.limit < track.base) {
         track.limit = track.base;
