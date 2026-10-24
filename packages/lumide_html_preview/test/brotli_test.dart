@@ -37,6 +37,10 @@ void main() {
     expect(brotliDecode(fixture('letter.br')), fixture('letter.txt'));
   });
 
+  test('an empty metadata block, as a flush leaves, pads to a byte', () {
+    expect(brotliDecode(fixture('flush.br')), fixture('flush.txt'));
+  });
+
   test('a truncated stream is an error and not a short result', () {
     final whole = fixture('page.q5.br');
     expect(

@@ -354,7 +354,12 @@ final class _Decoder {
   void _skipMetadata() {
     if (_bits.read(1) != 0) _fail('reserved bit');
     final bytes = _bits.read(2);
-    if (bytes == 0) return;
+    if (bytes == 0) {
+      // An empty block, as streaming encoders emit on flush, still pads to a
+      // byte boundary.
+      if (!_bits.alignToByte()) _fail('bad padding');
+      return;
+    }
     var length = 0;
     for (var index = 0; index < bytes; index++) {
       final value = _bits.read(8);
