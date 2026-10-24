@@ -67,6 +67,36 @@ const List<(String, String, String)> _cases = [
     r'TypeError:Cannot add property b, object is not extensible',
   ),
   (
+    'prototype-after-set-prototype-of-class',
+    r'''(function(){ 'use strict'; class A{}; function B(){}; Object.setPrototypeOf(B, A); B.prototype = Object.create(A.prototype); return String(Object.getPrototypeOf(B.prototype) === A.prototype && B.hasOwnProperty('prototype')); })()''',
+    r'true',
+  ),
+  (
+    'prototype-after-set-prototype-of-native',
+    r'''(function(){ 'use strict'; function E(){}; Object.setPrototypeOf(E, Error); E.prototype = Object.create(Error.prototype); return String(new E() instanceof Error); })()''',
+    r'true',
+  ),
+  (
+    'prototype-typescript-extends',
+    r'''(function(){ 'use strict'; var extendStatics = Object.setPrototypeOf; function __extends(d, b) { extendStatics(d, b); function __() { this.constructor = d; } d.prototype = b === null ? Object.create(b) : (__.prototype = b.prototype, new __()); } class Base { hi() { return 'hi'; } } function D() {} __extends(D, Base); return new D().hi() + ':' + (D.prototype.constructor === D); })()''',
+    r'hi:true',
+  ),
+  (
+    'prototype-inherited-from-function',
+    r'''(function(){ 'use strict'; function F(){}; var G = Object.create(F); try { G.prototype = 1; return 'set:' + G.hasOwnProperty('prototype'); } catch (e) { return e.name; } })()''',
+    r'set:true',
+  ),
+  (
+    'prototype-after-set-prototype-of-locked',
+    r'''(function(){ 'use strict'; function A(){}; A.prototype.hi = function(){ return 'hi'; }; Object.defineProperty(A, 'prototype', {writable: false}); function B(){}; Object.setPrototypeOf(B, A); try { B.prototype = 1; return 'ok:' + B.prototype; } catch (e) { return e.message; } })()''',
+    r'ok:1',
+  ),
+  (
+    'prototype-after-proto-of-locked',
+    r'''(function(){ 'use strict'; var A = function(){}; A.prototype.hi = function(){ return 'hi'; }; A.extra = 1; Object.defineProperty(A, 'prototype', {writable: false}); var B = function t(){}; B.__proto__ = A; try { B.prototype = Object.create(A.prototype); return 'ok:' + B.hasOwnProperty('prototype') + ':' + new B().hi(); } catch (e) { return e.message; } })()''',
+    r'ok:true:hi',
+  ),
+  (
     'nonext-add',
     r'''(function(){ 'use strict'; var o = Object.preventExtensions({a:1}); try { o.b = 2; return 'no'; } catch (e) { return e.name + ':' + e.message; } })()''',
     r'TypeError:Cannot add property b, object is not extensible',

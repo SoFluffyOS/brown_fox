@@ -190,6 +190,11 @@ extension PropertyOps on Interpreter {
   /// The setter a write to [key] would run, [_inheritedReadOnly] when a
   /// prototype holds it read-only, or null for an ordinary write.
   Accessor? _findSetter(JsObject target, String key) {
+    // A function's `prototype` is its own writable property before anything
+    // reads it, so a locked one further up the chain does not apply.
+    final ownLazyPrototype =
+        key == 'prototype' && target is JsFunction && target.hasLazyPrototype;
+    if (ownLazyPrototype) return null;
     JsObject? cursor = target;
     while (cursor != null) {
       if (!cursor.hasNoRawProperties) {
