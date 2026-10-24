@@ -3,3 +3,4 @@
 library;
 
 export 'package:fluffy_html/src/parser/parser.dart';
+export 'package:fluffy_html/src/worker/worker.dart';
