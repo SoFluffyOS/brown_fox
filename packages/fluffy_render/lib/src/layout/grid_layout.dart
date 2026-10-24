@@ -92,6 +92,10 @@ final class _GridItem {
 
   /// Set for bare text, which a grid wraps in an anonymous item of its own.
   List<int> textItems = const [];
+
+  /// Min and max content width of [textItems], worked out together once: both
+  /// come from one shaped paragraph.
+  (double, double)? textWidths;
   InlineRun? run;
 
   int? column;
@@ -1008,25 +1012,19 @@ final class GridLayouter {
 
   double _minContentOf(_GridItem item) => switch (item.textItems.isEmpty) {
     true => engine.intrinsic.minContent(item.node),
-    false =>
-      engine.intrinsic
-          .runIntrinsic(
-            engine.arena.flatParent(item.node),
-            item.textItems,
-          )
-          .$1,
+    false => _textWidths(item).$1,
   };
 
   double _maxContentOf(_GridItem item) => switch (item.textItems.isEmpty) {
     true => engine.intrinsic.maxContent(item.node),
-    false =>
-      engine.intrinsic
-          .runIntrinsic(
-            engine.arena.flatParent(item.node),
-            item.textItems,
-          )
-          .$2,
+    false => _textWidths(item).$2,
   };
+
+  (double, double) _textWidths(_GridItem item) =>
+      item.textWidths ??= engine.intrinsic.runIntrinsic(
+        engine.arena.flatParent(item.node),
+        item.textItems,
+      );
 
   List<_GridItem> _collect(
     int node,

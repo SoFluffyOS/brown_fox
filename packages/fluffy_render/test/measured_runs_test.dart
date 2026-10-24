@@ -95,6 +95,15 @@ void main() {
       expect(document.layout.measured.reused, greaterThan(100));
     });
 
+    test('bare text in a grid is measured once for both its widths', () {
+      final document = _document(
+        '<div style="display:grid;grid-template-columns:auto auto">'
+        'first text<span>second</span></div>',
+        reuse: true,
+      );
+      expect(document.layout.measuredParagraphs, lessThanOrEqualTo(2));
+    });
+
     test('nothing measured is left waiting once the layout is done', () {
       final document = _document(pages['flex items']!, reuse: true);
       final before = document.layout.paragraphs.length;
