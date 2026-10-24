@@ -1,6 +1,7 @@
 // Samples the CPU while a scenario loops on a saved page and prints the
 // hottest functions. PROFILE_HTML is the page, PROFILE_SCENARIO one of
-// edit, scroll, layout, coldlayout, style, cold, state or load, PROFILE_SECONDS the
+// edit, scroll, layout, coldlayout, toggle, style, cold, state or load,
+// PROFILE_FONTS=1 shapes real fonts, PROFILE_SECONDS the
 // sampling time. The state scenario flips :hover and :active on the element
 // with id `go` and its ancestors.
 import 'dart:developer';
@@ -12,6 +13,8 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
+
+import 'real_fonts.dart';
 import 'package:vm_service/vm_service.dart' as vms;
 import 'package:vm_service/vm_service_io.dart';
 
@@ -25,6 +28,8 @@ void main() {
       return;
     }
     await tester.runAsync(() async {
+      final realFonts = env['PROFILE_FONTS'] == '1';
+      if (realFonts) await loadRealFonts();
       final scenario = env['PROFILE_SCENARIO'] ?? 'edit';
       final seconds = int.parse(env['PROFILE_SECONDS'] ?? '4');
       const width = 1280.0;
@@ -35,11 +40,14 @@ void main() {
           sources: FileSystemSources(),
           host: RecordingPreviewHost(),
           entryPath: html,
-          fonts: FontResolver(
-            sansSerif: 'Ahem',
-            monospace: 'Ahem',
-            serif: 'Ahem',
-          ),
+          fonts: switch (realFonts) {
+            true => FontResolver(),
+            false => FontResolver(
+              sansSerif: 'Ahem',
+              monospace: 'Ahem',
+              serif: 'Ahem',
+            ),
+          },
         );
         session.reload(source);
         session.document.pump(width, height);
@@ -123,6 +131,16 @@ void main() {
             document.layout.scripts.clear();
             document.layout.store.invalidateAll();
             document.layout.layoutDocument(width, height);
+          case 'toggle':
+            // A class on the body whose rules touch most of the page, then
+            // styles and layout, as the benchmark's class toggle does.
+            session.runtime?.runScript(
+              'document.body.classList.toggle("bench-toggle");',
+              name: 'toggle',
+            );
+            final pumpWatch = Stopwatch()..start();
+            document.pump(width, height);
+            pumpMicros += pumpWatch.elapsedMicroseconds;
           case 'style':
             document.styles.resolveAll();
           case 'state':
@@ -150,6 +168,17 @@ void main() {
         }
       }
 
+      if (scenario == 'toggle') {
+        session.runtime?.runScript(
+          'var __s=document.createElement("style");'
+          '__s.textContent=".bench-toggle p,.bench-toggle li,.bench-toggle div,'
+          '.bench-toggle span{padding-left:1px}.bench-toggle a{color:#c00}";'
+          '(document.head||document.documentElement).appendChild(__s);',
+          name: 'setup',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        document.pump(width, height);
+      }
       for (var warm = 0; warm < 20; warm++) {
         step();
       }
@@ -173,6 +202,10 @@ void main() {
         iterations++;
       }
       final span = Timeline.now - start;
+      stdout.writeln(
+        'HOT styleMs=${document.styleMicros / 1000} '
+        'layoutMs=${document.layoutMicros / 1000}',
+      );
       stdout.writeln(
         'HOT pumpPerIteration=${pumpMicros / iterations / 1000}ms',
       );

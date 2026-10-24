@@ -7,6 +7,8 @@ import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
 
+import 'real_fonts.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final env = Platform.environment;
@@ -18,15 +20,20 @@ void main() {
       return;
     }
     await tester.runAsync(() async {
+      final realFonts = env['PROFILE_FONTS'] == '1';
+      if (realFonts) await loadRealFonts();
       final session = PreviewSession(
         sources: FileSystemSources(),
         host: RecordingPreviewHost(),
         entryPath: html,
-        fonts: FontResolver(
-          sansSerif: 'Ahem',
-          monospace: 'Ahem',
-          serif: 'Ahem',
-        ),
+        fonts: switch (realFonts) {
+          true => FontResolver(),
+          false => FontResolver(
+            sansSerif: 'Ahem',
+            monospace: 'Ahem',
+            serif: 'Ahem',
+          ),
+        },
       );
       session.reload(File(html).readAsStringSync());
       final document = session.document;
