@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/cascade/predicate_table.dart';
 import 'package:fluffy_css/src/parsing/parsing.dart';
@@ -25,18 +27,24 @@ bool _complexIsStable(ComplexSelector selector) {
         combinator == Combinator.descendant || combinator == Combinator.child;
     if (!looksUp) return false;
   }
-  return selector.compounds.every(_compoundIsStable);
+  for (final compound in selector.compounds) {
+    if (!_compoundIsStable(compound)) return false;
+  }
+  return true;
 }
 
 bool _compoundIsStable(CompoundSelector compound) {
   for (final pseudo in compound.pseudos) {
-    final stable = switch (pseudo.kind) {
-      PseudoKind.not ||
-      PseudoKind.isMatch => pseudo.arguments.every(_complexIsStable),
-      PseudoKind.scope || PseudoKind.host || PseudoKind.hostContext => false,
-      _ => true,
-    };
-    if (!stable) return false;
+    switch (pseudo.kind) {
+      case PseudoKind.not || PseudoKind.isMatch:
+        for (final argument in pseudo.arguments) {
+          if (!_complexIsStable(argument)) return false;
+        }
+      case PseudoKind.scope || PseudoKind.host || PseudoKind.hostContext:
+        return false;
+      default:
+        break;
+    }
   }
   return true;
 }
@@ -80,10 +88,13 @@ bool _predicatesAreAnchored(
         false => -1,
       },
     );
-    final asksPseudo = compound.pseudos.any(
-      (pseudo) => _isPredicate(pseudo.kind) && pseudo.kind != PseudoKind.link,
-    );
-    if (askedOfAncestor && asksPseudo && carried < 0) return false;
+    if (askedOfAncestor && carried < 0) {
+      for (final pseudo in compound.pseudos) {
+        if (_isPredicate(pseudo.kind) && pseudo.kind != PseudoKind.link) {
+          return false;
+        }
+      }
+    }
     for (final pseudo in compound.pseudos) {
       if (pseudo.kind == PseudoKind.has) continue;
       for (final argument in pseudo.arguments) {
@@ -103,11 +114,17 @@ bool _predicatesAreAnchored(
 /// predicates, apart for the element a rule selects and for the ancestors it
 /// looks through.
 final class ChainFootprint {
-  /// Tags, ids and classes asked of the selected element or anything else.
-  final Set<int> ownAtoms = {};
+  /// A footprint over a table of [atomCount] atoms.
+  ChainFootprint(int atomCount)
+    : ownAtoms = Uint8List(atomCount),
+      ancestorAtoms = Uint8List(atomCount);
 
-  /// Tags, ids and classes asked of an ancestor.
-  final Set<int> ancestorAtoms = {};
+  /// A nonzero byte at each tag, id and class asked of the selected element
+  /// or anything else.
+  final Uint8List ownAtoms;
+
+  /// The same for the names asked of an ancestor.
+  final Uint8List ancestorAtoms;
 
   final PredicateTable predicates = PredicateTable();
 
@@ -123,11 +140,16 @@ final class ChainFootprint {
     List<int> above = const [],
   }) {
     final last = selector.compounds.length - 1;
-    final required = [...above];
+    final required = List<int>.of(above);
     for (var index = 0; index <= last; index++) {
       final compound = selector.compounds[index];
       final askedOfAncestor = onAncestor || index < last;
-      final needed = [...required];
+      // Only a compound with something to register keeps the bits above it.
+      final needed = switch (compound.attributes.isEmpty &&
+          compound.pseudos.isEmpty) {
+        true => const <int>[],
+        false => List<int>.of(required),
+      };
       final carried = _addCompound(
         compound,
         askedOfAncestor,
@@ -149,11 +171,9 @@ final class ChainFootprint {
           );
         }
       }
-      for (final name in [
-        if (compound.tag >= 0) compound.tag,
-        if (compound.id != 0) compound.id,
-        ...compound.classes,
-      ]) {
+      if (compound.tag >= 0) required.add(AncestorBloom.slot(compound.tag));
+      if (compound.id != 0) required.add(AncestorBloom.slot(compound.id));
+      for (final name in compound.classes) {
         required.add(AncestorBloom.slot(name));
       }
     }
@@ -167,8 +187,9 @@ final class ChainFootprint {
     List<int> ancestorSlots,
   ) {
     void atom(int value) {
-      ownAtoms.add(value);
-      if (askedOfAncestor) ancestorAtoms.add(value);
+      if (value >= ownAtoms.length) return;
+      ownAtoms[value] = 1;
+      if (askedOfAncestor) ancestorAtoms[value] = 1;
     }
 
     if (compound.tag >= 0) atom(compound.tag);

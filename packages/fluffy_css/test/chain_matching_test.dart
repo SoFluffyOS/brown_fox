@@ -192,4 +192,32 @@ void main() {
       });
     }
   });
+
+  test('a sheet with hundreds of predicates still matches as one by one', () {
+    final css = StringBuffer();
+    for (var index = 0; index < 300; index++) {
+      css.write('.x[data-a$index] .y { margin-left: ${index % 7}px }');
+    }
+    final html = StringBuffer(
+      '<div class="x" data-a7><span class="y">a</span></div>',
+    );
+    html.write('<div class="x" data-a299><b class="y">b</b></div>');
+    html.write('<div class="x"><i class="y">c</i></div>');
+    final sides = [true, false].map((byChain) {
+      final arena = DocumentArena(AtomTable());
+      HtmlParser(arena).parse(StringSourceText(html.toString()));
+      final engine = StyleEngine(arena)
+        ..matchByChain = byChain
+        ..addAuthorSheet(css.toString())
+        ..resolveAll();
+      return [
+        for (var node = 0; node < arena.length; node++)
+          if (arena.isElement(node)) engine.styleOf(node).pxOf(Prop.marginLeft),
+      ];
+    }).toList();
+    expect(sides[0], sides[1]);
+    // html, head, body (8px of its own), div, span, div, b, div, i: only the
+    // `b` sits under data-a299, which gives 5px.
+    expect(sides[0], [0, 0, 8, 0, 0, 0, 5, 0, 0]);
+  });
 }

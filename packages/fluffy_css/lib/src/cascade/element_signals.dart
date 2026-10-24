@@ -27,6 +27,11 @@ final class ElementSignals {
   /// `1` yes, `2` no, `0` not known yet.
   final List<Uint8List?> _liveUnder = [];
   var _liveHere = Uint8List(0);
+
+  /// Whether liveness is kept per parent chain: a byte per predicate per
+  /// chain, so only while there are few predicates.
+  var _keepsLiveness = true;
+  static const int _livenessLimit = 256;
   var _words = Int32List(0);
   var _bloom = 0;
   final List<int> _names = [];
@@ -37,6 +42,7 @@ final class ElementSignals {
   /// Starts over with the predicates of [table], which must be frozen.
   void reset(PredicateTable table) {
     _table = table;
+    _keepsLiveness = table.length <= _livenessLimit;
     _stamps = Int32List(table.length);
     _holding = Int32List(table.length);
     _worthReading = Int32List(table.length);
@@ -61,10 +67,12 @@ final class ElementSignals {
     _serial++;
     _held = 0;
     _worth = 0;
-    while (_liveUnder.length <= parent) {
-      _liveUnder.add(null);
+    if (_keepsLiveness) {
+      while (_liveUnder.length <= parent) {
+        _liveUnder.add(null);
+      }
+      _liveHere = _liveUnder[parent] ??= Uint8List(table.length);
     }
-    _liveHere = _liveUnder[parent] ??= Uint8List(table.length);
     _words = words;
     _bloom = bloom;
     _activate(table.triggeredBy(_arena.tagAtom[node]));
@@ -98,6 +106,7 @@ final class ElementSignals {
   /// Whether predicate [id] may matter below the parent chain being read.
   /// The answer holds for every element of that chain, so it is kept.
   bool _isLive(int id) {
+    if (!_keepsLiveness) return _table.isLive(id, _words, _bloom);
     final known = _liveHere[id];
     if (known != 0) return known == 1;
     final live = _table.isLive(id, _words, _bloom);

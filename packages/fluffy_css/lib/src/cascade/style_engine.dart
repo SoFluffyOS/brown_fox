@@ -416,7 +416,7 @@ final class StyleEngine {
         if (!rule.inherits) _nonInheriting.add(atom);
       }
     }
-    final footprint = ChainFootprint();
+    final footprint = ChainFootprint(arena.atoms.length);
     for (final set in [
       index,
       beforeIndex,
@@ -430,8 +430,8 @@ final class StyleEngine {
     }
     footprint.predicates.freeze(arena.atoms.length);
     _signals.reset(footprint.predicates);
-    _ownAtomMask = _atomMask(footprint.ownAtoms);
-    _ancestorAtomMask = _atomMask(footprint.ancestorAtoms);
+    _ownAtomMask = footprint.ownAtoms;
+    _ancestorAtomMask = footprint.ancestorAtoms;
     _trie.reset(_ownAtomMask, _ancestorAtomMask);
     _index = index;
     _beforeIndex = beforeIndex;
@@ -464,15 +464,6 @@ final class StyleEngine {
     ]) {
       set.forgetChains();
     }
-  }
-
-  /// A byte per atom, nonzero for each of [atoms].
-  Uint8List _atomMask(Iterable<int> atoms) {
-    final mask = Uint8List(arena.atoms.length);
-    for (final atom in atoms) {
-      if (atom < mask.length) mask[atom] = 1;
-    }
-    return mask;
   }
 
   void _visit(
@@ -530,7 +521,8 @@ final class StyleEngine {
       if (_beforeIndex.length + _afterIndex.length > 0) {
         _syncPseudo(node, styleId, bloom, chain);
       }
-      final contextChanged = !_contexts.isEmpty && _contexts.update(node);
+      final contextChanged =
+          !_contexts.isEmpty && _contexts.update(node, _bloomWords, bloom);
       final reachesDown = explicit || contextChanged;
       childMode = switch ((reachesDown, mode)) {
         (true, _) => _Mode.all,
