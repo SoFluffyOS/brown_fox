@@ -1,8 +1,8 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
-import 'package:fluffy_js/src/dom/forms/form_api_base.dart';
-import 'package:fluffy_js/src/dom/forms/form_state.dart';
-import 'package:fluffy_js/src/dom/forms/input_values.dart';
+import 'package:fluffy_js/src/dom/elements/element_api_base.dart';
+import 'package:fluffy_js/src/dom/elements/form_state.dart';
+import 'package:fluffy_js/src/dom/elements/input_values.dart';
 import 'package:fluffy_js/src/dom/url_parts.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
@@ -10,7 +10,7 @@ import 'package:fluffy_js/src/vm/values.dart';
 /// `HTMLInputElement`, `HTMLTextAreaElement` and `HTMLButtonElement`: values
 /// and their defaults, checked state, number and date conversions, text
 /// selection and the reflected attributes with their browser defaults.
-final class InputApi extends FormApiBase {
+final class InputApi extends ElementApiBase {
   InputApi(super.ctx, super.state);
 
   late final JsObject _fileListProto;

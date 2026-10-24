@@ -1,10 +1,10 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/dom/elements/element_api_base.dart';
+import 'package:fluffy_js/src/dom/elements/input_api.dart';
+import 'package:fluffy_js/src/dom/elements/input_values.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
-import 'package:fluffy_js/src/dom/forms/form_api_base.dart';
-import 'package:fluffy_js/src/dom/forms/input_api.dart';
-import 'package:fluffy_js/src/dom/forms/input_values.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -29,7 +29,7 @@ final class _JsValidity extends JsObject {
 /// Constraint validation: `validity`, `validationMessage`, `willValidate`,
 /// `checkValidity()`, `reportValidity()` and `setCustomValidity()` on the
 /// controls, fieldsets, outputs and forms.
-final class ValidityApi extends FormApiBase {
+final class ValidityApi extends ElementApiBase {
   ValidityApi(super.ctx, super.state, this.inputs, this.targets, this.dispatch);
 
   final InputApi inputs;

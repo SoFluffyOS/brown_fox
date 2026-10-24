@@ -2,9 +2,9 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/collections.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/elements/element_api_base.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
-import 'package:fluffy_js/src/dom/forms/form_api_base.dart';
 import 'package:fluffy_js/src/dom/url_parts.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -45,7 +45,7 @@ final class JsFormNode extends JsDomNode {
 /// `HTMLFormElement`, `HTMLFormControlsCollection`, `RadioNodeList`,
 /// `HTMLFieldSetElement`, `HTMLLabelElement`, `HTMLOutputElement` and the
 /// `form` and `labels` members of the controls.
-final class FormElementApi extends FormApiBase {
+final class FormElementApi extends ElementApiBase {
   FormElementApi(
     super.ctx,
     super.state,

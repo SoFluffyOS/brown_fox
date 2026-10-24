@@ -1,14 +1,14 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
-import 'package:fluffy_js/src/dom/forms/form_state.dart';
+import 'package:fluffy_js/src/dom/elements/form_state.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
-/// What the form, table and media APIs share: the state, the prototype of
+/// What the element interface APIs share: the form state, the prototype of
 /// each element kind and the reflected-attribute helpers.
-abstract base class FormApiBase {
-  FormApiBase(this.ctx, this.state);
+abstract base class ElementApiBase {
+  ElementApiBase(this.ctx, this.state);
 
   final DomContext ctx;
   final FormState state;

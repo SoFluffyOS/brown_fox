@@ -1,12 +1,12 @@
 import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/elements/form_element_api.dart';
+import 'package:fluffy_js/src/dom/elements/form_state.dart';
+import 'package:fluffy_js/src/dom/elements/input_api.dart';
+import 'package:fluffy_js/src/dom/elements/select_api.dart';
+import 'package:fluffy_js/src/dom/elements/validity_api.dart';
+import 'package:fluffy_js/src/dom/elements/value_elements_api.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
-import 'package:fluffy_js/src/dom/forms/form_element_api.dart';
-import 'package:fluffy_js/src/dom/forms/form_state.dart';
-import 'package:fluffy_js/src/dom/forms/input_api.dart';
-import 'package:fluffy_js/src/dom/forms/select_api.dart';
-import 'package:fluffy_js/src/dom/forms/validity_api.dart';
-import 'package:fluffy_js/src/dom/forms/value_elements_api.dart';
 
 /// Installs the form element interfaces on their element prototypes.
 final class FormsApi {

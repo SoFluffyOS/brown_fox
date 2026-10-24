@@ -1,13 +1,13 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/collections.dart';
-import 'package:fluffy_js/src/dom/forms/form_api_base.dart';
+import 'package:fluffy_js/src/dom/elements/element_api_base.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
 /// `HTMLSelectElement`, `HTMLOptionElement`, `HTMLOptGroupElement` and the
 /// `HTMLOptionsCollection` that `select.options` hands out.
-final class SelectApi extends FormApiBase {
+final class SelectApi extends ElementApiBase {
   SelectApi(super.ctx, super.state);
 
   late final JsObject _optionsProto;

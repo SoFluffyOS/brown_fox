@@ -1,11 +1,11 @@
-import 'package:fluffy_js/src/dom/forms/form_api_base.dart';
-import 'package:fluffy_js/src/dom/forms/input_values.dart';
+import 'package:fluffy_js/src/dom/elements/element_api_base.dart';
+import 'package:fluffy_js/src/dom/elements/input_values.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
 /// The `value` of the elements that are not form controls: `<li>`,
 /// `<data>`, `<param>`, `<meter>` and `<progress>`.
-final class ValueElementsApi extends FormApiBase {
+final class ValueElementsApi extends ElementApiBase {
   ValueElementsApi(super.ctx, super.state);
 
   void install() {
