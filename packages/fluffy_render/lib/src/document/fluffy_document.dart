@@ -160,6 +160,9 @@ final class FluffyDocument extends ChangeNotifier {
       if (!rel.split(RegExp(r'\s+')).contains('stylesheet')) continue;
       final href = arena.attribute(node, Atoms.hrefAttr);
       if (href == null) continue;
+      if (_isPrintOnly(arena.attribute(node, arena.atoms.intern('media')))) {
+        continue;
+      }
       final css = _readSheet(href);
       if (css == null) continue;
       _addSheet(
@@ -271,6 +274,13 @@ final class FluffyDocument extends ChangeNotifier {
     styleMicros += clock.elapsedMicroseconds;
   }
 
+  /// Whether a `media` attribute names only media a screen is not: a sheet
+  /// that never applies is not worth fetching.
+  static bool _isPrintOnly(String? media) {
+    final text = (media ?? '').trim().toLowerCase();
+    return text == 'print' || text == 'speech';
+  }
+
   static final RegExp _importRule = RegExp(
     r'''@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s)"';]+))''',
     caseSensitive: false,
@@ -278,8 +288,9 @@ final class FluffyDocument extends ChangeNotifier {
 
   /// The stylesheets the document links or imports that [resolveStyleSheet]
   /// cannot supply yet. Asking the resolver is what lets a host start
-  /// fetching them; `blocking` is false for sheets only meant for print,
-  /// which a browser does not wait for before painting.
+  /// fetching them. A link meant only for print is neither read nor listed;
+  /// `blocking` is false for the imports of a print-only `<style>`, which a
+  /// browser does not wait for before painting.
   List<({String href, bool blocking})> missingSheets() {
     final result = parsed;
     if (result == null) return const [];
@@ -309,19 +320,17 @@ final class FluffyDocument extends ChangeNotifier {
       final tag = arena.tagAtom[node];
       if (tag != Atoms.style && tag != Atoms.link) continue;
       if (arena.hasAttribute(node, arena.atoms.intern('disabled'))) continue;
-      final media = (arena.attribute(node, arena.atoms.intern('media')) ?? '')
-          .trim()
-          .toLowerCase();
-      final blocking = media != 'print' && media != 'speech';
+      final media = arena.attribute(node, arena.atoms.intern('media'));
       if (tag == Atoms.style) {
-        visitText(arena.textContent(node), null, blocking, 0);
+        visitText(arena.textContent(node), null, !_isPrintOnly(media), 0);
         continue;
       }
+      if (_isPrintOnly(media)) continue;
       final rel = (arena.attribute(node, Atoms.relAttr) ?? '').toLowerCase();
       if (!rel.split(RegExp(r'\s+')).contains('stylesheet')) continue;
       final href = arena.attribute(node, Atoms.hrefAttr);
       if (href == null) continue;
-      visitHref(href, blocking, 0);
+      visitHref(href, true, 0);
     }
     return missing;
   }

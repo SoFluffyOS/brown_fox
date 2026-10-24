@@ -45,19 +45,14 @@ void main() {
     final missing = doc.missingSheets();
     expect(
       missing.map((sheet) => sheet.href),
-      unorderedEquals(['css/base.css', 'late.css', 'print.css']),
+      unorderedEquals(['css/base.css', 'late.css']),
     );
     expect(
       missing.firstWhere((sheet) => sheet.href == 'late.css').blocking,
       true,
     );
-    expect(
-      missing.firstWhere((sheet) => sheet.href == 'print.css').blocking,
-      false,
-    );
     files['css/base.css'] = 'p { color: red }';
     files['late.css'] = 'p { color: blue }';
-    files['print.css'] = 'p { color: green }';
     expect(doc.missingSheets(), isEmpty);
   });
 
