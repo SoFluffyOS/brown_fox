@@ -291,4 +291,29 @@ void classLaneTests() {
       ]);
     });
   });
+
+  group('attributeVersion', () {
+    test('changes when script sets or removes an attribute', () {
+      final arena = build('');
+      final root = arena.openNode(tag: Atoms.document);
+      final el = arena.openNode(tag: Atoms.div, parent: root);
+      final start = arena.attributeVersion;
+      arena.setAttribute(el, Atoms.classAttr, 'x');
+      final afterSet = arena.attributeVersion;
+      arena.removeAttribute(el, Atoms.classAttr);
+      expect(afterSet, greaterThan(start));
+      expect(arena.attributeVersion, greaterThan(afterSet));
+    });
+
+    test('stays put when a removal finds nothing and on tree edits', () {
+      final arena = build('');
+      final root = arena.openNode(tag: Atoms.document);
+      final el = arena.openNode(tag: Atoms.div, parent: root);
+      final start = arena.attributeVersion;
+      arena.removeAttribute(el, Atoms.classAttr);
+      final child = arena.createElement(Atoms.span);
+      arena.appendChild(el, child);
+      expect(arena.attributeVersion, start);
+    });
+  });
 }

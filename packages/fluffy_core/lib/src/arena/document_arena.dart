@@ -43,6 +43,10 @@ final class DocumentArena {
   /// Bumped on every tree edit, so caches can tell when to rebuild.
   int structureVersion = 0;
 
+  /// Bumped when script sets or removes an attribute, for caches of lists
+  /// selected by attribute such as `getElementsByClassName`.
+  int attributeVersion = 0;
+
   /// Shadow roots, slot assignment and the flat tree.
   late final ShadowTree shadow;
 
@@ -316,6 +320,7 @@ final class DocumentArena {
       );
     }
     attrOverrides[slot] = value;
+    attributeVersion++;
     _indexAttribute(node, name, slot);
     markDirty(node, DirtyFlags.all);
     shadow.attributeChanged(node, name);
@@ -330,6 +335,7 @@ final class DocumentArena {
       false => attributeAt(slot),
     };
     _unlinkAttribute(node, slot);
+    attributeVersion++;
     attrOverrides.remove(slot);
     if (name == Atoms.idAttr) idAtom[node] = Atoms.none;
     if (name == Atoms.classAttr) classCount[node] = 0;
