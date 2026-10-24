@@ -229,10 +229,17 @@ extension Exec on Interpreter {
         case Op.typeofGlobal:
           final name = constants[code[ip++]] as String;
           final value = globalObject.lookup(name);
-          stack[sp++] = switch (identical(value, missing)) {
-            true => 'undefined',
-            false => typeOf(value),
-          };
+          if (identical(value, missing)) {
+            stack[sp++] = 'undefined';
+          } else if (value is Accessor) {
+            // An accessor on the global object (`innerWidth`) is its value.
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp++] = typeOf(getProp(globalObject, name));
+            stack = fiber.stack;
+          } else {
+            stack[sp++] = typeOf(value);
+          }
         case Op.loadThis:
           stack[sp++] = frame.thisValue;
         case Op.initThis:

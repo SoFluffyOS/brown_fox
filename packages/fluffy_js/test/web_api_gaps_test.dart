@@ -24,7 +24,17 @@ void main() {
           dom,
           'new XMLSerializer().serializeToString(document.getElementById("a"))',
         ),
-        '<div xmlns="http://www.w3.org/1999/xhtml" id="a" class="x">hi<br/><b>b</b></div>',
+        '<div xmlns="http://www.w3.org/1999/xhtml" id="a" class="x">hi<br /><b>b</b></div>',
+      );
+    });
+
+    test('empty HTML elements keep an end tag, svg children self-close', () {
+      final dom = DomHarness('<html><body></body></html>');
+      expect(
+        dom.show(
+          'const d = document.createElement("div"); d.innerHTML = "<p></p><svg><path d=\'M0 0\'></path></svg>"; result = new XMLSerializer().serializeToString(d)',
+        ),
+        '\'<div xmlns="http://www.w3.org/1999/xhtml"><p></p><svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg></div>\'',
       );
     });
 

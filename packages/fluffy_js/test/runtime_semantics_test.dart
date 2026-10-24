@@ -154,4 +154,15 @@ void main() {
       );
     });
   });
+
+  group('typeof on the global object', () {
+    test('sees the value behind an accessor', () {
+      expect(
+        eval(
+          'result = [typeof scrollX, typeof innerWidth, typeof undefinedThing, typeof document].join()',
+        ),
+        "'number,number,undefined,object'",
+      );
+    });
+  });
 }

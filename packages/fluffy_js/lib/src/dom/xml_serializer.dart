@@ -21,16 +21,45 @@ abstract final class XmlSerializer {
       .replaceAll('>', '&gt;')
       .replaceAll('"', '&quot;');
 
+  /// The HTML elements that end in ` />` when empty; other empty HTML
+  /// elements are written with an explicit end tag.
+  static const _void = {
+    'area',
+    'base',
+    'basefont',
+    'bgsound',
+    'br',
+    'col',
+    'embed',
+    'frame',
+    'hr',
+    'img',
+    'input',
+    'keygen',
+    'link',
+    'menuitem',
+    'meta',
+    'param',
+    'source',
+    'track',
+    'wbr',
+  };
+
   static String serialize(DocumentArena arena, int node) {
     final buffer = StringBuffer();
-    _write(arena, node, buffer, root: true);
+    _write(arena, node, buffer, root: true, foreign: false);
     return buffer.toString();
   }
 
-  static void _children(DocumentArena arena, int node, StringBuffer buffer) {
+  static void _children(
+    DocumentArena arena,
+    int node,
+    StringBuffer buffer, {
+    required bool foreign,
+  }) {
     var child = arena.firstChildIdx[arena.templateContents[node] ?? node];
     while (child != DocumentArena.noNode) {
-      _write(arena, child, buffer, root: false);
+      _write(arena, child, buffer, root: false, foreign: foreign);
       child = arena.nextSiblingIdx[child];
     }
   }
@@ -40,6 +69,7 @@ abstract final class XmlSerializer {
     int node,
     StringBuffer buffer, {
     required bool root,
+    required bool foreign,
   }) {
     final tag = arena.tagAtom[node];
     switch (tag) {
@@ -56,7 +86,7 @@ abstract final class XmlSerializer {
         buffer.write('<!DOCTYPE html>');
         return;
       case Atoms.document:
-        _children(arena, node, buffer);
+        _children(arena, node, buffer, foreign: foreign);
         return;
     }
     final name = arena.atoms.resolve(tag);
@@ -71,7 +101,8 @@ abstract final class XmlSerializer {
     ) {
       if (arena.atoms.resolve(arena.attrName[slot]) == 'xmlns') declared = true;
     }
-    if (root && !declared) {
+    final entersSvg = !foreign && name == 'svg';
+    if ((root || entersSvg) && !declared) {
       final namespace = switch (name) {
         'svg' => _svg,
         _ => _html,
@@ -87,13 +118,21 @@ abstract final class XmlSerializer {
         ..write('"');
       slot = arena.attrNext[slot];
     }
+    final inForeign = foreign || name == 'svg' || name == 'math';
     final first = arena.firstChildIdx[arena.templateContents[node] ?? node];
     if (first == DocumentArena.noNode) {
-      buffer.write('/>');
+      if (inForeign) {
+        buffer.write('/>');
+        return;
+      }
+      buffer.write(switch (_void.contains(name)) {
+        true => ' />',
+        false => '></$name>',
+      });
       return;
     }
     buffer.write('>');
-    _children(arena, node, buffer);
+    _children(arena, node, buffer, foreign: inForeign);
     buffer
       ..write('</')
       ..write(name)
