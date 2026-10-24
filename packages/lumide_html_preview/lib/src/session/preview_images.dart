@@ -9,15 +9,31 @@ import 'package:lumide_html_preview/src/session/preview_sources.dart';
 import 'package:lumide_html_preview/src/session/remote_resources.dart';
 
 /// Loads and decodes the images a page shows, keeping each decoded once and
-/// disposing it with the document.
+/// disposing it with the document. Decoded pixels are the biggest memory a
+/// page holds, so past [maxDecodedBytes] the images shown least recently go
+/// and are decoded again if they come back; their natural size stays, so the
+/// layout does not move.
 final class PreviewImages extends ReplacedSizes {
   PreviewImages({
     required this.sources,
     required this.resolver,
     required this.onLoaded,
+    this.onRedecoded,
     FontResolver? fonts,
     this.remote,
+    this.maxDecodedBytes = 96 * 1024 * 1024,
+    this.keepFor = const Duration(seconds: 2),
   }) : _fonts = fonts ?? FontResolver();
+
+  /// Decoded pixels kept at most, counting four bytes a pixel.
+  final int maxDecodedBytes;
+
+  /// An image shown this recently is never dropped.
+  final Duration keepFor;
+
+  /// Called after an image that was dropped is decoded again; it needs a
+  /// repaint, not a layout.
+  final void Function()? onRedecoded;
 
   final FontResolver _fonts;
   final PreviewSources sources;
@@ -33,6 +49,10 @@ final class PreviewImages extends ReplacedSizes {
   FluffyDocument? document;
 
   final Map<String, ui.Image> _decoded = {};
+  final Map<String, ui.Size> _sizes = {};
+  final Map<String, int> _shownAt = {};
+  final Stopwatch _clock = Stopwatch()..start();
+  var _decodedBytes = 0;
   final Map<String, SvgImage> _vectors = {};
   final Map<String, Future<bool>> _loads = {};
   final Set<String> _failed = {};
@@ -58,8 +78,43 @@ final class PreviewImages extends ReplacedSizes {
     final vector = svgImage(node);
     if (vector != null) return ui.Size(vector.width, vector.height);
     final image = this.image(node);
-    if (image == null) return null;
-    return ui.Size(image.width.toDouble(), image.height.toDouble());
+    if (image != null) {
+      return ui.Size(image.width.toDouble(), image.height.toDouble());
+    }
+    final source = _sourceOf(node);
+    if (source == null) return null;
+    return _sizes[source];
+  }
+
+  /// Decoded pixels held now, for tests and profiling.
+  int get decodedBytes => _decodedBytes;
+
+  ui.Image? _shown(String source) {
+    final ready = _decoded[source];
+    if (ready == null) return null;
+    _shownAt[source] = _clock.elapsedMilliseconds;
+    return ready;
+  }
+
+  void _trim() {
+    final now = _clock.elapsedMilliseconds;
+    while (_decodedBytes > maxDecodedBytes) {
+      String? oldest;
+      var oldestAt = now - keepFor.inMilliseconds;
+      for (final source in _decoded.keys) {
+        final at = _shownAt[source] ?? 0;
+        if (at >= oldestAt) continue;
+        oldest = source;
+        oldestAt = at;
+      }
+      if (oldest == null) return;
+      final image = _decoded.remove(oldest);
+      if (image == null) return;
+      _decodedBytes -= image.width * image.height * 4;
+      image.dispose();
+      _shownAt.remove(oldest);
+      _loads.remove(oldest);
+    }
   }
 
   static bool _isSvg(String source) {
@@ -94,7 +149,7 @@ final class PreviewImages extends ReplacedSizes {
   ui.Image? image(int node) {
     final source = _sourceOf(node);
     if (source == null || source.isEmpty || _isSvg(source)) return null;
-    final ready = _decoded[source];
+    final ready = _shown(source);
     if (ready != null) return ready;
     unawaited(_ensureLoaded(source));
     return null;
@@ -103,7 +158,7 @@ final class PreviewImages extends ReplacedSizes {
   @override
   ui.Image? imageForUrl(String url) {
     if (url.isEmpty || _isSvg(url)) return null;
-    final ready = _decoded[url];
+    final ready = _shown(url);
     if (ready != null) return ready;
     unawaited(_ensureLoaded(url));
     return null;
@@ -174,8 +229,21 @@ final class PreviewImages extends ReplacedSizes {
         frame.image.dispose();
         return false;
       }
+      final known = _sizes.containsKey(source);
       _decoded[source] = frame.image;
-      onLoaded();
+      _decodedBytes += frame.image.width * frame.image.height * 4;
+      _shownAt[source] = _clock.elapsedMilliseconds;
+      _sizes[source] = ui.Size(
+        frame.image.width.toDouble(),
+        frame.image.height.toDouble(),
+      );
+      _trim();
+      switch (known) {
+        case true:
+          onRedecoded?.call();
+        case false:
+          onLoaded();
+      }
       return true;
     } on Exception {
       return false;
@@ -198,6 +266,7 @@ final class PreviewImages extends ReplacedSizes {
       image.dispose();
     }
     _decoded.clear();
+    _decodedBytes = 0;
   }
 }
 

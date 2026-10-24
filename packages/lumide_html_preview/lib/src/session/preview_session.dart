@@ -105,6 +105,7 @@ class PreviewSession extends ChangeNotifier {
       sources: sources,
       resolver: pathResolver,
       onLoaded: _imageLoaded,
+      onRedecoded: _imageRedecoded,
       fonts: _fonts,
       remote: _remote,
     );
@@ -338,6 +339,11 @@ class PreviewSession extends ChangeNotifier {
     title = value;
     host.titleChanged(value);
     notifyListeners();
+  }
+
+  void _imageRedecoded() {
+    if (!_created) return;
+    _document.notifyChanged();
   }
 
   void _imageLoaded() {
