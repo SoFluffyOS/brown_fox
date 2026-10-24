@@ -1,12 +1,32 @@
 import 'dart:typed_data';
 
-import 'package:fluffy_js/fluffy_js.dart';
-import 'package:lumide_html_preview/src/canvas/canvas_objects.dart';
-import 'package:lumide_html_preview/src/canvas/canvas_path_api.dart';
+import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/builtins/typed_arrays.dart';
+import 'package:fluffy_js/src/vm/interpreter.dart';
+import 'package:fluffy_js/src/vm/values.dart';
 
-/// The `ImageData` class: RGBA bytes in a `Uint8ClampedArray`.
-final class ImageDataClass {
-  ImageDataClass(this.vm);
+/// `ImageData`: a width, a height and straight RGBA bytes.
+final class ImageDataObject extends JsObject {
+  ImageDataObject(super.proto, this.width, this.height, this.data);
+
+  final int width;
+  final int height;
+  final JsTypedArray data;
+
+  @override
+  String get className => 'ImageData';
+
+  /// The bytes of [data], in place.
+  Uint8List get bytes => data.buffer.data.buffer.asUint8List(
+    data.buffer.data.offsetInBytes + data.byteOffset,
+    data.byteLength,
+  );
+}
+
+/// The `ImageData` class, which scripts use on their own and which a canvas
+/// host reads and fills.
+final class ImageDataApi {
+  ImageDataApi(this.vm);
 
   final Interpreter vm;
   late final JsObject proto;
@@ -21,7 +41,7 @@ final class ImageDataClass {
     vm.accessor(proto, 'width', (thisValue, _) => self(thisValue).width);
     vm.accessor(proto, 'height', (thisValue, _) => self(thisValue).height);
     vm.accessor(proto, 'data', (thisValue, _) => self(thisValue).data);
-    vm.accessor(proto, 'colorSpace', (thisValue, _) => 'srgb');
+    vm.accessor(proto, 'colorSpace', (_, _) => 'srgb');
     vm.defineConstructor(
       'ImageData',
       proto,
@@ -31,19 +51,24 @@ final class ImageDataClass {
       ),
       (args, target) {
         final shape = vm.prototypeFor(target, proto);
-        final first = argOf(args, 0);
+        final first = argAt(args, 0);
         if (first is JsTypedArray) return _fromArray(first, args, shape);
-        final width = _size(numberOf(vm, args, 0), 'width');
-        final height = _size(numberOf(vm, args, 1), 'height');
+        final width = _size(_number(args, 0), 'width');
+        final height = _size(_number(args, 1), 'height');
         return blank(width, height, shape);
       },
       arity: 2,
     );
   }
 
+  double _number(List<Object?> args, int index) {
+    if (index >= args.length) return double.nan;
+    return vm.toNumber(args[index]).toDouble();
+  }
+
   int _size(double value, String what) {
     if (value.isFinite && value >= 1) return value.truncate();
-    vm.throwError(
+    vm.throwDomError(
       'IndexSizeError',
       "Failed to construct 'ImageData': The source $what is zero or not a number.",
     );
@@ -61,22 +86,22 @@ final class ImageDataClass {
       );
     }
     if (array.length % 4 != 0) {
-      vm.throwError(
+      vm.throwDomError(
         'InvalidStateError',
         "Failed to construct 'ImageData': The input data length is not a multiple of 4.",
       );
     }
-    final width = _size(numberOf(vm, args, 1), 'width');
+    final width = _size(_number(args, 1), 'width');
     final pixelCount = array.length ~/ 4;
     if (pixelCount % width != 0) {
-      vm.throwError(
+      vm.throwDomError(
         'IndexSizeError',
         "Failed to construct 'ImageData': The input data length is not a multiple of (4 * width).",
       );
     }
     final height = pixelCount ~/ width;
-    if (args.length > 2 && numberOf(vm, args, 2) != height) {
-      vm.throwError(
+    if (args.length > 2 && args[2] is num && _number(args, 2) != height) {
+      vm.throwDomError(
         'IndexSizeError',
         "Failed to construct 'ImageData': The input data length is not equal to (4 * width * height).",
       );

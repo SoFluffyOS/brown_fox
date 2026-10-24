@@ -153,24 +153,6 @@ final class Path2dObject extends JsObject implements PathOwner {
   String get className => 'Path2D';
 }
 
-/// `ImageData`: a width, a height and RGBA bytes.
-final class ImageDataObject extends JsObject {
-  ImageDataObject(super.proto, this.width, this.height, this.data);
-
-  final int width;
-  final int height;
-  final JsTypedArray data;
-
-  @override
-  String get className => 'ImageData';
-
-  /// The bytes of [data], in place.
-  Uint8List get bytes => data.buffer.data.buffer.asUint8List(
-    data.buffer.data.offsetInBytes + data.byteOffset,
-    data.byteLength,
-  );
-}
-
 /// The drawing state `save` and `restore` keep.
 final class CanvasState {
   Affine matrix = Affine.identity;

@@ -6,7 +6,6 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_render/fluffy_render.dart';
-import 'package:lumide_html_preview/src/canvas/canvas_image_data.dart';
 import 'package:lumide_html_preview/src/canvas/canvas_objects.dart';
 import 'package:lumide_html_preview/src/canvas/canvas_path_api.dart';
 import 'package:lumide_html_preview/src/canvas/canvas_surface.dart';
@@ -74,7 +73,6 @@ final class Canvas2dBackend {
   late final JsObject _gradientProto;
   late final JsObject _patternProto;
   late final JsObject _pathProto;
-  late final ImageDataClass _imageData;
 
   Interpreter get _vm => runtime.vm;
 
@@ -94,7 +92,6 @@ final class Canvas2dBackend {
   void install() {
     runtime.onGetContext = _getContext;
     runtime.onCanvasDataUrl = _dataUrl;
-    _imageData = ImageDataClass(_vm)..install();
     _gradientProto = JsObject(_vm.objectProto)..hidesFromEnumeration = true;
     _vm.method(_gradientProto, 'addColorStop', (thisValue, args) {
       final gradient = thisValue;
@@ -1090,7 +1087,7 @@ final class Canvas2dBackend {
       _self(thisValue);
       final first = argOf(args, 0);
       if (first is ImageDataObject) {
-        return _imageData.blank(first.width, first.height);
+        return runtime.imageData.blank(first.width, first.height);
       }
       final width = _number(args, 0).abs().truncate();
       final height = _number(args, 1).abs().truncate();
@@ -1100,7 +1097,7 @@ final class Canvas2dBackend {
           "Failed to execute 'createImageData' on 'CanvasRenderingContext2D': The source width or height is zero.",
         );
       }
-      return _imageData.blank(width, height);
+      return runtime.imageData.blank(width, height);
     }, arity: 2);
     _vm.method(proto, 'getImageData', (thisValue, args) {
       final context = _self(thisValue);
@@ -1131,7 +1128,7 @@ final class Canvas2dBackend {
       final raster = context.surface.pixels();
       final width = w.truncate();
       final height = h.truncate();
-      return _imageData.fromBytes(
+      return runtime.imageData.fromBytes(
         raster.read(x.floor(), y.floor(), width, height),
         width,
         height,
