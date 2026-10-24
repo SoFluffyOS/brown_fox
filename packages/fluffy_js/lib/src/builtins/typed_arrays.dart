@@ -1024,6 +1024,10 @@ extension TypedArrayBuiltins on Interpreter {
           '\u0000fatal',
           options is JsObject && toBoolean(getProp(options, 'fatal')),
         );
+        decoder.put(
+          '\u0000ignoreBOM',
+          options is JsObject && toBoolean(getProp(options, 'ignoreBOM')),
+        );
         return decoder;
       },
     );
@@ -1032,10 +1036,19 @@ extension TypedArrayBuiltins on Interpreter {
       'encoding',
       (thisValue, _) => switch (thisValue) {
         final JsObject object => switch (object.lookup('\u0000encoding')) {
+          'latin1' => 'windows-1252',
           final String name => name,
           _ => 'utf-8',
         },
         _ => 'utf-8',
+      },
+    );
+    accessor(
+      decoderProto,
+      'ignoreBOM',
+      (thisValue, _) => switch (thisValue) {
+        final JsObject object => object.lookup('\u0000ignoreBOM') == true,
+        _ => false,
       },
     );
     accessor(
@@ -1083,18 +1096,60 @@ extension TypedArrayBuiltins on Interpreter {
         case 'latin1':
           return String.fromCharCodes(bytes);
         default:
+          final decoder = thisValue;
+          final streaming = switch (argAt(args, 1)) {
+            final JsObject options => toBoolean(getProp(options, 'stream')),
+            _ => false,
+          };
+          var input = bytes;
+          if (decoder is JsObject) {
+            final held = decoder.lookup('\u0000pending');
+            if (held is Uint8List && held.isNotEmpty) {
+              input = Uint8List.fromList([...held, ...bytes]);
+            }
+            final tail = switch (streaming) {
+              true => _incompleteTail(input),
+              false => 0,
+            };
+            decoder.put(
+              '\u0000pending',
+              Uint8List.fromList(input.sublist(input.length - tail)),
+            );
+            input = Uint8List.sublistView(input, 0, input.length - tail);
+          }
           var start = 0;
-          if (bytes.length >= 3 &&
-              bytes[0] == 0xEF &&
-              bytes[1] == 0xBB &&
-              bytes[2] == 0xBF) {
+          final keepBom =
+              decoder is JsObject && decoder.lookup('\u0000ignoreBOM') == true;
+          final started =
+              decoder is JsObject && decoder.lookup('\u0000started') == true;
+          if (!keepBom &&
+              !started &&
+              input.length >= 3 &&
+              input[0] == 0xEF &&
+              input[1] == 0xBB &&
+              input[2] == 0xBF) {
             start = 3;
           }
+          if (decoder is JsObject && input.isNotEmpty) {
+            decoder.put('\u0000started', streaming);
+          }
+          final hasBom =
+              input.length >= 3 &&
+              input[0] == 0xEF &&
+              input[1] == 0xBB &&
+              input[2] == 0xBF;
+          // Dart's decoder drops a leading BOM; ignoreBOM keeps it.
+          final bomText = switch (keepBom && !started && hasBom) {
+            true => '\uFEFF',
+            false => '',
+          };
+          if (bomText.isNotEmpty) start = 3;
           try {
-            return utf8.decode(
-              Uint8List.sublistView(bytes, start),
-              allowMalformed: !fatal,
-            );
+            return bomText +
+                utf8.decode(
+                  Uint8List.sublistView(input, start),
+                  allowMalformed: !fatal,
+                );
           } on FormatException {
             throwError(
               'TypeError',
@@ -1104,4 +1159,25 @@ extension TypedArrayBuiltins on Interpreter {
       }
     });
   }
+}
+
+/// How many bytes at the end of [bytes] start a UTF-8 sequence that has not
+/// arrived in full yet.
+int _incompleteTail(Uint8List bytes) {
+  final limit = bytes.length < 3 ? bytes.length : 3;
+  for (var back = 1; back <= limit; back++) {
+    final byte = bytes[bytes.length - back];
+    if (byte & 0xC0 == 0x80) continue;
+    final needed = switch (byte) {
+      >= 0xF0 => 4,
+      >= 0xE0 => 3,
+      >= 0xC0 => 2,
+      _ => 1,
+    };
+    return switch (needed > back) {
+      true => back,
+      false => 0,
+    };
+  }
+  return 0;
 }

@@ -46,6 +46,30 @@ final class StreamsApi {
     return stream;
   }
 
+  /// A stream with no source, filled through [enqueue], [finish] and [fail].
+  JsReadableStream createStream() => JsReadableStream(streamProto);
+
+  void enqueue(JsReadableStream stream, Object? chunk) {
+    stream.queue.add(chunk);
+    _settle(stream);
+  }
+
+  void finish(JsReadableStream stream) {
+    stream.closed = true;
+    _settle(stream);
+  }
+
+  void fail(JsReadableStream stream, Object? reason) {
+    stream
+      ..failed = true
+      ..failure = reason
+      ..queue.clear();
+    _settle(stream);
+  }
+
+  /// A promise for the next `{ value, done }` of [stream].
+  JsPromise readChunk(JsReadableStream stream) => _read(stream);
+
   void _settle(JsReadableStream stream) {
     while (stream.pending.isNotEmpty) {
       final waiting = stream.pending.first;
@@ -248,6 +272,26 @@ final class StreamsApi {
       (thisValue, _) => asyncIterator(thisValue),
     );
     streamProto.put('@@toStringTag', 'ReadableStream');
+    final from = vm.globalObject.lookup('ReadableStream');
+    if (from is JsObject) {
+      vm.method(
+        from,
+        'from',
+        (_, args) => fromChunks(vm.iterableToList(argAt(args, 0))),
+        arity: 1,
+      );
+    }
+    for (final (name, proto) in [
+      ('ReadableStreamDefaultReader', readerProto),
+      ('ReadableStreamDefaultController', controllerProto),
+    ]) {
+      vm.defineConstructor(
+        name,
+        proto,
+        (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+        (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      );
+    }
 
     JsReadableStream readerStream(Object? thisValue) {
       if (thisValue is JsObject) {

@@ -9,6 +9,7 @@ import 'package:fluffy_js/src/dom/network_data.dart';
 import 'package:fluffy_js/src/dom/network_fetch.dart';
 import 'package:fluffy_js/src/dom/network_streams.dart';
 import 'package:fluffy_js/src/dom/network_xhr.dart';
+import 'package:fluffy_js/src/dom/stream_writers.dart';
 import 'package:fluffy_js/src/dom/window_api.dart';
 import 'package:fluffy_js/src/dom/worker_api.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
@@ -34,6 +35,7 @@ final class NetworkApi {
   void install() {
     data = NetworkData(ctx)..install();
     streams = StreamsApi(ctx)..install();
+    StreamWriters(ctx, streams).install();
     fetch = FetchApi(ctx, window, data, streams, abort, exceptions)..install();
     xhr = XhrApi(ctx, window, targets, data, fetch, exceptions)..install();
     CacheApi(ctx, fetch, data).install();
