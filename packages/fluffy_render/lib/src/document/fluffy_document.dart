@@ -456,8 +456,17 @@ final class FluffyDocument extends ChangeNotifier {
       until: layout.deferral.limit,
       target: node,
     );
+    // What the pass held for did not settle the box, so lay out the rest.
+    if (!layout.deferral.isExact(node)) {
+      fullReads++;
+      layout.layoutDocument(width, height);
+    }
     layoutMicros += clock.elapsedMicroseconds;
   }
+
+  /// Geometry reads that a targeted pass did not settle, so the whole page
+  /// was laid out; for tests and profiling.
+  int fullReads = 0;
 
   /// The first element with id [id], or [DocumentArena.noNode].
   int byId(String id) => arena.elementById(arena.atoms.intern(id));

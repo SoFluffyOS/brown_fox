@@ -353,9 +353,7 @@ final class LayoutEngine {
     setPosition(root, 0, 0);
     store.offsetX[root] = 0;
     store.offsetY[root] = 0;
-    // Where an out-of-flow box shows does not follow the flow, so it lays its
-    // content out whole unless it scrolls a view of its own.
-    deferral.active = false;
+    deferral.beginOutOfFlow();
     block.refreshOverflowAbove(absolute.layoutAll(root));
     deferral.endPass();
     measured.clear();

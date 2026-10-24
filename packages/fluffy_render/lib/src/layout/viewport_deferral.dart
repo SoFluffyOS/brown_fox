@@ -34,6 +34,7 @@ final class ViewportDeferral {
   Int32List _scanChars = Int32List(0);
   Int32List _scanBlocks = Int32List(0);
   Uint8List _flowLike = Uint8List(0);
+  Int32List _staticPass = Int32List(0);
 
   /// Document y below which a block box may be estimated.
   double limit = double.infinity;
@@ -86,6 +87,7 @@ final class ViewportDeferral {
     _scanChars = Int32List(next)..setRange(0, used, _scanChars);
     _scanBlocks = Int32List(next)..setRange(0, used, _scanBlocks);
     _flowLike = Uint8List(next)..setRange(0, used, _flowLike);
+    _staticPass = Int32List(next)..setRange(0, used, _staticPass);
     _capacity = next;
   }
 
@@ -99,27 +101,36 @@ final class ViewportDeferral {
     flowY = 0;
     _hold.clear();
     _holding = false;
+    _wholeOutOfFlow = false;
     limit = switch (enabled) {
       true => until,
       false => double.infinity,
     };
     if (target != DocumentArena.noNode && limit.isFinite) {
-      final holdFrom = _holdRoot(target);
-      switch (holdFrom) {
-        case null:
-          limit = double.infinity;
-        case final node:
-          var cursor = node;
-          while (cursor != DocumentArena.noNode) {
-            _hold.add(cursor);
-            cursor = engine.arena.flatParent(cursor);
-          }
-          _holding = true;
+      final (:root, :viaOutOfFlow) = _holdRoot(target);
+      var cursor = root;
+      while (cursor != DocumentArena.noNode) {
+        _hold.add(cursor);
+        cursor = engine.arena.flatParent(cursor);
       }
+      _holding = root != DocumentArena.noNode;
+      _wholeOutOfFlow = viaOutOfFlow;
     }
     _passDefers = limit.isFinite;
     active = _passDefers;
   }
+
+  /// Called once the flow is laid out, before the out-of-flow boxes are:
+  /// where they show does not follow the flow, so they lay their content
+  /// out whole unless it scrolls a view of its own, and wholly when the
+  /// pass targets a box inside one.
+  void beginOutOfFlow() {
+    active = false;
+    if (_wholeOutOfFlow) _passDefers = false;
+  }
+
+  /// Whether the target of the pass sits in an out-of-flow box.
+  var _wholeOutOfFlow = false;
 
   /// Ends the pass; [laidOutTo] tells what it covered.
   void endPass() {
@@ -134,19 +145,72 @@ final class ViewportDeferral {
   }
 
   /// The outermost box whose layout settles [target]'s geometry: the target
-  /// itself unless a flex, grid or table box above it places it. `null`
-  /// when an out-of-flow box is on the way, which only a full pass settles.
-  int? _holdRoot(int target) {
+  /// itself unless a flex, grid or table box above it places it. Past an
+  /// out-of-flow box it is the containing block that box is placed
+  /// against; one placed against the viewport needs the flow only up to
+  /// its static position, and nothing when its insets place it.
+  /// [DocumentArena.noNode] when nothing has to be held.
+  ({int root, bool viaOutOfFlow}) _holdRoot(int target) {
+    final arena = engine.arena;
     var root = target;
     var cursor = target;
-    while (cursor != DocumentArena.noNode && engine.arena.isElement(cursor)) {
+    var viaOutOfFlow = false;
+    while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
       final style = engine.style(cursor);
-      if (style.isOutOfFlow) return null;
+      if (style.isOutOfFlow) {
+        viaOutOfFlow = true;
+        final container = _containingBlock(cursor, style);
+        if (container != DocumentArena.noNode) {
+          root = container;
+          cursor = container;
+          continue;
+        }
+        if (!_needsStaticPosition(style)) {
+          return (root: DocumentArena.noNode, viaOutOfFlow: true);
+        }
+        root = cursor;
+        cursor = arena.flatParent(cursor);
+        continue;
+      }
       final places = cursor != target && !_stacksInOrder(cursor, style);
       if (places) root = cursor;
-      cursor = engine.arena.flatParent(cursor);
+      cursor = arena.flatParent(cursor);
     }
-    return root;
+    return (root: root, viaOutOfFlow: viaOutOfFlow);
+  }
+
+  /// The positioned box the absolute box [node] is placed against, or
+  /// [DocumentArena.noNode] when it is placed against the viewport, as a
+  /// fixed box always is.
+  int _containingBlock(int node, ComputedStyle style) {
+    if (style.position == Kw.fixed) return DocumentArena.noNode;
+    final arena = engine.arena;
+    final root = engine.rootElement();
+    var cursor = arena.flatParent(node);
+    while (cursor != DocumentArena.noNode &&
+        cursor != root &&
+        arena.isElement(cursor)) {
+      if (engine.style(cursor).position != Kw.staticPosition) return cursor;
+      cursor = arena.flatParent(cursor);
+    }
+    return DocumentArena.noNode;
+  }
+
+  /// Whether an out-of-flow box takes part of its place from where the
+  /// flow would have put it: both insets of an axis are `auto`.
+  static bool _needsStaticPosition(ComputedStyle style) =>
+      (style.isAuto(Prop.top) && style.isAuto(Prop.bottom)) ||
+      (style.isAuto(Prop.left) && style.isAuto(Prop.right));
+
+  /// Called as the flow passes the out-of-flow box [node] and records where
+  /// it would have been: a pass held for it may estimate again from here.
+  void placedStatic(int node) {
+    if (node >= _capacity) return;
+    _staticPass[node] = switch (count == 0) {
+      true => engine.pass,
+      false => -1,
+    };
+    _release(node);
   }
 
   bool isDeferred(int node) => node < _capacity && _deferred[node] != 0;
@@ -455,6 +519,15 @@ final class ViewportDeferral {
     if (isComplete) return true;
     final arena = engine.arena;
     if (node >= _capacity) return false;
+    // In an out-of-flow box, which lays its content out whole, a box is
+    // exact when nothing between them holds an estimate and what places
+    // the out-of-flow box is exact.
+    var inside = node;
+    while (inside != DocumentArena.noNode && arena.isElement(inside)) {
+      final style = engine.style(inside);
+      if (style.isOutOfFlow) return _exactInside(node, inside, style);
+      inside = arena.flatParent(inside);
+    }
     var cursor = node;
     while (true) {
       if (cursor == DocumentArena.noNode || !arena.isElement(cursor)) {
@@ -472,6 +545,37 @@ final class ViewportDeferral {
       final settled = _exactPass[parent] == engine.pass;
       if (!settled && !_stacksInOrder(parent, style)) return false;
       parent = arena.flatParent(parent);
+    }
+    return true;
+  }
+
+  bool _exactInside(int node, int outOfFlow, ComputedStyle style) {
+    final arena = engine.arena;
+    var cursor = node;
+    while (true) {
+      if (_deferred[cursor] != 0 || _partial[cursor] != 0) return false;
+      if (cursor == outOfFlow) break;
+      cursor = arena.flatParent(cursor);
+    }
+    final container = _containingBlock(outOfFlow, style);
+    if (container != DocumentArena.noNode) return isExact(container);
+    if (!_needsStaticPosition(style)) return true;
+    if (_staticPass[outOfFlow] != engine.pass) return false;
+    return _ancestorsHold(arena.flatParent(outOfFlow));
+  }
+
+  /// Whether no estimate can move what [node] placed before the first
+  /// estimate of the pass: it and every box above it is laid out, and each
+  /// either holds no estimate or stacks its children in order.
+  bool _ancestorsHold(int node) {
+    final arena = engine.arena;
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
+      final style = engine.style(cursor);
+      if (_deferred[cursor] != 0 || style.isOutOfFlow) return false;
+      final settled = _exactPass[cursor] == engine.pass;
+      if (!settled && !_stacksInOrder(cursor, style)) return false;
+      cursor = arena.flatParent(cursor);
     }
     return true;
   }

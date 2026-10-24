@@ -1080,6 +1080,7 @@ final class GridLayouter {
       if (kind == FlowKind.outOfFlow) {
         engine.store.staticX[child] = 0;
         engine.store.staticY[child] = 0;
+        engine.deferral.placedStatic(child);
         floating.add(child);
         continue;
       }

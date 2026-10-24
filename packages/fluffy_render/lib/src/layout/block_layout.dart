@@ -982,6 +982,7 @@ final class BlockLayouter {
         store.staticX[child] = metrics.contentLeft;
         store.staticY[child] =
             metrics.contentTop + cursor + positive + negative;
+        engine.deferral.placedStatic(child);
         floating.add(child);
         index++;
         continue;
@@ -1002,6 +1003,7 @@ final class BlockLayouter {
             store.staticX[next] = metrics.contentLeft;
             store.staticY[next] =
                 metrics.contentTop + cursor + positive + negative;
+            engine.deferral.placedStatic(next);
             floating.add(next);
             index++;
             continue;
