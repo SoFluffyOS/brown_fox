@@ -125,6 +125,21 @@ void main() {
     expect(mirror.cleared, 1);
   });
 
+  test('what script selects is drawn and read back', () {
+    final doc = layoutHtml(_page);
+    final source = _Source();
+    doc.scripts = source;
+    final controller = InteractionController(doc)..connectScripts();
+    final b = doc.byId('b');
+    source.listener?.call((node: b, offset: 0), (node: b, offset: 3));
+    expect(controller.selection.text, 'four five six');
+    final text = doc.arena.firstChildIdx[doc.byId('a')];
+    source.listener?.call((node: text, offset: 4), (node: text, offset: 7));
+    expect(controller.selection.text, 'two');
+    source.listener?.call(null, null);
+    expect(controller.selection.isEmpty, isTrue);
+  });
+
   test('the selection is painted behind its text', () async {
     final doc = layoutHtml(
       '<p style="margin:0;font-size:10px;color:transparent">aaaa bbbb</p>',
@@ -263,6 +278,30 @@ final class _Mirror implements ScriptHost, SelectionHost {
 
   @override
   void userClearedSelection() => cleared++;
+
+  @override
+  bool get needsFrame => false;
+
+  @override
+  void tick(Duration now) {}
+
+  @override
+  void dispose() {}
+
+  @override
+  void invokeListeners(DomEvent event) {}
+
+  @override
+  void invokeWindowListeners(DomEvent event) {}
+}
+
+final class _Source implements ScriptHost, SelectionSource {
+  void Function(BoundaryPoint? anchor, BoundaryPoint? focus)? listener;
+
+  @override
+  set onScriptSelection(
+    void Function(BoundaryPoint? anchor, BoundaryPoint? focus)? value,
+  ) => listener = value;
 
   @override
   bool get needsFrame => false;

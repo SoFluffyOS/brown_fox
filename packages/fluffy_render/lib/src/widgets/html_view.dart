@@ -346,6 +346,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   }
 
   void _documentChanged() {
+    _interaction.connectScripts();
     _syncDisplay();
     if (_interaction.autofocus()) _focus.requestFocus();
     _syncTextInput();

@@ -35,8 +35,82 @@ final class InteractionController {
     selection.onChanged = _selectionChanged;
   }
 
+  ScriptHost? _connectedScripts;
+  var _takingScriptSelection = false;
+
+  /// Hears the selections the page's scripts make, so they are drawn and
+  /// an editing host's caret follows them. Cheap to call on every change.
+  void connectScripts() {
+    final scripts = document.scripts;
+    if (identical(scripts, _connectedScripts)) return;
+    _connectedScripts = scripts;
+    if (scripts case final SelectionSource source) {
+      source.onScriptSelection = _scriptSelected;
+    }
+  }
+
+  void _scriptSelected(BoundaryPoint? anchor, BoundaryPoint? focus) {
+    final from = switch (anchor) {
+      final point? => _textPointAt(point, start: true),
+      null => null,
+    };
+    final to = switch (focus) {
+      final point? => _textPointAt(point, start: false),
+      null => null,
+    };
+    _takingScriptSelection = true;
+    switch ((from, to)) {
+      case (final start?, final end?):
+        selection.select(start, end);
+      default:
+        selection.clear();
+    }
+    _takingScriptSelection = false;
+  }
+
+  /// The text point a DOM boundary point stands for: in a text node its
+  /// offset, between an element's children the nearest text after it, or
+  /// before it for the end of a range.
+  TextPoint? _textPointAt(BoundaryPoint point, {required bool start}) {
+    final arena = _arena;
+    final node = point.node;
+    if (node == DocumentArena.noNode) return null;
+    if (arena.tagAtom[node] == Atoms.text) {
+      return TextPoint(node, selection.shownOffset(node, point.offset));
+    }
+    final texts = [
+      for (final inside in arena.descendants(node))
+        if (arena.tagAtom[inside] == Atoms.text) inside,
+    ];
+    if (texts.isEmpty) return null;
+    final children = <int>[];
+    var child = arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      children.add(child);
+      child = arena.nextSiblingIdx[child];
+    }
+    bool within(int text, int child) => arena.isInside(text, child);
+    final index = point.offset.clamp(0, children.length);
+    if (start) {
+      for (final text in texts) {
+        final after = children.indexWhere((child) => within(text, child));
+        if (after >= index) return TextPoint(text, 0);
+      }
+      final last = texts.last;
+      return TextPoint(last, selection.shownOffset(last, 1 << 30));
+    }
+    for (final text in texts.reversed) {
+      final before = children.indexWhere((child) => within(text, child));
+      if (before < index) {
+        return TextPoint(text, selection.shownOffset(text, 1 << 30));
+      }
+    }
+    return TextPoint(texts.first, 0);
+  }
+
   /// Tells the script engine what the user selected, for `getSelection()`.
   void _selectionChanged(TextPoint? anchor, TextPoint? focus) {
+    if (_takingScriptSelection) return;
     final host = switch (document.scripts) {
       final SelectionHost mirror => mirror,
       _ => null,
