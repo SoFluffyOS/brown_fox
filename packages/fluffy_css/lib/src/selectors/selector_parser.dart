@@ -376,6 +376,14 @@ final class _Cursor {
         return const PseudoSelector(PseudoKind.placeholderShown);
       case 'defined':
         return const PseudoSelector(PseudoKind.defined);
+      case 'lang':
+        if (argument == null) return null;
+        final ranges = [
+          for (final part in argument.split(','))
+            part.trim().replaceAll(RegExp('^["\']|["\']\$'), '').toLowerCase(),
+        ];
+        if (ranges.any((range) => range.isEmpty)) return null;
+        return PseudoSelector(PseudoKind.lang, languages: ranges);
       case 'host' || 'host-context':
         final kind = switch (name) {
           'host' => PseudoKind.host,

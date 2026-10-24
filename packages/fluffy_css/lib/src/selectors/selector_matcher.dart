@@ -207,6 +207,8 @@ final class SelectorMatcher {
           cursor = arena.flatParent(cursor);
         }
         return false;
+      case PseudoKind.lang:
+        return _languageMatches(pseudo.languages, node);
       case PseudoKind.defined:
         return _isDefined(node);
       case PseudoKind.always:
@@ -230,6 +232,26 @@ final class SelectorMatcher {
         final value = arena.attribute(node, Atoms.valueAttr) ?? '';
         return value.isEmpty;
     }
+  }
+
+  late final int _langAtom = arena.atoms.intern('lang');
+
+  /// Whether the language [node] inherits from the closest `lang` attribute
+  /// is one of [ranges] or a subtag of one: `en` matches `en-US`.
+  bool _languageMatches(List<String> ranges, int node) {
+    var cursor = node;
+    while (cursor != DocumentArena.noNode) {
+      final declared = arena.attribute(cursor, _langAtom);
+      if (declared != null) {
+        final language = declared.trim().toLowerCase();
+        for (final range in ranges) {
+          if (language == range || language.startsWith('$range-')) return true;
+        }
+        return false;
+      }
+      cursor = arena.flatParent(cursor);
+    }
+    return false;
   }
 
   bool _anyMatches(List<ComplexSelector> selectors, int node) {

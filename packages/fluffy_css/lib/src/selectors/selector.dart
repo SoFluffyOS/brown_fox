@@ -66,6 +66,10 @@ enum PseudoKind {
   /// `:host-context(sel)`: a host with an ancestor matching the argument.
   hostContext,
 
+  /// `:lang(en, fr)`: the language of the element or its closest ancestor
+  /// that names one.
+  lang,
+
   /// `:defined`: built-in elements, and custom elements script has defined.
   defined,
 
@@ -82,9 +86,13 @@ final class PseudoSelector {
     this.stepA = 0,
     this.offsetB = 0,
     this.arguments = const [],
+    this.languages = const [],
   });
 
   final PseudoKind kind;
+
+  /// The lowercase language ranges of `:lang()`.
+  final List<String> languages;
 
   /// `an+b` of the `nth-*` pseudo-classes.
   final int stepA;

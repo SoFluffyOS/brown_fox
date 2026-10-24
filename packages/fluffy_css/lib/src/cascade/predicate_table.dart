@@ -70,7 +70,7 @@ final class PredicateTable {
     required List<int> ancestorSlots,
   }) {
     final Object key = switch (pseudo.kind) {
-      PseudoKind.has => pseudo,
+      PseudoKind.has || PseudoKind.lang => pseudo,
       _ => (pseudo.kind.index, pseudo.stepA, pseudo.offsetB),
     };
     final id = _register(key, trigger, onAncestor, ancestorSlots, () {

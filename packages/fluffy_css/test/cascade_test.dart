@@ -199,6 +199,21 @@ void main() {
       expect(style.pxOf(Prop.paddingTop), 18);
     });
 
+    test(':lang() follows the closest lang attribute and matches subtags', () {
+      final doc = StyledDocument(
+        '<div lang="en-US"><p id="a">x</p><p id="b" lang="fr">y</p></div>'
+        '<p id="c">z</p>',
+        extraCss:
+            ':lang(en) p { width: 10px } :lang(fr, de) p { width: 20px } '
+            ':lang("en") p { height: 7px } p:lang(fr) { margin-top: 3px }',
+      );
+      expect(doc.styleOfId('a').pxOf(Prop.width), 10);
+      expect(doc.styleOfId('a').pxOf(Prop.height), 7);
+      expect(doc.styleOfId('b').pxOf(Prop.width), 10);
+      expect(doc.styleOfId('b').pxOf(Prop.marginTop), 3);
+      expect(doc.styleOfId('c').kindOf(Prop.width), isNot(ValueKind.length));
+    });
+
     test('inherit, initial and unset keywords', () {
       final doc = StyledDocument(
         '<div id="a"><p id="b">x</p><p id="c">y</p><p id="d">z</p></div>',
