@@ -27,6 +27,19 @@ final class TimerQueue {
 
   bool get hasWork => _timers.isNotEmpty || _frames.isNotEmpty;
 
+  /// Whether an animation frame callback waits for the next frame.
+  bool get hasFrames => _frames.isNotEmpty;
+
+  /// When the earliest timer is due, in milliseconds on the clock, or
+  /// `null` when none is set.
+  int? get nextDue {
+    int? earliest;
+    for (final timer in _timers) {
+      if (earliest == null || timer.due < earliest) earliest = timer.due;
+    }
+    return earliest;
+  }
+
   int setTimeout(
     Object? callback,
     num delay,
