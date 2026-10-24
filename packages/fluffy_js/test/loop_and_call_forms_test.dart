@@ -331,5 +331,24 @@ void main() {
         '6|0123|2a1a|26|x!!!!|9007199254740992|0.75',
       );
     });
+
+    test('apply reads the array as it was at the call', () {
+      expect(
+        run(
+          '''
+          var arr = [1, 2, , 4];
+          function f(a, b, c, d) {
+            arr[0] = 'changed';
+            arr.length = 0;
+            return [a, b, c, d, arguments.length].join();
+          }
+          var first = f.apply(null, arr);
+          arr = [5, 6];
+          var args = (function () { return arguments; })(7, 8);
+          result = [first, f.apply(null, arr), f.apply(null, args), arr.length].join('|');''',
+        ),
+        '1,2,,4,4|5,6,,,2|7,8,,,2|0',
+      );
+    });
   });
 }

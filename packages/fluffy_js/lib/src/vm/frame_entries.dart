@@ -167,9 +167,11 @@ extension FrameEntries on Interpreter {
     return true;
   }
 
-  /// The arguments an array-like [list] hands to `apply`.
+  /// The arguments an array-like [list] hands to `apply`. An array's own
+  /// list is read in place: the caller copies it onto the stack before any
+  /// script runs.
   List<Object?> _argumentList(JsObject list) {
-    if (list is JsArray) return List<Object?>.of(list.values);
+    if (list is JsArray) return list.values;
     final length = getProp(list, 'length');
     if (length is! num) return const <Object?>[];
     return [for (var index = 0; index < length; index++) getElem(list, index)];
