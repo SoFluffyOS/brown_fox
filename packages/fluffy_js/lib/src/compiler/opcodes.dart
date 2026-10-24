@@ -162,6 +162,11 @@ abstract final class SpecialLoad {
 
   /// `[object, key] -> [held, length]` for `object[key] += ...`.
   static const int ropeElem = 9;
+
+  /// Push the cell itself, not its value, for a direct `eval`: local slot,
+  /// upvalue index.
+  static const int cellLocal = 10;
+  static const int cellUpval = 11;
 }
 
 /// The [Op.storeSpecial] kinds: stores of a string built by appending.

@@ -27,13 +27,20 @@ extension ModernBuiltins on Interpreter {
     _installEval();
   }
 
-  /// `eval`: the code runs in the global scope, so it cannot see the local
-  /// variables of the function that called it.
+  /// `eval`. A direct call carries the caller's scope as a hidden last
+  /// argument and sees its variables; any other call runs in the global scope.
   void _installEval() {
     method(globalObject, 'eval', (_, args) {
-      final source = argAt(args, 0);
+      final last = args.lastOrNull;
+      final isDirect = last is JsArray && last.list.firstOrNull is List<String>;
+      final source = switch (isDirect && args.length == 1) {
+        true => undefined,
+        false => argAt(args, 0),
+      };
       if (source is! String) return source;
       try {
+        if (last is JsArray && isDirect)
+          return evalWithScope(source, last.list);
         return evalSource(source);
       } on JsSyntaxError catch (error) {
         throwError('SyntaxError', error.message);

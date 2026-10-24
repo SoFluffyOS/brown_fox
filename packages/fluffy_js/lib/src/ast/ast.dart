@@ -237,6 +237,20 @@ final class Call extends Expr {
   final Expr callee;
   final List<Expr> arguments;
   final bool optional;
+
+  /// For a direct `eval` call: the variables the evaluated code can see.
+  EvalScopeExpr? evalScope;
+}
+
+/// The hidden last argument of a direct `eval` call: an array holding the
+/// variable names, the caller's `this` and the cell of each variable, which
+/// the evaluated code reads and writes as upvalues.
+final class EvalScopeExpr extends Expr {
+  EvalScopeExpr(super.line, this.thisValue, this.names, this.bindings);
+
+  final ThisExpr thisValue;
+  final List<String> names;
+  final List<Binding> bindings;
 }
 
 final class New extends Expr {

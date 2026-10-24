@@ -332,6 +332,25 @@ final class Interpreter {
     );
   }
 
+  /// Runs [source] for a direct `eval`. [scope] is the hidden argument the
+  /// call site builds: the variable names, the caller's `this` and one cell per
+  /// name, which the code then shares with the caller.
+  Object? evalWithScope(String source, List<Object?> scope) {
+    final names = scope.first as List<String>;
+    final program = Parser(source).parseProgram();
+    final template = Compiler(
+      source,
+    ).compileProgram(program, completion: true, outer: names);
+    final upvalues = [
+      for (final capture in template.captures) scope[2 + capture.index] as Cell,
+    ];
+    return callFunction(
+      JsClosure(functionProto, template, upvalues),
+      scope[1],
+      const [],
+    );
+  }
+
   /// Runs queued microtasks until none are left.
   void runMicrotasks() {
     var guard = 0;

@@ -128,8 +128,13 @@ final class Compiler {
 
   /// Compiles [program] as a script function. With [completion] the script
   /// returns the value of its last expression statement, as `eval` does.
-  FunctionTemplate compileProgram(Program program, {bool completion = false}) {
-    _resolver.resolveProgram(program);
+  /// [outer] lists the caller's variables a direct `eval` script can use.
+  FunctionTemplate compileProgram(
+    Program program, {
+    bool completion = false,
+    List<String> outer = const [],
+  }) {
+    _resolver.resolveProgram(program, outer: outer);
     final info = program.info;
     if (info == null) throw StateError('unresolved program');
     _b = _Builder(info, FunctionKindCode.script, 'script', _source);
@@ -1219,6 +1224,8 @@ final class Compiler {
         _b.emit0(Op.await, 0);
       case Yield():
         _yield(expression);
+      case EvalScopeExpr():
+        _evalScope(expression);
       case RestMarker():
         break;
     }
@@ -1996,12 +2003,32 @@ final class Compiler {
       _nullishCheck(onNullish);
       _b.emit0(Op.swap, 0);
     }
+    final scope = expression.evalScope;
     _arguments(
-      expression.arguments,
+      switch (scope) {
+        null => expression.arguments,
+        _ => [...expression.arguments, scope],
+      },
       spreadOp: Op.callSpread,
       plainOp: Op.call,
       nameIndex: _b.constant(_describe(callee)),
     );
+  }
+
+  /// Builds `[names, this, cell...]` for a direct `eval`. The names are a
+  /// Dart list scripts cannot forge, which tells `eval` the call is direct.
+  void _evalScope(EvalScopeExpr scope) {
+    _b.emit1(Op.loadConst, _b.constant(scope.names), 1);
+    _expression(scope.thisValue);
+    for (final binding in scope.bindings) {
+      final kind = switch (binding.kind) {
+        BindingKind.upvalue => SpecialLoad.cellUpval,
+        _ => SpecialLoad.cellLocal,
+      };
+      _b.emit2(Op.loadSpecial, kind, binding.index, 1);
+    }
+    final count = scope.bindings.length + 2;
+    _b.emit1(Op.newArray, count, 1 - count);
   }
 
   String _describe(Expr expression) => switch (expression) {

@@ -46,6 +46,16 @@ int _ropeLength(Object? held) => switch (held) {
   _ => -1,
 };
 
+/// The cell of the captured local in [slot], created empty when its
+/// declaration has not run yet so the declaration fills it later.
+Cell _evalCell(List<Object?> stack, int slot) {
+  final held = stack[slot];
+  if (held is Cell) return held;
+  final cell = Cell(undefined)..pending = true;
+  stack[slot] = cell;
+  return cell;
+}
+
 extension Exec on Interpreter {
   /// The slow path of reading a global: finds it through the prototype chain
   /// or fails, runs a getter, and remembers the slot for the next read. A
@@ -172,6 +182,15 @@ extension Exec on Interpreter {
           final operand = code[ip++];
           frame.ip = ip;
           fiber.sp = sp;
+          if (kind >= SpecialLoad.cellLocal) {
+            final cell = switch (kind == SpecialLoad.cellLocal) {
+              true => _evalCell(stack, base + operand),
+              false => frame.closure.upvalues[operand],
+            };
+            cell.value = flat(cell.value);
+            stack[sp++] = cell;
+            continue;
+          }
           if (kind >= SpecialLoad.ropeLength) {
             sp = _loadHeldForAppend(fiber, kind, constants, operand);
             stack = fiber.stack;

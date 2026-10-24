@@ -67,10 +67,27 @@ final class _FuncContext {
 final class Resolver {
   late _FuncContext _context;
 
-  void resolveProgram(Program program) {
+  /// Resolves a script. For a direct `eval`, [outer] names the caller's
+  /// variables, which the script reaches as upvalues whose cells the caller
+  /// passes in the same order.
+  void resolveProgram(Program program, {List<String> outer = const []}) {
     final info = FunctionInfo();
     program.info = info;
-    _context = _FuncContext(null, info, isArrow: false, isScript: true);
+    _FuncContext? caller;
+    if (outer.isNotEmpty) {
+      caller = _FuncContext(
+        null,
+        FunctionInfo(),
+        isArrow: false,
+        isScript: false,
+      )..scopes.add(_Scope());
+      for (final name in outer) {
+        // Reads stay flat: the caller's cell may hold a string under
+        // construction.
+        caller.declare(name).appendsText = true;
+      }
+    }
+    _context = _FuncContext(caller, info, isArrow: false, isScript: true);
     _context.scopes.add(_Scope());
     _hoistVars(program.body);
     _declareBlockNames(program.body, hoistFunctions: true);
@@ -461,6 +478,53 @@ final class Resolver {
     }
   }
 
+  bool _isDirectEval(Call call) {
+    final callee = call.callee;
+    if (callee is! Ident || callee.name != 'eval' || call.optional) {
+      return false;
+    }
+    final binding = callee.binding;
+    final isGlobal = binding == null || binding.kind == BindingKind.global;
+    final hasSpread = call.arguments.any(
+      (argument) => argument is SpreadElement,
+    );
+    return isGlobal && callee.withBindings.isEmpty && !hasSpread;
+  }
+
+  /// Makes every variable visible at a direct `eval` call a captured one and
+  /// records its binding, so the evaluated code can reach the cells. A
+  /// variable the code may append to is read flat everywhere.
+  void _exposeScopeToEval(Call call) {
+    final seen = <String>{};
+    for (
+      _FuncContext? context = _context;
+      context != null;
+      context = context.parent
+    ) {
+      for (final scope in context.scopes) {
+        seen.addAll(scope.vars.keys);
+      }
+      if (!context.isArrow && !context.isScript) seen.add('arguments');
+    }
+    seen.remove('this');
+    final names = <String>[];
+    final bindings = <Binding>[];
+    for (final name in seen) {
+      if (name.startsWith('*')) continue;
+      final binding = _lookupName(name);
+      if (binding.kind == BindingKind.global || binding.importKey != null) {
+        continue;
+      }
+      binding.variable?.captured = true;
+      _markAppendsText(binding);
+      names.add(name);
+      bindings.add(binding);
+    }
+    final thisValue = ThisExpr(call.line);
+    _expression(thisValue);
+    call.evalScope = EvalScopeExpr(call.line, thisValue, names, bindings);
+  }
+
   void _markAppendsText(Binding? binding) {
     (binding?.variable ?? binding?.origin)?.appendsText = true;
   }
@@ -571,9 +635,12 @@ final class Resolver {
         _expression(expression.test);
         _expression(expression.consequent);
         _expression(expression.alternate);
+      case EvalScopeExpr():
+        break;
       case Call():
         _expression(expression.callee);
         expression.arguments.forEach(_expression);
+        if (_isDirectEval(expression)) _exposeScopeToEval(expression);
       case New():
         _expression(expression.callee);
         expression.arguments.forEach(_expression);
