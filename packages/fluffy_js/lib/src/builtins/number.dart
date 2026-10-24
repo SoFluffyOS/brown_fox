@@ -155,12 +155,6 @@ extension NumberBuiltins on Interpreter {
       );
       return text;
     }, arity: 1);
-    method(
-      numberProto,
-      'toLocaleString',
-      (thisValue, args) => _localeString(value(thisValue), argAt(args, 1)),
-      arity: 0,
-    );
   }
 
   String _fixed(double number, int digits) {
@@ -168,43 +162,6 @@ extension NumberBuiltins on Interpreter {
     if (text.startsWith('-') && double.parse(text) == 0) {
       text = text.substring(1);
     }
-    return text;
-  }
-
-  String _localeString(num number, Object? options) {
-    var minimum = 0;
-    var maximum = 3;
-    if (options is JsObject) {
-      final min = options.lookup('minimumFractionDigits');
-      final max = options.lookup('maximumFractionDigits');
-      if (min is num) {
-        minimum = min.toInt();
-        if (maximum < minimum) maximum = minimum;
-      }
-      if (max is num) maximum = max.toInt();
-    }
-    if (number.isNaN) return 'NaN';
-    if (number.isInfinite) return number.isNegative ? '-∞' : '∞';
-    var text = number.toDouble().toStringAsFixed(maximum);
-    var integer = text;
-    var fraction = '';
-    final dot = text.indexOf('.');
-    if (dot >= 0) {
-      integer = text.substring(0, dot);
-      fraction = text.substring(dot + 1);
-    }
-    while (fraction.length > minimum && fraction.endsWith('0')) {
-      fraction = fraction.substring(0, fraction.length - 1);
-    }
-    final negative = integer.startsWith('-');
-    if (negative) integer = integer.substring(1);
-    final grouped = StringBuffer();
-    for (var index = 0; index < integer.length; index++) {
-      if (index > 0 && (integer.length - index) % 3 == 0) grouped.write(',');
-      grouped.write(integer[index]);
-    }
-    text =
-        '${negative ? '-' : ''}$grouped${fraction.isEmpty ? '' : '.$fraction'}';
     return text;
   }
 

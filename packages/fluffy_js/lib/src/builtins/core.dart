@@ -285,7 +285,10 @@ extension CoreBuiltins on Interpreter {
       if (identical(thisValue, undefined)) return '[object Undefined]';
       if (thisValue == null) return '[object Null]';
       final className = switch (thisValue) {
-        final JsObject object => object.className,
+        final JsObject object => switch (getProp(object, '@@toStringTag')) {
+          final String tag => tag,
+          _ => object.className,
+        },
         String() => 'String',
         num() => 'Number',
         bool() => 'Boolean',
@@ -617,14 +620,31 @@ extension CoreBuiltins on Interpreter {
     }
 
     unary('floor', (x) => x.isNaN || x.isInfinite ? x : x.floorToDouble());
-    unary('ceil', (x) => x.isNaN || x.isInfinite ? x : x.ceilToDouble());
-    unary(
-      'round',
-      (x) => x.isNaN || x.isInfinite ? x : (x + 0.5).floorToDouble(),
-    );
+    unary('ceil', (x) {
+      if (x.isNaN || x.isInfinite) return x;
+      final up = x.ceilToDouble();
+      if (up == 0 && x < 0) return -0.0;
+      return up;
+    });
+    unary('round', (x) {
+      if (x.isNaN || x.isInfinite) return x;
+      final down = x.floorToDouble();
+      final rounded = switch (x - down >= 0.5) {
+        true => down + 1,
+        false => down,
+      };
+      if (rounded == 0 && (x < 0 || x.isNegative)) return -0.0;
+      return rounded;
+    });
     unary('trunc', (x) => x.isNaN || x.isInfinite ? x : x.truncateToDouble());
     unary('abs', (x) => x.abs());
-    unary('sign', (x) => x.isNaN ? x : (x > 0 ? 1 : (x < 0 ? -1 : 0)));
+    unary('sign', (x) {
+      if (x.isNaN || x == 0) return x;
+      return switch (x > 0) {
+        true => 1,
+        false => -1,
+      };
+    });
     unary('sqrt', (x) => x < 0 ? double.nan : math.sqrt(x));
     unary(
       'cbrt',

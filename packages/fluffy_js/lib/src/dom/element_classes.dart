@@ -262,10 +262,12 @@ final class ElementClasses {
               vm.toStringValue(argAt(args, 0)),
             );
             if (updated == null) return undefined;
-            if (setHref is Accessor && setHref.setter != null) {
-              vm.callFunction(setHref.setter!, thisValue, [
-                UrlParts.href(updated),
-              ]);
+            final setter = switch (setHref) {
+              final Accessor accessor => accessor.setter,
+              _ => null,
+            };
+            if (setter != null) {
+              vm.callFunction(setter, thisValue, [UrlParts.href(updated)]);
             }
             return undefined;
           },

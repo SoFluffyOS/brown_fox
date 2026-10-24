@@ -3,6 +3,7 @@ import 'package:fluffy_js/src/builtins/bigint.dart';
 import 'package:fluffy_js/src/builtins/collections.dart';
 import 'package:fluffy_js/src/builtins/core.dart';
 import 'package:fluffy_js/src/builtins/date.dart';
+import 'package:fluffy_js/src/builtins/intl.dart';
 import 'package:fluffy_js/src/builtins/json.dart';
 import 'package:fluffy_js/src/builtins/number.dart';
 import 'package:fluffy_js/src/builtins/proxy.dart';
@@ -29,6 +30,7 @@ extension Realm on Interpreter {
     installCollections();
     installPromise();
     installDate();
+    installIntl();
     installGenerators();
   }
 

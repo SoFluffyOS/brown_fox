@@ -1209,7 +1209,11 @@ final class Compiler {
         _b.emit0(Op.not, 0);
       case '-':
         if (operand is NumberLit) {
-          _number(-operand.value);
+          final value = operand.value;
+          _number(switch (value == 0) {
+            true => -0.0,
+            false => -value,
+          });
           return;
         }
         _expression(operand);

@@ -95,19 +95,6 @@ extension BigIntBuiltins on Interpreter {
       }
       return value.toRadixString(radix);
     });
-    method(bigintProto, 'toLocaleString', (thisValue, _) {
-      final digits = thisBig(thisValue).abs().toString();
-      final grouped = StringBuffer();
-      for (var index = 0; index < digits.length; index++) {
-        if (index > 0 && (digits.length - index) % 3 == 0) grouped.write(',');
-        grouped.write(digits[index]);
-      }
-      final sign = switch (thisBig(thisValue).isNegative) {
-        true => '-',
-        false => '',
-      };
-      return '$sign$grouped';
-    });
     method(bigintProto, 'valueOf', (thisValue, _) => thisBig(thisValue));
     bigintProto.put('@@toStringTag', 'BigInt');
   }

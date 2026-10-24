@@ -342,7 +342,7 @@ extension Exec on Interpreter {
           final b = stack[--sp];
           final a = stack[sp - 1];
           if (a is num && b is num) {
-            stack[sp - 1] = a * b;
+            stack[sp - 1] = multiply(a, b);
           } else {
             frame.ip = ip;
             fiber.sp = sp;

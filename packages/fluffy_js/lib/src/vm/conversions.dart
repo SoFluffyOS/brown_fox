@@ -321,11 +321,20 @@ extension Conversions on Interpreter {
     return toNumber(primitive);
   }
 
+  /// `a * b`, keeping the sign of a zero result: `0 * -1` is `-0`.
+  num multiply(num a, num b) {
+    final product = a * b;
+    if (product is int && product == 0 && (a < 0 || b < 0)) return -0.0;
+    return product;
+  }
+
   /// `-value`, for numbers and BigInts.
   Object negate(Object? value) {
     final operand = _numeric(value);
     if (operand is BigInt) return -operand;
-    return -(operand as num);
+    final number = operand as num;
+    if (number is int && number == 0) return -0.0;
+    return -number;
   }
 
   /// A binary arithmetic or bitwise operator on any two values.
@@ -340,7 +349,7 @@ extension Conversions on Interpreter {
     final y = right as num;
     return switch (op) {
       NumericOp.sub => x - y,
-      NumericOp.mul => x * y,
+      NumericOp.mul => multiply(x, y),
       NumericOp.div => _divide(x, y),
       NumericOp.mod => remainder(x, y),
       NumericOp.pow => power(x, y),

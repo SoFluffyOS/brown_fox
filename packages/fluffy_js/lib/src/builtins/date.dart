@@ -17,29 +17,6 @@ const List<String> _months = [
   'Nov',
   'Dec',
 ];
-const List<String> _longMonths = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
-const List<String> _longDays = [
-  'Sunday',
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-];
 
 extension DateBuiltins on Interpreter {
   void installDate() {
@@ -278,20 +255,6 @@ extension DateBuiltins on Interpreter {
       final d = utc(self(thisValue));
       return '${_days[d.weekday % 7]}, ${_two(d.day)} ${_months[d.month - 1]} ${d.year} ${_two(d.hour)}:${_two(d.minute)}:${_two(d.second)} GMT';
     });
-    method(
-      proto,
-      'toLocaleDateString',
-      (thisValue, args) => _localeDate(local(self(thisValue)), argAt(args, 1)),
-    );
-    method(
-      proto,
-      'toLocaleTimeString',
-      (thisValue, _) => _localeTime(local(self(thisValue))),
-    );
-    method(proto, 'toLocaleString', (thisValue, _) {
-      final d = local(self(thisValue));
-      return '${_localeDate(d, undefined)}, ${_localeTime(d)}';
-    });
   }
 
   double _fromArguments(List<Object?> args) {
@@ -361,44 +324,4 @@ extension DateBuiltins on Interpreter {
 
   String _format(DateTime date) =>
       '${_days[date.weekday % 7]} ${_months[date.month - 1]} ${_two(date.day)} ${date.year} ${_two(date.hour)}:${_two(date.minute)}:${_two(date.second)} ${_zone(date)}';
-
-  String _localeDate(DateTime date, Object? options) {
-    if (options is JsObject) {
-      final month = options.lookup('month');
-      final weekday = options.lookup('weekday');
-      final year = options.lookup('year');
-      final day = options.lookup('day');
-      final parts = <String>[];
-      final monthText = switch (month) {
-        'long' => _longMonths[date.month - 1],
-        'short' => _months[date.month - 1],
-        '2-digit' => _two(date.month),
-        'numeric' => '${date.month}',
-        _ => null,
-      };
-      final weekdayText = switch (weekday) {
-        'long' => _longDays[date.weekday % 7],
-        'short' => _days[date.weekday % 7],
-        _ => null,
-      };
-      if (monthText != null && (month == 'long' || month == 'short')) {
-        final head = [
-          ?weekdayText,
-          '$monthText${day != null && !identical(day, missing) ? ' ${date.day}' : ''}',
-        ].join(', ');
-        final tail = switch (year) {
-          'numeric' || '2-digit' => ', ${date.year}',
-          _ => '',
-        };
-        return '$head$tail';
-      }
-      if (weekdayText != null) parts.add(weekdayText);
-    }
-    return '${date.month}/${date.day}/${date.year}';
-  }
-
-  String _localeTime(DateTime date) {
-    final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
-    return '$hour:${_two(date.minute)}:${_two(date.second)} ${date.hour < 12 ? 'AM' : 'PM'}';
-  }
 }
