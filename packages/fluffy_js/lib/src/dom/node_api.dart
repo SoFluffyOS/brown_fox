@@ -19,6 +19,11 @@ final class NodeApi {
 
   late final int _fragmentAtom = arena.atoms.intern('#fragment');
 
+  /// The live lists `childNodes` and `children` hand out, one per node, so a
+  /// loop that reads them again each step does not rebuild them.
+  final Map<int, JsNodeCollection> _childNodeLists = {};
+  final Map<int, JsNodeCollection> _childElementLists = {};
+
   void install() {
     CollectionApi(ctx).install();
     ctx.nodeProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
@@ -352,7 +357,10 @@ final class NodeApi {
       'childNodes',
       (thisValue, _) {
         final node = _self(thisValue);
-        return ctx.liveNodeList(() => _children(node));
+        return _childNodeLists.putIfAbsent(
+          node,
+          () => ctx.liveNodeList(() => _children(node)),
+        );
       },
     );
     vm.accessor(proto, 'ownerDocument', (_, _) => ctx.wrap(0));
@@ -478,13 +486,24 @@ final class NodeApi {
       'children',
       (thisValue, _) {
         final node = _self(thisValue);
-        return ctx.htmlCollection(() => _elementChildren(node));
+        return _childElementLists.putIfAbsent(
+          node,
+          () => ctx.htmlCollection(() => _elementChildren(node)),
+        );
       },
     );
     vm.accessor(
       proto,
       'childElementCount',
-      (thisValue, _) => _elementChildren(_self(thisValue)).length,
+      (thisValue, _) {
+        var count = 0;
+        var child = arena.firstChildIdx[_self(thisValue)];
+        while (child != DocumentArena.noNode) {
+          if (arena.isElement(child)) count++;
+          child = arena.nextSiblingIdx[child];
+        }
+        return count;
+      },
     );
     vm.accessor(
       proto,

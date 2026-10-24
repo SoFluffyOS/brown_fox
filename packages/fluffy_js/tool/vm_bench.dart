@@ -283,6 +283,113 @@ final _cases = <(String, String, bool)>[
     false,
   ),
   (
+    'json.stringify 1MB',
+    '''
+    var big = [];
+    for (var i = 0; i < 12000; i++) big.push({id: i, name: 'item' + i, tags: ['a', 'b'], nested: {v: i * 1.5, ok: true}});
+    var s = 0;
+    for (var k = 0; k < 3; k++) s += JSON.stringify(big).length;
+    result = s;''',
+    false,
+  ),
+  (
+    'json.parse 1MB',
+    '''
+    var big = [];
+    for (var i = 0; i < 12000; i++) big.push({id: i, name: 'item' + i, tags: ['a', 'b'], nested: {v: i * 1.5, ok: true}});
+    var text = JSON.stringify(big), s = 0;
+    for (var k = 0; k < 3; k++) s += JSON.parse(text).length;
+    result = s;''',
+    false,
+  ),
+  (
+    'array.sort',
+    '''
+    var a = [];
+    for (var i = 0; i < 50000; i++) a.push((i * 7919) % 10007);
+    var s = 0;
+    for (var k = 0; k < 3; k++) { var b = a.slice(); b.sort(function (x, y) { return x - y; }); s += b[100]; }
+    var names = a.map(function (x) { return 'n' + x; }); names.sort();
+    result = s + names[5].length;''',
+    false,
+  ),
+  (
+    'getter/setter',
+    '''
+    class P { constructor() { this._v = 0; } get v() { return this._v; } set v(x) { this._v = x; } }
+    var p = new P(), s = 0;
+    for (var i = 0; i < 500000; i++) { p.v = i; s += p.v; }
+    result = s;''',
+    false,
+  ),
+  (
+    'generator',
+    '''
+    function* gen(n) { for (var i = 0; i < n; i++) yield i; }
+    var s = 0;
+    for (const v of gen(300000)) s += v;
+    result = s;''',
+    false,
+  ),
+  (
+    'rest/arguments',
+    '''
+    function sum(...xs) { var t = 0; for (var i = 0; i < xs.length; i++) t += xs[i]; return t; }
+    function sum2() { var t = 0; for (var i = 0; i < arguments.length; i++) t += arguments[i]; return t; }
+    var s = 0;
+    for (var i = 0; i < 200000; i++) { s += sum(i, 1, 2) + sum2(i, 3); }
+    result = s;''',
+    false,
+  ),
+  (
+    'string.split/join 1MB',
+    '''
+    var text = 'alpha,beta,gamma,delta,epsilon;'.repeat(30000), s = 0;
+    for (var k = 0; k < 3; k++) { var parts = text.split(','); s += parts.length + parts.join(';').length; }
+    var up = text.toUpperCase().length + text.replace(/a/g, 'A').length + text.split('').length;
+    result = s + up;''',
+    false,
+  ),
+  (
+    'object.assign/freeze',
+    '''
+    var s = 0, base = {a: 1, b: 2, c: 3};
+    for (var i = 0; i < 100000; i++) { var o = Object.assign({}, base, {d: i}); s += Object.keys(o).length + Object.values(o)[3]; Object.freeze(o); }
+    result = s;''',
+    false,
+  ),
+  (
+    'dom.textContent/dataset',
+    '''
+    var el = document.getElementById('root'), s = 0;
+    for (var i = 0; i < 100000; i++) { el.textContent = 'n' + i; s += el.textContent.length; el.dataset.k = i; s += el.dataset.k.length; }
+    result = s;''',
+    true,
+  ),
+  (
+    'dom.insert/remove',
+    '''
+    var list = document.getElementById('list'), s = 0;
+    for (var i = 0; i < 20000; i++) {
+      var li = document.createElement('li'); li.className = 'row';
+      list.insertBefore(li, list.firstChild); if (i % 3 == 0) list.removeChild(list.lastChild);
+      s += list.childNodes.length;
+    }
+    result = s;''',
+    true,
+  ),
+  (
+    'dom.events bubble',
+    '''
+    var root = document.getElementById('root'), list = document.getElementById('list'), n = 0;
+    root.addEventListener('click', function (e) { n++; });
+    document.addEventListener('click', function (e) { n++; });
+    for (var i = 0; i < 100; i++) { var li = document.createElement('li'); li.addEventListener('click', function (e) { n += e.target === this ? 1 : 0; }); list.appendChild(li); }
+    for (var k = 0; k < 300; k++) for (var li = list.firstChild; li; li = li.nextSibling) li.dispatchEvent(new Event('click', {bubbles: true}));
+    result = n;''',
+    true,
+  ),
+  (
     'dom.create/append 10k',
     '''
     var list = document.getElementById('list');
