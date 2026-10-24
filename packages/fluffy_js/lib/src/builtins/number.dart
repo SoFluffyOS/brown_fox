@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
@@ -165,28 +166,81 @@ extension NumberBuiltins on Interpreter {
     return text;
   }
 
+  /// `Number.prototype.toString(radix)`, following V8: fraction digits stop
+  /// once they identify the number, and integer digits beyond the 53-bit
+  /// mantissa are zeros.
   String _toRadix(num number, int radix) {
     if (number.isNaN) return 'NaN';
     if (number.isInfinite) return numberToString(number);
+    if (number == 0) return '0';
+    const chars = '0123456789abcdefghijklmnopqrstuvwxyz';
     final negative = number < 0;
-    final value = number.abs();
-    final integer = value.truncate();
-    var text = integer.toRadixString(radix);
-    final fraction = value - integer;
-    if (fraction > 0) {
-      final buffer = StringBuffer('.');
-      var remainder = fraction.toDouble();
-      var count = 0;
-      while (remainder > 0 && count < 52) {
-        remainder *= radix;
-        final digit = remainder.floor();
-        buffer.write(digit.toRadixString(radix));
-        remainder -= digit;
-        count++;
-      }
-      text += buffer.toString();
+    final value = number.abs().toDouble();
+    var integer = value.floorToDouble();
+    var fraction = value - integer;
+    final bits = ByteData(8)..setFloat64(0, value);
+    bits.setUint64(0, bits.getUint64(0) + 1);
+    var delta = 0.5 * (bits.getFloat64(0) - value);
+    delta = math.max(double.minPositive, delta);
+    final digits = <int>[];
+    if (fraction >= delta) {
+      do {
+        fraction *= radix;
+        delta *= radix;
+        final digit = fraction.toInt();
+        digits.add(digit);
+        fraction -= digit;
+        final roundsUp =
+            fraction > 0.5 || (fraction == 0.5 && (digit & 1) == 1);
+        if (roundsUp && fraction + delta > 1) {
+          while (true) {
+            if (digits.isEmpty) {
+              integer += 1;
+              break;
+            }
+            final last = digits.removeLast();
+            if (last + 1 < radix) {
+              digits.add(last + 1);
+              break;
+            }
+          }
+          break;
+        }
+      } while (fraction >= delta);
     }
-    return negative ? '-$text' : text;
+    final whole = StringBuffer();
+    var zeros = 0;
+    final isPowerOfTwo = radix & (radix - 1) == 0;
+    if (isPowerOfTwo && integer >= 9007199254740992) {
+      // Every digit of a power-of-two radix is exact, so none are dropped.
+      final exact = BigInt.from(integer).toRadixString(radix);
+      return switch ((negative, digits.isEmpty)) {
+        (true, true) => '-$exact',
+        (true, false) => '-$exact.${digits.map((d) => chars[d]).join()}',
+        (false, true) => exact,
+        (false, false) => '$exact.${digits.map((d) => chars[d]).join()}',
+      };
+    }
+    while (integer >= 9007199254740992) {
+      integer /= radix;
+      zeros++;
+    }
+    final reversed = <String>[];
+    do {
+      final remainder = integer % radix;
+      reversed.add(chars[remainder.toInt()]);
+      integer = (integer - remainder) / radix;
+    } while (integer > 0);
+    whole.write(reversed.reversed.join());
+    whole.write('0' * zeros);
+    final text = switch (digits.isEmpty) {
+      true => whole.toString(),
+      false => '$whole.${digits.map((d) => chars[d]).join()}',
+    };
+    return switch (negative) {
+      true => '-$text',
+      false => text,
+    };
   }
 
   num _parseFloat(String source) {

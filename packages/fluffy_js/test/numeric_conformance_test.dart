@@ -72,4 +72,24 @@ void main() {
       );
     });
   });
+
+  group('toString with a radix', () {
+    test('fractions stop once they identify the number, as V8 prints them', () {
+      expect(
+        eval(
+          'result = [(0.1).toString(3), (0.5).toString(2), (-255.5).toString(16), (3.14159).toString(8), (0.1).toString(2), (123.456).toString(36)].join()',
+        ),
+        "'0.0022002200220022002200220022002201,0.1,-ff.8,3.11037476006703156,0.0001100110011001100110011001100110011001100110011001101,3f.gez4w97ry'",
+      );
+    });
+
+    test('large integers in a power-of-two radix keep every digit', () {
+      expect(
+        eval(
+          'result = [(2 ** 53 + 2).toString(16), (1e22).toString(16)].join()',
+        ),
+        "'20000000000002,21e19e0c9bab2400000'",
+      );
+    });
+  });
 }
