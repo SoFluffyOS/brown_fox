@@ -112,7 +112,9 @@ void main() {
         iterations++;
       }
       final span = Timeline.now - start;
-      stdout.writeln('HOT pumpPerIteration=${pumpMicros / iterations / 1000}ms');
+      stdout.writeln(
+        'HOT pumpPerIteration=${pumpMicros / iterations / 1000}ms',
+      );
       stdout.writeln(
         'HOT scenario=$scenario iterations=$iterations '
         'perIteration=${(watch.elapsedMicroseconds / iterations / 1000).toStringAsFixed(3)}ms',

@@ -131,10 +131,14 @@ void _warmPhases(FluffyDocument document, double width, double height) {
   final index = document.styles.indexShape();
   stdout.writeln('INDEX $index');
   final fullStyle = _best(5, document.styles.resolveAll);
+  final blocksBefore = document.layout.blocksLaidOut;
+  final runsBefore = document.layout.runsLaidOut;
   final fullLayout = _best(5, () {
     document.layout.store.invalidateAll();
     document.layout.layoutDocument(width, height);
   });
+  final blocksPerLayout = (document.layout.blocksLaidOut - blocksBefore) / 5;
+  final runsPerLayout = (document.layout.runsLaidOut - runsBefore) / 5;
   final docHeight = document.layout.documentHeight;
   final firstPaint = _best(5, () => _paint(document, width, 0, height));
   // A page whose root clips (html and body at 100% height) scrolls inside a
@@ -236,6 +240,7 @@ void _warmPhases(FluffyDocument document, double width, double height) {
   });
   stdout.writeln(
     'WARM fullStyle=${fullStyle.toStringAsFixed(1)}ms fullLayout=${fullLayout.toStringAsFixed(1)}ms '
+    'blocks=${blocksPerLayout.round()} runs=${runsPerLayout.round()} '
     'paint=${firstPaint.toStringAsFixed(2)}ms boxes=$_lastBoxes '
     'evictions/scrollFrame=${((engine.paragraphs.evictions - evictionsBefore) / (frames == 0 ? 1 : frames * 2)).toStringAsFixed(1)} '
     'scrollAvg=${(scrollTotal / (frames == 0 ? 1 : frames)).toStringAsFixed(2)}ms '
