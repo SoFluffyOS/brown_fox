@@ -421,8 +421,61 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
       _controller.scrollY,
       modifiers: DomKeys.modifiers(),
     );
-    if (target != null) show(target, event.position);
+    if (target == null) return;
+    show(
+      target.withActions(
+        copy: _keyboard.copy,
+        cut: _keyboard.cut,
+        paste: _keyboard.paste,
+        selectAll: _keyboard.selectAll,
+      ),
+      event.position,
+    );
   }
+
+  /// The text editing intents an app menu sends to whatever has focus, such
+  /// as the Edit menu of macOS, done to the page's field or selection.
+  late final Map<Type, Action<Intent>> _editActions = {
+    CopySelectionTextIntent: CallbackAction<CopySelectionTextIntent>(
+      onInvoke: (intent) {
+        switch (intent.collapseSelection) {
+          case true:
+            _keyboard.cut();
+          case false:
+            _keyboard.copy();
+        }
+        _syncTextInput();
+        return null;
+      },
+    ),
+    PasteTextIntent: CallbackAction<PasteTextIntent>(
+      onInvoke: (_) {
+        _keyboard.paste();
+        return null;
+      },
+    ),
+    SelectAllTextIntent: CallbackAction<SelectAllTextIntent>(
+      onInvoke: (_) {
+        _keyboard.selectAll();
+        _syncTextInput();
+        return null;
+      },
+    ),
+    UndoTextIntent: CallbackAction<UndoTextIntent>(
+      onInvoke: (_) {
+        _keyboard.undo();
+        _syncTextInput();
+        return null;
+      },
+    ),
+    RedoTextIntent: CallbackAction<RedoTextIntent>(
+      onInvoke: (_) {
+        _keyboard.redo();
+        _syncTextInput();
+        return null;
+      },
+    ),
+  };
 
   /// Counts quick presses in one place, for double and triple clicks.
   void _countClick(PointerDownEvent event) {
@@ -591,39 +644,42 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) => Focus(
-    focusNode: _focus,
-    onKeyEvent: _key,
-    child: MouseRegion(
-      cursor: _cursor,
-      onHover: _hover,
-      onExit: (_) => _leave(),
-      child: Listener(
-        onPointerDown: _down,
-        onPointerUp: _up,
-        onPointerMove: _move,
-        onPointerCancel: _cancel,
-        onPointerSignal: _signal,
-        onPointerPanZoomStart: _gestures.panZoomStart,
-        onPointerPanZoomUpdate: _gestures.panZoomUpdate,
-        onPointerPanZoomEnd: _gestures.panZoomEnd,
-        child: Stack(
-          fit: StackFit.passthrough,
-          children: [
-            _HtmlViewport(
-              document: widget.document,
-              controller: _controller,
-              highlightNode: switch (widget.inspectMode) {
-                true => _hoverNode,
-                false => widget.highlightNode,
-              },
-              findHighlights: widget.findHighlights,
-            ),
-            if (_titleShown case final title?)
-              Positioned.fill(
-                child: TitleTip(text: title, at: _titleAt),
+  Widget build(BuildContext context) => Actions(
+    actions: _editActions,
+    child: Focus(
+      focusNode: _focus,
+      onKeyEvent: _key,
+      child: MouseRegion(
+        cursor: _cursor,
+        onHover: _hover,
+        onExit: (_) => _leave(),
+        child: Listener(
+          onPointerDown: _down,
+          onPointerUp: _up,
+          onPointerMove: _move,
+          onPointerCancel: _cancel,
+          onPointerSignal: _signal,
+          onPointerPanZoomStart: _gestures.panZoomStart,
+          onPointerPanZoomUpdate: _gestures.panZoomUpdate,
+          onPointerPanZoomEnd: _gestures.panZoomEnd,
+          child: Stack(
+            fit: StackFit.passthrough,
+            children: [
+              _HtmlViewport(
+                document: widget.document,
+                controller: _controller,
+                highlightNode: switch (widget.inspectMode) {
+                  true => _hoverNode,
+                  false => widget.highlightNode,
+                },
+                findHighlights: widget.findHighlights,
               ),
-          ],
+              if (_titleShown case final title?)
+                Positioned.fill(
+                  child: TitleTip(text: title, at: _titleAt),
+                ),
+            ],
+          ),
         ),
       ),
     ),

@@ -6,6 +6,10 @@ final class ContextMenuTarget {
     this.image,
     this.selectedText = '',
     this.editable = false,
+    this.copy,
+    this.cut,
+    this.paste,
+    this.selectAll,
   });
 
   /// The `href` of the link under the point, as written in the page.
@@ -19,4 +23,34 @@ final class ContextMenuTarget {
 
   /// Whether the point is on a text field the user can type in.
   final bool editable;
+
+  /// Copies the selection, as the menu's Copy does; `null` when the view
+  /// cannot.
+  final void Function()? copy;
+
+  /// Cuts the field's selection.
+  final void Function()? cut;
+
+  /// Pastes into the field.
+  final void Function()? paste;
+
+  /// Selects the whole field, or the whole page.
+  final void Function()? selectAll;
+
+  /// This target with the view's ways to act on it.
+  ContextMenuTarget withActions({
+    required void Function() copy,
+    required void Function() cut,
+    required void Function() paste,
+    required void Function() selectAll,
+  }) => ContextMenuTarget(
+    link: link,
+    image: image,
+    selectedText: selectedText,
+    editable: editable,
+    copy: copy,
+    cut: cut,
+    paste: paste,
+    selectAll: selectAll,
+  );
 }

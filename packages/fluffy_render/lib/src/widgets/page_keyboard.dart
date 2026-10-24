@@ -176,9 +176,7 @@ final class PageKeyboard {
     if (command && event.logicalKey == LogicalKeyboardKey.keyC) {
       final text = copyPage?.call();
       if (text == null || text.isEmpty) return KeyEventResult.ignored;
-      if (!page.dispatchClipboardEvent('copy')) {
-        unawaited(Clipboard.setData(ClipboardData(text: text)));
-      }
+      copy();
       return KeyEventResult.handled;
     }
     if (command && event.logicalKey == LogicalKeyboardKey.keyA) {
@@ -194,6 +192,46 @@ final class PageKeyboard {
     if (_functionKeys.contains(event.logicalKey)) return KeyEventResult.ignored;
     if (scrollKey(event.logicalKey, modifiers)) return KeyEventResult.handled;
     return KeyEventResult.ignored;
+  }
+
+  /// Copies the field's selection, or the page's outside a field.
+  void copy() {
+    final page = interaction();
+    if (page.editor.isEditing) {
+      run(const CopyCommand());
+      return;
+    }
+    final text = copyPage?.call();
+    if (text == null || text.isEmpty) return;
+    if (page.dispatchClipboardEvent('copy')) return;
+    unawaited(Clipboard.setData(ClipboardData(text: text)));
+  }
+
+  /// Cuts the field's selection; outside a field there is nothing to cut.
+  void cut() {
+    if (interaction().editor.isEditing) run(const CutCommand());
+  }
+
+  /// Pastes into the focused field.
+  void paste() {
+    if (interaction().editor.isEditing) run(const PasteCommand());
+  }
+
+  /// Selects the whole field, or the whole page outside a field.
+  void selectAll() {
+    if (interaction().editor.isEditing) {
+      run(const SelectAllCommand());
+      return;
+    }
+    selectAllPage?.call();
+  }
+
+  void undo() {
+    if (interaction().editor.isEditing) run(const UndoCommand());
+  }
+
+  void redo() {
+    if (interaction().editor.isEditing) run(const RedoCommand());
   }
 
   /// Runs a macOS key binding selector on the focused field.

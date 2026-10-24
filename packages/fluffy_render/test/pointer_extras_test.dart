@@ -118,6 +118,61 @@ void main() {
     expect(menus.last.$1.editable, isFalse);
   });
 
+  testWidgets('the menu can copy, cut, paste and select all', (tester) async {
+    final clipboard = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboard.add((call.arguments as Map)['text'] as String);
+        }
+        if (call.method == 'Clipboard.getData') return {'text': '!'};
+        return null;
+      },
+    );
+    final document = await show(tester);
+    await tester.tapAt(const Offset(5, 65));
+    await tester.pump();
+    await rightClick(tester, const Offset(5, 65));
+    final field = menus.last.$1;
+    field.selectAll?.call();
+    field.copy?.call();
+    expect(clipboard, ['typed']);
+    field.cut?.call();
+    field.paste?.call();
+    await tester.pump();
+    expect(document.arena.controls.value(document.byId('f')), '!');
+  });
+
+  testWidgets('an app menu reaches the page through the text intents', (
+    tester,
+  ) async {
+    final clipboard = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboard.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      },
+    );
+    await show(tester);
+    await tester.tapAt(const Offset(150, 45));
+    final context = primaryFocus?.context;
+    expect(context, isNotNull);
+    if (context == null) return;
+    Actions.invoke(
+      context,
+      const SelectAllTextIntent(SelectionChangedCause.keyboard),
+    );
+    Actions.invoke(
+      context,
+      CopySelectionTextIntent.copy,
+    );
+    expect(clipboard.single, startsWith('next page'));
+  });
+
   testWidgets('a page that cancels contextmenu shows its own', (
     tester,
   ) async {
