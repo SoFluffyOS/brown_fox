@@ -78,7 +78,7 @@ class PreviewSession extends ChangeNotifier {
   /// Takes the page on screen, frozen, when a navigation to a page of
   /// another key replaces it and it can be kept for back and forward. It
   /// cannot when it listens for `unload`, holds a socket open or was still
-  /// loading. Without a listener every page left is disposed.
+  /// loading files. Without a listener every page left is disposed.
   void Function(FrozenPage page)? onPageFrozen;
 
   /// The key the page on screen was loaded with, and what it showed as.
@@ -219,7 +219,7 @@ class PreviewSession extends ChangeNotifier {
     double? scroll,
     Object? pageKey,
   }) {
-    final leavingIdle = _created && isNetworkIdle;
+    final leavingIdle = _created && _filesIdle;
     if (entryPath != null) {
       _entryPath = entryPath;
       _remote?.beginPage();
@@ -849,6 +849,16 @@ class PreviewSession extends ChangeNotifier {
     return !filesPending && _fetchesInFlight == 0 && !_stylesDirty;
   }
 
+  /// Whether every file the page asked for is in and no sheet change waits:
+  /// what a page needs to be frozen whole. Script fetches may still be on
+  /// their way; a frozen page hears their answers when it is shown again.
+  bool get _filesIdle {
+    final remote = _remote;
+    final filesPending =
+        remote != null && remote.requestedCount != remote.arrivedCount;
+    return !filesPending && !_stylesDirty;
+  }
+
   Future<FetchResponse> _fetch(
     String url,
     String method,
@@ -1197,7 +1207,7 @@ class PreviewSession extends ChangeNotifier {
   void restorePage(FrozenPage page) {
     if (page.isDisposed) return;
     _abandonStaged();
-    _leaveCurrent(page.key, idle: _created && isNetworkIdle);
+    _leaveCurrent(page.key, idle: _created && _filesIdle);
     _remote?.beginPage();
     _entryPath = page.entryPath;
     _shownEntryPath = page.entryPath;

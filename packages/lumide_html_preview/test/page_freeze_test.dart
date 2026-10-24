@@ -143,6 +143,35 @@ void main() {
     expect(frozen, isEmpty);
   });
 
+  test('a script fetch still on its way is answered once shown again', () async {
+    fetcher.hold = 'https://site.example/data';
+    show(
+      _tall(
+        'One',
+        extra:
+            '<script>fetch("data").then(r => r.text()).then(t => console.log("got", t));</script>',
+      ),
+      _first,
+      1,
+    );
+    show(_tall('Two'), _second, 2);
+    final kept = frozen.single;
+    fetcher.held.complete(
+      RemoteResponse(
+        status: 200,
+        bytes: Uint8List.fromList('late'.codeUnits),
+        url: 'https://site.example/data',
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(host.consoleLines.where((line) => line.startsWith('got')), isEmpty);
+    frozen.clear();
+    session.restorePage(kept);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    kept.runtime?.vm.runMicrotasks();
+    expect(host.consoleLines.last, 'got late');
+  });
+
   test('a host without a listener disposes every page as before', () {
     session.onPageFrozen = null;
     show(_tall('One'), _first, 1);
