@@ -158,7 +158,20 @@ List<(String, String)> parseDeclarations(String text) {
 
 /// A declaration block written as text.
 String serializeDeclarations(List<(String, String)> declarations) {
-  if (declarations.isEmpty) return '';
+  final count = declarations.length;
+  if (count == 0) return '';
+  // Joining by hand beats a buffer for the few declarations an element has.
+  if (count > 12) return _serializeMany(declarations);
+  final (firstName, firstValue) = declarations[0];
+  var text = '$firstName: $firstValue';
+  for (var index = 1; index < count; index++) {
+    final (name, value) = declarations[index];
+    text = '$text; $name: $value';
+  }
+  return '$text;';
+}
+
+String _serializeMany(List<(String, String)> declarations) {
   final out = StringBuffer();
   for (var index = 0; index < declarations.length; index++) {
     if (index > 0) out.write('; ');
@@ -309,12 +322,27 @@ final class JsStyleObject extends JsStyleBase {
 
   final int node;
 
-  @override
-  List<(String, String)> declarations() => readInlineStyle(ctx, node);
+  /// What the style attribute held when it was last parsed or written, so a
+  /// run of property writes parses the attribute once.
+  String? _knownText;
+  List<(String, String)> _known = const [];
 
   @override
-  void store(List<(String, String)> declarations) =>
-      writeInlineStyle(ctx, node, declarations);
+  List<(String, String)> declarations() {
+    final text = ctx.arena.attribute(node, Atoms.style) ?? '';
+    if (text != _knownText) {
+      _known = parseDeclarations(text);
+      _knownText = text;
+    }
+    return List.of(_known);
+  }
+
+  @override
+  void store(List<(String, String)> declarations) {
+    writeInlineStyle(ctx, node, declarations);
+    _knownText = ctx.arena.attribute(node, Atoms.style) ?? '';
+    _known = declarations;
+  }
 
   @override
   String get text => ctx.arena.attribute(node, Atoms.style) ?? '';
