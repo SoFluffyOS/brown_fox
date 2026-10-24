@@ -82,7 +82,27 @@ final class HtmlPainter {
     }
     _paintCanvasImages(canvas, root, visible);
     final context = _Context();
-    _paintBox(canvas, root, 0, 0, visible, context, isRoot: true);
+    switch (_engine.styles.usesNegativeZIndex) {
+      case true:
+        // Boxes with a negative z-index go under the content of the root
+        // context, but are only found while that content is painted.
+        final recorder = ui.PictureRecorder();
+        _paintBox(
+          ui.Canvas(recorder),
+          root,
+          0,
+          0,
+          visible,
+          context,
+          isRoot: true,
+        );
+        final content = recorder.endRecording();
+        _flush(canvas, context, visible, negativeOnly: true);
+        canvas.drawPicture(content);
+        content.dispose();
+      case false:
+        _paintBox(canvas, root, 0, 0, visible, context, isRoot: true);
+    }
     _flush(canvas, context, visible);
   }
 
@@ -316,7 +336,23 @@ final class HtmlPainter {
         ui.Paint()..blendMode = ui.BlendMode.dstIn,
       );
     }
-    _paintChildren(canvas, node, x, y, contentArea, active);
+    final reorders =
+        flushesHere && !textClip && _engine.styles.usesNegativeZIndex;
+    final recorder = switch (reorders) {
+      true => ui.PictureRecorder(),
+      false => null,
+    };
+    _paintChildren(
+      switch (recorder) {
+        final recording? => ui.Canvas(recording),
+        null => canvas,
+      },
+      node,
+      x,
+      y,
+      contentArea,
+      active,
+    );
     if (textClip) {
       canvas
         ..restore()
@@ -327,6 +363,12 @@ final class HtmlPainter {
       for (final child in floating) {
         _defer(active, child, x, y);
       }
+    }
+    if (recorder != null) {
+      final content = recorder.endRecording();
+      _flush(canvas, inner, contentArea, negativeOnly: true);
+      canvas.drawPicture(content);
+      content.dispose();
     }
     if (flushesHere) _flush(canvas, inner, contentArea);
     if (scrolled) canvas.restore();
@@ -583,7 +625,14 @@ final class HtmlPainter {
     return (x, y);
   }
 
-  void _flush(ui.Canvas canvas, _Context context, ui.Rect visible) {
+  /// Paints the deferred boxes of [context] by z-index. With [negativeOnly],
+  /// only those below the content go now and the others stay for later.
+  void _flush(
+    ui.Canvas canvas,
+    _Context context,
+    ui.Rect visible, {
+    bool negativeOnly = false,
+  }) {
     final list = context.deferred;
     if (list.isEmpty) return;
     list.sort((a, b) {
@@ -591,8 +640,13 @@ final class HtmlPainter {
       if (byZ != 0) return byZ;
       return a.order.compareTo(b.order);
     });
+    final kept = <_Deferred>[];
     for (var index = 0; index < list.length; index++) {
       final item = list[index];
+      if (negativeOnly && item.z >= 0) {
+        kept.add(item);
+        continue;
+      }
       final style = _engine.style(item.node);
       if (style.position == Kw.fixed) {
         // A fixed box is laid out against the viewport but stored relative
@@ -622,7 +676,9 @@ final class HtmlPainter {
         context,
       );
     }
-    list.clear();
+    list
+      ..clear()
+      ..addAll(kept);
   }
 
   void _paintChildren(

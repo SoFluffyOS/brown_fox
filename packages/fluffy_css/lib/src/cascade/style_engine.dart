@@ -272,6 +272,10 @@ final class StyleEngine {
   /// Whether any element floats, so layout must track float exclusions.
   bool usesFloats = false;
 
+  /// Whether any positioned element has a negative `z-index`, so painting
+  /// must keep such boxes behind the content of their stacking context.
+  bool usesNegativeZIndex = false;
+
   /// Whether any resolved length used `vw` or `vh`, so a viewport resize
   /// changes computed values.
   var _usesViewportUnits = false;
@@ -977,6 +981,11 @@ final class StyleEngine {
     }
     final position = _first[Prop.position].toInt();
     final outOfFlow = position == Kw.absolute || position == Kw.fixed;
+    final hasNegativeZ =
+        _kinds[Prop.zIndex] == ValueKind.number &&
+        _first[Prop.zIndex] < 0 &&
+        position != Kw.staticPosition;
+    if (hasNegativeZ) usesNegativeZIndex = true;
     final floated = !outOfFlow && _first[Prop.float].toInt() != Kw.none;
     if (floated) usesFloats = true;
     if (!outOfFlow && !floated) return;
