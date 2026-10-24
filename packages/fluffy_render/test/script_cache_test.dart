@@ -57,6 +57,14 @@ void main() {
     'the same words in different styles':
         '<p>same <b>same</b> same</p><p>same <b>same</b> same</p>'
         '<p style="font-size:20px">same <b>same</b> same</p>',
+    'the same words in other colours and decorations':
+        '<p>see <a href="#">this page</a> now</p>'
+        '<p style="color:#c00">see <u>this page</u> now</p>'
+        '<p style="text-decoration:line-through">see this page now</p>'
+        '<p style="font-weight:bold">see this page now</p>',
+    'the same words wrapping and not':
+        '<div style="width:60px">words that wrap at sixty</div>'
+        '<div style="width:60px;white-space:nowrap">words that wrap at sixty</div>',
     'a word wider than its box':
         '<div style="width:50px;overflow-wrap:break-word">unbreakableword</div>'
         '<div style="width:50px;overflow-wrap:break-word">unbreakableword</div>',
@@ -87,6 +95,16 @@ void main() {
 
     test('a list of equal items is shaped once', () {
       final document = _document(_list(40), cache: true);
+      expect(document.layout.scripts.hits, greaterThanOrEqualTo(39));
+    });
+
+    test('equal items in other colours are shaped once', () {
+      final items = [
+        for (var index = 0; index < 40; index++)
+          '<li style="color:#${(index * 40503).toRadixString(16).padLeft(6, '0').substring(0, 6)}">'
+              'the same words again and again so that this wraps</li>',
+      ];
+      final document = _document('<ul>${items.join()}</ul>', cache: true);
       expect(document.layout.scripts.hits, greaterThanOrEqualTo(39));
     });
 

@@ -36,7 +36,7 @@ final class ParagraphScript {
   final bool strut;
   final List<int> _ops = [];
   final List<Object> _args = [];
-  var _hash = 0;
+  var _shapeHash = 0;
 
   /// Whether a placeholder is in it. Its size comes from boxes laid out on
   /// the way, so such a paragraph is never taken for another.
@@ -45,15 +45,15 @@ final class ParagraphScript {
   /// Whether the paragraph depends on nothing but its script and width.
   bool get isRepeatable => !hasPlaceholders;
 
-  void pushStyle(ComputedStyle style) => _record(_push, style, style.hash);
+  void pushStyle(ComputedStyle style) => _record(_push, style, _shapeOf(style));
 
   /// Pushes [style] for the capitals that stand in for lowercase letters.
   void pushSmallCaps(ComputedStyle style) =>
-      _record(_pushSmallCaps, style, style.hash ^ 0x5CA9);
+      _record(_pushSmallCaps, style, _shapeOf(style) ^ 0x5CA9);
 
   /// Pushes [style] without the text decoration, for the spacing around text.
   void pushPlainStyle(ComputedStyle style) =>
-      _record(_pushPlain, style, style.hash);
+      _record(_pushPlain, style, _shapeOf(style));
 
   /// Pushes a style that only removes the decoration, so boxes inside a link
   /// are not underlined.
@@ -79,29 +79,75 @@ final class ParagraphScript {
 
   static const Object _none = Object();
 
-  void _record(int op, Object arg, int hash) {
+  void _record(int op, Object arg, int shapeHash) {
     _ops.add(op);
     _args.add(arg);
-    _hash = ((_hash * 0x01000193) ^ ((op << 56) ^ hash)) & 0x3FFFFFFFFFFFFFF;
+    _shapeHash =
+        ((_shapeHash * 0x01000193) ^ ((_shapeOp(op) << 56) ^ shapeHash)) &
+        0x3FFFFFFFFFFFFFF;
   }
 
-  int get hash => _hash;
+  /// Pushing a style without its decoration shapes as pushing the style.
+  static int _shapeOp(int op) => switch (op) {
+    _pushPlain => _push,
+    _ => op,
+  };
 
-  /// Whether [other] makes the same paragraph.
-  bool sameAs(ParagraphScript other) {
-    if (_hash != other._hash || _ops.length != other._ops.length) return false;
-    if (!identical(blockStyle, other.blockStyle) ||
+  /// A hash of what shapes the text, equal for scripts that [shapesLike].
+  int get shapeHash => _shapeHash;
+
+  /// The part of [style] that decides how its text is shaped and broken
+  /// into lines: the font, its size, weight and slant, letter spacing,
+  /// wrapping and line height. Colour, decoration, shadows and alignment only change how
+  /// the lines are drawn or placed.
+  static int _shapeOf(ComputedStyle style) => Object.hash(
+    style.fontFamilyAtom,
+    style.fontSize,
+    style.fontWeight,
+    style.isItalic,
+    style.letterSpacing,
+    style.whiteSpace,
+    style.kindOf(Prop.lineHeight),
+    _lineHeight(style),
+  );
+
+  static double _lineHeight(ComputedStyle style) =>
+      switch (style.kindOf(Prop.lineHeight)) {
+        ValueKind.number => style.numberOf(Prop.lineHeight),
+        ValueKind.length => style.pxOf(Prop.lineHeight),
+        _ => 0,
+      };
+
+  static bool _sameShape(ComputedStyle a, ComputedStyle b) =>
+      identical(a, b) ||
+      (a.fontFamilyAtom == b.fontFamilyAtom &&
+          a.fontSize == b.fontSize &&
+          a.fontWeight == b.fontWeight &&
+          a.isItalic == b.isItalic &&
+          a.letterSpacing == b.letterSpacing &&
+          a.whiteSpace == b.whiteSpace &&
+          a.kindOf(Prop.lineHeight) == b.kindOf(Prop.lineHeight) &&
+          _lineHeight(a) == _lineHeight(b));
+
+  /// Whether [other] breaks into the same lines with the same metrics, even
+  /// if it is drawn in other colours or decorations, so the numbers one
+  /// paragraph's layout gave serve the other.
+  bool shapesLike(ParagraphScript other) {
+    if (_shapeHash != other._shapeHash || _ops.length != other._ops.length) {
+      return false;
+    }
+    if (!_sameShape(blockStyle, other.blockStyle) ||
         ellipsis != other.ellipsis ||
         strut != other.strut) {
       return false;
     }
     for (var index = 0; index < _ops.length; index++) {
-      if (_ops[index] != other._ops[index]) return false;
+      if (_shapeOp(_ops[index]) != _shapeOp(other._ops[index])) return false;
       final mine = _args[index];
       final theirs = other._args[index];
       switch (mine) {
-        case ComputedStyle():
-          if (!identical(mine, theirs)) return false;
+        case ComputedStyle() when theirs is ComputedStyle:
+          if (!_sameShape(mine, theirs)) return false;
         case String():
           if (mine != theirs) return false;
         default:

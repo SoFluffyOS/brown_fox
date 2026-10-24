@@ -12,7 +12,8 @@ final class RunMetrics {
 }
 
 /// What shaping a paragraph taught, by script, so a page that says the same
-/// thing in the same style many times shapes it once. Only paragraphs made of
+/// thing in the same font many times shapes it once, whatever its colour or
+/// decoration (see [ParagraphScript.shapesLike]). Only paragraphs made of
 /// text alone are kept (see [ParagraphScript.isRepeatable]). Everything is
 /// dropped when the fonts change, and when the cache has grown past its bound.
 final class ScriptCache {
@@ -58,7 +59,7 @@ final class ScriptCache {
     final bucket = _byHash[_key(script, width)];
     if (bucket == null) return null;
     for (final entry in bucket) {
-      if (entry.width == width && entry.script.sameAs(script)) {
+      if (entry.width == width && entry.script.shapesLike(script)) {
         hits++;
         return entry;
       }
@@ -83,7 +84,7 @@ final class ScriptCache {
   }
 
   static int _key(ParagraphScript script, double width) =>
-      (script.hash * 0x01000193) ^ width.hashCode;
+      (script.shapeHash * 0x01000193) ^ width.hashCode;
 
   void clear() {
     _byHash.clear();
