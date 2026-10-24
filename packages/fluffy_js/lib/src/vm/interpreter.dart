@@ -137,6 +137,7 @@ final class Fiber {
 
   /// Starts a call of [closure] whose locals begin at [base], in a recycled
   /// frame.
+  @pragma('vm:prefer-inline')
   Frame pushFrame(JsClosure closure, int base, int returnSp) {
     if (depth == frames.length) {
       frames.add(Frame(closure));
@@ -166,8 +167,13 @@ final class Fiber {
   /// The async generator this fiber runs, when it is one.
   JsAsyncGenerator? asyncGenerator;
 
+  @pragma('vm:prefer-inline')
   void ensure(int needed) {
     if (needed <= stack.length) return;
+    _grow(needed);
+  }
+
+  void _grow(int needed) {
     var next = stack.length * 2;
     while (next < needed) {
       next *= 2;

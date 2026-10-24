@@ -1455,7 +1455,7 @@ extension Exec on Interpreter {
             default:
               value = stack[base + mode];
           }
-          final finished = fiber.frames[fiber.depth - 1];
+          final finished = frame;
           if (finished.exit != FrameExit.resume) {
             if (finished.exit == FrameExit.entry) {
               fiber.depth--;
