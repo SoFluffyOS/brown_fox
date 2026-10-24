@@ -191,6 +191,10 @@ class PreviewSession extends ChangeNotifier {
   /// shows an empty one.
   FluffyDocument get document => _current ??= _emptyDocument();
 
+  /// The page that is loading behind the one shown: parsed, waiting for
+  /// the files its first paint needs or being styled. `null` when none is.
+  FluffyDocument? get stagedDocument => _staged?.document;
+
   FluffyDocument _emptyDocument() =>
       FluffyDocument(fonts: _fonts)..loadString('');
 

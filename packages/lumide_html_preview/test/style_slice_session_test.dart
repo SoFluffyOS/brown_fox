@@ -65,8 +65,10 @@ void main() {
     final blank = session.document;
     session.reload(_bigPage());
     expect(identical(session.document, blank), isTrue);
+    expect(session.stagedDocument?.byId('last'), isNot(DocumentArena.noNode));
     await _until(() => !identical(session.document, blank));
     final shown = session.document;
+    expect(session.stagedDocument, isNull);
     expect(shown.styles.styleOf(shown.byId('last')).pxOf(Prop.width), 9);
     final whole = FluffyDocument()..loadString(_bigPage());
     for (var node = 0; node < shown.arena.length; node++) {
