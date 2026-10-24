@@ -84,6 +84,50 @@ void main() {
     expect(px.at(35, 35), 0xFFFFFFFF);
   });
 
+  test('the translate property moves the painted box', () async {
+    final px = await render('<div style="$box;translate:50px 10px"></div>');
+    expect(px.at(60, 20), 0xFFFF0000);
+    expect(px.at(10, 10), 0xFFFFFFFF);
+  });
+
+  test('the rotate property turns a bar about its center', () async {
+    final px = await render(
+      '<div style="margin:30px 0 0 60px;width:60px;height:10px;background:#0000ff;rotate:90deg"></div>',
+    );
+    expect(px.at(90, 55), 0xFF0000FF);
+    expect(px.at(65, 35), 0xFFFFFFFF);
+  });
+
+  test('the scale property takes a number or a percentage', () async {
+    final px = await render(
+      '<div style="margin:40px 0 0 40px;$box;scale:200%"></div>',
+    );
+    expect(px.at(35, 45), 0xFFFF0000);
+    expect(px.at(25, 45), 0xFFFFFFFF);
+  });
+
+  test('translate applies before transform, outside it', () async {
+    // translate(50px) scale(2): the box doubles about its center to 30..70,
+    // then moves 50px to 80..120; the other way round it would move 100px.
+    final px = await render(
+      '<div style="margin:40px 0 0 40px;$box;translate:50px;transform:scale(2)"></div>',
+    );
+    expect(px.at(85, 50), 0xFFFF0000);
+    expect(px.at(115, 50), 0xFFFF0000);
+    expect(px.at(140, 50), 0xFFFFFFFF);
+  });
+
+  test('a hit lands where the translate property put the box', () {
+    final doc = layoutHtml(
+      '<div id="a" style="$box;translate:100px"></div>',
+      width: 200,
+      height: 100,
+    );
+    final hits = InteractionController(doc);
+    expect(hits.hitTest(110, 10, 0), doc.byId('a'));
+    expect(hits.hitTest(10, 10, 0), isNot(doc.byId('a')));
+  });
+
   test('hits land on the transformed position', () {
     final doc = layoutHtml(
       '<div id="a" style="$box;transform:translate(100px, 0)"></div>',

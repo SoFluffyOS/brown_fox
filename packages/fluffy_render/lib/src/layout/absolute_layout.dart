@@ -5,6 +5,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/layout/transform_style.dart';
 
 /// Positions `absolute` and `fixed` boxes against their containing block:
 /// the padding box of the nearest positioned ancestor, or the viewport.
@@ -266,7 +267,7 @@ final class AbsoluteLayouter {
     final tiny = engine.width(node) <= 1 && engine.height(node) <= 1;
     var escapes =
         store.escapes[node] & ~LayoutStore.escapesUnordered != 0 ||
-        style.rawAtom(Prop.transform) >= 0 ||
+        style.hasTransform ||
         (!tiny && engine.y(node) < 0);
     var top = engine.y(node);
     var bits = LayoutStore.escapesCull;

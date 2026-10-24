@@ -12,6 +12,7 @@ import 'package:fluffy_render/src/layout/margin_escape.dart';
 import 'package:fluffy_render/src/layout/multi_column.dart';
 import 'package:fluffy_render/src/layout/quirk_margins.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
+import 'package:fluffy_render/src/layout/transform_style.dart';
 
 typedef _FlowResult = ({
   double height,
@@ -613,7 +614,7 @@ final class BlockLayouter {
     final tiny = engine.width(child) <= 1 && engine.height(child) <= 1;
     final moves =
         style.position == Kw.fixed ||
-        style.rawAtom(Prop.transform) >= 0 ||
+        style.hasTransform ||
         (!tiny && engine.y(child) + store.offsetY[child] < 0);
     if (below == 0 && !moves) return 0;
     return switch (inFlow) {

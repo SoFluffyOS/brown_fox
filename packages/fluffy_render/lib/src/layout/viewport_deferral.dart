@@ -5,6 +5,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/layout/transform_style.dart';
 
 /// What [ViewportDeferral.enterBox] saved for a box's content.
 typedef DeferralFrame = ({bool active, double limit, double flowY});
@@ -553,7 +554,7 @@ final class ViewportDeferral {
     if (offsets && (length(Prop.top) < 0 || length(Prop.bottom) != 0)) {
       return true;
     }
-    return style.rawAtom(Prop.transform) >= 0;
+    return style.hasTransform;
   }
 
   /// Whether a box estimated in this pass may show above where the flow
@@ -576,7 +577,7 @@ final class ViewportDeferral {
       final style = engine.style(cursor);
       final moves =
           style.position != Kw.staticPosition ||
-          style.rawAtom(Prop.transform) >= 0 ||
+          style.hasTransform ||
           _isScrollFrame(cursor, style);
       if (moves) return DocumentArena.noNode;
       if (_deferred[cursor] != 0) holder = cursor;

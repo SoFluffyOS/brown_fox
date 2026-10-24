@@ -6,6 +6,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/interaction/selection/selection.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
+import 'package:fluffy_render/src/layout/transform_style.dart';
 import 'package:fluffy_render/src/paint/background_painter.dart';
 import 'package:fluffy_render/src/paint/border_image.dart';
 import 'package:fluffy_render/src/paint/box_decoration.dart';
@@ -526,10 +527,8 @@ final class HtmlPainter {
     double width,
     double height,
   ) {
-    final atom = style.rawAtom(Prop.transform);
-    if (atom < 0) return null;
-    final text = _engine.arena.atoms.resolve(atom);
-    if (text.toLowerCase() == 'none') return null;
+    final text = style.transformList(_engine.arena.atoms);
+    if (text == null || text.toLowerCase() == 'none') return null;
     final matrix = Affine.parse(
       text,
       width: width,
@@ -693,6 +692,7 @@ final class HtmlPainter {
   }
 
   bool _isStackingContext(ComputedStyle style) {
+    if (style.hasIndividualTransform) return true;
     if (style.rawAtom(Prop.transform) >= 0 &&
         _engine.arena.atoms.resolve(style.rawAtom(Prop.transform)) != 'none') {
       return true;

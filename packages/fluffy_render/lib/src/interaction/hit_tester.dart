@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
+import 'package:fluffy_render/src/layout/transform_style.dart';
 import 'package:fluffy_render/src/svg/svg_transform.dart';
 
 final class _Candidate {
@@ -272,11 +273,9 @@ final class HitTester {
     double width,
     double height,
   ) {
-    final atom = style.rawAtom(Prop.transform);
-    if (atom < 0) return null;
     final atoms = engine.arena.atoms;
-    final text = atoms.resolve(atom);
-    if (text.toLowerCase() == 'none') return null;
+    final text = style.transformList(atoms);
+    if (text == null || text.toLowerCase() == 'none') return null;
     final matrix = Affine.parse(
       text,
       width: width,
@@ -319,7 +318,7 @@ final class HitTester {
   }
 
   bool _isStacking(ComputedStyle style) {
-    if (style.rawAtom(Prop.transform) >= 0) return true;
+    if (style.hasTransform) return true;
     if (style.opacity < 1) return true;
     if (style.position == Kw.staticPosition) return false;
     return style.kindOf(Prop.zIndex) == ValueKind.number;
