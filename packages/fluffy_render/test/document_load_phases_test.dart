@@ -56,6 +56,18 @@ void main() {
     expect(doc.missingSheets(), isEmpty);
   });
 
+  test('a sheet whose text changed is read for its imports again', () {
+    final files = {'main.css': 'p { margin: 0 }'};
+    final doc = parsed(
+      '<link rel="stylesheet" href="main.css"><p>x</p>',
+      files,
+    );
+    expect(doc.missingSheets(), isEmpty);
+    expect(doc.missingSheets(), isEmpty);
+    files['main.css'] = '@import "more.css"; p { margin: 0 }';
+    expect(doc.missingSheets().map((sheet) => sheet.href), ['more.css']);
+  });
+
   test('an import in a sheet at a web address follows that address', () {
     final files = {
       'https://cdn.example/a/main.css':

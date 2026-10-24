@@ -283,6 +283,29 @@ final class FluffyDocument extends ChangeNotifier {
     return text == 'print' || text == 'speech';
   }
 
+  /// The `@import` addresses of each sheet text read by [missingSheets],
+  /// which runs again for every file that arrives before the first paint.
+  final Map<int, (String, List<String>)> _importScans = {};
+
+  List<String> _importsOf(String css) {
+    final key = css.hashCode;
+    if (_importScans[key] case (
+      final scanned,
+      final urls,
+    ) when identical(scanned, css) || scanned == css) {
+      return urls;
+    }
+    final urls = <String>[
+      if (css.contains('@import'))
+        for (final match in _importRule.allMatches(css))
+          if ((match.group(1) ?? match.group(2) ?? match.group(3) ?? '').trim()
+              case final url when url.isNotEmpty)
+            url,
+    ];
+    _importScans[key] = (css, urls);
+    return urls;
+  }
+
   static final RegExp _importRule = RegExp(
     r'''@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s)"';]+))''',
     caseSensitive: false,
@@ -300,11 +323,9 @@ final class FluffyDocument extends ChangeNotifier {
     final seen = <String>{};
     late void Function(String href, bool blocking, int depth) visitHref;
     void visitText(String css, String? source, bool blocking, int depth) {
-      if (depth >= 4 || !css.contains('@import')) return;
-      for (final match in _importRule.allMatches(css)) {
-        final url = match.group(1) ?? match.group(2) ?? match.group(3) ?? '';
-        if (url.trim().isEmpty) continue;
-        visitHref(_relativeTo(source, url.trim()), blocking, depth + 1);
+      if (depth >= 4) return;
+      for (final url in _importsOf(css)) {
+        visitHref(_relativeTo(source, url), blocking, depth + 1);
       }
     }
 

@@ -80,6 +80,19 @@ void main() {
     expect(files.bytesIfDone('https://x.test/c.png'), isNull);
   });
 
+  test('a stylesheet is decoded once while the page reads it', () async {
+    final files = RemoteResources(
+      fetcher: _SizedFetcher(64),
+      onArrived: (_, _) {},
+    );
+    await files.fetch('https://x.test/a.css', destination: 'style');
+    final first = files.textIfDone('https://x.test/a.css');
+    expect(first, hasLength(64));
+    expect(identical(files.textIfDone('https://x.test/a.css'), first), isTrue);
+    files.beginPage();
+    expect(files.textIfDone('https://x.test/a.css'), isNull);
+  });
+
   test('a failed file is not asked for again', () async {
     final fetcher = _SizedFetcher(10);
     final files = RemoteResources(fetcher: fetcher, onArrived: (_, _) {});

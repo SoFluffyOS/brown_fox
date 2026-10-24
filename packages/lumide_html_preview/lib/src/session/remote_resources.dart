@@ -44,6 +44,9 @@ final class RemoteResources {
   final LinkedHashMap<String, Uint8List> _kept = LinkedHashMap();
   final Set<String> _pinned = {};
   final Map<String, Uint8List> _seeds = {};
+
+  /// Decoded text of the stylesheets, which stay as long as their bytes.
+  final Map<String, String> _texts = {};
   var _keptBytes = 0;
   var _started = 0;
   var _finished = 0;
@@ -63,10 +66,17 @@ final class RemoteResources {
   }
 
   /// The text of [url] when it has arrived and is still kept, or `null`.
+  ///
+  /// A stylesheet's text is decoded once: the page reads every sheet again
+  /// each time a file arrives before its first paint, and on each change to
+  /// its sheets.
   String? textIfDone(String url) {
+    if (_texts[url] case final text?) return text;
     final bytes = bytesIfDone(url);
     if (bytes == null) return null;
-    return utf8.decode(bytes, allowMalformed: true);
+    final text = utf8.decode(bytes, allowMalformed: true);
+    if (_pinned.contains(url)) _texts[url] = text;
+    return text;
   }
 
   /// Whether [url] has been answered, with a file or with a failure.
@@ -93,6 +103,7 @@ final class RemoteResources {
     _failed.clear();
     _kept.clear();
     _pinned.clear();
+    _texts.clear();
     _keptBytes = 0;
     _started = 0;
     _finished = 0;
@@ -207,6 +218,7 @@ final class RemoteResources {
   }
 
   void _keep(String url, Uint8List bytes) {
+    _texts.remove(url);
     final previous = _kept.remove(url);
     if (previous != null) _keptBytes -= previous.length;
     _kept[url] = bytes;
@@ -230,6 +242,7 @@ final class RemoteResources {
     _inFlight.clear();
     _kept.clear();
     _pinned.clear();
+    _texts.clear();
     _keptBytes = 0;
   }
 }
