@@ -985,6 +985,16 @@ final class StyleEngine {
         _kinds[widthProp] = ValueKind.length;
         _first[widthProp] = 0;
         _second[widthProp] = 0;
+        continue;
+      }
+      // Browsers draw a border in whole device pixels: a thin one still shows
+      // as one, a thick one loses its fraction.
+      final width = _second[widthProp];
+      if (_kinds[widthProp] == ValueKind.length && width > 0) {
+        _second[widthProp] = switch (width < 1) {
+          true => 1,
+          false => width.floorToDouble(),
+        };
       }
     }
     final position = _first[Prop.position].toInt();

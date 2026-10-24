@@ -214,6 +214,21 @@ void main() {
       expect(doc.styleOfId('c').kindOf(Prop.width), isNot(ValueKind.length));
     });
 
+    test('border widths are whole pixels, and a thin border is one pixel', () {
+      final doc = StyledDocument(
+        '<div id="a">x</div>',
+        extraCss:
+            '#a { border-style: solid; border-top-width: 1.4px; '
+            'border-right-width: 0.3px; border-bottom-width: 2.9px; '
+            'border-left-width: 0 }',
+      );
+      final style = doc.styleOfId('a');
+      expect(style.pxOf(Prop.borderTopWidth), 1);
+      expect(style.pxOf(Prop.borderRightWidth), 1);
+      expect(style.pxOf(Prop.borderBottomWidth), 2);
+      expect(style.pxOf(Prop.borderLeftWidth), 0);
+    });
+
     test('inherit, initial and unset keywords', () {
       final doc = StyledDocument(
         '<div id="a"><p id="b">x</p><p id="c">y</p><p id="d">z</p></div>',
