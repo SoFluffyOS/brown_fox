@@ -636,12 +636,15 @@ final class StyleEngine implements StyleInvalidation {
         _unstyled = Uint8List(arena.length + 256)
           ..setRange(0, _unstyled.length, _unstyled);
       }
-      if (_unstyled[node] == 0) {
+      final fresh = _unstyled[node] == 0;
+      if (fresh) {
         _unstyled[node] = 1;
         _unstyledCount++;
       }
       arena.dirtyFlags[node] &= ~_styleBits;
-      if (makeBoxes && arena.isElement(node)) _makeBoxes(node);
+      // An element marked before got its boxes then; a change since that
+      // could give it one restyles it when it is read.
+      if (fresh && makeBoxes && arena.isElement(node)) _makeBoxes(node);
       var child = arena.flatFirstChild(node);
       while (child != DocumentArena.noNode) {
         stack.add(child);
