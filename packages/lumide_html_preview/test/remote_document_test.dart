@@ -158,6 +158,13 @@ void main() {
       expect(style.pxOf(Prop.width), isNot(99));
       expect(host.consoleLines, isNot(contains(startsWith('leak'))));
     });
+
+    test('the page title reaches the host when the document loads', () {
+      final preview = open('<title>Guide</title><p>x</p>', {});
+      addTearDown(preview.dispose);
+      expect(host.title, 'Guide');
+      expect(preview.title, 'Guide');
+    });
   });
 }
 

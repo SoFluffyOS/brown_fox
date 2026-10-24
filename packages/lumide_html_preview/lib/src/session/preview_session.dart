@@ -135,6 +135,7 @@ class PreviewSession extends ChangeNotifier {
     _loadFontFaces(document.fontFaces);
     final pageTitle = _titleOf(document);
     title = pageTitle ?? _fallbackTitle();
+    if (pageTitle != null) host.titleChanged(pageTitle);
 
     final runtime = ScriptRuntime(
       arena: document.arena,
