@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/paint/box_overlay.dart';
 import 'package:fluffy_render/src/paint/html_painter.dart';
@@ -23,6 +25,17 @@ class RenderHtmlViewport extends RenderBox {
   FluffyDocument _document;
   HtmlViewportController _controller;
   HtmlPainter _painter;
+
+  /// The page recorded for a stretch of the document taller than the view, so
+  /// scrolling inside it replays the recording instead of painting again.
+  ui.Picture? _page;
+  var _pageTop = 0.0;
+  var _pageBottom = 0.0;
+  var _pageChanges = -1;
+  var _pageZoom = 1.0;
+
+  /// How many times the page was recorded, for tests and profiling.
+  int pagesRecorded = 0;
 
   FindHighlights? _findHighlights;
   final Paint _findPaint = Paint();
@@ -56,6 +69,7 @@ class RenderHtmlViewport extends RenderBox {
     if (identical(value, _document)) return;
     if (attached) _document.removeListener(_documentChanged);
     _document = value;
+    _forgetPage();
     _painter.dispose();
     _painter = HtmlPainter(value);
     if (attached) value.addListener(_documentChanged);
@@ -90,8 +104,14 @@ class RenderHtmlViewport extends RenderBox {
 
   @override
   void dispose() {
+    _forgetPage();
     _painter.dispose();
     super.dispose();
+  }
+
+  void _forgetPage() {
+    _page?.dispose();
+    _page = null;
   }
 
   void _documentChanged() => markNeedsLayout();
@@ -121,6 +141,8 @@ class RenderHtmlViewport extends RenderBox {
   void performLayout() {
     final zoom = _controller.zoom;
     _laidOutZoom = zoom;
+    // A new size can move anything, whether or not the document said so.
+    _pageChanges = -1;
     final height = _document.pump(size.width / zoom, size.height / zoom);
     _controller.updateExtent(height, size.height / zoom);
     _findHighlights?.layoutChanged((size.width / zoom, zoom));
@@ -143,12 +165,86 @@ class RenderHtmlViewport extends RenderBox {
       size.width / zoom,
       size.height / zoom,
     );
-    _painter.paint(canvas, visible);
+    _paintPage(canvas, visible, zoom);
     _overlay.paint(canvas, _document, _highlightNode, visible);
     _paintFindMatches(canvas, visible);
     canvas.restore();
     _paintScrollbar(canvas, offset);
     _document.markPainted();
+  }
+
+  /// Paints [visible], from the recorded page when it still holds. A change
+  /// to the document records exactly the visible part, so a click or a script
+  /// does not pay for more than it shows; the first scroll after it records
+  /// more of the view ahead of the scroll, and the frames that follow replay it.
+  void _paintPage(Canvas canvas, Rect visible, double zoom) {
+    _paintRecorded(canvas, visible, zoom);
+    _lastTop = visible.top;
+  }
+
+  var _lastTop = 0.0;
+
+  void _paintRecorded(Canvas canvas, Rect visible, double zoom) {
+    final stale =
+        _document.changeCount != _pageChanges ||
+        zoom != _pageZoom ||
+        _page == null;
+    final inside =
+        !stale && visible.top >= _pageTop && visible.bottom <= _pageBottom;
+    if (inside) {
+      if (_page case final page?) {
+        canvas.drawPicture(page);
+        _painter.paintMoving(canvas, visible);
+        return;
+      }
+    }
+    final scrolled = visible.top != _lastTop && _page != null;
+    // Scrolling goes on in the same direction, so most of the margin lies
+    // ahead of it.
+    final down = visible.top >= _lastTop;
+    final ahead = switch (scrolled) {
+      true => visible.height * 1.5,
+      false => 0.0,
+    };
+    final behind = switch (scrolled) {
+      true => visible.height / 4,
+      false => 0.0,
+    };
+    final region = Rect.fromLTRB(
+      visible.left,
+      visible.top -
+          switch (down) {
+            true => behind,
+            false => ahead,
+          },
+      visible.right,
+      visible.bottom +
+          switch (down) {
+            true => ahead,
+            false => behind,
+          },
+    );
+    pagesRecorded++;
+    final recorder = ui.PictureRecorder();
+    _painter.paintPage(Canvas(recorder), region);
+    final picture = recorder.endRecording();
+    _forgetPage();
+    if (!_painter.pageIsScrollFree) {
+      // Something moves with the scroll inside a clip or a layer, so the
+      // recording only fits this offset: draw it and keep nothing.
+      canvas.drawPicture(picture);
+      picture.dispose();
+      _painter.paintMoving(canvas, visible);
+      _pageChanges = -1;
+      return;
+    }
+    _page = picture;
+    _pageTop = region.top;
+    _pageBottom = region.bottom;
+    _pageChanges = _document.changeCount;
+    _pageZoom = zoom;
+    canvas.drawPicture(picture);
+    _painter.paintMoving(canvas, visible);
   }
 
   void _paintFindMatches(Canvas canvas, Rect visible) {

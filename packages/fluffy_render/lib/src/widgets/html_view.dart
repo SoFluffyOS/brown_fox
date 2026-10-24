@@ -154,7 +154,7 @@ class _HtmlViewState extends State<HtmlView>
     _tickBase = elapsed;
     widget.document.scripts?.tick(_documentTime);
     widget.document.animations.tick(_documentTime.inMicroseconds / 1000);
-    widget.document.notifyChanged();
+    widget.document.notifyTick();
     if (!_needsFrame) _ticker.stop();
   }
 

@@ -401,8 +401,27 @@ final class FluffyDocument extends ChangeNotifier {
   /// Tells listeners, such as the render object, that the document changed.
   void notifyChanged() {
     if (_disposed) return;
+    changeCount++;
     notifyListeners();
   }
+
+  /// Whether something on the page changes without the tree changing, as a
+  /// `<canvas>` its scripts draw on does, so every tick has to repaint.
+  bool liveContent = false;
+
+  /// A clock tick: tells listeners only when the tick could have changed what
+  /// the page shows. Edits made by scripts, animations and state changes
+  /// raise dirty flags or notify on their own.
+  void notifyTick() {
+    // The paint bit is never cleared, so only work still waiting counts.
+    final dirty =
+        arena.pipelineDirtyMask & (DirtyFlags.style | DirtyFlags.layout) != 0;
+    if (dirty || liveContent) notifyChanged();
+  }
+
+  /// How many times [notifyChanged] ran. What was painted stays right until
+  /// this moves.
+  int changeCount = 0;
 
   var _disposed = false;
 

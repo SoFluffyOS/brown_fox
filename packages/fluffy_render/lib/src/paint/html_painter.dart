@@ -29,6 +29,17 @@ final class _Context {
   final List<_Deferred> deferred = [];
 }
 
+/// A box that moves with the scroll offset, left out of a recorded page and
+/// painted on top of it each frame: a fixed box, or a sticky one.
+final class _Moving {
+  const _Moving(this.node, this.parentX, this.parentY, this.fixed);
+
+  final int node;
+  final double parentX;
+  final double parentY;
+  final bool fixed;
+}
+
 /// Paints a laid-out document: backgrounds, borders, text, list markers,
 /// replaced content and form controls, in CSS stacking order. Subtrees outside
 /// the visible rectangle are skipped using the overflow extents recorded at
@@ -70,6 +81,61 @@ final class HtmlPainter {
 
   /// Paints the document for the document-space rectangle [visible].
   void paint(ui.Canvas canvas, ui.Rect visible) {
+    _splitsMoving = false;
+    _paintDocument(canvas, visible);
+  }
+
+  final List<_Moving> _moving = [];
+  var _splitsMoving = false;
+  var _wrapDepth = 0;
+  var _scrollBound = false;
+
+  /// Whether what [paintPage] recorded stays right at any scroll offset:
+  /// false when a fixed or sticky box sits inside a clip, transform or layer
+  /// and so could not be left out.
+  bool get pageIsScrollFree => !_scrollBound;
+
+  /// Whether [paintPage] left boxes to [paintMoving].
+  bool get hasMovingBoxes => _moving.isNotEmpty;
+
+  /// Paints the document for the document-space rectangle [region] without
+  /// the fixed and sticky boxes, which [paintMoving] adds, so the result can
+  /// be replayed at any scroll offset inside [region].
+  void paintPage(ui.Canvas canvas, ui.Rect region) {
+    _splitsMoving = true;
+    _moving.clear();
+    _scrollBound = false;
+    _wrapDepth = 0;
+    _paintDocument(canvas, region);
+    _splitsMoving = false;
+  }
+
+  /// Paints the boxes [paintPage] left out, for the viewport [visible].
+  void paintMoving(ui.Canvas canvas, ui.Rect visible) {
+    if (_moving.isEmpty) return;
+    _scrollY = visible.top;
+    final context = _Context();
+    for (final box in _moving) {
+      if (!box.fixed) {
+        _paintBox(canvas, box.node, box.parentX, box.parentY, visible, context);
+        continue;
+      }
+      canvas.save();
+      canvas.translate(0, _scrollY);
+      _paintBox(
+        canvas,
+        box.node,
+        box.parentX,
+        box.parentY,
+        visible.shift(ui.Offset(0, -_scrollY)),
+        context,
+      );
+      canvas.restore();
+    }
+    _flush(canvas, context, visible);
+  }
+
+  void _paintDocument(ui.Canvas canvas, ui.Rect visible) {
     boxesPainted = 0;
     _scrollY = visible.top;
     final root = _engine.rootElement();
@@ -87,21 +153,13 @@ final class HtmlPainter {
         // Boxes with a negative z-index go under the content of the root
         // context, but are only found while that content is painted.
         final recorder = ui.PictureRecorder();
-        _paintBox(
-          ui.Canvas(recorder),
-          root,
-          0,
-          0,
-          visible,
-          context,
-          isRoot: true,
-        );
+        _paintBox(ui.Canvas(recorder), root, 0, 0, visible, context);
         final content = recorder.endRecording();
         _flush(canvas, context, visible, negativeOnly: true);
         canvas.drawPicture(content);
         content.dispose();
       case false:
-        _paintBox(canvas, root, 0, 0, visible, context, isRoot: true);
+        _paintBox(canvas, root, 0, 0, visible, context);
     }
     _flush(canvas, context, visible);
   }
@@ -179,9 +237,8 @@ final class HtmlPainter {
     double parentX,
     double parentY,
     ui.Rect visible,
-    _Context context, {
-    bool isRoot = false,
-  }) {
+    _Context context,
+  ) {
     final engine = _engine;
     final style = engine.style(node);
     if (style.isDisplayNone) return;
@@ -191,6 +248,13 @@ final class HtmlPainter {
     final height = engine.height(node);
     final nominalY = parentY + engine.y(node) + store.offsetY[node];
     final sticky = style.position == Kw.sticky;
+    if (sticky && _splitsMoving) {
+      if (_wrapDepth == 0) {
+        _moving.add(_Moving(node, parentX, parentY, false));
+        return;
+      }
+      _scrollBound = true;
+    }
     final y = switch (sticky) {
       true => nominalY + _stickyShift(node, nominalY, height, parentY),
       false => nominalY,
@@ -249,6 +313,13 @@ final class HtmlPainter {
     final inner = _Context();
     final stackingContext = _isStackingContext(style);
     final clips = style.clipsContent;
+    final wraps =
+        transform != null ||
+        layered ||
+        filter != null ||
+        masked ||
+        (clips && !_propagatesOverflow(node));
+    if (wraps) _wrapDepth++;
     final flushesHere =
         stackingContext || (clips && style.position != Kw.staticPosition);
     final active = switch (flushesHere) {
@@ -387,7 +458,7 @@ final class HtmlPainter {
     if (filter != null) canvas.restore();
     if (layered) canvas.restore();
     if (transform != null) canvas.restore();
-    if (isRoot) return;
+    if (wraps) _wrapDepth--;
   }
 
   final Map<int, FilterEffect?> _filterCache = {};
@@ -553,6 +624,7 @@ final class HtmlPainter {
   void _paintCanvas(ui.Canvas canvas, int node, ui.Rect content) {
     final layer = _engine.replaced.canvasLayer(node);
     if (layer == null) return;
+    document.liveContent = true;
     final picture = layer.snapshot();
     if (picture == null) return;
     final bufferWidth = layer.bufferWidth;
@@ -655,6 +727,11 @@ final class HtmlPainter {
         final (parentX, parentY) = _layoutOrigin(
           _engine.arena.flatParent(item.node),
         );
+        if (_splitsMoving && _wrapDepth == 0) {
+          _moving.add(_Moving(item.node, parentX, parentY, true));
+          continue;
+        }
+        if (_splitsMoving) _scrollBound = true;
         canvas.save();
         canvas.translate(0, _scrollY);
         _paintBox(
