@@ -46,6 +46,7 @@ Future<Pixels> renderPixels(
   required int width,
   required int height,
   double scrollY = 0,
+  bool showScrollbars = true,
 }) async {
   document.pump(width.toDouble(), height.toDouble());
   final recorder = ui.PictureRecorder();
@@ -55,7 +56,7 @@ Future<Pixels> renderPixels(
     ui.Paint()..color = const ui.Color(0xFFFFFFFF),
   );
   canvas.translate(0, -scrollY);
-  HtmlPainter(document).paint(
+  HtmlPainter(document, showScrollbars: showScrollbars).paint(
     canvas,
     ui.Rect.fromLTWH(0, scrollY, width.toDouble(), height.toDouble()),
   );

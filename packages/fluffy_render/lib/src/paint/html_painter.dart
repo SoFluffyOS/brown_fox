@@ -34,7 +34,7 @@ final class _Context {
 /// the visible rectangle are skipped using the overflow extents recorded at
 /// layout time, and long child lists are searched rather than walked.
 final class HtmlPainter {
-  HtmlPainter(this.document)
+  HtmlPainter(this.document, {this.showScrollbars = true})
     : _controls = ControlPainter(document.layout),
       _backgrounds = BackgroundPainter(document.arena.atoms),
       _borderImages = BorderImagePainter(document.arena.atoms),
@@ -45,6 +45,9 @@ final class HtmlPainter {
       );
 
   final FluffyDocument document;
+
+  /// Whether scroll containers draw their overlay scrollbars.
+  final bool showScrollbars;
   final ControlPainter _controls;
   final BackgroundPainter _backgrounds;
   final BorderImagePainter _borderImages;
@@ -323,7 +326,9 @@ final class HtmlPainter {
     if (flushesHere) _flush(canvas, inner, contentArea);
     if (scrolled) canvas.restore();
     if (clips && !_propagatesOverflow(node)) {
-      _paintScrollbars(canvas, node, style, x, y, width, height, scroll);
+      if (showScrollbars) {
+        _paintScrollbars(canvas, node, style, x, y, width, height, scroll);
+      }
     }
     if (clips) canvas.restore();
     if (masked) {

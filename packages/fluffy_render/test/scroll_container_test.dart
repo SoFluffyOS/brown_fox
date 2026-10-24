@@ -95,4 +95,22 @@ void main() {
     expect(doc.layout.maxScroll(doc.byId('box')).dy, 150);
     expect(ui.Offset.zero, doc.layout.scrollOf(doc.byId('box')));
   });
+
+  test('overlay scrollbars can be left out of a paint', () async {
+    // The tall child is red; the scrollbar thumb is translucent black
+    // over it, so a darker pixel near the right edge marks the thumb.
+    Future<int> edge({required bool scrollbars}) async {
+      final doc = layoutHtml(html, width: 200, height: 100);
+      final pixels = await renderPixels(
+        doc,
+        width: 200,
+        height: 100,
+        showScrollbars: scrollbars,
+      );
+      return pixels.at(94, 10);
+    }
+
+    expect(await edge(scrollbars: false), 0xFFFF0000);
+    expect(await edge(scrollbars: true), isNot(0xFFFF0000));
+  });
 }

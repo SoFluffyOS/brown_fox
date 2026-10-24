@@ -212,6 +212,7 @@ void main() {
       final paintWatch = Stopwatch()..start();
       HtmlPainter(
         document,
+        showScrollbars: false,
       ).paint(canvas, ui.Rect.fromLTWH(0, 0, width, height));
       final paintMs = paintWatch.elapsedMilliseconds;
       final picture = recorder.endRecording();
