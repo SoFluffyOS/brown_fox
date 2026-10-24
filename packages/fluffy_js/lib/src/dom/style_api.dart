@@ -766,18 +766,31 @@ final class StyleApi {
 
   void _classListMembers() {
     JsClassList self(Object? value) => value as JsClassList;
+    final space = RegExp(r'[ \t\n\f\r]');
+    String checked(Object? argument) {
+      final token = vm.toStringValue(argument);
+      if (token.isEmpty) {
+        vm.throwDomError(
+          'SyntaxError',
+          'The token provided must not be empty.',
+        );
+      }
+      if (space.hasMatch(token)) {
+        vm.throwDomError(
+          'InvalidCharacterError',
+          "The token provided ('$token') contains HTML space characters, "
+              'which are not valid in tokens.',
+        );
+      }
+      return token;
+    }
+
     vm.method(classListProto, 'add', (thisValue, args) {
       final list = self(thisValue);
       final tokens = list.tokens();
       var changed = false;
       for (final argument in args) {
-        final token = vm.toStringValue(argument);
-        if (token.isEmpty) {
-          vm.throwDomError(
-            'SyntaxError',
-            'The token provided must not be empty.',
-          );
-        }
+        final token = checked(argument);
         if (!tokens.contains(token)) {
           tokens.add(token);
           changed = true;
@@ -791,7 +804,7 @@ final class StyleApi {
       final tokens = list.tokens();
       var changed = false;
       for (final argument in args) {
-        if (tokens.remove(vm.toStringValue(argument))) changed = true;
+        if (tokens.remove(checked(argument))) changed = true;
       }
       if (changed) list.write(tokens);
       return undefined;
@@ -799,7 +812,7 @@ final class StyleApi {
     vm.method2(classListProto, 'toggle', (thisValue, first, second) {
       final list = self(thisValue);
       final tokens = list.tokens();
-      final token = vm.toStringValue(first);
+      final token = checked(first);
       final force = second;
       final has = tokens.contains(token);
       final want = switch (force) {
@@ -825,9 +838,10 @@ final class StyleApi {
     vm.method2(classListProto, 'replace', (thisValue, first, second) {
       final list = self(thisValue);
       final tokens = list.tokens();
-      final index = tokens.indexOf(vm.toStringValue(first));
+      final replacement = checked(second);
+      final index = tokens.indexOf(checked(first));
       if (index < 0) return false;
-      tokens[index] = vm.toStringValue(second);
+      tokens[index] = replacement;
       list.write(tokens);
       return true;
     }, arity: 2);

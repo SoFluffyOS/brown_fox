@@ -87,6 +87,9 @@ final class NodeApi {
 
   int _atom(String name) => arena.atoms.internLower(name);
 
+  /// What `createElement` accepts as a name.
+  static final _validName = RegExp(r'^[a-zA-Z:_][^\s/>\x00]*$');
+
   String _string(List<Object?> args, int index) =>
       vm.toStringValue(argAt(args, index));
 
@@ -479,7 +482,10 @@ final class NodeApi {
         );
       },
     );
-    vm.accessor(proto, 'ownerDocument', (_, _) => ctx.wrap(0));
+    vm.accessor(proto, 'ownerDocument', (thisValue, _) {
+      if (arena.tagAtom[_self(thisValue)] == Atoms.document) return null;
+      return ctx.wrap(0);
+    });
     vm.accessor(
       proto,
       'isConnected',
@@ -567,7 +573,13 @@ final class NodeApi {
       (thisValue, _) =>
           arena.firstChildIdx[_self(thisValue)] != DocumentArena.noNode,
     );
-    vm.method(proto, 'normalize', (_, _) => undefined);
+    vm.method(proto, 'normalize', (thisValue, _) {
+      final root = _self(thisValue);
+      for (final parent in [root, ...ctx.elementsUnder(root)]) {
+        _normalizeChildren(parent);
+      }
+      return undefined;
+    });
     vm.method1(
       proto,
       'isSameNode',
@@ -580,8 +592,69 @@ final class NodeApi {
       if (a == b) return 0;
       if (arena.isInside(b, a)) return 20;
       if (arena.isInside(a, b)) return 10;
-      return 4;
+      final pathA = _ancestry(a);
+      final pathB = _ancestry(b);
+      // Nodes in different trees still compare the same way every time.
+      if (pathA.first != pathB.first) {
+        return 1 |
+            32 |
+            switch (pathA.first < pathB.first) {
+              true => 4,
+              false => 2,
+            };
+      }
+      var depth = 0;
+      while (pathA[depth] == pathB[depth]) {
+        depth++;
+      }
+      var cursor = arena.nextSiblingIdx[pathA[depth]];
+      while (cursor != DocumentArena.noNode) {
+        if (cursor == pathB[depth]) return 4;
+        cursor = arena.nextSiblingIdx[cursor];
+      }
+      return 2;
     }, arity: 1);
+  }
+
+  /// Drops the empty text children of [parent] and joins adjacent ones.
+  void _normalizeChildren(int parent) {
+    var child = arena.firstChildIdx[parent];
+    while (child != DocumentArena.noNode) {
+      final next = arena.nextSiblingIdx[child];
+      if (arena.tagAtom[child] != Atoms.text) {
+        child = next;
+        continue;
+      }
+      final buffer = StringBuffer(_textContent(child));
+      var follower = next;
+      while (follower != DocumentArena.noNode &&
+          arena.tagAtom[follower] == Atoms.text) {
+        final after = arena.nextSiblingIdx[follower];
+        buffer.write(_textContent(follower));
+        _unlinkChild(follower);
+        _noteMutation(follower);
+        follower = after;
+      }
+      final joined = buffer.toString();
+      final grew = joined.isNotEmpty && joined != _textContent(child);
+      if (grew) _setText(child, joined);
+      if (joined.isEmpty) {
+        _unlinkChild(child);
+        _noteMutation(child);
+      }
+      child = follower;
+    }
+  }
+
+  /// [node] and its ancestors, the root first.
+  List<int> _ancestry(int node) {
+    final path = <int>[];
+    var cursor = node;
+    while (cursor != DocumentArena.noNode) {
+      path.add(cursor);
+      cursor = arena.parentIdx[cursor];
+    }
+    return path.reversed.toList();
   }
 
   // ───────────── Element ─────────────
@@ -755,16 +828,18 @@ final class NodeApi {
           if (ctx.matches(node, list, scope: scope)) node,
       ]);
     }, arity: 1);
-    vm.method1(
-      proto,
-      'matches',
-      (thisValue, first) => ctx.matches(
-        _self(thisValue),
-        ctx.parseSelector(vm.toStringValue(first)),
-        scope: _self(thisValue),
-      ),
-      arity: 1,
-    );
+    for (final name in const ['matches', 'webkitMatchesSelector']) {
+      vm.method1(
+        proto,
+        name,
+        (thisValue, first) => ctx.matches(
+          _self(thisValue),
+          ctx.parseSelector(vm.toStringValue(first)),
+          scope: _self(thisValue),
+        ),
+        arity: 1,
+      );
+    }
     vm.method1(proto, 'closest', (thisValue, first) {
       final list = ctx.parseSelector(vm.toStringValue(first));
       final scope = _self(thisValue);
@@ -787,6 +862,29 @@ final class NodeApi {
         ],
       );
     }, arity: 1);
+    vm.method2(proto, 'getElementsByTagNameNS', (thisValue, first, second) {
+      final namespace = switch (first) {
+        null => '',
+        final value => vm.toStringValue(value),
+      };
+      final name = vm.toStringValue(second).toLowerCase();
+      final anyName = name == '*';
+      final atom = arena.atoms.lookup(name);
+      final scope = _self(thisValue);
+      bool inNamespace(int node) => switch (namespace) {
+        '*' => true,
+        'http://www.w3.org/2000/svg' => ctx.isSvg(node),
+        'http://www.w3.org/1999/xhtml' => !ctx.isSvg(node),
+        _ => false,
+      };
+      return ctx.htmlCollection(
+        () => [
+          for (final node in ctx.elementsUnder(scope))
+            if ((anyName || arena.tagAtom[node] == atom) && inNamespace(node))
+              node,
+        ],
+      );
+    }, arity: 2);
     vm.method1(proto, 'getElementsByClassName', (thisValue, first) {
       final wanted = [
         for (final name in vm.toStringValue(first).split(RegExp(r'\s+')))
@@ -846,11 +944,20 @@ final class NodeApi {
       final node = _self(thisValue);
       final parent = arena.parentIdx[node];
       if (parent == DocumentArena.noNode) return undefined;
-      for (final value in args) {
-        _insertBefore(parent, _toNode(value), node);
+      final replacements = [for (final value in args) _toNode(value)];
+      // The replacements go where the node was, before the first following
+      // sibling that is not one of them; a node among them stays.
+      var viable = arena.nextSiblingIdx[node];
+      while (viable != DocumentArena.noNode && replacements.contains(viable)) {
+        viable = arena.nextSiblingIdx[viable];
       }
-      arena.detach(node);
-      _noteMutation(node);
+      if (!replacements.contains(node)) {
+        _unlinkChild(node);
+        _noteMutation(node);
+      }
+      for (final replacement in replacements) {
+        _insertBefore(parent, replacement, viable);
+      }
       return undefined;
     });
     vm.method(proto, 'replaceChildren', (thisValue, args) {
@@ -1476,6 +1583,7 @@ final class NodeApi {
       },
     );
     vm.accessor(proto, 'URL', (_, _) => ctx.baseUrl);
+    vm.accessor(proto, 'documentURI', (_, _) => ctx.baseUrl);
     vm.accessor(
       proto,
       'forms',
@@ -1510,6 +1618,13 @@ final class NodeApi {
     }, arity: 1);
     vm.method1(proto, 'createElement', (_, first) {
       final name = vm.toStringValue(first).toLowerCase();
+      if (!_validName.hasMatch(name)) {
+        vm.throwDomError(
+          'InvalidCharacterError',
+          "Failed to execute 'createElement' on 'Document': The tag name "
+              "provided ('${vm.toStringValue(first)}') is not a valid name.",
+        );
+      }
       final tag = arena.atoms.intern(name);
       return ctx.createCustom(tag) ?? ctx.wrap(ctx.createDetachedElement(tag));
     }, arity: 1);
@@ -1540,6 +1655,7 @@ final class NodeApi {
       'querySelector',
       'querySelectorAll',
       'getElementsByTagName',
+      'getElementsByTagNameNS',
       'getElementsByClassName',
       'append',
       'prepend',

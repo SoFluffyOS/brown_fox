@@ -703,9 +703,38 @@ final class DocumentExtras {
       ctx.changed();
       return JsAttr(attrProto, DocumentArena.noNode, attr.name, value);
     }, arity: 1);
+    // A namespaced attribute keeps its qualified name (`xlink:href`); the
+    // namespace methods find it by local name.
+    int namespaced(int node, Object? namespace, String localName) {
+      final wantsPrefix = namespace != null && !identical(namespace, undefined);
+      var slot = arena.firstAttr[node];
+      while (slot != DocumentArena.noNode) {
+        final name = arena.atoms.resolve(arena.attrName[slot]);
+        final colon = name.indexOf(':');
+        final local = switch (colon < 0) {
+          true => name,
+          false => name.substring(colon + 1),
+        };
+        final prefixed = colon >= 0;
+        if (local == localName && prefixed == wantsPrefix) {
+          return arena.attrName[slot];
+        }
+        slot = arena.attrNext[slot];
+      }
+      if (!wantsPrefix) return -1;
+      return arena.atoms.lookup(localName);
+    }
+
     vm.method(element, 'hasAttributeNS', (thisValue, args) {
-      final atom = arena.atoms.lookup(_string(args, 1).toLowerCase());
-      return atom >= 0 && arena.hasAttribute(_self(thisValue), atom);
+      final node = _self(thisValue);
+      final atom = namespaced(node, argAt(args, 0), _string(args, 1));
+      return atom >= 0 && arena.hasAttribute(node, atom);
+    }, arity: 2);
+    vm.method(element, 'getAttributeNS', (thisValue, args) {
+      final node = _self(thisValue);
+      final atom = namespaced(node, argAt(args, 0), _string(args, 1));
+      if (atom < 0) return null;
+      return arena.attribute(node, atom);
     }, arity: 2);
     Object? callOn(Object? thisValue, String method, List<Object?> args) {
       final function = vm.getProp(thisValue, method);
@@ -715,25 +744,17 @@ final class DocumentExtras {
 
     vm.method(
       element,
-      'getAttributeNS',
-      (thisValue, args) =>
-          callOn(thisValue, 'getAttribute', [_string(args, 1)]),
-      arity: 2,
-    );
-    vm.method(
-      element,
       'setAttributeNS',
       (thisValue, args) =>
           callOn(thisValue, 'setAttribute', [_string(args, 1), argAt(args, 2)]),
       arity: 3,
     );
-    vm.method(
-      element,
-      'removeAttributeNS',
-      (thisValue, args) =>
-          callOn(thisValue, 'removeAttribute', [_string(args, 1)]),
-      arity: 2,
-    );
+    vm.method(element, 'removeAttributeNS', (thisValue, args) {
+      final node = _self(thisValue);
+      final atom = namespaced(node, argAt(args, 0), _string(args, 1));
+      if (atom < 0) return undefined;
+      return callOn(thisValue, 'removeAttribute', [arena.atoms.resolve(atom)]);
+    }, arity: 2);
 
     vm.accessor(element, 'shadowRoot', (_, _) => null);
     vm.accessor(element, 'clientTop', (_, _) => 0);
