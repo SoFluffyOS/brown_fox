@@ -352,6 +352,25 @@ final class NodeApi {
     _changed();
   }
 
+  /// `innerText = text`: the text with each line break as a `<br>`.
+  void _setRenderedText(int node, String text) {
+    final lines = text.replaceAll('\r\n', '\n').split(RegExp('[\r\n]'));
+    if (lines.length == 1) {
+      _setText(node, text);
+      return;
+    }
+    ctx.batchChildren(node, () {
+      arena.clearChildren(node);
+      for (var index = 0; index < lines.length; index++) {
+        if (index > 0) arena.appendChild(node, arena.createElement(Atoms.br));
+        final line = lines[index];
+        if (line.isEmpty) continue;
+        arena.appendChild(node, arena.createTextNode(line));
+      }
+    });
+    _changed();
+  }
+
   String _textContent(int node) {
     final tag = arena.tagAtom[node];
     if (tag == Atoms.comment) {
@@ -658,6 +677,28 @@ final class NodeApi {
     }
   }
 
+  /// The `tabIndex` of an element without the attribute: 0 for what can
+  /// take focus by itself, -1 for the rest.
+  int _defaultTabIndex(int node) {
+    final tag = arena.tagAtom[node];
+    final focusable = switch (tag) {
+      Atoms.a => arena.hasAttribute(node, Atoms.hrefAttr),
+      Atoms.button || Atoms.select || Atoms.textarea || Atoms.summary => true,
+      Atoms.input =>
+        (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase() != 'hidden',
+      Atoms.video || Atoms.audio => arena.hasAttribute(node, _atom('controls')),
+      _ =>
+        tag == _atom('iframe') ||
+            tag == _atom('area') && arena.hasAttribute(node, Atoms.hrefAttr),
+    };
+    if (focusable) return 0;
+    final editable = arena.attribute(node, _atom('contenteditable'));
+    return switch (editable?.toLowerCase()) {
+      '' || 'true' || 'plaintext-only' => 0,
+      _ => -1,
+    };
+  }
+
   /// [node] and its ancestors, the root first.
   List<int> _ancestry(int node) {
     final path = <int>[];
@@ -760,10 +801,19 @@ final class NodeApi {
       'innerText',
       (thisValue, _) => _innerText(_self(thisValue)),
       (thisValue, args) {
-        _setText(_self(thisValue), _string(args, 0));
+        _setRenderedText(_self(thisValue), _string(args, 0));
         return undefined;
       },
     );
+    vm.method(
+      proto,
+      'getHTML',
+      (thisValue, _) => HtmlSerializer.inner(arena, _self(thisValue)),
+    );
+    vm.method1(proto, 'setHTMLUnsafe', (thisValue, first) {
+      _setInnerHtml(_self(thisValue), vm.toStringValue(first));
+      return undefined;
+    }, arity: 1);
 
     vm.method1(
       proto,
@@ -1240,7 +1290,6 @@ final class NodeApi {
       'selected': 'selected',
       'open': 'open',
       'draggable': 'draggable',
-      'contentEditable': 'contenteditable',
     }.entries) {
       boolean(entry.key, entry.value);
     }
@@ -1265,7 +1314,7 @@ final class NodeApi {
           return switch (int.tryParse(raw ?? '')) {
             final int value => value,
             null => switch (entry.key) {
-              'tabIndex' => -1,
+              'tabIndex' => _defaultTabIndex(node),
               'colSpan' || 'rowSpan' => 1,
               'width' when isCanvas => 300,
               'height' when isCanvas => 150,
@@ -1534,7 +1583,10 @@ final class NodeApi {
       (thisValue, _) {
         for (final node in ctx.elementsUnder(_self(thisValue))) {
           if (arena.tagAtom[node] == Atoms.title) {
-            return arena.textContent(node).trim();
+            return arena
+                .textContent(node)
+                .replaceAll(RegExp(r'[ \t\n\f\r]+'), ' ')
+                .trim();
           }
         }
         return '';

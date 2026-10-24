@@ -842,7 +842,54 @@ final class DocumentExtras {
     reflect('inputMode', 'inputmode');
     reflect('accessKey', 'accesskey');
     reflect('autocapitalize', 'autocapitalize');
-    reflect('spellcheck', 'spellcheck');
+    final spellcheck = arena.atoms.intern('spellcheck');
+    vm.accessor(
+      element,
+      'spellcheck',
+      (thisValue, _) {
+        final value = arena.attribute(_self(thisValue), spellcheck);
+        return value?.toLowerCase() != 'false';
+      },
+      (thisValue, args) {
+        final on = vm.toBoolean(argAt(args, 0));
+        arena.setAttribute(_self(thisValue), spellcheck, '$on');
+        ctx.changed();
+        return undefined;
+      },
+    );
+    final editable = arena.atoms.intern('contenteditable');
+    vm.accessor(
+      element,
+      'contentEditable',
+      (thisValue, _) {
+        final value = arena.attribute(_self(thisValue), editable);
+        return switch (value?.toLowerCase()) {
+          '' || 'true' => 'true',
+          'false' => 'false',
+          'plaintext-only' => 'plaintext-only',
+          _ => 'inherit',
+        };
+      },
+      (thisValue, args) {
+        final node = _self(thisValue);
+        final value = vm.toStringValue(argAt(args, 0));
+        switch (value.toLowerCase()) {
+          case 'true' || 'false' || 'plaintext-only':
+            arena.setAttribute(node, editable, value.toLowerCase());
+          case 'inherit':
+            arena.removeAttribute(node, editable);
+          default:
+            vm.throwDomError(
+              'SyntaxError',
+              "Failed to set the 'contentEditable' property on 'HTMLElement': "
+                  "The value provided ('$value') is not one of 'true', "
+                  "'false', 'plaintext-only', or 'inherit'.",
+            );
+        }
+        ctx.changed();
+        return undefined;
+      },
+    );
     reflect('translate', 'translate');
     for (final aria in const [
       'ActiveDescendant',
