@@ -1,4 +1,6 @@
+import 'package:fluffy_js/src/builtins/date_parse.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/intl/zones.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -18,6 +20,28 @@ const List<String> _months = [
   'Dec',
 ];
 
+/// Long names for the abbreviations the platform reports for its zone.
+const Map<String, String> _zoneLongNames = {
+  'UTC': 'Coordinated Universal Time',
+  'GMT': 'Greenwich Mean Time',
+  'BST': 'British Summer Time',
+  'IST': 'India Standard Time',
+  'JST': 'Japan Standard Time',
+  'KST': 'Korean Standard Time',
+  'HKT': 'Hong Kong Standard Time',
+  'CET': 'Central European Standard Time',
+  'CEST': 'Central European Summer Time',
+  'EET': 'Eastern European Standard Time',
+  'EEST': 'Eastern European Summer Time',
+  'WET': 'Western European Standard Time',
+  'WEST': 'Western European Summer Time',
+  'MSK': 'Moscow Standard Time',
+  'AEST': 'Australian Eastern Standard Time',
+  'AEDT': 'Australian Eastern Daylight Time',
+  'NZST': 'New Zealand Standard Time',
+  'NZDT': 'New Zealand Daylight Time',
+};
+
 extension DateBuiltins on Interpreter {
   void installDate() {
     final proto = JsObject(objectProto)..hidesFromEnumeration = true;
@@ -33,23 +57,13 @@ extension DateBuiltins on Interpreter {
     method(
       constructor,
       'parse',
-      (_, args) => _parse(toStringValue(argAt(args, 0))),
+      (_, args) => parseDateText(toStringValue(argAt(args, 0))),
       arity: 1,
     );
     method(constructor, 'UTC', (_, args) {
-      final parts = [for (final part in args) toInteger(part)];
-      while (parts.length < 7) {
-        parts.add(parts.length == 2 ? 1 : 0);
-      }
-      return DateTime.utc(
-        parts[0],
-        parts[1] + 1,
-        parts[2],
-        parts[3],
-        parts[4],
-        parts[5],
-        parts[6],
-      ).millisecondsSinceEpoch;
+      final parts = _calendarParts(args);
+      if (parts == null) return double.nan;
+      return _calendarTime(parts, inUtc: true);
     }, arity: 7);
 
     JsDate self(Object? value) {
@@ -105,14 +119,29 @@ extension DateBuiltins on Interpreter {
     }) {
       method(proto, name, (thisValue, args) {
         final date = self(thisValue);
-        final base = switch (inUtc) {
-          true => utc(date),
-          false => local(date),
+        final numbers = [for (final argument in args) toNumber(argument)];
+        final unusable = numbers.any(
+          (value) => value.isNaN || value.isInfinite,
+        );
+        final isYear = name.endsWith('FullYear');
+        if (date.millis.isNaN && !isYear || args.isEmpty || unusable) {
+          date.millis = double.nan;
+          return date.millis;
+        }
+        final base = switch ((date.millis.isNaN, inUtc)) {
+          (true, true) => DateTime.utc(1970),
+          (true, false) => DateTime(1970),
+          (false, true) => utc(date),
+          (false, false) => local(date),
         };
-        final updated = apply(base, [
-          for (final argument in args) toInteger(argument),
-        ]);
-        date.millis = updated.millisecondsSinceEpoch.toDouble();
+        try {
+          final updated = apply(base, [
+            for (final value in numbers) value.truncate(),
+          ]);
+          date.millis = _timeClip(updated.millisecondsSinceEpoch.toDouble());
+        } on ArgumentError {
+          date.millis = double.nan;
+        }
         return date.millis;
       }, arity: 1);
     }
@@ -224,37 +253,70 @@ extension DateBuiltins on Interpreter {
     }
     method(proto, 'setTime', (thisValue, args) {
       final date = self(thisValue);
-      date.millis = toNumber(argAt(args, 0)).toDouble();
+      date.millis = _timeClip(toNumber(argAt(args, 0)).toDouble());
       return date.millis;
     }, arity: 1);
 
     method(proto, 'toISOString', (thisValue, _) {
       final date = self(thisValue);
       if (date.millis.isNaN) throwError('RangeError', 'Invalid time value');
-      return utc(date).toIso8601String();
+      return _isoString(utc(date));
     });
     method(proto, 'toJSON', (thisValue, _) {
-      final date = self(thisValue);
-      if (date.millis.isNaN) return null;
-      return utc(date).toIso8601String();
+      final time = toPrimitive(thisValue, 'number');
+      if (time is num && (time.isNaN || time.isInfinite)) return null;
+      final custom = getProp(thisValue, 'toISOString');
+      if (custom is! JsFunction) {
+        throwError('TypeError', 'toISOString is not a function');
+      }
+      return callFunction(custom, thisValue, const []);
     });
+    method(proto, '@@toPrimitive', (thisValue, args) {
+      if (thisValue is! JsObject) {
+        throwError(
+          'TypeError',
+          'Date.prototype[Symbol.toPrimitive] called on non-object',
+        );
+      }
+      final hint = argAt(args, 0);
+      final order = switch (hint) {
+        'string' || 'default' => const ['toString', 'valueOf'],
+        'number' => const ['valueOf', 'toString'],
+        _ => throwError('TypeError', 'Invalid hint: ${toStringValue(hint)}'),
+      };
+      for (final name in order) {
+        final candidate = getProp(thisValue, name);
+        if (candidate is! JsFunction) continue;
+        final result = callFunction(candidate, thisValue, const []);
+        if (result is! JsObject) return result;
+      }
+      throwError('TypeError', 'Cannot convert object to primitive value');
+    }, arity: 1);
     method(proto, 'toString', (thisValue, _) {
       final date = self(thisValue);
       if (date.millis.isNaN) return 'Invalid Date';
       return _format(local(date));
     });
     method(proto, 'toDateString', (thisValue, _) {
-      final d = local(self(thisValue));
-      return '${_days[d.weekday % 7]} ${_months[d.month - 1]} ${_two(d.day)} ${d.year}';
+      final date = self(thisValue);
+      if (date.millis.isNaN) return 'Invalid Date';
+      final d = local(date);
+      return '${_days[d.weekday % 7]} ${_months[d.month - 1]} ${_two(d.day)} ${_year(d.year)}';
     });
     method(proto, 'toTimeString', (thisValue, _) {
-      final d = local(self(thisValue));
+      final date = self(thisValue);
+      if (date.millis.isNaN) return 'Invalid Date';
+      final d = local(date);
       return '${_two(d.hour)}:${_two(d.minute)}:${_two(d.second)} ${_zone(d)}';
     });
     method(proto, 'toUTCString', (thisValue, _) {
-      final d = utc(self(thisValue));
-      return '${_days[d.weekday % 7]}, ${_two(d.day)} ${_months[d.month - 1]} ${d.year} ${_two(d.hour)}:${_two(d.minute)}:${_two(d.second)} GMT';
+      final date = self(thisValue);
+      if (date.millis.isNaN) return 'Invalid Date';
+      final d = utc(date);
+      return '${_days[d.weekday % 7]}, ${_two(d.day)} ${_months[d.month - 1]} ${_year(d.year)} ${_two(d.hour)}:${_two(d.minute)}:${_two(d.second)} GMT';
     });
+    proto.put('toGMTString', proto.lookup('toUTCString'));
+    proto.nonEnumerable = {...?proto.nonEnumerable, 'toGMTString'};
   }
 
   double _fromArguments(List<Object?> args) {
@@ -263,65 +325,137 @@ extension DateBuiltins on Interpreter {
       final value = args.first;
       if (value is JsDate) return value.millis;
       final primitive = toPrimitive(value, 'default');
-      if (primitive is String) return _parse(primitive).toDouble();
-      return toNumber(primitive).toDouble();
+      if (primitive is String) return parseDateText(primitive);
+      return _timeClip(toNumber(primitive).toDouble());
     }
-    final parts = [for (final part in args) toInteger(part)];
+    final parts = _calendarParts(args, twoDigitYears: true);
+    if (parts == null) return double.nan;
+    return _calendarTime(parts, inUtc: false);
+  }
+
+  /// The time value of calendar [parts], or NaN when it is out of range.
+  double _calendarTime(List<int> parts, {required bool inUtc}) {
+    final naive = _naiveMillis(parts);
+    if (naive.isNaN || naive.abs() > 8.64e15 + 2 * 86400000) {
+      return double.nan;
+    }
+    if (inUtc) return _timeClip(naive);
+    final fields = DateTime.fromMillisecondsSinceEpoch(
+      naive.toInt(),
+      isUtc: true,
+    );
+    final local = DateTime(
+      fields.year,
+      fields.month,
+      fields.day,
+      fields.hour,
+      fields.minute,
+      fields.second,
+      fields.millisecond,
+    );
+    return _timeClip(local.millisecondsSinceEpoch.toDouble());
+  }
+
+  /// Milliseconds since the epoch of calendar [parts] read as UTC, computed
+  /// in doubles so oversized fields cannot wrap.
+  double _naiveMillis(List<int> parts) {
+    final months = parts[0] * 12.0 + parts[1];
+    if (months.abs() > 4e6) return double.nan;
+    final year = (months / 12).floor();
+    final month = months.toInt() - year * 12 + 1;
+    // Days from civil, for the first day of the month.
+    final shifted = switch (month <= 2) {
+      true => year - 1,
+      false => year,
+    };
+    final era = (shifted / 400).floor();
+    final yearOfEra = shifted - era * 400;
+    final monthIndex = (month + 9) % 12;
+    final dayOfYear = (153 * monthIndex + 2) ~/ 5;
+    final dayOfEra =
+        yearOfEra * 365 + yearOfEra ~/ 4 - yearOfEra ~/ 100 + dayOfYear;
+    final days = era * 146097.0 + dayOfEra - 719468 + (parts[2] - 1);
+    return (((days * 24 + parts[3]) * 60 + parts[4]) * 60 + parts[5]) * 1000 +
+        parts[6];
+  }
+
+  /// Year, zero-based month, day, hour, minute, second and millisecond from
+  /// the arguments of `new Date(y, m, ...)` or `Date.UTC`, or `null` when
+  /// one of them is not a finite number.
+  List<int>? _calendarParts(List<Object?> args, {bool twoDigitYears = true}) {
+    final numbers = [for (final part in args) toNumber(part).toDouble()];
+    if (numbers.isEmpty) return null;
+    final unusable = numbers.any(
+      (value) => value.isNaN || value.isInfinite || value.abs() > 1e17,
+    );
+    if (unusable) return null;
+    final parts = [for (final value in numbers) value.truncate()];
     while (parts.length < 7) {
       parts.add(parts.length == 2 ? 1 : 0);
     }
-    var year = parts[0];
-    if (year >= 0 && year <= 99) year += 1900;
-    return DateTime(
-      year,
-      parts[1] + 1,
-      parts[2],
-      parts[3],
-      parts[4],
-      parts[5],
-      parts[6],
-    ).millisecondsSinceEpoch.toDouble();
+    if (twoDigitYears && parts[0] >= 0 && parts[0] <= 99) parts[0] += 1900;
+    return parts;
   }
 
-  num _parse(String text) {
-    final trimmed = text.trim();
-    final dateOnly = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(trimmed);
-    var parsed = DateTime.tryParse(switch (dateOnly) {
-      true => '${trimmed}T00:00:00Z',
-      false => trimmed,
-    });
-    parsed ??= _parseLoose(trimmed);
-    if (parsed == null) return double.nan;
-    return parsed.millisecondsSinceEpoch;
+  /// The time value a JavaScript Date can hold, or NaN.
+  double _timeClip(double time) {
+    if (time.isNaN || time.isInfinite || time.abs() > 8.64e15) {
+      return double.nan;
+    }
+    return time.truncateToDouble() + 0;
   }
 
-  DateTime? _parseLoose(String text) {
-    final match = RegExp(
-      r'^(?:[A-Za-z]{3},?\s+)?([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?',
-    ).firstMatch(text);
-    if (match == null) return null;
-    final monthName = (match.group(1) ?? '').substring(0, 3).toLowerCase();
-    final month = _months.indexWhere((name) => name.toLowerCase() == monthName);
-    if (month < 0) return null;
-    return DateTime(
-      int.parse(match.group(3) ?? '0'),
-      month + 1,
-      int.parse(match.group(2) ?? '1'),
-      int.tryParse(match.group(4) ?? '') ?? 0,
-      int.tryParse(match.group(5) ?? '') ?? 0,
-      int.tryParse(match.group(6) ?? '') ?? 0,
-    );
+  String _year(int year) => switch (year < 0) {
+    true => '-${(-year).toString().padLeft(4, '0')}',
+    false => year.toString().padLeft(4, '0'),
+  };
+
+  String _isoString(DateTime date) {
+    final year = date.year;
+    final text = switch (year >= 0 && year <= 9999) {
+      true => year.toString().padLeft(4, '0'),
+      false =>
+        '${year < 0 ? '-' : '+'}${year.abs().toString().padLeft(6, '0')}',
+    };
+    return '$text-${_two(date.month)}-${_two(date.day)}T${_two(date.hour)}:${_two(date.minute)}:${_two(date.second)}.${date.millisecond.toString().padLeft(3, '0')}Z';
   }
 
   String _two(int value) => value.toString().padLeft(2, '0');
 
   String _zone(DateTime date) {
     final offset = date.timeZoneOffset;
-    final sign = offset.isNegative ? '-' : '+';
+    final sign = switch (offset.isNegative) {
+      true => '-',
+      false => '+',
+    };
     final minutes = offset.inMinutes.abs();
-    return 'GMT$sign${_two(minutes ~/ 60)}${_two(minutes % 60)}';
+    final numeric = 'GMT$sign${_two(minutes ~/ 60)}${_two(minutes % 60)}';
+    return '$numeric (${_zoneName(date)})';
+  }
+
+  /// The long name of the system zone, as the browsers print after the
+  /// offset in `Date.prototype.toString`.
+  String _zoneName(DateTime date) {
+    final short = date.timeZoneName;
+    final known = _zoneLongNames[short];
+    if (known != null) return known;
+    for (final name in Zones.names) {
+      final zone = Zones.find(name);
+      if (zone == null) continue;
+      final isStandard = zone.standardShort == short;
+      if (!isStandard && zone.daylightShort != short) continue;
+      final longName = Zones.longName(zone, daylight: !isStandard);
+      if (longName != null) return longName;
+    }
+    final offset = date.timeZoneOffset;
+    final sign = switch (offset.isNegative) {
+      true => '-',
+      false => '+',
+    };
+    final minutes = offset.inMinutes.abs();
+    return 'GMT$sign${_two(minutes ~/ 60)}:${_two(minutes % 60)}';
   }
 
   String _format(DateTime date) =>
-      '${_days[date.weekday % 7]} ${_months[date.month - 1]} ${_two(date.day)} ${date.year} ${_two(date.hour)}:${_two(date.minute)}:${_two(date.second)} ${_zone(date)}';
+      '${_days[date.weekday % 7]} ${_months[date.month - 1]} ${_two(date.day)} ${_year(date.year)} ${_two(date.hour)}:${_two(date.minute)}:${_two(date.second)} ${_zone(date)}';
 }
