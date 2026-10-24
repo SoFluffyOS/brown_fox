@@ -4,6 +4,8 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/cascade/candidate_filter.dart';
 import 'package:fluffy_css/src/cascade/computed_style.dart';
 import 'package:fluffy_css/src/cascade/container_queries.dart';
+import 'package:fluffy_css/src/cascade/counter_pass.dart';
+import 'package:fluffy_css/src/cascade/counters.dart';
 import 'package:fluffy_css/src/cascade/element_signals.dart';
 import 'package:fluffy_css/src/cascade/part_matcher.dart';
 import 'package:fluffy_css/src/cascade/path_trie.dart';
@@ -89,6 +91,15 @@ final class StyleEngine {
     styleOf,
     () => _environment,
   );
+  late final CounterPass _counterPass = CounterPass(
+    arena,
+    styleOf,
+    _contentText,
+  );
+
+  /// Whether any author rule uses counters; the walk that tracks them runs
+  /// only then.
+  var _usesCounters = false;
   late final ScopeMatcher _scopeRules = ScopeMatcher(arena, matcher);
   late final PartMatcher _parts = PartMatcher(arena, matcher);
   late final PresentationalHints _hints = PresentationalHints(arena.atoms);
@@ -319,6 +330,7 @@ final class StyleEngine {
     _prepare();
     if (arena.length == 0) return;
     _visitWithMemo(_Mode.all);
+    if (_usesCounters) _counterPass.run();
     arena.pipelineDirtyMask &= ~DirtyFlags.style;
   }
 
@@ -331,8 +343,9 @@ final class StyleEngine {
     // `:has()` and sibling selectors flag the few elements whose answer may
     // have moved; the elements below them follow when it did.
     _visitWithMemo(_Mode.none);
+    final counted = _usesCounters && _counterPass.run();
     arena.pipelineDirtyMask &= ~DirtyFlags.style;
-    return stats.nodesStyled != before;
+    return counted || stats.nodesStyled != before;
   }
 
   void _visitWithMemo(_Mode mode) {
@@ -412,6 +425,9 @@ final class StyleEngine {
     _containers.reset([
       for (final scoped in _authorSheets) ...scoped.sheet.rules,
     ]);
+    _usesCounters = _authorSheets.any(
+      (scoped) => scoped.sheet.rules.any((rule) => rule.block.setsCounters),
+    );
     index.applyEnvironment(_environment);
     beforeIndex.applyEnvironment(_environment);
     afterIndex.applyEnvironment(_environment);
@@ -735,13 +751,14 @@ final class StyleEngine {
       _contentTexts[atom] = const _ContentText(null);
       return null;
     }
-    final readsAttributes = lower.contains('attr(');
-    final text = _contentText(element, raw);
+    final readsAttributes =
+        lower.contains('attr(') || lower.contains('counter');
+    final text = _contentText(element, raw, null);
     if (!readsAttributes) _contentTexts[atom] = _ContentText(text);
     return text;
   }
 
-  String _contentText(int element, String raw) {
+  String _contentText(int element, String raw, CounterScopes? scopes) {
     final buffer = StringBuffer();
     for (final token in ValueParser.tokens(raw)) {
       if (token.startsWith('"') || token.startsWith("'")) {
@@ -754,6 +771,12 @@ final class StyleEngine {
         buffer.write(
           arena.attribute(element, arena.atoms.internLower(name)) ?? '',
         );
+        continue;
+      }
+      final isCounter =
+          word.startsWith('counter(') || word.startsWith('counters(');
+      if (isCounter && word.endsWith(')')) {
+        if (scopes != null) buffer.write(counterFunctionText(token, scopes));
         continue;
       }
       switch (word) {

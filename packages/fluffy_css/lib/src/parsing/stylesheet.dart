@@ -50,6 +50,14 @@ final class DeclarationBlock {
       hasCustom = declarations.any(
         (declaration) => declaration.kind == DeclarationKind.custom,
       ),
+      setsCounters = declarations.any(
+        (declaration) =>
+            declaration.prop == Prop.counterReset ||
+            declaration.prop == Prop.counterIncrement ||
+            declaration.prop == Prop.counterSet ||
+            (declaration.kind == DeclarationKind.deferred &&
+                declaration.name.startsWith('counter-')),
+      ),
       setsContent = declarations.any(
         (declaration) =>
             declaration.prop == Prop.content ||
@@ -69,6 +77,9 @@ final class DeclarationBlock {
 
   /// Whether the block sets `content`, which a generated box needs.
   final bool setsContent;
+
+  /// Whether the block resets, sets or increments a counter.
+  final bool setsCounters;
 }
 
 /// The `@scope (root) to (limit)` a rule sits in. A rule applies to an

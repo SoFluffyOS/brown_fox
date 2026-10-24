@@ -1,4 +1,5 @@
 export 'package:fluffy_css/src/cascade/computed_style.dart';
+export 'package:fluffy_css/src/cascade/counters.dart';
 export 'package:fluffy_css/src/cascade/rule_index.dart';
 export 'package:fluffy_css/src/cascade/style_engine.dart';
 export 'package:fluffy_css/src/cascade/style_pool.dart';

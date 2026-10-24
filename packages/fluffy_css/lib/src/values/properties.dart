@@ -205,7 +205,11 @@ abstract final class Prop {
 
   static const int fontVariantCaps = 145;
 
-  static const int count = 146;
+  static const int counterReset = 146;
+  static const int counterIncrement = 147;
+  static const int counterSet = 148;
+
+  static const int count = 149;
 }
 
 abstract final class PropertyTable {
@@ -1560,6 +1564,30 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.normal),
       keywords: {Kw.normal, Kw.smallCaps, Kw.allSmallCaps},
+    ),
+    PropertyInfo(
+      'counter-reset',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'counter-increment',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'counter-set',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
     ),
   ];
 
