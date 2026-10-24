@@ -340,7 +340,12 @@ final class LayoutEngine {
     measured.clear();
     final topMargin = store.marginTop[root];
     final bottomMargin = store.marginBottom[root];
-    documentHeight = topMargin + height(root) + bottomMargin;
+    // Content that overflows the root, such as a body taller than a
+    // `height: 100%` html, is still part of what the page scrolls over.
+    documentHeight = math.max(
+      topMargin + height(root) + bottomMargin,
+      topMargin + store.overflowBottom[root],
+    );
     if (width(root) > documentWidth) documentWidth = width(root);
     return documentHeight;
   }
