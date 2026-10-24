@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:lumide_html_preview/src/session/content_encoding.dart';
-import 'package:lumide_html_preview/src/session/remote_resources.dart';
+import 'package:lumide_html_preview/src/session/remote_fetcher.dart';
 
 /// A response whose status and headers have arrived and whose body has not
 /// been read yet, so a host can decide what to do with it before a large

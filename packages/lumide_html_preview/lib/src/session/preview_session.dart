@@ -18,6 +18,7 @@ import 'package:lumide_html_preview/src/session/page_find.dart';
 import 'package:lumide_html_preview/src/session/preview_host.dart';
 import 'package:lumide_html_preview/src/session/preview_images.dart';
 import 'package:lumide_html_preview/src/session/preview_sources.dart';
+import 'package:lumide_html_preview/src/session/remote_fetcher.dart';
 import 'package:lumide_html_preview/src/session/remote_resources.dart';
 import 'package:lumide_html_preview/src/session/resource_hints.dart';
 import 'package:lumide_html_preview/src/session/resource_scanner.dart';

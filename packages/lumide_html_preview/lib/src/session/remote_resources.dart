@@ -1,143 +1,10 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:lumide_html_preview/src/session/content_encoding.dart';
 import 'package:lumide_html_preview/src/session/fetch_slots.dart';
-import 'package:lumide_html_preview/src/session/remote_stream.dart';
-
-/// What a network request came back with.
-final class RemoteResponse {
-  const RemoteResponse({
-    required this.status,
-    required this.bytes,
-    required this.url,
-    this.headers = const {},
-    this.statusText = '',
-    this.setCookies = const [],
-  });
-
-  final int status;
-  final Uint8List bytes;
-
-  /// Response headers by lowercase name, values joined with `, `.
-  final Map<String, String> headers;
-  final String statusText;
-
-  /// Each `Set-Cookie` header on its own: they cannot be joined into
-  /// [headers] because a date inside one holds a comma.
-  final List<String> setCookies;
-
-  /// The final address, after redirects.
-  final String url;
-
-  bool get isOk => status >= 200 && status < 300;
-}
-
-/// Fetches resources a page names by address. A host supplies one to let
-/// the preview reach CDNs; tests supply a fake.
-abstract interface class RemoteFetcher {
-  Future<RemoteResponse?> fetch(
-    Uri url, {
-    String method = 'GET',
-    String? body,
-    Map<String, String> headers = const {},
-  });
-}
-
-/// A [RemoteFetcher] over `dart:io`: a short timeout, a size cap, and a
-/// browser-like user agent because some CDNs refuse the default one.
-///
-/// With [followRedirects] off a redirect comes back as the response, for a
-/// caller that must see each hop, such as one that keeps cookies.
-final class HttpRemoteFetcher implements StreamingRemoteFetcher {
-  HttpRemoteFetcher({
-    this.timeout = const Duration(seconds: 10),
-    this.maxBytes = 16 * 1024 * 1024,
-    this.followRedirects = true,
-  });
-
-  final Duration timeout;
-  final int maxBytes;
-  final bool followRedirects;
-  HttpClient? _client;
-
-  @override
-  Future<RemoteResponse?> fetch(
-    Uri url, {
-    String method = 'GET',
-    String? body,
-    Map<String, String> headers = const {},
-  }) async {
-    final stream = await open(
-      url,
-      method: method,
-      body: body,
-      headers: headers,
-    );
-    return stream?.readAll();
-  }
-
-  @override
-  Future<RemoteStream?> open(
-    Uri url, {
-    String method = 'GET',
-    String? body,
-    Map<String, String> headers = const {},
-  }) async {
-    if (url.scheme != 'http' && url.scheme != 'https') return null;
-    final client = _client ??= HttpClient()
-      ..connectionTimeout = timeout
-      ..idleTimeout = const Duration(seconds: 5);
-    try {
-      final request = await client.openUrl(method, url).timeout(timeout);
-      request.headers.set(
-        HttpHeaders.userAgentHeader,
-        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
-        '(KHTML, like Gecko) Chrome/124.0 Safari/537.36',
-      );
-      request.followRedirects = followRedirects;
-      request.headers.set(HttpHeaders.acceptHeader, '*/*');
-      request.headers.set(HttpHeaders.acceptEncodingHeader, acceptedEncodings);
-      headers.forEach(request.headers.set);
-      if (body != null) request.add(utf8.encode(body));
-      final response = await request.close().timeout(timeout);
-      final received = <String, String>{};
-      response.headers.forEach((name, values) {
-        received[name.toLowerCase()] = values.join(', ');
-      });
-      // The client unpacks a lone gzip itself; br and deflate are left to us.
-      final alreadyUnpacked =
-          response.compressionState ==
-          HttpClientResponseCompressionState.decompressed;
-      final encoding = switch (alreadyUnpacked) {
-        true => null,
-        false => received[HttpHeaders.contentEncodingHeader],
-      };
-      if (alreadyUnpacked) received.remove(HttpHeaders.contentEncodingHeader);
-      final finalUrl = switch (response.redirects.isEmpty) {
-        true => url,
-        false => url.resolveUri(response.redirects.last.location),
-      };
-      return RemoteStream(
-        status: response.statusCode,
-        statusText: response.reasonPhrase,
-        url: finalUrl.toString(),
-        headers: received,
-        setCookies: response.headers[HttpHeaders.setCookieHeader] ?? const [],
-        body: response,
-        encoding: encoding,
-        maxBytes: maxBytes,
-        idleTimeout: timeout,
-      );
-    } on Exception {
-      return null;
-    }
-  }
-
-  void close() => _client?.close(force: true);
-}
+import 'package:lumide_html_preview/src/session/remote_fetcher.dart';
 
 /// A page's remote files, fetched once each. Files that finish tell the
 /// session, which applies them to the page without loading it again.
@@ -146,38 +13,64 @@ final class HttpRemoteFetcher implements StreamingRemoteFetcher {
 /// were asked for; stylesheets, scripts and fonts never wait behind them.
 /// On a page of 2000 pictures 32 slots finished sooner than 12 or 64, and
 /// its first frame came three times sooner than with every request at once.
+///
+/// The bytes of files that came in are kept for the page to read again, a
+/// reload or a picture decoded once more, under [maxKeptBytes]: the least
+/// recently read go first, and a file read after that is downloaded again.
+/// Stylesheets stay while the page does, as every change to the sheets
+/// reads them all again.
 final class RemoteResources {
   RemoteResources({
     required this.fetcher,
     required this.onArrived,
     int maxPictureFetches = 32,
+    this.maxKeptBytes = 16 * 1024 * 1024,
   }) : _pictureSlots = FetchSlots(maxPictureFetches);
 
   final RemoteFetcher fetcher;
   final FetchSlots _pictureSlots;
 
+  /// Bytes of arrived files kept at most.
+  final int maxKeptBytes;
+
   /// Called after a requested file arrived, or failed, with its address and
   /// what it was asked for.
   final void Function(String url, String destination) onArrived;
 
-  final Map<String, Future<Uint8List?>> _requests = {};
-  final Map<String, Uint8List?> _done = {};
+  final Map<String, Future<Uint8List?>> _inFlight = {};
+  final Set<String> _asked = {};
+  final Set<String> _settled = {};
+  final Set<String> _failed = {};
+  final LinkedHashMap<String, Uint8List> _kept = LinkedHashMap();
+  final Set<String> _pinned = {};
   final Map<String, Uint8List> _seeds = {};
+  var _keptBytes = 0;
+  var _started = 0;
+  var _finished = 0;
   var _generation = 0;
   var _disposed = false;
 
-  /// The bytes of [url] when they have arrived, or `null`.
-  Uint8List? bytesIfDone(String url) => _done[url];
+  /// Bytes of arrived files held now.
+  int get keptBytes => _keptBytes;
 
-  /// The text of [url] when it has arrived, or `null`.
+  /// The bytes of [url] when they have arrived and are still kept, or
+  /// `null`.
+  Uint8List? bytesIfDone(String url) {
+    final bytes = _kept.remove(url);
+    if (bytes == null) return null;
+    _kept[url] = bytes;
+    return bytes;
+  }
+
+  /// The text of [url] when it has arrived and is still kept, or `null`.
   String? textIfDone(String url) {
-    final bytes = _done[url];
+    final bytes = bytesIfDone(url);
     if (bytes == null) return null;
     return utf8.decode(bytes, allowMalformed: true);
   }
 
   /// Whether [url] has been answered, with a file or with a failure.
-  bool isSettled(String url) => _done.containsKey(url);
+  bool isSettled(String url) => _settled.contains(url);
 
   /// Records [bytes] as the content of [url], for a file the host already
   /// downloaded, so the page does not fetch it a second time. The next page
@@ -185,8 +78,7 @@ final class RemoteResources {
   void seed(String url, Uint8List bytes) {
     if (_disposed) return;
     _seeds[url] = bytes;
-    _done[url] = bytes;
-    _requests[url] = Future.value(bytes);
+    _settle(url, bytes);
   }
 
   /// Forgets what the previous page fetched, keeping the files seeded since,
@@ -195,40 +87,61 @@ final class RemoteResources {
   void beginPage() {
     _generation++;
     _pictureSlots.cancelAll();
-    _requests.clear();
-    _done.clear();
-    _seeds.forEach((url, bytes) {
-      _done[url] = bytes;
-      _requests[url] = Future.value(bytes);
-    });
+    _inFlight.clear();
+    _asked.clear();
+    _settled.clear();
+    _failed.clear();
+    _kept.clear();
+    _pinned.clear();
+    _keptBytes = 0;
+    _started = 0;
+    _finished = 0;
+    _settledWithoutDownload = 0;
+    _seeds.forEach(_settle);
     _seeds.clear();
   }
 
-  /// How many files were asked for, and how many of those have come in.
-  int get requestedCount => _requests.length;
+  /// How many downloads were started, and how many of those have finished.
+  int get requestedCount => _started + _settledWithoutDownload;
 
-  int get arrivedCount => _done.length;
+  int get arrivedCount => _finished + _settledWithoutDownload;
+
+  /// Files that were answered without a download of this page: seeds.
+  var _settledWithoutDownload = 0;
 
   /// Whether [url] was asked for already.
-  bool wasRequested(String url) => _requests.containsKey(url);
+  bool wasRequested(String url) => _asked.contains(url);
 
-  /// Starts fetching [url] if nobody has; [onArrived] runs when it lands.
-  /// [destination] says what the file is for: `style`, `script`, `image`,
-  /// `font` or `empty`.
+  /// Starts fetching [url] unless it is on its way, kept or failed;
+  /// [onArrived] runs when it lands. [destination] says what the file is
+  /// for: `style`, `script`, `image`, `font` or `empty`.
   void request(String url, {String destination = 'empty'}) {
-    if (_disposed || _requests.containsKey(url)) return;
+    if (_disposed) return;
+    final known =
+        _inFlight.containsKey(url) ||
+        _kept.containsKey(url) ||
+        _failed.contains(url);
+    if (known) return;
     fetch(url, destination: destination);
   }
 
-  /// The bytes of [url], from the cache or the network. [destination] is
+  /// The bytes of [url], from what is kept or the network. [destination] is
   /// sent as `Sec-Fetch-Dest`, so the network layer can queue a stylesheet
   /// before a picture and apply the rules that fit each kind of file.
   Future<Uint8List?> fetch(String url, {String destination = 'empty'}) {
-    final existing = _requests[url];
-    if (existing != null) return existing;
+    final kept = bytesIfDone(url);
+    if (kept != null) return Future.value(kept);
+    if (_failed.contains(url)) return Future.value();
+    final running = _inFlight[url];
+    if (running != null) return running;
     final uri = Uri.tryParse(url);
     if (uri == null || _disposed) return Future.value();
-    return _requests[url] = _load(uri, url, destination, _generation);
+    _asked.add(url);
+    _started++;
+    final generation = _generation;
+    final download = _load(uri, url, destination, generation);
+    _inFlight[url] = download;
+    return download;
   }
 
   /// Starts the download of [url] now, or for a picture once a slot is
@@ -273,13 +186,50 @@ final class RemoteResources {
       _ => null,
     };
     if (!isCurrent || _disposed) return bytes;
-    _done[url] = bytes;
+    _inFlight.remove(url)?.ignore();
+    _finished++;
+    if (destination == 'style') _pinned.add(url);
+    switch (bytes) {
+      case final Uint8List loaded:
+        _keep(url, loaded);
+      case null:
+        _failed.add(url);
+    }
+    _settled.add(url);
     onArrived(url, destination);
     return bytes;
+  }
+
+  void _settle(String url, Uint8List bytes) {
+    if (_settled.add(url)) _settledWithoutDownload++;
+    _failed.remove(url);
+    _keep(url, bytes);
+  }
+
+  void _keep(String url, Uint8List bytes) {
+    final previous = _kept.remove(url);
+    if (previous != null) _keptBytes -= previous.length;
+    _kept[url] = bytes;
+    _keptBytes += bytes.length;
+    if (_keptBytes <= maxKeptBytes) return;
+    // The file that just came is dropped last: its reader has it already.
+    final droppable = [
+      for (final kept in _kept.keys)
+        if (kept != url && !_pinned.contains(kept)) kept,
+      if (!_pinned.contains(url)) url,
+    ];
+    for (final oldest in droppable) {
+      if (_keptBytes <= maxKeptBytes) return;
+      _keptBytes -= _kept.remove(oldest)?.length ?? 0;
+    }
   }
 
   void dispose() {
     _disposed = true;
     _pictureSlots.cancelAll();
+    _inFlight.clear();
+    _kept.clear();
+    _pinned.clear();
+    _keptBytes = 0;
   }
 }
