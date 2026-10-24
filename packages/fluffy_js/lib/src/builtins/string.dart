@@ -413,6 +413,40 @@ extension StringBuiltins on Interpreter {
       final match = regexp.regExp.firstMatch(value);
       return match?.start ?? -1;
     }, arity: 1);
+    _installRegExpSymbols();
+  }
+
+  /// `RegExp.prototype[Symbol.match]` and the rest: the string methods
+  /// already understand a RegExp, so these hand the call back to them. On an
+  /// object that is no RegExp they do nothing, which keeps feature tests that
+  /// borrow them from recursing.
+  void _installRegExpSymbols() {
+    final fallbacks = <String, Object?>{
+      'match': null,
+      'matchAll': null,
+      'replace': null,
+      'search': -1,
+      'split': null,
+    };
+    for (final name in fallbacks.keys) {
+      final stringMethod = stringProto.lookup(name);
+      if (stringMethod is! JsFunction) continue;
+      method(regExpProto, '@@$name', (thisValue, args) {
+        final input = toStringValue(argAt(args, 0));
+        if (thisValue is! JsRegExp) {
+          return switch (name) {
+            'replace' => input,
+            'split' => newArray([input]),
+            'matchAll' => listIterator(const []),
+            _ => fallbacks[name],
+          };
+        }
+        return callFunction(stringMethod, input, [
+          thisValue,
+          ...args.skip(1),
+        ]);
+      }, arity: 1);
+    }
   }
 
   /// Calls `pattern[Symbol.x](...)` when [pattern] is an object other than a

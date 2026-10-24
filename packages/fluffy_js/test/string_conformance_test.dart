@@ -161,6 +161,18 @@ void main() {
       );
     });
 
+    test('the prototype carries the well-known symbol methods', () {
+      expect(
+        eval('''
+          const names = ['match', 'matchAll', 'replace', 'search', 'split'];
+          const borrowed = {};
+          borrowed[Symbol.replace] = /./[Symbol.replace];
+          result = [names.every(n => typeof /./[Symbol[n]] === 'function'), /b/[Symbol.replace]('abc', 'X'), /b/[Symbol.search]('abc'), borrowed[Symbol.replace]('abc', 'X')].join();
+        '''),
+        "'true,aXc,1,abc'",
+      );
+    });
+
     test('RegExp.escape', () {
       expect(eval("result = RegExp.escape('a.b*c')"), r"'\\x61\\.b\\*c'");
     });
