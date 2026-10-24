@@ -181,6 +181,10 @@ final class ScriptRuntime
       ..batchChildren = observers.batchChildren
       ..onCharacterData = observers.characterDataChanged;
     arena.onMutation = (kind, target, related, name, oldValue) {
+      if (kind == DocumentArena.mutationCharacterData) {
+        observers.characterDataChanged(target, oldValue ?? '');
+        return;
+      }
       observers.onArenaMutation(kind, target, related, name, oldValue);
       customElements.onArenaMutation(kind, target, related, name, oldValue);
       final isImageSource =
