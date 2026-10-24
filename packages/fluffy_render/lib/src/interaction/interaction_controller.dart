@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
+import 'package:fluffy_render/src/interaction/context_menu_target.dart';
 import 'package:fluffy_render/src/interaction/editing/editing.dart';
 import 'package:fluffy_render/src/interaction/focus_order.dart';
 import 'package:fluffy_render/src/interaction/hit_tester.dart';
@@ -84,6 +85,16 @@ final class InteractionController {
   /// Called with the `href` of the link the pointer moved onto, so a host can
   /// warm up the connection a click would need.
   void Function(String href)? onLinkHover;
+
+  /// Called with the `href` of the link under the pointer whenever it
+  /// changes, `null` once the pointer left it, for a status bubble.
+  void Function(String? href)? onHoveredLinkChanged;
+
+  String? _hoveredTitle;
+
+  /// The `title` of the element under the pointer or the nearest ancestor
+  /// with one, which a tooltip shows.
+  String? get hoveredTitle => _hoveredTitle;
 
   /// Called when a form was submitted and no script cancelled it, with the
   /// form and the button pressed ([DocumentArena.noNode] for none).
@@ -775,25 +786,90 @@ final class InteractionController {
 
   int _hoveredLink = DocumentArena.noNode;
 
-  /// Tells [onLinkHover] about the link around [node] when it is a new one.
+  /// Tells [onLinkHover] and [onHoveredLinkChanged] about the link around
+  /// [node] when it is a new one, and finds the title to show.
   void _reportLinkHover(int node) {
-    final callback = onLinkHover;
-    if (callback == null) return;
-    var cursor = node;
-    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
-      if (_arena.tagAtom[cursor] == Atoms.a) break;
-      cursor = _arena.flatParent(cursor);
-    }
-    final isLink = cursor != DocumentArena.noNode && _arena.isElement(cursor);
-    final link = switch (isLink) {
-      true => cursor,
-      false => DocumentArena.noNode,
-    };
+    _hoveredTitle = _titleAt(node);
+    final link = _linkElementAt(node);
     if (link == _hoveredLink) return;
     _hoveredLink = link;
-    if (link == DocumentArena.noNode) return;
-    final href = _arena.attribute(link, Atoms.hrefAttr);
-    if (href != null) callback(href);
+    final href = switch (link == DocumentArena.noNode) {
+      true => null,
+      false => _arena.attribute(link, Atoms.hrefAttr),
+    };
+    onHoveredLinkChanged?.call(href);
+    if (href != null) onLinkHover?.call(href);
+  }
+
+  int _linkElementAt(int node) {
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      final isLink =
+          _arena.tagAtom[cursor] == Atoms.a &&
+          _arena.hasAttribute(cursor, Atoms.hrefAttr);
+      if (isLink) return cursor;
+      cursor = _arena.flatParent(cursor);
+    }
+    return DocumentArena.noNode;
+  }
+
+  late final int _title = _arena.atoms.intern('title');
+
+  String? _titleAt(int node) {
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      // An empty title hides the ones around it, as in browsers.
+      if (_arena.attribute(cursor, _title) case final title?) {
+        return switch (title.trim().isEmpty) {
+          true => null,
+          false => title,
+        };
+      }
+      cursor = _arena.flatParent(cursor);
+    }
+    return null;
+  }
+
+  /// Dispatches `contextmenu` at the point and says what a menu there can
+  /// act on, or `null` when a listener cancelled it to show its own.
+  ContextMenuTarget? contextMenuAt(
+    double x,
+    double y,
+    double scrollY, {
+    int modifiers = 0,
+  }) {
+    final node = hitTest(x, y, scrollY);
+    final target = switch (node == DocumentArena.noNode) {
+      true => document.byTag('body'),
+      false => node,
+    };
+    if (target == DocumentArena.noNode) return const ContextMenuTarget();
+    final event = DomEvent(
+      _arena.atoms.intern('contextmenu'),
+      target,
+      clientX: x,
+      clientY: y,
+      button: 2,
+      buttons: 2,
+      modifiers: modifiers,
+    );
+    _dispatch(event);
+    if (event.defaultPrevented) return null;
+    final editable =
+        editor.isEditing && _focusableAncestor(target) == editor.node;
+    final image = switch (_arena.tagAtom[target] == Atoms.img) {
+      true => _arena.attribute(target, Atoms.srcAttr),
+      false => null,
+    };
+    return ContextMenuTarget(
+      link: _linkAt(target),
+      image: image,
+      editable: editable,
+      selectedText: switch (editable) {
+        true => editor.selectedText,
+        false => selection.text,
+      },
+    );
   }
 
   void _setActive(int node, bool active) {

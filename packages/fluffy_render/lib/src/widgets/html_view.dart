@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
@@ -9,7 +11,9 @@ import 'package:fluffy_render/src/widgets/page_text_input.dart';
 import 'package:fluffy_render/src/widgets/render_html_viewport.dart';
 import 'package:fluffy_render/src/widgets/scroll_gestures.dart';
 import 'package:fluffy_render/src/widgets/smooth_scroll.dart';
+import 'package:fluffy_render/src/widgets/title_tip.dart';
 import 'package:fluffy_render/src/widgets/viewport_controller.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -31,6 +35,9 @@ class HtmlView extends StatefulWidget {
     this.modifierInspects = true,
     this.findHighlights,
     this.onPinch,
+    this.onContextMenu,
+    this.onHoverLink,
+    this.showTitles = true,
     super.key,
   });
 
@@ -70,6 +77,19 @@ class HtmlView extends StatefulWidget {
   /// scrolls, so a host can zoom with it.
   final void Function(double scale)? onPinch;
 
+  /// Called after a right click (or a Ctrl click on macOS) that no page
+  /// script cancelled, with what is under the pointer and where the pointer
+  /// is on screen, for the host to show its context menu.
+  final void Function(ContextMenuTarget target, Offset globalPosition)?
+  onContextMenu;
+
+  /// Called with the `href` of the link under the pointer as it changes,
+  /// `null` when it leaves links, for a status bubble.
+  final void Function(String? href)? onHoverLink;
+
+  /// Whether resting the pointer on an element shows its `title`.
+  final bool showTitles;
+
   @override
   State<HtmlView> createState() => _HtmlViewState();
 }
@@ -104,6 +124,13 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   Duration? _lastDownTime;
   var _lastDownPosition = Offset.zero;
   var _lastDownButton = -1;
+  Timer? _titleTimer;
+  String? _titleText;
+  String? _titleShown;
+  var _titleAt = Offset.zero;
+
+  /// How long the pointer rests before a title shows.
+  static const Duration titleDelay = Duration(milliseconds: 600);
 
   /// How soon a press must follow the last to count as a double click, the
   /// system default on macOS and Windows.
@@ -137,6 +164,8 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
       widget.document,
       onNavigate: widget.onNavigate,
     );
+    _interaction.onHoveredLinkChanged = (href) =>
+        widget.onHoverLink?.call(href);
     widget.onInteraction?.call(_interaction);
   }
 
@@ -166,6 +195,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   void dispose() {
     widget.document.removeListener(_documentChanged);
     _textInput.close();
+    _titleTimer?.cancel();
     _ticker.dispose();
     _gestures.dispose();
     _smooth.dispose();
@@ -280,6 +310,38 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     );
     final next = _cursorFor(kw);
     if (next != _cursor) setState(() => _cursor = next);
+    _restTitle(_interaction.hoveredTitle, event.localPosition);
+  }
+
+  /// Waits for the pointer to rest on an element with a `title`, then shows
+  /// it; moving to another title or away hides it.
+  void _restTitle(String? title, Offset at) {
+    if (!widget.showTitles) return;
+    if (title == _titleText) {
+      if (_titleShown == null) _titleAt = at;
+      return;
+    }
+    _titleText = title;
+    _titleAt = at;
+    _titleTimer?.cancel();
+    _hideTitle();
+    if (title == null) return;
+    _titleTimer = Timer(titleDelay, () {
+      if (!mounted || _titleText != title) return;
+      setState(() => _titleShown = title);
+    });
+  }
+
+  void _hideTitle() {
+    if (_titleShown == null) return;
+    setState(() => _titleShown = null);
+  }
+
+  void _leave() {
+    _interaction.pointerLeave();
+    _titleTimer?.cancel();
+    _titleText = null;
+    _hideTitle();
   }
 
   MouseCursor _cursorFor(int keyword) => switch (keyword) {
@@ -321,6 +383,8 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
 
   void _down(PointerDownEvent event) {
     _focus.requestFocus();
+    _titleTimer?.cancel();
+    _hideTitle();
     _gestures.stop();
     _smooth.stop();
     if (event.kind == PointerDeviceKind.touch) _gestures.touchDown(event);
@@ -345,6 +409,19 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
       extend: HardwareKeyboard.instance.isShiftPressed,
     );
     _syncTextInput();
+    if (_pressedButton == 2) _openContextMenu(event, x, y);
+  }
+
+  void _openContextMenu(PointerDownEvent event, double x, double y) {
+    final show = widget.onContextMenu;
+    if (show == null) return;
+    final target = _interaction.contextMenuAt(
+      x,
+      y,
+      _controller.scrollY,
+      modifiers: DomKeys.modifiers(),
+    );
+    if (target != null) show(target, event.position);
   }
 
   /// Counts quick presses in one place, for double and triple clicks.
@@ -399,8 +476,13 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   int _button(int buttons) => switch (buttons) {
     kSecondaryButton => 2,
     kMiddleMouseButton => 1,
+    // A Ctrl click is the right click of a one-button Mac mouse.
+    kPrimaryButton when _isMac && HardwareKeyboard.instance.isControlPressed =>
+      2,
     _ => 0,
   };
+
+  bool get _isMac => defaultTargetPlatform == TargetPlatform.macOS;
 
   void _cancel(PointerCancelEvent event) {
     if (event.kind != PointerDeviceKind.touch) return;
@@ -427,6 +509,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   /// Scrolls the innermost scroll box under [position] that can move, or
   /// the page when none can. Both are in view pixels.
   void _scrollAt(Offset position, Offset delta) {
+    _hideTitle();
     final zoom = _controller.zoom;
     final pageDelta = delta / zoom;
     final pagePosition = position / zoom;
@@ -514,7 +597,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     child: MouseRegion(
       cursor: _cursor,
       onHover: _hover,
-      onExit: (_) => _interaction.pointerLeave(),
+      onExit: (_) => _leave(),
       child: Listener(
         onPointerDown: _down,
         onPointerUp: _up,
@@ -524,14 +607,23 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
         onPointerPanZoomStart: _gestures.panZoomStart,
         onPointerPanZoomUpdate: _gestures.panZoomUpdate,
         onPointerPanZoomEnd: _gestures.panZoomEnd,
-        child: _HtmlViewport(
-          document: widget.document,
-          controller: _controller,
-          highlightNode: switch (widget.inspectMode) {
-            true => _hoverNode,
-            false => widget.highlightNode,
-          },
-          findHighlights: widget.findHighlights,
+        child: Stack(
+          fit: StackFit.passthrough,
+          children: [
+            _HtmlViewport(
+              document: widget.document,
+              controller: _controller,
+              highlightNode: switch (widget.inspectMode) {
+                true => _hoverNode,
+                false => widget.highlightNode,
+              },
+              findHighlights: widget.findHighlights,
+            ),
+            if (_titleShown case final title?)
+              Positioned.fill(
+                child: TitleTip(text: title, at: _titleAt),
+              ),
+          ],
         ),
       ),
     ),
