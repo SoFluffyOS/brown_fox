@@ -632,19 +632,35 @@ final class HtmlPainter {
     final items = store.paintItems[node];
     if (items == null) return;
     final runs = store.runs[node];
+    // Floats come last in the list, out of vertical order, so the early exit
+    // below applies to the items before them only.
+    var tail = items.length;
+    while (tail > 0 &&
+        items[tail - 1] >= 0 &&
+        _engine.style(items[tail - 1]).isFloat) {
+      tail--;
+    }
     var start = 0;
-    if (items.length > 48) start = _firstVisible(items, runs, y, visible.top);
+    if (tail > 48) start = _firstVisible(items, tail, runs, y, visible.top);
     for (var index = start; index < items.length; index++) {
       final item = items[index];
       if (item < 0) {
         final run = runs?[-1 - item];
         if (run == null) continue;
-        if (y + run.y > visible.bottom) break;
+        if (y + run.y > visible.bottom) {
+          if (index < tail) index = tail - 1;
+          continue;
+        }
         _paintRun(canvas, node, run, x, y, visible, context);
         continue;
       }
       final top = y + _engine.y(item);
-      if (top > visible.bottom && _engine.store.offsetY[item] == 0) break;
+      if (top > visible.bottom &&
+          _engine.store.offsetY[item] == 0 &&
+          index < tail) {
+        index = tail - 1;
+        continue;
+      }
       final style = _engine.style(item);
       final positioned = style.position != Kw.staticPosition;
       if (positioned && style.kindOf(Prop.zIndex) == ValueKind.number) {
@@ -657,12 +673,13 @@ final class HtmlPainter {
 
   int _firstVisible(
     List<int> items,
+    int count,
     List<InlineRun>? runs,
     double originY,
     double top,
   ) {
     var low = 0;
-    var high = items.length;
+    var high = count;
     while (low < high) {
       final middle = (low + high) >> 1;
       final item = items[middle];

@@ -168,6 +168,17 @@ void main() {
     expect(px.at(50, 10), 0xFF000000);
   });
 
+  test(
+    'floats still paint when an in-flow box below the viewport precedes them',
+    () async {
+      final px = await render(
+        '<div style="padding-top:1px"><div style="float:left;width:20px;height:20px;background:#ff0000"></div>'
+        '<div style="clear:both;margin-top:300px;height:10px"></div></div>',
+      );
+      expect(px.at(5, 5), 0xFFFF0000);
+    },
+  );
+
   group('fixed boxes', () {
     // A 10px red box 5px from the bottom-right corner of the 200x100 viewport.
     const box =
