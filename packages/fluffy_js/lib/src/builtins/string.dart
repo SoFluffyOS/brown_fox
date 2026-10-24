@@ -1,5 +1,7 @@
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/builtins/regexp.dart';
+import 'package:fluffy_js/src/builtins/string_case.dart';
+import 'package:fluffy_js/src/builtins/unicode_normalization.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -171,34 +173,77 @@ extension StringBuiltins on Interpreter {
       };
       return value.substring(start, start + length);
     }, arity: 2);
-    method(
-      proto,
-      'toUpperCase',
-      (thisValue, _) => text(thisValue)
-          .replaceAll('ß', 'SS')
-          .replaceAll('ﬀ', 'FF')
-          .replaceAll('ﬁ', 'FI')
-          .replaceAll('ﬂ', 'FL')
-          .toUpperCase(),
-    );
-    method(
-      proto,
-      'toLowerCase',
-      (thisValue, _) => text(thisValue).toLowerCase(),
-    );
+    method(proto, 'toUpperCase', (thisValue, _) => upperCase(text(thisValue)));
+    method(proto, 'toLowerCase', (thisValue, _) => lowerCase(text(thisValue)));
+    String? localeOf(List<Object?> args) {
+      final requested = argAt(args, 0);
+      return switch (requested) {
+        final String tag => tag,
+        final JsArray list when list.list.isNotEmpty => toStringValue(
+          list.list.first,
+        ),
+        _ => null,
+      };
+    }
+
     method(
       proto,
       'toLocaleUpperCase',
-      (thisValue, _) => text(thisValue).toUpperCase(),
+      (thisValue, args) => upperCase(text(thisValue), locale: localeOf(args)),
     );
     method(
       proto,
       'toLocaleLowerCase',
-      (thisValue, _) => text(thisValue).toLowerCase(),
+      (thisValue, args) => lowerCase(text(thisValue), locale: localeOf(args)),
     );
     method(proto, 'trim', (thisValue, _) => text(thisValue).trim());
     method(proto, 'trimStart', (thisValue, _) => text(thisValue).trimLeft());
     method(proto, 'trimEnd', (thisValue, _) => text(thisValue).trimRight());
+    proto.put('trimLeft', proto.lookup('trimStart'));
+    proto.put('trimRight', proto.lookup('trimEnd'));
+    method(proto, 'isWellFormed', (thisValue, _) {
+      final units = text(thisValue).codeUnits;
+      return _firstLoneSurrogate(units, 0) < 0;
+    });
+    method(proto, 'toWellFormed', (thisValue, _) {
+      final units = List<int>.of(text(thisValue).codeUnits);
+      var at = _firstLoneSurrogate(units, 0);
+      while (at >= 0) {
+        units[at] = 0xFFFD;
+        at = _firstLoneSurrogate(units, at + 1);
+      }
+      return String.fromCharCodes(units);
+    });
+    for (final (name, tag, attribute) in const [
+      ('anchor', 'a', 'name'),
+      ('big', 'big', ''),
+      ('blink', 'blink', ''),
+      ('bold', 'b', ''),
+      ('fixed', 'tt', ''),
+      ('fontcolor', 'font', 'color'),
+      ('fontsize', 'font', 'size'),
+      ('italics', 'i', ''),
+      ('link', 'a', 'href'),
+      ('small', 'small', ''),
+      ('strike', 'strike', ''),
+      ('sub', 'sub', ''),
+      ('sup', 'sup', ''),
+    ]) {
+      method(
+        proto,
+        name,
+        (thisValue, args) {
+          final value = text(thisValue);
+          if (attribute.isEmpty) return '<$tag>$value</$tag>';
+          final raw = toStringValue(argAt(args, 0)).replaceAll('"', '&quot;');
+          return '<$tag $attribute="$raw">$value</$tag>';
+        },
+        arity: switch (attribute.isEmpty) {
+          true => 0,
+          false => 1,
+        },
+      );
+    }
     method(
       proto,
       'padStart',
@@ -226,10 +271,29 @@ extension StringBuiltins on Interpreter {
       final result = text(thisValue).compareTo(toStringValue(argAt(args, 0)));
       return result.sign;
     }, arity: 1);
-    method(proto, 'normalize', (thisValue, _) => text(thisValue));
+    method(proto, 'normalize', (thisValue, args) {
+      final value = text(thisValue);
+      final requested = switch (argAt(args, 0)) {
+        final Object? v when identical(v, undefined) => 'NFC',
+        final v => toStringValue(v),
+      };
+      final form = switch (requested) {
+        'NFC' => NormalizationForm.nfc,
+        'NFD' => NormalizationForm.nfd,
+        'NFKC' => NormalizationForm.nfkc,
+        'NFKD' => NormalizationForm.nfkd,
+        _ => throwError(
+          'RangeError',
+          'The normalization form should be one of NFC, NFD, NFKC, NFKD.',
+        ),
+      };
+      return UnicodeNormalizer.instance.normalize(value, form);
+    });
     method(proto, 'split', (thisValue, args) {
       final value = text(thisValue);
       final separator = argAt(args, 0);
+      final custom = _protocol(separator, '@@split', [value, argAt(args, 1)]);
+      if (!identical(custom, missing)) return custom;
       final limit = switch (argAt(args, 1)) {
         final Object? v when identical(v, undefined) => 0x7FFFFFFF,
         final v => toUint32(v),
@@ -252,20 +316,43 @@ extension StringBuiltins on Interpreter {
     method(
       proto,
       'replace',
-      (thisValue, args) =>
-          _replace(text(thisValue), argAt(args, 0), argAt(args, 1), all: false),
+      (thisValue, args) {
+        final value = text(thisValue);
+        final custom = _protocol(argAt(args, 0), '@@replace', [
+          value,
+          argAt(args, 1),
+        ]);
+        if (!identical(custom, missing)) return custom;
+        return _replace(value, argAt(args, 0), argAt(args, 1), all: false);
+      },
       arity: 2,
     );
     method(
       proto,
       'replaceAll',
-      (thisValue, args) =>
-          _replace(text(thisValue), argAt(args, 0), argAt(args, 1), all: true),
+      (thisValue, args) {
+        final value = text(thisValue);
+        final pattern = argAt(args, 0);
+        if (pattern is JsRegExp && !pattern.isGlobal) {
+          throwError(
+            'TypeError',
+            'replaceAll must be called with a global RegExp',
+          );
+        }
+        final custom = _protocol(pattern, '@@replace', [
+          value,
+          argAt(args, 1),
+        ]);
+        if (!identical(custom, missing)) return custom;
+        return _replace(value, pattern, argAt(args, 1), all: true);
+      },
       arity: 2,
     );
     method(proto, 'match', (thisValue, args) {
       final value = text(thisValue);
       final pattern = argAt(args, 0);
+      final custom = _protocol(pattern, '@@match', [value]);
+      if (!identical(custom, missing)) return custom;
       final regexp = switch (pattern) {
         final JsRegExp existing => existing,
         _ => makeRegExp(toStringValue(pattern), ''),
@@ -276,10 +363,12 @@ extension StringBuiltins on Interpreter {
             .map((match) => match.group(0))
             .toList();
         if (matches.isEmpty) return null;
+        lastRegExpMatch = regexp.regExp.allMatches(value).last;
         return newArray(List<Object?>.of(matches));
       }
       final match = regexp.regExp.firstMatch(value);
       if (match == null) return null;
+      lastRegExpMatch = match;
       return matchResult(
         match,
         value,
@@ -289,18 +378,30 @@ extension StringBuiltins on Interpreter {
     method(proto, 'matchAll', (thisValue, args) {
       final value = text(thisValue);
       final pattern = argAt(args, 0);
+      if (pattern is JsRegExp && !pattern.isGlobal) {
+        throwError(
+          'TypeError',
+          'String.prototype.matchAll called with a non-global RegExp argument',
+        );
+      }
+      final custom = _protocol(pattern, '@@matchAll', [value]);
+      if (!identical(custom, missing)) return custom;
       final regexp = switch (pattern) {
         final JsRegExp existing => existing,
         _ => makeRegExp(toStringValue(pattern), 'g'),
       };
-      return newArray([
+      final iterator = listIterator([
         for (final match in regexp.regExp.allMatches(value))
           matchResult(match, value, indices: regexp.flags.contains('d')),
       ]);
+      iterator.put('@@toStringTag', 'RegExp String Iterator');
+      return iterator;
     }, arity: 1);
     method(proto, 'search', (thisValue, args) {
       final value = text(thisValue);
       final pattern = argAt(args, 0);
+      final custom = _protocol(pattern, '@@search', [value]);
+      if (!identical(custom, missing)) return custom;
       final regexp = switch (pattern) {
         final JsRegExp existing => existing,
         _ => makeRegExp(toStringValue(pattern), ''),
@@ -308,9 +409,33 @@ extension StringBuiltins on Interpreter {
       final match = regexp.regExp.firstMatch(value);
       return match?.start ?? -1;
     }, arity: 1);
-    for (final tag in const ['anchor', 'big', 'bold']) {
-      stringProto.nonEnumerable = {...?stringProto.nonEnumerable, tag};
+  }
+
+  /// Calls `pattern[Symbol.x](...)` when [pattern] is an object other than a
+  /// RegExp that defines it; [missing] otherwise.
+  Object? _protocol(Object? pattern, String key, List<Object?> arguments) {
+    if (pattern is! JsObject || pattern is JsRegExp) return missing;
+    final handler = getProp(pattern, key);
+    if (handler is! JsFunction) return missing;
+    return callFunction(handler, pattern, arguments);
+  }
+
+  int _firstLoneSurrogate(List<int> units, int from) {
+    for (var index = from; index < units.length; index++) {
+      final unit = units[index];
+      final isHigh = unit >= 0xD800 && unit <= 0xDBFF;
+      final isLow = unit >= 0xDC00 && unit <= 0xDFFF;
+      if (isLow) return index;
+      if (!isHigh) continue;
+      final next = switch (index + 1 < units.length) {
+        true => units[index + 1],
+        false => 0,
+      };
+      final paired = next >= 0xDC00 && next <= 0xDFFF;
+      if (!paired) return index;
+      index++;
     }
+    return -1;
   }
 
   String _pad(String value, List<Object?> args, {required bool atStart}) {
@@ -367,6 +492,7 @@ extension StringBuiltins on Interpreter {
       var count = 0;
       return value.replaceAllMapped(pattern.regExp, (match) {
         count++;
+        lastRegExpMatch = match;
         if (!global && count > 1) return match.group(0) ?? '';
         return _replacement(match, value, replacement);
       });

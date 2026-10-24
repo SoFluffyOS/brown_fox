@@ -5,16 +5,22 @@ import 'package:fluffy_js/src/vm/values.dart';
 
 extension RegExpBuiltins on Interpreter {
   /// A new regular expression object, or a `SyntaxError` for a bad pattern.
-  JsRegExp makeRegExp(String pattern, String flags) {
+  JsRegExp makeRegExp(String pattern, String requestedFlags) {
+    final flags = _canonicalFlags(requestedFlags);
     try {
       final regExp = RegExp(
         _translate(pattern),
         caseSensitive: !flags.contains('i'),
         multiLine: flags.contains('m'),
         dotAll: flags.contains('s'),
-        unicode: flags.contains('u'),
+        unicode: flags.contains('u') || flags.contains('v'),
       );
-      final object = JsRegExp(regExpProto, pattern, flags, regExp);
+      final object = JsRegExp(
+        regExpProto,
+        _escapedSource(pattern),
+        flags,
+        regExp,
+      );
       object.put('lastIndex', 0);
       object.nonEnumerable = {'lastIndex'};
       return object;
@@ -24,6 +30,64 @@ extension RegExpBuiltins on Interpreter {
         'Invalid regular expression: /$pattern/: ${error.message}',
       );
     }
+  }
+
+  /// The flags in the order `RegExp.prototype.flags` reports them, or a
+  /// `SyntaxError` for an unknown or repeated one.
+  String _canonicalFlags(String flags) {
+    const order = 'dgimsuvy';
+    final seen = <String>{};
+    for (final flag in flags.split('')) {
+      if (!order.contains(flag) || !seen.add(flag)) {
+        throwError(
+          'SyntaxError',
+          "Invalid flags supplied to RegExp constructor '$flags'",
+        );
+      }
+    }
+    return order.split('').where(seen.contains).join();
+  }
+
+  /// `RegExp.prototype.source`: slashes outside a class and line terminators
+  /// are escaped so the text can sit between two slashes.
+  String _escapedSource(String pattern) {
+    if (pattern.isEmpty) return '(?:)';
+    final buffer = StringBuffer();
+    var inClass = false;
+    for (var index = 0; index < pattern.length; index++) {
+      final char = pattern[index];
+      switch (char) {
+        case r'\':
+          buffer.write(char);
+          if (index + 1 < pattern.length) {
+            index++;
+            buffer.write(switch (pattern[index]) {
+              '\n' => 'n',
+              '\r' => 'r',
+              final other => other,
+            });
+          }
+        case '[':
+          inClass = true;
+          buffer.write(char);
+        case ']':
+          inClass = false;
+          buffer.write(char);
+        case '/' when !inClass:
+          buffer.write(r'\/');
+        case '\n':
+          buffer.write(r'\n');
+        case '\r':
+          buffer.write(r'\r');
+        case '\u2028':
+          buffer.write(r'\u2028');
+        case '\u2029':
+          buffer.write(r'\u2029');
+        default:
+          buffer.write(char);
+      }
+    }
+    return buffer.toString();
   }
 
   /// Adapts JavaScript-only syntax to Dart's engine.
@@ -52,43 +116,100 @@ extension RegExpBuiltins on Interpreter {
       return matchResult(match, text, indices: regexp.flags.contains('d'));
     }, arity: 1);
     method(regExpProto, 'toString', (thisValue, _) {
-      final regexp = _regexp(thisValue);
-      return '/${regexp.source}/${regexp.flags}';
+      if (thisValue is! JsObject) {
+        throwError('TypeError', 'RegExp.prototype.toString requires an object');
+      }
+      final source = toStringValue(getProp(thisValue, 'source'));
+      final flags = toStringValue(getProp(thisValue, 'flags'));
+      return '/$source/$flags';
     });
-    accessor(
-      regExpProto,
-      'source',
-      (thisValue, _) => _regexp(thisValue).source,
-    );
-    accessor(regExpProto, 'flags', (thisValue, _) => _regexp(thisValue).flags);
-    accessor(
-      regExpProto,
-      'global',
-      (thisValue, _) => _regexp(thisValue).flags.contains('g'),
-    );
-    accessor(
-      regExpProto,
-      'ignoreCase',
-      (thisValue, _) => _regexp(thisValue).flags.contains('i'),
-    );
-    accessor(
-      regExpProto,
-      'multiline',
-      (thisValue, _) => _regexp(thisValue).flags.contains('m'),
-    );
+    accessor(regExpProto, 'source', (thisValue, _) {
+      if (identical(thisValue, regExpProto)) return '(?:)';
+      return _regexp(thisValue).source;
+    });
+    accessor(regExpProto, 'flags', (thisValue, _) {
+      if (identical(thisValue, regExpProto)) return '';
+      return _regexp(thisValue).flags;
+    });
     for (final (name, flag) in const [
+      ('global', 'g'),
+      ('ignoreCase', 'i'),
+      ('multiline', 'm'),
       ('dotAll', 's'),
       ('unicode', 'u'),
       ('sticky', 'y'),
       ('hasIndices', 'd'),
       ('unicodeSets', 'v'),
     ]) {
-      accessor(
-        regExpProto,
-        name,
-        (thisValue, _) => _regexp(thisValue).flags.contains(flag),
-      );
+      accessor(regExpProto, name, (thisValue, _) {
+        if (identical(thisValue, regExpProto)) return undefined;
+        return _regexp(thisValue).flags.contains(flag);
+      });
     }
+    _installLegacyStatics(constructor);
+    method(constructor, 'escape', (_, args) {
+      final value = argAt(args, 0);
+      if (value is! String) {
+        throwError('TypeError', 'RegExp.escape requires a string');
+      }
+      final buffer = StringBuffer();
+      for (final (index, char) in value.split('').indexed) {
+        final first = index == 0 && RegExp(r'[0-9A-Za-z]').hasMatch(char);
+        if (first) {
+          buffer.write('\\x${char.codeUnitAt(0).toRadixString(16)}');
+          continue;
+        }
+        if (r'^$\.*+?()[]{}|/'.contains(char)) {
+          buffer.write('\\$char');
+          continue;
+        }
+        buffer.write(switch (char) {
+          ',' ||
+          '-' ||
+          '=' ||
+          '<' ||
+          '>' ||
+          '#' ||
+          '&' ||
+          '!' ||
+          '%' ||
+          ':' ||
+          ';' ||
+          '@' ||
+          '~' ||
+          "'" ||
+          '`' ||
+          '"' => '\\x${char.codeUnitAt(0).toRadixString(16).padLeft(2, '0')}',
+          ' ' => r'\x20',
+          '\t' => r'\t',
+          '\n' => r'\n',
+          '\v' => r'\v',
+          '\f' => r'\f',
+          '\r' => r'\r',
+          _ => char,
+        });
+      }
+      return buffer.toString();
+    }, arity: 1);
+  }
+
+  /// `RegExp.$1` to `$9`, `lastMatch` and `input`, which old scripts read.
+  void _installLegacyStatics(JsObject constructor) {
+    for (var group = 1; group <= 9; group++) {
+      accessor(constructor, '\$$group', (_, _) {
+        final match = lastRegExpMatch;
+        if (match == null || group > match.groupCount) return '';
+        return match.group(group) ?? '';
+      });
+    }
+    accessor(
+      constructor,
+      'lastMatch',
+      (_, _) => lastRegExpMatch?.group(0) ?? '',
+    );
+    accessor(constructor, r'$&', (_, _) => lastRegExpMatch?.group(0) ?? '');
+    accessor(constructor, 'input', (_, _) => lastRegExpMatch?.input ?? '');
+    accessor(constructor, r'$_', (_, _) => lastRegExpMatch?.input ?? '');
   }
 
   JsRegExp _regexp(Object? value) {
@@ -149,8 +270,11 @@ extension RegExpBuiltins on Interpreter {
       });
     }
     if (useLastIndex && !regexp.isSticky && start > 0) {
-      return regexp.regExp.allMatches(text, start).first;
+      final shifted = regexp.regExp.allMatches(text, start).first;
+      lastRegExpMatch = shifted;
+      return shifted;
     }
+    lastRegExpMatch = match;
     return match;
   }
 }

@@ -214,6 +214,9 @@ final class Interpreter {
     globalObject = JsGlobalObject(objectProto);
   }
 
+  /// The latest successful regular expression match, for `RegExp.$1`.
+  Match? lastRegExpMatch;
+
   late final JsObject objectProto;
   late final JsObject functionProto;
   late final JsObject arrayProto;
