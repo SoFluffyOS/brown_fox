@@ -133,6 +133,28 @@ void main() {
       expect(controller.scrollY, 87.5);
     });
 
+    testWidgets('a plain key stays in the page, Escape goes to the host', (
+      tester,
+    ) async {
+      final document = makeDocument('<div style="height:1000px"></div>');
+      final seen = <LogicalKeyboardKey>[];
+      await tester.pumpWidget(
+        host(
+          Focus(
+            onKeyEvent: (node, event) {
+              if (event is KeyDownEvent) seen.add(event.logicalKey);
+              return KeyEventResult.handled;
+            },
+            child: HtmlView(document: document),
+          ),
+        ),
+      );
+      await tester.tapAt(const Offset(20, 20));
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyQ);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      expect(seen, [LogicalKeyboardKey.escape]);
+    });
+
     testWidgets('a middle click on a link asks for a background tab', (
       tester,
     ) async {

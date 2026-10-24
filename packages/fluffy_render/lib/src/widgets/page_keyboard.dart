@@ -191,7 +191,17 @@ final class PageKeyboard {
     }
     if (_functionKeys.contains(event.logicalKey)) return KeyEventResult.ignored;
     if (scrollKey(event.logicalKey, modifiers)) return KeyEventResult.handled;
-    return KeyEventResult.ignored;
+    // The page took a plain key, as a browser does; letting it go on would
+    // have macOS sound its alert for each one. Chords, Escape and Tab out of
+    // the page still reach the host.
+    final chord =
+        modifiers & (DomEvent.ctrlKey | DomEvent.metaKey | DomEvent.altKey) !=
+        0;
+    final forHost = chord || key == 'Escape' || key == 'Tab';
+    return switch (forHost) {
+      true => KeyEventResult.ignored,
+      false => KeyEventResult.handled,
+    };
   }
 
   /// Copies the field's selection, or the page's outside a field.
