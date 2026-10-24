@@ -1,6 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
+import 'package:fluffy_js/src/dom/collections.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -175,6 +176,8 @@ final class DomContext {
   late JsObject characterDataProto;
   late JsObject fragmentProto;
   late JsObject documentProto;
+  late JsObject nodeListProto;
+  late JsObject htmlCollectionProto;
 
   final Map<int, JsDomNode> _wrappers = {};
   final Map<String, List<ComplexSelector>> _selectorCache = {};
@@ -388,6 +391,32 @@ final class DomContext {
 
   JsArray arrayOfNodes(Iterable<int> nodes) =>
       vm.newArray([for (final node in nodes) wrap(node)]);
+
+  /// A static `NodeList` of [nodes], as `querySelectorAll` returns.
+  JsNodeCollection nodeList(Iterable<int> nodes) => JsNodeCollection(
+    nodeListProto,
+    this,
+    isHtmlCollection: false,
+    items: List<int>.of(nodes),
+  );
+
+  /// A live `NodeList` that selects its nodes again after document changes.
+  JsNodeCollection liveNodeList(List<int> Function() select) =>
+      JsNodeCollection(
+        nodeListProto,
+        this,
+        isHtmlCollection: false,
+        select: select,
+      );
+
+  /// A live `HTMLCollection`.
+  JsNodeCollection htmlCollection(List<int> Function() select) =>
+      JsNodeCollection(
+        htmlCollectionProto,
+        this,
+        isHtmlCollection: true,
+        select: select,
+      );
 }
 
 void _ignoreNode(int node) {}

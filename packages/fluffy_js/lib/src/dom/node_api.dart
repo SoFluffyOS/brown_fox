@@ -1,6 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/dom/collections.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/element_classes.dart';
 import 'package:fluffy_js/src/dom/serializer.dart';
@@ -19,6 +20,7 @@ final class NodeApi {
   late final int _fragmentAtom = arena.atoms.intern('#fragment');
 
   void install() {
+    CollectionApi(ctx).install();
     ctx.nodeProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
     ctx.elementProto = JsObject(ctx.nodeProto)..hidesFromEnumeration = true;
     ctx.characterDataProto = JsObject(ctx.nodeProto)
@@ -348,7 +350,10 @@ final class NodeApi {
     vm.accessor(
       proto,
       'childNodes',
-      (thisValue, _) => ctx.arrayOfNodes(_children(_self(thisValue))),
+      (thisValue, _) {
+        final node = _self(thisValue);
+        return ctx.liveNodeList(() => _children(node));
+      },
     );
     vm.accessor(proto, 'ownerDocument', (_, _) => ctx.wrap(0));
     vm.accessor(
@@ -472,7 +477,10 @@ final class NodeApi {
     vm.accessor(
       proto,
       'children',
-      (thisValue, _) => ctx.arrayOfNodes(_elementChildren(_self(thisValue))),
+      (thisValue, _) {
+        final node = _self(thisValue);
+        return ctx.htmlCollection(() => _elementChildren(node));
+      },
     );
     vm.accessor(
       proto,
@@ -605,7 +613,7 @@ final class NodeApi {
     vm.method(proto, 'querySelectorAll', (thisValue, args) {
       final list = ctx.parseSelector(_string(args, 0));
       final scope = _self(thisValue);
-      return ctx.arrayOfNodes([
+      return ctx.nodeList([
         for (final node in ctx.elementsUnder(scope))
           if (ctx.matches(node, list, scope: scope)) node,
       ]);
@@ -634,20 +642,26 @@ final class NodeApi {
       final name = _string(args, 0).toLowerCase();
       final all = name == '*';
       final atom = arena.atoms.lookup(name);
-      return ctx.arrayOfNodes([
-        for (final node in ctx.elementsUnder(_self(thisValue)))
-          if (all || arena.tagAtom[node] == atom) node,
-      ]);
+      final scope = _self(thisValue);
+      return ctx.htmlCollection(
+        () => [
+          for (final node in ctx.elementsUnder(scope))
+            if (all || arena.tagAtom[node] == atom) node,
+        ],
+      );
     }, arity: 1);
     vm.method(proto, 'getElementsByClassName', (thisValue, args) {
       final wanted = [
         for (final name in _string(args, 0).split(RegExp(r'\s+')))
           if (name.isNotEmpty) arena.atoms.intern(name),
       ];
-      return ctx.arrayOfNodes([
-        for (final node in ctx.elementsUnder(_self(thisValue)))
-          if (wanted.every((atom) => arena.hasClass(node, atom))) node,
-      ]);
+      final scope = _self(thisValue);
+      return ctx.htmlCollection(
+        () => [
+          for (final node in ctx.elementsUnder(scope))
+            if (wanted.every((atom) => arena.hasClass(node, atom))) node,
+        ],
+      );
     }, arity: 1);
 
     vm.method(proto, 'append', (thisValue, args) {
@@ -1105,7 +1119,10 @@ final class NodeApi {
     vm.accessor(
       proto,
       'options',
-      (thisValue, _) => ctx.arrayOfNodes(_options(_self(thisValue))),
+      (thisValue, _) {
+        final node = _self(thisValue);
+        return ctx.htmlCollection(() => _options(node));
+      },
     );
     vm.accessor(proto, 'form', (thisValue, _) {
       var cursor = arena.parentIdx[_self(thisValue)];
@@ -1116,16 +1133,19 @@ final class NodeApi {
       return null;
     });
     vm.accessor(proto, 'elements', (thisValue, _) {
-      return ctx.arrayOfNodes([
-        for (final node in ctx.elementsUnder(_self(thisValue)))
-          if (const [
-            Atoms.input,
-            Atoms.select,
-            Atoms.textarea,
-            Atoms.button,
-          ].contains(arena.tagAtom[node]))
-            node,
-      ]);
+      final scope = _self(thisValue);
+      return ctx.htmlCollection(
+        () => [
+          for (final node in ctx.elementsUnder(scope))
+            if (const [
+              Atoms.input,
+              Atoms.select,
+              Atoms.textarea,
+              Atoms.button,
+            ].contains(arena.tagAtom[node]))
+              node,
+        ],
+      );
     });
     vm.method(proto, 'submit', (thisValue, _) {
       ctx.onSubmit?.call(_self(thisValue));
@@ -1482,10 +1502,12 @@ final class NodeApi {
     vm.accessor(
       proto,
       'forms',
-      (_, _) => ctx.arrayOfNodes([
-        for (final node in ctx.elementsUnder(0))
-          if (arena.tagAtom[node] == Atoms.form) node,
-      ]),
+      (_, _) => ctx.htmlCollection(
+        () => [
+          for (final node in ctx.elementsUnder(0))
+            if (arena.tagAtom[node] == Atoms.form) node,
+        ],
+      ),
     );
     vm.accessor(
       proto,

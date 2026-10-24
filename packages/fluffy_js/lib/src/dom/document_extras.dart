@@ -1,5 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/dom/collections.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
@@ -415,10 +416,13 @@ final class DocumentExtras {
 
   // ───────────── document ─────────────
 
-  JsArray _collect(bool Function(int node) test) => ctx.arrayOfNodes([
+  List<int> _select(bool Function(int node) test) => [
     for (final node in ctx.elementsUnder(0))
       if (test(node)) node,
-  ]);
+  ];
+
+  JsNodeCollection _collect(bool Function(int node) test) =>
+      ctx.htmlCollection(() => _select(test));
 
   void _installDocument(JsObject proto) {
     vm.accessor(
@@ -525,10 +529,12 @@ final class DocumentExtras {
     vm.accessor(proto, 'all', (_, _) => _collect((_) => true));
     vm.method(proto, 'getElementsByName', (_, args) {
       final name = _string(args, 0);
-      final atom = arena.atoms.lookup('name');
-      return _collect(
-        (node) => atom >= 0 && arena.attribute(node, atom) == name,
-      );
+      return ctx.liveNodeList(() {
+        final atom = arena.atoms.lookup('name');
+        return _select(
+          (node) => atom >= 0 && arena.attribute(node, atom) == name,
+        );
+      });
     }, arity: 1);
     vm.method(proto, 'elementsFromPoint', (_, args) {
       final node = ctx.hitTest?.call(
