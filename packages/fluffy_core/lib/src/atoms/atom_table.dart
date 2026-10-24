@@ -255,16 +255,46 @@ abstract final class Atoms {
 /// Global string interning shared by HTML, CSS and script. Every name is
 /// hashed once into a small integer; later comparisons are integer equality.
 final class AtomTable {
-  AtomTable() {
+  AtomTable()
+    : _ids = {},
+      _names = [],
+      _slots = Int32List(512)..fillRange(0, 512, -1),
+      _slotMask = 511,
+      _origin = null,
+      _originLength = 0 {
     for (final name in Atoms.seed) {
       _register(name);
     }
   }
 
-  final Map<String, int> _ids = {};
-  final List<String> _names = [];
-  Int32List _slots = Int32List(512)..fillRange(0, 512, -1);
-  int _slotMask = 511;
+  AtomTable._copyOf(AtomTable base)
+    : _ids = Map.of(base._ids),
+      _names = List.of(base._names),
+      _slots = Int32List.fromList(base._slots),
+      _slotMask = base._slotMask,
+      _origin = base,
+      _originLength = base._names.length;
+
+  /// The table that [AtomTable.fromShared] copies. Only append to it, so an
+  /// id handed out once means the same name in every copy made later.
+  static final AtomTable shared = AtomTable();
+
+  /// A table that starts with every name of [shared], with the same ids.
+  /// Work done once against [shared], such as parsing the user-agent
+  /// stylesheet, can then be reused by every document.
+  factory AtomTable.fromShared() => AtomTable._copyOf(shared);
+
+  final Map<String, int> _ids;
+  final List<String> _names;
+  Int32List _slots;
+  int _slotMask;
+  final AtomTable? _origin;
+  final int _originLength;
+
+  /// Whether this table was copied from [base] when [base] already held at
+  /// least [count] names, so those names have the same ids here.
+  bool hasPrefixOf(AtomTable base, int count) =>
+      identical(_origin, base) && _originLength >= count;
 
   /// Number of interned atoms.
   int get length => _names.length;

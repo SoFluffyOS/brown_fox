@@ -3,6 +3,7 @@ import 'package:test/test.dart';
 
 void main() {
   sliceTests();
+  sharedTableTests();
   group('AtomTable', () {
     test('seeded atoms match their constants', () {
       final table = AtomTable();
@@ -64,6 +65,44 @@ void sliceTests() {
           ids[index],
         );
       }
+    });
+  });
+}
+
+void sharedTableTests() {
+  group('a table copied from the shared one', () {
+    test('keeps the ids of the names the shared table holds', () {
+      final id = AtomTable.shared.intern('shared-name-for-test');
+      final copy = AtomTable.fromShared();
+      expect(copy.lookup('shared-name-for-test'), id);
+      expect(copy.resolve(id), 'shared-name-for-test');
+      expect(copy.hasPrefixOf(AtomTable.shared, id + 1), isTrue);
+    });
+
+    test('interns on its own without touching the shared table', () {
+      final copy = AtomTable.fromShared();
+      final before = AtomTable.shared.length;
+      final id = copy.intern('only-in-the-copy');
+      expect(copy.resolve(id), 'only-in-the-copy');
+      expect(AtomTable.shared.lookup('only-in-the-copy'), -1);
+      expect(AtomTable.shared.length, before);
+    });
+
+    test('a table made before the names were added is not a prefix', () {
+      final early = AtomTable.fromShared();
+      final id = AtomTable.shared.intern('added-after-the-early-copy');
+      expect(early.hasPrefixOf(AtomTable.shared, id + 1), isFalse);
+      expect(AtomTable().hasPrefixOf(AtomTable.shared, 1), isFalse);
+    });
+
+    test('slices find names the copy inherited', () {
+      AtomTable.shared.intern('inherited-slice');
+      final copy = AtomTable.fromShared();
+      const source = StringSourceText('xx inherited-slice yy');
+      expect(
+        copy.internSlice(source, 3, 18),
+        copy.lookup('inherited-slice'),
+      );
     });
   });
 }
