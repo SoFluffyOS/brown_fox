@@ -82,5 +82,7 @@ final class LoadTrace {
 
 /// Told when a page load reaches a [LoadMilestone]. The trace is the same
 /// object every time, filled in further as the load goes on.
-typedef LoadTraceListener =
-    void Function(LoadMilestone milestone, LoadTrace trace);
+typedef LoadTraceListener = void Function(
+  LoadMilestone milestone,
+  LoadTrace trace,
+);

@@ -34,12 +34,10 @@ Affine? affineOf(Interpreter vm, Object? value) {
 }
 
 /// `new DOMMatrix([a, b, c, d, e, f])`.
-Object? domMatrixOf(Interpreter vm, Affine matrix) => vm.construct(
-  vm.globalObject.lookup('DOMMatrix'),
-  [
-    vm.newArray([matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f]),
-  ],
-);
+Object? domMatrixOf(Interpreter vm, Affine matrix) =>
+    vm.construct(vm.globalObject.lookup('DOMMatrix'), [
+      vm.newArray([matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f]),
+    ]);
 
 /// The radii `roundRect` takes: a number, a `{x, y}` point, or a list of up
 /// to four of them. Returns top-left, top-right, bottom-right, bottom-left.

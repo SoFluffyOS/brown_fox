@@ -3,7 +3,13 @@
 library;
 
 export 'package:fluffy_html/fluffy_html.dart'
-    show HtmlDecoder, HtmlParseWorker, ParsedHtml;
+    show
+        HtmlChunkDecoder,
+        HtmlChunkDecoderFactory,
+        HtmlDecoder,
+        HtmlParseWorker,
+        ParsedHtml,
+        Utf8ChunkDecoder;
 export 'package:lumide_html_preview/src/session/background_timers.dart';
 export 'package:lumide_html_preview/src/session/cookie_access.dart';
 export 'package:lumide_html_preview/src/session/frozen_page.dart';

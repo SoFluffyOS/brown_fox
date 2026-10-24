@@ -37,9 +37,7 @@ ScannedPage scanPage(DocumentArena arena, HtmlParseResult page) {
     if (href.isEmpty) continue;
     final kinds = (arena.attribute(node, Atoms.relAttr) ?? '')
         .toLowerCase()
-        .split(
-          RegExp(r'\s+'),
-        );
+        .split(RegExp(r'\s+'));
     if (kinds.contains('modulepreload')) {
       preloads.add((reference: href, destination: 'script'));
       continue;

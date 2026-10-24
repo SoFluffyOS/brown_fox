@@ -687,14 +687,10 @@ final class Canvas2dBackend implements OffscreenHost {
       (s) => s.dashOffset,
       (s, v) => s.dashOffset = asNumber(v, s.dashOffset),
     );
-    style(
-      'shadowBlur',
-      (s) => s.shadowBlur,
-      (s, v) {
-        final blur = asNumber(v, s.shadowBlur);
-        if (blur >= 0) s.shadowBlur = blur;
-      },
-    );
+    style('shadowBlur', (s) => s.shadowBlur, (s, v) {
+      final blur = asNumber(v, s.shadowBlur);
+      if (blur >= 0) s.shadowBlur = blur;
+    });
     style(
       'shadowOffsetX',
       (s) => s.shadowOffsetX,
@@ -1079,13 +1075,9 @@ final class Canvas2dBackend implements OffscreenHost {
         requestPaint();
         return undefined;
       }
-      _record(
-        context,
-        (canvas) {
-          canvas.drawRect(rect, ui.Paint()..blendMode = ui.BlendMode.clear);
-        },
-        (raster) => raster.erase([_rectPolygon(rect)]),
-      );
+      _record(context, (canvas) {
+        canvas.drawRect(rect, ui.Paint()..blendMode = ui.BlendMode.clear);
+      }, (raster) => raster.erase([_rectPolygon(rect)]));
       return undefined;
     }, arity: 4);
 
@@ -1647,11 +1639,7 @@ final class Canvas2dBackend implements OffscreenHost {
       final straight = bitmap.rgba;
       if (straight != null) {
         final premultiplied = _premultiply(straight);
-        soft = softFromPixels(
-          () => premultiplied,
-          bitmap.width,
-          bitmap.height,
-        );
+        soft = softFromPixels(() => premultiplied, bitmap.width, bitmap.height);
       }
     } else if (isCanvas) {
       soft = (raster) {
@@ -1728,18 +1716,15 @@ final class Canvas2dBackend implements OffscreenHost {
       }
       final vector = images.svgImage(node);
       if (vector != null) {
-        vector.paint(
-          canvas,
-          switch (fixedSize) {
-            true => target,
-            false => ui.Rect.fromLTWH(
-              target.left,
-              target.top,
-              vector.width,
-              vector.height,
-            ),
-          },
-        );
+        vector.paint(canvas, switch (fixedSize) {
+          true => target,
+          false => ui.Rect.fromLTWH(
+            target.left,
+            target.top,
+            vector.width,
+            vector.height,
+          ),
+        });
         return;
       }
       final image = images.image(node);

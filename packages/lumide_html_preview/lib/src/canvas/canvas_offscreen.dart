@@ -77,10 +77,7 @@ final class OffscreenCanvasApi {
         final surface = CanvasSurface(_noNode)
           ..resize(math.min(width, _largest), math.min(height, _largest));
         host.adopt(surface);
-        return OffscreenCanvasObject(
-          _vm.prototypeFor(target, proto),
-          surface,
-        );
+        return OffscreenCanvasObject(_vm.prototypeFor(target, proto), surface);
       },
       arity: 2,
     );

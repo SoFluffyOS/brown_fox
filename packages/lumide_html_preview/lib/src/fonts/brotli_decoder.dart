@@ -271,13 +271,10 @@ final class _Decoder {
   _Decoder(Uint8List input, int sizeHint, this._maxSize)
     : _bits = _Bits(input),
       _out = Uint8List(
-        math.min(
-          _maxSize,
-          switch (sizeHint > 0) {
-            true => sizeHint,
-            false => 1 << 16,
-          },
-        ),
+        math.min(_maxSize, switch (sizeHint > 0) {
+          true => sizeHint,
+          false => 1 << 16,
+        }),
       );
 
   final _Bits _bits;
