@@ -1522,6 +1522,9 @@ extension Exec on Interpreter {
       return;
     }
     if (source is! JsObject) return;
+    if (target.runtimeType == JsObject && target.copyDataProperties(source)) {
+      return;
+    }
     for (final key in source.ownKeys()) {
       target.put(key, getProp(source, key));
     }

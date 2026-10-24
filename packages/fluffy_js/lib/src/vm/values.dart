@@ -1,4 +1,5 @@
 import 'package:fluffy_js/src/vm/function_template.dart';
+import 'package:fluffy_js/src/vm/rope.dart';
 import 'package:fluffy_js/src/vm/shape.dart';
 
 export 'package:fluffy_js/src/vm/shape.dart' show Shape, ShapeKind, isIndexKey;
@@ -274,6 +275,37 @@ class JsObject {
     list[position] = value;
     propShape = next;
     _changed();
+  }
+
+  /// Copies the own properties of an ordinary [source] whose values are plain
+  /// data, as object spread does. Returns false, copying nothing, for any
+  /// other source. An empty object takes the shape of [source] outright.
+  bool copyDataProperties(JsObject source) {
+    if (source.runtimeType != JsObject || source._extras != null) return false;
+    final shape = source.propShape;
+    if (shape.isDictionary || shape.needsFilter) return false;
+    if (shape.kind != ShapeKind.plain) return false;
+    final values = source.slots;
+    final count = shape.count;
+    for (var index = 0; index < count; index++) {
+      final value = values[index];
+      if (value is Accessor || value is JsRope) return false;
+    }
+    final own = propShape;
+    final isEmpty =
+        own.count == 0 && !own.isDictionary && own.kind == shape.kind;
+    if (isEmpty && _extras == null) {
+      if (count == 0) return true;
+      propShape = shape;
+      slots = List<Object?>.of(values);
+      _changed();
+      return true;
+    }
+    final keys = shape.table.keys;
+    for (var index = 0; index < count; index++) {
+      rawSet(keys[index], values[index]);
+    }
+    return true;
   }
 
   /// Removes the own property [key] and returns what it held.
