@@ -369,6 +369,17 @@ final class InteractionController {
     dispatchKeyUp(key, modifiers: modifiers);
   }
 
+  /// Dispatches a `copy`, `cut` or `paste` event at the focused element or
+  /// the body. Returns whether a listener cancelled it, which leaves the
+  /// clipboard and the page alone.
+  bool dispatchClipboardEvent(String type) {
+    final target = keyTarget;
+    if (target == DocumentArena.noNode) return false;
+    final event = DomEvent(_arena.atoms.intern(type), target);
+    _dispatch(event);
+    return event.defaultPrevented;
+  }
+
   /// The element key events go to: the focused one, or the body.
   int get keyTarget => switch (_focused == DocumentArena.noNode) {
     true => document.byTag('body'),

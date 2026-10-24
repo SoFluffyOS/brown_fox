@@ -70,6 +70,12 @@ final class TextFieldEditor {
 
   bool get isObscured => isEditing && _geometry.isObscured(_node);
 
+  /// Whether the field is `type=number`, whose arrows step its value.
+  bool get isNumber =>
+      isEditing &&
+      _arena.tagAtom[_node] == Atoms.input &&
+      _geometry.inputType(_node) == 'number';
+
   /// Whether an input method is composing text now.
   bool get isComposing => _composing != null;
 

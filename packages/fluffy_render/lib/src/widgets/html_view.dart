@@ -2,7 +2,10 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/interaction/interaction.dart';
+import 'package:fluffy_render/src/widgets/dom_keys.dart';
 import 'package:fluffy_render/src/widgets/find_highlights.dart';
+import 'package:fluffy_render/src/widgets/page_keyboard.dart';
+import 'package:fluffy_render/src/widgets/page_text_input.dart';
 import 'package:fluffy_render/src/widgets/render_html_viewport.dart';
 import 'package:fluffy_render/src/widgets/scroll_gestures.dart';
 import 'package:fluffy_render/src/widgets/viewport_controller.dart';
@@ -80,7 +83,24 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     onPinch: widget.onPinch,
   );
   final FocusNode _focus = FocusNode(debugLabel: 'HtmlView');
+  late final PageTextInput _textInput = PageTextInput(
+    onSelector: (name) => _keyboard.selector(name),
+    geometry: _fieldPlacement,
+  );
+  late final PageKeyboard _keyboard = PageKeyboard(
+    interaction: () => _interaction,
+    textInput: _textInput,
+    scrollKey: _scrollKey,
+  );
   MouseCursor _cursor = SystemMouseCursors.basic;
+  var _clickCount = 0;
+  Duration? _lastDownTime;
+  var _lastDownPosition = Offset.zero;
+  var _lastDownButton = -1;
+
+  /// How soon a press must follow the last to count as a double click, the
+  /// system default on macOS and Windows.
+  static const Duration doubleClickTime = Duration(milliseconds: 500);
   var _ownsController = false;
   var _hoverNode = -1;
   var _pressedButton = 0;
@@ -94,6 +114,8 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     _setUpInteraction();
     _ticker = createTicker(_onTick);
     widget.document.addListener(_documentChanged);
+    _focus.addListener(_focusChanged);
+    _controller.addListener(_syncTextInput);
     _documentChanged();
   }
 
@@ -115,6 +137,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   void didUpdateWidget(HtmlView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.document, widget.document)) {
+      _textInput.close();
       oldWidget.document.removeListener(_documentChanged);
       widget.document.addListener(_documentChanged);
       _documentTime = Duration.zero;
@@ -125,17 +148,22 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     _interaction.onNavigate = widget.onNavigate;
     _gestures.onPinch = widget.onPinch;
     if (!identical(oldWidget.controller, widget.controller)) {
+      _controller.removeListener(_syncTextInput);
       if (_ownsController) _controller.dispose();
       _setUpController();
+      _controller.addListener(_syncTextInput);
     }
   }
 
   @override
   void dispose() {
     widget.document.removeListener(_documentChanged);
+    _textInput.close();
     _ticker.dispose();
     _gestures.dispose();
+    _focus.removeListener(_focusChanged);
     _focus.dispose();
+    _controller.removeListener(_syncTextInput);
     if (_ownsController) _controller.dispose();
     super.dispose();
   }
@@ -150,7 +178,53 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     });
   }
 
+  void _focusChanged() {
+    if (_focus.hasFocus) {
+      _syncTextInput();
+      return;
+    }
+    _textInput.close();
+  }
+
+  /// Keeps the platform's text input on the page's focused field, and its
+  /// idea of the field's text, selection and place up to date.
+  void _syncTextInput() {
+    if (!mounted || !_focus.hasFocus) return;
+    _textInput.sync(_interaction.editor);
+  }
+
+  /// The focused field's size, its transform to the view and the caret in
+  /// it, for the platform's input method windows.
+  (Size, Matrix4, Rect)? _fieldPlacement() {
+    final field = _interaction.fieldRect;
+    final caret = _interaction.caretRect;
+    final box = context.findRenderObject();
+    if (field == null || caret == null) return null;
+    if (box is! RenderBox || !box.hasSize) return null;
+    final zoom = _controller.zoom;
+    final transform = box.getTransformTo(null)
+      ..multiply(
+        Matrix4.translationValues(
+          field.left * zoom,
+          (field.top - _controller.scrollY) * zoom,
+          0,
+        ),
+      )
+      ..multiply(Matrix4.diagonal3Values(zoom, zoom, 1));
+    return (
+      Size(field.width, field.height),
+      transform,
+      Rect.fromLTWH(
+        caret.left - field.left,
+        caret.top - field.top,
+        caret.width,
+        caret.height,
+      ),
+    );
+  }
+
   void _documentChanged() {
+    _syncTextInput();
     widget.document.animations.onActive = _wake;
     if (!_needsFrame || _ticker.isActive) return;
     _tickBase = Duration.zero;
@@ -219,12 +293,40 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     final x = event.localPosition.dx / zoom;
     final y = event.localPosition.dy / zoom;
     _pressedButton = _button(event.buttons);
+    _countClick(event);
     if (_inspecting) {
       final node = _interaction.hitTest(x, y, _controller.scrollY);
       if (node != DocumentArena.noNode) widget.onInspect?.call(node);
       return;
     }
-    _interaction.pointerDown(x, y, _controller.scrollY, button: _pressedButton);
+    _interaction.pointerDown(
+      x,
+      y,
+      _controller.scrollY,
+      button: _pressedButton,
+      clickCount: _clickCount,
+      modifiers: DomKeys.modifiers(),
+      buttons: event.buttons,
+      extend: HardwareKeyboard.instance.isShiftPressed,
+    );
+    _syncTextInput();
+  }
+
+  /// Counts quick presses in one place, for double and triple clicks.
+  void _countClick(PointerDownEvent event) {
+    final last = _lastDownTime;
+    final quick =
+        last != null &&
+        event.timeStamp - last <= doubleClickTime &&
+        (event.localPosition - _lastDownPosition).distance <= kDoubleTapSlop &&
+        _pressedButton == _lastDownButton;
+    _clickCount = switch (quick) {
+      true => _clickCount + 1,
+      false => 1,
+    };
+    _lastDownTime = event.timeStamp;
+    _lastDownPosition = event.localPosition;
+    _lastDownButton = _pressedButton;
   }
 
   void _move(PointerMoveEvent event) {
@@ -252,8 +354,11 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
       _controller.scrollY,
       button: _pressedButton,
       background: !widget.modifierInspects && _modifierHeld,
+      clickCount: _clickCount,
+      modifiers: DomKeys.modifiers(),
     );
     _pressedButton = 0;
+    _syncTextInput();
   }
 
   int _button(int buttons) => switch (buttons) {
@@ -299,54 +404,20 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     if (!moved) _controller.scrollBy(pageDelta.dy);
   }
 
-  KeyEventResult _key(FocusNode node, KeyEvent event) {
-    if (event is KeyUpEvent) return KeyEventResult.ignored;
-    // A chord or function key belongs to whoever hosts the view, such as a
-    // browser's tab shortcuts; the page only sees plain typing.
-    if (_isShortcut(event)) return KeyEventResult.ignored;
-    final editing = _interaction.focused != DocumentArena.noNode;
-    final key = event.logicalKey;
-    if (!editing) {
-      final handled = _scrollKey(key);
-      if (handled) return KeyEventResult.handled;
-    }
-    _interaction.keyDown(
-      _keyName(key),
-      character: event.character,
-      shift: HardwareKeyboard.instance.isShiftPressed,
-    );
-    return KeyEventResult.handled;
-  }
+  KeyEventResult _key(FocusNode node, KeyEvent event) =>
+      _keyboard.handle(event);
 
-  static final Set<LogicalKeyboardKey> _functionKeys = {
-    LogicalKeyboardKey.f1,
-    LogicalKeyboardKey.f2,
-    LogicalKeyboardKey.f3,
-    LogicalKeyboardKey.f4,
-    LogicalKeyboardKey.f5,
-    LogicalKeyboardKey.f6,
-    LogicalKeyboardKey.f7,
-    LogicalKeyboardKey.f8,
-    LogicalKeyboardKey.f9,
-    LogicalKeyboardKey.f10,
-    LogicalKeyboardKey.f11,
-    LogicalKeyboardKey.f12,
-  };
-
-  bool _isShortcut(KeyEvent event) {
-    final keyboard = HardwareKeyboard.instance;
-    if (_functionKeys.contains(event.logicalKey)) return true;
-    final control = keyboard.isControlPressed;
-    final alt = keyboard.isAltPressed;
-    // AltGr arrives as Ctrl and Alt together with a typed character.
-    final isAltGr = control && alt && event.character != null;
-    if (isAltGr) return false;
-    return control || alt || keyboard.isMetaPressed;
-  }
-
-  bool _scrollKey(LogicalKeyboardKey key) {
+  bool _scrollKey(LogicalKeyboardKey key, int modifiers) {
     final page = _controller.viewportHeight * 0.9;
-    if (key == LogicalKeyboardKey.pageDown || key == LogicalKeyboardKey.space) {
+    final shift = modifiers & DomEvent.shiftKey != 0;
+    if (key == LogicalKeyboardKey.space) {
+      _controller.scrollBy(switch (shift) {
+        true => -page,
+        false => page,
+      });
+      return true;
+    }
+    if (key == LogicalKeyboardKey.pageDown) {
       _controller.scrollBy(page);
       return true;
     }
@@ -371,14 +442,6 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
       return true;
     }
     return false;
-  }
-
-  String _keyName(LogicalKeyboardKey key) {
-    if (key == LogicalKeyboardKey.backspace) return 'Backspace';
-    if (key == LogicalKeyboardKey.enter) return 'Enter';
-    if (key == LogicalKeyboardKey.tab) return 'Tab';
-    if (key == LogicalKeyboardKey.escape) return 'Escape';
-    return key.keyLabel;
   }
 
   @override
