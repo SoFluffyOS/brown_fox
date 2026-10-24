@@ -71,8 +71,17 @@ final class InteractionController {
   /// The element under the pointer.
   int get hovered => _hovered;
 
-  int hitTest(double x, double y, double scrollY) =>
-      _hits.hitTest(x, y, scrollY: scrollY);
+  int hitTest(double x, double y, double scrollY) {
+    // A script can ask about a point that layout has not reached yet.
+    if (document.needsLayoutFor(scrollY + y)) {
+      document.pump(
+        document.layout.viewportWidth,
+        document.layout.viewportHeight,
+        visibleBottom: scrollY + y,
+      );
+    }
+    return _hits.hitTest(x, y, scrollY: scrollY);
+  }
 
   /// Gives keyboard focus to [node], or clears it for [DocumentArena.noNode].
   void focusNode(int node) {

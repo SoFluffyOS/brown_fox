@@ -41,6 +41,8 @@ final class AbsoluteLayouter {
 
   void _visit(int child, int container, List<(int, int)> queue) {
     if (!engine.arena.isElement(child)) return;
+    // An estimated box holds only out-of-flow boxes placed against it.
+    if (engine.deferral.isDeferred(child)) return;
     final style = engine.style(child);
     if (style.isDisplayNone) return;
     final position = style.position;

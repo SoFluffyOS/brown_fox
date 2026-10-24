@@ -16,6 +16,7 @@ import 'package:fluffy_render/src/layout/measured_runs.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
 import 'package:fluffy_render/src/layout/table_layout.dart';
+import 'package:fluffy_render/src/layout/viewport_deferral.dart';
 import 'package:fluffy_render/src/text/text.dart';
 
 /// How a child takes part in its parent's formatting context.
@@ -42,6 +43,7 @@ final class LayoutEngine {
     absolute = AbsoluteLayouter(this);
     grid = GridLayouter(this);
     intrinsic = IntrinsicSizer(this);
+    deferral = ViewportDeferral(this);
   }
 
   final DocumentArena arena;
@@ -61,6 +63,9 @@ final class LayoutEngine {
   late final AbsoluteLayouter absolute;
   late final GridLayouter grid;
   late final IntrinsicSizer intrinsic;
+
+  /// Which blocks below the view were estimated rather than laid out.
+  late final ViewportDeferral deferral;
 
   final Map<(String, int), double> _labelWidths = {};
 
@@ -172,6 +177,9 @@ final class LayoutEngine {
     final next = ui.Offset(x.clamp(0.0, range.dx), y.clamp(0.0, range.dy));
     final before = scrollOf(node);
     if (next == before) return false;
+    // Content estimated past the box's view may scroll into it, so the box
+    // is laid out again for its new view.
+    if (deferral.isPartial(node)) arena.markDirty(node, DirtyFlags.layout);
     switch (next == ui.Offset.zero) {
       case true:
         scrollOffsets.remove(node);
@@ -310,9 +318,17 @@ final class LayoutEngine {
     return ui.Rect.fromLTWH(left, top, width(node), height(node));
   }
 
-  /// Lays out the whole document for a viewport and returns the content
-  /// height. Boxes whose inputs did not change keep their previous layout.
-  double layoutDocument(double viewportWidth, double viewportHeight) {
+  /// Lays out the document for a viewport and returns the content height.
+  /// Boxes whose inputs did not change keep their previous layout. Block
+  /// boxes that start below [until] and were not laid out before get an
+  /// estimated height (see [ViewportDeferral]); with a [target], everything
+  /// that places and sizes it is laid out exactly first.
+  double layoutDocument(
+    double viewportWidth,
+    double viewportHeight, {
+    double until = double.infinity,
+    int target = DocumentArena.noNode,
+  }) {
     if (viewportWidth != this.viewportWidth ||
         viewportHeight != this.viewportHeight) {
       store.invalidateAll();
@@ -327,6 +343,7 @@ final class LayoutEngine {
     if (root == DocumentArena.noNode) return 0;
     measured.clear();
     rootFontSize = style(root).fontSize;
+    deferral.beginPass(until: until, target: target);
     block.layout(
       root,
       viewportWidth,
@@ -336,7 +353,11 @@ final class LayoutEngine {
     setPosition(root, 0, 0);
     store.offsetX[root] = 0;
     store.offsetY[root] = 0;
+    // Where an out-of-flow box shows does not follow the flow, so it lays its
+    // content out whole unless it scrolls a view of its own.
+    deferral.active = false;
     absolute.layoutAll(root);
+    deferral.endPass();
     measured.clear();
     final topMargin = store.marginTop[root];
     final bottomMargin = store.marginBottom[root];

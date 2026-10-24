@@ -67,7 +67,11 @@ final class BlockLayouter {
     final arena = engine.arena;
     final store = engine.store;
     final style = engine.style(node);
+    final deferral = engine.deferral;
+    final isCandidate = deferral.candidate;
+    deferral.candidate = false;
     if (style.isDisplayNone) {
+      deferral.reused(node);
       engine.setSize(node, 0, 0);
       store.marginTop[node] = 0;
       store.marginBottom[node] = 0;
@@ -119,8 +123,14 @@ final class BlockLayouter {
           shrinkToFit,
         )) {
       if (store.heightFlags[node] & _percentBits != 0) engine.percentReads++;
+      deferral.reused(node);
       return;
     }
+    if (isCandidate &&
+        deferral.tryDefer(node, style, containingWidth, forcedWidth)) {
+      return;
+    }
+    final countAtEntry = deferral.enter(node);
     engine.blocksLaidOut++;
     final percentBefore = engine.percentReads;
     final savedFloats = engine.floats;
@@ -180,6 +190,12 @@ final class BlockLayouter {
       );
     }
     final contentWidth = borderBoxWidth - extraWidth;
+    final frame = deferral.enterBox(
+      node,
+      style,
+      replaced: replaced != null,
+      contentHeight: definiteHeight,
+    );
     _resolveHorizontalMargins(
       node,
       metrics,
@@ -279,6 +295,7 @@ final class BlockLayouter {
       baseline = flow.baseline;
     }
     if (isFlex) baseline = store.baseline[node];
+    deferral.leaveBox(frame);
     if (isBfc) {
       engine.floats = savedFloats;
       engine.floatX = savedFloatX;
@@ -387,6 +404,7 @@ final class BlockLayouter {
       floatFree,
     );
     arena.dirtyFlags[node] &= ~DirtyFlags.layout;
+    deferral.exit(node, countAtEntry);
   }
 
   static const int _percentBits =
@@ -415,6 +433,7 @@ final class BlockLayouter {
     final store = engine.store;
     if (store.heightFlags[node] & LayoutStore.heightUnsafe != 0) return false;
     if (engine.arena.dirtyFlags[node] & DirtyFlags.layout != 0) return false;
+    if (engine.deferral.isPartial(node)) return false;
     final flags = store.cacheFlags[node];
     if (flags & LayoutStore.cacheValid == 0) return false;
     if ((flags & LayoutStore.cacheShrink != 0) != shrinkToFit) return false;
@@ -568,6 +587,8 @@ final class BlockLayouter {
   ) {
     final store = engine.store;
     if (engine.arena.dirtyFlags[node] & DirtyFlags.layout != 0) return false;
+    // Something below was estimated, so the box is laid out again.
+    if (engine.deferral.isPartial(node)) return false;
     final flags = store.cacheFlags[node];
     if (flags & LayoutStore.cacheValid == 0) return false;
     final wasShrink = flags & LayoutStore.cacheShrink != 0;
@@ -817,6 +838,8 @@ final class BlockLayouter {
     final originX = engine.floatX;
     final originY = engine.floatY;
     final blockStyle = engine.style(node);
+    final deferral = engine.deferral;
+    final ownTop = deferral.flowY;
     final children = engine.flowChildren(node);
     final runs = <InlineRun>[];
     final paintList = <int>[];
@@ -1072,6 +1095,9 @@ final class BlockLayouter {
         engine.floatX = minX + shiftX + childBox.marginLeft;
         engine.floatY = top;
       }
+      deferral.flowY =
+          ownTop + metrics.contentTop + cursor + positive + negative;
+      deferral.candidate = deferral.active;
       layout(
         child,
         childContaining,
@@ -1080,6 +1106,8 @@ final class BlockLayouter {
           false => null,
         },
       );
+      deferral.candidate = false;
+      deferral.flowY = ownTop;
       engine.floatX = originX;
       engine.floatY = originY;
       index++;

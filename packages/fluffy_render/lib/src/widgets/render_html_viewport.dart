@@ -118,13 +118,17 @@ class RenderHtmlViewport extends RenderBox {
 
   var _laidOutZoom = 1.0;
 
-  /// A zoom change reflows the page; a scroll only repaints it.
+  /// A zoom change reflows the page; a scroll only repaints it, unless it
+  /// comes near the part of the page layout has not reached.
   void _controllerChanged() {
-    switch (_controller.zoom == _laidOutZoom) {
+    final zoom = _controller.zoom;
+    final bottom = _controller.scrollY + size.height / zoom;
+    final reflows = zoom != _laidOutZoom || _document.needsLayoutFor(bottom);
+    switch (reflows) {
       case true:
-        markNeedsPaint();
-      case false:
         markNeedsLayout();
+      case false:
+        markNeedsPaint();
     }
   }
 
@@ -143,7 +147,12 @@ class RenderHtmlViewport extends RenderBox {
     _laidOutZoom = zoom;
     // A new size can move anything, whether or not the document said so.
     _pageChanges = -1;
-    final height = _document.pump(size.width / zoom, size.height / zoom);
+    final viewHeight = size.height / zoom;
+    final height = _document.pump(
+      size.width / zoom,
+      viewHeight,
+      visibleBottom: _controller.scrollY + viewHeight,
+    );
     _controller.updateExtent(height, size.height / zoom);
     _findHighlights?.layoutChanged((size.width / zoom, zoom));
     markNeedsPaint();

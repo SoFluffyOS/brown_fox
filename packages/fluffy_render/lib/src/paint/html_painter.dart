@@ -242,6 +242,8 @@ final class HtmlPainter {
     final engine = _engine;
     final style = engine.style(node);
     if (style.isDisplayNone) return;
+    // Not laid out yet: below what layout reached.
+    if (engine.deferral.isDeferred(node)) return;
     final store = engine.store;
     final x = parentX + engine.x(node) + store.offsetX[node];
     final width = engine.width(node);

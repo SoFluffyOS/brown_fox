@@ -346,7 +346,12 @@ final class FluffyDocument extends ChangeNotifier {
 
   /// Brings styles and layout up to date for a viewport and returns the
   /// document height. Does nothing when nothing changed.
-  double pump(double width, double height) {
+  ///
+  /// With [visibleBottom], the document y of the bottom of what is shown,
+  /// only the page down to a margin past it is laid out: blocks further down
+  /// get estimated heights, and the document height is an estimate until a
+  /// pump without it, or [layoutFor], lays them out.
+  double pump(double width, double height, {double? visibleBottom}) {
     if (width != _environment.width || height != _environment.height) {
       setEnvironment(
         MediaEnvironment(
@@ -365,24 +370,66 @@ final class FluffyDocument extends ChangeNotifier {
     }
     styleMicros += clock.elapsedMicroseconds;
     final layoutClock = Stopwatch()..start();
+    final wanted = visibleBottom ?? double.infinity;
     final needsLayout =
         !_laidOut ||
         styleChanged ||
         arena.pipelineDirtyMask & DirtyFlags.layout != 0 ||
         width != layout.viewportWidth ||
-        height != layout.viewportHeight;
+        height != layout.viewportHeight ||
+        _reaches(wanted, height);
     if (!needsLayout) return layout.documentHeight;
-    var result = layout.layoutDocument(width, height);
+    final until = switch (visibleBottom) {
+      null => double.infinity,
+      final bottom => bottom + height * aheadScreens,
+    };
+    if (visibleBottom != null) _visibleBottom = visibleBottom;
+    var result = layout.layoutDocument(width, height, until: until);
     // Container queries read sizes layout just settled. A changed answer
     // restyles that container's subtree, which is laid out once more.
     for (var pass = 0; pass < 3 && styles.updateContainerQueries(); pass++) {
       styles.resolveDirty();
-      result = layout.layoutDocument(width, height);
+      result = layout.layoutDocument(width, height, until: until);
     }
     arena.pipelineDirtyMask &= ~DirtyFlags.layout;
     _laidOut = true;
     layoutMicros += layoutClock.elapsedMicroseconds;
     return result;
+  }
+
+  /// The bottom of what the view showed at its last pump.
+  double? _visibleBottom;
+
+  /// How many screens past the view a viewport pump lays out.
+  static const double aheadScreens = ViewportDeferral.aheadScreens;
+
+  /// Whether showing down to [bottom] needs more of the page laid out: the
+  /// last pass stopped less than half a screen past it.
+  bool _reaches(double bottom, double height) {
+    final deferral = layout.deferral;
+    if (deferral.isComplete) return false;
+    return bottom > deferral.laidOutTo - height / 2;
+  }
+
+  /// Whether showing the page down to the document y [bottom] needs a layout
+  /// pass first, so a scroll can ask for one instead of only a repaint.
+  bool needsLayoutFor(double bottom) => _reaches(bottom, layout.viewportHeight);
+
+  /// Lays out what places and sizes [node] exactly, as script geometry reads
+  /// need, and as little else as that allows.
+  void layoutFor(int node) {
+    final width = layout.viewportWidth;
+    final height = layout.viewportHeight;
+    pump(width, height, visibleBottom: _visibleBottom ?? height);
+    if (layout.deferral.isExact(node)) return;
+    final clock = Stopwatch()..start();
+    layout.layoutDocument(
+      width,
+      height,
+      until: layout.deferral.limit,
+      target: node,
+    );
+    layoutMicros += clock.elapsedMicroseconds;
   }
 
   /// The first element with id [id], or [DocumentArena.noNode].

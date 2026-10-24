@@ -107,6 +107,7 @@ final class HitTester {
   ) {
     final style = engine.style(node);
     if (style.isDisplayNone) return;
+    if (engine.deferral.isDeferred(node)) return;
     final store = engine.store;
     final x = parentX + engine.x(node) + store.offsetX[node];
     final width = engine.width(node);

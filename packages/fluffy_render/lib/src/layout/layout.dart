@@ -6,3 +6,4 @@ export 'package:fluffy_render/src/layout/list_marker.dart';
 export 'package:fluffy_render/src/layout/measured_runs.dart';
 export 'package:fluffy_render/src/layout/replaced.dart';
 export 'package:fluffy_render/src/layout/script_cache.dart';
+export 'package:fluffy_render/src/layout/viewport_deferral.dart';
