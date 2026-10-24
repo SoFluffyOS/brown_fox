@@ -14,6 +14,41 @@ void main() {
       );
     });
 
+    test('sums and differences round once they leave 53 bits', () {
+      expect(
+        eval('''
+          var big = 9007199254740992, one = 1, neg = -9007199254740992;
+          result = [(big + one) - big, (neg - one) - neg, big + big - big,
+            9007199254740991 + 1, 9007199254740991 + 2, neg - 2].join();
+        '''),
+        "'0,0,9007199254740992,9007199254740992,9007199254740992,-9007199254740994'",
+      );
+    });
+
+    test('increment and decrement stop at the edge of exact integers', () {
+      expect(
+        eval('''
+          var up = 9007199254740991, down = -9007199254740991;
+          up++; up++; down--; down--;
+          var fixed = 9007199254740992; fixed++;
+          result = [up - 9007199254740992, down + 9007199254740992, fixed - 9007199254740992].join();
+        '''),
+        "'0,0,0'",
+      );
+    });
+
+    test('products at the boundaries of the exact and rounded ranges', () {
+      expect(
+        eval('''
+          var two31 = 2147483648, m = -2147483648;
+          result = [two31 * two31, m * m, two31 * 4194304, 94906265 * 94906267,
+            Object.is(0 * -5, -0), Object.is(-3 * 0, -0), Object.is(0 * 5, 0),
+            Object.is(-0 * 0, -0), 3 * 0.5, -2 * 1.5].join();
+        '''),
+        "'4611686018427388000,4611686018427388000,9007199254740992,9007199326062756,true,true,true,true,1.5,-3'",
+      );
+    });
+
     test('a linear congruential step keeps JavaScript rounding', () {
       expect(
         eval('result = (1103515245 * 2147483000 + 12345) % 2147483648'),

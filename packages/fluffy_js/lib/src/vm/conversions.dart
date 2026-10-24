@@ -335,15 +335,23 @@ extension Conversions on Interpreter {
     return toNumber(primitive);
   }
 
-  /// `a * b`, keeping the sign of a zero result: `0 * -1` is `-0`.
+  /// `a * b`, keeping the sign of a zero result: `0 * -1` is `-0`, and
+  /// rounding an integer product that no longer fits 53 bits.
   num multiply(num a, num b) {
     if (a is int && b is int) {
-      final small = a.abs() < 0x80000000 && b.abs() < 0x80000000;
-      if (!small) return a.toDouble() * b.toDouble();
+      if (((a + 0x80000000) | (b + 0x80000000)) >>> 32 != 0) {
+        return a.toDouble() * b.toDouble();
+      }
+      final product = a * b;
+      if (product == 0) {
+        return switch (a < 0 || b < 0) {
+          true => -0.0,
+          false => 0,
+        };
+      }
+      return fitNumber(product);
     }
-    final product = fitNumber(a * b);
-    if (product is int && product == 0 && (a < 0 || b < 0)) return -0.0;
-    return product;
+    return a * b;
   }
 
   /// `-value`, for numbers and BigInts.

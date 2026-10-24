@@ -1,5 +1,10 @@
 part of 'interpreter.dart';
 
+/// Added before a shift to tell whether an integer lies in `[-2^53, 2^53)`.
+const int _safeBias = 0x20000000000000;
+
+const int _maxSafeInteger = 0x1FFFFFFFFFFFFF;
+
 /// Iterates the keys of `for...in`.
 final class _KeyIterator {
   _KeyIterator(this.target, this.keys);
@@ -430,7 +435,14 @@ extension Exec on Interpreter {
         case Op.add:
           final b = stack[--sp];
           final a = stack[sp - 1];
-          if (a is num && b is num) {
+          if (a is int && b is int) {
+            // Integers stay exact only up to 2^53, as JavaScript numbers do.
+            final sum = a + b;
+            stack[sp - 1] = switch (((sum + _safeBias) >>> 54) == 0) {
+              true => sum,
+              false => sum.toDouble(),
+            };
+          } else if (a is num && b is num) {
             stack[sp - 1] = a + b;
           } else if (a is String && b is String) {
             stack[sp - 1] = a + b;
@@ -443,7 +455,13 @@ extension Exec on Interpreter {
         case Op.sub:
           final b = stack[--sp];
           final a = stack[sp - 1];
-          if (a is num && b is num) {
+          if (a is int && b is int) {
+            final difference = a - b;
+            stack[sp - 1] = switch (((difference + _safeBias) >>> 54) == 0) {
+              true => difference,
+              false => difference.toDouble(),
+            };
+          } else if (a is num && b is num) {
             stack[sp - 1] = a - b;
           } else {
             frame.ip = ip;
@@ -454,7 +472,18 @@ extension Exec on Interpreter {
         case Op.mul:
           final b = stack[--sp];
           final a = stack[sp - 1];
-          if (a is num && b is num) {
+          if (a is int && b is int) {
+            final product = a * b;
+            // Exact only when both factors fit 32 bits; then the product
+            // fits 63 and needs just the 2^53 check. A zero product may be
+            // `-0`, which `multiply` settles.
+            final narrow = ((a + 0x80000000) | (b + 0x80000000)) >>> 32 == 0;
+            final safe = ((product + _safeBias) >>> 54) == 0;
+            stack[sp - 1] = switch (narrow && safe && product != 0) {
+              true => product,
+              false => multiply(a, b),
+            };
+          } else if (a is num && b is num) {
             stack[sp - 1] = multiply(a, b);
           } else {
             frame.ip = ip;
@@ -655,8 +684,10 @@ extension Exec on Interpreter {
           }
         case Op.inc:
           final a = stack[sp - 1];
-          if (a is num) {
+          if (a is int && a < _maxSafeInteger) {
             stack[sp - 1] = a + 1;
+          } else if (a is num) {
+            stack[sp - 1] = fitNumber(a + 1);
           } else if (a is BigInt) {
             stack[sp - 1] = a + BigInt.one;
           } else {
@@ -664,8 +695,10 @@ extension Exec on Interpreter {
           }
         case Op.dec:
           final a = stack[sp - 1];
-          if (a is num) {
+          if (a is int && a > -_maxSafeInteger) {
             stack[sp - 1] = a - 1;
+          } else if (a is num) {
+            stack[sp - 1] = fitNumber(a - 1);
           } else if (a is BigInt) {
             stack[sp - 1] = a - BigInt.one;
           } else {
