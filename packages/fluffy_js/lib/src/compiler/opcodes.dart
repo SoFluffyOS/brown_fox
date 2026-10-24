@@ -116,6 +116,7 @@ abstract final class Op {
   static const int appendVar = 105; // [AppendTarget], index  [value] -> []
   static const int getPropFrom = 106; // mode, k, site (see [ReceiverMode])
   static const int loadLocalFlat = 107; // slot: a local `+=` may hold a rope in
+  static const int getElemLocal = 108; // object slot, key slot  [] -> [value]
 }
 
 /// The [Op.misc] kinds: operations too rare to deserve an opcode of their

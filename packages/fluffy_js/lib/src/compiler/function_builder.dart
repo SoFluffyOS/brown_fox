@@ -173,6 +173,7 @@ final class FunctionBuilder {
       _lastOp >= 0 && _lastLabel != here && _at(_lastOp) == op;
 
   void emit0(int op, int delta) {
+    if (op == Op.getElem && _emitElementOfLocals(delta)) return;
     if (op == Op.pop && _endsWith(Op.setProp) && _at(_lastOp + 2) & 1 == 0) {
       _set(_lastOp + 2, _at(_lastOp + 2) | 1);
       adjust(delta);
@@ -385,6 +386,34 @@ final class FunctionBuilder {
       ..add(0);
     adjust(delta);
     return here - 1;
+  }
+
+  /// Turns `object[key]` with both loaded from locals just before into one
+  /// [Op.getElemLocal].
+  bool _emitElementOfLocals(int delta) {
+    final int object;
+    final int key;
+    if (_endsWith(Op.loadLocal2)) {
+      object = _at(_lastOp + 1);
+      key = _at(_lastOp + 2);
+      _cut(_lastOp);
+    } else {
+      final first = _prevOp;
+      final adjacent =
+          first >= 0 &&
+          _lastOp >= 0 &&
+          _lastLabel != here &&
+          _lastLabel != _lastOp &&
+          first + 2 == _lastOp &&
+          _isLocalLoad(_at(first)) &&
+          _isLocalLoad(_at(_lastOp));
+      if (!adjacent) return false;
+      object = _at(first + 1);
+      key = _at(_lastOp + 1);
+      _cut(first);
+    }
+    emit2(Op.getElemLocal, object, key, delta);
+    return true;
   }
 
   static bool _isLocalLoad(int op) =>

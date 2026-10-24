@@ -697,6 +697,25 @@ extension Exec on Interpreter {
           fiber.sp = sp + 1;
           stack[sp - 1] = getElem(target, key);
           stack = fiber.stack;
+        case Op.getElemLocal:
+          final target = stack[base + code[ip++]];
+          final key = stack[base + code[ip++]];
+          if (key is int && target is JsArray) {
+            final list = target.list;
+            if (key >= 0 && key < list.length) {
+              final item = list[key];
+              if (!identical(item, hole)) {
+                stack[sp++] = item;
+                continue;
+              }
+            }
+          }
+          frame.ip = ip;
+          fiber.sp = sp;
+          // Either local may be one that `+=` builds a string in.
+          final value = getElem(flat(target), flat(key));
+          stack = fiber.stack;
+          stack[sp++] = value;
         case Op.setElem:
           final keepValue = code[ip++] == 0;
           final value = stack[--sp];
