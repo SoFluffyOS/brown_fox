@@ -21,6 +21,7 @@ import 'package:fluffy_js/src/dom/timers.dart';
 import 'package:fluffy_js/src/dom/traversal_api.dart';
 import 'package:fluffy_js/src/dom/websocket_api.dart';
 import 'package:fluffy_js/src/dom/window_api.dart';
+import 'package:fluffy_js/src/dom/xpath_api.dart';
 import 'package:fluffy_js/src/lexer/lexer_export.dart';
 import 'package:fluffy_js/src/module_loader.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
@@ -81,6 +82,7 @@ final class ScriptRuntime implements ScriptHost {
     abort = AbortApi(ctx, eventTargets, exceptions)..install();
     GeometryApi(ctx).install();
     TraversalApi(ctx).install();
+    XPathApi(ctx, exceptions).install();
     ranges = RangeApi(ctx, exceptions)..install();
     cssom = CssomApi(ctx, exceptions, styleApi)
       ..readSheet = ((href) => resolveScript?.call(href))

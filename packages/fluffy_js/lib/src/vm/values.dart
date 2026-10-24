@@ -299,6 +299,16 @@ abstract class JsFunction extends JsObject {
   /// The lazily created `prototype` object of an ordinary function.
   JsObject? createPrototype() => null;
 
+  /// Whether a `prototype` property exists even before it is first read.
+  bool get hasLazyPrototype => false;
+
+  @override
+  bool hasOwn(String key) {
+    if (key == 'name' || key == 'length') return true;
+    if (key == 'prototype' && hasLazyPrototype) return true;
+    return super.hasOwn(key);
+  }
+
   String get name;
 
   @override
@@ -370,6 +380,10 @@ final class JsClosure extends JsFunction {
 
   @override
   int get arity => template.paramCount;
+
+  @override
+  bool get hasLazyPrototype =>
+      isConstructor && template.kind != FunctionKindCode.constructor;
 
   @override
   JsObject? createPrototype() {
