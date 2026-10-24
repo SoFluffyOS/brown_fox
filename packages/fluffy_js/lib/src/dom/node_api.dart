@@ -35,6 +35,8 @@ final class NodeApi {
     ctx.commentProto = JsObject(ctx.characterDataProto)
       ..hidesFromEnumeration = true;
     ctx.documentProto = JsObject(ctx.nodeProto)..hidesFromEnumeration = true;
+    ctx.htmlDocumentProto = JsObject(ctx.documentProto)
+      ..hidesFromEnumeration = true;
     _constructors();
     _nodeMembers(ctx.nodeProto);
     _elementMembers(ctx.elementProto);
@@ -64,6 +66,7 @@ final class NodeApi {
     illegal('Comment', ctx.commentProto);
     illegal('Text', ctx.textProto);
     illegal('Document', ctx.documentProto);
+    illegal('HTMLDocument', ctx.htmlDocumentProto);
   }
 
   // ───────────── helpers ─────────────
@@ -1754,18 +1757,26 @@ final class NodeApi {
   }
 
   void _implementation(JsObject documentProto) {
-    final implementation = vm.newObject();
-    vm.method1(implementation, 'createHTMLDocument', (_, first) {
+    final implementationProto = JsObject(vm.objectProto)
+      ..hidesFromEnumeration = true;
+    vm.defineConstructor(
+      'DOMImplementation',
+      implementationProto,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
+    final implementation = JsObject(implementationProto);
+    vm.method1(implementationProto, 'createHTMLDocument', (_, first) {
       final title = switch (first) {
         final value when identical(value, undefined) => null,
         final value => vm.toStringValue(value),
       };
       return ctx.wrap(_newDocument(title));
     });
-    vm.method(implementation, 'createDocument', (_, _) {
+    vm.method(implementationProto, 'createDocument', (_, _) {
       return ctx.wrap(arena.createElement(Atoms.document));
     });
-    vm.method(implementation, 'hasFeature', (_, _) => true);
+    vm.method(implementationProto, 'hasFeature', (_, _) => true);
     vm.accessor(documentProto, 'implementation', (_, _) => implementation);
 
     final parserProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;

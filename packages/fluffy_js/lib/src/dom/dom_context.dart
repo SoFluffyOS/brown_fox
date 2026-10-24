@@ -177,6 +177,9 @@ final class DomContext {
   late JsObject characterDataProto;
   late JsObject fragmentProto;
   late JsObject documentProto;
+
+  /// `HTMLDocument.prototype`, the prototype of document nodes.
+  late JsObject htmlDocumentProto;
   late JsObject nodeListProto;
   late JsObject htmlCollectionProto;
 
@@ -279,7 +282,7 @@ final class DomContext {
     if (existing != null) return existing;
     final tag = arena.tagAtom[node];
     final proto = switch (tag) {
-      Atoms.document => documentProto,
+      Atoms.document => htmlDocumentProto,
       Atoms.text => textProto,
       Atoms.comment => commentProto,
       _ => tagProtos[tag] ?? htmlElementProto,

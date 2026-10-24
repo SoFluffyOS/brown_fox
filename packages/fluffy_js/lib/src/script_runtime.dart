@@ -19,6 +19,7 @@ import 'package:fluffy_js/src/dom/history_api.dart';
 import 'package:fluffy_js/src/dom/idb/idb_api.dart';
 import 'package:fluffy_js/src/dom/image_bitmap_api.dart';
 import 'package:fluffy_js/src/dom/image_data_api.dart';
+import 'package:fluffy_js/src/dom/interface_tags.dart';
 import 'package:fluffy_js/src/dom/messaging_api.dart';
 import 'package:fluffy_js/src/dom/navigator_api.dart';
 import 'package:fluffy_js/src/dom/network_api.dart';
@@ -61,6 +62,7 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
     final stopwatch = Stopwatch()..start();
     _clock = clock ?? (() => stopwatch.elapsedMicroseconds / 1000);
     vm = Interpreter()..installBuiltins();
+    final builtinNames = InterfaceTags.namesOf(vm.globalObject);
     vm.onConsole = _console;
     vm.onUnhandledRejection = _unhandledRejection;
     ctx = DomContext(
@@ -214,6 +216,7 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
       '*dynamicImport',
     };
     NodeConstants(ctx).install();
+    InterfaceTags(ctx, eventTargets.proto).install(builtinNames);
   }
 
   final DocumentArena arena;
