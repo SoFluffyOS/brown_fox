@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:fluffy_core/src/arena/control_state.dart';
 import 'package:fluffy_core/src/arena/shadow_tree.dart';
 import 'package:fluffy_core/src/atoms/atoms.dart';
 import 'package:fluffy_core/src/flags/flags.dart';
@@ -17,6 +18,7 @@ import 'package:fluffy_core/src/text/text.dart';
 final class DocumentArena {
   DocumentArena(this.atoms, {int capacity = 1024}) : _capacity = capacity {
     shadow = ShadowTree(this);
+    controls = ControlState(this);
     _allocateLanes(capacity);
   }
 
@@ -49,6 +51,9 @@ final class DocumentArena {
 
   /// Shadow roots, slot assignment and the flat tree.
   late final ShadowTree shadow;
+
+  /// Live value, checkedness and selectedness of form controls.
+  late final ControlState controls;
 
   /// The first child of [node] in the flat tree style and layout walk.
   int flatFirstChild(int node) => switch (shadow.isEmpty) {
@@ -170,6 +175,7 @@ final class DocumentArena {
     templateContents.clear();
     definedElements.clear();
     shadow.clear();
+    controls.clear();
     _sources.clear();
   }
 
