@@ -47,6 +47,26 @@ void main() {
     expect(everyLetter, lessThan(mixed));
   });
 
+  test('a fractional line height is kept, not rounded to whole pixels', () {
+    final one = layoutHtml(
+      '<p id="p">aaaa</p>',
+      css:
+          'p { margin: 0; width: 200px; font: 16px sans-serif; line-height: 1.1 }',
+    );
+    expect(
+      one.layout.borderBoxInDocument(one.byId('p')).height,
+      closeTo(17.6, 0.001),
+    );
+    final three = layoutHtml(
+      '<p id="p">aaaa bbbb cccc</p>',
+      css:
+          'p { margin: 0; width: 50px; font: 16px sans-serif; line-height: 1.1 }',
+    );
+    final run = three.layout.store.runs[three.byId('p')]!.first;
+    expect(paragraphOf(three, 'p').numberOfLines, 3);
+    expect(run.height, closeTo(52.8, 0.001));
+  });
+
   test('word-break: break-all lets a word wrap anywhere', () {
     final doc = layoutHtml(
       '<p id="p">abcdefghijklmnop</p>',

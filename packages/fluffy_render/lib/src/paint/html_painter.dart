@@ -772,11 +772,17 @@ final class HtmlPainter {
     final left = x + run.x;
     final top = y + run.y;
     if (top > visible.bottom || top + run.height < visible.top) return;
+    // Browsers put a text baseline on a whole pixel; a fractional one blurs
+    // every glyph, and line heights like 1.1em make fractions the rule.
+    final textTop = switch (run.baseline.isFinite) {
+      true => (top + run.baseline).roundToDouble() - run.baseline,
+      false => top,
+    };
     switch (_boxesNeedParagraph(run)) {
       case true:
-        _paintLiveText(canvas, run, left, top);
+        _paintLiveText(canvas, run, left, textTop);
       case false:
-        _paintRecordedText(canvas, run, left, top);
+        _paintRecordedText(canvas, run, left, textTop);
     }
     for (var index = 0; index < run.brokenImages.length; index++) {
       final metrics = BoxMetrics(_engine.style(run.brokenImages[index]), 0);
