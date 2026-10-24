@@ -91,17 +91,26 @@ class ReplacedSizes {
   /// A generated box whose `content` is the picture at [url], sized by the
   /// picture; empty until it has loaded.
   ReplacedBox _urlImage(String url) {
+    layoutUsesUrl(url);
     final vector = svgForUrl(url);
     if (vector != null) {
       return (width: vector.width, height: vector.height, ratio: true);
     }
+    final size = naturalSizeForUrl(url);
+    if (size == null) return (width: 0, height: 0, ratio: false);
+    return (width: size.width, height: size.height, ratio: true);
+  }
+
+  /// Told that layout sizes a box by the picture at [url], so a host knows
+  /// that its arrival needs layout again and not only a repaint.
+  void layoutUsesUrl(String url) {}
+
+  /// The natural size of the decoded image at a CSS `url()`, once loaded.
+  /// A host that keeps a smaller copy answers with the original's size.
+  ui.Size? naturalSizeForUrl(String url) {
     final image = imageForUrl(url);
-    if (image == null) return (width: 0, height: 0, ratio: false);
-    return (
-      width: image.width.toDouble(),
-      height: image.height.toDouble(),
-      ratio: true,
-    );
+    if (image == null) return null;
+    return ui.Size(image.width.toDouble(), image.height.toDouble());
   }
 
   ReplacedBox _image(
