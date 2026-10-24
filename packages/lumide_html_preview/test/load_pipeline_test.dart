@@ -158,6 +158,45 @@ void main() {
     );
   });
 
+  test('pictures download a few at a time in document order, and a '
+      'stylesheet never waits behind them', () async {
+    final pictures = [
+      for (var index = 0; index < 40; index++)
+        'https://site.example/$index.png',
+    ];
+    session = open({})
+      ..reload(
+        '${[for (var index = 0; index < 40; index++) '<img src="$index.png">'].join()}'
+        '<link rel="stylesheet" href="late.css">',
+      );
+    expect(fetcher.requested, contains('https://site.example/late.css'));
+    final firstBatch = fetcher.requested.where(pictures.contains).toList();
+    expect(firstBatch, pictures.take(12));
+    for (final picture in pictures) {
+      fetcher.release(picture);
+      await _tick(0);
+    }
+    await _tick();
+    expect(
+      fetcher.requested.where(pictures.contains).toList(),
+      pictures,
+    );
+  });
+
+  test('a new page does not queue its pictures behind the last one\'s', () {
+    session = open({})
+      ..reload(
+        [
+          for (var index = 0; index < 20; index++) '<img src="$index.png">',
+        ].join(),
+      )
+      ..reload(
+        '<img src="next.png">',
+        entryPath: 'https://site.example/next.html',
+      );
+    expect(fetcher.requested, contains('https://site.example/next.png'));
+  });
+
   test('a failed stylesheet does not hold the page back', () async {
     session = open({})
       ..reload('<link rel="stylesheet" href="gone.css"><p id="p">x</p>');

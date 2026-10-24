@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:lumide_html_preview/src/session/content_encoding.dart';
+import 'package:lumide_html_preview/src/session/fetch_slots.dart';
 import 'package:lumide_html_preview/src/session/remote_stream.dart';
 
 /// What a network request came back with.
@@ -140,10 +141,18 @@ final class HttpRemoteFetcher implements StreamingRemoteFetcher {
 
 /// A page's remote files, fetched once each. Files that finish tell the
 /// session, which applies them to the page without loading it again.
+///
+/// Pictures take turns through [maxPictureFetches] slots, in the order they
+/// were asked for; stylesheets, scripts and fonts never wait behind them.
 final class RemoteResources {
-  RemoteResources({required this.fetcher, required this.onArrived});
+  RemoteResources({
+    required this.fetcher,
+    required this.onArrived,
+    int maxPictureFetches = 12,
+  }) : _pictureSlots = FetchSlots(maxPictureFetches);
 
   final RemoteFetcher fetcher;
+  final FetchSlots _pictureSlots;
 
   /// Called after a requested file arrived, or failed, with its address and
   /// what it was asked for.
@@ -183,6 +192,7 @@ final class RemoteResources {
   /// still in flight for the old page land nowhere.
   void beginPage() {
     _generation++;
+    _pictureSlots.cancelAll();
     _requests.clear();
     _done.clear();
     _seeds.forEach((url, bytes) {
@@ -219,7 +229,27 @@ final class RemoteResources {
     return _requests[url] = _load(uri, url, destination, _generation);
   }
 
+  /// Starts the download of [url] now, or for a picture once a slot is
+  /// free, so a picture asked for first is also fetched first.
   Future<Uint8List?> _load(
+    Uri uri,
+    String url,
+    String destination,
+    int generation,
+  ) {
+    final isPicture = destination == 'image';
+    if (!isPicture || _pictureSlots.tryAcquire()) {
+      return _download(uri, url, destination, generation);
+    }
+    return _pictureSlots.whenFree().then(
+      (granted) => switch (granted) {
+        true => _download(uri, url, destination, generation),
+        false => null,
+      },
+    );
+  }
+
+  Future<Uint8List?> _download(
     Uri uri,
     String url,
     String destination,
@@ -234,15 +264,20 @@ final class RemoteResources {
     } on Exception {
       response = null;
     }
+    final isCurrent = generation == _generation;
+    if (destination == 'image' && isCurrent) _pictureSlots.release();
     final bytes = switch (response) {
       final RemoteResponse ok when ok.isOk => ok.bytes,
       _ => null,
     };
-    if (generation != _generation || _disposed) return bytes;
+    if (!isCurrent || _disposed) return bytes;
     _done[url] = bytes;
     onArrived(url, destination);
     return bytes;
   }
 
-  void dispose() => _disposed = true;
+  void dispose() {
+    _disposed = true;
+    _pictureSlots.cancelAll();
+  }
 }
