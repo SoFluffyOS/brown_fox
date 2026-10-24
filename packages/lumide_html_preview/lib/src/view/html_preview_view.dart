@@ -8,6 +8,8 @@ class HtmlPreviewView extends StatelessWidget {
   const HtmlPreviewView({
     required this.session,
     this.modifierInspects = true,
+    this.onContextMenu,
+    this.onHoverLink,
     super.key,
   });
 
@@ -16,6 +18,14 @@ class HtmlPreviewView extends StatelessWidget {
   /// Whether Ctrl and Cmd clicks pick elements for the inspector. A browser
   /// turns it off so a modified click opens a link in a background tab.
   final bool modifierInspects;
+
+  /// Called after a right click no page script cancelled, with what is under
+  /// the pointer and where it is on screen.
+  final void Function(ContextMenuTarget target, Offset globalPosition)?
+  onContextMenu;
+
+  /// Called with the `href` of the link under the pointer as it changes.
+  final void Function(String? href)? onHoverLink;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -31,6 +41,8 @@ class HtmlPreviewView extends StatelessWidget {
       },
       onInteraction: session.attachInteraction,
       modifierInspects: modifierInspects,
+      onContextMenu: onContextMenu,
+      onHoverLink: onHoverLink,
       findHighlights: session.find.highlights,
     ),
   );
