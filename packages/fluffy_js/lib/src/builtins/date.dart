@@ -1,4 +1,5 @@
 import 'package:fluffy_js/src/builtins/date_parse.dart';
+import 'package:fluffy_js/src/builtins/date_zone.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/intl/zones.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
@@ -71,8 +72,11 @@ extension DateBuiltins on Interpreter {
       throwError('TypeError', 'this is not a Date object');
     }
 
+    final zone = LocalZoneOffsets();
     DateTime local(JsDate date) =>
         DateTime.fromMillisecondsSinceEpoch(date.millis.toInt());
+    // For reading fields only: a UTC date holding the local wall clock.
+    DateTime wall(JsDate date) => zone.wallClock(date.millis.toInt());
     DateTime utc(JsDate date) =>
         DateTime.fromMillisecondsSinceEpoch(date.millis.toInt(), isUtc: true);
 
@@ -84,7 +88,7 @@ extension DateBuiltins on Interpreter {
       method(proto, name, (thisValue, _) {
         final date = self(thisValue);
         if (date.millis.isNaN) return double.nan;
-        return read(inUtc ? utc(date) : local(date));
+        return read(inUtc ? utc(date) : wall(date));
       });
     }
 
@@ -104,12 +108,12 @@ extension DateBuiltins on Interpreter {
     method(
       proto,
       'getYear',
-      (thisValue, _) => local(self(thisValue)).year - 1900,
+      (thisValue, _) => wall(self(thisValue)).year - 1900,
     );
     method(
       proto,
       'getTimezoneOffset',
-      (thisValue, _) => -local(self(thisValue)).timeZoneOffset.inMinutes,
+      (thisValue, _) => -zone.offsetAt(self(thisValue).millis.toInt()) ~/ 60000,
     );
 
     void setter(
