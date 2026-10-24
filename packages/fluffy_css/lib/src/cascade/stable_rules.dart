@@ -62,9 +62,8 @@ bool _isPredicate(PseudoKind kind) => switch (kind) {
 
 /// A name every element matching [compound] carries, else [host].
 int _carriedBy(CompoundSelector compound, int host) {
-  if (compound.classes.isNotEmpty) return compound.classes.first;
-  if (compound.id != 0) return compound.id;
-  if (compound.tag >= 0) return compound.tag;
+  final carried = compound.carriedName;
+  if (carried >= 0) return carried;
   return host;
 }
 

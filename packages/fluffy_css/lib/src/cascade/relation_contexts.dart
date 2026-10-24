@@ -37,7 +37,7 @@ final class RelationContexts {
     _byName.clear();
     _unkeyed.clear();
     for (final selector in selectors) {
-      final compound = selector.subject;
+      final compound = selector.subject.namesOnly;
       var low = 0;
       var high = 0;
       void add(int atom) {
@@ -51,12 +51,7 @@ final class RelationContexts {
       final index = _keyLow.length;
       _keyLow.add(low);
       _keyHigh.add(high);
-      final name = switch (compound) {
-        CompoundSelector(classes: [final first, ...]) => first,
-        CompoundSelector(id: != 0) => compound.id,
-        CompoundSelector(tag: >= 0) => compound.tag,
-        _ => -1,
-      };
+      final name = compound.carriedName;
       switch (name >= 0) {
         case true:
           (_byName[name] ??= []).add(index);

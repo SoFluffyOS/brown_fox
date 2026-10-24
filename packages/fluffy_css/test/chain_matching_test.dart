@@ -40,6 +40,10 @@ span:nth-last-of-type(2n) { padding-right: 79px }
 li::before { content: 'x' }
 li:first-child::after { content: 'y' }
 div:not(.a):not(.b) > p { margin-bottom: 61px }
+:is(.a ul):not(:has(> li > a)) > li { padding-top: 83px }
+:where(.b):has(> .d) span { margin-left: 89px }
+div:has(> li > span) { margin-right: 97px }
+:is(.c):has(+ .e > a) a { padding-bottom: 101px }
 ''';
 
 const _tags = ['div', 'ul', 'li', 'a', 'span', 'p', 'button', 'input'];

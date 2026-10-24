@@ -10,8 +10,11 @@ final class IndexedRule {
           (_layerRank(rule.layer) << 52) |
           (rule.selector.specificity << 22) |
           (rule.order & 0x3FFFFF),
-      subjectLow = _subjectBloom(rule.selector.subject, Bloom.low),
-      subjectHigh = _subjectBloom(rule.selector.subject, Bloom.high);
+      subjectLow = _subjectBloom(rule.selector.subject.namesOnly, Bloom.low),
+      subjectHigh = _subjectBloom(
+        rule.selector.subject.namesOnly,
+        Bloom.high,
+      );
 
   /// The Bloom bits an element must carry to be the subject: its tag, id and
   /// classes are all required, so a missing bit rules the rule out.

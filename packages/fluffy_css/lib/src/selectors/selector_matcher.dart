@@ -432,7 +432,8 @@ final class SelectorMatcher {
           combinators.first == Combinator.child ||
               combinators.first == Combinator.descendant,
       };
-      if (reachesDescendants) return _anyDescendant(relative, anchor);
+      final depth = _depthOf(relative);
+      if (reachesDescendants) return _anyDescendant(relative, anchor, depth);
       // A chain of `+` and `~` only names following siblings; no element
       // inside one of them can link back to the anchor.
       final staysOnSiblings = combinators.every(
@@ -443,7 +444,9 @@ final class SelectorMatcher {
       var sibling = _nextElement(anchor);
       while (sibling != DocumentArena.noNode) {
         if (matches(relative, sibling)) return true;
-        if (!staysOnSiblings && _anyDescendant(relative, sibling)) return true;
+        if (!staysOnSiblings && _anyDescendant(relative, sibling, depth)) {
+          return true;
+        }
         sibling = _nextElement(sibling);
       }
       return false;
@@ -452,11 +455,35 @@ final class SelectorMatcher {
     }
   }
 
-  bool _anyDescendant(ComplexSelector relative, int node) {
+  /// How many levels below the anchor, or below the sibling a leading `+`
+  /// or `~` steps to, the subject of [relative] sits when only `>`, `+`
+  /// and `~` join it: `:has(> li > a)` looks at grandchildren alone. `-1`
+  /// when a descendant combinator lets it sit at any depth.
+  static int _depthOf(ComplexSelector relative) {
+    var depth = 0;
+    for (final combinator in relative.combinators) {
+      switch (combinator) {
+        case Combinator.descendant:
+          return -1;
+        case Combinator.child:
+          depth++;
+        case Combinator.adjacent || Combinator.sibling:
+          break;
+      }
+    }
+    return depth;
+  }
+
+  /// Whether an element below [node] matches [relative]: at [depth] levels
+  /// down only, or at any depth when it is negative.
+  bool _anyDescendant(ComplexSelector relative, int node, int depth) {
+    if (depth == 0) return false;
     var child = arena.firstChildIdx[node];
     while (child != DocumentArena.noNode) {
       if (arena.isElement(child)) {
-        if (matches(relative, child) || _anyDescendant(relative, child)) {
+        final atDepth = depth < 0 || depth == 1;
+        if (atDepth && matches(relative, child)) return true;
+        if (depth != 1 && _anyDescendant(relative, child, depth - 1)) {
           return true;
         }
       }

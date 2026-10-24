@@ -112,6 +112,36 @@ void main() {
       expect(matches(page, 'p', 'ul + p'), isTrue);
     });
 
+    test(':has() with child steps looks only that many levels down', () {
+      const nested =
+          '<ol id="o"><li><div><details></details></div></li></ol>'
+          '<ol id="q"><li><details id="d"></details></li></ol>'
+          '<ul id="u"><li></li><li class="n"><b id="bb"></b></li></ul>';
+      expect(matches(nested, 'o', 'ol:has(> li > details)'), isFalse);
+      expect(matches(nested, 'q', 'ol:has(> li > details)'), isTrue);
+      expect(matches(nested, 'o', 'ol:has(> li details)'), isTrue);
+      expect(matches(nested, 'o', 'ol:has(details)'), isTrue);
+      expect(matches(nested, 'u', 'ul:has(> li + .n > b)'), isTrue);
+      expect(matches(nested, 'u', 'ul:has(> li + .n b)'), isTrue);
+      expect(matches(nested, 'u', 'ul:has(> .n + li)'), isFalse);
+      expect(matches(nested, 'u', 'ul:has(> b)'), isFalse);
+    });
+
+    test('a compound named only through :is() carries that name', () {
+      final parser = SelectorParser(AtomTable());
+      final compound = parser
+          .parseList(':is(.side ol):not(:has(> li))')
+          .single
+          .subject;
+      expect(parser.atoms.resolve(compound.carriedName), 'ol');
+      final grouped = parser.parseList(':where(.group):has(.on)').single;
+      expect(parser.atoms.resolve(grouped.subject.carriedName), 'group');
+      expect(grouped.subject.namesOnly.pseudos, isEmpty);
+      expect(grouped.subject.namesOnly.classes.length, 1);
+      final either = parser.parseList(':is(.a, .b)').single;
+      expect(either.subject.carriedName, -1);
+    });
+
     test('structural pseudo-classes', () {
       expect(matches(page, 'a', 'li:first-child'), isTrue);
       expect(matches(page, 'b', 'li:first-child'), isFalse);

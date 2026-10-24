@@ -1,3 +1,5 @@
+import 'package:fluffy_css/src/selectors/bloom.dart';
+
 /// How two compounds relate.
 enum Combinator { descendant, child, adjacent, sibling }
 
@@ -140,6 +142,66 @@ final class CompoundSelector {
   final List<int> classes;
   final List<AttributeSelector> attributes;
   final List<PseudoSelector> pseudos;
+
+  /// The names and attributes every element matching this compound has:
+  /// its own, and those of the subject of an `:is()` or `:where()` with a
+  /// single selector, which the element must match too. Pseudo-classes are
+  /// left out, so an element keeps the answer whatever happens around it.
+  CompoundSelector get namesOnly {
+    CompoundSelector? inner;
+    for (final pseudo in pseudos) {
+      if (pseudo.kind != PseudoKind.isMatch) continue;
+      if (pseudo.arguments.length != 1) continue;
+      final names = pseudo.arguments.first.subject.namesOnly;
+      inner = switch (inner) {
+        null => names,
+        final known => known._with(names),
+      };
+    }
+    final own = CompoundSelector(
+      tag: tag,
+      id: id,
+      classes: classes,
+      attributes: attributes,
+    );
+    return switch (inner) {
+      null => own,
+      final names => own._with(names),
+    };
+  }
+
+  /// A name every element matching this compound carries: its first class,
+  /// else its id, else its tag, else one carried by the subject of an
+  /// `:is()` or `:where()` with a single selector; `-1` when none.
+  int get carriedName {
+    if (classes.isNotEmpty) return classes.first;
+    if (id != 0) return id;
+    if (tag >= 0) return tag;
+    for (final pseudo in pseudos) {
+      if (pseudo.kind != PseudoKind.isMatch) continue;
+      if (pseudo.arguments.length != 1) continue;
+      final carried = pseudo.arguments.first.subject.carriedName;
+      if (carried >= 0) return carried;
+    }
+    return -1;
+  }
+
+  CompoundSelector _with(CompoundSelector other) => CompoundSelector(
+    tag: switch (tag >= 0) {
+      true => tag,
+      false => other.tag,
+    },
+    id: switch (id != 0) {
+      true => id,
+      false => other.id,
+    },
+    classes: [
+      ...classes,
+      for (final name in other.classes)
+        if (!classes.contains(name)) name,
+    ],
+    attributes: [...attributes, ...other.attributes],
+  );
 }
 
 /// Compounds joined by combinators, read left to right. `combinators[i]`
@@ -328,12 +390,7 @@ final class ComplexSelector {
         }
       }
       if (!readsHas && !readsSibling) continue;
-      final base = CompoundSelector(
-        tag: compound.tag,
-        id: compound.id,
-        classes: compound.classes,
-        attributes: compound.attributes,
-      );
+      final base = compound.namesOnly;
       if (readsHas) has.add(base);
       if (readsSibling) sibling.add(base);
     }
@@ -346,12 +403,27 @@ final class ComplexSelector {
     return false;
   }
 
-  ComplexSelector _prefix(int lastCompound) => ComplexSelector(
-    compounds: compounds.sublist(0, lastCompound + 1),
-    combinators: combinators.sublist(0, lastCompound),
-    specificity: 0,
-    ancestorSlots: const [],
-  );
+  ComplexSelector _prefix(int lastCompound) {
+    final slots = <int>{};
+    for (var index = lastCompound - 1; index >= 0; index--) {
+      final combinator = combinators[index];
+      final isAncestorLink =
+          combinator == Combinator.descendant || combinator == Combinator.child;
+      if (!isAncestorLink) break;
+      final names = compounds[index].namesOnly;
+      if (names.tag >= 0) slots.add(AncestorBloom.slot(names.tag));
+      if (names.id != 0) slots.add(AncestorBloom.slot(names.id));
+      for (final name in names.classes) {
+        slots.add(AncestorBloom.slot(name));
+      }
+    }
+    return ComplexSelector(
+      compounds: compounds.sublist(0, lastCompound + 1),
+      combinators: combinators.sublist(0, lastCompound),
+      specificity: 0,
+      ancestorSlots: slots.toList(growable: false),
+    );
+  }
 }
 
 /// Which generated box a selector styles.
