@@ -1,5 +1,7 @@
 // Micro and macro benchmarks of the VM and the DOM bridge.
 // Usage: dart run tool/vm_bench.dart [substring-filter] [--rounds=N]
+// `--emit=DIR` writes every case as a .js file instead, for profiling. Compile
+// it (`dart compile exe`) to see what a release build does.
 import 'dart:io';
 
 import 'package:fluffy_js/testing/dom_harness.dart';
@@ -402,11 +404,6 @@ void main(List<String> args) {
     }
     return;
   }
-  final memory = args.contains('--memory');
-  if (memory) {
-    _memory();
-    return;
-  }
   for (final (name, source, needsDom) in _cases) {
     if (filters.isNotEmpty && !filters.any(name.contains)) continue;
     var best = double.infinity;
@@ -437,46 +434,4 @@ void main(List<String> args) {
       '${name.padRight(26)} ${best.toStringAsFixed(1).padLeft(9)} ms   ($value)',
     );
   }
-}
-
-void _memory() {
-  final js = JsHarness();
-  js.vm.fuel = 1 << 60;
-  Object? measure(String label, String factory) {
-    js.run('''
-      globalThis.keep = [];
-      globalThis.mk = function () { return $factory; };
-    ''');
-    return label;
-  }
-
-  stdout.writeln(
-    'see tool/vm_bench.dart --memory (uses ProcessInfo.currentRss)',
-  );
-  for (final (label, factory) in [
-    ('plain object {a,b,c}', '{a: 1, b: 2, c: 3}'),
-    ('empty object', '{}'),
-    ('array [1,2,3]', '[1, 2, 3]'),
-    ('closure', '() => 1'),
-    (
-      'class instance',
-      'new (class P { constructor() { this.x = 1; this.y = 2; } })()',
-    ),
-  ]) {
-    measure(label, factory);
-    js.run('globalThis.keep.length = 0;');
-    final before = _heap();
-    js.run('for (var i = 0; i < 200000; i++) keep.push(mk());');
-    final after = _heap();
-    stdout.writeln(
-      '${label.padRight(24)} ${((after - before) / 200000).toStringAsFixed(0)} bytes',
-    );
-  }
-}
-
-int _heap() {
-  // Two full-ish collections settle the numbers before reading the RSS.
-  final junk = List<List<int>>.generate(200, (_) => List<int>.filled(50000, 0));
-  junk.clear();
-  return ProcessInfo.currentRss;
 }
