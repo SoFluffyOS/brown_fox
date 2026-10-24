@@ -58,6 +58,18 @@ void main() {
     expect(at(doc, 10, 320, scroll: 1000), doc.byId('f'));
   });
 
+  test('a fixed child of a footer far below the view is hit', () {
+    final rows = List.filled(120, '<p style="margin:0;height:30px">row</p>');
+    final doc = layoutHtml(
+      '${rows.join()}<footer style="height:20px"><div id="f" '
+      'style="position:fixed;top:0;left:0;width:50px;height:50px"></div>'
+      '</footer>',
+      css: 'body { margin: 0 }',
+    );
+    expect(at(doc, 10, 30), doc.byId('f'));
+    expect(at(doc, 10, 30, scroll: 900), doc.byId('f'));
+  });
+
   test('pointer-events none lets the pointer through an overflow child', () {
     final doc = layoutHtml(
       '<div id="p" style="position:relative;height:300px">'
