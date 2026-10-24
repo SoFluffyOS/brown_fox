@@ -70,7 +70,7 @@ void main() {
       );
       harness.runtime.freeze();
       answer.complete(
-        FetchResponse(
+        const FetchResponse(
           status: 200,
           statusText: 'OK',
           body: 'late',

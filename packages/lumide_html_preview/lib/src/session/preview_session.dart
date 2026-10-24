@@ -81,15 +81,10 @@ class PreviewSession extends ChangeNotifier {
   /// loading files. Without a listener every page left is disposed.
   void Function(FrozenPage page)? onPageFrozen;
 
-  /// The key the page on screen was loaded with, and what it showed as.
-  Object? _pageKey;
-
-  /// The key of the page on screen, which a frozen page carries.
-  Object? get pageKey => _pageKey;
-
-  /// Renames the page on screen, as a fragment link that adds a history
-  /// entry for the same document does.
-  set pageKey(Object? key) => _pageKey = key;
+  /// The key the page on screen was loaded with, which a frozen page
+  /// carries. A host renames the page by setting it, as a fragment link that
+  /// adds a history entry for the same document does.
+  Object? pageKey;
   String _shownEntryPath = '';
   String _shownTitle = '';
   String? _shownFavicon;
@@ -408,7 +403,7 @@ class PreviewSession extends ChangeNotifier {
     trace.fetchWait = clock.elapsed - staged.parsedAt;
     final previousScroll = controller.scrollY;
     _leaveCurrent(staged.key, idle: staged.leavingIdle);
-    _pageKey = staged.key;
+    pageKey = staged.key;
     _shownEntryPath = staged.entryPath;
     _shownTitle = title;
     _shownFavicon = faviconUrl;
@@ -1160,7 +1155,7 @@ class PreviewSession extends ChangeNotifier {
     final keep = onPageFrozen;
     final current = _current;
     final runtime = _runtime;
-    final isOtherPage = _pageKey != null && _pageKey != nextKey;
+    final isOtherPage = pageKey != null && pageKey != nextKey;
     final blocked = runtime?.blocksPageCache ?? false;
     final canKeep = _created && idle && isOtherPage && !blocked;
     if (keep == null || current == null || !canKeep) {
@@ -1180,7 +1175,7 @@ class PreviewSession extends ChangeNotifier {
     }
     current.releaseCaches();
     final page = FrozenPage(
-      key: _pageKey,
+      key: pageKey,
       entryPath: _shownEntryPath,
       baseUrl: _baseUrl,
       title: _shownTitle,
@@ -1211,7 +1206,7 @@ class PreviewSession extends ChangeNotifier {
     _remote?.beginPage();
     _entryPath = page.entryPath;
     _shownEntryPath = page.entryPath;
-    _pageKey = page.key;
+    pageKey = page.key;
     _baseUrl = page.baseUrl;
     _current = page.document;
     _runtime = page.runtime;
@@ -1270,7 +1265,7 @@ class PreviewSession extends ChangeNotifier {
     _abandonStaged();
     _disposeCurrent();
     _remote?.beginPage();
-    _pageKey = null;
+    pageKey = null;
     _trace = null;
     _loadClock = null;
     loadProgress.value = 1;
