@@ -1,6 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/dom/css_property_names.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/style_longhands.dart';
 import 'package:fluffy_js/src/dom/token_list.dart';
@@ -131,7 +132,8 @@ String cssPropertyOf(String key) {
 bool isCssProperty(String kebab) =>
     kebab.startsWith('--') ||
     PropertyTable.idOf(kebab) >= 0 ||
-    _shorthands.contains(kebab);
+    _shorthands.contains(kebab) ||
+    knownCssProperties.contains(kebab);
 
 List<(String, String)> readInlineStyle(DomContext ctx, int node) =>
     parseDeclarations(ctx.arena.attribute(node, Atoms.style) ?? '');
@@ -334,9 +336,12 @@ abstract base class JsStyleBase extends JsObject {
   }
 
   void setProperty(String kebab, String value, {String priority = ''}) {
+    final trimmed = value.trim();
+    // A priority belongs in its own argument; inside the value it makes the
+    // value invalid, and the declaration stays as it was.
+    if (_importantAt(trimmed) >= 0) return;
     final kept = declarations();
     _removeNamed(kept, kebab);
-    final trimmed = value.trim();
     if (trimmed.isNotEmpty) {
       kept.add((
         kebab,
