@@ -1,0 +1,170 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+
+/// Scrolls the page at a view position by a delta in view pixels, positive
+/// down and right as a wheel gives it.
+typedef ScrollAt = void Function(Offset position, Offset delta);
+
+/// Trackpad and touch scrolling for the page view: two-finger pans and touch
+/// drags move the page with the fingers, and a flick keeps it moving after
+/// they lift, slowing down as the platform's own scroll views do. A pinch
+/// does not scroll; its scale goes to [onPinch].
+final class ScrollGestures {
+  ScrollGestures({
+    required TickerProvider vsync,
+    required this.scrollAt,
+    this.onPinch,
+    TargetPlatform? platform,
+  }) : _platform = platform {
+    _ticker = vsync.createTicker(_tick);
+  }
+
+  final ScrollAt scrollAt;
+
+  /// Called with the scale of a pinch since it began.
+  void Function(double scale)? onPinch;
+
+  final TargetPlatform? _platform;
+  late final Ticker _ticker;
+
+  VelocityTracker? _tracker;
+  Offset _position = Offset.zero;
+  Offset _touchStart = Offset.zero;
+  var _touching = false;
+  var _dragging = false;
+  var _pinching = false;
+
+  Simulation? _flight;
+  Offset _direction = Offset.zero;
+  var _travelled = 0.0;
+
+  /// Whether the page is still moving after a flick.
+  bool get isFlying => _ticker.isActive;
+
+  /// Whether the touch in progress has become a scroll, so lifting it must
+  /// not click.
+  bool get isDragging => _dragging;
+
+  /// Stops a flick, as a new touch, a wheel turn or a key does.
+  void stop() {
+    if (_ticker.isActive) _ticker.stop();
+    _flight = null;
+  }
+
+  void panZoomStart(PointerPanZoomStartEvent event) {
+    stop();
+    _pinching = false;
+    _position = event.localPosition;
+    _tracker = VelocityTracker.withKind(PointerDeviceKind.trackpad)
+      ..addPosition(event.timeStamp, Offset.zero);
+  }
+
+  void panZoomUpdate(PointerPanZoomUpdateEvent event) {
+    final scale = event.scale;
+    if ((scale - 1).abs() > _pinchSlop) _pinching = true;
+    if (_pinching) {
+      onPinch?.call(scale);
+      return;
+    }
+    _tracker?.addPosition(event.timeStamp, event.pan);
+    final delta = event.localPanDelta;
+    if (delta == Offset.zero) return;
+    scrollAt(_position, -delta);
+  }
+
+  void panZoomEnd(PointerPanZoomEndEvent event) {
+    final tracker = _tracker;
+    _tracker = null;
+    if (tracker == null || _pinching) return;
+    _fling(tracker.getVelocity().pixelsPerSecond);
+  }
+
+  /// A finger touched the page.
+  void touchDown(PointerDownEvent event) {
+    stop();
+    _touching = true;
+    _dragging = false;
+    _touchStart = event.localPosition;
+    _position = event.localPosition;
+    _tracker = VelocityTracker.withKind(PointerDeviceKind.touch)
+      ..addPosition(event.timeStamp, event.localPosition);
+  }
+
+  /// The finger moved; returns whether it is scrolling the page.
+  bool touchMove(PointerMoveEvent event) {
+    if (!_touching) return false;
+    _tracker?.addPosition(event.timeStamp, event.localPosition);
+    final past = (event.localPosition - _touchStart).distance > kTouchSlop;
+    if (!_dragging && !past) return false;
+    // The first move past the slop scrolls by all it travelled.
+    final delta = switch (_dragging) {
+      true => event.localDelta,
+      false => event.localPosition - _touchStart,
+    };
+    _dragging = true;
+    _position = event.localPosition;
+    scrollAt(_position, -delta);
+    return true;
+  }
+
+  /// The finger lifted; returns whether the touch was a scroll.
+  bool touchUp(PointerUpEvent event) {
+    final dragged = _dragging;
+    final tracker = _tracker;
+    _touching = false;
+    _dragging = false;
+    _tracker = null;
+    if (!dragged || tracker == null) return dragged;
+    _fling(tracker.getVelocity().pixelsPerSecond);
+    return true;
+  }
+
+  void touchCancel() {
+    _touching = false;
+    _dragging = false;
+    _tracker = null;
+  }
+
+  void _fling(Offset fingers) {
+    final velocity = -fingers;
+    final speed = velocity.distance;
+    if (speed < kMinFlingVelocity) return;
+    final clamped = speed.clamp(0.0, kMaxFlingVelocity);
+    _direction = velocity / speed;
+    _travelled = 0;
+    _flight = switch (_platform ?? defaultTargetPlatform) {
+      TargetPlatform.macOS || TargetPlatform.iOS => BouncingScrollSimulation(
+        position: 0,
+        velocity: clamped,
+        leadingExtent: 0,
+        trailingExtent: double.maxFinite,
+        spring: SpringDescription.withDampingRatio(mass: 0.5, stiffness: 100),
+      ),
+      _ => ClampingScrollSimulation(position: 0, velocity: clamped),
+    };
+    _ticker.start();
+  }
+
+  void _tick(Duration elapsed) {
+    final flight = _flight;
+    if (flight == null) {
+      _ticker.stop();
+      return;
+    }
+    final seconds = elapsed.inMicroseconds / Duration.microsecondsPerSecond;
+    final reached = flight.x(seconds);
+    final step = reached - _travelled;
+    _travelled = reached;
+    if (step != 0) scrollAt(_position, _direction * step);
+    if (flight.isDone(seconds)) stop();
+  }
+
+  void dispose() {
+    _ticker.dispose();
+  }
+
+  /// How far the scale may drift from 1 before a pan counts as a pinch.
+  static const double _pinchSlop = 0.02;
+}

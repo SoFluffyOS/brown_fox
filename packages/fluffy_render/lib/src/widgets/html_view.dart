@@ -4,6 +4,7 @@ import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/interaction/interaction.dart';
 import 'package:fluffy_render/src/widgets/find_highlights.dart';
 import 'package:fluffy_render/src/widgets/render_html_viewport.dart';
+import 'package:fluffy_render/src/widgets/scroll_gestures.dart';
 import 'package:fluffy_render/src/widgets/viewport_controller.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
@@ -25,6 +26,7 @@ class HtmlView extends StatefulWidget {
     this.onHoverNode,
     this.modifierInspects = true,
     this.findHighlights,
+    this.onPinch,
     super.key,
   });
 
@@ -60,15 +62,23 @@ class HtmlView extends StatefulWidget {
   /// Matches of a find to paint over the page.
   final FindHighlights? findHighlights;
 
+  /// Called with the scale of a trackpad pinch since it began; a pinch never
+  /// scrolls, so a host can zoom with it.
+  final void Function(double scale)? onPinch;
+
   @override
   State<HtmlView> createState() => _HtmlViewState();
 }
 
-class _HtmlViewState extends State<HtmlView>
-    with SingleTickerProviderStateMixin {
+class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   late HtmlViewportController _controller;
   late InteractionController _interaction;
   late Ticker _ticker;
+  late final ScrollGestures _gestures = ScrollGestures(
+    vsync: this,
+    scrollAt: _scrollAt,
+    onPinch: widget.onPinch,
+  );
   final FocusNode _focus = FocusNode(debugLabel: 'HtmlView');
   MouseCursor _cursor = SystemMouseCursors.basic;
   var _ownsController = false;
@@ -113,6 +123,7 @@ class _HtmlViewState extends State<HtmlView>
       _documentChanged();
     }
     _interaction.onNavigate = widget.onNavigate;
+    _gestures.onPinch = widget.onPinch;
     if (!identical(oldWidget.controller, widget.controller)) {
       if (_ownsController) _controller.dispose();
       _setUpController();
@@ -123,6 +134,7 @@ class _HtmlViewState extends State<HtmlView>
   void dispose() {
     widget.document.removeListener(_documentChanged);
     _ticker.dispose();
+    _gestures.dispose();
     _focus.dispose();
     if (_ownsController) _controller.dispose();
     super.dispose();
@@ -201,6 +213,8 @@ class _HtmlViewState extends State<HtmlView>
 
   void _down(PointerDownEvent event) {
     _focus.requestFocus();
+    _gestures.stop();
+    if (event.kind == PointerDeviceKind.touch) _gestures.touchDown(event);
     final zoom = _controller.zoom;
     final x = event.localPosition.dx / zoom;
     final y = event.localPosition.dy / zoom;
@@ -213,7 +227,21 @@ class _HtmlViewState extends State<HtmlView>
     _interaction.pointerDown(x, y, _controller.scrollY, button: _pressedButton);
   }
 
+  void _move(PointerMoveEvent event) {
+    final scrolls =
+        event.kind == PointerDeviceKind.touch && _gestures.touchMove(event);
+    if (scrolls) return;
+    _hover(event);
+  }
+
   void _up(PointerUpEvent event) {
+    final scrolled =
+        event.kind == PointerDeviceKind.touch && _gestures.touchUp(event);
+    if (scrolled) {
+      _interaction.cancelPress();
+      _pressedButton = 0;
+      return;
+    }
     if (_inspecting) return;
     final zoom = _controller.zoom;
     // The button is already released when the pointer goes up, so the
@@ -234,23 +262,41 @@ class _HtmlViewState extends State<HtmlView>
     _ => 0,
   };
 
+  void _cancel(PointerCancelEvent event) {
+    if (event.kind != PointerDeviceKind.touch) return;
+    _gestures.touchCancel();
+    _interaction.cancelPress();
+  }
+
   void _signal(PointerSignalEvent event) {
+    // A finger on the trackpad stops the page from coasting.
+    if (event is PointerScrollInertiaCancelEvent) {
+      _gestures.stop();
+      return;
+    }
     if (event is! PointerScrollEvent) return;
     GestureBinding.instance.pointerSignalResolver.register(event, (resolved) {
       if (resolved is PointerScrollEvent) {
-        final zoom = _controller.zoom;
-        final delta = resolved.scrollDelta / zoom;
-        final position = resolved.localPosition / zoom;
-        final moved = _interaction.wheel(
-          position.dx,
-          position.dy,
-          _controller.scrollY,
-          delta.dx,
-          delta.dy,
-        );
-        if (!moved) _controller.scrollBy(delta.dy);
+        _gestures.stop();
+        _scrollAt(resolved.localPosition, resolved.scrollDelta);
       }
     });
+  }
+
+  /// Scrolls the innermost scroll box under [position] that can move, or
+  /// the page when none can. Both are in view pixels.
+  void _scrollAt(Offset position, Offset delta) {
+    final zoom = _controller.zoom;
+    final pageDelta = delta / zoom;
+    final pagePosition = position / zoom;
+    final moved = _interaction.wheel(
+      pagePosition.dx,
+      pagePosition.dy,
+      _controller.scrollY,
+      pageDelta.dx,
+      pageDelta.dy,
+    );
+    if (!moved) _controller.scrollBy(pageDelta.dy);
   }
 
   KeyEventResult _key(FocusNode node, KeyEvent event) {
@@ -346,8 +392,12 @@ class _HtmlViewState extends State<HtmlView>
       child: Listener(
         onPointerDown: _down,
         onPointerUp: _up,
-        onPointerMove: _hover,
+        onPointerMove: _move,
+        onPointerCancel: _cancel,
         onPointerSignal: _signal,
+        onPointerPanZoomStart: _gestures.panZoomStart,
+        onPointerPanZoomUpdate: _gestures.panZoomUpdate,
+        onPointerPanZoomEnd: _gestures.panZoomEnd,
         child: _HtmlViewport(
           document: widget.document,
           controller: _controller,

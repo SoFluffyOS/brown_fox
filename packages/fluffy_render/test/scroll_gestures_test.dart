@@ -1,0 +1,377 @@
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+FluffyDocument _document(String html) {
+  final document = FluffyDocument(
+    fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+  );
+  document.extraSheets.add('html { font-size: 10px } body { margin: 0 }');
+  document.loadString(html);
+  return document;
+}
+
+Widget _host(Widget child) => Directionality(
+  textDirection: TextDirection.ltr,
+  child: Align(
+    alignment: Alignment.topLeft,
+    child: SizedBox(width: 200, height: 100, child: child),
+  ),
+);
+
+const _tall = '<div style="height:2000px"></div>';
+
+/// A two-finger pan on the trackpad at [at], [steps] updates [stepTime]
+/// apart, moving the fingers by [step] each time.
+Future<void> _pan(
+  WidgetTester tester,
+  TestPointer pointer,
+  Offset at, {
+  required Offset step,
+  int steps = 5,
+  Duration stepTime = const Duration(milliseconds: 100),
+  bool lift = true,
+}) async {
+  var time = Duration.zero;
+  await tester.sendEventToBinding(pointer.panZoomStart(at, timeStamp: time));
+  for (var index = 1; index <= steps; index++) {
+    time += stepTime;
+    await tester.sendEventToBinding(
+      pointer.panZoomUpdate(at, pan: step * index.toDouble(), timeStamp: time),
+    );
+  }
+  if (lift) {
+    await tester.sendEventToBinding(pointer.panZoomEnd(timeStamp: time));
+  }
+  await tester.pump();
+}
+
+void main() {
+  testWidgets('a two-finger pan on the trackpad scrolls with the fingers', (
+    tester,
+  ) async {
+    final document = _document(_tall);
+    final controller = HtmlViewportController();
+    await tester.pumpWidget(
+      _host(HtmlView(document: document, controller: controller)),
+    );
+    final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+    // Slow enough that lifting the fingers leaves no momentum.
+    await _pan(
+      tester,
+      pointer,
+      const Offset(50, 50),
+      step: const Offset(0, -20),
+      stepTime: const Duration(seconds: 1),
+    );
+    expect(controller.scrollY, 100);
+    await _pan(
+      tester,
+      pointer,
+      const Offset(50, 50),
+      step: const Offset(0, 10),
+      stepTime: const Duration(seconds: 1),
+    );
+    expect(controller.scrollY, 50);
+    await tester.pump(const Duration(seconds: 1));
+    expect(controller.scrollY, 50);
+  });
+
+  testWidgets('a flick keeps the page moving after the fingers lift', (
+    tester,
+  ) async {
+    final document = _document(_tall);
+    final controller = HtmlViewportController();
+    await tester.pumpWidget(
+      _host(HtmlView(document: document, controller: controller)),
+    );
+    final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+    await _pan(
+      tester,
+      pointer,
+      const Offset(50, 50),
+      step: const Offset(0, -20),
+      stepTime: const Duration(milliseconds: 16),
+    );
+    expect(controller.scrollY, 100);
+    await tester.pump(const Duration(milliseconds: 50));
+    final coasting = controller.scrollY;
+    expect(coasting, greaterThan(100));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(controller.scrollY, greaterThan(coasting));
+    await tester.pumpAndSettle();
+    final settled = controller.scrollY;
+    expect(settled, lessThanOrEqualTo(controller.maxScroll));
+    await tester.pump(const Duration(seconds: 1));
+    expect(controller.scrollY, settled);
+  });
+
+  testWidgets(
+    'the flick slows down on macOS and elsewhere alike',
+    (tester) async {
+      final document = _document(_tall);
+      final controller = HtmlViewportController();
+      await tester.pumpWidget(
+        _host(HtmlView(document: document, controller: controller)),
+      );
+      final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+      await _pan(
+        tester,
+        pointer,
+        const Offset(50, 50),
+        step: const Offset(0, -10),
+        stepTime: const Duration(milliseconds: 16),
+      );
+      var last = controller.scrollY;
+      var lastStep = double.infinity;
+      for (var frame = 0; frame < 20; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        final step = controller.scrollY - last;
+        expect(step, greaterThanOrEqualTo(0));
+        expect(step, lessThanOrEqualTo(lastStep + 0.001));
+        last = controller.scrollY;
+        lastStep = step;
+      }
+      await tester.pumpAndSettle();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets('touching the trackpad again stops the coasting page', (
+    tester,
+  ) async {
+    final document = _document(_tall);
+    final controller = HtmlViewportController();
+    await tester.pumpWidget(
+      _host(HtmlView(document: document, controller: controller)),
+    );
+    final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+    await _pan(
+      tester,
+      pointer,
+      const Offset(50, 50),
+      step: const Offset(0, -20),
+      stepTime: const Duration(milliseconds: 16),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.sendEventToBinding(
+      pointer.panZoomStart(const Offset(50, 50)),
+    );
+    final held = controller.scrollY;
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(controller.scrollY, held);
+    await tester.sendEventToBinding(pointer.panZoomEnd());
+  });
+
+  testWidgets('a pinch zooms through the host and does not scroll', (
+    tester,
+  ) async {
+    final document = _document(_tall);
+    final controller = HtmlViewportController();
+    final scales = <double>[];
+    await tester.pumpWidget(
+      _host(
+        HtmlView(
+          document: document,
+          controller: controller,
+          onPinch: scales.add,
+        ),
+      ),
+    );
+    final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+    const at = Offset(50, 50);
+    await tester.sendEventToBinding(pointer.panZoomStart(at));
+    await tester.sendEventToBinding(
+      pointer.panZoomUpdate(
+        at,
+        pan: const Offset(0, -30),
+        scale: 1.5,
+        timeStamp: const Duration(milliseconds: 16),
+      ),
+    );
+    await tester.sendEventToBinding(
+      pointer.panZoomEnd(timeStamp: const Duration(milliseconds: 32)),
+    );
+    await tester.pumpAndSettle();
+    expect(scales, [1.5]);
+    expect(controller.scrollY, 0);
+  });
+
+  testWidgets('the pan scrolls the box under it first, then the page', (
+    tester,
+  ) async {
+    final document = _document(
+      '<div id="box" style="height:50px;overflow:auto">'
+      '<div style="height:150px"></div></div>$_tall',
+    );
+    final controller = HtmlViewportController();
+    await tester.pumpWidget(
+      _host(HtmlView(document: document, controller: controller)),
+    );
+    final box = document.byId('box');
+    final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+    await _pan(
+      tester,
+      pointer,
+      const Offset(20, 20),
+      step: const Offset(0, -20),
+      stepTime: const Duration(seconds: 1),
+    );
+    expect(document.layout.scrollOf(box).dy, 100);
+    expect(controller.scrollY, 0);
+    // The box is at its end, so the next pan moves the page.
+    await _pan(
+      tester,
+      pointer,
+      const Offset(20, 20),
+      step: const Offset(0, -10),
+      steps: 3,
+      stepTime: const Duration(seconds: 1),
+    );
+    expect(document.layout.scrollOf(box).dy, 100);
+    expect(controller.scrollY, 30);
+  });
+
+  testWidgets('momentum in a scroll box goes on to the page at its end', (
+    tester,
+  ) async {
+    final document = _document(
+      '<div id="box" style="height:50px;overflow:auto">'
+      '<div style="height:150px"></div></div>$_tall',
+    );
+    final controller = HtmlViewportController();
+    await tester.pumpWidget(
+      _host(HtmlView(document: document, controller: controller)),
+    );
+    final box = document.byId('box');
+    final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+    await _pan(
+      tester,
+      pointer,
+      const Offset(20, 20),
+      step: const Offset(0, -15),
+      steps: 4,
+      stepTime: const Duration(milliseconds: 16),
+    );
+    expect(document.layout.scrollOf(box).dy, 60);
+    await tester.pumpAndSettle();
+    expect(document.layout.scrollOf(box).dy, 100);
+    expect(controller.scrollY, greaterThan(0));
+  });
+
+  testWidgets('a horizontal pan scrolls a box that scrolls sideways', (
+    tester,
+  ) async {
+    final document = _document(
+      '<div id="box" style="width:100px;height:50px;overflow:auto">'
+      '<div style="width:400px;height:20px"></div></div>$_tall',
+    );
+    final controller = HtmlViewportController();
+    await tester.pumpWidget(
+      _host(HtmlView(document: document, controller: controller)),
+    );
+    final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+    await _pan(
+      tester,
+      pointer,
+      const Offset(20, 20),
+      step: const Offset(-20, 0),
+      stepTime: const Duration(seconds: 1),
+    );
+    expect(document.layout.scrollOf(document.byId('box')).dx, 100);
+  });
+
+  testWidgets('a touch drag scrolls without clicking, a tap still clicks', (
+    tester,
+  ) async {
+    final document = _document(
+      '<a href="/next" style="display:block;height:2000px">go</a>',
+    );
+    final controller = HtmlViewportController();
+    final visited = <String>[];
+    await tester.pumpWidget(
+      _host(
+        HtmlView(
+          document: document,
+          controller: controller,
+          onNavigate: visited.add,
+        ),
+      ),
+    );
+    final gesture = await tester.startGesture(const Offset(50, 80));
+    for (var step = 1; step <= 6; step++) {
+      await gesture.moveBy(
+        const Offset(0, -10),
+        timeStamp: Duration(seconds: step),
+      );
+    }
+    await gesture.up(timeStamp: const Duration(seconds: 7));
+    await tester.pumpAndSettle();
+    expect(controller.scrollY, 60);
+    expect(visited, isEmpty);
+    await tester.tapAt(const Offset(50, 50));
+    await tester.pump();
+    expect(visited, ['/next']);
+  });
+
+  testWidgets('a touch flick coasts and a new touch stops it', (tester) async {
+    final document = _document(_tall);
+    final controller = HtmlViewportController();
+    await tester.pumpWidget(
+      _host(HtmlView(document: document, controller: controller)),
+    );
+    await tester.flingFrom(const Offset(50, 90), const Offset(0, -60), 1500);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final coasting = controller.scrollY;
+    expect(coasting, greaterThan(60));
+    final gesture = await tester.startGesture(const Offset(50, 50));
+    final held = controller.scrollY;
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(controller.scrollY, held);
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a mouse drag does not scroll the page', (tester) async {
+    final document = _document(_tall);
+    final controller = HtmlViewportController();
+    await tester.pumpWidget(
+      _host(HtmlView(document: document, controller: controller)),
+    );
+    final gesture = await tester.startGesture(
+      const Offset(50, 80),
+      kind: PointerDeviceKind.mouse,
+    );
+    await gesture.moveBy(const Offset(0, -50));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(controller.scrollY, 0);
+  });
+
+  testWidgets('the wheel still scrolls and stops a coasting page', (
+    tester,
+  ) async {
+    final document = _document(_tall);
+    final controller = HtmlViewportController();
+    await tester.pumpWidget(
+      _host(HtmlView(document: document, controller: controller)),
+    );
+    final trackpad = TestPointer(1, PointerDeviceKind.trackpad);
+    await _pan(
+      tester,
+      trackpad,
+      const Offset(50, 50),
+      step: const Offset(0, -20),
+      stepTime: const Duration(milliseconds: 16),
+    );
+    await tester.pump(const Duration(milliseconds: 30));
+    final mouse = TestPointer(2, PointerDeviceKind.mouse)
+      ..hover(const Offset(50, 50));
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 40)));
+    final after = controller.scrollY;
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(controller.scrollY, after);
+  });
+}

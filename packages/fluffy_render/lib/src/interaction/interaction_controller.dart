@@ -199,6 +199,14 @@ final class InteractionController {
     if (isControl) _arena.controls.markInteracted(activation);
   }
 
+  /// Forgets the press in progress without a click, as when a touch turns
+  /// into a scroll.
+  void cancelPress() {
+    final pressed = _pressed;
+    _pressed = DocumentArena.noNode;
+    if (pressed != DocumentArena.noNode) _setActive(pressed, false);
+  }
+
   /// A key press: dispatches `keydown`, then moves focus on Tab (backwards
   /// with [shift]) or edits the focused text field.
   void keyDown(String key, {String? character, bool shift = false}) {
