@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:fluffy_core/src/arena/shadow_tree.dart';
 import 'package:fluffy_core/src/atoms/atoms.dart';
 import 'package:fluffy_core/src/flags/flags.dart';
 import 'package:fluffy_core/src/source/source.dart';
@@ -15,6 +16,7 @@ import 'package:fluffy_core/src/text/text.dart';
 /// clear [isLinear]; walks that must stay correct follow those links.
 final class DocumentArena {
   DocumentArena(this.atoms, {int capacity = 1024}) : _capacity = capacity {
+    shadow = ShadowTree(this);
     _allocateLanes(capacity);
   }
 
@@ -40,6 +42,33 @@ final class DocumentArena {
 
   /// Bumped on every tree edit, so caches can tell when to rebuild.
   int structureVersion = 0;
+
+  /// Shadow roots, slot assignment and the flat tree.
+  late final ShadowTree shadow;
+
+  /// The first child of [node] in the flat tree style and layout walk.
+  int flatFirstChild(int node) => switch (shadow.isEmpty) {
+    true => firstChildIdx[node],
+    false => shadow.firstChild(node),
+  };
+
+  /// The next sibling of [node] in the flat tree.
+  int flatNextSibling(int node) => switch (shadow.isEmpty) {
+    true => nextSiblingIdx[node],
+    false => shadow.nextSibling(node),
+  };
+
+  /// The parent of [node] in the flat tree.
+  int flatParent(int node) => switch (shadow.isEmpty) {
+    true => parentIdx[node],
+    false => shadow.parent(node),
+  };
+
+  /// Whether [node] is part of the page, through shadow hosts as well.
+  bool isConnected(int node) => switch (shadow.isEmpty) {
+    true => isInside(node, 0),
+    false => shadow.shadowIncludingRoot(node) == 0,
+  };
 
   /// Custom elements whose definition has run, for `:defined`.
   final Set<int> definedElements = {};
@@ -118,6 +147,10 @@ final class DocumentArena {
     textOverrides.clear();
     attrOverrides.clear();
     eventListeners.clear();
+    pseudoNodes.clear();
+    templateContents.clear();
+    definedElements.clear();
+    shadow.clear();
     _sources.clear();
   }
 
@@ -271,6 +304,7 @@ final class DocumentArena {
     attrOverrides[slot] = value;
     _indexAttribute(node, name, slot);
     markDirty(node, DirtyFlags.all);
+    shadow.attributeChanged(node, name);
     _mutated(mutationAttribute, node, noNode, name, oldValue);
   }
 
@@ -286,6 +320,7 @@ final class DocumentArena {
     if (name == Atoms.idAttr) idAtom[node] = Atoms.none;
     if (name == Atoms.classAttr) classCount[node] = 0;
     markDirty(node, DirtyFlags.all);
+    shadow.attributeChanged(node, name);
     _mutated(mutationAttribute, node, noNode, name, oldValue);
   }
 
@@ -510,11 +545,20 @@ final class DocumentArena {
   /// Sets [bit] on the ancestors of [node], stopping at the first that has
   /// it: a flagged node always has flagged ancestors.
   void _flagAncestors(int node, int bit) {
-    var ancestor = parentIdx[node];
+    var ancestor = _dirtyParent(node);
     while (ancestor != noNode && dirtyFlags[ancestor] & bit == 0) {
       dirtyFlags[ancestor] |= bit;
-      ancestor = parentIdx[ancestor];
+      ancestor = _dirtyParent(ancestor);
     }
+  }
+
+  /// The next node up for dirty flags: the flat parent, so a change inside a
+  /// shadow tree or to a slotted node reaches the host that must redo it.
+  int _dirtyParent(int node) {
+    if (shadow.isEmpty) return parentIdx[node];
+    final flat = shadow.parent(node);
+    if (flat != noNode) return flat;
+    return parentIdx[node];
   }
 
   /// Raises [flag] on [node] and every ancestor, for work that must reach
@@ -523,7 +567,7 @@ final class DocumentArena {
     var cursor = node;
     while (cursor != noNode) {
       dirtyFlags[cursor] |= flag;
-      cursor = parentIdx[cursor];
+      cursor = _dirtyParent(cursor);
     }
     pipelineDirtyMask |= flag;
   }
