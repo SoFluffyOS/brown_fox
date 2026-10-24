@@ -22,6 +22,13 @@ abstract final class UrlParts {
   };
 
   static String origin(Uri uri) {
+    if (uri.scheme == 'blob') {
+      final inner = Uri.tryParse(uri.path);
+      if (inner == null || !const {'http', 'https'}.contains(inner.scheme)) {
+        return 'null';
+      }
+      return origin(inner);
+    }
     if (!isSpecial(uri) || uri.scheme == 'file' || uri.host.isEmpty) {
       return 'null';
     }

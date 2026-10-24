@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:fluffy_js/src/builtins/binary.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
-import 'package:fluffy_js/src/dom/window_api.dart';
+import 'package:fluffy_js/src/dom/url_api.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 

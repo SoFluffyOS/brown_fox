@@ -55,6 +55,38 @@ extension BuiltinHelpers on Interpreter {
     return const [];
   }
 
+  /// Every value an iterable [value] yields: arrays, strings, maps, sets and
+  /// anything with `Symbol.iterator`. Empty for non-iterables.
+  List<Object?> iterableToList(Object? value) {
+    switch (value) {
+      case final JsArray array:
+        return List.of(array.values);
+      case final String text:
+        return text.runes.map(String.fromCharCode).toList();
+      case final JsMap map:
+        return [
+          for (final entry in map.entries.entries)
+            newArray([entry.key, entry.value]),
+        ];
+      case final JsSet set:
+        return set.items.toList();
+      case final JsObject object:
+        final factory = getProp(object, '@@iterator');
+        if (factory is! JsFunction) return const [];
+        final iterator = callFunction(factory, object, const []);
+        final next = getProp(iterator, 'next');
+        if (next is! JsFunction) return const [];
+        final out = <Object?>[];
+        while (out.length < 1000000) {
+          final step = callFunction(next, iterator, const []);
+          if (toBoolean(getProp(step, 'done'))) break;
+          out.add(getProp(step, 'value'));
+        }
+        return out;
+    }
+    return const [];
+  }
+
   /// Resolves a relative index like `slice` and `at` use.
   int relativeIndex(Object? value, int length, int fallback) {
     if (identical(value, undefined)) return fallback;
