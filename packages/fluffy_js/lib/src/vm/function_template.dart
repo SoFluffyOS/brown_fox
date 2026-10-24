@@ -60,7 +60,9 @@ final class FunctionTemplate {
        caches = List<PropertyCache?>.filled(siteCount, null),
        _sourceBase = sourceBase,
        _sourceStart = sourceStart,
-       _sourceEnd = sourceEnd;
+       _sourceEnd = sourceEnd {
+    refreshFlags();
+  }
 
   /// A template whose code [pending] produces on the first call. What a
   /// caller needs before that, such as arity and captures, is known.
@@ -89,7 +91,9 @@ final class FunctionTemplate {
        usesArguments = false,
        restIndex = -1,
        lines = _noCode,
-       caches = const [];
+       caches = const [] {
+    refreshFlags();
+  }
 
   final String name;
   Int32List code;
@@ -116,6 +120,29 @@ final class FunctionTemplate {
 
   /// Slot receiving the rest array, or `-1`.
   int restIndex;
+
+  /// Whether a call can run this function in the interpreter loop: it is not
+  /// async, a generator or a class constructor.
+  bool runsInline = false;
+
+  /// Whether a call needs nothing beyond clearing the locals: no `arguments`
+  /// object and no rest parameter.
+  bool plainEntry = false;
+
+  /// Whether `this` is the global object when a call passes `undefined`.
+  bool sloppyThis = false;
+
+  /// Stack slots a call needs above its base, with a margin.
+  int frameSize = 0;
+
+  /// Recomputes the flags derived from the fields that compiling fills in.
+  void refreshFlags() {
+    runsInline =
+        !isAsync && !isGenerator && kind != FunctionKindCode.constructor;
+    plainEntry = !usesArguments && restIndex < 0;
+    sloppyThis = kind == FunctionKindCode.normal && !strict;
+    frameSize = localCount + maxStack + 16;
+  }
 
   /// `(ip, line)` pairs, ascending by ip, for error messages.
   Int32List lines;
@@ -164,6 +191,7 @@ final class FunctionTemplate {
     lines = built.lines;
     caches = built.caches;
     strict = built.strict;
+    refreshFlags();
   }
 
   /// Global slots found so far, by the constant index of the name.

@@ -285,7 +285,7 @@ extension Exec on Interpreter {
         case Op.loadCallee:
           stack[sp++] = frame.closure;
         case Op.getProp:
-          final key = constants[code[ip++]] as String;
+          final keyIndex = code[ip++];
           final site = code[ip++];
           final target = stack[sp - 1];
           if (site & 1 != 0) {
@@ -306,7 +306,12 @@ extension Exec on Interpreter {
           frame.ip = ip;
           fiber.sp = sp;
           if (identical(found, missing)) {
-            found = readSite(target, key, template.caches, site >> 1);
+            found = readSite(
+              target,
+              constants[keyIndex] as String,
+              template.caches,
+              site >> 1,
+            );
             stack = fiber.stack;
           } else if (found is Accessor) {
             final getter = found.getter;
@@ -344,7 +349,7 @@ extension Exec on Interpreter {
           }
           stack[sp - 1] = found;
         case Op.setProp:
-          final key = constants[code[ip++]] as String;
+          final keyIndex = code[ip++];
           final site = code[ip++];
           final value = stack[--sp];
           final target = stack[--sp];
@@ -357,7 +362,7 @@ extension Exec on Interpreter {
           fiber.sp = sp;
           writeSite(
             target,
-            key,
+            constants[keyIndex] as String,
             value,
             template.caches,
             site >> 1,
@@ -398,7 +403,7 @@ extension Exec on Interpreter {
             false => deleteProp(stack[sp - 1], name),
           };
         case Op.getMethod:
-          final key = constants[code[ip++]] as String;
+          final keyIndex = code[ip++];
           final site = code[ip++];
           final target = stack[sp - 1];
           Object? found = missing;
@@ -408,7 +413,12 @@ extension Exec on Interpreter {
           frame.ip = ip;
           fiber.sp = sp;
           if (identical(found, missing)) {
-            found = readSite(target, key, template.caches, site >> 1);
+            found = readSite(
+              target,
+              constants[keyIndex] as String,
+              template.caches,
+              site >> 1,
+            );
             stack = fiber.stack;
           } else if (found is Accessor) {
             found = readAccessor(found, target);
@@ -431,10 +441,7 @@ extension Exec on Interpreter {
           final functionIndex = sp - argc - 2;
           final function = stack[functionIndex];
           frame.ip = ip;
-          if (function is JsClosure &&
-              !function.template.isAsync &&
-              !function.template.isGenerator &&
-              function.template.kind != FunctionKindCode.constructor) {
+          if (function is JsClosure && function.template.runsInline) {
             profiler?.tick('call ${function.template.name}');
             fuel--;
             if (fuel < 0) throw const FuelExhausted();
@@ -446,18 +453,36 @@ extension Exec on Interpreter {
             if (callee.isPending) _compileLazily(callee);
             final newBase = functionIndex + 2;
             fiber.sp = sp;
-            fiber.ensure(newBase + callee.localCount + callee.maxStack + 16);
+            fiber.ensure(newBase + callee.frameSize);
             stack = fiber.stack;
-            final next = fiber.pushFrame(function, newBase, functionIndex)
-              ..thisValue = _boundThis(callee, stack[functionIndex + 1]);
-            _initFrame(fiber, next, argc, null);
+            final next = fiber.pushFrame(function, newBase, functionIndex);
+            next.thisValue = switch (callee.sloppyThis) {
+              true => _boundThis(callee, stack[functionIndex + 1]),
+              false => stack[functionIndex + 1],
+            };
+            if (callee.plainEntry) {
+              final params = callee.paramCount;
+              var slot =
+                  newBase +
+                  switch (argc < params) {
+                    true => argc,
+                    false => params,
+                  };
+              final end = newBase + callee.localCount;
+              while (slot < end) {
+                stack[slot++] = undefined;
+              }
+              sp = end;
+            } else {
+              _initFrame(fiber, next, argc, null);
+              sp = fiber.sp;
+            }
             frame = next;
             template = callee;
             code = callee.code;
             constants = callee.constants;
             ip = 0;
             base = newBase;
-            sp = fiber.sp;
             continue;
           }
           fiber.sp = sp;
@@ -633,17 +658,31 @@ extension Exec on Interpreter {
         case Op.div:
           final b = stack[--sp];
           final a = stack[sp - 1];
-          frame.ip = ip;
-          fiber.sp = sp;
-          stack[sp - 1] = binaryNumeric(NumericOp.div, a, b);
-          stack = fiber.stack;
+          if (a is int && b is int && b != 0) {
+            final quotient = a ~/ b;
+            stack[sp - 1] = switch (quotient * b == a) {
+              true => quotient,
+              false => a / b,
+            };
+          } else if (a is num && b is num) {
+            stack[sp - 1] = a / b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = binaryNumeric(NumericOp.div, a, b);
+            stack = fiber.stack;
+          }
         case Op.mod:
           final b = stack[--sp];
           final a = stack[sp - 1];
-          frame.ip = ip;
-          fiber.sp = sp;
-          stack[sp - 1] = binaryNumeric(NumericOp.mod, a, b);
-          stack = fiber.stack;
+          if (a is int && b is int && a >= 0 && b > 0) {
+            stack[sp - 1] = a % b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = binaryNumeric(NumericOp.mod, a, b);
+            stack = fiber.stack;
+          }
         case Op.exp:
           final b = stack[--sp];
           final a = stack[sp - 1];
@@ -759,22 +798,37 @@ extension Exec on Interpreter {
           }
         case Op.shl:
           final b = stack[--sp];
-          frame.ip = ip;
-          fiber.sp = sp;
-          stack[sp - 1] = binaryNumeric(NumericOp.shl, stack[sp - 1], b);
-          stack = fiber.stack;
+          final a = stack[sp - 1];
+          if (a is int && b is int && a == a.toSigned(32)) {
+            stack[sp - 1] = (a << (b & 31)).toSigned(32);
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = binaryNumeric(NumericOp.shl, a, b);
+            stack = fiber.stack;
+          }
         case Op.shr:
           final b = stack[--sp];
-          frame.ip = ip;
-          fiber.sp = sp;
-          stack[sp - 1] = binaryNumeric(NumericOp.shr, stack[sp - 1], b);
-          stack = fiber.stack;
+          final a = stack[sp - 1];
+          if (a is int && b is int && a == a.toSigned(32)) {
+            stack[sp - 1] = a >> (b & 31);
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = binaryNumeric(NumericOp.shr, a, b);
+            stack = fiber.stack;
+          }
         case Op.ushr:
           final b = stack[--sp];
-          frame.ip = ip;
-          fiber.sp = sp;
-          stack[sp - 1] = binaryNumeric(NumericOp.ushr, stack[sp - 1], b);
-          stack = fiber.stack;
+          final a = stack[sp - 1];
+          if (a is int && b is int && a == a.toSigned(32)) {
+            stack[sp - 1] = (a & 0xFFFFFFFF) >> (b & 31);
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = binaryNumeric(NumericOp.ushr, a, b);
+            stack = fiber.stack;
+          }
         case Op.inOp:
           final b = stack[--sp];
           frame.ip = ip;
@@ -1172,13 +1226,11 @@ extension Exec on Interpreter {
           final start = code[ip++];
           final source = stack[sp - 1] as JsArray;
           final list = source.list;
-          stack[sp - 1] = JsArray.wide(
-            arrayProto,
-            switch (start >= list.length) {
-              true => <Object?>[],
-              false => list.sublist(start),
-            },
-          );
+          stack[sp - 1] = JsArray.wide(arrayProto, switch (start >=
+              list.length) {
+            true => <Object?>[],
+            false => list.sublist(start),
+          });
         case Op.objectRest:
           final excluded = (stack[--sp] as JsArray).list;
           final source = stack[sp - 1];
@@ -1462,10 +1514,8 @@ extension Exec on Interpreter {
       );
       return _ValueIterator.cursor(
         cursor,
-        (key) => JsArray(arrayProto, [
-          unkeyCollection(key),
-          source.entries[key],
-        ]),
+        (key) =>
+            JsArray(arrayProto, [unkeyCollection(key), source.entries[key]]),
       );
     }
     if (source is JsSet) {
