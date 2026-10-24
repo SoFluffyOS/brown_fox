@@ -279,7 +279,9 @@ extension Calls on Interpreter {
     if (thisValue == null || identical(thisValue, undefined)) {
       return globalObject;
     }
-    return thisValue;
+    if (thisValue is JsObject) return thisValue;
+    // A sloppy function sees a primitive receiver as its wrapper object.
+    return toObject(thisValue);
   }
 
   /// Lays out the locals of a new frame whose [argc] arguments already sit at
