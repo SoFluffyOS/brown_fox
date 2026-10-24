@@ -626,6 +626,16 @@ final class StyleSheetParser {
         continue;
       }
       switch (char) {
+        case '/':
+          // A comment may hold semicolons and quotes of its own.
+          final opensComment =
+              index + 1 < body.length && body.codeUnitAt(index + 1) == 0x2A;
+          if (!opensComment) continue;
+          final close = body.indexOf('*/', index + 2);
+          index = switch (close < 0) {
+            true => body.length,
+            false => close + 1,
+          };
         case '"' || "'":
           quote = char;
         case '(' || '{' || '[':

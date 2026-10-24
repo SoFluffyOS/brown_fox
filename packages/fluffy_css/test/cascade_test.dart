@@ -229,6 +229,19 @@ void main() {
       expect(style.pxOf(Prop.borderLeftWidth), 0);
     });
 
+    test('a comment inside a rule may hold semicolons and quotes', () {
+      final doc = StyledDocument(
+        '<div id="a">x</div>',
+        extraCss:
+            '#a { margin-top: 3px; /* spacing; don\'t drop the next one */ '
+            'padding-top: 4px; /* "open */ padding-left: 5px }',
+      );
+      final style = doc.styleOfId('a');
+      expect(style.pxOf(Prop.marginTop), 3);
+      expect(style.pxOf(Prop.paddingTop), 4);
+      expect(style.pxOf(Prop.paddingLeft), 5);
+    });
+
     test('inherit, initial and unset keywords', () {
       final doc = StyledDocument(
         '<div id="a"><p id="b">x</p><p id="c">y</p><p id="d">z</p></div>',
