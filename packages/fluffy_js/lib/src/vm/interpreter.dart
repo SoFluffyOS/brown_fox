@@ -139,6 +139,7 @@ final class Fiber {
   /// frame.
   @pragma('vm:prefer-inline')
   Frame pushFrame(JsClosure closure, int base, int returnSp) {
+    assert(!closure.template.isPending, 'a frame for uncompiled code');
     if (depth == frames.length) {
       frames.add(Frame(closure));
     }

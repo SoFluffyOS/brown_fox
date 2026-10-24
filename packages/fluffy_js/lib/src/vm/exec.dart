@@ -58,6 +58,28 @@ Cell _evalCell(List<Object?> stack, int slot) {
 }
 
 extension Exec on Interpreter {
+  /// Whether the next instruction lies in the code and the operand stack
+  /// stays in the room its frame was given.
+  bool _withinFrame(
+    FunctionTemplate template,
+    int ip,
+    int base,
+    int sp,
+    List<Object?> stack,
+  ) {
+    final limit = base + template.frameSize;
+    if (ip < 0 || ip >= template.code.length) {
+      throw StateError('${template.name}: ip $ip outside its code');
+    }
+    if (sp < base || sp > limit || limit > stack.length) {
+      throw StateError(
+        '${template.name}: operand stack at ${sp - base} of '
+        '${template.frameSize} (stack ${stack.length})',
+      );
+    }
+    return true;
+  }
+
   /// The slow path of reading a global: finds it through the prototype chain
   /// or fails, runs a getter, and remembers the slot for the next read. A
   /// rope stays one when [keepRope], for `+=` to append to.
@@ -330,6 +352,11 @@ extension Exec on Interpreter {
     fiber.sp = sp;
   }
 
+  // The loop indexes the code, the constants and the operand stack without
+  // bounds checks. Code and constants come from the compiler, and every
+  // frame entry makes room for its function's locals and deepest operand
+  // stack first; the asserts below hold the loop to that in tests.
+  @pragma('vm:unsafe:no-bounds-checks')
   Object? _exec(Fiber fiber, int stopDepth) {
     var frame = fiber.top;
     var template = frame.closure.template;
@@ -341,6 +368,7 @@ extension Exec on Interpreter {
     var sp = fiber.sp;
 
     while (true) {
+      assert(_withinFrame(template, ip, base, sp, stack));
       final op = code[ip++];
       switch (op) {
         case Op.loadConst:
