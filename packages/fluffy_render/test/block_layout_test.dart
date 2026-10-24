@@ -70,6 +70,29 @@ void main() {
   });
 
   group('margin collapsing', () {
+    test('a negative margin that escaped a box still pulls its neighbours', () {
+      // 4.8 below the first item, -2 below its child, 4.8 above the second
+      // item: the largest positive plus the most negative, 2.8 in all.
+      final doc = layoutHtml(
+        '<div id="a" style="margin:4.8px 0"><div style="height:20px;'
+        'margin-bottom:-2px"></div></div>'
+        '<div id="b" style="margin:4.8px 0"><div style="height:20px"></div>'
+        '</div>',
+      );
+      expect(doc.rect('a')[1], closeTo(4.8, 0.01));
+      expect(doc.rect('b')[1] - doc.rect('a')[1], closeTo(22.8, 0.01));
+    });
+
+    test('a negative margin and larger positives collapse across levels', () {
+      final doc = layoutHtml(
+        '<div style="height:10px;margin-bottom:20px"></div>'
+        '<div id="w" style="margin-top:-8px"><div id="c" style="height:10px;'
+        'margin-top:30px"></div></div>',
+      );
+      // 20 and 30 collapse to 30 and the -8 pulls it back to 22.
+      expect(doc.rect('c')[1], closeTo(32, 0.01));
+    });
+
     test('adjacent sibling margins collapse to the larger', () {
       final doc = layoutHtml(
         '<div id="a" style="height:10px;margin-bottom:20px"></div>'

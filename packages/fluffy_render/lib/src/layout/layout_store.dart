@@ -87,6 +87,12 @@ final class LayoutStore {
   /// parent uses to place it.
   late Float32List marginTop;
   late Float32List marginBottom;
+
+  /// The negative part of those margins. Adjoining margins collapse to the
+  /// largest positive one plus the most negative one, so a margin that
+  /// escaped a box has to keep its two parts apart.
+  late Float32List marginTopNegative;
+  late Float32List marginBottomNegative;
   late Float32List marginLeft;
   late Float32List marginRight;
 
@@ -173,6 +179,8 @@ final class LayoutStore {
     final old = _capacity;
     marginTop = _grow(marginTop, next, old);
     marginBottom = _grow(marginBottom, next, old);
+    marginTopNegative = _grow(marginTopNegative, next, old);
+    marginBottomNegative = _grow(marginBottomNegative, next, old);
     marginLeft = _grow(marginLeft, next, old);
     marginRight = _grow(marginRight, next, old);
     baseline = _grow(baseline, next, old);
@@ -210,6 +218,8 @@ final class LayoutStore {
     _capacity = capacity;
     marginTop = Float32List(capacity);
     marginBottom = Float32List(capacity);
+    marginTopNegative = Float32List(capacity);
+    marginBottomNegative = Float32List(capacity);
     marginLeft = Float32List(capacity);
     marginRight = Float32List(capacity);
     baseline = Float32List(capacity)..fillRange(0, capacity, double.nan);

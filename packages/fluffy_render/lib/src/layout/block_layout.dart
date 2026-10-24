@@ -14,7 +14,9 @@ import 'package:fluffy_render/src/layout/replaced.dart';
 typedef _FlowResult = ({
   double height,
   double topEscape,
+  double topEscapeNegative,
   double bottomEscape,
+  double bottomEscapeNegative,
   bool empty,
   double baseline,
 });
@@ -31,12 +33,18 @@ final class BlockLayouter {
   /// counted as touching it, for margins that settle after the estimate.
   static const double _floatReachSlack = 0.5;
 
-  /// Collapses two adjoining margins: the larger of two positives, the more
-  /// negative of two negatives, or their sum when the signs differ.
-  static double collapse(double first, double second) {
-    if (first >= 0 && second >= 0) return math.max(first, second);
-    if (first <= 0 && second <= 0) return math.min(first, second);
-    return first + second;
+  /// A box's own [margin] collapsed with the margin of a child that escaped
+  /// through its edge, [escaped] in all with [escapedNegative] as its negative
+  /// part: the largest positive one plus the most negative one, and that
+  /// negative part.
+  static (double, double) _collapsed(
+    double margin,
+    double escaped,
+    double escapedNegative,
+  ) {
+    final positive = math.max(math.max(margin, 0.0), escaped - escapedNegative);
+    final negative = math.min(math.min(margin, 0.0), escapedNegative);
+    return (positive + negative, negative);
   }
 
   /// Lays out the box of [node] inside a containing block [containingWidth]
@@ -62,6 +70,8 @@ final class BlockLayouter {
       engine.setSize(node, 0, 0);
       store.marginTop[node] = 0;
       store.marginBottom[node] = 0;
+      store.marginTopNegative[node] = 0;
+      store.marginBottomNegative[node] = 0;
       store.marginLeft[node] = 0;
       store.marginRight[node] = 0;
       return;
@@ -205,7 +215,9 @@ final class BlockLayouter {
 
     var contentHeight = 0.0;
     var topEscape = 0.0;
+    var topEscapeNegative = 0.0;
     var bottomEscape = 0.0;
+    var bottomEscapeNegative = 0.0;
     var empty = false;
     var baseline = double.nan;
     _forgetRuns(node);
@@ -258,7 +270,9 @@ final class BlockLayouter {
       );
       contentHeight = flow.height;
       topEscape = flow.topEscape;
+      topEscapeNegative = flow.topEscapeNegative;
       bottomEscape = flow.bottomEscape;
+      bottomEscapeNegative = flow.bottomEscapeNegative;
       empty = flow.empty;
       baseline = flow.baseline;
     }
@@ -302,13 +316,17 @@ final class BlockLayouter {
     }
     final borderBoxHeight = finalContentHeight + extraHeight;
 
-    final effectiveTop = switch (collapseTop) {
-      true => collapse(metrics.marginTop, topEscape),
-      false => metrics.marginTop,
+    final (effectiveTop, negativeTop) = switch (collapseTop) {
+      true => _collapsed(metrics.marginTop, topEscape, topEscapeNegative),
+      false => (metrics.marginTop, math.min(metrics.marginTop, 0.0)),
     };
-    final effectiveBottom = switch (collapseBottom) {
-      true => collapse(metrics.marginBottom, bottomEscape),
-      false => metrics.marginBottom,
+    final (effectiveBottom, negativeBottom) = switch (collapseBottom) {
+      true => _collapsed(
+        metrics.marginBottom,
+        bottomEscape,
+        bottomEscapeNegative,
+      ),
+      false => (metrics.marginBottom, math.min(metrics.marginBottom, 0.0)),
     };
     final throughEmpty =
         collapseTop && collapseBottom && empty && finalContentHeight == 0;
@@ -316,6 +334,8 @@ final class BlockLayouter {
     engine.setSize(node, borderBoxWidth, borderBoxHeight);
     store.marginTop[node] = effectiveTop;
     store.marginBottom[node] = effectiveBottom;
+    store.marginTopNegative[node] = negativeTop;
+    store.marginBottomNegative[node] = negativeBottom;
     store.collapsesThrough[node] = switch (throughEmpty) {
       true => 1,
       false => 0,
@@ -768,15 +788,21 @@ final class BlockLayouter {
     var negative = 0.0;
     var atTop = true;
     var topEscape = 0.0;
+    var topEscapeNegative = 0.0;
     var baseline = double.nan;
+    var takenNegative = 0.0;
 
-    void addMargin(double value) {
-      positive = math.max(positive, value);
-      negative = math.min(negative, value);
+    // A child's margin arrives as its sum and its negative part, so what
+    // collapses with its neighbours is the largest positive and the most
+    // negative of them all.
+    void addMargin(double sum, double negativePart) {
+      positive = math.max(positive, sum - negativePart);
+      negative = math.min(negative, negativePart);
     }
 
     double takeMargin() {
       final gap = positive + negative;
+      takenNegative = negative;
       positive = 0;
       negative = 0;
       return gap;
@@ -785,7 +811,10 @@ final class BlockLayouter {
     void advanceBeforeContent() {
       final gap = takeMargin();
       final escapes = atTop && collapseTop;
-      if (escapes) topEscape = gap;
+      if (escapes) {
+        topEscape = gap;
+        topEscapeNegative = takenNegative;
+      }
       if (!escapes) cursor += gap;
       atTop = false;
     }
@@ -1017,11 +1046,13 @@ final class BlockLayouter {
       index++;
       final marginTop = store.marginTop[child];
       final marginBottom = store.marginBottom[child];
+      final negativeTop = store.marginTopNegative[child];
+      final negativeBottom = store.marginBottomNegative[child];
       final marginLeft = store.marginLeft[child];
       if (store.collapsesThrough[child] != 0 &&
           clearTo == double.negativeInfinity) {
-        addMargin(marginTop);
-        addMargin(marginBottom);
+        addMargin(marginTop, negativeTop);
+        addMargin(marginBottom, negativeBottom);
         engine.setPosition(
           child,
           metrics.contentLeft + shiftX + marginLeft,
@@ -1030,7 +1061,7 @@ final class BlockLayouter {
         paintList.add(child);
         continue;
       }
-      addMargin(marginTop);
+      addMargin(marginTop, negativeTop);
       // Clearance replaces the margin above the box and keeps it from
       // collapsing with the margin of its parent.
       final naturalTop =
@@ -1055,7 +1086,7 @@ final class BlockLayouter {
       }
       cursor += engine.height(child);
       paintList.add(child);
-      addMargin(marginBottom);
+      addMargin(marginBottom, negativeBottom);
     }
     if (runs.isNotEmpty) store.runs[node] = runs;
     paintList.addAll(floatItems);
@@ -1064,14 +1095,23 @@ final class BlockLayouter {
     // block holding floats does not collapse through.
     final empty = atTop && floatItems.isEmpty;
     var bottomEscape = 0.0;
+    var bottomEscapeNegative = 0.0;
     final collapsesThrough = atTop && collapseTop && collapseBottom;
-    if (collapsesThrough) topEscape = takeMargin();
-    if (!collapsesThrough && collapseBottom) bottomEscape = takeMargin();
+    if (collapsesThrough) {
+      topEscape = takeMargin();
+      topEscapeNegative = takenNegative;
+    }
+    if (!collapsesThrough && collapseBottom) {
+      bottomEscape = takeMargin();
+      bottomEscapeNegative = takenNegative;
+    }
     if (!collapsesThrough && !collapseBottom) cursor += takeMargin();
     return (
       height: cursor,
       topEscape: topEscape,
+      topEscapeNegative: topEscapeNegative,
       bottomEscape: bottomEscape,
+      bottomEscapeNegative: bottomEscapeNegative,
       empty: empty,
       baseline: baseline,
     );
