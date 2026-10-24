@@ -152,12 +152,19 @@ void _workerMain(SendPort replies) {
     final shared = AtomTable.shared;
     message.sharedNames.forEach(shared.intern);
     inStep = inStep && shared.length == message.sharedLength;
-    final parsed = switch (inStep) {
-      true => _parse(message),
-      false => null,
-    };
-    replies.send(_ParseResponse(message.id, parsed));
+    replies.send(_ParseResponse(message.id, _parseOrNull(message, inStep)));
   });
+}
+
+/// The parse, or `null` when the worker's atoms are out of step or the
+/// decoder failed, so the caller parses the page itself.
+ParsedHtml? _parseOrNull(_ParseRequest request, bool inStep) {
+  if (!inStep) return null;
+  try {
+    return _parse(request);
+  } on Object {
+    return null;
+  }
 }
 
 ParsedHtml? _parse(_ParseRequest request) {
