@@ -126,7 +126,12 @@ final class AbsoluteLayouter {
       }
     }
     double? forcedHeight;
-    if (style.kindOf(Prop.height) != ValueKind.length) {
+    // A box with a ratio and a set width gets its height from the ratio and
+    // is not stretched between its insets.
+    final heightFromRatio =
+        style.kindOf(Prop.width) == ValueKind.length &&
+        engine.block.aspectRatio(style) != null;
+    if (style.kindOf(Prop.height) != ValueKind.length && !heightFromRatio) {
       if (top != null && bottom != null) {
         forcedHeight = math.max(
           0.0,
@@ -159,10 +164,12 @@ final class AbsoluteLayouter {
     final width = engine.width(node);
     final height = engine.height(node);
     final marginLeft = store.marginLeft[node];
-    final marginTop = switch (metrics.autoMarginTop) {
-      true => 0.0,
-      false => metrics.marginTop,
-    };
+    final marginTop = _verticalMargin(
+      metrics,
+      top: top,
+      bottom: bottom,
+      room: blockHeight - height,
+    );
     final parent = arena.flatParent(node);
     final (parentX, parentY) = _origin(parent);
     final staticX = parentX + store.staticX[node];
@@ -195,6 +202,27 @@ final class AbsoluteLayouter {
     store.offsetY[node] = 0;
     if (extra < 0) return;
     if (style.position != Kw.fixed) _extendAncestors(node);
+  }
+
+  /// The top margin of an out-of-flow box: automatic margins share the room
+  /// left between the two insets, and are zero when only one inset is set.
+  double _verticalMargin(
+    BoxMetrics metrics, {
+    required double? top,
+    required double? bottom,
+    required double room,
+  }) {
+    if (!metrics.autoMarginTop) return metrics.marginTop;
+    if (top == null || bottom == null) return 0;
+    final fixedBottom = switch (metrics.autoMarginBottom) {
+      true => 0.0,
+      false => metrics.marginBottom,
+    };
+    final spare = math.max(0.0, room - top - bottom - fixedBottom);
+    return switch (metrics.autoMarginBottom) {
+      true => spare / 2,
+      false => spare,
+    };
   }
 
   /// Grows the overflow extents of the ancestors of [node] to include it,

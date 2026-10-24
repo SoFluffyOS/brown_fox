@@ -269,7 +269,7 @@ final class BlockLayouter {
     }
 
     if (replaced == null && definiteHeight == null && !isTable) {
-      final ratio = _aspectRatio(style);
+      final ratio = aspectRatio(style);
       if (ratio != null) {
         contentHeight = math.max(contentHeight, contentWidth / ratio);
       }
@@ -406,7 +406,7 @@ final class BlockLayouter {
   }
 
   /// The width over height of `aspect-ratio`, or `null` for `auto`.
-  double? _aspectRatio(ComputedStyle style) {
+  double? aspectRatio(ComputedStyle style) {
     final atom = style.rawAtom(Prop.aspectRatio);
     if (atom < 0) return null;
     final text = engine.arena.atoms.resolve(atom).toLowerCase();

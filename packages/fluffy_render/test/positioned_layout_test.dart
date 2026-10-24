@@ -35,6 +35,24 @@ void main() {
       expect(doc.boxOf('a').height, 70);
     });
 
+    test('a ratio keeps the height of a box set between two insets', () {
+      final doc = layoutHtml(
+        '<div id="c" style="position:relative;width:400px;height:300px">'
+        '<div id="a" style="position:absolute;inset:0;margin:auto;'
+        'width:100px;aspect-ratio:1"></div></div>',
+      );
+      expect(doc.rect('a'), [150, 100, 100, 100]);
+    });
+
+    test('auto margins centre a box between top and bottom', () {
+      final doc = layoutHtml(
+        '<div id="c" style="position:relative;width:200px;height:100px">'
+        '<div id="a" style="position:absolute;top:0;bottom:0;left:0;'
+        'margin:auto 0;width:20px;height:40px"></div></div>',
+      );
+      expect(doc.rect('a'), [0, 30, 20, 40]);
+    });
+
     test('auto width shrinks to the content', () {
       final doc = layoutHtml(
         '<div style="position:relative"><div id="a" style="position:absolute;top:0;left:0">abc</div></div>',
