@@ -228,4 +228,34 @@ void main() {
     expect(box(doc, 'b').left, 30);
     expect(doc.layout.borderBoxInDocument(doc.byTag('div')).height, 10);
   });
+
+  group('intrinsic contributions', () {
+    const items =
+        '<div id="a">alpha beta gamma</div><div id="b"><p>delta epsilon</p></div>';
+
+    test('items in fixed tracks are not measured for their content', () {
+      final doc = page(
+        '<div class="g">$items</div>',
+        css:
+            '.g { display: grid; grid-template-columns: 100px minmax(0, 1fr); '
+            'font: 10px Ahem }',
+        width: 300,
+      );
+      expect(box(doc, 'a').width, 100);
+      expect(box(doc, 'b').width, 200);
+      expect(doc.layout.measuredParagraphs, 0);
+    });
+
+    test('items in content-sized tracks still are', () {
+      final doc = page(
+        '<div class="g">$items</div>',
+        css:
+            '.g { display: grid; grid-template-columns: min-content 1fr; '
+            'font: 10px Ahem }',
+        width: 300,
+      );
+      expect(box(doc, 'a').width, 50);
+      expect(doc.layout.measuredParagraphs, greaterThan(0));
+    });
+  });
 }

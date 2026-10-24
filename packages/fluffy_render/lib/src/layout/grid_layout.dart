@@ -131,19 +131,36 @@ final class _AxisItem {
   _AxisItem(
     this.start,
     this.span,
-    this.minContribution,
-    this.maxContribution, {
-    double? autoMinimum,
-  }) : autoMinimum = autoMinimum ?? minContribution;
+    double Function() minContribution,
+    double Function() maxContribution, {
+    double Function()? autoMinimum,
+  }) : _min = minContribution,
+       _max = maxContribution,
+       _autoMin = autoMinimum;
+
+  _AxisItem.known(this.start, this.span, double min, double max)
+    : _min = (() => min),
+      _max = (() => max),
+      _autoMin = null;
 
   final int start;
   final int span;
-  final double minContribution;
-  final double maxContribution;
+  final double Function() _min;
+  final double Function() _max;
+  final double Function()? _autoMin;
+
+  /// What the item asks of a track at its narrowest and at its widest. Read
+  /// only when an intrinsic track needs them, so items in fixed tracks are
+  /// never measured.
+  late final double minContribution = _min();
+  late final double maxContribution = _max();
 
   /// What an `auto` track minimum takes from the item: a scroll container
   /// has no content-based minimum size.
-  final double autoMinimum;
+  late final double autoMinimum = switch (_autoMin) {
+    final read? => read(),
+    null => minContribution,
+  };
 }
 
 /// CSS grid layout: template tracks with `fr`, `minmax()`, `repeat()` and
@@ -1253,9 +1270,9 @@ final class GridLayouter {
           _AxisItem(
             item.column ?? 0,
             item.columnSpan,
-            _minContentOf(item) + item.metrics.marginWidth,
-            _maxContentOf(item) + item.metrics.marginWidth,
-            autoMinimum: _autoMinimumOf(item),
+            () => _minContentOf(item) + item.metrics.marginWidth,
+            () => _maxContentOf(item) + item.metrics.marginWidth,
+            autoMinimum: () => _autoMinimumOf(item),
           ),
       ],
       fontSize,
@@ -1284,7 +1301,7 @@ final class GridLayouter {
       definiteHeight,
       [
         for (final item in items)
-          _AxisItem(
+          _AxisItem.known(
             item.row ?? 0,
             item.rowSpan,
             item.height + item.marginTop + item.metrics.marginBottom,
@@ -1552,9 +1569,9 @@ final class GridLayouter {
         _AxisItem(
           item.column ?? 0,
           item.columnSpan,
-          _minContentOf(item) + item.metrics.marginWidth,
-          _maxContentOf(item) + item.metrics.marginWidth,
-          autoMinimum: _autoMinimumOf(item),
+          () => _minContentOf(item) + item.metrics.marginWidth,
+          () => _maxContentOf(item) + item.metrics.marginWidth,
+          autoMinimum: () => _autoMinimumOf(item),
         ),
     ];
     final autoColumns = _autoTrackDefs(style.rawAtom(Prop.gridAutoColumns));
