@@ -60,6 +60,32 @@ void main() {
       expect(harness.logs, ['fired']);
     });
 
+    test('a fetch that answers while frozen is delivered on thaw', () async {
+      final harness = DomHarness('<html><body></body></html>');
+      final answer = Completer<FetchResponse>();
+      harness.runtime.window.fetchHandler = (url, method, body, headers) =>
+          answer.future;
+      harness.load().run(
+        'fetch("/data").then(r => r.text()).then(t => console.log("got " + t));',
+      );
+      harness.runtime.freeze();
+      answer.complete(
+        FetchResponse(
+          status: 200,
+          statusText: 'OK',
+          body: 'late',
+          url: '/data',
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      harness.vm.runMicrotasks();
+      expect(harness.logs, isEmpty);
+      harness.runtime.thaw();
+      await Future<void>.delayed(Duration.zero);
+      harness.vm.runMicrotasks();
+      expect(harness.logs, ['got late']);
+    });
+
     test('an unload listener keeps a page out of the cache', () {
       expect(page('<p>plain</p>').runtime.blocksPageCache, isFalse);
       expect(

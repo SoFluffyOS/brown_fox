@@ -589,8 +589,8 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
   bool get isFrozen => _frozen;
 
   /// Puts the page away for back and forward: it is hidden, hears
-  /// `pagehide` with `persisted` set, and its timers and animation frames
-  /// wait until [thaw].
+  /// `pagehide` with `persisted` set, and its timers, animation frames and
+  /// the answers of requests still on their way wait until [thaw].
   void freeze() {
     if (_frozen) return;
     setVisible(visible: false);
@@ -607,6 +607,9 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
     _rebase = true;
     setVisible(visible: true);
     _firePageTransition('pageshow', persisted: true);
+    final waiting = List.of(_deferred);
+    _deferred.clear();
+    waiting.forEach(_runLater);
   }
 
   /// Shows or hides the page, as a host does for a tab in the background:
@@ -1044,9 +1047,17 @@ final class ScriptRuntime implements ScriptHost, EventPathHost {
   );
 
   void _runLater(void Function() action) {
+    if (_frozen) {
+      _deferred.add(action);
+      return;
+    }
     _task(callbackBudget, action, name: 'async result');
     onChanged?.call();
   }
+
+  /// Answers the host delivered while the page was frozen, such as a fetch
+  /// that was on its way when the page was left, run when it is thawed.
+  final List<void Function()> _deferred = [];
 
   String _describeError(Object? value) {
     if (value is JsErrorObject) {
