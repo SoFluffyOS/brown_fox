@@ -368,7 +368,9 @@ extension Exec on Interpreter {
     var sp = fiber.sp;
 
     while (true) {
-      assert(_withinFrame(template, ip, base, sp, stack));
+      assert(
+        !Interpreter.checkFrames || _withinFrame(template, ip, base, sp, stack),
+      );
       final op = code[ip++];
       switch (op) {
         case Op.loadConst:

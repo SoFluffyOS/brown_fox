@@ -346,6 +346,13 @@ final class Interpreter {
   /// stack: about as deep as V8 lets a simple function recurse.
   static const int maxFrameDepth = 12000;
 
+  /// Whether the interpreter loop asserts, before every instruction, that it
+  /// stays in the code and in the operand stack room its frame was given.
+  /// Only asserts run it; the test harnesses turn it on, so a compiler bug
+  /// fails a test, while other debug runs (the benchmarks run with asserts)
+  /// skip a check that costs about a tenth of their script time.
+  static bool checkFrames = false;
+
   // ───────────── running code ─────────────
 
   /// Function bodies shorter than this many characters are parsed when the

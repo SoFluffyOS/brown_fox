@@ -10,6 +10,7 @@ final class DomHarness {
     Map<String, String> scripts = const {},
     String baseUrl = 'about:blank',
   }) {
+    Interpreter.checkFrames = true;
     arena = DocumentArena(AtomTable());
     parsed = HtmlParser(arena).parse(StringSourceText(html));
     styles = StyleEngine(arena);

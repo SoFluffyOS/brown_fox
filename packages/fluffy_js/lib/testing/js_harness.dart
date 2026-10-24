@@ -3,6 +3,7 @@ import 'package:fluffy_js/fluffy_js.dart';
 /// A ready interpreter with the standard library and a console buffer.
 final class JsHarness {
   JsHarness() {
+    Interpreter.checkFrames = true;
     vm
       ..installBuiltins()
       ..onConsole = (level, text) => logs.add(text);
