@@ -21,6 +21,7 @@ part 'array_loops.dart';
 part 'calls.dart';
 part 'conversions.dart';
 part 'exec.dart';
+part 'frame_entries.dart';
 part 'property_ops.dart';
 part 'property_sites.dart';
 part 'rope_ops.dart';
