@@ -166,6 +166,9 @@ final class DomContext {
   /// budget, errors reported, and microtasks drained afterwards.
   void Function(void Function() body)? runCallback;
 
+  /// Runs [action] as its own task after [delay] milliseconds of page time.
+  void Function(void Function() action, int delay)? schedule;
+
   /// Called when a script gives or takes focus; `noNode` clears it.
   void Function(int node)? onFocus;
 

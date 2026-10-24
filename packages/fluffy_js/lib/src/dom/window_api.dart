@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
@@ -19,18 +20,34 @@ final class FetchResponse {
     this.statusText = '',
     this.headers = const {},
     this.url = '',
+    this.bodyBytes,
   });
 
   final int status;
   final String statusText;
+
+  /// The body as text, used when [bodyBytes] is absent.
   final String body;
   final Map<String, String> headers;
   final String url;
+
+  /// The exact bytes of the body, for images and other binary files.
+  final Uint8List? bodyBytes;
 }
 
 /// Resolves `fetch(url, ...)` for the host, for instance from local files.
 typedef FetchHandler =
     Future<FetchResponse> Function(
+      String url,
+      String method,
+      String? body,
+      Map<String, String> headers,
+    );
+
+/// Like [FetchHandler] but answers at once, for synchronous
+/// `XMLHttpRequest`; `null` when the host cannot.
+typedef FetchSyncHandler =
+    FetchResponse? Function(
       String url,
       String method,
       String? body,
@@ -115,6 +132,9 @@ final class WindowApi {
   /// Host hook for `fetch`.
   FetchHandler? fetchHandler;
 
+  /// Host hook for synchronous requests.
+  FetchSyncHandler? fetchSyncHandler;
+
   /// Runs [action] as its own task, for results arriving from Dart futures.
   void Function(void Function() action)? runLater;
 
@@ -159,7 +179,6 @@ final class WindowApi {
     _url();
     _stubs();
     _encoding();
-    _fetch();
   }
 
   Object? _arg(List<Object?> args, int index) => argAt(args, index);
@@ -858,122 +877,6 @@ final class WindowApi {
           'The string to be decoded is not correctly encoded.',
         );
       }
-    }, arity: 1);
-  }
-
-  void _fetch() {
-    final responseProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
-    final headersProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
-    JsHostObject self(Object? value) => value as JsHostObject;
-    FetchResponse data(Object? value) => self(value).data as FetchResponse;
-    vm.method(
-      responseProto,
-      'text',
-      (thisValue, _) => vm.promiseResolveValue(data(thisValue).body),
-    );
-    vm.method(responseProto, 'json', (thisValue, _) {
-      final promise = vm.newPromise();
-      try {
-        final parse = vm.getProp(vm.globalObject.lookup('JSON'), 'parse');
-        vm.resolvePromise(
-          promise,
-          vm.callFunction(parse, undefined, [data(thisValue).body]),
-        );
-      } on JsThrow catch (thrown) {
-        vm.rejectPromise(promise, thrown.value);
-      }
-      return promise;
-    });
-    vm.method(responseProto, 'clone', (thisValue, _) => thisValue);
-    vm.accessor(
-      responseProto,
-      'ok',
-      (thisValue, _) =>
-          data(thisValue).status >= 200 && data(thisValue).status < 300,
-    );
-    vm.accessor(
-      responseProto,
-      'status',
-      (thisValue, _) => data(thisValue).status,
-    );
-    vm.accessor(
-      responseProto,
-      'statusText',
-      (thisValue, _) => data(thisValue).statusText,
-    );
-    vm.accessor(responseProto, 'url', (thisValue, _) => data(thisValue).url);
-    vm.accessor(
-      responseProto,
-      'headers',
-      (thisValue, _) =>
-          JsHostObject(headersProto, data(thisValue).headers, kind: 'Headers'),
-    );
-    vm.method(
-      headersProto,
-      'get',
-      (thisValue, args) =>
-          (self(thisValue).data as Map<String, String>)[vm
-              .toStringValue(_arg(args, 0))
-              .toLowerCase()],
-    );
-    vm.method(
-      headersProto,
-      'has',
-      (thisValue, args) => (self(thisValue).data as Map<String, String>)
-          .containsKey(vm.toStringValue(_arg(args, 0)).toLowerCase()),
-    );
-
-    vm.method(window, 'fetch', (_, args) {
-      final promise = vm.newPromise();
-      final handler = fetchHandler;
-      final target = _arg(args, 0);
-      final url = switch (target) {
-        final JsUrl parsed => parsed.uri.toString(),
-        _ => vm.toStringValue(target),
-      };
-      if (handler == null) {
-        vm.rejectPromise(promise, vm.makeError('TypeError', 'Failed to fetch'));
-        return promise;
-      }
-      final options = _arg(args, 1);
-      var method = 'GET';
-      String? body;
-      final headers = <String, String>{};
-      if (options is JsObject) {
-        final methodValue = vm.getProp(options, 'method');
-        if (methodValue is String) method = methodValue.toUpperCase();
-        final bodyValue = vm.getProp(options, 'body');
-        if (bodyValue is String) body = bodyValue;
-        final headerValue = vm.getProp(options, 'headers');
-        if (headerValue is JsObject) {
-          for (final key in headerValue.ownKeys()) {
-            headers[key.toLowerCase()] = vm.toStringValue(
-              vm.getProp(headerValue, key),
-            );
-          }
-        }
-      }
-      final resolved =
-          Uri.tryParse(ctx.baseUrl)?.resolve(url).toString() ?? url;
-      handler(resolved, method, body, headers).then(
-        (response) {
-          runLater?.call(
-            () => vm.resolvePromise(
-              promise,
-              JsHostObject(responseProto, response, kind: 'Response'),
-            ),
-          );
-        },
-        onError: (Object error) {
-          runLater?.call(
-            () => vm.rejectPromise(
-              promise,
-              vm.makeError('TypeError', 'Failed to fetch'),
-            ),
-          );
-        },
-      );
-      return promise;
     }, arity: 1);
   }
 }

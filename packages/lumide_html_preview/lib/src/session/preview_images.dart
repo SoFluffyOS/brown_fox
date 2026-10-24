@@ -165,8 +165,12 @@ final class PreviewImages extends ReplacedSizes {
     }
   }
 
+  /// Bytes of an object URL (`blob:`) a script made, if it is still alive.
+  Uint8List? Function(String url)? blobBytes;
+
   Uint8List? _bytesFor(String source) {
     if (source.startsWith('data:')) return decodeDataUri(source);
+    if (source.startsWith('blob:')) return blobBytes?.call(source);
     if (!resolver.isLocal(source)) return null;
     return sources.readBytes(resolver.resolve(source));
   }

@@ -7,6 +7,7 @@ import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
+import 'package:fluffy_js/src/dom/network_api.dart';
 import 'package:fluffy_js/src/dom/node_api.dart';
 import 'package:fluffy_js/src/dom/observers.dart';
 import 'package:fluffy_js/src/dom/style_api.dart';
@@ -70,6 +71,15 @@ final class ScriptRuntime implements ScriptHost {
     abort = AbortApi(ctx, eventTargets, exceptions)..install();
     ctx.document = ctx.wrap(0) as JsDomNode;
     timers = TimerQueue(vm, () => _virtualMs);
+    ctx.schedule = (action, delay) => timers.setTimeout(
+      vm.makeNative('', (_, _) {
+        _task(callbackBudget, action, name: 'async result');
+        return undefined;
+      }),
+      delay,
+      const [],
+      repeat: false,
+    );
     window = WindowApi(ctx, timers, clock: _clock)
       ..runLater = _runLater
       ..computedStyleOf = ((node) => styleApi.computed(node))
@@ -79,6 +89,8 @@ final class ScriptRuntime implements ScriptHost {
             width: environment.viewportWidth,
             height: environment.viewportHeight,
           ))
+      ..install();
+    network = NetworkApi(ctx, window, eventTargets, abort, exceptions)
       ..install();
     _windowHandlers();
     observers = ObserverHub(ctx, _clock)
@@ -135,6 +147,7 @@ final class ScriptRuntime implements ScriptHost {
   late final AbortApi abort;
   late final TimerQueue timers;
   late final WindowApi window;
+  late final NetworkApi network;
   late final ObserverHub observers;
 
   /// Loads `<script type="module">` code and what it imports.

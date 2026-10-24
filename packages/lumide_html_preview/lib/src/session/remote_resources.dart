@@ -9,10 +9,16 @@ final class RemoteResponse {
     required this.status,
     required this.bytes,
     required this.url,
+    this.headers = const {},
+    this.statusText = '',
   });
 
   final int status;
   final Uint8List bytes;
+
+  /// Response headers by lowercase name, values joined with `, `.
+  final Map<String, String> headers;
+  final String statusText;
 
   /// The final address, after redirects.
   final String url;
@@ -72,10 +78,20 @@ final class HttpRemoteFetcher implements RemoteFetcher {
         if (total > maxBytes) return null;
         builder.add(chunk);
       }
+      final received = <String, String>{};
+      response.headers.forEach((name, values) {
+        received[name.toLowerCase()] = values.join(', ');
+      });
+      final finalUrl = switch (response.redirects.isEmpty) {
+        true => url,
+        false => url.resolveUri(response.redirects.last.location),
+      };
       return RemoteResponse(
         status: response.statusCode,
         bytes: builder.takeBytes(),
-        url: url.toString(),
+        url: finalUrl.toString(),
+        headers: received,
+        statusText: response.reasonPhrase,
       );
     } on Exception {
       return null;

@@ -145,7 +145,9 @@ class PreviewSession extends ChangeNotifier {
       ..resolveScript = ((src) => _readText(src, from: _entryPath));
     runtime.window
       ..fetchHandler = _fetch
+      ..fetchSyncHandler = ((url, method, body, headers) => _fetchLocal(url))
       ..onLocalStorageChanged = null;
+    images.blobBytes = (url) => runtime.network.data.blobUrls[url]?.bytes;
     final canvases = Canvas2dBackend(
       runtime: runtime,
       fonts: _fonts,
@@ -263,11 +265,10 @@ class PreviewSession extends ChangeNotifier {
       }
       return FetchResponse(
         status: response.status,
-        statusText: switch (response.isOk) {
-          true => 'OK',
-          false => 'Error',
-        },
+        statusText: response.statusText,
+        headers: response.headers,
         body: utf8.decode(response.bytes, allowMalformed: true),
+        bodyBytes: response.bytes,
         url: response.url,
       );
     }
@@ -276,21 +277,28 @@ class PreviewSession extends ChangeNotifier {
         'Network requests are not available in the preview',
       );
     }
+    return _fetchLocal(url) ??
+        FetchResponse(status: 404, statusText: 'Not Found', body: '', url: url);
+  }
+
+  /// A local file as a reply, or `null` when it does not exist.
+  FetchResponse? _fetchLocal(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || (uri.hasScheme && uri.scheme != 'file')) return null;
     final path = switch (uri.scheme == 'file') {
       true => uri.toFilePath(),
       false => resolver.resolve(url),
     };
     dependencies.add(path);
-    final text = sources.readText(path);
-    if (text == null) {
-      return FetchResponse(
-        status: 404,
-        statusText: 'Not Found',
-        body: '',
-        url: url,
-      );
-    }
-    return FetchResponse(status: 200, statusText: 'OK', body: text, url: url);
+    final bytes = sources.readBytes(path);
+    if (bytes == null) return null;
+    return FetchResponse(
+      status: 200,
+      statusText: 'OK',
+      body: utf8.decode(bytes, allowMalformed: true),
+      bodyBytes: bytes,
+      url: url,
+    );
   }
 
   void _styleSheetsChanged() {
