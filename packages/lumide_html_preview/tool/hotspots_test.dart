@@ -56,6 +56,7 @@ void main() {
         }
       }
       var counter = 0;
+      var pumpMicros = 0;
       void paint(double top) {
         final recorder = ui.PictureRecorder();
         HtmlPainter(document).paint(
@@ -71,7 +72,9 @@ void main() {
             arena.textOverrides[textNode] = 'edited text ${counter++}';
             arena.markDirty(textNode, DirtyFlags.all);
             arena.markDirty(arena.parentIdx[textNode], DirtyFlags.all);
+            final pumpWatch = Stopwatch()..start();
             document.pump(width, height);
+            pumpMicros += pumpWatch.elapsedMicroseconds;
             paint(0);
           case 'scroll':
             final range = document.layout.documentHeight - height;
@@ -79,6 +82,8 @@ void main() {
           case 'layout':
             document.layout.store.invalidateAll();
             document.layout.layoutDocument(width, height);
+          case 'style':
+            document.styles.resolveAll();
           case 'load':
             open().dispose();
         }
@@ -107,6 +112,7 @@ void main() {
         iterations++;
       }
       final span = Timeline.now - start;
+      stdout.writeln('HOT pumpPerIteration=${pumpMicros / iterations / 1000}ms');
       stdout.writeln(
         'HOT scenario=$scenario iterations=$iterations '
         'perIteration=${(watch.elapsedMicroseconds / iterations / 1000).toStringAsFixed(3)}ms',
@@ -145,7 +151,7 @@ void main() {
       }
 
       top('self', self, 25);
-      top('inclusive', total, 35);
+      top('inclusive', total, 90);
       await service.dispose();
       session.dispose();
     });

@@ -114,9 +114,21 @@ void _paint(FluffyDocument document, double width, double top, double height) {
 /// Warmed numbers: relayout, scroll frames and one-node edits.
 void _warmPhases(FluffyDocument document, double width, double height) {
   final arena = document.arena;
+  document.styles.stats.reset();
+  document.styles.resolveAll();
+  final cascade = document.styles.stats;
+  stdout.writeln(
+    'CASCADE styled=${cascade.nodesStyled} candidates=${cascade.candidates} '
+    'ancestorChecked=${cascade.ancestorChecked} bloomRejected=${cascade.bloomRejected} '
+    'fullMatches=${cascade.fullMatches} matched=${cascade.matched} '
+    'shares=${cascade.styleShares} pool=${document.styles.pool.length} '
+    'rules=${document.styles.ruleCount}',
+  );
+  final index = document.styles.indexShape();
+  stdout.writeln('INDEX $index');
+  final fullStyle = _best(5, document.styles.resolveAll);
   final fullLayout = _best(5, () {
     document.layout.store.invalidateAll();
-    document.styles.resolveAll();
     document.layout.layoutDocument(width, height);
   });
   final docHeight = document.layout.documentHeight;
@@ -218,7 +230,7 @@ void _warmPhases(FluffyDocument document, double width, double height) {
     _paint(document, width, 0, height);
   });
   stdout.writeln(
-    'WARM fullLayout=${fullLayout.toStringAsFixed(1)}ms '
+    'WARM fullStyle=${fullStyle.toStringAsFixed(1)}ms fullLayout=${fullLayout.toStringAsFixed(1)}ms '
     'paint=${firstPaint.toStringAsFixed(2)}ms '
     'scrollAvg=${(scrollTotal / (frames == 0 ? 1 : frames)).toStringAsFixed(2)}ms '
     'scrollWorst=${scrollWorst.toStringAsFixed(2)}ms '
