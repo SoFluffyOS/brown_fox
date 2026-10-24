@@ -37,6 +37,8 @@ final class _DescendantIterator implements Iterator<int> {
     final arena = _arena;
     if (!_started) {
       _started = true;
+      // An empty arena keeps the links of what it held before.
+      if (_top < 0 || _top >= arena.length) return false;
       return _enter(arena.firstChildIdx[_top]);
     }
     if (_path.isEmpty) return false;
