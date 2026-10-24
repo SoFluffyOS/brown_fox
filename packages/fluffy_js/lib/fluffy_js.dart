@@ -26,6 +26,7 @@ export 'package:fluffy_js/src/dom/window_api.dart'
 export 'package:fluffy_js/src/lexer/lexer_export.dart';
 export 'package:fluffy_js/src/parser/parser_export.dart';
 export 'package:fluffy_js/src/script_runtime.dart';
+export 'package:fluffy_js/src/vm/code_cache.dart';
 export 'package:fluffy_js/src/vm/function_template.dart';
 export 'package:fluffy_js/src/vm/interpreter.dart';
 export 'package:fluffy_js/src/vm/values.dart';

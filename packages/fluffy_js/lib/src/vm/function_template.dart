@@ -95,6 +95,39 @@ final class FunctionTemplate {
     refreshFlags();
   }
 
+  /// A template that runs [origin]'s code with property caches, global slots
+  /// and template objects of its own, so one compiled script can serve
+  /// several realms. A body [origin] has not compiled yet is compiled there
+  /// on the first call, once for every copy.
+  FunctionTemplate._sharing(FunctionTemplate origin)
+    : name = origin.name,
+      paramCount = origin.paramCount,
+      length = origin.length,
+      captures = origin.captures,
+      kind = origin.kind,
+      isAsync = origin.isAsync,
+      isGenerator = origin.isGenerator,
+      strict = origin.strict,
+      _sourceBase = origin._sourceBase,
+      _sourceStart = origin._sourceStart,
+      _sourceEnd = origin._sourceEnd,
+      code = _noCode,
+      constants = const [],
+      functions = const [],
+      localCount = 0,
+      maxStack = 0,
+      usesArguments = false,
+      restIndex = -1,
+      lines = _noCode,
+      caches = const [] {
+    if (origin.isPending) {
+      _pending = _SharedCode(origin);
+      refreshFlags();
+      return;
+    }
+    _share(origin);
+  }
+
   final String name;
   Int32List code;
   List<Object?> constants;
@@ -194,6 +227,38 @@ final class FunctionTemplate {
     refreshFlags();
   }
 
+  /// A copy for another realm that shares this template's code. See
+  /// [FunctionTemplate._sharing].
+  FunctionTemplate toRealmCopy() => FunctionTemplate._sharing(this);
+
+  void _share(FunctionTemplate origin) {
+    code = origin.code;
+    constants = origin.constants;
+    functions = [for (final inner in origin.functions) inner.toRealmCopy()];
+    localCount = origin.localCount;
+    maxStack = origin.maxStack;
+    usesArguments = origin.usesArguments;
+    restIndex = origin.restIndex;
+    lines = origin.lines;
+    caches = List<PropertyCache?>.filled(origin.caches.length, null);
+    strict = origin.strict;
+    refreshFlags();
+  }
+
+  /// Roughly how many bytes the compiled code of this template and the
+  /// functions inside it hold.
+  int get compiledBytes {
+    var bytes = 96 + (code.length + lines.length + captures.length) * 4;
+    bytes += (constants.length + caches.length) * 8;
+    for (final constant in constants) {
+      if (constant is String) bytes += constant.length * 2;
+    }
+    for (final inner in functions) {
+      bytes += inner.compiledBytes;
+    }
+    return bytes;
+  }
+
   /// Global slots found so far, by the constant index of the name.
   late final List<GlobalSlot?> globalSlots = List<GlobalSlot?>.filled(
     constants.length,
@@ -211,5 +276,18 @@ final class FunctionTemplate {
       line = lines[index + 1];
     }
     return line;
+  }
+}
+
+/// Compiles the origin of a shared template and hands the copy its code.
+final class _SharedCode implements PendingCode {
+  _SharedCode(this._origin);
+
+  final FunctionTemplate _origin;
+
+  @override
+  void compileInto(FunctionTemplate template) {
+    _origin.ensureCompiled();
+    template._share(_origin);
   }
 }

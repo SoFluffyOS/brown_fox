@@ -9,6 +9,7 @@ import 'package:fluffy_js/src/compiler/compiler.dart';
 import 'package:fluffy_js/src/compiler/opcodes.dart';
 import 'package:fluffy_js/src/lexer/lexer_export.dart';
 import 'package:fluffy_js/src/parser/parser_export.dart';
+import 'package:fluffy_js/src/vm/code_cache.dart';
 import 'package:fluffy_js/src/vm/collection_keys.dart';
 import 'package:fluffy_js/src/vm/function_template.dart';
 import 'package:fluffy_js/src/vm/global_object.dart';
@@ -25,6 +26,11 @@ part 'frame_entries.dart';
 part 'property_ops.dart';
 part 'property_sites.dart';
 part 'rope_ops.dart';
+
+/// The compiled wrapper of each module unit. A unit compiles once even when
+/// the code cache hands it to several interpreters, since compiling marks
+/// its syntax tree.
+final Expando<FunctionTemplate> _compiledModules = Expando();
 
 /// Time and call counts per native function, for finding what is slow. Set
 /// [Interpreter.profiler] to collect them.
@@ -344,6 +350,25 @@ final class Interpreter {
   /// parsed and compiled when first called, so a syntax error inside one
   /// surfaces then rather than here.
   FunctionTemplate compile(String source, {bool lazy = true}) {
+    final cache = codeCache;
+    if (cache == null) return _compileScript(source, lazy);
+    final mode = switch (lazy) {
+      true => CodeMode.script,
+      false => CodeMode.eagerScript,
+    };
+    final key = CodeKey.of(source, mode, lazyBodyThreshold);
+    if (cache.lookup(key) case CachedCode(
+      source: final kept,
+      script: final template?,
+    ) when kept == source) {
+      return template.toRealmCopy();
+    }
+    final template = _compileScript(source, lazy);
+    cache.store(key, CachedCode.script(source, template));
+    return template.toRealmCopy();
+  }
+
+  FunctionTemplate _compileScript(String source, bool lazy) {
     final program = Parser(
       source,
       lazy: lazy,
@@ -352,8 +377,27 @@ final class Interpreter {
     return Compiler(source).compileProgram(program);
   }
 
+  /// Keeps compiled scripts and parsed modules for the next run of the same
+  /// source, in this interpreter or another. `null` compiles every time.
+  ScriptCodeCache? codeCache = MemoryCodeCache.shared;
+
   /// Parses [source] as an ES module.
-  ModuleUnit parseModule(String source) => Parser(
+  ModuleUnit parseModule(String source) {
+    final cache = codeCache;
+    if (cache == null) return _parseModule(source);
+    final key = CodeKey.of(source, CodeMode.module, lazyBodyThreshold);
+    if (cache.lookup(key) case CachedCode(
+      source: final kept,
+      module: final unit?,
+    ) when kept == source) {
+      return unit;
+    }
+    final unit = _parseModule(source);
+    cache.store(key, CachedCode.module(source, unit));
+    return unit;
+  }
+
+  ModuleUnit _parseModule(String source) => Parser(
     source,
     lazy: true,
     lazyThreshold: lazyBodyThreshold,
@@ -373,7 +417,12 @@ final class Interpreter {
         ),
       ),
     ]);
-    final template = Compiler(source).compileProgram(program);
+    final compiled = _compiledModules[unit] ??= Compiler(
+      source,
+    ).compileProgram(program);
+    // A unit from the cache may run in several realms; each gets caches of
+    // its own.
+    final template = compiled.toRealmCopy();
     callFunction(
       JsClosure(functionProto, template, const []),
       globalObject,
