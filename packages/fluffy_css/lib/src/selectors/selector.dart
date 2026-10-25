@@ -459,4 +459,7 @@ abstract final class PseudoElement {
 
   /// `::part()`: elements of the subject host's shadow tree that name it.
   static const int part = 4;
+
+  /// `::marker`: the marker box of a list item.
+  static const int marker = 5;
 }

@@ -424,31 +424,51 @@ final class ControlPainter {
   ) {
     final baseline = engine.store.baseline[node];
     if (baseline.isNaN) return;
+    // `::marker` rules colour and size the marker, and `content` replaces
+    // it (`none` hides it).
+    final rule = engine.styles.markerOf(node);
+    final content = rule?.content;
+    if (content != null && content.isEmpty) return;
+    final markerStyle = rule?.style ?? style;
     final type = ListMarker.typeOf(style);
-    if (ListMarker.isSymbol(type)) {
+    if (content == null && ListMarker.isSymbol(type)) {
       final inside = ListMarker.isInside(style);
       final box = BoxMetrics(style, width);
       final origin = switch (inside) {
         true => x + box.borderLeft + box.paddingLeft,
         false => x,
       };
-      _paintSymbol(canvas, type, style, origin, y + baseline, inside: inside);
+      _paintSymbol(
+        canvas,
+        type,
+        markerStyle,
+        origin,
+        y + baseline,
+        inside: inside,
+      );
       return;
     }
-    final marker = _markerText(node, style);
+    final marker = switch (content) {
+      final text? => _keepTrailingSpaces(text),
+      null => _markerText(node, style),
+    };
     if (marker.isEmpty) return;
     final key = _markerKeyBase + node;
-    final signature = (marker, engine.arena.styleId[node], 0.0);
+    final signature = (
+      marker,
+      rule?.styleId ?? engine.arena.styleId[node],
+      0.0,
+    );
     var paragraph = engine.paragraphs[key];
     if (paragraph == null || _signatures[key] != signature) {
       final builder =
           ui.ParagraphBuilder(
               ui.ParagraphStyle(
                 textDirection: ui.TextDirection.ltr,
-                fontSize: style.fontSize,
+                fontSize: markerStyle.fontSize,
               ),
             )
-            ..pushStyle(engine.text.textStyle(style))
+            ..pushStyle(engine.text.textStyle(markerStyle))
             ..addText(marker);
       paragraph = builder.build()
         ..layout(const ui.ParagraphConstraints(width: 1000));
@@ -456,9 +476,9 @@ final class ControlPainter {
       _signatures[key] = signature;
     }
     // A string marker ends at the content edge; its own spaces are the gap.
-    final gap = switch (type < 0) {
+    final gap = switch (type < 0 || content != null) {
       true => 0.0,
-      false => style.fontSize * 0.5,
+      false => markerStyle.fontSize * 0.5,
     };
     final left = x - paragraph.longestLine - gap;
     final top = y + baseline - paragraph.alphabeticBaseline;
@@ -542,14 +562,18 @@ final class ControlPainter {
     );
   }
 
+  /// [text] with its trailing spaces made no-break, so the paragraph
+  /// measures them instead of dropping them at the line end.
+  static String _keepTrailingSpaces(String text) => text.replaceAllMapped(
+    RegExp(r' +$'),
+    (match) => '\u00A0' * (match.group(0) ?? '').length,
+  );
+
   String _markerText(int node, ComputedStyle style) {
     final type = ListMarker.typeOf(style);
     if (type < 0) {
-      final text = ListMarker.stringOf(style, engine.arena.atoms) ?? '';
-      // Measured with its trailing spaces, which a line would drop.
-      return text.replaceAllMapped(
-        RegExp(r' +$'),
-        (match) => '\u00A0' * (match.group(0) ?? '').length,
+      return _keepTrailingSpaces(
+        ListMarker.stringOf(style, engine.arena.atoms) ?? '',
       );
     }
     switch (type) {

@@ -178,6 +178,13 @@ final class StyleEngine implements StyleInvalidation {
   /// when one of these matches, so most elements never run the full gather.
   var _beforeContent = RuleSet();
   var _afterContent = RuleSet();
+
+  /// The `::marker` rules, and the box each list item they reach keeps its
+  /// marker style on, with the text a `content` rule gives the marker.
+  var _markerIndex = RuleSet();
+  final Map<int, int> _markers = {};
+  final Map<int, String?> _markerContents = {};
+  late final int _markerAtom = arena.atoms.intern('::marker');
   late final ElementSignals _signals = ElementSignals(arena, matcher);
   late final PathTrie _trie = PathTrie(arena, _signals);
   var _ownAtomMask = Uint8List(0);
@@ -522,6 +529,7 @@ final class StyleEngine implements StyleInvalidation {
         mayCreate: !holdNewBoxes && !_visiting,
       );
     }
+    if (_markerIndex.length > 0) _syncMarker(node, styleId, 0, chain);
     if (!_contexts.isEmpty) _contexts.update(node, _bloomWords, 0);
     if (!_hasElementChild(node)) return;
     final childBloom = _extendBloom(0, node);
@@ -949,6 +957,7 @@ final class StyleEngine implements StyleInvalidation {
     final afterIndex = RuleSet();
     final beforeContent = RuleSet();
     final afterContent = RuleSet();
+    final markerIndex = RuleSet();
     _invalidationStale = true;
     void add(StyleRule rule, int origin, [int scope = 0]) {
       switch (rule.selector.pseudoElement) {
@@ -958,6 +967,8 @@ final class StyleEngine implements StyleInvalidation {
         case PseudoElement.after:
           afterIndex.add(rule, origin, scope);
           if (rule.block.setsContent) afterContent.add(rule, origin, scope);
+        case PseudoElement.marker:
+          markerIndex.add(rule, origin, scope);
         default:
           index.add(rule, origin, scope);
       }
@@ -1026,6 +1037,7 @@ final class StyleEngine implements StyleInvalidation {
       afterIndex,
       beforeContent,
       afterContent,
+      markerIndex,
     ]) {
       for (final entry in set.stable.entries) {
         footprint.add(entry.rule.selector);
@@ -1041,6 +1053,7 @@ final class StyleEngine implements StyleInvalidation {
     _afterIndex = afterIndex;
     _beforeContent = beforeContent;
     _afterContent = afterContent;
+    _markerIndex = markerIndex;
     _hasSiblingCombinators = siblings;
     _contexts.reset(contexts);
     _hasCandidates.reset(hasBases);
@@ -1063,7 +1076,7 @@ final class StyleEngine implements StyleInvalidation {
     for (final entry in afterContent.everything.entries) {
       _afterBoxes.add(entry.rule.selector);
     }
-    for (final set in [index, beforeIndex, afterIndex]) {
+    for (final set in [index, beforeIndex, afterIndex, markerIndex]) {
       for (final entry in set.everything.entries) {
         _risk.addRule(entry.rule);
       }
@@ -1184,6 +1197,7 @@ final class StyleEngine implements StyleInvalidation {
       if (_beforeIndex.length + _afterIndex.length > 0) {
         _syncPseudo(node, styleId, bloom, chain);
       }
+      if (_markerIndex.length > 0) _syncMarker(node, styleId, bloom, chain);
       final contextChanged =
           !_contexts.isEmpty && _contexts.update(node, _bloomWords, bloom);
       final reachesDown =
@@ -1570,6 +1584,74 @@ final class StyleEngine implements StyleInvalidation {
         arena.markDirty(element, DirtyFlags.layout | DirtyFlags.paint);
       }
     }
+  }
+
+  /// The `::marker` style of the list item [element] and the text its
+  /// `content` gives the marker (`''` for `none`, `null` for `normal`), or
+  /// `null` when no `::marker` rule reaches it.
+  ({ComputedStyle style, int styleId, String? content})? markerOf(
+    int element,
+  ) {
+    if (_unstyledCount != 0 && _isUnstyled(element)) _styleOnDemand(element);
+    final box = _markers[element];
+    if (box == null) return null;
+    final styleId = arena.styleId[box];
+    return (
+      style: pool[styleId],
+      styleId: styleId,
+      content: _markerContents[element],
+    );
+  }
+
+  /// Keeps the `::marker` style of [element] in step with the rules that
+  /// match it now. The style lives on a detached box only the engine knows.
+  void _syncMarker(int element, int styleId, int bloom, int chain) {
+    final isListItem = pool[styleId].display == Kw.listItem;
+    if (isListItem) {
+      _gather(element, bloom, chain, pseudoKind: PseudoElement.marker);
+    }
+    if (!isListItem || _matchBlocks.isEmpty) {
+      if (_markers.remove(element) != null) {
+        _markerContents.remove(element);
+        arena.markDirty(element, DirtyFlags.paint);
+      }
+      return;
+    }
+    final known = _markers[element];
+    final box = known ?? arena.createElement(_markerAtom);
+    _markers[element] = box;
+    final oldId = switch (known == null) {
+      true => pool.initialId,
+      false => arena.styleId[box],
+    };
+    // Linked up only while it is computed, so it reads the item's custom
+    // properties without showing up as one of the item's nodes.
+    arena.parentIdx[box] = element;
+    final newId = _compute(
+      box,
+      styleId,
+      bloom,
+      chain,
+      pseudoKind: PseudoElement.marker,
+      gathered: true,
+    );
+    arena.parentIdx[box] = DocumentArena.noNode;
+    arena.styleId[box] = newId;
+    final content = _markerContent(element, pool[newId]);
+    final changed =
+        oldId != newId || _markerContents[element] != content || known == null;
+    _markerContents[element] = content;
+    if (changed) arena.markDirty(element, DirtyFlags.paint);
+  }
+
+  String? _markerContent(int element, ComputedStyle style) {
+    final atom = style.rawAtom(Prop.content);
+    if (atom < 0) return null;
+    return switch (arena.atoms.resolve(atom).trim().toLowerCase()) {
+      'none' => '',
+      'normal' || '' => null,
+      _ => _generatedText(element, style),
+    };
   }
 
   void _dropPseudo(int element, bool before) {
@@ -2288,6 +2370,7 @@ final class StyleEngine implements StyleInvalidation {
       (PseudoElement.after, true) => _afterContent,
       (PseudoElement.before, false) => _beforeIndex,
       (PseudoElement.after, false) => _afterIndex,
+      (PseudoElement.marker, _) => _markerIndex,
       _ => _index,
     };
     final scope = switch (arena.shadow.isEmpty) {

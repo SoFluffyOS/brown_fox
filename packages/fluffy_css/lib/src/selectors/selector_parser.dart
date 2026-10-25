@@ -264,6 +264,9 @@ final class _Cursor {
           'before' => PseudoElement.before,
           _ => PseudoElement.after,
         };
+      case 'marker' when doubled:
+        _index = end;
+        return PseudoElement.marker;
       case 'slotted':
         if (end >= _text.length || _text[end] != '(') return -1;
         final close = _matchingParen(end);
