@@ -297,15 +297,17 @@ extension CoreBuiltins on Interpreter {
       return strictEquals(a, b);
     }, arity: 2);
 
+    bool isStringIndex(String text, String key) {
+      final index = int.tryParse(key) ?? -1;
+      return index >= 0 && index < text.length && '$index' == key;
+    }
+
     method1(objectProto, 'hasOwnProperty', (thisValue, first) {
       final key = toPropertyKey(first);
-      if (thisValue is JsObject) return thisValue.hasOwn(key);
       if (thisValue is String) {
-        return key == 'length' ||
-            (int.tryParse(key) ?? -1) < thisValue.length &&
-                (int.tryParse(key) ?? -1) >= 0;
+        return key == 'length' || isStringIndex(thisValue, key);
       }
-      return false;
+      return toObject(thisValue).hasOwn(key);
     }, arity: 1);
     method2(constructor, 'hasOwn', (_, first, second) {
       final target = toObject(first);
@@ -313,19 +315,20 @@ extension CoreBuiltins on Interpreter {
     }, arity: 2);
     method1(objectProto, 'isPrototypeOf', (thisValue, first) {
       final value = first;
-      if (value is! JsObject || thisValue is! JsObject) return false;
+      if (value is! JsObject) return false;
+      final self = toObject(thisValue);
       JsObject? cursor = value.proto;
       while (cursor != null) {
-        if (identical(cursor, thisValue)) return true;
+        if (identical(cursor, self)) return true;
         cursor = cursor.proto;
       }
       return false;
     }, arity: 1);
     method1(objectProto, 'propertyIsEnumerable', (thisValue, first) {
       final key = toPropertyKey(first);
-      return thisValue is JsObject &&
-          thisValue.hasOwn(key) &&
-          !(thisValue.nonEnumerable?.contains(key) ?? false);
+      if (thisValue is String) return isStringIndex(thisValue, key);
+      final self = toObject(thisValue);
+      return self.hasOwn(key) && !(self.nonEnumerable?.contains(key) ?? false);
     }, arity: 1);
     method(objectProto, 'toString', (thisValue, _) {
       if (identical(thisValue, undefined)) return '[object Undefined]';
@@ -347,17 +350,23 @@ extension CoreBuiltins on Interpreter {
     method(
       objectProto,
       'toLocaleString',
-      (thisValue, _) => toStringValue(thisValue),
+      (thisValue, _) => toStringValue(toObject(thisValue)),
     );
-    method(objectProto, 'valueOf', (thisValue, _) => thisValue);
+    method(objectProto, 'valueOf', (thisValue, _) => toObject(thisValue));
     objectProto.put(
       '__proto__',
       Accessor(
         getter: makeNative(
           'get __proto__',
-          (thisValue, _) => thisValue is JsObject ? thisValue.proto : null,
+          (thisValue, _) => toObject(thisValue).proto,
         ),
         setter: makeNative('set __proto__', (thisValue, args) {
+          if (thisValue == null || identical(thisValue, undefined)) {
+            throwError(
+              'TypeError',
+              'set __proto__ called on null or undefined',
+            );
+          }
           if (thisValue is JsObject) {
             final proto = argAt(args, 0);
             thisValue.proto = switch (proto) {
