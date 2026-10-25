@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -100,7 +101,57 @@ final class LayoutEngine {
 
   /// The content size of a replaced or form-control element. A `<select>` is
   /// as wide as its widest option plus room for the arrow.
+  ///
+  /// Kept in lanes like intrinsic widths: a picture that arrives raises the
+  /// layout flag of its box, or retires every cache at once.
   ReplacedBox? measureReplaced(int node, ComputedStyle style) {
+    store.ensure(node + 1);
+    final fresh = isMeasureFresh(
+      node,
+      store.replacedStamp,
+      store.replacedCleanEpoch,
+    );
+    if (fresh) {
+      return switch (store.replacedKind[node]) {
+        LayoutStore.replacedNone => null,
+        final kind => (
+          width: store.replacedWidth[node],
+          height: store.replacedHeight[node],
+          ratio: kind == LayoutStore.replacedWithRatio,
+        ),
+      };
+    }
+    final box = _measureReplaced(node, style);
+    store.replacedKind[node] = switch (box) {
+      null => LayoutStore.replacedNone,
+      (ratio: true, width: _, height: _) => LayoutStore.replacedWithRatio,
+      _ => LayoutStore.replacedFree,
+    };
+    store.replacedWidth[node] = box?.width ?? 0;
+    store.replacedHeight[node] = box?.height ?? 0;
+    return box;
+  }
+
+  /// Whether a measure of [node] that [stamps] and [cleanEpochs] guard still
+  /// holds: it was taken in this pass, or in an earlier one with nothing
+  /// dirty below the box since. Marks it taken in this pass either way, so a
+  /// stale measure is taken again once.
+  ///
+  /// A box is often measured before its own layout clears its dirty flag in
+  /// the same pass, and what it measured then is what it holds afterwards:
+  /// nothing edits the tree while layout runs, and an edit after it raises
+  /// the flag on the box and every box above it again.
+  bool isMeasureFresh(int node, Int32List stamps, Int32List cleanEpochs) {
+    final stamp = pass + 1;
+    if (stamps[node] == stamp) return true;
+    final clean = arena.dirtyFlags[node] & DirtyFlags.layout == 0;
+    stamps[node] = stamp;
+    if (clean && cleanEpochs[node] == store.epoch) return true;
+    cleanEpochs[node] = store.epoch;
+    return false;
+  }
+
+  ReplacedBox? _measureReplaced(int node, ComputedStyle style) {
     final box = replaced.measure(arena, node, style);
     if (box == null || arena.tagAtom[node] != Atoms.select) return box;
     var widest = 0.0;
@@ -275,6 +326,8 @@ final class LayoutEngine {
       store.intrinsicCleanEpoch[cursor] = 0;
       store.contentMinStamp[cursor] = 0;
       store.contentMinCleanEpoch[cursor] = 0;
+      store.replacedStamp[cursor] = 0;
+      store.replacedCleanEpoch[cursor] = 0;
       cursor = arena.flatParent(cursor);
     }
   }

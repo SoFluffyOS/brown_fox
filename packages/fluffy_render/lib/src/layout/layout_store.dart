@@ -135,9 +135,22 @@ final class LayoutStore {
 
   /// Min-content width from the content alone, ignoring a specified width,
   /// as a flex item's automatic minimum reads it; kept as [minContent] is.
-  late Float32List contentMin;
+  late Float64List contentMin;
   late Int32List contentMinStamp;
   late Int32List contentMinCleanEpoch;
+
+  /// The content size of a replaced element, and whether the box has one
+  /// and keeps its ratio ([replacedNone], [replacedFree] or
+  /// [replacedWithRatio]); kept as [minContent] is.
+  late Float64List replacedWidth;
+  late Float64List replacedHeight;
+  late Uint8List replacedKind;
+  late Int32List replacedStamp;
+  late Int32List replacedCleanEpoch;
+
+  static const int replacedNone = 0;
+  static const int replacedFree = 1;
+  static const int replacedWithRatio = 2;
 
   /// Bumped by [invalidateAll], which retires every cross-pass cache.
   int epoch = 1;
@@ -230,10 +243,15 @@ final class LayoutStore {
     intrinsicStamp = Int32List(next)..setRange(0, old, intrinsicStamp);
     intrinsicCleanEpoch = Int32List(next)
       ..setRange(0, old, intrinsicCleanEpoch);
-    contentMin = _grow(contentMin, next, old);
+    contentMin = _grow64(contentMin, next, old);
     contentMinStamp = Int32List(next)..setRange(0, old, contentMinStamp);
     contentMinCleanEpoch = Int32List(next)
       ..setRange(0, old, contentMinCleanEpoch);
+    replacedWidth = _grow64(replacedWidth, next, old);
+    replacedHeight = _grow64(replacedHeight, next, old);
+    replacedKind = Uint8List(next)..setRange(0, old, replacedKind);
+    replacedStamp = Int32List(next)..setRange(0, old, replacedStamp);
+    replacedCleanEpoch = Int32List(next)..setRange(0, old, replacedCleanEpoch);
     _capacity = next;
     baseline.fillRange(old, next, double.nan);
   }
@@ -282,9 +300,14 @@ final class LayoutStore {
     maxContent = Float32List(capacity);
     intrinsicStamp = Int32List(capacity);
     intrinsicCleanEpoch = Int32List(capacity);
-    contentMin = Float32List(capacity);
+    contentMin = Float64List(capacity);
     contentMinStamp = Int32List(capacity);
     contentMinCleanEpoch = Int32List(capacity);
+    replacedWidth = Float64List(capacity);
+    replacedHeight = Float64List(capacity);
+    replacedKind = Uint8List(capacity);
+    replacedStamp = Int32List(capacity);
+    replacedCleanEpoch = Int32List(capacity);
     staticX = Float32List(capacity);
     overflowRight = Float32List(capacity);
     overflowBottom = Float32List(capacity);
@@ -295,4 +318,8 @@ final class LayoutStore {
 
   static Float32List _grow(Float32List lane, int capacity, int used) =>
       Float32List(capacity)..setRange(0, used, lane);
+
+  /// For sizes read back as they were measured, without rounding.
+  static Float64List _grow64(Float64List lane, int capacity, int used) =>
+      Float64List(capacity)..setRange(0, used, lane);
 }

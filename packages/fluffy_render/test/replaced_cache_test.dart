@@ -1,0 +1,86 @@
+import 'dart:ui' as ui;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Pictures of a known size, counting how often layout asks for one.
+final class _Pictures extends ReplacedSizes {
+  _Pictures();
+
+  int asked = 0;
+  final Map<int, ui.Size> sizes = {};
+
+  @override
+  ui.Size? imageSize(int node) {
+    asked++;
+    return sizes[node] ?? const ui.Size(40, 30);
+  }
+}
+
+String _gallery(int count) {
+  final images = [
+    for (var index = 0; index < count; index++)
+      '<img id="i$index" src="$index.png">',
+  ].join(' ');
+  return '<div id="wrap" style="width:500px"><p>$images</p></div>';
+}
+
+FluffyDocument _page(_Pictures pictures, int count) {
+  final document = FluffyDocument(
+    fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+    replacedSizes: pictures,
+  );
+  document.extraSheets.add('html { font-size: 10px } body { margin: 0 }');
+  document.loadString(_gallery(count));
+  document.pump(800, 600);
+  return document;
+}
+
+void main() {
+  test('pictures laid out again at a new width are not measured again', () {
+    final pictures = _Pictures();
+    final doc = _page(pictures, 200);
+    expect(pictures.asked, greaterThanOrEqualTo(200));
+    final before = pictures.asked;
+    final top = doc.boxOf('i199').y;
+    final wrap = doc.byId('wrap');
+    doc.arena.setAttribute(
+      wrap,
+      doc.arena.atoms.intern('style'),
+      'width:300px',
+    );
+    doc.arena.markDirty(wrap, DirtyFlags.style | DirtyFlags.layout);
+    doc.pump(800, 600);
+    expect(doc.boxOf('i199').y, greaterThan(top));
+    expect(pictures.asked - before, 0);
+  });
+
+  test('a picture that arrives is measured again, and only it', () {
+    final pictures = _Pictures();
+    final doc = _page(pictures, 50);
+    final before = pictures.asked;
+    final image = doc.byId('i7');
+    pictures.sizes[image] = const ui.Size(80, 60);
+    doc.arena.markDirty(image, DirtyFlags.layout | DirtyFlags.paint);
+    doc.pump(800, 600);
+    expect(doc.boxOf('i7').width, 80);
+    expect(doc.boxOf('i7').height, 60);
+    expect(pictures.asked - before, inInclusiveRange(1, 3));
+  });
+
+  test('retiring every cache measures every picture again', () {
+    final pictures = _Pictures();
+    final doc = _page(pictures, 50);
+    final before = pictures.asked;
+    for (final node in [for (var i = 0; i < 50; i++) doc.byId('i$i')]) {
+      pictures.sizes[node] = const ui.Size(20, 20);
+    }
+    doc.layout.store.invalidateAll();
+    doc.arena.markDirty(doc.layout.rootElement(), DirtyFlags.layout);
+    doc.pump(800, 600);
+    expect(pictures.asked - before, greaterThanOrEqualTo(50));
+    expect(doc.boxOf('i30').width, 20);
+  });
+}

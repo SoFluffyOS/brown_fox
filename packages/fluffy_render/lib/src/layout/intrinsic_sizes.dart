@@ -1,8 +1,6 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
@@ -38,7 +36,7 @@ final class IntrinsicSizer {
   double contentMinContent(int node) {
     final store = engine.store;
     store.ensure(node + 1);
-    final fresh = _isFresh(
+    final fresh = engine.isMeasureFresh(
       node,
       store.contentMinStamp,
       store.contentMinCleanEpoch,
@@ -48,26 +46,6 @@ final class IntrinsicSizer {
     final width = _contentMinContent(node);
     store.contentMin[node] = width;
     return width;
-  }
-
-  /// Whether what [stamps] guards for [node] still holds: it was measured in
-  /// this pass, or in an earlier one with nothing dirty below the box since.
-  /// Marks it measured in this pass either way, so a stale value is measured
-  /// once.
-  ///
-  /// A box is often measured before its own layout clears its dirty flag in
-  /// the same pass, and what it measured then is what it holds afterwards:
-  /// nothing edits the tree while layout runs, and an edit after it raises
-  /// the flag on the box and every box above it again.
-  bool _isFresh(int node, Int32List stamps, Int32List cleanEpochs) {
-    final store = engine.store;
-    final stamp = engine.pass + 1;
-    if (stamps[node] == stamp) return true;
-    final clean = engine.arena.dirtyFlags[node] & DirtyFlags.layout == 0;
-    stamps[node] = stamp;
-    if (clean && cleanEpochs[node] == store.epoch) return true;
-    cleanEpochs[node] = store.epoch;
-    return false;
   }
 
   double _contentMinContent(int node) {
@@ -96,7 +74,12 @@ final class IntrinsicSizer {
     store.ensure(node + 1);
     // Nothing below changed since the widths were measured, so they hold
     // for this pass too.
-    if (_isFresh(node, store.intrinsicStamp, store.intrinsicCleanEpoch)) {
+    final fresh = engine.isMeasureFresh(
+      node,
+      store.intrinsicStamp,
+      store.intrinsicCleanEpoch,
+    );
+    if (fresh) {
       return;
     }
     measured++;
