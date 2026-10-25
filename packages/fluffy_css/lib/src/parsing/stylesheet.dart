@@ -234,10 +234,16 @@ final class StyleSheet {
     this.fontFaces = const [],
     this.propertyRules = const [],
     this.keyframes = const {},
+    this.positionTry = const {},
   });
 
   /// The `@keyframes` rules by name; a later rule replaces an earlier one.
   final Map<String, List<Keyframe>> keyframes;
+
+  /// The `@position-try` rules by name: the insets, sizes, margins and
+  /// position area a positioned box tries when it overflows. A later rule
+  /// replaces an earlier one.
+  final Map<String, List<Declaration>> positionTry;
 
   /// The `@font-face` rules, in source order.
   final List<FontFaceRule> fontFaces;

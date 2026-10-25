@@ -25,6 +25,7 @@ final class StyleSheetParser {
   var _fontFaces = <FontFaceRule>[];
   var _propertyRules = <PropertyRule>[];
   var _keyframes = <String, List<Keyframe>>{};
+  var _positionTry = <String, List<Declaration>>{};
   var _hasSibling = false;
   var _hasRelational = false;
   var _contexts = <ComplexSelector>[];
@@ -99,6 +100,7 @@ final class StyleSheetParser {
     _fontFaces = [];
     _propertyRules = [];
     _keyframes = {};
+    _positionTry = {};
     _hasSibling = false;
     _hasRelational = false;
     _contexts = [];
@@ -125,6 +127,7 @@ final class StyleSheetParser {
       fontFaces: _fontFaces,
       propertyRules: _propertyRules,
       keyframes: _keyframes,
+      positionTry: _positionTry,
     );
   }
 
@@ -219,6 +222,20 @@ final class StyleSheetParser {
           false => _index,
         };
         _recordProperty(prelude, _text.substring(bodyStart, bodyEnd));
+      case 'position-try':
+        final bodyStart = _index;
+        _skipBlock();
+        final bodyEnd = switch (_index > bodyStart &&
+            _text[_index - 1] == '}') {
+          true => _index - 1,
+          false => _index,
+        };
+        final name = prelude.trim();
+        if (name.startsWith('--')) {
+          _positionTry[name] = _declarationList(
+            _text.substring(bodyStart, bodyEnd),
+          );
+        }
       case 'font-face':
         final bodyStart = _index;
         _skipBlock();

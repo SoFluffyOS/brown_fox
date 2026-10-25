@@ -123,6 +123,7 @@ final class DeclarationParser {
       'margin-inline' => ids(['margin-left', 'margin-right']),
       'inset-inline' => ids(['left', 'right']),
       'inset-block' => ids(['top', 'bottom']),
+      'position-try' => ids(['position-try-fallbacks']),
       'border-inline' => ids([
         for (final s in const ['left', 'right']) ...[
           'border-$s-width',
@@ -246,6 +247,12 @@ final class DeclarationParser {
     final source = raw.trim();
     final text = _alias(info.name, source.toLowerCase()) ?? source;
     final lower = text.toLowerCase();
+    // Insets and sizes placed against an anchor are worked out by layout,
+    // once the anchor is laid out.
+    final anchored =
+        _anchorProps.contains(prop) &&
+        (lower.contains('anchor(') || lower.contains('anchor-size('));
+    if (anchored) return _rawValue(text);
     final individualTransform =
         prop == Prop.translate || prop == Prop.rotate || prop == Prop.scale;
     if (individualTransform && lower == 'none') return CssValue.none;
@@ -336,6 +343,25 @@ final class DeclarationParser {
   }
 
   /// Sizes that fill the containing block, as `auto` does for a block.
+  /// Properties that may hold `anchor()` or `anchor-size()`.
+  static const Set<int> _anchorProps = {
+    Prop.top,
+    Prop.right,
+    Prop.bottom,
+    Prop.left,
+    Prop.width,
+    Prop.height,
+  };
+
+  /// The orders `position-try` may name before its fallbacks.
+  static const Set<String> _tryOrders = {
+    'normal',
+    'most-width',
+    'most-height',
+    'most-block-size',
+    'most-inline-size',
+  };
+
   static const Set<String> _stretches = {
     'stretch',
     '-webkit-fill-available',
@@ -613,6 +639,17 @@ final class DeclarationParser {
   List<LonghandValue>? _shorthand(String property, String value) {
     final tokens = ValueParser.tokens(value);
     switch (property) {
+      case 'position-try':
+        // The order the fallbacks are tried in is not kept: they are tried
+        // as listed.
+        final order = _tryOrders.contains(tokens.firstOrNull?.toLowerCase());
+        final fallbacks = switch (order) {
+          true => tokens.skip(1).join(' '),
+          false => value,
+        };
+        final id = PropertyTable.idOf('position-try-fallbacks');
+        if (fallbacks.trim().isEmpty) return [(prop: id, value: CssValue.none)];
+        return [(prop: id, value: _rawValue(fallbacks))];
       case 'margin' || 'padding' || 'inset':
         return _box(property, tokens);
       case 'margin-inline' || 'padding-inline':

@@ -772,6 +772,7 @@ final class StyleEngine implements StyleInvalidation {
   StyleSheet addAuthorSheet(String css, {int scope = 0}) {
     final sheet = parseSheet(css, firstOrder: _nextOrder);
     keyframes.addAll(sheet.keyframes);
+    positionTry.addAll(sheet.positionTry);
     _nextOrder += sheet.rules.length;
     _authorSheets.add(_AuthorSheet(sheet, scope));
     _indexStale = true;
@@ -787,12 +788,19 @@ final class StyleEngine implements StyleInvalidation {
   void clearAuthorSheets() {
     _authorSheets.clear();
     keyframes.clear();
+    positionTry.clear();
     _nextOrder = _userAgent.rules.length + _quirks.rules.length;
     _indexStale = true;
   }
 
   /// The `@keyframes` rules of the author sheets, by name.
   final Map<String, List<Keyframe>> keyframes = {};
+
+  /// The `@position-try` rules of the author sheets, by name.
+  final Map<String, List<Declaration>> positionTry = {};
+
+  /// Whether any element is an anchor, so layout looks for anchors.
+  bool usesAnchors = false;
 
   /// Values an animation sets on nodes right now, applied after everything
   /// but `!important` declarations.
@@ -1978,6 +1986,7 @@ final class StyleEngine implements StyleInvalidation {
     if (hasNegativeZ) usesNegativeZIndex = true;
     final floated = !outOfFlow && _first[Prop.float].toInt() != Kw.none;
     if (floated) usesFloats = true;
+    if (_kinds[Prop.anchorName] == ValueKind.atom) usesAnchors = true;
     if (!outOfFlow && !floated) return;
     final blockified = switch (_first[Prop.display].toInt()) {
       Kw.inline || Kw.inlineBlock => Kw.block,

@@ -50,6 +50,11 @@ final class SheetRebinder {
               Keyframe(frame.offset, _declarations(frame.declarations)),
           ],
       },
+      positionTry: {
+        for (final MapEntry(key: name, value: declarations)
+            in source.positionTry.entries)
+          name: _declarations(declarations),
+      },
     );
   }
 

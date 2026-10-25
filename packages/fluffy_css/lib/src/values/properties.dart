@@ -226,7 +226,15 @@ abstract final class Prop {
 
   static const int clip = 156;
 
-  static const int count = 157;
+  /// Anchor positioning: the names an element is an anchor by, the anchor a
+  /// positioned box takes by default, the area around it the box goes in,
+  /// and the positions it tries when it overflows.
+  static const int anchorName = 157;
+  static const int positionAnchor = 158;
+  static const int positionArea = 159;
+  static const int positionTryFallbacks = 160;
+
+  static const int count = 161;
 }
 
 abstract final class PropertyTable {
@@ -1697,6 +1705,38 @@ abstract final class PropertyTable {
       Grammar.raw,
       inherited: false,
       affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'anchor-name',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'position-anchor',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.auto,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'position-area',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'position-try-fallbacks',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
       initial: CssValue.none,
       keywords: null,
     ),
