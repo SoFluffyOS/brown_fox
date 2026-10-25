@@ -37,10 +37,13 @@ FluffyDocument _document(
   document.layout.plainLines
     ..enabled = dart
     ..verify = dart;
+  // A raised sup is a box of its own, which only a native paragraph places,
+  // so here it stays on the baseline as text in a smaller font.
   document.extraSheets.add(
     'html { font: 16px serif } body { margin: 0 } '
     'code { font-family: monospace; font-size: 0.875em } '
-    'sup { font-size: 0.8em } small { font-size: 11px } $css',
+    'sup { font-size: 0.8em; vertical-align: baseline } '
+    'small { font-size: 11px } $css',
   );
   document.loadString(html);
   return document;

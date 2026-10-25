@@ -212,6 +212,12 @@ final class InlineBuilder {
       _addAtomic(node, style);
       return;
     }
+    // Text raised or lowered off the baseline is placed as a box of its own:
+    // a paragraph has no way to shift a run.
+    if (_baselineShift(node, style) case final shift?) {
+      _addAtomic(node, style, shift: shift);
+      return;
+    }
     _laidOut(node);
     if (style.display == Kw.contents) {
       _addChildren(node);
@@ -363,6 +369,35 @@ final class InlineBuilder {
     _length++;
   }
 
+  /// How far `vertical-align` raises the inline box [node] above the
+  /// baseline, as Chrome works it out, or `null` when it stays on it.
+  double? _baselineShift(int node, ComputedStyle style) {
+    final kind = style.kindOf(Prop.verticalAlign);
+    if (kind == ValueKind.length) {
+      final lineHeight = switch (style.kindOf(Prop.lineHeight)) {
+        ValueKind.number => style.numberOf(Prop.lineHeight) * style.fontSize,
+        ValueKind.length => style.pxOf(Prop.lineHeight),
+        _ => style.fontSize * 1.15,
+      };
+      final shift = style.lengthOf(Prop.verticalAlign, lineHeight);
+      return switch (shift == 0) {
+        true => null,
+        false => shift,
+      };
+    }
+    final keyword = style.keywordOf(Prop.verticalAlign);
+    if (keyword != Kw.superscript && keyword != Kw.subscript) return null;
+    final parent = _arena.flatParent(node);
+    final parentSize = switch (parent == DocumentArena.noNode) {
+      true => style.fontSize,
+      false => engine.style(parent).fontSize,
+    };
+    return switch (keyword) {
+      Kw.superscript => parentSize / 3 + 1,
+      _ => -(parentSize / 5 + 1),
+    };
+  }
+
   /// The atomic boxes added so far packed into lines of [width] by their
   /// own widths alone: text only lengthens a line, so the lines of the
   /// paragraph are never higher up than these.
@@ -381,7 +416,7 @@ final class InlineBuilder {
   /// Where the run starts on the page; never below where it really is.
   late final double _runTop = engine.deferral.flowY;
 
-  void _addAtomic(int node, ComputedStyle style) {
+  void _addAtomic(int node, ComputedStyle style, {double shift = 0}) {
     if (_startsTail(node)) {
       _collapsed = true;
       _tailTop = _packY;
@@ -424,10 +459,12 @@ final class InlineBuilder {
         engine.height(node) + topMargin + engine.store.marginBottom[node];
     _pack(boxWidth, boxHeight);
     final baseline = store.baseline[node];
-    final offset = switch (baseline.isNaN) {
-      true => boxHeight - engine.store.marginBottom[node],
-      false => topMargin + baseline,
-    };
+    final offset =
+        shift +
+        switch (baseline.isNaN) {
+          true => boxHeight - engine.store.marginBottom[node],
+          false => topMargin + baseline,
+        };
     final alignment = switch (style.keywordOf(Prop.verticalAlign)) {
       Kw.top || Kw.textTop => ui.PlaceholderAlignment.top,
       Kw.bottom || Kw.textBottom => ui.PlaceholderAlignment.bottom,

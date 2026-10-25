@@ -43,4 +43,18 @@ void main() {
     );
     expect(spaced.rect('a')[3], 20);
   });
+
+  test('vertical-align: super and sub move text off the baseline', () {
+    final doc = layoutHtml(
+      '<!DOCTYPE html><p style="margin:0;font:30px Ahem">a'
+      '<span id="s" style="vertical-align:super">c</span>'
+      '<span id="d" style="vertical-align:sub">d</span>'
+      '<span id="l" style="vertical-align:5px">e</span></p>',
+    );
+    final raised = doc.boxOf('s').y;
+    // Chrome raises super by a third of the parent's font size plus one,
+    // and lowers sub by a fifth plus one.
+    expect(doc.boxOf('d').y - raised, closeTo(11 + 7, 0.01));
+    expect(doc.boxOf('l').y - raised, closeTo(11 - 5, 0.01));
+  });
 }
