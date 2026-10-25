@@ -252,4 +252,14 @@ void _floatEditTests() {
     final runs = doc.layout.store.runs[doc.byId('c')] ?? const [];
     expect(runs.single.height, 10);
   });
+
+  test('a float after an empty inline box stays where it was met', () {
+    final doc = layoutHtml(
+      '<div style="width:300px;font:10px Ahem;line-height:10px">'
+      '<div style="height:20px"></div><span id="s"></span>'
+      '<div id="f" style="float:left;width:50px;height:10px"></div></div>',
+    );
+    expect(doc.boxOf('f').y, 20);
+    expect(doc.boxOf('f').width, 50);
+  });
 }

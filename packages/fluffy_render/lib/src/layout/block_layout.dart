@@ -1270,7 +1270,13 @@ final class BlockLayouter {
           }
           shift = top - startTop;
         }
-        if (run == null) continue;
+        if (run == null) {
+          // Nothing took a line, so the floats stand where they were met.
+          for (final waiting in trailing) {
+            placeFloat(waiting);
+          }
+          continue;
+        }
         advanceBeforeContent();
         cursor += shift;
         run.x = metrics.contentLeft + runOffset;
@@ -1280,7 +1286,16 @@ final class BlockLayouter {
         cursor += run.height;
         paintList.add(-1 - runs.length);
         runs.add(run);
-        if (trailing.isNotEmpty) {
+        // A run of nothing but empty inline boxes takes no room, so the
+        // floats after it stand where they were met.
+        final empty = run.height <= 0;
+        for (final waiting in switch (empty) {
+          true => trailing,
+          false => const <int>[],
+        }) {
+          placeFloat(waiting);
+        }
+        if (trailing.isNotEmpty && !empty) {
           _placeTrailing(run, trailing, originY, placeFloat);
         }
         continue;
