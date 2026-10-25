@@ -179,33 +179,86 @@ final class ParagraphScript {
     return true;
   }
 
-  /// The script's text when it is plain: every style it pushes shapes like
-  /// the block's, and it holds no placeholder, small capitals or ellipsis.
-  /// Such a paragraph breaks into lines by its words alone. `null`
-  /// otherwise.
-  String? get plainText {
-    if (hasPlaceholders || ellipsis || !strut) return null;
-    String? only;
-    StringBuffer? joined;
+  /// The script as runs of text in one shape each and the spacers between
+  /// them, in order, when it holds nothing else: no box, small capitals or
+  /// ellipsis. Neighbouring text that shapes alike forms one run, as a
+  /// native paragraph shapes it in one go. `null` otherwise.
+  List<StyledRun>? get styledRuns {
+    if (hasBoxes || ellipsis || !strut) return null;
+    final stack = <ComputedStyle>[];
+    final runs = <StyledRun>[];
+    ComputedStyle? runStyle;
+    StringBuffer? runText;
+    void close() {
+      final style = runStyle;
+      final text = runText;
+      runStyle = null;
+      runText = null;
+      if (style == null || text == null || text.isEmpty) return;
+      runs.add(StyledRun.text(style, text.toString()));
+    }
+
     for (var index = 0; index < _ops.length; index++) {
       final arg = _args[index];
       switch (_ops[index]) {
         case _push || _pushPlain when arg is ComputedStyle:
-          if (!_sameShape(arg, blockStyle)) return null;
-        case _pushUndecorated || _pop:
-          break;
-        case _text when arg is String:
-          if (only == null) {
-            only = arg;
+          stack.add(arg);
+        case _pushUndecorated when stack.isNotEmpty:
+          stack.add(stack.last);
+        case _pop when stack.isNotEmpty:
+          stack.removeLast();
+        case _text when arg is String && stack.isNotEmpty:
+          final style = stack.last;
+          if (runStyle case final current? when _sameShape(current, style)) {
+            runText?.write(arg);
             continue;
           }
-          (joined ??= StringBuffer(only)).write(arg);
+          close();
+          runStyle = style;
+          runText = StringBuffer(arg);
+        case _placeholder when arg is _Placeholder:
+          close();
+          runs.add(StyledRun.spacer(arg.width));
         default:
           return null;
       }
     }
-    return joined?.toString() ?? only;
+    close();
+    return runs;
   }
+
+  /// Whether [a] and [b] name the same font, size, weight and slant, so a
+  /// native paragraph may shape their text as one stretch even where
+  /// [shapeAlike] tells them apart.
+  static bool sameFont(ComputedStyle a, ComputedStyle b) =>
+      a.fontFamilyAtom == b.fontFamilyAtom &&
+      a.fontSize == b.fontSize &&
+      a.fontWeight == b.fontWeight &&
+      a.isItalic == b.isItalic;
+
+  /// Whether [a] and [b] measure words alike: as [shapeAlike], whatever
+  /// their white space.
+  static bool measureAlike(ComputedStyle a, ComputedStyle b) =>
+      identical(a, b) ||
+      (a.fontFamilyAtom == b.fontFamilyAtom &&
+          a.fontSize == b.fontSize &&
+          a.fontWeight == b.fontWeight &&
+          a.isItalic == b.isItalic &&
+          a.letterSpacing == b.letterSpacing &&
+          a.kindOf(Prop.lineHeight) == b.kindOf(Prop.lineHeight) &&
+          _lineHeight(a) == _lineHeight(b));
+
+  /// A hash of what in [style] measures words, equal for styles that
+  /// [measureAlike].
+  static int measureHashOf(ComputedStyle style) => Object.hash(
+    style.fontFamilyAtom,
+    style.fontSize,
+    style.fontWeight,
+    style.isItalic,
+    style.letterSpacing,
+    style.kindOf(Prop.lineHeight),
+    _lineHeight(style),
+  );
 
   /// Whether [a] and [b] shape text alike, as [shapesLike] compares styles.
   static bool shapeAlike(ComputedStyle a, ComputedStyle b) => _sameShape(a, b);
@@ -246,6 +299,21 @@ final class ParagraphScript {
     }
     return builder.build();
   }
+}
+
+/// A stretch of a paragraph: text in one shape, which a native paragraph
+/// shapes in one go, or a spacer of a fixed width.
+final class StyledRun {
+  const StyledRun.text(ComputedStyle this.style, this.text) : spacer = null;
+
+  const StyledRun.spacer(double this.spacer) : style = null, text = '';
+
+  /// The style of the text, `null` for a spacer.
+  final ComputedStyle? style;
+  final String text;
+
+  /// The width of a spacer, `null` for text.
+  final double? spacer;
 }
 
 final class _Placeholder {

@@ -1,12 +1,14 @@
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/line_break_rules.dart';
+import 'package:fluffy_render/src/layout/native_lines.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
+import 'package:fluffy_render/src/layout/styled_lines.dart';
+import 'package:fluffy_render/src/layout/word_face.dart';
 import 'package:fluffy_render/src/text/text_style_builder.dart';
 
-/// What breaking a plain paragraph into lines in Dart gave.
-typedef PlainLayout = ({int lines, double height, double baseline});
+export 'package:fluffy_render/src/layout/styled_lines.dart' show PlainLayout;
 
 /// Breaks paragraphs of plain text into lines in Dart, from the shaped
 /// widths of their words, so laying out a long page does not build a native
@@ -15,53 +17,51 @@ typedef PlainLayout = ({int lines, double height, double baseline});
 /// A word is shaped once per font, alone, before a space and after one, so
 /// kerning and ligatures inside it and against the spaces around it are
 /// counted, and a line is as wide as the shaped text the native breaker
-/// sees. Only text
-/// whose breaks are certain is answered: Latin-1 that wraps at spaces alone,
-/// with no line just off the width by [tolerance] or less either way and no
-/// word too long for a line. Everything else gets `null` and a native paragraph.
+/// sees. Text in several fonts, such as a code span or a bold word, is
+/// broken by [StyledLines]. Only text whose breaks are certain is answered:
+/// Latin-1 that wraps at spaces alone, with no line just off the width by
+/// [tolerance] or less either way and no word too long for a line.
+/// Everything else gets `null` and a native paragraph.
 final class PlainLines {
-  PlainLines(this._styles);
+  PlainLines(this._styles) {
+    _styled = StyledLines(_faceFor, _budget);
+  }
 
   final TextStyleBuilder _styles;
-  final Map<int, List<_Face>> _faces = {};
+  final Map<int, List<WordFace>> _faces = {};
+  final WordBudget _budget = WordBudget();
+  late final StyledLines _styled;
   var _fontVersion = -1;
-  var _wordCount = 0;
-
-  /// Words shaped to learn them, which the free budget counts.
-  var _shapedCount = 0;
 
   /// Off, every paragraph is shaped natively; tests compare the two.
   bool enabled = true;
 
   /// How close a line may come to the width before the break is left to a
   /// native paragraph: shaped widths add up to within float rounding.
-  static const double tolerance = 0.05;
+  static const double tolerance = StyledLines.tolerance;
 
   /// Words remembered over every font; past it they are forgotten at once.
   static const int wordLimit = 1 << 16;
-
-  /// Words learned freely, over every font, before a paragraph must already
-  /// know most of its own: measuring a word shapes it three times, so a
-  /// paragraph of mostly new words is cheaper to shape whole unless its
-  /// words come back.
-  static const int warmWords = 256;
-
-  /// Paragraphs shorter than this are answered only when every word is
-  /// known; a label of a word or two rarely comes back to repay measuring.
-  static const int learningWords = 6;
 
   /// Paragraphs answered, and refused, since the engine was made.
   int answered = 0;
   int refused = 0;
 
+  /// Paragraphs in several fonts answered, a part of [answered].
+  int answeredStyled = 0;
+
   /// Words shaped to measure them, and the paragraphs that shaped them.
-  int wordsMeasured = 0;
-  int batches = 0;
+  int get wordsMeasured => _budget.wordsMeasured;
+  int get batches => _budget.batches;
 
   /// On, every answer is checked against a native paragraph and
-  /// [mismatches] counts those that differ; for tests.
+  /// [mismatches] counts those that differ in lines, height or baseline;
+  /// for tests.
   bool verify = false;
   int mismatches = 0;
+
+  /// Told what differed, for each mismatch [verify] finds.
+  void Function(String what)? onMismatch;
 
   /// Script hashes whose answer a native paragraph contradicted.
   final Set<int> _distrusted = {};
@@ -69,40 +69,111 @@ final class PlainLines {
   /// The lines of [script] laid out [width] wide, or `null` when only a
   /// native paragraph can tell them.
   PlainLayout? layout(ParagraphScript script, double width) {
-    final text = _plainText(script);
-    if (text == null) return null;
-    final face = _faceFor(script.blockStyle);
-    final lines = _breakLines(face, text, width);
-    if (lines == null) {
+    final runs = _runsOf(script);
+    if (runs == null) return null;
+    final keepsFraction = NativeLines.keepsFraction(script);
+    final result = switch (_single(script, runs)) {
+      final text? => _layoutPlain(script.blockStyle, text, width),
+      null => _styled.layout(
+        script.blockStyle,
+        runs,
+        width,
+        keepsFraction: keepsFraction,
+      ),
+    };
+    if (result == null) {
       refused++;
       return null;
     }
     answered++;
-    final height = switch (_keepsFraction(script.blockStyle)) {
-      true => face.lineBox * lines,
-      false => face.oneLine + (lines - 1) * face.lineStep,
-    };
-    if (verify) _check(script, width, lines, null);
-    return (lines: lines, height: height, baseline: face.baseline);
+    if (_single(script, runs) == null) answeredStyled++;
+    if (verify) _checkLayout(script, width, result);
+    return result;
   }
 
   /// The min-content and max-content widths of [script], rounded up as the
   /// inline layout rounds a native paragraph's, or `null` when only a native
   /// paragraph can tell them.
   (double, double)? measure(ParagraphScript script) {
-    final text = _plainText(script);
-    if (text == null || text.codeUnitAt(text.length - 1) == 0x20) return null;
+    final runs = _runsOf(script);
+    if (runs == null) return null;
+    final result = switch (_single(script, runs)) {
+      final text? => _measurePlain(script.blockStyle, text),
+      null => _styled.measure(runs),
+    };
+    if (result == null) {
+      refused++;
+      return null;
+    }
+    answered++;
+    if (verify) _checkMeasure(script, result);
+    return result;
+  }
+
+  /// The text of [runs] when it is all in the block's own font.
+  static String? _single(ParagraphScript script, List<StyledRun> runs) {
+    if (runs.length != 1) return null;
+    final only = runs.first;
+    final style = only.style;
+    if (style == null) return null;
+    if (!ParagraphScript.shapeAlike(style, script.blockStyle)) return null;
+    return only.text;
+  }
+
+  /// The runs of [script] when it can be answered in Dart at all.
+  List<StyledRun>? _runsOf(ParagraphScript script) {
+    if (!enabled || _distrusted.contains(script.shapeHash)) return null;
+    if (!_breaksAtSpaces(script.blockStyle)) return null;
+    final runs = script.styledRuns;
+    if (runs == null || runs.isEmpty || !runs.every(_isPlainRun)) {
+      refused++;
+      return null;
+    }
+    final first = runs.first.text;
+    if (first.isNotEmpty && first.codeUnitAt(0) == 0x20) {
+      refused++;
+      return null;
+    }
+    return runs;
+  }
+
+  static bool _breaksAtSpaces(ComputedStyle style) =>
+      style.whiteSpace == Kw.normal && style.letterSpacing == 0;
+
+  static bool _isPlainRun(StyledRun run) {
+    final style = run.style;
+    if (style == null) return true;
+    if (style.letterSpacing != 0) return false;
+    final whiteSpace = style.whiteSpace;
+    return whiteSpace == Kw.normal || whiteSpace == Kw.nowrap;
+  }
+
+  PlainLayout? _layoutPlain(ComputedStyle block, String text, double width) {
+    if (!_isPlain(text)) return null;
+    final face = _faceFor(block);
+    final lines = _breakLines(face, text, width);
+    if (lines == null) return null;
+    final metrics = face.block;
+    final height = switch (NativeLines.lineHeightKeepsFraction(block)) {
+      true => metrics.lineBox * lines,
+      false => metrics.oneLine + (lines - 1) * metrics.lineStep,
+    };
+    return (lines: lines, height: height, baseline: metrics.baseline);
+  }
+
+  (double, double)? _measurePlain(ComputedStyle block, String text) {
+    if (!_isPlain(text) || text.codeUnitAt(text.length - 1) == 0x20) {
+      return null;
+    }
     final words = _words(text);
-    if (words.any(_mayBreakInside)) {
-      refused++;
-      return null;
+    if (words.any(LineBreakRules.mayBreakInside)) return null;
+    for (var position = 1; position < words.length; position++) {
+      final glued = LineBreakRules.glued(words[position - 1], words[position]);
+      if (glued) return null;
     }
-    final face = _faceFor(script.blockStyle);
+    final face = _faceFor(block);
     final indices = face.lookUp(words);
-    if (indices == null) {
-      refused++;
-      return null;
-    }
+    if (indices == null) return null;
     var widest = 0.0;
     var line = 0.0;
     final last = words.length - 1;
@@ -115,10 +186,7 @@ final class PlainLines {
     }
     // Rounding up near a whole number could go either way.
     if (_nearWhole(widest) || _nearWhole(line)) return null;
-    answered++;
-    final result = (widest.ceilToDouble(), line.ceilToDouble());
-    if (verify) _check(script, null, 0, result);
-    return result;
+    return (widest.ceilToDouble(), line.ceilToDouble());
   }
 
   /// Whether a line [extent] wide lies just off [width], where a native sum
@@ -138,36 +206,48 @@ final class PlainLines {
     return off > 0 && off < tolerance;
   }
 
-  /// The text of [script] when it can be answered in Dart at all.
-  String? _plainText(ParagraphScript script) {
-    if (!enabled || _distrusted.contains(script.shapeHash)) return null;
-    final block = script.blockStyle;
-    if (block.whiteSpace != Kw.normal || block.letterSpacing != 0) return null;
-    final text = script.plainText;
-    if (text == null || !_isPlain(text)) {
-      refused++;
-      return null;
+  /// Compares a layout with what a native paragraph gives.
+  void _checkLayout(ParagraphScript script, double width, PlainLayout dart) {
+    final paragraph = script.build()
+      ..layout(ui.ParagraphConstraints(width: width));
+    final first = paragraph.getLineMetricsAt(0);
+    final native = (
+      lines: paragraph.numberOfLines,
+      height: NativeLines.height(paragraph, script, first),
+      baseline: NativeLines.baseline(paragraph, first),
+    );
+    final same =
+        native.lines == dart.lines &&
+        (native.height - dart.height).abs() < 0.001 &&
+        (native.baseline - dart.baseline).abs() < 0.001;
+    if (!same) {
+      mismatches++;
+      onMismatch?.call(
+        'layout at $width: dart $dart native $native lines '
+        '${[for (final line in paragraph.computeLineMetrics()) '${line.ascent}+${line.descent}@${line.baseline}']} '
+        'runs ${[for (final run in script.styledRuns ?? const <StyledRun>[]) '${run.style?.fontSize}/${run.spacer}:"${run.text}"']}',
+      );
     }
-    return text;
+    paragraph.dispose();
   }
 
-  /// Compares an answer with what a native paragraph gives.
-  void _check(
-    ParagraphScript script,
-    double? width,
-    int lines,
-    (double, double)? widths,
-  ) {
+  /// Compares measured widths with what a native paragraph gives.
+  void _checkMeasure(ParagraphScript script, (double, double) widths) {
     final paragraph = script.build()
-      ..layout(ui.ParagraphConstraints(width: width ?? 1e6));
-    final same = switch (widths) {
-      null => paragraph.numberOfLines == lines,
-      (final minimum, final maximum) =>
+      ..layout(const ui.ParagraphConstraints(width: 1e6));
+    final (minimum, maximum) = widths;
+    final same =
         paragraph.minIntrinsicWidth.ceilToDouble() == minimum &&
-            paragraph.maxIntrinsicWidth.ceilToDouble() == maximum,
-    };
+        paragraph.maxIntrinsicWidth.ceilToDouble() == maximum;
+    if (!same) {
+      mismatches++;
+      onMismatch?.call(
+        'measure: dart $widths native '
+        '${paragraph.minIntrinsicWidth} ${paragraph.maxIntrinsicWidth} '
+        'runs ${[for (final run in script.styledRuns ?? const <StyledRun>[]) '${run.style?.fontSize}/${run.spacer}:"${run.text}"']}',
+      );
+    }
     paragraph.dispose();
-    if (!same) mismatches++;
   }
 
   /// Remembers that [script] did not break as answered, so it is shaped
@@ -182,25 +262,12 @@ final class PlainLines {
   /// specially.
   static bool _isPlain(String text) {
     if (text.isEmpty || text.codeUnitAt(0) == 0x20) return false;
-    for (var index = 0; index < text.length; index++) {
-      final unit = text.codeUnitAt(index);
-      if (unit < 0x20 || unit > 0xFF) return false;
-      if (unit >= 0x7F && unit < 0xA0) return false;
-      if (unit == 0xAD) return false;
-    }
-    return true;
-  }
-
-  /// Line-height as a number or a length keeps fractional line heights; the
-  /// inline layout sums the lines' ascent and descent then.
-  static bool _keepsFraction(ComputedStyle style) {
-    final kind = style.kindOf(Prop.lineHeight);
-    return kind == ValueKind.number || kind == ValueKind.length;
+    return LineBreakRules.isPlain(text);
   }
 
   /// The greedy breaks the native paragraph makes, or `null` when one is too
   /// close to call.
-  int? _breakLines(_Face face, String text, double width) {
+  int? _breakLines(WordFace face, String text, double width) {
     final words = _words(text);
     final indices = face.lookUp(words);
     if (indices == null) return null;
@@ -223,8 +290,11 @@ final class PlainLines {
         line = next;
         continue;
       }
-      // The word moves down whole only if nothing inside it may break.
-      if (_mayBreakInside(words[position])) return null;
+      // The word moves down whole only if nothing inside it may break, and
+      // only if the space before it may break.
+      final word = words[position];
+      if (LineBreakRules.mayBreakInside(word)) return null;
+      if (LineBreakRules.glued(words[position - 1], word)) return null;
       if (body > width || _tooClose(body, width)) return null;
       line = body;
       lines++;
@@ -245,271 +315,20 @@ final class PlainLines {
     return words;
   }
 
-  /// Whether the line breaking rules allow a break inside [word]: after a
-  /// hyphen, slash, question or exclamation mark and the like. Letters,
-  /// digits, quotes, brackets and the punctuation that ends a clause hold
-  /// together.
-  static bool _mayBreakInside(String word) {
-    for (var index = 0; index < word.length - 1; index++) {
-      final unit = word.codeUnitAt(index);
-      final holds =
-          (unit >= 0x30 && unit <= 0x39) ||
-          (unit >= 0x41 && unit <= 0x5A) ||
-          (unit >= 0x61 && unit <= 0x7A) ||
-          (unit >= 0xC0 && unit != 0xD7 && unit != 0xF7) ||
-          unit == 0x2E ||
-          unit == 0x2C ||
-          unit == 0x3B ||
-          unit == 0x3A ||
-          unit == 0x27 ||
-          unit == 0x22 ||
-          unit == 0x28 ||
-          unit == 0x29 ||
-          unit == 0x5B ||
-          unit == 0x5D;
-      if (!holds) return true;
-    }
-    return false;
-  }
-
-  _Face _faceFor(ComputedStyle block) {
-    if (_fontVersion != _styles.fonts.version || _wordCount > wordLimit) {
+  WordFace _faceFor(ComputedStyle style) {
+    if (_fontVersion != _styles.fonts.version ||
+        _budget.wordCount > wordLimit) {
       _faces.clear();
-      _wordCount = 0;
-      _shapedCount = 0;
+      _budget.reset();
       _fontVersion = _styles.fonts.version;
     }
-    final key = ParagraphScript.shapeHashOf(block);
+    final key = ParagraphScript.measureHashOf(style);
     final bucket = _faces[key] ??= [];
     for (final face in bucket) {
-      if (ParagraphScript.shapeAlike(face.style, block)) return face;
+      if (ParagraphScript.measureAlike(face.style, style)) return face;
     }
-    final face = _Face(this, block);
+    final face = WordFace(_styles, _budget, style);
     bucket.add(face);
     return face;
-  }
-}
-
-/// One font's word widths and line metrics.
-final class _Face {
-  _Face(this._owner, this.style)
-    : _paragraphStyle = _owner._styles.paragraphStyle(style),
-      _textStyle = _owner._styles.cachedTextStyle(style, decorated: false) {
-    final one = _shape('x', _unbounded);
-    oneLine = one.height;
-    final first = one.getLineMetricsAt(0);
-    baseline = first?.baseline ?? one.alphabeticBaseline;
-    lineBox = switch (first) {
-      null => one.height,
-      final metrics => metrics.ascent + metrics.descent,
-    };
-    one.dispose();
-    final two = _shape('x x', 1);
-    lineStep = two.height - oneLine;
-    two.dispose();
-  }
-
-  final PlainLines _owner;
-
-  /// The block style the face was made for; others that shape alike share it.
-  final ComputedStyle style;
-  final ui.ParagraphStyle _paragraphStyle;
-  final ui.TextStyle _textStyle;
-
-  late final double oneLine;
-  late final double lineStep;
-  late final double lineBox;
-  late final double baseline;
-
-  final Map<String, int> _index = {};
-
-  /// Per word: its width with nothing after it, the kerning of its last
-  /// letter against a space that follows, and the width of the space before
-  /// it with its kerning against the first letter.
-  Float64List bare = Float64List(64);
-  Float64List trail = Float64List(64);
-  Float64List lead = Float64List(64);
-
-  /// The width word [index] adds to a line, without the space before it.
-  double body(int index, {required bool followedBySpace}) =>
-      switch (followedBySpace) {
-        true => bare[index] + trail[index],
-        false => bare[index],
-      };
-
-  static const double _unbounded = 1e6;
-
-  ui.Paragraph _shape(String text, double width) {
-    final builder = ui.ParagraphBuilder(_paragraphStyle)
-      ..pushStyle(_textStyle)
-      ..addText(text);
-    return builder.build()..layout(ui.ParagraphConstraints(width: width));
-  }
-
-  /// The index of each of [words], shaping those not known yet, or `null`
-  /// when too many are new to be worth it.
-  List<int>? lookUp(List<String> words) {
-    final indices = List<int>.filled(words.length, -1);
-    List<String>? missing;
-    for (var position = 0; position < words.length; position++) {
-      final word = words[position];
-      final known = _index[word] ?? _composeNumber(word);
-      if (known != null) {
-        indices[position] = known;
-        continue;
-      }
-      (missing ??= []).add(word);
-    }
-    if (missing == null) return indices;
-    if (words.length < PlainLines.learningWords) return null;
-    final warm = _owner._shapedCount < PlainLines.warmWords;
-    if (!warm && missing.length * 4 > words.length) return null;
-    _measure(missing);
-    for (var position = 0; position < words.length; position++) {
-      if (indices[position] >= 0) continue;
-      final learned = _index[words[position]];
-      if (learned == null) return null;
-      indices[position] = learned;
-    }
-    return indices;
-  }
-
-  /// Characters a number is written with. Fonts kern them in pairs at most
-  /// and never join them, so a number's width adds up from its characters,
-  /// and the counters and table cells of a page, each written once, need no
-  /// shaping of their own.
-  static const String _numberCharacters = '0123456789.,';
-
-  /// Per number character: its advance, the kerning of a space after it,
-  /// and the width of a space before it; then the kerning of each pair.
-  /// Empty until a number is first composed.
-  Float64List _numberAdvances = Float64List(0);
-  Float64List _numberPairs = Float64List(0);
-  var _numbersTried = false;
-
-  /// The index of [word] composed from its characters when it is a number,
-  /// or `null`.
-  int? _composeNumber(String word) {
-    const count = _numberCharacters.length;
-    for (var index = 0; index < word.length; index++) {
-      if (!_numberCharacters.contains(word[index])) return null;
-    }
-    if (_numberAdvances.isEmpty) {
-      if (_numbersTried) return null;
-      _numbersTried = true;
-      if (!_measureNumbers()) return null;
-    }
-    var bare = 0.0;
-    var previous = -1;
-    for (var index = 0; index < word.length; index++) {
-      final character = _numberCharacters.indexOf(word[index]);
-      bare += _numberAdvances[character * 3];
-      if (previous >= 0) bare += _numberPairs[previous * count + character];
-      previous = character;
-    }
-    final first = _numberCharacters.indexOf(word[0]);
-    return _learn(
-      word,
-      alone: bare,
-      kerned: bare + _numberAdvances[previous * 3 + 1],
-      spaced: bare + _numberAdvances[first * 3 + 2],
-    );
-  }
-
-  /// Shapes every number character alone, before and after a space, and
-  /// every pair of them, each on a line of its own. Returns whether the
-  /// widths came back.
-  bool _measureNumbers() {
-    const characters = _numberCharacters;
-    final text = StringBuffer();
-    for (var index = 0; index < characters.length; index++) {
-      final character = characters[index];
-      text.write('$character\n$character \n $character\n');
-    }
-    for (var left = 0; left < characters.length; left++) {
-      for (var right = 0; right < characters.length; right++) {
-        text.write('${characters[left]}${characters[right]}\n');
-      }
-    }
-    final paragraph = _shape(text.toString(), _unbounded);
-    final lines = paragraph.computeLineMetrics();
-    paragraph.dispose();
-    _owner.batches += 1;
-    const count = characters.length;
-    if (lines.length < count * 3 + count * count) return false;
-    final advances = Float64List(count * 3);
-    for (var index = 0; index < count; index++) {
-      final alone = lines[index * 3].width;
-      advances[index * 3] = alone;
-      advances[index * 3 + 1] = lines[index * 3 + 1].width - alone;
-      advances[index * 3 + 2] = lines[index * 3 + 2].width - alone;
-    }
-    final pairs = Float64List(count * count);
-    for (var left = 0; left < count; left++) {
-      for (var right = 0; right < count; right++) {
-        final pair = lines[count * 3 + left * count + right].width;
-        pairs[left * count + right] =
-            pair - advances[left * 3] - advances[right * 3];
-      }
-    }
-    _numberAdvances = advances;
-    _numberPairs = pairs;
-    return true;
-  }
-
-  /// Keeps the widths of [word] and returns its index.
-  int _learn(
-    String word, {
-    required double alone,
-    required double kerned,
-    required double spaced,
-  }) {
-    final index = _index.length;
-    if (index == bare.length) {
-      bare = Float64List(index * 2)..setRange(0, index, bare);
-      trail = Float64List(index * 2)..setRange(0, index, trail);
-      lead = Float64List(index * 2)..setRange(0, index, lead);
-    }
-    bare[index] = alone;
-    trail[index] = kerned - alone;
-    lead[index] = spaced - alone;
-    _index[word] = index;
-    _owner._wordCount++;
-    return index;
-  }
-
-  /// Shapes [words] in one paragraph, each on lines of its own: alone, with
-  /// a space after it and with a space before it, and keeps the widths of
-  /// those lines.
-  void _measure(List<String> words) {
-    final fresh = <String>{...words};
-    final text = StringBuffer();
-    for (final word in fresh) {
-      text
-        ..write(word)
-        ..write('\n')
-        ..write(word)
-        ..write(' \n ')
-        ..write(word)
-        ..write('\n');
-    }
-    final paragraph = _shape(text.toString(), _unbounded);
-    final lines = paragraph.computeLineMetrics();
-    paragraph.dispose();
-    _owner
-      ..batches += 1
-      ..wordsMeasured += fresh.length
-      .._shapedCount += fresh.length;
-    if (lines.length < fresh.length * 3) return;
-    var line = 0;
-    for (final word in fresh) {
-      _learn(
-        word,
-        alone: lines[line].width,
-        kerned: lines[line + 1].width,
-        spaced: lines[line + 2].width,
-      );
-      line += 3;
-    }
   }
 }

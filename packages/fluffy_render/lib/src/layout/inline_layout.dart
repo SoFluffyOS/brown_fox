@@ -6,6 +6,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/layout/native_lines.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
 
@@ -130,14 +131,8 @@ final class InlineLayouter {
     final layoutWidth = _layoutWidth(paragraph, width, noWrap);
     // The first line only; asking for every line allocates one object each.
     final first = paragraph.getLineMetricsAt(0);
-    final baseline = switch (first) {
-      null => paragraph.alphabeticBaseline,
-      final line => line.baseline,
-    };
-    final height = switch (_keepsFraction(script)) {
-      true => _exactHeight(paragraph, first),
-      false => paragraph.height,
-    };
+    final baseline = NativeLines.baseline(paragraph, first);
+    final height = NativeLines.height(paragraph, script, first);
     if (script.isRepeatable) {
       // One line that fits stays one line, as tall, at any wider width.
       final fits = layoutWidth == width && paragraph.numberOfLines == 1;
@@ -158,41 +153,6 @@ final class InlineLayouter {
       baseline: baseline,
       plainLines: 0,
     );
-  }
-
-  /// Whether the lines of [script] have the fractional height their
-  /// `line-height` gives. With `normal`, browsers round the font's ascent and
-  /// descent to whole pixels, which is what the engine's lines do already.
-  static bool _keepsFraction(ParagraphScript script) {
-    if (script.hasPlaceholders) return false;
-    final kind = script.blockStyle.kindOf(Prop.lineHeight);
-    return kind == ValueKind.number || kind == ValueKind.length;
-  }
-
-  /// The height of [paragraph] as the sum of its lines' ascent and descent.
-  /// The engine rounds every line up or down to a whole pixel, which for a
-  /// line height like 1.1em adds a pixel per few lines; browsers keep the
-  /// fraction, and over a page the difference is far larger than a pixel.
-  /// Boxes inside a line change its height by more than its text does, so
-  /// only text lines are measured this way.
-  static double _exactHeight(ui.Paragraph paragraph, ui.LineMetrics? first) {
-    final count = paragraph.numberOfLines;
-    if (first == null || count == 0) return paragraph.height;
-    final firstHeight = first.ascent + first.descent;
-    if (count == 1) return firstHeight;
-    final last = paragraph.getLineMetricsAt(count - 1);
-    final lastHeight = switch (last) {
-      null => firstHeight,
-      final line => line.ascent + line.descent,
-    };
-    if ((lastHeight - firstHeight).abs() < 0.01) return firstHeight * count;
-    var total = firstHeight + lastHeight;
-    for (var index = 1; index < count - 1; index++) {
-      if (paragraph.getLineMetricsAt(index) case final line?) {
-        total += line.ascent + line.descent;
-      }
-    }
-    return total;
   }
 
   InlineBuilder _build(
@@ -286,9 +246,25 @@ final class InlineLayouter {
     final paragraph = script.build();
     paragraph.layout(ui.ParagraphConstraints(width: run.layoutWidth));
     engine.paragraphs.put(run.id, paragraph);
-    final broke = run.plainLines;
-    if (broke > 0 && paragraph.numberOfLines != broke) _correct(run, script);
+    if (run.plainLines > 0 && !_drawsAsLaidOut(run, script, paragraph)) {
+      _correct(run, script);
+    }
     return paragraph;
+  }
+
+  /// Whether [paragraph] holds the lines, height and first baseline worked
+  /// out in Dart for [run].
+  static bool _drawsAsLaidOut(
+    InlineRun run,
+    ParagraphScript script,
+    ui.Paragraph paragraph,
+  ) {
+    if (paragraph.numberOfLines != run.plainLines) return false;
+    final first = paragraph.getLineMetricsAt(0);
+    final height = NativeLines.height(paragraph, script, first);
+    final baseline = NativeLines.baseline(paragraph, first);
+    return (height - run.height).abs() < 0.01 &&
+        (baseline - run.baseline).abs() < 0.01;
   }
 
   /// The paragraph of [run] broke into other lines than worked out in Dart:

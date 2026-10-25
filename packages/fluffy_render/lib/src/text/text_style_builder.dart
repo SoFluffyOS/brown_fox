@@ -181,7 +181,7 @@ final class TextStyleBuilder {
     );
   }
 
-  ui.StrutStyle strut(ComputedStyle style) {
+  ui.StrutStyle strut(ComputedStyle style, {bool force = false}) {
     final font = fonts.resolve(_familyList(style));
     return ui.StrutStyle(
       fontFamily: font.family,
@@ -193,14 +193,31 @@ final class TextStyleBuilder {
       height: _heightMultiplier(style, font.family),
       leading: 0,
       leadingDistribution: ui.TextLeadingDistribution.even,
-      forceStrutHeight: false,
+      forceStrutHeight: force,
     );
+  }
+
+  /// The ascent and descent the strut of a block in [style] gives a line:
+  /// the font's own, without its line gap, with what `line-height` adds
+  /// shared evenly above and below.
+  ({double ascent, double descent}) strutExtent(ComputedStyle style) {
+    _dropStaleStyles();
+    final font = fonts.resolve(_familyList(style));
+    final ems = _spacing.emsOf(font.family);
+    final size = style.fontSize;
+    final ascent = ems.ascent * size;
+    final descent = ems.descent * size;
+    final multiplier = _heightMultiplier(style, font.family);
+    if (multiplier == null) return (ascent: ascent, descent: descent);
+    final room = multiplier * size - ascent - descent;
+    return (ascent: ascent + room / 2, descent: descent + room / 2);
   }
 
   ui.ParagraphStyle paragraphStyle(
     ComputedStyle style, {
     bool ellipsis = false,
     bool strut = true,
+    bool forceStrut = false,
   }) => ui.ParagraphStyle(
     textAlign: textAlign(style.textAlign),
     textDirection: ui.TextDirection.ltr,
@@ -209,7 +226,7 @@ final class TextStyleBuilder {
       false => 0.01,
     },
     strutStyle: switch (strut) {
-      true => this.strut(style),
+      true => this.strut(style, force: forceStrut),
       false => null,
     },
     maxLines: switch (ellipsis) {

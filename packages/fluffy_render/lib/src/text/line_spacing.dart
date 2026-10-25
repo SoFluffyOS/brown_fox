@@ -18,7 +18,7 @@ final class LineSpacing {
   /// [family] at [fontSize], or `null` when the text engine's own is the same.
   double? browserMultiplier(String? family, double fontSize) {
     if (fontSize < 1) return null;
-    final ems = _fonts[family ?? ''] ??= _measure(family);
+    final ems = emsOf(family);
     final engine = _round((ems.ascent + ems.descent + ems.gap) * fontSize);
     final browser =
         _round(ems.ascent * fontSize) +
@@ -27,6 +27,9 @@ final class LineSpacing {
     if (engine == browser || browser <= 0) return null;
     return browser / fontSize;
   }
+
+  /// The ascent, descent and line gap of [family], in ems.
+  FontEms emsOf(String? family) => _fonts[family ?? ''] ??= _measure(family);
 
   static double _round(double value) => (value + 0.5).floorToDouble();
 

@@ -1,0 +1,128 @@
+/// The part of the Unicode line breaking rules that text broken into lines
+/// in Dart relies on: which characters are plain enough to shape and break
+/// without a native paragraph, and where a line may not end. Anything in
+/// doubt counts as a place a native paragraph could break, so the text is
+/// left to one.
+abstract final class LineBreakRules {
+  /// Typographic punctuation outside Latin-1 that common fonts carry and
+  /// that shapes and breaks as simply: curly quotes, en and em dashes, the
+  /// ellipsis, the narrow no-break space, the word joiner and the trade
+  /// mark sign.
+  static const Set<int> _extra = {
+    0x2018,
+    0x2019,
+    0x201C,
+    0x201D,
+    0x2013,
+    0x2014,
+    0x2026,
+    0x202F,
+    0x2060,
+    0x2122,
+  };
+
+  /// Whether every character of [text] is printable Latin-1 or one of the
+  /// typographic marks above: no control characters, soft hyphens or
+  /// anything the bidi or shaping rules treat specially.
+  static bool isPlain(String text) {
+    for (var index = 0; index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      if (unit > 0xFF) {
+        if (!_extra.contains(unit)) return false;
+        continue;
+      }
+      if (unit < 0x20) return false;
+      if (unit >= 0x7F && unit < 0xA0) return false;
+      if (unit == 0xAD) return false;
+    }
+    return true;
+  }
+
+  /// Whether the rules allow a break inside [word]: after a hyphen, slash,
+  /// question or exclamation mark, a dash or an ellipsis and the like, or
+  /// before an opening bracket that follows punctuation. Letters, digits,
+  /// quotes, brackets, no-break spaces and the punctuation that ends a
+  /// clause hold together.
+  static bool mayBreakInside(String word) {
+    for (var index = 0; index < word.length - 1; index++) {
+      final unit = word.codeUnitAt(index);
+      final next = word.codeUnitAt(index + 1);
+      // An opening bracket after punctuation or a closing bracket starts a
+      // new chunk, as in a reference after a full stop: `word.[1]`.
+      final opens = next == 0x28 || next == 0x5B;
+      final afterPunctuation =
+          unit == 0x2E ||
+          unit == 0x2C ||
+          unit == 0x3B ||
+          unit == 0x3A ||
+          unit == 0x29 ||
+          unit == 0x5D;
+      if (opens && afterPunctuation) return true;
+      if (!_holds(unit)) return true;
+    }
+    return false;
+  }
+
+  /// Whether no break may follow [unit] inside a word.
+  static bool _holds(int unit) =>
+      (unit >= 0x30 && unit <= 0x39) ||
+      (unit >= 0x41 && unit <= 0x5A) ||
+      (unit >= 0x61 && unit <= 0x7A) ||
+      (unit >= 0xC0 && unit <= 0xFF && unit != 0xD7 && unit != 0xF7) ||
+      unit == 0x2E ||
+      unit == 0x2C ||
+      unit == 0x3B ||
+      unit == 0x3A ||
+      unit == 0x27 ||
+      unit == 0x22 ||
+      unit == 0x28 ||
+      unit == 0x29 ||
+      unit == 0x5B ||
+      unit == 0x5D ||
+      unit == 0xA0 ||
+      unit == 0x2018 ||
+      unit == 0x2019 ||
+      unit == 0x201C ||
+      unit == 0x201D ||
+      unit == 0x202F ||
+      unit == 0x2060 ||
+      unit == 0x2122;
+
+  /// Whether the space between [before] and [word] is no place to break:
+  /// the rules keep a closing bracket, `!`, `?`, `/`, the punctuation that
+  /// ends a clause, a closing quote, a dash, an ellipsis and the no-break
+  /// characters with what comes before them, even after a space, and an
+  /// opening bracket or quote with what follows.
+  static bool glued(String before, String word) {
+    final first = word.codeUnitAt(0);
+    final closes =
+        first == 0x29 ||
+        first == 0x5D ||
+        first == 0x7D ||
+        first == 0x21 ||
+        first == 0x3F ||
+        first == 0x2F ||
+        first == 0x3B ||
+        first == 0x2C ||
+        first == 0x2E ||
+        first == 0x3A ||
+        first == 0x2019 ||
+        first == 0x201D ||
+        first == 0x2013 ||
+        first == 0x2014 ||
+        first == 0x2026 ||
+        first == 0x202F ||
+        first == 0x2060 ||
+        first == 0xA0;
+    if (closes) return true;
+    final last = before.codeUnitAt(before.length - 1);
+    return last == 0x28 ||
+        last == 0x5B ||
+        last == 0x7B ||
+        last == 0x2018 ||
+        last == 0x201C ||
+        last == 0x2060 ||
+        last == 0x202F ||
+        last == 0xA0;
+  }
+}
