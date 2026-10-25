@@ -5,6 +5,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/animation/easing.dart';
 import 'package:fluffy_render/src/animation/interpolate.dart';
 import 'package:fluffy_render/src/document/fluffy_document.dart';
+import 'package:fluffy_render/src/layout/layout.dart';
 
 final class _Change {
   const _Change(this.node, this.oldId, this.newId, this.isFirst);
@@ -27,6 +28,7 @@ final class _Item {
     required this.easing,
   }) : key = 'transition:$prop',
        isTransition = true,
+       paintOnly = _isPaintOnly(prop),
        tracks = {
          prop: [(0.0, from), (1.0, to)],
        },
@@ -45,11 +47,18 @@ final class _Item {
     required this.direction,
     required this.fill,
   }) : isTransition = false,
+       paintOnly = tracks.keys.every(_isPaintOnly),
        prop = -1;
 
   final String key;
   final bool isTransition;
   final int prop;
+
+  /// Whether every property it animates is one only painting shows.
+  final bool paintOnly;
+
+  static bool _isPaintOnly(int prop) =>
+      prop == Prop.transform || prop == Prop.opacity;
 
   /// Per property: the values at offsets 0..1, in order.
   final Map<int, List<(double, CssValue)>> tracks;
@@ -91,6 +100,15 @@ final class AnimationEngine {
 
   StyleEngine get _styles => document.styles;
   AtomTable get _atoms => document.arena.atoms;
+  AnimatedPaint get _paint => document.layout.animated;
+
+  /// Nodes whose animated paint moved since their computed style was last
+  /// written.
+  final Set<int> _uncommitted = {};
+
+  /// Transform lists by the atom of their text, read once.
+  final Map<int, TransformList?> _lists = {};
+  var _repaint = false;
 
   double _now = 0;
   final List<_Change> _changes = [];
@@ -108,6 +126,8 @@ final class AnimationEngine {
   void dispose() {
     _styles.onStyleChanged = null;
     _styles.animationOverrides.clear();
+    _paint.clear();
+    _uncommitted.clear();
     _items.clear();
     _applied.clear();
     _baseOf.clear();
@@ -145,6 +165,10 @@ final class AnimationEngine {
     var marked = false;
     for (final change in changes) {
       if (!document.arena.isElement(change.node)) continue;
+      // A transition reversed in flight starts from what is shown now.
+      if (_uncommitted.contains(change.node) && _apply(change.node)) {
+        marked = true;
+      }
       final next = _styles.pool[change.newId];
       final old = _styles.pool[change.oldId];
       _syncAnimations(change.node, next);
@@ -350,9 +374,147 @@ final class AnimationEngine {
   bool tick(double nowMs) {
     _now = nowMs;
     for (final node in _items.keys.toList()) {
-      _apply(node);
+      switch (_paintsOnly(node)) {
+        case true:
+          _applyPaint(node);
+        case false:
+          _apply(node);
+      }
     }
     return active;
+  }
+
+  /// Whether a tick changed what animations paint without changing a
+  /// style, so the host repaints without restyling or laying out. Reading
+  /// it resets it.
+  bool takeRepaint() {
+    final repaint = _repaint;
+    _repaint = false;
+    return repaint;
+  }
+
+  /// Writes the values painting shows into the computed styles of the
+  /// nodes whose animations moved only their paint, for a reader of
+  /// computed values such as script. Returns whether it marked nodes for
+  /// restyling.
+  bool commit() {
+    if (_uncommitted.isEmpty) return false;
+    var marked = false;
+    for (final node in _uncommitted.toList()) {
+      if (_apply(node)) marked = true;
+    }
+    _uncommitted.clear();
+    return marked;
+  }
+
+  bool _paintsOnly(int node) {
+    final items = _items[node];
+    if (items == null || items.isEmpty) return false;
+    for (final item in items) {
+      if (!item.paintOnly) return false;
+    }
+    return true;
+  }
+
+  /// One tick of a node whose animations change only its transform and
+  /// opacity: the values go to [AnimatedPaint], and the style is left as it
+  /// is. Starting, ending and anything numbers cannot blend take the style
+  /// path of [_apply].
+  void _applyPaint(int node) {
+    final items = _items[node];
+    final values = _paint.of(node);
+    if (items == null || values == null) {
+      _apply(node);
+      return;
+    }
+    TransformList? transform;
+    double? opacity;
+    for (final item in items) {
+      final (keep, progress) = _progressOf(item);
+      if (!keep || progress == null) {
+        _apply(node);
+        return;
+      }
+      for (final MapEntry(key: prop, value: points) in item.tracks.entries) {
+        final (from, to, t) = _segment(item, points, progress);
+        if (prop == Prop.opacity) {
+          final blends =
+              from.kind == ValueKind.number && to.kind == ValueKind.number;
+          opacity = switch (blends) {
+            true => from.number + (to.number - from.number) * t,
+            false => switch (t < 0.5) {
+              true => from.number,
+              false => to.number,
+            },
+          };
+          continue;
+        }
+        final start = _listOf(from);
+        final end = _listOf(to);
+        if (start == null || end == null) {
+          _apply(node);
+          return;
+        }
+        transform =
+            TransformList.lerp(start, end, t) ??
+            switch (t < 0.5) {
+              true => start,
+              false => end,
+            };
+      }
+    }
+    final moved =
+        opacity != values.opacity || !_sameList(transform, values.transform);
+    if (!moved) return;
+    values
+      ..transform = transform
+      ..opacity = opacity;
+    _uncommitted.add(node);
+    _repaint = true;
+  }
+
+  TransformList? _listOf(CssValue value) {
+    if (value.kind == ValueKind.none) return TransformList.none;
+    if (value.kind != ValueKind.atom) return null;
+    final atom = value.number.toInt();
+    if (_lists.containsKey(atom)) return _lists[atom];
+    return _lists[atom] = TransformList.parse(_atoms.resolve(atom));
+  }
+
+  static bool _sameList(TransformList? a, TransformList? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null) return false;
+    if (a.functions.length != b.functions.length) return false;
+    for (var index = 0; index < a.functions.length; index++) {
+      final left = a.functions[index];
+      final right = b.functions[index];
+      if (left.name != right.name) return false;
+      if (left.values.length != right.values.length) return false;
+      for (var at = 0; at < left.values.length; at++) {
+        if (left.values[at] != right.values[at]) return false;
+        if (left.units[at] != right.units[at]) return false;
+      }
+    }
+    return true;
+  }
+
+  /// Keeps [AnimatedPaint] in step with the values [_apply] wrote into the
+  /// style of [node].
+  void _syncPaint(int node, Map<int, CssValue> values) {
+    _uncommitted.remove(node);
+    if (!_paintsOnly(node)) {
+      _paint.remove(node);
+      return;
+    }
+    final transform = values[Prop.transform];
+    final opacity = values[Prop.opacity];
+    _paint.valuesOf(node)
+      ..transform = switch (transform) {
+        final value? => _listOf(value),
+        null => null,
+      }
+      ..opacity = opacity?.number;
+    _repaint = true;
   }
 
   /// Works out the animated values of [node] and hands them to the style
@@ -375,6 +537,7 @@ final class AnimationEngine {
         _items[node] = survivors;
     }
     if (values.isEmpty) return _clear(node);
+    _syncPaint(node, values);
     final previous = _applied[node];
     if (previous != null && _sameValues(previous, values)) return false;
     _applied[node] = values;
@@ -396,6 +559,8 @@ final class AnimationEngine {
   }
 
   bool _clear(int node) {
+    _uncommitted.remove(node);
+    _paint.remove(node);
     if (_styles.animationOverrides.remove(node) == null) return false;
     _applied.remove(node);
     document.arena.markDirty(node, DirtyFlags.style);
@@ -405,6 +570,14 @@ final class AnimationEngine {
   /// Adds [item]'s current values to [out]; false once it is finished and
   /// leaves no effect behind.
   bool _evaluate(_Item item, Map<int, CssValue> out) {
+    final (keep, progress) = _progressOf(item);
+    if (progress != null) _sample(item, progress, out);
+    return keep;
+  }
+
+  /// Whether [item] still has an effect, and its progress through its
+  /// keyframes now, `null` while it shows nothing.
+  (bool, double?) _progressOf(_Item item) {
     final time = switch (item.paused) {
       true => item._pausedAt,
       false => _now,
@@ -413,27 +586,30 @@ final class AnimationEngine {
     if (elapsed < 0) {
       final holdsFirst =
           item.isTransition || item.fill == 'backwards' || item.fill == 'both';
-      if (holdsFirst) _sample(item, 0, out);
-      return true;
+      return (
+        true,
+        switch (holdsFirst) {
+          true => 0.0,
+          false => null,
+        },
+      );
     }
     final total = item.duration * item.count;
     if (elapsed >= total && total.isFinite) {
-      if (item.isTransition) return false;
+      if (item.isTransition) return (false, null);
       final holdsLast = item.fill == 'forwards' || item.fill == 'both';
-      if (!holdsLast) return false;
+      if (!holdsLast) return (false, null);
       final lastIteration = math.max(0, item.count.ceil() - 1);
       final fraction = item.count - item.count.floor();
       final endProgress = switch (fraction == 0) {
         true => 1.0,
         false => fraction,
       };
-      _sample(item, _directed(item, lastIteration, endProgress), out);
-      return true;
+      return (true, _directed(item, lastIteration, endProgress));
     }
     final iteration = (elapsed / item.duration).floor();
     final local = (elapsed - iteration * item.duration) / item.duration;
-    _sample(item, _directed(item, iteration, local), out);
-    return true;
+    return (true, _directed(item, iteration, local));
   }
 
   double _directed(_Item item, int iteration, double progress) {
@@ -450,26 +626,30 @@ final class AnimationEngine {
   }
 
   void _sample(_Item item, double progress, Map<int, CssValue> out) {
-    for (final entry in item.tracks.entries) {
-      final points = entry.value;
-      var index = 0;
-      while (index < points.length - 2 && progress > points[index + 1].$1) {
-        index++;
-      }
-      final (startOffset, from) = points[index];
-      final (endOffset, to) = points[math.min(index + 1, points.length - 1)];
-      final span = endOffset - startOffset;
-      final local = switch (span <= 0) {
-        true => 1.0,
-        false => ((progress - startOffset) / span).clamp(0.0, 1.0),
-      };
-      out[entry.key] = Interpolate.lerp(
-        entry.key,
-        from,
-        to,
-        item.easing(local),
-        _atoms,
-      );
+    for (final MapEntry(key: prop, value: points) in item.tracks.entries) {
+      final (from, to, t) = _segment(item, points, progress);
+      out[prop] = Interpolate.lerp(prop, from, to, t, _atoms);
     }
+  }
+
+  /// The keyframes around [progress] in [points] and the eased fraction of
+  /// the way between them.
+  (CssValue, CssValue, double) _segment(
+    _Item item,
+    List<(double, CssValue)> points,
+    double progress,
+  ) {
+    var index = 0;
+    while (index < points.length - 2 && progress > points[index + 1].$1) {
+      index++;
+    }
+    final (startOffset, from) = points[index];
+    final (endOffset, to) = points[math.min(index + 1, points.length - 1)];
+    final span = endOffset - startOffset;
+    final local = switch (span <= 0) {
+      true => 1.0,
+      false => ((progress - startOffset) / span).clamp(0.0, 1.0),
+    };
+    return (from, to, item.easing(local));
   }
 }

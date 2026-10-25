@@ -181,7 +181,15 @@ final class HitTester {
     final right = math.max(width, store.overflowRight[node]);
     final bottom = math.max(height, store.overflowBottom[node]);
     // A transformed box tests the pointer in its own untransformed space.
-    final inverse = _inverseTransform(style, x, y, width, height);
+    final animated = engine.animated.of(node);
+    final inverse = _inverseTransform(
+      style,
+      animated?.transform,
+      x,
+      y,
+      width,
+      height,
+    );
     if (inverse != null) {
       final (localX, localY) = inverse.apply(px, py);
       px = localX;
@@ -190,7 +198,7 @@ final class HitTester {
     final outside = px < x || py < y || px > x + right || py > y + bottom;
     if (outside && store.escapes[node] & LayoutStore.escapesCull == 0) return;
 
-    final stacking = _isStacking(style);
+    final stacking = animated != null || _isStacking(style);
     final clips = style.clipsContent;
     final flushesHere =
         stacking || (clips && style.position != Kw.staticPosition);
@@ -268,22 +276,21 @@ final class HitTester {
 
   Affine? _inverseTransform(
     ComputedStyle style,
+    TransformList? animated,
     double x,
     double y,
     double width,
     double height,
   ) {
     final atoms = engine.arena.atoms;
-    final text = style.transformList(atoms);
-    if (text == null || text.toLowerCase() == 'none') return null;
-    final matrix = Affine.parse(
-      text,
+    final matrix = style.transformMatrix(
+      atoms,
       width: width,
       height: height,
-      fontSize: style.fontSize,
       rootFontSize: engine.rootFontSize,
+      animated: animated,
     );
-    if (matrix.isIdentity) return null;
+    if (matrix == null || matrix.isIdentity) return null;
     var originX = width / 2;
     var originY = height / 2;
     final originAtom = style.rawAtom(Prop.transformOrigin);

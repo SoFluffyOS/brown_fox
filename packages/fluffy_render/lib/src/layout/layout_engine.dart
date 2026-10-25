@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/absolute_layout.dart';
+import 'package:fluffy_render/src/layout/animated_paint.dart';
 import 'package:fluffy_render/src/layout/block_layout.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/flex_layout.dart';
@@ -55,6 +56,10 @@ final class LayoutEngine {
   final TextPictureCache pictures = TextPictureCache();
   final ReplacedSizes replaced;
   final LayoutStore store = LayoutStore();
+
+  /// Transform and opacity of running animations, which painting and hit
+  /// testing read ahead of the computed style.
+  final AnimatedPaint animated = AnimatedPaint();
 
   late final BlockLayouter block;
   late final InlineLayouter inline;

@@ -70,12 +70,18 @@ class RenderHtmlViewport extends RenderBox {
 
   set document(FluffyDocument value) {
     if (identical(value, _document)) return;
-    if (attached) _document.removeListener(_documentChanged);
+    if (attached) {
+      _document.removeListener(_documentChanged);
+      _document.repaints.removeListener(markNeedsPaint);
+    }
     _document = value;
     _forgetPage();
     _painter.dispose();
     _painter = HtmlPainter(value);
-    if (attached) value.addListener(_documentChanged);
+    if (attached) {
+      value.addListener(_documentChanged);
+      value.repaints.addListener(markNeedsPaint);
+    }
     markNeedsLayout();
   }
 
@@ -93,6 +99,7 @@ class RenderHtmlViewport extends RenderBox {
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _document.addListener(_documentChanged);
+    _document.repaints.addListener(markNeedsPaint);
     _controller.addListener(_controllerChanged);
     _findHighlights?.addListener(markNeedsPaint);
   }
@@ -101,6 +108,7 @@ class RenderHtmlViewport extends RenderBox {
   void detach() {
     idleLayout.cancel();
     _document.removeListener(_documentChanged);
+    _document.repaints.removeListener(markNeedsPaint);
     _controller.removeListener(_controllerChanged);
     _findHighlights?.removeListener(markNeedsPaint);
     super.detach();
@@ -205,6 +213,7 @@ class RenderHtmlViewport extends RenderBox {
       visible,
       painter: _painter,
       changes: _document.changeCount,
+      repaints: _document.repaintCount,
       zoom: zoom,
       laidOutTo: _document.layout.deferral.laidOutTo,
     );

@@ -34,6 +34,7 @@ final class PageTiles {
   var _width = 0.0;
   var _zoom = 1.0;
   var _changes = -1;
+  var _repaints = -1;
   var _bytes = 0;
 
   ui.Picture? _view;
@@ -59,13 +60,15 @@ final class PageTiles {
   int get stripCount => _strips.length;
 
   /// Paints the document rectangle [visible] from recordings that still hold
-  /// for [changes] and [zoom], recording what is missing with [painter].
+  /// for [changes], [repaints] and [zoom], recording what is missing with
+  /// [painter].
   void paint(
     ui.Canvas canvas,
     ui.Rect visible, {
     required HtmlPainter painter,
     required int changes,
     required double zoom,
+    int repaints = 0,
     double laidOutTo = double.infinity,
   }) {
     final step = switch (_lastTop.isNaN) {
@@ -73,7 +76,7 @@ final class PageTiles {
       false => visible.top - _lastTop,
     };
     _lastTop = visible.top;
-    _sync(visible, changes, zoom);
+    _sync(visible, changes, repaints, zoom);
     if (_scrollBound) {
       painter.paint(canvas, visible);
       return;
@@ -133,12 +136,16 @@ final class PageTiles {
     _viewMoving = MovingBoxes.none;
   }
 
-  void _sync(ui.Rect visible, int changes, double zoom) {
+  void _sync(ui.Rect visible, int changes, int repaints, double zoom) {
     final same =
-        changes == _changes && zoom == _zoom && visible.width == _width;
+        changes == _changes &&
+        repaints == _repaints &&
+        zoom == _zoom &&
+        visible.width == _width;
     if (same) return;
     forget();
     _changes = changes;
+    _repaints = repaints;
     _zoom = zoom;
     _width = visible.width;
     _scrollBound = false;

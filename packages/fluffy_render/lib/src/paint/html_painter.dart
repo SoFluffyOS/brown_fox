@@ -298,7 +298,8 @@ final class HtmlPainter {
     };
     final extentRight = math.max(width, store.overflowRight[node]);
     final extentBottom = math.max(height, store.overflowBottom[node]);
-    final transform = _transformOf(style, x, y, width, height);
+    final animated = engine.animated.of(node);
+    final transform = _transformOf(style, animated, x, y, width, height);
     // Inside a transformed box the visible rectangle no longer applies.
     final area = switch (transform == null && !sticky) {
       true => visible,
@@ -319,7 +320,7 @@ final class HtmlPainter {
       canvas.save();
       canvas.transform(transform.toMatrix4());
     }
-    final opacity = style.opacity;
+    final opacity = animated?.opacity ?? style.opacity;
     final layered = opacity < 1;
     if (layered) {
       _layerPaint.color = ui.Color.fromRGBO(0, 0, 0, opacity);
@@ -348,7 +349,7 @@ final class HtmlPainter {
       );
     }
     final inner = _Context();
-    final stackingContext = _isStackingContext(style);
+    final stackingContext = animated != null || _isStackingContext(style);
     final clips = style.clipsContent;
     final wraps =
         transform != null ||
@@ -522,21 +523,20 @@ final class HtmlPainter {
   /// or `null` when it has none.
   Affine? _transformOf(
     ComputedStyle style,
+    AnimatedValues? animated,
     double x,
     double y,
     double width,
     double height,
   ) {
-    final text = style.transformList(_engine.arena.atoms);
-    if (text == null || text.toLowerCase() == 'none') return null;
-    final matrix = Affine.parse(
-      text,
+    final matrix = style.transformMatrix(
+      _engine.arena.atoms,
       width: width,
       height: height,
-      fontSize: style.fontSize,
       rootFontSize: _engine.rootFontSize,
+      animated: animated?.transform,
     );
-    if (matrix.isIdentity) return null;
+    if (matrix == null || matrix.isIdentity) return null;
     final (originX, originY) = _originOf(style, width, height);
     return Affine.translate(x + originX, y + originY)
         .multiply(matrix)

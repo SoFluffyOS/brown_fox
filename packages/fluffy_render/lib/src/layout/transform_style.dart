@@ -1,5 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/transform_list.dart';
+import 'package:fluffy_render/src/svg/svg_transform.dart';
 
 /// A box's transform as CSS composes it: `translate`, `rotate` and `scale`,
 /// in that order, then `transform`.
@@ -9,6 +11,40 @@ extension TransformStyle on ComputedStyle {
   bool get hasTransform =>
       rawAtom(Prop.transform) >= 0 || hasIndividualTransform;
 
+  /// The matrix of the box's transform before its origin is applied, or
+  /// `null` without one. An [animated] `transform`, as a running animation
+  /// paints it, takes the place of the computed one.
+  Affine? transformMatrix(
+    AtomTable atoms, {
+    required double width,
+    required double height,
+    required double rootFontSize,
+    TransformList? animated,
+  }) {
+    final text = transformList(atoms, withTransform: animated == null);
+    final own = switch (text) {
+      final String value when value.toLowerCase() != 'none' => Affine.parse(
+        value,
+        width: width,
+        height: height,
+        fontSize: fontSize,
+        rootFontSize: rootFontSize,
+      ),
+      _ => null,
+    };
+    if (animated == null) return own;
+    final moved = animated.toAffine(
+      width: width,
+      height: height,
+      fontSize: fontSize,
+      rootFontSize: rootFontSize,
+    );
+    return switch (own) {
+      final Affine before => before.multiply(moved),
+      null => moved,
+    };
+  }
+
   /// Whether `translate`, `rotate` or `scale` is set.
   bool get hasIndividualTransform =>
       rawAtom(Prop.translate) >= 0 ||
@@ -16,7 +52,9 @@ extension TransformStyle on ComputedStyle {
       rawAtom(Prop.scale) >= 0;
 
   /// The transform functions of the box as one list, or `null` without any.
-  String? transformList(AtomTable atoms) {
+  /// Without [withTransform], only `translate`, `rotate` and `scale`, for an
+  /// animated `transform` to follow.
+  String? transformList(AtomTable atoms, {bool withTransform = true}) {
     String? text(int prop) => switch (rawAtom(prop)) {
       final atom when atom >= 0 => atoms.resolve(atom),
       _ => null,
@@ -25,7 +63,9 @@ extension TransformStyle on ComputedStyle {
       if (text(Prop.translate) case final value?) _translate(value),
       if (text(Prop.rotate) case final value?) _rotate(value),
       if (text(Prop.scale) case final value?) _scale(value),
-      if (text(Prop.transform) case final value? when value != 'none') value,
+      if (text(Prop.transform) case final value?
+          when withTransform && value != 'none')
+        value,
     ].where((function) => function.isNotEmpty).join(' ');
     return switch (functions.isEmpty) {
       true => null,

@@ -1724,6 +1724,9 @@ final class _SessionEnvironment implements DomEnvironment {
   @override
   void ensureLayout() {
     session._flushSheetChanges();
+    // Running transform and opacity animations update only what is painted;
+    // script reads their computed values.
+    _document.commitAnimations();
     _document.pump(
       viewportWidth,
       viewportHeight,

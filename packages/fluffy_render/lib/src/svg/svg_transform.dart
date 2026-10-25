@@ -93,7 +93,7 @@ final class Affine {
     var result = identity;
     for (final (name, inner) in _functions(text)) {
       final arguments = _arguments(inner);
-      double value(int index, [double fallback = 0]) {
+      double value(int index, double fallback) {
         if (index >= arguments.length) return fallback;
         return _number(arguments[index]);
       }
@@ -122,40 +122,51 @@ final class Affine {
         return _number(token);
       }
 
-      final step = switch (name) {
-        'translate' => translate(length(0, width), length(1, height)),
-        'translate3d' => translate(length(0, width), length(1, height)),
-        'translatex' => translate(length(0, width), 0),
-        'translatey' => translate(0, length(0, height)),
-        'scale3d' => scale(value(0, 1), value(1, 1)),
-        'matrix3d' => Affine(
-          value(0, 1),
-          value(1),
-          value(4),
-          value(5, 1),
-          value(12),
-          value(13),
-        ),
-        'scale' => scale(value(0, 1), value(1, value(0, 1))),
-        'scalex' => scale(value(0, 1), 1),
-        'scaley' => scale(1, value(0, 1)),
-        'rotate' || 'rotatez' => _rotateAbout(value(0), value(1), value(2)),
-        'skewx' => Affine(1, 0, math.tan(value(0) * math.pi / 180), 1, 0, 0),
-        'skewy' => Affine(1, math.tan(value(0) * math.pi / 180), 0, 1, 0, 0),
-        'matrix' => Affine(
-          value(0, 1),
-          value(1),
-          value(2),
-          value(3, 1),
-          value(4),
-          value(5),
-        ),
-        _ => identity,
-      };
-      result = result.multiply(step);
+      result = result.multiply(step(name, value, length, width, height));
     }
     return result;
   }
+
+  /// One transform function [name] (lower case), reading its arguments
+  /// through [value], with a fallback for one left out, and its lengths
+  /// through [length], against the box [width] or [height].
+  static Affine step(
+    String name,
+    double Function(int index, double fallback) value,
+    double Function(int index, double basis) length,
+    double width,
+    double height,
+  ) => switch (name) {
+    'translate' => translate(length(0, width), length(1, height)),
+    'translate3d' => translate(length(0, width), length(1, height)),
+    'translatex' => translate(length(0, width), 0),
+    'translatey' => translate(0, length(0, height)),
+    'scale3d' => scale(value(0, 1), value(1, 1)),
+    'matrix3d' => Affine(
+      value(0, 1),
+      value(1, 0),
+      value(4, 0),
+      value(5, 1),
+      value(12, 0),
+      value(13, 0),
+    ),
+    'scale' => scale(value(0, 1), value(1, value(0, 1))),
+    'scalex' => scale(value(0, 1), 1),
+    'scaley' => scale(1, value(0, 1)),
+    'rotate' ||
+    'rotatez' => _rotateAbout(value(0, 0), value(1, 0), value(2, 0)),
+    'skewx' => Affine(1, 0, math.tan(value(0, 0) * math.pi / 180), 1, 0, 0),
+    'skewy' => Affine(1, math.tan(value(0, 0) * math.pi / 180), 0, 1, 0, 0),
+    'matrix' => Affine(
+      value(0, 1),
+      value(1, 0),
+      value(2, 0),
+      value(3, 1),
+      value(4, 0),
+      value(5, 0),
+    ),
+    _ => identity,
+  };
 
   static Affine _rotateAbout(double degrees, double cx, double cy) {
     if (cx == 0 && cy == 0) return rotate(degrees);
@@ -258,17 +269,22 @@ final class Affine {
         );
   }
 
+  static final RegExp _numberWithUnit = RegExp(
+    r'^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)([a-z%]*)$',
+  );
+
   static double _number(String token) {
-    final match = RegExp(
-      r'^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)([a-z%]*)$',
-    ).firstMatch(token);
+    final match = _numberWithUnit.firstMatch(token);
     if (match == null) return 0;
     final number = double.tryParse(match.group(1) ?? '') ?? 0;
-    return switch (match.group(2)) {
-      'rad' => number * 180 / math.pi,
-      'turn' => number * 360,
-      'grad' => number * 0.9,
-      _ => number,
-    };
+    return angleOrNumber(number, match.group(2) ?? '');
   }
+
+  /// [number] in degrees when [unit] is an angle unit, else as it is.
+  static double angleOrNumber(double number, String unit) => switch (unit) {
+    'rad' => number * 180 / math.pi,
+    'turn' => number * 360,
+    'grad' => number * 0.9,
+    _ => number,
+  };
 }

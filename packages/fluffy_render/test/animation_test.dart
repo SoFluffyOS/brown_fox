@@ -1,10 +1,17 @@
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:fluffy_render/testing/testing.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide HitTester;
 
-double opacityOf(FluffyDocument doc, String id) =>
-    doc.styles.styleOf(doc.byId(id)).opacity;
+/// The computed opacity, as script reads it: animations that only paint
+/// write their values into styles first.
+double opacityOf(FluffyDocument doc, String id) {
+  doc
+    ..commitAnimations()
+    ..pump(400, 300);
+  return doc.styles.styleOf(doc.byId(id)).opacity;
+}
 
 void step(FluffyDocument doc, double ms) {
   doc.animations.tick(ms);
@@ -102,6 +109,8 @@ void main() {
       );
       step(doc, 0);
       step(doc, 500);
+      doc.commitAnimations();
+      doc.pump(400, 300);
       final style = doc.styles.styleOf(doc.byId('a'));
       final gray = style.backgroundColor & 0xFF;
       expect(gray, inInclusiveRange(125, 130));
@@ -177,6 +186,98 @@ void main() {
       expect(opacityOf(doc, 'a'), closeTo(0.2, 0.05));
       step(doc, 600);
       expect(opacityOf(doc, 'a'), greaterThan(0.5));
+    });
+  });
+
+  group('animations that only paint', () {
+    const css =
+        '@keyframes slide { from { transform: translateX(0px) } '
+        'to { transform: translateX(100px) } }'
+        '@keyframes fade { from { opacity: 1 } to { opacity: 0 } }'
+        '#a { width: 20px; height: 20px; background: #000;'
+        ' animation: slide 1s linear infinite }'
+        '#b { width: 20px; height: 20px; background: #000;'
+        ' animation: fade 1s linear infinite }';
+    const html = '<div id="a"></div><div id="b"></div>';
+
+    test('a tick neither restyles nor lays out, and asks for a repaint', () {
+      final doc = layoutHtml(html, css: css);
+      step(doc, 0);
+      doc.animations.takeRepaint();
+      final changes = doc.changeCount;
+      doc.animations.tick(500);
+      final waiting =
+          doc.arena.pipelineDirtyMask & (DirtyFlags.style | DirtyFlags.layout);
+      expect(waiting, 0);
+      expect(doc.animations.takeRepaint(), isTrue);
+      var repainted = 0;
+      doc.repaints.addListener(() => repainted++);
+      doc.animations.tick(600);
+      doc.notifyTick();
+      expect(repainted, 1);
+      expect(doc.changeCount, changes);
+    });
+
+    test('painting and hit testing see the animated values', () async {
+      final doc = layoutHtml(html, css: css);
+      step(doc, 0);
+      doc.animations.tick(500);
+      final a = doc.byId('a');
+      final b = doc.byId('b');
+      expect(doc.layout.animated.of(b)?.opacity, closeTo(0.5, 0.01));
+      final hits = HitTester(doc.layout);
+      expect(hits.hitTest(55, 10), a);
+      expect(hits.hitTest(5, 10), isNot(a));
+      final pixels = await renderPixels(doc, width: 200, height: 60);
+      expect(pixels.at(55, 10), 0xFF000000);
+      expect(pixels.at(5, 10), 0xFFFFFFFF);
+      final faded = pixels.at(10, 30) & 0xFF;
+      expect(faded, inInclusiveRange(120, 135));
+    });
+
+    test('script reads the values painted once they are committed', () {
+      final doc = layoutHtml(html, css: css);
+      step(doc, 0);
+      doc.animations.tick(250);
+      doc
+        ..commitAnimations()
+        ..pump(400, 300);
+      final style = doc.styles.styleOf(doc.byId('a'));
+      expect(
+        doc.arena.atoms.resolve(style.rawAtom(Prop.transform)),
+        contains('25.0000px'),
+      );
+      expect(opacityOf(doc, 'b'), closeTo(0.75, 0.01));
+    });
+
+    test('an animation that also moves layout restyles on every tick', () {
+      final doc = layoutHtml(
+        '<div id="a">x</div>',
+        css:
+            '@keyframes grow { from { width: 10px; opacity: 0 } '
+            'to { width: 110px; opacity: 1 } }'
+            '#a { animation: grow 1s linear infinite }',
+      );
+      step(doc, 0);
+      doc.animations.tick(500);
+      expect(doc.layout.animated.of(doc.byId('a')), isNull);
+      expect(doc.arena.pipelineDirtyMask & DirtyFlags.style, isNot(0));
+      doc.pump(400, 300);
+      expect(doc.layout.width(doc.byId('a')), closeTo(60, 0.5));
+    });
+
+    test('the end of the animation goes back to the style', () {
+      final doc = layoutHtml(
+        '<div id="a" style="opacity:0.8">x</div>',
+        css:
+            '@keyframes fade { from { opacity: 0 } to { opacity: 1 } }'
+            '#a { animation: fade 1s linear }',
+      );
+      step(doc, 0);
+      step(doc, 400);
+      step(doc, 1500);
+      expect(doc.layout.animated.of(doc.byId('a')), isNull);
+      expect(opacityOf(doc, 'a'), closeTo(0.8, 0.001));
     });
   });
 }

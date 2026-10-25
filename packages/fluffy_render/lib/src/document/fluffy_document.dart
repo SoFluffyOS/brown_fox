@@ -657,8 +657,36 @@ final class FluffyDocument extends ChangeNotifier {
     // The paint bit is never cleared, so only work still waiting counts.
     final dirty =
         arena.pipelineDirtyMask & (DirtyFlags.style | DirtyFlags.layout) != 0;
-    if (dirty || liveContent) notifyChanged();
+    final repaint = animations.takeRepaint();
+    if (dirty || liveContent) {
+      notifyChanged();
+      return;
+    }
+    if (repaint) notifyRepaint();
   }
+
+  final _Repaints _repaints = _Repaints();
+
+  /// Tells listeners that what the page paints changed while its styles and
+  /// layout did not, as a running transform or opacity animation does: a
+  /// view paints again without laying out.
+  Listenable get repaints => _repaints;
+
+  /// How many times [notifyRepaint] ran. What was painted stays right until
+  /// this or [changeCount] moves.
+  int repaintCount = 0;
+
+  /// Tells [repaints] listeners that only painting changed.
+  void notifyRepaint() {
+    if (_disposed) return;
+    repaintCount++;
+    _repaints.notify();
+  }
+
+  /// Marks animated boxes whose computed style lags behind what they paint
+  /// for restyling, so the next [pump] brings them up to date before script
+  /// reads styles or geometry.
+  void commitAnimations() => animations.commit();
 
   /// How many times [notifyChanged] ran. What was painted stays right until
   /// this moves.
@@ -675,7 +703,12 @@ final class FluffyDocument extends ChangeNotifier {
     _disposed = true;
     scripts?.dispose();
     animations.dispose();
+    _repaints.dispose();
     layout.dispose();
     super.dispose();
   }
+}
+
+final class _Repaints extends ChangeNotifier {
+  void notify() => notifyListeners();
 }
