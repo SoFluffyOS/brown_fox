@@ -924,6 +924,22 @@ extension Exec on Interpreter {
           final value = _readGlobal(template, nameIndex);
           stack = fiber.stack;
           stack[sp++] = value;
+        case Op.storeGlobal:
+          final nameIndex = code[ip++];
+          final cached = template.globalSlots[nameIndex];
+          if (cached != null && cached.live && !globalObject.frozen) {
+            if (cached.value is! Accessor) {
+              cached.value = stack[--sp];
+              continue;
+            }
+          }
+          final name = constants[nameIndex] as String;
+          frame.ip = ip;
+          fiber.sp = sp - 1;
+          setProp(globalObject, name, flat(stack[--sp]));
+          stack = fiber.stack;
+          final created = globalObject.slotOf(name);
+          if (created != null) template.globalSlots[nameIndex] = created;
         case Op.inc:
           final a = stack[sp - 1];
           if (a is int && a < _maxSafeInteger) {
@@ -1605,22 +1621,6 @@ extension Exec on Interpreter {
     var ip = frame.ip;
     var sp = fiber.sp;
     switch (op) {
-      case Op.storeGlobal:
-        final nameIndex = code[ip++];
-        final cached = template.globalSlots[nameIndex];
-        if (cached != null && cached.live && !globalObject.frozen) {
-          if (cached.value is! Accessor) {
-            cached.value = stack[--sp];
-            break;
-          }
-        }
-        final name = constants[nameIndex] as String;
-        frame.ip = ip;
-        fiber.sp = sp - 1;
-        setProp(globalObject, name, flat(stack[--sp]));
-        stack = fiber.stack;
-        final created = globalObject.slotOf(name);
-        if (created != null) template.globalSlots[nameIndex] = created;
       case Op.ropeAdd:
         final right = stack[--sp];
         final length = stack[--sp] as int;
