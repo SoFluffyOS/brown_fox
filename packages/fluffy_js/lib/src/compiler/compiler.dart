@@ -1750,6 +1750,12 @@ final class Compiler {
     }
   }
 
+  static bool _isLiteral(Expr expression) =>
+      expression is NumberLit ||
+      expression is StringLit ||
+      expression is BoolLit ||
+      expression is NullLit;
+
   void _unary(Unary expression) {
     final operand = expression.argument;
     switch (expression.operator) {
@@ -1777,9 +1783,23 @@ final class Compiler {
             _b.emit0(Op.loadTrue, 1);
         }
       case 'void':
+        // Minified code spells `undefined` as `void 0`.
+        if (_isLiteral(operand)) {
+          _b.emit0(Op.loadUndef, 1);
+          return;
+        }
         _expression(operand);
         _b.emit0(Op.voidOp, 0);
       case '!':
+        // ... and `true` and `false` as `!0` and `!1`.
+        if (operand case NumberLit(:final value)) {
+          final isFalsy = value == 0 || value.isNaN;
+          _b.emit0(switch (isFalsy) {
+            true => Op.loadTrue,
+            false => Op.loadFalse,
+          }, 1);
+          return;
+        }
         _expression(operand);
         _b.emit0(Op.not, 0);
       case '-':
