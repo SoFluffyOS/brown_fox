@@ -3,12 +3,14 @@ import 'package:fluffy_css/src/values/css_color.dart';
 
 /// The styling old HTML attributes ask for, as CSS the cascade treats like an
 /// author rule of zero specificity: `bgcolor`, `width`, `align`, `valign`,
-/// `cellpadding`, `cellspacing`, `border`, `nowrap`, `text`, and `<font>`.
+/// `cellpadding`, `cellspacing`, `border`, `nowrap`, `text`, `clear` on
+/// `<br>`, and `<font>`.
 final class PresentationalHints {
   PresentationalHints(AtomTable atoms)
     : _bgcolor = atoms.intern('bgcolor'),
       _align = atoms.intern('align'),
       _valign = atoms.intern('valign'),
+      _clear = atoms.intern('clear'),
       _cellpadding = atoms.intern('cellpadding'),
       _cellspacing = atoms.intern('cellspacing'),
       _border = atoms.intern('border'),
@@ -81,6 +83,7 @@ final class PresentationalHints {
   final int _bgcolor;
   final int _align;
   final int _valign;
+  final int _clear;
   final int _cellpadding;
   final int _cellspacing;
   final int _border;
@@ -153,6 +156,13 @@ final class PresentationalHints {
         _verticalAlign(arena, node, out);
       case Atoms.hr:
         _length(arena, node, Atoms.width, 'width', out);
+      case Atoms.br:
+        switch (arena.attribute(node, _clear)?.trim().toLowerCase()) {
+          case 'all' || 'both':
+            out.write('clear:both;');
+          case final side? when side == 'left' || side == 'right':
+            out.write('clear:$side;');
+        }
       case Atoms.div ||
           Atoms.p ||
           Atoms.h1 ||

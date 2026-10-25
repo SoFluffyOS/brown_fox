@@ -1158,6 +1158,9 @@ final class BlockLayouter {
         // Floats after the last text of the stretch: they belong on its last
         // line, or below it when that line has no room for them.
         final trailing = <int>[];
+        // A `<br>` with `clear` that ends the stretch moves what follows it
+        // below the floats.
+        var clearAfter = Kw.none;
         while (index < children.length) {
           final next = children[index];
           final nextKind = engine.classify(next);
@@ -1185,6 +1188,10 @@ final class BlockLayouter {
             items.add(next);
             if (!engine.isCollapsibleBlank(next)) {
               hasContent = true;
+              clearAfter = switch (engine.arena.tagAtom[next] == Atoms.br) {
+                true => engine.style(next).clearSide,
+                false => Kw.none,
+              };
               // Text follows them, so they stay where they were met.
               for (final waiting in trailing) {
                 placeFloat(waiting);
@@ -1297,6 +1304,10 @@ final class BlockLayouter {
         }
         if (trailing.isNotEmpty && !empty) {
           _placeTrailing(run, trailing, originY, placeFloat);
+        }
+        if (floats case final context? when clearAfter != Kw.none) {
+          final below = context.clearBottom(clearAfter) - originY;
+          cursor = math.max(cursor, below - metrics.contentTop);
         }
         continue;
       }

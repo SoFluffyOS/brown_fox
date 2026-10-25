@@ -262,4 +262,13 @@ void _floatEditTests() {
     expect(doc.boxOf('f').y, 20);
     expect(doc.boxOf('f').width, 50);
   });
+
+  test('<br clear> moves what follows below the floats', () {
+    final doc = layoutHtml(
+      '<div style="width:300px;font:10px Ahem;line-height:10px">'
+      '<div style="float:left;width:10px;height:50px"></div>a<br clear="all">'
+      '<div id="after" style="height:5px"></div></div>',
+    );
+    expect(doc.boxOf('after').y, 50);
+  });
 }
