@@ -18,12 +18,15 @@ final class InlineLayouter {
   final LayoutEngine engine;
 
   /// Builds and lays out the paragraph for [items] inside the block [block],
-  /// [width] wide, or returns `null` when nothing in it takes space.
+  /// [width] wide, or returns `null` when nothing in it takes space. A
+  /// [previous] run of the same items may let the new one start from one of
+  /// its lines far above the part of the page being laid out.
   InlineRun? layoutRun(
     int block,
     List<int> items,
     double width, {
     double indent = 0,
+    InlineRun? previous,
   }) {
     engine.runsLaidOut++;
     final run = InlineRun(
@@ -31,8 +34,18 @@ final class InlineLayouter {
       items: items,
       block: block,
     )..indent = indent;
+    final found = _headOf(previous, items, indent);
+    var slack = previous?.headSlack ?? 0;
+    var head = switch (found) {
+      (:final count, :final atomics, :final height) => (
+        count: count,
+        atomics: atomics,
+        height: height - slack,
+      ),
+      null => null,
+    };
     // Measuring a stretch of plain text shaped its paragraph already.
-    final measured = switch (indent > 0) {
+    final measured = switch (indent > 0 || head != null) {
       true => null,
       false => engine.measured.take(engine.pass, block, items),
     };
@@ -41,37 +54,59 @@ final class InlineLayouter {
     var placeholders = const <int>[];
     var tail = const <int>[];
     var tailPlaceholder = -1;
+    var plain = false;
     var noWrap = measured?.noWrap ?? false;
     var script = measured?.script;
-    if (script == null) {
+    InlineBuilder build({required bool breakLongWords}) {
       final builder = _build(
         block,
         items,
         width,
         indent,
-        breakLongWords: false,
+        breakLongWords: breakLongWords,
+        head: head,
       );
-      if (!builder.hasContent && !builder.hasPendingBreaks) return null;
-      script = builder.finish();
       spans = builder.spans;
       boxes = builder.boxes;
       placeholders = builder.placeholders;
       tail = builder.tailNodes;
       tailPlaceholder = builder.tailPlaceholder;
+      plain = builder.plainAtomics;
       noWrap = builder.blockNoWrap;
+      return builder;
+    }
+
+    if (script == null) {
+      final builder = build(breakLongWords: false);
+      if (!builder.hasContent && !builder.hasPendingBreaks) return null;
+      script = builder.finish();
     }
     var shaped = _shape(script, measured?.paragraph, width, noWrap);
+    // The head's line is its placeholder and the text's leading: once that
+    // is known, the placeholder is sized so the line is the one it replaces.
+    if ((found, head, shaped.paragraph) case (
+      (count: _, atomics: _, :final height),
+      final placed?,
+      final built?,
+    )) {
+      final line = built.getLineMetricsAt(0)?.height ?? placed.height;
+      final off = line - height;
+      if (off.abs() > 0.01) {
+        built.dispose();
+        slack += off;
+        head = (
+          count: placed.count,
+          atomics: placed.atomics,
+          height: height - slack,
+        );
+        script = build(breakLongWords: false).finish();
+        shaped = _shape(script, null, width, noWrap);
+      }
+    }
     if (shaped.layoutWidth > width + 0.5 && _mayBreakWords(block)) {
       // A word is wider than the line: lay it out again with break points.
       shaped.paragraph?.dispose();
-      final builder = _build(block, items, width, indent, breakLongWords: true);
-      script = builder.finish();
-      spans = builder.spans;
-      boxes = builder.boxes;
-      placeholders = builder.placeholders;
-      tail = builder.tailNodes;
-      tailPlaceholder = builder.tailPlaceholder;
-      noWrap = builder.blockNoWrap;
+      script = build(breakLongWords: true).finish();
       shaped = _shape(script, null, width, noWrap);
       run.breaksLongWords = true;
     }
@@ -83,12 +118,94 @@ final class InlineLayouter {
     run.spans.addAll(spans ?? const []);
     run.boxes.addAll(boxes ?? const []);
     run.tailNodes.addAll(tail);
+    run.plainAtomics = plain;
+    run.headSlack = slack;
+    if (head case (:final count, :final atomics, :final height)) {
+      run
+        ..headItems = count
+        ..headHeight = height;
+      final kept = previous?.atomics ?? const <int>[];
+      final keptOffsets = previous?.atomicOffsets ?? const <double>[];
+      for (var index = 0; index < atomics; index++) {
+        final node = kept[index];
+        run.atomics.add(node);
+        run.atomicOffsets
+          ..add(keptOffsets[index * 2])
+          ..add(keptOffsets[index * 2 + 1]);
+        engine.deferral.reused(node);
+      }
+    }
     final paragraph = shaped.paragraph;
     if (paragraph != null) {
       _recordPlaceholders(run, placeholders, paragraph, tailPlaceholder);
+      if (placeholders.length >= _linesKeptFrom && plain) {
+        var top = 0.0;
+        run.lineTops = [
+          for (final line in paragraph.computeLineMetrics())
+            (top, top += line.height).$1,
+        ];
+      }
       engine.paragraphs.put(run.id, paragraph);
     }
     return run;
+  }
+
+  /// Runs of at least this many atomic boxes keep their line tops.
+  static const int _linesKeptFrom = 64;
+
+  /// Where a new run of [items] may start from [previous]: the number of
+  /// leading items left out, how many of its atomic boxes they hold, and
+  /// the top of the line the rest starts on. Only for a run of nothing but
+  /// atomic boxes and spaces, unchanged since, whose line starts three
+  /// screens above the part of the page being laid out, so a pass that
+  /// extends a paragraph of thousands of inline blocks does not build all
+  /// of it again.
+  ({int count, int atomics, double height})? _headOf(
+    InlineRun? previous,
+    List<int> items,
+    double indent,
+  ) {
+    if (previous == null || indent > 0 || !previous.plainAtomics) return null;
+    if (previous.breaksLongWords) return null;
+    final deferral = engine.deferral;
+    if (!deferral.limit.isFinite || deferral.holdsForTarget) return null;
+    final cut = deferral.limit - 3 * engine.viewportHeight - deferral.flowY;
+    final lines = previous.lineTops;
+    var line = -1;
+    for (var index = lines.length - 1; index > 0; index--) {
+      if (lines[index] <= cut) {
+        line = index;
+        break;
+      }
+    }
+    if (line < 0) return null;
+    final top = lines[line];
+    final atomics = previous.atomics;
+    final offsets = previous.atomicOffsets;
+    var first = -1;
+    for (var index = 0; index < atomics.length; index++) {
+      if (offsets[index * 2 + 1] >= top - 0.5) {
+        first = index;
+        break;
+      }
+    }
+    if (first <= 0) return null;
+    final count = items.indexOf(atomics[first]);
+    if (count <= 0) return null;
+    final arena = engine.arena;
+    for (var index = 0; index < count; index++) {
+      final item = items[index];
+      // A text node is never laid out on its own, so only text script set
+      // tells it changed.
+      final changed = switch (arena.isElement(item)) {
+        true =>
+          arena.dirtyFlags[item] & DirtyFlags.layout != 0 ||
+              deferral.isDeferred(item),
+        false => arena.textOverrides.containsKey(item),
+      };
+      if (changed || previous.items[index] != item) return null;
+    }
+    return (count: count, atomics: first, height: top);
   }
 
   /// Lays out the paragraph of [script] at [width], from the numbers an equal
@@ -168,15 +285,24 @@ final class InlineLayouter {
     double width,
     double indent, {
     required bool breakLongWords,
-  }) => InlineBuilder(
-    engine,
-    blockNode: block,
-    width: width,
-    mode: AtomicMode.layout,
-    indent: indent,
-    breakLongWords: breakLongWords,
-    items: items,
-  )..addAll(items);
+    ({int count, int atomics, double height})? head,
+  }) {
+    final rest = switch (head) {
+      (:final count, atomics: _, height: _) => items.sublist(count),
+      null => items,
+    };
+    final builder = InlineBuilder(
+      engine,
+      blockNode: block,
+      width: width,
+      mode: AtomicMode.layout,
+      indent: indent,
+      breakLongWords: breakLongWords,
+      items: rest,
+    );
+    if (head != null) builder.addHead(head.height);
+    return builder..addAll(rest);
+  }
 
   bool _mayBreakWords(int block) {
     final style = engine.style(block);
@@ -249,6 +375,7 @@ final class InlineLayouter {
   ui.Paragraph paragraphFor(InlineRun run) {
     final live = engine.paragraphs[run.id];
     if (live != null) return live;
+    final rest = run.items.sublist(run.headItems);
     final builder = InlineBuilder(
       engine,
       blockNode: run.block,
@@ -260,8 +387,10 @@ final class InlineLayouter {
         true => DocumentArena.noNode,
         false => run.tailNodes.first,
       },
-      items: run.items,
-    )..addAll(run.items);
+      items: rest,
+    );
+    if (run.headItems > 0) builder.addHead(run.headHeight);
+    builder.addAll(rest);
     final script = builder.finish();
     final paragraph = script.build();
     paragraph.layout(ui.ParagraphConstraints(width: run.layoutWidth));

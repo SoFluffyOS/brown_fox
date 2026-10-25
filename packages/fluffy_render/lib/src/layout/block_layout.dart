@@ -305,6 +305,7 @@ final class BlockLayouter {
         collapseBottom,
         definiteHeight,
       );
+      engine.store.lastRuns.remove(node);
       contentHeight = flow.height;
       topEscape = flow.topEscape;
       topEscapeNegative = flow.topEscapeNegative;
@@ -706,11 +707,29 @@ final class BlockLayouter {
       math.max(engine.height(child), engine.store.overflowBottom[child]);
 
   void _forgetRuns(int node) {
-    final old = engine.store.runs.remove(node);
+    final store = engine.store;
+    final old = store.runs.remove(node);
     if (old == null) return;
     for (final run in old) {
       engine.inline.forget(run);
     }
+    store.lastRuns[node] = old;
+  }
+
+  /// The run [node] had before for the same [items], if it holds enough
+  /// atomic boxes that the new one may start from its lines.
+  InlineRun? _previousRun(int node, List<int> items, double width) {
+    final old = engine.store.lastRuns[node];
+    if (old == null || items.isEmpty) return null;
+    for (final run in old) {
+      final same =
+          run.width == width &&
+          run.items.length == items.length &&
+          run.items.first == items.first &&
+          run.lineTops.isNotEmpty;
+      if (same) return run;
+    }
+    return null;
   }
 
   bool _isCached(
@@ -1193,6 +1212,10 @@ final class BlockLayouter {
           items,
           contentWidth,
           indent: indent,
+          previous: switch (floats == null || floats.isEmpty) {
+            true => _previousRun(node, items, contentWidth),
+            false => null,
+          },
         );
         deferral.flowY = ownTop;
         var runOffset = 0.0;

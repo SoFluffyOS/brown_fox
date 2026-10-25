@@ -109,6 +109,30 @@ void main() {
     });
   }
 
+  test('a paragraph of inline blocks laid out further down starts from a '
+      'line far above, leaves out boxes far below, and ends as a full '
+      'layout does', () {
+    final html = _pages['inline blocks of a fixed width'] ?? '';
+    final document = _load(html);
+    var bottom = 600.0;
+    var height = document.pump(400, 600, visibleBottom: bottom);
+    final main = document.byTag('main');
+    final first = document.layout.store.runs[main]?.single;
+    expect(first?.tailNodes, isNotEmpty);
+    expect(first?.headItems, 0);
+    var reused = false;
+    for (var passes = 0; passes < 500; passes++) {
+      if (document.layout.deferral.isComplete) break;
+      bottom = (bottom + 600).clamp(0, height);
+      height = document.pump(400, 600, visibleBottom: bottom);
+      final run = document.layout.store.runs[main]?.single;
+      if ((run?.headItems ?? 0) > 0) reused = true;
+    }
+    expect(reused, isTrue);
+    final full = _load(html)..pump(400, 600);
+    expect(_boxes(document), _boxes(full));
+  });
+
   test('a flex column of a set height lays all its items out', () {
     final html =
         '<div style="display:flex;flex-direction:column;height:20000px">'

@@ -144,11 +144,50 @@ final class InlineBuilder {
     }
   }
 
+  /// Whether every item added at the top level was an atomic box or
+  /// collapsible spaces.
+  bool plainAtomics = true;
+  var _nesting = 0;
+
+  /// Stands for the lines of items left out at the start: a placeholder as
+  /// wide as the line and [height] tall, on lines of its own.
+  void addHead(double height) {
+    script.pushUndecorated();
+    script.addPlaceholder(
+      width,
+      height,
+      ui.PlaceholderAlignment.top,
+      baselineOffset: 0,
+    );
+    script.pop();
+    placeholders.add(-1);
+    _length++;
+    _markContent();
+    _emitRaw('\n');
+    _atLineStart = true;
+  }
+
   void add(int node) {
     if (_collapsed) {
       _addToTail(node);
       return;
     }
+    if (_nesting == 0 && plainAtomics) {
+      final isAtom = switch (_arena.isElement(node)) {
+        true => _isAtomic(node, engine.style(node)),
+        false => engine.isCollapsibleBlank(node),
+      };
+      if (!isAtom) plainAtomics = false;
+    }
+    _nesting++;
+    try {
+      _add(node);
+    } finally {
+      _nesting--;
+    }
+  }
+
+  void _add(int node) {
     final tag = _arena.tagAtom[node];
     if (tag == Atoms.text) {
       _laidOut(node);

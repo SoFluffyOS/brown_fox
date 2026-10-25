@@ -62,6 +62,26 @@ final class InlineRun {
   /// they are placed at its top, [tailTop] inside the run.
   final List<int> tailNodes = [];
   double tailTop = 0;
+
+  /// The top of each line of the paragraph, kept for a run of many atomic
+  /// boxes so the next layout of it can start where a line starts.
+  List<double> lineTops = const [];
+
+  /// Whether the run holds nothing but atomic boxes and collapsible spaces
+  /// between them, so its lines can be cut between items.
+  bool plainAtomics = false;
+
+  /// Leading [items] the paragraph leaves out: the lines they filled when
+  /// the run was laid out before, far above the part of the page laid out
+  /// now, are one placeholder [headHeight] tall, and their boxes keep their
+  /// places.
+  int headItems = 0;
+  double headHeight = 0;
+
+  /// What the line of the head placeholder adds to its height, the text's
+  /// leading, so the next run can size its placeholder to the line it
+  /// stands for.
+  double headSlack = 0;
 }
 
 /// A text node's slice of a paragraph.
@@ -163,6 +183,10 @@ final class LayoutStore {
 
   /// Inline runs by block container.
   final Map<int, List<InlineRun>> runs = {};
+
+  /// The runs a block had before the layout of it now, whose paragraphs are
+  /// gone but whose lines and boxes a new run may start from.
+  final Map<int, List<InlineRun>> lastRuns = {};
 
   /// What a box paints, in order: child node ids, and `-1 - index` for an
   /// entry of [runs]. Only in-flow content, so positions are non-decreasing.
