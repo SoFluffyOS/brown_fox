@@ -23,6 +23,7 @@ export 'package:fluffy_js/src/dom/websocket_api.dart'
     show HostSocket, SocketConnector;
 export 'package:fluffy_js/src/dom/window_api.dart'
     show FetchHandler, FetchResponse, FetchSyncHandler;
+export 'package:fluffy_js/src/jit_warm_up.dart';
 export 'package:fluffy_js/src/lexer/lexer_export.dart';
 export 'package:fluffy_js/src/parser/parser_export.dart';
 export 'package:fluffy_js/src/script_runtime.dart';

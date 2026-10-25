@@ -692,6 +692,7 @@ class PreviewSession extends ChangeNotifier {
     final document = _document;
     final images = _images;
     if (images == null) return;
+    JitWarmUp.run();
     final scriptClock = Stopwatch()..start();
     final runtime = ScriptRuntime(
       arena: document.arena,

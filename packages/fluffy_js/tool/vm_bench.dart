@@ -4,6 +4,7 @@
 // it (`dart compile exe`) to see what a release build does.
 import 'dart:io';
 
+import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_js/testing/dom_harness.dart';
 import 'package:fluffy_js/testing/js_harness.dart';
 
@@ -527,6 +528,9 @@ List<(String, String, bool)> _workloads() => [
 ];
 
 void main(List<String> args) {
+  // As the preview session does: without it the interpreter loop gives up
+  // optimization partway through the cases and the later ones run unoptimized.
+  JitWarmUp.run();
   final filters = [
     for (final arg in args)
       if (!arg.startsWith('--')) arg,
