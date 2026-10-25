@@ -55,6 +55,8 @@ const _fontDirs = {
     '/usr/share/fonts/truetype/noto/NotoSansDisplay-Italic.ttf',
     '/usr/share/fonts/truetype/noto/NotoSansDisplay-BoldItalic.ttf',
   ],
+  // Chrome's fallback for Chinese, Japanese and Korean text.
+  'NotoSansCJK': ['/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'],
   // Chrome's fallback for symbols the other fonts lack, such as arrows.
   'DejaVuSans': [
     '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
@@ -181,7 +183,12 @@ void main() {
           systemUi: 'NotoSans',
           serif: 'LiberationSerif',
           monospace: 'DejaVuMono',
-          fallbacks: const ['NotoSans', 'NotoEmoji', 'DejaVuSans'],
+          fallbacks: const [
+            'NotoSans',
+            'NotoEmoji',
+            'DejaVuSans',
+            'NotoSansCJK',
+          ],
           aliases: const {
             'arial': 'LiberationSans',
             'helvetica': 'LiberationSans',
