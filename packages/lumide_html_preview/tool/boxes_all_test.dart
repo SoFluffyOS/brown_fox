@@ -87,10 +87,12 @@ void main() {
         engine.deferral.enabled = mode != 'whole';
         engine.plainLines
           ..enabled = env['BOXES_TEXT'] != 'native'
-          ..verify = env['BOXES_VERIFY'] == '1';
+          ..verify = env['BOXES_VERIFY'] == '1'
+          ..onMismatch = (what) => stdout.writeln('MISMATCH $name $what');
         final shapedBefore =
             engine.measuredParagraphs + engine.shapedParagraphs;
         final answeredBefore = engine.plainLines.answered;
+        final styledBefore = engine.plainLines.answeredStyled;
         final reads = <String>[];
         String boxLine(int node) {
           final box = document.layout.borderBoxInDocument(node);
@@ -160,6 +162,7 @@ void main() {
         stats.writeln(
           'S $name shaped $shaped dart '
           '${engine.plainLines.answered - answeredBefore} '
+          'styled ${engine.plainLines.answeredStyled - styledBefore} '
           'mismatches ${engine.plainLines.mismatches}',
         );
         session.dispose();
