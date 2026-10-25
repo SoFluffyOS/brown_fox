@@ -436,9 +436,12 @@ extension Exec on Interpreter {
         case Op.getPropFrom:
           final mode = code[ip++];
           final site = code[ip + 1];
-          final receiver = switch (mode & ReceiverMode.thisValue) {
-            0 => stack[base + (mode >> 2)],
-            _ => frame.thisValue,
+          final receiver = switch (mode & ReceiverMode.where) {
+            0 => stack[base + (mode >> ReceiverMode.shift)],
+            ReceiverMode.thisValue => frame.thisValue,
+            ReceiverMode.cell =>
+              (stack[base + (mode >> ReceiverMode.shift)] as Cell).value,
+            _ => frame.closure.upvalues[mode >> ReceiverMode.shift].value,
           };
           Object? value = missing;
           if (site & 1 != 0) {

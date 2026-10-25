@@ -95,6 +95,44 @@ result = out.join('|');
       },
     );
 
+    test('reads of a captured variable or an upvalue give the same', () {
+      final dom = DomHarness('<html><body></body></html>');
+      expect(
+        dom.run('''
+        var out = [];
+        function outer(start) {
+          var held = start;
+          function read() { return held.x; }
+          function call() { return held.m(); }
+          function swap(next) { held = next; }
+          var readHere = function () { return held.x; };
+          return { read: read, call: call, swap: swap, here: readHere };
+        }
+        var box = outer({ x: 1, m() { return 'm' + this.x; } });
+        out.push(box.read(), box.call(), box.here());
+        box.swap({ x: 2, m() { return 'n' + this.x; } });
+        out.push(box.read(), box.call());
+        box.swap({ get x() { return 'getter'; }, m: function () { return typeof this; } });
+        out.push(box.read(), box.call());
+        box.swap('text');
+        out.push(box.read(), typeof box.call);
+        box.swap(Object.create({ x: 'inherited' }));
+        out.push(box.read());
+        box.swap(null);
+        try { box.read(); } catch (e) { out.push(e.constructor.name + ': ' + e.message); }
+        try { box.call(); } catch (e) { out.push(e.constructor.name); }
+        box.swap({});
+        try { box.call(); } catch (e) { out.push(e.constructor.name); }
+        // A variable captured by a closure, read where it is declared.
+        function local() { var o = { x: 'cell' }; var f = function () { return o; }; return o.x + f().x; }
+        out.push(local());
+        result = out.join('|');'''),
+        '1|m1|1|2|n2|getter|object||function|inherited|'
+        "TypeError: Cannot read properties of null (reading 'x')|"
+        'TypeError|TypeError|cellcell',
+      );
+    });
+
     test('run quickly in a loop', () {
       final ms = speed.best('''
         var o = {a: 1, b: 2, c: 3, d: 4};

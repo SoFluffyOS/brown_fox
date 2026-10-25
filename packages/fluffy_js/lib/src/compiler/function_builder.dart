@@ -316,10 +316,19 @@ final class FunctionBuilder {
       _cut(_lastOp);
       return ReceiverMode.thisValue | flag;
     }
-    if (_endsWith(Op.loadLocal)) {
+    final where = switch (_lastOp >= 0 && _lastLabel != here) {
+      true => switch (_at(_lastOp)) {
+        Op.loadLocal => 0,
+        Op.loadCell => ReceiverMode.cell,
+        Op.loadUpval => ReceiverMode.upvalue,
+        _ => -1,
+      },
+      false => -1,
+    };
+    if (where >= 0) {
       final slot = _at(_lastOp + 1);
       _cut(_lastOp);
-      return (slot << 2) | flag;
+      return (slot << ReceiverMode.shift) | where | flag;
     }
     if (_endsWith(Op.loadLocal2)) {
       final first = _at(_lastOp + 1);
@@ -329,7 +338,7 @@ final class FunctionBuilder {
       _buffer
         ..add(Op.loadLocal)
         ..add(first);
-      return (slot << 2) | flag;
+      return (slot << ReceiverMode.shift) | flag;
     }
     return -1;
   }

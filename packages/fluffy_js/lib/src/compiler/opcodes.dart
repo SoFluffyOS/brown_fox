@@ -237,8 +237,21 @@ abstract final class ReceiverMode {
   /// Added when the read is a [Op.getMethod] one.
   static const int method = 1;
 
-  /// Added when the receiver is `this`; otherwise the slot is `mode >> 2`.
+  /// Where the receiver is, in the two bits above [method]: a local slot
+  /// unless one of these is added. The slot or upvalue index is
+  /// `mode >> shift`.
   static const int thisValue = 2;
+
+  /// The value of the cell in a local slot, a captured variable.
+  static const int cell = 4;
+
+  /// The value of an upvalue.
+  static const int upvalue = 6;
+
+  /// The bits [thisValue], [cell] and [upvalue] occupy.
+  static const int where = 6;
+
+  static const int shift = 3;
 }
 
 /// What [Op.returnOp] returns, besides a local slot (`0` or more).
