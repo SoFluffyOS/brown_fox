@@ -60,16 +60,90 @@ final class IndexedRule {
   int lastGather = 0;
 }
 
-/// Rules bucketed by the most selective part of their subject, so an element
-/// only tries rules that could name it: its id, one of its classes, its tag,
-/// or a rule with none of those.
+/// Where a rule is filed: under a name or state the subject must carry.
+typedef _Key = ({int kind, int atom});
+
+const int _id = 0;
+const int _class = 1;
+const int _tag = 2;
+const int _attribute = 3;
+const int _state = 4;
+
+void _append(
+  Map<int, List<IndexedRule>> bucket,
+  int atom,
+  IndexedRule entry,
+) {
+  final rules = bucket.putIfAbsent(atom, () => []);
+  // An `:is()` whose alternatives share a key files the rule once.
+  if (rules.isNotEmpty && identical(rules.last, entry)) return;
+  rules.add(entry);
+}
+
+/// Rules filed under a name the subject's parent must carry.
+final class ParentBuckets {
+  final Map<int, List<IndexedRule>> byId = {};
+  final Map<int, List<IndexedRule>> byClass = {};
+  final Map<int, List<IndexedRule>> byTag = {};
+  final Map<int, List<IndexedRule>> byAttribute = {};
+
+  /// [RuleIndex.attributeBit]s of the names [byAttribute] holds.
+  int attributeMask = 0;
+
+  /// Whether any rule is filed here.
+  bool isEmpty = true;
+
+  void _file(_Key key, IndexedRule entry) {
+    isEmpty = false;
+    final bucket = switch (key.kind) {
+      _id => byId,
+      _class => byClass,
+      _tag => byTag,
+      _ => byAttribute,
+    };
+    if (key.kind == _attribute) {
+      attributeMask |= RuleIndex.attributeBit(key.atom);
+    }
+    _append(bucket, key.atom, entry);
+  }
+}
+
+/// Rules bucketed by what their subject must carry, so an element only tries
+/// rules that could name it: its id, one of its classes, its tag, one of its
+/// attributes, one of its states, or, when the subject requires none of
+/// those, the universal bucket. A subject that names nothing itself is
+/// keyed by what its pseudo-classes require (`:hover` a state, `:checked`
+/// an `input` or `option`, `:link` an `a`) or by the keys of every
+/// alternative of an `:is()` or `:where()`, as Blink and Stylo bucket rules
+/// by attribute and pseudo-class.
 final class RuleIndex {
+  RuleIndex({this.optgroupTag = -1});
+
+  /// The atom of `optgroup`, which has no fixed atom, for `:disabled`.
+  final int optgroupTag;
+
   final Map<int, List<IndexedRule>> byId = {};
   final Map<int, List<IndexedRule>> byClass = {};
   final Map<int, List<IndexedRule>> byTag = {};
 
-  /// Rules whose subject is only an attribute selector, by attribute name.
+  /// Rules whose subject requires an attribute, by attribute name.
   final Map<int, List<IndexedRule>> byAttribute = {};
+
+  /// A Bloom bit per attribute name [byAttribute] holds, so an element's
+  /// attributes are looked up only when one may be there.
+  int attributeMask = 0;
+
+  /// Rules whose subject requires a state of [StateFlags] (`:hover`,
+  /// `:active`, `:focus`, `:focus-within`, `:focus-visible`), by its bit.
+  final Map<int, List<IndexedRule>> byState = {};
+
+  /// The [StateFlags] bits [byState] holds rules for.
+  int stateMask = 0;
+
+  /// Rules whose subject requires nothing of itself but whose parent must
+  /// carry a name, as Tailwind's `.space-y-4 > :not([hidden]) ~
+  /// :not([hidden])` does, by what the parent carries.
+  final ParentBuckets byParent = ParentBuckets();
   final List<IndexedRule> universal = [];
   final List<IndexedRule> _all = [];
 
@@ -86,6 +160,9 @@ final class RuleIndex {
 
   /// Every rule added, in order.
   Iterable<IndexedRule> get entries => _all;
+
+  /// The Bloom bit of attribute name [name] in [attributeMask].
+  static int attributeBit(int name) => 1 << (name & 63);
 
   void add(StyleRule rule, int origin, [int scope = 0]) =>
       addEntry(IndexedRule(rule, origin, scope));
@@ -107,67 +184,138 @@ final class RuleIndex {
       hostRules.putIfAbsent(scope, () => []).add(entry);
       return;
     }
-    final subject = rule.selector.subject;
-    if (_addByKey(subject, entry)) return;
-    if (subject.attributes.isNotEmpty) {
-      byAttribute
-          .putIfAbsent(subject.attributes.first.name, () => [])
-          .add(entry);
+    final keys = keysOf(rule.selector.subject);
+    if (keys != null) {
+      entry.multiBucket = keys.length > 1;
+      for (final key in keys) {
+        _file(key, entry);
+      }
       return;
     }
-    if (_addByAlternatives(subject, entry)) return;
-    // `:root` can only be the `html` element of an HTML page.
-    final isRoot = subject.pseudos.any(
-      (pseudo) => pseudo.kind == PseudoKind.root,
-    );
-    if (isRoot) {
-      byTag.putIfAbsent(Atoms.html, () => []).add(entry);
+    final parentKeys = _parentKeysOf(rule.selector);
+    if (parentKeys == null) {
+      universal.add(entry);
       return;
     }
-    universal.add(entry);
+    entry.multiBucket = parentKeys.length > 1;
+    for (final key in parentKeys) {
+      byParent._file(key, entry);
+    }
   }
 
-  /// Files [entry] under the id, class or tag of [subject], if it has one.
-  bool _addByKey(CompoundSelector subject, IndexedRule entry) {
-    if (subject.id != 0) {
-      byId.putIfAbsent(subject.id, () => []).add(entry);
-      return true;
+  /// Keys one of which the parent of every element matching [selector]
+  /// carries: those of the compound a child link joins to the subject or to
+  /// the siblings before it, which share its parent. States are left out: a
+  /// parent's hover restyles the parent, not its children.
+  List<_Key>? _parentKeysOf(ComplexSelector selector) {
+    for (var index = selector.combinators.length - 1; index >= 0; index--) {
+      switch (selector.combinators[index]) {
+        case Combinator.adjacent || Combinator.sibling:
+          continue;
+        case Combinator.descendant:
+          return null;
+        case Combinator.child:
+          final keys = keysOf(selector.compounds[index]);
+          if (keys == null || keys.any((key) => key.kind == _state)) {
+            return null;
+          }
+          return keys;
+      }
     }
-    if (subject.classes.isNotEmpty) {
-      byClass.putIfAbsent(subject.classes.first, () => []).add(entry);
-      return true;
-    }
-    if (subject.tag >= 0) {
-      byTag.putIfAbsent(subject.tag, () => []).add(entry);
-      return true;
-    }
-    return false;
+    return null;
   }
 
-  /// A subject made only of `:is()` or `:where()` is filed under each
-  /// alternative's own key, provided every alternative has one.
-  bool _addByAlternatives(CompoundSelector subject, IndexedRule entry) {
-    PseudoSelector? choice;
-    for (final pseudo in subject.pseudos) {
-      if (pseudo.kind == PseudoKind.isMatch) choice = pseudo;
+  void _file(_Key key, IndexedRule entry) {
+    final bucket = switch (key.kind) {
+      _id => byId,
+      _class => byClass,
+      _tag => byTag,
+      _attribute => byAttribute,
+      _ => byState,
+    };
+    if (key.kind == _attribute) attributeMask |= attributeBit(key.atom);
+    if (key.kind == _state) stateMask |= key.atom;
+    _append(bucket, key.atom, entry);
+  }
+
+  /// Keys one of which every element matching [compound] carries, or `null`
+  /// when nothing is required of it, so it must be tried on every element.
+  List<_Key>? keysOf(CompoundSelector compound) {
+    if (compound.id != 0) return [(kind: _id, atom: compound.id)];
+    if (compound.classes.isNotEmpty) {
+      return [(kind: _class, atom: compound.classes.first)];
     }
-    if (choice == null) return false;
-    final alternatives = [
-      for (final argument in choice.arguments) argument.subject,
-    ];
-    final keyed = alternatives.every(
-      (alternative) =>
-          alternative.id != 0 ||
-          alternative.classes.isNotEmpty ||
-          alternative.tag >= 0,
-    );
-    if (!keyed || alternatives.isEmpty) return false;
-    entry.multiBucket = alternatives.length > 1;
+    if (compound.tag >= 0) return [(kind: _tag, atom: compound.tag)];
+    for (final pseudo in compound.pseudos) {
+      if (_stateBit(pseudo.kind) case final bit?) {
+        return [(kind: _state, atom: bit)];
+      }
+    }
+    if (compound.attributes.isNotEmpty) {
+      return [(kind: _attribute, atom: compound.attributes.first.name)];
+    }
+    for (final pseudo in compound.pseudos) {
+      if (_tagsOf(pseudo.kind) case final tags?) {
+        return [for (final tag in tags) (kind: _tag, atom: tag)];
+      }
+    }
+    for (final pseudo in compound.pseudos) {
+      if (pseudo.kind != PseudoKind.isMatch) continue;
+      if (_alternativeKeys(pseudo.arguments) case final keys?) return keys;
+    }
+    return null;
+  }
+
+  /// The keys of every alternative together, or `null` when one has none.
+  List<_Key>? _alternativeKeys(List<ComplexSelector> alternatives) {
+    if (alternatives.isEmpty) return null;
+    final keys = <_Key>[];
     for (final alternative in alternatives) {
-      _addByKey(alternative, entry);
+      final own = keysOf(alternative.subject);
+      if (own == null) return null;
+      for (final key in own) {
+        if (!keys.contains(key)) keys.add(key);
+      }
     }
-    return true;
+    return keys;
   }
+
+  static int? _stateBit(PseudoKind kind) => switch (kind) {
+    PseudoKind.hover => StateFlags.hover,
+    PseudoKind.active => StateFlags.active,
+    PseudoKind.focus => StateFlags.focus,
+    PseudoKind.focusWithin => StateFlags.focusWithin,
+    PseudoKind.focusVisible => StateFlags.focusVisible,
+    _ => null,
+  };
+
+  /// The only tags a pseudo-class of [kind] can hold for, as the matcher
+  /// answers it, or `null` when any element may.
+  List<int>? _tagsOf(PseudoKind kind) => switch (kind) {
+    // `:root` can only be the `html` element of an HTML page.
+    PseudoKind.root => const [Atoms.html],
+    PseudoKind.link => const [Atoms.a],
+    PseudoKind.checked => const [Atoms.input, Atoms.option],
+    PseudoKind.placeholderShown => const [Atoms.input, Atoms.textarea],
+    PseudoKind.required => const [Atoms.input, Atoms.select, Atoms.textarea],
+    PseudoKind.optional => const [
+      Atoms.input,
+      Atoms.select,
+      Atoms.textarea,
+      Atoms.button,
+    ],
+    PseudoKind.defaultState => const [Atoms.option, Atoms.button, Atoms.input],
+    PseudoKind.disabled || PseudoKind.enabled when optgroupTag >= 0 => [
+      Atoms.button,
+      Atoms.input,
+      Atoms.select,
+      Atoms.textarea,
+      Atoms.option,
+      Atoms.fieldset,
+      optgroupTag,
+    ],
+    _ => null,
+  };
 
   /// Re-evaluates every rule's media conditions and returns whether any rule
   /// switched on or off.

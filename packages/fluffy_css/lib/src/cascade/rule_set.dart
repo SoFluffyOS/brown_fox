@@ -14,12 +14,17 @@ final class ChainMatches {
 /// ids and classes. The stable half is matched once per chain and remembered
 /// by chain id; the volatile half is matched for every element.
 final class RuleSet {
-  final RuleIndex stable = RuleIndex();
-  final RuleIndex volatile = RuleIndex();
+  RuleSet({int optgroupTag = -1})
+    : stable = RuleIndex(optgroupTag: optgroupTag),
+      volatile = RuleIndex(optgroupTag: optgroupTag),
+      everything = RuleIndex(optgroupTag: optgroupTag);
+
+  final RuleIndex stable;
+  final RuleIndex volatile;
 
   /// Every rule, for elements matched on their own. It shares its entries with
   /// the two halves, so one set of lookups serves where two would.
-  final RuleIndex everything = RuleIndex();
+  final RuleIndex everything;
   final List<ChainMatches?> _byChain = [];
 
   /// Rules in the set.

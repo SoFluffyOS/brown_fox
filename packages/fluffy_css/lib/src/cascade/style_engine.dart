@@ -185,6 +185,7 @@ final class StyleEngine implements StyleInvalidation {
   final Map<int, int> _markers = {};
   final Map<int, String?> _markerContents = {};
   late final int _markerAtom = arena.atoms.intern('::marker');
+  late final int _optgroupAtom = arena.atoms.intern('optgroup');
   late final ElementSignals _signals = ElementSignals(arena, matcher);
   late final PathTrie _trie = PathTrie(arena, _signals);
   var _ownAtomMask = Uint8List(0);
@@ -270,8 +271,24 @@ final class StyleEngine implements StyleInvalidation {
     return 'stable=${_index.stable.length} volatile=${volatile.length} '
         'universal=${volatile.universal.length} byId=${volatile.byId.length} '
         'byClass=${volatile.byClass.length} byTag=${volatile.byTag.length} '
+        'byAttribute=${volatile.byAttribute.length} '
+        'byState=${volatile.byState.length} '
+        'byParent=${!volatile.byParent.isEmpty} '
         'chains=${_trie.length} '
         'topTags=${top(tags)} topClasses=${top(classes)}';
+  }
+
+  /// The rules matched for every element on its own rather than once per
+  /// chain, and those of the per-chain half filed under no name, for
+  /// profiling.
+  ({RuleIndex volatile, List<StyleRule> stableUniversal}) profiledRules() {
+    _prepare();
+    return (
+      volatile: _index.volatile,
+      stableUniversal: [
+        for (final entry in _index.stable.universal) entry.rule,
+      ],
+    );
   }
 
   /// How many element rules the sheets in use hold.
@@ -970,12 +987,12 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   void _rebuildIndex() {
-    final index = RuleSet();
-    final beforeIndex = RuleSet();
-    final afterIndex = RuleSet();
-    final beforeContent = RuleSet();
-    final afterContent = RuleSet();
-    final markerIndex = RuleSet();
+    final index = RuleSet(optgroupTag: _optgroupAtom);
+    final beforeIndex = RuleSet(optgroupTag: _optgroupAtom);
+    final afterIndex = RuleSet(optgroupTag: _optgroupAtom);
+    final beforeContent = RuleSet(optgroupTag: _optgroupAtom);
+    final afterContent = RuleSet(optgroupTag: _optgroupAtom);
+    final markerIndex = RuleSet(optgroupTag: _optgroupAtom);
     _invalidationStale = true;
     void add(StyleRule rule, int origin, [int scope = 0]) {
       switch (rule.selector.pseudoElement) {
@@ -2507,15 +2524,58 @@ final class StyleEngine implements StyleInvalidation {
       );
     }
     _scan(index.byTag[arena.tagAtom[node]], node, bloom, scope);
-    if (index.byAttribute.isNotEmpty) {
+    final attributeMask = index.attributeMask;
+    if (attributeMask != 0) {
       var slot = arena.firstAttr[node];
       while (slot != DocumentArena.noNode) {
-        _scan(index.byAttribute[arena.attrName[slot]], node, bloom, scope);
+        final name = arena.attrName[slot];
+        if (attributeMask & RuleIndex.attributeBit(name) != 0) {
+          _scan(index.byAttribute[name], node, bloom, scope);
+        }
         slot = arena.attrNext[slot];
       }
     }
+    final states = arena.stateFlags[node] & index.stateMask;
+    if (states != 0) {
+      for (final bit in _stateBits) {
+        if (states & bit != 0) _scan(index.byState[bit], node, bloom, scope);
+      }
+    }
+    final parentRules = index.byParent;
+    if (!parentRules.isEmpty) _scanByParent(parentRules, node, bloom, scope);
     _scan(index.universal, node, bloom, scope);
   }
+
+  /// The rules filed under a name of [node]'s parent.
+  void _scanByParent(ParentBuckets buckets, int node, int bloom, int scope) {
+    final parent = arena.parentIdx[node];
+    if (parent == DocumentArena.noNode || !arena.isElement(parent)) return;
+    final idAtom = arena.idAtom[parent];
+    if (idAtom != 0) _scan(buckets.byId[idAtom], node, bloom, scope);
+    final classEnd = arena.classStart[parent] + arena.classCount[parent];
+    for (var at = arena.classStart[parent]; at < classEnd; at++) {
+      _scan(buckets.byClass[arena.classPool[at]], node, bloom, scope);
+    }
+    _scan(buckets.byTag[arena.tagAtom[parent]], node, bloom, scope);
+    final attributeMask = buckets.attributeMask;
+    if (attributeMask == 0) return;
+    var slot = arena.firstAttr[parent];
+    while (slot != DocumentArena.noNode) {
+      final name = arena.attrName[slot];
+      if (attributeMask & RuleIndex.attributeBit(name) != 0) {
+        _scan(buckets.byAttribute[name], node, bloom, scope);
+      }
+      slot = arena.attrNext[slot];
+    }
+  }
+
+  static const List<int> _stateBits = [
+    StateFlags.hover,
+    StateFlags.active,
+    StateFlags.focus,
+    StateFlags.focusWithin,
+    StateFlags.focusVisible,
+  ];
 
   void _readOwnBloom(int node) {
     var low = Bloom.low(arena.tagAtom[node]);
