@@ -164,4 +164,26 @@ void main() {
     expect(doc.boxOf('a').width, 100);
     expect(doc.boxOf('a').width + doc.boxOf('b').width, 400);
   });
+
+  test('a cell spanning rows shares what it adds among them by their '
+      'heights, leaving rows of set height alone', () {
+    final doc = layoutHtml(
+      '<table style="border-spacing:0">'
+      '<tr id="r1"><td style="padding:0"><div style="height:20px;width:5px"></div></td>'
+      '<td rowspan="3" style="padding:0"><div style="height:300px;width:5px"></div></td></tr>'
+      '<tr id="r2"><td style="padding:0"><div style="height:40px"></div></td></tr>'
+      '<tr id="r3"><td style="padding:0"><div style="height:60px"></div></td></tr></table>'
+      '<table style="border-spacing:0">'
+      '<tr id="q1"><td style="padding:0"><div style="height:20px;width:5px"></div></td>'
+      '<td rowspan="3" style="padding:0"><div style="height:300px;width:5px"></div></td></tr>'
+      '<tr id="q2" style="height:40px"><td style="padding:0"></td></tr>'
+      '<tr id="q3"><td style="padding:0"></td></tr></table>',
+    );
+    expect(doc.boxOf('r1').height, 50);
+    expect(doc.boxOf('r2').height, 100);
+    expect(doc.boxOf('r3').height, 150);
+    expect(doc.boxOf('q1').height, 260);
+    expect(doc.boxOf('q2').height, 40);
+    expect(doc.boxOf('q3').height, 0);
+  });
 }

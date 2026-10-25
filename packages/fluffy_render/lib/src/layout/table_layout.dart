@@ -464,7 +464,8 @@ final class TableLayouter {
         for (var row = index; row <= last; row++) {
           total += rows[row].height;
         }
-        if (cell.natural > total) rows[last].height += cell.natural - total;
+        if (cell.natural <= total) continue;
+        _shareSpan(rows, index, last, cell.natural - total);
       }
     }
     var cursor = top;
@@ -482,6 +483,33 @@ final class TableLayouter {
       cursor += row.height + spacing;
     }
     return cursor;
+  }
+
+  /// Gives rows [first] to [last] the [extra] height a cell spanning them
+  /// needs, as Chrome does: in proportion to their heights, leaving rows of
+  /// a set height alone, or to the last row when none has any height yet.
+  void _shareSpan(List<_Row> rows, int first, int last, double extra) {
+    var weight = 0.0;
+    for (var index = first; index <= last; index++) {
+      if (_hasSetHeight(rows[index])) continue;
+      weight += rows[index].height;
+    }
+    if (weight <= 0) {
+      rows[last].height += extra;
+      return;
+    }
+    for (var index = first; index <= last; index++) {
+      final row = rows[index];
+      if (_hasSetHeight(row)) continue;
+      row.height += extra * row.height / weight;
+    }
+  }
+
+  bool _hasSetHeight(_Row row) {
+    if (row.node == DocumentArena.noNode) return false;
+    final style = engine.style(row.node);
+    return style.kindOf(Prop.height) == ValueKind.length &&
+        style.percentOf(Prop.height) == 0;
   }
 
   void _placeRow(
