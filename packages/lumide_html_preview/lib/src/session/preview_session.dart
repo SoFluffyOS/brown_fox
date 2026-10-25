@@ -616,6 +616,9 @@ class PreviewSession extends ChangeNotifier {
         final (:first, :blockingScript) = streamed.advance();
         if (!load.titled) _retitle(load, document);
         if (shown) {
+          // What arrives after the first cascade waits to be styled until
+          // something reads it, as the rest of a page loaded whole does.
+          document.styles.parsedFrom(first);
           final scripts = result.scriptNodes.sublist(scriptsBefore);
           _parsedMore(first, scripts);
           final sheets = [
