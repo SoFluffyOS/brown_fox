@@ -5,6 +5,22 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 cap="${TEST_MEMORY_MAX:-6G}"
+# Machine-wide test slots: runs started side by side queue here so
+# at most TEST_SLOTS suites (default 2) hold memory at once.
+slots="${TEST_SLOTS:-2}"
+slot_dir="${XDG_RUNTIME_DIR:-/tmp}/brownfox-test-slots"
+mkdir -p "$slot_dir"
+acquire_slot() {
+  while true; do
+    for i in $(seq 1 "$slots"); do
+      exec {slot_fd}>"$slot_dir/$i.lock"
+      if flock -n "$slot_fd"; then return; fi
+      exec {slot_fd}>&-
+    done
+    sleep 2
+  done
+}
+acquire_slot
 packages=("$@")
 if [ ${#packages[@]} -eq 0 ]; then
   packages=(fluffy_core fluffy_html fluffy_css fluffy_js fluffy_render lumide_html_preview)
