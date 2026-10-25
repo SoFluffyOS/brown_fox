@@ -372,128 +372,141 @@ extension Exec on Interpreter {
         !Interpreter.checkFrames || _withinFrame(template, ip, base, sp, stack),
       );
       final op = code[ip++];
+      // Ahead-of-time code jumps through a table, but the JIT compares the
+      // cases in turn, so they come in the order of how often React
+      // hydration and mdn's modules run them (one measured histogram): the
+      // most common instructions cost a few comparisons instead of a
+      // hundred.
       switch (op) {
-        case Op.loadConst:
-          stack[sp++] = constants[code[ip++]];
-        case Op.loadUndef:
-          stack[sp++] = undefined;
-        case Op.loadNull:
-          stack[sp++] = null;
-        case Op.loadTrue:
-          stack[sp++] = true;
-        case Op.loadFalse:
-          stack[sp++] = false;
         case Op.loadInt:
           stack[sp++] = code[ip++];
         case Op.loadLocal:
           stack[sp++] = stack[base + code[ip++]];
-        case Op.loadLocalFlat:
-          final held = stack[base + code[ip++]];
-          if (held is JsRope) {
+        case Op.loadUpval:
+          stack[sp++] = frame.closure.upvalues[code[ip++]].value;
+        case Op.bitAnd:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is int &&
+              b is int &&
+              a == a.toSigned(32) &&
+              b == b.toSigned(32)) {
+            stack[sp - 1] = a & b;
+          } else {
             frame.ip = ip;
             fiber.sp = sp;
-            stack[sp++] = flat(held);
+            stack[sp - 1] = binaryNumeric(NumericOp.bitAnd, a, b);
             stack = fiber.stack;
+          }
+        case Op.storeLocal:
+          stack[base + code[ip++]] = stack[--sp];
+        case Op.getPropFrom:
+          final mode = code[ip++];
+          final site = code[ip + 1];
+          final receiver = switch (mode & ReceiverMode.thisValue) {
+            0 => stack[base + (mode >> 2)],
+            _ => frame.thisValue,
+          };
+          Object? value = missing;
+          if (site & 1 != 0) {
+            // A `length` read: arrays and strings answer it directly.
+            if (receiver is JsArray) value = receiver.list.length;
+            if (receiver is String) value = receiver.length;
+          }
+          if (identical(value, missing)) {
+            if (receiver is JsObject) {
+              value = template.caches[site >> 1]?.read(receiver) ?? missing;
+            } else if (receiver is String) {
+              value = template.caches[site >> 1]?.read(stringProto) ?? missing;
+            }
+          }
+          if (identical(value, missing) || value is Accessor) {
+            // The plain read that follows runs with the receiver on top.
+            stack[sp++] = receiver;
+            ip += 2;
             continue;
           }
-          stack[sp++] = held;
+          ip += 5;
+          if (mode & ReceiverMode.method != 0) {
+            stack[sp++] = value;
+            stack[sp++] = receiver;
+          } else {
+            stack[sp++] = value;
+          }
+        case Op.loadCell:
+          stack[sp++] = (stack[base + code[ip++]] as Cell).value;
         case Op.loadLocal2:
           stack[sp] = stack[base + code[ip++]];
           stack[sp + 1] = stack[base + code[ip++]];
           sp += 2;
-        case Op.appendVar:
-          final where = code[ip++];
-          final operand = code[ip++];
-          final right = stack[--sp];
-          final Cell? holder = switch (where) {
-            AppendTarget.local => null,
-            AppendTarget.cell => stack[base + operand] as Cell,
-            _ => frame.closure.upvalues[operand],
-          };
-          final left = switch (holder) {
-            null => stack[base + operand],
-            _ => holder.value,
-          };
-          final Object? total;
-          if (left is int && right is int) {
-            final sum = left + right;
-            total = switch (((sum + _safeBias) >>> 54) == 0) {
-              true => sum,
-              false => sum.toDouble(),
-            };
-          } else if (left is num && right is num) {
-            total = left + right;
+        case Op.bitOr:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is int &&
+              b is int &&
+              a == a.toSigned(32) &&
+              b == b.toSigned(32)) {
+            stack[sp - 1] = a | b;
           } else {
             frame.ip = ip;
             fiber.sp = sp;
-            total = ropeAppend(left, _ropeLength(left), right);
+            stack[sp - 1] = binaryNumeric(NumericOp.bitOr, a, b);
             stack = fiber.stack;
           }
-          switch (holder) {
-            case null:
-              stack[base + operand] = total;
-            case final Cell cell:
-              cell.value = total;
-          }
-        case Op.storeLocal:
-          stack[base + code[ip++]] = stack[--sp];
-        case Op.loadCell:
-          stack[sp++] = (stack[base + code[ip++]] as Cell).value;
-        case Op.storeCell:
-          (stack[base + code[ip++]] as Cell).value = stack[--sp];
-        case Op.initCell:
-          final slot = base + code[ip++];
-          final existing = stack[slot];
-          if (existing is Cell && existing.pending) {
-            existing.pending = false;
-            existing.value = stack[--sp];
+        case Op.jumpCmpLocal:
+          final kind = code[ip++];
+          final a = stack[base + code[ip++]];
+          final operand = code[ip++];
+          final target = code[ip++];
+          final b = switch (kind &
+              (CompareKind.immediate | CompareKind.constant)) {
+            0 => stack[base + operand],
+            CompareKind.immediate => operand,
+            _ => constants[operand],
+          };
+          final bool outcome;
+          if (a is int && b is int) {
+            outcome = switch (kind & 7) {
+              CompareKind.lt => a < b,
+              CompareKind.le => a <= b,
+              CompareKind.gt => a > b,
+              CompareKind.ge => a >= b,
+              CompareKind.seq || CompareKind.eq => a == b,
+              _ => a != b,
+            };
           } else {
-            stack[slot] = Cell(stack[--sp]);
+            frame.ip = ip;
+            fiber.sp = sp;
+            // A local that `+=` builds a string in may hold a rope.
+            final left = switch (kind & CompareKind.typeofLeft) {
+              0 => flat(a),
+              _ => typeOf(flat(a)),
+            };
+            outcome = _compare(kind & 7, left, flat(b));
+            stack = fiber.stack;
           }
-        case Op.wrapCell:
-          final slot = base + code[ip++];
-          stack[slot] = Cell(stack[slot]);
-        case Op.resetCell:
-          stack[base + code[ip++]] = undefined;
-        case Op.freshCell:
-          final slot = base + code[ip++];
-          final cell = stack[slot];
-          if (cell is Cell) stack[slot] = Cell(flat(cell.value));
-        case Op.loadUpval:
-          stack[sp++] = frame.closure.upvalues[code[ip++]].value;
-        case Op.storeUpval:
-          frame.closure.upvalues[code[ip++]].value = stack[--sp];
-        case Op.loadGlobal:
-          final nameIndex = code[ip++];
-          final cached = template.globalSlots[nameIndex];
-          if (cached != null && cached.live) {
-            final value = cached.value;
-            if (value is! Accessor && value is! JsRope) {
-              stack[sp++] = value;
-              continue;
+          if (outcome == (kind & CompareKind.jumpIfTrue != 0)) {
+            if (target < ip) {
+              fuel--;
+              if (fuel < 0) {
+                frame.ip = ip;
+                fiber.sp = sp;
+                throw const FuelExhausted();
+              }
             }
+            ip = target;
           }
-          frame.ip = ip;
-          fiber.sp = sp;
-          final value = _readGlobal(template, nameIndex);
-          stack = fiber.stack;
-          stack[sp++] = value;
-        case Op.storeGlobal:
-          final nameIndex = code[ip++];
-          final cached = template.globalSlots[nameIndex];
-          if (cached != null && cached.live && !globalObject.frozen) {
-            if (cached.value is! Accessor) {
-              cached.value = stack[--sp];
-              continue;
-            }
+        case Op.shl:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is int && b is int && a == a.toSigned(32)) {
+            stack[sp - 1] = (a << (b & 31)).toSigned(32);
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = binaryNumeric(NumericOp.shl, a, b);
+            stack = fiber.stack;
           }
-          final name = constants[nameIndex] as String;
-          frame.ip = ip;
-          fiber.sp = sp - 1;
-          setProp(globalObject, name, flat(stack[--sp]));
-          stack = fiber.stack;
-          final created = globalObject.slotOf(name);
-          if (created != null) template.globalSlots[nameIndex] = created;
         case Op.loadSpecial:
           final kind = code[ip++];
           final operand = code[ip++];
@@ -547,132 +560,16 @@ extension Exec on Interpreter {
             stack[sp++] = held;
             stack[sp++] = _ropeLength(held);
           }
-        case Op.ropeAdd:
-          final right = stack[--sp];
-          final length = stack[--sp] as int;
-          final left = stack[sp - 1];
-          if (left is num && right is num) {
-            stack[sp - 1] = left + right;
+        case Op.shr:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is int && b is int && a == a.toSigned(32)) {
+            stack[sp - 1] = a >> (b & 31);
           } else {
             frame.ip = ip;
             fiber.sp = sp;
-            final joined = ropeAppend(left, length, right);
+            stack[sp - 1] = binaryNumeric(NumericOp.shr, a, b);
             stack = fiber.stack;
-            stack[sp - 1] = joined;
-          }
-        case Op.defineGlobal:
-          globalObject.put(constants[code[ip++]] as String, stack[--sp]);
-        case Op.loadThis:
-          stack[sp++] = frame.thisValue;
-        case Op.initThis:
-          stack[base + code[ip++]] = frame.thisValue;
-        case Op.initArguments:
-          final arguments = JsArguments.wide(
-            objectProto,
-            frame.arguments ?? <Object?>[],
-          );
-          final iterator = _argumentsIterator ??= arrayProto.lookup(
-            '@@iterator',
-          );
-          // Every arguments object starts with the same two properties, so
-          // the shape they make is found once and reused.
-          final known = _argumentsShape;
-          if (known != null) {
-            arguments
-              ..propShape = known
-              ..slots = <Object?>[iterator, frame.closure];
-          } else {
-            arguments
-              ..put('@@iterator', iterator)
-              ..put('callee', frame.closure);
-            _argumentsShape = arguments.propShape;
-          }
-          stack[base + code[ip++]] = arguments;
-        case Op.loadCallee:
-          stack[sp++] = frame.closure;
-        case Op.getProp:
-          final keyIndex = code[ip++];
-          final site = code[ip++];
-          final target = stack[sp - 1];
-          if (site & 1 != 0) {
-            // A `length` read: arrays and strings answer it directly.
-            if (target is JsArray) {
-              stack[sp - 1] = target.list.length;
-              continue;
-            }
-            if (target is String) {
-              stack[sp - 1] = target.length;
-              continue;
-            }
-          }
-          Object? found = missing;
-          if (target is JsObject) {
-            found = template.caches[site >> 1]?.read(target) ?? missing;
-          } else if (target is String) {
-            found = template.caches[site >> 1]?.read(stringProto) ?? missing;
-          }
-          frame.ip = ip;
-          fiber.sp = sp;
-          if (identical(found, missing)) {
-            found = readSite(
-              target,
-              constants[keyIndex] as String,
-              template.caches,
-              site >> 1,
-            );
-            stack = fiber.stack;
-          } else if (found is Accessor) {
-            final getter = found.getter;
-            if (getter is JsClosure &&
-                getter.template.runsInline &&
-                fiber.depth <= Interpreter.maxFrameDepth) {
-              _enterGetter(fiber, getter, target, sp);
-              stack = fiber.stack;
-              frame = fiber.top;
-              template = frame.closure.template;
-              code = template.code;
-              constants = template.constants;
-              ip = 0;
-              base = frame.base;
-              sp = fiber.sp;
-              continue;
-            }
-            found = readAccessor(found, target);
-            stack = fiber.stack;
-          }
-          stack[sp - 1] = found;
-        case Op.getPropFrom:
-          final mode = code[ip++];
-          final site = code[ip + 1];
-          final receiver = switch (mode & ReceiverMode.thisValue) {
-            0 => stack[base + (mode >> 2)],
-            _ => frame.thisValue,
-          };
-          Object? value = missing;
-          if (site & 1 != 0) {
-            // A `length` read: arrays and strings answer it directly.
-            if (receiver is JsArray) value = receiver.list.length;
-            if (receiver is String) value = receiver.length;
-          }
-          if (identical(value, missing)) {
-            if (receiver is JsObject) {
-              value = template.caches[site >> 1]?.read(receiver) ?? missing;
-            } else if (receiver is String) {
-              value = template.caches[site >> 1]?.read(stringProto) ?? missing;
-            }
-          }
-          if (identical(value, missing) || value is Accessor) {
-            // The plain read that follows runs with the receiver on top.
-            stack[sp++] = receiver;
-            ip += 2;
-            continue;
-          }
-          ip += 5;
-          if (mode & ReceiverMode.method != 0) {
-            stack[sp++] = value;
-            stack[sp++] = receiver;
-          } else {
-            stack[sp++] = value;
           }
         case Op.setProp:
           final keyIndex = code[ip++];
@@ -717,95 +614,6 @@ extension Exec on Interpreter {
           );
           stack = fiber.stack;
           if (keepValue) stack[sp++] = value;
-        case Op.getElem:
-          final key = stack[--sp];
-          final target = stack[sp - 1];
-          if (key is int && target is JsArray) {
-            final list = target.list;
-            if (key >= 0 && key < list.length) {
-              final item = list[key];
-              if (!identical(item, hole)) {
-                stack[sp - 1] = item;
-                continue;
-              }
-            }
-          }
-          frame.ip = ip;
-          fiber.sp = sp + 1;
-          stack[sp - 1] = getElem(target, key);
-          stack = fiber.stack;
-        case Op.getElemLocal:
-          final target = stack[base + code[ip++]];
-          final key = stack[base + code[ip++]];
-          if (key is int && target is JsArray) {
-            final list = target.list;
-            if (key >= 0 && key < list.length) {
-              final item = list[key];
-              if (!identical(item, hole)) {
-                stack[sp++] = item;
-                continue;
-              }
-            }
-          }
-          frame.ip = ip;
-          fiber.sp = sp;
-          // Either local may be one that `+=` builds a string in.
-          final value = getElem(flat(target), flat(key));
-          stack = fiber.stack;
-          stack[sp++] = value;
-        case Op.setElem:
-          final keepValue = code[ip++] == 0;
-          final value = stack[--sp];
-          final key = stack[--sp];
-          final target = stack[--sp];
-          if (key is int && target is JsArray && !target.frozen) {
-            final list = target.list;
-            if (key >= 0 && key < list.length) {
-              list[key] = value;
-              if (keepValue) stack[sp++] = value;
-              continue;
-            }
-          }
-          frame.ip = ip;
-          fiber.sp = sp + 3;
-          setElem(target, key, value, strict: template.strict);
-          stack = fiber.stack;
-          if (keepValue) stack[sp++] = value;
-        case Op.getMethod:
-          final keyIndex = code[ip++];
-          final site = code[ip++];
-          final target = stack[sp - 1];
-          Object? found = missing;
-          if (target is JsObject) {
-            found = template.caches[site >> 1]?.read(target) ?? missing;
-          } else if (target is String) {
-            found = template.caches[site >> 1]?.read(stringProto) ?? missing;
-          }
-          frame.ip = ip;
-          fiber.sp = sp;
-          if (identical(found, missing)) {
-            found = readSite(
-              target,
-              constants[keyIndex] as String,
-              template.caches,
-              site >> 1,
-            );
-            stack = fiber.stack;
-          } else if (found is Accessor) {
-            found = readAccessor(found, target);
-            stack = fiber.stack;
-          }
-          stack[sp - 1] = found;
-          stack[sp++] = target;
-        case Op.getMethodElem:
-          frame.ip = ip;
-          fiber.sp = sp;
-          final key = stack[--sp];
-          final target = stack[sp - 1];
-          final function = getElem(target, key);
-          stack = fiber.stack;
-          stack[sp - 1] = function;
-          stack[sp++] = target;
         case Op.call:
           final shape = code[ip++];
           final nameIndex = code[ip++];
@@ -954,364 +762,6 @@ extension Exec on Interpreter {
           }
           stack = fiber.stack;
           stack[sp++] = result;
-        case Op.callSpread:
-          final nameIndex = code[ip++];
-          frame.ip = ip;
-          final list = (stack[--sp] as JsArray).list;
-          final thisValue = stack[--sp];
-          final function = stack[--sp];
-          fiber.sp = sp;
-          if (function is! JsFunction) {
-            throwError(
-              'TypeError',
-              '${constants[nameIndex]} is not a function',
-            );
-          }
-          final result = callFunction(
-            function,
-            thisValue,
-            List<Object?>.of(list),
-          );
-          stack = fiber.stack;
-          stack[sp++] = result;
-        case Op.newOp:
-          final argc = code[ip++];
-          frame.ip = ip;
-          final constructor = stack[sp - argc - 1];
-          if (constructor is JsClosure &&
-              constructor.isConstructor &&
-              fiber.depth <= Interpreter.maxFrameDepth) {
-            _enterConstructor(fiber, constructor, argc, sp);
-            stack = fiber.stack;
-            frame = fiber.top;
-            template = frame.closure.template;
-            code = template.code;
-            constants = template.constants;
-            ip = 0;
-            base = frame.base;
-            sp = fiber.sp;
-            continue;
-          }
-          final args = stack.sublist(sp - argc, sp);
-          sp -= argc;
-          final function = stack[--sp];
-          fiber.sp = sp;
-          fuel--;
-          if (fuel < 0) throw const FuelExhausted();
-          final result = construct(function, args);
-          stack = fiber.stack;
-          stack[sp++] = result;
-        case Op.add:
-          final b = stack[--sp];
-          final a = stack[sp - 1];
-          if (a is int && b is int) {
-            // Integers stay exact only up to 2^53, as JavaScript numbers do.
-            final sum = a + b;
-            stack[sp - 1] = switch (((sum + _safeBias) >>> 54) == 0) {
-              true => sum,
-              false => sum.toDouble(),
-            };
-          } else if (a is num && b is num) {
-            stack[sp - 1] = a + b;
-          } else if (a is String && b is String) {
-            stack[sp - 1] = a + b;
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = add(a, b);
-            stack = fiber.stack;
-          }
-        case Op.sub:
-          final b = stack[--sp];
-          final a = stack[sp - 1];
-          if (a is int && b is int) {
-            final difference = a - b;
-            stack[sp - 1] = switch (((difference + _safeBias) >>> 54) == 0) {
-              true => difference,
-              false => difference.toDouble(),
-            };
-          } else if (a is num && b is num) {
-            stack[sp - 1] = a - b;
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = binaryNumeric(NumericOp.sub, a, b);
-            stack = fiber.stack;
-          }
-        case Op.mul:
-          final b = stack[--sp];
-          final a = stack[sp - 1];
-          if (a is int && b is int) {
-            final product = a * b;
-            // Exact only when both factors fit 32 bits; then the product
-            // fits 63 and needs just the 2^53 check. A zero product may be
-            // `-0`, which `multiply` settles.
-            final narrow = ((a + 0x80000000) | (b + 0x80000000)) >>> 32 == 0;
-            final safe = ((product + _safeBias) >>> 54) == 0;
-            stack[sp - 1] = switch (narrow && safe && product != 0) {
-              true => product,
-              false => multiply(a, b),
-            };
-          } else if (a is num && b is num) {
-            stack[sp - 1] = multiply(a, b);
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = binaryNumeric(NumericOp.mul, a, b);
-            stack = fiber.stack;
-          }
-        case Op.div:
-          final b = stack[--sp];
-          final a = stack[sp - 1];
-          if (a is int && b is int && b != 0) {
-            final quotient = a ~/ b;
-            stack[sp - 1] = switch (quotient * b == a) {
-              true => quotient,
-              false => a / b,
-            };
-          } else if (a is num && b is num) {
-            stack[sp - 1] = a / b;
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = binaryNumeric(NumericOp.div, a, b);
-            stack = fiber.stack;
-          }
-        case Op.mod:
-          final b = stack[--sp];
-          final a = stack[sp - 1];
-          if (a is int && b is int && a >= 0 && b > 0) {
-            stack[sp - 1] = a % b;
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = binaryNumeric(NumericOp.mod, a, b);
-            stack = fiber.stack;
-          }
-        case Op.exp:
-          final b = stack[--sp];
-          final a = stack[sp - 1];
-          frame.ip = ip;
-          fiber.sp = sp;
-          stack[sp - 1] = binaryNumeric(NumericOp.pow, a, b);
-          stack = fiber.stack;
-        case Op.eq:
-          final b = stack[--sp];
-          frame.ip = ip;
-          fiber.sp = sp;
-          stack[sp - 1] = looseEquals(stack[sp - 1], b);
-          stack = fiber.stack;
-        case Op.ne:
-          final b = stack[--sp];
-          frame.ip = ip;
-          fiber.sp = sp;
-          stack[sp - 1] = !looseEquals(stack[sp - 1], b);
-          stack = fiber.stack;
-        case Op.seq:
-          final b = stack[--sp];
-          stack[sp - 1] = strictEquals(stack[sp - 1], b);
-        case Op.sne:
-          final b = stack[--sp];
-          stack[sp - 1] = !strictEquals(stack[sp - 1], b);
-        case Op.lt:
-          final b = stack[--sp];
-          final a = stack[sp - 1];
-          if (a is num && b is num) {
-            stack[sp - 1] = a < b;
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = lessThan(a, b) ?? false;
-            stack = fiber.stack;
-          }
-        case Op.gt:
-          final b = stack[--sp];
-          final a = stack[sp - 1];
-          if (a is num && b is num) {
-            stack[sp - 1] = a > b;
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = lessThan(b, a) ?? false;
-            stack = fiber.stack;
-          }
-        case Op.le:
-          final b = stack[--sp];
-          final a = stack[sp - 1];
-          if (a is num && b is num) {
-            stack[sp - 1] = a <= b;
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            final result = lessThan(b, a);
-            stack[sp - 1] = result == false;
-            stack = fiber.stack;
-          }
-        case Op.ge:
-          final b = stack[--sp];
-          final a = stack[sp - 1];
-          if (a is num && b is num) {
-            stack[sp - 1] = a >= b;
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            final result = lessThan(a, b);
-            stack[sp - 1] = result == false;
-            stack = fiber.stack;
-          }
-        case Op.bitAnd:
-          final b = stack[--sp];
-          final a = stack[sp - 1];
-          if (a is int &&
-              b is int &&
-              a == a.toSigned(32) &&
-              b == b.toSigned(32)) {
-            stack[sp - 1] = a & b;
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = binaryNumeric(NumericOp.bitAnd, a, b);
-            stack = fiber.stack;
-          }
-        case Op.bitOr:
-          final b = stack[--sp];
-          final a = stack[sp - 1];
-          if (a is int &&
-              b is int &&
-              a == a.toSigned(32) &&
-              b == b.toSigned(32)) {
-            stack[sp - 1] = a | b;
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = binaryNumeric(NumericOp.bitOr, a, b);
-            stack = fiber.stack;
-          }
-        case Op.bitXor:
-          final b = stack[--sp];
-          final a = stack[sp - 1];
-          if (a is int &&
-              b is int &&
-              a == a.toSigned(32) &&
-              b == b.toSigned(32)) {
-            stack[sp - 1] = a ^ b;
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = binaryNumeric(NumericOp.bitXor, a, b);
-            stack = fiber.stack;
-          }
-        case Op.shl:
-          final b = stack[--sp];
-          final a = stack[sp - 1];
-          if (a is int && b is int && a == a.toSigned(32)) {
-            stack[sp - 1] = (a << (b & 31)).toSigned(32);
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = binaryNumeric(NumericOp.shl, a, b);
-            stack = fiber.stack;
-          }
-        case Op.shr:
-          final b = stack[--sp];
-          final a = stack[sp - 1];
-          if (a is int && b is int && a == a.toSigned(32)) {
-            stack[sp - 1] = a >> (b & 31);
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = binaryNumeric(NumericOp.shr, a, b);
-            stack = fiber.stack;
-          }
-        case Op.ushr:
-          final b = stack[--sp];
-          final a = stack[sp - 1];
-          if (a is int && b is int && a == a.toSigned(32)) {
-            stack[sp - 1] = (a & 0xFFFFFFFF) >> (b & 31);
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = binaryNumeric(NumericOp.ushr, a, b);
-            stack = fiber.stack;
-          }
-        case Op.inOp:
-          final b = stack[--sp];
-          frame.ip = ip;
-          fiber.sp = sp;
-          stack[sp - 1] = hasProperty(b, toPropertyKey(stack[sp - 1]));
-          stack = fiber.stack;
-        case Op.instanceOf:
-          final b = stack[--sp];
-          frame.ip = ip;
-          fiber.sp = sp;
-          stack[sp - 1] = instanceOf(stack[sp - 1], b);
-          stack = fiber.stack;
-        case Op.not:
-          stack[sp - 1] = !toBoolean(stack[sp - 1]);
-        case Op.neg:
-          final a = stack[sp - 1];
-          if (a is num) {
-            stack[sp - 1] = switch (a) {
-              0 => -0.0,
-              _ => -a,
-            };
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = negate(a);
-            stack = fiber.stack;
-          }
-        case Op.pos:
-          frame.ip = ip;
-          fiber.sp = sp;
-          stack[sp - 1] = toNumber(stack[sp - 1]);
-          stack = fiber.stack;
-        case Op.bitNot:
-          final a = stack[sp - 1];
-          if (a is BigInt) {
-            stack[sp - 1] = ~a;
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            final operand = toPrimitive(a, 'number');
-            stack[sp - 1] = switch (operand) {
-              final BigInt big => ~big,
-              _ => ~toInt32(operand),
-            };
-            stack = fiber.stack;
-          }
-        case Op.inc:
-          final a = stack[sp - 1];
-          if (a is int && a < _maxSafeInteger) {
-            stack[sp - 1] = a + 1;
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = stepNumeric(a, 1);
-            stack = fiber.stack;
-          }
-        case Op.dec:
-          final a = stack[sp - 1];
-          if (a is int && a > -_maxSafeInteger) {
-            stack[sp - 1] = a - 1;
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = stepNumeric(a, -1);
-            stack = fiber.stack;
-          }
-        case Op.incLocal:
-          final slot = base + code[ip++];
-          final delta = code[ip++];
-          final a = stack[slot];
-          if (a is int && a < _maxSafeInteger && a > -_maxSafeInteger) {
-            stack[slot] = a + delta;
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[slot] = stepNumeric(a, delta);
-            stack = fiber.stack;
-          }
         case Op.jumpCmp:
           final kind = code[ip++];
           final target = code[ip++];
@@ -1344,219 +794,181 @@ extension Exec on Interpreter {
             }
             ip = target;
           }
-        case Op.jumpCmpLocal:
-          final kind = code[ip++];
-          final a = stack[base + code[ip++]];
-          final operand = code[ip++];
-          final target = code[ip++];
-          final b = switch (kind &
-              (CompareKind.immediate | CompareKind.constant)) {
-            0 => stack[base + operand],
-            CompareKind.immediate => operand,
-            _ => constants[operand],
-          };
-          final bool outcome;
-          if (a is int && b is int) {
-            outcome = switch (kind & 7) {
-              CompareKind.lt => a < b,
-              CompareKind.le => a <= b,
-              CompareKind.gt => a > b,
-              CompareKind.ge => a >= b,
-              CompareKind.seq || CompareKind.eq => a == b,
-              _ => a != b,
-            };
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            // A local that `+=` builds a string in may hold a rope.
-            final left = switch (kind & CompareKind.typeofLeft) {
-              0 => flat(a),
-              _ => typeOf(flat(a)),
-            };
-            outcome = _compare(kind & 7, left, flat(b));
-            stack = fiber.stack;
-          }
-          if (outcome == (kind & CompareKind.jumpIfTrue != 0)) {
-            if (target < ip) {
-              fuel--;
-              if (fuel < 0) {
-                frame.ip = ip;
-                fiber.sp = sp;
-                throw const FuelExhausted();
-              }
-            }
-            ip = target;
-          }
-        case Op.switchJump:
-          final kind = code[ip++];
-          final count = code[ip++];
-          final operand = code[ip++];
-          var value = stack[--sp];
-          var target = code[ip];
-          if (kind == SwitchKind.ints) {
-            if (value is double && value == value.truncateToDouble()) {
-              if (value.abs() < 1 << 30) value = value.toInt();
-            }
-            if (value is int) {
-              final index = value - operand;
-              if (index >= 0 && index < count) target = code[ip + 1 + index];
-            }
-          } else {
-            if (value is JsRope) {
-              frame.ip = ip;
-              fiber.sp = sp;
-              value = flat(value);
-              stack = fiber.stack;
-            }
-            if (value is String) {
-              final keys = constants[operand] as List<String>;
-              for (var index = 0; index < count; index++) {
-                if (keys[index] == value) {
-                  target = code[ip + 1 + index];
-                  break;
-                }
-              }
-            }
-          }
-          ip = target;
-        case Op.typeOf:
-          stack[sp - 1] = typeOf(stack[sp - 1]);
-        case Op.voidOp:
-          stack[sp - 1] = undefined;
-        case Op.toNumeric:
-          final a = stack[sp - 1];
-          if (a is! num && a is! BigInt) {
-            frame.ip = ip;
-            fiber.sp = sp;
-            final primitive = toPrimitive(a, 'number');
-            stack[sp - 1] = switch (primitive) {
-              final BigInt big => big,
-              _ => toNumber(primitive),
-            };
-            stack = fiber.stack;
-          }
-        case Op.toStr:
-          final a = stack[sp - 1];
-          if (a is! String) {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[sp - 1] = toStringValue(a);
-            stack = fiber.stack;
-          }
-        case Op.jump:
-          ip = code[ip];
-        case Op.jumpBack:
-          profiler?.tick('loop ${template.name}:${template.lineAt(ip)}');
-          fuel--;
-          if (fuel < 0) {
-            frame.ip = ip;
-            fiber.sp = sp;
-            throw const FuelExhausted();
-          }
-          ip = code[ip];
-        case Op.jumpIfFalse:
-          final target = code[ip++];
-          if (!toBoolean(stack[--sp])) ip = target;
-        case Op.jumpIfTrue:
-          final target = code[ip++];
-          if (toBoolean(stack[--sp])) {
-            if (target < ip) {
-              fuel--;
-              if (fuel < 0) {
-                frame.ip = ip;
-                fiber.sp = sp;
-                throw const FuelExhausted();
-              }
-            }
-            ip = target;
-          }
-        case Op.jumpIfFalseKeep:
-          final target = code[ip++];
-          if (!toBoolean(stack[sp - 1])) {
-            ip = target;
-          } else {
-            sp--;
-          }
-        case Op.jumpIfTrueKeep:
-          final target = code[ip++];
-          if (toBoolean(stack[sp - 1])) {
-            ip = target;
-          } else {
-            sp--;
-          }
-        case Op.jumpIfNotNullishKeep:
-          final target = code[ip++];
-          final value = stack[sp - 1];
-          if (value != null && !identical(value, undefined)) {
-            ip = target;
-          } else {
-            sp--;
-          }
-        case Op.jumpIfNullish:
-          final target = code[ip++];
-          final value = stack[--sp];
-          if (value == null || identical(value, undefined)) ip = target;
-        case Op.jumpIfNotUndefinedKeep:
-          final target = code[ip++];
-          if (!identical(stack[sp - 1], undefined)) ip = target;
-        case Op.pop:
-          sp--;
-        case Op.dup:
-          stack[sp] = stack[sp - 1];
-          sp++;
-        case Op.dup2:
-          stack[sp] = stack[sp - 2];
-          stack[sp + 1] = stack[sp - 1];
-          sp += 2;
-        case Op.swap:
-          final top = stack[sp - 1];
-          stack[sp - 1] = stack[sp - 2];
-          stack[sp - 2] = top;
-        case Op.rot3:
-          final a = stack[sp - 3];
-          stack[sp - 3] = stack[sp - 2];
-          stack[sp - 2] = stack[sp - 1];
-          stack[sp - 1] = a;
-        case Op.newObject:
-          stack[sp++] = JsObject(objectProto);
-        case Op.newArray:
-          final count = code[ip++];
-          final items = stack.sublist(sp - count, sp);
-          sp -= count;
-          stack[sp++] = JsArray.wide(arrayProto, items);
-        case Op.initProp:
-          final key = constants[code[ip++]] as String;
+        case Op.storeCell:
+          (stack[base + code[ip++]] as Cell).value = stack[--sp];
+        case Op.loadNull:
+          stack[sp++] = null;
+        case Op.getProp:
+          final keyIndex = code[ip++];
           final site = code[ip++];
-          final value = stack[--sp];
-          final target = stack[sp - 1] as JsObject;
-          if (value is JsClosure &&
-              value.template.kind == FunctionKindCode.method) {
-            value.home = target;
+          final target = stack[sp - 1];
+          if (site & 1 != 0) {
+            // A `length` read: arrays and strings answer it directly.
+            if (target is JsArray) {
+              stack[sp - 1] = target.list.length;
+              continue;
+            }
+            if (target is String) {
+              stack[sp - 1] = target.length;
+              continue;
+            }
           }
-          final cache = template.caches[site >> 1];
-          if (cache == null || !cache.define(target, value)) {
-            defineSite(target, key, value, template.caches, site >> 1);
+          Object? found = missing;
+          if (target is JsObject) {
+            found = template.caches[site >> 1]?.read(target) ?? missing;
+          } else if (target is String) {
+            found = template.caches[site >> 1]?.read(stringProto) ?? missing;
           }
-        case Op.initElem:
-          final value = stack[--sp];
-          final key = stack[--sp];
           frame.ip = ip;
           fiber.sp = sp;
-          final target = stack[sp - 1] as JsObject;
-          target.putComputed(toPropertyKey(key), value);
-        case Op.arrayPush:
-          final value = stack[--sp];
-          (stack[sp - 1] as JsArray).list.add(value);
-        case Op.arraySpread:
+          if (identical(found, missing)) {
+            found = readSite(
+              target,
+              constants[keyIndex] as String,
+              template.caches,
+              site >> 1,
+            );
+            stack = fiber.stack;
+          } else if (found is Accessor) {
+            final getter = found.getter;
+            if (getter is JsClosure &&
+                getter.template.runsInline &&
+                fiber.depth <= Interpreter.maxFrameDepth) {
+              _enterGetter(fiber, getter, target, sp);
+              stack = fiber.stack;
+              frame = fiber.top;
+              template = frame.closure.template;
+              code = template.code;
+              constants = template.constants;
+              ip = 0;
+              base = frame.base;
+              sp = fiber.sp;
+              continue;
+            }
+            found = readAccessor(found, target);
+            stack = fiber.stack;
+          }
+          stack[sp - 1] = found;
+        case Op.loadGlobal:
+          final nameIndex = code[ip++];
+          final cached = template.globalSlots[nameIndex];
+          if (cached != null && cached.live) {
+            final value = cached.value;
+            if (value is! Accessor && value is! JsRope) {
+              stack[sp++] = value;
+              continue;
+            }
+          }
           frame.ip = ip;
           fiber.sp = sp;
-          final source = stack[--sp];
-          final target = (stack[sp - 1] as JsArray).list;
-          _iterateInto(source, target);
+          final value = _readGlobal(template, nameIndex);
           stack = fiber.stack;
-        case Op.closure:
-          final child = template.functions[code[ip++]];
-          stack[sp++] = _makeClosure(child, frame, stack, base);
+          stack[sp++] = value;
+        case Op.storeGlobal:
+          final nameIndex = code[ip++];
+          final cached = template.globalSlots[nameIndex];
+          if (cached != null && cached.live && !globalObject.frozen) {
+            if (cached.value is! Accessor) {
+              cached.value = stack[--sp];
+              continue;
+            }
+          }
+          final name = constants[nameIndex] as String;
+          frame.ip = ip;
+          fiber.sp = sp - 1;
+          setProp(globalObject, name, flat(stack[--sp]));
+          stack = fiber.stack;
+          final created = globalObject.slotOf(name);
+          if (created != null) template.globalSlots[nameIndex] = created;
+        case Op.ropeAdd:
+          final right = stack[--sp];
+          final length = stack[--sp] as int;
+          final left = stack[sp - 1];
+          if (left is num && right is num) {
+            stack[sp - 1] = left + right;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            final joined = ropeAppend(left, length, right);
+            stack = fiber.stack;
+            stack[sp - 1] = joined;
+          }
+        case Op.inc:
+          final a = stack[sp - 1];
+          if (a is int && a < _maxSafeInteger) {
+            stack[sp - 1] = a + 1;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = stepNumeric(a, 1);
+            stack = fiber.stack;
+          }
+        case Op.appendVar:
+          final where = code[ip++];
+          final operand = code[ip++];
+          final right = stack[--sp];
+          final Cell? holder = switch (where) {
+            AppendTarget.local => null,
+            AppendTarget.cell => stack[base + operand] as Cell,
+            _ => frame.closure.upvalues[operand],
+          };
+          final left = switch (holder) {
+            null => stack[base + operand],
+            _ => holder.value,
+          };
+          final Object? total;
+          if (left is int && right is int) {
+            final sum = left + right;
+            total = switch (((sum + _safeBias) >>> 54) == 0) {
+              true => sum,
+              false => sum.toDouble(),
+            };
+          } else if (left is num && right is num) {
+            total = left + right;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            total = ropeAppend(left, _ropeLength(left), right);
+            stack = fiber.stack;
+          }
+          switch (holder) {
+            case null:
+              stack[base + operand] = total;
+            case final Cell cell:
+              cell.value = total;
+          }
+        case Op.incLocal:
+          final slot = base + code[ip++];
+          final delta = code[ip++];
+          final a = stack[slot];
+          if (a is int && a < _maxSafeInteger && a > -_maxSafeInteger) {
+            stack[slot] = a + delta;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[slot] = stepNumeric(a, delta);
+            stack = fiber.stack;
+          }
+        case Op.add:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is int && b is int) {
+            // Integers stay exact only up to 2^53, as JavaScript numbers do.
+            final sum = a + b;
+            stack[sp - 1] = switch (((sum + _safeBias) >>> 54) == 0) {
+              true => sum,
+              false => sum.toDouble(),
+            };
+          } else if (a is num && b is num) {
+            stack[sp - 1] = a + b;
+          } else if (a is String && b is String) {
+            stack[sp - 1] = a + b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = add(a, b);
+            stack = fiber.stack;
+          }
         case Op.returnOp:
           final mode = code[ip++];
           final Object? value;
@@ -1623,6 +1035,635 @@ extension Exec on Interpreter {
           constants = template.constants;
           ip = frame.ip;
           base = frame.base;
+        case Op.setElem:
+          final keepValue = code[ip++] == 0;
+          final value = stack[--sp];
+          final key = stack[--sp];
+          final target = stack[--sp];
+          if (key is int && target is JsArray && !target.frozen) {
+            final list = target.list;
+            if (key >= 0 && key < list.length) {
+              list[key] = value;
+              if (keepValue) stack[sp++] = value;
+              continue;
+            }
+          }
+          frame.ip = ip;
+          fiber.sp = sp + 3;
+          setElem(target, key, value, strict: template.strict);
+          stack = fiber.stack;
+          if (keepValue) stack[sp++] = value;
+        case Op.dup:
+          stack[sp] = stack[sp - 1];
+          sp++;
+        case Op.getElem:
+          final key = stack[--sp];
+          final target = stack[sp - 1];
+          if (key is int && target is JsArray) {
+            final list = target.list;
+            if (key >= 0 && key < list.length) {
+              final item = list[key];
+              if (!identical(item, hole)) {
+                stack[sp - 1] = item;
+                continue;
+              }
+            }
+          }
+          frame.ip = ip;
+          fiber.sp = sp + 1;
+          stack[sp - 1] = getElem(target, key);
+          stack = fiber.stack;
+        case Op.storeUpval:
+          frame.closure.upvalues[code[ip++]].value = stack[--sp];
+        case Op.pop:
+          sp--;
+        case Op.loadConst:
+          stack[sp++] = constants[code[ip++]];
+        case Op.loadThis:
+          stack[sp++] = frame.thisValue;
+        case Op.jump:
+          ip = code[ip];
+        case Op.jumpIfFalse:
+          final target = code[ip++];
+          if (!toBoolean(stack[--sp])) ip = target;
+        case Op.initProp:
+          final key = constants[code[ip++]] as String;
+          final site = code[ip++];
+          final value = stack[--sp];
+          final target = stack[sp - 1] as JsObject;
+          if (value is JsClosure &&
+              value.template.kind == FunctionKindCode.method) {
+            value.home = target;
+          }
+          final cache = template.caches[site >> 1];
+          if (cache == null || !cache.define(target, value)) {
+            defineSite(target, key, value, template.caches, site >> 1);
+          }
+        case Op.sub:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is int && b is int) {
+            final difference = a - b;
+            stack[sp - 1] = switch (((difference + _safeBias) >>> 54) == 0) {
+              true => difference,
+              false => difference.toDouble(),
+            };
+          } else if (a is num && b is num) {
+            stack[sp - 1] = a - b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = binaryNumeric(NumericOp.sub, a, b);
+            stack = fiber.stack;
+          }
+        case Op.jumpIfTrue:
+          final target = code[ip++];
+          if (toBoolean(stack[--sp])) {
+            if (target < ip) {
+              fuel--;
+              if (fuel < 0) {
+                frame.ip = ip;
+                fiber.sp = sp;
+                throw const FuelExhausted();
+              }
+            }
+            ip = target;
+          }
+        case Op.not:
+          stack[sp - 1] = !toBoolean(stack[sp - 1]);
+        case Op.jumpIfTrueKeep:
+          final target = code[ip++];
+          if (toBoolean(stack[sp - 1])) {
+            ip = target;
+          } else {
+            sp--;
+          }
+        case Op.seq:
+          final b = stack[--sp];
+          stack[sp - 1] = strictEquals(stack[sp - 1], b);
+        case Op.getMethod:
+          final keyIndex = code[ip++];
+          final site = code[ip++];
+          final target = stack[sp - 1];
+          Object? found = missing;
+          if (target is JsObject) {
+            found = template.caches[site >> 1]?.read(target) ?? missing;
+          } else if (target is String) {
+            found = template.caches[site >> 1]?.read(stringProto) ?? missing;
+          }
+          frame.ip = ip;
+          fiber.sp = sp;
+          if (identical(found, missing)) {
+            found = readSite(
+              target,
+              constants[keyIndex] as String,
+              template.caches,
+              site >> 1,
+            );
+            stack = fiber.stack;
+          } else if (found is Accessor) {
+            found = readAccessor(found, target);
+            stack = fiber.stack;
+          }
+          stack[sp - 1] = found;
+          stack[sp++] = target;
+        case Op.toNumeric:
+          final a = stack[sp - 1];
+          if (a is! num && a is! BigInt) {
+            frame.ip = ip;
+            fiber.sp = sp;
+            final primitive = toPrimitive(a, 'number');
+            stack[sp - 1] = switch (primitive) {
+              final BigInt big => big,
+              _ => toNumber(primitive),
+            };
+            stack = fiber.stack;
+          }
+        case Op.switchJump:
+          final kind = code[ip++];
+          final count = code[ip++];
+          final operand = code[ip++];
+          var value = stack[--sp];
+          var target = code[ip];
+          if (kind == SwitchKind.ints) {
+            if (value is double && value == value.truncateToDouble()) {
+              if (value.abs() < 1 << 30) value = value.toInt();
+            }
+            if (value is int) {
+              final index = value - operand;
+              if (index >= 0 && index < count) target = code[ip + 1 + index];
+            }
+          } else {
+            if (value is JsRope) {
+              frame.ip = ip;
+              fiber.sp = sp;
+              value = flat(value);
+              stack = fiber.stack;
+            }
+            if (value is String) {
+              final keys = constants[operand] as List<String>;
+              for (var index = 0; index < count; index++) {
+                if (keys[index] == value) {
+                  target = code[ip + 1 + index];
+                  break;
+                }
+              }
+            }
+          }
+          ip = target;
+        case Op.jumpIfFalseKeep:
+          final target = code[ip++];
+          if (!toBoolean(stack[sp - 1])) {
+            ip = target;
+          } else {
+            sp--;
+          }
+        case Op.sne:
+          final b = stack[--sp];
+          stack[sp - 1] = !strictEquals(stack[sp - 1], b);
+        case Op.jumpBack:
+          profiler?.tick('loop ${template.name}:${template.lineAt(ip)}');
+          fuel--;
+          if (fuel < 0) {
+            frame.ip = ip;
+            fiber.sp = sp;
+            throw const FuelExhausted();
+          }
+          ip = code[ip];
+        case Op.misc:
+          frame.ip = ip;
+          fiber.sp = sp;
+          _misc(fiber, frame, template);
+          stack = fiber.stack;
+          ip = frame.ip;
+          sp = fiber.sp;
+        case Op.dec:
+          final a = stack[sp - 1];
+          if (a is int && a > -_maxSafeInteger) {
+            stack[sp - 1] = a - 1;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = stepNumeric(a, -1);
+            stack = fiber.stack;
+          }
+        case Op.newObject:
+          stack[sp++] = JsObject(objectProto);
+        case Op.voidOp:
+          stack[sp - 1] = undefined;
+        case Op.typeOf:
+          stack[sp - 1] = typeOf(stack[sp - 1]);
+        case Op.forInNext:
+          final exit = code[ip++];
+          final iterator = stack[sp - 1] as _KeyIterator;
+          var found = false;
+          while (iterator.index < iterator.keys.length) {
+            final key = iterator.keys[iterator.index++];
+            final target = iterator.target;
+            final present = switch (target) {
+              final JsObject object => !identical(object.lookup(key), missing),
+              _ => true,
+            };
+            if (!present) continue;
+            stack[sp++] = key;
+            found = true;
+            break;
+          }
+          if (!found) ip = exit;
+        case Op.getElemLocal:
+          final target = stack[base + code[ip++]];
+          final key = stack[base + code[ip++]];
+          if (key is int && target is JsArray) {
+            final list = target.list;
+            if (key >= 0 && key < list.length) {
+              final item = list[key];
+              if (!identical(item, hole)) {
+                stack[sp++] = item;
+                continue;
+              }
+            }
+          }
+          frame.ip = ip;
+          fiber.sp = sp;
+          // Either local may be one that `+=` builds a string in.
+          final value = getElem(flat(target), flat(key));
+          stack = fiber.stack;
+          stack[sp++] = value;
+        case Op.tryEnd:
+          fiber.handlers.removeLast();
+        case Op.forOfNext:
+          final exit = code[ip++];
+          frame.ip = ip;
+          fiber.sp = sp;
+          final iterator = stack[sp - 1] as _ValueIterator;
+          final step = _iteratorNext(iterator);
+          stack = fiber.stack;
+          if (identical(step, _iterationDone)) {
+            ip = exit;
+          } else {
+            stack[sp++] = step;
+          }
+        case Op.tryBegin:
+          fiber.handlers.add(_Handler(fiber.depth, code[ip++], sp));
+        case Op.newOp:
+          final argc = code[ip++];
+          frame.ip = ip;
+          final constructor = stack[sp - argc - 1];
+          if (constructor is JsClosure &&
+              constructor.isConstructor &&
+              fiber.depth <= Interpreter.maxFrameDepth) {
+            _enterConstructor(fiber, constructor, argc, sp);
+            stack = fiber.stack;
+            frame = fiber.top;
+            template = frame.closure.template;
+            code = template.code;
+            constants = template.constants;
+            ip = 0;
+            base = frame.base;
+            sp = fiber.sp;
+            continue;
+          }
+          final args = stack.sublist(sp - argc, sp);
+          sp -= argc;
+          final function = stack[--sp];
+          fiber.sp = sp;
+          fuel--;
+          if (fuel < 0) throw const FuelExhausted();
+          final result = construct(function, args);
+          stack = fiber.stack;
+          stack[sp++] = result;
+        case Op.closure:
+          final child = template.functions[code[ip++]];
+          stack[sp++] = _makeClosure(child, frame, stack, base);
+        case Op.initArguments:
+          final arguments = JsArguments.wide(
+            objectProto,
+            frame.arguments ?? <Object?>[],
+          );
+          final iterator = _argumentsIterator ??= arrayProto.lookup(
+            '@@iterator',
+          );
+          // Every arguments object starts with the same two properties, so
+          // the shape they make is found once and reused.
+          final known = _argumentsShape;
+          if (known != null) {
+            arguments
+              ..propShape = known
+              ..slots = <Object?>[iterator, frame.closure];
+          } else {
+            arguments
+              ..put('@@iterator', iterator)
+              ..put('callee', frame.closure);
+            _argumentsShape = arguments.propShape;
+          }
+          stack[base + code[ip++]] = arguments;
+        case Op.tryBeginFinally:
+          fiber.handlers.add(
+            _Handler(fiber.depth, code[ip++], sp, isFinally: true),
+          );
+        case Op.forInInit:
+          frame.ip = ip;
+          fiber.sp = sp;
+          final target = stack[sp - 1];
+          stack[sp - 1] = _KeyIterator(target, _forInKeys(target));
+        case Op.bitNot:
+          final a = stack[sp - 1];
+          if (a is BigInt) {
+            stack[sp - 1] = ~a;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            final operand = toPrimitive(a, 'number');
+            stack[sp - 1] = switch (operand) {
+              final BigInt big => ~big,
+              _ => ~toInt32(operand),
+            };
+            stack = fiber.stack;
+          }
+        case Op.initCell:
+          final slot = base + code[ip++];
+          final existing = stack[slot];
+          if (existing is Cell && existing.pending) {
+            existing.pending = false;
+            existing.value = stack[--sp];
+          } else {
+            stack[slot] = Cell(stack[--sp]);
+          }
+        case Op.bitXor:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is int &&
+              b is int &&
+              a == a.toSigned(32) &&
+              b == b.toSigned(32)) {
+            stack[sp - 1] = a ^ b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = binaryNumeric(NumericOp.bitXor, a, b);
+            stack = fiber.stack;
+          }
+        case Op.ushr:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is int && b is int && a == a.toSigned(32)) {
+            stack[sp - 1] = (a & 0xFFFFFFFF) >> (b & 31);
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = binaryNumeric(NumericOp.ushr, a, b);
+            stack = fiber.stack;
+          }
+        case Op.wrapCell:
+          final slot = base + code[ip++];
+          stack[slot] = Cell(stack[slot]);
+        case Op.newArray:
+          final count = code[ip++];
+          final items = stack.sublist(sp - count, sp);
+          sp -= count;
+          stack[sp++] = JsArray.wide(arrayProto, items);
+        case Op.eq:
+          final b = stack[--sp];
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = looseEquals(stack[sp - 1], b);
+          stack = fiber.stack;
+        case Op.mod:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is int && b is int && a >= 0 && b > 0) {
+            stack[sp - 1] = a % b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = binaryNumeric(NumericOp.mod, a, b);
+            stack = fiber.stack;
+          }
+        case Op.resetCell:
+          stack[base + code[ip++]] = undefined;
+        case Op.dup2:
+          stack[sp] = stack[sp - 2];
+          stack[sp + 1] = stack[sp - 1];
+          sp += 2;
+        case Op.jumpIfNotUndefinedKeep:
+          final target = code[ip++];
+          if (!identical(stack[sp - 1], undefined)) ip = target;
+        case Op.div:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is int && b is int && b != 0) {
+            final quotient = a ~/ b;
+            stack[sp - 1] = switch (quotient * b == a) {
+              true => quotient,
+              false => a / b,
+            };
+          } else if (a is num && b is num) {
+            stack[sp - 1] = a / b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = binaryNumeric(NumericOp.div, a, b);
+            stack = fiber.stack;
+          }
+        case Op.forOfInit:
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = _makeIterator(stack[sp - 1]);
+          stack = fiber.stack;
+        case Op.jumpIfNullish:
+          final target = code[ip++];
+          final value = stack[--sp];
+          if (value == null || identical(value, undefined)) ip = target;
+        case Op.getMethodElem:
+          frame.ip = ip;
+          fiber.sp = sp;
+          final key = stack[--sp];
+          final target = stack[sp - 1];
+          final function = getElem(target, key);
+          stack = fiber.stack;
+          stack[sp - 1] = function;
+          stack[sp++] = target;
+        case Op.instanceOf:
+          final b = stack[--sp];
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = instanceOf(stack[sp - 1], b);
+          stack = fiber.stack;
+        case Op.loadCallee:
+          stack[sp++] = frame.closure;
+        case Op.ne:
+          final b = stack[--sp];
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = !looseEquals(stack[sp - 1], b);
+          stack = fiber.stack;
+        case Op.inOp:
+          final b = stack[--sp];
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = hasProperty(b, toPropertyKey(stack[sp - 1]));
+          stack = fiber.stack;
+        case Op.yieldValue:
+          frame.ip = ip;
+          fiber.sp = sp - 1;
+          fiber.yielded = stack[--sp];
+          fiber.yielding = true;
+          return _suspended;
+        case Op.await:
+          frame.ip = ip;
+          fiber.sp = sp - 1;
+          final value = stack[--sp];
+          return _await(fiber, value);
+        case Op.jumpIfNotNullishKeep:
+          final target = code[ip++];
+          final value = stack[sp - 1];
+          if (value != null && !identical(value, undefined)) {
+            ip = target;
+          } else {
+            sp--;
+          }
+        case Op.swap:
+          final top = stack[sp - 1];
+          stack[sp - 1] = stack[sp - 2];
+          stack[sp - 2] = top;
+        case Op.arraySpread:
+          frame.ip = ip;
+          fiber.sp = sp;
+          final source = stack[--sp];
+          final target = (stack[sp - 1] as JsArray).list;
+          _iterateInto(source, target);
+          stack = fiber.stack;
+        case Op.le:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is num && b is num) {
+            stack[sp - 1] = a <= b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            final result = lessThan(b, a);
+            stack[sp - 1] = result == false;
+            stack = fiber.stack;
+          }
+        case Op.lt:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is num && b is num) {
+            stack[sp - 1] = a < b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = lessThan(a, b) ?? false;
+            stack = fiber.stack;
+          }
+        case Op.loadLocalFlat:
+          final held = stack[base + code[ip++]];
+          if (held is JsRope) {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp++] = flat(held);
+            stack = fiber.stack;
+            continue;
+          }
+          stack[sp++] = held;
+        case Op.iterClose:
+          frame.ip = ip;
+          fiber.sp = sp;
+          final iterator = stack[sp - 1];
+          if (iterator is _ValueIterator) {
+            final target = iterator.protocol;
+            if (target != null) {
+              final close = getProp(target, 'return');
+              if (close is JsFunction) callFunction(close, target, const []);
+            }
+          }
+          stack = fiber.stack;
+        case Op.gt:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is num && b is num) {
+            stack[sp - 1] = a > b;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = lessThan(b, a) ?? false;
+            stack = fiber.stack;
+          }
+        case Op.arrayPush:
+          final value = stack[--sp];
+          (stack[sp - 1] as JsArray).list.add(value);
+        case Op.initThis:
+          stack[base + code[ip++]] = frame.thisValue;
+        case Op.toStr:
+          final a = stack[sp - 1];
+          if (a is! String) {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = toStringValue(a);
+            stack = fiber.stack;
+          }
+        case Op.initElem:
+          final value = stack[--sp];
+          final key = stack[--sp];
+          frame.ip = ip;
+          fiber.sp = sp;
+          final target = stack[sp - 1] as JsObject;
+          target.putComputed(toPropertyKey(key), value);
+        case Op.mul:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is int && b is int) {
+            final product = a * b;
+            // Exact only when both factors fit 32 bits; then the product
+            // fits 63 and needs just the 2^53 check. A zero product may be
+            // `-0`, which `multiply` settles.
+            final narrow = ((a + 0x80000000) | (b + 0x80000000)) >>> 32 == 0;
+            final safe = ((product + _safeBias) >>> 54) == 0;
+            stack[sp - 1] = switch (narrow && safe && product != 0) {
+              true => product,
+              false => multiply(a, b),
+            };
+          } else if (a is num && b is num) {
+            stack[sp - 1] = multiply(a, b);
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = binaryNumeric(NumericOp.mul, a, b);
+            stack = fiber.stack;
+          }
+        case Op.neg:
+          final a = stack[sp - 1];
+          if (a is num) {
+            stack[sp - 1] = switch (a) {
+              0 => -0.0,
+              _ => -a,
+            };
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[sp - 1] = negate(a);
+            stack = fiber.stack;
+          }
+        case Op.callSpread:
+          final nameIndex = code[ip++];
+          frame.ip = ip;
+          final list = (stack[--sp] as JsArray).list;
+          final thisValue = stack[--sp];
+          final function = stack[--sp];
+          fiber.sp = sp;
+          if (function is! JsFunction) {
+            throwError(
+              'TypeError',
+              '${constants[nameIndex]} is not a function',
+            );
+          }
+          final result = callFunction(
+            function,
+            thisValue,
+            List<Object?>.of(list),
+          );
+          stack = fiber.stack;
+          stack[sp++] = result;
         case Op.throwOp:
           frame.ip = ip;
           fiber.sp = sp;
@@ -1641,76 +1682,47 @@ extension Exec on Interpreter {
             continue;
           }
           throw JsThrow(thrown);
-        case Op.tryBegin:
-          fiber.handlers.add(_Handler(fiber.depth, code[ip++], sp));
-        case Op.tryBeginFinally:
-          fiber.handlers.add(
-            _Handler(fiber.depth, code[ip++], sp, isFinally: true),
-          );
-        case Op.tryEnd:
-          fiber.handlers.removeLast();
-        case Op.forInInit:
+        case Op.loadUndef:
+          stack[sp++] = undefined;
+        case Op.loadTrue:
+          stack[sp++] = true;
+        case Op.loadFalse:
+          stack[sp++] = false;
+        case Op.freshCell:
+          final slot = base + code[ip++];
+          final cell = stack[slot];
+          if (cell is Cell) stack[slot] = Cell(flat(cell.value));
+        case Op.defineGlobal:
+          globalObject.put(constants[code[ip++]] as String, stack[--sp]);
+        case Op.exp:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
           frame.ip = ip;
           fiber.sp = sp;
-          final target = stack[sp - 1];
-          stack[sp - 1] = _KeyIterator(target, _forInKeys(target));
-        case Op.forInNext:
-          final exit = code[ip++];
-          final iterator = stack[sp - 1] as _KeyIterator;
-          var found = false;
-          while (iterator.index < iterator.keys.length) {
-            final key = iterator.keys[iterator.index++];
-            final target = iterator.target;
-            final present = switch (target) {
-              final JsObject object => !identical(object.lookup(key), missing),
-              _ => true,
-            };
-            if (!present) continue;
-            stack[sp++] = key;
-            found = true;
-            break;
-          }
-          if (!found) ip = exit;
-        case Op.forOfInit:
-          frame.ip = ip;
-          fiber.sp = sp;
-          stack[sp - 1] = _makeIterator(stack[sp - 1]);
+          stack[sp - 1] = binaryNumeric(NumericOp.pow, a, b);
           stack = fiber.stack;
-        case Op.forOfNext:
-          final exit = code[ip++];
-          frame.ip = ip;
-          fiber.sp = sp;
-          final iterator = stack[sp - 1] as _ValueIterator;
-          final step = _iteratorNext(iterator);
-          stack = fiber.stack;
-          if (identical(step, _iterationDone)) {
-            ip = exit;
+        case Op.ge:
+          final b = stack[--sp];
+          final a = stack[sp - 1];
+          if (a is num && b is num) {
+            stack[sp - 1] = a >= b;
           } else {
-            stack[sp++] = step;
+            frame.ip = ip;
+            fiber.sp = sp;
+            final result = lessThan(a, b);
+            stack[sp - 1] = result == false;
+            stack = fiber.stack;
           }
-        case Op.iterClose:
+        case Op.pos:
           frame.ip = ip;
           fiber.sp = sp;
-          final iterator = stack[sp - 1];
-          if (iterator is _ValueIterator) {
-            final target = iterator.protocol;
-            if (target != null) {
-              final close = getProp(target, 'return');
-              if (close is JsFunction) callFunction(close, target, const []);
-            }
-          }
+          stack[sp - 1] = toNumber(stack[sp - 1]);
           stack = fiber.stack;
-        case Op.await:
-          frame.ip = ip;
-          fiber.sp = sp - 1;
-          final value = stack[--sp];
-          return _await(fiber, value);
-        case Op.yieldValue:
-          frame.ip = ip;
-          fiber.sp = sp - 1;
-          fiber.yielded = stack[--sp];
-          fiber.yielding = true;
-          return _suspended;
+        case Op.rot3:
+          final a = stack[sp - 3];
+          stack[sp - 3] = stack[sp - 2];
+          stack[sp - 2] = stack[sp - 1];
+          stack[sp - 1] = a;
         case Op.storeSpecial:
           final kind = code[ip++];
           final operand = code[ip++];
@@ -1759,13 +1771,6 @@ extension Exec on Interpreter {
             sp = _storeAppended(fiber, kind, constants, operand);
           }
           stack = fiber.stack;
-        case Op.misc:
-          frame.ip = ip;
-          fiber.sp = sp;
-          _misc(fiber, frame, template);
-          stack = fiber.stack;
-          ip = frame.ip;
-          sp = fiber.sp;
         default:
           throw StateError('Unknown opcode $op at ${ip - 1}');
       }

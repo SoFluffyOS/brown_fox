@@ -4,7 +4,9 @@
 ///
 /// Keep the count at 128 or fewer: past that the dispatch switch gains a
 /// comparison level and every instruction slows by several percent. Fold rare
-/// operations into one opcode with a kind operand instead.
+/// operations into one opcode with a kind operand instead. The JIT tests the
+/// cases of that switch one by one in source order, so the interpreter loop
+/// lists them by how often pages run them, not by number.
 abstract final class Op {
   static const int loadConst = 0; // k
   static const int loadUndef = 1;
