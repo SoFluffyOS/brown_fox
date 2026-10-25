@@ -414,31 +414,11 @@ final class InlineBuilder {
     };
 
     final out = StringBuffer();
-    for (var index = 0; index < raw.length; index++) {
-      final unit = raw.codeUnitAt(index);
-      if (unit == 0x0D) continue;
-      if (unit == 0x0A && preserveBreaks) {
-        _pendingSpace = false;
-        _pendingBreaks++;
-        continue;
-      }
-      final isSpace =
-          unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0C;
-      if (isSpace && !preserveSpaces) {
-        if (!_afterSpace) _pendingSpace = true;
-        continue;
-      }
-      _takePending(out, spaceChar);
-      _atLineStart = false;
-      _afterSpace = false;
-      switch (unit) {
-        case 0x09:
-          out.write(spaceChar * 8);
-        case 0x20:
-          out.write(spaceChar);
-        default:
-          out.writeCharCode(unit);
-      }
+    switch (preserveBreaks) {
+      case true:
+        _keepBreaksInto(out, raw, spaceChar, preserveSpaces: preserveSpaces);
+      case false:
+        _collapseInto(out, raw, spaceChar);
     }
     var text = out.toString();
     if (text.isEmpty) return;
@@ -460,6 +440,120 @@ final class InlineBuilder {
     spans.add(InlineSpan(node, begin, _length, text: shown));
     hasContent = true;
   }
+
+  /// Writes [raw] to [out] with its white space collapsed, a word at a time:
+  /// a run of white space becomes one pending space, written only before
+  /// the next word and never at the start of a line.
+  void _collapseInto(StringBuffer out, String raw, String spaceChar) {
+    final length = raw.length;
+    if (spaceChar == ' ' && _singleSpaced(raw)) {
+      _addSingleSpaced(out, raw);
+      return;
+    }
+    var index = 0;
+    while (index < length) {
+      final unit = raw.codeUnitAt(index);
+      if (unit == 0x0D) {
+        index++;
+        continue;
+      }
+      if (_isCollapsible(unit)) {
+        if (!_afterSpace) _pendingSpace = true;
+        index++;
+        continue;
+      }
+      var end = index + 1;
+      while (end < length) {
+        final next = raw.codeUnitAt(end);
+        if (next == 0x0D || _isCollapsible(next)) break;
+        end++;
+      }
+      _takePending(out, spaceChar);
+      _atLineStart = false;
+      _afterSpace = false;
+      out.write(switch (index == 0 && end == length) {
+        true => raw,
+        false => raw.substring(index, end),
+      });
+      index = end;
+    }
+  }
+
+  /// Writes [raw] to [out] keeping its line breaks, and its spaces too with
+  /// [preserveSpaces].
+  void _keepBreaksInto(
+    StringBuffer out,
+    String raw,
+    String spaceChar, {
+    required bool preserveSpaces,
+  }) {
+    for (var index = 0; index < raw.length; index++) {
+      final unit = raw.codeUnitAt(index);
+      if (unit == 0x0D) continue;
+      if (unit == 0x0A) {
+        _pendingSpace = false;
+        _pendingBreaks++;
+        continue;
+      }
+      if (_isCollapsible(unit) && !preserveSpaces) {
+        if (!_afterSpace) _pendingSpace = true;
+        continue;
+      }
+      _takePending(out, spaceChar);
+      _atLineStart = false;
+      _afterSpace = false;
+      switch (unit) {
+        case 0x09:
+          out.write(spaceChar * 8);
+        case 0x20:
+          out.write(spaceChar);
+        default:
+          out.writeCharCode(unit);
+      }
+    }
+  }
+
+  /// Whether [raw] holds no white space but single spaces, the usual text
+  /// of a page, which collapses to itself.
+  static bool _singleSpaced(String raw) {
+    var previous = 0;
+    for (var index = 0; index < raw.length; index++) {
+      final unit = raw.codeUnitAt(index);
+      if (unit == 0x0D || unit == 0x09 || unit == 0x0A || unit == 0x0C) {
+        return false;
+      }
+      if (unit == 0x20 && previous == 0x20) return false;
+      previous = unit;
+    }
+    return true;
+  }
+
+  /// Writes single-spaced [raw] whole, as [_collapseInto] would word by word:
+  /// a space at either end becomes the pending space.
+  void _addSingleSpaced(StringBuffer out, String raw) {
+    var start = 0;
+    var end = raw.length;
+    if (raw.codeUnitAt(0) == 0x20) {
+      if (!_afterSpace) _pendingSpace = true;
+      start = 1;
+    }
+    if (end <= start) return;
+    final trailing = raw.codeUnitAt(end - 1) == 0x20;
+    if (trailing) end--;
+    if (end > start) {
+      _takePending(out, ' ');
+      _atLineStart = false;
+      _afterSpace = false;
+      out.write(switch (start == 0 && end == raw.length) {
+        true => raw,
+        false => raw.substring(start, end),
+      });
+    }
+    if (trailing && !_afterSpace) _pendingSpace = true;
+  }
+
+  static bool _isCollapsible(int unit) =>
+      unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0C;
 
   /// Writes [text] as small capitals: letters that would be lowercase (every
   /// letter with [allLetters]) become capitals pushed at a smaller size.
