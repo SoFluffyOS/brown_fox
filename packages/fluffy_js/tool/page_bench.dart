@@ -1,0 +1,153 @@
+// Loads a saved page's scripts in a DomHarness again and again and reports
+// the script time of each load, for profiling the interpreter on real pages.
+//
+//   dart run tool/page_bench.dart SITE_DIR [--rounds=N] [--profile]
+//   dart compile exe tool/page_bench.dart -o /tmp/page_bench && /tmp/page_bench SITE_DIR
+//
+// SITE_DIR holds `index.html` and the files it names, as the bench corpus
+// saves them. The first round compiles every script; later rounds take the
+// compiled code from the interpreter's cache, as a warm reload does, so the
+// best of them is mostly execution. `--profile` samples the CPU over the
+// later rounds through the VM service (JIT only) and prints the hottest
+// functions. The shipped app is compiled ahead of time; the JIT run shows
+// what the bench's `flutter test` runner does.
+import 'dart:developer';
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:fluffy_js/fluffy_js.dart';
+import 'package:fluffy_js/testing/dom_harness.dart';
+import 'package:vm_service/vm_service.dart' as vms;
+import 'package:vm_service/vm_service_io.dart';
+
+Future<void> main(List<String> args) async {
+  final dirs = [
+    for (final arg in args)
+      if (!arg.startsWith('--')) arg,
+  ];
+  var rounds = 8;
+  var profile = false;
+  var verbose = false;
+  for (final arg in args) {
+    if (arg.startsWith('--rounds=')) rounds = int.parse(arg.substring(9));
+    if (arg == '--profile') profile = true;
+    if (arg == '--verbose') verbose = true;
+  }
+  JitWarmUp.run();
+  for (final dir in dirs) {
+    final html = File('$dir/index.html').readAsStringSync();
+    final files = <String, String?>{};
+    String? resolve(String src) => files.putIfAbsent(src, () {
+      final path = Uri.parse(src).path;
+      final name = Uri.decodeComponent(
+        path.substring(path.lastIndexOf('/') + 1),
+      );
+      final file = File('$dir/$name');
+      if (!file.existsSync()) return null;
+      return file.readAsStringSync();
+    });
+
+    double loadOnce({bool showReports = false}) {
+      final dom = DomHarness(html, baseUrl: 'http://bench.local/');
+      dom.runtime.resolveScript = resolve;
+      final watch = Stopwatch()..start();
+      dom.load();
+      for (var step = 0; step < 20; step++) {
+        dom.advance(16);
+      }
+      watch.stop();
+      if (showReports) {
+        for (final report in dom.reports.take(5)) {
+          stdout.writeln('report: ${report.split('\n').first}');
+        }
+      }
+      return watch.elapsedMicroseconds / 1000;
+    }
+
+    final first = loadOnce(showReports: true);
+    final times = <double>[];
+    final sampler = switch (profile) {
+      true => await _Sampler.begin(),
+      false => null,
+    };
+    for (var round = 0; round < rounds; round++) {
+      final ms = loadOnce();
+      times.add(ms);
+      if (verbose) stdout.writeln('round $round: ${ms.toStringAsFixed(1)} ms');
+    }
+    times.sort();
+    stdout.writeln(
+      '$dir: first ${first.toStringAsFixed(1)} ms, best '
+      '${times.first.toStringAsFixed(1)} ms, median '
+      '${times[times.length ~/ 2].toStringAsFixed(1)} ms',
+    );
+    await sampler?.report();
+  }
+}
+
+/// CPU samples of this isolate from [start] on, through its own VM service.
+final class _Sampler {
+  _Sampler(this.service, this.isolate, this.start);
+
+  final vms.VmService service;
+  final String isolate;
+  final int start;
+
+  static Future<_Sampler?> begin() async {
+    final info = await Service.controlWebServer(enable: true);
+    final uri = info.serverUri;
+    final isolate = Service.getIsolateId(Isolate.current);
+    if (uri == null || isolate == null) return null;
+    final service = await vmServiceConnectUri(
+      uri.replace(scheme: 'ws', path: '${uri.path}ws').toString(),
+    );
+    return _Sampler(service, isolate, Timeline.now);
+  }
+
+  Future<void> report() async {
+    final samples = await service.getCpuSamples(
+      isolate,
+      start,
+      Timeline.now - start,
+    );
+    final functions = samples.functions ?? const [];
+    final list = samples.samples ?? const [];
+    final self = <String, int>{};
+    final total = <String, int>{};
+    String name(int index) {
+      final ref = functions[index].function;
+      if (ref is vms.FuncRef) {
+        final owner = ref.owner;
+        final cls = switch (owner) {
+          final vms.ClassRef type => '${type.name}.',
+          _ => '',
+        };
+        return '$cls${ref.name}';
+      }
+      return '$ref';
+    }
+
+    for (final sample in list) {
+      final stack = sample.stack;
+      if (stack == null || stack.isEmpty) continue;
+      final top = name(stack.first);
+      self[top] = (self[top] ?? 0) + 1;
+      for (final function in {for (final index in stack) name(index)}) {
+        total[function] = (total[function] ?? 0) + 1;
+      }
+    }
+    void print(String title, Map<String, int> counts, int limit) {
+      stdout.writeln('--- $title (${list.length} samples)');
+      final ranked = counts.entries.toList()
+        ..sort((a, b) => b.value.compareTo(a.value));
+      for (final entry in ranked.take(limit)) {
+        final percent = (entry.value * 100 / list.length).toStringAsFixed(1);
+        stdout.writeln('${percent.padLeft(6)}%  ${entry.key}');
+      }
+    }
+
+    print('self', self, 40);
+    print('inclusive', total, 120);
+    await service.dispose();
+  }
+}
