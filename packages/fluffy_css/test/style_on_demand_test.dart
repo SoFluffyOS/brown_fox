@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
@@ -123,6 +125,55 @@ void main() {
       expect(
         _lanes(lazy.engine, arena, lazy.parsed, seed: 5),
         _lanes(eager.engine, eager.arena, eager.parsed, seed: 5),
+      );
+    });
+
+    test('what a parse still running adds after the first pass waits too, '
+        'and reads give every style', () {
+      final html = _page(400);
+      // Before the first card, so no generated box sits between the nodes
+      // of the two pieces.
+      final cut = html.indexOf('<section class="card" id="c0"');
+      final bytes = utf8.encode(html);
+      final head = utf8.encode(html.substring(0, cut)).length;
+      ({DocumentArena arena, StyleEngine engine}) stream({
+        required bool onDemand,
+      }) {
+        final parse = HtmlStreamParse(Utf8ChunkDecoder());
+        final arena = DocumentArena(AtomTable.fromShared());
+        final streamed = StreamedHtml(arena, quirksMode: true);
+        void take(ParsedChunk? chunk) {
+          if (chunk == null) return;
+          streamed.receive(chunk);
+          while (streamed.hasWaitingNodes) {
+            streamed.advance();
+          }
+        }
+
+        take(parse.add(Uint8List.fromList(bytes.sublist(0, head))));
+        final engine = StyleEngine(arena)
+          ..styleOnDemand = onDemand
+          ..addAuthorSheet(_css)
+          ..resolveAll();
+        final first = arena.length;
+        take(parse.add(Uint8List.fromList(bytes.sublist(head))));
+        take(parse.close());
+        engine
+          ..parsedFrom(first)
+          ..resolveDirty();
+        return (arena: arena, engine: engine);
+      }
+
+      final lazy = stream(onDemand: true);
+      final eager = stream(onDemand: false);
+      expect(
+        lazy.engine.stats.nodesStyled,
+        lessThan(eager.engine.stats.nodesStyled ~/ 2),
+      );
+      final parsed = eager.arena.length;
+      expect(
+        _lanes(lazy.engine, lazy.arena, parsed),
+        _lanes(eager.engine, eager.arena, parsed),
       );
     });
 

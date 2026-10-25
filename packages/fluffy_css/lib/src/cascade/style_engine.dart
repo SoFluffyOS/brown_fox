@@ -314,6 +314,16 @@ final class StyleEngine implements StyleInvalidation {
   /// Elements the first pass styles before the rest waits for a read.
   int onDemandBudget = 800;
 
+  /// The first node a parse still running added after the first pass:
+  /// those wait to be read as the first pass leaves the rest of a page,
+  /// once a pass styled its budget.
+  var _parsedFrom = 1 << 30;
+
+  /// The parser added nodes from [first] on to a document already styled.
+  void parsedFrom(int first) {
+    if (first < _parsedFrom) _parsedFrom = first;
+  }
+
   /// Per node, whether it waits unstyled; [_unstyledCount] how many do.
   var _unstyled = Uint8List(0);
   var _unstyledCount = 0;
@@ -1157,7 +1167,7 @@ final class StyleEngine implements StyleInvalidation {
     // A sliced pass that ran out leaves this element and what follows it
     // flagged; the ancestors keep their subtree flag on the way out.
     if (needsStyle && _outOfSlice()) return;
-    if (needsStyle && _defers(mode, tag)) {
+    if (needsStyle && _defers(mode, tag, node)) {
       final parent = arena.flatParent(node);
       if (parent != DocumentArena.noNode && !_frontiers.containsKey(parent)) {
         const words = AncestorBloom.words;
@@ -1232,10 +1242,9 @@ final class StyleEngine implements StyleInvalidation {
 
   /// Whether the first pass leaves an element it reached unstyled: it has
   /// styled its budget, and nothing needs every element styled.
-  bool _defers(_Mode mode, int tag) =>
+  bool _defers(_Mode mode, int tag, int node) =>
       styleOnDemand &&
-      _firstPass &&
-      mode == _Mode.all &&
+      ((_firstPass && mode == _Mode.all) || node >= _parsedFrom) &&
       _passStyled >= onDemandBudget &&
       !_risk.everything &&
       !_beforeBoxes.everything &&
