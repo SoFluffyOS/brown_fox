@@ -144,7 +144,7 @@ final class InlineBuilder {
       _pendingBreaks++;
       return;
     }
-    if (tag == Atoms.img && _isBrokenWithAlt(node)) {
+    if (tag == Atoms.img && _isBrokenWithAlt(node, style)) {
       _addAlt(node, style);
       return;
     }
@@ -159,22 +159,35 @@ final class InlineBuilder {
     _addInline(node, style);
   }
 
-  bool _isBrokenWithAlt(int node) {
+  /// Whether [node] is a picture that did not load shown as its `alt`
+  /// text: one in a line, whatever size it is given, except in quirks mode,
+  /// where a width and a height keep its box. The user-agent sheet makes
+  /// pictures `inline-block`, so that counts as in a line too.
+  bool _isBrokenWithAlt(int node, ComputedStyle style) {
     if (!engine.replaced.isBroken(node)) return false;
     if ((_arena.attribute(node, _alt) ?? '').trim().isEmpty) return false;
-    // With a size of its own the box keeps that size instead.
-    return !_arena.hasAttribute(node, Atoms.width) &&
-        !_arena.hasAttribute(node, Atoms.height);
+    final inLine =
+        style.display == Kw.inline || style.display == Kw.inlineBlock;
+    if (!inLine) return false;
+    final sized =
+        (style.kindOf(Prop.width) == ValueKind.length ||
+            _arena.hasAttribute(node, Atoms.width)) &&
+        (style.kindOf(Prop.height) == ValueKind.length ||
+            _arena.hasAttribute(node, Atoms.height));
+    return !(engine.styles.quirksMode && sized);
   }
 
   late final int _alt = _arena.atoms.intern('alt');
 
+  static final RegExp _asciiSpaces = RegExp('[ \t\n\r\f]+');
+  static final RegExp _edgeSpaces = RegExp(r'^ | $');
+
   /// A picture that did not load, shown as a 16px icon slot and its `alt`.
   void _addAlt(int node, ComputedStyle style) {
-    final alt = (_arena.attribute(node, _alt) ?? '').trim().replaceAll(
-      RegExp(r'\s+'),
-      ' ',
-    );
+    // Only ASCII white space collapses: a no-break space stays.
+    final alt = (_arena.attribute(node, _alt) ?? '')
+        .replaceAll(_asciiSpaces, ' ')
+        .replaceAll(_edgeSpaces, '');
     if (_pendingSpace && _pendingBreaks == 0) _flushPending();
     // The text belongs to the surrounding inline box, so it is underlined
     // and tinted like the link around it.

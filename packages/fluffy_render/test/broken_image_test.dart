@@ -48,4 +48,46 @@ void main() {
     }
     expect(painted, greaterThan(60));
   });
+
+  test('in standards mode a broken image with alt text is text whatever its '
+      'size', () {
+    final document = _page(
+      '<!doctype html><p id="p" style="margin:0">'
+      '<img alt="ab" src="x" width="49" height="48">'
+      '<img alt="cd" src="x" style="width:30px;height:30px"></p>',
+    );
+    final box = document.layout.borderBoxInDocument(document.byId('p'));
+    expect(box.height, lessThan(30));
+  });
+
+  test('in quirks mode a broken image with a size keeps it', () {
+    final document = _page(
+      '<p id="p" style="margin:0"><img alt="ab" src="x" width="49" height="48"></p>',
+    );
+    final box = document.layout.borderBoxInDocument(document.byId('p'));
+    expect(box.height, greaterThanOrEqualTo(48));
+  });
+
+  test('a broken image that is a block keeps its size', () {
+    final document = _page(
+      '<!doctype html><div id="p">'
+      '<img alt="ab" src="x" style="display:block;width:40px;height:40px"></div>',
+    );
+    final box = document.layout.borderBoxInDocument(document.byId('p'));
+    expect(box.height, greaterThanOrEqualTo(40));
+  });
+
+  test('a no-break space at the edge of alt text stays', () {
+    final spaced = _page(
+      '<!doctype html><span id="s" style="display:inline-block"><img alt="&nbsp;ab&nbsp;" src="x"></span>',
+    );
+    final plain = _page(
+      '<!doctype html><span id="s" style="display:inline-block"><img alt="ab" src="x"></span>',
+    );
+    final spacedWidth = spaced.layout
+        .borderBoxInDocument(spaced.byId('s'))
+        .width;
+    final plainWidth = plain.layout.borderBoxInDocument(plain.byId('s')).width;
+    expect(spacedWidth - plainWidth, closeTo(20, 1));
+  });
 }
