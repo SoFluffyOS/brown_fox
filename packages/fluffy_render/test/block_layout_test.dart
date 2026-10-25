@@ -375,4 +375,40 @@ void main() {
     expect(doc.rect('b')[3], 20);
     expect(doc.rect('c')[1], 0);
   });
+
+  group('-webkit-center', () {
+    test('center centres a table narrower than it', () {
+      final doc = layoutHtml(
+        '<center><table id="t" width="50%"><tr><td>x</td></tr></table></center>',
+      );
+      expect(doc.boxOf('t').x, 100);
+      expect(doc.boxOf('t').width, 200);
+    });
+
+    test('text-align: -webkit-center centres a block of set width', () {
+      final doc = layoutHtml(
+        '<div style="text-align:-webkit-center">'
+        '<div id="b" style="width:100px;height:10px"></div></div>',
+      );
+      expect(doc.boxOf('b').x, 150);
+    });
+
+    test('it reaches blocks further down until text-align changes', () {
+      final doc = layoutHtml(
+        '<div align="center"><div><div id="b" style="width:100px;height:10px">'
+        '</div></div><div style="text-align:left">'
+        '<div id="c" style="width:100px;height:10px"></div></div></div>',
+      );
+      expect(doc.boxOf('b').x, 150);
+      expect(doc.boxOf('c').x, 0);
+    });
+
+    test('text-align: center leaves blocks where they are', () {
+      final doc = layoutHtml(
+        '<div style="text-align:center">'
+        '<div id="b" style="width:100px;height:10px"></div></div>',
+      );
+      expect(doc.boxOf('b').x, 0);
+    });
+  });
 }

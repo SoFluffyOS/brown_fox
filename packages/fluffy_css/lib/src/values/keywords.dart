@@ -163,6 +163,9 @@ abstract final class Kw {
   static const int verticalText = 159;
   static const int all = 160;
   static const int smooth = 161;
+  static const int webkitCenter = 162;
+  static const int webkitLeft = 163;
+  static const int webkitRight = 164;
 
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
@@ -327,6 +330,9 @@ abstract final class Kw {
     'vertical-text': verticalText,
     'all': all,
     'smooth': smooth,
+    '-webkit-center': webkitCenter,
+    '-webkit-left': webkitLeft,
+    '-webkit-right': webkitRight,
   };
 
   static String nameOf(int keyword) {

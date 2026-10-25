@@ -25,7 +25,7 @@ void main() {
     expect(cell.pxOf(Prop.paddingTop), 3);
     expect(cell.pxOf(Prop.width), 30);
     expect(cell.pxOf(Prop.borderTopWidth), 1);
-    expect(cell.textAlign, Kw.right);
+    expect(cell.textAlign, Kw.webkitRight);
     expect(cell.whiteSpace, Kw.nowrap);
   });
 
@@ -55,6 +55,6 @@ void main() {
 
   test('align on a div sets text-align', () {
     final doc = StyledDocument('<div id="d" align="center">x</div>');
-    expect(doc.styleOfId('d').textAlign, Kw.center);
+    expect(doc.styleOfId('d').textAlign, Kw.webkitCenter);
   });
 }

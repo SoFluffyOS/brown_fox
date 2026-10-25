@@ -257,11 +257,14 @@ final class PresentationalHints {
   void _textAlign(DocumentArena arena, int node, StringBuffer out) {
     final raw = arena.attribute(node, _align)?.trim().toLowerCase();
     if (raw == null) return;
+    // As in Chrome, the attribute aligns blocks inside as well as text.
     switch (raw) {
-      case 'left' || 'right' || 'center' || 'justify':
-        out.write('text-align:$raw;');
-      case 'middle':
-        out.write('text-align:center;');
+      case 'left' || 'right':
+        out.write('text-align:-webkit-$raw;');
+      case 'center' || 'middle':
+        out.write('text-align:-webkit-center;');
+      case 'justify':
+        out.write('text-align:justify;');
     }
   }
 

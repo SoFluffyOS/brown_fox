@@ -410,7 +410,17 @@ abstract final class PropertyTable {
       inherited: true,
       affectsLayout: true,
       initial: CssValue.keyword(Kw.start),
-      keywords: {Kw.left, Kw.right, Kw.center, Kw.justify, Kw.start, Kw.end},
+      keywords: {
+        Kw.left,
+        Kw.right,
+        Kw.center,
+        Kw.justify,
+        Kw.start,
+        Kw.end,
+        Kw.webkitCenter,
+        Kw.webkitLeft,
+        Kw.webkitRight,
+      },
     ),
     PropertyInfo(
       'text-decoration-line',

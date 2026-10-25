@@ -835,6 +835,22 @@ final class BlockLayouter {
     var right = metrics.marginRight;
     final free = containingWidth - borderBoxWidth - left - right;
     final hasAuto = metrics.autoMarginLeft || metrics.autoMarginRight;
+    if (!skipAuto && !hasAuto && free > 0) {
+      // `-webkit-center` and its kin, from `<center>` and `align`, move a
+      // narrower block as auto margins would.
+      final parent = engine.arena.flatParent(node);
+      final align = switch (parent == DocumentArena.noNode) {
+        true => Kw.start,
+        false => engine.style(parent).textAlign,
+      };
+      switch (align) {
+        case Kw.webkitCenter:
+          left += free / 2;
+          right += free / 2;
+        case Kw.webkitRight:
+          left += free;
+      }
+    }
     if (!skipAuto && hasAuto && free > 0) {
       final both = metrics.autoMarginLeft && metrics.autoMarginRight;
       left = switch ((both, metrics.autoMarginLeft)) {

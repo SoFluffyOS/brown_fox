@@ -276,8 +276,8 @@ final class TextStyleBuilder {
   }
 
   static ui.TextAlign textAlign(int keyword) => switch (keyword) {
-    Kw.right || Kw.end => ui.TextAlign.right,
-    Kw.center => ui.TextAlign.center,
+    Kw.right || Kw.end || Kw.webkitRight => ui.TextAlign.right,
+    Kw.center || Kw.webkitCenter => ui.TextAlign.center,
     Kw.justify => ui.TextAlign.justify,
     _ => ui.TextAlign.left,
   };
