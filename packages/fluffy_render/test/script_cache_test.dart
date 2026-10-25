@@ -142,4 +142,63 @@ void main() {
       expect(document.layout.scripts.hits - hits, lessThan(5));
     });
   });
+
+  group('a box that changes width a little', () {
+    String page(int items, {required bool long}) {
+      final out = StringBuffer();
+      for (var index = 0; index < items; index++) {
+        final words = switch (long) {
+          true => 'item $index has words enough to wrap onto a second line',
+          false => 'item $index',
+        };
+        out.write('<p class="row">$words</p>');
+      }
+      return out.toString();
+    }
+
+    void narrow(FluffyDocument document, String css) {
+      document.styles.addAuthorSheet(css);
+      document.styles.resolveAll();
+      document.layout.store.invalidateAll();
+      document.layout.layoutDocument(300, 600);
+    }
+
+    test('one line that still fits is not shaped again', () {
+      final html = page(30, long: false);
+      final cached = _document(html, cache: true);
+      final hits = cached.layout.scripts.hits;
+      narrow(cached, '.row { padding-left: 1px }');
+      expect(cached.layout.scripts.hits - hits, greaterThanOrEqualTo(30));
+      final alone = _document(html, cache: false);
+      narrow(alone, '.row { padding-left: 1px }');
+      expect(_boxes(cached), _boxes(alone));
+    });
+
+    test('lines that wrap are laid out again at the new width', () {
+      final html = page(10, long: true);
+      final cached = _document(html, cache: true);
+      narrow(cached, '.row { padding-left: 100px }');
+      final alone = _document(html, cache: false);
+      narrow(alone, '.row { padding-left: 100px }');
+      expect(_boxes(cached), _boxes(alone));
+    });
+
+    test('a working set over the bound keeps what it reads again', () {
+      final document = FluffyDocument(
+        fonts: FontResolver(
+          sansSerif: 'Ahem',
+          monospace: 'Ahem',
+          serif: 'Ahem',
+        ),
+      );
+      document.layout.scripts.limit = 8;
+      document.extraSheets.add('html { font-size: 10px } body { margin: 0 }');
+      document.loadString(page(6, long: true));
+      document.pump(300, 600);
+      final hits = document.layout.scripts.hits;
+      document.layout.store.invalidateAll();
+      document.layout.layoutDocument(300, 600);
+      expect(document.layout.scripts.hits - hits, greaterThanOrEqualTo(4));
+    });
+  });
 }

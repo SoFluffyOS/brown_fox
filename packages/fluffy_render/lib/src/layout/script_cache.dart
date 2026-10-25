@@ -14,18 +14,29 @@ final class RunMetrics {
 /// What shaping a paragraph taught, by script, so a page that says the same
 /// thing in the same font many times shapes it once, whatever its colour or
 /// decoration (see [ParagraphScript.shapesLike]). Only paragraphs made of
-/// text alone are kept (see [ParagraphScript.isRepeatable]). Everything is
-/// dropped when the fonts change, and when the cache has grown past its bound.
+/// text alone are kept (see [ParagraphScript.isRepeatable]).
+///
+/// A paragraph that fits on one line has the same height and baseline at any
+/// width it fits in, so one layout answers for all of them: a box that grows
+/// or shrinks a little, as a padding change makes every box on a page do,
+/// shapes nothing whose lines did not move.
+///
+/// Entries live in two generations: when the current one is full it becomes
+/// the old one and the one before is dropped, and an old entry that is read
+/// again moves back into the current one. A page whose working set is near
+/// the bound keeps it instead of losing everything at once. Everything is
+/// dropped when the fonts change.
 final class ScriptCache {
   ScriptCache(this._fonts);
 
   final FontResolver _fonts;
-  final Map<int, List<_Entry>> _byHash = {};
+  Map<int, List<_Entry>> _current = {};
+  Map<int, List<_Entry>> _previous = {};
   var _fontVersion = 0;
   var _count = 0;
 
-  /// Entries kept before the lot is dropped.
-  static const int _limit = 4096;
+  /// Scripts and widths kept in one generation; tests lower it.
+  int limit = 4096;
 
   /// Lookups that found their numbers, for tests and profiling.
   int hits = 0;
@@ -34,71 +45,126 @@ final class ScriptCache {
   bool enabled = true;
 
   /// The metrics of [script] laid out at [width], if known.
-  RunMetrics? run(ParagraphScript script, double width) =>
-      _find(script, width)?.metrics;
+  RunMetrics? run(ParagraphScript script, double width) {
+    final entry = _find(script);
+    if (entry == null) return null;
+    final known = entry.runAt(width);
+    if (known != null) hits++;
+    return known;
+  }
 
-  void storeRun(ParagraphScript script, double width, RunMetrics metrics) =>
-      _store(script, width, metrics, 0, 0);
+  /// Keeps what laying [script] out at [width] gave. With [fitsFrom], the
+  /// paragraph is one line at any width from there up, with the same height
+  /// and baseline.
+  void storeRun(
+    ParagraphScript script,
+    double width,
+    RunMetrics metrics, {
+    double? fitsFrom,
+  }) {
+    final entry = _entryFor(script);
+    if (entry == null) return;
+    if (entry.widths.length < _widthsPerScript) {
+      entry.widths.add(width);
+      entry.runs.add(metrics);
+      _count++;
+    }
+    if (fitsFrom != null && fitsFrom < entry.fitsFrom) {
+      entry
+        ..fitsFrom = fitsFrom
+        ..line = metrics;
+    }
+  }
+
+  /// Widths remembered for one script besides the one-line answer.
+  static const int _widthsPerScript = 4;
 
   /// Min-content and max-content widths of [script], if known.
   (double, double)? measure(ParagraphScript script) {
-    final entry = _find(script, _measureWidth);
-    if (entry == null) return null;
+    final entry = _find(script);
+    if (entry == null || !entry.measured) return null;
+    hits++;
     return (entry.minimum, entry.maximum);
   }
 
-  void storeMeasure(ParagraphScript script, double minimum, double maximum) =>
-      _store(script, _measureWidth, null, minimum, maximum);
+  void storeMeasure(ParagraphScript script, double minimum, double maximum) {
+    final entry = _entryFor(script);
+    if (entry == null) return;
+    entry
+      ..measured = true
+      ..minimum = minimum
+      ..maximum = maximum;
+  }
 
-  /// Marks the measuring entries, which have no width.
-  static const double _measureWidth = -1;
-
-  _Entry? _find(ParagraphScript script, double width) {
+  _Entry? _find(ParagraphScript script) {
     if (!enabled) return null;
     if (_fontVersion != _fonts.version) clear();
-    final bucket = _byHash[_key(script, width)];
+    final key = script.shapeHash;
+    final current = _match(_current[key], script);
+    if (current != null) return current;
+    final old = _match(_previous[key], script);
+    if (old == null) return null;
+    _previous[key]?.remove(old);
+    _adopt(key, old);
+    return old;
+  }
+
+  _Entry? _entryFor(ParagraphScript script) {
+    if (!enabled) return null;
+    final found = _find(script);
+    if (found != null) return found;
+    final created = _Entry(script);
+    _adopt(script.shapeHash, created);
+    return created;
+  }
+
+  void _adopt(int key, _Entry entry) {
+    if (_count >= limit) {
+      _previous = _current;
+      _current = {};
+      _count = 0;
+    }
+    (_current[key] ??= []).add(entry);
+    _count += 1 + entry.widths.length;
+  }
+
+  static _Entry? _match(List<_Entry>? bucket, ParagraphScript script) {
     if (bucket == null) return null;
     for (final entry in bucket) {
-      if (entry.width == width && entry.script.shapesLike(script)) {
-        hits++;
-        return entry;
-      }
+      if (entry.script.shapesLike(script)) return entry;
     }
     return null;
   }
 
-  void _store(
-    ParagraphScript script,
-    double width,
-    RunMetrics? metrics,
-    double minimum,
-    double maximum,
-  ) {
-    if (!enabled) return;
-    if (_fontVersion != _fonts.version) clear();
-    if (_count >= _limit) clear();
-    (_byHash[_key(script, width)] ??= []).add(
-      _Entry(script, width, metrics, minimum, maximum),
-    );
-    _count++;
-  }
-
-  static int _key(ParagraphScript script, double width) =>
-      (script.shapeHash * 0x01000193) ^ width.hashCode;
-
   void clear() {
-    _byHash.clear();
+    _current = {};
+    _previous = {};
     _count = 0;
     _fontVersion = _fonts.version;
   }
 }
 
 final class _Entry {
-  _Entry(this.script, this.width, this.metrics, this.minimum, this.maximum);
+  _Entry(this.script);
 
   final ParagraphScript script;
-  final double width;
-  final RunMetrics? metrics;
-  final double minimum;
-  final double maximum;
+  final List<double> widths = [];
+  final List<RunMetrics> runs = [];
+
+  /// The narrowest width the paragraph is known to fit on one line at.
+  double fitsFrom = double.infinity;
+  RunMetrics? line;
+
+  var measured = false;
+  var minimum = 0.0;
+  var maximum = 0.0;
+
+  RunMetrics? runAt(double width) {
+    for (var index = 0; index < widths.length; index++) {
+      if (widths[index] == width) return runs[index];
+    }
+    final single = line;
+    if (single == null || width < fitsFrom) return null;
+    return RunMetrics(width, single.height, single.baseline);
+  }
 }

@@ -121,10 +121,16 @@ final class InlineLayouter {
       false => paragraph.height,
     };
     if (script.isRepeatable) {
+      // One line that fits stays one line, as tall, at any wider width.
+      final fits = layoutWidth == width && paragraph.numberOfLines == 1;
       engine.scripts.storeRun(
         script,
         width,
         RunMetrics(layoutWidth, height, baseline),
+        fitsFrom: switch (fits) {
+          true => paragraph.maxIntrinsicWidth.ceilToDouble(),
+          false => null,
+        },
       );
     }
     return (
