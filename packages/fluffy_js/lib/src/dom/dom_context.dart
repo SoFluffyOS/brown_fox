@@ -238,7 +238,9 @@ final class DomContext {
   late JsObject nodeListProto;
   late JsObject htmlCollectionProto;
 
-  final Map<int, JsDomNode> _wrappers = {};
+  /// The wrapper of each node by index, filled as script reaches nodes; a
+  /// list rather than a map, since walks wrap every node they pass.
+  final List<JsDomNode?> _wrappers = [];
   final Map<String, List<ComplexSelector>> _selectorCache = {};
 
   /// Called whenever a script changes the document.
@@ -333,8 +335,11 @@ final class DomContext {
   /// The JavaScript object for [node], or `null` for no node.
   Object? wrap(int node) {
     if (node == DocumentArena.noNode) return null;
-    final existing = _wrappers[node];
-    if (existing != null) return existing;
+    final known = _wrappers;
+    if (node < known.length) {
+      final existing = known[node];
+      if (existing != null) return existing;
+    }
     final tag = arena.tagAtom[node];
     final proto = switch (tag) {
       Atoms.document => htmlDocumentProto,
@@ -346,7 +351,10 @@ final class DomContext {
       (Atoms.form, final make?) => make(proto, node),
       _ => JsDomNode(proto, node),
     };
-    _wrappers[node] = wrapper;
+    if (node >= known.length) {
+      known.length = node + 1 + (node >> 3);
+    }
+    known[node] = wrapper;
     return wrapper;
   }
 
