@@ -108,6 +108,25 @@ void main() {
     expect(host.consoleLines, ['mod 6', 'main 42']);
   });
 
+  test('a large module the page names is compiled as a module as soon as it '
+      'arrives, and a script as a script', () async {
+    final module = '${_large('early')}\nexport const ready = 1;';
+    final classic = _large('plain');
+    session =
+        open({
+          'https://site.example/early.js': module,
+          'https://site.example/plain.js': classic,
+        })..reload(
+          '<link rel="modulepreload" href="/early.js">'
+          '<script src="/plain.js"></script>'
+          '<script type="module">import { ready } from "/early.js"; '
+          'console.log("ready " + ready);</script>',
+          entryPath: _page,
+        );
+    await _until(() => host.consoleLines.length == 3);
+    expect(host.consoleLines, ['plain 6', 'early 6', 'ready 1']);
+  });
+
   test('a large script that does not compile reports its error', () async {
     session =
         open({

@@ -291,7 +291,7 @@ class PreviewSession extends ChangeNotifier {
     final leavingIdle = _isIdle;
     if (entryPath != null) {
       _entryPath = entryPath;
-      _remote?.beginPage();
+      _beginPage();
     }
     _abandonStaged();
     dependencies.clear();
@@ -352,7 +352,7 @@ class PreviewSession extends ChangeNotifier {
     final leavingIdle = _isIdle;
     if (entryPath != null) {
       _entryPath = entryPath;
-      _remote?.beginPage();
+      _beginPage();
     }
     _abandonStaged();
     dependencies.clear();
@@ -435,7 +435,7 @@ class PreviewSession extends ChangeNotifier {
     final leavingIdle = _isIdle;
     if (entryPath != null) {
       _entryPath = entryPath;
-      _remote?.beginPage();
+      _beginPage();
     }
     _abandonStaged();
     dependencies.clear();
@@ -611,6 +611,9 @@ class PreviewSession extends ChangeNotifier {
       }
       final address = _remoteUrl(resource.reference, baseUrl);
       if (remote == null || address == null) continue;
+      if (resource.destination == 'script') {
+        _scriptModes[address] = resource.module;
+      }
       remote.request(address, destination: resource.destination);
       final isHeadSheet =
           resource.kind == ResourceKind.stylesheet && !chunk.inBody;
@@ -941,7 +944,9 @@ class PreviewSession extends ChangeNotifier {
     }
     for (final src in scanned.scripts) {
       final address = _remoteUrl(src, baseUrl);
-      if (address != null) remote.request(address, destination: 'script');
+      if (address == null) continue;
+      _scriptModes[address] = scanned.moduleScripts.contains(src);
+      remote.request(address, destination: 'script');
     }
     for (final src in scanned.images) {
       images.preload(src);
@@ -1073,6 +1078,7 @@ class PreviewSession extends ChangeNotifier {
   /// be the last one the first paint waits for; afterwards a stylesheet is
   /// added to the page and the rest is picked up where it is used.
   void _resourceArrived(String url, String destination) {
+    if (destination == 'script') _compileOnArrival(url);
     if (!_created && _staged == null) return;
     _updateProgress();
     final staged = _staged;
@@ -1221,6 +1227,48 @@ class PreviewSession extends ChangeNotifier {
     trace.script += scriptClock.elapsed;
   }
 
+  /// Starts a new page's files: those of the last one are forgotten, and
+  /// their compiles with them.
+  void _beginPage() {
+    _remote?.beginPage();
+    _scriptModes.clear();
+    _compiling.clear();
+  }
+
+  /// Script files the page names, by address, and whether each is a module,
+  /// as its element or preload says.
+  final Map<String, bool> _scriptModes = {};
+
+  /// Compiles on the [compileWorker] begun as script files arrived, by
+  /// address, with whether each was compiled as a module.
+  final Map<String, ({bool module, Future<CompiledScript?> code})> _compiling =
+      {};
+
+  /// Starts compiling a script file of the page on the worker as soon as it
+  /// arrives, before the page or the parser reaches it, so it is ready when
+  /// its turn comes.
+  void _compileOnArrival(String url) {
+    final worker = compileWorker;
+    final remote = _remote;
+    final module = _scriptModes[url];
+    if (worker == null || worker.isClosed || remote == null || module == null) {
+      return;
+    }
+    if (_compiling.containsKey(url)) return;
+    final bytes = remote.bytesIfDone(url);
+    if (bytes == null || !ScriptCompileWorker.shouldCompile(bytes.length)) {
+      return;
+    }
+    _compiling[url] = (
+      module: module,
+      code: worker.compileBytes(
+        bytes,
+        module: module,
+        lazyThreshold: defaultLazyBodyThreshold,
+      ),
+    );
+  }
+
   /// The text of a script the page names, when it is at hand and small
   /// enough to compile here; a large one goes through [_scriptLoader] so
   /// it is compiled on the [compileWorker].
@@ -1286,11 +1334,18 @@ class PreviewSession extends ChangeNotifier {
             });
             return;
           }
-          final compiled = await worker.compileBytes(
-            bytes,
-            module: module,
-            lazyThreshold: runtime.vm.lazyBodyThreshold,
-          );
+          final threshold = runtime.vm.lazyBodyThreshold;
+          final early = _compiling[address];
+          final compiled = await switch (early) {
+            (module: final kind, :final code)
+                when kind == module && threshold == defaultLazyBodyThreshold =>
+              code,
+            _ => worker.compileBytes(
+              bytes,
+              module: module,
+              lazyThreshold: threshold,
+            ),
+          };
           if (!_created || _runtime != runtime) return;
           switch (compiled) {
             case final CompiledScript code:
@@ -1972,7 +2027,7 @@ class PreviewSession extends ChangeNotifier {
     final idle = _isIdle;
     _abandonStaged();
     _leaveCurrent(page.key, idle: idle);
-    _remote?.beginPage();
+    _beginPage();
     _entryPath = page.entryPath;
     _shownEntryPath = page.entryPath;
     pageKey = page.key;
@@ -2050,7 +2105,7 @@ class PreviewSession extends ChangeNotifier {
   void discardPage() {
     _abandonStaged();
     _disposeCurrent();
-    _remote?.beginPage();
+    _beginPage();
     pageKey = null;
     _trace = null;
     _loadClock = null;

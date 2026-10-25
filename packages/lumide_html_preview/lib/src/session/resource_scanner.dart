@@ -9,6 +9,7 @@ final class ScannedPage {
     required this.scripts,
     required this.images,
     required this.blockingScripts,
+    this.moduleScripts = const {},
   });
 
   /// `<link rel="preload">` and `modulepreload` targets, with what they are
@@ -25,6 +26,9 @@ final class ScannedPage {
   /// nor `async`: the parser stops at them, so nothing below paints before
   /// they ran.
   final List<String> blockingScripts;
+
+  /// The `src` of the scripts that are modules.
+  final Set<String> moduleScripts;
 }
 
 /// Walks the script and link elements the parser collected and the images of
@@ -52,11 +56,13 @@ ScannedPage scanPage(DocumentArena arena, HtmlParseResult page) {
   final deferAtom = arena.atoms.intern('defer');
   final scripts = <String>[];
   final blocking = <String>[];
+  final modules = <String>{};
   for (final node in page.scriptNodes) {
     final src = arena.attribute(node, Atoms.srcAttr)?.trim() ?? '';
     if (src.isEmpty) continue;
     scripts.add(src);
     final type = (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
+    if (type == 'module') modules.add(src);
     final isClassic = type.isEmpty || type.contains('javascript');
     final isParserBlocking =
         isClassic &&
@@ -80,6 +86,7 @@ ScannedPage scanPage(DocumentArena arena, HtmlParseResult page) {
     scripts: scripts,
     images: images,
     blockingScripts: blocking,
+    moduleScripts: modules,
   );
 }
 
