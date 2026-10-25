@@ -230,4 +230,26 @@ void _floatEditTests() {
     doc.pump(400, 600);
     expect(doc.layout.store.runs[doc.byId('p5')]!.first.x, 0);
   });
+
+  test('a float after the text of a line sits on that line when it fits', () {
+    final doc = layoutHtml(
+      '<div style="width:300px;font:10px Ahem;line-height:10px">'
+      '<span>aaaaaaaaaaaaaaaaaaaa</span>'
+      '<div id="f" style="float:right;width:50px;height:10px"></div></div>',
+    );
+    expect(doc.boxOf('f').y, 0);
+    expect(doc.boxOf('f').x, 250);
+  });
+
+  test('a float after the text of a line goes below it when it does not '
+      'fit, and the text keeps its line', () {
+    final doc = layoutHtml(
+      '<div id="c" style="width:300px;font:10px Ahem;line-height:10px">'
+      '<span id="t">aaaaaaaaaaaaaaaaaaaa</span>'
+      '<div id="f" style="float:right;width:150px;height:10px"></div></div>',
+    );
+    expect(doc.boxOf('f').y, 10);
+    final runs = doc.layout.store.runs[doc.byId('c')] ?? const [];
+    expect(runs.single.height, 10);
+  });
 }

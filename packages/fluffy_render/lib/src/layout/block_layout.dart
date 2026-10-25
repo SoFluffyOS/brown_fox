@@ -509,6 +509,47 @@ final class BlockLayouter {
     return true;
   }
 
+  /// Places the floats that come after the text of [run]: on its last line
+  /// while that line has room left for them, below the run after that.
+  void _placeTrailing(
+    InlineRun run,
+    List<int> trailing,
+    double originY,
+    void Function(int child, {double? at}) placeFloat,
+  ) {
+    final lines = engine.inline.paragraphFor(run).computeLineMetrics();
+    final runTop = originY + run.y;
+    var lineTop = runTop + run.height;
+    var room = 0.0;
+    if (lines.isNotEmpty) {
+      final last = lines.last;
+      lineTop = runTop + last.baseline - last.ascent;
+      room = run.width - last.width;
+    }
+    final below = runTop + run.height;
+    for (final child in trailing) {
+      final style = engine.style(child);
+      final box = BoxMetrics(style, run.width);
+      final specified = style.kindOf(Prop.width) == ValueKind.length;
+      final borderBox = style.boxSizing == Kw.borderBox;
+      final width = switch ((specified, borderBox)) {
+        (true, true) => style.lengthOf(Prop.width, run.width),
+        (true, false) => style.lengthOf(Prop.width, run.width) + box.extraWidth,
+        _ => engine.intrinsic.maxContent(child) + box.extraWidth,
+      };
+      final outer = width + box.marginWidth;
+      final fits = outer <= room + 0.5;
+      placeFloat(
+        child,
+        at: switch (fits) {
+          true => lineTop,
+          false => below,
+        },
+      );
+      if (fits) room -= outer;
+    }
+  }
+
   /// The width over height of `aspect-ratio`, or `null` for `auto`.
   double? aspectRatio(ComputedStyle style) {
     final atom = style.rawAtom(Prop.aspectRatio);
@@ -1022,7 +1063,7 @@ final class BlockLayouter {
     final minX = originX + metrics.contentLeft;
     final maxX = minX + contentWidth;
 
-    void placeFloat(int child) {
+    void placeFloat(int child, {double? at}) {
       final context = floats;
       if (context == null) {
         // The float was first styled under this pass, after the boxes it
@@ -1041,7 +1082,7 @@ final class BlockLayouter {
           engine.width(child) + marginLeft + store.marginRight[child];
       final outerHeight =
           engine.height(child) + marginTop + store.marginBottom[child];
-      var top = bandTop();
+      var top = at ?? bandTop();
       final clear = style.clearSide;
       if (clear != Kw.none) top = math.max(top, context.clearBottom(clear));
       final isLeft = style.floatSide == Kw.left;
@@ -1093,6 +1134,9 @@ final class BlockLayouter {
       if (kind == FlowKind.inline) {
         final items = <int>[];
         var hasContent = false;
+        // Floats after the last text of the stretch: they belong on its last
+        // line, or below it when that line has no room for them.
+        final trailing = <int>[];
         while (index < children.length) {
           final next = children[index];
           final nextKind = engine.classify(next);
@@ -1107,13 +1151,25 @@ final class BlockLayouter {
             continue;
           }
           if (nextKind == FlowKind.floated) {
-            placeFloat(next);
+            switch (hasContent) {
+              case true:
+                trailing.add(next);
+              case false:
+                placeFloat(next);
+            }
             index++;
             continue;
           }
           if (nextKind == FlowKind.inline) {
             items.add(next);
-            if (!engine.isCollapsibleBlank(next)) hasContent = true;
+            if (!engine.isCollapsibleBlank(next)) {
+              hasContent = true;
+              // Text follows them, so they stay where they were met.
+              for (final waiting in trailing) {
+                placeFloat(waiting);
+              }
+              trailing.clear();
+            }
           }
           index++;
         }
@@ -1196,6 +1252,9 @@ final class BlockLayouter {
         cursor += run.height;
         paintList.add(-1 - runs.length);
         runs.add(run);
+        if (trailing.isNotEmpty) {
+          _placeTrailing(run, trailing, originY, placeFloat);
+        }
         continue;
       }
 
