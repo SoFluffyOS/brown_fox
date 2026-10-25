@@ -107,4 +107,29 @@ void main() {
     }
     expect(painted, greaterThan(60));
   });
+
+  test('alt text moves to the next line whole, as an inline box does', () {
+    final document = _page(
+      '<!doctype html><p id="p" style="margin:0;width:100px">'
+      'aaaaaaa <img alt="b c" src="x"></p>',
+    );
+    final runs = document.layout.store.runs[document.byId('p')] ?? const [];
+    expect(runs, isNotEmpty);
+    final offsets = runs.first.brokenOffsets;
+    expect(offsets, hasLength(2));
+    // The icon starts the second line rather than ending the first.
+    expect(offsets[0], 0);
+    expect(offsets[1], greaterThan(5));
+  });
+
+  test('alt text is drawn after the icon', () async {
+    final document = _page(
+      '<!doctype html><p style="margin:0;color:#ff0000"><img alt="ab" src="x"></p>',
+    );
+    final pixels = await renderPixels(document, width: 120, height: 40);
+    // Ahem draws each glyph a full 10px square after the 16px icon.
+    expect(pixels.at(20, 5), 0xFFFF0000);
+    expect(pixels.at(34, 5), 0xFFFF0000);
+    expect(pixels.at(40, 5), 0xFFFFFFFF);
+  });
 }

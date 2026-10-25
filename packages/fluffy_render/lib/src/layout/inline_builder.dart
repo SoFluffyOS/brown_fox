@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/broken_alt.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
@@ -282,23 +283,21 @@ final class InlineBuilder {
 
   late final int _alt = _arena.atoms.intern('alt');
 
-  static final RegExp _asciiSpaces = RegExp('[ \t\n\r\f]+');
-  static final RegExp _edgeSpaces = RegExp(r'^ | $');
-
   /// A picture that did not load, shown as a 16px icon slot and its `alt`.
   void _addAlt(int node, ComputedStyle style) {
-    // Only ASCII white space collapses: a no-break space stays.
-    final alt = (_arena.attribute(node, _alt) ?? '')
-        .replaceAll(_asciiSpaces, ' ')
-        .replaceAll(_edgeSpaces, '');
+    final alt = BrokenAlt.textOf(engine, node);
     if (_pendingSpace && _pendingBreaks == 0) _flushPending();
-    // The text belongs to the surrounding inline box, so it is underlined
-    // and tinted like the link around it.
+    final shown = BrokenAlt.shownStyle(engine, node);
     final parent = _arena.flatParent(node);
-    final shown = switch (parent == DocumentArena.noNode) {
-      true => style,
-      false => engine.style(parent),
-    };
+    final textWidth = BrokenAlt.widthOf(
+      engine,
+      alt,
+      shown,
+      switch (parent == DocumentArena.noNode) {
+        true => _arena.styleId[node],
+        false => _arena.styleId[parent],
+      },
+    );
     // Spacing around the text is not underlined, as in a browser.
     script.pushPlainStyle(shown);
     final metrics = BoxMetrics(style, width);
@@ -308,40 +307,33 @@ final class InlineBuilder {
         metrics.marginRight + metrics.borderRight + metrics.paddingRight;
     if (leading > 0) _spacer(leading);
     _flushPending();
-    // The icon slot is as tall as the text plus the box's own vertical
-    // padding, border and margin, which a line grows to hold.
+    // The icon and the text are one box, as tall as the text plus the box's
+    // own vertical padding, border and margin, which a line grows to hold;
+    // the painter draws both in it.
     final above = metrics.marginTop + metrics.borderTop + metrics.paddingTop;
     final below =
         metrics.marginBottom + metrics.borderBottom + metrics.paddingBottom;
     final ascent = shown.fontSize * 0.905;
     final descent = shown.fontSize * 0.212;
+    final begin = _length;
     script.addPlaceholder(
-      brokenIconSize,
+      brokenIconSize + textWidth,
       above + ascent + descent + below,
       ui.PlaceholderAlignment.baseline,
       baselineOffset: above + ascent,
     );
     placeholders.add(-2 - node);
     _length++;
-    script
-      ..pop()
-      ..pushStyle(shown)
-      ..addText(alt);
-    final begin = _length;
-    _length += alt.length;
     spans.add(InlineSpan(node, begin, _length));
     hasContent = true;
     _atLineStart = false;
     _afterSpace = false;
-    script
-      ..pop()
-      ..pushPlainStyle(shown);
     if (trailing > 0) _spacer(trailing);
     script.pop();
   }
 
   /// Side of the icon a browser draws before the `alt` of a broken image.
-  static const double brokenIconSize = 16;
+  static const double brokenIconSize = BrokenAlt.iconSize;
 
   bool _isAtomic(int node, ComputedStyle style) {
     final display = style.display;

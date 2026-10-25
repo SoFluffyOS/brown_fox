@@ -1128,15 +1128,15 @@ final class HtmlPainter {
       _paintCaret(canvas, run, offset, left, textTop);
     }
     for (var index = 0; index < run.brokenImages.length; index++) {
-      final metrics = BoxMetrics(_engine.style(run.brokenImages[index]), 0);
+      final image = run.brokenImages[index];
+      final metrics = BoxMetrics(_engine.style(image), 0);
       final above = metrics.marginTop + metrics.borderTop + metrics.paddingTop;
-      paintBrokenImageIcon(
-        canvas,
-        ui.Offset(
-          left + run.brokenOffsets[index * 2],
-          top + run.brokenOffsets[index * 2 + 1] + above,
-        ),
+      final origin = ui.Offset(
+        left + run.brokenOffsets[index * 2],
+        top + run.brokenOffsets[index * 2 + 1] + above,
       );
+      paintBrokenImageIcon(canvas, origin);
+      _paintAltText(canvas, image, origin);
     }
     for (final atomic in run.atomics) {
       _paintBox(canvas, atomic, x, y, visible, context);
@@ -1392,6 +1392,24 @@ final class HtmlPainter {
         vertical = second;
     }
     return (axis(horizontal, freeX), axis(vertical, freeY));
+  }
+
+  /// The `alt` text of the picture [image] that did not load, after its
+  /// icon at [origin], on the baseline the line gave the pair.
+  void _paintAltText(ui.Canvas canvas, int image, ui.Offset origin) {
+    final text = BrokenAlt.textOf(_engine, image);
+    if (text.isEmpty) return;
+    final style = BrokenAlt.shownStyle(_engine, image);
+    final paragraph = BrokenAlt.paragraph(_engine, text, style);
+    final baseline = origin.dy + style.fontSize * 0.905;
+    canvas.drawParagraph(
+      paragraph,
+      ui.Offset(
+        origin.dx + BrokenAlt.iconSize,
+        baseline - paragraph.alphabeticBaseline,
+      ),
+    );
+    paragraph.dispose();
   }
 
   /// A picture with no `alt` that did not load: Chrome outlines its box in
