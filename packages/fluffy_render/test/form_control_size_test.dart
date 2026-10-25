@@ -26,7 +26,19 @@ void main() {
 
   test('a text input is a little wider than size times the average glyph', () {
     final doc = layoutHtml('<input id="a" size="10">', css: css);
-    expect(doc.boxOf('a').width, closeTo((10 * 0.574 + 1.4) * 20, 0.01));
+    // Chrome's width for Liberation Sans, the font of its sans-serif.
+    expect(doc.boxOf('a').width, closeTo((10 * 0.574 + 1.795) * 20, 0.01));
+  });
+
+  test('an input button is as wide as its label in its font', () {
+    final doc = layoutHtml(
+      '<input id="a" type="submit" value="abcd">'
+      '<input id="b" type="reset">',
+      css: css,
+    );
+    // Ahem draws every glyph a font size wide.
+    expect(doc.boxOf('a').width, closeTo(80, 0.5));
+    expect(doc.boxOf('b').width, closeTo(100, 0.5));
   });
 
   test('text beside a control sits on the baseline of the control text', () {

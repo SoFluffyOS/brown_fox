@@ -154,7 +154,15 @@ final class LayoutEngine {
 
   ReplacedBox? _measureReplaced(int node, ComputedStyle style) {
     final box = replaced.measure(arena, node, style);
-    if (box == null || arena.tagAtom[node] != Atoms.select) return box;
+    if (box == null) return box;
+    if (replaced.buttonLabel(arena, node) case final label?) {
+      return (
+        width: _labelWidth(label, node, style),
+        height: box.height,
+        ratio: false,
+      );
+    }
+    if (arena.tagAtom[node] != Atoms.select) return box;
     var widest = 0.0;
     for (final option in arena.descendants(node)) {
       if (arena.tagAtom[option] != Atoms.option) continue;
@@ -162,22 +170,7 @@ final class LayoutEngine {
           .textContent(option)
           .trim()
           .replaceAll(RegExp(r'\s+'), ' ');
-      final key = (label, arena.styleId[node]);
-      var width = _labelWidths[key];
-      if (width == null) {
-        final paragraph =
-            (ui.ParagraphBuilder(
-                    ui.ParagraphStyle(textDirection: ui.TextDirection.ltr),
-                  )
-                  ..pushStyle(text.textStyle(style))
-                  ..addText(label))
-                .build()
-              ..layout(const ui.ParagraphConstraints(width: 100000));
-        width = paragraph.longestLine;
-        paragraph.dispose();
-        if (_labelWidths.length > 256) _labelWidths.clear();
-        _labelWidths[key] = width;
-      }
+      final width = _labelWidth(label, node, style);
       if (width > widest) widest = width;
     }
     final fontSize = style.fontSize;
@@ -186,6 +179,24 @@ final class LayoutEngine {
       height: fontSize * 1.15,
       ratio: false,
     );
+  }
+
+  /// The width [label] takes in the font of [node], shaped once per style.
+  double _labelWidth(String label, int node, ComputedStyle style) {
+    final key = (label, arena.styleId[node]);
+    if (_labelWidths[key] case final known?) return known;
+    final paragraph =
+        (ui.ParagraphBuilder(
+                ui.ParagraphStyle(textDirection: ui.TextDirection.ltr),
+              )
+              ..pushStyle(text.textStyle(style))
+              ..addText(label))
+            .build()
+          ..layout(const ui.ParagraphConstraints(width: 100000));
+    final width = paragraph.longestLine;
+    paragraph.dispose();
+    if (_labelWidths.length > 256) _labelWidths.clear();
+    return _labelWidths[key] = width;
   }
 
   /// The float exclusions of the block formatting context being laid out, or

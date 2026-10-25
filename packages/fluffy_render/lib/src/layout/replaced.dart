@@ -161,13 +161,7 @@ class ReplacedSizes {
       case 'checkbox' || 'radio':
         return (width: 13, height: 13, ratio: false);
       case 'submit' || 'button' || 'reset':
-        final label =
-            arena.attribute(node, Atoms.valueAttr) ??
-            switch (type) {
-              'submit' => 'Submit',
-              'reset' => 'Reset',
-              _ => '',
-            };
+        final label = buttonLabel(arena, node) ?? '';
         return (
           width: label.length * fontSize * 0.55,
           height: _lineHeightOf(style) ?? fontSize * 1.15,
@@ -186,7 +180,7 @@ class ReplacedSizes {
     // The width allows for one more of the widest glyph, as browsers do.
     final lineHeight = _lineHeightOf(style) ?? 0;
     return (
-      width: attributeWidth ?? (size * 0.574 + 1.4) * fontSize,
+      width: attributeWidth ?? (size * 0.574 + 1.795) * fontSize,
       height: math.max(fontSize * 1.15, lineHeight),
       ratio: false,
     );
@@ -213,6 +207,19 @@ class ReplacedSizes {
       height: rows * fontSize * 1.15,
       ratio: false,
     );
+  }
+
+  /// The text an `<input>` button shows, or `null` for any other element.
+  String? buttonLabel(DocumentArena arena, int node) {
+    if (arena.tagAtom[node] != Atoms.input) return null;
+    final type = (arena.attribute(node, Atoms.typeAttr) ?? 'text')
+        .toLowerCase();
+    return switch (type) {
+      'submit' => arena.attribute(node, Atoms.valueAttr) ?? 'Submit',
+      'reset' => arena.attribute(node, Atoms.valueAttr) ?? 'Reset',
+      'button' => arena.attribute(node, Atoms.valueAttr) ?? '',
+      _ => null,
+    };
   }
 
   /// Whether [node] is a control that shows a line of text centred in its
