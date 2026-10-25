@@ -118,6 +118,20 @@ abstract final class Op {
   static const int getPropFrom = 106; // mode, k, site (see [ReceiverMode])
   static const int loadLocalFlat = 107; // slot: a local `+=` may hold a rope in
   static const int getElemLocal = 108; // object slot, key slot  [] -> [value]
+  static const int switchJump =
+      109; // kind, count, operand, default, targets...  [value] -> []
+}
+
+/// The [Op.switchJump] kinds: how a `switch` whose cases are all literals
+/// finds the case to jump to without testing them one by one.
+abstract final class SwitchKind {
+  /// Integer cases: the operand is the smallest, and `count` targets follow
+  /// for the values from it up, a value without a case jumping to default.
+  static const int ints = 0;
+
+  /// String cases: the operand is a constant list of `count` strings, and a
+  /// target for each follows.
+  static const int strings = 1;
 }
 
 /// The [Op.misc] kinds: operations too rare to deserve an opcode of their
@@ -171,6 +185,19 @@ abstract final class CompareKind {
   /// Added for [Op.jumpCmpLocal] when the right operand is a constant
   /// index: a string, a number, `null` or `undefined`.
   static const int constant = 32;
+
+  /// Added for [Op.jumpCmpLocal] when the left operand is `typeof` the
+  /// local rather than its value.
+  static const int typeofLeft = 64;
+
+  /// The comparison that gives the same result with its operands swapped.
+  static int mirror(int compare) => switch (compare) {
+    lt => gt,
+    le => ge,
+    gt => lt,
+    ge => le,
+    _ => compare,
+  };
 
   /// The kind of the comparison [op], or -1 when [op] is not one.
   static int of(int op) => switch (op) {

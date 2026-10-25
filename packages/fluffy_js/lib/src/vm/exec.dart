@@ -1369,7 +1369,11 @@ extension Exec on Interpreter {
             frame.ip = ip;
             fiber.sp = sp;
             // A local that `+=` builds a string in may hold a rope.
-            outcome = _compare(kind & 7, flat(a), flat(b));
+            final left = switch (kind & CompareKind.typeofLeft) {
+              0 => flat(a),
+              _ => typeOf(flat(a)),
+            };
+            outcome = _compare(kind & 7, left, flat(b));
             stack = fiber.stack;
           }
           if (outcome == (kind & CompareKind.jumpIfTrue != 0)) {
@@ -1383,6 +1387,38 @@ extension Exec on Interpreter {
             }
             ip = target;
           }
+        case Op.switchJump:
+          final kind = code[ip++];
+          final count = code[ip++];
+          final operand = code[ip++];
+          var value = stack[--sp];
+          var target = code[ip];
+          if (kind == SwitchKind.ints) {
+            if (value is double && value == value.truncateToDouble()) {
+              if (value.abs() < 1 << 30) value = value.toInt();
+            }
+            if (value is int) {
+              final index = value - operand;
+              if (index >= 0 && index < count) target = code[ip + 1 + index];
+            }
+          } else {
+            if (value is JsRope) {
+              frame.ip = ip;
+              fiber.sp = sp;
+              value = flat(value);
+              stack = fiber.stack;
+            }
+            if (value is String) {
+              final keys = constants[operand] as List<String>;
+              for (var index = 0; index < count; index++) {
+                if (keys[index] == value) {
+                  target = code[ip + 1 + index];
+                  break;
+                }
+              }
+            }
+          }
+          ip = target;
         case Op.typeOf:
           stack[sp - 1] = typeOf(stack[sp - 1]);
         case Op.voidOp:

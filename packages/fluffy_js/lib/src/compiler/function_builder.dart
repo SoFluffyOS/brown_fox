@@ -132,6 +132,7 @@ final class FunctionBuilder {
   var _lastOp = -1;
   var _prevOp = -1;
   var _prev2Op = -1;
+  var _prev3Op = -1;
   var _lastLabel = -1;
 
   int _at(int position) => _buffer.at(_base + position);
@@ -142,6 +143,7 @@ final class FunctionBuilder {
 
   /// Notes that an instruction starts at [here].
   void _begin() {
+    _prev3Op = _prev2Op;
     _prev2Op = _prevOp;
     _prevOp = _lastOp;
     _lastOp = here;
@@ -159,6 +161,7 @@ final class FunctionBuilder {
     _lastOp = -1;
     _prevOp = -1;
     _prev2Op = -1;
+    _prev3Op = -1;
   }
 
   /// Marks the current position as one a jump will land on, and returns it.
@@ -392,6 +395,8 @@ final class FunctionBuilder {
           delta,
         );
       }
+      final fused = _fuseMirrored(kind, compareStart, delta);
+      if (fused >= 0) return fused;
       _cut(compareStart);
       _begin();
       _buffer
@@ -407,6 +412,81 @@ final class FunctionBuilder {
       ..add(0);
     adjust(delta);
     return here - 1;
+  }
+
+  /// Fuses the comparisons minified code writes with the constant first
+  /// (`null !== a`, `0 === b`) and those of `typeof` a local with a constant
+  /// (`"function" == typeof c`, either way round) into one
+  /// [Op.jumpCmpLocal]. Loading a constant or a local has no effects, so
+  /// the operands can swap places, mirroring the comparison. Returns the
+  /// jump's target operand, or -1 when nothing fits.
+  int _fuseMirrored(int kind, int compareStart, int delta) {
+    final first = _prevOp;
+    final second = _prev2Op;
+    final third = _prev3Op;
+    if (first < 0 || second < 0 || _lastLabel == compareStart) return -1;
+    if (_lastLabel == first) return -1;
+    final mirrored = (kind & ~7) | CompareKind.mirror(kind & 7);
+    // constant, local, compare
+    if (_isLocalLoad(_at(first)) && first + 2 == compareStart) {
+      final slot = _at(first + 1);
+      if (_at(second) == Op.loadInt && second + 2 == first) {
+        _cut(second);
+        return _emitLocalJump(
+          mirrored + CompareKind.immediate,
+          slot,
+          _at(second + 1),
+          delta,
+        );
+      }
+      final constant = _loadedConstant(second, first);
+      if (constant >= 0) {
+        _cut(second);
+        return _emitLocalJump(
+          mirrored + CompareKind.constant,
+          slot,
+          constant,
+          delta,
+        );
+      }
+      return -1;
+    }
+    if (third < 0 || _lastLabel == second) return -1;
+    // local, typeof, constant, compare
+    final constant = _loadedConstant(first, compareStart);
+    final typeofFirst =
+        constant >= 0 &&
+        _at(second) == Op.typeOf &&
+        second + 1 == first &&
+        _isLocalLoad(_at(third)) &&
+        third + 2 == second;
+    if (typeofFirst) {
+      final slot = _at(third + 1);
+      _cut(third);
+      return _emitLocalJump(
+        kind + CompareKind.constant + CompareKind.typeofLeft,
+        slot,
+        constant,
+        delta,
+      );
+    }
+    // constant, local, typeof, compare
+    final typeofLast =
+        _at(first) == Op.typeOf &&
+        first + 1 == compareStart &&
+        _isLocalLoad(_at(second)) &&
+        second + 2 == first;
+    if (!typeofLast) return -1;
+    final leading = _loadedConstant(third, second);
+    if (leading < 0) return -1;
+    final slot = _at(second + 1);
+    _cut(third);
+    return _emitLocalJump(
+      mirrored + CompareKind.constant + CompareKind.typeofLeft,
+      slot,
+      leading,
+      delta,
+    );
   }
 
   /// Turns `object[key]` with both loaded from locals just before into one
@@ -462,6 +542,25 @@ final class FunctionBuilder {
       ..add(0);
     adjust(delta);
     return here - 1;
+  }
+
+  /// Emits an [Op.switchJump] that pops the value to switch on, and returns
+  /// the position of its default target operand; the [count] case targets
+  /// follow it.
+  int switchJump(int kind, int count, int operand) {
+    _begin();
+    _buffer
+      ..add(Op.switchJump)
+      ..add(kind)
+      ..add(count)
+      ..add(operand)
+      ..add(0);
+    final defaultAt = here - 1;
+    for (var index = 0; index < count; index++) {
+      _buffer.add(0);
+    }
+    adjust(-1);
+    return defaultAt;
   }
 
   /// Stores [value] in the operand at [position].

@@ -1125,6 +1125,11 @@ final class Compiler {
 
   void _switch(Switch statement, List<String> labels) {
     _expression(statement.discriminant);
+    final keys = _literalCases(statement.cases);
+    if (keys != null) {
+      _switchByTable(statement, labels, keys);
+      return;
+    }
     final temp = _b.newTemp();
     _b.emit1(Op.storeLocal, temp, -1);
     final loop = _enterLoop(labels, isLoop: false);
@@ -1132,6 +1137,10 @@ final class Compiler {
     for (final switchCase in statement.cases) {
       _resetBlockCells(switchCase.body);
       _enterLexicalScope(switchCase.body);
+    }
+    // Functions declared in any case exist from the start of the block.
+    for (final switchCase in statement.cases) {
+      _hoistFunctions(switchCase.body);
     }
     final caseJumps = <int>[];
     int? defaultIndex;
@@ -1152,7 +1161,6 @@ final class Compiler {
     final bodyStarts = <int>[];
     for (final switchCase in statement.cases) {
       bodyStarts.add(_b.label());
-      _hoistFunctions(switchCase.body);
       for (final inner in switchCase.body) {
         _statement(inner);
       }
@@ -1167,6 +1175,129 @@ final class Compiler {
         _b.putAt(fallthrough, bodyStarts[found]);
       case null:
         _b.patchHere(fallthrough);
+    }
+    _b.loops.removeLast();
+    for (final jump in loop.breakJumps) {
+      _b.patchHere(jump);
+    }
+  }
+
+  /// The case values of a `switch` whose cases are all integer literals or
+  /// all string literals, at least three of them, or `null`. Integer cases
+  /// must lie close enough together to index a table.
+  static List<Object>? _literalCases(List<SwitchCase> cases) {
+    final keys = <Object>[];
+    var ints = 0;
+    for (final switchCase in cases) {
+      final test = switchCase.test;
+      if (test == null) continue;
+      final Object? key = switch (test) {
+        NumberLit(value: final int value) when value.abs() < 1 << 30 => value,
+        Unary(operator: '-', argument: NumberLit(value: final int value))
+            when value > 0 && value < 1 << 30 =>
+          -value,
+        StringLit(value: final value) => value,
+        _ => null,
+      };
+      if (key == null) return null;
+      if (key is int) ints++;
+      keys.add(key);
+    }
+    if (keys.length < 3) return null;
+    if (ints == 0) return keys;
+    if (ints != keys.length) return null;
+    var low = keys.first as int;
+    var high = low;
+    for (final key in keys) {
+      final value = key as int;
+      if (value < low) low = value;
+      if (value > high) high = value;
+    }
+    final isDense = high - low < keys.length * 4 + 8 && high - low < 1024;
+    if (!isDense) return null;
+    return keys;
+  }
+
+  /// A `switch` of literal cases: one [Op.switchJump] finds the case, then
+  /// the bodies follow as usual. The first case of equal ones wins, as a
+  /// test of each in turn would have it.
+  void _switchByTable(
+    Switch statement,
+    List<String> labels,
+    List<Object> keys,
+  ) {
+    final byInts = keys.first is int;
+    var low = 0;
+    var width = keys.length;
+    final distinct = <Object>[];
+    if (byInts) {
+      low = keys.first as int;
+      var high = low;
+      for (final key in keys.cast<int>()) {
+        if (key < low) low = key;
+        if (key > high) high = key;
+      }
+      width = high - low + 1;
+    } else {
+      for (final key in keys) {
+        if (!distinct.contains(key)) distinct.add(key);
+      }
+      width = distinct.length;
+    }
+    final loop = _enterLoop(labels, isLoop: false);
+    // Every case shares the switch's scope, and a jump can land in any one.
+    for (final switchCase in statement.cases) {
+      _resetBlockCells(switchCase.body);
+      _enterLexicalScope(switchCase.body);
+    }
+    // Functions declared in any case exist from the start of the block.
+    for (final switchCase in statement.cases) {
+      _hoistFunctions(switchCase.body);
+    }
+    final defaultAt = _b.switchJump(
+      switch (byInts) {
+        true => SwitchKind.ints,
+        false => SwitchKind.strings,
+      },
+      width,
+      switch (byInts) {
+        true => low,
+        false => _b.constant(List<String>.of(distinct.cast<String>())),
+      },
+    );
+    final bodyStarts = <int>[];
+    for (final switchCase in statement.cases) {
+      bodyStarts.add(_b.label());
+      for (final inner in switchCase.body) {
+        _statement(inner);
+      }
+    }
+    final end = _b.label();
+    var fallback = end;
+    final targets = List<int>.filled(width, -1);
+    var keyIndex = 0;
+    for (var index = 0; index < statement.cases.length; index++) {
+      if (statement.cases[index].test == null) {
+        fallback = bodyStarts[index];
+        continue;
+      }
+      final key = keys[keyIndex++];
+      final slot = switch (key) {
+        final int value => value - low,
+        _ => distinct.indexOf(key),
+      };
+      if (targets[slot] < 0) targets[slot] = bodyStarts[index];
+    }
+    _b.putAt(defaultAt, fallback);
+    for (var slot = 0; slot < width; slot++) {
+      final target = targets[slot];
+      _b.putAt(
+        defaultAt + 1 + slot,
+        switch (target < 0) {
+          true => fallback,
+          false => target,
+        },
+      );
     }
     _b.loops.removeLast();
     for (final jump in loop.breakJumps) {
