@@ -598,8 +598,24 @@ final class Parser {
       if (_atEnd) _fail("Expected '}'");
       body.add(_statement());
     }
-    _advance();
+    _advanceStatementBrace();
     return Block(line, body);
+  }
+
+  /// Steps past a `}` that ends a statement, so a slash after it starts a
+  /// regular expression, as in `function f() {} /x/.test(s)`.
+  void _advanceStatementBrace() {
+    final lexer = _lexer;
+    if (lexer == null) {
+      _advance();
+      return;
+    }
+    lexer.statementBraceBefore = true;
+    try {
+      _advance();
+    } finally {
+      lexer.statementBraceBefore = false;
+    }
   }
 
   VarDecl _variableStatement(int line) {
@@ -1077,6 +1093,7 @@ final class Parser {
       from: paramsFrom,
       params: params,
       eager: !isDeclaration && _isLikelyIife(startPosition),
+      isStatement: isDeclaration,
     );
     _generatorStack.removeLast();
     _asyncStack.removeLast();
@@ -1120,6 +1137,7 @@ final class Parser {
     required int from,
     List<Pattern> params = const [],
     bool eager = false,
+    bool isStatement = false,
   }) {
     // `in` is an operator again inside a function written in a `for` header.
     final savedNoIn = _noIn;
@@ -1127,10 +1145,10 @@ final class Parser {
     final outerStrict = _strict;
     final lazy = switch (eager) {
       true => null,
-      false => _skipBody(from, params),
+      false => _skipBody(from, params, isStatement: isStatement),
     };
     final body = switch (lazy) {
-      null => _blockStatements(),
+      null => _blockStatements(isStatement: isStatement),
       _ => const <Stmt>[],
     };
     _lastBodyStrict = _strict;
@@ -1164,7 +1182,7 @@ final class Parser {
     }
   }
 
-  List<Stmt> _blockStatements() {
+  List<Stmt> _blockStatements({bool isStatement = false}) {
     _expectPunct('{');
     if (!_strict && _startsWithUseStrict()) _strict = true;
     final body = <Stmt>[];
@@ -1172,14 +1190,23 @@ final class Parser {
       if (_atEnd) _fail("Expected '}'");
       body.add(_statement());
     }
-    _advance();
+    switch (isStatement) {
+      case true:
+        _advanceStatementBrace();
+      case false:
+        _advance();
+    }
     return body;
   }
 
   /// Passes over the body at the current `{` without parsing it, recording
   /// what a later parse needs. Returns null, leaving the parser where it was,
   /// when the body should be parsed now.
-  LazyBody? _skipBody(int from, List<Pattern> params) {
+  LazyBody? _skipBody(
+    int from,
+    List<Pattern> params, {
+    bool isStatement = false,
+  }) {
     final lexer = _lexer;
     if (lexer == null || !_lazy || _withDepth > 0) return null;
     final lookedAhead = _tokens.length != _position + 1;
@@ -1220,7 +1247,12 @@ final class Parser {
     }
     _prevEnd = skipped.end;
     _position++;
-    _cur = _lexNext();
+    lexer.statementBraceBefore = isStatement;
+    try {
+      _cur = _lexNext();
+    } finally {
+      lexer.statementBraceBefore = false;
+    }
     final script = _script ??= LazyScript(_source, lexer.names);
     return LazyBody(
       script,

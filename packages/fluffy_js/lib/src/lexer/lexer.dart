@@ -468,6 +468,11 @@ final class Lexer {
     _index = index;
   }
 
+  /// Set by the parser while it reads the token after a `}` that ends a
+  /// statement, a block or a function declaration, where a slash starts a
+  /// regular expression rather than dividing.
+  var statementBraceBefore = false;
+
   bool _regexAllowed() {
     switch (_prevType) {
       case TokenType.number ||
@@ -490,6 +495,7 @@ final class Lexer {
       case TokenType.punctuator:
         final text = _prevText;
         if (identical(text, ')')) return _closedHead;
+        if (identical(text, '}')) return statementBraceBefore;
         return !(identical(text, ']') ||
             identical(text, '}') ||
             identical(text, '++') ||
