@@ -1320,6 +1320,80 @@ final class HtmlPainter {
 
   late final int _altAtom = _engine.arena.atoms.intern('alt');
 
+  /// Where a picture of [naturalWidth] by [naturalHeight] goes for the box
+  /// [content]: scaled as `object-fit` says and placed as `object-position`
+  /// says, in the middle when it says nothing.
+  ui.Rect _fitted(
+    ComputedStyle style,
+    ui.Rect content,
+    double naturalWidth,
+    double naturalHeight,
+  ) {
+    final scaleX = content.width / naturalWidth;
+    final scaleY = content.height / naturalHeight;
+    final scale = switch (style.keywordOf(Prop.objectFit)) {
+      Kw.contain => math.min(scaleX, scaleY),
+      Kw.cover => math.max(scaleX, scaleY),
+      Kw.scaleDown => math.min(1.0, math.min(scaleX, scaleY)),
+      _ => 1.0,
+    };
+    final drawWidth = naturalWidth * scale;
+    final drawHeight = naturalHeight * scale;
+    final (dx, dy) = _objectPosition(
+      style,
+      content.width - drawWidth,
+      content.height - drawHeight,
+    );
+    return ui.Rect.fromLTWH(
+      content.left + dx,
+      content.top + dy,
+      drawWidth,
+      drawHeight,
+    );
+  }
+
+  /// The offset `object-position` gives a picture with [freeX] and [freeY]
+  /// of room left in its box, each possibly negative.
+  (double, double) _objectPosition(
+    ComputedStyle style,
+    double freeX,
+    double freeY,
+  ) {
+    final atom = style.rawAtom(Prop.objectPosition);
+    if (atom < 0) return (freeX / 2, freeY / 2);
+    final words = _engine.arena.atoms
+        .resolve(atom)
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .toList();
+    double axis(String word, double free) => switch (word) {
+      'left' || 'top' => 0,
+      'right' || 'bottom' => free,
+      'center' => free / 2,
+      _ => switch (ValueParser.length(word)) {
+        final value? => value.percent * free / 100 + value.px,
+        null => free / 2,
+      },
+    };
+    var horizontal = 'center';
+    var vertical = 'center';
+    switch (words) {
+      case [final only] when only == 'top' || only == 'bottom':
+        vertical = only;
+      case [final only]:
+        horizontal = only;
+      case [final first, final second, ...]
+          when first == 'top' || first == 'bottom':
+        vertical = first;
+        horizontal = second;
+      case [final first, final second, ...]:
+        horizontal = first;
+        vertical = second;
+    }
+    return (axis(horizontal, freeX), axis(vertical, freeY));
+  }
+
   /// A picture with no `alt` that did not load: Chrome outlines its box in
   /// silver and puts the broken-image icon in the corner when it fits.
   void _paintBrokenBox(ui.Canvas canvas, ui.Rect content) {
@@ -1404,8 +1478,21 @@ final class HtmlPainter {
       final String address => _lookupSvg(address),
       null => _engine.replaced.svgImage(node),
     };
+    final fit = style.keywordOf(Prop.objectFit);
     if (vector != null) {
-      vector.paint(canvas, content);
+      final fits = fit != Kw.fill && vector.width > 0 && vector.height > 0;
+      if (!fits) {
+        vector.paint(canvas, content);
+        return;
+      }
+      // The picture is sized and placed as `object-fit` and
+      // `object-position` say, and what falls outside the box is cut away.
+      final placed = _fitted(style, content, vector.width, vector.height);
+      canvas
+        ..save()
+        ..clipRect(content);
+      vector.paint(canvas, placed);
+      canvas.restore();
       return;
     }
     final image = switch (url) {
@@ -1417,24 +1504,9 @@ final class HtmlPainter {
     final naturalHeight = image.height.toDouble();
     var target = content;
     var source = ui.Rect.fromLTWH(0, 0, naturalWidth, naturalHeight);
-    final fit = style.keywordOf(Prop.objectFit);
     if (fit != Kw.fill && naturalWidth > 0 && naturalHeight > 0) {
-      final scaleX = content.width / naturalWidth;
-      final scaleY = content.height / naturalHeight;
-      final scale = switch (fit) {
-        Kw.contain => math.min(scaleX, scaleY),
-        Kw.cover => math.max(scaleX, scaleY),
-        Kw.scaleDown => math.min(1.0, math.min(scaleX, scaleY)),
-        _ => 1.0,
-      };
-      final drawWidth = naturalWidth * scale;
-      final drawHeight = naturalHeight * scale;
-      final placed = ui.Rect.fromLTWH(
-        content.left + (content.width - drawWidth) / 2,
-        content.top + (content.height - drawHeight) / 2,
-        drawWidth,
-        drawHeight,
-      );
+      final placed = _fitted(style, content, naturalWidth, naturalHeight);
+      final scale = placed.width / naturalWidth;
       // Parts of the image outside the box are cut away, not squeezed.
       target = placed.intersect(content);
       source = ui.Rect.fromLTWH(

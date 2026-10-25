@@ -234,7 +234,9 @@ abstract final class Prop {
   static const int positionArea = 159;
   static const int positionTryFallbacks = 160;
 
-  static const int count = 161;
+  static const int objectPosition = 161;
+
+  static const int count = 162;
 }
 
 abstract final class PropertyTable {
@@ -1747,6 +1749,14 @@ abstract final class PropertyTable {
       Grammar.raw,
       inherited: false,
       affectsLayout: true,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'object-position',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
       initial: CssValue.none,
       keywords: null,
     ),
