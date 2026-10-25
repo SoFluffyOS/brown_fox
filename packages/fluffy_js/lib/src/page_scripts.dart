@@ -141,6 +141,10 @@ final class PageScripts {
     final isModule = type == 'module';
     final isClassic = type.isEmpty || type.contains('javascript');
     if (!isModule && !isClassic) return null;
+    // A browser that runs modules skips classic scripts marked nomodule:
+    // they are the fallbacks and polyfills for browsers that do not.
+    final skipped = arena.hasAttribute(node, arena.atoms.intern('nomodule'));
+    if (isClassic && skipped) return null;
     final src = arena.attribute(node, Atoms.srcAttr);
     final hasAsync = arena.hasAttribute(node, arena.atoms.intern('async'));
     final hasDefer = arena.hasAttribute(node, arena.atoms.intern('defer'));

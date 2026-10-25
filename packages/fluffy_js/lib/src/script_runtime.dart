@@ -509,6 +509,7 @@ final class ScriptRuntime
     }
     final isScript = type.isEmpty || type.contains('javascript');
     if (!isScript) return;
+    if (arena.hasAttribute(node, arena.atoms.intern('nomodule'))) return;
     final src = arena.attribute(node, Atoms.srcAttr);
     if (src == null) {
       _executeClassic(node, null, arena.textContent(node));
