@@ -249,8 +249,8 @@ final class DeclarationParser {
     final individualTransform =
         prop == Prop.translate || prop == Prop.rotate || prop == Prop.scale;
     if (individualTransform && lower == 'none') return CssValue.none;
-    if (prop == Prop.listStyleType && _isString(text))
-      return _stringValue(text);
+    final isStringMarker = prop == Prop.listStyleType && _isString(text);
+    if (isStringMarker) return _stringValue(text);
     if (prop == Prop.width) {
       switch (lower) {
         case 'min-content' || 'max-content' || 'fit-content':
