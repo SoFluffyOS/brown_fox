@@ -3,19 +3,34 @@
 enum CodeMode { script, eagerScript, module }
 
 /// Identifies compiled code by the content of its source: a 64-bit FNV-1a
-/// hash of the UTF-16 code units, the length and how it was compiled. Equal
-/// keys can still come from different sources, so a reader compares
-/// [CachedCode.source] before using an entry.
+/// hash of the UTF-16 code units taken four at a time, the length and how
+/// it was compiled. Equal keys can still come from different sources, so a
+/// reader compares [CachedCode.source] before using an entry.
 final class CodeKey {
   const CodeKey(this.hash, this.length, this.mode, this.lazyThreshold);
 
   /// The key of [source] compiled in [mode].
   factory CodeKey.of(String source, CodeMode mode, int lazyThreshold) {
+    // Four code units at a time: a page's scripts are hashed on every load,
+    // and one multiply per unit was a sizeable part of a warm reload.
     var hash = 0xcbf29ce484222325;
-    for (var index = 0; index < source.length; index++) {
-      hash = (hash ^ source.codeUnitAt(index)) * 0x100000001b3;
+    final length = source.length;
+    final whole = length - length % 4;
+    var index = 0;
+    while (index < whole) {
+      final word =
+          source.codeUnitAt(index) |
+          source.codeUnitAt(index + 1) << 16 |
+          source.codeUnitAt(index + 2) << 32 |
+          source.codeUnitAt(index + 3) << 48;
+      hash = (hash ^ word) * 0x100000001b3;
+      index += 4;
     }
-    return CodeKey(hash, source.length, mode, lazyThreshold);
+    while (index < length) {
+      hash = (hash ^ source.codeUnitAt(index)) * 0x100000001b3;
+      index++;
+    }
+    return CodeKey(hash, length, mode, lazyThreshold);
   }
 
   final int hash;
