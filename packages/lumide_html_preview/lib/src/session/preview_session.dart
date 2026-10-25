@@ -122,7 +122,7 @@ class PreviewSession extends ChangeNotifier {
 
   /// How long a body that is still small may take before it is parsed as
   /// it arrives anyway, so a slow page shows its top early.
-  static const Duration streamAfter = Duration(milliseconds: 50);
+  static const Duration streamAfter = Duration(milliseconds: 16);
 
   /// A page still arriving is shown once nothing more came for this long,
   /// or [streamHoldLimit] after it was staged: a body that streams in fast
