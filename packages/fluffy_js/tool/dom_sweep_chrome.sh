@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Records headless Chrome's answers for the DOM conformance sweep into
+# conformance/dom_sweep/chrome.json. Run it after changing battery.txt or
+# runner.js, then `dart run tool/dom_sweep.dart --update`.
+#
+# Chrome runs headless (never on the user's display), under the shared bench
+# lock when BENCH_LOCK names one, and only the processes it started are
+# stopped afterwards.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dir=conformance/dom_sweep
+chrome="${CHROME:-google-chrome}"
+work=$(mktemp -d "${TMPDIR:-/tmp}/dom_sweep.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+dart run tool/dom_sweep.dart --chrome-tests "$work/tests.js"
+cp "$dir/runner.js" "$work/runner.js"
+cat > "$work/page.html" <<'EOF'
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>battery</title></head>
+<body><div id="sandbox"></div><pre id="__out"></pre>
+<script src="tests.js"></script>
+<script src="runner.js"></script>
+<script>window.addEventListener('load', function () { window.__runAll(window.__tests); });</script>
+</body></html>
+EOF
+
+run_chrome() {
+  env -u DISPLAY timeout 90 "$chrome" --headless=new --no-sandbox --disable-gpu \
+    --user-data-dir="$work/profile" --virtual-time-budget=60000 \
+    --dump-dom "file://$work/page.html" 2>/dev/null > "$work/dump.html" || true
+}
+if [ -n "${BENCH_LOCK:-}" ]; then
+  exec {lock_fd}>"$BENCH_LOCK"
+  timeout "${BENCH_LOCK_WAIT:-7200}" flock "$lock_fd"
+  run_chrome
+  exec {lock_fd}>&-
+else
+  run_chrome
+fi
+# The profile directory is unique to this run, so these are our processes.
+for pid in $(pgrep -f "[u]ser-data-dir=$work/profile" || true); do kill "$pid" 2>/dev/null || true; done
+
+version=$("$chrome" --version 2>/dev/null | tr -d "\n" | sed "s/ *$//")
+python3 -I - "$work/dump.html" "$dir/chrome.json" "$version" <<'PY'
+import datetime, html, json, re, sys
+dump, out, version = sys.argv[1], sys.argv[2], sys.argv[3]
+text = open(dump, encoding='utf-8').read()
+match = re.search(r'<pre id="__out">(.*?)</pre>', text, re.S)
+if not match or not match.group(1).strip():
+    sys.exit('Chrome produced no results; see ' + dump)
+results = json.loads(html.unescape(match.group(1)))
+data = {
+    'chrome': version,
+    'captured': datetime.date.today().isoformat(),
+    'results': results,
+}
+with open(out, 'w', encoding='utf-8') as f:
+    json.dump(data, f, indent=1, ensure_ascii=False)
+    f.write('\n')
+print(f'{len(results)} answers from {version} written to {out}')
+PY

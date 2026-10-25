@@ -18,7 +18,12 @@ tool/test.sh fluffy_js                           # one package, memory-capped, -
 cd packages/fluffy_core && dart test           # one pure-Dart package
 cd packages/fluffy_render && flutter test      # Flutter packages
 cd packages/fluffy_html && dart test test/parse_benchmark_test.dart   # milestone benchmarks
+cd packages/fluffy_js && dart run tool/dom_sweep.dart [--failures] [--update]  # DOM conformance sweep against Chrome's answers
+cd packages/fluffy_js && tool/dom_sweep_chrome.sh   # re-record Chrome's answers (BENCH_LOCK=<bench lock> to queue)
+packages/lumide_html_preview/tool/compare.sh SITE_DIR [W] [H]   # one page against Chrome's screenshot
 ```
+
+The DOM conformance sweep (`packages/fluffy_js/conformance/dom_sweep/`) runs 548 checks of DOM, event, form, CSSOM and observer APIs (546 counted; Chrome times out on 2) on a fresh fixture in the engine, each under the runtime's fuel budget and a fake-clock and wall-time limit, and compares every answer with headless Chrome's (`chrome.json`). `expected_pass.txt` lists the checks that pass and `test/dom_sweep_test.dart` fails when one of them stops passing; after a fix, record the new passes with `--update` and commit `expected_pass.txt` and `summary.json` with it.
 
 ## Architecture
 

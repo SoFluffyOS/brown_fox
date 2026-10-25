@@ -1,0 +1,28 @@
+import 'dart:io';
+
+import 'package:fluffy_js/testing/dom_sweep.dart';
+import 'package:test/test.dart';
+
+/// Every check in conformance/dom_sweep/expected_pass.txt must keep matching
+/// Chrome. A check that starts passing is fine; record it with
+/// `dart run tool/dom_sweep.dart --update`.
+void main() {
+  test('the DOM conformance sweep keeps every check that passed', () {
+    const dir = 'conformance/dom_sweep';
+    final sweep = DomSweep.load(dir);
+    final expected = DomSweep.readPassList(
+      File('$dir/expected_pass.txt').readAsStringSync(),
+    );
+    final outcomes = sweep.run();
+    final byName = {for (final outcome in outcomes) outcome.name: outcome};
+    final regressions = [
+      for (final name in expected)
+        if (byName[name] case final outcome? when !outcome.passed)
+          '$name: chrome ${outcome.chrome}, engine ${outcome.engine}'
+        else if (byName[name] == null)
+          '$name: no longer in the battery',
+    ];
+    expect(regressions, isEmpty, reason: regressions.join('\n'));
+    expect(expected, isNotEmpty);
+  });
+}

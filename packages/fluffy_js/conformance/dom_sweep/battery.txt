@@ -1,0 +1,566 @@
+# DOM conformance sweep: one check per line, `name | JavaScript body`.
+# Each body runs as `new Function('S', '$', 'ser', body)` against a fresh
+# copy of the fixture in runner.js: S is the sandbox element, $ queries it.
+# Its return value is serialized (a promise is awaited for up to 300 ms) and
+# compared with what headless Chrome returned (chrome.json). A body without
+# `return` passes when it does not throw. Names are unique.
+# ---- Element manipulation
+ins.beforebegin | var b=$('#box'); b.insertAdjacentHTML('beforebegin','<i id=x>x</i>'); return b.previousSibling
+ins.afterbegin | var b=$('#box'); b.insertAdjacentHTML('afterbegin','<i>x</i>'); return b.firstChild.nodeName
+ins.beforeend | var b=$('#box'); b.insertAdjacentHTML('beforeend','<i>x</i><u>y</u>'); return b.lastChild.nodeName + b.childNodes.length
+ins.afterend | var b=$('#box'); b.insertAdjacentHTML('afterend','<i id=y>x</i>'); return b.nextSibling
+ins.badpos | $('#box').insertAdjacentHTML('middle','<i>x</i>')
+ins.element.ret | var b=$('#box'); var i=document.createElement('i'); return b.insertAdjacentElement('afterbegin',i)===i
+ins.element.afterend | var b=$('#box'); var i=document.createElement('i'); b.insertAdjacentElement('afterend',i); return b.nextElementSibling===i
+ins.text | var b=$('#box'); b.insertAdjacentText('beforeend','<z>'); return b.lastChild.nodeType + b.lastChild.data
+ins.text.merge | var b=$('#box'); b.insertAdjacentText('beforeend','!'); return b.childNodes.length
+ins.case | var b=$('#box'); b.insertAdjacentHTML('BeforeEnd','<i>x</i>'); return b.lastChild.nodeName
+toggle.add | var b=$('#box'); return [b.toggleAttribute('hidden'), b.hasAttribute('hidden'), b.getAttribute('hidden')]
+toggle.remove | var b=$('#box'); return [b.toggleAttribute('title'), b.hasAttribute('title')]
+toggle.force.true | var b=$('#box'); return [b.toggleAttribute('title', true), b.getAttribute('title')]
+toggle.force.false | var b=$('#box'); return [b.toggleAttribute('zz', false), b.hasAttribute('zz')]
+toggle.invalid | $('#box').toggleAttribute('1bad')
+replaceWith.nodes | var s=$('#s1'); s.replaceWith('a', document.createElement('em'), 'b'); return $('#box').innerHTML
+replaceWith.self | var s=$('#s1'); s.replaceWith(s); return $('#box').firstChild===s
+replaceWith.detached | var e=document.createElement('i'); e.replaceWith('x'); return e.parentNode
+before.multi | var s=$('#s2'); s.before('x', document.createElement('br')); return $('#box').innerHTML
+after.multi | var s=$('#s1'); s.after('y', 'z'); return $('#box').childNodes.length
+after.last | var s=$('#s2'); s.after('q'); return s.nextSibling.data
+prepend.append | var b=$('#box'); b.prepend('p0'); b.append('a0', document.createElement('hr')); return [b.firstChild.data, b.lastChild.nodeName]
+replaceChildren | var b=$('#box'); b.replaceChildren('only'); return [b.childNodes.length, b.textContent]
+replaceChildren.empty | var b=$('#box'); b.replaceChildren(); return b.childNodes.length
+remove | var s=$('#s1'); s.remove(); return [s.parentNode, $('#box').children.length]
+attrNames | return $('#box').getAttributeNames()
+attrNames.empty | return document.createElement('i').getAttributeNames()
+attr.ns | var b=$('#box'); b.setAttributeNS('http://www.w3.org/1999/xlink','xlink:href','u'); return [b.getAttributeNS('http://www.w3.org/1999/xlink','href'), b.hasAttributeNS('http://www.w3.org/1999/xlink','href')]
+attr.node | var a=$('#box').getAttributeNode('title'); return [a.name, a.value, a.ownerElement.id, a.specified]
+attr.case | var b=$('#box'); b.setAttribute('DATA-X','1'); return b.getAttributeNames().indexOf('data-x')>=0
+attr.removeMissing | $('#box').removeAttribute('nope'); return 1
+attr.hasAttributes | return [$('#box').hasAttributes(), document.createElement('i').hasAttributes()]
+attributes.len | var a=$('#box').attributes; return [a.length, a[0].name, a.item(1).name, a.getNamedItem('title').value]
+attributes.iter | return Array.from($('#box').attributes).map(function(a){return a.name}).join()
+dataset.read | var d=$('#box').dataset; return [d.fooBar, d.missing, Object.keys(d).join()]
+dataset.write | var b=$('#box'); b.dataset.helloWorld='x'; return b.getAttribute('data-hello-world')
+dataset.delete | var b=$('#box'); delete b.dataset.fooBar; return b.hasAttribute('data-foo-bar')
+dataset.in | return ['fooBar' in $('#box').dataset, 'nope' in $('#box').dataset]
+dataset.number | var b=$('#box'); b.dataset.n=5; return [typeof b.dataset.n, b.dataset.n]
+dataset.tag | return Object.prototype.toString.call($('#box').dataset)
+classList.basic | var c=$('#box').classList; c.add('c','d'); c.remove('a'); return [c.length, c.value, c.contains('b')]
+classList.toggle | var c=$('#box').classList; return [c.toggle('a'), c.toggle('z'), c.toggle('b', true), c.toggle('q', false)]
+classList.replace | var c=$('#box').classList; return [c.replace('a','x'), c.replace('nope','y'), c.value]
+classList.item | var c=$('#box').classList; return [c.item(0), c.item(5), c[1]]
+classList.empty | $('#box').classList.add('')
+classList.space | $('#box').classList.add('a b')
+classList.supports | try { $('#box').classList.supports('x'); return 'ok' } catch(e) { return e.name }
+classList.iter | return [].concat(Array.from($('#box').classList), [...$('#box').classList.entries()].length)
+className.set | var b=$('#box'); b.className='  p   q '; return [b.classList.length, b.getAttribute('class')]
+closest | return [$('#s1').closest('div').id, $('#s1').closest('#s1').id, $('#s1').closest('table')]
+matches | return [$('#s1').matches('#box > span'), $('#s1').matches('span:first-child'), $('#s1').webkitMatchesSelector('span')]
+matches.bad | $('#s1').matches('[')
+contains | return [$('#box').contains($('#s1')), $('#s1').contains($('#box')), $('#box').contains($('#box')), $('#box').contains(null)]
+compareDoc | return [$('#s1').compareDocumentPosition($('#s2')), $('#s2').compareDocumentPosition($('#s1')), $('#box').compareDocumentPosition($('#s1'))]
+isEqualNode | var a=document.createElement('i'); a.setAttribute('x','1'); var b=a.cloneNode(); return [a.isEqualNode(b), a.isSameNode(b), a.isSameNode(a)]
+cloneNode.deep | var c=$('#box').cloneNode(true); return [c.childNodes.length, c.id, c.parentNode]
+cloneNode.shallow | return $('#box').cloneNode().childNodes.length
+normalize | var b=$('#box'); b.appendChild(document.createTextNode('a')); b.appendChild(document.createTextNode('')); b.appendChild(document.createTextNode('b')); b.normalize(); return [b.childNodes.length, b.lastChild.data]
+textContent.set | var b=$('#box'); b.textContent='<x>'; return [b.childNodes.length, b.innerHTML]
+innerText.set | var b=$('#box'); b.innerText='a\nb'; return b.innerHTML
+outerHTML.get | return $('#s1').outerHTML
+outerHTML.set | $('#s1').outerHTML='<em>e</em>'; return $('#box').firstChild.nodeName
+innerHTML.entities | var b=$('#box'); b.innerHTML='a&amp;b&lt;'; return [b.textContent, b.innerHTML]
+innerHTML.attrEscape | var b=$('#box'); b.setAttribute('title','a"b&c'); return b.outerHTML.slice(0, 60)
+innerHTML.void | var b=$('#box'); b.innerHTML='<br><img src=x><input>'; return b.innerHTML
+getHTML | try { return $('#s1').getHTML() } catch(e) { return e.name }
+setHTMLUnsafe | try { $('#box').setHTMLUnsafe('<i>q</i>'); return $('#box').innerHTML } catch(e) { return e.name }
+children.live | var b=$('#box'); var c=b.children; b.appendChild(document.createElement('i')); return c.length
+childElementCount | return [$('#box').childElementCount, $('#box').firstElementChild.id, $('#box').lastElementChild.id]
+siblings | return [$('#s1').nextElementSibling.id, $('#s2').previousElementSibling.id, $('#s2').nextElementSibling]
+nodeProps | var b=$('#box'); return [b.nodeType, b.nodeName, b.tagName, b.localName, b.namespaceURI, b.prefix, b.nodeValue]
+text.props | var t=$('#box').lastChild; return [t.nodeType, t.nodeName, t.nodeValue, t.length, t.wholeText]
+text.split | var t=$('#box').lastChild; var r=t.splitText(2); return [t.data, r.data, r.previousSibling===t]
+text.cdata | var t=document.createTextNode('abcdef'); t.insertData(1,'X'); t.deleteData(0,1); t.replaceData(0,1,'YY'); t.appendData('!'); return [t.data, t.substringData(1,3)]
+text.range | var t=document.createTextNode('ab'); try { t.substringData(5,1) } catch(e) { return e.name }
+comment | var c=document.createComment('hi'); return [c.nodeType, c.nodeName, c.data, c.textContent]
+getRootNode | var e=document.createElement('i'); return [$('#s1').getRootNode()===document, e.getRootNode()===e]
+isConnected | var e=document.createElement('i'); return [$('#s1').isConnected, e.isConnected]
+ownerDocument | return [$('#s1').ownerDocument===document, document.ownerDocument]
+parentElement | return [document.documentElement.parentElement, document.documentElement.parentNode===document]
+hidden.prop | var b=$('#box'); b.hidden=true; return [b.getAttribute('hidden'), b.hidden]
+title.lang.dir | var b=$('#box'); b.lang='en'; b.dir='rtl'; return [b.title, b.lang, b.dir, b.getAttribute('dir')]
+id.prop | var b=$('#box'); b.id='q'; return [b.id, document.getElementById('q')===b]
+tabIndex | return [$('#box').tabIndex, $('#i1').tabIndex, $('#lnk').tabIndex, $('#btn').tabIndex]
+accessKey | var b=$('#box'); b.accessKey='k'; return b.getAttribute('accesskey')
+scrollIntoView | var r=$('#box').scrollIntoView(); return r
+scrollIntoView.opts | $('#box').scrollIntoView({block:'center', behavior:'smooth'}); return 'ok'
+scrollIntoViewIfNeeded | return typeof $('#box').scrollIntoViewIfNeeded
+scrollTo.el | var b=$('#box'); b.scrollTo(0, 10); b.scrollBy(0,1); return typeof b.scrollTop
+animate.type | var a=$('#box').animate([{opacity:0},{opacity:1}], 100); return [Object.prototype.toString.call(a), typeof a.finished.then, a.playState]
+animate.cancel | var a=$('#box').animate({opacity:[0,1]}, {duration:100}); a.cancel(); return a.playState
+animate.getAnimations | $('#box').animate([{opacity:0},{opacity:1}], 1000); return $('#box').getAnimations().length
+animate.effect | var a=$('#box').animate([{opacity:0},{opacity:1}], {duration:200, iterations:2}); var t=a.effect.getTiming(); return [t.duration, t.iterations]
+focus.method | var i=$('#i1'); i.focus(); return document.activeElement===i
+blur.method | var i=$('#i1'); i.focus(); i.blur(); return document.activeElement===document.body
+focus.nonfocusable | $('#box').focus(); return document.activeElement===document.body
+focus.tabindex | var b=$('#box'); b.tabIndex=0; b.focus(); return document.activeElement===b
+focus.events | var i=$('#i1'), log=[]; ['focus','focusin','blur','focusout'].forEach(function(t){ i.addEventListener(t,function(e){log.push(t+':'+(e instanceof FocusEvent)+':'+e.bubbles)}) }); i.focus(); i.blur(); return log.join(' ')
+matches.focus | var i=$('#i1'); i.focus(); return [i.matches(':focus'), $('#f').matches(':focus-within')]
+getElementsByClassName | return [$('#box').getElementsByClassName('a').length, S.getElementsByClassName('a b').length]
+qsa.static | var l=S.querySelectorAll('span'); $('#box').appendChild(document.createElement('span')); return [l.length, S.querySelectorAll('span').length]
+qsa.forEach | var n=0; S.querySelectorAll('li').forEach(function(){n++}); return n
+qsa.scope | return $('#box').querySelectorAll(':scope > span').length
+elementsByName | return [document.getElementsByName('user').length, document.getElementsByName('r').length]
+# ---- Document
+doc.createRange | var r=document.createRange(); return [Object.prototype.toString.call(r), r.collapsed, r.startContainer===document, r.startOffset]
+doc.treeWalker | var w=document.createTreeWalker($('#box'), NodeFilter.SHOW_ELEMENT); var out=[]; while(w.nextNode()) out.push(w.currentNode.id); return out
+doc.treeWalker.text | var w=document.createTreeWalker($('#p'), NodeFilter.SHOW_TEXT); var out=[]; while(w.nextNode()) out.push(w.currentNode.data); return out
+doc.treeWalker.filter | var w=document.createTreeWalker($('#box'), NodeFilter.SHOW_ALL, function(n){ return n.nodeType===3 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP }); var out=[]; while(w.nextNode()) out.push(w.currentNode.data); return out
+doc.treeWalker.nav | var w=document.createTreeWalker($('#box'), NodeFilter.SHOW_ELEMENT); w.firstChild(); w.nextSibling(); var a=w.currentNode.id; w.parentNode(); return [a, w.currentNode.id, w.root.id, w.whatToShow]
+doc.treeWalker.reject | var w=document.createTreeWalker($('#f'), NodeFilter.SHOW_ELEMENT, {acceptNode:function(n){ return n.tagName==='FIELDSET' ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT }}); var n=0; while(w.nextNode()) n++; return n
+doc.nodeIterator | var it=document.createNodeIterator($('#box'), NodeFilter.SHOW_ELEMENT); var out=[]; var n; while((n=it.nextNode())) out.push(n.id); return out
+doc.nodeIterator.prev | var it=document.createNodeIterator($('#list'), NodeFilter.SHOW_ELEMENT); it.nextNode(); it.nextNode(); it.nextNode(); return [it.previousNode().textContent, it.referenceNode.nodeName, it.pointerBeforeReferenceNode]
+doc.nodeIterator.remove | var it=document.createNodeIterator($('#list'), NodeFilter.SHOW_ELEMENT); it.nextNode(); it.nextNode(); var li=it.referenceNode; li.remove(); return it.nextNode().textContent
+doc.elementFromPoint.type | var e=document.elementFromPoint(1,1); return e===null || e instanceof Element
+doc.elementsFromPoint | return Array.isArray(document.elementsFromPoint(1,1))
+doc.getSelection | var s=document.getSelection(); return [Object.prototype.toString.call(s), s===window.getSelection(), s.rangeCount, s.type]
+doc.activeElement | return document.activeElement===document.body
+doc.hasFocus | return typeof document.hasFocus()
+doc.visibilityState | return [document.visibilityState, document.hidden]
+doc.fonts | return [Object.prototype.toString.call(document.fonts), typeof document.fonts.ready.then, document.fonts.status, typeof document.fonts.check]
+doc.fonts.ready | return document.fonts.ready.then(function(f){ return f===document.fonts })
+doc.readyState | return document.readyState
+doc.compatMode | return document.compatMode
+doc.characterSet | return [document.characterSet, document.charset, document.inputEncoding]
+doc.contentType | return document.contentType
+doc.doctype | return [document.doctype && document.doctype.name, document.doctype && document.doctype.nodeType]
+doc.title.set | var t=document.title; document.title='X  y'; var r=document.title; document.title=t; return r
+doc.head.body | return [document.head.nodeName, document.body.nodeName, document.documentElement.nodeName]
+doc.collections | return [document.forms.length, document.images.length, document.links.length>=1, document.scripts.length>=1, typeof document.anchors.length]
+doc.forms.named | return [document.forms.f && document.forms.f.id, document.forms[0].id]
+doc.createElement.case | var e=document.createElement('DIV'); return [e.tagName, e.localName]
+doc.createElement.bad | document.createElement('a b')
+doc.createElementNS | var e=document.createElementNS('http://www.w3.org/2000/svg','circle'); return [e.tagName, e.namespaceURI, e instanceof SVGElement]
+doc.createEvent | var e=document.createEvent('Event'); e.initEvent('x', true, true); return [e.type, e.bubbles, e.cancelable]
+doc.createEvent.mouse | var e=document.createEvent('MouseEvents'); return e instanceof MouseEvent
+doc.createEvent.custom | var e=document.createEvent('CustomEvent'); e.initCustomEvent('y', false, false, 5); return [e.type, e.detail]
+doc.createAttribute | var a=document.createAttribute('data-z'); a.value='1'; $('#box').setAttributeNode(a); return $('#box').dataset.z
+doc.importNode | var e=document.importNode($('#box'), true); return [e.childNodes.length, e.parentNode]
+doc.adoptNode | var e=document.adoptNode(document.createElement('i')); return e.ownerDocument===document
+doc.createDocumentFragment | var f=document.createDocumentFragment(); f.appendChild(document.createElement('i')); f.appendChild(document.createElement('u')); $('#box').appendChild(f); return [f.childNodes.length, $('#box').lastChild.nodeName]
+doc.fragment.qs | var f=document.createDocumentFragment(); var i=document.createElement('i'); i.id='fi'; f.appendChild(i); return [f.querySelector('#fi')===i, f.getElementById('fi')===i]
+doc.currentScript | return document.currentScript
+doc.location | return [document.location===window.location, typeof document.URL, typeof document.documentURI]
+doc.referrer.domain | return [typeof document.referrer, typeof document.domain]
+doc.lastModified | return typeof document.lastModified
+doc.defaultView | return document.defaultView===window
+doc.scrollingElement | return document.scrollingElement===document.documentElement
+doc.dir | return document.dir
+doc.designMode | return document.designMode
+doc.execCommand | return typeof document.execCommand
+doc.queryCommandSupported | return typeof document.queryCommandSupported
+doc.implementation.html | var d=document.implementation.createHTMLDocument('T'); return [d.title, d.body.nodeName, d instanceof Document]
+doc.domparser | var d=new DOMParser().parseFromString('<p id=q>hi</p>', 'text/html'); return [d.getElementById('q').textContent, d.body.children.length]
+doc.domparser.xml | var d=new DOMParser().parseFromString('<a><b x="1"/></a>', 'application/xml'); return [d.documentElement.nodeName, d.documentElement.firstChild.getAttribute('x')]
+doc.styleSheets | return [document.styleSheets.length>=1, Object.prototype.toString.call(document.styleSheets)]
+doc.getElementsByTagNameNS | return document.getElementsByTagNameNS('http://www.w3.org/1999/xhtml','span').length>=2
+# ---- Range / Selection
+range.selectNode | var r=document.createRange(); r.selectNode($('#s1')); return [r.startContainer.id, r.startOffset, r.endOffset, r.toString()]
+range.selectNodeContents | var r=document.createRange(); r.selectNodeContents($('#p')); return [r.startOffset, r.endOffset, r.toString()]
+range.setStartEnd | var t=$('#p').firstChild; var r=document.createRange(); r.setStart(t,1); r.setEnd(t,4); return [r.toString(), r.collapsed]
+range.collapse | var r=document.createRange(); r.selectNodeContents($('#p')); r.collapse(true); return [r.collapsed, r.endOffset]
+range.common | var r=document.createRange(); r.setStart($('#s1').firstChild,0); r.setEnd($('#s2').firstChild,1); return r.commonAncestorContainer.id
+range.cloneContents | var r=document.createRange(); r.selectNodeContents($('#p')); var f=r.cloneContents(); return [f.childNodes.length, f.textContent]
+range.extract | var t=$('#p').firstChild; var r=document.createRange(); r.setStart(t,0); r.setEnd(t,6); var f=r.extractContents(); return [f.textContent, $('#p').textContent]
+range.delete | var r=document.createRange(); r.selectNode($('#bold')); r.deleteContents(); return $('#p').innerHTML
+range.insertNode | var r=document.createRange(); r.setStart($('#p'),0); r.insertNode(document.createElement('hr')); return $('#p').firstChild.nodeName
+range.surround | var t=$('#p').firstChild; var r=document.createRange(); r.setStart(t,0); r.setEnd(t,5); r.surroundContents(document.createElement('em')); return $('#p').innerHTML
+range.compareBoundary | var a=document.createRange(); a.selectNode($('#s1')); var b=document.createRange(); b.selectNode($('#s2')); return [a.compareBoundaryPoints(Range.START_TO_START,b), b.compareBoundaryPoints(Range.START_TO_END,a)]
+range.isPointInRange | var r=document.createRange(); r.selectNodeContents($('#box')); return [r.isPointInRange($('#s1'),0), r.comparePoint($('#s1'),0), r.intersectsNode($('#s2'))]
+range.cloneRange | var r=document.createRange(); r.selectNode($('#s1')); var c=r.cloneRange(); r.collapse(); return [c.collapsed, r.collapsed]
+range.badOffset | var r=document.createRange(); r.setStart($('#s1').firstChild, 99)
+range.rects | var r=document.createRange(); r.selectNode($('#s1')); return [typeof r.getBoundingClientRect().width, typeof r.getClientRects().length]
+range.createContextualFragment | var r=document.createRange(); r.selectNode($('#box')); var f=r.createContextualFragment('<b>x</b><i>y</i>'); return [f.childNodes.length, f.firstChild.nodeName]
+range.staticRange | var s=new StaticRange({startContainer:$('#p'), startOffset:0, endContainer:$('#p'), endOffset:1}); return [s.collapsed, s.endOffset]
+range.mutation | var t=$('#p').firstChild; var r=document.createRange(); r.setStart(t,4); r.setEnd(t,6); t.insertData(0,'XX'); return [r.startOffset, r.endOffset]
+range.removeNode | var r=document.createRange(); r.setStart($('#box'),2); $('#s1').remove(); return r.startOffset
+sel.addRange | var s=getSelection(); s.removeAllRanges(); var r=document.createRange(); r.selectNodeContents($('#p')); s.addRange(r); return [s.rangeCount, s.toString(), s.type, s.isCollapsed]
+sel.collapse | var s=getSelection(); s.collapse($('#p').firstChild, 2); return [s.anchorOffset, s.focusOffset, s.isCollapsed, s.type, s.anchorNode===$('#p').firstChild]
+sel.extend | var s=getSelection(); var t=$('#p').firstChild; s.collapse(t,1); s.extend(t,4); return [s.toString(), s.anchorOffset, s.focusOffset]
+sel.setBaseAndExtent | var s=getSelection(); var t=$('#p').firstChild; s.setBaseAndExtent(t,0,t,3); return [s.toString(), s.getRangeAt(0).endOffset]
+sel.selectAllChildren | var s=getSelection(); s.selectAllChildren($('#list')); return s.toString().replace(/\s+/g,'|')
+sel.empty | var s=getSelection(); s.selectAllChildren($('#p')); s.empty(); return [s.rangeCount, s.type]
+sel.containsNode | var s=getSelection(); s.selectAllChildren($('#box')); return [s.containsNode($('#s1')), s.containsNode($('#p')), s.containsNode($('#box'), true)]
+sel.getRangeAt.bad | var s=getSelection(); s.removeAllRanges(); s.getRangeAt(0)
+sel.deleteFromDocument | var s=getSelection(); var r=document.createRange(); r.selectNode($('#bold')); s.removeAllRanges(); s.addRange(r); s.deleteFromDocument(); return $('#p').textContent
+sel.modify | return typeof getSelection().modify
+sel.direction | var s=getSelection(); var t=$('#p').firstChild; s.setBaseAndExtent(t,4,t,1); return [s.direction, s.anchorOffset, s.toString()]
+sel.selectionchange | var n=0; document.addEventListener('selectionchange', function(){ n++ }); getSelection().selectAllChildren($('#p')); return new Promise(function(res){ setTimeout(function(){ res(n>0) }, 20) })
+input.select.selection | var i=$('#txt'); i.select(); return [i.selectionStart, i.selectionEnd]
+# ---- Events
+ev.Event | var e=new Event('x'); return [e.type, e.bubbles, e.cancelable, e.composed, e.defaultPrevented, e.eventPhase, e.isTrusted, e.target, typeof e.timeStamp]
+ev.Event.init | var e=new Event('x', {bubbles:true, cancelable:true, composed:true}); e.preventDefault(); return [e.bubbles, e.cancelable, e.composed, e.defaultPrevented, e.returnValue]
+ev.Event.noncancel | var e=new Event('x'); e.preventDefault(); return e.defaultPrevented
+ev.Event.noarg | new Event()
+ev.Event.call | Event('x')
+ev.CustomEvent | var e=new CustomEvent('c', {detail:{a:1}, bubbles:true}); return [e.detail.a, e.bubbles, e instanceof Event, Object.prototype.toString.call(e)]
+ev.CustomEvent.nodetail | return new CustomEvent('c').detail
+ev.KeyboardEvent | var e=new KeyboardEvent('keydown', {key:'a', code:'KeyA', keyCode:65, shiftKey:true, repeat:true, location:1}); return [e.key, e.code, e.keyCode, e.which, e.shiftKey, e.ctrlKey, e.altKey, e.metaKey, e.repeat, e.location, e.isComposing]
+ev.KeyboardEvent.defaults | var e=new KeyboardEvent('keyup'); return [e.key, e.code, e.keyCode, e.charCode, e.bubbles, e.getModifierState('Shift')]
+ev.KeyboardEvent.consts | return [KeyboardEvent.DOM_KEY_LOCATION_STANDARD, KeyboardEvent.DOM_KEY_LOCATION_LEFT, KeyboardEvent.DOM_KEY_LOCATION_NUMPAD]
+ev.MouseEvent | var e=new MouseEvent('click', {clientX:10, clientY:20, screenX:1, button:2, buttons:3, ctrlKey:true, detail:2}); return [e.clientX, e.clientY, e.x, e.y, e.pageX, e.screenX, e.button, e.buttons, e.ctrlKey, e.detail, e.relatedTarget, e.movementX]
+ev.MouseEvent.defaults | var e=new MouseEvent('click'); return [e.bubbles, e.cancelable, e.button, e.buttons, e.clientX, e.detail, e.view, e instanceof UIEvent]
+ev.MouseEvent.offset | var e=new MouseEvent('click', {clientX:5}); return [typeof e.offsetX, typeof e.layerX]
+ev.PointerEvent | var e=new PointerEvent('pointerdown', {pointerId:7, pointerType:'pen', pressure:0.5, width:2, height:3, isPrimary:true, tiltX:4}); return [e.pointerId, e.pointerType, e.pressure, e.width, e.height, e.isPrimary, e.tiltX, e instanceof MouseEvent]
+ev.PointerEvent.defaults | var e=new PointerEvent('pointermove'); return [e.pointerId, e.pointerType, e.pressure, e.width, e.height, e.isPrimary, e.twist]
+ev.PointerEvent.coalesced | var e=new PointerEvent('pointermove'); return [typeof e.getCoalescedEvents, typeof e.getPredictedEvents]
+ev.InputEvent | var e=new InputEvent('input', {data:'a', inputType:'insertText', isComposing:false}); return [e.data, e.inputType, e.isComposing, e instanceof UIEvent, e.dataTransfer]
+ev.InputEvent.defaults | var e=new InputEvent('beforeinput'); return [e.data, e.inputType, e.bubbles]
+ev.FocusEvent | var r=document.body; var e=new FocusEvent('focus', {relatedTarget:r}); return [e.relatedTarget===r, e instanceof UIEvent, e.bubbles]
+ev.WheelEvent | var e=new WheelEvent('wheel', {deltaY:3, deltaMode:1}); return [e.deltaX, e.deltaY, e.deltaMode, WheelEvent.DOM_DELTA_LINE, e instanceof MouseEvent]
+ev.UIEvent | var e=new UIEvent('x', {detail:4, view:window}); return [e.detail, e.view===window, e.which]
+ev.CompositionEvent | var e=new CompositionEvent('compositionend', {data:'z'}); return [e.data, e instanceof UIEvent]
+ev.ErrorEvent | var e=new ErrorEvent('error', {message:'m', lineno:3, filename:'f'}); return [e.message, e.lineno, e.filename, e.colno]
+ev.MessageEvent | var e=new MessageEvent('message', {data:{x:1}, origin:'o'}); return [e.data.x, e.origin, e.lastEventId, e.source, e.ports.length]
+ev.ProgressEvent | var e=new ProgressEvent('progress', {loaded:5, total:10, lengthComputable:true}); return [e.loaded, e.total, e.lengthComputable]
+ev.HashChangeEvent | var e=new HashChangeEvent('hashchange', {oldURL:'a', newURL:'b'}); return [e.oldURL, e.newURL]
+ev.PopStateEvent | var e=new PopStateEvent('popstate', {state:{s:1}}); return e.state.s
+ev.TouchEvent | try { var e=new TouchEvent('touchstart'); return [e.touches.length, e instanceof UIEvent] } catch(x) { return x.name }
+ev.DragEvent | try { var e=new DragEvent('drop'); return [e.dataTransfer, e instanceof MouseEvent] } catch(x) { return x.name }
+ev.ClipboardEvent | try { var e=new ClipboardEvent('copy'); return [e.clipboardData, e instanceof Event] } catch(x) { return x.name }
+ev.AnimationEvent | var e=new AnimationEvent('animationend', {animationName:'a', elapsedTime:1.5}); return [e.animationName, e.elapsedTime, e.pseudoElement]
+ev.TransitionEvent | var e=new TransitionEvent('transitionend', {propertyName:'opacity', elapsedTime:0.2}); return [e.propertyName, e.elapsedTime]
+ev.SubmitEvent | var b=$('#btn'); var e=new SubmitEvent('submit', {submitter:b}); return [e.submitter===b, e instanceof Event]
+ev.StorageEvent | var e=new StorageEvent('storage', {key:'k', newValue:'n'}); return [e.key, e.newValue, e.oldValue, e.url]
+ev.PageTransitionEvent | var e=new PageTransitionEvent('pageshow', {persisted:true}); return e.persisted
+ev.BeforeUnloadEvent | return typeof BeforeUnloadEvent
+ev.FormDataEvent | var fd=new FormData(); var e=new FormDataEvent('formdata', {formData:fd}); return e.formData===fd
+ev.ToggleEvent | try { var e=new ToggleEvent('toggle', {oldState:'closed', newState:'open'}); return [e.oldState, e.newState] } catch(x) { return x.name }
+ev.dispatch.ret | var b=$('#box'); b.addEventListener('x', function(e){ e.preventDefault() }); return [b.dispatchEvent(new Event('x', {cancelable:true})), b.dispatchEvent(new Event('x'))]
+ev.dispatch.twice | var e=new Event('x'); var b=$('#box'); b.dispatchEvent(e); try { b.dispatchEvent(e); return 'again' } catch(x) { return x.name }
+ev.dispatch.target | var e=new Event('x', {bubbles:true}); var seen=[]; S.addEventListener('x', function(ev){ seen.push(ev.target.id, ev.currentTarget.id, ev.eventPhase) }); $('#s1').dispatchEvent(e); return seen.concat([e.eventPhase, e.currentTarget])
+ev.composedPath | var e=new Event('x', {bubbles:true}); var p; $('#box').addEventListener('x', function(ev){ p=ev.composedPath().length }); $('#s1').dispatchEvent(e); return [p>=5, e.composedPath().length]
+ev.stopImmediate | var b=$('#box'), log=[]; b.addEventListener('x', function(e){ log.push(1); e.stopImmediatePropagation() }); b.addEventListener('x', function(){ log.push(2) }); b.dispatchEvent(new Event('x')); return log
+ev.cancelBubble | var log=[]; S.addEventListener('x', function(){ log.push('S') }); $('#box').addEventListener('x', function(e){ log.push('b'); e.cancelBubble=true }); $('#s1').dispatchEvent(new Event('x',{bubbles:true})); return log
+ev.handleEvent | var o={n:0, handleEvent:function(e){ this.n++ }}; $('#box').addEventListener('x', o); $('#box').dispatchEvent(new Event('x')); return o.n
+ev.listener.dup | var n=0; function f(){ n++ } $('#box').addEventListener('x', f); $('#box').addEventListener('x', f); $('#box').dispatchEvent(new Event('x')); return n
+ev.listener.remove.capture | var n=0; function f(){ n++ } var b=$('#box'); b.addEventListener('x', f, true); b.removeEventListener('x', f); b.dispatchEvent(new Event('x')); b.removeEventListener('x', f, {capture:true}); b.dispatchEvent(new Event('x')); return n
+ev.onclick.attr | var b=$('#box'); b.setAttribute('onclick', 'window.__oc=(window.__oc||0)+1'); b.click(); return [window.__oc, typeof b.onclick]
+ev.onclick.return.false | var a=$('#lnk'); a.onclick=function(){ return false }; var e=new MouseEvent('click', {cancelable:true}); a.dispatchEvent(e); return e.defaultPrevented
+ev.returnValue | var e=new Event('x', {cancelable:true}); e.returnValue=false; return e.defaultPrevented
+ev.srcElement | var e=new Event('x'); $('#box').dispatchEvent(e); return e.srcElement.id
+ev.timeStamp | var e=new Event('x'); return e.timeStamp>=0 && e.timeStamp<=performance.now()
+ev.click.isTrusted | var t; $('#box').addEventListener('click', function(e){ t=e.isTrusted }); $('#box').click(); return t
+ev.target.window | var got; window.addEventListener('zz', function(e){ got=e.target===window }); window.dispatchEvent(new Event('zz')); return got
+ev.EventTarget.subclass | class T extends EventTarget {} ; var t=new T(), n=0; t.addEventListener('q', function(){ n++ }); t.dispatchEvent(new Event('q')); return [n, t instanceof EventTarget]
+ev.signal | var c=new AbortController(), n=0; $('#box').addEventListener('x', function(){ n++ }, {signal:c.signal}); c.abort(); $('#box').dispatchEvent(new Event('x')); return n
+ev.once | var n=0; $('#box').addEventListener('x', function(){ n++ }, {once:true}); $('#box').dispatchEvent(new Event('x')); $('#box').dispatchEvent(new Event('x')); return n
+ev.passive | var p; $('#box').addEventListener('x', function(e){ e.preventDefault(); p=e.defaultPrevented }, {passive:true}); $('#box').dispatchEvent(new Event('x',{cancelable:true})); return p
+# ---- Observers timing
+obs.mutation.microtask | var log=[]; var m=new MutationObserver(function(r){ log.push('mo'+r.length) }); m.observe($('#box'), {childList:true}); $('#box').appendChild(document.createElement('i')); log.push('sync'); Promise.resolve().then(function(){ log.push('p') }); return new Promise(function(res){ setTimeout(function(){ res(log.join()) }, 0) })
+obs.mutation.batch | var n=[]; var m=new MutationObserver(function(r){ n.push(r.length) }); m.observe($('#box'), {attributes:true, childList:true}); $('#box').title='1'; $('#box').title='2'; $('#box').appendChild(document.createElement('i')); return new Promise(function(res){ setTimeout(function(){ res(n) }, 0) })
+obs.mutation.takeRecords | var m=new MutationObserver(function(){}); m.observe($('#box'), {attributes:true}); $('#box').title='z'; var r=m.takeRecords(); return [r.length, r[0].type, r[0].attributeName, m.takeRecords().length]
+obs.mutation.oldValue | var m=new MutationObserver(function(){}); m.observe($('#box'), {attributes:true, attributeOldValue:true}); $('#box').title='z'; return m.takeRecords()[0].oldValue
+obs.mutation.characterData | var m=new MutationObserver(function(){}); var t=$('#box').lastChild; m.observe(t, {characterData:true, characterDataOldValue:true}); t.data='new'; var r=m.takeRecords(); return [r[0].type, r[0].oldValue, r[0].target===t]
+obs.mutation.subtree | var m=new MutationObserver(function(){}); m.observe(S, {childList:true, subtree:true}); $('#s1').appendChild(document.createElement('i')); var r=m.takeRecords(); return [r.length, r[0].target.id, r[0].addedNodes.length, r[0].removedNodes.length]
+obs.mutation.filter | var m=new MutationObserver(function(){}); m.observe($('#box'), {attributeFilter:['title']}); $('#box').title='a'; $('#box').className='z'; return m.takeRecords().length
+obs.mutation.siblings | var m=new MutationObserver(function(){}); m.observe($('#box'), {childList:true}); $('#s1').remove(); var r=m.takeRecords()[0]; return [r.previousSibling, r.nextSibling && r.nextSibling.id]
+obs.mutation.disconnect | var n=0; var m=new MutationObserver(function(){ n++ }); m.observe($('#box'), {attributes:true}); m.disconnect(); $('#box').title='q'; return new Promise(function(res){ setTimeout(function(){ res(n) }, 0) })
+obs.mutation.badopts | new MutationObserver(function(){}).observe($('#box'), {})
+obs.mutation.innerHTML | var m=new MutationObserver(function(){}); m.observe($('#box'), {childList:true}); $('#box').innerHTML='<i></i>'; var r=m.takeRecords(); return [r.length, r[0].removedNodes.length, r[0].addedNodes.length]
+obs.resize.async | var log=[]; var ro=new ResizeObserver(function(e){ log.push(e.length) }); ro.observe($('#box')); log.push('sync'); return new Promise(function(res){ setTimeout(function(){ ro.disconnect(); res(log.join()) }, 100) })
+obs.resize.entry | return new Promise(function(res){ var ro=new ResizeObserver(function(e){ ro.disconnect(); var x=e[0]; res([x.target.id, typeof x.contentRect.width, Array.isArray(x.borderBoxSize), typeof x.contentBoxSize[0].inlineSize]) }); ro.observe($('#box')) })
+obs.intersection.async | var log=[]; var io=new IntersectionObserver(function(e){ log.push(e.length) }); io.observe($('#box')); log.push('sync'); return new Promise(function(res){ setTimeout(function(){ io.disconnect(); res(log.join()) }, 150) })
+obs.intersection.entry | return new Promise(function(res){ var io=new IntersectionObserver(function(e){ io.disconnect(); var x=e[0]; res([x.target.id, typeof x.isIntersecting, typeof x.intersectionRatio, typeof x.boundingClientRect.top, typeof x.time]) }); io.observe($('#box')) })
+obs.intersection.props | var io=new IntersectionObserver(function(){}, {rootMargin:'10px', threshold:[0,0.5]}); return [io.rootMargin, io.thresholds, io.root]
+obs.performance | return typeof PerformanceObserver.supportedEntryTypes
+obs.raf.order | var log=[]; requestAnimationFrame(function(t){ log.push('raf:'+(typeof t)) }); setTimeout(function(){ log.push('t') }, 0); Promise.resolve().then(function(){ log.push('p') }); return new Promise(function(res){ setTimeout(function(){ res(log.slice(0,1).join()) }, 100) })
+obs.queueMicrotask | var log=[]; queueMicrotask(function(){ log.push('q') }); Promise.resolve().then(function(){ log.push('p') }); log.push('s'); return Promise.resolve().then(function(){ return Promise.resolve() }).then(function(){ return log.join() })
+# ---- getComputedStyle
+gcs.color | $('#box').style.color='rgb(10, 20, 30)'; return getComputedStyle($('#box')).color
+gcs.display | return [getComputedStyle($('#box')).display, getComputedStyle($('#s1')).display, getComputedStyle($('#tb')).display, getComputedStyle($('#list').firstChild).display]
+gcs.sheet | return getComputedStyle($('#box')).marginTop
+gcs.class | $('#box').classList.add('zz'); return getComputedStyle($('#box')).color
+gcs.getPropertyValue | $('#box').style.paddingLeft='3px'; return [getComputedStyle($('#box')).getPropertyValue('padding-left'), getComputedStyle($('#box'))['padding-left']]
+gcs.live | var cs=getComputedStyle($('#box')); $('#box').style.opacity='0.5'; return cs.opacity
+gcs.before | var s=document.createElement('style'); s.textContent='#box::before { content: "x"; color: rgb(1, 2, 3); }'; document.head.appendChild(s); var r=[getComputedStyle($('#box'), '::before').content, getComputedStyle($('#box'), '::before').color]; s.remove(); return r
+gcs.after.none | return getComputedStyle($('#box'), '::after').content
+gcs.before.single | var s=document.createElement('style'); s.textContent='#box:before { content: "q" }'; document.head.appendChild(s); var r=getComputedStyle($('#box'), ':before').content; s.remove(); return r
+gcs.inherited | $('#box').style.color='rgb(0, 0, 255)'; return getComputedStyle($('#s1')).color
+gcs.fontSize | $('#box').style.fontSize='2em'; return getComputedStyle($('#box')).fontSize
+gcs.width.auto | return typeof getComputedStyle($('#box')).width
+gcs.length | return getComputedStyle($('#box')).length>100
+gcs.readonly | try { getComputedStyle($('#box')).color='red'; return 'set' } catch(e) { return e.name }
+gcs.detached | return getComputedStyle(document.createElement('div')).display
+gcs.var | $('#box').style.setProperty('--x', ' 4px'); return [getComputedStyle($('#box')).getPropertyValue('--x'), $('#box').style.getPropertyValue('--x')]
+gcs.hidden | $('#box').hidden=true; return getComputedStyle($('#box')).display
+gcs.visibility | return getComputedStyle($('#box')).visibility
+gcs.position | return [getComputedStyle($('#box')).position, getComputedStyle($('#box')).zIndex, getComputedStyle($('#box')).float]
+gcs.lineHeight | return getComputedStyle($('#box')).lineHeight
+gcs.boxSizing | return getComputedStyle($('#box')).boxSizing
+gcs.transform | $('#box').style.transform='translateX(10px)'; return getComputedStyle($('#box')).transform
+gcs.bg | $('#box').style.background='red'; return [getComputedStyle($('#box')).backgroundColor, getComputedStyle($('#box')).backgroundImage]
+gcs.shorthand | $('#box').style.margin='1px 2px'; return [getComputedStyle($('#box')).margin, getComputedStyle($('#box')).marginRight]
+gcs.border | $('#box').style.border='2px solid red'; return [getComputedStyle($('#box')).borderTopWidth, getComputedStyle($('#box')).borderTopStyle, getComputedStyle($('#box')).borderTopColor]
+# ---- style / cssText
+style.cssText.get | var b=$('#box'); b.style.color='red'; b.style.marginTop='2px'; return b.style.cssText
+style.cssText.set | var b=$('#box'); b.style.cssText='color: blue; padding: 1px'; return [b.style.color, b.style.paddingTop, b.style.length, b.getAttribute('style')]
+style.cssText.clear | var b=$('#box'); b.style.color='red'; b.style.cssText=''; return [b.style.length, b.getAttribute('style')]
+style.setProperty.important | var b=$('#box'); b.style.setProperty('color','red','important'); return [b.style.getPropertyPriority('color'), b.style.cssText]
+style.removeProperty | var b=$('#box'); b.style.color='red'; return [b.style.removeProperty('color'), b.style.color]
+style.item | var b=$('#box'); b.style.cssText='color:red;top:1px'; return [b.style.item(0), b.style[1], b.style.length]
+style.shorthand.expand | var b=$('#box'); b.style.margin='1px 2px 3px 4px'; return [b.style.marginLeft, b.style.length, b.style.margin]
+style.invalid | var b=$('#box'); b.style.color='notacolor'; return b.style.color
+style.number | var b=$('#box'); b.style.opacity=0.5; b.style.zIndex=3; return [b.style.opacity, b.style.zIndex]
+style.unitless | var b=$('#box'); b.style.width=10; return b.style.width
+style.camel.dash | var b=$('#box'); b.style['background-color']='red'; return [b.style.backgroundColor, b.style.getPropertyValue('background-color')]
+style.float | var b=$('#box'); b.style.cssFloat='left'; return [b.style.float, b.style.cssFloat]
+style.vendor | var b=$('#box'); b.style.webkitTransform='scale(2)'; return [b.style.transform, typeof b.style.webkitTransform]
+style.color.normalize | var b=$('#box'); b.style.color='#FF0000'; return b.style.color
+style.attr.sync | var b=$('#box'); b.setAttribute('style','color: red'); return [b.style.color, b.style.cssText]
+style.tag | return [Object.prototype.toString.call($('#box').style), $('#box').style instanceof CSSStyleDeclaration]
+style.parentRule | return $('#box').style.parentRule
+style.in | return ['color' in $('#box').style, 'notAProp' in $('#box').style]
+style.var.set | var b=$('#box'); b.style.setProperty('--my-var','red'); return [b.style.getPropertyValue('--my-var'), b.style.cssText]
+style.url | var b=$('#box'); b.style.backgroundImage='url(a.png)'; return b.style.backgroundImage
+style.font | var b=$('#box'); b.style.font='bold 12px serif'; return [b.style.fontWeight, b.style.fontSize, b.style.fontFamily]
+style.transition | var b=$('#box'); b.style.transition='opacity 1s'; return [b.style.transitionProperty, b.style.transitionDuration]
+# ---- CSSOM
+cssom.rules | var sh=$('#st').sheet; return [sh.cssRules.length, sh.cssRules[0].selectorText, sh.cssRules[0].style.color, sh.rules===sh.cssRules || sh.rules.length]
+cssom.insertRule | var sh=$('#st').sheet; var i=sh.insertRule('.yy { top: 1px }', 1); return [i, sh.cssRules.length, sh.cssRules[1].cssText]
+cssom.insertRule.end | var sh=$('#st').sheet; var i=sh.insertRule('.yy { top: 1px }', sh.cssRules.length); return i
+cssom.insertRule.default | var sh=$('#st').sheet; sh.insertRule('.yy { top: 1px }'); return sh.cssRules[0].selectorText
+cssom.insertRule.bad | $('#st').sheet.insertRule('not a rule {', 0)
+cssom.insertRule.index | $('#st').sheet.insertRule('.a{}', 99)
+cssom.deleteRule | var sh=$('#st').sheet; sh.deleteRule(0); return [sh.cssRules.length, sh.cssRules[0].selectorText]
+cssom.deleteRule.bad | $('#st').sheet.deleteRule(9)
+cssom.addRule | var sh=$('#st').sheet; return [sh.addRule('.q', 'color: red', 0), sh.cssRules[0].selectorText]
+cssom.removeRule | var sh=$('#st').sheet; sh.removeRule(0); return sh.cssRules.length
+cssom.cssText | return $('#st').sheet.cssRules[0].cssText
+cssom.rule.style.set | var r=$('#st').sheet.cssRules[0]; r.style.color='blue'; return [r.cssText, getComputedStyle(S).color !== '']
+cssom.rule.apply | var sh=$('#st').sheet; sh.insertRule('#s1 { color: rgb(9, 8, 7) }', sh.cssRules.length); return getComputedStyle($('#s1')).color
+cssom.rule.delete.apply | var sh=$('#st').sheet; $('#box').classList.add('zz'); sh.deleteRule(0); return getComputedStyle($('#box')).color
+cssom.selectorText.set | var r=$('#st').sheet.cssRules[0]; r.selectorText='.qq'; return r.selectorText
+cssom.media | var sh=$('#st').sheet; sh.insertRule('@media (min-width: 1px) { .m { color: red } }', 0); var r=sh.cssRules[0]; return [r.type, r.conditionText, r.cssRules.length, r.media.mediaText, Object.prototype.toString.call(r)]
+cssom.keyframes | var sh=$('#st').sheet; sh.insertRule('@keyframes kf { from { opacity: 0 } to { opacity: 1 } }', 0); var r=sh.cssRules[0]; return [r.type, r.name, r.cssRules.length, Object.prototype.toString.call(r)]
+cssom.ruleTypes | return [CSSRule.STYLE_RULE, CSSRule.MEDIA_RULE, CSSRule.KEYFRAMES_RULE, $('#st').sheet.cssRules[0].type]
+cssom.constructed | var sh=new CSSStyleSheet(); sh.replaceSync('.c { color: red }'); return [sh.cssRules.length, sh.cssRules[0].selectorText]
+cssom.replace | var sh=new CSSStyleSheet(); return sh.replace('.d { top: 0 }').then(function(s){ return [s===sh, s.cssRules.length] })
+cssom.adopted | var sh=new CSSStyleSheet(); sh.replaceSync('#s2 { color: rgb(4, 5, 6) }'); document.adoptedStyleSheets=[sh]; var c=getComputedStyle($('#s2')).color; document.adoptedStyleSheets=[]; return c
+cssom.ownerNode | var sh=$('#st').sheet; return [sh.ownerNode.id, sh.type, sh.disabled, sh.href, sh.parentStyleSheet, sh.cssRules[0].parentStyleSheet===sh]
+cssom.disabled | var sh=$('#st').sheet; $('#box').classList.add('zz'); sh.disabled=true; var c=getComputedStyle($('#box')).color; sh.disabled=false; return c
+cssom.media.list | var sh=$('#st').sheet; return [sh.media.length, sh.media.mediaText]
+cssom.styleSheets.index | var s=document.styleSheets; return s[s.length-1]===$('#st').sheet || s.length
+cssom.supports | return [CSS.supports('display','grid'), CSS.supports('(display: flex)'), CSS.supports('foo','bar')]
+cssom.escape | return CSS.escape('a b#1')
+cssom.rule.styleMap | var r=$('#st').sheet.cssRules[0]; return typeof r.styleMap
+cssom.import | var sh=new CSSStyleSheet(); try { sh.replaceSync('@import url(x.css); .a{}'); return sh.cssRules.length } catch(e) { return e.name }
+cssom.fontface | var sh=$('#st').sheet; sh.insertRule('@font-face { font-family: X; src: url(x.woff) }', 0); return [sh.cssRules[0].type, Object.prototype.toString.call(sh.cssRules[0])]
+cssom.supportsRule | var sh=$('#st').sheet; sh.insertRule('@supports (display: grid) { .g { color: red } }', 0); return [sh.cssRules[0].type, sh.cssRules[0].conditionText]
+# ---- FormData
+fd.form | var fd=new FormData($('#f')); return Array.from(fd.keys())
+fd.values | var fd=new FormData($('#f')); return [fd.get('user'), fd.get('n'), fd.get('c'), fd.get('r'), fd.get('s'), fd.getAll('m'), fd.get('t'), fd.get('d'), fd.get('b'), fd.get('inner'), fd.get('o')]
+fd.append | var fd=new FormData(); fd.append('a','1'); fd.append('a','2'); fd.set('b','3'); return [fd.getAll('a'), fd.get('b'), fd.has('a'), fd.get('zz')]
+fd.delete | var fd=new FormData(); fd.append('a','1'); fd.delete('a'); return [fd.has('a'), Array.from(fd).length]
+fd.entries | var fd=new FormData(); fd.append('a','1'); fd.append('b','2'); return Array.from(fd.entries()).map(function(e){ return e.join('=') })
+fd.number | var fd=new FormData(); fd.append('n', 5); return typeof fd.get('n')
+fd.blob | var fd=new FormData(); fd.append('f', new Blob(['x']), 'x.txt'); var f=fd.get('f'); return [f instanceof File, f.name, f.size]
+fd.submitter | var fd=new FormData($('#f'), $('#btn')); return fd.get('b')
+fd.forEach | var fd=new FormData(); fd.append('a','1'); var out=[]; fd.forEach(function(v,k){ out.push(k+v) }); return out
+fd.urlsearch | var fd=new FormData(); fd.append('a','1 2'); return new URLSearchParams(fd).toString()
+fd.event | var got; $('#f').addEventListener('formdata', function(e){ got=e.formData.get('user') }); new FormData($('#f')); return got
+fd.unchecked | $('#cb').checked=false; return new FormData($('#f')).has('c')
+fd.file.input | return [new FormData($('#f')).has('file'), typeof $('#file').files]
+# ---- constraint validation
+cv.required.empty | var i=$('#i1'); i.value=''; return [i.checkValidity(), i.validity.valueMissing, i.validity.valid, i.validationMessage.length>0]
+cv.required.ok | var i=$('#i1'); return [i.checkValidity(), i.validity.valid, i.willValidate]
+cv.custom | var i=$('#i1'); i.setCustomValidity('bad'); return [i.checkValidity(), i.validity.customError, i.validationMessage]
+cv.custom.clear | var i=$('#i1'); i.setCustomValidity('bad'); i.setCustomValidity(''); return i.checkValidity()
+cv.invalid.event | var n=0; var i=$('#i1'); i.value=''; i.addEventListener('invalid', function(e){ n++; }); i.checkValidity(); return [n]
+cv.invalid.event.props | var p; var i=$('#i1'); i.value=''; i.addEventListener('invalid', function(e){ p=[e.bubbles, e.cancelable] }); i.checkValidity(); return p
+cv.form.check | var f=$('#f'); $('#i1').value=''; return [f.checkValidity(), f.reportValidity()]
+cv.form.ok | return $('#f').checkValidity()
+cv.email | var e=$('#email'); return [e.validity.typeMismatch, e.checkValidity()]
+cv.email.ok | var e=$('#email'); e.value='a@b.co'; return e.checkValidity()
+cv.pattern | var p=$('#pat'); return [p.validity.patternMismatch, p.checkValidity()]
+cv.range | var i=$('#i2'); i.value='20'; return [i.validity.rangeOverflow, i.validity.rangeUnderflow, i.checkValidity()]
+cv.range.under | var i=$('#i2'); i.value='0'; return [i.validity.rangeUnderflow, i.checkValidity()]
+cv.step | var i=$('#i2'); i.value='2.5'; return [i.validity.stepMismatch, i.checkValidity()]
+cv.badInput | var i=$('#i2'); i.value='abc'; return [i.value, i.validity.badInput]
+cv.tooLong | var i=$('#txt'); return [i.validity.tooLong, i.validity.tooShort]
+cv.disabled | var d=$('#dis'); d.required=true; d.value=''; return [d.willValidate, d.checkValidity()]
+cv.novalidate | var f=$('#f'); f.noValidate=true; return [f.noValidate, f.getAttribute('novalidate')]
+cv.validity.tag | return Object.prototype.toString.call($('#i1').validity)
+cv.button | return [$('#btn').willValidate, $('#btn').checkValidity(), $('#btn').validity.valid]
+cv.select.required | var s=document.createElement('select'); s.required=true; s.innerHTML='<option value="">-</option><option>a</option>'; return [s.checkValidity(), s.validity.valueMissing]
+cv.textarea.required | var t=$('#ta'); t.required=true; t.value=''; return [t.checkValidity(), t.validity.valueMissing]
+cv.checkbox.required | var c=$('#cb'); c.required=true; c.checked=false; return [c.checkValidity(), c.validity.valueMissing]
+cv.radio.required | var r=$('#r1'); r.required=true; return [r.checkValidity(), $('#r2').checked]
+cv.fieldset | return [$('#fs').checkValidity(), typeof $('#fs').elements, $('#fs').elements.length, $('#fs').type]
+cv.output | return [$('#out').willValidate, $('#out').value, $('#out').type, $('#out').defaultValue]
+cv.pseudo | var i=$('#i1'); i.value=''; return [i.matches(':invalid'), $('#f').matches(':invalid'), $('#i2').matches(':valid'), i.matches(':required'), $('#i2').matches(':optional')]
+cv.reportValidity | var i=$('#i1'); i.value=''; return i.reportValidity()
+# ---- contenteditable
+ce.isContentEditable | return [$('#ce').isContentEditable, $('#box').isContentEditable, $('#ce').contentEditable, $('#box').contentEditable]
+ce.child | var b=document.createElement('b'); $('#ce').appendChild(b); return b.isContentEditable
+ce.set | var b=$('#box'); b.contentEditable='true'; return [b.isContentEditable, b.getAttribute('contenteditable')]
+ce.set.false | var b=$('#ce'); b.contentEditable='false'; return [b.isContentEditable, b.contentEditable]
+ce.set.bad | $('#box').contentEditable='maybe'
+ce.plaintext | var b=$('#box'); b.contentEditable='plaintext-only'; return [b.contentEditable, b.isContentEditable]
+ce.inherit | var b=$('#box'); b.contentEditable='inherit'; return [b.hasAttribute('contenteditable'), b.contentEditable]
+ce.focusable | var c=$('#ce'); c.focus(); return document.activeElement===c
+ce.pseudo | return [$('#ce').matches(':read-write'), $('#box').matches(':read-only'), $('#i1').matches(':read-write')]
+ce.inputMode | var c=$('#ce'); c.inputMode='numeric'; return [c.inputMode, c.getAttribute('inputmode')]
+ce.spellcheck | return [typeof $('#ce').spellcheck, $('#ce').spellcheck]
+ce.execCommand | var r; try { r=document.execCommand('bold') } catch(e) { r=e.name } return typeof r
+# ---- forms (task 1)
+sel.options | var s=$('#sel'); return [s.options.length, s.options[1].value, s.length, s.selectedIndex, s.value, s.type]
+sel.options.tag | return [Object.prototype.toString.call($('#sel').options), $('#sel').options instanceof HTMLOptionsCollection]
+sel.options.selectedIndex | var s=$('#sel'); s.options.selectedIndex=0; return [s.value, s.options.selectedIndex]
+sel.add | var s=$('#sel'); s.add(new Option('D','d')); return [s.length, s.options[3].value, s.lastChild.nodeName]
+sel.add.before | var s=$('#sel'); s.add(new Option('Z','z'), 0); return [s.options[0].value, s.selectedIndex]
+sel.add.beforeEl | var s=$('#sel'); s.add(new Option('Y','y'), s.options[1]); return [s.options[1].value, s.length]
+sel.options.add | var s=$('#sel'); s.options.add(new Option('E','e')); return s.length
+sel.remove.index | var s=$('#sel'); s.remove(0); return [s.length, s.options[0].value]
+sel.remove.noarg | var s=$('#sel'); s.remove(); return s.parentNode===null
+sel.options.remove | var s=$('#sel'); s.options.remove(1); return [s.length, s.value]
+sel.options.length.set | var s=$('#sel'); s.options.length=1; return [s.length, s.children.length]
+sel.length.grow | var s=$('#sel'); s.length=5; return [s.length, s.options[4].value, s.options[4].text]
+sel.options.index.set | var s=$('#sel'); s.options[0]=new Option('N','n'); return [s.options[0].value, s.length]
+sel.options.null | var s=$('#sel'); s.options[0]=null; return s.length
+sel.item | var s=$('#sel'); return [s.item(0).value, s.namedItem && typeof s.namedItem]
+sel.selectedOptions | return [$('#sel').selectedOptions.length, $('#msel').selectedOptions.length, Array.from($('#msel').selectedOptions).map(function(o){ return o.value })]
+sel.multiple | var m=$('#msel'); return [m.type, m.multiple, m.value, m.selectedIndex]
+sel.multiple.set | var m=$('#msel'); m.options[1].selected=true; return Array.from(m.selectedOptions).map(function(o){return o.value})
+sel.value.set.none | var s=$('#sel'); s.value='nope'; return [s.selectedIndex, s.value]
+sel.selectedIndex.minus | var s=$('#sel'); s.selectedIndex=-1; return [s.value, s.selectedIndex]
+sel.size | return [$('#sel').size, $('#msel').size]
+sel.labels | return [$('#i1').labels.length, $('#sel').labels.length]
+sel.form | return [$('#sel').form.id, $('#email').form]
+sel.namedItem | var s=$('#sel'); s.options[0].id='oa'; return s.namedItem('oa')===s.options[0]
+opt.props | var o=$('#sel').options[2]; return [o.text, o.value, o.label, o.index, o.selected, o.defaultSelected, o.disabled, o.form.id]
+opt.constructor | var o=new Option('T','v',true,false); return [o.text, o.value, o.defaultSelected, o.selected, o instanceof HTMLOptionElement]
+opt.constructor.sel | var o=new Option('T','v',false,true); return [o.defaultSelected, o.selected]
+opt.selected.set | var o=$('#sel').options[0]; o.selected=true; return [$('#sel').value, $('#sel').options[1].selected]
+opt.text.set | var o=$('#sel').options[0]; o.text='New'; return [o.textContent, o.label]
+opt.label.attr | var o=$('#sel').options[0]; o.label='Lab'; return [o.label, o.text]
+opt.index.detached | return new Option('a').index
+opt.whitespace | var o=document.createElement('option'); o.innerHTML='  a   b  '; return [o.text, o.value]
+optgroup | var g=$('#sel').querySelector('optgroup'); return [g.label, g.disabled, g instanceof HTMLOptGroupElement]
+form.elements | var f=$('#f'); return [f.elements.length, f.length, f.elements[0].id, f.elements.user.id, f.elements['n'].id, Object.prototype.toString.call(f.elements)]
+form.elements.radio | var r=$('#f').elements.r; return [Object.prototype.toString.call(r), r.length, r.value]
+form.elements.radio.set | var r=$('#f').elements.r; r.value='x'; return [$('#r1').checked, $('#r2').checked]
+form.named | var f=$('#f'); return [f.user.id, f.n.id, f['s'].id]
+form.index | var f=$('#f'); return [f[0].id, f[1].id]
+form.props | var f=$('#f'); return [f.action.slice(-3), f.method, f.enctype, f.target, f.name, f.acceptCharset, f.autocomplete, f.encoding]
+form.method.invalid | var f=$('#f'); f.method='PUT'; return f.method
+form.reset | var f=$('#f'); $('#i1').value='changed'; $('#cb').checked=false; $('#sel').selectedIndex=0; $('#ta').value='zz'; f.reset(); return [$('#i1').value, $('#cb').checked, $('#sel').value, $('#ta').value]
+form.reset.event | var n=0; var f=$('#f'); f.addEventListener('reset', function(e){ n++; e.preventDefault() }); $('#i1').value='q'; f.reset(); return [n, $('#i1').value]
+form.requestSubmit | var f=$('#f'), got=null; f.addEventListener('submit', function(e){ got=[e.submitter && e.submitter.id, e instanceof SubmitEvent, e.cancelable, e.bubbles]; e.preventDefault() }); f.requestSubmit(); return got
+form.requestSubmit.btn | var f=$('#f'), got=null; f.addEventListener('submit', function(e){ got=e.submitter.id; e.preventDefault() }); f.requestSubmit($('#btn')); return got
+form.requestSubmit.invalid | var f=$('#f'), n=0; $('#i1').value=''; f.addEventListener('submit', function(e){ n++; e.preventDefault() }); f.requestSubmit(); return n
+form.requestSubmit.bad | $('#f').requestSubmit($('#i1'))
+form.submit.noevent | var f=$('#f'), n=0; f.addEventListener('submit', function(e){ n++ }); f.onsubmit=null; f.target='_blank'; f.action='javascript:void 0'; try { f.submit() } catch(e) {} return n
+form.btn.click.submit | var f=$('#f'), got; f.addEventListener('submit', function(e){ got=e.submitter && e.submitter.id; e.preventDefault() }); $('#btn').click(); return got
+form.dirName | return typeof $('#f').checkValidity
+input.props | var i=$('#i1'); return [i.type, i.name, i.value, i.defaultValue, i.required, i.form.id, i.size, i.maxLength, i.minLength]
+input.defaultValue.set | var i=$('#i1'); i.defaultValue='dv'; return [i.getAttribute('value'), i.defaultValue]
+input.value.dirty | var i=$('#i1'); i.value='typed'; i.defaultValue='dv'; return [i.value, i.getAttribute('value')]
+input.value.attr.after | var i=$('#i1'); i.setAttribute('value','attr'); return i.value
+input.type.invalid | var i=document.createElement('input'); i.type='bogus'; return [i.type, i.getAttribute('type')]
+input.type.case | var i=document.createElement('input'); i.setAttribute('type','CHECKBOX'); return i.type
+input.valueAsNumber | var i=$('#i2'); return [i.valueAsNumber, typeof $('#i1').valueAsNumber, isNaN($('#i1').valueAsNumber)]
+input.valueAsNumber.set | var i=$('#i2'); i.valueAsNumber=7; return i.value
+input.valueAsNumber.text | try { $('#i1').valueAsNumber=3; return 'ok' } catch(e) { return e.name }
+input.valueAsNumber.date | return $('#dt').valueAsNumber
+input.valueAsDate | var d=$('#dt').valueAsDate; return [d instanceof Date, d && d.getUTCDate(), $('#i1').valueAsDate]
+input.valueAsDate.set | var i=$('#dt'); i.valueAsDate=new Date(Date.UTC(2020,0,2)); return i.value
+input.stepUp | var i=$('#i2'); i.stepUp(); i.stepUp(2); return i.value
+input.stepDown | var i=$('#i2'); i.stepDown(); return i.value
+input.stepUp.max | var i=$('#i2'); i.stepUp(100); return i.value
+input.stepUp.text | $('#i1').stepUp()
+input.range.value | var r=$('#rng'); r.value='150'; return [r.value, r.valueAsNumber]
+input.number.sanitize | var i=$('#i2'); i.value='abc'; return i.value
+input.select | var i=$('#txt'); i.select(); return [i.selectionStart, i.selectionEnd, i.selectionDirection]
+input.setSelectionRange | var i=$('#txt'); i.setSelectionRange(1,3); return [i.selectionStart, i.selectionEnd, i.selectionDirection]
+input.setSelectionRange.dir | var i=$('#txt'); i.setSelectionRange(1,3,'backward'); return i.selectionDirection
+input.setSelectionRange.clamp | var i=$('#txt'); i.setSelectionRange(2,100); return [i.selectionStart, i.selectionEnd]
+input.selectionStart.set | var i=$('#txt'); i.selectionStart=2; i.selectionEnd=4; return [i.selectionStart, i.selectionEnd]
+input.selection.number | return $('#i2').selectionStart
+input.selection.number.set | $('#i2').setSelectionRange(0,1)
+input.setRangeText | var i=$('#txt'); i.setRangeText('XY', 1, 3); return [i.value, i.selectionStart, i.selectionEnd]
+input.setRangeText.select | var i=$('#txt'); i.setRangeText('XY', 1, 3, 'select'); return [i.value, i.selectionStart, i.selectionEnd]
+input.selection.value | var i=$('#txt'); i.value='hi'; return [i.selectionStart, i.selectionEnd]
+input.files | var f=$('#file'); return [Object.prototype.toString.call(f.files), f.files.length, f.value, f.files.item(0), f.accept, f.multiple]
+input.files.text | return $('#i1').files
+input.checkbox | var c=$('#cb'); return [c.checked, c.defaultChecked, c.value, c.indeterminate]
+input.checkbox.default | var c=$('#cb'); c.checked=false; return [c.defaultChecked, c.hasAttribute('checked')]
+input.defaultChecked.set | var c=$('#r1'); c.defaultChecked=true; return [c.checked, $('#r2').checked]
+input.radio.exclusive | $('#r1').checked=true; return [$('#r1').checked, $('#r2').checked]
+input.indeterminate | var c=$('#cb'); c.indeterminate=true; return [c.indeterminate, c.matches(':indeterminate'), c.hasAttribute('indeterminate')]
+input.labels | var l=$('#i1').labels; return [l.length, l[0].id, Object.prototype.toString.call(l)]
+input.label.control | return [$('#lab').control.id, $('#lab').htmlFor, $('#lab').form.id]
+input.list | return $('#i1').list
+input.minmax.props | var i=$('#i2'); return [i.min, i.max, i.step, $('#i1').min]
+input.placeholder | var i=$('#i1'); i.placeholder='p'; return [i.getAttribute('placeholder'), i.placeholder]
+input.autocomplete | return [$('#i1').autocomplete, typeof $('#i1').autofocus]
+input.readOnly | var i=$('#i1'); i.readOnly=true; return [i.getAttribute('readonly'), i.matches(':read-only')]
+input.width.height | return [$('#img').width, $('#img').height, $('#i1').width]
+input.showPicker | return typeof $('#dt').showPicker
+input.dirty.reset | var i=$('#i1'); i.value='x'; $('#f').reset(); i.setAttribute('value','y'); return i.value
+textarea.props | var t=$('#ta'); return [t.value, t.defaultValue, t.textLength, t.type, t.rows, t.cols, t.wrap, t.form.id]
+textarea.value.set | var t=$('#ta'); t.value='new'; return [t.value, t.textContent, t.defaultValue]
+textarea.defaultValue.set | var t=$('#ta'); t.defaultValue='dv'; return [t.value, t.textContent]
+textarea.dirty | var t=$('#ta'); t.value='x'; t.defaultValue='y'; return t.value
+textarea.select | var t=$('#ta'); t.select(); return [t.selectionStart, t.selectionEnd]
+textarea.setSelectionRange | var t=$('#ta'); t.setSelectionRange(1,2); return [t.selectionStart, t.selectionEnd]
+textarea.newline | var t=$('#ta'); t.value='a\r\nb'; return [t.value.length, t.textLength]
+textarea.maxLength | var t=$('#ta'); return [t.maxLength, t.minLength]
+button.props | var b=$('#btn'); return [b.type, b.name, b.value, b.form.id, b.disabled, b.formAction.length>0, b.formMethod, b.formNoValidate, b.formTarget]
+button.type.default | var b=document.createElement('button'); return b.type
+button.type.invalid | var b=document.createElement('button'); b.type='bogus'; return b.type
+button.labels | return $('#btn').labels.length
+button.click.reset | var b=document.createElement('button'); b.type='reset'; $('#f').appendChild(b); $('#i1').value='z'; b.click(); return $('#i1').value
+button.popoverTarget | return typeof $('#btn').popoverTargetElement
+table.rows | var t=$('#tb'); return [t.rows.length, t.tBodies.length, t.tHead.nodeName, t.tFoot, t.caption.textContent, Object.prototype.toString.call(t.rows)]
+table.insertRow | var t=$('#tb'); var r=t.insertRow(); return [r.nodeName, t.rows.length, r.parentNode.nodeName, r.rowIndex, t.rows[t.rows.length-1]===r]
+table.insertRow.index | var t=$('#tb'); var r=t.insertRow(0); return [r.rowIndex, r.parentNode.nodeName, t.rows[0]===r]
+table.insertRow.bad | $('#tb').insertRow(99)
+table.insertRow.empty | var t=document.createElement('table'); var r=t.insertRow(); return [r.parentNode.nodeName, t.tBodies.length]
+table.deleteRow | var t=$('#tb'); t.deleteRow(1); return [t.rows.length, t.rows[1].cells[0].textContent]
+table.deleteRow.last | var t=$('#tb'); t.deleteRow(-1); return t.rows.length
+table.deleteRow.bad | $('#tb').deleteRow(10)
+table.createTHead | var t=document.createElement('table'); var h=t.createTHead(); var h2=t.createTHead(); return [h===h2, t.tHead===h, t.firstChild===h]
+table.createTFoot | var t=$('#tb'); var f=t.createTFoot(); return [t.tFoot===f, t.lastChild===f]
+table.createTBody | var t=$('#tb'); var b=t.createTBody(); return [t.tBodies.length, b.nodeName]
+table.createCaption | var t=document.createElement('table'); var c=t.createCaption(); return [t.caption===c, t.firstChild===c]
+table.deleteTHead | var t=$('#tb'); t.deleteTHead(); t.deleteCaption(); t.deleteTFoot(); return [t.tHead, t.caption, t.rows.length]
+table.tHead.set | var t=document.createElement('table'); var h=document.createElement('thead'); t.tHead=h; return t.tHead===h
+row.cells | var r=$('#tr1'); return [r.cells.length, r.cells[1].textContent, r.rowIndex, r.sectionRowIndex]
+row.insertCell | var r=$('#tr1'); var c=r.insertCell(); var c0=r.insertCell(0); return [r.cells.length, c.nodeName, c.cellIndex, c0.cellIndex]
+row.insertCell.bad | $('#tr1').insertCell(9)
+row.deleteCell | var r=$('#tr1'); r.deleteCell(0); return [r.cells.length, r.cells[0].textContent]
+row.deleteCell.last | var r=$('#tr1'); r.deleteCell(-1); return r.cells.length
+section.rows | var b=$('#tb').tBodies[0]; return [b.rows.length, b.insertRow().sectionRowIndex, b.rows.length]
+section.deleteRow | var b=$('#tb').tBodies[0]; b.deleteRow(0); return b.rows.length
+cell.props | var c=$('#tr1').cells[0]; return [c.cellIndex, c.colSpan, c.rowSpan, c.headers, c instanceof HTMLTableCellElement]
+cell.th | var th=$('#tb').tHead.rows[0].cells[0]; return [th.nodeName, th.scope, th.abbr]
+media.props | var v=$('#vid'); return [v.paused, v.muted, v.loop, v.autoplay, v.controls, v.volume, v.currentTime, v.readyState, v.networkState, typeof v.duration]
+media.src | var v=$('#vid'); return [v.src.slice(-5), v.currentSrc]
+media.play | var v=$('#vid'); var p=v.play(); return [typeof (p && p.then)]
+media.play.result | var v=$('#vid'); var p=v.play(); return p.then(function(){ return 'played' }, function(e){ return 'rejected:' + e.name })
+media.pause | var v=$('#vid'); v.pause(); return v.paused
+media.load | var v=$('#vid'); return [typeof v.load, v.load()]
+media.canPlayType | var v=$('#vid'); return [v.canPlayType('video/mp4'), v.canPlayType('video/x-nope'), typeof v.canPlayType('video/webm')]
+media.volume.set | var v=$('#vid'); v.volume=0.3; return v.volume
+media.volume.bad | $('#vid').volume=2
+media.currentTime.set | var v=$('#vid'); v.currentTime=5; return typeof v.currentTime
+media.consts | return [HTMLMediaElement.HAVE_NOTHING, HTMLMediaElement.HAVE_ENOUGH_DATA, HTMLMediaElement.NETWORK_EMPTY, HTMLMediaElement.NETWORK_NO_SOURCE]
+media.playbackRate | var v=$('#vid'); return [v.playbackRate, v.defaultPlaybackRate]
+media.textTracks | var v=$('#vid'); return [typeof v.textTracks, v.textTracks && v.textTracks.length]
+media.buffered | var v=$('#vid'); return [v.buffered.length, v.played.length, v.seekable.length]
+media.ended.error | var v=$('#vid'); return [v.ended, v.error, v.seeking, v.preload]
+media.video.size | var v=$('#vid'); return [v.videoWidth, v.videoHeight, v.poster, v.width]
+media.audio.ctor | var a=new Audio(); return [a instanceof HTMLAudioElement, a.nodeName, a.preload]
+media.audio.src | var a=new Audio('x.mp3'); return a.src.slice(-5)
+media.muted.attr | var v=$('#vid'); v.muted=false; return [v.muted, v.hasAttribute('muted'), v.defaultMuted]
+media.instanceof | return [$('#vid') instanceof HTMLMediaElement, $('#aud') instanceof HTMLMediaElement, $('#vid') instanceof HTMLVideoElement]
+media.fastSeek | return [typeof $('#vid').fastSeek, typeof $('#vid').requestPictureInPicture]
