@@ -780,6 +780,18 @@ extension Exec on Interpreter {
             }
             ip = target;
           }
+        case Op.incLocal:
+          final slot = base + code[ip++];
+          final delta = code[ip++];
+          final a = stack[slot];
+          if (a is int && a < _maxSafeInteger && a > -_maxSafeInteger) {
+            stack[slot] = a + delta;
+          } else {
+            frame.ip = ip;
+            fiber.sp = sp;
+            stack[slot] = stepNumeric(a, delta);
+            stack = fiber.stack;
+          }
         case Op.loadInt:
           stack[sp++] = code[ip++];
         case Op.jumpIfFalse:
@@ -1018,18 +1030,6 @@ extension Exec on Interpreter {
           }
         case Op.loadCell:
           stack[sp++] = (stack[base + code[ip++]] as Cell).value;
-        case Op.incLocal:
-          final slot = base + code[ip++];
-          final delta = code[ip++];
-          final a = stack[slot];
-          if (a is int && a < _maxSafeInteger && a > -_maxSafeInteger) {
-            stack[slot] = a + delta;
-          } else {
-            frame.ip = ip;
-            fiber.sp = sp;
-            stack[slot] = stepNumeric(a, delta);
-            stack = fiber.stack;
-          }
         case Op.add:
           final b = stack[--sp];
           final a = stack[sp - 1];
