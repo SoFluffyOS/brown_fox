@@ -2,6 +2,9 @@
 # Runs package test suites one at a time, each in a memory-capped scope, so a
 # runaway test is killed instead of taking the machine down.
 # Usage: tool/test.sh [package ...]   (default: every package)
+# TEST_ARGS passes paths or flags to the runner (one package then, such as
+# TEST_ARGS=test/plain_lines_test.dart tool/test.sh fluffy_render) and
+# TEST_REPORTER picks its reporter (default failures-only).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 cap="${TEST_MEMORY_MAX:-6G}"
@@ -32,6 +35,6 @@ for name in "${packages[@]}"; do
   if grep -q 'sdk: flutter' "$dir/pubspec.yaml"; then runner="flutter test"; fi
   echo "== $name ($runner, cap $cap)"
   (cd "$dir" && systemd-run --user --scope -q -p MemoryMax="$cap" -p MemorySwapMax=0 \
-    timeout 1800 $runner --concurrency=2 -r failures-only) || { echo "!! $name failed"; status=1; }
+    timeout 1800 $runner --concurrency=2 -r "${TEST_REPORTER:-failures-only}" ${TEST_ARGS:-}) || { echo "!! $name failed"; status=1; }
 done
 exit $status
