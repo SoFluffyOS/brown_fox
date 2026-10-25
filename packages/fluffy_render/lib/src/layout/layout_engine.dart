@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/absolute_layout.dart';
+import 'package:fluffy_render/src/layout/anchor_positioning.dart';
 import 'package:fluffy_render/src/layout/animated_paint.dart';
 import 'package:fluffy_render/src/layout/block_layout.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
@@ -298,6 +299,9 @@ final class LayoutEngine {
 
   /// What shaping paragraphs taught, so repeated text is shaped once.
   late final ScriptCache scripts = ScriptCache(text.fonts);
+
+  /// Places out-of-flow boxes against their anchors.
+  late final AnchorPositioning anchors = AnchorPositioning(this);
 
   /// Breaks plain paragraphs into lines in Dart.
   late final PlainLines plainLines = PlainLines(text);
