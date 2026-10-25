@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:fluffy_css/src/values/named_colors.dart';
+import 'package:fluffy_css/src/values/relative_color.dart';
 
 /// Parses CSS color syntax into ARGB integers.
 abstract final class CssColor {
@@ -15,6 +16,9 @@ abstract final class CssColor {
     if (open < 0 || !value.endsWith(')')) return null;
     final name = value.substring(0, open);
     final inner = value.substring(open + 1, value.length - 1);
+    if (inner.startsWith('from ')) {
+      return RelativeColor.resolve(name, inner, parse);
+    }
     return switch (name) {
       'rgb' || 'rgba' => _rgb(inner),
       'hsl' || 'hsla' => _hsl(inner),
