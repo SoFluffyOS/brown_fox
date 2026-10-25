@@ -12,9 +12,13 @@ final class _Pictures extends ReplacedSizes {
   int asked = 0;
   final Map<int, ui.Size> sizes = {};
 
+  /// Pictures still on their way, with no size yet.
+  final Set<int> pending = {};
+
   @override
   ui.Size? imageSize(int node) {
     asked++;
+    if (pending.contains(node)) return null;
     return sizes[node] ?? const ui.Size(40, 30);
   }
 }
@@ -82,5 +86,28 @@ void main() {
     doc.pump(800, 600);
     expect(pictures.asked - before, greaterThanOrEqualTo(50));
     expect(doc.boxOf('i30').width, 20);
+  });
+
+  test('a picture that arrives inside a link is laid out at its size', () {
+    final pictures = _Pictures();
+    final document = FluffyDocument(
+      fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+      replacedSizes: pictures,
+    );
+    document.extraSheets.add('html { font-size: 10px } body { margin: 0 }');
+    document.loadString(
+      '<!doctype html><div id="d" style="width:300px">'
+      '<a href="x"><img id="i" src="a.jpg" style="width:100%;height:auto"></a>'
+      '</div>',
+    );
+    final image = document.byId('i');
+    pictures.pending.add(image);
+    document.pump(800, 600);
+    pictures.pending.remove(image);
+    pictures.sizes[image] = const ui.Size(300, 276);
+    document.arena.markDirty(image, DirtyFlags.layout | DirtyFlags.paint);
+    document.pump(800, 600);
+    expect(document.boxOf('i').height, 276);
+    expect(document.boxOf('d').height, greaterThan(276));
   });
 }

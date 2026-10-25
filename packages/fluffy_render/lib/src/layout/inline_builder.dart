@@ -133,6 +133,7 @@ final class InlineBuilder {
   void add(int node) {
     final tag = _arena.tagAtom[node];
     if (tag == Atoms.text) {
+      _laidOut(node);
       _addText(node);
       return;
     }
@@ -140,11 +141,13 @@ final class InlineBuilder {
     final style = engine.style(node);
     if (style.isDisplayNone || style.isOutOfFlow || style.isFloat) return;
     if (tag == Atoms.br) {
+      _laidOut(node);
       _pendingSpace = false;
       _pendingBreaks++;
       return;
     }
     if (tag == Atoms.img && _isBrokenWithAlt(node, style)) {
+      _laidOut(node);
       _addAlt(node, style);
       return;
     }
@@ -152,11 +155,22 @@ final class InlineBuilder {
       _addAtomic(node, style);
       return;
     }
+    _laidOut(node);
     if (style.display == Kw.contents) {
       _addChildren(node);
       return;
     }
     _addInline(node, style);
+  }
+
+  /// Clears the layout flag of an inline node laid out as part of its
+  /// block's lines, as block layout does for boxes. A flag left raised would
+  /// stop a later change below it from reaching the block, since raising
+  /// stops at the first ancestor already raised. An atomic box clears its own
+  /// when it is laid out.
+  void _laidOut(int node) {
+    if (mode != AtomicMode.layout) return;
+    _arena.dirtyFlags[node] &= ~DirtyFlags.layout;
   }
 
   /// Whether [node] is a picture that did not load shown as its `alt`
