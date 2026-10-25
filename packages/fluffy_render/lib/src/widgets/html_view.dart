@@ -7,6 +7,7 @@ import 'package:fluffy_render/src/interaction/interaction.dart';
 import 'package:fluffy_render/src/paint/paint.dart';
 import 'package:fluffy_render/src/widgets/dom_keys.dart';
 import 'package:fluffy_render/src/widgets/find_highlights.dart';
+import 'package:fluffy_render/src/widgets/page_clipboard.dart';
 import 'package:fluffy_render/src/widgets/page_keyboard.dart';
 import 'package:fluffy_render/src/widgets/page_text_input.dart';
 import 'package:fluffy_render/src/widgets/render_html_viewport.dart';
@@ -40,6 +41,7 @@ class HtmlView extends StatefulWidget {
     this.onContextMenu,
     this.onHoverLink,
     this.showTitles = true,
+    this.clipboard = const PlainTextClipboard(),
     super.key,
   });
 
@@ -92,6 +94,10 @@ class HtmlView extends StatefulWidget {
   /// Whether resting the pointer on an element shows its `title`.
   final bool showTitles;
 
+  /// Where copies of the page's text go; [PlainTextClipboard] keeps only
+  /// the text.
+  final PageClipboard clipboard;
+
   /// How long a field's caret stays on, then off, as it blinks.
   static const Duration caretBlink = Duration(milliseconds: 530);
 
@@ -130,6 +136,8 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     textInput: _textInput,
     scrollKey: _scrollKey,
     copyPage: () => _interaction.selection.text,
+    copyPageHtml: () => SelectionHtml.of(_interaction.selection),
+    clipboard: () => widget.clipboard,
     selectAllPage: () => _interaction.selection.selectAll(),
   );
   MouseCursor _cursor = SystemMouseCursors.basic;

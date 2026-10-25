@@ -4,6 +4,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/src/interaction/interaction.dart';
 import 'package:fluffy_render/src/widgets/dom_keys.dart';
 import 'package:fluffy_render/src/widgets/field_commands.dart';
+import 'package:fluffy_render/src/widgets/page_clipboard.dart';
 import 'package:fluffy_render/src/widgets/page_text_input.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -20,8 +21,15 @@ final class PageKeyboard {
     required this.textInput,
     required this.scrollKey,
     this.copyPage,
+    this.copyPageHtml,
     this.selectAllPage,
-  });
+    PageClipboard Function()? clipboard,
+  }) : clipboard = clipboard ?? _plainText;
+
+  static PageClipboard _plainText() => const PlainTextClipboard();
+
+  /// The clipboard copies go to.
+  final PageClipboard Function() clipboard;
 
   final InteractionController Function() interaction;
   final PageTextInput textInput;
@@ -31,6 +39,10 @@ final class PageKeyboard {
 
   /// The page's selected text for a copy outside a field, or `null`.
   final String? Function()? copyPage;
+
+  /// The page's selection as an HTML fragment, for a clipboard that keeps
+  /// `text/html` beside the text.
+  final String Function()? copyPageHtml;
 
   /// Selects the whole page, as Cmd or Ctrl+A outside a field does.
   final void Function()? selectAllPage;
@@ -214,7 +226,12 @@ final class PageKeyboard {
     final text = copyPage?.call();
     if (text == null || text.isEmpty) return;
     if (page.dispatchClipboardEvent('copy')) return;
-    unawaited(Clipboard.setData(ClipboardData(text: text)));
+    final target = clipboard();
+    final html = switch (target.acceptsHtml) {
+      true => copyPageHtml?.call(),
+      false => null,
+    };
+    unawaited(target.write(text, html: html));
   }
 
   /// Cuts the field's selection; outside a field there is nothing to cut.
@@ -270,14 +287,12 @@ final class PageKeyboard {
       case CopyCommand():
         final text = editor.selectedText;
         if (text.isEmpty || page.dispatchClipboardEvent('copy')) return;
-        unawaited(Clipboard.setData(ClipboardData(text: text)));
+        unawaited(clipboard().write(text));
       case CutCommand():
         if (editor.selectedText.isEmpty) return;
         if (page.dispatchClipboardEvent('cut')) return;
         final text = editor.cut();
-        if (text != null) {
-          unawaited(Clipboard.setData(ClipboardData(text: text)));
-        }
+        if (text != null) unawaited(clipboard().write(text));
       case PasteCommand():
         if (page.dispatchClipboardEvent('paste')) return;
         unawaited(_paste(editor));

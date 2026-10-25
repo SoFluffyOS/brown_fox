@@ -10,6 +10,7 @@ class HtmlPreviewView extends StatelessWidget {
     this.modifierInspects = true,
     this.onContextMenu,
     this.onHoverLink,
+    this.clipboard = const PlainTextClipboard(),
     super.key,
   });
 
@@ -26,6 +27,10 @@ class HtmlPreviewView extends StatelessWidget {
 
   /// Called with the `href` of the link under the pointer as it changes.
   final void Function(String? href)? onHoverLink;
+
+  /// Where copies of the page's text go, with its HTML when the clipboard
+  /// takes it.
+  final PageClipboard clipboard;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -44,6 +49,7 @@ class HtmlPreviewView extends StatelessWidget {
       onContextMenu: onContextMenu,
       onHoverLink: onHoverLink,
       findHighlights: session.find.highlights,
+      clipboard: clipboard,
     ),
   );
 }
