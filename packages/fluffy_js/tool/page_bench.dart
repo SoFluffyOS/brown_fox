@@ -1,16 +1,18 @@
 // Loads a saved page's scripts in a DomHarness again and again and reports
 // the script time of each load, for profiling the interpreter on real pages.
 //
-//   dart run tool/page_bench.dart SITE_DIR [--rounds=N] [--profile]
-//   dart compile exe tool/page_bench.dart -o /tmp/page_bench && /tmp/page_bench SITE_DIR
+//   dart run tool/page_bench.dart PAGE [--rounds=N] [--profile] [--json]
+//   dart compile exe tool/page_bench.dart -o /tmp/page_bench && /tmp/page_bench PAGE
 //
-// SITE_DIR holds `index.html` and the files it names, as the bench corpus
-// saves them. The first round compiles every script; later rounds take the
+// PAGE is a folder holding `index.html`, or an HTML file, with the files it
+// names beside it, as the bench corpus saves them. `--json` prints one line
+// per page instead of text. The first round compiles every script; later rounds take the
 // compiled code from the interpreter's cache, as a warm reload does, so the
 // best of them is mostly execution. `--profile` samples the CPU over the
 // later rounds through the VM service (JIT only) and prints the hottest
 // functions. The shipped app is compiled ahead of time; the JIT run shows
 // what the bench's `flutter test` runner does.
+import 'dart:convert';
 import 'dart:developer';
 import 'dart:io';
 import 'dart:isolate';
@@ -28,14 +30,24 @@ Future<void> main(List<String> args) async {
   var rounds = 8;
   var profile = false;
   var verbose = false;
+  var json = false;
   for (final arg in args) {
     if (arg.startsWith('--rounds=')) rounds = int.parse(arg.substring(9));
     if (arg == '--profile') profile = true;
     if (arg == '--verbose') verbose = true;
+    if (arg == '--json') json = true;
   }
   JitWarmUp.run();
-  for (final dir in dirs) {
-    final html = File('$dir/index.html').readAsStringSync();
+  for (final page in dirs) {
+    final isFile = FileSystemEntity.isFileSync(page);
+    final dir = switch (isFile) {
+      true => File(page).parent.path,
+      false => page,
+    };
+    final html = File(switch (isFile) {
+      true => page,
+      false => '$dir/index.html',
+    }).readAsStringSync();
     final files = <String, String?>{};
     String? resolve(String src) => files.putIfAbsent(src, () {
       final path = Uri.parse(src).path;
@@ -64,7 +76,7 @@ Future<void> main(List<String> args) async {
       return watch.elapsedMicroseconds / 1000;
     }
 
-    final first = loadOnce(showReports: true);
+    final first = loadOnce(showReports: !json);
     final times = <double>[];
     final sampler = switch (profile) {
       true => await _Sampler.begin(),
@@ -75,9 +87,22 @@ Future<void> main(List<String> args) async {
       times.add(ms);
       if (verbose) stdout.writeln('round $round: ${ms.toStringAsFixed(1)} ms');
     }
+    final ordered = [...times];
     times.sort();
+    if (json) {
+      stdout.writeln(
+        jsonEncode({
+          'page': page,
+          'first_ms': first,
+          'best_ms': times.first,
+          'median_ms': times[times.length ~/ 2],
+          'rounds_ms': ordered,
+        }),
+      );
+      continue;
+    }
     stdout.writeln(
-      '$dir: first ${first.toStringAsFixed(1)} ms, best '
+      '$page: first ${first.toStringAsFixed(1)} ms, best '
       '${times.first.toStringAsFixed(1)} ms, median '
       '${times[times.length ~/ 2].toStringAsFixed(1)} ms',
     );
