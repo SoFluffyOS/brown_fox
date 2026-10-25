@@ -49,6 +49,17 @@ const _fontDirs = {
     '/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf',
   ],
   'NotoEmoji': ['/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf'],
+  'NotoSansDisplay': [
+    '/usr/share/fonts/truetype/noto/NotoSansDisplay-Regular.ttf',
+    '/usr/share/fonts/truetype/noto/NotoSansDisplay-Bold.ttf',
+    '/usr/share/fonts/truetype/noto/NotoSansDisplay-Italic.ttf',
+    '/usr/share/fonts/truetype/noto/NotoSansDisplay-BoldItalic.ttf',
+  ],
+  // Chrome's fallback for symbols the other fonts lack, such as arrows.
+  'DejaVuSans': [
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+  ],
 };
 
 Future<void> _loadFonts() async {
@@ -170,7 +181,7 @@ void main() {
           systemUi: 'NotoSans',
           serif: 'LiberationSerif',
           monospace: 'DejaVuMono',
-          fallbacks: const ['NotoSans', 'NotoEmoji'],
+          fallbacks: const ['NotoSans', 'NotoEmoji', 'DejaVuSans'],
           aliases: const {
             'arial': 'LiberationSans',
             'helvetica': 'LiberationSans',
@@ -181,12 +192,16 @@ void main() {
             'courier': 'LiberationMono',
             'dejavu sans mono': 'DejaVuMono',
             'noto sans': 'NotoSans',
+            'noto sans display': 'NotoSansDisplay',
+            'dejavu sans': 'DejaVuSans',
           },
           installed: const {
             'notosans',
             'liberationsans',
             'liberationserif',
             'dejavumono',
+            'notosansdisplay',
+            'dejavusans',
           },
         ),
       );
