@@ -446,7 +446,7 @@ final class Interpreter {
     // its own.
     final template = compiled.toRealmCopy();
     callFunction(
-      JsClosure(functionProto, template, const []),
+      JsClosure(functionProto, template, JsClosure.noUpvalues),
       globalObject,
       const [],
     );
@@ -459,7 +459,7 @@ final class Interpreter {
   /// Runs [source] as a script in the global scope and returns its value.
   Object? runScript(String source, {bool lazy = true}) {
     final template = compile(source, lazy: lazy);
-    final closure = JsClosure(functionProto, template, const []);
+    final closure = JsClosure(functionProto, template, JsClosure.noUpvalues);
     return callFunction(closure, globalObject, const []);
   }
 
@@ -469,7 +469,7 @@ final class Interpreter {
     final program = Parser(source).parseProgram();
     final template = Compiler(source).compileProgram(program, completion: true);
     return callFunction(
-      JsClosure(functionProto, template, const []),
+      JsClosure(functionProto, template, JsClosure.noUpvalues),
       globalObject,
       const [],
     );
@@ -484,10 +484,10 @@ final class Interpreter {
     final template = Compiler(
       source,
     ).compileProgram(program, completion: true, outer: names);
-    final upvalues = [
+    final upvalues = List<Cell>.of([
       for (final capture in template.captures)
         scope[2 + capture.captureIndex] as Cell,
-    ];
+    ], growable: false);
     return callFunction(
       JsClosure(functionProto, template, upvalues),
       scope[1],

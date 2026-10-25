@@ -46,6 +46,9 @@ final class _ValueIterator {
 
 final Object _iterationDone = iterationDone;
 
+/// What a fresh upvalue list holds until its cells are filled in.
+final Cell _unusedCell = Cell(undefined);
+
 int _ropeLength(Object? held) => switch (held) {
   final JsRope rope => rope.length,
   _ => -1,
@@ -1873,24 +1876,25 @@ extension Exec on Interpreter {
   ) {
     final captures = child.captures;
     final cells = switch (captures.isEmpty) {
-      true => const <Cell>[],
-      false => <Cell>[],
+      true => JsClosure.noUpvalues,
+      false => List<Cell>.filled(captures.length, _unusedCell),
     };
-    for (final capture in captures) {
+    for (var index = 0; index < captures.length; index++) {
+      final capture = captures[index];
       if (!capture.capturesParentLocal) {
-        cells.add(frame.closure.upvalues[capture.captureIndex]);
+        cells[index] = frame.closure.upvalues[capture.captureIndex];
         continue;
       }
       final slot = base + capture.captureIndex;
       final held = stack[slot];
       if (held is Cell) {
-        cells.add(held);
+        cells[index] = held;
         continue;
       }
       // A hoisted function reached a variable declared further down.
       final early = Cell(held)..pending = true;
       stack[slot] = early;
-      cells.add(early);
+      cells[index] = early;
     }
     final closure = JsClosure(
       switch ((child.isAsync, child.isGenerator)) {

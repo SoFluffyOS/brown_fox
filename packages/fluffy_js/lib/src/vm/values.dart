@@ -735,6 +735,10 @@ final class BoundFunction extends JsFunction {
 final class JsClosure extends JsFunction {
   JsClosure(super.proto, this.template, this.upvalues);
 
+  /// The upvalues of a closure that captures nothing. Every upvalue list is
+  /// a fixed-length one like it, so reading an upvalue meets one list class.
+  static final List<Cell> noUpvalues = List<Cell>.empty();
+
   final FunctionTemplate template;
   final List<Cell> upvalues;
 

@@ -64,7 +64,8 @@ void main() {
       }
     }
     expect(
-      run('''
+      run(
+        '''
         var s = ''; s += 'ab';
         var log = [];
         var counted = {valueOf: function () { log.push('v'); return 6; }};
@@ -80,7 +81,8 @@ void main() {
             try { got = checks[c](values[v]).map(show); } catch (e) { got = [e.name, e.name]; }
             if (got[0] !== got[1]) bad.push(c + '/' + v + ' ' + got.join(' vs '));
           }
-        result = bad.length + ' ' + bad.slice(0, 3).join('; ') + ' ' + log.length;'''),
+        result = bad.length + ' ' + bad.slice(0, 3).join('; ') + ' ' + log.length;''',
+      ),
       // Every check converts the counted object twice, once per form.
       '0  ${2 * (pairs.length + 3)}',
     );
