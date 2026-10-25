@@ -772,6 +772,12 @@ class JsObject {
 /// by every error: a change to one object's set copies it first.
 const Set<String> errorHiddenKeys = {'message', 'stack', 'cause'};
 
+/// The hidden `prototype` of a constructor, shared the same way.
+const Set<String> prototypeHiddenKeys = {'prototype'};
+
+/// The hidden `constructor` of a prototype, shared the same way.
+const Set<String> constructorHiddenKeys = {'constructor'};
+
 /// Marker for "no such property" in [JsObject.lookup].
 final Object missing = Object();
 
@@ -1097,7 +1103,7 @@ final class JsClosure extends JsFunction {
     }
     final prototype = JsObject(proto?.proto);
     prototype.put('constructor', this);
-    prototype.nonEnumerable = {'constructor'};
+    prototype.nonEnumerable = constructorHiddenKeys;
     return prototype;
   }
 

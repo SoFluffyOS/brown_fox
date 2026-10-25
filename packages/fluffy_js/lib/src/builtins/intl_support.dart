@@ -145,7 +145,7 @@ final class IntlSupport {
       construct: (args, target) => build(args, target),
     );
     function.put('prototype', proto);
-    function.nonEnumerable = {'prototype'};
+    function.nonEnumerable = prototypeHiddenKeys;
     proto.put('constructor', function);
     proto.put('@@toStringTag', 'Intl.$name');
     proto.nonEnumerable = {

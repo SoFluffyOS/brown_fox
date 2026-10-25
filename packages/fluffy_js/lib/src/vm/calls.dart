@@ -410,7 +410,7 @@ extension Calls on Interpreter {
     }
     final prototype = JsObject(parentProto)..hidesFromEnumeration = true;
     constructor.put('prototype', prototype);
-    constructor.nonEnumerable = {'prototype'};
+    constructor.nonEnumerable = prototypeHiddenKeys;
     prototype.put('constructor', constructor);
     constructor.home = prototype;
     constructor.isDerived = hasSuper;

@@ -633,7 +633,7 @@ extension CoreBuiltins on Interpreter {
       );
       made.proto = constructor;
       made.put('prototype', proto);
-      made.nonEnumerable = {'prototype'};
+      made.nonEnumerable = prototypeHiddenKeys;
       proto
         ..put('constructor', made)
         ..put('@@toStringTag', name)

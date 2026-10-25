@@ -190,9 +190,12 @@ final class ElementClasses {
       },
     );
     function.put('prototype', proto);
-    function.nonEnumerable = {'prototype'};
+    function.nonEnumerable = prototypeHiddenKeys;
     proto.put('constructor', function);
-    proto.nonEnumerable = {...?proto.nonEnumerable, 'constructor'};
+    proto.nonEnumerable = switch (proto.nonEnumerable) {
+      null => constructorHiddenKeys,
+      final hidden => {...hidden, 'constructor'},
+    };
     vm.globalObject.put(name, function);
   }
 

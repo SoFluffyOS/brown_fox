@@ -26,7 +26,7 @@ extension BuiltinHelpers on Interpreter {
       construct: construct,
     );
     constructor.put('prototype', prototype);
-    constructor.nonEnumerable = {'prototype'};
+    constructor.nonEnumerable = prototypeHiddenKeys;
     prototype.put('constructor', constructor);
     globalObject.put(name, constructor);
     return constructor;

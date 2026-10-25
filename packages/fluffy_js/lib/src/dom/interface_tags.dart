@@ -54,9 +54,9 @@ final class InterfaceTags {
       construct: (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
     );
     constructor.put('prototype', proto);
-    constructor.nonEnumerable = {'prototype'};
+    constructor.nonEnumerable = prototypeHiddenKeys;
     proto.put('constructor', constructor);
-    proto.nonEnumerable = {'constructor'};
+    proto.nonEnumerable = constructorHiddenKeys;
     _tag(proto, 'Window');
     vm.globalObject
       ..put('Window', constructor)
