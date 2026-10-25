@@ -135,8 +135,17 @@ void main() {
         }
       });
       // The first page pays for compiling the engine, which a release build
-      // does not; it is not measured.
-      await _load(tester, write('warm.html', '${_gridPage()}${_textPage()}'));
+      // does not; it is not measured. Its script runs long enough for the
+      // JIT to optimize the interpreter loop, whose compile otherwise lands
+      // in the script page and holds tens of megabytes while it runs.
+      await _load(
+        tester,
+        write(
+          'warm.html',
+          '${_gridPage()}${_textPage()}<script>var w = 0; '
+              'for (var i = 0; i < 200000; i++) { w += i & 3; }</script>',
+        ),
+      );
       // Growth of the process for one load, in megabytes, generous: at least
       // twice the most measured when the budgets were set (2026-10-24, JIT,
       // Ahem): dom 9, text 0, grid 4, scripts 30, images 0.
