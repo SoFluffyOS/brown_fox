@@ -83,10 +83,14 @@ abstract final class TagRules {
     Atoms.tr => open == Atoms.tr,
     Atoms.tbody || Atoms.thead || Atoms.tfoot =>
       open == Atoms.tbody || open == Atoms.thead || open == Atoms.tfoot,
-    Atoms.option ||
+    Atoms.option => open == Atoms.option,
     Atoms.optgroup => open == Atoms.option || open == Atoms.optgroup,
     _ => false,
   };
+
+  /// Whether closing an implied end for [incoming] goes on looking further
+  /// up: an `<optgroup>` ends both an open option and the group it is in.
+  static bool impliedEndContinues(int incoming) => incoming == Atoms.optgroup;
 
   /// Whether the search for an element [incoming] ends must stop at [open].
   static bool impliedEndStops(int incoming, int open) => switch (incoming) {
@@ -97,7 +101,8 @@ abstract final class TagRules {
     Atoms.tbody ||
     Atoms.thead ||
     Atoms.tfoot => open == Atoms.table,
-    Atoms.option || Atoms.optgroup => open == Atoms.select,
+    Atoms.option => open == Atoms.select || open == Atoms.optgroup,
+    Atoms.optgroup => open == Atoms.select,
     _ => false,
   };
 

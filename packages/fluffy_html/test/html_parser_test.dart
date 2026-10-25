@@ -128,6 +128,17 @@ void main() {
       );
     });
 
+    test('optgroups keep their options and close each other', () {
+      expect(
+        dumpBody(
+          '<select><option>a<optgroup label=g><option>b<option>c'
+          '<optgroup><option>d</optgroup><option>e</select>',
+        ),
+        'body(select(option("a")optgroup(option("b")option("c"))'
+        'optgroup(option("d"))option("e")))',
+      );
+    });
+
     test('stray end tags are ignored', () {
       expect(dumpBody('<div>a</span></div>b'), 'body(div("a")"b")');
       expect(dumpBody('a</p>b'), 'body("a""b")');

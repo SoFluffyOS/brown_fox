@@ -10,6 +10,7 @@ const _select =
     '<option>One</option><option>Two</option>'
     '<option disabled>Off</option>'
     '<optgroup label="More"><option>Three</option></optgroup>'
+    '<optgroup label="Gone" disabled><option>Four</option></optgroup>'
     '</select><div style="height:300px"></div>';
 
 final class _Changes implements ScriptHost {
@@ -141,5 +142,41 @@ void main() {
     await tester.pump();
     expect(chosen(), 'Three');
     expect(find.text('Off'), findsNothing);
+  });
+
+  testWidgets('an optgroup shows its label over its indented options', (
+    tester,
+  ) async {
+    await show(tester);
+    await tester.tapAt(const Offset(20, 10));
+    await tester.pump();
+    expect(find.text('More'), findsOneWidget);
+    expect(find.text('Gone'), findsOneWidget);
+    final two = tester.getTopLeft(find.text('Two'));
+    final more = tester.getTopLeft(find.text('More'));
+    final three = tester.getTopLeft(find.text('Three'));
+    expect(more.dy, lessThan(three.dy));
+    expect(more.dx, two.dx);
+    expect(three.dx, greaterThan(two.dx));
+    await tester.tap(find.text('Four'));
+    await tester.pump();
+    expect(chosen(), 'One');
+    await tester.tap(find.text('Three'));
+    await tester.pump();
+    expect(chosen(), 'Three');
+  });
+
+  testWidgets('arrows skip the options of a disabled optgroup', (
+    tester,
+  ) async {
+    await show(tester);
+    await tester.tapAt(const Offset(20, 10));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    for (var step = 0; step < 4; step++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    }
+    expect(chosen(), 'Three');
   });
 }

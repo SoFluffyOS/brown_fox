@@ -495,7 +495,8 @@ final class HtmlParser {
           arena.closeNode(_stack[_depth]);
         }
         arena.pendingEnd = -1;
-        return;
+        if (!TagRules.impliedEndContinues(incoming)) return;
+        continue;
       }
       if (TagRules.impliedEndStops(incoming, open)) return;
     }
