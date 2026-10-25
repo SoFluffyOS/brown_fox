@@ -424,7 +424,7 @@ final class ControlPainter {
   ) {
     final baseline = engine.store.baseline[node];
     if (baseline.isNaN) return;
-    final type = style.keywordOf(Prop.listStyleType);
+    final type = ListMarker.typeOf(style);
     if (ListMarker.isSymbol(type)) {
       final inside = ListMarker.isInside(style);
       final box = BoxMetrics(style, width);
@@ -455,7 +455,11 @@ final class ControlPainter {
       engine.paragraphs.put(key, paragraph);
       _signatures[key] = signature;
     }
-    final gap = style.fontSize * 0.5;
+    // A string marker ends at the content edge; its own spaces are the gap.
+    final gap = switch (type < 0) {
+      true => 0.0,
+      false => style.fontSize * 0.5,
+    };
     final left = x - paragraph.longestLine - gap;
     final top = y + baseline - paragraph.alphabeticBaseline;
     canvas.drawParagraph(paragraph, ui.Offset(left, top));
@@ -539,7 +543,15 @@ final class ControlPainter {
   }
 
   String _markerText(int node, ComputedStyle style) {
-    final type = style.keywordOf(Prop.listStyleType);
+    final type = ListMarker.typeOf(style);
+    if (type < 0) {
+      final text = ListMarker.stringOf(style, engine.arena.atoms) ?? '';
+      // Measured with its trailing spaces, which a line would drop.
+      return text.replaceAllMapped(
+        RegExp(r' +$'),
+        (match) => '\u00A0' * (match.group(0) ?? '').length,
+      );
+    }
     switch (type) {
       case Kw.none:
         return '';

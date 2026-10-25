@@ -249,6 +249,8 @@ final class DeclarationParser {
     final individualTransform =
         prop == Prop.translate || prop == Prop.rotate || prop == Prop.scale;
     if (individualTransform && lower == 'none') return CssValue.none;
+    if (prop == Prop.listStyleType && _isString(text))
+      return _stringValue(text);
     if (prop == Prop.width) {
       switch (lower) {
         case 'min-content' || 'max-content' || 'fit-content':
@@ -459,6 +461,19 @@ final class DeclarationParser {
     if (bare != null) return CssValue.px(bare);
     return _firstOnly(lower, (token) => ValueParser.length(token));
   }
+
+  /// Whether [text] is one quoted CSS string.
+  static bool _isString(String text) {
+    if (text.length < 2) return false;
+    final quote = text[0];
+    if (quote != '"' && quote != "'") return false;
+    return text.endsWith(quote) && ValueParser.tokens(text).length == 1;
+  }
+
+  /// A string value, kept as written with its quotes so it serializes back
+  /// the same.
+  CssValue _stringValue(String text) =>
+      CssValue(ValueKind.atom, number: atoms.intern(text) * 1.0);
 
   CssValue _rawValue(String text) => CssValue(
     ValueKind.atom,
@@ -1516,6 +1531,10 @@ final class DeclarationParser {
     CssValue type = const CssValue.keyword(Kw.disc);
     CssValue position = const CssValue.keyword(Kw.outside);
     for (final token in tokens) {
+      if (_isString(token)) {
+        type = _stringValue(token);
+        continue;
+      }
       final keyword = Kw.byName[token.toLowerCase()];
       if (keyword == null) continue;
       if (keyword == Kw.inside || keyword == Kw.outside) {
