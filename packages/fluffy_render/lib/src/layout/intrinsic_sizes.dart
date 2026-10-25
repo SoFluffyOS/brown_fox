@@ -254,7 +254,6 @@ final class IntrinsicSizer {
         index++;
         continue;
       }
-      floatRun = 0;
       final items = <int>[];
       var hasContent = false;
       while (index < children.length) {
@@ -267,7 +266,9 @@ final class IntrinsicSizer {
         }
         index++;
       }
+      // White space between floats does not break their row.
       if (!hasContent) continue;
+      floatRun = 0;
       final (runMin, runMax) = runIntrinsic(node, items);
       minimum = math.max(minimum, runMin);
       maximum = math.max(maximum, runMax);

@@ -271,4 +271,16 @@ void _floatEditTests() {
     );
     expect(doc.boxOf('after').y, 50);
   });
+
+  test('floats side by side with white space between them add up in a '
+      'shrink-to-fit box', () {
+    final doc = layoutHtml(
+      '<div id="o" style="float:right">'
+      '<div style="float:left;width:50px;height:10px"></div> '
+      '<div style="float:left;width:50px;height:10px"></div>\n'
+      '<div style="float:left;width:50px;height:10px"></div></div>',
+    );
+    expect(doc.boxOf('o').width, 150);
+    expect(doc.boxOf('o').height, 10);
+  });
 }
