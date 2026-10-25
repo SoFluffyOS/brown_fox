@@ -1,7 +1,8 @@
 // Times a full layout of freshly loaded pages, alternating text in several
 // fonts broken into lines in Dart with only text in one font, so the two
 // share the machine's noise. TEXT_AB_PAGES lists the pages (comma-separated
-// index.html paths), TEXT_AB_RUNS the layouts of each kind (12). Real fonts.
+// index.html paths), TEXT_AB_RUNS the layouts of each kind, twice over (12).
+// Real fonts.
 import 'dart:io';
 
 import 'package:fluffy_render/fluffy_render.dart';
@@ -36,8 +37,10 @@ void main() {
         final html = page.readAsStringSync();
         final styled = <double>[];
         final plain = <double>[];
-        for (var index = 0; index < runs * 2; index++) {
-          final withStyled = index.isEven;
+        for (var index = 0; index < runs * 4; index++) {
+          // A, B, B, A: whichever goes first after a reload pays for the
+          // one before, so each kind goes first as often.
+          final withStyled = index % 4 == 0 || index % 4 == 3;
           session.reload(html);
           final document = session.document;
           document.layout.plainLines.styledEnabled = withStyled;
