@@ -50,13 +50,20 @@ Future<void> main(List<String> args) async {
     }).readAsStringSync();
     final files = <String, String?>{};
     String? resolve(String src) => files.putIfAbsent(src, () {
-      final path = Uri.parse(src).path;
+      final uri = Uri.parse(src);
+      final path = uri.path;
       final name = Uri.decodeComponent(
         path.substring(path.lastIndexOf('/') + 1),
       );
-      final file = File('$dir/$name');
-      if (!file.existsSync()) return null;
-      return file.readAsStringSync();
+      // Saved pages keep a query in the file name, as `main.js?from=x`.
+      for (final candidate in [
+        if (uri.hasQuery) '$name?${Uri.decodeComponent(uri.query)}',
+        name,
+      ]) {
+        final file = File('$dir/$candidate');
+        if (file.existsSync()) return file.readAsStringSync();
+      }
+      return null;
     });
 
     double loadOnce({bool showReports = false}) {
