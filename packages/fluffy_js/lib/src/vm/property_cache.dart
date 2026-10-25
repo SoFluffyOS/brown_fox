@@ -108,7 +108,25 @@ final class PropertyCache {
     }
     final rest = next;
     if (rest == null) return missing;
-    return rest.read(target);
+    return rest._readChain(target);
+  }
+
+  /// [read] over this entry and the ones after it, for a site that saw
+  /// several kinds of receiver.
+  Object? _readChain(JsObject target) {
+    final receiverShape = target.propShape;
+    for (PropertyCache? entry = this; entry != null; entry = entry.next) {
+      if (!identical(receiverShape, entry.shape)) continue;
+      final owner = entry.holder;
+      if (owner == null) {
+        if (entry.added == null) return target.slots[entry.slot];
+        continue;
+      }
+      final valid =
+          entry.epoch == Shape.epoch && identical(target.proto, entry.proto);
+      if (valid) return owner.slots[entry.slot];
+    }
+    return missing;
   }
 
   /// Stores [value] the way the remembered write did and tells whether the
