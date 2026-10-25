@@ -56,6 +56,12 @@ final class InlineRun {
   /// padding).
   final List<int> brokenImages = [];
   final List<double> brokenOffsets = [];
+
+  /// Atomic boxes far below the part of the page laid out, left out of the
+  /// paragraph and estimated: one placeholder stands for them all, and
+  /// they are placed at its top, [tailTop] inside the run.
+  final List<int> tailNodes = [];
+  double tailTop = 0;
 }
 
 /// A text node's slice of a paragraph.

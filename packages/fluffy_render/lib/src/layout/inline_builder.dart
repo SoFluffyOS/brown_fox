@@ -30,6 +30,7 @@ final class InlineBuilder {
     required this.mode,
     this.indent = 0,
     this.breakLongWords = false,
+    this.collapseFrom = DocumentArena.noNode,
     List<int> items = const [],
   }) {
     final blockStyle = engine.style(blockNode);
@@ -93,6 +94,19 @@ final class InlineBuilder {
   /// `overflow-wrap` and `word-break`.
   final bool breakLongWords;
 
+  /// For a paragraph built again, the first atomic box its layout left out
+  /// of it, so it is left out the same way.
+  final int collapseFrom;
+
+  /// Atomic boxes left out of the paragraph, and the placeholder that
+  /// stands for them, or `-1`.
+  final List<int> tailNodes = [];
+  int tailPlaceholder = -1;
+
+  /// Whether boxes are being left out, and where their packed lines start.
+  var _collapsed = false;
+  var _tailTop = 0.0;
+
   /// The paragraph being written down.
   late final ParagraphScript script;
   late final ComputedStyle _blockStyle;
@@ -131,6 +145,10 @@ final class InlineBuilder {
   }
 
   void add(int node) {
+    if (_collapsed) {
+      _addToTail(node);
+      return;
+    }
     final tag = _arena.tagAtom[node];
     if (tag == Atoms.text) {
       _laidOut(node);
@@ -325,6 +343,12 @@ final class InlineBuilder {
   late final double _runTop = engine.deferral.flowY;
 
   void _addAtomic(int node, ComputedStyle style) {
+    if (_startsTail(node)) {
+      _collapsed = true;
+      _tailTop = _packY;
+      _tailBox(node, style);
+      return;
+    }
     _flushPending();
     final store = engine.store;
     switch (mode) {
@@ -404,6 +428,49 @@ final class InlineBuilder {
       like?.$1,
       likeHeight: like?.$2,
     );
+  }
+
+  /// Whether the atomic box [node] begins the boxes left out: its line is
+  /// a screen past the part of the page being laid out, so a pass that
+  /// extends it does not build a paragraph of every box on the page.
+  bool _startsTail(int node) {
+    if (mode == AtomicMode.reuse) return node == collapseFrom;
+    if (mode != AtomicMode.layout || _holdsTarget) return false;
+    final deferral = engine.deferral;
+    final far = deferral.limit + engine.viewportHeight;
+    return deferral.mayEstimateAt(_runTop + _packY) && _runTop + _packY > far;
+  }
+
+  /// Leaves [node] and the atomic boxes inside it out of the paragraph.
+  void _addToTail(int node) {
+    if (!_arena.isElement(node)) return;
+    final style = engine.style(node);
+    if (style.isDisplayNone || style.isOutOfFlow || style.isFloat) return;
+    if (_arena.tagAtom[node] == Atoms.br) return;
+    if (_isAtomic(node, style)) {
+      _tailBox(node, style);
+      return;
+    }
+    var child = _arena.flatFirstChild(node);
+    while (child != DocumentArena.noNode) {
+      _addToTail(child);
+      child = _arena.flatNextSibling(child);
+    }
+  }
+
+  /// Estimates the atomic box [node] left out of the paragraph, or lays it
+  /// out when it holds a box placed against something outside it, and packs
+  /// it into the lines the placeholder for the tail stands for.
+  void _tailBox(int node, ComputedStyle style) {
+    if (mode == AtomicMode.layout && !_estimateAtomic(node, style)) {
+      engine.block.layout(node, width, shrinkToFit: true, bfcRoot: true);
+    }
+    final store = engine.store;
+    _pack(
+      engine.width(node) + store.marginLeft[node] + store.marginRight[node],
+      engine.height(node) + store.marginTop[node] + store.marginBottom[node],
+    );
+    tailNodes.add(node);
   }
 
   void _pack(double boxWidth, double boxHeight) {
@@ -749,6 +816,23 @@ final class InlineBuilder {
 
   /// Ends the paragraph, resolving trailing breaks, and returns its script.
   ParagraphScript finish() {
+    if (_collapsed && tailPlaceholder < 0) {
+      // One box on a line of its own, as tall as the lines of the boxes it
+      // stands for.
+      _flushPending();
+      script.pushUndecorated();
+      script.addPlaceholder(
+        width,
+        _packY + _packHeight - _tailTop,
+        ui.PlaceholderAlignment.top,
+        baselineOffset: 0,
+      );
+      script.pop();
+      tailPlaceholder = placeholders.length;
+      placeholders.add(-1);
+      _length++;
+      _markContent();
+    }
     if (_pendingBreaks > 0) {
       if (!hasContent) {
         _emitRaw('\u200B');

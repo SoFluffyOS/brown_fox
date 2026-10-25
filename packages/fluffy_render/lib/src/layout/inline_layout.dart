@@ -39,6 +39,8 @@ final class InlineLayouter {
     var spans = measured?.spans;
     var boxes = measured?.boxes;
     var placeholders = const <int>[];
+    var tail = const <int>[];
+    var tailPlaceholder = -1;
     var noWrap = measured?.noWrap ?? false;
     var script = measured?.script;
     if (script == null) {
@@ -54,6 +56,8 @@ final class InlineLayouter {
       spans = builder.spans;
       boxes = builder.boxes;
       placeholders = builder.placeholders;
+      tail = builder.tailNodes;
+      tailPlaceholder = builder.tailPlaceholder;
       noWrap = builder.blockNoWrap;
     }
     var shaped = _shape(script, measured?.paragraph, width, noWrap);
@@ -65,6 +69,8 @@ final class InlineLayouter {
       spans = builder.spans;
       boxes = builder.boxes;
       placeholders = builder.placeholders;
+      tail = builder.tailNodes;
+      tailPlaceholder = builder.tailPlaceholder;
       noWrap = builder.blockNoWrap;
       shaped = _shape(script, null, width, noWrap);
       run.breaksLongWords = true;
@@ -76,9 +82,10 @@ final class InlineLayouter {
     run.baseline = shaped.baseline;
     run.spans.addAll(spans ?? const []);
     run.boxes.addAll(boxes ?? const []);
+    run.tailNodes.addAll(tail);
     final paragraph = shaped.paragraph;
     if (paragraph != null) {
-      _recordPlaceholders(run, placeholders, paragraph);
+      _recordPlaceholders(run, placeholders, paragraph, tailPlaceholder);
       engine.paragraphs.put(run.id, paragraph);
     }
     return run;
@@ -194,12 +201,14 @@ final class InlineLayouter {
     InlineRun run,
     List<int> placeholders,
     ui.Paragraph paragraph,
+    int tailPlaceholder,
   ) {
     if (placeholders.isEmpty) return;
     final boxes = paragraph.getBoxesForPlaceholders();
     for (var index = 0; index < placeholders.length; index++) {
       final node = placeholders[index];
       if (index >= boxes.length) continue;
+      if (index == tailPlaceholder) run.tailTop = boxes[index].top;
       if (node <= -2) {
         run.brokenImages.add(-2 - node);
         run.brokenOffsets
@@ -227,6 +236,13 @@ final class InlineLayouter {
       final top = offsets[index * 2 + 1] + store.marginTop[node];
       engine.setPosition(node, run.x + left, run.y + top);
     }
+    for (final node in run.tailNodes) {
+      engine.setPosition(
+        node,
+        run.x + store.marginLeft[node],
+        run.y + run.tailTop + store.marginTop[node],
+      );
+    }
   }
 
   /// The live paragraph of [run], rebuilt if the pool evicted it.
@@ -240,6 +256,10 @@ final class InlineLayouter {
       mode: AtomicMode.reuse,
       indent: run.indent,
       breakLongWords: run.breaksLongWords,
+      collapseFrom: switch (run.tailNodes.isEmpty) {
+        true => DocumentArena.noNode,
+        false => run.tailNodes.first,
+      },
       items: run.items,
     )..addAll(run.items);
     final script = builder.finish();
