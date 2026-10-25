@@ -259,11 +259,17 @@ final class BlockLayouter {
     }
     var flexReadsHeight = true;
     if (replaced == null && isFlex) {
+      final (minimumHeight, maximumHeight) = switch (definiteHeight) {
+        null => _heightRange(style, containingHeight, extraHeight, borderBox),
+        _ => (null, null),
+      };
       contentHeight = engine.flex.layout(
         node,
         contentWidth,
         definiteHeight,
         metrics,
+        minHeight: minimumHeight,
+        maxHeight: maximumHeight,
       );
       flexReadsHeight = engine.flex.readsOwnHeight;
     }
@@ -874,6 +880,25 @@ final class BlockLayouter {
     bool borderBox,
   ) {
     var result = contentHeight;
+    final (minimum, maximum) = _heightRange(
+      style,
+      containingHeight,
+      extraHeight,
+      borderBox,
+    );
+    if (maximum != null) result = math.min(result, maximum);
+    if (minimum != null) result = math.max(result, minimum);
+    return math.max(0.0, result);
+  }
+
+  /// The content heights `min-height` and `max-height` allow, each `null`
+  /// when it does not apply.
+  (double?, double?) _heightRange(
+    ComputedStyle style,
+    double? containingHeight,
+    double extraHeight,
+    bool borderBox,
+  ) {
     double? resolve(int prop) {
       if (style.kindOf(prop) != ValueKind.length) return null;
       if (style.percentOf(prop) != 0 && containingHeight == null) return null;
@@ -884,11 +909,7 @@ final class BlockLayouter {
       };
     }
 
-    final maximum = resolve(Prop.maxHeight);
-    if (maximum != null) result = math.min(result, maximum);
-    final minimum = resolve(Prop.minHeight);
-    if (minimum != null) result = math.max(result, minimum);
-    return math.max(0.0, result);
+    return (resolve(Prop.minHeight), resolve(Prop.maxHeight));
   }
 
   void _applyRelativeOffset(

@@ -206,6 +206,59 @@ void main() {
       expect(doc.boxOf('i1').y, 25);
     });
 
+    test('a column item with flex: 1 never shrinks below its content', () {
+      final doc = layoutHtml(
+        '<div id="c" style="display:flex;flex-direction:column">'
+        '<div id="m" style="flex:1"><div style="height:50px"></div></div>'
+        '<div id="f" style="height:30px"></div></div>',
+      );
+      expect(doc.boxOf('m').height, 50);
+      expect(doc.boxOf('f').y, 50);
+      expect(doc.boxOf('c').height, 80);
+    });
+
+    test('a column item that clips its content can flex below it', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;flex-direction:column;height:40px">'
+        '<div id="m" style="flex:1;overflow:hidden"><div style="height:50px"></div></div>'
+        '<div id="f" style="height:30px"></div></div>',
+      );
+      expect(doc.boxOf('m').height, 10);
+      expect(doc.boxOf('f').y, 10);
+    });
+
+    test('a column with a height grows an item sized by its content', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;flex-direction:column;height:100px">'
+        '<div id="a"><div style="height:20px"></div></div>'
+        '<div id="g" style="flex-grow:1"><div style="height:20px"></div></div></div>',
+      );
+      expect(doc.boxOf('a').height, 20);
+      expect(doc.boxOf('g').y, 20);
+      expect(doc.boxOf('g').height, 80);
+    });
+
+    test('a column grows its items to its min-height', () {
+      final doc = layoutHtml(
+        '<div id="c" style="display:flex;flex-direction:column;min-height:100px">'
+        '<div id="a" style="height:20px"></div>'
+        '<div id="g" style="flex:1"><div style="height:10px"></div></div>'
+        '<div id="f" style="height:20px"></div></div>',
+      );
+      expect(doc.boxOf('c').height, 100);
+      expect(doc.boxOf('g').height, 60);
+      expect(doc.boxOf('f').y, 80);
+    });
+
+    test('a row stretches its items to its min-height', () {
+      final doc = layoutHtml(
+        '<div id="c" style="display:flex;min-height:100px">'
+        '<div id="a" style="width:20px"></div></div>',
+      );
+      expect(doc.boxOf('c').height, 100);
+      expect(doc.boxOf('a').height, 100);
+    });
+
     test('column align-items center shrinks to content', () {
       final doc = layoutHtml(
         '<div style="display:flex;flex-direction:column;align-items:center">${_items(['width:100px;height:10px'])}</div>',

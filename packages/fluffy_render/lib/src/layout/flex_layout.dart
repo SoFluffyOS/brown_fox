@@ -29,6 +29,13 @@ final class _Item {
   double target = 0;
   bool frozen = false;
 
+  /// A column item whose `min-height: auto` keeps it at least as tall as
+  /// its content: its overflow is visible.
+  bool autoMinimum = false;
+
+  /// The border-box height its content gives it, once measured.
+  double content = double.nan;
+
   double mainMarginStart = 0;
   double mainMarginEnd = 0;
   double crossMarginStart = 0;
@@ -131,12 +138,16 @@ final class FlexLayouter {
   /// Lays out the children of the flex container [node] and returns the
   /// content height. [definiteHeight] is the container's content height when
   /// it is specified.
+  /// [minHeight] and [maxHeight] clamp a content height that is not
+  /// specified; the items flex within the clamped height.
   double layout(
     int node,
     double contentWidth,
     double? definiteHeight,
-    BoxMetrics metrics,
-  ) {
+    BoxMetrics metrics, {
+    double? minHeight,
+    double? maxHeight,
+  }) {
     final style = engine.style(node);
     final isRow = _isRow(style);
     final direction = style.keywordOf(Prop.flexDirection);
@@ -167,6 +178,13 @@ final class FlexLayouter {
     };
 
     final items = _collect(node, style, contentWidth, isRow);
+    // Flexing down a column of known height needs each item's content
+    // height before any item is placed.
+    if (!isRow && containerMain.isFinite) {
+      for (final item in items) {
+        _measureContent(item, node, contentWidth, style);
+      }
+    }
     final lines = _breakLines(items, containerMain, mainGap, wraps);
     for (final line in lines) {
       _resolveFlexibleLengths(line, containerMain, mainGap);
@@ -226,6 +244,21 @@ final class FlexLayouter {
       mainTotal = math.max(mainTotal, lineMain);
     }
     _recordBaseline(node, lines, metrics, isRow);
+    if (definiteHeight == null) {
+      final natural = switch (isRow) {
+        true => crossTotal,
+        false => mainTotal,
+      };
+      var clamped = natural;
+      if (maxHeight case final maximum? when !isRow) {
+        clamped = math.min(clamped, maximum);
+      }
+      if (minHeight case final minimum?) clamped = math.max(clamped, minimum);
+      // A container held to a min-height or max-height flexes its items
+      // within that height, as if it were set.
+      final resized = (clamped - natural).abs() > 0.01;
+      if (resized) return layout(node, contentWidth, clamped, metrics);
+    }
     // A taller column of items that keep their size at its start places
     // them as before; anything else moves with the container's height.
     final keepsItems =
@@ -422,6 +455,7 @@ final class FlexLayouter {
       minimum = math.min(content, specified);
     }
     item.minMain = minimum;
+    item.autoMinimum = !hasMin && !isRow && !isText && !style.clipsContent;
     if (!isText && style.kindOf(maxProp) == ValueKind.length) {
       item.maxMain = toBorderBox(style.lengthOf(maxProp, basisBasis));
     }
@@ -650,12 +684,9 @@ final class FlexLayouter {
       },
     );
     if (!estimated) return false;
-    if (item.basis.isNaN) {
-      item.basis = engine.height(node);
-      item.hypothetical = math.min(
-        math.max(item.basis, item.minMain),
-        item.maxMain,
-      );
+    if (item.content.isNaN && (item.basis.isNaN || item.autoMinimum)) {
+      item.content = engine.height(node);
+      _applyContent(item);
     }
     item.target = item.hypothetical;
     deferral.resizeEstimate(node, item.target);
@@ -778,32 +809,17 @@ final class FlexLayouter {
       item.baseline = engine.store.baseline[node];
       return;
     }
-    final stretch =
-        alignment == Kw.stretch &&
-        style.isAuto(Prop.width) &&
-        !item.autoCrossStart &&
-        !item.autoCrossEnd;
+    final stretch = _stretchesAcross(item, containerStyle);
     final crossWidth =
         contentWidth - item.crossMarginStart - item.crossMarginEnd;
-    var measured = false;
-    if (item.basis.isNaN) {
-      measured = true;
-      engine.block.layout(
-        node,
-        contentWidth,
-        forcedWidth: switch (stretch) {
-          true => crossWidth,
-          false => null,
-        },
-        shrinkToFit: !stretch,
-        bfcRoot: true,
-      );
-      item.basis = engine.height(node);
-      item.hypothetical = math.min(
-        math.max(item.basis, item.minMain),
-        item.maxMain,
-      );
-      item.target = item.hypothetical;
+    // Down a column that grows with its items, an item is measured only
+    // when it is placed, and its content sets or holds open its height.
+    final measured =
+        (item.basis.isNaN || item.autoMinimum) && item.content.isNaN;
+    if (measured) {
+      _layoutForContent(item, contentWidth, containerStyle);
+      _applyContent(item);
+      item.target = math.max(item.target, item.hypothetical);
     }
     final finalWidth = switch (stretch) {
       true => math.max(0.0, crossWidth),
@@ -839,6 +855,69 @@ final class FlexLayouter {
     }
     item.cross = engine.width(node);
     item.baseline = engine.store.baseline[node];
+  }
+
+  bool _stretchesAcross(_Item item, ComputedStyle containerStyle) =>
+      _align(item, containerStyle) == Kw.stretch &&
+      item.style.isAuto(Prop.width) &&
+      !item.autoCrossStart &&
+      !item.autoCrossEnd;
+
+  /// Measures the height a column [item]'s content gives it, where flexing
+  /// needs it: an item sized by its content, or one its content holds open.
+  void _measureContent(
+    _Item item,
+    int container,
+    double contentWidth,
+    ComputedStyle containerStyle,
+  ) {
+    final needed = item.basis.isNaN || item.autoMinimum;
+    if (!needed || !item.content.isNaN) return;
+    if (item.textItems.isNotEmpty) {
+      final run = engine.inline.layoutRun(
+        container,
+        item.textItems,
+        contentWidth,
+      );
+      item.content = run?.height ?? 0;
+      _applyContent(item);
+      return;
+    }
+    _layoutForContent(item, contentWidth, containerStyle);
+    _applyContent(item);
+  }
+
+  void _layoutForContent(
+    _Item item,
+    double contentWidth,
+    ComputedStyle containerStyle,
+  ) {
+    final stretch = _stretchesAcross(item, containerStyle);
+    engine.block.layout(
+      item.node,
+      contentWidth,
+      forcedWidth: switch (stretch) {
+        true => contentWidth - item.crossMarginStart - item.crossMarginEnd,
+        false => null,
+      },
+      shrinkToFit: !stretch,
+      bfcRoot: true,
+    );
+    item.content = engine.height(item.node);
+  }
+
+  void _applyContent(_Item item) {
+    if (item.basis.isNaN) item.basis = item.content;
+    if (item.autoMinimum) {
+      item.minMain = math.max(
+        item.minMain,
+        math.min(item.content, item.maxMain),
+      );
+    }
+    item.hypothetical = math.min(
+      math.max(item.basis, item.minMain),
+      item.maxMain,
+    );
   }
 
   int _align(_Item item, ComputedStyle containerStyle) {
