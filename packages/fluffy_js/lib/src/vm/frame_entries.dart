@@ -167,6 +167,48 @@ extension FrameEntries on Interpreter {
     return true;
   }
 
+  /// `native.call(thisArg, ...)` or `native.apply(thisArg, list)` with the
+  /// arguments of the call or apply from [firstArg] on the stack: calls the
+  /// built-in [target] straight, with one or two arguments without a list,
+  /// as `Object.prototype.hasOwnProperty.call(o, k)` does.
+  Object? _forwardToNative(
+    NativeFunction target,
+    int kind,
+    List<Object?> stack,
+    int firstArg,
+    int argc,
+  ) {
+    final thisArg = switch (argc) {
+      0 => undefined,
+      _ => stack[firstArg],
+    };
+    if (kind == LoopKind.apply) {
+      final list = switch (argc) {
+        < 2 => null,
+        _ => stack[firstArg + 1],
+      };
+      final args = switch (list) {
+        final JsObject object => List<Object?>.of(_argumentList(object)),
+        _ => <Object?>[],
+      };
+      return target.call(thisArg, args);
+    }
+    final count = switch (argc) {
+      0 => 0,
+      _ => argc - 1,
+    };
+    final one = target.call1;
+    if (count == 1 && one != null) return one(thisArg, stack[firstArg + 1]);
+    final two = target.call2;
+    if (count == 2 && two != null) {
+      return two(thisArg, stack[firstArg + 1], stack[firstArg + 2]);
+    }
+    return target.call(thisArg, switch (count) {
+      0 => const <Object?>[],
+      _ => stack.sublist(firstArg + 1, firstArg + 1 + count),
+    });
+  }
+
   /// The arguments an array-like [list] hands to `apply`. An array's own
   /// list is read in place: the caller copies it onto the stack before any
   /// script runs.

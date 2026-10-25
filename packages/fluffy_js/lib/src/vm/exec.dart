@@ -730,6 +730,22 @@ extension Exec on Interpreter {
               sp = fiber.sp;
               continue;
             }
+            if (loopKind >= LoopKind.call &&
+                slots == 2 &&
+                thisValue is NativeFunction) {
+              final result = _forwardToNative(
+                thisValue,
+                loopKind,
+                stack,
+                functionIndex + 2,
+                argc,
+              );
+              sp = functionIndex;
+              fiber.sp = sp;
+              stack = fiber.stack;
+              stack[sp++] = result;
+              continue;
+            }
             if (loopKind != LoopKind.none &&
                 loopKind < LoopKind.call &&
                 argc >= 1) {
