@@ -26,7 +26,19 @@ typedef LexerMark = (int index, int line, TokenType type, String text);
 
 /// What [Lexer.skipBlock] learned about the text it passed over.
 final class SkippedBlock {
-  SkippedBlock(this.names, this.end, this.endLine, this.appendTargets);
+  SkippedBlock(
+    this.names,
+    this.end,
+    this.endLine,
+    this.appendTargets,
+    this.declared,
+  );
+
+  /// Names the block declares with `var` for itself: outside any function
+  /// inside it, by a plain identifier. Every mention of one of them in the
+  /// block means that variable, never one outside. A declaration the scan is
+  /// unsure of is left out, which costs a cell at worst.
+  final List<String> declared;
 
   /// Names that `name += ...` or `name = name + ...` appears to append to.
   final List<String> appendTargets;
@@ -120,6 +132,22 @@ final class Lexer {
     var before = '';
     var beforeIsName = false;
     var earlier = '';
+    // The brackets open here, by kind, and the levels at which the bodies of
+    // functions inside the block start: a `var` there is theirs.
+    var nest = 0;
+    final kinds = <int>[];
+    final inner = <int>[];
+    final declared = <String>[];
+    // Whether the last token was `if`, `for` and the like in a place where
+    // only a statement can start, so the parenthesis after it is a head
+    // and the brace after that a block, not a method named `if`.
+    var headNext = false;
+    var closedKind = _Bracket.paren;
+    // The `var` statement being read, at the level it started, and whether
+    // a declarator's name comes next.
+    var declLevel = -1;
+    var expectName = false;
+    var lastLine = _line;
     try {
       while (true) {
         // Names, braces and the like make up most of the text; they are read
@@ -224,6 +252,61 @@ final class Lexer {
           isName = _prevType == TokenType.identifier;
           member = isName && _memberAccess;
         }
+        final isHead = headNext;
+        headNext = false;
+        if (_prevType == TokenType.punctuator) {
+          if (identical(text, '{')) {
+            final kind = _Bracket.braceKind(last, closedKind, kinds);
+            if (kind == _Bracket.function) inner.add(nest);
+            kinds.add(kind);
+            nest++;
+          } else if (identical(text, '(')) {
+            kinds.add(switch (isHead) {
+              true => _Bracket.head,
+              false => _Bracket.paren,
+            });
+            nest++;
+          } else if (identical(text, '[')) {
+            kinds.add(_Bracket.paren);
+            nest++;
+          } else if (identical(text, '}') ||
+              identical(text, ')') ||
+              identical(text, ']')) {
+            if (kinds.isNotEmpty) closedKind = kinds.removeLast();
+            nest--;
+            if (inner.isNotEmpty && inner.last == nest) inner.removeLast();
+          }
+        } else if (_prevType == TokenType.keyword &&
+            _Bracket.heads.contains(text) &&
+            !identical(last, '.') &&
+            !identical(last, '?.')) {
+          headNext = _Bracket.inStatements(kinds);
+        }
+        if (inner.isEmpty) {
+          if (declLevel < 0) {
+            if (_prevType == TokenType.keyword && identical(text, 'var')) {
+              declLevel = nest;
+              expectName = true;
+            }
+          } else if (nest < declLevel) {
+            declLevel = -1;
+          } else if (expectName) {
+            if (isName && nest == declLevel) declared.add(text);
+            expectName = false;
+          } else if (nest == declLevel) {
+            final isComma = identical(text, ',');
+            final ends =
+                identical(text, ';') ||
+                (_prevType == TokenType.keyword && identical(text, 'in')) ||
+                (_line != lastLine && !isComma);
+            if (ends) {
+              declLevel = -1;
+            } else if (isComma) {
+              expectName = true;
+            }
+          }
+        }
+        lastLine = _line;
         switch (_prevType) {
           case TokenType.eof:
             throw JsSyntaxError("Expected '}'", _line, offset: _index);
@@ -233,7 +316,7 @@ final class Lexer {
             } else if (identical(text, '}')) {
               depth--;
               if (depth == 0) {
-                return SkippedBlock(found, _index, _line, appended);
+                return SkippedBlock(found, _index, _line, appended, declared);
               }
             } else if (lastIsName && !lastIsMember) {
               final selfAppend =
@@ -1104,4 +1187,63 @@ final class Lexer {
     true => _charClass[unit] != 0 || unit == 0x5C,
     false => unit != 0xA0 && unit != 0xFEFF && unit != 0x2028 && unit != 0x2029,
   };
+}
+
+/// What a bracket a skipped block opens is, for telling a block of the
+/// enclosing function from the body of a function inside it.
+abstract final class _Bracket {
+  static const int paren = 0;
+
+  /// The parenthesis after `if`, `for`, `while`, `with`, `switch` or
+  /// `catch` where a statement starts.
+  static const int head = 1;
+
+  /// A block: statements of the function around it.
+  static const int block = 2;
+
+  /// The body of a function, method, arrow or static block inside.
+  static const int function = 3;
+
+  /// An object literal, a class body, or a brace not worth telling apart.
+  static const int other = 4;
+
+  static const Set<String> heads = {
+    'if',
+    'for',
+    'while',
+    'with',
+    'switch',
+    'catch',
+  };
+
+  /// Whether the innermost open bracket holds statements: a keyword there
+  /// starts one rather than naming a method.
+  static bool inStatements(List<int> kinds) =>
+      kinds.isEmpty || kinds.last == block || kinds.last == function;
+
+  /// The kind of a `{` that follows [last], with [closed] the kind of the
+  /// bracket the last `)` closed. Anything unsure is a function, whose
+  /// declarations then count for nothing.
+  static int braceKind(String last, int closed, List<int> kinds) {
+    if (identical(last, ')')) {
+      return switch (closed == head) {
+        true => block,
+        false => function,
+      };
+    }
+    if (identical(last, '=>') || identical(last, 'static')) return function;
+    final startsBlock =
+        identical(last, 'else') ||
+        identical(last, 'do') ||
+        identical(last, 'try') ||
+        identical(last, 'finally') ||
+        (inStatements(kinds) &&
+            (identical(last, '{') ||
+                identical(last, '}') ||
+                identical(last, ';')));
+    return switch (startsBlock) {
+      true => block,
+      false => other,
+    };
+  }
 }

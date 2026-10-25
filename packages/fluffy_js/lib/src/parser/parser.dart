@@ -1075,6 +1075,7 @@ final class Parser {
     final params = _parameters();
     final (body, lazy) = _functionBody(
       from: paramsFrom,
+      params: params,
       eager: !isDeclaration && _isLikelyIife(startPosition),
     );
     _generatorStack.removeLast();
@@ -1117,6 +1118,7 @@ final class Parser {
   /// start, so names in default values count as captured too.
   (List<Stmt>, LazyBody?) _functionBody({
     required int from,
+    List<Pattern> params = const [],
     bool eager = false,
   }) {
     // `in` is an operator again inside a function written in a `for` header.
@@ -1125,7 +1127,7 @@ final class Parser {
     final outerStrict = _strict;
     final lazy = switch (eager) {
       true => null,
-      false => _skipBody(from),
+      false => _skipBody(from, params),
     };
     final body = switch (lazy) {
       null => _blockStatements(),
@@ -1177,7 +1179,7 @@ final class Parser {
   /// Passes over the body at the current `{` without parsing it, recording
   /// what a later parse needs. Returns null, leaving the parser where it was,
   /// when the body should be parsed now.
-  LazyBody? _skipBody(int from) {
+  LazyBody? _skipBody(int from, List<Pattern> params) {
     final lexer = _lexer;
     if (lexer == null || !_lazy || _withDepth > 0) return null;
     final lookedAhead = _tokens.length != _position + 1;
@@ -1197,12 +1199,24 @@ final class Parser {
       lexer.reset(mark);
       return null;
     }
+    // A parameter, or a variable the body declares for itself, hides any
+    // outer one of its name, so mentions of it capture nothing.
+    final bound = <String>[];
+    for (final param in params) {
+      _patternNames(param, bound);
+    }
+    final hidden = {...bound, ...skipped.declared};
+    if (hidden.isNotEmpty) names.removeWhere(hidden.contains);
+    // Default values run before the body's variables exist, so a name they
+    // mention is an outer one even when the body declares it too.
+    final ownParams = bound.toSet();
     for (var index = from; index < _position; index++) {
       final token = _tokens[index];
       final isName =
           token.type == TokenType.identifier ||
           (token.type == TokenType.keyword && identical(token.text, 'this'));
-      if (isName && !names.contains(token.text)) names.add(token.text);
+      if (!isName || ownParams.contains(token.text)) continue;
+      if (!names.contains(token.text)) names.add(token.text);
     }
     _prevEnd = skipped.end;
     _position++;
@@ -1397,7 +1411,7 @@ final class Parser {
     _generatorStack.add(isGenerator);
     final paramsFrom = _position;
     final params = _parameters();
-    final (body, lazy) = _functionBody(from: paramsFrom);
+    final (body, lazy) = _functionBody(from: paramsFrom, params: params);
     _generatorStack.removeLast();
     _asyncStack.removeLast();
     return FunctionNode(
@@ -1515,6 +1529,7 @@ final class Parser {
     if (_isPunct('{')) {
       final (body, lazy) = _functionBody(
         from: paramsFrom,
+        params: params,
         eager: _isLikelyIife(startPosition),
       );
       function = FunctionNode(
