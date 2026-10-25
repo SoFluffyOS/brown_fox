@@ -24,6 +24,7 @@ final class ScannedResource {
     required this.reference,
     required this.destination,
     this.blocking = false,
+    this.module = false,
   });
 
   final ResourceKind kind;
@@ -38,6 +39,10 @@ final class ScannedResource {
   /// Whether this is a classic script in `<head>` without `defer` or
   /// `async`: the parser stops at it, so nothing below paints before it ran.
   final bool blocking;
+
+  /// Whether the file is a module: a `<script type="module">` or what
+  /// `modulepreload` names.
+  final bool module;
 }
 
 /// The files the nodes of [arena] from [from] up to [to] name, in document
@@ -64,6 +69,7 @@ List<ScannedResource> scanResources(DocumentArena arena, int from, int to) {
               kind: ResourceKind.preload,
               reference: href,
               destination: 'script',
+              module: true,
             ),
           );
           continue;
@@ -108,6 +114,7 @@ List<ScannedResource> scanResources(DocumentArena arena, int from, int to) {
             reference: src,
             destination: 'script',
             blocking: isParserBlocking && _isInHead(arena, node),
+            module: type == 'module',
           ),
         );
       case Atoms.img:
