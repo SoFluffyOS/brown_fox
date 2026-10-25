@@ -35,4 +35,27 @@ void main() {
     expect(plain.width, 300);
     expect(plain.height, 150);
   });
+
+  test('an svg that fills its container adds nothing to the container\'s '
+      'intrinsic width, as in Chrome', () {
+    final doc = layoutHtml(
+      '<!DOCTYPE html><div id="ib" style="display:inline-block">'
+      '<svg id="a" viewBox="0 0 24 24"></svg></div>'
+      '<div id="f" style="float:left;font:10px Ahem">abc '
+      '<svg id="b" viewBox="0 0 24 24"></svg></div>',
+      width: 600,
+    );
+    expect(
+      doc.layout.borderBoxInDocument(doc.byId('ib')).width,
+      lessThanOrEqualTo(1),
+    );
+    expect(
+      doc.layout.borderBoxInDocument(doc.byId('a')).width,
+      lessThanOrEqualTo(1),
+    );
+    // The float is as wide as its text and the space after it, and the svg
+    // as wide as the float.
+    expect(doc.layout.borderBoxInDocument(doc.byId('f')).width, 40);
+    expect(doc.layout.borderBoxInDocument(doc.byId('b')).width, 40);
+  });
 }

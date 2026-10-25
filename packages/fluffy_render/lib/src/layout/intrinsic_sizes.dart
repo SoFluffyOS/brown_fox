@@ -54,7 +54,10 @@ final class IntrinsicSizer {
     final replaced = engine.measureReplaced(node, style);
     final extra = BoxMetrics(style, 0).extraWidth;
     if (replaced != null) {
-      if (_isCompressible(style)) return extra;
+      final follows =
+          _isCompressible(style) ||
+          engine.replaced.fillsContainer(engine.arena, node);
+      if (follows) return extra;
       return replaced.width + extra;
     }
     final borderBox = style.boxSizing == Kw.borderBox;
@@ -110,10 +113,12 @@ final class IntrinsicSizer {
     if (!hasDefiniteWidth && replaced != null) {
       minimum = replaced.width + extra;
       maximum = minimum;
-      // Its width follows the container, so it can shrink to nothing.
-      if (engine.replaced.fillsContainer(engine.arena, node) ||
-          _isCompressible(style)) {
+      // Its width follows the container, so it can shrink to nothing; an
+      // svg that fills its container asks for nothing either, as in Chrome.
+      if (_isCompressible(style)) minimum = extra;
+      if (engine.replaced.fillsContainer(engine.arena, node)) {
         minimum = extra;
+        maximum = extra;
       }
     }
     final transferred = switch (hasDefiniteWidth || replaced != null) {
