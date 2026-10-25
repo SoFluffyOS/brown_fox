@@ -111,4 +111,20 @@ void main() {
       expect(_box(lazy, id), _box(full, id), reason: id);
     }
   });
+
+  test('inline blocks on lines of their own are shared out between the '
+      'columns', () {
+    final doc = layoutHtml(
+      '<div id="c" style="column-count:2;column-gap:0;width:400px">'
+      '<div id="a" style="display:inline-block;width:100%;height:20px"></div> '
+      '<div id="b" style="display:inline-block;width:100%;height:20px"></div> '
+      '<div id="d" style="display:inline-block;width:100%;height:20px"></div> '
+      '<div id="e" style="display:inline-block;width:100%;height:20px"></div>'
+      '</div>',
+    );
+    expect(doc.boxOf('a').x, 0);
+    expect(doc.boxOf('d').x, 200);
+    expect(doc.boxOf('d').y, doc.boxOf('a').y);
+    expect(doc.boxOf('c').height, lessThan(60));
+  });
 }

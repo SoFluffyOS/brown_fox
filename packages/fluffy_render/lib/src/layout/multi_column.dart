@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/layout/layout_store.dart';
 
 /// The columns of a multi-column container: how many and how wide.
 typedef ColumnBox = ({int count, double width, double gap});
@@ -52,21 +53,38 @@ abstract final class MultiColumn {
     final items = store.paintItems[node];
     if (items == null || items.isEmpty) return 0;
     final runs = store.runs[node];
-    final tops = <double>[];
-    final bottoms = <double>[];
+    // The pieces that may go to different columns: boxes, paragraphs, and
+    // the boxes of a paragraph of nothing but boxes, each on its own.
+    final pieces = <_Piece>[];
     for (final item in items) {
-      final (start, end) = switch (item < 0) {
-        true => switch (runs?[-1 - item]) {
-          final run? => (run.y, run.y + run.height),
-          null => (top, top),
-        },
-        false => (engine.y(item), engine.y(item) + engine.height(item)),
-      };
-      tops.add(start);
-      bottoms.add(math.max(start, end));
+      if (item >= 0) {
+        final y = engine.y(item);
+        pieces.add(_Piece.box(item, y, y + engine.height(item)));
+        continue;
+      }
+      final run = runs?[-1 - item];
+      if (run == null) continue;
+      if (_holdsOnlyBoxes(engine, run)) {
+        for (var index = 0; index < run.atomics.length; index++) {
+          final atomic = run.atomics[index];
+          final y = engine.y(atomic) - store.marginTop[atomic];
+          final bottom =
+              engine.y(atomic) +
+              engine.height(atomic) +
+              store.marginBottom[atomic];
+          pieces.add(_Piece.atomic(run, index, y, bottom));
+        }
+        continue;
+      }
+      pieces.add(_Piece.run(run, run.y, run.y + run.height));
     }
+    if (pieces.isEmpty) return 0;
+    final tops = [for (final piece in pieces) piece.top];
+    final bottoms = [
+      for (final piece in pieces) math.max(piece.top, piece.bottom),
+    ];
     var tallest = 0.0;
-    for (var index = 0; index < items.length; index++) {
+    for (var index = 0; index < pieces.length; index++) {
       tallest = math.max(tallest, bottoms[index] - tops[index]);
     }
     final total = bottoms.fold(top, math.max) - top;
@@ -90,7 +108,8 @@ abstract final class MultiColumn {
     var column = 0;
     var columnTop = top;
     var height = 0.0;
-    for (var index = 0; index < items.length; index++) {
+    final moved = <InlineRun>{};
+    for (var index = 0; index < pieces.length; index++) {
       final opensColumn =
           index > 0 &&
           column < columns.count - 1 &&
@@ -103,19 +122,38 @@ abstract final class MultiColumn {
       final dy = top - columnTop;
       height = math.max(height, bottoms[index] - columnTop);
       if (dx == 0 && dy == 0) continue;
-      final item = items[index];
-      if (item >= 0) {
-        engine.setPosition(item, engine.x(item) + dx, engine.y(item) + dy);
-        continue;
+      switch (pieces[index]) {
+        case _Piece(box: final box) when box >= 0:
+          engine.setPosition(box, engine.x(box) + dx, engine.y(box) + dy);
+        case _Piece(run: final run?, atomic: final atomic) when atomic >= 0:
+          run.atomicOffsets[atomic * 2] += dx;
+          run.atomicOffsets[atomic * 2 + 1] += dy;
+          moved.add(run);
+        case _Piece(run: final run?):
+          run
+            ..x += dx
+            ..y += dy;
+          moved.add(run);
+        case _:
+          break;
       }
-      final run = runs?[-1 - item];
-      if (run == null) continue;
-      run
-        ..x += dx
-        ..y += dy;
+    }
+    for (final run in moved) {
       engine.inline.placeRun(run);
     }
     return height;
+  }
+
+  /// Whether [run] holds boxes and white space only, so its boxes can go to
+  /// different columns while its empty text stays.
+  static bool _holdsOnlyBoxes(LayoutEngine engine, InlineRun run) {
+    if (run.atomics.isEmpty || run.brokenImages.isNotEmpty) return false;
+    for (final item in run.items) {
+      if (run.atomics.contains(item)) continue;
+      if (engine.isBlankText(item)) continue;
+      return false;
+    }
+    return true;
   }
 
   /// How many columns of [height] the pieces need, each column starting at
@@ -136,4 +174,19 @@ abstract final class MultiColumn {
     }
     return count;
   }
+}
+
+/// A piece of a multi-column container's content: a box, a paragraph, or
+/// one box of a paragraph of boxes.
+final class _Piece {
+  _Piece.box(this.box, this.top, this.bottom) : run = null, atomic = -1;
+  _Piece.run(InlineRun this.run, this.top, this.bottom) : box = -1, atomic = -1;
+  _Piece.atomic(InlineRun this.run, this.atomic, this.top, this.bottom)
+    : box = -1;
+
+  final int box;
+  final InlineRun? run;
+  final int atomic;
+  final double top;
+  final double bottom;
 }
