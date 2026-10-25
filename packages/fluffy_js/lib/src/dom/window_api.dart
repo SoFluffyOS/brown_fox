@@ -7,6 +7,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
+import 'package:fluffy_js/src/dom/scroll_behavior.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
 import 'package:fluffy_js/src/dom/websocket_api.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
@@ -185,31 +186,37 @@ final class WindowApi {
     getter('scrollX', () => 0);
     getter('pageXOffset', () => 0);
     getter('devicePixelRatio', () => ctx.devicePixelRatio);
-    vm.method(window, 'scrollTo', (_, args) {
+    // `scrollTo(x, y)` or `scrollTo({top, behavior})`; a missing top keeps
+    // the current one.
+    void scrollViewport(List<Object?> args, {required bool relative}) {
       final first = _arg(args, 0);
-      final top = switch (first) {
-        final JsObject options => vm.getProp(options, 'top'),
-        _ => _arg(args, 1),
+      final (top, behavior) = switch (first) {
+        final JsObject options => (
+          vm.getProp(options, 'top'),
+          vm.getProp(options, 'behavior'),
+        ),
+        _ => (_arg(args, 1), undefined),
       };
-      env.scrollTo(vm.toNumber(top).toDouble());
-      return undefined;
-    });
-    vm.method(window, 'scroll', (_, args) {
-      final first = _arg(args, 0);
-      final top = switch (first) {
-        final JsObject options => vm.getProp(options, 'top'),
-        _ => _arg(args, 1),
+      final value = vm.toNumber(top).toDouble();
+      final base = switch (relative) {
+        true => env.scrollY,
+        false => 0.0,
       };
-      env.scrollTo(vm.toNumber(top).toDouble());
-      return undefined;
-    });
+      final target = switch (value.isNaN) {
+        true => env.scrollY,
+        false => base + value,
+      };
+      env.scrollTo(target, smooth: ctx.scrollsSmoothly(behavior, -1));
+    }
+
+    for (final name in const ['scrollTo', 'scroll']) {
+      vm.method(window, name, (_, args) {
+        scrollViewport(args, relative: false);
+        return undefined;
+      });
+    }
     vm.method(window, 'scrollBy', (_, args) {
-      final first = _arg(args, 0);
-      final top = switch (first) {
-        final JsObject options => vm.getProp(options, 'top'),
-        _ => _arg(args, 1),
-      };
-      env.scrollTo(env.scrollY + vm.toNumber(top).toDouble());
+      scrollViewport(args, relative: true);
       return undefined;
     });
     vm.method(window, 'getComputedStyle', (_, args) {

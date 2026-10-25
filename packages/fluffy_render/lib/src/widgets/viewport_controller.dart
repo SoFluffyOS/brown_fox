@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:fluffy_render/src/widgets/scroll_animation.dart';
 import 'package:flutter/foundation.dart';
 
 /// The vertical scroll position of an [HtmlView].
@@ -42,8 +43,32 @@ final class HtmlViewportController extends ChangeNotifier {
     _wantedScroll = value;
   }
 
+  ScrollAnimation? _animation;
+
+  /// Whether a smooth scroll is on its way.
+  bool get isAnimating => _animation?.isActive ?? false;
+
+  /// Moves to [value] over a few frames, as a page's smooth scroll does. A
+  /// later [scrollTo] or [animateTo] takes over from it.
+  void animateTo(double value) {
+    _animation?.cancel();
+    _wantedScroll = null;
+    final from = _scrollY;
+    final animation = ScrollAnimation(
+      onStep: (fraction) => _moveTo(from + (value - from) * fraction),
+    );
+    _animation = animation;
+    animation.start();
+  }
+
   /// Moves to [value], clamped to the content.
   void scrollTo(double value) {
+    _animation?.cancel();
+    _animation = null;
+    _moveTo(value);
+  }
+
+  void _moveTo(double value) {
     _wantedScroll = null;
     final next = value.clamp(0.0, _maxScroll);
     if (next == _scrollY) return;
@@ -63,5 +88,12 @@ final class HtmlViewportController extends ChangeNotifier {
       _scrollY = wanted.clamp(0.0, _maxScroll);
     }
     if (_scrollY > _maxScroll) _scrollY = _maxScroll;
+  }
+
+  @override
+  void dispose() {
+    _animation?.cancel();
+    _animation = null;
+    super.dispose();
   }
 }

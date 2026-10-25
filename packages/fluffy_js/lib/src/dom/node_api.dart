@@ -4,6 +4,7 @@ import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/collections.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/element_classes.dart';
+import 'package:fluffy_js/src/dom/scroll_behavior.dart';
 import 'package:fluffy_js/src/dom/serializer.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
@@ -1081,10 +1082,34 @@ final class NodeApi {
       };
       return ctx.onCanvasDataUrl?.call(node, type) ?? 'data:image/png;base64,';
     });
-    vm.method(proto, 'scrollIntoView', (thisValue, _) {
+    vm.method(proto, 'scrollIntoView', (thisValue, args) {
+      final first = argAt(args, 0);
+      final (block, behavior) = switch (first) {
+        final JsObject options => (
+          vm.getProp(options, 'block'),
+          vm.getProp(options, 'behavior'),
+        ),
+        false => ('end', undefined),
+        _ => ('start', undefined),
+      };
       ctx.environment.ensureLayout();
       final box = ctx.environment.boundingBox(_self(thisValue));
-      if (box != null) ctx.environment.scrollTo(box.y);
+      if (box == null) return undefined;
+      final scrollY = ctx.environment.scrollY;
+      final viewport = ctx.environment.viewportHeight;
+      final top = switch (block) {
+        'center' => box.y + box.height / 2 - viewport / 2,
+        'end' => box.y + box.height - viewport,
+        'nearest' when box.y < scrollY => box.y,
+        'nearest' when box.y + box.height > scrollY + viewport =>
+          box.y + box.height - viewport,
+        'nearest' => scrollY,
+        _ => box.y,
+      };
+      ctx.environment.scrollTo(
+        top,
+        smooth: ctx.scrollsSmoothly(behavior, -1),
+      );
       return undefined;
     });
     vm.method(
@@ -1424,10 +1449,17 @@ final class NodeApi {
         final node = _self(thisValue);
         final value = vm.toNumber(argAt(args, 0)).toDouble();
         if (isViewportNode(node)) {
-          ctx.environment.scrollTo(value);
-        } else {
-          ctx.environment.scrollElementTo(node, top: value);
+          ctx.environment.scrollTo(
+            value,
+            smooth: ctx.scrollsSmoothly(undefined, -1),
+          );
+          return undefined;
         }
+        ctx.environment.scrollElementTo(
+          node,
+          top: value,
+          smooth: ctx.scrollsSmoothly(undefined, node),
+        );
         return undefined;
       },
     );
@@ -1442,6 +1474,7 @@ final class NodeApi {
           ctx.environment.scrollElementTo(
             node,
             left: vm.toNumber(argAt(args, 0)).toDouble(),
+            smooth: ctx.scrollsSmoothly(undefined, node),
           );
         }
         return undefined;
@@ -1483,21 +1516,33 @@ final class NodeApi {
         final JsObject options => vm.getProp(options, 'left'),
         _ => first,
       };
+      final behavior = switch (first) {
+        final JsObject options => vm.getProp(options, 'behavior'),
+        _ => undefined,
+      };
       if (isViewportNode(node)) {
-        ctx.environment.scrollTo(vm.toNumber(top).toDouble());
-      } else {
-        ctx.environment.scrollElementTo(
-          node,
-          left: switch (leftValue) {
-            JsUndefined() => null,
-            final value => vm.toNumber(value).toDouble(),
+        final y = vm.toNumber(top).toDouble();
+        ctx.environment.scrollTo(
+          switch (y.isNaN) {
+            true => ctx.environment.scrollY,
+            false => y,
           },
-          top: switch (top) {
-            JsUndefined() => null,
-            final value => vm.toNumber(value).toDouble(),
-          },
+          smooth: ctx.scrollsSmoothly(behavior, -1),
         );
+        return undefined;
       }
+      ctx.environment.scrollElementTo(
+        node,
+        left: switch (leftValue) {
+          JsUndefined() => null,
+          final value => vm.toNumber(value).toDouble(),
+        },
+        top: switch (top) {
+          JsUndefined() => null,
+          final value => vm.toNumber(value).toDouble(),
+        },
+        smooth: ctx.scrollsSmoothly(behavior, node),
+      );
       return undefined;
     });
     vm.method(proto, 'scrollBy', (thisValue, args) {
@@ -1511,6 +1556,10 @@ final class NodeApi {
         _ => vm.toNumber(argAt(args, 1)),
       };
       final node = _self(thisValue);
+      final behavior = switch (first) {
+        final JsObject options => vm.getProp(options, 'behavior'),
+        _ => undefined,
+      };
       final deltaX = switch (dx.isNaN) {
         true => 0.0,
         false => dx.toDouble(),
@@ -1520,7 +1569,10 @@ final class NodeApi {
         false => dy.toDouble(),
       };
       if (isViewportNode(node)) {
-        ctx.environment.scrollTo(ctx.environment.scrollY + deltaY);
+        ctx.environment.scrollTo(
+          ctx.environment.scrollY + deltaY,
+          smooth: ctx.scrollsSmoothly(behavior, -1),
+        );
         return undefined;
       }
       final current = ctx.environment.elementScroll(node);
@@ -1528,6 +1580,7 @@ final class NodeApi {
         node,
         left: (current?.left ?? 0) + deltaX,
         top: (current?.top ?? 0) + deltaY,
+        smooth: ctx.scrollsSmoothly(behavior, node),
       );
       return undefined;
     });

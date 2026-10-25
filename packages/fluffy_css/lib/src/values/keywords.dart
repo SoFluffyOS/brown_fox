@@ -162,6 +162,7 @@ abstract final class Kw {
   static const int nwseResize = 158;
   static const int verticalText = 159;
   static const int all = 160;
+  static const int smooth = 161;
 
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
@@ -325,6 +326,7 @@ abstract final class Kw {
     'nwse-resize': nwseResize,
     'vertical-text': verticalText,
     'all': all,
+    'smooth': smooth,
   };
 
   static String nameOf(int keyword) {

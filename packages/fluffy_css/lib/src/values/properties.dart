@@ -222,7 +222,9 @@ abstract final class Prop {
   static const int rotate = 153;
   static const int scale = 154;
 
-  static const int count = 155;
+  static const int scrollBehavior = 155;
+
+  static const int count = 156;
 }
 
 abstract final class PropertyTable {
@@ -1679,6 +1681,14 @@ abstract final class PropertyTable {
       affectsLayout: false,
       initial: CssValue.none,
       keywords: null,
+    ),
+    PropertyInfo(
+      'scroll-behavior',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: {Kw.auto, Kw.smooth},
     ),
   ];
 

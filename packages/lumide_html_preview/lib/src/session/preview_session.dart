@@ -1603,7 +1603,7 @@ class PreviewSession extends ChangeNotifier {
   /// Scrolls to [fragment] and, in a page with an address, tells the host
   /// the address now ends with it.
   void _followFragment(String fragment) {
-    _scrollToFragment(_decodedFragment(fragment));
+    _scrollToFragment(_decodedFragment(fragment), smooth: _rootScrollsSmoothly);
     final page = Uri.tryParse(_entryPath);
     if (page == null || !isRemoteDocument) return;
     _navigator?.fragmentNavigated(
@@ -1651,10 +1651,24 @@ class PreviewSession extends ChangeNotifier {
     }
   }
 
-  /// Scrolls the element with id [id] into view, if the page has one.
-  void _scrollToFragment(String id) {
+  /// Whether the root element asks for smooth scrolls.
+  bool get _rootScrollsSmoothly {
+    if (!_created) return false;
+    final root = _document.layout.rootElement();
+    if (root == DocumentArena.noNode) return false;
+    return _document.layout.style(root).keywordOf(Prop.scrollBehavior) ==
+        Kw.smooth;
+  }
+
+  /// Scrolls the element with id [id] into view, if the page has one; a
+  /// [smooth] scroll animates there.
+  void _scrollToFragment(String id, {bool smooth = false}) {
+    void scrollTo(double y) => switch (smooth) {
+      true => controller.animateTo(y),
+      false => controller.scrollTo(y),
+    };
     if (id.isEmpty) {
-      controller.scrollTo(0);
+      scrollTo(0);
       return;
     }
     final atom = _document.arena.atoms.lookup(id);
@@ -1662,9 +1676,11 @@ class PreviewSession extends ChangeNotifier {
     final node = _document.arena.elementById(atom);
     if (node == DocumentArena.noNode) return;
     _document.layoutFor(node);
-    controller
-      ..updateExtent(_document.layout.documentHeight, controller.viewportHeight)
-      ..scrollTo(_document.layout.borderBoxInDocument(node).top);
+    controller.updateExtent(
+      _document.layout.documentHeight,
+      controller.viewportHeight,
+    );
+    scrollTo(_document.layout.borderBoxInDocument(node).top);
   }
 
   /// Highlights the element at the editor cursor [offset], if any.
@@ -1764,7 +1780,7 @@ final class _SessionEnvironment implements DomEnvironment {
   }
 
   @override
-  void scrollTo(double y) {
+  void scrollTo(double y, {bool smooth = false}) {
     session._flushSheetChanges();
     // Layout may not have reached that far down the page yet.
     final height = _document.pump(
@@ -1773,7 +1789,12 @@ final class _SessionEnvironment implements DomEnvironment {
       visibleBottom: y + viewportHeight,
     );
     session.controller.updateExtent(height, session.controller.viewportHeight);
-    session.controller.scrollTo(y);
+    switch (smooth) {
+      case true:
+        session.controller.animateTo(y);
+      case false:
+        session.controller.scrollTo(y);
+    }
   }
 
   @override
@@ -1810,16 +1831,50 @@ final class _SessionEnvironment implements DomEnvironment {
     );
   }
 
+  /// The element boxes a smooth scroll is moving.
+  final Map<int, ScrollAnimation> _elementScrolls = {};
+
   @override
-  void scrollElementTo(int node, {double? left, double? top}) {
-    final engine = _document.layout;
-    final current = engine.scrollOf(node);
-    final moved = engine.setScroll(
-      node,
-      left ?? current.dx,
-      top ?? current.dy,
+  void scrollElementTo(
+    int node, {
+    double? left,
+    double? top,
+    bool smooth = false,
+  }) {
+    _elementScrolls.remove(node)?.cancel();
+    final document = _document;
+    final from = document.layout.scrollOf(node);
+    final toLeft = left ?? from.dx;
+    final toTop = top ?? from.dy;
+    if (!smooth) {
+      _setElementScroll(document, node, toLeft, toTop);
+      return;
+    }
+    final animation = ScrollAnimation(
+      onStep: (fraction) {
+        final replaced = !identical(document, session.document);
+        if (replaced || fraction >= 1) _elementScrolls.remove(node)?.cancel();
+        if (replaced) return;
+        _setElementScroll(
+          document,
+          node,
+          from.dx + (toLeft - from.dx) * fraction,
+          from.dy + (toTop - from.dy) * fraction,
+        );
+      },
     );
-    if (moved) _document.notifyChanged();
+    _elementScrolls[node] = animation;
+    animation.start();
+  }
+
+  static void _setElementScroll(
+    FluffyDocument document,
+    int node,
+    double left,
+    double top,
+  ) {
+    final moved = document.layout.setScroll(node, left, top);
+    if (moved) document.notifyChanged();
   }
 
   @override

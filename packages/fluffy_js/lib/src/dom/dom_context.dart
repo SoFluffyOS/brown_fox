@@ -41,7 +41,9 @@ abstract interface class DomEnvironment {
     double y,
   );
 
-  void scrollTo(double y);
+  /// Scrolls the viewport to [y]; a [smooth] scroll animates there, as the
+  /// page asked with `behavior` or `scroll-behavior`.
+  void scrollTo(double y, {bool smooth = false});
 
   /// The scroll state of the element box [node], or `null` when it is not
   /// laid out.
@@ -56,7 +58,12 @@ abstract interface class DomEnvironment {
   elementScroll(int node);
 
   /// Scrolls the element box [node]; a `null` coordinate is left as it is.
-  void scrollElementTo(int node, {double? left, double? top});
+  void scrollElementTo(
+    int node, {
+    double? left,
+    double? top,
+    bool smooth = false,
+  });
 
   /// Asks the host to repaint soon.
   void requestUpdate();
@@ -102,8 +109,16 @@ final class HeadlessEnvironment implements DomEnvironment {
   })?
   elementScroll(int node) => null;
 
+  /// Every scroll scripts asked for, the viewport's as node `-1`.
+  final List<({int node, double? top, bool smooth})> scrolls = [];
+
   @override
-  void scrollElementTo(int node, {double? left, double? top}) {}
+  void scrollElementTo(
+    int node, {
+    double? left,
+    double? top,
+    bool smooth = false,
+  }) => scrolls.add((node: node, top: top, smooth: smooth));
 
   /// Boxes tests give to nodes, in document coordinates.
   final Map<int, ({double x, double y, double width, double height})> boxes =
@@ -120,7 +135,10 @@ final class HeadlessEnvironment implements DomEnvironment {
   ) => null;
 
   @override
-  void scrollTo(double y) => scrollY = y;
+  void scrollTo(double y, {bool smooth = false}) {
+    scrollY = y;
+    scrolls.add((node: -1, top: y, smooth: smooth));
+  }
 
   @override
   void requestUpdate() {}
