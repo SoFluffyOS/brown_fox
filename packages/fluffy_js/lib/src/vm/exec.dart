@@ -465,6 +465,10 @@ extension Exec on Interpreter {
           if (mode & ReceiverMode.method != 0) {
             stack[sp++] = value;
             stack[sp++] = receiver;
+          } else if (code[ip] == Op.storeLocal) {
+            // `var x = o.p`: store the value as the next instruction would.
+            stack[base + code[ip + 1]] = value;
+            ip += 2;
           } else {
             stack[sp++] = value;
           }
@@ -1081,13 +1085,18 @@ extension Exec on Interpreter {
           }
           fiber.depth--;
           sp = finished.returnSp;
-          stack[sp++] = value;
           frame = fiber.top;
           template = frame.closure.template;
           code = template.code;
           constants = template.constants;
           ip = frame.ip;
           base = frame.base;
+          // A call whose value is dropped returns without pushing it.
+          if (code[ip] == Op.pop) {
+            ip++;
+          } else {
+            stack[sp++] = value;
+          }
         case Op.switchJump:
           final kind = code[ip++];
           final count = code[ip++];
