@@ -221,38 +221,47 @@ final class FluffyDocument extends ChangeNotifier {
   /// the tree [scope] stands for.
   void _applyElementSheets(int top, int scope) {
     for (final node in arena.descendants(top)) {
-      final tag = arena.tagAtom[node];
-      if (tag != Atoms.style && tag != Atoms.link) continue;
-      final disabled = arena.hasAttribute(
-        node,
-        arena.atoms.intern('disabled'),
-      );
-      if (disabled) continue;
-      if (tag == Atoms.style) {
-        if (refusedStyles.contains(node)) continue;
-        _addSheet(arena.textContent(node), [
-          arena.attribute(node, arena.atoms.intern('media')) ?? '',
-        ], scope: scope);
-        continue;
-      }
-      final rel = (arena.attribute(node, Atoms.relAttr) ?? '').toLowerCase();
-      if (!rel.split(RegExp(r'\s+')).contains('stylesheet')) continue;
-      final href = arena.attribute(node, Atoms.hrefAttr);
-      if (href == null) continue;
-      if (_isPrintOnly(arena.attribute(node, arena.atoms.intern('media')))) {
-        continue;
-      }
-      final css = _readSheet(href);
-      if (css == null) continue;
-      _addSheet(
-        css,
-        [
-          arena.attribute(node, arena.atoms.intern('media')) ?? '',
-        ],
-        source: href,
-        scope: scope,
-      );
+      _applySheetElement(node, scope);
     }
+  }
+
+  /// Adds the sheet of [node] when it is a `<style>`, or a stylesheet
+  /// `<link>` whose file is at hand.
+  void _applySheetElement(int node, int scope) {
+    final tag = arena.tagAtom[node];
+    if (tag != Atoms.style && tag != Atoms.link) return;
+    final disabled = arena.hasAttribute(node, arena.atoms.intern('disabled'));
+    if (disabled) return;
+    final media = arena.attribute(node, arena.atoms.intern('media')) ?? '';
+    if (tag == Atoms.style) {
+      if (refusedStyles.contains(node)) return;
+      _addSheet(arena.textContent(node), [media], scope: scope);
+      return;
+    }
+    final rel = (arena.attribute(node, Atoms.relAttr) ?? '').toLowerCase();
+    if (!rel.split(RegExp(r'\s+')).contains('stylesheet')) return;
+    final href = arena.attribute(node, Atoms.hrefAttr);
+    if (href == null || _isPrintOnly(media)) return;
+    final css = _readSheet(href);
+    if (css == null) return;
+    _addSheet(css, [media], source: href, scope: scope);
+  }
+
+  /// Adds the sheets of the `<style>` and `<link>` elements [nodes], which a
+  /// parse still running added after the others, without reading every
+  /// sheet again; the elements styled so far are styled again, those that
+  /// wait stay waiting. Returns `false` when sheets that come after them
+  /// in the cascade, adopted or of shadow trees, mean they must all be read
+  /// again instead.
+  bool addParsedSheets(Iterable<int> nodes) {
+    if (extraSheets.isNotEmpty || !arena.shadow.isEmpty) return false;
+    final clock = Stopwatch()..start();
+    for (final node in nodes) {
+      _applySheetElement(node, 0);
+    }
+    arena.markDirty(parsed?.root ?? 0, DirtyFlags.style);
+    styleMicros += clock.elapsedMicroseconds;
+    return true;
   }
 
   String? _readSheet(String href) {
