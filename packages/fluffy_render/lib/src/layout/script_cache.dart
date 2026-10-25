@@ -36,7 +36,7 @@ final class ScriptCache {
   var _count = 0;
 
   /// Scripts and widths kept in one generation; tests lower it.
-  int limit = 4096;
+  int limit = 16384;
 
   /// Lookups that found their numbers, for tests and profiling.
   int hits = 0;
@@ -64,11 +64,7 @@ final class ScriptCache {
   }) {
     final entry = _entryFor(script);
     if (entry == null) return;
-    if (entry.widths.length < _widthsPerScript) {
-      entry.widths.add(width);
-      entry.runs.add(metrics);
-      _count++;
-    }
+    if (entry.add(width, metrics)) _count++;
     if (fitsFrom != null && fitsFrom < entry.fitsFrom) {
       entry
         ..fitsFrom = fitsFrom
@@ -76,8 +72,9 @@ final class ScriptCache {
     }
   }
 
-  /// Widths remembered for one script besides the one-line answer.
-  static const int _widthsPerScript = 4;
+  /// Widths remembered for one script besides the one-line answer; a new
+  /// one then takes the place of the oldest.
+  static const int _widthsPerScript = 6;
 
   /// Min-content and max-content widths of [script], if known.
   (double, double)? measure(ParagraphScript script) {
@@ -158,6 +155,22 @@ final class _Entry {
   var measured = false;
   var minimum = 0.0;
   var maximum = 0.0;
+
+  var _oldest = 0;
+
+  /// Keeps [metrics] for [width]; whether that took room of its own rather
+  /// than the place of the oldest width.
+  bool add(double width, RunMetrics metrics) {
+    if (widths.length < ScriptCache._widthsPerScript) {
+      widths.add(width);
+      runs.add(metrics);
+      return true;
+    }
+    widths[_oldest] = width;
+    runs[_oldest] = metrics;
+    _oldest = (_oldest + 1) % widths.length;
+    return false;
+  }
 
   RunMetrics? runAt(double width) {
     for (var index = 0; index < widths.length; index++) {

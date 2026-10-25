@@ -274,12 +274,7 @@ final class InlineBuilder {
 
   void _spacer(double spacerWidth) {
     _flushPending();
-    script.addPlaceholder(
-      spacerWidth,
-      0.01,
-      ui.PlaceholderAlignment.baseline,
-      baselineOffset: 0,
-    );
+    script.addSpacer(spacerWidth);
     placeholders.add(-1);
     _length++;
   }

@@ -38,12 +38,17 @@ final class ParagraphScript {
   final List<Object> _args = [];
   var _shapeHash = 0;
 
-  /// Whether a placeholder is in it. Its size comes from boxes laid out on
-  /// the way, so such a paragraph is never taken for another.
+  /// Whether a placeholder is in it, a box or a spacer.
   var hasPlaceholders = false;
 
+  /// Whether a box's placeholder is in it. Its size comes from boxes laid
+  /// out on the way and its place is read back from the paragraph, so such
+  /// a paragraph is never taken for another. A spacer, the padding, border
+  /// and margin of an inline box, is a fixed size and compared as one.
+  var hasBoxes = false;
+
   /// Whether the paragraph depends on nothing but its script and width.
-  bool get isRepeatable => !hasPlaceholders;
+  bool get isRepeatable => !hasBoxes;
 
   void pushStyle(ComputedStyle style) => _record(_push, style, _shapeOf(style));
 
@@ -70,12 +75,27 @@ final class ParagraphScript {
     required double baselineOffset,
   }) {
     hasPlaceholders = true;
+    hasBoxes = true;
     _record(
       _placeholder,
       _Placeholder(width, height, alignment, baselineOffset),
       0,
     );
   }
+
+  /// Room of [width] on the line that holds nothing, for the padding,
+  /// border and margin of inline boxes and for `text-indent`.
+  void addSpacer(double width) {
+    hasPlaceholders = true;
+    _record(
+      _placeholder,
+      _Placeholder(width, _spacerHeight, ui.PlaceholderAlignment.baseline, 0),
+      width.hashCode,
+    );
+  }
+
+  /// A spacer's height, small enough not to change a line.
+  static const double _spacerHeight = 0.01;
 
   static const Object _none = Object();
 
@@ -150,6 +170,8 @@ final class ParagraphScript {
           if (!_sameShape(mine, theirs)) return false;
         case String():
           if (mine != theirs) return false;
+        case _Placeholder() when theirs is _Placeholder:
+          if (!mine.sameAs(theirs)) return false;
         default:
           if (!identical(mine, theirs)) return false;
       }
@@ -203,4 +225,10 @@ final class _Placeholder {
   final double height;
   final ui.PlaceholderAlignment alignment;
   final double baselineOffset;
+
+  bool sameAs(_Placeholder other) =>
+      width == other.width &&
+      height == other.height &&
+      alignment == other.alignment &&
+      baselineOffset == other.baselineOffset;
 }

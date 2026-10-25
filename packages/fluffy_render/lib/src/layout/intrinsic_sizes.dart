@@ -284,6 +284,12 @@ final class IntrinsicSizer {
       return result;
     }
     engine.scripts.storeMeasure(script, result.$1, result.$2);
+    // Spacers were sized against no width here, so a percentage of the line
+    // would come out otherwise in layout.
+    if (script.hasPlaceholders) {
+      paragraph.dispose();
+      return result;
+    }
     engine.measured.keep(
       pass: engine.pass,
       block: block,

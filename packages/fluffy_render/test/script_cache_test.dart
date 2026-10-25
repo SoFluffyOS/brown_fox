@@ -77,6 +77,15 @@ void main() {
         '<p>before <span style="display:inline-block">box</span> after</p>',
     'preformatted text':
         '<pre>line one\nline two</pre><pre>line one\nline two</pre>',
+    'inline boxes with padding':
+        '<p>see <span style="padding:0 4px">this</span> now</p>'
+        '<p>see <span style="padding:0 4px">this</span> now</p>'
+        '<p>see <span style="padding:0 6px">this</span> now</p>',
+    'inline boxes with padding of a percentage':
+        '<div style="width:120px"><p>a <span style="padding-left:10%">b</span>'
+        ' c d e f g h</p></div>'
+        '<div style="width:200px"><p>a <span style="padding-left:10%">b</span>'
+        ' c d e f g h</p></div>',
     'ellipsis':
         '<div style="width:60px;white-space:nowrap;overflow:hidden;'
         'text-overflow:ellipsis">a long line that gets cut</div>'
@@ -106,6 +115,15 @@ void main() {
       ];
       final document = _document('<ul>${items.join()}</ul>', cache: true);
       expect(document.layout.scripts.hits, greaterThanOrEqualTo(39));
+    });
+
+    test('equal items with padded inline boxes are shaped once', () {
+      final items = [
+        for (var index = 0; index < 20; index++)
+          '<li>the same <b style="padding-left:1px">words</b> again</li>',
+      ];
+      final document = _document('<ul>${items.join()}</ul>', cache: true);
+      expect(document.layout.scripts.hits, greaterThanOrEqualTo(19));
     });
 
     test('a page of a thousand equal items builds almost no paragraphs', () {
