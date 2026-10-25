@@ -437,9 +437,10 @@ final class GridLayouter {
       } else if (int.tryParse(first) case final number?) {
         line = _Line(1, number: number);
       } else {
+        // A bare name keeps 0, which also matches its area's edge lines.
         final nth = switch (tokens.length > 1) {
           true => int.tryParse(tokens[1]) ?? 1,
-          false => 1,
+          false => 0,
         };
         line = _Line(3, name: tokens.first, number: nth);
       }
@@ -583,6 +584,17 @@ final class GridLayouter {
                 (false, true) => r0 - 1,
                 (false, false) => r1 - 1,
               };
+            }
+          }
+          // A bare name first matches the edge of the area it names: the
+          // first line called `name-start`, or `name-end` for an end line.
+          if (line.number == 0) {
+            final edge = switch (isStart) {
+              true => '$name-start',
+              false => '$name-end',
+            };
+            for (var index = 0; index < names.length; index++) {
+              if (names[index].contains(edge)) return index;
             }
           }
           var seen = 0;

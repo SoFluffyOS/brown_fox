@@ -258,4 +258,17 @@ void main() {
       expect(doc.layout.measuredParagraphs, greaterThan(0));
     });
   });
+
+  test('a line name matches the -start and -end lines of the area it names', () {
+    final doc = layoutHtml(
+      '<div style="display:grid;column-gap:20px;width:800px;'
+      'grid-template-columns:minmax(0,1fr) [decoration-start title-start] '
+      'repeat(2,60px) [title-end content-start] repeat(3,60px) [content-end] '
+      'minmax(0,1fr)"><div id="t" style="grid-column:title;height:10px"></div>'
+      '<div id="c" style="grid-column:content;height:10px"></div></div>',
+    );
+    expect(doc.boxOf('t').width, 140);
+    expect(doc.boxOf('c').width, 220);
+    expect(doc.boxOf('c').x - doc.boxOf('t').x, 160);
+  });
 }
