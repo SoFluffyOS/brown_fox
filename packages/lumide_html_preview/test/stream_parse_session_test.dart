@@ -10,6 +10,26 @@ import 'package:lumide_html_preview/lumide_html_preview.dart';
 
 const _page = 'https://site.example/index.html';
 
+/// Refuses inline styles that mention `refused`, and records the policies
+/// the page declared.
+final class _Policy implements PagePolicy {
+  final List<String> declared = [];
+
+  @override
+  void declareContentSecurityPolicy(Uri page, String policy) =>
+      declared.add(policy);
+
+  @override
+  void declareReferrerPolicy(Uri page, String policy) {}
+
+  @override
+  bool allowsInlineScript(Uri page, String source, {String? nonce}) => true;
+
+  @override
+  bool allowsInlineStyle(Uri page, String source, {String? nonce}) =>
+      !source.contains('refused');
+}
+
 /// Answers each request once the test releases it.
 final class _GatedFetcher implements RemoteFetcher {
   _GatedFetcher(this.files);
@@ -75,7 +95,7 @@ void main() {
   late StreamController<List<int>> body;
   final milestones = <LoadMilestone>[];
 
-  PreviewSession open(Map<String, String> files) {
+  PreviewSession open(Map<String, String> files, {PagePolicy? policy}) {
     fetcher = _GatedFetcher(files);
     final preview = PreviewSession(
       sources: FileSystemSources(),
@@ -84,6 +104,7 @@ void main() {
       fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
       remote: fetcher,
       parseWorker: worker,
+      policy: policy,
     )..onLoadTrace = (milestone, _) => milestones.add(milestone);
     return preview;
   }
@@ -265,6 +286,37 @@ void main() {
     await body.close();
     await _until(() => !identical(session.document, blank));
     expect(endAtFirstShow, isTrue);
+  });
+
+  test('the head declares its policies before its files are asked for, and '
+      'style elements that arrive later are judged too', () async {
+    final policy = _Policy();
+    session = open({
+      'https://site.example/a.css': 'p { color: red }',
+    }, policy: policy);
+    final blank = session.document;
+    load();
+    send(
+      '<!doctype html><head><meta http-equiv="Content-Security-Policy" '
+      'content="style-src self"><link rel="stylesheet" href="/a.css">'
+      '</head><body><p id="top">top</p>${_filler('a', 1500)}',
+    );
+    await _until(() => fetcher.requested.isNotEmpty);
+    expect(policy.declared, ['style-src self']);
+    fetcher.release('https://site.example/a.css');
+    await _until(() => !identical(session.document, blank));
+    final shown = session.document;
+    send(
+      '<style>/* refused */ #late { width: 21px }</style>'
+      '<style>#late { height: 9px }</style><p id="late">late</p>',
+    );
+    await body.close();
+    await _until(() => shown.byId('late') != DocumentArena.noNode);
+    await _tick();
+    shown.pump(1280, 800, visibleBottom: 800);
+    final late = shown.styles.styleOf(shown.byId('late'));
+    expect(late.pxOf(Prop.height), 9);
+    expect(late.pxOf(Prop.width), isNot(21));
   });
 
   test('a short body that ends at once is loaded in one piece', () async {

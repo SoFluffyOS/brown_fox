@@ -687,6 +687,7 @@ class PreviewSession extends ChangeNotifier {
   /// reads all of them again.
   void _sheetsParsed(FluffyDocument document, List<int> sheets) {
     if (sheets.isEmpty) return;
+    _refuseStyles(document, sheets);
     if (_stylesDirty || !document.addParsedSheets(sheets)) {
       _styleSheetsChanged();
       return;
@@ -889,7 +890,7 @@ class PreviewSession extends ChangeNotifier {
         document.parse(StringSourceText(html));
     }
     final result = document.parsed;
-    if (result != null) _refuseStyles(document, result);
+    if (result != null) _refuseStyles(document, result.styleNodes);
     if (_remote != null && result != null && load == null) {
       blocking.addAll(_requestFiles(document, result, images, baseUrl));
     }
@@ -1432,15 +1433,16 @@ class PreviewSession extends ChangeNotifier {
     );
   }
 
-  /// Marks the `<style>` elements of the markup the policy refuses.
-  void _refuseStyles(FluffyDocument document, HtmlParseResult result) {
+  /// Marks the `<style>` elements among [nodes] the policy refuses.
+  void _refuseStyles(FluffyDocument document, Iterable<int> nodes) {
     final judge = policy;
     if (judge == null || !isRemoteDocument) return;
     final page = Uri.tryParse(_entryPath);
     if (page == null) return;
     final arena = document.arena;
     final nonce = arena.atoms.intern('nonce');
-    for (final node in result.styleNodes) {
+    for (final node in nodes) {
+      if (arena.tagAtom[node] != Atoms.style) continue;
       final allowed = judge.allowsInlineStyle(
         page,
         arena.textContent(node),
