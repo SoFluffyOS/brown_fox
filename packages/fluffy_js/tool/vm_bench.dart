@@ -1,5 +1,5 @@
 // Micro and macro benchmarks of the VM and the DOM bridge.
-// Usage: dart run tool/vm_bench.dart [substring-filter] [--rounds=N]
+// Run from the package directory. Usage: dart run tool/vm_bench.dart [substring-filter] [--rounds=N]
 // `--emit=DIR` writes every case as a .js file instead, for profiling. Compile
 // it (`dart compile exe`) to see what a release build does.
 import 'dart:io';
@@ -514,6 +514,18 @@ final _cases = <(String, String, bool)>[
   ),
 ];
 
+/// The macro workloads of `test/script_workload_test.dart`, ten passes each.
+List<(String, String, bool)> _workloads() => [
+  for (final name in const ['reconcile', 'app'])
+    (
+      'macro.$name',
+      File(
+        'test/fixtures/workloads/$name.js',
+      ).readAsStringSync().replaceAll('PASSES', '10'),
+      false,
+    ),
+];
+
 void main(List<String> args) {
   final filters = [
     for (final arg in args)
@@ -534,7 +546,7 @@ void main(List<String> args) {
     }
     return;
   }
-  for (final (name, source, needsDom) in _cases) {
+  for (final (name, source, needsDom) in [..._cases, ..._workloads()]) {
     if (filters.isNotEmpty && !filters.any(name.contains)) continue;
     var best = double.infinity;
     Object? value;
