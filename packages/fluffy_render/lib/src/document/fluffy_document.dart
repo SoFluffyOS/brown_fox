@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -86,7 +87,10 @@ final class FluffyDocument extends ChangeNotifier {
             replacedSizes: _replacedSizes,
           )
           ..viewportWidth = _environment.width
-          ..viewportHeight = _environment.height;
+          ..viewportHeight = _environment.height
+          // Drawing may find a line count worked out in Dart wrong; the
+          // view lays out again once the frame is done.
+          ..onLayoutStale = () => scheduleMicrotask(notifyChanged);
   }
 
   /// Replaces the document with [source] without styling it, so a host can

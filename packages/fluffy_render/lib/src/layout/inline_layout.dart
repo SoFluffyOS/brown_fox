@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 
 import 'package:fluffy_render/src/layout/inline_builder.dart';
@@ -68,6 +69,7 @@ final class InlineLayouter {
       run.breaksLongWords = true;
     }
     run.width = width;
+    run.plainLines = shaped.plainLines;
     run.layoutWidth = shaped.layoutWidth;
     run.height = shaped.height;
     run.baseline = shaped.baseline;
@@ -90,6 +92,7 @@ final class InlineLayouter {
     double layoutWidth,
     double height,
     double baseline,
+    int plainLines,
   })
   _shape(
     ParagraphScript script,
@@ -105,6 +108,20 @@ final class InlineLayouter {
           layoutWidth: known.layoutWidth,
           height: known.height,
           baseline: known.baseline,
+          plainLines: 0,
+        );
+      }
+    }
+    if (measured == null && !noWrap) {
+      // Plain text breaks into lines in Dart; its paragraph is built when
+      // something draws it.
+      if (engine.plainLines.layout(script, width) case final plain?) {
+        return (
+          paragraph: null,
+          layoutWidth: width,
+          height: plain.height,
+          baseline: plain.baseline,
+          plainLines: plain.lines,
         );
       }
     }
@@ -138,6 +155,7 @@ final class InlineLayouter {
       layoutWidth: layoutWidth,
       height: height,
       baseline: baseline,
+      plainLines: 0,
     );
   }
 
@@ -263,10 +281,22 @@ final class InlineLayouter {
       breakLongWords: run.breaksLongWords,
       items: run.items,
     )..addAll(run.items);
-    final paragraph = builder.finish().build();
+    final script = builder.finish();
+    final paragraph = script.build();
     paragraph.layout(ui.ParagraphConstraints(width: run.layoutWidth));
     engine.paragraphs.put(run.id, paragraph);
+    final broke = run.plainLines;
+    if (broke > 0 && paragraph.numberOfLines != broke) _correct(run, script);
     return paragraph;
+  }
+
+  /// The paragraph of [run] broke into other lines than worked out in Dart:
+  /// its block is laid out again, and the script shaped natively from now.
+  void _correct(InlineRun run, ParagraphScript script) {
+    run.plainLines = 0;
+    engine.plainLines.distrust(script);
+    engine.arena.markDirty(run.block, DirtyFlags.layout);
+    engine.onLayoutStale?.call();
   }
 
   /// Forgets what is cached for [run].

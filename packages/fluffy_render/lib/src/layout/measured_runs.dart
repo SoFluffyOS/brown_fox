@@ -4,8 +4,9 @@ import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/text/paragraph_pool.dart';
 
-/// What measuring a stretch of inline nodes left behind: its shaped
-/// paragraph and the ranges the builder recorded.
+/// What measuring a stretch of inline nodes left behind: its script, its
+/// shaped paragraph unless the text was measured in Dart, and the ranges the
+/// builder recorded.
 final class MeasuredRun {
   MeasuredRun({
     required this.script,
@@ -16,7 +17,9 @@ final class MeasuredRun {
   });
 
   final ParagraphScript script;
-  final ui.Paragraph paragraph;
+
+  /// `null` when the text was measured in Dart without shaping it.
+  final ui.Paragraph? paragraph;
   final List<InlineSpan> spans;
   final List<InlineBoxRange> boxes;
 
@@ -58,16 +61,17 @@ final class MeasuredRuns {
     required int block,
     required List<int> items,
     required ParagraphScript script,
-    required ui.Paragraph paragraph,
+    required ui.Paragraph? paragraph,
     required List<InlineSpan> spans,
     required List<InlineBoxRange> boxes,
     required bool noWrap,
   }) {
     if (!enabled) {
-      paragraph.dispose();
+      paragraph?.dispose();
       return;
     }
     final first = items.first;
+    if (_entries.remove(first) != null) _pool.remove(_key(first));
     _entries[first] = _Entry(
       pass,
       block,
@@ -76,8 +80,9 @@ final class MeasuredRuns {
       spans,
       boxes,
       noWrap,
+      shaped: paragraph != null,
     );
-    _pool.put(_key(first), paragraph, pinned: true);
+    if (paragraph != null) _pool.put(_key(first), paragraph, pinned: true);
     if (_entries.length > maxPending) {
       final oldest = _entries.keys.first;
       _entries.remove(oldest);
@@ -94,14 +99,17 @@ final class MeasuredRuns {
     if (entry == null) {
       return null;
     }
-    final paragraph = _pool.take(_key(first));
-    if (paragraph == null) return null;
+    final paragraph = switch (entry.shaped) {
+      true => _pool.take(_key(first)),
+      false => null,
+    };
+    if (entry.shaped && paragraph == null) return null;
     final same =
         entry.pass == pass &&
         entry.block == block &&
         _sameItems(entry.items, items);
     if (!same) {
-      paragraph.dispose();
+      paragraph?.dispose();
       return null;
     }
     reused++;
@@ -139,8 +147,9 @@ final class _Entry {
     this.script,
     this.spans,
     this.boxes,
-    this.noWrap,
-  );
+    this.noWrap, {
+    required this.shaped,
+  });
 
   final int pass;
   final int block;
@@ -149,4 +158,7 @@ final class _Entry {
   final List<InlineSpan> spans;
   final List<InlineBoxRange> boxes;
   final bool noWrap;
+
+  /// Whether a paragraph waits in the pool for this entry.
+  final bool shaped;
 }

@@ -14,6 +14,7 @@ import 'package:fluffy_render/src/layout/inline_layout.dart';
 import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/measured_runs.dart';
+import 'package:fluffy_render/src/layout/plain_lines.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
 import 'package:fluffy_render/src/layout/table_layout.dart';
@@ -243,6 +244,13 @@ final class LayoutEngine {
 
   /// What shaping paragraphs taught, so repeated text is shaped once.
   late final ScriptCache scripts = ScriptCache(text.fonts);
+
+  /// Breaks plain paragraphs into lines in Dart.
+  late final PlainLines plainLines = PlainLines(text);
+
+  /// Called when drawing found a layout that no longer holds, so the host
+  /// lays out again; it must not lay out from inside the call.
+  void Function()? onLayoutStale;
 
   /// Counts layout passes; intrinsic sizes are valid within one.
   int pass = 0;

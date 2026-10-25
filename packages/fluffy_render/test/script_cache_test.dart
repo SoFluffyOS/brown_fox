@@ -12,7 +12,9 @@ FluffyDocument _document(
         fonts ??
         FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
   );
+  // Plain text breaks into lines in Dart before the cache is asked.
   document.layout.scripts.enabled = cache;
+  document.layout.plainLines.enabled = false;
   document.extraSheets.add('html { font-size: 10px } body { margin: 0 }');
   document.loadString(html);
   document.pump(width, 600);
@@ -210,6 +212,7 @@ void main() {
         ),
       );
       document.layout.scripts.limit = 8;
+      document.layout.plainLines.enabled = false;
       document.extraSheets.add('html { font-size: 10px } body { margin: 0 }');
       document.loadString(page(6, long: true));
       document.pump(300, 600);

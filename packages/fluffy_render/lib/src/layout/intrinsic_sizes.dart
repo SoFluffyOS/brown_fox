@@ -303,6 +303,25 @@ final class IntrinsicSizer {
       final known = engine.scripts.measure(script);
       if (known != null) return known;
     }
+    if (!builder.blockNoWrap) {
+      // Plain text is measured from its words in Dart; the layout that
+      // follows takes the script and breaks it into lines the same way.
+      if (engine.plainLines.measure(script) case final plain?) {
+        if (script.isRepeatable && items.isNotEmpty) {
+          engine.measured.keep(
+            pass: engine.pass,
+            block: block,
+            items: items,
+            script: script,
+            paragraph: null,
+            spans: builder.spans,
+            boxes: builder.boxes,
+            noWrap: builder.blockNoWrap,
+          );
+        }
+        return plain;
+      }
+    }
     engine.measuredParagraphs++;
     final paragraph = script.build();
     paragraph.layout(const ui.ParagraphConstraints(width: _unbounded));

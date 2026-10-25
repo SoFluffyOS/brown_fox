@@ -179,6 +179,41 @@ final class ParagraphScript {
     return true;
   }
 
+  /// The script's text when it is plain: every style it pushes shapes like
+  /// the block's, and it holds no placeholder, small capitals or ellipsis.
+  /// Such a paragraph breaks into lines by its words alone. `null`
+  /// otherwise.
+  String? get plainText {
+    if (hasPlaceholders || ellipsis || !strut) return null;
+    String? only;
+    StringBuffer? joined;
+    for (var index = 0; index < _ops.length; index++) {
+      final arg = _args[index];
+      switch (_ops[index]) {
+        case _push || _pushPlain when arg is ComputedStyle:
+          if (!_sameShape(arg, blockStyle)) return null;
+        case _pushUndecorated || _pop:
+          break;
+        case _text when arg is String:
+          if (only == null) {
+            only = arg;
+            continue;
+          }
+          (joined ??= StringBuffer(only)).write(arg);
+        default:
+          return null;
+      }
+    }
+    return joined?.toString() ?? only;
+  }
+
+  /// Whether [a] and [b] shape text alike, as [shapesLike] compares styles.
+  static bool shapeAlike(ComputedStyle a, ComputedStyle b) => _sameShape(a, b);
+
+  /// A hash of what in [style] shapes text, equal for styles that
+  /// [shapeAlike].
+  static int shapeHashOf(ComputedStyle style) => _shapeOf(style);
+
   /// Builds the native paragraph the script describes.
   ui.Paragraph build() {
     final builder = ui.ParagraphBuilder(

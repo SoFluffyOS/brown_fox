@@ -31,6 +31,11 @@ final class InlineRun {
   double layoutWidth = 0;
   double height = 0;
 
+  /// The lines the run broke into in Dart, without a native paragraph, or 0
+  /// when a paragraph was shaped for it. The paragraph built to draw it is
+  /// checked against this.
+  int plainLines = 0;
+
   /// Distance from the run's top to the first baseline.
   double baseline = 0;
 
