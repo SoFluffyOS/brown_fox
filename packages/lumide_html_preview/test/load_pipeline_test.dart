@@ -232,6 +232,8 @@ void main() {
     expect(identical(session.document, shown), isTrue);
     expect(shown.styles.styleOf(shown.byId('p')).pxOf(Prop.width), 61);
     expect(host.consoleLines.where((line) => line == 'ran'), hasLength(1));
+    // The load waited only for the sheet, and ends once it is applied.
+    expect(session.loadTrace?.settledAt, isNotNull);
   });
 
   test('scripts run once however many files arrive afterwards', () async {

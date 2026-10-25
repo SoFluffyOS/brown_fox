@@ -1770,6 +1770,8 @@ class PreviewSession extends ChangeNotifier {
       if (!_stylesDirty || !_created) return;
       _applySheetChanges();
       _document.notifyChanged();
+      // The load may have waited only for this.
+      _checkSettled();
     });
   }
 
