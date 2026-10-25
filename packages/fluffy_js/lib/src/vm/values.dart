@@ -287,9 +287,11 @@ class JsObject {
 
   /// The values of the own properties by position in [propShape]; longer than the
   /// shape needs when there is room to grow. Unused for hash-map objects.
+  /// Always a fixed-length list, so compiled code indexes it directly
+  /// instead of testing which kind of list it holds.
   List<Object?> slots = _noSlots;
 
-  static const List<Object?> _noSlots = <Object?>[];
+  static final List<Object?> _noSlots = List<Object?>.filled(0, null);
 
   static const int _notExtensible = 1;
   static const int _isFrozen = 2;
@@ -607,7 +609,7 @@ class JsObject {
     if (isEmpty && _extras == null) {
       if (count == 0) return true;
       propShape = shape;
-      slots = List<Object?>.of(values);
+      slots = List<Object?>.of(values, growable: false);
       _changed();
       return true;
     }

@@ -1648,7 +1648,9 @@ extension Exec on Interpreter {
         if (known != null) {
           arguments
             ..propShape = known
-            ..slots = <Object?>[iterator, frame.closure];
+            ..slots = (List<Object?>.filled(2, null)
+              ..[0] = iterator
+              ..[1] = frame.closure);
         } else {
           arguments
             ..put('@@iterator', iterator)
