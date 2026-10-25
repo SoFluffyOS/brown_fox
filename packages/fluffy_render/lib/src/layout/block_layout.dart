@@ -987,7 +987,13 @@ final class BlockLayouter {
 
     void placeFloat(int child) {
       final context = floats;
-      if (context == null) return;
+      if (context == null) {
+        // The float was first styled under this pass, after the boxes it
+        // floats in were entered without a float context: the pass runs
+        // again for them.
+        engine.floatsMissed.add(node);
+        return;
+      }
       layout(child, contentWidth, shrinkToFit: true, bfcRoot: true);
       engine.floatX = originX;
       engine.floatY = originY;

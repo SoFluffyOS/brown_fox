@@ -415,16 +415,33 @@ final class LayoutEngine {
     // after the pass, so the tree does not grow under it.
     styles.holdNewBoxes = true;
     try {
-      return _layoutDocument(
+      var result = _layoutDocument(
         viewportWidth,
         viewportHeight,
         until: until,
         target: target,
       );
+      if (floatsMissed.isEmpty) return result;
+      // Floats are tracked from the first one styled; what holds one met
+      // before that is laid out again, the rest comes from the cache.
+      floatsMissed.forEach(forgetUp);
+      floatsMissed.clear();
+      result = _layoutDocument(
+        viewportWidth,
+        viewportHeight,
+        until: until,
+        target: target,
+      );
+      floatsMissed.clear();
+      return result;
     } finally {
       styles.holdNewBoxes = false;
     }
   }
+
+  /// Blocks that met a float before any float context existed, because the
+  /// float was the first one styled and styling ran under the pass.
+  final List<int> floatsMissed = [];
 
   double _layoutDocument(
     double viewportWidth,
