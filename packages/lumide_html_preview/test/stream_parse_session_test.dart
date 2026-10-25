@@ -222,6 +222,31 @@ void main() {
     expect(host.consoleLines.sublist(2), ['deferred sees 5', 'loaded 5']);
   });
 
+  test('a style element that arrives after the page is shown styles what is '
+      'above it and below it', () async {
+    session = open({});
+    final blank = session.document;
+    load();
+    send(
+      '<!doctype html><head><style>#top { width: 40px }</style></head><body>'
+      '<p id="top">top</p>${_filler('a', 1500)}',
+    );
+    await _until(() => !identical(session.document, blank));
+    final shown = session.document..pump(1280, 800, visibleBottom: 800);
+    expect(shown.styles.styleOf(shown.byId('top')).pxOf(Prop.height), isNot(7));
+    send(
+      '<style>#top { height: 7px } #late { width: 21px }</style>'
+      '<p id="late">late</p></body>',
+    );
+    await body.close();
+    await _until(() => shown.byId('late') != DocumentArena.noNode);
+    await _tick();
+    shown.pump(1280, 800, visibleBottom: 800);
+    expect(shown.styles.styleOf(shown.byId('top')).pxOf(Prop.height), 7);
+    expect(shown.styles.styleOf(shown.byId('top')).pxOf(Prop.width), 40);
+    expect(shown.styles.styleOf(shown.byId('late')).pxOf(Prop.width), 21);
+  });
+
   test('a short body that ends at once is loaded in one piece', () async {
     session = open({});
     load();

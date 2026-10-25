@@ -611,15 +611,18 @@ class PreviewSession extends ChangeNotifier {
         if (shown && (_runtime?.blocksParser ?? false)) break;
         final result = streamed.result;
         final scriptsBefore = result.scriptNodes.length;
-        final sheetsBefore = result.styleNodes.length + result.linkNodes.length;
+        final stylesBefore = result.styleNodes.length;
+        final linksBefore = result.linkNodes.length;
         final (:first, :blockingScript) = streamed.advance();
         if (!load.titled) _retitle(load, document);
         if (shown) {
           final scripts = result.scriptNodes.sublist(scriptsBefore);
           _parsedMore(first, scripts);
-          final sheetsAdded =
-              result.styleNodes.length + result.linkNodes.length > sheetsBefore;
-          if (sheetsAdded) _styleSheetsChanged();
+          final sheets = [
+            ...result.styleNodes.sublist(stylesBefore),
+            ...result.linkNodes.sublist(linksBefore),
+          ]..sort();
+          _sheetsParsed(document, sheets);
           document.notifyChanged();
         }
         if (blockingScript != DocumentArena.noNode && !shown) {
@@ -632,6 +635,18 @@ class PreviewSession extends ChangeNotifier {
     }
     staged.trace.parseHere += clock.elapsed;
     if (shown && streamed.isComplete) _finishStream(load);
+  }
+
+  /// Sheets the parser added to the page on screen go in after the others,
+  /// restyling what is styled; a page whose cascade has sheets after them
+  /// reads all of them again.
+  void _sheetsParsed(FluffyDocument document, List<int> sheets) {
+    if (sheets.isEmpty) return;
+    if (_stylesDirty || !document.addParsedSheets(sheets)) {
+      _styleSheetsChanged();
+      return;
+    }
+    _queueFontFaces(document.fontFaces);
   }
 
   /// The page on screen grew from [first] on, with [scripts] among the new
