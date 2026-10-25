@@ -153,7 +153,7 @@ final class BlockLayouter {
     QuirkMargins.apply(engine, node, style, metrics);
     final isTableBox = style.display == Kw.table;
     final replaced = engine.measureReplaced(node, style);
-    final borderBox = style.boxSizing == Kw.borderBox;
+    final borderBox = style.sizesBorderBox;
     final extraWidth = metrics.extraWidth;
     final extraHeight = metrics.extraHeight;
 
@@ -534,7 +534,7 @@ final class BlockLayouter {
       final style = engine.style(child);
       final box = BoxMetrics(style, run.width);
       final specified = style.kindOf(Prop.width) == ValueKind.length;
-      final borderBox = style.boxSizing == Kw.borderBox;
+      final borderBox = style.sizesBorderBox;
       final width = switch ((specified, borderBox)) {
         (true, true) => style.lengthOf(Prop.width, run.width),
         (true, false) => style.lengthOf(Prop.width, run.width) + box.extraWidth,

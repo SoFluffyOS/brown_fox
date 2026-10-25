@@ -186,4 +186,15 @@ void main() {
     expect(doc.boxOf('q2').height, 40);
     expect(doc.boxOf('q3').height, 0);
   });
+
+  test('a table width counts its padding and border, as in browsers', () {
+    final doc = layoutHtml(
+      '<div style="width:300px"><table id="a" style="width:100%;'
+      'padding:0 10px;border:1px solid"><tr><td>x</td></tr></table></div>'
+      '<table id="b" style="width:200px;padding:5px;border:2px solid">'
+      '<tr><td>x</td></tr></table>',
+    );
+    expect(doc.boxOf('a').width, 300);
+    expect(doc.boxOf('b').width, 200);
+  });
 }

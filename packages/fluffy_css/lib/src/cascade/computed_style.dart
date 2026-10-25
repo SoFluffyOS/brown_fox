@@ -71,6 +71,10 @@ final class ComputedStyle {
 
   bool get isDisplayNone => display == Kw.none;
 
+  /// Whether `width` and `height` size the border box: `box-sizing:
+  /// border-box`, or a table, which browsers always size that way.
+  bool get sizesBorderBox => boxSizing == Kw.borderBox || display == Kw.table;
+
   int get position => keywordOf(Prop.position);
 
   int get color => _first[Prop.color].toInt();

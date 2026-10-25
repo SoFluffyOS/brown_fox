@@ -60,7 +60,7 @@ final class IntrinsicSizer {
       if (follows) return extra;
       return replaced.width + extra;
     }
-    final borderBox = style.boxSizing == Kw.borderBox;
+    final borderBox = style.sizesBorderBox;
     final hasDefiniteWidth =
         style.kindOf(Prop.width) == ValueKind.length &&
         style.percentOf(Prop.width) == 0;
@@ -94,7 +94,7 @@ final class IntrinsicSizer {
     }
     final metrics = BoxMetrics(style, 0);
     final extra = metrics.extraWidth;
-    final borderBox = style.boxSizing == Kw.borderBox;
+    final borderBox = style.sizesBorderBox;
 
     final replaced = engine.measureReplaced(node, style);
     var minimum = 0.0;
