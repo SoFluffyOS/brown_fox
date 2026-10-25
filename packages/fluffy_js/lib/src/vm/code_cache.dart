@@ -80,6 +80,9 @@ final class MemoryCodeCache implements ScriptCodeCache {
 
   final LinkedHashMap<CodeKey, CachedCode> _entries = LinkedHashMap();
   final Map<CodeKey, int> _sizes = {};
+
+  /// [FunctionTemplate.compilations] when each entry was last measured.
+  final Map<CodeKey, int> _measuredAt = {};
   var _bytes = 0;
 
   /// The compiled size of each entry when the store last saw it, so a flush
@@ -96,7 +99,11 @@ final class MemoryCodeCache implements ScriptCodeCache {
     final entry = _entries.remove(key);
     if (entry == null) return null;
     _entries[key] = entry;
-    _measure(key, entry);
+    // Measuring walks every compiled function; nothing grew unless some
+    // function compiled since the last time.
+    if (_measuredAt[key] != FunctionTemplate.compilations) {
+      _measure(key, entry);
+    }
     return entry;
   }
 
@@ -107,6 +114,7 @@ final class MemoryCodeCache implements ScriptCodeCache {
     _forget(key);
     _entries[key] = code;
     _sizes[key] = size;
+    _measuredAt[key] = FunctionTemplate.compilations;
     _bytes += size;
     _evict();
   }
@@ -169,6 +177,7 @@ final class MemoryCodeCache implements ScriptCodeCache {
   void clear() {
     _entries.clear();
     _sizes.clear();
+    _measuredAt.clear();
     _stored.clear();
     _bytes = 0;
   }
@@ -177,12 +186,14 @@ final class MemoryCodeCache implements ScriptCodeCache {
     final size = entry.bytes;
     _bytes += size - (_sizes[key] ?? 0);
     _sizes[key] = size;
+    _measuredAt[key] = FunctionTemplate.compilations;
     _evict();
   }
 
   void _forget(CodeKey key) {
     if (_entries.remove(key) == null) return;
     _bytes -= _sizes.remove(key) ?? 0;
+    _measuredAt.remove(key);
     _stored.remove(key);
   }
 

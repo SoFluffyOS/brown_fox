@@ -204,6 +204,11 @@ final class FunctionTemplate {
   /// Whether the code still has to be produced before the first call.
   bool get isPending => _pending != null;
 
+  /// How many pending templates have been compiled in this isolate. A
+  /// compiled tree grows only when this moves, so a cache measures its
+  /// entries again only then.
+  static int compilations = 0;
+
   /// Produces the code of a pending template. A failure leaves it pending.
   void ensureCompiled() {
     final pending = _pending;
@@ -215,6 +220,7 @@ final class FunctionTemplate {
       _pending = pending;
       rethrow;
     }
+    compilations++;
   }
 
   /// Takes the compiled parts of [built], which describes the same function.

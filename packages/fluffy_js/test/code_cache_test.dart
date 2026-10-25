@@ -165,6 +165,40 @@ void main() {
       expect(second.reports, isEmpty);
     });
 
+    test(
+      'a lookup measures the entry again only after a function compiled',
+      () {
+        final cache = MemoryCodeCache();
+        final library = StringBuffer();
+        for (var index = 0; index < 3000; index++) {
+          library.write('function f$index(a) { return a + $index; }\n');
+        }
+        final source = library.toString();
+        realm(cache).run(source);
+        final key = CodeKey.of(
+          source,
+          CodeMode.script,
+          defaultLazyBodyThreshold,
+        );
+        final bytes = cache.bytes;
+        var fastest = double.infinity;
+        for (var round = 0; round < 3; round++) {
+          final watch = Stopwatch()..start();
+          for (var lookup = 0; lookup < 200; lookup++) {
+            cache.lookup(key);
+          }
+          fastest = switch (watch.elapsedMicroseconds / 1000 < fastest) {
+            true => watch.elapsedMicroseconds / 1000,
+            false => fastest,
+          };
+        }
+        speed.report('200 lookups of a 3,000-function script', fastest);
+        expect(cache.bytes, bytes);
+        // Walking 3,000 compiled functions on each lookup took about 10 ms.
+        expect(fastest, lessThan(2));
+      },
+    );
+
     test('a library loads faster the second time', () {
       final cache = MemoryCodeCache();
       final library = StringBuffer();
