@@ -224,7 +224,9 @@ abstract final class Prop {
 
   static const int scrollBehavior = 155;
 
-  static const int count = 156;
+  static const int clip = 156;
+
+  static const int count = 157;
 }
 
 abstract final class PropertyTable {
@@ -1689,6 +1691,14 @@ abstract final class PropertyTable {
       affectsLayout: false,
       initial: CssValue.keyword(Kw.auto),
       keywords: {Kw.auto, Kw.smooth},
+    ),
+    PropertyInfo(
+      'clip',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
     ),
   ];
 

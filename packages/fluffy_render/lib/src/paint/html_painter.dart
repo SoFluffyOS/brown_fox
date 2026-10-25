@@ -11,6 +11,7 @@ import 'package:fluffy_render/src/paint/background_painter.dart';
 import 'package:fluffy_render/src/paint/border_image.dart';
 import 'package:fluffy_render/src/paint/box_decoration.dart';
 import 'package:fluffy_render/src/paint/broken_image_icon.dart';
+import 'package:fluffy_render/src/paint/clip_shape.dart';
 import 'package:fluffy_render/src/paint/control_painter.dart';
 import 'package:fluffy_render/src/paint/field_geometry.dart';
 import 'package:fluffy_render/src/paint/filter_effect.dart';
@@ -460,9 +461,16 @@ final class HtmlPainter {
     if (culled) return;
     boxesPainted++;
 
+    final clipPath = _clipOf(style, x, y, width, height);
+    // A box clipped away entirely paints nothing, nor does what it holds.
+    if (clipPath != null && clipPath.getBounds().isEmpty) return;
     if (transform != null) {
       canvas.save();
       canvas.transform(transform.toMatrix4());
+    }
+    if (clipPath != null) {
+      canvas.save();
+      canvas.clipPath(clipPath);
     }
     final opacity = switch (flat) {
       true => 1.0,
@@ -496,10 +504,12 @@ final class HtmlPainter {
       );
     }
     final inner = _Context();
-    final stackingContext = animated != null || _isStackingContext(style);
+    final stackingContext =
+        animated != null || clipPath != null || _isStackingContext(style);
     final clips = style.clipsContent;
     final wraps =
         transform != null ||
+        clipPath != null ||
         layered ||
         filter != null ||
         masked ||
@@ -642,8 +652,60 @@ final class HtmlPainter {
     if (visibleBox) _backgrounds.paintOutline(canvas, style, rounded);
     if (filter != null) canvas.restore();
     if (layered) canvas.restore();
+    if (clipPath != null) canvas.restore();
     if (transform != null) canvas.restore();
     if (wraps) _wrapDepth--;
+  }
+
+  final Map<int, ClipShape?> _clipPathCache = {};
+  final Map<int, ClipShape?> _clipRectCache = {};
+
+  /// The outline `clip-path`, or `clip` on an absolutely positioned box,
+  /// cuts the border box at [x], [y] to, or `null` when nothing does.
+  ui.Path? _clipOf(
+    ComputedStyle style,
+    double x,
+    double y,
+    double width,
+    double height,
+  ) {
+    final atoms = _engine.arena.atoms;
+    final pathAtom = style.rawAtom(Prop.clipPath);
+    final shape = switch (pathAtom < 0) {
+      true => null,
+      false => _clipPathCache.putIfAbsent(
+        pathAtom,
+        () => ClipShape.parsePath(atoms.resolve(pathAtom)),
+      ),
+    };
+    final rectAtom = style.rawAtom(Prop.clip);
+    final positioned =
+        style.position == Kw.absolute || style.position == Kw.fixed;
+    final rect = switch (rectAtom < 0 || !positioned) {
+      true => null,
+      false => _clipRectCache.putIfAbsent(
+        rectAtom,
+        () => ClipShape.parseRect(atoms.resolve(rectAtom)),
+      ),
+    };
+    if (shape == null && rect == null) return null;
+    final box = ui.Rect.fromLTWH(x, y, width, height);
+    final fonts = (
+      fontSize: style.fontSize,
+      rootFontSize: _engine.rootFontSize,
+    );
+    final cut = rect?.pathOn(box, fonts);
+    final outline = shape?.pathOn(box, fonts);
+    return switch ((cut, outline)) {
+      (final first?, final second?) => ui.Path.combine(
+        ui.PathOperation.intersect,
+        first,
+        second,
+      ),
+      (final first?, null) => first,
+      (null, final second?) => second,
+      _ => null,
+    };
   }
 
   final Map<int, FilterEffect?> _filterCache = {};
