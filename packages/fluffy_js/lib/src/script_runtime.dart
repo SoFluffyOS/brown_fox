@@ -339,6 +339,25 @@ final class ScriptRuntime
   /// that is not at hand is an error.
   void Function(String src, void Function(String? text) done)? loadScriptAsync;
 
+  /// Whether inline script may run, as the page's Content-Security-Policy
+  /// decides: [node] is the `<script>` without `src`, or the element whose
+  /// `on…` attribute holds [source]. Unset, all inline script runs.
+  bool Function(int node, String source)? allowsInlineScript;
+
+  /// Whether the inline [source] of [node] may run; a refusal is reported
+  /// as a browser reports a policy violation.
+  bool _inlineAllowed(int node, String source) {
+    final allowed = allowsInlineScript?.call(node, source) ?? true;
+    if (!allowed) {
+      report(
+        'Refused to run inline script: the Content-Security-Policy does '
+        'not allow it',
+        isError: true,
+      );
+    }
+    return allowed;
+  }
+
   /// Document time in milliseconds, advanced by the host's [tick].
   double _virtualMs = 0;
 
@@ -440,7 +459,8 @@ final class ScriptRuntime
       return;
     }
     final text = arena.textContent(node);
-    if (text.trim().isEmpty) {
+    if (text.trim().isEmpty || !_inlineAllowed(node, text)) {
+      _ranScripts.add(node);
       ready();
       return;
     }
@@ -461,6 +481,7 @@ final class ScriptRuntime
     final text = arena.textContent(node);
     if (text.trim().isEmpty) return;
     final name = _inlineModuleNames.remove(node);
+    if (name == null && !_inlineAllowed(node, text)) return;
     if (name == null) {
       // Added by script: fetch what it imports first, then run it.
       final dynamicName = 'inline-module-${++_inlineModules}.js';
@@ -482,6 +503,7 @@ final class ScriptRuntime
   void _executeClassic(int node, String? src, String code) {
     if (!_ranScripts.add(node)) return;
     if (code.trim().isEmpty) return;
+    if (src == null && !_inlineAllowed(node, code)) return;
     final previous = ctx.currentScript;
     ctx.currentScript = node;
     try {
@@ -982,6 +1004,7 @@ final class ScriptRuntime
     if (code == null) return null;
     final key = (node, code);
     if (_inlineCache.containsKey(key)) return _inlineCache[key];
+    if (!_inlineAllowed(node, code)) return _inlineCache[key] = null;
     return _inlineCache[key] = _compileInline(code);
   }
 

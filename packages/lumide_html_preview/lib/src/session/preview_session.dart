@@ -17,6 +17,7 @@ import 'package:lumide_html_preview/src/session/host_socket.dart';
 import 'package:lumide_html_preview/src/session/load_trace.dart';
 import 'package:lumide_html_preview/src/session/navigation_host.dart';
 import 'package:lumide_html_preview/src/session/page_find.dart';
+import 'package:lumide_html_preview/src/session/page_policy.dart';
 import 'package:lumide_html_preview/src/session/preview_host.dart';
 import 'package:lumide_html_preview/src/session/preview_images.dart';
 import 'package:lumide_html_preview/src/session/preview_sources.dart';
@@ -42,6 +43,7 @@ class PreviewSession extends ChangeNotifier {
     RemoteFetcher? remote,
     this.cookies,
     this.hints,
+    this.policy,
     this.blockingTimeout = const Duration(seconds: 8),
     SharedImages? sharedImages,
     this.parseWorker,
@@ -68,6 +70,11 @@ class PreviewSession extends ChangeNotifier {
   /// Where `<link rel="preconnect">` and the like, and links the pointer is
   /// over, are reported; web pages only.
   final ResourceHints? hints;
+
+  /// The Content-Security-Policy and Referrer-Policy of web pages: told the
+  /// `<meta>` policies, asked before inline script runs. Without it every
+  /// inline script and style applies.
+  final PagePolicy? policy;
 
   /// How long the first paint waits for stylesheets and scripts in `<head>`
   /// before showing the page without them.
@@ -435,6 +442,7 @@ class PreviewSession extends ChangeNotifier {
     _loadClock = clock;
     _settledReported = false;
     final baseUrl = _documentBase(html);
+    _announcePolicies(html);
     _announceHints(html, baseUrl);
     late final PreviewImages images;
     images = PreviewImages(
@@ -463,6 +471,7 @@ class PreviewSession extends ChangeNotifier {
         document.parse(StringSourceText(html));
     }
     final result = document.parsed;
+    if (result != null) _refuseStyles(document, result);
     final blocking = <String>[];
     if (_remote != null && result != null) {
       blocking.addAll(_requestFiles(document, result, images, baseUrl));
@@ -705,6 +714,7 @@ class PreviewSession extends ChangeNotifier {
     );
     _runtime = runtime;
     document.scripts = runtime;
+    runtime.allowsInlineScript = _inlineScriptJudge(document.arena);
     runtime
       ..onConsole = host.console
       ..onReport = ((message, {required isError}) =>
@@ -821,6 +831,75 @@ class PreviewSession extends ChangeNotifier {
   }
 
   static final RegExp _linkTag = RegExp(r'<link\b[^>]*>', caseSensitive: false);
+  static final RegExp _metaTag = RegExp(r'<meta\b[^>]*>', caseSensitive: false);
+  static final RegExp _metaAttribute = RegExp(
+    r'''\b(http-equiv|name|content)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''',
+    caseSensitive: false,
+  );
+
+  /// Tells [policy] the Content-Security-Policy and Referrer-Policy the
+  /// page's head declares, read from the text so they are in force before
+  /// any file of the page, or any hint, is requested.
+  void _announcePolicies(String html) {
+    final receiver = policy;
+    if (receiver == null || !isRemoteDocument) return;
+    final page = Uri.tryParse(_entryPath);
+    if (page == null) return;
+    for (final tag in _metaTag.allMatches(_headOf(html))) {
+      final attributes = <String, String>{};
+      for (final match in _metaAttribute.allMatches(tag.group(0) ?? '')) {
+        attributes[(match.group(1) ?? '').toLowerCase()] =
+            match.group(2) ?? match.group(3) ?? match.group(4) ?? '';
+      }
+      final content = attributes['content'];
+      if (content == null) continue;
+      final equiv = attributes['http-equiv']?.toLowerCase();
+      final name = attributes['name']?.toLowerCase();
+      if (equiv == 'content-security-policy') {
+        receiver.declareContentSecurityPolicy(page, content);
+      }
+      if (name == 'referrer') receiver.declareReferrerPolicy(page, content);
+    }
+  }
+
+  /// Asks [policy] whether an inline script of the page may run; `null`
+  /// when every one may.
+  bool Function(int node, String source)? _inlineScriptJudge(
+    DocumentArena arena,
+  ) {
+    final judge = policy;
+    if (judge == null || !isRemoteDocument) return null;
+    final page = Uri.tryParse(_entryPath);
+    if (page == null) return null;
+    final nonce = arena.atoms.intern('nonce');
+    return (node, source) => judge.allowsInlineScript(
+      page,
+      source,
+      nonce: switch (arena.tagAtom[node] == Atoms.script) {
+        true => arena.attribute(node, nonce),
+        false => null,
+      },
+    );
+  }
+
+  /// Marks the `<style>` elements of the markup the policy refuses.
+  void _refuseStyles(FluffyDocument document, HtmlParseResult result) {
+    final judge = policy;
+    if (judge == null || !isRemoteDocument) return;
+    final page = Uri.tryParse(_entryPath);
+    if (page == null) return;
+    final arena = document.arena;
+    final nonce = arena.atoms.intern('nonce');
+    for (final node in result.styleNodes) {
+      final allowed = judge.allowsInlineStyle(
+        page,
+        arena.textContent(node),
+        nonce: arena.attribute(node, nonce),
+      );
+      if (!allowed) document.refusedStyles.add(node);
+    }
+  }
+
   static final RegExp _linkAttribute = RegExp(
     r'''\b(rel|href|as)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''',
     caseSensitive: false,

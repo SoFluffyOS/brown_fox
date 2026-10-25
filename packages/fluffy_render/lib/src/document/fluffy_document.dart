@@ -44,6 +44,10 @@ final class FluffyDocument extends ChangeNotifier {
   /// files the host resolved.
   final List<String> extraSheets = [];
 
+  /// `<style>` elements the page's Content-Security-Policy refused, which
+  /// style nothing.
+  final Set<int> refusedStyles = {};
+
   /// Adopted stylesheets of shadow roots, by root node.
   final Map<int, List<String>> extraScopedSheets = {};
 
@@ -209,6 +213,7 @@ final class FluffyDocument extends ChangeNotifier {
       );
       if (disabled) continue;
       if (tag == Atoms.style) {
+        if (refusedStyles.contains(node)) continue;
         _addSheet(arena.textContent(node), [
           arena.attribute(node, arena.atoms.intern('media')) ?? '',
         ], scope: scope);
