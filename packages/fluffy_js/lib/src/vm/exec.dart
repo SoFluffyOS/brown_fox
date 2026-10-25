@@ -1094,9 +1094,14 @@ extension Exec on Interpreter {
           constants = template.constants;
           ip = frame.ip;
           base = frame.base;
-          // A call whose value is dropped returns without pushing it.
-          if (code[ip] == Op.pop) {
+          // A call whose value is dropped or stored in a local returns
+          // without pushing it, doing what the next instruction would.
+          final next = code[ip];
+          if (next == Op.pop) {
             ip++;
+          } else if (next == Op.storeLocal) {
+            stack[base + code[ip + 1]] = value;
+            ip += 2;
           } else {
             stack[sp++] = value;
           }

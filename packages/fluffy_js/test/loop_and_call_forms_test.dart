@@ -190,6 +190,29 @@ void main() {
     });
   });
 
+  group('a returned value the caller stores in a local', () {
+    test('lands in that local, from every kind of call', () {
+      expect(
+        run(
+          '''
+          function f(n) { return n * 2; }
+          var o = { m(n) { return n + 1; }, get g() { return 'got'; } };
+          function K(v) { this.v = v; }
+          function outer() {
+            var a = f(3), b = o.m(1), c = o.g, d = new K(5), e, total = 0;
+            e = f(a);
+            for (var i = 0; i < 4; i++) { var r = f(i); total += r; }
+            var nested = f(f(f(1)));
+            var mapped = [1, 2].map(function (x) { var y = f(x); return y; });
+            return [a, b, c, d.v, e, total, nested, mapped.join('|')].join();
+          }
+          result = outer();''',
+        ),
+        '6,2,got,5,12,12,8,2|4',
+      );
+    });
+  });
+
   group('calls without a receiver', () {
     test('this is the global object, or undefined in strict code', () {
       expect(
