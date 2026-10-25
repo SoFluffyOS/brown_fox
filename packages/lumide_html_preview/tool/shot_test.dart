@@ -191,6 +191,10 @@ void main() {
         ),
       );
       final stopwatch = Stopwatch()..start();
+      // The page is styled at the size it is shown at from the start, as
+      // in a tab: styled first at another size, a media query that then
+      // changes would start transitions a browser never runs.
+      session.document.pump(width, height);
       session.reload(File(html).readAsStringSync());
       final parseMs = stopwatch.elapsedMilliseconds;
       await _settle(
