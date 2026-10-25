@@ -5,6 +5,10 @@ const int _safeBias = 0x20000000000000;
 
 const int _maxSafeInteger = 0x1FFFFFFFFFFFFF;
 
+/// The low 32 bits of [value] as a signed integer, without a call.
+@pragma('vm:prefer-inline')
+int _toInt32(int value) => ((value & 0xFFFFFFFF) ^ 0x80000000) - 0x80000000;
+
 /// Iterates the keys of `for...in`.
 final class _KeyIterator {
   _KeyIterator(this.target, this.keys);
@@ -380,6 +384,33 @@ extension Exec on Interpreter {
       switch (op) {
         case Op.loadInt:
           stack[sp++] = code[ip++];
+        case Op.binaryInt:
+          final kind = code[ip++];
+          final b = code[ip++];
+          final a = stack[sp - 1];
+          if (a is int && (a + 0x80000000) >>> 32 == 0) {
+            // Both fit 32 bits, so sums and differences stay exact.
+            final int? done = switch (kind) {
+              Op.add => a + b,
+              Op.sub => a - b,
+              Op.bitAnd => a & b,
+              Op.bitOr => a | b,
+              Op.bitXor => a ^ b,
+              Op.shl => _toInt32(a << (b & 31)),
+              Op.shr => a >> (b & 31),
+              Op.ushr => (a & 0xFFFFFFFF) >> (b & 31),
+              Op.mod when a >= 0 && b > 0 => a % b,
+              _ => null,
+            };
+            if (done != null) {
+              stack[sp - 1] = done;
+              continue;
+            }
+          }
+          frame.ip = ip;
+          fiber.sp = sp;
+          stack[sp - 1] = _binaryWithInt(kind, a, b);
+          stack = fiber.stack;
         case Op.loadLocal:
           stack[sp++] = stack[base + code[ip++]];
         case Op.loadUpval:
@@ -389,8 +420,7 @@ extension Exec on Interpreter {
           final a = stack[sp - 1];
           if (a is int &&
               b is int &&
-              a == a.toSigned(32) &&
-              b == b.toSigned(32)) {
+              ((a + 0x80000000) | (b + 0x80000000)) >>> 32 == 0) {
             stack[sp - 1] = a & b;
           } else {
             frame.ip = ip;
@@ -444,8 +474,7 @@ extension Exec on Interpreter {
           final a = stack[sp - 1];
           if (a is int &&
               b is int &&
-              a == a.toSigned(32) &&
-              b == b.toSigned(32)) {
+              ((a + 0x80000000) | (b + 0x80000000)) >>> 32 == 0) {
             stack[sp - 1] = a | b;
           } else {
             frame.ip = ip;
@@ -499,8 +528,8 @@ extension Exec on Interpreter {
         case Op.shl:
           final b = stack[--sp];
           final a = stack[sp - 1];
-          if (a is int && b is int && a == a.toSigned(32)) {
-            stack[sp - 1] = (a << (b & 31)).toSigned(32);
+          if (a is int && b is int && (a + 0x80000000) >>> 32 == 0) {
+            stack[sp - 1] = _toInt32(a << (b & 31));
           } else {
             frame.ip = ip;
             fiber.sp = sp;
@@ -563,7 +592,7 @@ extension Exec on Interpreter {
         case Op.shr:
           final b = stack[--sp];
           final a = stack[sp - 1];
-          if (a is int && b is int && a == a.toSigned(32)) {
+          if (a is int && b is int && (a + 0x80000000) >>> 32 == 0) {
             stack[sp - 1] = a >> (b & 31);
           } else {
             frame.ip = ip;
@@ -1035,6 +1064,38 @@ extension Exec on Interpreter {
           constants = template.constants;
           ip = frame.ip;
           base = frame.base;
+        case Op.switchJump:
+          final kind = code[ip++];
+          final count = code[ip++];
+          final operand = code[ip++];
+          var value = stack[--sp];
+          var target = code[ip];
+          if (kind == SwitchKind.ints) {
+            if (value is double && value == value.truncateToDouble()) {
+              if (value.abs() < 1 << 30) value = value.toInt();
+            }
+            if (value is int) {
+              final index = value - operand;
+              if (index >= 0 && index < count) target = code[ip + 1 + index];
+            }
+          } else {
+            if (value is JsRope) {
+              frame.ip = ip;
+              fiber.sp = sp;
+              value = flat(value);
+              stack = fiber.stack;
+            }
+            if (value is String) {
+              final keys = constants[operand] as List<String>;
+              for (var index = 0; index < count; index++) {
+                if (keys[index] == value) {
+                  target = code[ip + 1 + index];
+                  break;
+                }
+              }
+            }
+          }
+          ip = target;
         case Op.setElem:
           final keepValue = code[ip++] == 0;
           final value = stack[--sp];
@@ -1179,38 +1240,6 @@ extension Exec on Interpreter {
             };
             stack = fiber.stack;
           }
-        case Op.switchJump:
-          final kind = code[ip++];
-          final count = code[ip++];
-          final operand = code[ip++];
-          var value = stack[--sp];
-          var target = code[ip];
-          if (kind == SwitchKind.ints) {
-            if (value is double && value == value.truncateToDouble()) {
-              if (value.abs() < 1 << 30) value = value.toInt();
-            }
-            if (value is int) {
-              final index = value - operand;
-              if (index >= 0 && index < count) target = code[ip + 1 + index];
-            }
-          } else {
-            if (value is JsRope) {
-              frame.ip = ip;
-              fiber.sp = sp;
-              value = flat(value);
-              stack = fiber.stack;
-            }
-            if (value is String) {
-              final keys = constants[operand] as List<String>;
-              for (var index = 0; index < count; index++) {
-                if (keys[index] == value) {
-                  target = code[ip + 1 + index];
-                  break;
-                }
-              }
-            }
-          }
-          ip = target;
         case Op.jumpIfFalseKeep:
           final target = code[ip++];
           if (!toBoolean(stack[sp - 1])) {
@@ -1394,8 +1423,7 @@ extension Exec on Interpreter {
           final a = stack[sp - 1];
           if (a is int &&
               b is int &&
-              a == a.toSigned(32) &&
-              b == b.toSigned(32)) {
+              ((a + 0x80000000) | (b + 0x80000000)) >>> 32 == 0) {
             stack[sp - 1] = a ^ b;
           } else {
             frame.ip = ip;
@@ -1406,7 +1434,7 @@ extension Exec on Interpreter {
         case Op.ushr:
           final b = stack[--sp];
           final a = stack[sp - 1];
-          if (a is int && b is int && a == a.toSigned(32)) {
+          if (a is int && b is int && (a + 0x80000000) >>> 32 == 0) {
             stack[sp - 1] = (a & 0xFFFFFFFF) >> (b & 31);
           } else {
             frame.ip = ip;
@@ -1779,6 +1807,24 @@ extension Exec on Interpreter {
 
   /// The result of the comparison [kind] (a [CompareKind] without the jump
   /// polarity) of [a] and [b].
+  /// The slow path of [Op.binaryInt]: [a] and the integer [b] combined by
+  /// the binary operation [op] as the plain instruction would.
+  Object? _binaryWithInt(int op, Object? a, int b) {
+    if (op == Op.add) return add(a, b);
+    final numeric = switch (op) {
+      Op.sub => NumericOp.sub,
+      Op.bitAnd => NumericOp.bitAnd,
+      Op.bitOr => NumericOp.bitOr,
+      Op.bitXor => NumericOp.bitXor,
+      Op.shl => NumericOp.shl,
+      Op.shr => NumericOp.shr,
+      Op.ushr => NumericOp.ushr,
+      _ => NumericOp.mod,
+    };
+    if (numeric == NumericOp.sub && a is num) return a - b;
+    return binaryNumeric(numeric, a, b);
+  }
+
   bool _compare(int kind, Object? a, Object? b) => switch (kind) {
     CompareKind.lt => lessThan(a, b) ?? false,
     CompareKind.le => lessThan(b, a) == false,

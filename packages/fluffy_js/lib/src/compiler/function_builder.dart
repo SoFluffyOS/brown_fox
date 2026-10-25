@@ -176,8 +176,29 @@ final class FunctionBuilder {
   bool _endsWith(int op) =>
       _lastOp >= 0 && _lastLabel != here && _at(_lastOp) == op;
 
+  /// The binary operations [Op.binaryInt] runs with an integer literal on
+  /// the right.
+  static const _withInt = {
+    Op.add,
+    Op.sub,
+    Op.bitAnd,
+    Op.bitOr,
+    Op.bitXor,
+    Op.shl,
+    Op.shr,
+    Op.ushr,
+    Op.mod,
+  };
+
   void emit0(int op, int delta) {
     if (op == Op.getElem && _emitElementOfLocals(delta)) return;
+    if (_endsWith(Op.loadInt) && _withInt.contains(op)) {
+      final value = _at(_lastOp + 1);
+      _cut(_lastOp);
+      emit2(Op.binaryInt, op, value, delta);
+      return;
+    }
+    if (_emitIntFirst(op, delta)) return;
     if (op == Op.pop && _endsWith(Op.setProp) && _at(_lastOp + 2) & 1 == 0) {
       _set(_lastOp + 2, _at(_lastOp + 2) | 1);
       adjust(delta);
@@ -205,6 +226,36 @@ final class FunctionBuilder {
       ..add(op)
       ..add(a);
     adjust(delta);
+  }
+
+  /// `&`, `|` and `^` give the same result either way round, and converting
+  /// an integer literal does nothing, so `255 & x` with `x` read by one
+  /// instruction becomes that read and an [Op.binaryInt].
+  bool _emitIntFirst(int op, int delta) {
+    final isCommutative = op == Op.bitAnd || op == Op.bitOr || op == Op.bitXor;
+    final literal = _prevOp;
+    final read = _lastOp;
+    if (!isCommutative || literal < 0 || read < 0) return false;
+    if (_lastLabel == read || _lastLabel == here) return false;
+    if (_at(literal) != Op.loadInt || literal + 2 != read) return false;
+    final width = switch (_at(read)) {
+      Op.loadThis => 1,
+      Op.loadLocal ||
+      Op.loadLocalFlat ||
+      Op.loadCell ||
+      Op.loadUpval ||
+      Op.loadGlobal => 2,
+      Op.loadSpecial => 3,
+      _ => 0,
+    };
+    if (width == 0 || read + width != here) return false;
+    final value = _at(literal + 1);
+    final words = [for (var at = read; at < here; at++) _at(at)];
+    _cut(literal);
+    _begin();
+    words.forEach(_buffer.add);
+    emit2(Op.binaryInt, op, value, delta);
+    return true;
   }
 
   /// Emits a return of the value on top of the stack. A value just loaded

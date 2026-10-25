@@ -122,6 +122,8 @@ abstract final class Op {
   static const int getElemLocal = 108; // object slot, key slot  [] -> [value]
   static const int switchJump =
       109; // kind, count, operand, default, targets...  [value] -> []
+  static const int binaryInt =
+      110; // op, value  [a] -> a op value, for an integer literal operand
 }
 
 /// The [Op.switchJump] kinds: how a `switch` whose cases are all literals
