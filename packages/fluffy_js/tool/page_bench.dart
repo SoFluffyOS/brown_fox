@@ -152,11 +152,17 @@ final class _Sampler {
       return '$ref';
     }
 
+    final callers = <String, Map<String, int>>{};
     for (final sample in list) {
       final stack = sample.stack;
       if (stack == null || stack.isEmpty) continue;
       final top = name(stack.first);
       self[top] = (self[top] ?? 0) + 1;
+      if (stack.length > 1) {
+        final caller = name(stack[1]);
+        final counts = callers[top] ??= {};
+        counts[caller] = (counts[caller] ?? 0) + 1;
+      }
       for (final function in {for (final index in stack) name(index)}) {
         total[function] = (total[function] ?? 0) + 1;
       }
@@ -172,6 +178,17 @@ final class _Sampler {
     }
 
     print('self', self, 40);
+    stdout.writeln('--- callers of the hottest');
+    final hottest = self.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    for (final MapEntry(key: function) in hottest.take(10)) {
+      final ranked = (callers[function] ?? const {}).entries.toList()
+        ..sort((a, b) => b.value.compareTo(a.value));
+      final shown = ranked
+          .take(4)
+          .map((entry) => '${entry.key} ${entry.value}');
+      stdout.writeln('$function <- ${shown.join(', ')}');
+    }
     print('inclusive', total, 120);
     await service.dispose();
   }
