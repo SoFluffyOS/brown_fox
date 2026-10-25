@@ -36,6 +36,9 @@ final class PlainLines {
   /// Off, every paragraph is shaped natively; tests compare the two.
   bool enabled = true;
 
+  /// Off, only text in the block's own font is answered in Dart.
+  bool styledEnabled = true;
+
   /// How close a line may come to the width before the break is left to a
   /// native paragraph: shaped widths add up to within float rounding.
   static const double tolerance = StyledLines.tolerance;
@@ -72,7 +75,9 @@ final class PlainLines {
     final runs = _runsOf(script);
     if (runs == null) return null;
     final keepsFraction = NativeLines.keepsFraction(script);
-    final result = switch (_single(script, runs)) {
+    final single = _single(script, runs);
+    if (single == null && !_tryStyled(script)) return null;
+    final result = switch (single) {
       final text? => _layoutPlain(script.blockStyle, text, width),
       null => _styled.layout(
         script.blockStyle,
@@ -83,10 +88,11 @@ final class PlainLines {
     };
     if (result == null) {
       refused++;
+      if (single == null) _rememberRefusal(script);
       return null;
     }
     answered++;
-    if (_single(script, runs) == null) answeredStyled++;
+    if (single == null) answeredStyled++;
     if (verify) _checkLayout(script, width, result);
     return result;
   }
@@ -97,17 +103,46 @@ final class PlainLines {
   (double, double)? measure(ParagraphScript script) {
     final runs = _runsOf(script);
     if (runs == null) return null;
-    final result = switch (_single(script, runs)) {
+    final single = _single(script, runs);
+    if (single == null && !_tryStyled(script)) return null;
+    final result = switch (single) {
       final text? => _measurePlain(script.blockStyle, text),
       null => _styled.measure(runs),
     };
     if (result == null) {
       refused++;
+      if (single == null) _rememberRefusal(script);
       return null;
     }
     answered++;
     if (verify) _checkMeasure(script, result);
     return result;
+  }
+
+  /// Paragraphs in several fonts refused for knowing too few of their
+  /// words, by script hash, with the number of words known then: they are
+  /// refused again at once until more words are learned.
+  final Map<int, int> _wordsRefused = {};
+
+  /// Paragraphs in several fonts whose text is not plain, by script hash.
+  final Set<int> _textRefused = {};
+
+  bool _tryStyled(ParagraphScript script) {
+    if (!styledEnabled) return false;
+    final hash = script.shapeHash;
+    if (_textRefused.contains(hash)) return false;
+    return _wordsRefused[hash] != _budget.wordCount;
+  }
+
+  void _rememberRefusal(ParagraphScript script) {
+    if (_styled.refusedForText) {
+      if (_textRefused.length > 4096) _textRefused.clear();
+      _textRefused.add(script.shapeHash);
+      return;
+    }
+    if (!_styled.refusedForWords) return;
+    if (_wordsRefused.length > 4096) _wordsRefused.clear();
+    _wordsRefused[script.shapeHash] = _budget.wordCount;
   }
 
   /// The text of [runs] when it is all in the block's own font.
@@ -319,6 +354,7 @@ final class PlainLines {
     if (_fontVersion != _styles.fonts.version ||
         _budget.wordCount > wordLimit) {
       _faces.clear();
+      _wordsRefused.clear();
       _budget.reset();
       _fontVersion = _styles.fonts.version;
     }

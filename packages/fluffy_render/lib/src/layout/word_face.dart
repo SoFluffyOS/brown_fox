@@ -55,11 +55,13 @@ final class WordFace {
 
   /// The ascent and descent a run of this face gives a line, line height
   /// included, without the block's strut.
-  late final LineExtent run = _measureRun().extent;
+  LineExtent get run => (_runProbe ??= _measureRun()).extent;
 
   /// The advance of a space at the end of a run of this face, with nothing
   /// of the same run after it to kern against.
-  late final double spaceAdvance = _measureRun().space;
+  double get spaceAdvance => (_runProbe ??= _measureRun()).space;
+
+  ({LineExtent extent, double space})? _runProbe;
 
   /// The ascent and descent the strut of a block in this style gives every
   /// line, the least a line of it stands.
@@ -229,6 +231,20 @@ final class WordFace {
     return warm || missing * 4 <= words;
   }
 
+  /// New words a paragraph in several fonts may measure at most while the
+  /// free budget lasts: it measures them in one go, and a long paragraph of
+  /// new words is often left to a native paragraph after all, at a break
+  /// too close to call.
+  static const int styledWarmWords = 32;
+
+  /// How many of a paragraph's [words] in several fonts may be new for it to
+  /// be worth measuring them.
+  static int missingAllowed(WordBudget budget, int words) {
+    if (words < learningWords) return 0;
+    if (budget.shapedCount < warmWords) return styledWarmWords;
+    return words ~/ 4;
+  }
+
   /// Characters a number is written with. Fonts kern them in pairs at most
   /// and never join them, so a number's width adds up from its characters,
   /// and the counters and table cells of a page, each written once, need no
@@ -336,45 +352,81 @@ final class WordFace {
   /// Shapes [words] in one paragraph, each on lines of its own: alone, with
   /// a space after it and with a space before it, and keeps the widths of
   /// those lines.
-  void learn(List<String> words) {
-    final fresh = <String>{...words};
-    final text = StringBuffer();
-    for (final word in fresh) {
-      text
-        ..write(word)
-        ..write('\n')
-        ..write(word)
-        ..write(' \n ')
-        ..write(word)
-        ..write('\n');
+  void learn(List<String> words) => learnTogether(_budget, {this: words});
+
+  /// The lines of [_measureRun], to be shaped with words.
+  void _addRunProbe(ui.ParagraphBuilder builder) {
+    builder
+      ..addText('x\n ')
+      ..pop()
+      ..pushStyle(_styles.textStyle(style, decorated: false, scale: 0.5))
+      ..addText('x\nx\n')
+      ..pop()
+      ..pushStyle(_textStyle);
+  }
+
+  /// Shapes the [words] of several faces in one paragraph, each word on
+  /// lines of its own in its face: alone, with a space after it and with a
+  /// space before it, and keeps the widths of those lines. A face that has
+  /// not measured its line yet does it there too, so a paragraph in several
+  /// fonts learns what it lacks with one native paragraph.
+  static void learnTogether(
+    WordBudget budget,
+    Map<WordFace, List<String>> words,
+  ) {
+    final builder = ui.ParagraphBuilder(ui.ParagraphStyle());
+    final plan = <(WordFace, Set<String>, bool)>[];
+    var measured = 0;
+    for (final MapEntry(key: face, value: list) in words.entries) {
+      final fresh = <String>{...list};
+      final probe = face._runProbe == null;
+      builder.pushStyle(face._textStyle);
+      if (probe) face._addRunProbe(builder);
+      for (final word in fresh) {
+        builder.addText('$word\n$word \n $word\n');
+      }
+      builder.pop();
+      plan.add((face, fresh, probe));
+      measured += fresh.length;
     }
-    final paragraph = _shape(text.toString(), _unbounded);
+    final paragraph = builder.build()
+      ..layout(const ui.ParagraphConstraints(width: _unbounded));
     final lines = paragraph.computeLineMetrics();
     paragraph.dispose();
-    _budget
+    budget
       ..batches += 1
-      ..wordsMeasured += fresh.length
-      ..shapedCount += fresh.length;
-    if (lines.length < fresh.length * 3) return;
-    final own = run;
+      ..wordsMeasured += measured
+      ..shapedCount += measured;
     var line = 0;
-    for (final word in fresh) {
-      final metrics = lines[line];
-      final ownFont =
-          (metrics.ascent - own.ascent).abs() < 0.001 &&
-          (metrics.descent - own.descent).abs() < 0.001;
-      if (!ownFont) {
-        _unfit.add(word);
+    for (final (face, fresh, probe) in plan) {
+      if (probe) {
+        if (line + 3 > lines.length) return;
+        face._runProbe = (
+          extent: (ascent: lines[line].ascent, descent: lines[line].descent),
+          space: lines[line + 1].width - lines[line + 2].width,
+        );
         line += 3;
-        continue;
       }
-      _learn(
-        word,
-        alone: lines[line].width,
-        kerned: lines[line + 1].width,
-        spaced: lines[line + 2].width,
-      );
-      line += 3;
+      final own = face.run;
+      for (final word in fresh) {
+        if (line + 3 > lines.length) return;
+        final metrics = lines[line];
+        final ownFont =
+            (metrics.ascent - own.ascent).abs() < 0.001 &&
+            (metrics.descent - own.descent).abs() < 0.001;
+        if (!ownFont) {
+          face._unfit.add(word);
+          line += 3;
+          continue;
+        }
+        face._learn(
+          word,
+          alone: lines[line].width,
+          kerned: lines[line + 1].width,
+          spaced: lines[line + 2].width,
+        );
+        line += 3;
+      }
     }
   }
 }

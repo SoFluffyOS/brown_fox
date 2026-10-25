@@ -22,6 +22,14 @@ final class StyledLines {
   final WordFace Function(ComputedStyle style) _faceFor;
   final WordBudget _budget;
 
+  /// Whether the last paragraph refused was refused for knowing too few of
+  /// its words, which holds until more words are learned.
+  bool refusedForWords = false;
+
+  /// Whether the last paragraph refused can never be answered in Dart: its
+  /// text is not plain.
+  bool refusedForText = false;
+
   /// How close a line may come to the width before the break is left to a
   /// native paragraph.
   static const double tolerance = 0.05;
@@ -37,8 +45,14 @@ final class StyledLines {
     double width, {
     required bool keepsFraction,
   }) {
+    refusedForWords = false;
     final units = _split(runs);
-    if (units == null || !_lookUp(units)) return null;
+    refusedForText = units == null;
+    if (units == null) return null;
+    if (!_lookUp(units)) {
+      refusedForWords = true;
+      return null;
+    }
     final ends = _breakLines(units, width);
     if (ends == null) return null;
     final strut = _faceFor(block).strut;
@@ -91,18 +105,24 @@ final class StyledLines {
   /// The min-content and max-content widths of [runs], rounded up as the
   /// inline layout rounds a native paragraph's, or `null`.
   (double, double)? measure(List<StyledRun> runs) {
+    refusedForWords = false;
+    refusedForText = false;
     final last = runs.last.text;
     if (last.isNotEmpty && last.codeUnitAt(last.length - 1) == 0x20) {
       return null;
     }
     final units = _split(runs);
+    refusedForText = units == null;
     if (units == null) return null;
     for (var position = 0; position < units.length; position++) {
       final unit = units[position];
       if (LineBreakRules.mayBreakInside(unit.text)) return null;
       if (position > 0 && !_breakable(units[position - 1], unit)) return null;
     }
-    if (!_lookUp(units)) return null;
+    if (!_lookUp(units)) {
+      refusedForWords = true;
+      return null;
+    }
     var widest = 0.0;
     var line = 0.0;
     for (final unit in units) {
@@ -185,11 +205,14 @@ final class StyledLines {
   /// paragraph is worth it. Returns whether all are known.
   bool _lookUp(List<_Unit> units) {
     var pieces = 0;
+    for (final unit in units) {
+      pieces += unit.faces.length;
+    }
+    final allowed = WordFace.missingAllowed(_budget, pieces);
     var missingCount = 0;
     Map<WordFace, Set<String>>? missing;
     for (final unit in units) {
       for (var piece = 0; piece < unit.faces.length; piece++) {
-        pieces++;
         final face = unit.faces[piece];
         final index = face.known(unit.pieces[piece]);
         if (index != null) {
@@ -199,11 +222,15 @@ final class StyledLines {
         if (face.unfit(unit.pieces[piece])) return false;
         final added = ((missing ??= {})[face] ??= {}).add(unit.pieces[piece]);
         if (added) missingCount++;
+        // Too many new words: shaping the paragraph natively costs less.
+        if (missingCount > allowed) return false;
       }
     }
     if (missing == null) return true;
-    if (!WordFace.worthLearning(_budget, pieces, missingCount)) return false;
-    missing.forEach((face, strings) => face.learn(strings.toList()));
+    WordFace.learnTogether(_budget, {
+      for (final MapEntry(key: face, value: strings) in missing.entries)
+        face: strings.toList(),
+    });
     for (final unit in units) {
       for (var piece = 0; piece < unit.faces.length; piece++) {
         if (unit.indices[piece] >= 0) continue;
