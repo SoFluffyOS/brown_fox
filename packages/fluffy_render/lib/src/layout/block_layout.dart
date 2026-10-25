@@ -630,6 +630,11 @@ final class BlockLayouter {
     var right = engine.width(node) - edges.borderRight;
     var bottom = engine.height(node) - edges.borderBottom;
     var escapes = 0;
+    // The painter stops at the first item below the view, which holds only
+    // while items come in vertical order; grid areas, `order` and reversed
+    // flex directions can put a later one higher up.
+    var lowestTop = double.negativeInfinity;
+    var outOfOrder = false;
     final items = store.paintItems[node];
     if (items != null) {
       for (final item in items) {
@@ -637,10 +642,17 @@ final class BlockLayouter {
           right = math.max(right, _extentRight(item));
           bottom = math.max(bottom, _extentBottom(item));
           escapes |= _escapes(item, inFlow: true);
+          if (!engine.style(item).isFloat) {
+            final top = engine.y(item);
+            if (top < lowestTop - 0.5) outOfOrder = true;
+            lowestTop = math.max(lowestTop, top);
+          }
           continue;
         }
         final run = store.runs[node]?[-1 - item];
         if (run == null) continue;
+        if (run.y < lowestTop - 0.5) outOfOrder = true;
+        lowestTop = math.max(lowestTop, run.y);
         right = math.max(right, run.x + run.layoutWidth);
         bottom = math.max(bottom, run.y + run.height);
         for (final atomic in run.atomics) {
@@ -661,7 +673,8 @@ final class BlockLayouter {
     }
     // Columns put children side by side, out of the vertical order the
     // painter's early exit relies on; only this box's own list is affected.
-    final unordered = switch (_isMultiColumn(engine.style(node))) {
+    final unordered = switch (outOfOrder ||
+        _isMultiColumn(engine.style(node))) {
       true => LayoutStore.escapesUnordered,
       false => 0,
     };
