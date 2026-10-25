@@ -46,6 +46,10 @@ final class StyledLines {
     required bool keepsFraction,
   }) {
     refusedForWords = false;
+    if (_mostlyNew(runs)) {
+      refusedForWords = true;
+      return null;
+    }
     final units = _split(runs);
     refusedForText = units == null;
     if (units == null) return null;
@@ -109,6 +113,10 @@ final class StyledLines {
     refusedForText = false;
     final last = runs.last.text;
     if (last.isNotEmpty && last.codeUnitAt(last.length - 1) == 0x20) {
+      return null;
+    }
+    if (_mostlyNew(runs)) {
+      refusedForWords = true;
       return null;
     }
     final units = _split(runs);
@@ -201,6 +209,51 @@ final class StyledLines {
     return units;
   }
 
+  /// Words looked at to judge a paragraph before splitting it.
+  static const int _sample = 16;
+
+  /// Whether a sample of the whole words of [runs], those with a space on
+  /// both sides inside one run, shows too many new ones for the paragraph
+  /// to be worth splitting, once the free budget is spent.
+  bool _mostlyNew(List<StyledRun> runs) {
+    final warm = _budget.shapedCount < WordFace.warmWords;
+    if (warm && _shortest(runs)) return false;
+    var sampled = 0;
+    var missing = 0;
+    for (final run in runs) {
+      final style = run.style;
+      if (style == null) continue;
+      final text = run.text;
+      final face = _faceFor(style);
+      var start = text.indexOf(' ');
+      while (start >= 0 && sampled < _sample) {
+        final end = text.indexOf(' ', start + 1);
+        if (end < 0) break;
+        if (end > start + 1) {
+          sampled++;
+          if (face.known(text.substring(start + 1, end)) == null) missing++;
+        }
+        start = end;
+      }
+      if (sampled >= _sample) break;
+    }
+    return sampled >= _sample ~/ 2 && missing * 4 > sampled;
+  }
+
+  /// Whether [runs] hold few enough words to learn them all while the free
+  /// budget lasts, counted by their spaces.
+  static bool _shortest(List<StyledRun> runs) {
+    var words = 1;
+    for (final run in runs) {
+      final text = run.text;
+      for (var index = 0; index < text.length; index++) {
+        if (text.codeUnitAt(index) == 0x20) words++;
+      }
+      if (words > WordFace.styledWarmPieces) return false;
+    }
+    return true;
+  }
+
   /// Finds every piece's widths, measuring the unknown ones when the
   /// paragraph is worth it. Returns whether all are known.
   bool _lookUp(List<_Unit> units) {
@@ -227,6 +280,7 @@ final class StyledLines {
       }
     }
     if (missing == null) return true;
+    _budget.styledLearned++;
     WordFace.learnTogether(_budget, {
       for (final MapEntry(key: face, value: strings) in missing.entries)
         face: strings.toList(),

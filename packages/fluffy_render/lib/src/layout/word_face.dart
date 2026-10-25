@@ -21,9 +21,13 @@ final class WordBudget {
   int wordsMeasured = 0;
   int batches = 0;
 
+  /// Paragraphs in several fonts that measured new words freely.
+  var styledLearned = 0;
+
   void reset() {
     wordCount = 0;
     shapedCount = 0;
+    styledLearned = 0;
   }
 }
 
@@ -231,19 +235,27 @@ final class WordFace {
     return warm || missing * 4 <= words;
   }
 
-  /// New words a paragraph in several fonts may measure at most while the
-  /// free budget lasts: it measures them in one go, and a long paragraph of
-  /// new words is often left to a native paragraph after all, at a break
+  /// The longest paragraph in several fonts, in pieces, that may measure
+  /// all its words while the free budget lasts: a short one, a card, a list
+  /// item or a table row, often shares them with the next, while a long one
+  /// of new words is often left to a native paragraph after all, at a break
   /// too close to call.
-  static const int styledWarmWords = 32;
+  static const int styledWarmPieces = 24;
 
   /// How many of a paragraph's [words] in several fonts may be new for it to
   /// be worth measuring them.
   static int missingAllowed(WordBudget budget, int words) {
     if (words < learningWords) return 0;
-    if (budget.shapedCount < warmWords) return styledWarmWords;
-    return words ~/ 4;
+    final warm = budget.shapedCount < warmWords;
+    if (!warm || words > styledWarmPieces) return words ~/ 4;
+    // The first few learn every word, which short paragraphs that repeat,
+    // cards or rows, share from then on; the rest must know half of theirs.
+    if (budget.styledLearned < styledFreeParagraphs) return words;
+    return words ~/ 2;
   }
+
+  /// Paragraphs in several fonts that may learn all their words.
+  static const int styledFreeParagraphs = 4;
 
   /// Characters a number is written with. Fonts kern them in pairs at most
   /// and never join them, so a number's width adds up from its characters,
