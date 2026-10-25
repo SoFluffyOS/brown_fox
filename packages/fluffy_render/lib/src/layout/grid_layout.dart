@@ -1359,7 +1359,7 @@ final class GridLayouter {
           item.textItems.isEmpty &&
           !item.estimated &&
           (areaHeight - natural).abs() > 0.01;
-      if (restretch) {
+      if (restretch && !_resize(item, areaWidth, areaHeight, definiteHeight)) {
         _layoutItem(item, areaWidth, areaHeight, definiteHeight);
       }
       _placeItem(
@@ -1518,6 +1518,40 @@ final class GridLayouter {
       ..height = engine.height(node)
       ..marginLeft = store.marginLeft[node]
       ..marginTop = store.marginTop[node];
+    return true;
+  }
+
+  /// Stretches [item] to an area [height] tall without laying its content
+  /// out again, when nothing inside moves with its height. Returns whether
+  /// it did.
+  bool _resize(
+    _GridItem item,
+    double width,
+    double height,
+    double? containerHeight,
+  ) {
+    final metrics = item.metrics;
+    final node = item.node;
+    final resized = engine.block.resizeHeight(
+      node,
+      width,
+      forcedWidth: switch (item.stretchesWidth) {
+        true => math.max(0.0, width - metrics.marginWidth),
+        false => null,
+      },
+      containingHeight: switch (item.style.kindOf(Prop.height) ==
+          ValueKind.length) {
+        true => containerHeight,
+        false => null,
+      },
+      shrinkToFit: !item.stretchesWidth,
+      forcedHeight: math.max(
+        0.0,
+        height - metrics.marginTop - metrics.marginBottom,
+      ),
+    );
+    if (!resized) return false;
+    item.height = engine.height(node);
     return true;
   }
 

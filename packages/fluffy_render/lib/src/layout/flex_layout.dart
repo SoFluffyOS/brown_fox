@@ -226,11 +226,36 @@ final class FlexLayouter {
       mainTotal = math.max(mainTotal, lineMain);
     }
     _recordBaseline(node, lines, metrics, isRow);
+    // A taller column of items that keep their size at its start places
+    // them as before; anything else moves with the container's height.
+    final keepsItems =
+        !isRow &&
+        !reverse &&
+        lines.length == 1 &&
+        _startsItems(style.keywordOf(Prop.justifyContent)) &&
+        items.every(
+          (item) => item.grow == 0 && !item.autoMainStart && !item.autoMainEnd,
+        );
+    readsOwnHeight = !keepsItems;
     return switch (isRow) {
       true => definiteHeight ?? crossTotal,
       false => definiteHeight ?? mainTotal,
     };
   }
+
+  /// Whether the container last laid out places its items by its own
+  /// height beyond holding them: set as the last thing [layout] does, so the
+  /// caller reads its own container's answer right after the call.
+  bool readsOwnHeight = true;
+
+  static bool _startsItems(int justify) =>
+      justify != Kw.flexEnd &&
+      justify != Kw.end &&
+      justify != Kw.right &&
+      justify != Kw.center &&
+      justify != Kw.spaceBetween &&
+      justify != Kw.spaceAround &&
+      justify != Kw.spaceEvenly;
 
   List<_Item> _collect(
     int node,

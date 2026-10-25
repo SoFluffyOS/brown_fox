@@ -116,9 +116,9 @@ final class LayoutStore {
   late Uint8List cacheFlags;
 
   /// What a box's layout reads from its own forced height: [heightUnsafe]
-  /// when changing it would reflow the content, [heightPercent] when the box
-  /// itself sizes by a percentage of a height, [heightPercentBelow] when a
-  /// descendant does.
+  /// when changing it would reflow the content, [heightGrowsOnly] when only
+  /// shrinking it would, [heightPercent] when the box itself sizes by a
+  /// percentage of a height, [heightPercentBelow] when a descendant does.
   late Uint8List heightFlags;
 
   /// Whether the box's margins collapsed through it (empty block).
@@ -196,6 +196,10 @@ final class LayoutStore {
   static const int heightUnsafe = 1;
   static const int heightPercent = 2;
   static const int heightPercentBelow = 4;
+
+  /// The box's content stays put when the box grows past it, but not when
+  /// it shrinks below: a flex column whose items keep their size.
+  static const int heightGrowsOnly = 8;
 
   static const int cacheValid = 1;
   static const int cacheShrink = 2;

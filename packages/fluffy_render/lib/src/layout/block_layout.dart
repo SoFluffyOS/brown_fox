@@ -257,6 +257,7 @@ final class BlockLayouter {
         baseline = (contentHeight - lineHeight) / 2 + lineBaseline;
       }
     }
+    var flexReadsHeight = true;
     if (replaced == null && isFlex) {
       contentHeight = engine.flex.layout(
         node,
@@ -264,6 +265,7 @@ final class BlockLayouter {
         definiteHeight,
         metrics,
       );
+      flexReadsHeight = engine.flex.readsOwnHeight;
     }
     if (replaced == null && isGrid) {
       contentHeight = engine.grid.layout(
@@ -389,8 +391,20 @@ final class BlockLayouter {
       false => true,
     };
     final percentBelow = engine.percentReads != percentBefore;
+    // A flex column that only holds its items grows without reflowing, but
+    // shrinking it would shrink them.
+    final growsOnly =
+        isFlex &&
+        !flexReadsHeight &&
+        !isGrid &&
+        !isTable &&
+        replaced == null &&
+        !centresContent &&
+        !_sizesByHeight(style, Prop.minHeight) &&
+        !_sizesByHeight(style, Prop.maxHeight) &&
+        !percentBelow;
     final readsHeight =
-        isFlex ||
+        (isFlex && !growsOnly) ||
         isGrid ||
         isTable ||
         replaced != null ||
@@ -410,6 +424,10 @@ final class BlockLayouter {
         } |
         switch (percentBelow) {
           true => LayoutStore.heightPercentBelow,
+          false => 0,
+        } |
+        switch (growsOnly) {
+          true => LayoutStore.heightGrowsOnly,
           false => 0,
         };
     if (percentHeight || percentBelow) engine.percentReads++;
@@ -455,7 +473,14 @@ final class BlockLayouter {
     required double forcedHeight,
   }) {
     final store = engine.store;
-    if (store.heightFlags[node] & LayoutStore.heightUnsafe != 0) return false;
+    final heightFlags = store.heightFlags[node];
+    if (heightFlags & LayoutStore.heightUnsafe != 0) return false;
+    // Only taller than its own content, from a layout of that content.
+    final shrinks =
+        heightFlags & LayoutStore.heightGrowsOnly != 0 &&
+        (!store.cacheForcedHeight[node].isNaN ||
+            forcedHeight < engine.height(node));
+    if (shrinks) return false;
     if (engine.arena.dirtyFlags[node] & DirtyFlags.layout != 0) return false;
     if (engine.deferral.isPartial(node)) return false;
     final flags = store.cacheFlags[node];
