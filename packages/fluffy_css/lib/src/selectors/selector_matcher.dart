@@ -21,35 +21,51 @@ final class SelectorMatcher {
   int hostRoot = DocumentArena.noNode;
 
   bool matches(ComplexSelector selector, int node) =>
-      _matchFrom(selector, selector.compounds.length - 1, node);
+      _matchFrom(selector, selector.compounds.length - 1, node) == _matched;
 
-  bool _matchFrom(ComplexSelector selector, int index, int node) {
-    if (!compoundMatches(selector.compounds[index], node)) return false;
-    if (index == 0) return true;
+  /// How matching a compound and what is left of it ended, as Blink tells
+  /// them apart: matched; failed for this element only; failed for every
+  /// sibling of it too, because what failed was above them all; or failed
+  /// for every element an outer step could try next.
+  static const int _matched = 0;
+  static const int _failsHere = 1;
+  static const int _failsSiblings = 2;
+  static const int _failsAll = 3;
+
+  int _matchFrom(ComplexSelector selector, int index, int node) {
+    if (!compoundMatches(selector.compounds[index], node)) return _failsHere;
+    if (index == 0) return _matched;
     final combinator = selector.combinators[index - 1];
     switch (combinator) {
       case Combinator.child:
         final parent = arena.parentIdx[node];
-        if (parent == DocumentArena.noNode) return false;
-        return _matchFrom(selector, index - 1, parent);
+        if (parent == DocumentArena.noNode) return _failsAll;
+        // Every sibling of [node] has the same parent.
+        return switch (_matchFrom(selector, index - 1, parent)) {
+          _failsHere => _failsSiblings,
+          final result => result,
+        };
       case Combinator.descendant:
         var ancestor = arena.parentIdx[node];
         while (ancestor != DocumentArena.noNode) {
-          if (_matchFrom(selector, index - 1, ancestor)) return true;
+          final result = _matchFrom(selector, index - 1, ancestor);
+          if (result == _matched || result == _failsAll) return result;
           ancestor = arena.parentIdx[ancestor];
         }
-        return false;
+        // An outer step only moves to elements with fewer ancestors.
+        return _failsAll;
       case Combinator.adjacent:
         final previous = _previousElement(node);
-        if (previous == DocumentArena.noNode) return false;
+        if (previous == DocumentArena.noNode) return _failsSiblings;
         return _matchFrom(selector, index - 1, previous);
       case Combinator.sibling:
         var previous = _previousElement(node);
         while (previous != DocumentArena.noNode) {
-          if (_matchFrom(selector, index - 1, previous)) return true;
+          final result = _matchFrom(selector, index - 1, previous);
+          if (result != _failsHere) return result;
           previous = _previousElement(previous);
         }
-        return false;
+        return _failsSiblings;
     }
   }
 

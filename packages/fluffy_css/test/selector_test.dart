@@ -70,6 +70,25 @@ void main() {
       expect(parser.parseList('.a + .b').single.needsAncestors, isFalse);
       expect(parser.parseList('.b').single.needsAncestors, isFalse);
     });
+
+    test('ancestor masks reach past sibling links and into :is()', () {
+      int slot(String name) => AncestorBloom.slot(parser.atoms.intern(name));
+      final spaced = parser
+          .parseList('.space-y-4 > :not([hidden]) ~ :not([hidden])')
+          .single;
+      expect(spaced.ancestorSlots, [slot('space-y-4')]);
+      final nested = parser.parseList('.a .b + .c > .d ~ .e').single;
+      expect(
+        nested.ancestorSlots.toSet(),
+        {slot('a'), slot('c')},
+      );
+      final inside = parser.parseList(':is(.wrap > :not(:last-child))').single;
+      expect(inside.ancestorSlots, [slot('wrap')]);
+      final shared = parser.parseList(':is(.p .x, .p > .y, .q .p *)').single;
+      expect(shared.ancestorSlots, [slot('p')]);
+      final none = parser.parseList(':is(.p .x, .y)').single;
+      expect(none.needsAncestors, isFalse);
+    });
   });
 
   group('matching', () {

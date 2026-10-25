@@ -220,26 +220,52 @@ final class ComplexSelector {
 
   final bool _needsAncestors;
 
-  /// The [AncestorBloom] bits of the names the compounds left of the
-  /// subject require of its ancestors, through descendant and child links.
+  /// The [AncestorBloom] bits of names the subject's ancestors must carry:
+  /// those of every compound joined to the next one by a descendant or child
+  /// link, which is the subject's ancestor or the ancestor of an element
+  /// sharing its parent, and those every alternative of an `:is()` or
+  /// `:where()` requires above the element it is tested on, which has no
+  /// ancestor the subject lacks. A compound joined by a sibling link to the
+  /// next is skipped, not a stop, as Blink does: in `.a > * ~ *` the parent
+  /// of the subject must still carry `.a`.
   static List<int> ancestorSlotsOf(
     List<CompoundSelector> compounds,
     List<Combinator> combinators,
   ) {
     final slots = <int>{};
-    for (var index = compounds.length - 2; index >= 0; index--) {
-      final combinator = combinators[index];
-      final isAncestorLink =
-          combinator == Combinator.descendant || combinator == Combinator.child;
-      if (!isAncestorLink) break;
+    for (var index = 0; index < compounds.length; index++) {
       final compound = compounds[index];
-      if (compound.tag >= 0) slots.add(AncestorBloom.slot(compound.tag));
-      if (compound.id != 0) slots.add(AncestorBloom.slot(compound.id));
-      for (final name in compound.classes) {
-        slots.add(AncestorBloom.slot(name));
+      final isAncestorLink =
+          index < combinators.length &&
+          switch (combinators[index]) {
+            Combinator.descendant || Combinator.child => true,
+            Combinator.adjacent || Combinator.sibling => false,
+          };
+      if (isAncestorLink) {
+        final names = compound.namesOnly;
+        if (names.tag >= 0) slots.add(AncestorBloom.slot(names.tag));
+        if (names.id != 0) slots.add(AncestorBloom.slot(names.id));
+        for (final name in names.classes) {
+          slots.add(AncestorBloom.slot(name));
+        }
+      }
+      for (final pseudo in compound.pseudos) {
+        if (pseudo.kind != PseudoKind.isMatch) continue;
+        slots.addAll(_sharedSlots(pseudo.arguments));
       }
     }
     return slots.toList(growable: false);
+  }
+
+  /// The ancestor bits every one of [alternatives] requires.
+  static Iterable<int> _sharedSlots(List<ComplexSelector> alternatives) {
+    if (alternatives.isEmpty) return const [];
+    var shared = alternatives.first.ancestorSlots.toSet();
+    for (final alternative in alternatives.skip(1)) {
+      if (shared.isEmpty) break;
+      shared = shared.intersection(alternative.ancestorSlots.toSet());
+    }
+    return shared;
   }
 
   /// `PseudoElement.before` or `PseudoElement.after` when the selector names
