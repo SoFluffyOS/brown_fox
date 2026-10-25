@@ -24,6 +24,15 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('backgrounds and borders', () {
+    test('a button draws its 2px user-agent border as a thin line', () async {
+      final px = await render(
+        '<button style="width:40px;height:20px;margin:0"></button>',
+        css: 'body { margin: 0 }',
+      );
+      expect(px.at(0, 10), 0xFF767676);
+      expect(px.at(1, 10), 0xFFEFEFEF);
+    });
+
     test('a background fills its box', () async {
       final px = await render(
         '<div style="margin:10px 20px;width:50px;height:30px;background:#ff0000"></div>',

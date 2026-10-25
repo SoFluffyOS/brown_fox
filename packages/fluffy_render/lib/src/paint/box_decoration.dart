@@ -78,6 +78,8 @@ final class BoxDecorationPainter {
     canvas.drawRRect(box, _fill);
   }
 
+  static const int _nativeBorderColor = 0xFF767676;
+
   void paintBorders(ui.Canvas canvas, ComputedStyle style, ui.RRect box) {
     final top = _width(style, Prop.borderTopWidth);
     final right = _width(style, Prop.borderRightWidth);
@@ -97,6 +99,18 @@ final class BoxDecorationPainter {
       style.numberOf(Prop.borderLeftColor).toInt(),
     ];
     final widths = [top, right, bottom, left];
+    final native =
+        widths.every((value) => value == 2) &&
+        colors.every((value) => value == _nativeBorderColor) &&
+        (styles.every((value) => value == Kw.outset) ||
+            styles.every((value) => value == Kw.inset));
+    // The user-agent border of a button or text field takes 2px, as in
+    // Chrome, which draws it as a thin grey line.
+    if (native) {
+      _fill.color = const ui.Color(_nativeBorderColor);
+      canvas.drawDRRect(box, box.deflate(1), _fill);
+      return;
+    }
     final rect = box.outerRect;
     final inner = box.deflate2(left, top, right, bottom);
     final uniform =

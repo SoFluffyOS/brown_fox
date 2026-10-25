@@ -69,11 +69,14 @@ button, input, select, textarea {
   cursor: text;
 }
 button, select { cursor: default; text-align: center; }
-button { padding: 1px 6px; border: 1px solid #767676; background-color: #efefef; border-radius: 3px; }
+button { padding: 1px 6px; border: 2px outset #767676; background-color: #efefef; border-radius: 3px; }
 input, textarea, select { padding: 1px 2px; border: 1px solid #767676; background-color: white; }
+input { border: 2px inset #767676; }
 input[type="hidden"] { display: none; }
-input[type="checkbox"], input[type="radio"] { width: 13px; height: 13px; padding: 0; }
-input[type="submit"], input[type="button"], input[type="reset"] { background-color: #efefef; border-radius: 3px; padding: 1px 6px; text-align: center; cursor: default; }
+input[type="checkbox"], input[type="radio"] { width: 13px; height: 13px; padding: 0; border: none; }
+input[type="range"], input[type="file"], input[type="image"] { border: none; }
+input[type="color"] { border: 1px solid #767676; }
+input[type="submit"], input[type="button"], input[type="reset"] { background-color: #efefef; border: 2px outset #767676; border-radius: 3px; padding: 1px 6px; text-align: center; cursor: default; }
 textarea { white-space: pre-wrap; font-family: Monaspace, monospace; }
 label { cursor: default; }
 details > summary:first-of-type { display: list-item; list-style: disclosure-closed inside; cursor: default; }
