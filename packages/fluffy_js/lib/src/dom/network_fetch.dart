@@ -614,84 +614,86 @@ final class FetchApi {
       },
       arity: 1,
     );
-    vm.accessor(
-      requestProto,
-      'url',
-      (thisValue, _) => _requestSelf(thisValue).url,
-    );
-    vm.accessor(
-      requestProto,
-      'method',
-      (thisValue, _) => _requestSelf(thisValue).method,
-    );
-    vm.accessor(
-      requestProto,
-      'headers',
-      (thisValue, _) => _requestSelf(thisValue).headers,
-    );
-    vm.accessor(
-      requestProto,
-      'signal',
-      (thisValue, _) => _requestSelf(thisValue).signal,
-    );
-    vm.accessor(
-      requestProto,
-      'credentials',
-      (thisValue, _) => _requestSelf(thisValue).credentials,
-    );
-    vm.accessor(
-      requestProto,
-      'mode',
-      (thisValue, _) => _requestSelf(thisValue).mode,
-    );
-    vm.accessor(
-      requestProto,
-      'cache',
-      (thisValue, _) => _requestSelf(thisValue).cache,
-    );
-    vm.accessor(
-      requestProto,
-      'redirect',
-      (thisValue, _) => _requestSelf(thisValue).redirect,
-    );
-    vm.accessor(
-      requestProto,
-      'referrer',
-      (thisValue, _) => _requestSelf(thisValue).referrer,
-    );
-    vm.accessor(
-      requestProto,
-      'referrerPolicy',
-      (thisValue, _) => _requestSelf(thisValue).referrerPolicy,
-    );
-    vm.accessor(
-      requestProto,
-      'integrity',
-      (thisValue, _) => _requestSelf(thisValue).integrity,
-    );
-    vm.accessor(
-      requestProto,
-      'keepalive',
-      (thisValue, _) => _requestSelf(thisValue).keepalive,
-    );
-    vm.accessor(requestProto, 'destination', (_, _) => '');
-    vm.accessor(requestProto, 'body', (thisValue, _) {
-      final body = _requestSelf(thisValue).body;
-      if (body == null) return null;
-      return streams.fromChunks([vm.newUint8Array(Uint8List.fromList(body))]);
+    vm.fillOnFirstUse([requestProto], () {
+      vm.accessor(
+        requestProto,
+        'url',
+        (thisValue, _) => _requestSelf(thisValue).url,
+      );
+      vm.accessor(
+        requestProto,
+        'method',
+        (thisValue, _) => _requestSelf(thisValue).method,
+      );
+      vm.accessor(
+        requestProto,
+        'headers',
+        (thisValue, _) => _requestSelf(thisValue).headers,
+      );
+      vm.accessor(
+        requestProto,
+        'signal',
+        (thisValue, _) => _requestSelf(thisValue).signal,
+      );
+      vm.accessor(
+        requestProto,
+        'credentials',
+        (thisValue, _) => _requestSelf(thisValue).credentials,
+      );
+      vm.accessor(
+        requestProto,
+        'mode',
+        (thisValue, _) => _requestSelf(thisValue).mode,
+      );
+      vm.accessor(
+        requestProto,
+        'cache',
+        (thisValue, _) => _requestSelf(thisValue).cache,
+      );
+      vm.accessor(
+        requestProto,
+        'redirect',
+        (thisValue, _) => _requestSelf(thisValue).redirect,
+      );
+      vm.accessor(
+        requestProto,
+        'referrer',
+        (thisValue, _) => _requestSelf(thisValue).referrer,
+      );
+      vm.accessor(
+        requestProto,
+        'referrerPolicy',
+        (thisValue, _) => _requestSelf(thisValue).referrerPolicy,
+      );
+      vm.accessor(
+        requestProto,
+        'integrity',
+        (thisValue, _) => _requestSelf(thisValue).integrity,
+      );
+      vm.accessor(
+        requestProto,
+        'keepalive',
+        (thisValue, _) => _requestSelf(thisValue).keepalive,
+      );
+      vm.accessor(requestProto, 'destination', (_, _) => '');
+      vm.accessor(requestProto, 'body', (thisValue, _) {
+        final body = _requestSelf(thisValue).body;
+        if (body == null) return null;
+        return streams.fromChunks([vm.newUint8Array(Uint8List.fromList(body))]);
+      });
+      vm.method(requestProto, 'clone', (thisValue, _) {
+        final request = _requestSelf(thisValue);
+        if (request.used) {
+          vm.throwError(
+            'TypeError',
+            "Failed to execute 'clone' on 'Request': Request body is already used",
+          );
+        }
+        return requestFrom(request, undefined);
+      });
+      _bodyMethods(requestProto, 'Request');
+      requestProto.put('@@toStringTag', 'Request');
     });
-    vm.method(requestProto, 'clone', (thisValue, _) {
-      final request = _requestSelf(thisValue);
-      if (request.used) {
-        vm.throwError(
-          'TypeError',
-          "Failed to execute 'clone' on 'Request': Request body is already used",
-        );
-      }
-      return requestFrom(request, undefined);
-    });
-    _bodyMethods(requestProto, 'Request');
-    requestProto.put('@@toStringTag', 'Request');
   }
 
   JsResponse _responseSelf(Object? value) {
@@ -764,115 +766,120 @@ final class FetchApi {
         vm.prototypeFor(target, responseProto),
       ),
     );
-    vm.method(constructor, 'error', (_, _) {
-      final response = newResponse(
-        0,
-        '',
-        data.newHeaders(),
-        Uint8List(0),
-        type: 'error',
-        hasBody: false,
-      );
-      return response;
-    });
-    vm.method(constructor, 'json', (_, args) {
-      final stringify = vm.getProp(vm.globalObject.lookup('JSON'), 'stringify');
-      final text = vm.call1(stringify, undefined, argAt(args, 0));
-      if (text is! String) {
-        vm.throwError(
-          'TypeError',
-          "Failed to execute 'json' on 'Response': The data is not JSON serializable",
+    vm.fillOnFirstUse([responseProto, constructor], () {
+      vm.method(constructor, 'error', (_, _) {
+        final response = newResponse(
+          0,
+          '',
+          data.newHeaders(),
+          Uint8List(0),
+          type: 'error',
+          hasBody: false,
         );
-      }
-      final response = _build(text, argAt(args, 1), responseProto);
-      response.headers.set('content-type', 'application/json');
-      return response;
-    }, arity: 1);
-    vm.method(constructor, 'redirect', (_, args) {
-      final status = switch (argAt(args, 1)) {
-        final num value => value.toInt(),
-        _ => 302,
-      };
-      if (!const [301, 302, 303, 307, 308].contains(status)) {
-        vm.throwError(
-          'RangeError',
-          "Failed to execute 'redirect' on 'Response': Invalid status code",
+        return response;
+      });
+      vm.method(constructor, 'json', (_, args) {
+        final stringify = vm.getProp(
+          vm.globalObject.lookup('JSON'),
+          'stringify',
         );
-      }
-      final response = newResponse(
-        status,
-        '',
-        data.newHeaders(),
-        Uint8List(0),
-        hasBody: false,
-      );
-      response.headers.set(
-        'location',
-        resolve(vm.toStringValue(argAt(args, 0))),
-      );
-      return response;
-    }, arity: 1);
-    vm.accessor(
-      responseProto,
-      'status',
-      (thisValue, _) => _responseSelf(thisValue).status,
-    );
-    vm.accessor(responseProto, 'ok', (thisValue, _) {
-      final status = _responseSelf(thisValue).status;
-      return status >= 200 && status < 300;
-    });
-    vm.accessor(
-      responseProto,
-      'statusText',
-      (thisValue, _) => _responseSelf(thisValue).statusText,
-    );
-    vm.accessor(
-      responseProto,
-      'headers',
-      (thisValue, _) => _responseSelf(thisValue).headers,
-    );
-    vm.accessor(
-      responseProto,
-      'url',
-      (thisValue, _) => _responseSelf(thisValue).url,
-    );
-    vm.accessor(
-      responseProto,
-      'redirected',
-      (thisValue, _) => _responseSelf(thisValue).redirected,
-    );
-    vm.accessor(
-      responseProto,
-      'type',
-      (thisValue, _) => _responseSelf(thisValue).type,
-    );
-    vm.accessor(responseProto, 'body', (thisValue, _) {
-      final response = _responseSelf(thisValue);
-      if (!response.hasBody) return null;
-      return response.stream ??= streams.fromChunks([
-        vm.newUint8Array(Uint8List.fromList(response.bytes)),
-      ]);
-    });
-    vm.method(responseProto, 'clone', (thisValue, _) {
-      final response = _responseSelf(thisValue);
-      if (response.used) {
-        vm.throwError(
-          'TypeError',
-          "Failed to execute 'clone' on 'Response': Response body is already used",
+        final text = vm.call1(stringify, undefined, argAt(args, 0));
+        if (text is! String) {
+          vm.throwError(
+            'TypeError',
+            "Failed to execute 'json' on 'Response': The data is not JSON serializable",
+          );
+        }
+        final response = _build(text, argAt(args, 1), responseProto);
+        response.headers.set('content-type', 'application/json');
+        return response;
+      }, arity: 1);
+      vm.method(constructor, 'redirect', (_, args) {
+        final status = switch (argAt(args, 1)) {
+          final num value => value.toInt(),
+          _ => 302,
+        };
+        if (!const [301, 302, 303, 307, 308].contains(status)) {
+          vm.throwError(
+            'RangeError',
+            "Failed to execute 'redirect' on 'Response': Invalid status code",
+          );
+        }
+        final response = newResponse(
+          status,
+          '',
+          data.newHeaders(),
+          Uint8List(0),
+          hasBody: false,
         );
-      }
-      final copy = newResponse(
-        response.status,
-        response.statusText,
-        data.newHeaders(response.headers.toMap()),
-        response.bytes,
-        url: response.url,
-        type: response.type,
-        hasBody: response.hasBody,
-      )..redirected = response.redirected;
-      return copy;
+        response.headers.set(
+          'location',
+          resolve(vm.toStringValue(argAt(args, 0))),
+        );
+        return response;
+      }, arity: 1);
+      vm.accessor(
+        responseProto,
+        'status',
+        (thisValue, _) => _responseSelf(thisValue).status,
+      );
+      vm.accessor(responseProto, 'ok', (thisValue, _) {
+        final status = _responseSelf(thisValue).status;
+        return status >= 200 && status < 300;
+      });
+      vm.accessor(
+        responseProto,
+        'statusText',
+        (thisValue, _) => _responseSelf(thisValue).statusText,
+      );
+      vm.accessor(
+        responseProto,
+        'headers',
+        (thisValue, _) => _responseSelf(thisValue).headers,
+      );
+      vm.accessor(
+        responseProto,
+        'url',
+        (thisValue, _) => _responseSelf(thisValue).url,
+      );
+      vm.accessor(
+        responseProto,
+        'redirected',
+        (thisValue, _) => _responseSelf(thisValue).redirected,
+      );
+      vm.accessor(
+        responseProto,
+        'type',
+        (thisValue, _) => _responseSelf(thisValue).type,
+      );
+      vm.accessor(responseProto, 'body', (thisValue, _) {
+        final response = _responseSelf(thisValue);
+        if (!response.hasBody) return null;
+        return response.stream ??= streams.fromChunks([
+          vm.newUint8Array(Uint8List.fromList(response.bytes)),
+        ]);
+      });
+      vm.method(responseProto, 'clone', (thisValue, _) {
+        final response = _responseSelf(thisValue);
+        if (response.used) {
+          vm.throwError(
+            'TypeError',
+            "Failed to execute 'clone' on 'Response': Response body is already used",
+          );
+        }
+        final copy = newResponse(
+          response.status,
+          response.statusText,
+          data.newHeaders(response.headers.toMap()),
+          response.bytes,
+          url: response.url,
+          type: response.type,
+          hasBody: response.hasBody,
+        )..redirected = response.redirected;
+        return copy;
+      });
+      _bodyMethods(responseProto, 'Response');
+      responseProto.put('@@toStringTag', 'Response');
     });
-    _bodyMethods(responseProto, 'Response');
-    responseProto.put('@@toStringTag', 'Response');
   }
 }

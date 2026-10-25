@@ -143,7 +143,7 @@ extension CollectionBuiltins on Interpreter {
         (key) => newArray([unkeyCollection(key), map.entries[key]]),
       );
     });
-    proto.put('@@iterator', proto.lookup('entries'));
+    alias(proto, '@@iterator', 'entries');
   }
 
   Object? _missingToUndefined(JsMap map, Object? key) {
@@ -234,8 +234,8 @@ extension CollectionBuiltins on Interpreter {
       'values',
       (thisValue, _) => setIterator(self(thisValue), unkeyCollection),
     );
-    proto.put('@@iterator', proto.lookup('values'));
-    proto.put('keys', proto.lookup('values'));
+    alias(proto, '@@iterator', 'values');
+    alias(proto, 'keys', 'values');
     method(
       proto,
       'entries',

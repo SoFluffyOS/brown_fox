@@ -99,10 +99,18 @@ final class FormElementApi extends ElementApiBase {
       ..formWrapper = ((proto, node) => JsFormNode(proto, node, this))
       ..resetForm = reset
       ..requestSubmit = requestSubmit;
-    if (protoOf('form') case final form?) _form(form);
-    if (protoOf('fieldset') case final fieldset?) _fieldset(fieldset);
-    if (protoOf('label') case final label?) _label(label);
-    if (protoOf('output') case final output?) _output(output);
+    if (protoOf('form') case final form?) {
+      vm.fillOnFirstUse([form], () => _form(form));
+    }
+    if (protoOf('fieldset') case final fieldset?) {
+      vm.fillOnFirstUse([fieldset], () => _fieldset(fieldset));
+    }
+    if (protoOf('label') case final label?) {
+      vm.fillOnFirstUse([label], () => _label(label));
+    }
+    if (protoOf('output') case final output?) {
+      vm.fillOnFirstUse([output], () => _output(output));
+    }
     if (protoOf('legend') case final legend?) {
       vm.accessor(legend, 'form', (thisValue, _) {
         final parent = arena.parentIdx[self(thisValue)];

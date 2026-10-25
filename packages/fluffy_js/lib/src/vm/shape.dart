@@ -58,16 +58,18 @@ class Shape {
       count = 0,
       table = ShapeTable(<String>[]),
       needsFilter = false,
-      isDictionary = false;
+      isDictionary = false,
+      isPending = false;
 
   Shape._child(Shape this.parent, String this.key, this.table, this.count)
     : kind = parent.kind,
       needsFilter = parent.needsFilter || isIndexKey(key) || isHiddenKey(key),
-      isDictionary = false;
+      isDictionary = false,
+      isPending = false;
 
   /// A shape for an object that stores its properties in a hash map. It has
   /// no keys of its own and is never cached.
-  Shape._dictionary(this.kind)
+  Shape._dictionary(this.kind, {this.isPending = false})
     : parent = null,
       key = null,
       count = 0,
@@ -84,12 +86,28 @@ class Shape {
     for (var kind = 0; kind < 4; kind++) Shape._dictionary(kind),
   ];
 
+  static final List<Shape> _pending = [
+    for (var kind = 0; kind < 4; kind++)
+      Shape._dictionary(kind, isPending: true),
+  ];
+
+  static final List<Shape> _roots = [plain, array, function, exotic];
+
   /// A root of its own, so a test can fill it without touching the shared
   /// ones.
   static Shape detachedRoot(int kind) => Shape._root(kind);
 
   /// The shape of a hash-map object of [kind].
   static Shape dictionary(int kind) => _dictionaries[kind];
+
+  /// The shape of an object of [kind] whose properties are filled in the
+  /// first time anything reads, writes or lists them. It counts as a
+  /// dictionary, so no cached lookup ever relies on it, and every
+  /// dictionary path fills the object first.
+  static Shape pending(int kind) => _pending[kind];
+
+  /// The empty shape of [kind].
+  static Shape root(int kind) => _roots[kind];
 
   /// Chains up to this many keys are searched by scanning.
   static const int scanLimit = 8;
@@ -135,6 +153,10 @@ class Shape {
 
   /// Whether the object keeps its properties in a hash map instead.
   final bool isDictionary;
+
+  /// Whether the object's properties are still to be filled in; see
+  /// [Shape.pending].
+  final bool isPending;
 
   /// Position of [name] in the slot list, or -1.
   int indexOf(String name) {

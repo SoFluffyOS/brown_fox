@@ -44,14 +44,20 @@ final class NodeConstants {
       ...values.keys,
     };
     nodeProto.nonEnumerable = {...?nodeProto.nonEnumerable, ...values.keys};
-    for (final name in global.ownKeys()) {
+    for (final name in global.rawKeys.toList()) {
+      final first = switch (name.isEmpty) {
+        true => 0,
+        false => name.codeUnitAt(0),
+      };
+      final isInterfaceName = first >= 0x41 && first <= 0x5a;
+      if (!isInterfaceName) continue;
       final function = global.lookup(name);
-      if (function is! JsObject || identical(function, nodeConstructor)) {
+      if (function is! JsFunction || identical(function, nodeConstructor)) {
         continue;
       }
-      final proto = function.lookup('prototype');
+      final proto = function.getOwn('prototype');
       if (proto is! JsObject || !_inherits(proto, nodeProto)) continue;
-      final parent = proto.proto?.lookup('constructor');
+      final parent = proto.proto?.getOwn('constructor');
       if (parent is JsObject) function.proto = parent;
     }
   }

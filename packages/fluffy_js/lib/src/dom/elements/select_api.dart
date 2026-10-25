@@ -23,10 +23,14 @@ final class SelectApi extends ElementApiBase {
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
     );
-    _optionsMembers();
+    vm.fillOnFirstUse([_optionsProto], _optionsMembers);
     _optionConstructor();
-    if (protoOf('select') case final select?) _select(select);
-    if (protoOf('option') case final option?) _option(option);
+    if (protoOf('select') case final select?) {
+      vm.fillOnFirstUse([select], () => _select(select));
+    }
+    if (protoOf('option') case final option?) {
+      vm.fillOnFirstUse([option], () => _option(option));
+    }
     if (protoOf('optgroup') case final group?) {
       reflectString(group, 'label', 'label');
       reflectBoolean(group, 'disabled', 'disabled');

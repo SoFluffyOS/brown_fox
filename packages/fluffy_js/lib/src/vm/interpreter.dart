@@ -524,6 +524,26 @@ final class Interpreter {
     construct: construct,
   );
 
+  /// Runs [fill], which defines properties on [objects], the first time
+  /// anything reads, writes or lists the properties of one of them.
+  void fillOnFirstUse(List<JsObject> objects, void Function() fill) =>
+      PendingFill.defer(objects, fill);
+
+  /// Runs [step], which reads properties of [target], once the properties
+  /// [target] waits for are made: now when it waits for none.
+  void afterFill(JsObject target, void Function() step) {
+    if (target.isPendingFill) {
+      PendingFill.defer([target], step);
+      return;
+    }
+    step();
+  }
+
+  /// Makes [name] on [target] the same function as its [existing] property,
+  /// as `trimLeft` is `trimStart`.
+  void alias(JsObject target, String name, String existing) =>
+      afterFill(target, () => target.put(name, target.lookup(existing)));
+
   /// Defines a method on [target].
   ///
   /// [call1] and [call2] are optional forms for exactly one and two arguments
@@ -536,17 +556,12 @@ final class Interpreter {
     NativeCall1? call1,
     NativeCall2? call2,
   }) {
-    target.put(
-      name,
-      NativeFunction(
-        functionProto,
-        name,
-        call,
-        arity: arity,
-        call1: call1,
-        call2: call2,
-      ),
-    );
+    final step = _MethodStep(this, target, name, call, call1, call2, arity);
+    if (PendingFill.isSetting) {
+      PendingFill.deferOne(target, step);
+      return;
+    }
+    step.run();
   }
 
   /// Defines a method that reads at most one argument; the interpreter calls
@@ -557,17 +572,12 @@ final class Interpreter {
     NativeCall1 call, {
     int arity = 0,
   }) {
-    final native = NativeFunction(
-      functionProto,
-      name,
-      (thisValue, args) => switch (args.length) {
-        0 => call(thisValue, undefined),
-        _ => call(thisValue, args[0]),
-      },
-      arity: arity,
-      call1: call,
-    );
-    target.put(name, native);
+    final step = _Method1Step(this, target, name, call, arity);
+    if (PendingFill.isSetting) {
+      PendingFill.deferOne(target, step);
+      return;
+    }
+    step.run();
   }
 
   /// Defines a method that reads at most two arguments; the interpreter calls
@@ -578,19 +588,12 @@ final class Interpreter {
     NativeCall2 call, {
     int arity = 0,
   }) {
-    final native = NativeFunction(
-      functionProto,
-      name,
-      (thisValue, args) => switch (args.length) {
-        0 => call(thisValue, undefined, undefined),
-        1 => call(thisValue, args[0], undefined),
-        _ => call(thisValue, args[0], args[1]),
-      },
-      arity: arity,
-      call1: (thisValue, first) => call(thisValue, first, undefined),
-      call2: call,
-    );
-    target.put(name, native);
+    final step = _Method2Step(this, target, name, call, arity);
+    if (PendingFill.isSetting) {
+      PendingFill.deferOne(target, step);
+      return;
+    }
+    step.run();
   }
 
   /// Defines a getter (and optional setter) on [target].
@@ -600,16 +603,12 @@ final class Interpreter {
     NativeCall getter, [
     NativeCall? setter,
   ]) {
-    target.put(
-      name,
-      Accessor(
-        getter: makeNative('get $name', getter),
-        setter: switch (setter) {
-          final call? => makeNative('set $name', call, arity: 1),
-          null => null,
-        },
-      ),
-    );
+    final step = _AccessorStep(this, target, name, getter, setter);
+    if (PendingFill.isSetting) {
+      PendingFill.deferOne(target, step);
+      return;
+    }
+    step.run();
   }
 
   /// An error of [type] (`TypeError`, ...), ready to throw.
@@ -670,4 +669,139 @@ final class Interpreter {
   }
 
   String _whereSuffix() => '';
+}
+
+/// A built-in method waiting to be made; see [Interpreter.method].
+final class _MethodStep extends FillStep {
+  const _MethodStep(
+    this.vm,
+    this.target,
+    this.name,
+    this.call,
+    this.call1,
+    this.call2,
+    this.arity,
+  );
+
+  final Interpreter vm;
+  final JsObject target;
+  final String name;
+
+  @override
+  String get key => name;
+  final NativeCall call;
+  final NativeCall1? call1;
+  final NativeCall2? call2;
+  final int arity;
+
+  @override
+  void run() => target.put(
+    name,
+    NativeFunction(
+      vm.functionProto,
+      name,
+      call,
+      arity: arity,
+      call1: call1,
+      call2: call2,
+    ),
+  );
+}
+
+/// A built-in method of one argument waiting to be made.
+final class _Method1Step extends FillStep {
+  const _Method1Step(this.vm, this.target, this.name, this.call, this.arity);
+
+  final Interpreter vm;
+  final JsObject target;
+  final String name;
+
+  @override
+  String get key => name;
+  final NativeCall1 call;
+  final int arity;
+
+  @override
+  void run() {
+    final one = call;
+    target.put(
+      name,
+      NativeFunction(
+        vm.functionProto,
+        name,
+        (thisValue, args) => switch (args.length) {
+          0 => one(thisValue, undefined),
+          _ => one(thisValue, args[0]),
+        },
+        arity: arity,
+        call1: one,
+      ),
+    );
+  }
+}
+
+/// A built-in method of two arguments waiting to be made.
+final class _Method2Step extends FillStep {
+  const _Method2Step(this.vm, this.target, this.name, this.call, this.arity);
+
+  final Interpreter vm;
+  final JsObject target;
+  final String name;
+
+  @override
+  String get key => name;
+  final NativeCall2 call;
+  final int arity;
+
+  @override
+  void run() {
+    final two = call;
+    target.put(
+      name,
+      NativeFunction(
+        vm.functionProto,
+        name,
+        (thisValue, args) => switch (args.length) {
+          0 => two(thisValue, undefined, undefined),
+          1 => two(thisValue, args[0], undefined),
+          _ => two(thisValue, args[0], args[1]),
+        },
+        arity: arity,
+        call1: (thisValue, first) => two(thisValue, first, undefined),
+        call2: two,
+      ),
+    );
+  }
+}
+
+/// A built-in getter and setter waiting to be made.
+final class _AccessorStep extends FillStep {
+  const _AccessorStep(
+    this.vm,
+    this.target,
+    this.name,
+    this.getter,
+    this.setter,
+  );
+
+  final Interpreter vm;
+  final JsObject target;
+  final String name;
+
+  @override
+  String get key => name;
+  final NativeCall getter;
+  final NativeCall? setter;
+
+  @override
+  void run() => target.put(
+    name,
+    Accessor(
+      getter: vm.makeNative('get $name', getter),
+      setter: switch (setter) {
+        final call? => vm.makeNative('set $name', call, arity: 1),
+        null => null,
+      },
+    ),
+  );
 }

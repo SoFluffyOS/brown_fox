@@ -68,26 +68,28 @@ final class WorkerApi {
       _construct,
       arity: 1,
     );
-    constructor.nonEnumerable = {...?constructor.nonEnumerable, 'prototype'};
-    workerProto.put('@@toStringTag', 'Worker');
-    workerProto.nonEnumerable = {
-      ...?workerProto.nonEnumerable,
-      '@@toStringTag',
-    };
-    JsWorker self(Object? value) {
-      if (value is JsWorker) return value;
-      vm.throwError('TypeError', 'Illegal invocation');
-    }
+    vm.fillOnFirstUse([workerProto, constructor], () {
+      constructor.nonEnumerable = {...?constructor.nonEnumerable, 'prototype'};
+      workerProto.put('@@toStringTag', 'Worker');
+      workerProto.nonEnumerable = {
+        ...?workerProto.nonEnumerable,
+        '@@toStringTag',
+      };
+      JsWorker self(Object? value) {
+        if (value is JsWorker) return value;
+        vm.throwError('TypeError', 'Illegal invocation');
+      }
 
-    vm.method(workerProto, 'postMessage', (thisValue, args) {
-      final worker = self(thisValue);
-      final message = RealmClone(vm, _scopeVm(worker)).copy(argAt(args, 0));
-      ctx.schedule?.call(() => _deliverToWorker(worker, message), 0);
-      return undefined;
-    }, arity: 1);
-    vm.method(workerProto, 'terminate', (thisValue, _) {
-      _terminate(self(thisValue));
-      return undefined;
+      vm.method(workerProto, 'postMessage', (thisValue, args) {
+        final worker = self(thisValue);
+        final message = RealmClone(vm, _scopeVm(worker)).copy(argAt(args, 0));
+        ctx.schedule?.call(() => _deliverToWorker(worker, message), 0);
+        return undefined;
+      }, arity: 1);
+      vm.method(workerProto, 'terminate', (thisValue, _) {
+        _terminate(self(thisValue));
+        return undefined;
+      });
     });
   }
 

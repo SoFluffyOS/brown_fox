@@ -664,9 +664,11 @@ extension CoreBuiltins on Interpreter {
       ('call', LoopKind.call),
       ('apply', LoopKind.apply),
     ]) {
-      if (functionProto.lookup(name) case final NativeFunction native) {
-        native.loopKind = kind;
-      }
+      afterFill(functionProto, () {
+        if (functionProto.lookup(name) case final NativeFunction native) {
+          native.loopKind = kind;
+        }
+      });
     }
     method(functionProto, 'bind', (thisValue, args) {
       if (thisValue is! JsFunction) {

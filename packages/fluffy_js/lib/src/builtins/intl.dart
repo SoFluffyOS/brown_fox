@@ -22,16 +22,20 @@ extension IntlBuiltins on Interpreter {
     globalObject.put('Intl', intl);
     globalObject.nonEnumerable = {...?globalObject.nonEnumerable, 'Intl'};
     final support = IntlSupport(this, intl);
-    installNumberFormat(support);
-    installDateTimeFormat(support);
-    installPluralRules(support);
-    installRelativeTimeFormat(support);
-    installListFormat(support);
+    // `localeCompare` makes collators from the start; the other services
+    // wait until a script looks at `Intl`.
     final collatorProto = installCollatorService(support);
-    installSegmenter(support);
-    installDisplayNames(support);
-    installLocale(support);
-    installIntlFunctions(support);
+    fillOnFirstUse([intl], () {
+      installNumberFormat(support);
+      installDateTimeFormat(support);
+      installPluralRules(support);
+      installRelativeTimeFormat(support);
+      installListFormat(support);
+      installSegmenter(support);
+      installDisplayNames(support);
+      installLocale(support);
+      installIntlFunctions(support);
+    });
     _installLocaleMethods(support, collatorProto);
   }
 

@@ -56,11 +56,14 @@ final class IdbApi {
       proto.put('@@toStringTag', name);
       proto.nonEnumerable = {...?proto.nonEnumerable, '@@toStringTag'};
     }
-    _factory(factoryProto);
-    _requests();
-    _database();
-    _transaction();
-    _keyRange();
+    vm
+      ..fillOnFirstUse([factoryProto], () => _factory(factoryProto))
+      ..fillOnFirstUse([runtime.requestProto], _requests)
+      ..fillOnFirstUse([runtime.databaseProto], _database)
+      ..fillOnFirstUse([runtime.transactionProto], _transaction);
+    if (vm.globalObject.lookup('IDBKeyRange') case final JsObject keyRange) {
+      vm.fillOnFirstUse([runtime.rangeProto, keyRange], _keyRange);
+    }
     IdbStoreApi(runtime).install();
     vm.globalObject.put('indexedDB', JsObject(factoryProto));
   }

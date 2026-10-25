@@ -333,7 +333,7 @@ extension DateBuiltins on Interpreter {
       final d = utc(date);
       return '${_days[d.weekday % 7]}, ${_two(d.day)} ${_months[d.month - 1]} ${_year(d.year)} ${_two(d.hour)}:${_two(d.minute)}:${_two(d.second)} GMT';
     });
-    proto.put('toGMTString', proto.lookup('toUTCString'));
+    alias(proto, 'toGMTString', 'toUTCString');
     proto.nonEnumerable = {...?proto.nonEnumerable, 'toGMTString'};
   }
 

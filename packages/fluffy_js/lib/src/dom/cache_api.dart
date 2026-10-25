@@ -54,8 +54,9 @@ final class CacheApi {
       proto.put('@@toStringTag', name);
       proto.nonEnumerable = {...?proto.nonEnumerable, '@@toStringTag'};
     }
-    _installStorage();
-    _installCache();
+    vm
+      ..fillOnFirstUse([storageProto], _installStorage)
+      ..fillOnFirstUse([cacheProto], _installCache);
     vm.globalObject.put('caches', JsObject(storageProto));
   }
 

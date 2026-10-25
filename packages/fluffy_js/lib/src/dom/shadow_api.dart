@@ -58,7 +58,7 @@ final class ShadowApi {
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
     );
-    _rootMembers();
+    vm.fillOnFirstUse([rootProto], _rootMembers);
     _elementMembers();
     _slotMembers();
     _eventMembers();

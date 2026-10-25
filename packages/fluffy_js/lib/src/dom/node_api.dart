@@ -1769,17 +1769,19 @@ final class NodeApi {
       'createDocumentFragment',
       (_, _) => ctx.wrap(ctx.createDetachedElement(_fragmentAtom)),
     );
-    for (final name in const [
-      'querySelector',
-      'querySelectorAll',
-      'getElementsByTagName',
-      'getElementsByTagNameNS',
-      'getElementsByClassName',
-      'append',
-      'prepend',
-    ]) {
-      proto.put(name, ctx.elementProto.lookup(name));
-    }
+    vm.fillOnFirstUse([proto], () {
+      for (final name in const [
+        'querySelector',
+        'querySelectorAll',
+        'getElementsByTagName',
+        'getElementsByTagNameNS',
+        'getElementsByClassName',
+        'append',
+        'prepend',
+      ]) {
+        proto.put(name, ctx.elementProto.lookup(name));
+      }
+    });
     vm.method2(proto, 'elementFromPoint', (_, first, second) {
       final node = ctx.hitTest?.call(
         vm.toNumber(first).toDouble(),

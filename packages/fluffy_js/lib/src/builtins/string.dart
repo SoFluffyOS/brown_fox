@@ -205,8 +205,8 @@ extension StringBuiltins on Interpreter {
     method(proto, 'trim', (thisValue, _) => text(thisValue).trim());
     method(proto, 'trimStart', (thisValue, _) => text(thisValue).trimLeft());
     method(proto, 'trimEnd', (thisValue, _) => text(thisValue).trimRight());
-    proto.put('trimLeft', proto.lookup('trimStart'));
-    proto.put('trimRight', proto.lookup('trimEnd'));
+    alias(proto, 'trimLeft', 'trimStart');
+    alias(proto, 'trimRight', 'trimEnd');
     method(proto, 'isWellFormed', (thisValue, _) {
       final units = text(thisValue).codeUnits;
       return _firstLoneSurrogate(units, 0) < 0;
@@ -422,7 +422,10 @@ extension StringBuiltins on Interpreter {
   /// already understand a RegExp, so these hand the call back to them. On an
   /// object that is no RegExp they do nothing, which keeps feature tests that
   /// borrow them from recursing.
-  void _installRegExpSymbols() {
+  void _installRegExpSymbols() =>
+      fillOnFirstUse([regExpProto], _regExpSymbolMethods);
+
+  void _regExpSymbolMethods() {
     final fallbacks = <String, Object?>{
       'match': null,
       'matchAll': null,

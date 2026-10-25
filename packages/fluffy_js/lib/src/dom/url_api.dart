@@ -211,68 +211,70 @@ final class UrlApi {
       _build,
       arity: 1,
     );
-    void field(String name, String Function(Uri) read) {
+    vm.fillOnFirstUse([urlProto, constructor], () {
+      void field(String name, String Function(Uri) read) {
+        vm.accessor(
+          urlProto,
+          name,
+          (thisValue, _) => read(_self(thisValue).uri),
+          (thisValue, args) {
+            final url = _self(thisValue);
+            final value = vm.toStringValue(_arg(args, 0));
+            switch (name) {
+              case 'href':
+                final parsed = _parse(value, undefined);
+                if (parsed == null) {
+                  vm.throwError('TypeError', 'Invalid URL');
+                }
+                url.uri = parsed;
+                _reload(url);
+              case 'origin':
+                break;
+              default:
+                final updated = UrlParts.withPart(url.uri, name, value);
+                if (updated != null) url.uri = updated;
+                if (name == 'search') _reload(url);
+            }
+            return undefined;
+          },
+        );
+      }
+
+      field('href', UrlParts.href);
+      field('origin', UrlParts.origin);
+      field('protocol', UrlParts.protocol);
+      field('host', UrlParts.host);
+      field('hostname', (uri) => uri.host);
+      field('port', UrlParts.port);
+      field('pathname', UrlParts.pathname);
+      field('search', UrlParts.search);
+      field('hash', UrlParts.hash);
+      field('username', UrlParts.username);
+      field('password', UrlParts.password);
       vm.accessor(
         urlProto,
-        name,
-        (thisValue, _) => read(_self(thisValue).uri),
-        (thisValue, args) {
-          final url = _self(thisValue);
-          final value = vm.toStringValue(_arg(args, 0));
-          switch (name) {
-            case 'href':
-              final parsed = _parse(value, undefined);
-              if (parsed == null) {
-                vm.throwError('TypeError', 'Invalid URL');
-              }
-              url.uri = parsed;
-              _reload(url);
-            case 'origin':
-              break;
-            default:
-              final updated = UrlParts.withPart(url.uri, name, value);
-              if (updated != null) url.uri = updated;
-              if (name == 'search') _reload(url);
-          }
-          return undefined;
-        },
+        'searchParams',
+        (thisValue, _) => _paramsOf(_self(thisValue)),
       );
-    }
-
-    field('href', UrlParts.href);
-    field('origin', UrlParts.origin);
-    field('protocol', UrlParts.protocol);
-    field('host', UrlParts.host);
-    field('hostname', (uri) => uri.host);
-    field('port', UrlParts.port);
-    field('pathname', UrlParts.pathname);
-    field('search', UrlParts.search);
-    field('hash', UrlParts.hash);
-    field('username', UrlParts.username);
-    field('password', UrlParts.password);
-    vm.accessor(
-      urlProto,
-      'searchParams',
-      (thisValue, _) => _paramsOf(_self(thisValue)),
-    );
-    vm.method(
-      urlProto,
-      'toString',
-      (thisValue, _) => UrlParts.href(_self(thisValue).uri),
-    );
-    vm.method(
-      urlProto,
-      'toJSON',
-      (thisValue, _) => UrlParts.href(_self(thisValue).uri),
-    );
-    vm.method(constructor, 'canParse', (_, args) {
-      return _parse(_arg(args, 0), _arg(args, 1)) != null;
-    }, arity: 1);
-    vm.method(constructor, 'parse', (_, args) {
-      final uri = _parse(_arg(args, 0), _arg(args, 1));
-      if (uri == null) return null;
-      return JsUrl(urlProto, uri);
-    }, arity: 1);
+      vm.method(
+        urlProto,
+        'toString',
+        (thisValue, _) => UrlParts.href(_self(thisValue).uri),
+      );
+      vm.method(
+        urlProto,
+        'toJSON',
+        (thisValue, _) => UrlParts.href(_self(thisValue).uri),
+      );
+      vm.method(constructor, 'canParse', (_, args) {
+        return _parse(_arg(args, 0), _arg(args, 1)) != null;
+      }, arity: 1);
+      vm.method(constructor, 'parse', (_, args) {
+        final uri = _parse(_arg(args, 0), _arg(args, 1));
+        if (uri == null) return null;
+        return JsUrl(urlProto, uri);
+      }, arity: 1);
+    });
   }
 
   /// Pairs from the first argument of `new URLSearchParams(init)`.
@@ -320,129 +322,131 @@ final class UrlApi {
         isNullish(_arg(args, 0)) ? [] : _init(_arg(args, 0)),
       ),
     );
-    final proto = paramsProto;
-    vm.accessor(
-      proto,
-      'size',
-      (thisValue, _) => _params(thisValue).pairs.length,
-    );
-    vm.method(proto, 'get', (thisValue, args) {
-      final key = vm.toStringValue(_arg(args, 0));
-      for (final pair in _params(thisValue).pairs) {
-        if (pair.$1 == key) return pair.$2;
-      }
-      return null;
-    }, arity: 1);
-    vm.method(proto, 'getAll', (thisValue, args) {
-      final key = vm.toStringValue(_arg(args, 0));
-      return vm.newArray([
-        for (final pair in _params(thisValue).pairs)
-          if (pair.$1 == key) pair.$2,
-      ]);
-    }, arity: 1);
-    vm.method(proto, 'has', (thisValue, args) {
-      final key = vm.toStringValue(_arg(args, 0));
-      final value = _arg(args, 1);
-      final expected = switch (isNullish(value)) {
-        true => null,
-        false => vm.toStringValue(value),
-      };
-      return _params(thisValue).pairs.any(
-        (pair) => pair.$1 == key && (expected == null || pair.$2 == expected),
+    vm.fillOnFirstUse([paramsProto], () {
+      final proto = paramsProto;
+      vm.accessor(
+        proto,
+        'size',
+        (thisValue, _) => _params(thisValue).pairs.length,
       );
-    }, arity: 1);
-    vm.method(proto, 'set', (thisValue, args) {
-      final params = _params(thisValue);
-      final key = vm.toStringValue(_arg(args, 0));
-      final entry = (key, vm.toStringValue(_arg(args, 1)));
-      final index = params.pairs.indexWhere((pair) => pair.$1 == key);
-      switch (index < 0) {
-        case true:
-          params.pairs.add(entry);
-        case false:
-          params.pairs[index] = entry;
-          var seen = 0;
-          params.pairs.removeWhere((pair) => pair.$1 == key && seen++ > 0);
-      }
-      _write(params);
-      return undefined;
-    }, arity: 2);
-    vm.method(proto, 'append', (thisValue, args) {
-      final params = _params(thisValue);
-      params.pairs.add((
-        vm.toStringValue(_arg(args, 0)),
-        vm.toStringValue(_arg(args, 1)),
-      ));
-      _write(params);
-      return undefined;
-    }, arity: 2);
-    vm.method(proto, 'delete', (thisValue, args) {
-      final params = _params(thisValue);
-      final key = vm.toStringValue(_arg(args, 0));
-      final value = _arg(args, 1);
-      final expected = switch (isNullish(value)) {
-        true => null,
-        false => vm.toStringValue(value),
-      };
-      params.pairs.removeWhere(
-        (pair) => pair.$1 == key && (expected == null || pair.$2 == expected),
-      );
-      _write(params);
-      return undefined;
-    }, arity: 1);
-    vm.method(proto, 'sort', (thisValue, _) {
-      final params = _params(thisValue);
-      final indexed = params.pairs.indexed.toList()
-        ..sort((a, b) {
-          final byKey = _compareUnits(a.$2.$1, b.$2.$1);
-          if (byKey != 0) return byKey;
-          return a.$1.compareTo(b.$1);
-        });
-      final sorted = [for (final item in indexed) item.$2];
-      params.pairs
-        ..clear()
-        ..addAll(sorted);
-      _write(params);
-      return undefined;
-    });
-    vm.method(
-      proto,
-      'toString',
-      (thisValue, _) => _params(thisValue).serialize(),
-    );
-    vm.method(proto, 'forEach', (thisValue, args) {
-      final callback = _arg(args, 0);
-      if (callback is! JsFunction) {
-        vm.throwError(
-          'TypeError',
-          "Failed to execute 'forEach' on 'URLSearchParams': parameter 1 is not of type 'Function'.",
+      vm.method(proto, 'get', (thisValue, args) {
+        final key = vm.toStringValue(_arg(args, 0));
+        for (final pair in _params(thisValue).pairs) {
+          if (pair.$1 == key) return pair.$2;
+        }
+        return null;
+      }, arity: 1);
+      vm.method(proto, 'getAll', (thisValue, args) {
+        final key = vm.toStringValue(_arg(args, 0));
+        return vm.newArray([
+          for (final pair in _params(thisValue).pairs)
+            if (pair.$1 == key) pair.$2,
+        ]);
+      }, arity: 1);
+      vm.method(proto, 'has', (thisValue, args) {
+        final key = vm.toStringValue(_arg(args, 0));
+        final value = _arg(args, 1);
+        final expected = switch (isNullish(value)) {
+          true => null,
+          false => vm.toStringValue(value),
+        };
+        return _params(thisValue).pairs.any(
+          (pair) => pair.$1 == key && (expected == null || pair.$2 == expected),
         );
-      }
-      for (final pair in List.of(_params(thisValue).pairs)) {
-        vm.call3(callback, _arg(args, 1), pair.$2, pair.$1, thisValue);
-      }
-      return undefined;
-    }, arity: 1);
-    JsObject entries(Object? thisValue) => vm.listIterator([
-      for (final pair in _params(thisValue).pairs)
-        vm.newArray([pair.$1, pair.$2]),
-    ]);
-    vm.method(proto, 'entries', (thisValue, _) => entries(thisValue));
-    vm.method(proto, '@@iterator', (thisValue, _) => entries(thisValue));
-    vm.method(
-      proto,
-      'keys',
-      (thisValue, _) => vm.listIterator([
-        for (final pair in _params(thisValue).pairs) pair.$1,
-      ]),
-    );
-    vm.method(
-      proto,
-      'values',
-      (thisValue, _) => vm.listIterator([
-        for (final pair in _params(thisValue).pairs) pair.$2,
-      ]),
-    );
+      }, arity: 1);
+      vm.method(proto, 'set', (thisValue, args) {
+        final params = _params(thisValue);
+        final key = vm.toStringValue(_arg(args, 0));
+        final entry = (key, vm.toStringValue(_arg(args, 1)));
+        final index = params.pairs.indexWhere((pair) => pair.$1 == key);
+        switch (index < 0) {
+          case true:
+            params.pairs.add(entry);
+          case false:
+            params.pairs[index] = entry;
+            var seen = 0;
+            params.pairs.removeWhere((pair) => pair.$1 == key && seen++ > 0);
+        }
+        _write(params);
+        return undefined;
+      }, arity: 2);
+      vm.method(proto, 'append', (thisValue, args) {
+        final params = _params(thisValue);
+        params.pairs.add((
+          vm.toStringValue(_arg(args, 0)),
+          vm.toStringValue(_arg(args, 1)),
+        ));
+        _write(params);
+        return undefined;
+      }, arity: 2);
+      vm.method(proto, 'delete', (thisValue, args) {
+        final params = _params(thisValue);
+        final key = vm.toStringValue(_arg(args, 0));
+        final value = _arg(args, 1);
+        final expected = switch (isNullish(value)) {
+          true => null,
+          false => vm.toStringValue(value),
+        };
+        params.pairs.removeWhere(
+          (pair) => pair.$1 == key && (expected == null || pair.$2 == expected),
+        );
+        _write(params);
+        return undefined;
+      }, arity: 1);
+      vm.method(proto, 'sort', (thisValue, _) {
+        final params = _params(thisValue);
+        final indexed = params.pairs.indexed.toList()
+          ..sort((a, b) {
+            final byKey = _compareUnits(a.$2.$1, b.$2.$1);
+            if (byKey != 0) return byKey;
+            return a.$1.compareTo(b.$1);
+          });
+        final sorted = [for (final item in indexed) item.$2];
+        params.pairs
+          ..clear()
+          ..addAll(sorted);
+        _write(params);
+        return undefined;
+      });
+      vm.method(
+        proto,
+        'toString',
+        (thisValue, _) => _params(thisValue).serialize(),
+      );
+      vm.method(proto, 'forEach', (thisValue, args) {
+        final callback = _arg(args, 0);
+        if (callback is! JsFunction) {
+          vm.throwError(
+            'TypeError',
+            "Failed to execute 'forEach' on 'URLSearchParams': parameter 1 is not of type 'Function'.",
+          );
+        }
+        for (final pair in List.of(_params(thisValue).pairs)) {
+          vm.call3(callback, _arg(args, 1), pair.$2, pair.$1, thisValue);
+        }
+        return undefined;
+      }, arity: 1);
+      JsObject entries(Object? thisValue) => vm.listIterator([
+        for (final pair in _params(thisValue).pairs)
+          vm.newArray([pair.$1, pair.$2]),
+      ]);
+      vm.method(proto, 'entries', (thisValue, _) => entries(thisValue));
+      vm.method(proto, '@@iterator', (thisValue, _) => entries(thisValue));
+      vm.method(
+        proto,
+        'keys',
+        (thisValue, _) => vm.listIterator([
+          for (final pair in _params(thisValue).pairs) pair.$1,
+        ]),
+      );
+      vm.method(
+        proto,
+        'values',
+        (thisValue, _) => vm.listIterator([
+          for (final pair in _params(thisValue).pairs) pair.$2,
+        ]),
+      );
+    });
   }
 
   int _compareUnits(String a, String b) {

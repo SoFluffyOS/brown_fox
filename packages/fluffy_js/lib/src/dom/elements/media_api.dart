@@ -86,8 +86,10 @@ final class MediaApi extends ElementApiBase {
     }
     _timeRanges();
     _trackList();
-    _members(media);
-    if (protoOf('video') case final video?) _video(video);
+    vm.fillOnFirstUse([media], () => _members(media));
+    if (protoOf('video') case final video?) {
+      vm.fillOnFirstUse([video], () => _video(video));
+    }
   }
 
   void _timeRanges() {
@@ -98,17 +100,19 @@ final class MediaApi extends ElementApiBase {
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
     );
-    vm.accessor(_timeRangesProto, 'length', (_, _) => 0);
-    for (final name in const ['start', 'end']) {
-      vm.method(_timeRangesProto, name, (_, args) {
-        final index = vm.toInteger(argAt(args, 0));
-        vm.throwDomError(
-          'IndexSizeError',
-          "Failed to execute '$name' on 'TimeRanges': The index provided "
-              '($index) is greater than or equal to the maximum bound (0).',
-        );
-      }, arity: 1);
-    }
+    vm.fillOnFirstUse([_timeRangesProto], () {
+      vm.accessor(_timeRangesProto, 'length', (_, _) => 0);
+      for (final name in const ['start', 'end']) {
+        vm.method(_timeRangesProto, name, (_, args) {
+          final index = vm.toInteger(argAt(args, 0));
+          vm.throwDomError(
+            'IndexSizeError',
+            "Failed to execute '$name' on 'TimeRanges': The index provided "
+                '($index) is greater than or equal to the maximum bound (0).',
+          );
+        }, arity: 1);
+      }
+    });
   }
 
   void _trackList() {
@@ -119,12 +123,14 @@ final class MediaApi extends ElementApiBase {
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
     );
-    vm.accessor(_trackListProto, 'length', (_, _) => 0);
-    vm.method(_trackListProto, 'getTrackById', (_, _) => null, arity: 1);
-    final arrayIterator = vm.arrayProto.lookup('@@iterator');
-    vm.method(_trackListProto, '@@iterator', (_, _) {
-      if (arrayIterator is! JsFunction) return undefined;
-      return vm.callFunction(arrayIterator, vm.newArray(), const []);
+    vm.fillOnFirstUse([_trackListProto], () {
+      vm.accessor(_trackListProto, 'length', (_, _) => 0);
+      vm.method(_trackListProto, 'getTrackById', (_, _) => null, arity: 1);
+      final arrayIterator = vm.arrayProto.lookup('@@iterator');
+      vm.method(_trackListProto, '@@iterator', (_, _) {
+        if (arrayIterator is! JsFunction) return undefined;
+        return vm.callFunction(arrayIterator, vm.newArray(), const []);
+      });
     });
   }
 

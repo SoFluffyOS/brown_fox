@@ -166,8 +166,9 @@ final class TraversalApi {
       ctx.beforeRemove = _adjustIterators;
       return iterator;
     }, arity: 1);
-    _installWalker();
-    _installIterator();
+    vm
+      ..fillOnFirstUse([walkerProto], _installWalker)
+      ..fillOnFirstUse([iteratorProto], _installIterator);
   }
 
   /// The iterators scripts made, which a removal may move.

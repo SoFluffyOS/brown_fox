@@ -26,9 +26,13 @@ final class IdbStoreApi {
   Interpreter get vm => runtime.vm;
 
   void install() {
-    _store();
-    _index();
-    _cursor();
+    vm
+      ..fillOnFirstUse([runtime.storeProto], _store)
+      ..fillOnFirstUse([runtime.indexProto], _index)
+      ..fillOnFirstUse([
+        runtime.cursorProto,
+        runtime.cursorValueProto,
+      ], _cursor);
   }
 
   // ───────────── shared ─────────────

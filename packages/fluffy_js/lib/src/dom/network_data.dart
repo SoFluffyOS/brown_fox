@@ -379,83 +379,87 @@ final class NetworkData {
         return headers;
       },
     );
-    String name(List<Object?> args) => vm.toStringValue(argAt(args, 0));
-    vm.method(headersProto, 'append', (thisValue, args) {
-      _headersSelf(
-        thisValue,
-      ).append(name(args), vm.toStringValue(argAt(args, 1)));
-      return undefined;
-    }, arity: 2);
-    vm.method(headersProto, 'set', (thisValue, args) {
-      _headersSelf(thisValue).set(name(args), vm.toStringValue(argAt(args, 1)));
-      return undefined;
-    }, arity: 2);
-    vm.method(headersProto, 'delete', (thisValue, args) {
-      _headersSelf(thisValue).remove(name(args));
-      return undefined;
-    }, arity: 1);
-    vm.method(
-      headersProto,
-      'get',
-      (thisValue, args) => _headersSelf(thisValue).get(name(args)),
-      arity: 1,
-    );
-    vm.method(
-      headersProto,
-      'has',
-      (thisValue, args) => _headersSelf(thisValue).contains(name(args)),
-      arity: 1,
-    );
-    vm.method(headersProto, 'getSetCookie', (thisValue, _) {
-      return vm.newArray([
-        for (final entry in _headersSelf(thisValue).entries)
-          if (entry.$1 == 'set-cookie') entry.$2,
-      ]);
-    });
-    vm.method(headersProto, 'forEach', (thisValue, args) {
-      final callback = argAt(args, 0);
-      if (callback is! JsFunction) {
-        vm.throwError(
-          'TypeError',
-          'Failed to execute \'forEach\' on \'Headers\': parameter 1 is not of type \'Function\'.',
-        );
+    vm.fillOnFirstUse([headersProto], () {
+      String name(List<Object?> args) => vm.toStringValue(argAt(args, 0));
+      vm.method(headersProto, 'append', (thisValue, args) {
+        _headersSelf(
+          thisValue,
+        ).append(name(args), vm.toStringValue(argAt(args, 1)));
+        return undefined;
+      }, arity: 2);
+      vm.method(headersProto, 'set', (thisValue, args) {
+        _headersSelf(
+          thisValue,
+        ).set(name(args), vm.toStringValue(argAt(args, 1)));
+        return undefined;
+      }, arity: 2);
+      vm.method(headersProto, 'delete', (thisValue, args) {
+        _headersSelf(thisValue).remove(name(args));
+        return undefined;
+      }, arity: 1);
+      vm.method(
+        headersProto,
+        'get',
+        (thisValue, args) => _headersSelf(thisValue).get(name(args)),
+        arity: 1,
+      );
+      vm.method(
+        headersProto,
+        'has',
+        (thisValue, args) => _headersSelf(thisValue).contains(name(args)),
+        arity: 1,
+      );
+      vm.method(headersProto, 'getSetCookie', (thisValue, _) {
+        return vm.newArray([
+          for (final entry in _headersSelf(thisValue).entries)
+            if (entry.$1 == 'set-cookie') entry.$2,
+        ]);
+      });
+      vm.method(headersProto, 'forEach', (thisValue, args) {
+        final callback = argAt(args, 0);
+        if (callback is! JsFunction) {
+          vm.throwError(
+            'TypeError',
+            'Failed to execute \'forEach\' on \'Headers\': parameter 1 is not of type \'Function\'.',
+          );
+        }
+        for (final entry in _headersSelf(thisValue).sorted()) {
+          vm.call3(callback, argAt(args, 1), entry.$2, entry.$1, thisValue);
+        }
+        return undefined;
+      }, arity: 1);
+      JsObject iterate(
+        Object? thisValue,
+        Object? Function((String, String)) pick,
+      ) {
+        final items = [
+          for (final entry in _headersSelf(thisValue).sorted()) pick(entry),
+        ];
+        return vm.listIterator(items);
       }
-      for (final entry in _headersSelf(thisValue).sorted()) {
-        vm.call3(callback, argAt(args, 1), entry.$2, entry.$1, thisValue);
-      }
-      return undefined;
-    }, arity: 1);
-    JsObject iterate(
-      Object? thisValue,
-      Object? Function((String, String)) pick,
-    ) {
-      final items = [
-        for (final entry in _headersSelf(thisValue).sorted()) pick(entry),
-      ];
-      return vm.listIterator(items);
-    }
 
-    vm.method(
-      headersProto,
-      'keys',
-      (thisValue, _) => iterate(thisValue, (e) => e.$1),
-    );
-    vm.method(
-      headersProto,
-      'values',
-      (thisValue, _) => iterate(thisValue, (e) => e.$2),
-    );
-    vm.method(
-      headersProto,
-      'entries',
-      (thisValue, _) => iterate(thisValue, (e) => vm.newArray([e.$1, e.$2])),
-    );
-    vm.method(
-      headersProto,
-      '@@iterator',
-      (thisValue, _) => iterate(thisValue, (e) => vm.newArray([e.$1, e.$2])),
-    );
-    headersProto.put('@@toStringTag', 'Headers');
+      vm.method(
+        headersProto,
+        'keys',
+        (thisValue, _) => iterate(thisValue, (e) => e.$1),
+      );
+      vm.method(
+        headersProto,
+        'values',
+        (thisValue, _) => iterate(thisValue, (e) => e.$2),
+      );
+      vm.method(
+        headersProto,
+        'entries',
+        (thisValue, _) => iterate(thisValue, (e) => vm.newArray([e.$1, e.$2])),
+      );
+      vm.method(
+        headersProto,
+        '@@iterator',
+        (thisValue, _) => iterate(thisValue, (e) => vm.newArray([e.$1, e.$2])),
+      );
+      headersProto.put('@@toStringTag', 'Headers');
+    });
   }
 
   JsBlob _blobSelf(Object? value) {
@@ -546,61 +550,67 @@ final class NetworkData {
       },
       arity: 2,
     );
-    vm.accessor(
-      blobProto,
-      'size',
-      (thisValue, _) => _blobSelf(thisValue).bytes.length,
-    );
-    vm.accessor(blobProto, 'type', (thisValue, _) => _blobSelf(thisValue).type);
-    vm.accessor(fileProto, 'name', (thisValue, _) {
-      final value = thisValue;
-      if (value is JsFile) return value.name;
-      return '';
+    vm.fillOnFirstUse([blobProto, fileProto], () {
+      vm.accessor(
+        blobProto,
+        'size',
+        (thisValue, _) => _blobSelf(thisValue).bytes.length,
+      );
+      vm.accessor(
+        blobProto,
+        'type',
+        (thisValue, _) => _blobSelf(thisValue).type,
+      );
+      vm.accessor(fileProto, 'name', (thisValue, _) {
+        final value = thisValue;
+        if (value is JsFile) return value.name;
+        return '';
+      });
+      vm.accessor(fileProto, 'lastModified', (thisValue, _) {
+        final value = thisValue;
+        if (value is JsFile) return value.lastModified;
+        return 0;
+      });
+      vm.accessor(fileProto, 'webkitRelativePath', (_, _) => '');
+      vm.method(blobProto, 'slice', (thisValue, args) {
+        final blob = _blobSelf(thisValue);
+        final length = blob.bytes.length;
+        final start = vm.relativeIndex(argAt(args, 0), length, 0);
+        final end = vm.relativeIndex(argAt(args, 1), length, length);
+        final slice = switch (end > start) {
+          true => Uint8List.sublistView(blob.bytes, start, end),
+          false => Uint8List(0),
+        };
+        final type = switch (argAt(args, 2)) {
+          final value when identical(value, undefined) => '',
+          final value => vm.toStringValue(value).toLowerCase(),
+        };
+        return JsBlob(blobProto, Uint8List.fromList(slice), type);
+      }, arity: 2);
+      vm.method(
+        blobProto,
+        'text',
+        (thisValue, _) => vm.promiseResolveValue(
+          utf8.decode(_blobSelf(thisValue).bytes, allowMalformed: true),
+        ),
+      );
+      vm.method(
+        blobProto,
+        'arrayBuffer',
+        (thisValue, _) => vm.promiseResolveValue(
+          vm.newArrayBuffer(Uint8List.fromList(_blobSelf(thisValue).bytes)),
+        ),
+      );
+      vm.method(
+        blobProto,
+        'bytes',
+        (thisValue, _) => vm.promiseResolveValue(
+          vm.newUint8Array(Uint8List.fromList(_blobSelf(thisValue).bytes)),
+        ),
+      );
+      blobProto.put('@@toStringTag', 'Blob');
+      fileProto.put('@@toStringTag', 'File');
     });
-    vm.accessor(fileProto, 'lastModified', (thisValue, _) {
-      final value = thisValue;
-      if (value is JsFile) return value.lastModified;
-      return 0;
-    });
-    vm.accessor(fileProto, 'webkitRelativePath', (_, _) => '');
-    vm.method(blobProto, 'slice', (thisValue, args) {
-      final blob = _blobSelf(thisValue);
-      final length = blob.bytes.length;
-      final start = vm.relativeIndex(argAt(args, 0), length, 0);
-      final end = vm.relativeIndex(argAt(args, 1), length, length);
-      final slice = switch (end > start) {
-        true => Uint8List.sublistView(blob.bytes, start, end),
-        false => Uint8List(0),
-      };
-      final type = switch (argAt(args, 2)) {
-        final value when identical(value, undefined) => '',
-        final value => vm.toStringValue(value).toLowerCase(),
-      };
-      return JsBlob(blobProto, Uint8List.fromList(slice), type);
-    }, arity: 2);
-    vm.method(
-      blobProto,
-      'text',
-      (thisValue, _) => vm.promiseResolveValue(
-        utf8.decode(_blobSelf(thisValue).bytes, allowMalformed: true),
-      ),
-    );
-    vm.method(
-      blobProto,
-      'arrayBuffer',
-      (thisValue, _) => vm.promiseResolveValue(
-        vm.newArrayBuffer(Uint8List.fromList(_blobSelf(thisValue).bytes)),
-      ),
-    );
-    vm.method(
-      blobProto,
-      'bytes',
-      (thisValue, _) => vm.promiseResolveValue(
-        vm.newUint8Array(Uint8List.fromList(_blobSelf(thisValue).bytes)),
-      ),
-    );
-    blobProto.put('@@toStringTag', 'Blob');
-    fileProto.put('@@toStringTag', 'File');
   }
 
   JsFormData _formSelf(Object? value) {
@@ -722,90 +732,92 @@ final class NetworkData {
         return form;
       },
     );
-    String name(List<Object?> args) => vm.toStringValue(argAt(args, 0));
-    vm.method(formDataProto, 'append', (thisValue, args) {
-      _formSelf(
-        thisValue,
-      ).entries.add((name(args), _formValue(argAt(args, 1), argAt(args, 2))));
-      return undefined;
-    }, arity: 2);
-    vm.method(formDataProto, 'set', (thisValue, args) {
-      final form = _formSelf(thisValue);
-      final key = name(args);
-      final value = _formValue(argAt(args, 1), argAt(args, 2));
-      final at = form.entries.indexWhere((entry) => entry.$1 == key);
-      if (at < 0) {
-        form.entries.add((key, value));
+    vm.fillOnFirstUse([formDataProto], () {
+      String name(List<Object?> args) => vm.toStringValue(argAt(args, 0));
+      vm.method(formDataProto, 'append', (thisValue, args) {
+        _formSelf(
+          thisValue,
+        ).entries.add((name(args), _formValue(argAt(args, 1), argAt(args, 2))));
         return undefined;
-      }
-      form.entries[at] = (key, value);
-      var index = at + 1;
-      while (index < form.entries.length) {
-        if (form.entries[index].$1 == key) {
-          form.entries.removeAt(index);
-        } else {
-          index++;
+      }, arity: 2);
+      vm.method(formDataProto, 'set', (thisValue, args) {
+        final form = _formSelf(thisValue);
+        final key = name(args);
+        final value = _formValue(argAt(args, 1), argAt(args, 2));
+        final at = form.entries.indexWhere((entry) => entry.$1 == key);
+        if (at < 0) {
+          form.entries.add((key, value));
+          return undefined;
         }
-      }
-      return undefined;
-    }, arity: 2);
-    vm.method(formDataProto, 'delete', (thisValue, args) {
-      final key = name(args);
-      _formSelf(thisValue).entries.removeWhere((entry) => entry.$1 == key);
-      return undefined;
-    }, arity: 1);
-    vm.method(formDataProto, 'get', (thisValue, args) {
-      final key = name(args);
-      for (final entry in _formSelf(thisValue).entries) {
-        if (entry.$1 == key) return entry.$2;
-      }
-      return null;
-    }, arity: 1);
-    vm.method(formDataProto, 'getAll', (thisValue, args) {
-      final key = name(args);
-      return vm.newArray([
-        for (final entry in _formSelf(thisValue).entries)
-          if (entry.$1 == key) entry.$2,
+        form.entries[at] = (key, value);
+        var index = at + 1;
+        while (index < form.entries.length) {
+          if (form.entries[index].$1 == key) {
+            form.entries.removeAt(index);
+          } else {
+            index++;
+          }
+        }
+        return undefined;
+      }, arity: 2);
+      vm.method(formDataProto, 'delete', (thisValue, args) {
+        final key = name(args);
+        _formSelf(thisValue).entries.removeWhere((entry) => entry.$1 == key);
+        return undefined;
+      }, arity: 1);
+      vm.method(formDataProto, 'get', (thisValue, args) {
+        final key = name(args);
+        for (final entry in _formSelf(thisValue).entries) {
+          if (entry.$1 == key) return entry.$2;
+        }
+        return null;
+      }, arity: 1);
+      vm.method(formDataProto, 'getAll', (thisValue, args) {
+        final key = name(args);
+        return vm.newArray([
+          for (final entry in _formSelf(thisValue).entries)
+            if (entry.$1 == key) entry.$2,
+        ]);
+      }, arity: 1);
+      vm.method(formDataProto, 'has', (thisValue, args) {
+        final key = name(args);
+        return _formSelf(thisValue).entries.any((entry) => entry.$1 == key);
+      }, arity: 1);
+      vm.method(formDataProto, 'forEach', (thisValue, args) {
+        final callback = argAt(args, 0);
+        if (callback is! JsFunction) return undefined;
+        for (final entry in List.of(_formSelf(thisValue).entries)) {
+          vm.call3(callback, argAt(args, 1), entry.$2, entry.$1, thisValue);
+        }
+        return undefined;
+      }, arity: 1);
+      JsObject iterate(
+        Object? thisValue,
+        Object? Function((String, Object)) pick,
+      ) => vm.listIterator([
+        for (final entry in _formSelf(thisValue).entries) pick(entry),
       ]);
-    }, arity: 1);
-    vm.method(formDataProto, 'has', (thisValue, args) {
-      final key = name(args);
-      return _formSelf(thisValue).entries.any((entry) => entry.$1 == key);
-    }, arity: 1);
-    vm.method(formDataProto, 'forEach', (thisValue, args) {
-      final callback = argAt(args, 0);
-      if (callback is! JsFunction) return undefined;
-      for (final entry in List.of(_formSelf(thisValue).entries)) {
-        vm.call3(callback, argAt(args, 1), entry.$2, entry.$1, thisValue);
-      }
-      return undefined;
-    }, arity: 1);
-    JsObject iterate(
-      Object? thisValue,
-      Object? Function((String, Object)) pick,
-    ) => vm.listIterator([
-      for (final entry in _formSelf(thisValue).entries) pick(entry),
-    ]);
-    vm.method(
-      formDataProto,
-      'keys',
-      (thisValue, _) => iterate(thisValue, (e) => e.$1),
-    );
-    vm.method(
-      formDataProto,
-      'values',
-      (thisValue, _) => iterate(thisValue, (e) => e.$2),
-    );
-    vm.method(
-      formDataProto,
-      'entries',
-      (thisValue, _) => iterate(thisValue, (e) => vm.newArray([e.$1, e.$2])),
-    );
-    vm.method(
-      formDataProto,
-      '@@iterator',
-      (thisValue, _) => iterate(thisValue, (e) => vm.newArray([e.$1, e.$2])),
-    );
-    formDataProto.put('@@toStringTag', 'FormData');
+      vm.method(
+        formDataProto,
+        'keys',
+        (thisValue, _) => iterate(thisValue, (e) => e.$1),
+      );
+      vm.method(
+        formDataProto,
+        'values',
+        (thisValue, _) => iterate(thisValue, (e) => e.$2),
+      );
+      vm.method(
+        formDataProto,
+        'entries',
+        (thisValue, _) => iterate(thisValue, (e) => vm.newArray([e.$1, e.$2])),
+      );
+      vm.method(
+        formDataProto,
+        '@@iterator',
+        (thisValue, _) => iterate(thisValue, (e) => vm.newArray([e.$1, e.$2])),
+      );
+      formDataProto.put('@@toStringTag', 'FormData');
+    });
   }
 }

@@ -17,25 +17,32 @@ final class InterfaceTags {
 
   Interpreter get vm => ctx.vm;
 
-  /// The global names defined before the DOM layer, the language's own.
-  static Set<String> namesOf(JsObject global) => {
-    ...global.ownKeys(),
-    ...?global.nonEnumerable,
-  };
+  static Set<String>? _builtins;
+
+  /// The global names defined before the DOM layer, the language's own. They
+  /// are the same in every script world, so they are listed once.
+  static Set<String> namesOf(JsObject global) =>
+      _builtins ??= global.rawKeys.toSet();
 
   /// Tags every constructor defined since [builtins] were the only globals.
   void install(Set<String> builtins) {
     _window();
     final global = vm.globalObject;
-    for (final name in namesOf(global)) {
-      if (builtins.contains(name) || !_isInterfaceName(name)) continue;
+    for (final name in global.rawKeys.toList()) {
+      if (!_isInterfaceName(name) || builtins.contains(name)) continue;
       final constructor = global.getOwn(name);
       if (constructor is! JsFunction) continue;
       final proto = constructor.getOwn('prototype');
-      if (proto is! JsObject || proto.hasOwn('@@toStringTag')) continue;
-      // `Image` and `Option` share the prototype of the interface they make.
-      if (!identical(proto.getOwn('constructor'), constructor)) continue;
-      _tag(proto, name);
+      if (proto is! JsObject) continue;
+      // Tags a waiting prototype once it is filled, so tagging makes none
+      // of its methods.
+      vm.afterFill(proto, () {
+        if (proto.hasOwn('@@toStringTag')) return;
+        // `Image` and `Option` share the prototype of the interface they
+        // make.
+        if (!identical(proto.getOwn('constructor'), constructor)) return;
+        _tag(proto, name);
+      });
     }
   }
 

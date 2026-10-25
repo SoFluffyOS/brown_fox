@@ -208,6 +208,10 @@ final class ElementClasses {
   void _resolved(int tag, String property) {
     final proto = ctx.tagProtos[tag];
     if (proto == null) return;
+    vm.fillOnFirstUse([proto], () => _resolvedMember(proto, property));
+  }
+
+  void _resolvedMember(JsObject proto, String property) {
     final base = ctx.elementProto.lookup(property);
     if (base is! Accessor) return;
     final atom = arena.atoms.intern(property);
@@ -232,6 +236,10 @@ final class ElementClasses {
     final proto = ctx.tagProtos[tag];
     if (proto == null) return;
     _resolved(tag, property);
+    vm.fillOnFirstUse([proto], () => _addressMembers(proto, property));
+  }
+
+  void _addressMembers(JsObject proto, String property) {
     final hrefAtom = arena.atoms.intern(property);
     final setHref = ctx.elementProto.lookup('href');
 
@@ -306,9 +314,13 @@ final class ElementClasses {
       final node = _self(thisValue);
       return ctx.wrap(contentOf(node));
     });
+    vm.fillOnFirstUse([proto], () => _templateMarkup(proto));
+  }
+
+  /// Markup set on a template belongs to its contents, not to the template.
+  void _templateMarkup(JsObject proto) {
     final inner = ctx.elementProto.lookup('innerHTML');
     if (inner is! Accessor) return;
-    // Markup set on a template belongs to its contents, not to the template.
     vm.accessor(
       proto,
       'innerHTML',

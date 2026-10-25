@@ -536,133 +536,135 @@ final class CssomApi {
         return sheet;
       },
     );
-    vm.accessor(styleSheet, 'type', (_, _) => 'text/css');
-    vm.accessor(styleSheet, 'href', (thisValue, _) {
-      final sheet = _sheetSelf(thisValue);
-      if (sheet.constructed || arena.tagAtom[sheet.ownerNode] != Atoms.link) {
-        return null;
-      }
-      final href = arena.attribute(sheet.ownerNode, Atoms.hrefAttr);
-      if (href == null) return null;
-      return UrlParts.resolve(ctx.baseUrl, href);
-    });
-    vm.accessor(styleSheet, 'ownerNode', (thisValue, _) {
-      final sheet = _sheetSelf(thisValue);
-      if (sheet.constructed) return null;
-      return ctx.wrap(sheet.ownerNode);
-    });
-    vm.accessor(styleSheet, 'ownerRule', (_, _) => null);
-    vm.accessor(styleSheet, 'parentStyleSheet', (_, _) => null);
-    vm.accessor(styleSheet, 'title', (thisValue, _) {
-      final sheet = _sheetSelf(thisValue);
-      if (sheet.constructed) return null;
-      return arena.attribute(sheet.ownerNode, arena.atoms.intern('title'));
-    });
-    vm.accessor(styleSheet, 'media', (thisValue, _) {
-      final sheet = _sheetSelf(thisValue);
-      final text = switch (sheet.constructed) {
-        true => sheet.mediaText,
-        false =>
-          arena.attribute(sheet.ownerNode, arena.atoms.intern('media')) ?? '',
-      };
-      return _mediaList(text);
-    });
-    vm.accessor(
-      styleSheet,
-      'disabled',
-      (thisValue, _) => _sheetSelf(thisValue).disabled,
-      (thisValue, args) {
+    vm.fillOnFirstUse([styleSheet, sheetProto], () {
+      vm.accessor(styleSheet, 'type', (_, _) => 'text/css');
+      vm.accessor(styleSheet, 'href', (thisValue, _) {
         final sheet = _sheetSelf(thisValue);
-        sheet.disabled = vm.toBoolean(argAt(args, 0));
-        if (!sheet.constructed) {
-          final atom = arena.atoms.intern('disabled');
-          if (sheet.disabled) {
-            arena.setAttribute(sheet.ownerNode, atom, '');
-          } else {
-            arena.removeAttribute(sheet.ownerNode, atom);
-          }
+        if (sheet.constructed || arena.tagAtom[sheet.ownerNode] != Atoms.link) {
+          return null;
         }
-        ctx.onStyleSheetsChanged?.call();
-        return undefined;
-      },
-    );
-    for (final name in const ['cssRules', 'rules']) {
-      vm.accessor(sheetProto, name, (thisValue, _) {
-        final sheet = _sheetSelf(thisValue);
-        return _ruleList(sheet, () => rulesOf(sheet));
+        final href = arena.attribute(sheet.ownerNode, Atoms.hrefAttr);
+        if (href == null) return null;
+        return UrlParts.resolve(ctx.baseUrl, href);
       });
-    }
-    vm.method(sheetProto, 'insertRule', (thisValue, args) {
-      final sheet = _sheetSelf(thisValue);
-      final rules = rulesOf(sheet);
-      final text = vm.toStringValue(argAt(args, 0));
-      final index = switch (argAt(args, 1)) {
-        final value when identical(value, undefined) => 0,
-        final value => vm.toNumber(value).toInt(),
-      };
-      return _insert(sheet, null, rules, text, index);
-    }, arity: 1);
-    vm.method(sheetProto, 'deleteRule', (thisValue, args) {
-      final sheet = _sheetSelf(thisValue);
-      _delete(sheet, rulesOf(sheet), vm.toNumber(argAt(args, 0)).toInt());
-      return undefined;
-    }, arity: 1);
-    vm.method(sheetProto, 'addRule', (thisValue, args) {
-      final sheet = _sheetSelf(thisValue);
-      final rules = rulesOf(sheet);
-      final index = switch (argAt(args, 2)) {
-        final value when identical(value, undefined) => rules.length,
-        final value => vm.toNumber(value).toInt(),
-      };
-      _insert(
-        sheet,
-        null,
-        rules,
-        '${vm.toStringValue(argAt(args, 0))} { ${vm.toStringValue(argAt(args, 1))} }',
-        index,
+      vm.accessor(styleSheet, 'ownerNode', (thisValue, _) {
+        final sheet = _sheetSelf(thisValue);
+        if (sheet.constructed) return null;
+        return ctx.wrap(sheet.ownerNode);
+      });
+      vm.accessor(styleSheet, 'ownerRule', (_, _) => null);
+      vm.accessor(styleSheet, 'parentStyleSheet', (_, _) => null);
+      vm.accessor(styleSheet, 'title', (thisValue, _) {
+        final sheet = _sheetSelf(thisValue);
+        if (sheet.constructed) return null;
+        return arena.attribute(sheet.ownerNode, arena.atoms.intern('title'));
+      });
+      vm.accessor(styleSheet, 'media', (thisValue, _) {
+        final sheet = _sheetSelf(thisValue);
+        final text = switch (sheet.constructed) {
+          true => sheet.mediaText,
+          false =>
+            arena.attribute(sheet.ownerNode, arena.atoms.intern('media')) ?? '',
+        };
+        return _mediaList(text);
+      });
+      vm.accessor(
+        styleSheet,
+        'disabled',
+        (thisValue, _) => _sheetSelf(thisValue).disabled,
+        (thisValue, args) {
+          final sheet = _sheetSelf(thisValue);
+          sheet.disabled = vm.toBoolean(argAt(args, 0));
+          if (!sheet.constructed) {
+            final atom = arena.atoms.intern('disabled');
+            if (sheet.disabled) {
+              arena.setAttribute(sheet.ownerNode, atom, '');
+            } else {
+              arena.removeAttribute(sheet.ownerNode, atom);
+            }
+          }
+          ctx.onStyleSheetsChanged?.call();
+          return undefined;
+        },
       );
-      return -1;
-    }, arity: 2);
-    vm.method(sheetProto, 'removeRule', (thisValue, args) {
-      final sheet = _sheetSelf(thisValue);
-      _delete(sheet, rulesOf(sheet), vm.toNumber(argAt(args, 0)).toInt());
-      return undefined;
-    });
-    vm.method(sheetProto, 'replaceSync', (thisValue, args) {
-      final sheet = _sheetSelf(thisValue);
-      if (!sheet.constructed) {
-        vm.throwError(
-          'NotAllowedError',
-          "Failed to execute 'replaceSync' on 'CSSStyleSheet': Can't call replaceSync on non-constructed CSSStyleSheets.",
-        );
+      for (final name in const ['cssRules', 'rules']) {
+        vm.accessor(sheetProto, name, (thisValue, _) {
+          final sheet = _sheetSelf(thisValue);
+          return _ruleList(sheet, () => rulesOf(sheet));
+        });
       }
-      sheet.text = vm.toStringValue(argAt(args, 0));
-      sheet.rules = _parseRules(sheet, null, sheet.text);
-      sheet.parsedFrom = sheet.text;
-      markDirty(sheet);
-      return undefined;
-    }, arity: 1);
-    vm.method(sheetProto, 'replace', (thisValue, args) {
-      final promise = vm.newPromise();
-      try {
+      vm.method(sheetProto, 'insertRule', (thisValue, args) {
+        final sheet = _sheetSelf(thisValue);
+        final rules = rulesOf(sheet);
+        final text = vm.toStringValue(argAt(args, 0));
+        final index = switch (argAt(args, 1)) {
+          final value when identical(value, undefined) => 0,
+          final value => vm.toNumber(value).toInt(),
+        };
+        return _insert(sheet, null, rules, text, index);
+      }, arity: 1);
+      vm.method(sheetProto, 'deleteRule', (thisValue, args) {
+        final sheet = _sheetSelf(thisValue);
+        _delete(sheet, rulesOf(sheet), vm.toNumber(argAt(args, 0)).toInt());
+        return undefined;
+      }, arity: 1);
+      vm.method(sheetProto, 'addRule', (thisValue, args) {
+        final sheet = _sheetSelf(thisValue);
+        final rules = rulesOf(sheet);
+        final index = switch (argAt(args, 2)) {
+          final value when identical(value, undefined) => rules.length,
+          final value => vm.toNumber(value).toInt(),
+        };
+        _insert(
+          sheet,
+          null,
+          rules,
+          '${vm.toStringValue(argAt(args, 0))} { ${vm.toStringValue(argAt(args, 1))} }',
+          index,
+        );
+        return -1;
+      }, arity: 2);
+      vm.method(sheetProto, 'removeRule', (thisValue, args) {
+        final sheet = _sheetSelf(thisValue);
+        _delete(sheet, rulesOf(sheet), vm.toNumber(argAt(args, 0)).toInt());
+        return undefined;
+      });
+      vm.method(sheetProto, 'replaceSync', (thisValue, args) {
         final sheet = _sheetSelf(thisValue);
         if (!sheet.constructed) {
           vm.throwError(
             'NotAllowedError',
-            "Failed to execute 'replace' on 'CSSStyleSheet': Can't call replace on non-constructed CSSStyleSheets.",
+            "Failed to execute 'replaceSync' on 'CSSStyleSheet': Can't call replaceSync on non-constructed CSSStyleSheets.",
           );
         }
         sheet.text = vm.toStringValue(argAt(args, 0));
         sheet.rules = _parseRules(sheet, null, sheet.text);
         sheet.parsedFrom = sheet.text;
         markDirty(sheet);
-        vm.resolvePromise(promise, sheet);
-      } on JsThrow catch (thrown) {
-        vm.rejectPromise(promise, thrown.value);
-      }
-      return promise;
-    }, arity: 1);
-    sheetProto.put('@@toStringTag', 'CSSStyleSheet');
+        return undefined;
+      }, arity: 1);
+      vm.method(sheetProto, 'replace', (thisValue, args) {
+        final promise = vm.newPromise();
+        try {
+          final sheet = _sheetSelf(thisValue);
+          if (!sheet.constructed) {
+            vm.throwError(
+              'NotAllowedError',
+              "Failed to execute 'replace' on 'CSSStyleSheet': Can't call replace on non-constructed CSSStyleSheets.",
+            );
+          }
+          sheet.text = vm.toStringValue(argAt(args, 0));
+          sheet.rules = _parseRules(sheet, null, sheet.text);
+          sheet.parsedFrom = sheet.text;
+          markDirty(sheet);
+          vm.resolvePromise(promise, sheet);
+        } on JsThrow catch (thrown) {
+          vm.rejectPromise(promise, thrown.value);
+        }
+        return promise;
+      }, arity: 1);
+      sheetProto.put('@@toStringTag', 'CSSStyleSheet');
+    });
   }
 
   int _insert(
@@ -733,60 +735,62 @@ final class CssomApi {
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
     );
-    List<String> items(Object? thisValue) {
-      final text = switch (thisValue) {
-        final JsObject object => object.lookup('\u0000text'),
-        _ => '',
-      };
-      if (text is! String || text.trim().isEmpty) return const [];
-      return text.split(',').map((part) => part.trim()).toList();
-    }
+    vm.fillOnFirstUse([mediaListProto], () {
+      List<String> items(Object? thisValue) {
+        final text = switch (thisValue) {
+          final JsObject object => object.lookup('\u0000text'),
+          _ => '',
+        };
+        if (text is! String || text.trim().isEmpty) return const [];
+        return text.split(',').map((part) => part.trim()).toList();
+      }
 
-    vm.accessor(
-      mediaListProto,
-      'mediaText',
-      (thisValue, _) => items(thisValue).join(', '),
-      (thisValue, args) {
-        if (thisValue is JsObject) {
-          thisValue.put('\u0000text', vm.toStringValue(argAt(args, 0)));
+      vm.accessor(
+        mediaListProto,
+        'mediaText',
+        (thisValue, _) => items(thisValue).join(', '),
+        (thisValue, args) {
+          if (thisValue is JsObject) {
+            thisValue.put('\u0000text', vm.toStringValue(argAt(args, 0)));
+          }
+          return undefined;
+        },
+      );
+      vm.accessor(
+        mediaListProto,
+        'length',
+        (thisValue, _) => items(thisValue).length,
+      );
+      vm.method(mediaListProto, 'item', (thisValue, args) {
+        final list = items(thisValue);
+        final index = vm.toNumber(argAt(args, 0)).toInt();
+        if (index < 0 || index >= list.length) return null;
+        return list[index];
+      }, arity: 1);
+      vm.method(mediaListProto, 'appendMedium', (thisValue, args) {
+        final list = items(thisValue);
+        final medium = vm.toStringValue(argAt(args, 0));
+        if (!list.contains(medium) && thisValue is JsObject) {
+          thisValue.put('\u0000text', [...list, medium].join(', '));
         }
         return undefined;
-      },
-    );
-    vm.accessor(
-      mediaListProto,
-      'length',
-      (thisValue, _) => items(thisValue).length,
-    );
-    vm.method(mediaListProto, 'item', (thisValue, args) {
-      final list = items(thisValue);
-      final index = vm.toNumber(argAt(args, 0)).toInt();
-      if (index < 0 || index >= list.length) return null;
-      return list[index];
-    }, arity: 1);
-    vm.method(mediaListProto, 'appendMedium', (thisValue, args) {
-      final list = items(thisValue);
-      final medium = vm.toStringValue(argAt(args, 0));
-      if (!list.contains(medium) && thisValue is JsObject) {
-        thisValue.put('\u0000text', [...list, medium].join(', '));
-      }
-      return undefined;
-    }, arity: 1);
-    vm.method(mediaListProto, 'deleteMedium', (thisValue, args) {
-      final medium = vm.toStringValue(argAt(args, 0));
-      if (thisValue is JsObject) {
-        thisValue.put(
-          '\u0000text',
-          items(thisValue).where((item) => item != medium).join(', '),
-        );
-      }
-      return undefined;
-    }, arity: 1);
-    vm.method(
-      mediaListProto,
-      'toString',
-      (thisValue, _) => items(thisValue).join(', '),
-    );
+      }, arity: 1);
+      vm.method(mediaListProto, 'deleteMedium', (thisValue, args) {
+        final medium = vm.toStringValue(argAt(args, 0));
+        if (thisValue is JsObject) {
+          thisValue.put(
+            '\u0000text',
+            items(thisValue).where((item) => item != medium).join(', '),
+          );
+        }
+        return undefined;
+      }, arity: 1);
+      vm.method(
+        mediaListProto,
+        'toString',
+        (thisValue, _) => items(thisValue).join(', '),
+      );
+    });
   }
 
   void _installRules() {
@@ -849,173 +853,178 @@ final class CssomApi {
     kindProto('CSSKeyframesRule', CssRuleKind.keyframes);
     kindProto('CSSKeyframeRule', CssRuleKind.keyframe);
     kindProto('CSSNamespaceRule', CssRuleKind.namespace);
+    vm.fillOnFirstUse(
+      [ruleProto, grouping, condition, ..._kindProtos.values],
+      () {
+        vm.accessor(
+          ruleProto,
+          'type',
+          (thisValue, _) => _ruleSelf(thisValue).kind.code,
+        );
+        vm.accessor(
+          ruleProto,
+          'cssText',
+          (thisValue, _) => _ruleSelf(thisValue).cssText,
+          (_, _) => undefined,
+        );
+        vm.accessor(
+          ruleProto,
+          'parentStyleSheet',
+          (thisValue, _) => _ruleSelf(thisValue).sheet,
+        );
+        vm.accessor(
+          ruleProto,
+          'parentRule',
+          (thisValue, _) => _ruleSelf(thisValue).parent,
+        );
 
-    vm.accessor(
-      ruleProto,
-      'type',
-      (thisValue, _) => _ruleSelf(thisValue).kind.code,
-    );
-    vm.accessor(
-      ruleProto,
-      'cssText',
-      (thisValue, _) => _ruleSelf(thisValue).cssText,
-      (_, _) => undefined,
-    );
-    vm.accessor(
-      ruleProto,
-      'parentStyleSheet',
-      (thisValue, _) => _ruleSelf(thisValue).sheet,
-    );
-    vm.accessor(
-      ruleProto,
-      'parentRule',
-      (thisValue, _) => _ruleSelf(thisValue).parent,
-    );
-
-    final styleRule = _kindProtos[CssRuleKind.style] ?? ruleProto;
-    vm.accessor(
-      styleRule,
-      'selectorText',
-      (thisValue, _) => _ruleSelf(thisValue).prelude,
-      (thisValue, args) {
-        final rule = _ruleSelf(thisValue);
-        rule.prelude = vm.toStringValue(argAt(args, 0)).trim();
-        rule.sheet.mutated();
-        return undefined;
+        final styleRule = _kindProtos[CssRuleKind.style] ?? ruleProto;
+        vm.accessor(
+          styleRule,
+          'selectorText',
+          (thisValue, _) => _ruleSelf(thisValue).prelude,
+          (thisValue, args) {
+            final rule = _ruleSelf(thisValue);
+            rule.prelude = vm.toStringValue(argAt(args, 0)).trim();
+            rule.sheet.mutated();
+            return undefined;
+          },
+        );
+        for (final kind in const [
+          CssRuleKind.style,
+          CssRuleKind.fontFace,
+          CssRuleKind.page,
+          CssRuleKind.keyframe,
+        ]) {
+          vm.accessor(_kindProtos[kind] ?? ruleProto, 'style', (thisValue, _) {
+            final rule = _ruleSelf(thisValue);
+            return JsRuleStyle(styleApi.styleProto, ctx, rule);
+          });
+        }
+        vm.accessor(
+          _kindProtos[CssRuleKind.keyframe] ?? ruleProto,
+          'keyText',
+          (thisValue, _) => _ruleSelf(thisValue).prelude,
+          (thisValue, args) {
+            final rule = _ruleSelf(thisValue);
+            rule.prelude = vm.toStringValue(argAt(args, 0)).trim();
+            rule.sheet.mutated();
+            return undefined;
+          },
+        );
+        vm.accessor(_kindProtos[CssRuleKind.keyframes] ?? ruleProto, 'name', (
+          thisValue,
+          _,
+        ) {
+          final prelude = _ruleSelf(thisValue).prelude;
+          return prelude
+              .replaceFirst(
+                RegExp(r'^@(-webkit-)?keyframes\s*', caseSensitive: false),
+                '',
+              )
+              .trim();
+        });
+        for (final kind in const [
+          CssRuleKind.media,
+          CssRuleKind.supports,
+          CssRuleKind.container,
+        ]) {
+          vm.accessor(_kindProtos[kind] ?? ruleProto, 'conditionText', (
+            thisValue,
+            _,
+          ) {
+            final prelude = _ruleSelf(thisValue).prelude;
+            return prelude.replaceFirst(RegExp(r'^@[\w-]+\s*'), '').trim();
+          });
+        }
+        vm.accessor(_kindProtos[CssRuleKind.media] ?? ruleProto, 'media', (
+          thisValue,
+          _,
+        ) {
+          final prelude = _ruleSelf(thisValue).prelude;
+          return _mediaList(
+            prelude
+                .replaceFirst(RegExp(r'^@media\s*', caseSensitive: false), '')
+                .trim(),
+          );
+        });
+        final importRule = _kindProtos[CssRuleKind.import] ?? ruleProto;
+        vm.accessor(importRule, 'href', (thisValue, _) {
+          final prelude = _ruleSelf(thisValue).prelude;
+          final match = RegExp(
+            'url\\(\\s*["\']?([^"\')]+)["\']?\\s*\\)|["\']([^"\']+)["\']',
+          ).firstMatch(prelude);
+          return match?.group(1) ?? match?.group(2) ?? '';
+        });
+        vm.accessor(importRule, 'styleSheet', (_, _) => null);
+        vm.accessor(importRule, 'media', (thisValue, _) => _mediaList(''));
+        for (final proto in [
+          grouping,
+          condition,
+          _kindProtos[CssRuleKind.keyframes] ?? ruleProto,
+        ]) {
+          vm.accessor(proto, 'cssRules', (thisValue, _) {
+            final rule = _ruleSelf(thisValue);
+            return _ruleList(rule, () => rule.children ?? const []);
+          });
+        }
+        for (final proto in [grouping, condition]) {
+          vm.method(proto, 'insertRule', (thisValue, args) {
+            final rule = _ruleSelf(thisValue);
+            final children = rule.children ?? (rule.children = []);
+            final index = switch (argAt(args, 1)) {
+              final value when identical(value, undefined) => 0,
+              final value => vm.toNumber(value).toInt(),
+            };
+            return _insert(
+              rule.sheet,
+              rule,
+              children,
+              vm.toStringValue(argAt(args, 0)),
+              index,
+            );
+          }, arity: 1);
+          vm.method(proto, 'deleteRule', (thisValue, args) {
+            final rule = _ruleSelf(thisValue);
+            _delete(
+              rule.sheet,
+              rule.children ?? [],
+              vm.toNumber(argAt(args, 0)).toInt(),
+            );
+            return undefined;
+          }, arity: 1);
+        }
+        final keyframes = _kindProtos[CssRuleKind.keyframes] ?? ruleProto;
+        vm.method(keyframes, 'appendRule', (thisValue, args) {
+          final rule = _ruleSelf(thisValue);
+          final children = rule.children ?? (rule.children = []);
+          _insert(
+            rule.sheet,
+            rule,
+            children,
+            vm.toStringValue(argAt(args, 0)),
+            children.length,
+          );
+          return undefined;
+        }, arity: 1);
+        vm.method(keyframes, 'deleteRule', (thisValue, args) {
+          final rule = _ruleSelf(thisValue);
+          final selector = vm.toStringValue(argAt(args, 0)).trim();
+          final children = rule.children ?? [];
+          final at = children.indexWhere((item) => item.prelude == selector);
+          if (at >= 0) _delete(rule.sheet, children, at);
+          return undefined;
+        }, arity: 1);
+        vm.method(keyframes, 'findRule', (thisValue, args) {
+          final selector = vm.toStringValue(argAt(args, 0)).trim();
+          for (final item
+              in _ruleSelf(thisValue).children ?? const <JsCssRule>[]) {
+            if (item.prelude == selector) return item;
+          }
+          return null;
+        }, arity: 1);
       },
     );
-    for (final kind in const [
-      CssRuleKind.style,
-      CssRuleKind.fontFace,
-      CssRuleKind.page,
-      CssRuleKind.keyframe,
-    ]) {
-      vm.accessor(_kindProtos[kind] ?? ruleProto, 'style', (thisValue, _) {
-        final rule = _ruleSelf(thisValue);
-        return JsRuleStyle(styleApi.styleProto, ctx, rule);
-      });
-    }
-    vm.accessor(
-      _kindProtos[CssRuleKind.keyframe] ?? ruleProto,
-      'keyText',
-      (thisValue, _) => _ruleSelf(thisValue).prelude,
-      (thisValue, args) {
-        final rule = _ruleSelf(thisValue);
-        rule.prelude = vm.toStringValue(argAt(args, 0)).trim();
-        rule.sheet.mutated();
-        return undefined;
-      },
-    );
-    vm.accessor(_kindProtos[CssRuleKind.keyframes] ?? ruleProto, 'name', (
-      thisValue,
-      _,
-    ) {
-      final prelude = _ruleSelf(thisValue).prelude;
-      return prelude
-          .replaceFirst(
-            RegExp(r'^@(-webkit-)?keyframes\s*', caseSensitive: false),
-            '',
-          )
-          .trim();
-    });
-    for (final kind in const [
-      CssRuleKind.media,
-      CssRuleKind.supports,
-      CssRuleKind.container,
-    ]) {
-      vm.accessor(_kindProtos[kind] ?? ruleProto, 'conditionText', (
-        thisValue,
-        _,
-      ) {
-        final prelude = _ruleSelf(thisValue).prelude;
-        return prelude.replaceFirst(RegExp(r'^@[\w-]+\s*'), '').trim();
-      });
-    }
-    vm.accessor(_kindProtos[CssRuleKind.media] ?? ruleProto, 'media', (
-      thisValue,
-      _,
-    ) {
-      final prelude = _ruleSelf(thisValue).prelude;
-      return _mediaList(
-        prelude
-            .replaceFirst(RegExp(r'^@media\s*', caseSensitive: false), '')
-            .trim(),
-      );
-    });
-    final importRule = _kindProtos[CssRuleKind.import] ?? ruleProto;
-    vm.accessor(importRule, 'href', (thisValue, _) {
-      final prelude = _ruleSelf(thisValue).prelude;
-      final match = RegExp(
-        'url\\(\\s*["\']?([^"\')]+)["\']?\\s*\\)|["\']([^"\']+)["\']',
-      ).firstMatch(prelude);
-      return match?.group(1) ?? match?.group(2) ?? '';
-    });
-    vm.accessor(importRule, 'styleSheet', (_, _) => null);
-    vm.accessor(importRule, 'media', (thisValue, _) => _mediaList(''));
-    for (final proto in [
-      grouping,
-      condition,
-      _kindProtos[CssRuleKind.keyframes] ?? ruleProto,
-    ]) {
-      vm.accessor(proto, 'cssRules', (thisValue, _) {
-        final rule = _ruleSelf(thisValue);
-        return _ruleList(rule, () => rule.children ?? const []);
-      });
-    }
-    for (final proto in [grouping, condition]) {
-      vm.method(proto, 'insertRule', (thisValue, args) {
-        final rule = _ruleSelf(thisValue);
-        final children = rule.children ?? (rule.children = []);
-        final index = switch (argAt(args, 1)) {
-          final value when identical(value, undefined) => 0,
-          final value => vm.toNumber(value).toInt(),
-        };
-        return _insert(
-          rule.sheet,
-          rule,
-          children,
-          vm.toStringValue(argAt(args, 0)),
-          index,
-        );
-      }, arity: 1);
-      vm.method(proto, 'deleteRule', (thisValue, args) {
-        final rule = _ruleSelf(thisValue);
-        _delete(
-          rule.sheet,
-          rule.children ?? [],
-          vm.toNumber(argAt(args, 0)).toInt(),
-        );
-        return undefined;
-      }, arity: 1);
-    }
-    final keyframes = _kindProtos[CssRuleKind.keyframes] ?? ruleProto;
-    vm.method(keyframes, 'appendRule', (thisValue, args) {
-      final rule = _ruleSelf(thisValue);
-      final children = rule.children ?? (rule.children = []);
-      _insert(
-        rule.sheet,
-        rule,
-        children,
-        vm.toStringValue(argAt(args, 0)),
-        children.length,
-      );
-      return undefined;
-    }, arity: 1);
-    vm.method(keyframes, 'deleteRule', (thisValue, args) {
-      final rule = _ruleSelf(thisValue);
-      final selector = vm.toStringValue(argAt(args, 0)).trim();
-      final children = rule.children ?? [];
-      final at = children.indexWhere((item) => item.prelude == selector);
-      if (at >= 0) _delete(rule.sheet, children, at);
-      return undefined;
-    }, arity: 1);
-    vm.method(keyframes, 'findRule', (thisValue, args) {
-      final selector = vm.toStringValue(argAt(args, 0)).trim();
-      for (final item in _ruleSelf(thisValue).children ?? const <JsCssRule>[]) {
-        if (item.prelude == selector) return item;
-      }
-      return null;
-    }, arity: 1);
   }
 
   // ───────────── document.styleSheets and element.sheet ─────────────
@@ -1084,122 +1093,124 @@ final class CssomApi {
     final css = vm.newObject();
     vm.globalObject.put('CSS', css);
     vm.globalObject.nonEnumerable = {...?vm.globalObject.nonEnumerable, 'CSS'};
-    final parser = DeclarationParser(arena.atoms);
-    bool supports(String property, String value) {
-      final name = property.trim().toLowerCase();
-      if (name.startsWith('--')) return true;
-      final deferred = value.contains('var(') || value.contains('env(');
-      // A substitution is only known at computed-value time, so only the
-      // property can be checked.
-      if (deferred) return parser.expand(name, 'inherit') != null;
-      return parser.expand(name, value.trim()) != null;
-    }
+    vm.fillOnFirstUse([css], () {
+      final parser = DeclarationParser(arena.atoms);
+      bool supports(String property, String value) {
+        final name = property.trim().toLowerCase();
+        if (name.startsWith('--')) return true;
+        final deferred = value.contains('var(') || value.contains('env(');
+        // A substitution is only known at computed-value time, so only the
+        // property can be checked.
+        if (deferred) return parser.expand(name, 'inherit') != null;
+        return parser.expand(name, value.trim()) != null;
+      }
 
-    bool condition(String text) {
-      var source = text.trim();
-      if (source.startsWith('selector(')) {
-        final inner = source.substring(9, source.length - 1);
-        return inner.trim().isNotEmpty;
-      }
-      while (source.startsWith('(') && source.endsWith(')')) {
-        final inner = source.substring(1, source.length - 1).trim();
-        if (inner.startsWith('(') ||
-            inner.startsWith('not') ||
-            inner.contains(') and (') ||
-            inner.contains(') or (')) {
-          source = inner;
-          continue;
+      bool condition(String text) {
+        var source = text.trim();
+        if (source.startsWith('selector(')) {
+          final inner = source.substring(9, source.length - 1);
+          return inner.trim().isNotEmpty;
         }
-        break;
+        while (source.startsWith('(') && source.endsWith(')')) {
+          final inner = source.substring(1, source.length - 1).trim();
+          if (inner.startsWith('(') ||
+              inner.startsWith('not') ||
+              inner.contains(') and (') ||
+              inner.contains(') or (')) {
+            source = inner;
+            continue;
+          }
+          break;
+        }
+        if (source.startsWith('not ')) return !condition(source.substring(4));
+        final orParts = source.split(RegExp(r'\)\s+or\s+\('));
+        if (orParts.length > 1) {
+          return orParts.any(
+            (part) => condition('(${part.replaceAll(RegExp(r'^\(|\)$'), '')})'),
+          );
+        }
+        final andParts = source.split(RegExp(r'\)\s+and\s+\('));
+        if (andParts.length > 1) {
+          return andParts.every(
+            (part) => condition('(${part.replaceAll(RegExp(r'^\(|\)$'), '')})'),
+          );
+        }
+        final inner = source.replaceAll(RegExp(r'^\(|\)$'), '');
+        final colon = inner.indexOf(':');
+        if (colon < 0) return false;
+        return supports(inner.substring(0, colon), inner.substring(colon + 1));
       }
-      if (source.startsWith('not ')) return !condition(source.substring(4));
-      final orParts = source.split(RegExp(r'\)\s+or\s+\('));
-      if (orParts.length > 1) {
-        return orParts.any(
-          (part) => condition('(${part.replaceAll(RegExp(r'^\(|\)$'), '')})'),
-        );
-      }
-      final andParts = source.split(RegExp(r'\)\s+and\s+\('));
-      if (andParts.length > 1) {
-        return andParts.every(
-          (part) => condition('(${part.replaceAll(RegExp(r'^\(|\)$'), '')})'),
-        );
-      }
-      final inner = source.replaceAll(RegExp(r'^\(|\)$'), '');
-      final colon = inner.indexOf(':');
-      if (colon < 0) return false;
-      return supports(inner.substring(0, colon), inner.substring(colon + 1));
-    }
 
-    vm.method(css, 'supports', (_, args) {
-      if (args.length >= 2) {
-        return supports(vm.toStringValue(args[0]), vm.toStringValue(args[1]));
-      }
-      return condition(vm.toStringValue(argAt(args, 0)));
-    }, arity: 1);
-    vm.method(css, 'escape', (_, args) {
-      final text = vm.toStringValue(argAt(args, 0));
-      final out = StringBuffer();
-      for (var index = 0; index < text.length; index++) {
-        final unit = text.codeUnitAt(index);
-        final char = text[index];
-        if (unit == 0) {
-          out.write('�');
-        } else if (unit <= 0x1F || unit == 0x7F) {
-          out.write('\\${unit.toRadixString(16)} ');
-        } else if (index == 0 && unit >= 0x30 && unit <= 0x39) {
-          out.write('\\${unit.toRadixString(16)} ');
-        } else if (index == 1 &&
-            unit >= 0x30 &&
-            unit <= 0x39 &&
-            text.codeUnitAt(0) == 0x2D) {
-          out.write('\\${unit.toRadixString(16)} ');
-        } else if (index == 0 && text.length == 1 && unit == 0x2D) {
-          out.write('\\-');
-        } else if (unit >= 0x80 ||
-            unit == 0x2D ||
-            unit == 0x5F ||
-            unit >= 0x30 && unit <= 0x39 ||
-            unit >= 0x41 && unit <= 0x5A ||
-            unit >= 0x61 && unit <= 0x7A) {
-          out.write(char);
-        } else {
-          out.write('\\$char');
+      vm.method(css, 'supports', (_, args) {
+        if (args.length >= 2) {
+          return supports(vm.toStringValue(args[0]), vm.toStringValue(args[1]));
         }
-      }
-      return out.toString();
-    }, arity: 1);
-    vm.method(css, 'registerProperty', (_, _) => undefined, arity: 1);
-    for (final unit in const [
-      'px',
-      'em',
-      'rem',
-      'percent',
-      'vw',
-      'vh',
-      's',
-      'ms',
-      'deg',
-      'number',
-    ]) {
-      vm.method(css, unit, (_, args) {
-        final value = vm.toNumber(argAt(args, 0));
-        final object = vm.newObject()
-          ..put('value', value)
-          ..put('unit', unit);
-        vm.method(
-          object,
-          'toString',
-          (_, _) => switch (unit) {
-            'number' => '$value',
-            'percent' => '$value%',
-            _ => '$value$unit',
-          },
-        );
-        return object;
+        return condition(vm.toStringValue(argAt(args, 0)));
       }, arity: 1);
-    }
-    css.put('@@toStringTag', 'CSS');
+      vm.method(css, 'escape', (_, args) {
+        final text = vm.toStringValue(argAt(args, 0));
+        final out = StringBuffer();
+        for (var index = 0; index < text.length; index++) {
+          final unit = text.codeUnitAt(index);
+          final char = text[index];
+          if (unit == 0) {
+            out.write('�');
+          } else if (unit <= 0x1F || unit == 0x7F) {
+            out.write('\\${unit.toRadixString(16)} ');
+          } else if (index == 0 && unit >= 0x30 && unit <= 0x39) {
+            out.write('\\${unit.toRadixString(16)} ');
+          } else if (index == 1 &&
+              unit >= 0x30 &&
+              unit <= 0x39 &&
+              text.codeUnitAt(0) == 0x2D) {
+            out.write('\\${unit.toRadixString(16)} ');
+          } else if (index == 0 && text.length == 1 && unit == 0x2D) {
+            out.write('\\-');
+          } else if (unit >= 0x80 ||
+              unit == 0x2D ||
+              unit == 0x5F ||
+              unit >= 0x30 && unit <= 0x39 ||
+              unit >= 0x41 && unit <= 0x5A ||
+              unit >= 0x61 && unit <= 0x7A) {
+            out.write(char);
+          } else {
+            out.write('\\$char');
+          }
+        }
+        return out.toString();
+      }, arity: 1);
+      vm.method(css, 'registerProperty', (_, _) => undefined, arity: 1);
+      for (final unit in const [
+        'px',
+        'em',
+        'rem',
+        'percent',
+        'vw',
+        'vh',
+        's',
+        'ms',
+        'deg',
+        'number',
+      ]) {
+        vm.method(css, unit, (_, args) {
+          final value = vm.toNumber(argAt(args, 0));
+          final object = vm.newObject()
+            ..put('value', value)
+            ..put('unit', unit);
+          vm.method(
+            object,
+            'toString',
+            (_, _) => switch (unit) {
+              'number' => '$value',
+              'percent' => '$value%',
+              _ => '$value$unit',
+            },
+          );
+          return object;
+        }, arity: 1);
+      }
+      css.put('@@toStringTag', 'CSS');
+    });
   }
 
   void _installFonts() {

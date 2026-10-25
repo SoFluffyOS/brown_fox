@@ -71,6 +71,197 @@ final class ObjectExtras {
 
   /// The properties of an object that outgrew its shape, in insertion order.
   Map<String, Object?>? dictionary;
+
+  /// What fills in the properties of an object whose shape is pending.
+  PendingFill? pending;
+
+  bool get isEmpty =>
+      readOnly == null &&
+      fixed == null &&
+      nonEnumerable == null &&
+      dictionary == null &&
+      pending == null;
+}
+
+/// The own properties of one or more objects, put in the first time anything
+/// reads, writes or lists the properties of any of them.
+///
+/// A page's script world defines thousands of built-in methods; most pages
+/// call few of them. Prototypes and namespaces are made at once, so their
+/// identity and prototype chains are fixed from the start, and their methods
+/// are made when a script first looks at one of them. Every page still gets
+/// objects of its own: nothing is shared between pages, so what one page
+/// writes to a built-in no other page can see.
+/// One thing a [PendingFill] does when it runs: define a property.
+abstract base class FillStep {
+  const FillStep();
+
+  /// The property this step defines, when it defines one by name.
+  String? get key => null;
+
+  void run();
+}
+
+final class _CallStep extends FillStep {
+  const _CallStep(this.fill);
+
+  final void Function() fill;
+
+  @override
+  void run() => fill();
+}
+
+final class _WriteStep extends FillStep {
+  const _WriteStep(this.object, this.key, this.value);
+
+  final JsObject object;
+  @override
+  final String key;
+  final Object? value;
+
+  @override
+  void run() => object.rawSet(key, value);
+}
+
+final class PendingFill {
+  PendingFill._(FillStep step) : _steps = [step];
+
+  static int _setting = 0;
+
+  /// Whether a script world is being set up, during which built-in methods
+  /// wait to be made and writes to waiting objects wait with them.
+  static bool get isSetting => _setting > 0;
+
+  /// Runs [body], which sets up a script world, with built-ins deferred.
+  static void whileSetting(void Function() body) {
+    _setting++;
+    try {
+      body();
+    } finally {
+      _setting--;
+    }
+  }
+
+  /// Defers [step], which defines properties on [object], until the object
+  /// is first touched. An object waiting already runs it after what it
+  /// waits for; one in hash-map form runs it now.
+  static void deferOne(JsObject object, FillStep step) {
+    final current = object.propShape;
+    if (current.isPending) {
+      object._extras?.pending?._add(step);
+      return;
+    }
+    if (current.isDictionary) {
+      step.run();
+      return;
+    }
+    object._hold(PendingFill._(step));
+  }
+
+  /// [deferOne] for [step] defining properties on several [objects], which
+  /// are then filled together: touching one fills them all.
+  static void defer(List<JsObject> objects, void Function() fill) {
+    final step = _CallStep(fill);
+    PendingFill? group;
+    for (final object in objects) {
+      final current = object.propShape;
+      if (current.isPending) {
+        final other = object._extras?.pending;
+        if (other == null || identical(other, group)) continue;
+        if (group == null) {
+          group = other;
+          continue;
+        }
+        group._absorb(other);
+        continue;
+      }
+      if (current.isDictionary) {
+        group?._steps?.add(step);
+        group?.run();
+        if (group == null) fill();
+        return;
+      }
+    }
+    final made = group ?? PendingFill._(step);
+    if (group != null) made._steps?.add(step);
+    for (final object in objects) {
+      if (!object.propShape.isPending) object._hold(made);
+    }
+  }
+
+  List<FillStep>? _steps;
+
+  void _add(FillStep step) => _steps?.add(step);
+
+  /// What [object] held under [key] before it began to wait, or [missing]
+  /// when only filling it can tell. While a script world is set up, reading
+  /// a constructor's `prototype` or a prototype's `constructor` then makes
+  /// none of their methods. Once scripts run, the first read fills the
+  /// object instead: a waiting object takes the slow path on every read and
+  /// no cache remembers it.
+  Object? peek(JsObject object, String key) {
+    if (!isSetting) return missing;
+    final steps = _steps ?? const <FillStep>[];
+    // A step that defines [key] decides what it holds: only a plain write to
+    // this object can be answered without running the steps.
+    Object? written = missing;
+    var defined = false;
+    for (final step in steps) {
+      if (step.key != key) continue;
+      if (step is! _WriteStep || !identical(step.object, object)) {
+        return missing;
+      }
+      written = step.value;
+      defined = true;
+    }
+    if (defined) return written;
+    return _heldValue(object, key);
+  }
+
+  Object? _heldValue(JsObject object, String key) {
+    for (final (held, shape, slots) in _held) {
+      if (!identical(held, object)) continue;
+      final index = shape.indexOf(key);
+      if (index >= 0) return slots[index];
+    }
+    return missing;
+  }
+
+  /// Each waiting object with the shape and slots it held.
+  final List<(JsObject, Shape, List<Object?>)> _held = [];
+
+  /// Runs the fill once: the objects take back what they held, then the
+  /// steps define the rest, in the order they were deferred.
+  void run() {
+    final steps = _steps;
+    if (steps == null) return;
+    _steps = null;
+    for (final (object, shape, slots) in _held) {
+      object._restore(shape, slots);
+    }
+    _held.clear();
+    for (final step in steps) {
+      step.run();
+    }
+  }
+
+  void _absorb(PendingFill other) {
+    final steps = other._steps;
+    if (steps == null) return;
+    other._steps = null;
+    _steps?.addAll(steps);
+    for (final (object, _, _) in other._held) {
+      object._extras?.pending = this;
+    }
+    _held.addAll(other._held);
+    other._held.clear();
+  }
+
+  /// Defers a write of [key] made while setting up, after what [object]
+  /// already waits for.
+  void _deferWrite(JsObject object, String key, Object? value) {
+    _add(_WriteStep(object, key, value));
+  }
 }
 
 /// An ordinary object: a prototype and own properties. The names live in a
@@ -188,11 +379,119 @@ class JsObject {
   /// The own properties of a hash-map object, or `null` in shape form.
   Map<String, Object?>? get _dictionary => _extras?.dictionary;
 
+  /// Whether this object's properties are still to be filled in.
+  bool get isPendingFill => propShape.isPending;
+
+  /// Fills in the properties of a pending object now.
+  void fillPending() => _extras?.pending?.run();
+
+  // The paths below run only for an object whose shape is pending (or a
+  // dictionary without its map); they stay out of line so the hot property
+  // operations above stay small enough to inline.
+
+  @pragma('vm:never-inline')
+  void _fillThenUseDictionary() {
+    fillPending();
+    if (!propShape.isPending) useDictionary();
+  }
+
+  /// What a read of [key] sees from a pending object: a property it held
+  /// before waiting, or [missing] once it is filled and should be read again.
+  @pragma('vm:never-inline')
+  Object? _pendingPeek(String key) {
+    final pending = _extras?.pending;
+    if (pending == null) {
+      if (propShape.isPending) propShape = Shape.root(propShape.kind);
+      return missing;
+    }
+    final held = pending.peek(this, key);
+    if (held != null && !identical(held, missing)) return held;
+    pending.run();
+    return missing;
+  }
+
+  @pragma('vm:never-inline')
+  Object? _pendingGet(String key) {
+    if (!propShape.isPending) return null;
+    final held = _pendingPeek(key);
+    if (!identical(held, missing)) return held;
+    return rawGet(key);
+  }
+
+  @pragma('vm:never-inline')
+  bool _pendingHas(String key) {
+    if (!propShape.isPending) return false;
+    final held = _pendingPeek(key);
+    if (!identical(held, missing)) return true;
+    return rawHas(key);
+  }
+
+  @pragma('vm:never-inline')
+  void _pendingSet(String key, Object? value, bool computed) {
+    if (!propShape.isPending) return;
+    final pending = _extras?.pending;
+    if (pending != null && PendingFill.isSetting) {
+      pending._deferWrite(this, key, value);
+      return;
+    }
+    fillPending();
+    rawSet(key, value, computed: computed);
+  }
+
+  @pragma('vm:never-inline')
+  Object? _pendingRemove(String key) {
+    if (!propShape.isPending) return null;
+    fillPending();
+    return rawRemove(key);
+  }
+
+  @pragma('vm:never-inline')
+  Iterable<String> _pendingKeys() {
+    if (!propShape.isPending) return const <String>[];
+    fillPending();
+    return rawKeys;
+  }
+
+  @pragma('vm:never-inline')
+  bool _pendingIsEmpty() {
+    if (!propShape.isPending) return true;
+    fillPending();
+    return hasNoRawProperties;
+  }
+
+  @pragma('vm:never-inline')
+  List<String> _pendingOwnKeys() {
+    if (!propShape.isPending) return const [];
+    fillPending();
+    return ownKeys();
+  }
+
+  void _hold(PendingFill pending) {
+    pending._held.add((this, propShape, slots));
+    propShape = Shape.pending(propShape.kind);
+    slots = _noSlots;
+    (_extras ??= ObjectExtras()).pending = pending;
+  }
+
+  void _restore(Shape shape, List<Object?> held) {
+    propShape = shape;
+    slots = held;
+    final extras = _extras;
+    if (extras != null) {
+      extras.pending = null;
+      if (extras.isEmpty) _extras = null;
+    }
+    _changed();
+  }
+
   /// Moves the properties from the shape into a hash map, for objects that
   /// delete properties or keep too many to share a layout.
   void useDictionary() {
     final current = propShape;
-    if (current.isDictionary) return;
+    if (current.isDictionary) {
+      if (current.isPending) _fillThenUseDictionary();
+      return;
+    }
     final map = <String, Object?>{};
     final list = slots;
     final keys = current.table.keys;
@@ -209,7 +508,11 @@ class JsObject {
   /// An [Accessor] stays one. Use [rawHas] to tell the two apart.
   Object? rawGet(String key) {
     final current = propShape;
-    if (current.isDictionary) return _dictionary?[key];
+    if (current.isDictionary) {
+      final map = _dictionary;
+      if (map == null) return _pendingGet(key);
+      return map[key];
+    }
     final index = current.indexOf(key);
     if (index < 0) return null;
     return slots[index];
@@ -217,7 +520,11 @@ class JsObject {
 
   bool rawHas(String key) {
     final current = propShape;
-    if (current.isDictionary) return _dictionary?.containsKey(key) ?? false;
+    if (current.isDictionary) {
+      final map = _dictionary;
+      if (map == null) return _pendingHas(key);
+      return map.containsKey(key);
+    }
     return current.indexOf(key) >= 0;
   }
 
@@ -225,7 +532,10 @@ class JsObject {
     final current = propShape;
     if (current.isDictionary) {
       final map = _dictionary;
-      if (map == null) return;
+      if (map == null) {
+        _pendingSet(key, value, computed);
+        return;
+      }
       if (_flags & _isWatched != 0 &&
           (value is Accessor || !map.containsKey(key))) {
         Shape.epoch++;
@@ -312,8 +622,10 @@ class JsObject {
   Object? rawRemove(String key) {
     final current = propShape;
     if (current.isDictionary) {
+      final map = _dictionary;
+      if (map == null) return _pendingRemove(key);
       _changed();
-      return _dictionary?.remove(key);
+      return map.remove(key);
     }
     final index = current.indexOf(key);
     if (index < 0) return null;
@@ -334,13 +646,13 @@ class JsObject {
   /// Every own key in insertion order, hidden and symbol keys included.
   Iterable<String> get rawKeys {
     final current = propShape;
-    if (current.isDictionary) return _dictionary?.keys ?? const <String>[];
+    if (current.isDictionary) return _dictionary?.keys ?? _pendingKeys();
     return current.table.keys.take(current.count);
   }
 
   bool get hasNoRawProperties {
     final current = propShape;
-    if (current.isDictionary) return _dictionary?.isEmpty ?? true;
+    if (current.isDictionary) return _dictionary?.isEmpty ?? _pendingIsEmpty();
     return current.count == 0;
   }
 
@@ -368,6 +680,10 @@ class JsObject {
         if (map != null) {
           final value = map[key];
           if (value != null || map.containsKey(key)) return value;
+        } else if (current.isPending) {
+          final held = cursor._pendingPeek(key);
+          if (!identical(held, missing)) return held;
+          continue;
         }
       } else if (current.count > 0) {
         final index = current.indexOf(key);
@@ -409,7 +725,7 @@ class JsObject {
     final List<String> ordered;
     if (current.isDictionary) {
       final map = _dictionary;
-      if (map == null) return const [];
+      if (map == null) return _pendingOwnKeys();
       ordered = _orderedKeys(map.keys);
     } else {
       if (current.count == 0) return const [];

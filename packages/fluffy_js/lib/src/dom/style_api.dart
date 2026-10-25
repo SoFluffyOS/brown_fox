@@ -789,9 +789,9 @@ final class StyleApi {
       if (index < 0 || index >= names.length) return '';
       return names[index];
     }, arity: 1);
-    final arrayIterator = vm.arrayProto.lookup('@@iterator');
     vm.method(computedProto, '@@iterator', (thisValue, _) {
       final names = computedSelf(thisValue).propertyNames();
+      final arrayIterator = vm.arrayProto.lookup('@@iterator');
       if (arrayIterator is! JsFunction) return undefined;
       return vm.callFunction(arrayIterator, vm.newArray([...names]), const []);
     });
@@ -1051,7 +1051,7 @@ final class StyleApi {
       (thisValue, _) =>
           vm.listIterator(List<Object?>.of(self(thisValue).tokens())),
     );
-    classListProto.put('@@iterator', classListProto.lookup('values'));
+    vm.alias(classListProto, '@@iterator', 'values');
     vm.method(
       classListProto,
       'keys',

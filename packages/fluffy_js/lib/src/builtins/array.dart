@@ -358,7 +358,7 @@ extension ArrayBuiltins on Interpreter {
       'values',
       (thisValue, _) => arrayIterator(thisValue, (_, element) => element),
     );
-    proto.put('@@iterator', proto.lookup('values'));
+    alias(proto, '@@iterator', 'values');
     method(
       proto,
       'entries',
@@ -374,7 +374,10 @@ extension ArrayBuiltins on Interpreter {
   /// Makes `map`, `filter` and the other methods that build a new array
   /// create it through `this.constructor[Symbol.species]`, so a subclass of
   /// Array gets its own kind back.
-  void _installSpecies(JsObject proto) {
+  void _installSpecies(JsObject proto) =>
+      afterFill(proto, () => _speciesMethods(proto));
+
+  void _speciesMethods(JsObject proto) {
     for (final name in const [
       'map',
       'filter',
@@ -506,9 +509,11 @@ extension ArrayBuiltins on Interpreter {
       _ => LoopKind.none,
     };
     if (kind == LoopKind.none) return;
-    if (proto.lookup(name) case final NativeFunction native) {
-      native.loopKind = kind;
-    }
+    afterFill(proto, () {
+      if (proto.lookup(name) case final NativeFunction native) {
+        native.loopKind = kind;
+      }
+    });
   }
 
   JsFunction _callable(Object? value) {

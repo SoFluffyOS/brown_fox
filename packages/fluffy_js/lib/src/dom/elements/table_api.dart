@@ -64,13 +64,21 @@ final class TableApi extends ElementApiBase {
   int _make(int tag) => ctx.createDetachedElement(tag);
 
   void install() {
-    if (protoOf('table') case final table?) _table(table);
-    for (final tag in const ['thead', 'tbody', 'tfoot']) {
-      if (protoOf(tag) case final section?) _section(section);
+    if (protoOf('table') case final table?) {
+      vm.fillOnFirstUse([table], () => _table(table));
     }
-    if (protoOf('tr') case final row?) _row(row);
+    for (final tag in const ['thead', 'tbody', 'tfoot']) {
+      if (protoOf(tag) case final section?) {
+        vm.fillOnFirstUse([section], () => _section(section));
+      }
+    }
+    if (protoOf('tr') case final row?) {
+      vm.fillOnFirstUse([row], () => _row(row));
+    }
     for (final tag in const ['td', 'th']) {
-      if (protoOf(tag) case final cell?) _cell(cell);
+      if (protoOf(tag) case final cell?) {
+        vm.fillOnFirstUse([cell], () => _cell(cell));
+      }
     }
   }
 

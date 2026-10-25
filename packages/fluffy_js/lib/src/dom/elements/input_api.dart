@@ -28,16 +28,24 @@ final class InputApi extends ElementApiBase {
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
     );
-    vm.accessor(_fileListProto, 'length', (_, _) => 0);
-    vm.method(_fileListProto, 'item', (_, _) => null, arity: 1);
-    final arrayIterator = vm.arrayProto.lookup('@@iterator');
-    vm.method(_fileListProto, '@@iterator', (_, _) {
-      if (arrayIterator is! JsFunction) return undefined;
-      return vm.callFunction(arrayIterator, vm.newArray(), const []);
+    vm.fillOnFirstUse([_fileListProto], () {
+      vm.accessor(_fileListProto, 'length', (_, _) => 0);
+      vm.method(_fileListProto, 'item', (_, _) => null, arity: 1);
+      final arrayIterator = vm.arrayProto.lookup('@@iterator');
+      vm.method(_fileListProto, '@@iterator', (_, _) {
+        if (arrayIterator is! JsFunction) return undefined;
+        return vm.callFunction(arrayIterator, vm.newArray(), const []);
+      });
     });
-    if (protoOf('input') case final input?) _input(input);
-    if (protoOf('textarea') case final textarea?) _textarea(textarea);
-    if (protoOf('button') case final button?) _button(button);
+    if (protoOf('input') case final input?) {
+      vm.fillOnFirstUse([input], () => _input(input));
+    }
+    if (protoOf('textarea') case final textarea?) {
+      vm.fillOnFirstUse([textarea], () => _textarea(textarea));
+    }
+    if (protoOf('button') case final button?) {
+      vm.fillOnFirstUse([button], () => _button(button));
+    }
   }
 
   String _type(int node) => state.inputType(node);

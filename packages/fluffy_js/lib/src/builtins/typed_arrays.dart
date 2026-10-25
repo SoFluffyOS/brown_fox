@@ -401,408 +401,419 @@ extension TypedArrayBuiltins on Interpreter {
       return make(kind, checkedLength(first, 'typed array'), proto);
     }
 
-    // %TypedArray% prototype members, shared by every kind.
-    accessor(typedProto, 'length', (thisValue, _) => typed(thisValue).length);
-    accessor(
-      typedProto,
-      'byteLength',
-      (thisValue, _) => typed(thisValue).byteLength,
-    );
-    accessor(
-      typedProto,
-      'byteOffset',
-      (thisValue, _) => typed(thisValue).byteOffset,
-    );
-    accessor(typedProto, 'buffer', (thisValue, _) => typed(thisValue).buffer);
-    accessor(
-      typedProto,
-      '@@toStringTag',
-      (thisValue, _) => switch (thisValue) {
-        final JsTypedArray array => array.kind.jsName,
-        _ => undefined,
-      },
-    );
-
-    JsTypedArray like(JsTypedArray source, List<Object?> values) =>
-        fromList(source.kind, values);
-
-    method(typedProto, 'set', (thisValue, args) {
-      final target = typed(thisValue);
-      final source = argAt(args, 0);
-      final offset = checkedLength(argAt(args, 1), 'offset');
-      final values = switch (source) {
-        final JsTypedArray array => switch (array.kind.isBig ==
-            target.kind.isBig) {
-          true => List<Object?>.of(array.values),
-          false => mixed(),
-        },
-        _ => List<Object?>.of(listFrom(source)),
-      };
-      if (offset + values.length > target.length) {
-        throwError('RangeError', 'offset is out of bounds');
-      }
-      for (var index = 0; index < values.length; index++) {
-        target.store(offset + index, coerce(target, values[index]));
-      }
-      return undefined;
-    }, arity: 1);
-    method(typedProto, 'subarray', (thisValue, args) {
-      final source = typed(thisValue);
-      final start = relativeIndex(argAt(args, 0), source.length, 0);
-      final end = relativeIndex(argAt(args, 1), source.length, source.length);
-      final count = math.max(0, end - start);
-      return JsTypedArray(
-        protos[source.kind]!,
-        source.kind,
-        source.buffer,
-        source.byteOffset + start * source.kind.size,
-        count,
+    fillOnFirstUse([typedProto], () {
+      // %TypedArray% prototype members, shared by every kind.
+      accessor(typedProto, 'length', (thisValue, _) => typed(thisValue).length);
+      accessor(
+        typedProto,
+        'byteLength',
+        (thisValue, _) => typed(thisValue).byteLength,
       );
-    }, arity: 2);
-    method(typedProto, 'slice', (thisValue, args) {
-      final source = typed(thisValue);
-      final start = relativeIndex(argAt(args, 0), source.length, 0);
-      final end = relativeIndex(argAt(args, 1), source.length, source.length);
-      final count = math.max(0, end - start);
-      final copy = make(source.kind, count);
-      for (var index = 0; index < count; index++) {
-        copy.view[index] = source.view[start + index];
-      }
-      return copy;
-    }, arity: 2);
-    method(typedProto, 'fill', (thisValue, args) {
-      final array = typed(thisValue);
-      final value = coerce(array, argAt(args, 0));
-      final start = relativeIndex(argAt(args, 1), array.length, 0);
-      final end = relativeIndex(argAt(args, 2), array.length, array.length);
-      for (var index = start; index < end; index++) {
-        array.store(index, value);
-      }
-      return array;
-    }, arity: 1);
-    method(typedProto, 'copyWithin', (thisValue, args) {
-      final array = typed(thisValue);
-      final target = relativeIndex(argAt(args, 0), array.length, 0);
-      final start = relativeIndex(argAt(args, 1), array.length, 0);
-      final end = relativeIndex(argAt(args, 2), array.length, array.length);
-      final count = end - start < array.length - target
-          ? end - start
-          : array.length - target;
-      if (count > 0) {
-        final copy = List<num>.of(array.view.sublist(start, start + count));
-        for (var index = 0; index < count; index++) {
-          array.view[target + index] = copy[index];
-        }
-      }
-      return array;
-    }, arity: 2);
-    method(typedProto, 'reverse', (thisValue, _) {
-      final array = typed(thisValue);
-      final copy = List<num>.of(array.view);
-      for (var index = 0; index < copy.length; index++) {
-        array.view[index] = copy[copy.length - 1 - index];
-      }
-      return array;
-    });
-    int compareNumbers(num a, num b) {
-      if (a.isNaN || b.isNaN) {
-        return switch ((a.isNaN, b.isNaN)) {
-          (true, true) => 0,
-          (true, false) => 1,
-          _ => -1,
+      accessor(
+        typedProto,
+        'byteOffset',
+        (thisValue, _) => typed(thisValue).byteOffset,
+      );
+      accessor(typedProto, 'buffer', (thisValue, _) => typed(thisValue).buffer);
+      accessor(
+        typedProto,
+        '@@toStringTag',
+        (thisValue, _) => switch (thisValue) {
+          final JsTypedArray array => array.kind.jsName,
+          _ => undefined,
+        },
+      );
+
+      JsTypedArray like(JsTypedArray source, List<Object?> values) =>
+          fromList(source.kind, values);
+
+      method(typedProto, 'set', (thisValue, args) {
+        final target = typed(thisValue);
+        final source = argAt(args, 0);
+        final offset = checkedLength(argAt(args, 1), 'offset');
+        final values = switch (source) {
+          final JsTypedArray array => switch (array.kind.isBig ==
+              target.kind.isBig) {
+            true => List<Object?>.of(array.values),
+            false => mixed(),
+          },
+          _ => List<Object?>.of(listFrom(source)),
         };
+        if (offset + values.length > target.length) {
+          throwError('RangeError', 'offset is out of bounds');
+        }
+        for (var index = 0; index < values.length; index++) {
+          target.store(offset + index, coerce(target, values[index]));
+        }
+        return undefined;
+      }, arity: 1);
+      method(typedProto, 'subarray', (thisValue, args) {
+        final source = typed(thisValue);
+        final start = relativeIndex(argAt(args, 0), source.length, 0);
+        final end = relativeIndex(argAt(args, 1), source.length, source.length);
+        final count = math.max(0, end - start);
+        return JsTypedArray(
+          protos[source.kind]!,
+          source.kind,
+          source.buffer,
+          source.byteOffset + start * source.kind.size,
+          count,
+        );
+      }, arity: 2);
+      method(typedProto, 'slice', (thisValue, args) {
+        final source = typed(thisValue);
+        final start = relativeIndex(argAt(args, 0), source.length, 0);
+        final end = relativeIndex(argAt(args, 1), source.length, source.length);
+        final count = math.max(0, end - start);
+        final copy = make(source.kind, count);
+        for (var index = 0; index < count; index++) {
+          copy.view[index] = source.view[start + index];
+        }
+        return copy;
+      }, arity: 2);
+      method(typedProto, 'fill', (thisValue, args) {
+        final array = typed(thisValue);
+        final value = coerce(array, argAt(args, 0));
+        final start = relativeIndex(argAt(args, 1), array.length, 0);
+        final end = relativeIndex(argAt(args, 2), array.length, array.length);
+        for (var index = start; index < end; index++) {
+          array.store(index, value);
+        }
+        return array;
+      }, arity: 1);
+      method(typedProto, 'copyWithin', (thisValue, args) {
+        final array = typed(thisValue);
+        final target = relativeIndex(argAt(args, 0), array.length, 0);
+        final start = relativeIndex(argAt(args, 1), array.length, 0);
+        final end = relativeIndex(argAt(args, 2), array.length, array.length);
+        final count = end - start < array.length - target
+            ? end - start
+            : array.length - target;
+        if (count > 0) {
+          final copy = List<num>.of(array.view.sublist(start, start + count));
+          for (var index = 0; index < count; index++) {
+            array.view[target + index] = copy[index];
+          }
+        }
+        return array;
+      }, arity: 2);
+      method(typedProto, 'reverse', (thisValue, _) {
+        final array = typed(thisValue);
+        final copy = List<num>.of(array.view);
+        for (var index = 0; index < copy.length; index++) {
+          array.view[index] = copy[copy.length - 1 - index];
+        }
+        return array;
+      });
+      int compareNumbers(num a, num b) {
+        if (a.isNaN || b.isNaN) {
+          return switch ((a.isNaN, b.isNaN)) {
+            (true, true) => 0,
+            (true, false) => 1,
+            _ => -1,
+          };
+        }
+        if (a < b) return -1;
+        if (a > b) return 1;
+        if (a == 0 && b == 0 && a.isNegative != b.isNegative) {
+          return switch (a.isNegative) {
+            true => -1,
+            false => 1,
+          };
+        }
+        return 0;
       }
-      if (a < b) return -1;
-      if (a > b) return 1;
-      if (a == 0 && b == 0 && a.isNegative != b.isNegative) {
-        return switch (a.isNegative) {
+
+      int compareElements(Object a, Object b) => switch ((a, b)) {
+        (final BigInt left, final BigInt right) => left.compareTo(right),
+        (final num left, final num right) => compareNumbers(left, right),
+        _ => 0,
+      };
+
+      List<Object> sortedCopy(JsTypedArray array, Object? comparator) {
+        final copy = array.values;
+        if (comparator is JsFunction) {
+          copy.sort((a, b) {
+            final result = toNumber(call2(comparator, undefined, a, b));
+            if (result.isNaN) return 0;
+            return result.sign.toInt();
+          });
+        } else {
+          copy.sort(compareElements);
+        }
+        return copy;
+      }
+
+      method(typedProto, 'sort', (thisValue, args) {
+        final array = typed(thisValue);
+        final sorted = sortedCopy(array, argAt(args, 0));
+        for (var index = 0; index < sorted.length; index++) {
+          array.store(index, sorted[index]);
+        }
+        return array;
+      }, arity: 1);
+      method(typedProto, 'toSorted', (thisValue, args) {
+        final array = typed(thisValue);
+        return fromList(array.kind, sortedCopy(array, argAt(args, 0)));
+      }, arity: 1);
+      method(typedProto, 'toReversed', (thisValue, _) {
+        final array = typed(thisValue);
+        return fromList(array.kind, array.values.reversed.toList());
+      });
+      method(typedProto, 'with', (thisValue, args) {
+        final array = typed(thisValue);
+        var index = toInteger(argAt(args, 0));
+        if (index < 0) index += array.length;
+        if (index < 0 || index >= array.length) {
+          throwError('RangeError', 'Invalid typed array index');
+        }
+        final copy = fromList(array.kind, array.values);
+        copy.store(index, coerce(copy, argAt(args, 1)));
+        return copy;
+      }, arity: 2);
+      method(typedProto, 'at', (thisValue, args) {
+        final array = typed(thisValue);
+        var index = toInteger(argAt(args, 0));
+        if (index < 0) index += array.length;
+        if (index < 0 || index >= array.length) return undefined;
+        return array.get(index);
+      }, arity: 1);
+      bool sameElement(Object element, Object? needle) => switch ((
+        element,
+        needle,
+      )) {
+        (final num left, final num right) => left == right,
+        (final BigInt left, final BigInt right) => left == right,
+        _ => false,
+      };
+      method(typedProto, 'indexOf', (thisValue, args) {
+        final array = typed(thisValue);
+        final needle = argAt(args, 0);
+        for (
+          var index = relativeIndex(argAt(args, 1), array.length, 0);
+          index < array.length;
+          index++
+        ) {
+          if (sameElement(array.get(index), needle)) return index;
+        }
+        return -1;
+      }, arity: 1);
+      method(typedProto, 'lastIndexOf', (thisValue, args) {
+        final array = typed(thisValue);
+        final needle = argAt(args, 0);
+        for (var index = array.length - 1; index >= 0; index--) {
+          if (sameElement(array.get(index), needle)) return index;
+        }
+        return -1;
+      }, arity: 1);
+      method(typedProto, 'includes', (thisValue, args) {
+        final array = typed(thisValue);
+        final needle = argAt(args, 0);
+        for (final item in array.values) {
+          final nan =
+              item is num && item.isNaN && needle is num && needle.isNaN;
+          if (nan || sameElement(item, needle)) return true;
+        }
+        return false;
+      }, arity: 1);
+      method(typedProto, 'join', (thisValue, args) {
+        final array = typed(thisValue);
+        final separator = switch (argAt(args, 0)) {
+          final Object? v when identical(v, undefined) => ',',
+          final v => toStringValue(v),
+        };
+        return array.values.map(show).join(separator);
+      }, arity: 1);
+      method(typedProto, 'toString', (thisValue, _) {
+        return typed(thisValue).values.map(show).join(',');
+      });
+      method(typedProto, 'toLocaleString', (thisValue, _) {
+        return typed(thisValue).values.map(show).join(',');
+      });
+
+      JsFunction callback(Object? value) {
+        if (value is JsFunction) return value;
+        throwError('TypeError', '${describe(value)} is not a function');
+      }
+
+      void each(
+        String name,
+        Object? Function(
+          JsTypedArray array,
+          JsFunction function,
+          Object? thisArg,
+        )
+        body,
+      ) {
+        method(typedProto, name, (thisValue, args) {
+          return body(
+            typed(thisValue),
+            callback(argAt(args, 0)),
+            argAt(args, 1),
+          );
+        }, arity: 1);
+      }
+
+      each('forEach', (array, function, thisArg) {
+        for (var index = 0; index < array.length; index++) {
+          call3(function, thisArg, array.get(index), index, array);
+        }
+        return undefined;
+      });
+      each('map', (array, function, thisArg) {
+        final result = make(array.kind, array.length);
+        for (var index = 0; index < array.length; index++) {
+          result.store(
+            index,
+            coerce(
+              result,
+              call3(function, thisArg, array.get(index), index, array),
+            ),
+          );
+        }
+        return result;
+      });
+      each('filter', (array, function, thisArg) {
+        final kept = <Object?>[];
+        for (var index = 0; index < array.length; index++) {
+          final item = array.get(index);
+          if (toBoolean(call3(function, thisArg, item, index, array))) {
+            kept.add(item);
+          }
+        }
+        return like(array, kept);
+      });
+      each('find', (array, function, thisArg) {
+        for (var index = 0; index < array.length; index++) {
+          final item = array.get(index);
+          if (toBoolean(call3(function, thisArg, item, index, array))) {
+            return item;
+          }
+        }
+        return undefined;
+      });
+      each('findIndex', (array, function, thisArg) {
+        for (var index = 0; index < array.length; index++) {
+          if (toBoolean(
+            call3(function, thisArg, array.get(index), index, array),
+          )) {
+            return index;
+          }
+        }
+        return -1;
+      });
+      each('findLast', (array, function, thisArg) {
+        for (var index = array.length - 1; index >= 0; index--) {
+          final item = array.get(index);
+          if (toBoolean(call3(function, thisArg, item, index, array))) {
+            return item;
+          }
+        }
+        return undefined;
+      });
+      each('findLastIndex', (array, function, thisArg) {
+        for (var index = array.length - 1; index >= 0; index--) {
+          if (toBoolean(
+            call3(function, thisArg, array.get(index), index, array),
+          )) {
+            return index;
+          }
+        }
+        return -1;
+      });
+      each('every', (array, function, thisArg) {
+        for (var index = 0; index < array.length; index++) {
+          if (!toBoolean(
+            call3(function, thisArg, array.get(index), index, array),
+          )) {
+            return false;
+          }
+        }
+        return true;
+      });
+      each('some', (array, function, thisArg) {
+        for (var index = 0; index < array.length; index++) {
+          if (toBoolean(
+            call3(function, thisArg, array.get(index), index, array),
+          )) {
+            return true;
+          }
+        }
+        return false;
+      });
+      Object? reduce(JsTypedArray array, List<Object?> args, bool fromEnd) {
+        final function = callback(argAt(args, 0));
+        var index = switch (fromEnd) {
+          true => array.length - 1,
+          false => 0,
+        };
+        final step = switch (fromEnd) {
           true => -1,
           false => 1,
         };
-      }
-      return 0;
-    }
-
-    int compareElements(Object a, Object b) => switch ((a, b)) {
-      (final BigInt left, final BigInt right) => left.compareTo(right),
-      (final num left, final num right) => compareNumbers(left, right),
-      _ => 0,
-    };
-
-    List<Object> sortedCopy(JsTypedArray array, Object? comparator) {
-      final copy = array.values;
-      if (comparator is JsFunction) {
-        copy.sort((a, b) {
-          final result = toNumber(call2(comparator, undefined, a, b));
-          if (result.isNaN) return 0;
-          return result.sign.toInt();
-        });
-      } else {
-        copy.sort(compareElements);
-      }
-      return copy;
-    }
-
-    method(typedProto, 'sort', (thisValue, args) {
-      final array = typed(thisValue);
-      final sorted = sortedCopy(array, argAt(args, 0));
-      for (var index = 0; index < sorted.length; index++) {
-        array.store(index, sorted[index]);
-      }
-      return array;
-    }, arity: 1);
-    method(typedProto, 'toSorted', (thisValue, args) {
-      final array = typed(thisValue);
-      return fromList(array.kind, sortedCopy(array, argAt(args, 0)));
-    }, arity: 1);
-    method(typedProto, 'toReversed', (thisValue, _) {
-      final array = typed(thisValue);
-      return fromList(array.kind, array.values.reversed.toList());
-    });
-    method(typedProto, 'with', (thisValue, args) {
-      final array = typed(thisValue);
-      var index = toInteger(argAt(args, 0));
-      if (index < 0) index += array.length;
-      if (index < 0 || index >= array.length) {
-        throwError('RangeError', 'Invalid typed array index');
-      }
-      final copy = fromList(array.kind, array.values);
-      copy.store(index, coerce(copy, argAt(args, 1)));
-      return copy;
-    }, arity: 2);
-    method(typedProto, 'at', (thisValue, args) {
-      final array = typed(thisValue);
-      var index = toInteger(argAt(args, 0));
-      if (index < 0) index += array.length;
-      if (index < 0 || index >= array.length) return undefined;
-      return array.get(index);
-    }, arity: 1);
-    bool sameElement(Object element, Object? needle) => switch ((
-      element,
-      needle,
-    )) {
-      (final num left, final num right) => left == right,
-      (final BigInt left, final BigInt right) => left == right,
-      _ => false,
-    };
-    method(typedProto, 'indexOf', (thisValue, args) {
-      final array = typed(thisValue);
-      final needle = argAt(args, 0);
-      for (
-        var index = relativeIndex(argAt(args, 1), array.length, 0);
-        index < array.length;
-        index++
-      ) {
-        if (sameElement(array.get(index), needle)) return index;
-      }
-      return -1;
-    }, arity: 1);
-    method(typedProto, 'lastIndexOf', (thisValue, args) {
-      final array = typed(thisValue);
-      final needle = argAt(args, 0);
-      for (var index = array.length - 1; index >= 0; index--) {
-        if (sameElement(array.get(index), needle)) return index;
-      }
-      return -1;
-    }, arity: 1);
-    method(typedProto, 'includes', (thisValue, args) {
-      final array = typed(thisValue);
-      final needle = argAt(args, 0);
-      for (final item in array.values) {
-        final nan = item is num && item.isNaN && needle is num && needle.isNaN;
-        if (nan || sameElement(item, needle)) return true;
-      }
-      return false;
-    }, arity: 1);
-    method(typedProto, 'join', (thisValue, args) {
-      final array = typed(thisValue);
-      final separator = switch (argAt(args, 0)) {
-        final Object? v when identical(v, undefined) => ',',
-        final v => toStringValue(v),
-      };
-      return array.values.map(show).join(separator);
-    }, arity: 1);
-    method(typedProto, 'toString', (thisValue, _) {
-      return typed(thisValue).values.map(show).join(',');
-    });
-    method(typedProto, 'toLocaleString', (thisValue, _) {
-      return typed(thisValue).values.map(show).join(',');
-    });
-
-    JsFunction callback(Object? value) {
-      if (value is JsFunction) return value;
-      throwError('TypeError', '${describe(value)} is not a function');
-    }
-
-    void each(
-      String name,
-      Object? Function(
-        JsTypedArray array,
-        JsFunction function,
-        Object? thisArg,
-      )
-      body,
-    ) {
-      method(typedProto, name, (thisValue, args) {
-        return body(typed(thisValue), callback(argAt(args, 0)), argAt(args, 1));
-      }, arity: 1);
-    }
-
-    each('forEach', (array, function, thisArg) {
-      for (var index = 0; index < array.length; index++) {
-        call3(function, thisArg, array.get(index), index, array);
-      }
-      return undefined;
-    });
-    each('map', (array, function, thisArg) {
-      final result = make(array.kind, array.length);
-      for (var index = 0; index < array.length; index++) {
-        result.store(
-          index,
-          coerce(
-            result,
-            call3(function, thisArg, array.get(index), index, array),
-          ),
-        );
-      }
-      return result;
-    });
-    each('filter', (array, function, thisArg) {
-      final kept = <Object?>[];
-      for (var index = 0; index < array.length; index++) {
-        final item = array.get(index);
-        if (toBoolean(call3(function, thisArg, item, index, array))) {
-          kept.add(item);
+        Object? accumulator;
+        if (args.length > 1) {
+          accumulator = args[1];
+        } else {
+          if (array.length == 0) {
+            throwError(
+              'TypeError',
+              'Reduce of empty array with no initial value',
+            );
+          }
+          accumulator = array.get(index);
+          index += step;
         }
-      }
-      return like(array, kept);
-    });
-    each('find', (array, function, thisArg) {
-      for (var index = 0; index < array.length; index++) {
-        final item = array.get(index);
-        if (toBoolean(call3(function, thisArg, item, index, array))) {
-          return item;
-        }
-      }
-      return undefined;
-    });
-    each('findIndex', (array, function, thisArg) {
-      for (var index = 0; index < array.length; index++) {
-        if (toBoolean(
-          call3(function, thisArg, array.get(index), index, array),
-        )) {
-          return index;
-        }
-      }
-      return -1;
-    });
-    each('findLast', (array, function, thisArg) {
-      for (var index = array.length - 1; index >= 0; index--) {
-        final item = array.get(index);
-        if (toBoolean(call3(function, thisArg, item, index, array))) {
-          return item;
-        }
-      }
-      return undefined;
-    });
-    each('findLastIndex', (array, function, thisArg) {
-      for (var index = array.length - 1; index >= 0; index--) {
-        if (toBoolean(
-          call3(function, thisArg, array.get(index), index, array),
-        )) {
-          return index;
-        }
-      }
-      return -1;
-    });
-    each('every', (array, function, thisArg) {
-      for (var index = 0; index < array.length; index++) {
-        if (!toBoolean(
-          call3(function, thisArg, array.get(index), index, array),
-        )) {
-          return false;
-        }
-      }
-      return true;
-    });
-    each('some', (array, function, thisArg) {
-      for (var index = 0; index < array.length; index++) {
-        if (toBoolean(
-          call3(function, thisArg, array.get(index), index, array),
-        )) {
-          return true;
-        }
-      }
-      return false;
-    });
-    Object? reduce(JsTypedArray array, List<Object?> args, bool fromEnd) {
-      final function = callback(argAt(args, 0));
-      var index = switch (fromEnd) {
-        true => array.length - 1,
-        false => 0,
-      };
-      final step = switch (fromEnd) {
-        true => -1,
-        false => 1,
-      };
-      Object? accumulator;
-      if (args.length > 1) {
-        accumulator = args[1];
-      } else {
-        if (array.length == 0) {
-          throwError(
-            'TypeError',
-            'Reduce of empty array with no initial value',
+        for (; index >= 0 && index < array.length; index += step) {
+          accumulator = call4(
+            function,
+            undefined,
+            accumulator,
+            array.get(index),
+            index,
+            array,
           );
         }
-        accumulator = array.get(index);
-        index += step;
+        return accumulator;
       }
-      for (; index >= 0 && index < array.length; index += step) {
-        accumulator = call4(
-          function,
-          undefined,
-          accumulator,
-          array.get(index),
-          index,
-          array,
-        );
-      }
-      return accumulator;
-    }
 
-    method(
-      typedProto,
-      'reduce',
-      (thisValue, args) => reduce(typed(thisValue), args, false),
-      arity: 1,
-    );
-    method(
-      typedProto,
-      'reduceRight',
-      (thisValue, args) => reduce(typed(thisValue), args, true),
-      arity: 1,
-    );
+      method(
+        typedProto,
+        'reduce',
+        (thisValue, args) => reduce(typed(thisValue), args, false),
+        arity: 1,
+      );
+      method(
+        typedProto,
+        'reduceRight',
+        (thisValue, args) => reduce(typed(thisValue), args, true),
+        arity: 1,
+      );
 
-    method(
-      typedProto,
-      'values',
-      (thisValue, _) => listIterator(List<Object?>.of(typed(thisValue).values)),
-    );
-    typedProto.put('@@iterator', typedProto.lookup('values'));
-    method(
-      typedProto,
-      'keys',
-      (thisValue, _) =>
-          listIterator([for (var i = 0; i < typed(thisValue).length; i++) i]),
-    );
-    method(typedProto, 'entries', (thisValue, _) {
-      final array = typed(thisValue);
-      return listIterator([
-        for (var i = 0; i < array.length; i++) newArray([i, array.get(i)]),
-      ]);
+      method(
+        typedProto,
+        'values',
+        (thisValue, _) =>
+            listIterator(List<Object?>.of(typed(thisValue).values)),
+      );
+      alias(typedProto, '@@iterator', 'values');
+      method(
+        typedProto,
+        'keys',
+        (thisValue, _) =>
+            listIterator([for (var i = 0; i < typed(thisValue).length; i++) i]),
+      );
+      method(typedProto, 'entries', (thisValue, _) {
+        final array = typed(thisValue);
+        return listIterator([
+          for (var i = 0; i < array.length; i++) newArray([i, array.get(i)]),
+        ]);
+      });
+      afterFill(
+        typedProto,
+        () => typedProto.nonEnumerable = typedProto.rawKeys.toSet(),
+      );
     });
-    typedProto.nonEnumerable = typedProto.rawKeys.toSet();
 
     for (final kind in TypedKind.values) {
       final proto = JsObject(typedProto)..hidesFromEnumeration = true;
@@ -878,155 +889,157 @@ extension TypedArrayBuiltins on Interpreter {
       arity: 1,
     );
     dataViewConstructor.nonEnumerable = {...?dataViewConstructor.nonEnumerable};
-    JsDataView view(Object? value) {
-      if (value is JsDataView) return value;
-      throwError('TypeError', 'Receiver is not a DataView');
-    }
+    fillOnFirstUse([viewProto], () {
+      JsDataView view(Object? value) {
+        if (value is JsDataView) return value;
+        throwError('TypeError', 'Receiver is not a DataView');
+      }
 
-    accessor(viewProto, 'buffer', (thisValue, _) => view(thisValue).buffer);
-    accessor(
-      viewProto,
-      'byteLength',
-      (thisValue, _) => view(thisValue).byteLength,
-    );
-    accessor(
-      viewProto,
-      'byteOffset',
-      (thisValue, _) => view(thisValue).byteOffset,
-    );
-    viewProto.put('@@toStringTag', 'DataView');
+      accessor(viewProto, 'buffer', (thisValue, _) => view(thisValue).buffer);
+      accessor(
+        viewProto,
+        'byteLength',
+        (thisValue, _) => view(thisValue).byteLength,
+      );
+      accessor(
+        viewProto,
+        'byteOffset',
+        (thisValue, _) => view(thisValue).byteOffset,
+      );
+      viewProto.put('@@toStringTag', 'DataView');
 
-    void accessorPair(
-      String name,
-      int size,
-      Object? Function(ByteData data, int at, bool little) read,
-      void Function(ByteData data, int at, num value, bool little) write,
-    ) {
-      method(viewProto, 'get$name', (thisValue, args) {
-        final target = view(thisValue);
-        final at = checkedLength(argAt(args, 0), 'offset');
-        if (at + size > target.byteLength) {
-          throwError(
-            'RangeError',
-            'Offset is outside the bounds of the DataView',
+      void accessorPair(
+        String name,
+        int size,
+        Object? Function(ByteData data, int at, bool little) read,
+        void Function(ByteData data, int at, num value, bool little) write,
+      ) {
+        method(viewProto, 'get$name', (thisValue, args) {
+          final target = view(thisValue);
+          final at = checkedLength(argAt(args, 0), 'offset');
+          if (at + size > target.byteLength) {
+            throwError(
+              'RangeError',
+              'Offset is outside the bounds of the DataView',
+            );
+          }
+          return read(target.data, at, toBoolean(argAt(args, 1)));
+        }, arity: 1);
+        method(viewProto, 'set$name', (thisValue, args) {
+          final target = view(thisValue);
+          final at = checkedLength(argAt(args, 0), 'offset');
+          if (at + size > target.byteLength) {
+            throwError(
+              'RangeError',
+              'Offset is outside the bounds of the DataView',
+            );
+          }
+          write(
+            target.data,
+            at,
+            toNumber(argAt(args, 1)),
+            toBoolean(argAt(args, 2)),
           );
-        }
-        return read(target.data, at, toBoolean(argAt(args, 1)));
-      }, arity: 1);
-      method(viewProto, 'set$name', (thisValue, args) {
-        final target = view(thisValue);
-        final at = checkedLength(argAt(args, 0), 'offset');
-        if (at + size > target.byteLength) {
-          throwError(
-            'RangeError',
-            'Offset is outside the bounds of the DataView',
-          );
-        }
-        write(
-          target.data,
-          at,
-          toNumber(argAt(args, 1)),
-          toBoolean(argAt(args, 2)),
-        );
-        return undefined;
-      }, arity: 2);
-    }
+          return undefined;
+        }, arity: 2);
+      }
 
-    Endian order(bool little) => switch (little) {
-      true => Endian.little,
-      false => Endian.big,
-    };
-    accessorPair(
-      'Int8',
-      1,
-      (d, at, _) => d.getInt8(at),
-      (d, at, v, _) => d.setInt8(at, JsTypedArray.wrapInteger(v)),
-    );
-    accessorPair(
-      'Uint8',
-      1,
-      (d, at, _) => d.getUint8(at),
-      (d, at, v, _) => d.setUint8(at, JsTypedArray.wrapInteger(v)),
-    );
-    accessorPair(
-      'Int16',
-      2,
-      (d, at, l) => d.getInt16(at, order(l)),
-      (d, at, v, l) => d.setInt16(at, JsTypedArray.wrapInteger(v), order(l)),
-    );
-    accessorPair(
-      'Uint16',
-      2,
-      (d, at, l) => d.getUint16(at, order(l)),
-      (d, at, v, l) => d.setUint16(at, JsTypedArray.wrapInteger(v), order(l)),
-    );
-    accessorPair(
-      'Int32',
-      4,
-      (d, at, l) => d.getInt32(at, order(l)),
-      (d, at, v, l) => d.setInt32(at, JsTypedArray.wrapInteger(v), order(l)),
-    );
-    accessorPair(
-      'Uint32',
-      4,
-      (d, at, l) => d.getUint32(at, order(l)),
-      (d, at, v, l) => d.setUint32(at, JsTypedArray.wrapInteger(v), order(l)),
-    );
-    accessorPair(
-      'Float32',
-      4,
-      (d, at, l) => d.getFloat32(at, order(l)),
-      (d, at, v, l) => d.setFloat32(at, v.toDouble(), order(l)),
-    );
-    accessorPair(
-      'Float64',
-      8,
-      (d, at, l) => d.getFloat64(at, order(l)),
-      (d, at, v, l) => d.setFloat64(at, v.toDouble(), order(l)),
-    );
+      Endian order(bool little) => switch (little) {
+        true => Endian.little,
+        false => Endian.big,
+      };
+      accessorPair(
+        'Int8',
+        1,
+        (d, at, _) => d.getInt8(at),
+        (d, at, v, _) => d.setInt8(at, JsTypedArray.wrapInteger(v)),
+      );
+      accessorPair(
+        'Uint8',
+        1,
+        (d, at, _) => d.getUint8(at),
+        (d, at, v, _) => d.setUint8(at, JsTypedArray.wrapInteger(v)),
+      );
+      accessorPair(
+        'Int16',
+        2,
+        (d, at, l) => d.getInt16(at, order(l)),
+        (d, at, v, l) => d.setInt16(at, JsTypedArray.wrapInteger(v), order(l)),
+      );
+      accessorPair(
+        'Uint16',
+        2,
+        (d, at, l) => d.getUint16(at, order(l)),
+        (d, at, v, l) => d.setUint16(at, JsTypedArray.wrapInteger(v), order(l)),
+      );
+      accessorPair(
+        'Int32',
+        4,
+        (d, at, l) => d.getInt32(at, order(l)),
+        (d, at, v, l) => d.setInt32(at, JsTypedArray.wrapInteger(v), order(l)),
+      );
+      accessorPair(
+        'Uint32',
+        4,
+        (d, at, l) => d.getUint32(at, order(l)),
+        (d, at, v, l) => d.setUint32(at, JsTypedArray.wrapInteger(v), order(l)),
+      );
+      accessorPair(
+        'Float32',
+        4,
+        (d, at, l) => d.getFloat32(at, order(l)),
+        (d, at, v, l) => d.setFloat32(at, v.toDouble(), order(l)),
+      );
+      accessorPair(
+        'Float64',
+        8,
+        (d, at, l) => d.getFloat64(at, order(l)),
+        (d, at, v, l) => d.setFloat64(at, v.toDouble(), order(l)),
+      );
 
-    void bigPair(String name, {required bool signed}) {
-      method(viewProto, 'get$name', (thisValue, args) {
-        final target = view(thisValue);
-        final at = checkedLength(argAt(args, 0), 'offset');
-        if (at + 8 > target.byteLength) {
-          throwError(
-            'RangeError',
-            'Offset is outside the bounds of the DataView',
-          );
-        }
-        final little = order(toBoolean(argAt(args, 1)));
-        return switch (signed) {
-          true => BigInt.from(target.data.getInt64(at, little)),
-          false => BigInt.from(
-            target.data.getUint64(at, little),
-          ).toUnsigned(64),
-        };
-      }, arity: 1);
-      method(viewProto, 'set$name', (thisValue, args) {
-        final target = view(thisValue);
-        final at = checkedLength(argAt(args, 0), 'offset');
-        final value = toBigIntStrict(argAt(args, 1));
-        if (at + 8 > target.byteLength) {
-          throwError(
-            'RangeError',
-            'Offset is outside the bounds of the DataView',
-          );
-        }
-        final little = order(toBoolean(argAt(args, 2)));
-        final bits = value.toSigned(64).toInt();
-        switch (signed) {
-          case true:
-            target.data.setInt64(at, bits, little);
-          case false:
-            target.data.setUint64(at, bits, little);
-        }
-        return undefined;
-      }, arity: 2);
-    }
+      void bigPair(String name, {required bool signed}) {
+        method(viewProto, 'get$name', (thisValue, args) {
+          final target = view(thisValue);
+          final at = checkedLength(argAt(args, 0), 'offset');
+          if (at + 8 > target.byteLength) {
+            throwError(
+              'RangeError',
+              'Offset is outside the bounds of the DataView',
+            );
+          }
+          final little = order(toBoolean(argAt(args, 1)));
+          return switch (signed) {
+            true => BigInt.from(target.data.getInt64(at, little)),
+            false => BigInt.from(
+              target.data.getUint64(at, little),
+            ).toUnsigned(64),
+          };
+        }, arity: 1);
+        method(viewProto, 'set$name', (thisValue, args) {
+          final target = view(thisValue);
+          final at = checkedLength(argAt(args, 0), 'offset');
+          final value = toBigIntStrict(argAt(args, 1));
+          if (at + 8 > target.byteLength) {
+            throwError(
+              'RangeError',
+              'Offset is outside the bounds of the DataView',
+            );
+          }
+          final little = order(toBoolean(argAt(args, 2)));
+          final bits = value.toSigned(64).toInt();
+          switch (signed) {
+            case true:
+              target.data.setInt64(at, bits, little);
+            case false:
+              target.data.setUint64(at, bits, little);
+          }
+          return undefined;
+        }, arity: 2);
+      }
 
-    bigPair('BigInt64', signed: true);
-    bigPair('BigUint64', signed: false);
+      bigPair('BigInt64', signed: true);
+      bigPair('BigUint64', signed: false);
+    });
 
     _installTextCodecs();
   }

@@ -131,89 +131,95 @@ final class WebSocketApi {
       },
       arity: 1,
     );
-    const states = {'CONNECTING': 0, 'OPEN': 1, 'CLOSING': 2, 'CLOSED': 3};
-    states.forEach((name, value) {
-      constructor.put(name, value);
-      proto.put(name, value);
-    });
-    JsWebSocket self(Object? value) {
-      if (value is JsWebSocket) return value;
-      vm.throwError('TypeError', 'Illegal invocation');
-    }
+    vm.fillOnFirstUse([proto, constructor], () {
+      const states = {'CONNECTING': 0, 'OPEN': 1, 'CLOSING': 2, 'CLOSED': 3};
+      states.forEach((name, value) {
+        constructor.put(name, value);
+        proto.put(name, value);
+      });
+      JsWebSocket self(Object? value) {
+        if (value is JsWebSocket) return value;
+        vm.throwError('TypeError', 'Illegal invocation');
+      }
 
-    vm.accessor(proto, 'url', (thisValue, _) => self(thisValue).url);
-    vm.accessor(
-      proto,
-      'readyState',
-      (thisValue, _) => self(thisValue).readyState,
-    );
-    vm.accessor(proto, 'bufferedAmount', (_, _) => 0);
-    vm.accessor(proto, 'extensions', (_, _) => '');
-    vm.accessor(proto, 'protocol', (thisValue, _) => self(thisValue).protocol);
-    vm.accessor(
-      proto,
-      'binaryType',
-      (thisValue, _) => self(thisValue).binaryType,
-      (thisValue, args) {
-        final value = vm.toStringValue(argAt(args, 0));
-        if (value == 'blob' || value == 'arraybuffer') {
-          self(thisValue).binaryType = value;
+      vm.accessor(proto, 'url', (thisValue, _) => self(thisValue).url);
+      vm.accessor(
+        proto,
+        'readyState',
+        (thisValue, _) => self(thisValue).readyState,
+      );
+      vm.accessor(proto, 'bufferedAmount', (_, _) => 0);
+      vm.accessor(proto, 'extensions', (_, _) => '');
+      vm.accessor(
+        proto,
+        'protocol',
+        (thisValue, _) => self(thisValue).protocol,
+      );
+      vm.accessor(
+        proto,
+        'binaryType',
+        (thisValue, _) => self(thisValue).binaryType,
+        (thisValue, args) {
+          final value = vm.toStringValue(argAt(args, 0));
+          if (value == 'blob' || value == 'arraybuffer') {
+            self(thisValue).binaryType = value;
+          }
+          return undefined;
+        },
+      );
+      vm.method(proto, 'send', (thisValue, args) {
+        final socket = self(thisValue);
+        if (socket.readyState == 0) {
+          vm.throwError(
+            'InvalidStateError',
+            "Failed to execute 'send' on 'WebSocket': Still in CONNECTING state.",
+          );
+        }
+        if (socket.readyState != 1) return undefined;
+        final payload = argAt(args, 0);
+        switch (payload) {
+          case final String text:
+            socket.socket?.send(text);
+          case final JsBlob blob:
+            socket.socket?.send(blob.bytes);
+          default:
+            final bytes = vm.bytesOfBinary(payload);
+            if (bytes != null) {
+              socket.socket?.send(Uint8List.fromList(bytes));
+            } else {
+              socket.socket?.send(vm.toStringValue(payload));
+            }
         }
         return undefined;
-      },
-    );
-    vm.method(proto, 'send', (thisValue, args) {
-      final socket = self(thisValue);
-      if (socket.readyState == 0) {
-        vm.throwError(
-          'InvalidStateError',
-          "Failed to execute 'send' on 'WebSocket': Still in CONNECTING state.",
-        );
-      }
-      if (socket.readyState != 1) return undefined;
-      final payload = argAt(args, 0);
-      switch (payload) {
-        case final String text:
-          socket.socket?.send(text);
-        case final JsBlob blob:
-          socket.socket?.send(blob.bytes);
-        default:
-          final bytes = vm.bytesOfBinary(payload);
-          if (bytes != null) {
-            socket.socket?.send(Uint8List.fromList(bytes));
-          } else {
-            socket.socket?.send(vm.toStringValue(payload));
-          }
-      }
-      return undefined;
-    }, arity: 1);
-    vm.method(proto, 'close', (thisValue, args) {
-      final socket = self(thisValue);
-      if (socket.readyState >= 2) return undefined;
-      final code = switch (argAt(args, 0)) {
-        final num value => value.toInt(),
-        _ => null,
-      };
-      final reason = switch (argAt(args, 1)) {
-        final String text => text,
-        _ => null,
-      };
-      if (socket.readyState == 0) {
-        socket.readyState = 3;
-        targets.fire(socket, 'error');
-        targets.fire(
-          socket,
-          'close',
-          eventClass: 'CloseEvent',
-          properties: {'wasClean': false, 'code': 1006, 'reason': ''},
-        );
+      }, arity: 1);
+      vm.method(proto, 'close', (thisValue, args) {
+        final socket = self(thisValue);
+        if (socket.readyState >= 2) return undefined;
+        final code = switch (argAt(args, 0)) {
+          final num value => value.toInt(),
+          _ => null,
+        };
+        final reason = switch (argAt(args, 1)) {
+          final String text => text,
+          _ => null,
+        };
+        if (socket.readyState == 0) {
+          socket.readyState = 3;
+          targets.fire(socket, 'error');
+          targets.fire(
+            socket,
+            'close',
+            eventClass: 'CloseEvent',
+            properties: {'wasClean': false, 'code': 1006, 'reason': ''},
+          );
+          return undefined;
+        }
+        socket.readyState = 2;
+        socket.socket?.close(code, reason);
         return undefined;
-      }
-      socket.readyState = 2;
-      socket.socket?.close(code, reason);
-      return undefined;
+      });
+      proto.put('@@toStringTag', 'WebSocket');
     });
-    proto.put('@@toStringTag', 'WebSocket');
   }
 
   void _connect(JsWebSocket socket, List<String> protocols) {

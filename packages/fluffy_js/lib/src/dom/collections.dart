@@ -220,7 +220,7 @@ final class CollectionApi {
       'values',
       (thisValue, _) => vm.listIterator(_wrapped(_self(thisValue))),
     );
-    proto.put('@@iterator', proto.lookup('values'));
+    vm.alias(proto, '@@iterator', 'values');
     proto.nonEnumerable = {...?proto.nonEnumerable, 'values', '@@iterator'};
   }
 

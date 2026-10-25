@@ -84,7 +84,9 @@ final class ValidityApi extends ElementApiBase {
       'output',
       'object',
     ]) {
-      if (protoOf(tag) case final proto?) _members(proto);
+      if (protoOf(tag) case final proto?) {
+        vm.fillOnFirstUse([proto], () => _members(proto));
+      }
     }
     if (protoOf('form') case final form?) {
       vm.method(form, 'checkValidity', (thisValue, _) {

@@ -175,307 +175,308 @@ extension ModernBuiltins on Interpreter {
       },
     );
     proto.put('@@toStringTag', 'Iterator');
+    fillOnFirstUse([proto, constructor], () {
+      JsObject helper(
+        Object? source,
+        Object? Function(Object? Function() next, void Function() close) make,
+      ) {
+        final next = _stepper(source);
+        final result = JsObject(proto);
+        var finished = false;
+        void close() {
+          if (finished) return;
+          finished = true;
+          final back = getProp(source, 'return');
+          if (back is JsFunction) callFunction(back, source, const []);
+        }
 
-    JsObject helper(
-      Object? source,
-      Object? Function(Object? Function() next, void Function() close) make,
-    ) {
-      final next = _stepper(source);
-      final result = JsObject(proto);
-      var finished = false;
-      void close() {
-        if (finished) return;
-        finished = true;
-        final back = getProp(source, 'return');
-        if (back is JsFunction) callFunction(back, source, const []);
-      }
-
-      final step = make(next, close);
-      method(result, 'next', (_, _) {
-        if (finished) {
+        final step = make(next, close);
+        method(result, 'next', (_, _) {
+          if (finished) {
+            return newObject()
+              ..put('value', undefined)
+              ..put('done', true);
+          }
+          final produced = callFunction(step, undefined, const []);
+          if (produced is JsObject && produced.lookup('done') == true) {
+            finished = true;
+          }
+          return produced;
+        });
+        method(result, 'return', (_, _) {
+          close();
           return newObject()
             ..put('value', undefined)
             ..put('done', true);
-        }
-        final produced = callFunction(step, undefined, const []);
-        if (produced is JsObject && produced.lookup('done') == true) {
-          finished = true;
-        }
-        return produced;
-      });
-      method(result, 'return', (_, _) {
-        close();
-        return newObject()
-          ..put('value', undefined)
-          ..put('done', true);
-      });
-      result.nonEnumerable = {'next', 'return'};
-      return result;
-    }
-
-    JsObject stepResult(Object? value, {required bool done}) => newObject()
-      ..put('value', value)
-      ..put('done', done);
-
-    JsFunction callback(List<Object?> args, String name) {
-      final function = argAt(args, 0);
-      if (function is! JsFunction) {
-        throwError(
-          'TypeError',
-          '${inspect(function, top: false)} is not a function',
-        );
-      }
-      return function;
-    }
-
-    method(proto, 'map', (thisValue, args) {
-      final mapper = callback(args, 'map');
-      var counter = 0;
-      return helper(thisValue, (next, close) {
-        return makeNative('', (_, _) {
-          final step = next();
-          if (toBoolean(getProp(step, 'done'))) {
-            return stepResult(undefined, done: true);
-          }
-          try {
-            return stepResult(
-              call2(mapper, undefined, getProp(step, 'value'), counter++),
-              done: false,
-            );
-          } on JsThrow {
-            close();
-            rethrow;
-          }
         });
-      });
-    }, arity: 1);
-    method(proto, 'filter', (thisValue, args) {
-      final predicate = callback(args, 'filter');
-      var counter = 0;
-      return helper(thisValue, (next, close) {
-        return makeNative('', (_, _) {
-          while (true) {
+        result.nonEnumerable = {'next', 'return'};
+        return result;
+      }
+
+      JsObject stepResult(Object? value, {required bool done}) => newObject()
+        ..put('value', value)
+        ..put('done', done);
+
+      JsFunction callback(List<Object?> args, String name) {
+        final function = argAt(args, 0);
+        if (function is! JsFunction) {
+          throwError(
+            'TypeError',
+            '${inspect(function, top: false)} is not a function',
+          );
+        }
+        return function;
+      }
+
+      method(proto, 'map', (thisValue, args) {
+        final mapper = callback(args, 'map');
+        var counter = 0;
+        return helper(thisValue, (next, close) {
+          return makeNative('', (_, _) {
             final step = next();
             if (toBoolean(getProp(step, 'done'))) {
               return stepResult(undefined, done: true);
             }
-            final value = getProp(step, 'value');
             try {
-              if (toBoolean(
-                call2(predicate, undefined, value, counter++),
-              )) {
-                return stepResult(value, done: false);
-              }
+              return stepResult(
+                call2(mapper, undefined, getProp(step, 'value'), counter++),
+                done: false,
+              );
             } on JsThrow {
               close();
               rethrow;
             }
-          }
+          });
         });
-      });
-    }, arity: 1);
-    method1(proto, 'take', (thisValue, first) {
-      final limit = toNumber(first);
-      if (limit.isNaN || limit < 0) {
-        throwError(
-          'RangeError',
-          '${inspect(first, top: false)} must be positive',
-        );
-      }
-      var remaining = limit;
-      return helper(thisValue, (next, close) {
-        return makeNative('', (_, _) {
-          if (remaining <= 0) {
-            close();
-            return stepResult(undefined, done: true);
-          }
-          remaining--;
-          final step = next();
-          if (toBoolean(getProp(step, 'done'))) {
-            return stepResult(undefined, done: true);
-          }
-          return stepResult(getProp(step, 'value'), done: false);
-        });
-      });
-    }, arity: 1);
-    method1(proto, 'drop', (thisValue, first) {
-      final limit = toNumber(first);
-      if (limit.isNaN || limit < 0) {
-        throwError(
-          'RangeError',
-          '${inspect(first, top: false)} must be positive',
-        );
-      }
-      var toSkip = limit;
-      return helper(thisValue, (next, close) {
-        return makeNative('', (_, _) {
-          while (toSkip > 0) {
-            toSkip--;
-            final skipped = next();
-            if (toBoolean(getProp(skipped, 'done'))) {
-              return stepResult(undefined, done: true);
-            }
-          }
-          final step = next();
-          if (toBoolean(getProp(step, 'done'))) {
-            return stepResult(undefined, done: true);
-          }
-          return stepResult(getProp(step, 'value'), done: false);
-        });
-      });
-    }, arity: 1);
-    method(proto, 'flatMap', (thisValue, args) {
-      final mapper = callback(args, 'flatMap');
-      var counter = 0;
-      Object? Function()? inner;
-      return helper(thisValue, (next, close) {
-        return makeNative('', (_, _) {
-          while (true) {
-            final current = inner;
-            if (current != null) {
-              final step = current();
-              if (!toBoolean(getProp(step, 'done'))) {
-                return stepResult(getProp(step, 'value'), done: false);
+      }, arity: 1);
+      method(proto, 'filter', (thisValue, args) {
+        final predicate = callback(args, 'filter');
+        var counter = 0;
+        return helper(thisValue, (next, close) {
+          return makeNative('', (_, _) {
+            while (true) {
+              final step = next();
+              if (toBoolean(getProp(step, 'done'))) {
+                return stepResult(undefined, done: true);
               }
-              inner = null;
+              final value = getProp(step, 'value');
+              try {
+                if (toBoolean(
+                  call2(predicate, undefined, value, counter++),
+                )) {
+                  return stepResult(value, done: false);
+                }
+              } on JsThrow {
+                close();
+                rethrow;
+              }
             }
-            final outer = next();
-            if (toBoolean(getProp(outer, 'done'))) {
+          });
+        });
+      }, arity: 1);
+      method1(proto, 'take', (thisValue, first) {
+        final limit = toNumber(first);
+        if (limit.isNaN || limit < 0) {
+          throwError(
+            'RangeError',
+            '${inspect(first, top: false)} must be positive',
+          );
+        }
+        var remaining = limit;
+        return helper(thisValue, (next, close) {
+          return makeNative('', (_, _) {
+            if (remaining <= 0) {
+              close();
               return stepResult(undefined, done: true);
             }
-            final mapped = call2(
-              mapper,
-              undefined,
-              getProp(outer, 'value'),
-              counter++,
-            );
-            final method = getProp(mapped, '@@iterator');
-            if (method is! JsFunction) {
-              close();
-              throwError(
-                'TypeError',
-                'flatMap callback must return an iterable',
-              );
+            remaining--;
+            final step = next();
+            if (toBoolean(getProp(step, 'done'))) {
+              return stepResult(undefined, done: true);
             }
-            inner = _stepper(callFunction(method, mapped, const []));
-          }
+            return stepResult(getProp(step, 'value'), done: false);
+          });
         });
-      });
-    }, arity: 1);
+      }, arity: 1);
+      method1(proto, 'drop', (thisValue, first) {
+        final limit = toNumber(first);
+        if (limit.isNaN || limit < 0) {
+          throwError(
+            'RangeError',
+            '${inspect(first, top: false)} must be positive',
+          );
+        }
+        var toSkip = limit;
+        return helper(thisValue, (next, close) {
+          return makeNative('', (_, _) {
+            while (toSkip > 0) {
+              toSkip--;
+              final skipped = next();
+              if (toBoolean(getProp(skipped, 'done'))) {
+                return stepResult(undefined, done: true);
+              }
+            }
+            final step = next();
+            if (toBoolean(getProp(step, 'done'))) {
+              return stepResult(undefined, done: true);
+            }
+            return stepResult(getProp(step, 'value'), done: false);
+          });
+        });
+      }, arity: 1);
+      method(proto, 'flatMap', (thisValue, args) {
+        final mapper = callback(args, 'flatMap');
+        var counter = 0;
+        Object? Function()? inner;
+        return helper(thisValue, (next, close) {
+          return makeNative('', (_, _) {
+            while (true) {
+              final current = inner;
+              if (current != null) {
+                final step = current();
+                if (!toBoolean(getProp(step, 'done'))) {
+                  return stepResult(getProp(step, 'value'), done: false);
+                }
+                inner = null;
+              }
+              final outer = next();
+              if (toBoolean(getProp(outer, 'done'))) {
+                return stepResult(undefined, done: true);
+              }
+              final mapped = call2(
+                mapper,
+                undefined,
+                getProp(outer, 'value'),
+                counter++,
+              );
+              final method = getProp(mapped, '@@iterator');
+              if (method is! JsFunction) {
+                close();
+                throwError(
+                  'TypeError',
+                  'flatMap callback must return an iterable',
+                );
+              }
+              inner = _stepper(callFunction(method, mapped, const []));
+            }
+          });
+        });
+      }, arity: 1);
 
-    Object? consume(
-      Object? thisValue,
-      bool Function(Object? value, int index) visit,
-    ) {
-      final next = _stepper(thisValue);
-      var index = 0;
-      while (true) {
-        final step = next();
-        if (toBoolean(getProp(step, 'done'))) return null;
-        if (!visit(getProp(step, 'value'), index++)) {
-          final back = getProp(thisValue, 'return');
-          if (back is JsFunction) callFunction(back, thisValue, const []);
-          return null;
+      Object? consume(
+        Object? thisValue,
+        bool Function(Object? value, int index) visit,
+      ) {
+        final next = _stepper(thisValue);
+        var index = 0;
+        while (true) {
+          final step = next();
+          if (toBoolean(getProp(step, 'done'))) return null;
+          if (!visit(getProp(step, 'value'), index++)) {
+            final back = getProp(thisValue, 'return');
+            if (back is JsFunction) callFunction(back, thisValue, const []);
+            return null;
+          }
         }
       }
-    }
 
-    method(proto, 'toArray', (thisValue, _) {
-      final items = <Object?>[];
-      consume(thisValue, (value, _) {
-        items.add(value);
-        return true;
-      });
-      return newArray(items);
-    });
-    method(proto, 'forEach', (thisValue, args) {
-      final function = callback(args, 'forEach');
-      consume(thisValue, (value, index) {
-        call2(function, undefined, value, index);
-        return true;
-      });
-      return undefined;
-    }, arity: 1);
-    method(proto, 'some', (thisValue, args) {
-      final function = callback(args, 'some');
-      var found = false;
-      consume(thisValue, (value, index) {
-        if (toBoolean(call2(function, undefined, value, index))) {
-          found = true;
-          return false;
-        }
-        return true;
-      });
-      return found;
-    }, arity: 1);
-    method(proto, 'every', (thisValue, args) {
-      final function = callback(args, 'every');
-      var all = true;
-      consume(thisValue, (value, index) {
-        if (!toBoolean(call2(function, undefined, value, index))) {
-          all = false;
-          return false;
-        }
-        return true;
-      });
-      return all;
-    }, arity: 1);
-    method(proto, 'find', (thisValue, args) {
-      final function = callback(args, 'find');
-      Object? found = undefined;
-      consume(thisValue, (value, index) {
-        if (toBoolean(call2(function, undefined, value, index))) {
-          found = value;
-          return false;
-        }
-        return true;
-      });
-      return found;
-    }, arity: 1);
-    method(proto, 'reduce', (thisValue, args) {
-      final function = callback(args, 'reduce');
-      var hasAccumulator = args.length > 1;
-      Object? accumulator = argAt(args, 1);
-      consume(thisValue, (value, index) {
-        if (!hasAccumulator) {
-          accumulator = value;
-          hasAccumulator = true;
+      method(proto, 'toArray', (thisValue, _) {
+        final items = <Object?>[];
+        consume(thisValue, (value, _) {
+          items.add(value);
           return true;
+        });
+        return newArray(items);
+      });
+      method(proto, 'forEach', (thisValue, args) {
+        final function = callback(args, 'forEach');
+        consume(thisValue, (value, index) {
+          call2(function, undefined, value, index);
+          return true;
+        });
+        return undefined;
+      }, arity: 1);
+      method(proto, 'some', (thisValue, args) {
+        final function = callback(args, 'some');
+        var found = false;
+        consume(thisValue, (value, index) {
+          if (toBoolean(call2(function, undefined, value, index))) {
+            found = true;
+            return false;
+          }
+          return true;
+        });
+        return found;
+      }, arity: 1);
+      method(proto, 'every', (thisValue, args) {
+        final function = callback(args, 'every');
+        var all = true;
+        consume(thisValue, (value, index) {
+          if (!toBoolean(call2(function, undefined, value, index))) {
+            all = false;
+            return false;
+          }
+          return true;
+        });
+        return all;
+      }, arity: 1);
+      method(proto, 'find', (thisValue, args) {
+        final function = callback(args, 'find');
+        Object? found = undefined;
+        consume(thisValue, (value, index) {
+          if (toBoolean(call2(function, undefined, value, index))) {
+            found = value;
+            return false;
+          }
+          return true;
+        });
+        return found;
+      }, arity: 1);
+      method(proto, 'reduce', (thisValue, args) {
+        final function = callback(args, 'reduce');
+        var hasAccumulator = args.length > 1;
+        Object? accumulator = argAt(args, 1);
+        consume(thisValue, (value, index) {
+          if (!hasAccumulator) {
+            accumulator = value;
+            hasAccumulator = true;
+            return true;
+          }
+          accumulator = call3(function, undefined, accumulator, value, index);
+          return true;
+        });
+        if (!hasAccumulator) {
+          throwError(
+            'TypeError',
+            'Reduce of empty iterator with no initial value',
+          );
         }
-        accumulator = call3(function, undefined, accumulator, value, index);
-        return true;
-      });
-      if (!hasAccumulator) {
-        throwError(
-          'TypeError',
-          'Reduce of empty iterator with no initial value',
-        );
-      }
-      return accumulator;
-    }, arity: 1);
+        return accumulator;
+      }, arity: 1);
 
-    method1(constructor, 'from', (_, first) {
-      final source = first;
-      final method = switch (source) {
-        final JsObject object => getProp(object, '@@iterator'),
-        final String _ => getProp(source, '@@iterator'),
-        _ => undefined,
-      };
-      final iterator = switch (method) {
-        final JsFunction function => callFunction(function, source, const []),
-        _ => source,
-      };
-      if (iterator is! JsObject) {
-        throwError(
-          'TypeError',
-          '${inspect(source, top: false)} is not an object',
-        );
-      }
-      if (_inherits(iterator, proto)) return iterator;
-      return helper(iterator, (next, close) {
-        return makeNative('', (_, _) => next());
-      });
-    }, arity: 1);
+      method1(constructor, 'from', (_, first) {
+        final source = first;
+        final method = switch (source) {
+          final JsObject object => getProp(object, '@@iterator'),
+          final String _ => getProp(source, '@@iterator'),
+          _ => undefined,
+        };
+        final iterator = switch (method) {
+          final JsFunction function => callFunction(function, source, const []),
+          _ => source,
+        };
+        if (iterator is! JsObject) {
+          throwError(
+            'TypeError',
+            '${inspect(source, top: false)} is not an object',
+          );
+        }
+        if (_inherits(iterator, proto)) return iterator;
+        return helper(iterator, (next, close) {
+          return makeNative('', (_, _) => next());
+        });
+      }, arity: 1);
+    });
   }
 
   bool _inherits(JsObject object, JsObject proto) {
@@ -494,69 +495,70 @@ extension ModernBuiltins on Interpreter {
     if (setConstructor is! JsObject) return;
     final setProto = setConstructor.lookup('prototype');
     if (setProto is! JsObject) return;
+    fillOnFirstUse([setProto], () {
+      List<Object?> own(Object? set) => listFromIterable(set);
 
-    List<Object?> own(Object? set) => listFromIterable(set);
-
-    /// The elements of a set-like [other] and a membership test for it.
-    (List<Object?>, bool Function(Object?)) setLike(Object? other) {
-      if (other is! JsObject) {
-        throwError('TypeError', 'The argument must be set-like');
+      /// The elements of a set-like [other] and a membership test for it.
+      (List<Object?>, bool Function(Object?)) setLike(Object? other) {
+        if (other is! JsObject) {
+          throwError('TypeError', 'The argument must be set-like');
+        }
+        final has = getProp(other, 'has');
+        final keys = getProp(other, 'keys');
+        if (has is! JsFunction || keys is! JsFunction) {
+          throwError('TypeError', 'The argument must be set-like');
+        }
+        final iterator = callFunction(keys, other, const []);
+        final next = _stepper(iterator);
+        final items = <Object?>[];
+        while (true) {
+          final step = next();
+          if (toBoolean(getProp(step, 'done'))) break;
+          items.add(getProp(step, 'value'));
+        }
+        return (items, (value) => toBoolean(call1(has, other, value)));
       }
-      final has = getProp(other, 'has');
-      final keys = getProp(other, 'keys');
-      if (has is! JsFunction || keys is! JsFunction) {
-        throwError('TypeError', 'The argument must be set-like');
-      }
-      final iterator = callFunction(keys, other, const []);
-      final next = _stepper(iterator);
-      final items = <Object?>[];
-      while (true) {
-        final step = next();
-        if (toBoolean(getProp(step, 'done'))) break;
-        items.add(getProp(step, 'value'));
-      }
-      return (items, (value) => toBoolean(call1(has, other, value)));
-    }
 
-    Object? makeSet(Iterable<Object?> items) =>
-        construct(setConstructor, [newArray(items.toList())]);
+      Object? makeSet(Iterable<Object?> items) =>
+          construct(setConstructor, [newArray(items.toList())]);
 
-    bool contains(List<Object?> items, Object? value) =>
-        items.any((item) => sameValueZero(item, value));
+      bool contains(List<Object?> items, Object? value) =>
+          items.any((item) => sameValueZero(item, value));
 
-    method1(setProto, 'union', (thisValue, first) {
-      final (items, _) = setLike(first);
-      return makeSet([...own(thisValue), ...items]);
-    }, arity: 1);
-    method1(setProto, 'intersection', (thisValue, first) {
-      final (_, has) = setLike(first);
-      return makeSet(own(thisValue).where(has));
-    }, arity: 1);
-    method1(setProto, 'difference', (thisValue, first) {
-      final (_, has) = setLike(first);
-      return makeSet(own(thisValue).where((item) => !has(item)));
-    }, arity: 1);
-    method1(setProto, 'symmetricDifference', (thisValue, first) {
-      final (items, has) = setLike(first);
-      final mine = own(thisValue);
-      return makeSet([
-        ...mine.where((item) => !has(item)),
-        ...items.where((item) => !contains(mine, item)),
-      ]);
-    }, arity: 1);
-    method1(setProto, 'isSubsetOf', (thisValue, first) {
-      final (_, has) = setLike(first);
-      return own(thisValue).every(has);
-    }, arity: 1);
-    method1(setProto, 'isSupersetOf', (thisValue, first) {
-      final (items, _) = setLike(first);
-      final mine = own(thisValue);
-      return items.every((item) => contains(mine, item));
-    }, arity: 1);
-    method1(setProto, 'isDisjointFrom', (thisValue, first) {
-      final (_, has) = setLike(first);
-      return !own(thisValue).any(has);
-    }, arity: 1);
+      method1(setProto, 'union', (thisValue, first) {
+        final (items, _) = setLike(first);
+        return makeSet([...own(thisValue), ...items]);
+      }, arity: 1);
+      method1(setProto, 'intersection', (thisValue, first) {
+        final (_, has) = setLike(first);
+        return makeSet(own(thisValue).where(has));
+      }, arity: 1);
+      method1(setProto, 'difference', (thisValue, first) {
+        final (_, has) = setLike(first);
+        return makeSet(own(thisValue).where((item) => !has(item)));
+      }, arity: 1);
+      method1(setProto, 'symmetricDifference', (thisValue, first) {
+        final (items, has) = setLike(first);
+        final mine = own(thisValue);
+        return makeSet([
+          ...mine.where((item) => !has(item)),
+          ...items.where((item) => !contains(mine, item)),
+        ]);
+      }, arity: 1);
+      method1(setProto, 'isSubsetOf', (thisValue, first) {
+        final (_, has) = setLike(first);
+        return own(thisValue).every(has);
+      }, arity: 1);
+      method1(setProto, 'isSupersetOf', (thisValue, first) {
+        final (items, _) = setLike(first);
+        final mine = own(thisValue);
+        return items.every((item) => contains(mine, item));
+      }, arity: 1);
+      method1(setProto, 'isDisjointFrom', (thisValue, first) {
+        final (_, has) = setLike(first);
+        return !own(thisValue).any(has);
+      }, arity: 1);
+    });
   }
 
   // ───────────── statics ─────────────

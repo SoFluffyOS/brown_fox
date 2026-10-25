@@ -132,45 +132,55 @@ final class DocumentExtras {
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
     );
-    vm.accessor(attrProto, 'name', (thisValue, _) => self(thisValue).name);
-    vm.accessor(attrProto, 'localName', (thisValue, _) => self(thisValue).name);
-    vm.accessor(attrProto, 'nodeName', (thisValue, _) => self(thisValue).name);
-    vm.accessor(attrProto, 'nodeType', (_, _) => 2);
-    vm.accessor(attrProto, 'specified', (_, _) => true);
-    vm.accessor(attrProto, 'namespaceURI', (_, _) => null);
-    vm.accessor(attrProto, 'prefix', (_, _) => null);
-    for (final name in const ['value', 'nodeValue', 'textContent']) {
+    vm.fillOnFirstUse([attrProto], () {
+      vm.accessor(attrProto, 'name', (thisValue, _) => self(thisValue).name);
       vm.accessor(
         attrProto,
-        name,
-        (thisValue, _) => _attrValue(self(thisValue)),
-        (thisValue, args) {
-          final attr = self(thisValue);
-          final text = vm.toStringValue(argAt(args, 0));
-          if (attr.node == DocumentArena.noNode) {
-            attr.value = text;
-          } else {
-            vm.call2(
-              vm.getProp(ctx.wrap(attr.node), 'setAttribute') as JsFunction,
-              ctx.wrap(attr.node),
-              attr.name,
-              text,
-            );
-          }
-          return undefined;
-        },
+        'localName',
+        (thisValue, _) => self(thisValue).name,
       );
-    }
-    vm.accessor(attrProto, 'ownerElement', (thisValue, _) {
-      final attr = self(thisValue);
-      if (attr.node == DocumentArena.noNode) return null;
-      return ctx.wrap(attr.node);
+      vm.accessor(
+        attrProto,
+        'nodeName',
+        (thisValue, _) => self(thisValue).name,
+      );
+      vm.accessor(attrProto, 'nodeType', (_, _) => 2);
+      vm.accessor(attrProto, 'specified', (_, _) => true);
+      vm.accessor(attrProto, 'namespaceURI', (_, _) => null);
+      vm.accessor(attrProto, 'prefix', (_, _) => null);
+      for (final name in const ['value', 'nodeValue', 'textContent']) {
+        vm.accessor(
+          attrProto,
+          name,
+          (thisValue, _) => _attrValue(self(thisValue)),
+          (thisValue, args) {
+            final attr = self(thisValue);
+            final text = vm.toStringValue(argAt(args, 0));
+            if (attr.node == DocumentArena.noNode) {
+              attr.value = text;
+            } else {
+              vm.call2(
+                vm.getProp(ctx.wrap(attr.node), 'setAttribute') as JsFunction,
+                ctx.wrap(attr.node),
+                attr.name,
+                text,
+              );
+            }
+            return undefined;
+          },
+        );
+      }
+      vm.accessor(attrProto, 'ownerElement', (thisValue, _) {
+        final attr = self(thisValue);
+        if (attr.node == DocumentArena.noNode) return null;
+        return ctx.wrap(attr.node);
+      });
+      vm.accessor(
+        attrProto,
+        'isId',
+        (thisValue, _) => self(thisValue).name == 'id',
+      );
     });
-    vm.accessor(
-      attrProto,
-      'isId',
-      (thisValue, _) => self(thisValue).name == 'id',
-    );
   }
 
   List<Object?> _attributesOf(int node) {
@@ -187,86 +197,91 @@ final class DocumentExtras {
 
   void _installCharacterData() {
     final proto = ctx.characterDataProto;
-    String data(Object? thisValue) =>
-        vm.toStringValue(vm.getProp(thisValue, 'data'));
-    void set(Object? thisValue, String text) =>
-        vm.setProp(thisValue, 'data', text);
-    int offset(List<Object?> args, int index, String text) {
-      final value = vm.toNumber(argAt(args, index)).toInt();
-      if (value < 0 || value > text.length) {
-        vm.throwError(
-          'IndexSizeError',
-          'The offset $value is larger than the node\'s length (${text.length}).',
-        );
-      }
-      return value;
-    }
-
-    vm.method(proto, 'substringData', (thisValue, args) {
-      final text = data(thisValue);
-      final start = offset(args, 0, text);
-      final count = vm.toNumber(argAt(args, 1)).toInt();
-      return text.substring(start, (start + count).clamp(start, text.length));
-    }, arity: 2);
-    vm.method1(proto, 'appendData', (thisValue, first) {
-      set(thisValue, data(thisValue) + vm.toStringValue(first));
-      return undefined;
-    }, arity: 1);
-    vm.method(proto, 'insertData', (thisValue, args) {
-      final text = data(thisValue);
-      final at = offset(args, 0, text);
-      set(
-        thisValue,
-        text.substring(0, at) + _string(args, 1) + text.substring(at),
-      );
-      return undefined;
-    }, arity: 2);
-    vm.method(proto, 'deleteData', (thisValue, args) {
-      final text = data(thisValue);
-      final start = offset(args, 0, text);
-      final end = (start + vm.toNumber(argAt(args, 1)).toInt()).clamp(
-        start,
-        text.length,
-      );
-      set(thisValue, text.substring(0, start) + text.substring(end));
-      return undefined;
-    }, arity: 2);
-    vm.method(proto, 'replaceData', (thisValue, args) {
-      final text = data(thisValue);
-      final start = offset(args, 0, text);
-      final end = (start + vm.toNumber(argAt(args, 1)).toInt()).clamp(
-        start,
-        text.length,
-      );
-      set(
-        thisValue,
-        text.substring(0, start) + _string(args, 2) + text.substring(end),
-      );
-      return undefined;
-    }, arity: 3);
-    vm.method(proto, 'splitText', (thisValue, args) {
-      final node = _self(thisValue);
-      final text = data(thisValue);
-      final at = offset(args, 0, text);
-      set(thisValue, text.substring(0, at));
-      final created = ctx.wrap(arena.createTextNode(text.substring(at)));
-      final parent = arena.parentIdx[node];
-      if (parent != DocumentArena.noNode) {
-        final insert = vm.getProp(ctx.wrap(parent), 'insertBefore');
-        final next = arena.nextSiblingIdx[node];
-        if (insert is JsFunction) {
-          vm.call2(insert, ctx.wrap(parent), created, switch (next) {
-            DocumentArena.noNode => null,
-            final sibling => ctx.wrap(sibling),
-          });
+    vm.fillOnFirstUse([proto], () {
+      String data(Object? thisValue) =>
+          vm.toStringValue(vm.getProp(thisValue, 'data'));
+      void set(Object? thisValue, String text) =>
+          vm.setProp(thisValue, 'data', text);
+      int offset(List<Object?> args, int index, String text) {
+        final value = vm.toNumber(argAt(args, index)).toInt();
+        if (value < 0 || value > text.length) {
+          vm.throwError(
+            'IndexSizeError',
+            'The offset $value is larger than the node\'s length (${text.length}).',
+          );
         }
+        return value;
       }
-      return created;
-    }, arity: 1);
-    for (final name in const ['previousElementSibling', 'nextElementSibling']) {
-      final base = ctx.elementProto.lookup(name);
-      if (base is Accessor) proto.put(name, base);
-    }
+
+      vm.method(proto, 'substringData', (thisValue, args) {
+        final text = data(thisValue);
+        final start = offset(args, 0, text);
+        final count = vm.toNumber(argAt(args, 1)).toInt();
+        return text.substring(start, (start + count).clamp(start, text.length));
+      }, arity: 2);
+      vm.method1(proto, 'appendData', (thisValue, first) {
+        set(thisValue, data(thisValue) + vm.toStringValue(first));
+        return undefined;
+      }, arity: 1);
+      vm.method(proto, 'insertData', (thisValue, args) {
+        final text = data(thisValue);
+        final at = offset(args, 0, text);
+        set(
+          thisValue,
+          text.substring(0, at) + _string(args, 1) + text.substring(at),
+        );
+        return undefined;
+      }, arity: 2);
+      vm.method(proto, 'deleteData', (thisValue, args) {
+        final text = data(thisValue);
+        final start = offset(args, 0, text);
+        final end = (start + vm.toNumber(argAt(args, 1)).toInt()).clamp(
+          start,
+          text.length,
+        );
+        set(thisValue, text.substring(0, start) + text.substring(end));
+        return undefined;
+      }, arity: 2);
+      vm.method(proto, 'replaceData', (thisValue, args) {
+        final text = data(thisValue);
+        final start = offset(args, 0, text);
+        final end = (start + vm.toNumber(argAt(args, 1)).toInt()).clamp(
+          start,
+          text.length,
+        );
+        set(
+          thisValue,
+          text.substring(0, start) + _string(args, 2) + text.substring(end),
+        );
+        return undefined;
+      }, arity: 3);
+      vm.method(proto, 'splitText', (thisValue, args) {
+        final node = _self(thisValue);
+        final text = data(thisValue);
+        final at = offset(args, 0, text);
+        set(thisValue, text.substring(0, at));
+        final created = ctx.wrap(arena.createTextNode(text.substring(at)));
+        final parent = arena.parentIdx[node];
+        if (parent != DocumentArena.noNode) {
+          final insert = vm.getProp(ctx.wrap(parent), 'insertBefore');
+          final next = arena.nextSiblingIdx[node];
+          if (insert is JsFunction) {
+            vm.call2(insert, ctx.wrap(parent), created, switch (next) {
+              DocumentArena.noNode => null,
+              final sibling => ctx.wrap(sibling),
+            });
+          }
+        }
+        return created;
+      }, arity: 1);
+      for (final name in const [
+        'previousElementSibling',
+        'nextElementSibling',
+      ]) {
+        final base = ctx.elementProto.lookup(name);
+        if (base is Accessor) proto.put(name, base);
+      }
+    });
   }
 
   void _installConstructors() {
@@ -353,28 +368,30 @@ final class DocumentExtras {
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
     );
     ctx.tagProtos[Atoms.doctype] = doctypeProto;
-    String name(Object? thisValue) {
-      final raw = arena.rawText(_self(thisValue));
-      return RegExp(
-            r'<!doctype\s+([^\s>]+)',
-            caseSensitive: false,
-          ).firstMatch(raw)?.group(1) ??
-          'html';
-    }
+    vm.fillOnFirstUse([doctypeProto], () {
+      String name(Object? thisValue) {
+        final raw = arena.rawText(_self(thisValue));
+        return RegExp(
+              r'<!doctype\s+([^\s>]+)',
+              caseSensitive: false,
+            ).firstMatch(raw)?.group(1) ??
+            'html';
+      }
 
-    vm.accessor(doctypeProto, 'name', (thisValue, _) => name(thisValue));
-    vm.accessor(doctypeProto, 'nodeName', (thisValue, _) => name(thisValue));
-    vm.accessor(doctypeProto, 'publicId', (thisValue, _) {
-      final raw = arena.rawText(_self(thisValue));
-      return RegExp(
-            r'public\s+"([^"]*)"',
-            caseSensitive: false,
-          ).firstMatch(raw)?.group(1) ??
-          '';
-    });
-    vm.accessor(doctypeProto, 'systemId', (thisValue, _) {
-      final raw = arena.rawText(_self(thisValue));
-      return RegExp(r'"[^"]*"\s+"([^"]*)"').firstMatch(raw)?.group(1) ?? '';
+      vm.accessor(doctypeProto, 'name', (thisValue, _) => name(thisValue));
+      vm.accessor(doctypeProto, 'nodeName', (thisValue, _) => name(thisValue));
+      vm.accessor(doctypeProto, 'publicId', (thisValue, _) {
+        final raw = arena.rawText(_self(thisValue));
+        return RegExp(
+              r'public\s+"([^"]*)"',
+              caseSensitive: false,
+            ).firstMatch(raw)?.group(1) ??
+            '';
+      });
+      vm.accessor(doctypeProto, 'systemId', (thisValue, _) {
+        final raw = arena.rawText(_self(thisValue));
+        return RegExp(r'"[^"]*"\s+"([^"]*)"').firstMatch(raw)?.group(1) ?? '';
+      });
     });
   }
 

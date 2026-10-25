@@ -54,37 +54,39 @@ final class EventSourceApi {
       _construct,
       arity: 1,
     );
-    constructor.nonEnumerable = {...?constructor.nonEnumerable, 'prototype'};
-    const states = {'CONNECTING': 0, 'OPEN': 1, 'CLOSED': 2};
-    states.forEach((name, value) {
-      constructor.put(name, value);
-      proto.put(name, value);
-    });
-    proto.nonEnumerable = {...?proto.nonEnumerable, ...states.keys};
-    JsEventSource self(Object? value) {
-      if (value is JsEventSource) return value;
-      vm.throwError('TypeError', 'Illegal invocation');
-    }
+    vm.fillOnFirstUse([proto, constructor], () {
+      constructor.nonEnumerable = {...?constructor.nonEnumerable, 'prototype'};
+      const states = {'CONNECTING': 0, 'OPEN': 1, 'CLOSED': 2};
+      states.forEach((name, value) {
+        constructor.put(name, value);
+        proto.put(name, value);
+      });
+      proto.nonEnumerable = {...?proto.nonEnumerable, ...states.keys};
+      JsEventSource self(Object? value) {
+        if (value is JsEventSource) return value;
+        vm.throwError('TypeError', 'Illegal invocation');
+      }
 
-    vm.accessor(proto, 'url', (thisValue, _) => self(thisValue).url);
-    vm.accessor(
-      proto,
-      'withCredentials',
-      (thisValue, _) => self(thisValue).withCredentials,
-    );
-    vm.accessor(
-      proto,
-      'readyState',
-      (thisValue, _) => self(thisValue).readyState,
-    );
-    vm.method(proto, 'close', (thisValue, _) {
-      final source = self(thisValue);
-      source.readyState = 2;
-      source.attempt++;
-      return undefined;
+      vm.accessor(proto, 'url', (thisValue, _) => self(thisValue).url);
+      vm.accessor(
+        proto,
+        'withCredentials',
+        (thisValue, _) => self(thisValue).withCredentials,
+      );
+      vm.accessor(
+        proto,
+        'readyState',
+        (thisValue, _) => self(thisValue).readyState,
+      );
+      vm.method(proto, 'close', (thisValue, _) {
+        final source = self(thisValue);
+        source.readyState = 2;
+        source.attempt++;
+        return undefined;
+      });
+      proto.put('@@toStringTag', 'EventSource');
+      proto.nonEnumerable = {...?proto.nonEnumerable, '@@toStringTag'};
     });
-    proto.put('@@toStringTag', 'EventSource');
-    proto.nonEnumerable = {...?proto.nonEnumerable, '@@toStringTag'};
   }
 
   Object? _construct(List<Object?> args, JsObject target) {

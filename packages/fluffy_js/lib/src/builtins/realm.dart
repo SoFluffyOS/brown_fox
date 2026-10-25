@@ -21,7 +21,9 @@ extension Realm on Interpreter {
   /// Installs the standard library: Object, Function, Array, String, Number,
   /// Boolean, Symbol, Math, JSON, Error types, Promise, Map, Set, RegExp,
   /// Date and `console`.
-  void installBuiltins() {
+  void installBuiltins() => PendingFill.whileSetting(_installAll);
+
+  void _installAll() {
     installCore();
     installArray();
     installTypedArrays();

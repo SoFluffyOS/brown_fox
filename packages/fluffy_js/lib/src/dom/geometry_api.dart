@@ -409,99 +409,101 @@ final class GeometryApi {
       (args, target) => build(args, vm.prototypeFor(target, rectProto)),
       arity: 0,
     );
-    JsDomRect self(Object? value) {
-      if (value is JsDomRect) return value;
-      vm.throwError('TypeError', 'Illegal invocation');
-    }
+    vm.fillOnFirstUse([readOnly, writable, rectReadOnlyProto, rectProto], () {
+      JsDomRect self(Object? value) {
+        if (value is JsDomRect) return value;
+        vm.throwError('TypeError', 'Illegal invocation');
+      }
 
-    for (final constructor in [readOnly, writable]) {
-      final isWritable = constructor == writable;
-      vm.method1(constructor, 'fromRect', (_, first) {
-        final init = first;
-        double read(String name) => switch (init) {
-          final JsObject object => _number(vm.getProp(object, name)),
-          _ => 0,
-        };
-        return JsDomRect(
-          switch (isWritable) {
-            true => rectProto,
-            false => rectReadOnlyProto,
+      for (final constructor in [readOnly, writable]) {
+        final isWritable = constructor == writable;
+        vm.method1(constructor, 'fromRect', (_, first) {
+          final init = first;
+          double read(String name) => switch (init) {
+            final JsObject object => _number(vm.getProp(object, name)),
+            _ => 0,
+          };
+          return JsDomRect(
+            switch (isWritable) {
+              true => rectProto,
+              false => rectReadOnlyProto,
+            },
+            read('x'),
+            read('y'),
+            read('width'),
+            read('height'),
+          );
+        });
+      }
+      for (final name in const ['x', 'y', 'width', 'height']) {
+        vm.accessor(
+          rectReadOnlyProto,
+          name,
+          (thisValue, _) => switch (name) {
+            'x' => self(thisValue).x,
+            'y' => self(thisValue).y,
+            'width' => self(thisValue).width,
+            _ => self(thisValue).height,
           },
-          read('x'),
-          read('y'),
-          read('width'),
-          read('height'),
         );
-      });
-    }
-    for (final name in const ['x', 'y', 'width', 'height']) {
+        vm.accessor(
+          rectProto,
+          name,
+          (thisValue, _) => switch (name) {
+            'x' => self(thisValue).x,
+            'y' => self(thisValue).y,
+            'width' => self(thisValue).width,
+            _ => self(thisValue).height,
+          },
+          (thisValue, args) {
+            final rect = self(thisValue);
+            final value = _number(argAt(args, 0));
+            switch (name) {
+              case 'x':
+                rect.x = value;
+              case 'y':
+                rect.y = value;
+              case 'width':
+                rect.width = value;
+              default:
+                rect.height = value;
+            }
+            return undefined;
+          },
+        );
+      }
       vm.accessor(
         rectReadOnlyProto,
-        name,
-        (thisValue, _) => switch (name) {
-          'x' => self(thisValue).x,
-          'y' => self(thisValue).y,
-          'width' => self(thisValue).width,
-          _ => self(thisValue).height,
-        },
+        'left',
+        (thisValue, _) => self(thisValue).left,
       );
       vm.accessor(
-        rectProto,
-        name,
-        (thisValue, _) => switch (name) {
-          'x' => self(thisValue).x,
-          'y' => self(thisValue).y,
-          'width' => self(thisValue).width,
-          _ => self(thisValue).height,
-        },
-        (thisValue, args) {
-          final rect = self(thisValue);
-          final value = _number(argAt(args, 0));
-          switch (name) {
-            case 'x':
-              rect.x = value;
-            case 'y':
-              rect.y = value;
-            case 'width':
-              rect.width = value;
-            default:
-              rect.height = value;
-          }
-          return undefined;
-        },
+        rectReadOnlyProto,
+        'right',
+        (thisValue, _) => self(thisValue).right,
       );
-    }
-    vm.accessor(
-      rectReadOnlyProto,
-      'left',
-      (thisValue, _) => self(thisValue).left,
-    );
-    vm.accessor(
-      rectReadOnlyProto,
-      'right',
-      (thisValue, _) => self(thisValue).right,
-    );
-    vm.accessor(
-      rectReadOnlyProto,
-      'top',
-      (thisValue, _) => self(thisValue).top,
-    );
-    vm.accessor(
-      rectReadOnlyProto,
-      'bottom',
-      (thisValue, _) => self(thisValue).bottom,
-    );
-    vm.method(rectReadOnlyProto, 'toJSON', (thisValue, _) {
-      final rect = self(thisValue);
-      return vm.newObject()
-        ..put('x', rect.x)
-        ..put('y', rect.y)
-        ..put('width', rect.width)
-        ..put('height', rect.height)
-        ..put('top', rect.top)
-        ..put('right', rect.right)
-        ..put('bottom', rect.bottom)
-        ..put('left', rect.left);
+      vm.accessor(
+        rectReadOnlyProto,
+        'top',
+        (thisValue, _) => self(thisValue).top,
+      );
+      vm.accessor(
+        rectReadOnlyProto,
+        'bottom',
+        (thisValue, _) => self(thisValue).bottom,
+      );
+      vm.method(rectReadOnlyProto, 'toJSON', (thisValue, _) {
+        final rect = self(thisValue);
+        return vm.newObject()
+          ..put('x', rect.x)
+          ..put('y', rect.y)
+          ..put('width', rect.width)
+          ..put('height', rect.height)
+          ..put('top', rect.top)
+          ..put('right', rect.right)
+          ..put('bottom', rect.bottom)
+          ..put('left', rect.left);
+      });
     });
   }
 
@@ -534,84 +536,89 @@ final class GeometryApi {
       ),
       (args, target) => build(args, vm.prototypeFor(target, pointProto)),
     );
-    JsDomPoint self(Object? value) {
-      if (value is JsDomPoint) return value;
-      vm.throwError('TypeError', 'Illegal invocation');
-    }
+    vm.fillOnFirstUse([readOnly, writable, pointReadOnlyProto, pointProto], () {
+      JsDomPoint self(Object? value) {
+        if (value is JsDomPoint) return value;
+        vm.throwError('TypeError', 'Illegal invocation');
+      }
 
-    for (final constructor in [readOnly, writable]) {
-      final isWritable = constructor == writable;
-      vm.method1(constructor, 'fromPoint', (_, first) {
-        final init = first;
-        double read(String name, [double fallback = 0]) => switch (init) {
-          final JsObject object => _number(vm.getProp(object, name), fallback),
-          _ => fallback,
+      for (final constructor in [readOnly, writable]) {
+        final isWritable = constructor == writable;
+        vm.method1(constructor, 'fromPoint', (_, first) {
+          final init = first;
+          double read(String name, [double fallback = 0]) => switch (init) {
+            final JsObject object => _number(
+              vm.getProp(object, name),
+              fallback,
+            ),
+            _ => fallback,
+          };
+          return JsDomPoint(
+            switch (isWritable) {
+              true => pointProto,
+              false => pointReadOnlyProto,
+            },
+            read('x'),
+            read('y'),
+            read('z'),
+            read('w', 1),
+          );
+        });
+      }
+      for (final name in const ['x', 'y', 'z', 'w']) {
+        double get(JsDomPoint point) => switch (name) {
+          'x' => point.x,
+          'y' => point.y,
+          'z' => point.z,
+          _ => point.w,
+        };
+        vm.accessor(
+          pointReadOnlyProto,
+          name,
+          (thisValue, _) => get(self(thisValue)),
+        );
+        vm.accessor(pointProto, name, (thisValue, _) => get(self(thisValue)), (
+          thisValue,
+          args,
+        ) {
+          final point = self(thisValue);
+          final value = _number(argAt(args, 0));
+          switch (name) {
+            case 'x':
+              point.x = value;
+            case 'y':
+              point.y = value;
+            case 'z':
+              point.z = value;
+            default:
+              point.w = value;
+          }
+          return undefined;
+        });
+      }
+      vm.method1(pointReadOnlyProto, 'matrixTransform', (thisValue, first) {
+        final point = self(thisValue);
+        final matrix = first;
+        final m = switch (matrix) {
+          final JsDomMatrix value => value.m,
+          _ => identity(),
         };
         return JsDomPoint(
-          switch (isWritable) {
-            true => pointProto,
-            false => pointReadOnlyProto,
-          },
-          read('x'),
-          read('y'),
-          read('z'),
-          read('w', 1),
+          pointProto,
+          m[0] * point.x + m[4] * point.y + m[8] * point.z + m[12] * point.w,
+          m[1] * point.x + m[5] * point.y + m[9] * point.z + m[13] * point.w,
+          m[2] * point.x + m[6] * point.y + m[10] * point.z + m[14] * point.w,
+          m[3] * point.x + m[7] * point.y + m[11] * point.z + m[15] * point.w,
         );
       });
-    }
-    for (final name in const ['x', 'y', 'z', 'w']) {
-      double get(JsDomPoint point) => switch (name) {
-        'x' => point.x,
-        'y' => point.y,
-        'z' => point.z,
-        _ => point.w,
-      };
-      vm.accessor(
-        pointReadOnlyProto,
-        name,
-        (thisValue, _) => get(self(thisValue)),
-      );
-      vm.accessor(pointProto, name, (thisValue, _) => get(self(thisValue)), (
-        thisValue,
-        args,
-      ) {
+      vm.method(pointReadOnlyProto, 'toJSON', (thisValue, _) {
         final point = self(thisValue);
-        final value = _number(argAt(args, 0));
-        switch (name) {
-          case 'x':
-            point.x = value;
-          case 'y':
-            point.y = value;
-          case 'z':
-            point.z = value;
-          default:
-            point.w = value;
-        }
-        return undefined;
+        return vm.newObject()
+          ..put('x', point.x)
+          ..put('y', point.y)
+          ..put('z', point.z)
+          ..put('w', point.w);
       });
-    }
-    vm.method1(pointReadOnlyProto, 'matrixTransform', (thisValue, first) {
-      final point = self(thisValue);
-      final matrix = first;
-      final m = switch (matrix) {
-        final JsDomMatrix value => value.m,
-        _ => identity(),
-      };
-      return JsDomPoint(
-        pointProto,
-        m[0] * point.x + m[4] * point.y + m[8] * point.z + m[12] * point.w,
-        m[1] * point.x + m[5] * point.y + m[9] * point.z + m[13] * point.w,
-        m[2] * point.x + m[6] * point.y + m[10] * point.z + m[14] * point.w,
-        m[3] * point.x + m[7] * point.y + m[11] * point.z + m[15] * point.w,
-      );
-    });
-    vm.method(pointReadOnlyProto, 'toJSON', (thisValue, _) {
-      final point = self(thisValue);
-      return vm.newObject()
-        ..put('x', point.x)
-        ..put('y', point.y)
-        ..put('z', point.z)
-        ..put('w', point.w);
     });
   }
 
@@ -679,61 +686,43 @@ final class GeometryApi {
       ),
       (args, target) => build(args, vm.prototypeFor(target, matrixProto)),
     );
-    for (final constructor in [readOnly, writable]) {
-      final proto = switch (constructor == writable) {
-        true => matrixProto,
-        false => matrixReadOnlyProto,
-      };
-      vm.method1(constructor, 'fromMatrix', (_, first) {
-        final init = first;
-        if (init is JsDomMatrix) {
-          return newMatrix(List.of(init.m), is2D: init.is2D, proto: proto);
-        }
-        final values = identity();
-        if (init is JsObject) {
-          const names = ['a', 'b', 'c', 'd', 'e', 'f'];
-          const slots = [0, 1, 4, 5, 12, 13];
-          for (var index = 0; index < names.length; index++) {
-            final value = vm.getProp(init, names[index]);
-            if (!identical(value, undefined)) {
-              values[slots[index]] = _number(value);
+    vm.fillOnFirstUse([readOnly, writable, matrixReadOnlyProto, matrixProto], () {
+      for (final constructor in [readOnly, writable]) {
+        final proto = switch (constructor == writable) {
+          true => matrixProto,
+          false => matrixReadOnlyProto,
+        };
+        vm.method1(constructor, 'fromMatrix', (_, first) {
+          final init = first;
+          if (init is JsDomMatrix) {
+            return newMatrix(List.of(init.m), is2D: init.is2D, proto: proto);
+          }
+          final values = identity();
+          if (init is JsObject) {
+            const names = ['a', 'b', 'c', 'd', 'e', 'f'];
+            const slots = [0, 1, 4, 5, 12, 13];
+            for (var index = 0; index < names.length; index++) {
+              final value = vm.getProp(init, names[index]);
+              if (!identical(value, undefined)) {
+                values[slots[index]] = _number(value);
+              }
             }
           }
-        }
-        return newMatrix(values, proto: proto);
-      });
-      vm.method1(
-        constructor,
-        'fromFloat32Array',
-        (_, first) => newMatrix(_fromInit(first) ?? identity(), proto: proto),
-      );
-      vm.method1(
-        constructor,
-        'fromFloat64Array',
-        (_, first) => newMatrix(_fromInit(first) ?? identity(), proto: proto),
-      );
-    }
-    const names2D = {'a': 0, 'b': 1, 'c': 4, 'd': 5, 'e': 12, 'f': 13};
-    names2D.forEach((name, slot) {
-      vm.accessor(
-        matrixReadOnlyProto,
-        name,
-        (thisValue, _) => _matrix(thisValue).m[slot],
-      );
-      vm.accessor(
-        matrixProto,
-        name,
-        (thisValue, _) => _matrix(thisValue).m[slot],
-        (thisValue, args) {
-          _matrix(thisValue).m[slot] = _number(argAt(args, 0));
-          return undefined;
-        },
-      );
-    });
-    for (var column = 1; column <= 4; column++) {
-      for (var row = 1; row <= 4; row++) {
-        final slot = (column - 1) * 4 + (row - 1);
-        final name = 'm$column$row';
+          return newMatrix(values, proto: proto);
+        });
+        vm.method1(
+          constructor,
+          'fromFloat32Array',
+          (_, first) => newMatrix(_fromInit(first) ?? identity(), proto: proto),
+        );
+        vm.method1(
+          constructor,
+          'fromFloat64Array',
+          (_, first) => newMatrix(_fromInit(first) ?? identity(), proto: proto),
+        );
+      }
+      const names2D = {'a': 0, 'b': 1, 'c': 4, 'd': 5, 'e': 12, 'f': 13};
+      names2D.forEach((name, slot) {
         vm.accessor(
           matrixReadOnlyProto,
           name,
@@ -744,261 +733,284 @@ final class GeometryApi {
           name,
           (thisValue, _) => _matrix(thisValue).m[slot],
           (thisValue, args) {
-            final matrix = _matrix(thisValue);
-            matrix.m[slot] = _number(argAt(args, 0));
-            if (slot != 0 &&
-                slot != 1 &&
-                slot != 4 &&
-                slot != 5 &&
-                slot != 12 &&
-                slot != 13) {
-              matrix.is2D = false;
-            }
+            _matrix(thisValue).m[slot] = _number(argAt(args, 0));
             return undefined;
           },
         );
-      }
-    }
-    vm.accessor(
-      matrixReadOnlyProto,
-      'is2D',
-      (thisValue, _) => _matrix(thisValue).is2D,
-    );
-    vm.accessor(matrixReadOnlyProto, 'isIdentity', (thisValue, _) {
-      final m = _matrix(thisValue).m;
-      final id = identity();
-      for (var index = 0; index < 16; index++) {
-        if (m[index] != id[index]) return false;
-      }
-      return true;
-    });
-
-    JsDomMatrix derive(JsDomMatrix source, List<double> values, {bool? is2D}) =>
-        newMatrix(values, is2D: is2D);
-    void both(
-      String name,
-      List<double> Function(JsDomMatrix matrix, List<Object?> args) apply, {
-      bool? flat,
-      int arity = 0,
-    }) {
-      vm.method(matrixReadOnlyProto, name, (thisValue, args) {
-        final matrix = _matrix(thisValue);
-        return derive(matrix, apply(matrix, args), is2D: flat);
-      }, arity: arity);
-      vm.method(matrixProto, '${name}Self', (thisValue, args) {
-        final matrix = _matrix(thisValue);
-        matrix.m = apply(matrix, args);
-        if (flat == false) matrix.is2D = false;
-        return matrix;
-      }, arity: arity);
-    }
-
-    both('multiply', (matrix, args) {
-      final other = argAt(args, 0);
-      final values = switch (other) {
-        final JsDomMatrix value => value.m,
-        _ => _fromInit(other) ?? identity(),
-      };
-      return multiply(matrix.m, values);
-    }, arity: 1);
-    both(
-      'translate',
-      (matrix, args) => multiply(
-        matrix.m,
-        translation(
-          _number(argAt(args, 0)),
-          _number(argAt(args, 1)),
-          _number(argAt(args, 2)),
-        ),
-      ),
-      arity: 2,
-    );
-    both('scale', (matrix, args) {
-      final x = _number(argAt(args, 0), 1);
-      final y = _number(argAt(args, 1), x);
-      final z = _number(argAt(args, 2), 1);
-      final ox = _number(argAt(args, 3));
-      final oy = _number(argAt(args, 4));
-      final oz = _number(argAt(args, 5));
-      var out = multiply(matrix.m, translation(ox, oy, oz));
-      out = multiply(out, scaling(x, y, z));
-      return multiply(out, translation(-ox, -oy, -oz));
-    }, arity: 1);
-    both(
-      'scale3d',
-      (matrix, args) {
-        final factor = _number(argAt(args, 0), 1);
-        final ox = _number(argAt(args, 1));
-        final oy = _number(argAt(args, 2));
-        final oz = _number(argAt(args, 3));
-        var out = multiply(matrix.m, translation(ox, oy, oz));
-        out = multiply(out, scaling(factor, factor, factor));
-        return multiply(out, translation(-ox, -oy, -oz));
-      },
-      flat: false,
-      arity: 1,
-    );
-    both(
-      'scaleNonUniform',
-      (matrix, args) => multiply(
-        matrix.m,
-        scaling(_number(argAt(args, 0), 1), _number(argAt(args, 1), 1), 1),
-      ),
-      arity: 2,
-    );
-    both('rotate', (matrix, args) {
-      var rotX = _number(argAt(args, 0));
-      var rotY = _number(argAt(args, 1));
-      var rotZ = _number(argAt(args, 2));
-      if (identical(argAt(args, 1), undefined) &&
-          identical(argAt(args, 2), undefined)) {
-        rotZ = rotX;
-        rotX = 0;
-        rotY = 0;
-      }
-      var out = matrix.m;
-      if (rotZ != 0) out = multiply(out, rotationAxis(0, 0, 1, rotZ));
-      if (rotY != 0) out = multiply(out, rotationAxis(0, 1, 0, rotY));
-      if (rotX != 0) out = multiply(out, rotationAxis(1, 0, 0, rotX));
-      return out;
-    }, arity: 1);
-    both(
-      'rotateAxisAngle',
-      (matrix, args) => multiply(
-        matrix.m,
-        rotationAxis(
-          _number(argAt(args, 0)),
-          _number(argAt(args, 1)),
-          _number(argAt(args, 2)),
-          _number(argAt(args, 3)),
-        ),
-      ),
-      arity: 4,
-    );
-    both('rotateFromVector', (matrix, args) {
-      final x = _number(argAt(args, 0));
-      final y = _number(argAt(args, 1));
-      if (x == 0 && y == 0) return matrix.m;
-      return multiply(
-        matrix.m,
-        rotationAxis(0, 0, 1, math.atan2(y, x) * 180 / math.pi),
-      );
-    }, arity: 2);
-    both(
-      'skewX',
-      (matrix, args) => multiply(
-        matrix.m,
-        identity()..[4] = math.tan(_number(argAt(args, 0)) * math.pi / 180),
-      ),
-      arity: 1,
-    );
-    both(
-      'skewY',
-      (matrix, args) => multiply(
-        matrix.m,
-        identity()..[1] = math.tan(_number(argAt(args, 0)) * math.pi / 180),
-      ),
-      arity: 1,
-    );
-    both('flipX', (matrix, args) => multiply(matrix.m, scaling(-1, 1, 1)));
-    both('flipY', (matrix, args) => multiply(matrix.m, scaling(1, -1, 1)));
-    vm.method(matrixReadOnlyProto, 'inverse', (thisValue, _) {
-      final matrix = _matrix(thisValue);
-      final inverse = invert(matrix.m);
-      if (inverse == null) {
-        return newMatrix(List.filled(16, double.nan), is2D: matrix.is2D);
-      }
-      return newMatrix(inverse, is2D: matrix.is2D);
-    });
-    vm.method(matrixProto, 'invertSelf', (thisValue, _) {
-      final matrix = _matrix(thisValue);
-      final inverse = invert(matrix.m);
-      matrix.m = inverse ?? List.filled(16, double.nan);
-      if (inverse == null) matrix.is2D = false;
-      return matrix;
-    });
-    vm.method1(matrixProto, 'preMultiplySelf', (thisValue, first) {
-      final matrix = _matrix(thisValue);
-      final other = first;
-      final values = switch (other) {
-        final JsDomMatrix value => value.m,
-        _ => _fromInit(other) ?? identity(),
-      };
-      matrix.m = multiply(values, matrix.m);
-      return matrix;
-    }, arity: 1);
-    vm.method1(matrixProto, 'setMatrixValue', (thisValue, first) {
-      final matrix = _matrix(thisValue);
-      final values = _fromInit(first);
-      if (values == null) {
-        vm.throwError(
-          'SyntaxError',
-          "Failed to execute 'setMatrixValue' on 'DOMMatrix': Failed to parse '${vm.toStringValue(first)}'.",
-        );
-      }
-      matrix.m = List.of(values);
-      return matrix;
-    }, arity: 1);
-    vm.method1(matrixReadOnlyProto, 'transformPoint', (thisValue, first) {
-      final matrix = _matrix(thisValue);
-      final init = first;
-      double read(String name, [double fallback = 0]) => switch (init) {
-        final JsObject object => _number(vm.getProp(object, name), fallback),
-        _ => fallback,
-      };
-      final x = read('x');
-      final y = read('y');
-      final z = read('z');
-      final w = read('w', 1);
-      final m = matrix.m;
-      return JsDomPoint(
-        pointProto,
-        m[0] * x + m[4] * y + m[8] * z + m[12] * w,
-        m[1] * x + m[5] * y + m[9] * z + m[13] * w,
-        m[2] * x + m[6] * y + m[10] * z + m[14] * w,
-        m[3] * x + m[7] * y + m[11] * z + m[15] * w,
-      );
-    });
-    vm.method(
-      matrixReadOnlyProto,
-      'toFloat64Array',
-      (thisValue, _) =>
-          _typed('Float64Array', Float64List.fromList(_matrix(thisValue).m)),
-    );
-    vm.method(
-      matrixReadOnlyProto,
-      'toFloat32Array',
-      (thisValue, _) =>
-          _typed('Float32Array', Float32List.fromList(_matrix(thisValue).m)),
-    );
-    String format(double value) => vm.toStringValue(value);
-    vm.method(matrixReadOnlyProto, 'toString', (thisValue, _) {
-      final matrix = _matrix(thisValue);
-      final m = matrix.m;
-      if (m.any((value) => value.isNaN || value.isInfinite)) {
-        vm.throwError(
-          'InvalidStateError',
-          'Failed to execute \'toString\' on \'DOMMatrixReadOnly\': Cannot be serialized with NaN or Infinity values.',
-        );
-      }
-      if (matrix.is2D) {
-        return 'matrix(${[m[0], m[1], m[4], m[5], m[12], m[13]].map(format).join(', ')})';
-      }
-      return 'matrix3d(${m.map(format).join(', ')})';
-    });
-    vm.method(matrixReadOnlyProto, 'toJSON', (thisValue, _) {
-      final matrix = _matrix(thisValue);
-      final out = vm.newObject();
-      names2D.forEach((name, slot) => out.put(name, matrix.m[slot]));
+      });
       for (var column = 1; column <= 4; column++) {
         for (var row = 1; row <= 4; row++) {
-          out.put('m$column$row', matrix.m[(column - 1) * 4 + row - 1]);
+          final slot = (column - 1) * 4 + (row - 1);
+          final name = 'm$column$row';
+          vm.accessor(
+            matrixReadOnlyProto,
+            name,
+            (thisValue, _) => _matrix(thisValue).m[slot],
+          );
+          vm.accessor(
+            matrixProto,
+            name,
+            (thisValue, _) => _matrix(thisValue).m[slot],
+            (thisValue, args) {
+              final matrix = _matrix(thisValue);
+              matrix.m[slot] = _number(argAt(args, 0));
+              if (slot != 0 &&
+                  slot != 1 &&
+                  slot != 4 &&
+                  slot != 5 &&
+                  slot != 12 &&
+                  slot != 13) {
+                matrix.is2D = false;
+              }
+              return undefined;
+            },
+          );
         }
       }
-      out
-        ..put('is2D', matrix.is2D)
-        ..put('isIdentity', false);
-      return out;
+      vm.accessor(
+        matrixReadOnlyProto,
+        'is2D',
+        (thisValue, _) => _matrix(thisValue).is2D,
+      );
+      vm.accessor(matrixReadOnlyProto, 'isIdentity', (thisValue, _) {
+        final m = _matrix(thisValue).m;
+        final id = identity();
+        for (var index = 0; index < 16; index++) {
+          if (m[index] != id[index]) return false;
+        }
+        return true;
+      });
+
+      JsDomMatrix derive(
+        JsDomMatrix source,
+        List<double> values, {
+        bool? is2D,
+      }) => newMatrix(values, is2D: is2D);
+      void both(
+        String name,
+        List<double> Function(JsDomMatrix matrix, List<Object?> args) apply, {
+        bool? flat,
+        int arity = 0,
+      }) {
+        vm.method(matrixReadOnlyProto, name, (thisValue, args) {
+          final matrix = _matrix(thisValue);
+          return derive(matrix, apply(matrix, args), is2D: flat);
+        }, arity: arity);
+        vm.method(matrixProto, '${name}Self', (thisValue, args) {
+          final matrix = _matrix(thisValue);
+          matrix.m = apply(matrix, args);
+          if (flat == false) matrix.is2D = false;
+          return matrix;
+        }, arity: arity);
+      }
+
+      both('multiply', (matrix, args) {
+        final other = argAt(args, 0);
+        final values = switch (other) {
+          final JsDomMatrix value => value.m,
+          _ => _fromInit(other) ?? identity(),
+        };
+        return multiply(matrix.m, values);
+      }, arity: 1);
+      both(
+        'translate',
+        (matrix, args) => multiply(
+          matrix.m,
+          translation(
+            _number(argAt(args, 0)),
+            _number(argAt(args, 1)),
+            _number(argAt(args, 2)),
+          ),
+        ),
+        arity: 2,
+      );
+      both('scale', (matrix, args) {
+        final x = _number(argAt(args, 0), 1);
+        final y = _number(argAt(args, 1), x);
+        final z = _number(argAt(args, 2), 1);
+        final ox = _number(argAt(args, 3));
+        final oy = _number(argAt(args, 4));
+        final oz = _number(argAt(args, 5));
+        var out = multiply(matrix.m, translation(ox, oy, oz));
+        out = multiply(out, scaling(x, y, z));
+        return multiply(out, translation(-ox, -oy, -oz));
+      }, arity: 1);
+      both(
+        'scale3d',
+        (matrix, args) {
+          final factor = _number(argAt(args, 0), 1);
+          final ox = _number(argAt(args, 1));
+          final oy = _number(argAt(args, 2));
+          final oz = _number(argAt(args, 3));
+          var out = multiply(matrix.m, translation(ox, oy, oz));
+          out = multiply(out, scaling(factor, factor, factor));
+          return multiply(out, translation(-ox, -oy, -oz));
+        },
+        flat: false,
+        arity: 1,
+      );
+      both(
+        'scaleNonUniform',
+        (matrix, args) => multiply(
+          matrix.m,
+          scaling(_number(argAt(args, 0), 1), _number(argAt(args, 1), 1), 1),
+        ),
+        arity: 2,
+      );
+      both('rotate', (matrix, args) {
+        var rotX = _number(argAt(args, 0));
+        var rotY = _number(argAt(args, 1));
+        var rotZ = _number(argAt(args, 2));
+        if (identical(argAt(args, 1), undefined) &&
+            identical(argAt(args, 2), undefined)) {
+          rotZ = rotX;
+          rotX = 0;
+          rotY = 0;
+        }
+        var out = matrix.m;
+        if (rotZ != 0) out = multiply(out, rotationAxis(0, 0, 1, rotZ));
+        if (rotY != 0) out = multiply(out, rotationAxis(0, 1, 0, rotY));
+        if (rotX != 0) out = multiply(out, rotationAxis(1, 0, 0, rotX));
+        return out;
+      }, arity: 1);
+      both(
+        'rotateAxisAngle',
+        (matrix, args) => multiply(
+          matrix.m,
+          rotationAxis(
+            _number(argAt(args, 0)),
+            _number(argAt(args, 1)),
+            _number(argAt(args, 2)),
+            _number(argAt(args, 3)),
+          ),
+        ),
+        arity: 4,
+      );
+      both('rotateFromVector', (matrix, args) {
+        final x = _number(argAt(args, 0));
+        final y = _number(argAt(args, 1));
+        if (x == 0 && y == 0) return matrix.m;
+        return multiply(
+          matrix.m,
+          rotationAxis(0, 0, 1, math.atan2(y, x) * 180 / math.pi),
+        );
+      }, arity: 2);
+      both(
+        'skewX',
+        (matrix, args) => multiply(
+          matrix.m,
+          identity()..[4] = math.tan(_number(argAt(args, 0)) * math.pi / 180),
+        ),
+        arity: 1,
+      );
+      both(
+        'skewY',
+        (matrix, args) => multiply(
+          matrix.m,
+          identity()..[1] = math.tan(_number(argAt(args, 0)) * math.pi / 180),
+        ),
+        arity: 1,
+      );
+      both('flipX', (matrix, args) => multiply(matrix.m, scaling(-1, 1, 1)));
+      both('flipY', (matrix, args) => multiply(matrix.m, scaling(1, -1, 1)));
+      vm.method(matrixReadOnlyProto, 'inverse', (thisValue, _) {
+        final matrix = _matrix(thisValue);
+        final inverse = invert(matrix.m);
+        if (inverse == null) {
+          return newMatrix(List.filled(16, double.nan), is2D: matrix.is2D);
+        }
+        return newMatrix(inverse, is2D: matrix.is2D);
+      });
+      vm.method(matrixProto, 'invertSelf', (thisValue, _) {
+        final matrix = _matrix(thisValue);
+        final inverse = invert(matrix.m);
+        matrix.m = inverse ?? List.filled(16, double.nan);
+        if (inverse == null) matrix.is2D = false;
+        return matrix;
+      });
+      vm.method1(matrixProto, 'preMultiplySelf', (thisValue, first) {
+        final matrix = _matrix(thisValue);
+        final other = first;
+        final values = switch (other) {
+          final JsDomMatrix value => value.m,
+          _ => _fromInit(other) ?? identity(),
+        };
+        matrix.m = multiply(values, matrix.m);
+        return matrix;
+      }, arity: 1);
+      vm.method1(matrixProto, 'setMatrixValue', (thisValue, first) {
+        final matrix = _matrix(thisValue);
+        final values = _fromInit(first);
+        if (values == null) {
+          vm.throwError(
+            'SyntaxError',
+            "Failed to execute 'setMatrixValue' on 'DOMMatrix': Failed to parse '${vm.toStringValue(first)}'.",
+          );
+        }
+        matrix.m = List.of(values);
+        return matrix;
+      }, arity: 1);
+      vm.method1(matrixReadOnlyProto, 'transformPoint', (thisValue, first) {
+        final matrix = _matrix(thisValue);
+        final init = first;
+        double read(String name, [double fallback = 0]) => switch (init) {
+          final JsObject object => _number(vm.getProp(object, name), fallback),
+          _ => fallback,
+        };
+        final x = read('x');
+        final y = read('y');
+        final z = read('z');
+        final w = read('w', 1);
+        final m = matrix.m;
+        return JsDomPoint(
+          pointProto,
+          m[0] * x + m[4] * y + m[8] * z + m[12] * w,
+          m[1] * x + m[5] * y + m[9] * z + m[13] * w,
+          m[2] * x + m[6] * y + m[10] * z + m[14] * w,
+          m[3] * x + m[7] * y + m[11] * z + m[15] * w,
+        );
+      });
+      vm.method(
+        matrixReadOnlyProto,
+        'toFloat64Array',
+        (thisValue, _) =>
+            _typed('Float64Array', Float64List.fromList(_matrix(thisValue).m)),
+      );
+      vm.method(
+        matrixReadOnlyProto,
+        'toFloat32Array',
+        (thisValue, _) =>
+            _typed('Float32Array', Float32List.fromList(_matrix(thisValue).m)),
+      );
+      String format(double value) => vm.toStringValue(value);
+      vm.method(matrixReadOnlyProto, 'toString', (thisValue, _) {
+        final matrix = _matrix(thisValue);
+        final m = matrix.m;
+        if (m.any((value) => value.isNaN || value.isInfinite)) {
+          vm.throwError(
+            'InvalidStateError',
+            'Failed to execute \'toString\' on \'DOMMatrixReadOnly\': Cannot be serialized with NaN or Infinity values.',
+          );
+        }
+        if (matrix.is2D) {
+          return 'matrix(${[m[0], m[1], m[4], m[5], m[12], m[13]].map(format).join(', ')})';
+        }
+        return 'matrix3d(${m.map(format).join(', ')})';
+      });
+      vm.method(matrixReadOnlyProto, 'toJSON', (thisValue, _) {
+        final matrix = _matrix(thisValue);
+        final out = vm.newObject();
+        names2D.forEach((name, slot) => out.put(name, matrix.m[slot]));
+        for (var column = 1; column <= 4; column++) {
+          for (var row = 1; row <= 4; row++) {
+            out.put('m$column$row', matrix.m[(column - 1) * 4 + row - 1]);
+          }
+        }
+        out
+          ..put('is2D', matrix.is2D)
+          ..put('isIdentity', false);
+        return out;
+      });
     });
   }
 

@@ -457,144 +457,147 @@ final class AnimationApi {
     vm.method(ctx.documentProto, 'getAnimations', (_, _) {
       return vm.newArray(active(_byNode.values.expand((list) => list)));
     });
-    vm.accessor(animationProto, 'id', (thisValue, _) => _self(thisValue).id, (
-      thisValue,
-      args,
-    ) {
-      _self(thisValue).id = vm.toStringValue(argAt(args, 0));
-      return undefined;
-    });
-    vm.accessor(
-      animationProto,
-      'playState',
-      (thisValue, _) => _self(thisValue).state,
-    );
-    vm.accessor(animationProto, 'replaceState', (_, _) => 'active');
-    vm.accessor(animationProto, 'pending', (_, _) => false);
-    vm.accessor(animationProto, 'timeline', (_, _) => timeline);
-    vm.accessor(animationProto, 'startTime', (thisValue, _) {
-      final animation = _self(thisValue);
-      return switch (animation.state) {
-        'running' => animation.startedAt - animation.baseTime / animation.rate,
-        _ => null,
-      };
-    });
-    vm.accessor(animationProto, 'finished', (thisValue, _) {
-      final animation = _self(thisValue);
-      if (animation.state == 'finished' && animation.finished == null) {
-        return vm.promiseResolveValue(animation);
-      }
-      return animation.finished ?? vm.promiseResolveValue(animation);
-    });
-    vm.accessor(
-      animationProto,
-      'ready',
-      (thisValue, _) => vm.promiseResolveValue(thisValue),
-    );
-    vm.accessor(
-      animationProto,
-      'currentTime',
-      (thisValue, _) {
-        final animation = _self(thisValue);
-        if (animation.state == 'idle') return null;
-        return _currentTime(animation);
-      },
-      (thisValue, args) {
-        final animation = _self(thisValue);
-        animation.baseTime = vm.toNumber(argAt(args, 0)).toDouble();
-        animation.startedAt = _now;
-        _schedule(animation);
+    vm.fillOnFirstUse([animationProto], () {
+      vm.accessor(animationProto, 'id', (thisValue, _) => _self(thisValue).id, (
+        thisValue,
+        args,
+      ) {
+        _self(thisValue).id = vm.toStringValue(argAt(args, 0));
         return undefined;
-      },
-    );
-    vm.accessor(
-      animationProto,
-      'playbackRate',
-      (thisValue, _) => _self(thisValue).rate,
-      (thisValue, args) {
+      });
+      vm.accessor(
+        animationProto,
+        'playState',
+        (thisValue, _) => _self(thisValue).state,
+      );
+      vm.accessor(animationProto, 'replaceState', (_, _) => 'active');
+      vm.accessor(animationProto, 'pending', (_, _) => false);
+      vm.accessor(animationProto, 'timeline', (_, _) => timeline);
+      vm.accessor(animationProto, 'startTime', (thisValue, _) {
         final animation = _self(thisValue);
-        animation.baseTime = _currentTime(animation);
-        animation.startedAt = _now;
-        animation.rate = vm.toNumber(argAt(args, 0)).toDouble();
-        _schedule(animation);
-        return undefined;
-      },
-    );
-    vm.accessor(animationProto, 'effect', (thisValue, _) {
-      final animation = _self(thisValue);
-      return _effect(animation);
-    });
-    vm.method(animationProto, 'play', (thisValue, _) {
-      final animation = _self(thisValue);
-      if (animation.state == 'paused') {
-        animation
-          ..state = 'running'
-          ..startedAt = _now;
-        _schedule(animation);
-        _refresh(animation.node);
-      } else if (animation.state != 'running') {
-        _byNode.putIfAbsent(animation.node, () => []).add(animation);
-        _play(animation);
-      }
-      return undefined;
-    });
-    vm.method(animationProto, 'pause', (thisValue, _) {
-      final animation = _self(thisValue);
-      if (animation.state != 'running') return undefined;
-      animation
-        ..baseTime = _currentTime(animation)
-        ..state = 'paused';
-      animation.generation++;
-      _refresh(animation.node);
-      return undefined;
-    });
-    vm.method(animationProto, 'finish', (thisValue, _) {
-      final animation = _self(thisValue);
-      if (animation.timing.total.isInfinite) {
-        vm.throwError(
-          'InvalidStateError',
-          "Failed to execute 'finish' on 'Animation': Cannot finish an animation with an infinite target effect end.",
-        );
-      }
-      if (animation.state != 'finished') _finish(animation);
-      return undefined;
-    });
-    vm.method(animationProto, 'cancel', (thisValue, _) {
-      _cancel(_self(thisValue));
-      return undefined;
-    });
-    vm.method(animationProto, 'reverse', (thisValue, _) {
-      final animation = _self(thisValue);
-      animation
-        ..baseTime = _currentTime(animation)
-        ..startedAt = _now
-        ..rate = -animation.rate;
-      if (animation.state == 'finished' || animation.state == 'idle') {
-        _byNode.putIfAbsent(animation.node, () => []);
-        if (!_byNode[animation.node]!.contains(animation)) {
-          _byNode[animation.node]!.add(animation);
+        return switch (animation.state) {
+          'running' =>
+            animation.startedAt - animation.baseTime / animation.rate,
+          _ => null,
+        };
+      });
+      vm.accessor(animationProto, 'finished', (thisValue, _) {
+        final animation = _self(thisValue);
+        if (animation.state == 'finished' && animation.finished == null) {
+          return vm.promiseResolveValue(animation);
         }
-        _play(animation);
-      } else {
+        return animation.finished ?? vm.promiseResolveValue(animation);
+      });
+      vm.accessor(
+        animationProto,
+        'ready',
+        (thisValue, _) => vm.promiseResolveValue(thisValue),
+      );
+      vm.accessor(
+        animationProto,
+        'currentTime',
+        (thisValue, _) {
+          final animation = _self(thisValue);
+          if (animation.state == 'idle') return null;
+          return _currentTime(animation);
+        },
+        (thisValue, args) {
+          final animation = _self(thisValue);
+          animation.baseTime = vm.toNumber(argAt(args, 0)).toDouble();
+          animation.startedAt = _now;
+          _schedule(animation);
+          return undefined;
+        },
+      );
+      vm.accessor(
+        animationProto,
+        'playbackRate',
+        (thisValue, _) => _self(thisValue).rate,
+        (thisValue, args) {
+          final animation = _self(thisValue);
+          animation.baseTime = _currentTime(animation);
+          animation.startedAt = _now;
+          animation.rate = vm.toNumber(argAt(args, 0)).toDouble();
+          _schedule(animation);
+          return undefined;
+        },
+      );
+      vm.accessor(animationProto, 'effect', (thisValue, _) {
+        final animation = _self(thisValue);
+        return _effect(animation);
+      });
+      vm.method(animationProto, 'play', (thisValue, _) {
+        final animation = _self(thisValue);
+        if (animation.state == 'paused') {
+          animation
+            ..state = 'running'
+            ..startedAt = _now;
+          _schedule(animation);
+          _refresh(animation.node);
+        } else if (animation.state != 'running') {
+          _byNode.putIfAbsent(animation.node, () => []).add(animation);
+          _play(animation);
+        }
+        return undefined;
+      });
+      vm.method(animationProto, 'pause', (thisValue, _) {
+        final animation = _self(thisValue);
+        if (animation.state != 'running') return undefined;
+        animation
+          ..baseTime = _currentTime(animation)
+          ..state = 'paused';
+        animation.generation++;
+        _refresh(animation.node);
+        return undefined;
+      });
+      vm.method(animationProto, 'finish', (thisValue, _) {
+        final animation = _self(thisValue);
+        if (animation.timing.total.isInfinite) {
+          vm.throwError(
+            'InvalidStateError',
+            "Failed to execute 'finish' on 'Animation': Cannot finish an animation with an infinite target effect end.",
+          );
+        }
+        if (animation.state != 'finished') _finish(animation);
+        return undefined;
+      });
+      vm.method(animationProto, 'cancel', (thisValue, _) {
+        _cancel(_self(thisValue));
+        return undefined;
+      });
+      vm.method(animationProto, 'reverse', (thisValue, _) {
+        final animation = _self(thisValue);
+        animation
+          ..baseTime = _currentTime(animation)
+          ..startedAt = _now
+          ..rate = -animation.rate;
+        if (animation.state == 'finished' || animation.state == 'idle') {
+          _byNode.putIfAbsent(animation.node, () => []);
+          if (!_byNode[animation.node]!.contains(animation)) {
+            _byNode[animation.node]!.add(animation);
+          }
+          _play(animation);
+        } else {
+          _schedule(animation);
+        }
+        return undefined;
+      });
+      vm.method(animationProto, 'updatePlaybackRate', (thisValue, args) {
+        final animation = _self(thisValue);
+        animation
+          ..baseTime = _currentTime(animation)
+          ..startedAt = _now
+          ..rate = vm.toNumber(argAt(args, 0)).toDouble();
         _schedule(animation);
-      }
-      return undefined;
+        return undefined;
+      }, arity: 1);
+      vm.method(animationProto, 'persist', (_, _) => undefined);
+      vm.method(animationProto, 'commitStyles', (thisValue, _) {
+        _commit(_self(thisValue));
+        return undefined;
+      });
+      animationProto.put('@@toStringTag', 'Animation');
     });
-    vm.method(animationProto, 'updatePlaybackRate', (thisValue, args) {
-      final animation = _self(thisValue);
-      animation
-        ..baseTime = _currentTime(animation)
-        ..startedAt = _now
-        ..rate = vm.toNumber(argAt(args, 0)).toDouble();
-      _schedule(animation);
-      return undefined;
-    }, arity: 1);
-    vm.method(animationProto, 'persist', (_, _) => undefined);
-    vm.method(animationProto, 'commitStyles', (thisValue, _) {
-      _commit(_self(thisValue));
-      return undefined;
-    });
-    animationProto.put('@@toStringTag', 'Animation');
   }
 
   JsObject _effect(JsAnimation animation) {

@@ -241,6 +241,11 @@ final class XhrApi {
   }
 
   void install() {
+    _installXhr();
+    _installFileReader();
+  }
+
+  void _installXhr() {
     uploadProto = JsObject(targets.proto)..hidesFromEnumeration = true;
     xhrProto = JsObject(targets.proto)..hidesFromEnumeration = true;
     final constructor = vm.defineConstructor(
@@ -278,165 +283,174 @@ final class XhrApi {
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
     );
-    vm.accessor(
-      xhrProto,
-      'readyState',
-      (thisValue, _) => _self(thisValue).readyState,
-    );
-    vm.accessor(xhrProto, 'status', (thisValue, _) => _self(thisValue).status);
-    vm.accessor(
-      xhrProto,
-      'statusText',
-      (thisValue, _) => _self(thisValue).statusText,
-    );
-    vm.accessor(
-      xhrProto,
-      'responseURL',
-      (thisValue, _) => _self(thisValue).responseUrl,
-    );
-    vm.accessor(xhrProto, 'upload', (thisValue, _) => _self(thisValue).upload);
-    vm.accessor(xhrProto, 'responseXML', (thisValue, _) {
-      final xhr = _self(thisValue);
-      if (xhr.readyState != 4) return null;
-      final type = xhr.responseHeaders?.get('content-type') ?? '';
-      if (!type.contains('xml') && !type.contains('html')) return null;
-      final parser = vm.globalObject.lookup('DOMParser');
-      if (parser is! JsObject) return null;
-      final instance = vm.construct(parser, const []);
-      final parse = vm.getProp(instance, 'parseFromString');
-      if (parse is! JsFunction) return null;
-      return vm.call2(
-        parse,
-        instance,
-        utf8.decode(xhr.responseBytes, allowMalformed: true),
-        'text/html',
+    vm.fillOnFirstUse([xhrProto], () {
+      vm.accessor(
+        xhrProto,
+        'readyState',
+        (thisValue, _) => _self(thisValue).readyState,
       );
-    });
-    vm.accessor(xhrProto, 'responseText', (thisValue, _) {
-      final xhr = _self(thisValue);
-      if (xhr.responseType != '' && xhr.responseType != 'text') {
-        vm.throwError(
-          'InvalidStateError',
-          "Failed to read the 'responseText' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'text'.",
+      vm.accessor(
+        xhrProto,
+        'status',
+        (thisValue, _) => _self(thisValue).status,
+      );
+      vm.accessor(
+        xhrProto,
+        'statusText',
+        (thisValue, _) => _self(thisValue).statusText,
+      );
+      vm.accessor(
+        xhrProto,
+        'responseURL',
+        (thisValue, _) => _self(thisValue).responseUrl,
+      );
+      vm.accessor(
+        xhrProto,
+        'upload',
+        (thisValue, _) => _self(thisValue).upload,
+      );
+      vm.accessor(xhrProto, 'responseXML', (thisValue, _) {
+        final xhr = _self(thisValue);
+        if (xhr.readyState != 4) return null;
+        final type = xhr.responseHeaders?.get('content-type') ?? '';
+        if (!type.contains('xml') && !type.contains('html')) return null;
+        final parser = vm.globalObject.lookup('DOMParser');
+        if (parser is! JsObject) return null;
+        final instance = vm.construct(parser, const []);
+        final parse = vm.getProp(instance, 'parseFromString');
+        if (parse is! JsFunction) return null;
+        return vm.call2(
+          parse,
+          instance,
+          utf8.decode(xhr.responseBytes, allowMalformed: true),
+          'text/html',
         );
-      }
-      return _response(xhr);
-    });
-    vm.accessor(
-      xhrProto,
-      'response',
-      (thisValue, _) => _response(_self(thisValue)),
-    );
-    vm.accessor(
-      xhrProto,
-      'responseType',
-      (thisValue, _) => _self(thisValue).responseType,
-      (thisValue, args) {
-        final value = vm.toStringValue(argAt(args, 0));
-        if (const [
-          '',
-          'arraybuffer',
-          'blob',
-          'document',
-          'json',
-          'text',
-        ].contains(value)) {
-          _self(thisValue).responseType = value;
+      });
+      vm.accessor(xhrProto, 'responseText', (thisValue, _) {
+        final xhr = _self(thisValue);
+        if (xhr.responseType != '' && xhr.responseType != 'text') {
+          vm.throwError(
+            'InvalidStateError',
+            "Failed to read the 'responseText' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'text'.",
+          );
         }
+        return _response(xhr);
+      });
+      vm.accessor(
+        xhrProto,
+        'response',
+        (thisValue, _) => _response(_self(thisValue)),
+      );
+      vm.accessor(
+        xhrProto,
+        'responseType',
+        (thisValue, _) => _self(thisValue).responseType,
+        (thisValue, args) {
+          final value = vm.toStringValue(argAt(args, 0));
+          if (const [
+            '',
+            'arraybuffer',
+            'blob',
+            'document',
+            'json',
+            'text',
+          ].contains(value)) {
+            _self(thisValue).responseType = value;
+          }
+          return undefined;
+        },
+      );
+      vm.accessor(
+        xhrProto,
+        'timeout',
+        (thisValue, _) => _self(thisValue).timeout,
+        (thisValue, args) {
+          _self(thisValue).timeout = vm.toNumber(argAt(args, 0)).toInt();
+          return undefined;
+        },
+      );
+      vm.accessor(
+        xhrProto,
+        'withCredentials',
+        (thisValue, _) => _self(thisValue).withCredentials,
+        (thisValue, args) {
+          _self(thisValue).withCredentials = vm.toBoolean(argAt(args, 0));
+          return undefined;
+        },
+      );
+      vm.method(xhrProto, 'open', (thisValue, args) {
+        final xhr = _self(thisValue);
+        if (args.length < 2) {
+          vm.throwError(
+            'TypeError',
+            "Failed to execute 'open' on 'XMLHttpRequest': 2 arguments required, but only ${args.length} present.",
+          );
+        }
+        xhr
+          ..method = vm.toStringValue(args[0]).toUpperCase()
+          ..url = vm.toStringValue(args[1])
+          ..async = args.length < 3 || vm.toBoolean(args[2])
+          ..requestHeaders.clear()
+          ..sent = false
+          ..status = 0
+          ..statusText = ''
+          ..responseBytes = Uint8List(0)
+          ..responseHeaders = null;
+        xhr.generation++;
+        _state(xhr, 1);
         return undefined;
-      },
-    );
-    vm.accessor(
-      xhrProto,
-      'timeout',
-      (thisValue, _) => _self(thisValue).timeout,
-      (thisValue, args) {
-        _self(thisValue).timeout = vm.toNumber(argAt(args, 0)).toInt();
+      }, arity: 2);
+      vm.method(xhrProto, 'setRequestHeader', (thisValue, args) {
+        final xhr = _self(thisValue);
+        if (xhr.readyState != 1 || xhr.sent) {
+          vm.throwError(
+            'InvalidStateError',
+            "Failed to execute 'setRequestHeader' on 'XMLHttpRequest': The object's state must be OPENED.",
+          );
+        }
+        xhr.requestHeaders.add((
+          vm.toStringValue(argAt(args, 0)),
+          vm.toStringValue(argAt(args, 1)),
+        ));
         return undefined;
-      },
-    );
-    vm.accessor(
-      xhrProto,
-      'withCredentials',
-      (thisValue, _) => _self(thisValue).withCredentials,
-      (thisValue, args) {
-        _self(thisValue).withCredentials = vm.toBoolean(argAt(args, 0));
+      }, arity: 2);
+      vm.method(xhrProto, 'send', (thisValue, args) {
+        _send(_self(thisValue), argAt(args, 0));
         return undefined;
-      },
-    );
-    vm.method(xhrProto, 'open', (thisValue, args) {
-      final xhr = _self(thisValue);
-      if (args.length < 2) {
-        vm.throwError(
-          'TypeError',
-          "Failed to execute 'open' on 'XMLHttpRequest': 2 arguments required, but only ${args.length} present.",
-        );
-      }
-      xhr
-        ..method = vm.toStringValue(args[0]).toUpperCase()
-        ..url = vm.toStringValue(args[1])
-        ..async = args.length < 3 || vm.toBoolean(args[2])
-        ..requestHeaders.clear()
-        ..sent = false
-        ..status = 0
-        ..statusText = ''
-        ..responseBytes = Uint8List(0)
-        ..responseHeaders = null;
-      xhr.generation++;
-      _state(xhr, 1);
-      return undefined;
-    }, arity: 2);
-    vm.method(xhrProto, 'setRequestHeader', (thisValue, args) {
-      final xhr = _self(thisValue);
-      if (xhr.readyState != 1 || xhr.sent) {
-        vm.throwError(
-          'InvalidStateError',
-          "Failed to execute 'setRequestHeader' on 'XMLHttpRequest': The object's state must be OPENED.",
-        );
-      }
-      xhr.requestHeaders.add((
-        vm.toStringValue(argAt(args, 0)),
-        vm.toStringValue(argAt(args, 1)),
-      ));
-      return undefined;
-    }, arity: 2);
-    vm.method(xhrProto, 'send', (thisValue, args) {
-      _send(_self(thisValue), argAt(args, 0));
-      return undefined;
+      });
+      vm.method(xhrProto, 'abort', (thisValue, _) {
+        final xhr = _self(thisValue);
+        xhr.generation++;
+        if (xhr.readyState == 1 && xhr.sent ||
+            xhr.readyState == 2 ||
+            xhr.readyState == 3) {
+          _state(xhr, 4);
+          _progress(xhr, 'abort', 0, 0);
+          _progress(xhr, 'loadend', 0, 0);
+        }
+        xhr.readyState = 0;
+        return undefined;
+      });
+      vm.method(xhrProto, 'getResponseHeader', (thisValue, args) {
+        final xhr = _self(thisValue);
+        if (xhr.readyState < 2) return null;
+        return xhr.responseHeaders?.get(vm.toStringValue(argAt(args, 0)));
+      }, arity: 1);
+      vm.method(xhrProto, 'getAllResponseHeaders', (thisValue, _) {
+        final xhr = _self(thisValue);
+        final headers = xhr.responseHeaders;
+        if (xhr.readyState < 2 || headers == null) return '';
+        return headers
+            .sorted()
+            .map((entry) => '${entry.$1}: ${entry.$2}\r\n')
+            .join();
+      });
+      vm.method(xhrProto, 'overrideMimeType', (thisValue, args) {
+        _self(thisValue).mimeOverride = vm.toStringValue(argAt(args, 0));
+        return undefined;
+      }, arity: 1);
+      xhrProto.put('@@toStringTag', 'XMLHttpRequest');
     });
-    vm.method(xhrProto, 'abort', (thisValue, _) {
-      final xhr = _self(thisValue);
-      xhr.generation++;
-      if (xhr.readyState == 1 && xhr.sent ||
-          xhr.readyState == 2 ||
-          xhr.readyState == 3) {
-        _state(xhr, 4);
-        _progress(xhr, 'abort', 0, 0);
-        _progress(xhr, 'loadend', 0, 0);
-      }
-      xhr.readyState = 0;
-      return undefined;
-    });
-    vm.method(xhrProto, 'getResponseHeader', (thisValue, args) {
-      final xhr = _self(thisValue);
-      if (xhr.readyState < 2) return null;
-      return xhr.responseHeaders?.get(vm.toStringValue(argAt(args, 0)));
-    }, arity: 1);
-    vm.method(xhrProto, 'getAllResponseHeaders', (thisValue, _) {
-      final xhr = _self(thisValue);
-      final headers = xhr.responseHeaders;
-      if (xhr.readyState < 2 || headers == null) return '';
-      return headers
-          .sorted()
-          .map((entry) => '${entry.$1}: ${entry.$2}\r\n')
-          .join();
-    });
-    vm.method(xhrProto, 'overrideMimeType', (thisValue, args) {
-      _self(thisValue).mimeOverride = vm.toStringValue(argAt(args, 0));
-      return undefined;
-    }, arity: 1);
-    xhrProto.put('@@toStringTag', 'XMLHttpRequest');
-    _installFileReader();
   }
 
   // ───────────── FileReader ─────────────
@@ -471,108 +485,110 @@ final class XhrApi {
       constructor.put(name, value);
       readerProto.put(name, value);
     });
-    JsEventTarget self(Object? value) {
-      if (value is JsEventTarget) return value;
-      vm.throwError('TypeError', 'Illegal invocation');
-    }
-
-    vm.accessor(
-      readerProto,
-      'readyState',
-      (thisValue, _) => self(thisValue).lookup('\u0000state'),
-    );
-    vm.accessor(
-      readerProto,
-      'result',
-      (thisValue, _) => self(thisValue).lookup('\u0000result'),
-    );
-    vm.accessor(
-      readerProto,
-      'error',
-      (thisValue, _) => self(thisValue).lookup('\u0000error'),
-    );
-
-    void read(
-      Object? thisValue,
-      List<Object?> args,
-      Object? Function(Uint8List bytes, String type) convert,
-    ) {
-      final reader = self(thisValue);
-      final blob = argAt(args, 0);
-      if (blob is! JsBlob) {
-        vm.throwError(
-          'TypeError',
-          "Failed to execute 'read' on 'FileReader': parameter 1 is not of type 'Blob'.",
-        );
+    vm.fillOnFirstUse([readerProto], () {
+      JsEventTarget self(Object? value) {
+        if (value is JsEventTarget) return value;
+        vm.throwError('TypeError', 'Illegal invocation');
       }
-      if (reader.lookup('\u0000state') == 1) {
-        vm.throwError(
-          'InvalidStateError',
-          "Failed to execute 'read' on 'FileReader': The object is already busy reading Blobs.",
-        );
-      }
-      final job = (reader.lookup('\u0000job') as num) + 1;
-      reader
-        ..put('\u0000job', job)
-        ..put('\u0000state', 1)
-        ..put('\u0000result', null);
-      final size = blob.bytes.length;
-      ctx.schedule?.call(() {
-        if (reader.lookup('\u0000job') != job) return;
-        _progress(reader, 'loadstart', 0, size);
+
+      vm.accessor(
+        readerProto,
+        'readyState',
+        (thisValue, _) => self(thisValue).lookup('\u0000state'),
+      );
+      vm.accessor(
+        readerProto,
+        'result',
+        (thisValue, _) => self(thisValue).lookup('\u0000result'),
+      );
+      vm.accessor(
+        readerProto,
+        'error',
+        (thisValue, _) => self(thisValue).lookup('\u0000error'),
+      );
+
+      void read(
+        Object? thisValue,
+        List<Object?> args,
+        Object? Function(Uint8List bytes, String type) convert,
+      ) {
+        final reader = self(thisValue);
+        final blob = argAt(args, 0);
+        if (blob is! JsBlob) {
+          vm.throwError(
+            'TypeError',
+            "Failed to execute 'read' on 'FileReader': parameter 1 is not of type 'Blob'.",
+          );
+        }
+        if (reader.lookup('\u0000state') == 1) {
+          vm.throwError(
+            'InvalidStateError',
+            "Failed to execute 'read' on 'FileReader': The object is already busy reading Blobs.",
+          );
+        }
+        final job = (reader.lookup('\u0000job') as num) + 1;
+        reader
+          ..put('\u0000job', job)
+          ..put('\u0000state', 1)
+          ..put('\u0000result', null);
+        final size = blob.bytes.length;
         ctx.schedule?.call(() {
           if (reader.lookup('\u0000job') != job) return;
-          reader
-            ..put('\u0000result', convert(blob.bytes, blob.type))
-            ..put('\u0000state', 2);
-          _progress(reader, 'progress', size, size);
-          _progress(reader, 'load', size, size);
-          _progress(reader, 'loadend', size, size);
+          _progress(reader, 'loadstart', 0, size);
+          ctx.schedule?.call(() {
+            if (reader.lookup('\u0000job') != job) return;
+            reader
+              ..put('\u0000result', convert(blob.bytes, blob.type))
+              ..put('\u0000state', 2);
+            _progress(reader, 'progress', size, size);
+            _progress(reader, 'load', size, size);
+            _progress(reader, 'loadend', size, size);
+          }, 0);
         }, 0);
-      }, 0);
-    }
+      }
 
-    vm.method(readerProto, 'readAsText', (thisValue, args) {
-      read(
-        thisValue,
-        args,
-        (bytes, _) => utf8.decode(bytes, allowMalformed: true),
-      );
-      return undefined;
-    }, arity: 1);
-    vm.method(readerProto, 'readAsArrayBuffer', (thisValue, args) {
-      read(
-        thisValue,
-        args,
-        (bytes, _) => vm.newArrayBuffer(Uint8List.fromList(bytes)),
-      );
-      return undefined;
-    }, arity: 1);
-    vm.method(readerProto, 'readAsBinaryString', (thisValue, args) {
-      read(thisValue, args, (bytes, _) => latin1.decode(bytes));
-      return undefined;
-    }, arity: 1);
-    vm.method(readerProto, 'readAsDataURL', (thisValue, args) {
-      read(thisValue, args, (bytes, type) {
-        final mime = switch (type.isEmpty) {
-          true => 'application/octet-stream',
-          false => type,
-        };
-        return 'data:$mime;base64,${base64.encode(bytes)}';
+      vm.method(readerProto, 'readAsText', (thisValue, args) {
+        read(
+          thisValue,
+          args,
+          (bytes, _) => utf8.decode(bytes, allowMalformed: true),
+        );
+        return undefined;
+      }, arity: 1);
+      vm.method(readerProto, 'readAsArrayBuffer', (thisValue, args) {
+        read(
+          thisValue,
+          args,
+          (bytes, _) => vm.newArrayBuffer(Uint8List.fromList(bytes)),
+        );
+        return undefined;
+      }, arity: 1);
+      vm.method(readerProto, 'readAsBinaryString', (thisValue, args) {
+        read(thisValue, args, (bytes, _) => latin1.decode(bytes));
+        return undefined;
+      }, arity: 1);
+      vm.method(readerProto, 'readAsDataURL', (thisValue, args) {
+        read(thisValue, args, (bytes, type) {
+          final mime = switch (type.isEmpty) {
+            true => 'application/octet-stream',
+            false => type,
+          };
+          return 'data:$mime;base64,${base64.encode(bytes)}';
+        });
+        return undefined;
+      }, arity: 1);
+      vm.method(readerProto, 'abort', (thisValue, _) {
+        final reader = self(thisValue);
+        if (reader.lookup('\u0000state') != 1) return undefined;
+        reader
+          ..put('\u0000job', (reader.lookup('\u0000job') as num) + 1)
+          ..put('\u0000state', 2)
+          ..put('\u0000result', null);
+        _progress(reader, 'abort', 0, 0);
+        _progress(reader, 'loadend', 0, 0);
+        return undefined;
       });
-      return undefined;
-    }, arity: 1);
-    vm.method(readerProto, 'abort', (thisValue, _) {
-      final reader = self(thisValue);
-      if (reader.lookup('\u0000state') != 1) return undefined;
-      reader
-        ..put('\u0000job', (reader.lookup('\u0000job') as num) + 1)
-        ..put('\u0000state', 2)
-        ..put('\u0000result', null);
-      _progress(reader, 'abort', 0, 0);
-      _progress(reader, 'loadend', 0, 0);
-      return undefined;
+      readerProto.put('@@toStringTag', 'FileReader');
     });
-    readerProto.put('@@toStringTag', 'FileReader');
   }
 }

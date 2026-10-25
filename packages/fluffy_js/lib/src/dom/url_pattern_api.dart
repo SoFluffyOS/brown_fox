@@ -78,26 +78,28 @@ final class UrlPatternApi {
         }
       },
     );
-    for (final name in _componentNames) {
-      vm.accessor(proto, name, (thisValue, _) {
-        final component = _self(thisValue).components[name];
-        return component?.pattern ?? '*';
-      });
-    }
-    vm.accessor(
-      proto,
-      'hasRegExpGroups',
-      (thisValue, _) => _self(thisValue).hasRegExpGroups,
-    );
-    vm.method(proto, 'test', (thisValue, args) {
-      return _match(_self(thisValue), args) != null;
-    }, arity: 1);
-    vm.method(proto, 'exec', (thisValue, args) {
-      final pattern = _self(thisValue);
-      final matched = _match(pattern, args);
-      if (matched == null) return null;
-      return _result(pattern, matched, args);
-    }, arity: 1);
+    vm.fillOnFirstUse([proto], () {
+      for (final name in _componentNames) {
+        vm.accessor(proto, name, (thisValue, _) {
+          final component = _self(thisValue).components[name];
+          return component?.pattern ?? '*';
+        });
+      }
+      vm.accessor(
+        proto,
+        'hasRegExpGroups',
+        (thisValue, _) => _self(thisValue).hasRegExpGroups,
+      );
+      vm.method(proto, 'test', (thisValue, args) {
+        return _match(_self(thisValue), args) != null;
+      }, arity: 1);
+      vm.method(proto, 'exec', (thisValue, args) {
+        final pattern = _self(thisValue);
+        final matched = _match(pattern, args);
+        if (matched == null) return null;
+        return _result(pattern, matched, args);
+      }, arity: 1);
+    });
   }
 
   // ───────────── compiling ─────────────

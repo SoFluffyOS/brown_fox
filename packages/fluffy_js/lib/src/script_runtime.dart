@@ -69,6 +69,12 @@ final class ScriptRuntime
   }) {
     final stopwatch = Stopwatch()..start();
     _clock = clock ?? (() => stopwatch.elapsedMicroseconds / 1000);
+    PendingFill.whileSetting(() => _install(baseUrl));
+  }
+
+  /// Builds the page's script world. Built-in methods are made when a
+  /// script first touches the object that holds them (see [PendingFill]).
+  void _install(String baseUrl) {
     vm = Interpreter()..installBuiltins();
     final builtinNames = InterfaceTags.namesOf(vm.globalObject);
     vm.onConsole = _console;
