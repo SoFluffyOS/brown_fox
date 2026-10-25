@@ -1,5 +1,8 @@
 import 'dart:ui' as ui;
 
+/// The side of the broken-image icon.
+const double brokenImageIconSize = 16;
+
 /// Draws the 16px picture-with-a-fold icon a browser puts before the `alt`
 /// text of an image that did not load, at [origin].
 void paintBrokenImageIcon(ui.Canvas canvas, ui.Offset origin) {

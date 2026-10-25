@@ -90,4 +90,21 @@ void main() {
     final plainWidth = plain.layout.borderBoxInDocument(plain.byId('s')).width;
     expect(spacedWidth - plainWidth, closeTo(20, 1));
   });
+
+  test('a broken image box without alt text is outlined with its icon', () async {
+    final document = _page(
+      '<!doctype html><img src="x" width="60" height="40" style="display:block">',
+    );
+    final pixels = await renderPixels(document, width: 120, height: 60);
+    expect(pixels.at(0, 20), 0xFFC0C0C0);
+    expect(pixels.at(59, 20), 0xFFC0C0C0);
+    expect(pixels.at(30, 30), 0xFFFFFFFF);
+    var painted = 0;
+    for (var y = 4; y < 16; y++) {
+      for (var x = 4; x < 16; x++) {
+        if (pixels.at(x, y) != 0xFFFFFFFF) painted++;
+      }
+    }
+    expect(painted, greaterThan(60));
+  });
 }

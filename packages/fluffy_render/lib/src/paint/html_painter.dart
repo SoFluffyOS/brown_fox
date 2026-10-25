@@ -1318,6 +1318,30 @@ final class HtmlPainter {
     );
   }
 
+  late final int _altAtom = _engine.arena.atoms.intern('alt');
+
+  /// A picture with no `alt` that did not load: Chrome outlines its box in
+  /// silver and puts the broken-image icon in the corner when it fits.
+  void _paintBrokenBox(ui.Canvas canvas, ui.Rect content) {
+    if (content.width < 1 || content.height < 1) return;
+    canvas.drawRect(
+      content.deflate(0.5),
+      ui.Paint()
+        ..style = ui.PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = const ui.Color(0xFFC0C0C0),
+    );
+    const inset = 2.0;
+    final fits =
+        content.width >= brokenImageIconSize + inset * 2 &&
+        content.height >= brokenImageIconSize + inset * 2;
+    if (!fits) return;
+    paintBrokenImageIcon(
+      canvas,
+      content.topLeft.translate(inset, inset),
+    );
+  }
+
   void _paintReplaced(
     ui.Canvas canvas,
     int node,
@@ -1350,6 +1374,14 @@ final class HtmlPainter {
     }
     final contentUrl = ContentImage.urlOf(arena, node, style);
     if (contentUrl == null && arena.tagAtom[node] != Atoms.img) return;
+    final brokenBox =
+        contentUrl == null &&
+        _engine.replaced.isBroken(node) &&
+        !arena.hasAttribute(node, _altAtom);
+    if (brokenBox) {
+      _paintBrokenBox(canvas, content);
+      return;
+    }
     final rounded = _decoration.roundedBox(style, x, y, width, height);
     final clipped = !rounded.isRect;
     if (clipped) {
