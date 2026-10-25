@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_render/src/paint/html_painter.dart';
+import 'package:fluffy_render/src/paint/page_layers.dart';
 
 /// One recorded stretch of the page, from [top] to [bottom] in document y.
 final class _Strip {
@@ -37,9 +38,10 @@ final class PageTiles {
   var _repaints = -1;
   var _bytes = 0;
 
-  ui.Picture? _view;
+  /// The view recorded while it stood still, with its animated boxes on
+  /// their own so a frame of their animations replays it.
+  PageLayers? _view;
   var _viewRect = ui.Rect.zero;
-  var _viewMoving = MovingBoxes.none;
   var _lastTop = double.nan;
 
   /// Whether a fixed or sticky box inside a clip or layer ties what was
@@ -86,8 +88,8 @@ final class PageTiles {
       return;
     }
     if (_view case final view? when _viewRect == visible) {
-      canvas.drawPicture(view);
-      painter.paintMoving(canvas, visible, boxes: _viewMoving);
+      painter.replay(canvas, view);
+      painter.paintMoving(canvas, visible, boxes: view.moving);
       return;
     }
     final covered =
@@ -120,12 +122,16 @@ final class PageTiles {
 
   /// Drops every recording.
   void forget() {
+    _forgetStrips();
+    _forgetView();
+  }
+
+  void _forgetStrips() {
     for (final strip in _strips) {
       strip.picture.dispose();
     }
     _strips.clear();
     _bytes = 0;
-    _forgetView();
   }
 
   void dispose() => forget();
@@ -133,19 +139,20 @@ final class PageTiles {
   void _forgetView() {
     _view?.dispose();
     _view = null;
-    _viewMoving = MovingBoxes.none;
   }
 
   void _sync(ui.Rect visible, int changes, int repaints, double zoom) {
-    final same =
-        changes == _changes &&
-        repaints == _repaints &&
-        zoom == _zoom &&
-        visible.width == _width;
-    if (same) return;
+    final sameContent =
+        changes == _changes && zoom == _zoom && visible.width == _width;
+    if (sameContent && repaints == _repaints) return;
+    _repaints = repaints;
+    // Only animated values moved: the view replays with them.
+    if (sameContent && (_view?.replayable ?? false)) {
+      _forgetStrips();
+      return;
+    }
     forget();
     _changes = changes;
-    _repaints = repaints;
     _zoom = zoom;
     _width = visible.width;
     _scrollBound = false;
@@ -212,19 +219,16 @@ final class PageTiles {
     _forgetView();
     recorded++;
     recordedHeight += visible.height;
-    final recorder = ui.PictureRecorder();
-    final moving = painter.paintPage(ui.Canvas(recorder), visible);
-    final picture = recorder.endRecording();
-    canvas.drawPicture(picture);
-    painter.paintMoving(canvas, visible, boxes: moving);
+    final layers = painter.paintLayers(visible);
+    painter.replay(canvas, layers);
+    painter.paintMoving(canvas, visible, boxes: layers.moving);
     if (!painter.pageIsScrollFree) {
-      picture.dispose();
+      layers.dispose();
       _scrollBound = true;
       return;
     }
-    _view = picture;
+    _view = layers;
     _viewRect = visible;
-    _viewMoving = moving;
   }
 
   /// Records the strip from [top] to [bottom]; false when the page turned

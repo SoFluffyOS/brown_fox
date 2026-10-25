@@ -14,6 +14,8 @@ import 'package:fluffy_render/src/paint/broken_image_icon.dart';
 import 'package:fluffy_render/src/paint/control_painter.dart';
 import 'package:fluffy_render/src/paint/field_geometry.dart';
 import 'package:fluffy_render/src/paint/filter_effect.dart';
+import 'package:fluffy_render/src/paint/page_layers.dart';
+import 'package:fluffy_render/src/paint/segment_canvas.dart';
 import 'package:fluffy_render/src/svg/svg_image.dart';
 import 'package:fluffy_render/src/svg/svg_renderer.dart';
 import 'package:fluffy_render/src/svg/svg_transform.dart';
@@ -141,6 +143,118 @@ final class HtmlPainter {
     _splitsMoving = false;
     if (_moving.isEmpty) return MovingBoxes.none;
     return MovingBoxes._(List.of(_moving));
+  }
+
+  /// The layers [paintLayers] is recording, and the canvas it records them
+  /// on.
+  PageLayers? _layers;
+  SegmentCanvas? _segments;
+
+  /// The animated box being recorded on its own, painted without its
+  /// transform and opacity.
+  var _flattening = DocumentArena.noNode;
+
+  static const ui.Rect _everywhere = ui.Rect.fromLTRB(-1e9, -1e9, 1e9, 1e9);
+
+  /// Records the page for [region] as [paintPage] does, with each box whose
+  /// transform or opacity an animation drives recorded on its own between
+  /// segments of the rest, so [replay] can show a later frame of the
+  /// animations without recording the page again.
+  PageLayers paintLayers(ui.Rect region) {
+    final layers = PageLayers();
+    final canvas = SegmentCanvas();
+    _layers = layers;
+    _segments = canvas;
+    try {
+      layers.moving = paintPage(canvas, region);
+    } finally {
+      _layers = null;
+      _segments = null;
+    }
+    if (canvas.finish() case final picture?) layers.parts.add(picture);
+    return layers;
+  }
+
+  /// Draws [layers] with the animated values of now.
+  void replay(ui.Canvas canvas, PageLayers layers) {
+    for (final part in layers.parts) {
+      switch (part) {
+        case final ui.Picture picture:
+          canvas.drawPicture(picture);
+        case final LayeredBox box:
+          _replayBox(canvas, box);
+      }
+    }
+  }
+
+  void _replayBox(ui.Canvas canvas, LayeredBox box) {
+    final style = _engine.style(box.node);
+    final animated = _engine.animated.of(box.node);
+    final depth = canvas.getSaveCount();
+    canvas.save();
+    for (final op in box.state) {
+      op(canvas);
+    }
+    final transform = _transformOf(
+      style,
+      animated,
+      box.x,
+      box.y,
+      box.width,
+      box.height,
+    );
+    if (transform != null) canvas.transform(transform.toMatrix4());
+    final opacity = animated?.opacity ?? style.opacity;
+    if (opacity < 1) {
+      _layerPaint.color = ui.Color.fromRGBO(0, 0, 0, opacity);
+      canvas.saveLayer(box.bounds, _layerPaint);
+    }
+    canvas.drawPicture(box.content);
+    canvas.restoreToCount(depth);
+  }
+
+  /// Records the animated [node] on its own between two segments.
+  void _composite(
+    SegmentCanvas segments,
+    PageLayers layers,
+    int node,
+    double parentX,
+    double parentY,
+    ui.Rect bounds,
+    _Context context,
+  ) {
+    if (segments.endSegment() case final picture?) layers.parts.add(picture);
+    final state = segments.state();
+    final recorder = ui.PictureRecorder();
+    final saved = _flattening;
+    _flattening = node;
+    // Fixed and sticky boxes inside move with it, so they cannot be left out.
+    _wrapDepth++;
+    try {
+      _paintBox(
+        ui.Canvas(recorder),
+        node,
+        parentX,
+        parentY,
+        _everywhere,
+        context,
+      );
+    } finally {
+      _wrapDepth--;
+      _flattening = saved;
+    }
+    layers.parts.add(
+      LayeredBox(
+        node: node,
+        x: bounds.left,
+        y: bounds.top,
+        width: _engine.width(node),
+        height: _engine.height(node),
+        bounds: bounds,
+        state: state,
+        content: recorder.endRecording(),
+      ),
+    );
   }
 
   /// Paints the boxes [paintPage] left out, for the viewport [visible]: the
@@ -299,14 +413,44 @@ final class HtmlPainter {
     final extentRight = math.max(width, store.overflowRight[node]);
     final extentBottom = math.max(height, store.overflowBottom[node]);
     final animated = engine.animated.of(node);
-    final transform = _transformOf(style, animated, x, y, width, height);
-    // Inside a transformed box the visible rectangle no longer applies.
-    final area = switch (transform == null && !sticky) {
+    final flat = node == _flattening;
+    if (animated != null && !flat) {
+      final layers = _layers;
+      final segments = _segments;
+      final splits =
+          layers != null &&
+          segments != null &&
+          identical(canvas, segments) &&
+          !segments.insideLayer &&
+          !sticky;
+      if (splits) {
+        _composite(
+          segments,
+          layers,
+          node,
+          parentX,
+          parentY,
+          ui.Rect.fromLTWH(x, y, extentRight, extentBottom),
+          context,
+        );
+        return;
+      }
+      // Frozen in a segment, so a replay would not move it.
+      layers?.replayable = false;
+    }
+    final transform = switch (flat) {
+      true => null,
+      false => _transformOf(style, animated, x, y, width, height),
+    };
+    // Inside a transformed box the visible rectangle no longer applies, nor
+    // inside one an animation moves.
+    final area = switch (transform == null && !sticky && !flat) {
       true => visible,
-      false => const ui.Rect.fromLTRB(-1e9, -1e9, 1e9, 1e9),
+      false => _everywhere,
     };
     final culled =
         transform == null &&
+        animated == null &&
         !sticky &&
         store.escapes[node] & LayoutStore.escapesCull == 0 &&
         (x > visible.right ||
@@ -320,7 +464,10 @@ final class HtmlPainter {
       canvas.save();
       canvas.transform(transform.toMatrix4());
     }
-    final opacity = animated?.opacity ?? style.opacity;
+    final opacity = switch (flat) {
+      true => 1.0,
+      false => animated?.opacity ?? style.opacity,
+    };
     final layered = opacity < 1;
     if (layered) {
       _layerPaint.color = ui.Color.fromRGBO(0, 0, 0, opacity);
