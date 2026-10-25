@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/src/document/document.dart';
+import 'package:fluffy_render/src/interaction/editing/content_history.dart';
 import 'package:fluffy_render/src/interaction/editing/editing_value.dart';
 import 'package:fluffy_render/src/interaction/editing/page_editor.dart';
 import 'package:fluffy_render/src/interaction/editing/text_unit.dart';
@@ -11,7 +12,8 @@ import 'package:fluffy_render/src/interaction/selection/selection.dart';
 /// caret, typing changes the text node the caret is in, Backspace and
 /// Delete take characters, words or lines out, Enter breaks the line with a
 /// `<br>`, and each change comes with `beforeinput` and `input` at the
-/// editing host.
+/// editing host. Undo and redo take changes back and make them again, with
+/// `historyUndo` and `historyRedo` input events.
 ///
 /// Spaces typed where the page would collapse them are kept as no-break
 /// spaces, as browsers keep them.
@@ -36,6 +38,12 @@ final class ContentEditor implements PageEditor {
 
   var _host = DocumentArena.noNode;
   (int, int)? _composing;
+
+  late final ContentHistory _history = ContentHistory(_arena);
+
+  /// The host [_history] belongs to, kept while focus is away so undo works
+  /// again on coming back.
+  var _historyHost = DocumentArena.noNode;
 
   static const String _noBreakSpace = ' ';
 
@@ -91,6 +99,8 @@ final class ContentEditor implements PageEditor {
   void begin(int host) {
     if (host == _host) return;
     _host = host;
+    if (host != _historyHost) _history.clear();
+    _historyHost = host;
     _selection.showsCaret = true;
     final focus = _selection.focus;
     if (focus == null || !_inside(focus.node)) _placeAtEnd();
@@ -158,11 +168,18 @@ final class ContentEditor implements PageEditor {
   (int, int) _caret() {
     if (_range() case ((final node, final offset), _)) return (node, offset);
     final created = _arena.createTextNode('');
-    _arena.appendChild(_host, created);
+    _history.appendChild(_host, created);
     return (created, 0);
   }
 
-  bool _before(String inputType, String? data, {bool cancelable = true}) {
+  /// Fires `beforeinput`; returns whether the edit goes ahead, and then
+  /// starts recording it for undo unless it is one of undo's own.
+  bool _before(
+    String inputType,
+    String? data, {
+    bool cancelable = true,
+    bool records = true,
+  }) {
     final event = DomEvent(
       _beforeInput,
       _host,
@@ -172,10 +189,13 @@ final class ContentEditor implements PageEditor {
       cancelable: cancelable,
     );
     _dispatch(event);
-    return !(event.defaultPrevented && cancelable);
+    final proceeds = !(event.defaultPrevented && cancelable);
+    if (proceeds && records) _history.start(inputType, _mark());
+    return proceeds;
   }
 
   void _after(String inputType, String? data) {
+    _history.commit(_mark());
     document.notifyChanged();
     _dispatch(
       DomEvent(
@@ -194,13 +214,13 @@ final class ContentEditor implements PageEditor {
     final ((startNode, startOffset), (endNode, endOffset)) = range;
     if (startNode == endNode) {
       final data = _arena.textOf(startNode);
-      _arena.setText(
+      _history.setText(
         startNode,
         data.substring(0, startOffset) + data.substring(endOffset),
       );
       return (startNode, startOffset);
     }
-    _arena.setText(
+    _history.setText(
       startNode,
       _arena.textOf(startNode).substring(0, startOffset),
     );
@@ -213,11 +233,11 @@ final class ContentEditor implements PageEditor {
       }
       if (node == endNode) break;
       if (!between) continue;
-      if (_arena.tagAtom[node] == Atoms.text) _arena.setText(node, '');
+      if (_arena.tagAtom[node] == Atoms.text) _history.setText(node, '');
       if (_arena.tagAtom[node] == Atoms.br) breaks.add(node);
     }
-    breaks.forEach(_arena.detach);
-    _arena.setText(endNode, _arena.textOf(endNode).substring(endOffset));
+    breaks.forEach(_history.detach);
+    _history.setText(endNode, _arena.textOf(endNode).substring(endOffset));
     return (startNode, startOffset);
   }
 
@@ -276,7 +296,7 @@ final class ContentEditor implements PageEditor {
       true => '${data.substring(0, at - 1)} ',
       false => data.substring(0, at),
     };
-    _arena.setText(node, head + typed + data.substring(at));
+    _history.setText(node, head + typed + data.substring(at));
     _setCaret(node, at + typed.length);
     _after(inputType, text);
   }
@@ -292,17 +312,17 @@ final class ContentEditor implements PageEditor {
     };
     final data = _arena.textOf(node);
     final at = offset.clamp(0, data.length);
-    _arena.setText(node, data.substring(0, at));
+    _history.setText(node, data.substring(0, at));
     final parent = _arena.parentIdx[node];
     final next = _arena.nextSiblingIdx[node];
     final lineBreak = _arena.createElement(Atoms.br);
-    _arena.insertBefore(parent, lineBreak, next);
+    _history.insertBefore(parent, lineBreak, next);
     final rest = switch (data.substring(at)) {
       '' => _placeholder,
       final after => after,
     };
     final line = _arena.createTextNode(rest);
-    _arena.insertBefore(parent, line, _arena.nextSiblingIdx[lineBreak]);
+    _history.insertBefore(parent, line, _arena.nextSiblingIdx[lineBreak]);
     _setCaret(line, 0);
     _after('insertParagraph', null);
   }
@@ -342,8 +362,8 @@ final class ContentEditor implements PageEditor {
         _arena.tagAtom[lineBreak] == Atoms.br;
     if (takesBreak) {
       if (!_before(inputType, null)) return;
-      _arena.detach(lineBreak);
-      if (data == _placeholder) _arena.setText(node, '');
+      _history.detach(lineBreak);
+      if (data == _placeholder) _history.setText(node, '');
       _setCaret(node, math.min(offset, _arena.textOf(node).length));
       _after(inputType, null);
       return;
@@ -460,10 +480,59 @@ final class ContentEditor implements PageEditor {
   void step({required bool up}) {}
 
   @override
-  bool undo() => false;
+  bool undo() {
+    if (!isEditing || !_history.canUndo) return false;
+    if (!_before('historyUndo', null, records: false)) return true;
+    final step = _history.undo();
+    if (step == null) return false;
+    _restore(step.before);
+    _after('historyUndo', null);
+    return true;
+  }
 
   @override
-  bool redo() => false;
+  bool redo() {
+    if (!isEditing || !_history.canRedo) return false;
+    if (!_before('historyRedo', null, records: false)) return true;
+    final step = _history.redo();
+    if (step == null) return false;
+    _restore(step.after);
+    _after('historyRedo', null);
+    return true;
+  }
+
+  /// The selection as data offsets, for the history to put back.
+  SelectionMark? _mark() {
+    final anchor = _selection.anchor;
+    final focus = _selection.focus;
+    if (anchor == null || focus == null) return null;
+    return (
+      anchorNode: anchor.node,
+      anchorOffset: _selection.dataOffset(anchor),
+      focusNode: focus.node,
+      focusOffset: _selection.dataOffset(focus),
+    );
+  }
+
+  void _restore(SelectionMark? mark) {
+    final usable =
+        mark != null && _inside(mark.anchorNode) && _inside(mark.focusNode);
+    if (!usable) {
+      _placeAtEnd();
+      return;
+    }
+    TextPoint point(int node, int offset) => TextPoint(
+      node,
+      _selection.shownOffset(
+        node,
+        offset.clamp(0, _arena.textOf(node).length),
+      ),
+    );
+    _selection.select(
+      point(mark.anchorNode, mark.anchorOffset),
+      point(mark.focusNode, mark.focusOffset),
+    );
+  }
 
   @override
   EditingValue get editingValue {
@@ -544,7 +613,7 @@ final class ContentEditor implements PageEditor {
           ),
         );
       }
-      _arena.setText(node, after);
+      _history.setText(node, after);
       _composing = composing;
       _setSelection(node, next, after.length);
       _after(inputType, data);
