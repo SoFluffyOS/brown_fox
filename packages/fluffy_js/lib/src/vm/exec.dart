@@ -443,11 +443,13 @@ extension Exec on Interpreter {
             if (receiver is JsArray) value = receiver.list.length;
             if (receiver is String) value = receiver.length;
           }
-          if (identical(value, missing)) {
+          // A cached property may hold null, so the cache is tested apart.
+          final cache = template.caches[site >> 1];
+          if (identical(value, missing) && cache != null) {
             if (receiver is JsObject) {
-              value = template.caches[site >> 1]?.read(receiver) ?? missing;
+              value = cache.read(receiver);
             } else if (receiver is String) {
-              value = template.caches[site >> 1]?.read(stringProto) ?? missing;
+              value = cache.read(stringProto);
             }
           }
           if (identical(value, missing) || value is Accessor) {
@@ -843,10 +845,13 @@ extension Exec on Interpreter {
             }
           }
           Object? found = missing;
-          if (target is JsObject) {
-            found = template.caches[site >> 1]?.read(target) ?? missing;
-          } else if (target is String) {
-            found = template.caches[site >> 1]?.read(stringProto) ?? missing;
+          final cache = template.caches[site >> 1];
+          if (cache != null) {
+            if (target is JsObject) {
+              found = cache.read(target);
+            } else if (target is String) {
+              found = cache.read(stringProto);
+            }
           }
           frame.ip = ip;
           fiber.sp = sp;
@@ -1207,10 +1212,13 @@ extension Exec on Interpreter {
           final site = code[ip++];
           final target = stack[sp - 1];
           Object? found = missing;
-          if (target is JsObject) {
-            found = template.caches[site >> 1]?.read(target) ?? missing;
-          } else if (target is String) {
-            found = template.caches[site >> 1]?.read(stringProto) ?? missing;
+          final cache = template.caches[site >> 1];
+          if (cache != null) {
+            if (target is JsObject) {
+              found = cache.read(target);
+            } else if (target is String) {
+              found = cache.read(stringProto);
+            }
           }
           frame.ip = ip;
           fiber.sp = sp;

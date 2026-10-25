@@ -1,42 +1,74 @@
 import 'package:fluffy_js/src/vm/rope.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
-/// What one property access in bytecode remembered about the last object it
-/// saw: the receiver's [shape], and from that where the value is. A read or
-/// write whose receiver has the same shape skips the lookup.
+/// What one property access in bytecode remembered about the objects it
+/// saw: for each receiver [shape] (and prototype, for inherited properties)
+/// where the value is. A read or write whose receiver matches one of them
+/// skips the lookup.
 ///
 /// Three things can be remembered:
 /// * an own property: [shape] and [slot];
 /// * an inherited one: also the receiver's [proto], the [holder] that owns
 ///   it and the [epoch] the prototype chain was last known unchanged in;
-/// * a new property a write adds: [next], the shape after adding it.
+/// * a new property a write adds: [added], the shape after adding it.
+///
+/// A site that sees several kinds of object (DOM nodes of different element
+/// classes share a shape but not a prototype; props objects differ in
+/// shape) keeps up to [maxEntries] of them in a chain through [next], the
+/// first one checked inline.
 final class PropertyCache {
   Shape? shape;
   JsObject? proto;
   JsObject? holder;
-  Shape? next;
+  Shape? added;
   int slot = 0;
   int epoch = 0;
 
-  /// How often the site changed what it remembered; a site that keeps
-  /// changing stops caching.
+  /// Another remembered receiver, tried when this one does not match.
+  PropertyCache? next;
+
+  /// How often the site met a receiver with no room left to remember it; a
+  /// site that keeps meeting new ones stops remembering.
   int misses = 0;
 
   static const int _maxMisses = 8;
 
+  /// Most receivers one site remembers.
+  static const int maxEntries = 8;
+
   bool get isMegamorphic => misses > _maxMisses;
 
-  void _retarget(Shape newShape) {
-    final old = shape;
-    if (old != null && !identical(old, newShape)) misses++;
-    shape = newShape;
+  /// The entry of this chain to remember a receiver of [receiver] shape and
+  /// [receiverProto] in: the one that already describes it, a fresh one, or
+  /// `null` when the chain is full. [own] entries match any prototype.
+  PropertyCache? entryFor(
+    Shape receiver,
+    JsObject? receiverProto, {
+    required bool own,
+  }) {
+    if (shape == null) return this;
+    var count = 0;
+    PropertyCache? last;
+    for (PropertyCache? entry = this; entry != null; entry = entry.next) {
+      final sameReceiver =
+          identical(entry.shape, receiver) &&
+          (own || identical(entry.proto, receiverProto));
+      if (sameReceiver) return entry;
+      count++;
+      last = entry;
+    }
+    if (count >= maxEntries || last == null) {
+      misses++;
+      return null;
+    }
+    return last.next = PropertyCache();
   }
 
   void rememberOwn(Shape owner, int position) {
-    _retarget(owner);
+    shape = owner;
     proto = null;
     holder = null;
-    next = null;
+    added = null;
     slot = position;
   }
 
@@ -46,19 +78,19 @@ final class PropertyCache {
     JsObject owner,
     int position,
   ) {
-    _retarget(receiver);
+    shape = receiver;
     proto = receiverProto;
     holder = owner;
-    next = null;
+    added = null;
     slot = position;
     epoch = Shape.epoch;
   }
 
   void rememberAdd(Shape before, Shape after, JsObject? receiverProto) {
-    _retarget(before);
+    shape = before;
     proto = receiverProto;
     holder = null;
-    next = after;
+    added = after;
     slot = before.count;
     epoch = Shape.epoch;
   }
@@ -66,56 +98,77 @@ final class PropertyCache {
   /// The value of the remembered property on [target], or [missing] when the
   /// cache does not apply. An accessor comes back as it is stored.
   Object? read(JsObject target) {
-    if (!identical(target.propShape, shape)) return missing;
-    final owner = holder;
-    if (owner == null) return target.slots[slot];
-    if (epoch != Shape.epoch || !identical(target.proto, proto)) return missing;
-    return owner.slots[slot];
+    if (identical(target.propShape, shape)) {
+      final owner = holder;
+      if (owner == null) {
+        if (added == null) return target.slots[slot];
+      } else if (epoch == Shape.epoch && identical(target.proto, proto)) {
+        return owner.slots[slot];
+      }
+    }
+    final rest = next;
+    if (rest == null) return missing;
+    return rest.read(target);
   }
 
   /// Stores [value] the way the remembered write did and tells whether the
   /// cache applied.
   bool write(JsObject target, Object? value) {
-    if (!identical(target.propShape, shape) || target.isLocked) return false;
-    final after = next;
-    if (after == null && holder != null) return false;
-    if (after == null) {
-      final list = target.slots;
-      if (list[slot] is Accessor) return false;
-      list[slot] = value;
+    for (PropertyCache? entry = this; entry != null; entry = entry.next) {
+      if (!identical(target.propShape, entry.shape)) continue;
+      if (target.isLocked) return false;
+      final after = entry.added;
+      if (after == null) {
+        if (entry.holder != null) continue;
+        final list = target.slots;
+        if (list[entry.slot] is Accessor) return false;
+        list[entry.slot] = value;
+        return true;
+      }
+      if (entry.epoch != Shape.epoch || !identical(target.proto, entry.proto)) {
+        continue;
+      }
+      target.appendSlot(after, value);
       return true;
     }
-    if (epoch != Shape.epoch || !identical(target.proto, proto)) return false;
-    target.appendSlot(after, value);
-    return true;
+    return false;
   }
 
   /// The accessor the remembered write would run on [target], an own one or
   /// one a prototype holds, or `null` when the cache does not apply.
   Accessor? accessorFor(JsObject target) {
-    if (!identical(target.propShape, shape) || target.isLocked) return null;
-    if (next != null) return null;
-    final owner = holder;
-    final Object? stored;
-    if (owner == null) {
-      stored = target.slots[slot];
-    } else {
-      if (epoch != Shape.epoch || !identical(target.proto, proto)) return null;
-      stored = owner.slots[slot];
+    if (target.isLocked) return null;
+    for (PropertyCache? entry = this; entry != null; entry = entry.next) {
+      if (!identical(target.propShape, entry.shape)) continue;
+      if (entry.added != null) continue;
+      final owner = entry.holder;
+      final Object? stored;
+      if (owner == null) {
+        stored = target.slots[entry.slot];
+      } else {
+        final stale =
+            entry.epoch != Shape.epoch || !identical(target.proto, entry.proto);
+        if (stale) continue;
+        stored = owner.slots[entry.slot];
+      }
+      return switch (stored) {
+        final RopeProperty _ => null,
+        final Accessor accessor => accessor,
+        _ => null,
+      };
     }
-    return switch (stored) {
-      final RopeProperty _ => null,
-      final Accessor accessor => accessor,
-      _ => null,
-    };
+    return null;
   }
 
-  /// Adds the property [after] describes to a fresh [target], for object
+  /// Adds the property [added] describes to a fresh [target], for object
   /// literals, which define their properties without looking for setters.
   bool define(JsObject target, Object? value) {
-    final after = next;
-    if (after == null || !identical(target.propShape, shape)) return false;
-    target.appendSlot(after, value);
-    return true;
+    for (PropertyCache? entry = this; entry != null; entry = entry.next) {
+      final after = entry.added;
+      if (after == null || !identical(target.propShape, entry.shape)) continue;
+      target.appendSlot(after, value);
+      return true;
+    }
+    return false;
   }
 }

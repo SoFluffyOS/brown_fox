@@ -60,7 +60,7 @@ extension PropertySites on Interpreter {
     final own = shape.indexOf(key);
     final cache = existing ?? (caches[index] = PropertyCache());
     if (own >= 0) {
-      cache.rememberOwn(shape, own);
+      cache.entryFor(shape, null, own: true)?.rememberOwn(shape, own);
       return;
     }
     final first = target.proto;
@@ -74,7 +74,9 @@ extension PropertySites on Interpreter {
         final found = current.indexOf(key);
         if (found >= 0 && first != null) {
           _watchChain(first, cursor);
-          cache.rememberInherited(shape, first, cursor, found);
+          cache
+              .entryFor(shape, first, own: false)
+              ?.rememberInherited(shape, first, cursor, found);
           return;
         }
       }
@@ -125,10 +127,9 @@ extension PropertySites on Interpreter {
     if (identical(before, after)) {
       final position = before.indexOf(key);
       if (position >= 0) {
-        (existing ?? (caches[index] = PropertyCache())).rememberOwn(
-          before,
-          position,
-        );
+        (existing ?? (caches[index] = PropertyCache()))
+            .entryFor(before, null, own: true)
+            ?.rememberOwn(before, position);
         return;
       }
       _rememberInheritedSetter(target, key, caches, index, existing);
@@ -142,11 +143,9 @@ extension PropertySites on Interpreter {
       cursor = cursor.proto;
     }
     if (first != null) _watchChain(first, _lastOf(first));
-    (existing ?? (caches[index] = PropertyCache())).rememberAdd(
-      before,
-      after,
-      first,
-    );
+    (existing ?? (caches[index] = PropertyCache()))
+        .entryFor(before, first, own: false)
+        ?.rememberAdd(before, after, first);
   }
 
   /// Remembers the setter a write to [key] on [target] is about to run, and
@@ -166,7 +165,9 @@ extension PropertySites on Interpreter {
       return _rememberInheritedSetter(target, key, caches, index, existing);
     }
     if (target.slots[own] is! Accessor) return false;
-    (existing ?? (caches[index] = PropertyCache())).rememberOwn(shape, own);
+    (existing ?? (caches[index] = PropertyCache()))
+        .entryFor(shape, null, own: true)
+        ?.rememberOwn(shape, own);
     return true;
   }
 
@@ -192,12 +193,9 @@ extension PropertySites on Interpreter {
       if (found >= 0 && first != null) {
         if (cursor.slots[found] is! Accessor) return false;
         _watchChain(first, cursor);
-        (existing ?? (caches[index] = PropertyCache())).rememberInherited(
-          shape,
-          first,
-          cursor,
-          found,
-        );
+        (existing ?? (caches[index] = PropertyCache()))
+            .entryFor(shape, first, own: false)
+            ?.rememberInherited(shape, first, cursor, found);
         return true;
       }
       cursor = cursor.proto;
@@ -229,10 +227,8 @@ extension PropertySites on Interpreter {
     final after = target.propShape;
     if (before.isDictionary || after.isDictionary) return;
     if (!identical(after.parent, before) || after.key != key) return;
-    (existing ?? (caches[index] = PropertyCache())).rememberAdd(
-      before,
-      after,
-      null,
-    );
+    (existing ?? (caches[index] = PropertyCache()))
+        .entryFor(before, null, own: true)
+        ?.rememberAdd(before, after, null);
   }
 }
