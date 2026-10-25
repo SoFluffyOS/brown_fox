@@ -328,6 +328,23 @@ final class TableLayouter {
         for (var index = 0; index < columns.length; index++)
           if (!fixed.containsKey(index)) columns[index],
       ];
+      // Percentages that ask for more than the table holds, once a column
+      // has grown to its content, give way down to their own content.
+      final restMinimum = rest.fold(0.0, (sum, column) => sum + column.$1);
+      final excess = used - math.max(0.0, available - restMinimum);
+      var slack = 0.0;
+      for (final MapEntry(key: index, value: width) in fixed.entries) {
+        slack += width - columns[index].$1;
+      }
+      if (excess > 0 && slack > 0) {
+        final share = math.min(1.0, excess / slack);
+        for (final index in fixed.keys.toList()) {
+          final width = fixed[index] ?? 0;
+          final given = (width - columns[index].$1) * share;
+          fixed[index] = width - given;
+          used -= given;
+        }
+      }
       final shared = _distribute(
         rest,
         math.max(0.0, available - used),

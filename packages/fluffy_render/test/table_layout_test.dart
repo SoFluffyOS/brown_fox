@@ -152,4 +152,16 @@ void main() {
     expect(b.left, greaterThan(a.left));
     expect(a.width + b.width, closeTo(200, 0.5));
   });
+
+  test('percent columns give way when a wide one fills the table', () {
+    final doc = layoutHtml(
+      '<table id="t" style="width:400px;border-spacing:0"><tr>'
+      '<td id="a" style="width:50%;padding:0"><div style="width:100px;height:5px"></div></td>'
+      '<td id="b" style="width:50%;padding:0"><div style="width:300px;height:5px"></div></td>'
+      '</tr></table>',
+    );
+    expect(doc.boxOf('b').width, 300);
+    expect(doc.boxOf('a').width, 100);
+    expect(doc.boxOf('a').width + doc.boxOf('b').width, 400);
+  });
 }
