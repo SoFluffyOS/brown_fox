@@ -77,12 +77,16 @@ input[type="checkbox"], input[type="radio"] { width: 13px; height: 13px; padding
 input[type="range"], input[type="file"], input[type="image"] { border: none; }
 input[type="color"] { border: 1px solid #767676; }
 input[type="submit"], input[type="button"], input[type="reset"] { background-color: #efefef; border: 2px outset #767676; border-radius: 3px; padding: 1px 6px; text-align: center; cursor: default; }
-textarea { white-space: pre-wrap; font-family: Monaspace, monospace; }
+select { padding: 0; background-color: #efefef; }
+textarea { white-space: pre-wrap; font-family: Monaspace, monospace; padding: 2px; }
 label { cursor: default; }
 details > summary:first-of-type { display: list-item; list-style: disclosure-closed inside; cursor: default; }
 details[open] > summary:first-of-type { list-style-type: disclosure-open; }
 details:not([open]) > :not(summary) { display: none; }
 [disabled] { color: #6d6d6d; cursor: default; }
+select:disabled { color: #808080; border-color: rgba(118, 118, 118, 0.3); }
+button:disabled, input[type="submit"]:disabled, input[type="button"]:disabled, input[type="reset"]:disabled { color: rgba(16, 16, 16, 0.3); background-color: rgba(239, 239, 239, 0.3); border-color: rgba(118, 118, 118, 0.3); }
+input:disabled:not([type="submit"]):not([type="button"]):not([type="reset"]), textarea:disabled { color: #545454; background-color: rgba(239, 239, 239, 0.3); border-color: rgba(118, 118, 118, 0.3); }
 ''';
 
 /// What browsers add for pages without a modern doctype: tables do not inherit

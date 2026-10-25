@@ -21,4 +21,25 @@ void main() {
       expect(doc.styleOfId(id).pxOf(Prop.borderTopWidth), 0, reason: id);
     }
   });
+
+  test('selects and disabled controls take Chrome\'s user-agent colors', () {
+    final doc = StyledDocument(
+      '<select id="s"><option>a</option></select>'
+      '<select id="sd" disabled><option>a</option></select>'
+      '<button id="b" disabled>x</button><input id="t" disabled>'
+      '<textarea id="x"></textarea>',
+    );
+    final select = doc.styleOfId('s');
+    expect(select.backgroundColor, 0xFFEFEFEF);
+    expect(select.pxOf(Prop.paddingLeft), 0);
+    expect(doc.styleOfId('sd').color, 0xFF808080);
+    final button = doc.styleOfId('b');
+    expect(button.color, 0x4D101010);
+    expect(button.backgroundColor, 0x4DEFEFEF);
+    expect(button.numberOf(Prop.borderTopColor).toInt(), 0x4D767676);
+    final text = doc.styleOfId('t');
+    expect(text.color, 0xFF545454);
+    expect(text.backgroundColor, 0x4DEFEFEF);
+    expect(doc.styleOfId('x').pxOf(Prop.paddingLeft), 2);
+  });
 }

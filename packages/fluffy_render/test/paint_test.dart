@@ -24,15 +24,28 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('backgrounds and borders', () {
-    test('a grid item placed above an earlier one below the view is drawn',
-        () async {
+    test(
+      'a grid item placed above an earlier one below the view is drawn',
+      () async {
+        final px = await render(
+          '<div style="display:grid;grid-template-areas:\'top\' \'bottom\'">'
+          '<div style="grid-area:bottom;height:20px;margin-top:500px"></div>'
+          '<div style="grid-area:top;height:50px;background:#ff0000"></div></div>',
+          css: 'body { margin: 0 }',
+        );
+        expect(px.at(10, 10), 0xFFFF0000);
+      },
+    );
+
+    test('a disabled button draws its border as a fainter thin line', () async {
       final px = await render(
-        '<div style="display:grid;grid-template-areas:\'top\' \'bottom\'">'
-        '<div style="grid-area:bottom;height:20px;margin-top:500px"></div>'
-        '<div style="grid-area:top;height:50px;background:#ff0000"></div></div>',
+        '<button disabled style="width:40px;height:20px;margin:0"></button>',
         css: 'body { margin: 0 }',
       );
-      expect(px.at(10, 10), 0xFFFF0000);
+      final edge = px.at(0, 10);
+      expect(edge, isNot(0xFF767676));
+      expect(edge, isNot(0xFFFFFFFF));
+      expect(px.at(1, 10), px.at(20, 10));
     });
 
     test('a button draws its 2px user-agent border as a thin line', () async {
