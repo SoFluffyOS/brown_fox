@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -18,6 +19,10 @@ final class IntrinsicSizer {
 
   static const double _unbounded = 100000;
 
+  /// Intrinsic widths worked out rather than read from the lanes, for tests
+  /// and profiling.
+  int measured = 0;
+
   double maxContent(int node) {
     _measure(node);
     return engine.store.maxContent[node];
@@ -31,6 +36,41 @@ final class IntrinsicSizer {
   /// Min-content width of [node] from its content alone, ignoring a specified
   /// `width`: the content-based minimum size of a flex item.
   double contentMinContent(int node) {
+    final store = engine.store;
+    store.ensure(node + 1);
+    final fresh = _isFresh(
+      node,
+      store.contentMinStamp,
+      store.contentMinCleanEpoch,
+    );
+    if (fresh) return store.contentMin[node];
+    measured++;
+    final width = _contentMinContent(node);
+    store.contentMin[node] = width;
+    return width;
+  }
+
+  /// Whether what [stamps] guards for [node] still holds: it was measured in
+  /// this pass, or in an earlier one with nothing dirty below the box since.
+  /// Marks it measured in this pass either way, so a stale value is measured
+  /// once.
+  ///
+  /// A box is often measured before its own layout clears its dirty flag in
+  /// the same pass, and what it measured then is what it holds afterwards:
+  /// nothing edits the tree while layout runs, and an edit after it raises
+  /// the flag on the box and every box above it again.
+  bool _isFresh(int node, Int32List stamps, Int32List cleanEpochs) {
+    final store = engine.store;
+    final stamp = engine.pass + 1;
+    if (stamps[node] == stamp) return true;
+    final clean = engine.arena.dirtyFlags[node] & DirtyFlags.layout == 0;
+    stamps[node] = stamp;
+    if (clean && cleanEpochs[node] == store.epoch) return true;
+    cleanEpochs[node] = store.epoch;
+    return false;
+  }
+
+  double _contentMinContent(int node) {
     final style = engine.style(node);
     if (style.isDisplayNone) return 0;
     final replaced = engine.measureReplaced(node, style);
@@ -54,19 +94,12 @@ final class IntrinsicSizer {
   void _measure(int node) {
     final store = engine.store;
     store.ensure(node + 1);
-    if (store.intrinsicStamp[node] == engine.pass + 1) return;
     // Nothing below changed since the widths were measured, so they hold
     // for this pass too.
-    final clean = engine.arena.dirtyFlags[node] & DirtyFlags.layout == 0;
-    if (clean && store.intrinsicCleanEpoch[node] == store.epoch) {
-      store.intrinsicStamp[node] = engine.pass + 1;
+    if (_isFresh(node, store.intrinsicStamp, store.intrinsicCleanEpoch)) {
       return;
     }
-    store.intrinsicStamp[node] = engine.pass + 1;
-    store.intrinsicCleanEpoch[node] = switch (clean) {
-      true => store.epoch,
-      false => 0,
-    };
+    measured++;
     final style = engine.style(node);
     if (style.isDisplayNone) {
       store.minContent[node] = 0;
@@ -112,6 +145,11 @@ final class IntrinsicSizer {
       final content = _content(node, style);
       minimum = content.$1 + extra;
       maximum = content.$2 + extra;
+      // The content-based minimum of a box without a width is the same
+      // number before clamping, so a flex item does not measure it again.
+      store.contentMin[node] = minimum;
+      store.contentMinStamp[node] = engine.pass + 1;
+      store.contentMinCleanEpoch[node] = store.epoch;
     }
     (minimum, maximum) = _clamp(style, minimum, maximum, extra, borderBox);
     store.minContent[node] = math.max(minimum, extra);

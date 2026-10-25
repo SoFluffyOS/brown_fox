@@ -265,6 +265,8 @@ final class LayoutEngine {
       store.cacheFlags[cursor] = 0;
       store.intrinsicStamp[cursor] = 0;
       store.intrinsicCleanEpoch[cursor] = 0;
+      store.contentMinStamp[cursor] = 0;
+      store.contentMinCleanEpoch[cursor] = 0;
       cursor = arena.flatParent(cursor);
     }
   }

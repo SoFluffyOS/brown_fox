@@ -128,6 +128,12 @@ final class LayoutStore {
   /// the box, so they stay good across layout passes.
   late Int32List intrinsicCleanEpoch;
 
+  /// Min-content width from the content alone, ignoring a specified width,
+  /// as a flex item's automatic minimum reads it; kept as [minContent] is.
+  late Float32List contentMin;
+  late Int32List contentMinStamp;
+  late Int32List contentMinCleanEpoch;
+
   /// Bumped by [invalidateAll], which retires every cross-pass cache.
   int epoch = 1;
 
@@ -219,6 +225,10 @@ final class LayoutStore {
     intrinsicStamp = Int32List(next)..setRange(0, old, intrinsicStamp);
     intrinsicCleanEpoch = Int32List(next)
       ..setRange(0, old, intrinsicCleanEpoch);
+    contentMin = _grow(contentMin, next, old);
+    contentMinStamp = Int32List(next)..setRange(0, old, contentMinStamp);
+    contentMinCleanEpoch = Int32List(next)
+      ..setRange(0, old, contentMinCleanEpoch);
     _capacity = next;
     baseline.fillRange(old, next, double.nan);
   }
@@ -267,6 +277,9 @@ final class LayoutStore {
     maxContent = Float32List(capacity);
     intrinsicStamp = Int32List(capacity);
     intrinsicCleanEpoch = Int32List(capacity);
+    contentMin = Float32List(capacity);
+    contentMinStamp = Int32List(capacity);
+    contentMinCleanEpoch = Int32List(capacity);
     staticX = Float32List(capacity);
     overflowRight = Float32List(capacity);
     overflowBottom = Float32List(capacity);
