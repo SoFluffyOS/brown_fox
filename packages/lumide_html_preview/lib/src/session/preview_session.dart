@@ -124,6 +124,13 @@ class PreviewSession extends ChangeNotifier {
   /// it arrives anyway, so a slow page shows its top early.
   static const Duration streamAfter = Duration(milliseconds: 50);
 
+  /// A page still arriving is shown once nothing more came for this long,
+  /// or [streamHoldLimit] after it was staged: a body that streams in fast
+  /// is shown whole, without the restyles of what keeps coming, and a slow
+  /// one shows its top within a frame of its pieces stopping.
+  static const Duration streamQuiet = Duration(milliseconds: 16);
+  static const Duration streamHoldLimit = Duration(milliseconds: 100);
+
   final HtmlViewportController controller;
   final SharedImages? _sharedImages;
 
@@ -553,10 +560,42 @@ class PreviewSession extends ChangeNotifier {
         _requestScanned(load, chunk, load.staged?.baseUrl ?? _baseUrl);
         _advanceStream(load);
     }
+    _holdForMore(load);
     final trace = load.staged?.trace;
     if (trace == null) return;
     trace.parseHere += here.elapsed;
     if (chunk.done) trace.parse = load.clock.elapsed;
+  }
+
+  /// A piece came: a staged page waits [streamQuiet] for the next before
+  /// it may be shown, and no more than [streamHoldLimit] in all.
+  void _holdForMore(StreamedLoad load) {
+    load
+      ..quietReached = false
+      ..quiet?.cancel()
+      ..quiet = Timer(streamQuiet, () {
+        load.quietReached = true;
+        _reconsider(load);
+      });
+    if (load.staged != null && load.holdLimit == null) {
+      load.holdLimit = Timer(streamHoldLimit, () {
+        load.holdOver = true;
+        _reconsider(load);
+      });
+    }
+    _reconsider(load);
+  }
+
+  /// Shows the staged page of [load] if what its first paint waits for is
+  /// in now.
+  void _reconsider(StreamedLoad load) {
+    final staged = load.staged;
+    final waiting =
+        staged != null &&
+        _isCurrentLoad(load) &&
+        identical(_staged, staged) &&
+        !identical(_styling, staged);
+    if (waiting && _gateOpen(staged)) _commit(staged);
   }
 
   /// Starts the downloads of what [chunk]'s nodes name, before the parser
@@ -678,7 +717,10 @@ class PreviewSession extends ChangeNotifier {
   /// The whole page is parsed and in the tree.
   void _finishStream(StreamedLoad load) {
     if (load.finished) return;
-    load.finished = true;
+    load
+      ..finished = true
+      ..quiet?.cancel()
+      ..holdLimit?.cancel();
     if (identical(_loading, load)) _loading = null;
     load.received.clear();
     final streamed = load.streamed;
@@ -913,6 +955,10 @@ class PreviewSession extends ChangeNotifier {
   /// Whether what a staged page waits for has arrived: its render-blocking
   /// stylesheets and imports, and the head scripts.
   bool _gateOpen(StagedPage page) {
+    if (_loading case final load? when identical(load.staged, page)) {
+      final arriving = !(load.streamed?.isFullyReceived ?? true);
+      if (arriving && !load.quietReached && !load.holdOver) return false;
+    }
     final remote = _remote;
     if (remote == null) return true;
     for (final sheet in page.document.missingSheets()) {

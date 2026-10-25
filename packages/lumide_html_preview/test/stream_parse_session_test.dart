@@ -247,6 +247,26 @@ void main() {
     expect(shown.styles.styleOf(shown.byId('late')).pxOf(Prop.width), 21);
   });
 
+  test('a body that streams in fast is shown whole, once', () async {
+    session = open({});
+    final blank = session.document;
+    var endAtFirstShow = false;
+    session.addListener(() {
+      final shown = session.document;
+      if (identical(shown, blank) || endAtFirstShow) return;
+      endAtFirstShow = shown.byId('end') != DocumentArena.noNode;
+    });
+    load();
+    send('<!doctype html><body><p id="top">top</p>${_filler('a', 1500)}');
+    await _tick(2);
+    send(_filler('b', 1500));
+    await _tick(2);
+    send('<p id="end">end</p></body>');
+    await body.close();
+    await _until(() => !identical(session.document, blank));
+    expect(endAtFirstShow, isTrue);
+  });
+
   test('a short body that ends at once is loaded in one piece', () async {
     session = open({});
     load();

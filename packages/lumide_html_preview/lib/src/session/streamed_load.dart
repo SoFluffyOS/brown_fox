@@ -71,9 +71,18 @@ final class StreamedLoad {
   /// Whether the page has its title, so later chunks need not be searched.
   var titled = false;
 
+  /// Runs out once no piece came for a moment, and once the staged page
+  /// waited long enough for more, so it is shown.
+  Timer? quiet;
+  Timer? holdLimit;
+  var quietReached = false;
+  var holdOver = false;
+
   /// Stops the download and the parse; nothing more arrives.
   void cancel() {
     decide?.cancel();
+    quiet?.cancel();
+    holdLimit?.cancel();
     unawaited(body?.cancel());
     parse?.cancel();
     received.clear();
