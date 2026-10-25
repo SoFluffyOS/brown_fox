@@ -242,7 +242,9 @@ final class BlockLayouter {
     var bottomEscapeNegative = 0.0;
     var empty = false;
     var baseline = double.nan;
-    _forgetRuns(node);
+    // Only a block flow starts its runs from those it had.
+    final flows = replaced == null && !isFlex && !isTable && !isGrid;
+    _forgetRuns(node, keep: flows);
     if (replaced != null) {
       // A replaced box keeps its proportions when CSS changes only its width.
       contentHeight = switch (replaced.ratio && replaced.width > 0) {
@@ -706,14 +708,14 @@ final class BlockLayouter {
       engine.store.offsetY[child] +
       math.max(engine.height(child), engine.store.overflowBottom[child]);
 
-  void _forgetRuns(int node) {
+  void _forgetRuns(int node, {required bool keep}) {
     final store = engine.store;
     final old = store.runs.remove(node);
     if (old == null) return;
     for (final run in old) {
       engine.inline.forget(run);
     }
-    store.lastRuns[node] = old;
+    if (keep) store.lastRuns[node] = old;
   }
 
   /// The run [node] had before for the same [items], if it holds enough
