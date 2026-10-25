@@ -229,7 +229,7 @@ final class IntrinsicSizer {
     var minimum = 0.0;
     var maximum = 0.0;
     var floatRun = 0.0;
-    final children = engine.flowChildren(node);
+    final children = engine.flowChildren(node, split: true);
     var index = 0;
     while (index < children.length) {
       final child = children[index];

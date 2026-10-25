@@ -140,8 +140,34 @@ final class InlineBuilder {
 
   void addAll(List<int> nodes) {
     for (final node in nodes) {
+      final split = _splitAncestors(node);
+      if (split.isEmpty) {
+        add(node);
+        continue;
+      }
+      // Text of an inline split around a block still takes that inline's
+      // decoration, as the pieces of a split inline do in a browser.
+      for (final inline in split.reversed) {
+        script.pushStyle(engine.style(inline));
+      }
       add(node);
+      for (var index = 0; index < split.length; index++) {
+        script.pop();
+      }
     }
+  }
+
+  /// The inline elements between [node] and the block, innermost first,
+  /// that block flow split around a block of theirs.
+  List<int> _splitAncestors(int node) {
+    var parent = _arena.flatParent(node);
+    if (parent == blockNode || parent == DocumentArena.noNode) return const [];
+    final chain = <int>[];
+    while (parent != blockNode && parent != DocumentArena.noNode) {
+      if (engine.style(parent).display == Kw.inline) chain.add(parent);
+      parent = _arena.flatParent(parent);
+    }
+    return chain;
   }
 
   /// Whether every item added at the top level was an atomic box or

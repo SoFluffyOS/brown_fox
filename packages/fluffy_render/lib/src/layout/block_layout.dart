@@ -512,6 +512,35 @@ final class BlockLayouter {
     return true;
   }
 
+  /// Gives an inline split around a block the box from the top left of
+  /// the block that lays it out to the far corner of what it holds. Its
+  /// children are placed by that block, so the inline stands at its origin
+  /// and paints nothing of its own.
+  void _sizeSplit(int inline, List<InlineRun> runs) {
+    final arena = engine.arena;
+    var right = 0.0;
+    var bottom = 0.0;
+    var child = arena.flatFirstChild(inline);
+    while (child != DocumentArena.noNode) {
+      if (arena.isElement(child)) {
+        right = math.max(right, engine.x(child) + engine.width(child));
+        bottom = math.max(bottom, engine.y(child) + engine.height(child));
+      }
+      child = arena.flatNextSibling(child);
+    }
+    for (final run in runs) {
+      final holds = run.items.any(
+        (item) => arena.flatParent(item) == inline,
+      );
+      if (!holds) continue;
+      right = math.max(right, run.x + run.layoutWidth);
+      bottom = math.max(bottom, run.y + run.height);
+    }
+    engine.setPosition(inline, 0, 0);
+    engine.setSize(inline, right, bottom);
+    arena.dirtyFlags[inline] &= ~DirtyFlags.layout;
+  }
+
   /// Places the floats that come after the text of [run]: on its last line
   /// while that line has room left for them, below the run after that.
   void _placeTrailing(
@@ -1041,7 +1070,8 @@ final class BlockLayouter {
     final blockStyle = engine.style(node);
     final deferral = engine.deferral;
     final ownTop = deferral.flowY;
-    final children = engine.flowChildren(node);
+    final split = <int>[];
+    final children = engine.flowChildren(node, split: true, splitInto: split);
     final runs = <InlineRun>[];
     final paintList = <int>[];
     final floating = <int>[];
@@ -1418,6 +1448,9 @@ final class BlockLayouter {
     if (runs.isNotEmpty) store.runs[node] = runs;
     paintList.addAll(floatItems);
     _recordItems(node, paintList, floating);
+    for (final inline in split) {
+      _sizeSplit(inline, runs);
+    }
     // A float needs a position, which settles the margins above it, so a
     // block holding floats does not collapse through.
     final empty = atTop && floatItems.isEmpty;

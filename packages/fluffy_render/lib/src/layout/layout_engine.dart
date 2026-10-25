@@ -519,14 +519,24 @@ final class LayoutEngine {
   }
 
   /// Children of [node] in order, with `display: contents` elements replaced
-  /// by their own children.
-  List<int> flowChildren(int node) {
+  /// by their own children. With [split], for block flow, an inline element
+  /// that holds a block is replaced by its children too, as a browser splits
+  /// it around the block: what comes after the block shares a line with what
+  /// follows the inline; [splitInto] collects the inlines split.
+  List<int> flowChildren(int node, {bool split = false, List<int>? splitInto}) {
     final result = <int>[];
-    _collect(node, result);
+    _collect(node, result, split, splitInto);
     return result;
   }
 
-  void _collect(int node, List<int> into) {
+  /// Whether [node] is an inline element that holds a block, so block flow
+  /// splits it around the block.
+  bool splitsAroundBlock(int node) =>
+      arena.isElement(node) &&
+      style(node).display == Kw.inline &&
+      _hasBlockDescendant(node);
+
+  void _collect(int node, List<int> into, bool split, List<int>? splitInto) {
     final before = switch (arena.pseudoNodes.isEmpty) {
       true => DocumentArena.noNode,
       false => arena.pseudoOf(node, before: true),
@@ -537,8 +547,10 @@ final class LayoutEngine {
       final isText = arena.tagAtom[child] == Atoms.text;
       final isElement = arena.isElement(child);
       final isContents = isElement && style(child).display == Kw.contents;
-      if (isContents) _collect(child, into);
-      if (isText || (isElement && !isContents)) into.add(child);
+      final splits = split && !isContents && splitsAroundBlock(child);
+      if (isContents || splits) _collect(child, into, split, splitInto);
+      if (splits) splitInto?.add(child);
+      if (isText || (isElement && !isContents && !splits)) into.add(child);
       child = arena.flatNextSibling(child);
     }
     if (arena.pseudoNodes.isEmpty) return;

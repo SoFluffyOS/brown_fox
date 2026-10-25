@@ -411,4 +411,42 @@ void main() {
       expect(doc.boxOf('b').x, 0);
     });
   });
+
+  group('a block inside an inline', () {
+    test('splits it: what follows the block shares a line with what comes '
+        'after the inline', () {
+      final doc = layoutHtml(
+        '<div id="c" style="width:400px;font:10px Ahem;line-height:10px">'
+        '<a id="a" href="#"><div id="d" style="height:10px"></div>'
+        '<b id="b">xx</b></a><span id="s">yy</span></div>',
+      );
+      expect(doc.boxOf('d').y, 0);
+      final runs = doc.layout.store.runs[doc.byId('c')] ?? const [];
+      expect(runs, hasLength(1));
+      expect(runs.single.y, 10);
+      expect(runs.single.height, 10);
+      expect(doc.boxOf('c').height, 20);
+    });
+
+    test(
+      'a link split around a block keeps its underline on its text',
+      () async {
+        final doc = layoutHtml(
+          '<div style="width:100px;font:10px Ahem;line-height:20px">'
+          '<a href="#" style="color:transparent;text-decoration:underline;'
+          'text-decoration-color:#ff0000"><div style="height:10px"></div>xx'
+          '</a></div>',
+          width: 100,
+          height: 40,
+        );
+        final px = await renderPixels(doc, width: 100, height: 40);
+        // The glyphs are transparent, so only the underline shows.
+        var red = 0;
+        for (var y = 10; y < 30; y++) {
+          if (px.at(5, y) != 0xFFFFFFFF) red++;
+        }
+        expect(red, greaterThan(0));
+      },
+    );
+  });
 }
