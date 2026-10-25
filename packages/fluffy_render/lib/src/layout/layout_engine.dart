@@ -290,6 +290,9 @@ final class LayoutEngine {
   /// Paragraphs built for measuring min and max content widths.
   int measuredParagraphs = 0;
 
+  /// Paragraphs built natively to break a run into lines.
+  int shapedParagraphs = 0;
+
   /// Measured paragraphs waiting for the layout that needs them.
   late final MeasuredRuns measured = MeasuredRuns(paragraphs);
 

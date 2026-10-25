@@ -9,6 +9,15 @@
 // give the same boxes. The `R` lines hold what each of those reads returned
 // at the time of the read (the boxes of the finished layout in the other
 // modes), so a read that claimed an exact box too early shows up too.
+//
+// BOXES_SITES may name several folders, comma-separated, and loose `.html`
+// files in them count as pages too (the bench's synthetic pages).
+// BOXES_TEXT=native shapes every paragraph natively instead of breaking plain
+// text into lines in Dart, the reference the Dart answers must match;
+// BOXES_VERIFY=1 checks every Dart answer against a native paragraph. Each
+// page's `S` line counts paragraphs shaped natively by layout, answered in
+// Dart, and the answers a native paragraph contradicted. BOXES_WIDTH and
+// BOXES_HEIGHT set the first viewport (1280 by 900).
 import 'dart:io';
 
 import 'package:fluffy_render/fluffy_render.dart';
@@ -36,14 +45,25 @@ void main() {
         true => null,
         false => onlyList.split(','),
       };
-      final folders =
-          Directory(sites).listSync().whereType<Directory>().toList()
-            ..sort((a, b) => a.path.compareTo(b.path));
-      for (final folder in folders) {
-        final name = folder.uri.pathSegments.where((s) => s.isNotEmpty).last;
+      final pages = <(String, File)>[];
+      for (final root in sites.split(',')) {
+        for (final entry in Directory(root).listSync()) {
+          final name = entry.uri.pathSegments.where((s) => s.isNotEmpty).last;
+          switch (entry) {
+            case Directory():
+              final index = File('${entry.path}/index.html');
+              if (index.existsSync()) pages.add((name, index));
+            case File() when name.endsWith('.html'):
+              pages.add((name.substring(0, name.length - 5), entry));
+          }
+        }
+      }
+      pages.sort((a, b) => a.$1.compareTo(b.$1));
+      final firstWidth = double.parse(env['BOXES_WIDTH'] ?? '1280');
+      final height = double.parse(env['BOXES_HEIGHT'] ?? '900');
+      final stats = StringBuffer();
+      for (final (name, page) in pages) {
         if (only != null && !only.contains(name)) continue;
-        final page = File('${folder.path}/index.html');
-        if (!page.existsSync()) continue;
         final session = PreviewSession(
           sources: FileSystemSources(),
           host: RecordingPreviewHost(),
@@ -57,10 +77,20 @@ void main() {
             ),
           },
         );
+        // Scripts read the viewport as they run, as they do in a tab that
+        // is already shown at its size.
+        session.document.pump(firstWidth, height);
         session.reload(page.readAsStringSync());
         final document = session.document;
         final mode = env['BOXES_LAYOUT'] ?? 'full';
-        document.layout.deferral.enabled = mode != 'whole';
+        final engine = document.layout;
+        engine.deferral.enabled = mode != 'whole';
+        engine.plainLines
+          ..enabled = env['BOXES_TEXT'] != 'native'
+          ..verify = env['BOXES_VERIFY'] == '1';
+        final shapedBefore =
+            engine.measuredParagraphs + engine.shapedParagraphs;
+        final answeredBefore = engine.plainLines.answered;
         final reads = <String>[];
         String boxLine(int node) {
           final box = document.layout.borderBoxInDocument(node);
@@ -81,21 +111,21 @@ void main() {
               // lays out.
               var bottom = 900.0;
               while (!document.layout.deferral.isComplete &&
-                  bottom < document.layout.documentHeight + 900) {
-                document.pump(width, 900, visibleBottom: bottom);
+                  bottom < document.layout.documentHeight + height) {
+                document.pump(width, height, visibleBottom: bottom);
                 bottom += 900;
               }
-              document.pump(width, 900);
+              document.pump(width, height);
             case 'reads':
-              document.pump(width, 900, visibleBottom: 900);
+              document.pump(width, height, visibleBottom: 900);
               for (var node = 0; node < document.arena.length; node += 37) {
                 if (!document.arena.isElement(node)) continue;
                 document.layoutFor(node);
                 reads.add('R ${boxLine(node)}');
               }
-              document.pump(width, 900);
+              document.pump(width, height);
             default:
-              document.pump(width, 900);
+              document.pump(width, height);
           }
           if (mode == 'reads') return;
           for (var node = 0; node < document.arena.length; node += 37) {
@@ -114,7 +144,7 @@ void main() {
           reads.forEach(lines.writeln);
         }
 
-        dump('initial', 1280);
+        dump('initial', firstWidth);
         dump('resized', 1043);
         session.runtime?.runScript(
           'var s=document.createElement("style");s.textContent='
@@ -125,8 +155,16 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 5));
         dump('toggled', 1043);
         File('$outDir/$name').writeAsStringSync(lines.toString());
+        final shaped =
+            engine.measuredParagraphs + engine.shapedParagraphs - shapedBefore;
+        stats.writeln(
+          'S $name shaped $shaped dart '
+          '${engine.plainLines.answered - answeredBefore} '
+          'mismatches ${engine.plainLines.mismatches}',
+        );
         session.dispose();
       }
+      File('$outDir/stats.txt').writeAsStringSync(stats.toString());
     });
   }, timeout: const Timeout(Duration(minutes: 20)));
 }

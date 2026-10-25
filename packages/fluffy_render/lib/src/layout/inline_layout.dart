@@ -125,6 +125,7 @@ final class InlineLayouter {
         );
       }
     }
+    if (measured == null) engine.shapedParagraphs++;
     final paragraph = measured ?? script.build();
     final layoutWidth = _layoutWidth(paragraph, width, noWrap);
     // The first line only; asking for every line allocates one object each.
