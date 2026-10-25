@@ -143,6 +143,12 @@ class RenderHtmlViewport extends RenderBox {
     }
   }
 
+  /// The page paints into a layer of its own, so a frame of the page does
+  /// not repaint what is around it, and the window around it does not
+  /// record the page again.
+  @override
+  bool get isRepaintBoundary => true;
+
   @override
   bool get sizedByParent => true;
 
