@@ -17,8 +17,8 @@ typedef PlainLayout = ({int lines, double height, double baseline});
 /// counted, and a line is as wide as the shaped text the native breaker
 /// sees. Only text
 /// whose breaks are certain is answered: Latin-1 that wraps at spaces alone,
-/// with no line within [tolerance] of the width either way and no word too
-/// long for a line. Everything else gets `null` and a native paragraph.
+/// with no line just off the width by [tolerance] or less either way and no
+/// word too long for a line. Everything else gets `null` and a native paragraph.
 final class PlainLines {
   PlainLines(this._styles);
 
@@ -26,6 +26,9 @@ final class PlainLines {
   final Map<int, List<_Face>> _faces = {};
   var _fontVersion = -1;
   var _wordCount = 0;
+
+  /// Words shaped to learn them, which the free budget counts.
+  var _shapedCount = 0;
 
   /// Off, every paragraph is shaped natively; tests compare the two.
   bool enabled = true;
@@ -118,8 +121,22 @@ final class PlainLines {
     return result;
   }
 
-  static bool _nearWhole(double value) =>
-      (value - value.roundToDouble()).abs() < tolerance;
+  /// Whether a line [extent] wide lies just off [width], where a native sum
+  /// rounded differently could break the other way. A line exactly as wide
+  /// fits, there as here.
+  static bool _tooClose(double extent, double width) {
+    final off = (extent - width).abs();
+    return off > 0 && off <= tolerance;
+  }
+
+  /// Whether [value] lies just off a whole number, where a native sum
+  /// rounded differently would round up to another one. Advances are exact
+  /// binary fractions, so a sum that lands on a whole number lands there in
+  /// both.
+  static bool _nearWhole(double value) {
+    final off = (value - value.roundToDouble()).abs();
+    return off > 0 && off < tolerance;
+  }
 
   /// The text of [script] when it can be answered in Dart at all.
   String? _plainText(ParagraphScript script) {
@@ -195,20 +212,20 @@ final class PlainLines {
       followedBySpace: position < last || endsWithSpace,
     );
     final firstWidth = bodyAt(0);
-    if (firstWidth > width - tolerance) return null;
+    if (firstWidth > width || _tooClose(firstWidth, width)) return null;
     var line = firstWidth;
     var lines = 1;
     for (var position = 1; position <= last; position++) {
       final body = bodyAt(position);
       final next = line + face.lead[indices[position]] + body;
-      if ((next - width).abs() <= tolerance) return null;
-      if (next < width) {
+      if (_tooClose(next, width)) return null;
+      if (next <= width) {
         line = next;
         continue;
       }
       // The word moves down whole only if nothing inside it may break.
       if (_mayBreakInside(words[position])) return null;
-      if (body > width - tolerance) return null;
+      if (body > width || _tooClose(body, width)) return null;
       line = body;
       lines++;
     }
@@ -259,6 +276,7 @@ final class PlainLines {
     if (_fontVersion != _styles.fonts.version || _wordCount > wordLimit) {
       _faces.clear();
       _wordCount = 0;
+      _shapedCount = 0;
       _fontVersion = _styles.fonts.version;
     }
     final key = ParagraphScript.shapeHashOf(block);
@@ -334,16 +352,17 @@ final class _Face {
     final indices = List<int>.filled(words.length, -1);
     List<String>? missing;
     for (var position = 0; position < words.length; position++) {
-      final known = _index[words[position]];
+      final word = words[position];
+      final known = _index[word] ?? _composeNumber(word);
       if (known != null) {
         indices[position] = known;
         continue;
       }
-      (missing ??= []).add(words[position]);
+      (missing ??= []).add(word);
     }
     if (missing == null) return indices;
     if (words.length < PlainLines.learningWords) return null;
-    final warm = _owner._wordCount < PlainLines.warmWords;
+    final warm = _owner._shapedCount < PlainLines.warmWords;
     if (!warm && missing.length * 4 > words.length) return null;
     _measure(missing);
     for (var position = 0; position < words.length; position++) {
@@ -353,6 +372,110 @@ final class _Face {
       indices[position] = learned;
     }
     return indices;
+  }
+
+  /// Characters a number is written with. Fonts kern them in pairs at most
+  /// and never join them, so a number's width adds up from its characters,
+  /// and the counters and table cells of a page, each written once, need no
+  /// shaping of their own.
+  static const String _numberCharacters = '0123456789.,';
+
+  /// Per number character: its advance, the kerning of a space after it,
+  /// and the width of a space before it; then the kerning of each pair.
+  /// Empty until a number is first composed.
+  Float64List _numberAdvances = Float64List(0);
+  Float64List _numberPairs = Float64List(0);
+  var _numbersTried = false;
+
+  /// The index of [word] composed from its characters when it is a number,
+  /// or `null`.
+  int? _composeNumber(String word) {
+    const count = _numberCharacters.length;
+    for (var index = 0; index < word.length; index++) {
+      if (!_numberCharacters.contains(word[index])) return null;
+    }
+    if (_numberAdvances.isEmpty) {
+      if (_numbersTried) return null;
+      _numbersTried = true;
+      if (!_measureNumbers()) return null;
+    }
+    var bare = 0.0;
+    var previous = -1;
+    for (var index = 0; index < word.length; index++) {
+      final character = _numberCharacters.indexOf(word[index]);
+      bare += _numberAdvances[character * 3];
+      if (previous >= 0) bare += _numberPairs[previous * count + character];
+      previous = character;
+    }
+    final first = _numberCharacters.indexOf(word[0]);
+    return _learn(
+      word,
+      alone: bare,
+      kerned: bare + _numberAdvances[previous * 3 + 1],
+      spaced: bare + _numberAdvances[first * 3 + 2],
+    );
+  }
+
+  /// Shapes every number character alone, before and after a space, and
+  /// every pair of them, each on a line of its own. Returns whether the
+  /// widths came back.
+  bool _measureNumbers() {
+    const characters = _numberCharacters;
+    final text = StringBuffer();
+    for (var index = 0; index < characters.length; index++) {
+      final character = characters[index];
+      text.write('$character\n$character \n $character\n');
+    }
+    for (var left = 0; left < characters.length; left++) {
+      for (var right = 0; right < characters.length; right++) {
+        text.write('${characters[left]}${characters[right]}\n');
+      }
+    }
+    final paragraph = _shape(text.toString(), _unbounded);
+    final lines = paragraph.computeLineMetrics();
+    paragraph.dispose();
+    _owner.batches += 1;
+    const count = characters.length;
+    if (lines.length < count * 3 + count * count) return false;
+    final advances = Float64List(count * 3);
+    for (var index = 0; index < count; index++) {
+      final alone = lines[index * 3].width;
+      advances[index * 3] = alone;
+      advances[index * 3 + 1] = lines[index * 3 + 1].width - alone;
+      advances[index * 3 + 2] = lines[index * 3 + 2].width - alone;
+    }
+    final pairs = Float64List(count * count);
+    for (var left = 0; left < count; left++) {
+      for (var right = 0; right < count; right++) {
+        final pair = lines[count * 3 + left * count + right].width;
+        pairs[left * count + right] =
+            pair - advances[left * 3] - advances[right * 3];
+      }
+    }
+    _numberAdvances = advances;
+    _numberPairs = pairs;
+    return true;
+  }
+
+  /// Keeps the widths of [word] and returns its index.
+  int _learn(
+    String word, {
+    required double alone,
+    required double kerned,
+    required double spaced,
+  }) {
+    final index = _index.length;
+    if (index == bare.length) {
+      bare = Float64List(index * 2)..setRange(0, index, bare);
+      trail = Float64List(index * 2)..setRange(0, index, trail);
+      lead = Float64List(index * 2)..setRange(0, index, lead);
+    }
+    bare[index] = alone;
+    trail[index] = kerned - alone;
+    lead[index] = spaced - alone;
+    _index[word] = index;
+    _owner._wordCount++;
+    return index;
   }
 
   /// Shapes [words] in one paragraph, each on lines of its own: alone, with
@@ -373,26 +496,20 @@ final class _Face {
     final paragraph = _shape(text.toString(), _unbounded);
     final lines = paragraph.computeLineMetrics();
     paragraph.dispose();
-    _owner.batches += 1;
-    _owner.wordsMeasured += fresh.length;
+    _owner
+      ..batches += 1
+      ..wordsMeasured += fresh.length
+      .._shapedCount += fresh.length;
     if (lines.length < fresh.length * 3) return;
     var line = 0;
     for (final word in fresh) {
-      final alone = lines[line].width;
-      final kerned = lines[line + 1].width;
-      final spaced = lines[line + 2].width;
+      _learn(
+        word,
+        alone: lines[line].width,
+        kerned: lines[line + 1].width,
+        spaced: lines[line + 2].width,
+      );
       line += 3;
-      final index = _index.length;
-      if (index == bare.length) {
-        bare = Float64List(index * 2)..setRange(0, index, bare);
-        trail = Float64List(index * 2)..setRange(0, index, trail);
-        lead = Float64List(index * 2)..setRange(0, index, lead);
-      }
-      bare[index] = alone;
-      trail[index] = kerned - alone;
-      lead[index] = spaced - alone;
-      _index[word] = index;
     }
-    _owner._wordCount += fresh.length;
   }
 }

@@ -84,6 +84,18 @@ const _words = [
   'on',
 ];
 
+/// Cells of numbers in boxes as wide as their content, as tables and
+/// counters have.
+String _numbers(int count) => [
+  for (var index = 0; index < count; index++)
+    '<span style="float:left;margin-right:3px">'
+        '${index * 7919 % 100000}${switch (index % 3) {
+          0 => '.5',
+          1 => ',250',
+          _ => '',
+        }}</span>',
+].join();
+
 /// Words the line breaking rules may break inside.
 const _breakable = ['well-known', 'and/or', 'what?really', 'x+y'];
 
@@ -108,7 +120,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('plain paragraphs lay out as their native paragraphs do', () {
-    for (final width in [123.0, 233.0, 401.0]) {
+    // At 400 some lines end exactly at the width, as a native line may.
+    for (final width in [123.0, 233.0, 400.0, 401.0]) {
       final html = _paragraphs(120);
       final dart = _document(html, verify: true)..pump(width, 600);
       final native = _document(html, plain: false)..pump(width, 600);
@@ -150,6 +163,20 @@ void main() {
     final native = _document(html, plain: false)..pump(500, 600);
     expect(_boxes(dart), _boxes(native));
     expect(dart.layout.plainLines.mismatches, 0);
+  });
+
+  test('numbers are measured from their characters, not shaped', () {
+    final html = _numbers(300);
+    final dart = _document(html, verify: true)..pump(401, 600);
+    final native = _document(html, plain: false)..pump(401, 600);
+    expect(_boxes(dart), _boxes(native));
+    final plain = dart.layout.plainLines;
+    expect(plain.mismatches, 0);
+    // One paragraph measured the number characters; no number was shaped.
+    // Ahem's whole-pixel widths leave most sums just off a whole number,
+    // which is left to a native paragraph; a real font answers most.
+    expect(plain.wordsMeasured, 0);
+    expect(plain.batches, 1);
   });
 
   test('styles that shape alike stay plain, others do not', () {
@@ -226,6 +253,17 @@ void main() {
       monospace: 'Liberation Serif',
       serif: 'Liberation Serif',
     );
+
+    test('numbers add up as the native paragraph shapes them', () {
+      final html = _numbers(200);
+      final dart = _document(html, fonts: serif(), verify: true)
+        ..pump(517, 600);
+      final native = _document(html, fonts: serif(), plain: false)
+        ..pump(517, 600);
+      expect(_boxes(dart), _boxes(native));
+      expect(dart.layout.plainLines.mismatches, 0);
+      expect(dart.layout.plainLines.answered, greaterThan(200));
+    }, skip: !available);
 
     test('lines break where the native paragraph breaks them', () {
       for (final css in [
