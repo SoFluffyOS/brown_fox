@@ -19,7 +19,8 @@ final class LineGeometry {
       uniform = true,
       placeholderTops = Float64List(0),
       placeholderLines = Int32List(0),
-      textShifts = _noShifts {
+      textShifts = _noShifts,
+      _ink = null {
     _stack();
   }
 
@@ -31,12 +32,14 @@ final class LineGeometry {
     Float64List? placeholderTops,
     Int32List? placeholderLines,
     Float64List? textShifts,
+    Uint8List? ink,
   }) : _ascents = Float64List.fromList(ascents),
        _descents = Float64List.fromList(descents),
        uniform = false,
        placeholderTops = placeholderTops ?? Float64List(0),
        placeholderLines = placeholderLines ?? Int32List(0),
-       textShifts = textShifts ?? _noShifts {
+       textShifts = textShifts ?? _noShifts,
+       _ink = ink {
     _stack();
   }
 
@@ -57,6 +60,27 @@ final class LineGeometry {
   /// that `vertical-align: middle` moves: the start and end of each stretch
   /// in the paragraph and how far down it is drawn, three numbers each.
   final Float64List textShifts;
+
+  /// Which lines draw anything, one byte each, or `null` when every line
+  /// may. A line of placeholders and spaces alone, as between inline
+  /// blocks, draws nothing of the paragraph's own.
+  final Uint8List? _ink;
+
+  /// Whether line [line] may draw something.
+  bool inked(int line) => switch (_ink) {
+    null => true,
+    final ink => ink[line] != 0,
+  };
+
+  /// Whether any line may draw something.
+  bool get anyInk {
+    final ink = _ink;
+    if (ink == null) return true;
+    for (var line = 0; line < ink.length; line++) {
+      if (ink[line] != 0) return true;
+    }
+    return false;
+  }
 
   void _stack() {
     final count = _ascents.length;
@@ -140,7 +164,8 @@ final class _LineWalk implements ScriptVisitor {
     : _metrics = script.metrics,
       _quirks = script.quirks,
       ascents = List.filled(count, double.negativeInfinity),
-      descents = List.filled(count, double.negativeInfinity) {
+      descents = List.filled(count, double.negativeInfinity),
+      _ink = Uint8List(count) {
     if (!_quirks) {
       ascents.fillRange(0, count, script.root.ascent);
       descents.fillRange(0, count, script.root.descent);
@@ -154,6 +179,7 @@ final class _LineWalk implements ScriptVisitor {
   final bool _quirks;
   final List<double> ascents;
   final List<double> descents;
+  final Uint8List _ink;
 
   /// The inline boxes open, innermost last: each one's style and own
   /// extent, how far it and those around it reach, and whether anything was
@@ -270,12 +296,32 @@ final class _LineWalk implements ScriptVisitor {
     for (var line = first; line <= last; line++) {
       _lift(line, extent);
     }
+    if (_showsInk(text)) {
+      _ink.fillRange(
+        math.max(0, first),
+        math.min(count, last + 1),
+        1,
+      );
+    }
     if (script.hasUsedFonts) _liftUsedFonts(text, start);
     final drop = switch (_drops.isEmpty) {
       true => 0.0,
       false => _drops.last,
     };
     if (drop != 0) _shifts.addAll([start.toDouble(), _offset.toDouble(), drop]);
+  }
+
+  /// Whether [text] may draw on its lines: any glyph but a space or a
+  /// control character does, and spaces do under a text decoration.
+  bool _showsInk(String text) {
+    for (var index = 0; index < text.length; index++) {
+      if (text.codeUnitAt(index) > 0x20) return true;
+    }
+    if (script.blockStyle.decorationLine != 0) return true;
+    for (final style in _styles) {
+      if (style != null && style.decorationLine != 0) return true;
+    }
+    return false;
   }
 
   /// Lifts the lines that text in [text], from [start] in the paragraph,
@@ -399,6 +445,7 @@ final class _LineWalk implements ScriptVisitor {
         true => null,
         false => Float64List.fromList(_shifts),
       },
+      ink: _ink,
     );
   }
 }

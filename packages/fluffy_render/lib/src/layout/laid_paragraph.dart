@@ -190,9 +190,11 @@ final class LaidParagraph implements ui.Paragraph {
   void _paintLines(ui.Canvas canvas, double left, double top) {
     final count = lines.count;
     if (count == 0) {
+      draws++;
       canvas.drawParagraph(native, ui.Offset(left, top));
       return;
     }
+    if (!lines.anyInk) return;
     // With every line moved alike and whole pixels between baselines, one
     // rounding serves them all.
     if (_shared case final shift?) {
@@ -202,6 +204,7 @@ final class LaidParagraph implements ui.Paragraph {
       };
       if (pitchWhole) {
         final baseline = top + lines.baselineOf(0);
+        draws++;
         canvas.drawParagraph(
           native,
           ui.Offset(left, baseline.roundToDouble() - baseline + top + shift),
@@ -217,27 +220,51 @@ final class LaidParagraph implements ui.Paragraph {
       together = (drop(line) - first).abs() < 0.001;
     }
     if (together) {
+      draws++;
       canvas.drawParagraph(native, ui.Offset(left, first));
       return;
     }
+    // Each draw of the paragraph walks all its lines, so lines are drawn
+    // together where they move alike, and lines that draw nothing, or lie
+    // outside what the canvas shows, are not drawn at all.
     final bands = _engineBands;
-    for (var line = 0; line < count; line++) {
+    final shown = canvas.getLocalClipBounds();
+    var line = 0;
+    while (line < count) {
+      if (!lines.inked(line)) {
+        line++;
+        continue;
+      }
       final y = drop(line);
+      var last = line;
+      while (last + 1 < count &&
+          lines.inked(last + 1) &&
+          (drop(last + 1) - y).abs() < 0.001) {
+        last++;
+      }
       final from = switch (line) {
         0 => -1e9,
         _ => bands[line - 1] + y,
       };
-      final to = switch (line == count - 1) {
+      final to = switch (last == count - 1) {
         true => 1e9,
-        false => bands[line] + y,
+        false => bands[last] + y,
       };
+      line = last + 1;
+      final outside = to < shown.top || from > shown.bottom;
+      if (outside) continue;
       canvas
         ..save()
         ..clipRect(ui.Rect.fromLTRB(-1e9, from, 1e9, to))
         ..drawParagraph(native, ui.Offset(left, y))
         ..restore();
+      draws++;
     }
   }
+
+  /// How many times laid paragraphs were handed to the canvas, for tests
+  /// that keep the number down: each draw walks every line.
+  static int draws = 0;
 
   static bool _isWhole(double value) =>
       (value - value.roundToDouble()).abs() < 0.001;
