@@ -4,12 +4,12 @@ import 'package:fluffy_css/src/selectors/selectors.dart';
 
 /// A rule with its cascade sort key and whether its media conditions hold.
 final class IndexedRule {
-  IndexedRule(this.rule, this.origin, this.scope)
+  IndexedRule(this.rule, this.origin, this.scope, [int base = 0])
     : key =
           (origin << 60) |
           (_layerRank(rule.layer) << 52) |
           (rule.selector.specificity << 22) |
-          (rule.order & 0x3FFFFF),
+          ((base + rule.order) & 0x3FFFFF),
       subjectLow = _subjectBloom(rule.selector.subject.namesOnly, Bloom.low),
       subjectHigh = _subjectBloom(
         rule.selector.subject.namesOnly,
@@ -164,8 +164,8 @@ final class RuleIndex {
   /// The Bloom bit of attribute name [name] in [attributeMask].
   static int attributeBit(int name) => 1 << (name & 63);
 
-  void add(StyleRule rule, int origin, [int scope = 0]) =>
-      addEntry(IndexedRule(rule, origin, scope));
+  void add(StyleRule rule, int origin, [int scope = 0, int base = 0]) =>
+      addEntry(IndexedRule(rule, origin, scope, base));
 
   /// Files [entry], which another index may hold too.
   void addEntry(IndexedRule entry) {

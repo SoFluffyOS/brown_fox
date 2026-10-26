@@ -30,14 +30,25 @@ final class RuleSet {
   /// Rules in the set.
   int get length => stable.length + volatile.length;
 
-  void add(StyleRule rule, int origin, [int scope = 0]) {
+  /// Files [rule] of [origin] and tree [scope], its sheet's rules starting
+  /// at [base] in source order.
+  void add(StyleRule rule, int origin, [int scope = 0, int base = 0]) {
     final isStable = scope == 0 && isPathStable(rule);
     final target = switch (isStable) {
       true => stable,
       false => volatile,
     };
-    final entry = IndexedRule(rule, origin, scope);
+    final entry = IndexedRule(rule, origin, scope, base);
     target.addEntry(entry);
+    everything.addEntry(entry);
+  }
+
+  /// Files [rule] as [add] does, but as one matched for every element even
+  /// when it reads only an element's chain, so the chains remembered stay
+  /// as they are.
+  void addVolatile(StyleRule rule, int origin, [int scope = 0, int base = 0]) {
+    final entry = IndexedRule(rule, origin, scope, base);
+    volatile.addEntry(entry);
     everything.addEntry(entry);
   }
 

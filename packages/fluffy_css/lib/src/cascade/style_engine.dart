@@ -36,10 +36,18 @@ enum _Mode { none, readers, inherited, all }
 
 /// An author sheet and the tree it styles: the document, or a shadow root.
 final class _AuthorSheet {
-  _AuthorSheet(this.sheet, this.scope);
+  _AuthorSheet(this.sheet, this.scope, this.base);
 
   final StyleSheet sheet;
   final int scope;
+
+  /// Where the sheet's rules start in source order among all the page's.
+  /// A sheet is parsed with its own rules counted from zero, so one parsed
+  /// sheet serves at any place; the index leaves room after each sheet, so
+  /// a sheet put between two others later moves neither.
+  int base;
+
+  int get end => base + sheet.rules.length;
 }
 
 /// The text a `content` value generates, when it needs no element.
@@ -190,6 +198,12 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   final List<_AuthorSheet> _authorSheets = [];
+
+  /// The author sheets the rule index was built from, and whether quirks
+  /// rules were in it, so a page that reads its sheets again and finds the
+  /// ones it had keeps the index and the styles they gave.
+  List<_AuthorSheet> _indexedSheets = const [];
+  var _indexedQuirks = false;
   final Set<int> _everStyled = {};
   var _nextOrder = 0;
   var _indexStale = true;
@@ -893,11 +907,11 @@ final class StyleEngine implements StyleInvalidation {
   /// A [scope] other than `0` is a shadow root: the sheet styles only the
   /// elements of that shadow tree, its `:host` and what it slots.
   StyleSheet addAuthorSheet(String css, {int scope = 0}) {
-    final sheet = parseSheet(css, firstOrder: _nextOrder);
+    final sheet = parseSheet(css);
     keyframes.addAll(sheet.keyframes);
     positionTry.addAll(sheet.positionTry);
+    _authorSheets.add(_AuthorSheet(sheet, scope, _nextOrder));
     _nextOrder += sheet.rules.length;
-    _authorSheets.add(_AuthorSheet(sheet, scope));
     _indexStale = true;
     return sheet;
   }
@@ -906,6 +920,210 @@ final class StyleEngine implements StyleInvalidation {
   /// the process already parsed, without adding it.
   StyleSheet parseSheet(String css, {int firstOrder = 0}) =>
       SheetCache.shared.parse(parser, css, firstOrder: firstOrder);
+
+  /// After [clearAuthorSheets] and the author sheets added again, keeps the
+  /// rule index when it still holds for them, and returns true; the
+  /// elements the change can restyle are then flagged for [resolveDirty].
+  /// Returns false when the index must be built again and every element
+  /// restyled.
+  ///
+  /// Sheets read again from the same text are the same parsed sheets, so a
+  /// page that read its sheets after a change that changed none of them,
+  /// such as a `<link>` whose file has not arrived, keeps everything. A
+  /// sheet put among the others, as a page that styles its components from
+  /// script adds a `<style>` for each (github.com's React views and custom
+  /// elements do, a few rules at a time, while the page loads), has its
+  /// rules filed into the index where it stands, and only the elements its
+  /// rules can name are restyled: those of its shadow tree, or those
+  /// carrying an id, class, tag or attribute a rule asks for.
+  bool keepIndex() {
+    if (!_indexStale) return true;
+    if (_indexedQuirks != _quirksMode) return false;
+    final old = _indexedSheets;
+    final fresh = _authorSheets;
+    final added = <int>[];
+    var kept = 0;
+    for (var index = 0; index < fresh.length; index++) {
+      final now = fresh[index];
+      final matches =
+          kept < old.length &&
+          identical(now.sheet, old[kept].sheet) &&
+          now.scope == old[kept].scope;
+      if (!matches) {
+        added.add(index);
+        continue;
+      }
+      now.base = old[kept].base;
+      kept++;
+    }
+    // A sheet left or moved: what it matched is not known here.
+    if (kept < old.length) return false;
+    final isAdded = {...added};
+    for (final index in added) {
+      if (!_fitsInPlace(fresh, index, isAdded)) return false;
+    }
+    if (!added.every((index) => _staysSimple(fresh[index].sheet))) {
+      return false;
+    }
+    if (added.isNotEmpty) {
+      _indexAdded([for (final index in added) fresh[index]]);
+    }
+    _indexStale = false;
+    return true;
+  }
+
+  /// Gives the sheet at [index] of [sheets], which was not indexed, a base
+  /// in the room after the sheet before it, if its rules fit there before
+  /// the next indexed sheet; [added] holds the others not indexed.
+  bool _fitsInPlace(List<_AuthorSheet> sheets, int index, Set<int> added) {
+    final start = switch (index) {
+      0 => _firstAuthorOrder,
+      _ => sheets[index - 1].end,
+    };
+    var limit = _maxOrder;
+    for (var next = index + 1; next < sheets.length; next++) {
+      if (added.contains(next)) continue;
+      limit = sheets[next].base;
+      break;
+    }
+    final sheet = sheets[index];
+    sheet.base = start;
+    return sheet.end <= limit;
+  }
+
+  /// Whether the rules of [sheet] can be filed into a built index: nothing
+  /// in it is matched across elements or remembered for the whole page.
+  static bool _staysSimple(StyleSheet sheet) =>
+      !sheet.hasSiblingCombinators &&
+      !sheet.hasRelational &&
+      sheet.contexts.isEmpty &&
+      sheet.hasBases.isEmpty &&
+      sheet.siblingBases.isEmpty &&
+      sheet.propertyRules.isEmpty &&
+      sheet.rules.every(
+        (rule) =>
+            rule.container.isEmpty &&
+            rule.scope == null &&
+            !rule.block.setsCounters,
+      );
+
+  /// Files the rules of [added], sheets put among those indexed, as
+  /// [_rebuildIndex] files them, but as rules matched for every element
+  /// rather than once per chain, which needs no other part of the index
+  /// built again; and flags the elements they can match.
+  void _indexAdded(List<_AuthorSheet> added) {
+    var states = _stateMask;
+    for (final scoped in added) {
+      states |= scoped.sheet.stateMask;
+      final origin = switch (scoped.scope) {
+        0 => 2,
+        _ => 1,
+      };
+      for (final rule in scoped.sheet.rules) {
+        _risk.addRule(rule);
+        final (set, content, boxes) = switch (rule.selector.pseudoElement) {
+          PseudoElement.before => (_beforeIndex, _beforeContent, _beforeBoxes),
+          PseudoElement.after => (_afterIndex, _afterContent, _afterBoxes),
+          PseudoElement.marker => (_markerIndex, null, null),
+          _ => (_index, null, null),
+        };
+        set.addVolatile(rule, origin, scoped.scope, scoped.base);
+        if (content == null || boxes == null || !rule.block.setsContent) {
+          continue;
+        }
+        content.addVolatile(rule, origin, scoped.scope, scoped.base);
+        boxes.add(rule.selector);
+      }
+    }
+    for (final set in [
+      _index,
+      _beforeIndex,
+      _afterIndex,
+      _beforeContent,
+      _afterContent,
+    ]) {
+      set.applyEnvironment(_environment);
+    }
+    _stateMask = states;
+    arena.controls.restylesAncestors = states & 8 != 0;
+    _invalidationStale = true;
+    _indexedSheets = List.of(_authorSheets);
+    _epoch++;
+    _shareCache.clear();
+    _scopeMemo.clear();
+    for (final scoped in added) {
+      _flagSheetReach(scoped);
+    }
+  }
+
+  /// Flags for restyle the elements the rules of [scoped] can match: the
+  /// host of its shadow tree and what is below it, or each element that
+  /// carries what a rule's subject asks for; every element when a rule asks
+  /// for nothing such.
+  void _flagSheetReach(_AuthorSheet scoped) {
+    if (scoped.scope != 0) {
+      final host = arena.shadow.hostOf(scoped.scope);
+      if (host != DocumentArena.noNode) {
+        arena.markDirty(host, DirtyFlags.style);
+      }
+      return;
+    }
+    final ids = <int>{};
+    final classes = <int>{};
+    final tags = <int>{};
+    final attributes = <int>{};
+    for (final rule in scoped.sheet.rules) {
+      final subject = rule.selector.subject;
+      if (subject.id != 0) {
+        ids.add(subject.id);
+      } else if (subject.classes.isNotEmpty) {
+        classes.add(subject.classes.first);
+      } else if (subject.tag >= 0) {
+        tags.add(subject.tag);
+      } else if (subject.attributes.isNotEmpty) {
+        attributes.add(subject.attributes.first.name);
+      } else {
+        _flagEveryElement();
+        return;
+      }
+    }
+    for (var node = 0; node < arena.length; node++) {
+      if (!arena.isElement(node)) continue;
+      final reached =
+          tags.contains(arena.tagAtom[node]) ||
+          ids.contains(arena.idAtom[node]) ||
+          _carriesClass(node, classes) ||
+          attributes.any((name) => arena.hasAttribute(node, name));
+      if (reached) arena.markDirty(node, DirtyFlags.style);
+    }
+  }
+
+  /// Flags each top element, which restyles everything below it.
+  void _flagEveryElement() {
+    var child = arena.firstChildIdx[0];
+    while (child != DocumentArena.noNode) {
+      if (arena.isElement(child)) arena.markDirty(child, DirtyFlags.style);
+      child = arena.nextSiblingIdx[child];
+    }
+  }
+
+  bool _carriesClass(int node, Set<int> classes) {
+    if (classes.isEmpty) return false;
+    final start = arena.classStart[node];
+    final count = arena.classCount[node];
+    for (var index = start; index < start + count; index++) {
+      if (classes.contains(arena.classPool[index])) return true;
+    }
+    return false;
+  }
+
+  /// Where the author sheets' rules start in source order, and the room
+  /// the index leaves after each sheet for one put after it later.
+  int get _firstAuthorOrder => _userAgent.rules.length + _quirks.rules.length;
+  static const _roomAfterSheet = 64;
+
+  /// Source order must fit the bits [IndexedRule] keeps of it.
+  static const _maxOrder = 0x3FFFFF;
 
   /// Drops every author stylesheet.
   void clearAuthorSheets() {
@@ -1099,18 +1317,22 @@ final class StyleEngine implements StyleInvalidation {
     final afterContent = RuleSet(optgroupTag: _optgroupAtom);
     final markerIndex = RuleSet(optgroupTag: _optgroupAtom);
     _invalidationStale = true;
-    void add(StyleRule rule, int origin, [int scope = 0]) {
+    void add(StyleRule rule, int origin, [int scope = 0, int base = 0]) {
       switch (rule.selector.pseudoElement) {
         case PseudoElement.before:
-          beforeIndex.add(rule, origin, scope);
-          if (rule.block.setsContent) beforeContent.add(rule, origin, scope);
+          beforeIndex.add(rule, origin, scope, base);
+          if (rule.block.setsContent) {
+            beforeContent.add(rule, origin, scope, base);
+          }
         case PseudoElement.after:
-          afterIndex.add(rule, origin, scope);
-          if (rule.block.setsContent) afterContent.add(rule, origin, scope);
+          afterIndex.add(rule, origin, scope, base);
+          if (rule.block.setsContent) {
+            afterContent.add(rule, origin, scope, base);
+          }
         case PseudoElement.marker:
-          markerIndex.add(rule, origin, scope);
+          markerIndex.add(rule, origin, scope, base);
         default:
-          index.add(rule, origin, scope);
+          index.add(rule, origin, scope, base);
       }
     }
 
@@ -1129,6 +1351,22 @@ final class StyleEngine implements StyleInvalidation {
         add(rule, 0);
       }
     }
+    final rules = _authorSheets.fold<int>(
+      0,
+      (sum, scoped) => sum + scoped.sheet.rules.length,
+    );
+    final room = switch (_firstAuthorOrder +
+            rules +
+            _authorSheets.length * _roomAfterSheet <
+        _maxOrder) {
+      true => _roomAfterSheet,
+      false => 0,
+    };
+    var base = _firstAuthorOrder;
+    for (final scoped in _authorSheets) {
+      scoped.base = base;
+      base = scoped.end + room;
+    }
     for (final scoped in _authorSheets) {
       final sheet = scoped.sheet;
       if (sheet.hasSiblingCombinators) siblings = true;
@@ -1145,7 +1383,7 @@ final class StyleEngine implements StyleInvalidation {
         _ => 1,
       };
       for (final rule in sheet.rules) {
-        add(rule, origin, scoped.scope);
+        add(rule, origin, scoped.scope, scoped.base);
       }
     }
     _containers.reset([
@@ -1206,6 +1444,8 @@ final class StyleEngine implements StyleInvalidation {
     _stateMask = states;
     arena.controls.restylesAncestors = states & 8 != 0;
     _indexStale = false;
+    _indexedSheets = List.of(_authorSheets);
+    _indexedQuirks = _quirksMode;
     _epoch++;
     _risk.clear();
     _beforeBoxes.clear();

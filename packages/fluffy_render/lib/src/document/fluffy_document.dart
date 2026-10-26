@@ -5,6 +5,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/src/animation/animation_engine.dart';
+import 'package:fluffy_render/src/document/sheet_texts.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/text/text.dart';
 import 'package:flutter/foundation.dart';
@@ -290,7 +291,7 @@ final class FluffyDocument extends ChangeNotifier {
     int depth = 0,
     int scope = 0,
   }) {
-    if (depth < 4 && css.contains('@import')) {
+    if (depth < 4 && _sheetTexts.importsOthers(css, source, medias)) {
       final parsedSheet = styles.parseSheet(css);
       final imports = parsedSheet.imports;
       final conditions = parsedSheet.importMedia;
@@ -308,16 +309,24 @@ final class FluffyDocument extends ChangeNotifier {
         }
       }
     }
-    css = _absolutizeUrls(css, source);
-    var wrapped = css;
-    for (final media in medias.reversed) {
-      final text = media.trim();
-      if (text.isEmpty || text == 'all') continue;
-      wrapped = '@media $text { $wrapped }';
-    }
-    final sheet = styles.addAuthorSheet(wrapped, scope: scope);
+    final prepared = _sheetTexts.prepared(css, source, medias, () {
+      var wrapped = _absolutizeUrls(css, source);
+      for (final media in medias.reversed) {
+        final text = media.trim();
+        if (text.isEmpty || text == 'all') continue;
+        wrapped = '@media $text { $wrapped }';
+      }
+      return wrapped;
+    });
+    final sheet = styles.addAuthorSheet(prepared, scope: scope);
     fontFaces.addAll(sheet.fontFaces);
   }
+
+  /// The texts sheets were made into, read again on every sheet change.
+  final SheetTexts _sheetTexts = SheetTexts();
+
+  /// How many sheet reads found the text made before, for tests.
+  int get sheetTextHits => _sheetTexts.hits;
 
   static final RegExp _cssUrl = RegExp(
     r'''url\(\s*(["']?)([^"')]+)\1\s*\)''',
@@ -363,18 +372,35 @@ final class FluffyDocument extends ChangeNotifier {
     return '${source.substring(0, slash + 1)}$url';
   }
 
+  /// How many times [reloadStyles] read the sheets, and how many of those
+  /// restyled any element, for tests and profiling.
+  int sheetReads = 0;
+  int sheetRestyles = 0;
+
   /// Re-reads the style elements, linked sheets and extra sheets, and
-  /// restyles everything. Layout is kept where no style changed: restyling
-  /// flags each box whose style moves its layout, as any restyle does, so a
-  /// sheet a script adds after reading geometry does not throw away what
-  /// that read laid out.
+  /// restyles everything, unless they turn out to be the sheets there were,
+  /// or those and sheets put among them, which restyle only the elements
+  /// their rules can reach ([StyleEngine.keepIndex]). Layout is kept where no style
+  /// changed: restyling flags each box whose style moves its layout, as any
+  /// restyle does, so a sheet a script adds after reading geometry does not
+  /// throw away what that read laid out.
   void reloadStyles() {
     final clock = Stopwatch()..start();
+    sheetReads++;
     styles.clearAuthorSheets();
     _applySheets();
-    styles.resolveAll();
-    if (animations.afterStyle()) styles.resolveDirty();
-    _laidOut = false;
+    final pass = styles.stats.nodesStyled;
+    switch (styles.keepIndex()) {
+      case false:
+        styles.resolveAll();
+        if (animations.afterStyle()) styles.resolveDirty();
+        _laidOut = false;
+      case true:
+        // Only the elements the new rules can reach are flagged.
+        styles.resolveDirty();
+        if (animations.afterStyle()) styles.resolveDirty();
+    }
+    if (styles.stats.nodesStyled != pass) sheetRestyles++;
     styleMicros += clock.elapsedMicroseconds;
   }
 
