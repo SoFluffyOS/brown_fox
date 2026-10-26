@@ -23,7 +23,7 @@ cd packages/fluffy_js && tool/dom_sweep_chrome.sh   # re-record Chrome's answers
 packages/lumide_html_preview/tool/compare.sh SITE_DIR [W] [H]   # one page against Chrome's screenshot
 ```
 
-The DOM conformance sweep (`packages/fluffy_js/conformance/dom_sweep/`) runs 548 checks of DOM, event, form, CSSOM and observer APIs (546 counted; Chrome times out on 2) on a fresh fixture in the engine, each under the runtime's fuel budget and a fake-clock and wall-time limit, and compares every answer with headless Chrome's (`chrome.json`). `expected_pass.txt` lists the checks that pass and `test/dom_sweep_test.dart` fails when one of them stops passing; after a fix, record the new passes with `--update` and commit `expected_pass.txt` and `summary.json` with it.
+The DOM conformance sweep (`packages/fluffy_js/conformance/dom_sweep/`) runs 563 checks of DOM, event, form, CSSOM, observer and geometry APIs (561 counted; Chrome times out on 2) on a fresh fixture in the engine, each under the runtime's fuel budget and a fake-clock and wall-time limit, and compares every answer with headless Chrome's (`chrome.json`). `expected_pass.txt` lists the checks that pass and `test/dom_sweep_test.dart` fails when one of them stops passing; after a fix, record the new passes with `--update` and commit `expected_pass.txt` and `summary.json` with it. Checks named `layout.*` read geometry, which the headless page lacks: `packages/lumide_html_preview/test/dom_sweep_layout_test.dart` runs them in a page that lays out and records them with `SWEEP_UPDATE=1`.
 
 ## Architecture
 
