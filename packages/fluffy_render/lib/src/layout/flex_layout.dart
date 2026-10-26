@@ -925,7 +925,14 @@ final class FlexLayouter {
   }
 
   int _align(_Item item, ComputedStyle containerStyle) {
-    if (item.textItems.isNotEmpty) return Kw.flexStart;
+    // Text sits in an anonymous item, aligned by the container; stretching
+    // it leaves the text at the start.
+    if (item.textItems.isNotEmpty) {
+      return switch (containerStyle.keywordOf(Prop.alignItems)) {
+        Kw.stretch || Kw.normal || Kw.auto => Kw.flexStart,
+        final alignment => alignment,
+      };
+    }
     final own = item.alignSelf;
     if (own != Kw.auto) return own;
     return containerStyle.keywordOf(Prop.alignItems);

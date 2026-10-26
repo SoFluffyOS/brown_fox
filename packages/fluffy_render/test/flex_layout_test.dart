@@ -351,4 +351,14 @@ void main() {
     expect(doc.boxOf('side').height, 200);
     expect(doc.boxOf('bar').height, 200);
   });
+
+  test('text straight in a flex container is aligned by align-items', () {
+    final doc = layoutHtml(
+      '<div id="f" style="display:flex;align-items:center;height:56px">'
+      'Why Go <i style="display:inline-block;width:10px;height:10px"></i>'
+      '</div>',
+    );
+    final runs = doc.layout.store.runs[doc.byId('f')] ?? const [];
+    expect(runs.single.y, 23);
+  });
 }
