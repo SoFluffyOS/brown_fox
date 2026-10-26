@@ -232,4 +232,77 @@ void main() {
       expect(_box(byInset, 't'), const ui.Rect.fromLTWH(0, 110, 30, 10));
     });
   });
+
+  group('anchor-center', () {
+    test('centres a box on its anchor along either axis', () {
+      final document = _document(
+        _page(
+          'left: 100px; top: 50px',
+          'top: anchor(bottom); justify-self: anchor-center; width: 30px; '
+              'height: 10px',
+          more:
+              '<div id="u" style="position: absolute; position-anchor: --a; '
+              'left: anchor(right); align-self: anchor-center; width: 30px; '
+              'height: 10px"></div><div id="v" style="position: absolute; '
+              'position-anchor: --a; top: anchor(bottom); justify-self: '
+              'anchor-center; height: 10px"><i style="display: inline-block; '
+              'width: 12px; height: 5px"></i></div>',
+        ),
+        '',
+      );
+      expect(_box(document, 't'), const ui.Rect.fromLTWH(105, 70, 30, 10));
+      expect(_box(document, 'u'), const ui.Rect.fromLTWH(140, 55, 30, 10));
+      // Shrunk to its content first.
+      expect(_box(document, 'v'), const ui.Rect.fromLTWH(114, 70, 12, 10));
+    });
+
+    test('centres the margin box and keeps it in the room it has', () {
+      final document = _document(
+        _page(
+          'left: 5px; top: 50px; width: 20px',
+          'top: anchor(bottom); justify-self: anchor-center; width: 60px; '
+              'height: 10px',
+          more:
+              '<div id="u" style="position: absolute; position-anchor: --a; '
+              'top: anchor(bottom); left: 0; right: 0; justify-self: '
+              'anchor-center; width: 10px; height: 10px; margin-left: 4px">'
+              '</div>',
+        ),
+        '',
+      );
+      expect(_box(document, 't'), const ui.Rect.fromLTWH(0, 70, 60, 10));
+      expect(_box(document, 'u'), const ui.Rect.fromLTWH(12, 70, 10, 10));
+    });
+
+    test('centres on the anchor in a position area, and without an anchor '
+        'centres in the containing block', () {
+      final document = _document(
+        _page(
+          'left: 100px; top: 50px',
+          'position-area: bottom span-right; justify-self: anchor-center; '
+              'width: 30px; height: 10px',
+          more:
+              '<div id="u" style="position: absolute; top: 0; '
+              'justify-self: anchor-center; width: 30px; height: 10px"></div>',
+        ),
+        '',
+      );
+      expect(_box(document, 't'), const ui.Rect.fromLTWH(105, 70, 30, 10));
+      expect(_box(document, 'u'), const ui.Rect.fromLTWH(135, 0, 30, 10));
+    });
+
+    test('centres a flex or grid item as center does', () {
+      final document = _document(
+        '<div id="f" style="display: flex; height: 50px; width: 100px">'
+            '<div id="t" style="align-self: anchor-center; width: 30px; '
+            'height: 10px"></div></div><div style="display: grid; '
+            'grid-template-columns: 100px; grid-template-rows: 50px">'
+            '<div id="u" style="justify-self: anchor-center; align-self: '
+            'anchor-center; width: 30px; height: 10px"></div></div>',
+        '',
+      );
+      expect(_box(document, 't'), const ui.Rect.fromLTWH(0, 20, 30, 10));
+      expect(_box(document, 'u'), const ui.Rect.fromLTWH(35, 70, 30, 10));
+    });
+  });
 }

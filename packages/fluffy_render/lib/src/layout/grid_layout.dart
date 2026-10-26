@@ -1184,17 +1184,23 @@ final class GridLayouter {
     return tracks;
   }
 
-  int _justify(_GridItem item, ComputedStyle container) {
-    final own = item.style.keywordOf(Prop.justifySelf);
-    if (own != Kw.auto) return own;
-    return container.keywordOf(Prop.justifyItems);
-  }
+  int _justify(_GridItem item, ComputedStyle container) =>
+      _inFlow(switch (item.style.keywordOf(Prop.justifySelf)) {
+        Kw.auto => container.keywordOf(Prop.justifyItems),
+        final own => own,
+      });
 
-  int _align(_GridItem item, ComputedStyle container) {
-    final own = item.style.keywordOf(Prop.alignSelf);
-    if (own != Kw.auto) return own;
-    return container.keywordOf(Prop.alignItems);
-  }
+  int _align(_GridItem item, ComputedStyle container) =>
+      _inFlow(switch (item.style.keywordOf(Prop.alignSelf)) {
+        Kw.auto => container.keywordOf(Prop.alignItems),
+        final own => own,
+      });
+
+  /// Away from an anchor, `anchor-center` centres.
+  static int _inFlow(int alignment) => switch (alignment) {
+    Kw.anchorCenter => Kw.center,
+    _ => alignment,
+  };
 
   bool _isStretch(int alignment, bool isReplaced) {
     if (isReplaced) return false;

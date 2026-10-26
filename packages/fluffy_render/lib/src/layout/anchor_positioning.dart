@@ -87,7 +87,8 @@ final class AlignCentreOn extends AreaAlignment {
 
 /// Anchor positioning: boxes that name an anchor with `anchor-name`, and
 /// out-of-flow boxes placed against one with `anchor()` insets,
-/// `anchor-size()` sizes, a `position-area` and `position-try-fallbacks`. Anchors in the flow are laid out before
+/// `anchor-size()` sizes, a `position-area`, `anchor-center`
+/// and `position-try-fallbacks`. Anchors in the flow are laid out before
 /// out-of-flow boxes are, so a box reads where its anchor ended up.
 ///
 /// Each position a box tries becomes a style of its own, its anchor
@@ -108,7 +109,9 @@ final class AnchorPositioning {
       if (style.kindOf(prop) == ValueKind.atom) return true;
     }
     return style.rawAtom(Prop.positionArea) >= 0 ||
-        style.rawAtom(Prop.positionTryFallbacks) >= 0;
+        style.rawAtom(Prop.positionTryFallbacks) >= 0 ||
+        style.keywordOf(Prop.justifySelf) == Kw.anchorCenter ||
+        style.keywordOf(Prop.alignSelf) == Kw.anchorCenter;
   }
 
   /// Properties that may hold `anchor()` or `anchor-size()`.
@@ -259,6 +262,8 @@ final class AnchorPositioning {
       return finish(
         frame,
         inArea: false,
+        alignX: _anchorCentre(justify, anchor?.center.dx),
+        alignY: _anchorCentre(align, anchor?.center.dy),
       );
     }
     final columns = [0.0, anchor.left, anchor.right, frame.width];
@@ -277,14 +282,22 @@ final class AnchorPositioning {
       areaFrame,
       inArea: true,
       alignX:
-          _selfAlignment(justify, horizontal: true) ??
+          _selfAlignment(
+            justify,
+            horizontal: true,
+            anchorCentre: anchor.center.dx - areaLeft,
+          ) ??
           _alignment(
             area.columnStart,
             area.columnEnd,
             anchor.center.dx - areaLeft,
           ),
       alignY:
-          _selfAlignment(align, horizontal: false) ??
+          _selfAlignment(
+            align,
+            horizontal: false,
+            anchorCentre: anchor.center.dy - areaTop,
+          ) ??
           _alignment(area.rowStart, area.rowEnd, anchor.center.dy - areaTop),
     );
   }
@@ -340,17 +353,28 @@ final class AnchorPositioning {
     return text;
   }
 
+  /// Centring on the anchor at [centre] for `anchor-center`, or in the
+  /// room the box has when it has no anchor; `null` for other keywords.
+  static AreaAlignment? _anchorCentre(int keyword, double? centre) {
+    if (keyword != Kw.anchorCenter) return null;
+    if (centre == null) return const AlignFraction(0.5);
+    return AlignCentreOn(centre);
+  }
+
   /// The alignment [keyword] asks for in an area, or `null` for the one
-  /// toward the anchor that `normal` gives.
+  /// toward the anchor that `normal` gives; `anchor-center` centres on
+  /// [anchorCentre].
   static AreaAlignment? _selfAlignment(
     int keyword, {
     required bool horizontal,
+    required double anchorCentre,
   }) => switch (keyword) {
     Kw.start || Kw.selfStart || Kw.flexStart => const AlignFraction(0),
     Kw.end || Kw.selfEnd || Kw.flexEnd => const AlignFraction(1),
     Kw.left when horizontal => const AlignFraction(0),
     Kw.right when horizontal => const AlignFraction(1),
     Kw.center => const AlignFraction(0.5),
+    Kw.anchorCenter => AlignCentreOn(anchorCentre),
     _ => null,
   };
 

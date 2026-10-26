@@ -930,12 +930,18 @@ final class FlexLayouter {
     if (item.textItems.isNotEmpty) {
       return switch (containerStyle.keywordOf(Prop.alignItems)) {
         Kw.stretch || Kw.normal || Kw.auto => Kw.flexStart,
+        Kw.anchorCenter => Kw.center,
         final alignment => alignment,
       };
     }
     final own = item.alignSelf;
-    if (own != Kw.auto) return own;
-    return containerStyle.keywordOf(Prop.alignItems);
+    final alignment = switch (own) {
+      Kw.auto => containerStyle.keywordOf(Prop.alignItems),
+      _ => own,
+    };
+    // Away from an anchor, `anchor-center` centres.
+    if (alignment == Kw.anchorCenter) return Kw.center;
+    return alignment;
   }
 
   void _lineCrossSizes(List<_Line> lines, double? containerCross, bool wraps) {

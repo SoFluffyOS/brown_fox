@@ -372,7 +372,8 @@ final class AbsoluteLayouter {
   }
 
   /// Where a box [size] long starts in the room from [start] to [end] of
-  /// [origin]'s frame, its margins around it, by [align].
+  /// [origin]'s frame, its margins around it, by [align]. A box centred on
+  /// its anchor is kept inside the room while it fits there.
   static double _aligned(
     double origin,
     double start,
@@ -381,14 +382,21 @@ final class AbsoluteLayouter {
     double marginEnd,
     double size,
     AreaAlignment align,
-  ) => switch (align) {
-    AlignFraction(:final fraction) =>
-      origin +
-          start +
-          marginStart +
-          (end - start - marginStart - marginEnd - size) * fraction,
-    AlignCentreOn(:final position) => origin + position - size / 2,
-  };
+  ) {
+    switch (align) {
+      case AlignFraction(:final fraction):
+        return origin +
+            start +
+            marginStart +
+            (end - start - marginStart - marginEnd - size) * fraction;
+      case AlignCentreOn(:final position):
+        final outer = size + marginStart + marginEnd;
+        final low = origin + start;
+        final high = math.max(low, origin + end - outer);
+        final centred = origin + position - outer / 2;
+        return centred.clamp(low, high) + marginStart;
+    }
+  }
 
   /// Records what holds [node] now that it is placed: its ancestors'
   /// overflow, or for a fixed box the flags that keep it painted.
