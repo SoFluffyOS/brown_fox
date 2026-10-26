@@ -2,18 +2,20 @@ import 'dart:math' as math;
 
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/line_break_rules.dart';
-import 'package:fluffy_render/src/layout/native_lines.dart';
+import 'package:fluffy_render/src/layout/line_geometry.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/word_face.dart';
+import 'package:fluffy_render/src/text/inline_metrics.dart';
 
 /// What breaking a paragraph into lines in Dart gave: the lines, their
-/// height and first baseline, and the widths between which the same breaks
-/// hold, each just past the nearest extent the breaker compared with the
-/// width, below and above it.
+/// height and the baselines of the first and the last, and the widths
+/// between which the same breaks hold, each just past the nearest extent
+/// the breaker compared with the width, below and above it.
 typedef PlainLayout = ({
   int lines,
   double height,
   double baseline,
+  double lastBaseline,
   double keepsAbove,
   double keepsBelow,
 });
@@ -29,7 +31,8 @@ typedef LineBreaks<T> = ({T ends, double fitted, double overflowed});
 /// word is the sum of its pieces in their fonts, and a space counts in the
 /// font it was written in. A spacer stands as a word of its own, which a
 /// native paragraph may break before or after. Each line stands as tall as
-/// the block's strut and every run on it, aligned on one baseline.
+/// the root inline box and the inline boxes of every run on it reach, as
+/// [LineGeometry] stacks the lines of a native paragraph.
 final class StyledLines {
   StyledLines(this._faceFor, this._budget);
 
@@ -48,18 +51,10 @@ final class StyledLines {
   /// native paragraph.
   static const double tolerance = 0.05;
 
-  /// The lines of [runs] in a block of [block] laid out [width] wide, or
-  /// `null` when only a native paragraph can tell them. With
-  /// [keepsFraction], the height adds up the lines' own ascent and descent
-  /// as layout reads them, each at least [fractionStrut]'s; otherwise each line is rounded as the native
-  /// paragraph rounds it.
-  PlainLayout? layout(
-    ComputedStyle block,
-    List<StyledRun> runs,
-    double width, {
-    required bool keepsFraction,
-    ({double ascent, double descent})? fractionStrut,
-  }) {
+  /// The lines of [runs] laid out [width] wide on lines that hold at least
+  /// [root] when there is one, or `null` when only a native paragraph can
+  /// tell them.
+  PlainLayout? layout(BoxExtent? root, List<StyledRun> runs, double width) {
     refusedForWords = false;
     if (_mostlyNew(runs)) {
       refusedForWords = true;
@@ -75,67 +70,23 @@ final class StyledLines {
     final breaks = _breakLines(units, width);
     if (breaks == null) return null;
     final ends = breaks.ends;
-    final keepsAbove = breaks.fitted + tolerance;
-    final keepsBelow = breaks.overflowed - tolerance;
-    final strut = _faceFor(block).strut;
-    if (strut.ascent.isNaN) return null;
+    final ascents = <double>[];
+    final descents = <double>[];
     var start = 0;
-    var rounded = 0.0;
-    var fraction = 0.0;
-    var firstBox = 0.0;
-    var lastBox = 0.0;
-    var baseline = 0.0;
-    for (var line = 0; line < ends.length; line++) {
-      final end = ends[line];
-      final runs = _runExtent(units, start, end);
-      if (runs == null) return null;
-      // The strut raises the line and moves its baseline; the fractional
-      // height counts it only where layout does.
-      final ascent = math.max(strut.ascent, runs.ascent);
-      final descent = math.max(strut.descent, runs.descent);
-      final extent = ascent + descent;
-      final strutAscent = strut.ascent > runs.ascent;
-      final half = (extent - extent.floorToDouble() - 0.5).abs();
-      // The strut's ascent comes from the font's metrics, a hair off what
-      // the native paragraph sums, which only matters at a half pixel.
-      if (strutAscent && half < 0.01) return null;
-      final lineHeight = WordFace.lineHeight(extent);
-      final box = NativeLines.extentWithStrut(
-        runs.ascent,
-        runs.descent,
-        fractionStrut,
-      );
-      if (line == 0) {
-        baseline = lineHeight - descent;
-        firstBox = box;
-      }
-      lastBox = box;
-      rounded += lineHeight;
-      fraction += box;
+    for (final end in ends) {
+      final reach = _lineReach(units, start, end, root);
+      ascents.add(reach.ascent);
+      descents.add(reach.descent);
       start = end;
     }
-    if (!keepsFraction) {
-      return (
-        lines: ends.length,
-        height: rounded,
-        baseline: baseline,
-        keepsAbove: keepsAbove,
-        keepsBelow: keepsBelow,
-      );
-    }
-    // Layout sums the lines unless the first and last match, then it takes
-    // the first for every line.
-    final sameEnds = (lastBox - firstBox).abs() < 0.01;
-    final height = switch (sameEnds) {
-      true => firstBox * ends.length,
-      false => fraction,
-    };
+    final lines = LineGeometry.lines(ascents, descents);
     return (
       lines: ends.length,
-      height: height,
-      baseline: baseline,
-      keepsAbove: keepsAbove,
-      keepsBelow: keepsBelow,
+      height: lines.height,
+      baseline: lines.firstBaseline,
+      lastBaseline: lines.lastBaseline,
+      keepsAbove: breaks.fitted + tolerance,
+      keepsBelow: breaks.overflowed - tolerance,
     );
   }
 
@@ -193,14 +144,16 @@ final class StyledLines {
     final units = <_Unit>[];
     _Unit? word;
     WordFace? pendingSpace;
+    BoxExtent? pendingReach;
     var atStart = true;
     ({ComputedStyle style, WordFace face})? previous;
     for (final run in runs) {
       final style = run.style;
       if (run.spacer case final spacer?) {
-        units.add(_Unit.spacer(pendingSpace, spacer));
+        units.add(_Unit.spacer(pendingSpace, pendingReach, spacer, run.reach));
         word = null;
         pendingSpace = null;
+        pendingReach = null;
         previous = null;
         atStart = false;
         continue;
@@ -221,19 +174,25 @@ final class StyledLines {
         if (!atEnd && text.codeUnitAt(index) != 0x20) continue;
         if (index > start) {
           if (word == null) {
-            word = _Unit.word(pendingSpace);
+            word = _Unit.word(pendingSpace, pendingReach);
             units.add(word);
             pendingSpace = null;
+            pendingReach = null;
           }
-          word.add(face, text.substring(start, index));
+          word.add(face, text.substring(start, index), run.reach);
           atStart = false;
         }
         if (!atEnd) {
           // A space at the start, or right after another, is not plain.
           if (atStart || pendingSpace != null) return null;
-          if (units.isNotEmpty) units.last.after = face;
+          if (units.isNotEmpty) {
+            units.last
+              ..after = face
+              ..afterReach = run.reach;
+          }
           word = null;
           pendingSpace = face;
+          pendingReach = run.reach;
         }
         start = index + 1;
       }
@@ -305,7 +264,6 @@ final class StyledLines {
           unit.indices[piece] = index;
           continue;
         }
-        if (face.unfit(unit.pieces[piece])) return false;
         final added = ((missing ??= {})[face] ??= {}).add(unit.pieces[piece]);
         if (added) missingCount++;
         // Too many new words: shaping the paragraph natively costs less.
@@ -371,48 +329,62 @@ final class StyledLines {
     return (ends: ends, fitted: fitted, overflowed: overflowed);
   }
 
-  /// The ascent and descent the runs give the line holding units [start]
-  /// to [end]: the most of every run with text on it. A space the line ends
-  /// with hangs past it; when its font would change the line, the line is
-  /// left to a native paragraph, as is a line of nothing but spacers.
-  LineExtent? _runExtent(List<_Unit> units, int start, int end) {
-    var ascent = double.negativeInfinity;
-    var descent = double.negativeInfinity;
-    void include(WordFace face) {
-      final extent = face.run;
-      ascent = math.max(ascent, extent.ascent);
-      descent = math.max(descent, extent.descent);
+  /// How far the line holding units [start] to [end] reaches above and
+  /// below its baseline: the root box and the boxes of every run with text
+  /// on it, the spaces between its units and the one it ends with, which
+  /// hangs at its end, included.
+  static BoxExtent _lineReach(
+    List<_Unit> units,
+    int start,
+    int end,
+    BoxExtent? root,
+  ) {
+    var ascent = root?.ascent ?? double.negativeInfinity;
+    var descent = root?.descent ?? double.negativeInfinity;
+    void include(BoxExtent? reach) {
+      if (reach == null) return;
+      ascent = math.max(ascent, reach.ascent);
+      descent = math.max(descent, reach.descent);
     }
 
     for (var position = start; position < end; position++) {
       final unit = units[position];
-      unit.faces.forEach(include);
-      if (position > start) {
-        if (unit.before case final space?) include(space);
-      }
+      include(unit.reach);
+      if (position > start) include(unit.beforeReach);
     }
-    if (ascent.isNaN || descent.isNaN || ascent.isInfinite) return null;
-    if (units[end - 1].after case final space?) {
-      final extent = space.run;
-      final changes = extent.ascent > ascent || extent.descent > descent;
-      if (changes || extent.ascent.isNaN) return null;
-    }
-    return (ascent: ascent, descent: descent);
+    include(units[end - 1].afterReach);
+    return (
+      ascent: switch (ascent.isFinite) {
+        true => ascent,
+        false => 0.0,
+      },
+      descent: switch (descent.isFinite) {
+        true => descent,
+        false => 0.0,
+      },
+    );
   }
 }
 
 /// A word between break opportunities, made of pieces in the fonts they
 /// were written in, or a spacer; with the fonts of the spaces around it.
 final class _Unit {
-  _Unit.word(this.before) : spacer = 0, isSpacer = false;
+  _Unit.word(this.before, this.beforeReach) : spacer = 0, isSpacer = false;
 
-  _Unit.spacer(this.before, this.spacer) : isSpacer = true;
+  _Unit.spacer(this.before, this.beforeReach, this.spacer, this.reach)
+    : isSpacer = true;
 
-  /// The font of the space before the unit, `null` when none is.
+  /// The font of the space before the unit, `null` when none is, and how far
+  /// the boxes that space is in reach.
   final WordFace? before;
+  final BoxExtent? beforeReach;
 
-  /// The font of the space after it, `null` when none is.
+  /// The font of the space after it, `null` when none is, and its reach.
   WordFace? after;
+  BoxExtent? afterReach;
+
+  /// How far the boxes of the unit's text reach, or a spacer's.
+  BoxExtent? reach;
 
   final bool isSpacer;
   final double spacer;
@@ -424,7 +396,15 @@ final class _Unit {
 
   String get text => _text.toString();
 
-  void add(WordFace face, String piece) {
+  void add(WordFace face, String piece, BoxExtent? pieceReach) {
+    reach = switch ((reach, pieceReach)) {
+      (null, _) => pieceReach,
+      (final known?, null) => known,
+      (final known?, final added?) => (
+        ascent: math.max(known.ascent, added.ascent),
+        descent: math.max(known.descent, added.descent),
+      ),
+    };
     // Text of one font on both sides of a change of style that does not
     // touch the font is one shaped stretch.
     if (faces.isNotEmpty && identical(faces.last, face)) {

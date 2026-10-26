@@ -5,6 +5,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/text/font_resolver.dart';
 import 'package:fluffy_render/src/text/font_x_height.dart';
+import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/line_spacing.dart';
 
 /// Turns computed styles into the `dart:ui` text styles paragraphs need.
@@ -18,9 +19,18 @@ final class TextStyleBuilder {
   final Map<ComputedStyle, ui.TextStyle> _decorated = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _plain = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _small = HashMap.identity();
-  final Map<ComputedStyle, ({double ascent, double descent})> _ownLines =
-      HashMap.identity();
   var _fontVersion = 0;
+
+  /// The inline boxes of lines, measured as Chrome measures them.
+  late final InlineMetrics boxes = InlineMetrics(
+    (style) => _spacing.emsOf(fonts.resolve(_familyList(style)).family),
+  );
+
+  /// The inline boxes, measured afresh when fonts changed since.
+  InlineMetrics get freshBoxes {
+    _dropStaleStyles();
+    return boxes;
+  }
 
   /// The text style of [style], kept: one pool style makes one text style.
   /// With [decorated] off the style carries no text decoration.
@@ -30,7 +40,11 @@ final class TextStyleBuilder {
       true => _decorated,
       false => _plain,
     };
-    return kept[style] ??= textStyle(style, decorated: decorated);
+    return kept[style] ??= textStyle(
+      style,
+      decorated: decorated,
+      inLine: true,
+    );
   }
 
   void _dropStaleStyles() {
@@ -39,8 +53,8 @@ final class TextStyleBuilder {
     _decorated.clear();
     _plain.clear();
     _small.clear();
-    _ownLines.clear();
     _spacing.clear();
+    boxes.clear();
   }
 
   /// Small capitals: no font here carries them, so the capital letters are
@@ -48,7 +62,11 @@ final class TextStyleBuilder {
   /// synthesize them.
   ui.TextStyle cachedSmallCapsStyle(ComputedStyle style) {
     _dropStaleStyles();
-    return _small[style] ??= textStyle(style, scale: smallCapsScale);
+    return _small[style] ??= textStyle(
+      style,
+      scale: smallCapsScale,
+      inLine: true,
+    );
   }
 
   static const double smallCapsScale = 0.7;
@@ -130,17 +148,23 @@ final class TextStyleBuilder {
     };
   }
 
+  /// The text style of [style]. [inLine] is for text in the lines of a
+  /// block, whose height comes from the inline boxes worked out in layout
+  /// and the block's strut alone: its own runs are given no height, so they
+  /// never move a line.
   ui.TextStyle textStyle(
     ComputedStyle style, {
     int? colorOverride,
     bool decorated = true,
     double scale = 1,
+    bool inLine = false,
   }) {
     final font = fonts.resolve(_familyList(style));
     // A shrunken run (small-caps) keeps its natural height: the block's strut
     // sets the line, and a run with the line height scaled up would stand on
     // a different baseline and grow the line.
     final lineHeight = switch (_heightMultiplier(style, font.family)) {
+      _ when inLine => _flatRun,
       final multiplier? when scale == 1 => multiplier,
       _ => null,
     };
@@ -166,7 +190,10 @@ final class TextStyleBuilder {
         false => style.letterSpacing,
       },
       height: lineHeight,
-      leadingDistribution: ui.TextLeadingDistribution.even,
+      leadingDistribution: switch (inLine) {
+        true => ui.TextLeadingDistribution.proportional,
+        false => ui.TextLeadingDistribution.even,
+      },
       textBaseline: ui.TextBaseline.alphabetic,
       decoration: decoration(switch (hidden || !decorated) {
         true => 0,
@@ -185,36 +212,49 @@ final class TextStyleBuilder {
     );
   }
 
+  /// A run's line height in lines: as little as the text engine allows,
+  /// spread in proportion so the run reaches neither above nor below its
+  /// baseline.
+  static const double _flatRun = 0.001;
+
+  /// The strut of a block in [style]: the root inline box of its lines,
+  /// reaching as far above and below the baseline as [InlineMetrics.box]
+  /// says. The text engine spreads a strut's line height evenly around the
+  /// font's own ascent and descent, so a strut of the block's font at
+  /// another size and height is chosen to land on those two numbers.
   ui.StrutStyle strut(ComputedStyle style, {bool force = false}) {
+    _dropStaleStyles();
     final font = fonts.resolve(_familyList(style));
+    final box = boxes.box(style);
+    final ems = _spacing.emsOf(font.family);
+    final spread = ems.ascent - ems.descent;
+    final total = box.ascent + box.descent;
+    final size = (box.ascent - box.descent) / spread;
+    final lands = spread > 0.05 && size.isFinite && size >= 0.5 && total > 0;
+    if (!lands) {
+      return ui.StrutStyle(
+        fontFamily: font.family,
+        fontSize: switch (total > 0) {
+          true => style.fontSize,
+          false => 0,
+        },
+        height: switch (total > 0 && style.fontSize > 0) {
+          true => total / style.fontSize,
+          false => null,
+        },
+        leading: 0,
+        leadingDistribution: ui.TextLeadingDistribution.even,
+        forceStrutHeight: force,
+      );
+    }
     return ui.StrutStyle(
       fontFamily: font.family,
-      fontFamilyFallback: switch (font.fallbacks.isEmpty) {
-        true => null,
-        false => font.fallbacks,
-      },
-      fontSize: style.fontSize,
-      height: _heightMultiplier(style, font.family),
+      fontSize: size,
+      height: total / size,
       leading: 0,
       leadingDistribution: ui.TextLeadingDistribution.even,
       forceStrutHeight: force,
     );
-  }
-
-  /// The ascent and descent the strut of a block in [style] gives a line:
-  /// the font's own, without its line gap, with what `line-height` adds
-  /// shared evenly above and below.
-  ({double ascent, double descent}) strutExtent(ComputedStyle style) {
-    _dropStaleStyles();
-    final font = fonts.resolve(_familyList(style));
-    final ems = _spacing.emsOf(font.family);
-    final size = style.fontSize;
-    final ascent = ems.ascent * size;
-    final descent = ems.descent * size;
-    final multiplier = _heightMultiplier(style, font.family);
-    if (multiplier == null) return (ascent: ascent, descent: descent);
-    final room = multiplier * size - ascent - descent;
-    return (ascent: ascent + room / 2, descent: descent + room / 2);
   }
 
   /// The x-height of the font of [style], in pixels.
@@ -225,27 +265,6 @@ final class TextStyleBuilder {
       final name => fonts.xHeightOf(name),
     };
     return ems * style.fontSize;
-  }
-
-  /// The ascent and descent a line of text in [style] alone has, as shaping
-  /// gives them: the strut of a block in [style], measured the way the
-  /// lines it holds are.
-  ({double ascent, double descent}) ownLineExtent(ComputedStyle style) {
-    _dropStaleStyles();
-    if (_ownLines[style] case final known?) return known;
-    final paragraph =
-        (ui.ParagraphBuilder(paragraphStyle(style, strut: false))
-              ..pushStyle(cachedTextStyle(style, decorated: false))
-              ..addText('x'))
-            .build()
-          ..layout(const ui.ParagraphConstraints(width: double.infinity));
-    final line = paragraph.getLineMetricsAt(0);
-    paragraph.dispose();
-    final extent = switch (line) {
-      null => strutExtent(style),
-      final metrics => (ascent: metrics.ascent, descent: metrics.descent),
-    };
-    return _ownLines[style] = extent;
   }
 
   ui.ParagraphStyle paragraphStyle(
@@ -286,8 +305,23 @@ final class TextStyleBuilder {
     return switch (style.kindOf(Prop.lineHeight)) {
       ValueKind.number => style.numberOf(Prop.lineHeight),
       ValueKind.length => style.pxOf(Prop.lineHeight) / fontSize,
-      _ => _spacing.browserMultiplier(family, fontSize),
+      _ => _browserMultiplier(style, family),
     };
+  }
+
+  /// For `line-height: normal`, the multiplier of the font size that gives
+  /// a browser's line height, or `null` when the text engine's own is the
+  /// same: the engine rounds ascent, descent and gap as one sum, browsers
+  /// each on its own.
+  double? _browserMultiplier(ComputedStyle style, String? family) {
+    final fontSize = style.fontSize;
+    if (fontSize < 1) return null;
+    final ems = _spacing.emsOf(family);
+    final engine = ((ems.ascent + ems.descent + ems.gap) * fontSize + 0.5)
+        .floorToDouble();
+    final browser = boxes.lineHeight(style);
+    if (engine == browser || browser <= 0) return null;
+    return browser / fontSize;
   }
 
   static final Map<int, List<ui.FontVariation>> _axes = {};

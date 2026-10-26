@@ -9,17 +9,19 @@ abstract final class FontXHeight {
   static const double fallback = 0.5;
 
   /// X-heights of common families, by name without spaces in lower case,
-  /// from their `OS/2` tables or, without one there, their `x`.
+  /// from their `OS/2` tables or, without one there, their `x`, exactly:
+  /// half of one is rounded to a sixty-fourth of a pixel.
   static const Map<String, double> known = {
-    'liberationsans': 0.528,
-    'liberationmono': 0.528,
-    'liberationserif': 0.459,
-    'dejavusans': 0.547,
-    'dejavusansmono': 0.547,
-    'notosans': 0.536,
-    'notosansdisplay': 0.536,
-    'notoserif': 0.536,
-    'notosansmono': 0.536,
+    'ahem': 0.8,
+    'liberationsans': 1082 / 2048,
+    'liberationmono': 1082 / 2048,
+    'liberationserif': 940 / 2048,
+    'dejavusans': 1120 / 2048,
+    'dejavusansmono': 1120 / 2048,
+    'notosans': 536 / 1000,
+    'notosansdisplay': 536 / 1000,
+    'notoserif': 536 / 1000,
+    'notosansmono': 536 / 1000,
   };
 
   /// The key [family] is known by.

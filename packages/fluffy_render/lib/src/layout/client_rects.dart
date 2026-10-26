@@ -6,7 +6,6 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
-import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
 
 /// A piece of a paragraph range on one line, and the right edge of the
@@ -26,9 +25,6 @@ final class ClientRects {
 
   DocumentArena get _arena => engine.arena;
 
-  /// The ascent and descent of the first font of a style, by style id.
-  final Map<int, ({double ascent, double descent})> _contentAreas = {};
-
   /// The border boxes of [node], transforms applied: none when it makes no
   /// box, as with `display: none` or `contents`, or out of the document.
   List<ui.Rect> of(int node) => [
@@ -42,8 +38,32 @@ final class ClientRects {
     if (style.display == Kw.contents) return const [];
     if (style.display == Kw.inline) {
       if (_inlineFragments(node) case final fragments?) return fragments;
+      if (_alignedInline(node) case final rect?) return [rect];
     }
     return [engine.borderBoxInDocument(node)];
+  }
+
+  /// The box of an inline element laid out as a box of its own to raise,
+  /// lower or centre it: its text's content area around the baseline it
+  /// stands on, as for any inline box, or `null` for one laid out in its
+  /// block's lines.
+  ui.Rect? _alignedInline(int node) {
+    if (engine.store.runs[node] == null) return null;
+    final baseline = engine.store.baseline[node];
+    if (baseline.isNaN) return null;
+    final box = engine.borderBoxInDocument(node);
+    final area = _contentArea(node);
+    final metrics = BoxMetrics(engine.style(node), box.width);
+    return ui.Rect.fromLTRB(
+      box.left,
+      box.top + baseline - area.ascent - metrics.paddingTop - metrics.borderTop,
+      box.right,
+      box.top +
+          baseline +
+          area.descent +
+          metrics.paddingBottom +
+          metrics.borderBottom,
+    );
   }
 
   /// The element `offsetTop` and `offsetLeft` count from: the nearest flat
@@ -504,40 +524,10 @@ final class ClientRects {
   ui.Offset _originOf(int block, InlineRun run) =>
       engine.borderBoxInDocument(block).topLeft.translate(run.x, run.y);
 
-  /// The ascent and descent of [node]'s first available font, measured
-  /// once per style.
-  ({double ascent, double descent}) _contentArea(int node) {
-    final styleId = _arena.styleId[node];
-    final known = _contentAreas[styleId];
-    if (known != null) return known;
-    final style = engine.style(node);
-    if (style.fontSize <= 0) {
-      return _contentAreas[styleId] = (ascent: 0.0, descent: 0.0);
-    }
-    final script = ParagraphScript(
-      engine.text,
-      style,
-      ellipsis: false,
-      strut: false,
-    )..addText('x');
-    final paragraph = script.build()
-      ..layout(const ui.ParagraphConstraints(width: double.infinity));
-    final boxes = paragraph.getBoxesForRange(0, 1);
-    final baseline = paragraph.alphabeticBaseline;
-    final area = switch (boxes.isEmpty) {
-      true => (
-        ascent: (style.fontSize * 0.905).roundToDouble(),
-        descent: (style.fontSize * 0.212).roundToDouble(),
-      ),
-      // Blink rounds a font's ascent and descent to whole pixels.
-      false => (
-        ascent: (baseline - boxes.first.top).roundToDouble(),
-        descent: (boxes.first.bottom - baseline).roundToDouble(),
-      ),
-    };
-    paragraph.dispose();
-    return _contentAreas[styleId] = area;
-  }
+  /// The content area of [node]'s font: its ascent and descent rounded to
+  /// whole pixels, as Chrome sizes inline boxes and text.
+  ({double ascent, double descent}) _contentArea(int node) =>
+      engine.text.freshBoxes.contentArea(engine.style(node));
 
   /// [rect] of [node] mapped through the transforms of [node] and of every
   /// flat ancestor, as the bounds of the quad they make of it.

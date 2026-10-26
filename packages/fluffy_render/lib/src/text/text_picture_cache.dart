@@ -15,6 +15,10 @@ final class TextPictureCache {
   var _bytes = 0;
   final LinkedHashMap<int, ui.Picture> _pictures = LinkedHashMap();
 
+  /// Where within a pixel each picture was recorded to start, for drawing
+  /// that depends on it.
+  final Map<int, double> _within = {};
+
   /// Pictures currently held.
   int get length => _pictures.length;
 
@@ -28,10 +32,18 @@ final class TextPictureCache {
     return picture;
   }
 
-  /// Keeps [picture] under [key], disposing what it replaces or evicts.
-  void put(int key, ui.Picture picture) {
+  /// The picture under [key] when it was recorded for [within].
+  ui.Picture? at(int key, double within) {
+    if (_within[key] != within) return null;
+    return this[key];
+  }
+
+  /// Keeps [picture] under [key], disposing what it replaces or evicts;
+  /// [within] is where within a pixel it was recorded to start.
+  void put(int key, ui.Picture picture, {double within = 0}) {
     remove(key);
     _pictures[key] = picture;
+    _within[key] = within;
     _bytes += picture.approximateBytesUsed;
     while (_pictures.length > 1 &&
         (_pictures.length > capacity || _bytes > maxBytes)) {
@@ -41,6 +53,7 @@ final class TextPictureCache {
 
   void remove(int key) {
     final picture = _pictures.remove(key);
+    _within.remove(key);
     if (picture == null) return;
     _bytes -= picture.approximateBytesUsed;
     picture.dispose();
@@ -51,6 +64,7 @@ final class TextPictureCache {
       picture.dispose();
     }
     _pictures.clear();
+    _within.clear();
     _bytes = 0;
   }
 }

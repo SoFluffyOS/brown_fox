@@ -88,7 +88,8 @@ void main() {
     );
     expect(
       one.layout.borderBoxInDocument(one.byId('p')).height,
-      closeTo(17.6, 0.001),
+      // 16 * 1.1 in sixty-fourths of a pixel, cut toward zero, as Chrome.
+      17 + 38 / 64,
     );
     final three = layoutHtml(
       '<p id="p">aaaa bbbb cccc</p>',
@@ -97,7 +98,7 @@ void main() {
     );
     final run = three.layout.store.runs[three.byId('p')]!.first;
     expect(paragraphOf(three, 'p').numberOfLines, 3);
-    expect(run.height, closeTo(52.8, 0.001));
+    expect(run.height, 3 * (17 + 38 / 64));
   });
 
   test('word-break: break-all lets a word wrap anywhere', () {

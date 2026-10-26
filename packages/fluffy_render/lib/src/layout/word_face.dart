@@ -4,10 +4,6 @@ import 'dart:ui' as ui;
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/text/text_style_builder.dart';
 
-/// How tall a line of text in one font stands: above and below its
-/// baseline.
-typedef LineExtent = ({double ascent, double descent});
-
 /// What measuring words costs across every font, shared by the faces that
 /// learn them.
 final class WordBudget {
@@ -46,40 +42,13 @@ final class WordFace {
   final ui.ParagraphStyle _paragraphStyle;
   final ui.TextStyle _textStyle;
 
-  /// A paragraph of this face alone, in a block of its own style: the
-  /// height of one line, what each further line adds, ascent plus descent
-  /// of a line, and the first baseline.
-  late final ({
-    double oneLine,
-    double lineStep,
-    double lineBox,
-    double baseline,
-  })
-  block = _measureBlock();
-
-  /// The ascent and descent a run of this face gives a line, line height
-  /// included, without the block's strut.
-  LineExtent get run => (_runProbe ??= _measureRun()).extent;
-
   /// The advance of a space at the end of a run of this face, with nothing
   /// of the same run after it to kern against.
-  double get spaceAdvance => (_runProbe ??= _measureRun()).space;
+  double get spaceAdvance => _space ??= _measureSpace();
 
-  ({LineExtent extent, double space})? _runProbe;
-
-  /// The ascent and descent the strut of a block in this style gives every
-  /// line, the least a line of it stands.
-  late final LineExtent strut = _measureStrut();
+  double? _space;
 
   final Map<String, int> _index = {};
-
-  /// Words whose glyphs come partly from a fallback font, which makes their
-  /// line taller than the face's own; a paragraph holding one is shaped
-  /// natively.
-  final Set<String> _unfit = {};
-
-  /// Whether [word] was found to need a fallback font.
-  bool unfit(String word) => _unfit.contains(word);
 
   /// Per word: its width with nothing after it, the kerning of its last
   /// letter against a space that follows, and the width of the space before
@@ -104,37 +73,15 @@ final class WordFace {
     return builder.build()..layout(ui.ParagraphConstraints(width: width));
   }
 
-  ({double oneLine, double lineStep, double lineBox, double baseline})
-  _measureBlock() {
-    final one = _shape('x', _unbounded);
-    final oneLine = one.height;
-    final first = one.getLineMetricsAt(0);
-    final baseline = first?.baseline ?? one.alphabeticBaseline;
-    final lineBox = switch (first) {
-      null => one.height,
-      final metrics => metrics.ascent + metrics.descent,
-    };
-    one.dispose();
-    final two = _shape('x x', 1);
-    final lineStep = two.height - oneLine;
-    two.dispose();
-    return (
-      oneLine: oneLine,
-      lineStep: lineStep,
-      lineBox: lineBox,
-      baseline: baseline,
-    );
-  }
-
-  /// One paragraph without a strut: a line of `x` alone, then a space of
-  /// this face before an `x` of another size, then that `x` alone, so the
-  /// space's advance is the difference of the last two lines.
-  ({LineExtent extent, double space}) _measureRun() {
+  /// One paragraph: a space of this face before an `x` of another size,
+  /// then that `x` alone, so the space's advance is the difference of the
+  /// two lines.
+  double _measureSpace() {
     final other = _styles.textStyle(style, decorated: false, scale: 0.5);
     final builder =
         ui.ParagraphBuilder(_styles.paragraphStyle(style, strut: false))
           ..pushStyle(_textStyle)
-          ..addText('x\n ')
+          ..addText(' ')
           ..pop()
           ..pushStyle(other)
           ..addText('x\nx');
@@ -143,45 +90,9 @@ final class WordFace {
     final lines = paragraph.computeLineMetrics();
     paragraph.dispose();
     _budget.batches += 1;
-    if (lines.length < 3) {
-      return (extent: (ascent: double.nan, descent: double.nan), space: 0);
-    }
-    return (
-      extent: (ascent: lines[0].ascent, descent: lines[0].descent),
-      space: lines[1].width - lines[2].width,
-    );
+    if (lines.length < 2) return 0;
+    return lines[0].width - lines[1].width;
   }
-
-  /// The strut's ascent and descent. A line of the strut alone, forced and
-  /// holding text far smaller, tells the descent exactly, as its height
-  /// less its baseline, but only its height rounded; the ascent comes from
-  /// the font's metrics and must round to that height with the descent.
-  LineExtent _measureStrut() {
-    const unknown = (ascent: double.nan, descent: double.nan);
-    final tiny = _styles.textStyle(style, decorated: false, scale: 0.01);
-    final builder =
-        ui.ParagraphBuilder(_styles.paragraphStyle(style, forceStrut: true))
-          ..pushStyle(tiny)
-          ..addText('x');
-    final paragraph = builder.build()
-      ..layout(const ui.ParagraphConstraints(width: _unbounded));
-    final first = paragraph.getLineMetricsAt(0);
-    final height = paragraph.height;
-    paragraph.dispose();
-    _budget.batches += 1;
-    if (first == null) return unknown;
-    final descent = height - first.baseline;
-    final computed = _styles.strutExtent(style);
-    final agrees =
-        (computed.descent - descent).abs() < 0.01 &&
-        lineHeight(computed.ascent + descent) == height;
-    if (!agrees) return unknown;
-    return (ascent: computed.ascent, descent: descent);
-  }
-
-  /// The height a native line of [extent] ascent plus descent is given:
-  /// rounded to the nearest pixel, half up.
-  static double lineHeight(double extent) => (extent + 0.5).floorToDouble();
 
   /// The index of [word] when it is known or composed from known
   /// characters, or `null`.
@@ -199,7 +110,6 @@ final class WordFace {
         indices[position] = index;
         continue;
       }
-      if (unfit(word)) return null;
       (missing ??= []).add(word);
     }
     if (missing == null) return indices;
@@ -366,39 +276,25 @@ final class WordFace {
   /// those lines.
   void learn(List<String> words) => learnTogether(_budget, {this: words});
 
-  /// The lines of [_measureRun], to be shaped with words.
-  void _addRunProbe(ui.ParagraphBuilder builder) {
-    builder
-      ..addText('x\n ')
-      ..pop()
-      ..pushStyle(_styles.textStyle(style, decorated: false, scale: 0.5))
-      ..addText('x\nx\n')
-      ..pop()
-      ..pushStyle(_textStyle);
-  }
-
   /// Shapes the [words] of several faces in one paragraph, each word on
   /// lines of its own in its face: alone, with a space after it and with a
-  /// space before it, and keeps the widths of those lines. A face that has
-  /// not measured its line yet does it there too, so a paragraph in several
-  /// fonts learns what it lacks with one native paragraph.
+  /// space before it, and keeps the widths of those lines, so a paragraph in
+  /// several fonts learns what it lacks with one native paragraph.
   static void learnTogether(
     WordBudget budget,
     Map<WordFace, List<String>> words,
   ) {
     final builder = ui.ParagraphBuilder(ui.ParagraphStyle());
-    final plan = <(WordFace, Set<String>, bool)>[];
+    final plan = <(WordFace, Set<String>)>[];
     var measured = 0;
     for (final MapEntry(key: face, value: list) in words.entries) {
       final fresh = <String>{...list};
-      final probe = face._runProbe == null;
       builder.pushStyle(face._textStyle);
-      if (probe) face._addRunProbe(builder);
       for (final word in fresh) {
         builder.addText('$word\n$word \n $word\n');
       }
       builder.pop();
-      plan.add((face, fresh, probe));
+      plan.add((face, fresh));
       measured += fresh.length;
     }
     final paragraph = builder.build()
@@ -410,27 +306,9 @@ final class WordFace {
       ..wordsMeasured += measured
       ..shapedCount += measured;
     var line = 0;
-    for (final (face, fresh, probe) in plan) {
-      if (probe) {
-        if (line + 3 > lines.length) return;
-        face._runProbe = (
-          extent: (ascent: lines[line].ascent, descent: lines[line].descent),
-          space: lines[line + 1].width - lines[line + 2].width,
-        );
-        line += 3;
-      }
-      final own = face.run;
+    for (final (face, fresh) in plan) {
       for (final word in fresh) {
         if (line + 3 > lines.length) return;
-        final metrics = lines[line];
-        final ownFont =
-            (metrics.ascent - own.ascent).abs() < 0.001 &&
-            (metrics.descent - own.descent).abs() < 0.001;
-        if (!ownFont) {
-          face._unfit.add(word);
-          line += 3;
-          continue;
-        }
         face._learn(
           word,
           alone: lines[line].width,

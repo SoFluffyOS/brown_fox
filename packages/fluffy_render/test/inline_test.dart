@@ -60,8 +60,10 @@ void main() {
   });
 
   group('smaller text in a block with a numeric line-height', () {
-    // Ahem at 16px with line-height 1 makes a 16px strut; small text alone
-    // is 13.33px tall, and the line must still hold the strut.
+    // Ahem at 16px with line-height 1 makes a 16px strut, 13 above the
+    // baseline and 3 below. Small text, 13.33px with a 13.33px line height,
+    // is 11 + 3 tall rounded, so its leading of -0.67 puts 10 above and
+    // 3.33 below: the line is 16.33 tall, as in Chrome.
     const block =
         '<p id="p" style="margin:0;font-size:16px;line-height:1;width:40px">';
     for (final dart in [true, false]) {
@@ -86,36 +88,36 @@ void main() {
 
       test('standards mode: each line is as tall as the strut ($path)', () {
         final one = page('<!DOCTYPE html>$block<small>x</small></p>');
-        expect(one.boxOf('p').height, closeTo(16, 0.01));
+        expect(one.boxOf('p').height, 16 + 21 / 64);
         final three = page(
           '<!DOCTYPE html>$block<small>aa bb cc</small></p>',
         );
-        expect(three.boxOf('p').height, closeTo(48, 0.01));
+        expect(three.boxOf('p').height, 3 * (16 + 21 / 64));
       });
 
       test("quirks mode: text of the block's own font brings the strut in "
           '($path)', () {
         final alone = page('$block<small>x</small></p>');
-        expect(alone.boxOf('p').height, closeTo(16 * 5 / 6, 0.01));
+        expect(alone.boxOf('p').height, 13 + 21 / 64);
         final mixed = page('${block}x<small>x</small></p>');
-        expect(mixed.boxOf('p').height, closeTo(16, 0.01));
+        expect(mixed.boxOf('p').height, 16 + 21 / 64);
       });
     }
   });
 
   group('vertical-align: middle', () {
-    // Ahem has no x-height known to the engine, so it is half an em: 5px at
-    // 10px, and the middle of a box sits 2.5px above the baseline.
+    // Ahem's x-height is 0.8 em: 8px at 10px, and the middle of a box sits
+    // 4px above the baseline.
     test('centres an inline box by its line height, its text overflowing', () {
       final doc = layoutHtml(
         '<!DOCTYPE html><p id="p" style="margin:0;font-size:10px;'
         'line-height:10px">x<span style="font-size:20px;'
         'vertical-align:middle">y</span></p>',
       );
-      // A 10px box centred 2.5px above a baseline 8px down reaches 0.5px
-      // below the strut, where its text alone would make the line 13px; a
-      // line holding a box is rounded to whole pixels.
-      expect(doc.boxOf('p').height, closeTo(10.5, 0.51));
+      // A 10px box centred 4px above a baseline 8px down reaches 1px above
+      // the strut, where its text alone would make the line 13px, as in
+      // Chrome.
+      expect(doc.boxOf('p').height, 11);
     });
   });
 }

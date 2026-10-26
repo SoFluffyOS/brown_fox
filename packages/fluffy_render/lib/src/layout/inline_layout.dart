@@ -5,9 +5,10 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 
 import 'package:fluffy_render/src/layout/inline_builder.dart';
+import 'package:fluffy_render/src/layout/laid_paragraph.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
-import 'package:fluffy_render/src/layout/native_lines.dart';
+import 'package:fluffy_render/src/layout/line_geometry.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
 
@@ -135,6 +136,7 @@ final class InlineLayouter {
     run.layoutWidth = shaped.layoutWidth;
     run.height = shaped.height;
     run.baseline = shaped.baseline;
+    run.lastBaseline = shaped.lastBaseline;
     run.spans.addAll(spans ?? const []);
     run.boxes.addAll(boxes ?? const []);
     run.tailNodes.addAll(tail);
@@ -186,6 +188,7 @@ final class InlineLayouter {
             run.layoutWidth,
             run.height,
             run.baseline,
+            lastBaseline: run.lastBaseline,
             boxes: landed,
             lineTops: run.lineTops,
           ),
@@ -465,10 +468,11 @@ final class InlineLayouter {
   /// is built when something needs to draw it. A [measured] paragraph is
   /// used as it is.
   ({
-    ui.Paragraph? paragraph,
+    LaidParagraph? paragraph,
     double layoutWidth,
     double height,
     double baseline,
+    double lastBaseline,
     int plainLines,
     double keepsAbove,
     double keepsBelow,
@@ -494,6 +498,7 @@ final class InlineLayouter {
           layoutWidth: known.layoutWidth,
           height: known.height,
           baseline: known.baseline,
+          lastBaseline: known.lastBaseline,
           plainLines: known.plainLines,
           keepsAbove: known.keepsAbove,
           keepsBelow: known.keepsBelow,
@@ -512,6 +517,7 @@ final class InlineLayouter {
               width,
               plain.height,
               plain.baseline,
+              lastBaseline: plain.lastBaseline,
               keepsAbove: plain.keepsAbove,
               keepsBelow: plain.keepsBelow,
               plainLines: plain.lines,
@@ -525,6 +531,7 @@ final class InlineLayouter {
           layoutWidth: width,
           height: plain.height,
           baseline: plain.baseline,
+          lastBaseline: plain.lastBaseline,
           plainLines: plain.lines,
           keepsAbove: plain.keepsAbove,
           keepsBelow: plain.keepsBelow,
@@ -532,12 +539,12 @@ final class InlineLayouter {
       }
     }
     if (measured == null) engine.shapedParagraphs++;
-    final paragraph = measured ?? script.build();
-    final layoutWidth = _layoutWidth(paragraph, width, noWrap);
-    // The first line only; asking for every line allocates one object each.
-    final first = paragraph.getLineMetricsAt(0);
-    final baseline = NativeLines.baseline(paragraph, first);
-    final height = NativeLines.height(paragraph, script, first);
+    final native = measured ?? script.build();
+    final layoutWidth = _layoutWidth(native, width, noWrap);
+    final paragraph = laid(script, native);
+    final baseline = paragraph.alphabeticBaseline;
+    final lastBaseline = paragraph.lines.lastBaseline;
+    final height = paragraph.height;
     // One line that fits stays one line, as tall, at any wider width.
     final fits = layoutWidth == width && paragraph.numberOfLines == 1;
     final fitsFrom = switch (fits) {
@@ -560,6 +567,7 @@ final class InlineLayouter {
           layoutWidth,
           height,
           baseline,
+          lastBaseline: lastBaseline,
           keepsAbove: keepsAbove,
           keepsBelow: keepsBelow,
         ),
@@ -573,6 +581,7 @@ final class InlineLayouter {
       layoutWidth: layoutWidth,
       height: height,
       baseline: baseline,
+      lastBaseline: lastBaseline,
       plainLines: 0,
       keepsAbove: keepsAbove,
       keepsBelow: keepsBelow,
@@ -723,8 +732,9 @@ final class InlineLayouter {
     if (run.headItems > 0) builder.addHead(run.headHeight);
     builder.addAll(rest);
     final script = builder.finish();
-    final paragraph = script.build();
-    paragraph.layout(ui.ParagraphConstraints(width: run.layoutWidth));
+    final native = script.build()
+      ..layout(ui.ParagraphConstraints(width: run.layoutWidth));
+    final paragraph = laid(script, native);
     engine.paragraphs.put(run.id, paragraph);
     if (run.plainLines > 0 && !_drawsAsLaidOut(run, script, paragraph)) {
       _correct(run, script);
@@ -737,15 +747,20 @@ final class InlineLayouter {
   static bool _drawsAsLaidOut(
     InlineRun run,
     ParagraphScript script,
-    ui.Paragraph paragraph,
+    LaidParagraph paragraph,
   ) {
     if (paragraph.numberOfLines != run.plainLines) return false;
-    final first = paragraph.getLineMetricsAt(0);
-    final height = NativeLines.height(paragraph, script, first);
-    final baseline = NativeLines.baseline(paragraph, first);
-    return (height - run.height).abs() < 0.01 &&
-        (baseline - run.baseline).abs() < 0.01;
+    return (paragraph.height - run.height).abs() < 0.01 &&
+        (paragraph.alphabeticBaseline - run.baseline).abs() < 0.01;
   }
+
+  /// [native], laid out already, with its lines standing where the inline
+  /// boxes of [script] put them.
+  static LaidParagraph laid(ParagraphScript script, ui.Paragraph native) =>
+      LaidParagraph(
+        native,
+        (paragraph) => LineGeometry.measure(script, paragraph),
+      );
 
   /// The paragraph of [run] broke into other lines than worked out in Dart:
   /// its block is laid out again, and the script shaped natively from now.

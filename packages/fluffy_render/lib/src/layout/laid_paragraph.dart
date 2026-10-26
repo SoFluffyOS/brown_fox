@@ -1,0 +1,373 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:fluffy_render/src/layout/line_geometry.dart';
+
+/// A paragraph whose lines stand where [LineGeometry] puts them rather than
+/// where the text engine stacked them: the engine breaks and shapes the
+/// lines, and every answer about where something is vertically is moved by
+/// how far its line's baseline was moved. Draw it with [paint], never with
+/// `Canvas.drawParagraph`.
+final class LaidParagraph implements ui.Paragraph {
+  LaidParagraph(this.native, this._measure) : lines = _measure(native);
+
+  /// The text engine's paragraph.
+  final ui.Paragraph native;
+
+  final LineGeometry Function(ui.Paragraph paragraph) _measure;
+
+  /// Where the lines stand.
+  LineGeometry lines;
+
+  Float64List? _engineBaselines;
+  Float64List? _bands;
+
+  /// How far every line moves, when all move alike; `null` until known, and
+  /// NaN when they do not.
+  double? _sharedShift;
+
+  /// The shift all lines share, or `null` when they move by different
+  /// amounts. Lines of the root box alone stand one pitch apart in the text
+  /// engine too, so the first and last lines tell without reading the rest.
+  double? get _shared {
+    final known = _sharedShift ??= _readSharedShift();
+    return switch (known.isNaN) {
+      true => null,
+      false => known,
+    };
+  }
+
+  double _readSharedShift() {
+    final count = lines.count;
+    if (count == 0) return 0;
+    final first = native.getLineMetricsAt(0)?.baseline ?? 0;
+    final shift = lines.baselineOf(0) - first;
+    if (count == 1) return shift;
+    if (!lines.uniform) {
+      final baselines = _baselines;
+      for (var line = 1; line < count; line++) {
+        final moved = lines.baselineOf(line) - baselines[line];
+        if ((moved - shift).abs() > 0.001) return double.nan;
+      }
+      return shift;
+    }
+    final last = native.getLineMetricsAt(count - 1)?.baseline ?? 0;
+    final lastShift = lines.baselineOf(count - 1) - last;
+    return switch ((lastShift - shift).abs() <= 0.001) {
+      true => shift,
+      false => double.nan,
+    };
+  }
+
+  /// The baseline the text engine gave each line.
+  Float64List get _baselines => _engineBaselines ??= _readBaselines();
+
+  Float64List _readBaselines() {
+    final count = lines.count;
+    final baselines = Float64List(count);
+    for (var line = 0; line < count; line++) {
+      baselines[line] = native.getLineMetricsAt(line)?.baseline ?? 0;
+    }
+    return baselines;
+  }
+
+  /// How far line [line] moves from where the text engine put it.
+  double shiftOf(int line) {
+    if (lines.count == 0) return 0;
+    if (_shared case final shift?) return shift;
+    return lines.baselineOf(line) - _baselines[line];
+  }
+
+  /// Where the text engine's line [line] gives way to the next, halfway
+  /// between the two as they stand there.
+  Float64List get _engineBands => _bands ??= _readBands();
+
+  Float64List _readBands() {
+    final count = lines.count;
+    final bands = Float64List(count > 0 ? count - 1 : 0);
+    for (var line = 0; line + 1 < count; line++) {
+      final bottom = _baselines[line] + lines.descentOf(line);
+      final nextTop = _baselines[line + 1] - lines.ascentOf(line + 1);
+      bands[line] = (bottom + nextTop) / 2;
+    }
+    return bands;
+  }
+
+  /// The line of the text engine's paragraph [y] falls in.
+  int _engineLineAt(double y) {
+    final bands = _engineBands;
+    var low = 0;
+    var high = bands.length;
+    while (low < high) {
+      final middle = (low + high) >> 1;
+      if (bands[middle] <= y) {
+        low = middle + 1;
+        continue;
+      }
+      high = middle;
+    }
+    return low;
+  }
+
+  /// [y] in the lines as laid, moved back to the text engine's paragraph.
+  double _engineY(double y) {
+    if (lines.count == 0) return y;
+    if (_shared case final shift?) return y - shift;
+    return y - shiftOf(lines.lineAt(y));
+  }
+
+  /// The shift of the box of the text engine's paragraph from [top] to
+  /// [bottom].
+  double _shiftAt(double top, double bottom) {
+    if (_shared case final shift?) return shift;
+    return shiftOf(_engineLineAt((top + bottom) / 2));
+  }
+
+  ui.TextBox _moved(ui.TextBox box, double shift) => ui.TextBox.fromLTRBD(
+    box.left,
+    box.top + shift,
+    box.right,
+    box.bottom + shift,
+    box.direction,
+  );
+
+  /// Draws the paragraph with its top left at [left], [top]. Each line's
+  /// baseline lands on a whole pixel, as browsers draw text; lines the text
+  /// engine spaced otherwise than they stand are each drawn on their own,
+  /// clipped to their band.
+  void paint(ui.Canvas canvas, double left, double top) {
+    final count = lines.count;
+    if (count == 0) {
+      canvas.drawParagraph(native, ui.Offset(left, top));
+      return;
+    }
+    // With every line moved alike and whole pixels between baselines, one
+    // rounding serves them all.
+    if (_shared case final shift?) {
+      final pitchWhole = switch (lines.uniform) {
+        true => _isWhole(lines.heightOf(0)),
+        false => _wholeApart(),
+      };
+      if (pitchWhole) {
+        final baseline = top + lines.baselineOf(0);
+        canvas.drawParagraph(
+          native,
+          ui.Offset(left, baseline.roundToDouble() - baseline + top + shift),
+        );
+        return;
+      }
+    }
+    double drop(int line) =>
+        (top + lines.baselineOf(line)).roundToDouble() - _baselines[line];
+    final first = drop(0);
+    var together = true;
+    for (var line = 1; line < count && together; line++) {
+      together = (drop(line) - first).abs() < 0.001;
+    }
+    if (together) {
+      canvas.drawParagraph(native, ui.Offset(left, first));
+      return;
+    }
+    final bands = _engineBands;
+    for (var line = 0; line < count; line++) {
+      final y = drop(line);
+      final from = switch (line) {
+        0 => -1e9,
+        _ => bands[line - 1] + y,
+      };
+      final to = switch (line == count - 1) {
+        true => 1e9,
+        false => bands[line] + y,
+      };
+      canvas
+        ..save()
+        ..clipRect(ui.Rect.fromLTRB(-1e9, from, 1e9, to))
+        ..drawParagraph(native, ui.Offset(left, y))
+        ..restore();
+    }
+  }
+
+  static bool _isWhole(double value) =>
+      (value - value.roundToDouble()).abs() < 0.001;
+
+  /// Whether every baseline stands a whole number of pixels below the
+  /// first.
+  bool _wholeApart() {
+    final first = lines.baselineOf(0);
+    for (var line = 1; line < lines.count; line++) {
+      if (!_isWhole(lines.baselineOf(line) - first)) return false;
+    }
+    return true;
+  }
+
+  @override
+  double get width => native.width;
+
+  @override
+  double get height => lines.height;
+
+  @override
+  double get longestLine => native.longestLine;
+
+  @override
+  double get minIntrinsicWidth => native.minIntrinsicWidth;
+
+  @override
+  double get maxIntrinsicWidth => native.maxIntrinsicWidth;
+
+  @override
+  double get alphabeticBaseline => lines.firstBaseline;
+
+  @override
+  double get ideographicBaseline => native.ideographicBaseline + shiftOf(0);
+
+  @override
+  bool get didExceedMaxLines => native.didExceedMaxLines;
+
+  @override
+  void layout(ui.ParagraphConstraints constraints) {
+    native.layout(constraints);
+    lines = _measure(native);
+    _engineBaselines = null;
+    _bands = null;
+    _sharedShift = null;
+  }
+
+  @override
+  List<ui.TextBox> getBoxesForRange(
+    int start,
+    int end, {
+    ui.BoxHeightStyle boxHeightStyle = ui.BoxHeightStyle.tight,
+    ui.BoxWidthStyle boxWidthStyle = ui.BoxWidthStyle.tight,
+  }) => [
+    for (final box in native.getBoxesForRange(
+      start,
+      end,
+      boxHeightStyle: boxHeightStyle,
+      boxWidthStyle: boxWidthStyle,
+    ))
+      _moved(box, _shiftAt(box.top, box.bottom)),
+  ];
+
+  @override
+  List<ui.TextBox> getBoxesForPlaceholders() {
+    final boxes = native.getBoxesForPlaceholders();
+    final tops = lines.placeholderTops;
+    final placed = tops.length == boxes.length;
+    return [
+      for (var index = 0; index < boxes.length; index++)
+        switch (placed && lines.placeholderLines[index] >= 0) {
+          true => ui.TextBox.fromLTRBD(
+            boxes[index].left,
+            tops[index],
+            boxes[index].right,
+            tops[index] + boxes[index].bottom - boxes[index].top,
+            boxes[index].direction,
+          ),
+          false => _moved(
+            boxes[index],
+            _shiftAt(boxes[index].top, boxes[index].bottom),
+          ),
+        },
+    ];
+  }
+
+  @override
+  ui.TextPosition getPositionForOffset(ui.Offset offset) =>
+      native.getPositionForOffset(ui.Offset(offset.dx, _engineY(offset.dy)));
+
+  @override
+  ui.GlyphInfo? getClosestGlyphInfoForOffset(ui.Offset offset) {
+    final found = native.getClosestGlyphInfoForOffset(
+      ui.Offset(offset.dx, _engineY(offset.dy)),
+    );
+    if (found == null) return null;
+    return _movedGlyph(found);
+  }
+
+  @override
+  ui.GlyphInfo? getGlyphInfoAt(int codeUnitOffset) {
+    final found = native.getGlyphInfoAt(codeUnitOffset);
+    if (found == null) return null;
+    return _movedGlyph(found);
+  }
+
+  ui.GlyphInfo _movedGlyph(ui.GlyphInfo glyph) {
+    final bounds = glyph.graphemeClusterLayoutBounds;
+    final shift = switch (_shared) {
+      final shared? => shared,
+      null => shiftOf(
+        native.getLineNumberAt(glyph.graphemeClusterCodeUnitRange.start) ??
+            _engineLineAt(bounds.center.dy),
+      ),
+    };
+    return ui.GlyphInfo(
+      bounds.shift(ui.Offset(0, shift)),
+      glyph.graphemeClusterCodeUnitRange,
+      glyph.writingDirection,
+    );
+  }
+
+  @override
+  ui.TextRange getWordBoundary(ui.TextPosition position) =>
+      native.getWordBoundary(position);
+
+  @override
+  ui.TextRange getLineBoundary(ui.TextPosition position) =>
+      native.getLineBoundary(position);
+
+  @override
+  List<ui.LineMetrics> computeLineMetrics() => [
+    for (final line in native.computeLineMetrics()) _laidLine(line),
+  ];
+
+  @override
+  ui.LineMetrics? getLineMetricsAt(int lineNumber) =>
+      switch (native.getLineMetricsAt(lineNumber)) {
+        null => null,
+        final line => _laidLine(line),
+      };
+
+  ui.LineMetrics _laidLine(ui.LineMetrics line) {
+    final number = line.lineNumber;
+    if (number < 0 || number >= lines.count) return line;
+    return ui.LineMetrics(
+      hardBreak: line.hardBreak,
+      ascent: lines.ascentOf(number),
+      descent: lines.descentOf(number),
+      unscaledAscent: lines.ascentOf(number),
+      height: lines.heightOf(number),
+      width: line.width,
+      left: line.left,
+      baseline: lines.baselineOf(number),
+      lineNumber: number,
+    );
+  }
+
+  @override
+  int get numberOfLines => native.numberOfLines;
+
+  @override
+  int? getLineNumberAt(int codeUnitOffset) =>
+      native.getLineNumberAt(codeUnitOffset);
+
+  @override
+  void dispose() => native.dispose();
+
+  @override
+  bool get debugDisposed => native.debugDisposed;
+}
+
+/// Draws a paragraph of a run, laid out or as the text engine left it.
+void paintParagraph(
+  ui.Canvas canvas,
+  ui.Paragraph paragraph,
+  double left,
+  double top,
+) {
+  if (paragraph is LaidParagraph) {
+    paragraph.paint(canvas, left, top);
+    return;
+  }
+  canvas.drawParagraph(paragraph, ui.Offset(left, top));
+}

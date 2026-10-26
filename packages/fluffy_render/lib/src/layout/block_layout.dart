@@ -22,6 +22,7 @@ typedef _FlowResult = ({
   double bottomEscapeNegative,
   bool empty,
   double baseline,
+  double lastBaseline,
 });
 
 /// Block formatting: sizes a box against its containing block, stacks its
@@ -242,6 +243,7 @@ final class BlockLayouter {
     var bottomEscapeNegative = 0.0;
     var empty = false;
     var baseline = double.nan;
+    var lastBaseline = double.nan;
     // Only a block flow starts its runs from those it had.
     final flows = replaced == null && !isFlex && !isTable && !isGrid;
     _forgetRuns(node, keep: flows);
@@ -315,6 +317,7 @@ final class BlockLayouter {
       bottomEscapeNegative = flow.bottomEscapeNegative;
       empty = flow.empty;
       baseline = flow.baseline;
+      lastBaseline = flow.lastBaseline;
       if (columns != null) {
         contentHeight = MultiColumn.balance(
           engine,
@@ -405,6 +408,12 @@ final class BlockLayouter {
     store.baseline[node] = switch (baseline.isNaN) {
       true => double.nan,
       false => baseline + metrics.contentTop,
+    };
+    // Boxes laid out otherwise than in flow stand on their first line.
+    store.lastBaseline[node] = switch ((lastBaseline.isNaN, baseline.isNaN)) {
+      (false, _) => lastBaseline + metrics.contentTop,
+      (true, false) when !flows => baseline + metrics.contentTop,
+      _ => double.nan,
     };
     _applyRelativeOffset(node, style, containingWidth, containingHeight);
     _recordOverflow(node, style.clipsContent);
@@ -1194,6 +1203,7 @@ final class BlockLayouter {
     var topEscape = 0.0;
     var topEscapeNegative = 0.0;
     var baseline = double.nan;
+    var lastBaseline = double.nan;
     var takenNegative = 0.0;
 
     // A child's margin arrives as its sum and its negative part, so what
@@ -1449,6 +1459,7 @@ final class BlockLayouter {
         run.y = metrics.contentTop + cursor;
         engine.inline.placeRun(run);
         if (baseline.isNaN) baseline = cursor + run.baseline;
+        if (run.height > 0) lastBaseline = cursor + run.lastBaseline;
         cursor += run.height;
         paintList.add(-1 - runs.length);
         runs.add(run);
@@ -1557,6 +1568,8 @@ final class BlockLayouter {
       if (baseline.isNaN && !childBaseline.isNaN) {
         baseline = cursor + childBaseline;
       }
+      final childLast = store.lastBaseline[child];
+      if (!childLast.isNaN) lastBaseline = cursor + childLast;
       cursor += engine.height(child);
       paintList.add(child);
       addMargin(marginBottom, negativeBottom);
@@ -1590,6 +1603,7 @@ final class BlockLayouter {
       bottomEscapeNegative: bottomEscapeNegative,
       empty: empty,
       baseline: baseline,
+      lastBaseline: lastBaseline,
     );
   }
 }

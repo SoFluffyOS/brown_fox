@@ -38,8 +38,9 @@ final class InlineRun {
   /// checked against this.
   int plainLines = 0;
 
-  /// Distance from the run's top to the first baseline.
+  /// Distance from the run's top to the first baseline, and to the last.
   double baseline = 0;
+  double lastBaseline = 0;
 
   /// Text nodes with their code-unit range in the paragraph.
   final List<InlineSpan> spans = [];
@@ -142,6 +143,10 @@ final class LayoutStore {
 
   /// Distance from the border box top to the first line's baseline, or NaN.
   late Float32List baseline;
+
+  /// Distance from the border box top to the last line's baseline in flow,
+  /// or NaN, which an inline block stands on.
+  late Float32List lastBaseline;
 
   /// `position: relative` shift, applied at paint and hit-test time only.
   late Float32List offsetX;
@@ -273,6 +278,7 @@ final class LayoutStore {
     marginLeft = _grow(marginLeft, next, old);
     marginRight = _grow(marginRight, next, old);
     baseline = _grow(baseline, next, old);
+    lastBaseline = _grow(lastBaseline, next, old);
     offsetX = _grow(offsetX, next, old);
     offsetY = _grow(offsetY, next, old);
     cacheWidth = _grow(cacheWidth, next, old);
@@ -305,6 +311,7 @@ final class LayoutStore {
     replacedCleanEpoch = Int32List(next)..setRange(0, old, replacedCleanEpoch);
     _capacity = next;
     baseline.fillRange(old, next, double.nan);
+    lastBaseline.fillRange(old, next, double.nan);
   }
 
   /// Nodes the lanes hold now.
@@ -337,6 +344,7 @@ final class LayoutStore {
     marginLeft = Float32List(capacity);
     marginRight = Float32List(capacity);
     baseline = Float32List(capacity)..fillRange(0, capacity, double.nan);
+    lastBaseline = Float32List(capacity)..fillRange(0, capacity, double.nan);
     offsetX = Float32List(capacity);
     offsetY = Float32List(capacity);
     cacheWidth = Float32List(capacity);

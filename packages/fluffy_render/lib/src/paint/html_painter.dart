@@ -1123,9 +1123,9 @@ final class HtmlPainter {
     }
     switch (_boxesNeedParagraph(run)) {
       case true:
-        _paintLiveText(canvas, run, left, textTop);
+        _paintLiveText(canvas, run, left, top, textTop);
       case false:
-        _paintRecordedText(canvas, run, left, textTop);
+        _paintRecordedText(canvas, run, left, top);
     }
     if (_selection.caretIn(run) case final offset?) {
       _paintCaret(canvas, run, offset, left, textTop);
@@ -1184,24 +1184,29 @@ final class HtmlPainter {
   }
 
   /// Plays back the recorded text of [run], recording it first when this is
-  /// the first frame it shows or the cache let it go.
+  /// the first frame it shows or the cache let it go. Lines put their
+  /// baselines on whole pixels, which depends on where the run starts within
+  /// a pixel, so a picture serves the place within a pixel it was recorded
+  /// for.
   void _paintRecordedText(
     ui.Canvas canvas,
     InlineRun run,
     double left,
     double top,
   ) {
-    var picture = _engine.pictures[run.id];
+    final whole = top.floorToDouble();
+    final within = top - whole;
+    var picture = _engine.pictures.at(run.id, within);
     if (picture == null) {
       final paragraph = _engine.inline.paragraphFor(run);
       final recorder = ui.PictureRecorder();
-      ui.Canvas(recorder).drawParagraph(paragraph, ui.Offset.zero);
+      paintParagraph(ui.Canvas(recorder), paragraph, 0, within);
       picture = recorder.endRecording();
-      _engine.pictures.put(run.id, picture);
+      _engine.pictures.put(run.id, picture, within: within);
     }
     canvas
       ..save()
-      ..translate(left, top)
+      ..translate(left, whole)
       ..drawPicture(picture)
       ..restore();
   }
@@ -1211,24 +1216,25 @@ final class HtmlPainter {
     InlineRun run,
     double left,
     double top,
+    double boxTop,
   ) {
     final paragraph = _engine.inline.paragraphFor(run);
     // Inline boxes whose background shows through their text are painted
     // separately, so the plain text pass leaves their glyphs out.
     List<ui.Rect>? cutouts;
     for (final box in run.boxes) {
-      final taken = _paintInlineBox(canvas, paragraph, box, left, top);
+      final taken = _paintInlineBox(canvas, paragraph, box, left, boxTop, top);
       if (taken.isNotEmpty) (cutouts ??= []).addAll(taken);
     }
     if (cutouts == null) {
-      canvas.drawParagraph(paragraph, ui.Offset(left, top));
+      paintParagraph(canvas, paragraph, left, top);
       return;
     }
     canvas.save();
     for (final rect in cutouts) {
       canvas.clipRect(rect, clipOp: ui.ClipOp.difference);
     }
-    canvas.drawParagraph(paragraph, ui.Offset(left, top));
+    paintParagraph(canvas, paragraph, left, top);
     canvas.restore();
   }
 
@@ -1240,6 +1246,7 @@ final class HtmlPainter {
     InlineBoxRange box,
     double left,
     double top,
+    double textTop,
   ) {
     final style = _engine.style(box.node);
     if (!style.isVisible) return const [];
@@ -1290,7 +1297,7 @@ final class HtmlPainter {
         _paintInlineImages(canvas, style, rounded, rect);
         canvas.saveLayer(rect, ui.Paint()..blendMode = ui.BlendMode.dstIn);
         canvas.clipRect(rect);
-        canvas.drawParagraph(paragraph, ui.Offset(left, top));
+        paintParagraph(canvas, paragraph, left, textTop);
         canvas
           ..restore()
           ..restore();

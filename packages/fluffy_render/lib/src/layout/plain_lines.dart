@@ -1,8 +1,8 @@
 import 'dart:ui' as ui;
 
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/inline_layout.dart';
 import 'package:fluffy_render/src/layout/line_break_rules.dart';
-import 'package:fluffy_render/src/layout/native_lines.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/styled_lines.dart';
 import 'package:fluffy_render/src/layout/word_face.dart';
@@ -74,18 +74,11 @@ final class PlainLines {
   PlainLayout? layout(ParagraphScript script, double width) {
     final runs = _runsOf(script);
     if (runs == null) return null;
-    final keepsFraction = NativeLines.keepsFraction(script);
     final single = _single(script, runs);
     if (single == null && !_tryStyled(script)) return null;
     final result = switch (single) {
-      final text? => _layoutPlain(script.blockStyle, text, width),
-      null => _styled.layout(
-        script.blockStyle,
-        runs,
-        width,
-        keepsFraction: keepsFraction,
-        fractionStrut: script.lineStrut,
-      ),
+      final text? => _layoutPlain(script, text, width),
+      null => _styled.layout(script.lineFloor, runs, width),
     };
     if (result == null) {
       refused++;
@@ -184,21 +177,21 @@ final class PlainLines {
     return whiteSpace == Kw.normal || whiteSpace == Kw.nowrap;
   }
 
-  PlainLayout? _layoutPlain(ComputedStyle block, String text, double width) {
+  /// Text all in the block's own style stands on lines of the root box
+  /// alone.
+  PlainLayout? _layoutPlain(ParagraphScript script, String text, double width) {
     if (!_isPlain(text)) return null;
-    final face = _faceFor(block);
+    final face = _faceFor(script.blockStyle);
     final breaks = _breakLines(face, text, width);
     if (breaks == null) return null;
     final lines = breaks.ends;
-    final metrics = face.block;
-    final height = switch (NativeLines.lineHeightKeepsFraction(block)) {
-      true => metrics.lineBox * lines,
-      false => metrics.oneLine + (lines - 1) * metrics.lineStep,
-    };
+    final root = script.root;
+    final height = root.ascent + root.descent;
     return (
       lines: lines,
-      height: height,
-      baseline: metrics.baseline,
+      height: height * lines,
+      baseline: root.ascent,
+      lastBaseline: height * (lines - 1) + root.ascent,
       keepsAbove: breaks.fitted + tolerance,
       keepsBelow: breaks.overflowed - tolerance,
     );
@@ -251,18 +244,21 @@ final class PlainLines {
 
   /// Compares a layout with what a native paragraph gives.
   void _checkLayout(ParagraphScript script, double width, PlainLayout dart) {
-    final paragraph = script.build()
-      ..layout(ui.ParagraphConstraints(width: width));
-    final first = paragraph.getLineMetricsAt(0);
+    final paragraph = InlineLayouter.laid(
+      script,
+      script.build()..layout(ui.ParagraphConstraints(width: width)),
+    );
     final native = (
       lines: paragraph.numberOfLines,
-      height: NativeLines.height(paragraph, script, first),
-      baseline: NativeLines.baseline(paragraph, first),
+      height: paragraph.height,
+      baseline: paragraph.alphabeticBaseline,
+      lastBaseline: paragraph.lines.lastBaseline,
     );
     final same =
         native.lines == dart.lines &&
         (native.height - dart.height).abs() < 0.001 &&
-        (native.baseline - dart.baseline).abs() < 0.001;
+        (native.baseline - dart.baseline).abs() < 0.001 &&
+        (native.lastBaseline - dart.lastBaseline).abs() < 0.001;
     if (!same) {
       mismatches++;
       onMismatch?.call(

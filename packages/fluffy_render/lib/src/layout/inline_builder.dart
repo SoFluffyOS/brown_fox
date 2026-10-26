@@ -1,4 +1,4 @@
-import 'dart:ui' as ui;
+import 'dart:math' as math;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
@@ -7,6 +7,7 @@ import 'package:fluffy_render/src/layout/broken_alt.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
+import 'package:fluffy_render/src/text/inline_metrics.dart';
 
 /// How atomic inline boxes get their size while a paragraph is built.
 enum AtomicMode {
@@ -181,12 +182,7 @@ final class InlineBuilder {
   /// wide as the line and [height] tall, on lines of its own.
   void addHead(double height) {
     script.pushUndecorated();
-    script.addPlaceholder(
-      width,
-      height,
-      ui.PlaceholderAlignment.top,
-      baselineOffset: 0,
-    );
+    _addLine(height);
     script.pop();
     placeholders.add(-1);
     _length++;
@@ -237,7 +233,7 @@ final class InlineBuilder {
       return;
     }
     if (_isAtomic(node, style)) {
-      _addAtomic(node, style);
+      _addAtomic(node, style, shift: _baselineShift(node, style) ?? 0);
       return;
     }
     // Text raised or lowered off the baseline is placed as a box of its own:
@@ -246,7 +242,7 @@ final class InlineBuilder {
       _addAtomic(node, style, shift: shift);
       return;
     }
-    if (_centresAsBox(node, style)) {
+    if (_alignsAsBox(node, style)) {
       _addAtomic(node, style, inlineBox: true);
       return;
     }
@@ -324,7 +320,6 @@ final class InlineBuilder {
     script.addPlaceholder(
       brokenIconSize + textWidth,
       above + ascent + descent + below,
-      ui.PlaceholderAlignment.baseline,
       baselineOffset: above + ascent,
     );
     placeholders.add(-2 - node);
@@ -393,13 +388,18 @@ final class InlineBuilder {
     _length++;
   }
 
-  /// Whether the inline box [node] is centred on the line as a box of its
-  /// own: `vertical-align: middle` centres it by its line height, which a
-  /// paragraph cannot shift a run by. Only a box that draws nothing of its
-  /// own and fits on one line, so keeping it whole breaks no line
-  /// differently.
-  bool _centresAsBox(int node, ComputedStyle style) {
-    if (style.keywordOf(Prop.verticalAlign) != Kw.middle) return false;
+  /// Whether the inline box [node] is aligned on the line as a box of its
+  /// own: `vertical-align: middle` centres it by its line height and `top`,
+  /// `bottom`, `text-top` and `text-bottom` put its line height against the
+  /// line or the parent's text, none of which a paragraph can shift a run
+  /// by. Only a box that draws nothing of its own and fits on one line, so
+  /// keeping it whole breaks no line differently.
+  bool _alignsAsBox(int node, ComputedStyle style) {
+    final aligned = switch (style.keywordOf(Prop.verticalAlign)) {
+      Kw.middle || Kw.top || Kw.bottom || Kw.textTop || Kw.textBottom => true,
+      _ => false,
+    };
+    if (!aligned) return false;
     if (style.display != Kw.inline) return false;
     // Its background and border would be drawn around the whole line
     // height rather than its text.
@@ -427,12 +427,11 @@ final class InlineBuilder {
   double? _baselineShift(int node, ComputedStyle style) {
     final kind = style.kindOf(Prop.verticalAlign);
     if (kind == ValueKind.length) {
-      final lineHeight = switch (style.kindOf(Prop.lineHeight)) {
-        ValueKind.number => style.numberOf(Prop.lineHeight) * style.fontSize,
-        ValueKind.length => style.pxOf(Prop.lineHeight),
-        _ => style.fontSize * 1.15,
-      };
-      final shift = style.lengthOf(Prop.verticalAlign, lineHeight);
+      // A percentage is of the box's own line height.
+      final lineHeight = engine.text.freshBoxes.lineHeight(style);
+      final shift = LayoutUnit.truncate(
+        style.lengthOf(Prop.verticalAlign, lineHeight),
+      );
       return switch (shift == 0) {
         true => null,
         false => shift,
@@ -446,8 +445,8 @@ final class InlineBuilder {
       false => engine.style(parent).fontSize,
     };
     return switch (keyword) {
-      Kw.superscript => parentSize / 3 + 1,
-      _ => -(parentSize / 5 + 1),
+      Kw.superscript => LayoutUnit.truncate(parentSize / 3 + 1),
+      _ => -LayoutUnit.truncate(parentSize / 5 + 1),
     };
   }
 
@@ -502,7 +501,6 @@ final class InlineBuilder {
         script.addPlaceholder(
           intrinsic + metrics.marginWidth,
           engine.fontHeight(style),
-          ui.PlaceholderAlignment.baseline,
           baselineOffset: engine.fontHeight(style),
         );
         script.pop();
@@ -517,30 +515,38 @@ final class InlineBuilder {
     final boxHeight =
         engine.height(node) + topMargin + engine.store.marginBottom[node];
     _pack(boxWidth, boxHeight);
-    final baseline = store.baseline[node];
+    final baseline = _baselineOf(node, style);
     final offset =
         shift +
         switch (baseline.isNaN) {
           true => boxHeight - engine.store.marginBottom[node],
           false => topMargin + baseline,
         };
-    final alignment = switch (style.keywordOf(Prop.verticalAlign)) {
-      Kw.top || Kw.textTop => ui.PlaceholderAlignment.top,
-      Kw.bottom || Kw.textBottom => ui.PlaceholderAlignment.bottom,
-      Kw.middle when !inlineBox => ui.PlaceholderAlignment.middle,
-      _ => ui.PlaceholderAlignment.baseline,
+    final root = script.root;
+    final (align, raised) = switch (style.keywordOf(Prop.verticalAlign)) {
+      Kw.middle => (LineAlign.baseline, _middle(node, boxHeight)),
+      // The top of the box at the top of the parent's text, or its bottom
+      // at the bottom of it.
+      Kw.textTop => (LineAlign.baseline, _parentFont(node).ascent),
+      Kw.textBottom => (
+        LineAlign.baseline,
+        boxHeight - _parentFont(node).descent,
+      ),
+      // Against the line box once the rest of the line is known; the text
+      // engine is told where that is on a line of the root box alone.
+      Kw.top => (LineAlign.lineTop, math.min(boxHeight, root.ascent)),
+      Kw.bottom => (
+        LineAlign.lineBottom,
+        math.max(0.0, boxHeight - root.descent),
+      ),
+      _ => (LineAlign.baseline, offset),
     };
     script.pushUndecorated();
     script.addPlaceholder(
       boxWidth,
       boxHeight,
-      alignment,
-      baselineOffset: switch (inlineBox) {
-        // The middle of the inline box sits half the parent's x-height
-        // above the baseline, as CSS has it.
-        true => boxHeight / 2 + _parentXHeight(node) / 2,
-        false => offset,
-      },
+      baselineOffset: raised,
+      align: align,
     );
     script.pop();
     placeholders.add(node);
@@ -548,14 +554,47 @@ final class InlineBuilder {
     _markContent();
   }
 
-  /// The x-height of the font of the box [node] sits in.
-  double _parentXHeight(int node) {
+  /// Where the atomic box [node] stands on the line, from its border box
+  /// top, or NaN for its bottom margin edge: an inline block on the last
+  /// line in its flow, unless it clips its overflow; other boxes on their
+  /// first.
+  double _baselineOf(int node, ComputedStyle style) {
+    final store = engine.store;
+    if (style.display != Kw.inlineBlock) return store.baseline[node];
+    if (style.clipsContent) return double.nan;
+    return store.lastBaseline[node];
+  }
+
+  /// The style of the box [node] sits in.
+  ComputedStyle _parentStyle(int node) {
     final parent = _arena.flatParent(node);
-    final style = switch (parent == DocumentArena.noNode) {
+    return switch (parent == DocumentArena.noNode) {
       true => engine.style(node),
       false => engine.style(parent),
     };
-    return engine.text.xHeight(style);
+  }
+
+  /// The rounded font of the box [node] sits in.
+  RoundedFont _parentFont(int node) =>
+      engine.text.freshBoxes.font(_parentStyle(node));
+
+  /// How far above the baseline the top of a box [height] tall stands when
+  /// `vertical-align: middle` puts its middle half the parent's x-height
+  /// above the baseline, that half rounded to a sixty-fourth as Chrome
+  /// does.
+  double _middle(int node, double height) =>
+      height / 2 +
+      LayoutUnit.round(engine.text.xHeight(_parentStyle(node)) / 2);
+
+  /// A placeholder that stands for whole lines [height] tall: against the
+  /// top of its line, which it makes as tall as itself.
+  void _addLine(double height) {
+    script.addPlaceholder(
+      width,
+      height,
+      baselineOffset: math.min(height, script.root.ascent),
+      align: LineAlign.lineTop,
+    );
   }
 
   /// Estimates the atomic box [node] instead of laying it out when the line
@@ -971,12 +1010,7 @@ final class InlineBuilder {
       // stands for.
       _flushPending();
       script.pushUndecorated();
-      script.addPlaceholder(
-        width,
-        _packY + _packHeight - _tailTop,
-        ui.PlaceholderAlignment.top,
-        baselineOffset: 0,
-      );
+      _addLine(_packY + _packHeight - _tailTop);
       script.pop();
       tailPlaceholder = placeholders.length;
       placeholders.add(-1);

@@ -383,6 +383,7 @@ final class ViewportDeferral {
     store.marginRight[node] = metrics.marginRight;
     store.collapsesThrough[node] = 0;
     store.baseline[node] = double.nan;
+    store.lastBaseline[node] = double.nan;
     store.offsetX[node] = 0;
     store.offsetY[node] = 0;
     store.escapes[node] = 0;

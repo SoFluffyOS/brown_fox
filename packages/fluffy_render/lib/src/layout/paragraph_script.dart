@@ -1,7 +1,35 @@
 import 'dart:ui' as ui;
 
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/text_style_builder.dart';
+
+/// Where a placeholder stands in its line: on the baseline, raised by its
+/// baseline offset, or against the top or the bottom of the line box, as
+/// `vertical-align: top` and `bottom` place a box once the rest of the line
+/// is known.
+enum LineAlign { baseline, lineTop, lineBottom }
+
+/// What a script holds, in order, for working out its line boxes.
+abstract interface class ScriptVisitor {
+  /// An inline box opens: [style] is its style, or `null` for a push that
+  /// only changes how text is drawn.
+  void push(ComputedStyle? style);
+
+  void pop();
+
+  /// [length] code units of text.
+  void text(int length);
+
+  /// A placeholder [height] tall whose top is [baselineOffset] above the
+  /// baseline, aligned as [align] says; a spacer only marks room.
+  void placeholder(
+    double height,
+    double baselineOffset,
+    LineAlign align, {
+    required bool spacer,
+  });
+}
 
 /// What a paragraph is made of, written down before any native object exists:
 /// the block's style, then styles pushed and popped and text added. Two
@@ -16,6 +44,7 @@ final class ParagraphScript {
     required this.strut,
     this.quirks = false,
   }) {
+    _root = _styles.freshBoxes.box(blockStyle);
     pushStyle(blockStyle);
   }
 
@@ -52,29 +81,59 @@ final class ParagraphScript {
   /// and margin of an inline box, is a fixed size and compared as one.
   var hasBoxes = false;
 
-  /// The ascent and descent the block's strut gives every line, which a
-  /// line of smaller text grows to, as CSS 2 lays out inline formatting
-  /// contexts; `null` without a strut, and in quirks mode, where text of
-  /// the block's own font is what brings it in.
-  ({double ascent, double descent})? get lineStrut =>
-      switch (strut && !quirks) {
-        true => _styles.ownLineExtent(blockStyle),
-        false => null,
-      };
+  /// The root inline box of the lines: the block's strut.
+  late final BoxExtent _root;
+
+  /// The root inline box every line holds, in standards mode.
+  BoxExtent get root => _root;
+
+  /// Whether an inline box reaches further above or below the baseline
+  /// than the root box, so some lines may stand taller than others.
+  var hasTallBoxes = false;
+
+  /// Whether every line is the root box alone: no placeholder, no inline
+  /// box taller than the root, standards mode.
+  bool get linesAreUniform => !hasPlaceholders && !hasTallBoxes && !quirks;
+
+  /// The box every line holds whatever is on it: the root box in standards
+  /// mode, none in quirks mode, where the root box counts only on lines
+  /// with text of the block's own.
+  BoxExtent? get lineFloor => switch (quirks) {
+    true => null,
+    false => _root,
+  };
+
+  /// The inline metrics boxes are measured with.
+  InlineMetrics get metrics => _styles.boxes;
 
   /// Whether the paragraph depends on nothing but its script and width
   /// and holds no box, whose place a layout reads back from it.
   bool get isRepeatable => !hasBoxes;
 
-  void pushStyle(ComputedStyle style) => _record(_push, style, _shapeOf(style));
+  void pushStyle(ComputedStyle style) {
+    _noteBox(style);
+    _record(_push, style, _shapeOf(style));
+  }
+
+  void _noteBox(ComputedStyle style) {
+    if (hasTallBoxes || identical(style, blockStyle)) return;
+    final box = _styles.boxes.box(style);
+    hasTallBoxes =
+        box.ascent > _root.ascent + _slack ||
+        box.descent > _root.descent + _slack;
+  }
+
+  static const double _slack = 1e-6;
 
   /// Pushes [style] for the capitals that stand in for lowercase letters.
   void pushSmallCaps(ComputedStyle style) =>
       _record(_pushSmallCaps, style, _shapeOf(style) ^ 0x5CA9);
 
   /// Pushes [style] without the text decoration, for the spacing around text.
-  void pushPlainStyle(ComputedStyle style) =>
-      _record(_pushPlain, style, _shapeOf(style));
+  void pushPlainStyle(ComputedStyle style) {
+    _noteBox(style);
+    _record(_pushPlain, style, _shapeOf(style));
+  }
 
   /// Pushes a style that only removes the decoration, so boxes inside a link
   /// are not underlined.
@@ -84,17 +143,20 @@ final class ParagraphScript {
 
   void addText(String text) => _record(_text, text, text.hashCode);
 
+  /// A box [width] by [height] whose top stands [baselineOffset] above the
+  /// baseline, or against the top or bottom of its line as [align] says,
+  /// where [baselineOffset] is only where the text engine puts it.
   void addPlaceholder(
     double width,
-    double height,
-    ui.PlaceholderAlignment alignment, {
+    double height, {
     required double baselineOffset,
+    LineAlign align = LineAlign.baseline,
   }) {
     hasPlaceholders = true;
     hasBoxes = true;
     _record(
       _placeholder,
-      _Placeholder(width, height, alignment, baselineOffset),
+      _Placeholder(width, height, baselineOffset, align, spacer: false),
       0,
     );
   }
@@ -105,9 +167,33 @@ final class ParagraphScript {
     hasPlaceholders = true;
     _record(
       _placeholder,
-      _Placeholder(width, _spacerHeight, ui.PlaceholderAlignment.baseline, 0),
+      _Placeholder(width, _spacerHeight, 0, LineAlign.baseline, spacer: true),
       width.hashCode,
     );
+  }
+
+  /// Tells [visitor] what the script holds, in order.
+  void visit(ScriptVisitor visitor) {
+    for (var index = 0; index < _ops.length; index++) {
+      final arg = _args[index];
+      switch (_ops[index]) {
+        case _push || _pushPlain when arg is ComputedStyle:
+          visitor.push(arg);
+        case _pushSmallCaps || _pushUndecorated:
+          visitor.push(null);
+        case _pop:
+          visitor.pop();
+        case _text when arg is String:
+          visitor.text(arg.length);
+        case _placeholder when arg is _Placeholder:
+          visitor.placeholder(
+            arg.height,
+            arg.baselineOffset,
+            arg.align,
+            spacer: arg.spacer,
+          );
+      }
+    }
   }
 
   /// A spacer's height, small enough not to change a line.
@@ -205,40 +291,72 @@ final class ParagraphScript {
   /// native paragraph shapes it in one go. `null` otherwise.
   List<StyledRun>? get styledRuns {
     if (hasBoxes || ellipsis || !strut) return null;
+    final metrics = _styles.boxes;
     final stack = <ComputedStyle>[];
+    // How far the boxes open at each depth reach, the root's included.
+    final reach = <BoxExtent>[];
     final runs = <StyledRun>[];
     ComputedStyle? runStyle;
+    BoxExtent? runReach;
     StringBuffer? runText;
     void close() {
       final style = runStyle;
       final text = runText;
+      final extent = runReach;
       runStyle = null;
       runText = null;
-      if (style == null || text == null || text.isEmpty) return;
-      runs.add(StyledRun.text(style, text.toString()));
+      runReach = null;
+      if (style == null || text == null || extent == null || text.isEmpty) {
+        return;
+      }
+      runs.add(StyledRun.text(style, text.toString(), extent));
+    }
+
+    // In quirks mode text lifts its line to its own box alone.
+    void open(ComputedStyle style) {
+      final box = metrics.box(style);
+      stack.add(style);
+      reach.add(switch (reach.isEmpty || quirks) {
+        true => box,
+        false => _wider(reach.last, box),
+      });
     }
 
     for (var index = 0; index < _ops.length; index++) {
       final arg = _args[index];
       switch (_ops[index]) {
         case _push || _pushPlain when arg is ComputedStyle:
-          stack.add(arg);
+          open(arg);
         case _pushUndecorated when stack.isNotEmpty:
           stack.add(stack.last);
+          reach.add(reach.last);
         case _pop when stack.isNotEmpty:
           stack.removeLast();
+          reach.removeLast();
         case _text when arg is String && stack.isNotEmpty:
           final style = stack.last;
-          if (runStyle case final current? when _sameShape(current, style)) {
+          final extent = reach.last;
+          final continues = switch ((runStyle, runReach)) {
+            (final current?, final known?) =>
+              _sameShape(current, style) && _sameExtent(known, extent),
+            _ => false,
+          };
+          if (continues) {
             runText?.write(arg);
             continue;
           }
           close();
           runStyle = style;
+          runReach = extent;
           runText = StringBuffer(arg);
-        case _placeholder when arg is _Placeholder:
+        case _placeholder when arg is _Placeholder && reach.isNotEmpty:
           close();
-          runs.add(StyledRun.spacer(arg.width));
+          runs.add(
+            StyledRun.spacer(arg.width, switch (quirks) {
+              true => null,
+              false => reach.last,
+            }),
+          );
         default:
           return null;
       }
@@ -246,6 +364,20 @@ final class ParagraphScript {
     close();
     return runs;
   }
+
+  static BoxExtent _wider(BoxExtent a, BoxExtent b) => (
+    ascent: switch (a.ascent >= b.ascent) {
+      true => a.ascent,
+      false => b.ascent,
+    },
+    descent: switch (a.descent >= b.descent) {
+      true => a.descent,
+      false => b.descent,
+    },
+  );
+
+  static bool _sameExtent(BoxExtent a, BoxExtent b) =>
+      a.ascent == b.ascent && a.descent == b.descent;
 
   /// Whether [a] and [b] name the same font, size, weight and slant, so a
   /// native paragraph may shape their text as one stretch even where
@@ -311,7 +443,7 @@ final class ParagraphScript {
           builder.addPlaceholder(
             arg.width,
             arg.height,
-            arg.alignment,
+            ui.PlaceholderAlignment.baseline,
             baseline: ui.TextBaseline.alphabetic,
             baselineOffset: arg.baselineOffset,
           );
@@ -324,9 +456,12 @@ final class ParagraphScript {
 /// A stretch of a paragraph: text in one shape, which a native paragraph
 /// shapes in one go, or a spacer of a fixed width.
 final class StyledRun {
-  const StyledRun.text(ComputedStyle this.style, this.text) : spacer = null;
+  const StyledRun.text(ComputedStyle this.style, this.text, this.reach)
+    : spacer = null;
 
-  const StyledRun.spacer(double this.spacer) : style = null, text = '';
+  const StyledRun.spacer(double this.spacer, this.reach)
+    : style = null,
+      text = '';
 
   /// The style of the text, `null` for a spacer.
   final ComputedStyle? style;
@@ -334,24 +469,32 @@ final class StyledRun {
 
   /// The width of a spacer, `null` for text.
   final double? spacer;
+
+  /// How far the inline boxes the run is in reach above and below the
+  /// baseline, the root box's included: what the run gives its line. In
+  /// quirks mode only the box the text is in counts, and a spacer gives
+  /// nothing.
+  final BoxExtent? reach;
 }
 
 final class _Placeholder {
   const _Placeholder(
     this.width,
     this.height,
-    this.alignment,
     this.baselineOffset,
-  );
+    this.align, {
+    required this.spacer,
+  });
 
   final double width;
   final double height;
-  final ui.PlaceholderAlignment alignment;
   final double baselineOffset;
+  final LineAlign align;
+  final bool spacer;
 
   bool sameAs(_Placeholder other) =>
       width == other.width &&
       height == other.height &&
-      alignment == other.alignment &&
+      align == other.align &&
       baselineOffset == other.baselineOffset;
 }

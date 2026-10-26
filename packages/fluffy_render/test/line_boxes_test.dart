@@ -1,0 +1,103 @@
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Lines stacked as Chrome stacks them, in Ahem: at 10px, 8 above the
+/// baseline and 2 below, a 10px line.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('each line of a fractional line height is drawn on the pixel its '
+      'baseline rounds to', () async {
+    // 15px Ahem is 12 + 3; a 22.5px line puts 3 of the leading above, so
+    // baselines stand at 15, 37.5 and 60 and are drawn at 15, 38 and 60.
+    final document = layoutHtml(
+      '<!DOCTYPE html><p style="margin:0;font:15px/22.5px Ahem;width:45px">'
+      'aaa bbb ccc</p>',
+      width: 100,
+      height: 100,
+    );
+    final pixels = await renderPixels(document, width: 100, height: 100);
+    bool inked(int y) => pixels.at(5, y) != 0xFFFFFFFF;
+    expect(
+      [inked(2), inked(3), inked(17), inked(18)],
+      [false, true, true, false],
+    );
+    expect(
+      [inked(25), inked(26), inked(40), inked(41)],
+      [false, true, true, false],
+    );
+    expect(
+      [inked(47), inked(48), inked(62), inked(63)],
+      [false, true, true, false],
+    );
+  });
+
+  test('an inline block stands on the baseline of its last line', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><p id="p" style="margin:0">x<span '
+      'style="display:inline-block">a<br>b</span><img id="i" width="1" '
+      'height="1"></p>',
+    );
+    // Its last baseline is 18 down: the line's baseline moves there.
+    expect(document.boxOf('i').y, 17);
+    expect(document.boxOf('p').height, 20);
+  });
+
+  test('an inline block that clips its overflow stands on its bottom '
+      'margin edge', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><p id="p" style="margin:0">x<span '
+      'style="display:inline-block;overflow:hidden">a<br>b</span><img '
+      'id="i" width="1" height="1"></p>',
+    );
+    expect(document.boxOf('i').y, 19);
+    expect(document.boxOf('p').height, 22);
+  });
+
+  test('vertical-align: top and bottom put a box against the line box', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><p id="p" style="margin:0">x<span '
+      'style="display:inline-block;height:30px;width:5px"></span>'
+      '<img id="t" width="5" height="5" style="vertical-align:top">'
+      '<img id="b" width="5" height="5" style="vertical-align:bottom"></p>',
+    );
+    expect(document.boxOf('p').height, 32);
+    expect(document.boxOf('t').y, 0);
+    expect(document.boxOf('b').y, 27);
+  });
+
+  test('vertical-align: text-top and text-bottom put a box against the '
+      "parent's text", () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><p id="p" style="margin:0">x'
+      '<img id="t" width="5" height="20" style="vertical-align:text-top">'
+      '<img id="b" width="5" height="20" style="vertical-align:text-bottom">'
+      '</p>',
+    );
+    // The bottom one reaches 18 above the baseline, the top one 12 below.
+    expect(document.boxOf('p').height, 30);
+    expect(document.boxOf('t').y, 10);
+    expect(document.boxOf('b').y, 0);
+  });
+
+  test('a length in vertical-align moves an image off the baseline', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><p id="p" style="margin:0">x<img id="i" width="5" '
+      'height="5" style="vertical-align:-3px"></p>',
+    );
+    expect(document.boxOf('p').height, 11);
+    expect(document.boxOf('i').y, 6);
+  });
+
+  test('a span centred with vertical-align: middle reads the box of its '
+      'text, not of its line', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><p id="p" style="margin:0;line-height:30px">x'
+      '<span id="s" style="vertical-align:middle">y</span></p>',
+    );
+    final rects = ClientRects(document.layout).of(document.byId('s'));
+    expect(rects, hasLength(1));
+    expect(rects.single.height, 10);
+  });
+}

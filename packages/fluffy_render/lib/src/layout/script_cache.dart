@@ -4,12 +4,13 @@ import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/text/font_resolver.dart';
 
 /// The numbers a paragraph's layout gave: the width it was laid out at, its
-/// height and the baseline of its first line.
+/// height and the baselines of its first and last lines.
 final class RunMetrics {
   const RunMetrics(
     this.layoutWidth,
     this.height,
     this.baseline, {
+    required this.lastBaseline,
     this.keepsAbove = double.infinity,
     this.keepsBelow = double.negativeInfinity,
     this.plainLines = 0,
@@ -20,6 +21,7 @@ final class RunMetrics {
   final double layoutWidth;
   final double height;
   final double baseline;
+  final double lastBaseline;
 
   /// The widths, exclusive, between which the paragraph breaks into the
   /// same lines, when known.
@@ -43,6 +45,7 @@ final class RunMetrics {
     width,
     height,
     baseline,
+    lastBaseline: lastBaseline,
     keepsAbove: keepsAbove,
     keepsBelow: keepsBelow,
     plainLines: plainLines,
@@ -248,6 +251,7 @@ final class _Entry {
       width,
       single.height,
       single.baseline,
+      lastBaseline: single.lastBaseline,
       keepsAbove: RunMetrics.justUnder(fitsFrom),
       keepsBelow: double.infinity,
     );

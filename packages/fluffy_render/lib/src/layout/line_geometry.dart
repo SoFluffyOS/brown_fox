@@ -1,0 +1,302 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/paragraph_script.dart';
+import 'package:fluffy_render/src/text/inline_metrics.dart';
+
+/// Where the lines of a paragraph stand, as Chrome stacks them: each line
+/// box reaches as far above its baseline as the most any inline box on it
+/// does, and as far below, whatever the text engine rounded its own lines
+/// to. Tops are in the paragraph, from its first line's top.
+final class LineGeometry {
+  /// [count] lines alike, each [ascent] above and [descent] below its
+  /// baseline.
+  LineGeometry.uniform(int count, double ascent, double descent)
+    : _ascents = Float64List(count)..fillRange(0, count, ascent),
+      _descents = Float64List(count)..fillRange(0, count, descent),
+      uniform = true,
+      placeholderTops = Float64List(0),
+      placeholderLines = Int32List(0) {
+    _stack();
+  }
+
+  /// Lines of the ascents and descents given, with the tops of the
+  /// placeholders on them, in the paragraph's order.
+  LineGeometry.lines(
+    List<double> ascents,
+    List<double> descents, {
+    Float64List? placeholderTops,
+    Int32List? placeholderLines,
+  }) : _ascents = Float64List.fromList(ascents),
+       _descents = Float64List.fromList(descents),
+       uniform = false,
+       placeholderTops = placeholderTops ?? Float64List(0),
+       placeholderLines = placeholderLines ?? Int32List(0) {
+    _stack();
+  }
+
+  final Float64List _ascents;
+  final Float64List _descents;
+  late final Float64List _tops;
+
+  /// Whether every line is the root box alone.
+  final bool uniform;
+
+  /// The top of each placeholder's box and its line, in placeholder order.
+  final Float64List placeholderTops;
+  final Int32List placeholderLines;
+
+  void _stack() {
+    final count = _ascents.length;
+    _tops = Float64List(count + 1);
+    for (var line = 0; line < count; line++) {
+      _tops[line + 1] = _tops[line] + _ascents[line] + _descents[line];
+    }
+  }
+
+  int get count => _ascents.length;
+
+  /// The height of all the lines.
+  double get height => _tops[count];
+
+  double topOf(int line) => _tops[line];
+  double heightOf(int line) => _tops[line + 1] - _tops[line];
+  double ascentOf(int line) => _ascents[line];
+  double descentOf(int line) => _descents[line];
+  double baselineOf(int line) => _tops[line] + _ascents[line];
+
+  /// The first line's baseline, or 0 with no line.
+  double get firstBaseline => switch (count) {
+    0 => 0,
+    _ => baselineOf(0),
+  };
+
+  /// The last line's baseline, or 0 with no line.
+  double get lastBaseline => switch (count) {
+    0 => 0,
+    _ => baselineOf(count - 1),
+  };
+
+  /// The line [y] falls in, the first or last past either end.
+  int lineAt(double y) {
+    var low = 0;
+    var high = count - 1;
+    while (low < high) {
+      final middle = (low + high + 1) >> 1;
+      if (_tops[middle] <= y) {
+        low = middle;
+        continue;
+      }
+      high = middle - 1;
+    }
+    return math.max(0, low);
+  }
+
+  /// Whether [other] stacks the same lines at the same places.
+  bool sameAs(LineGeometry other) {
+    if (other.count != count) return false;
+    for (var line = 0; line <= count; line++) {
+      if ((other._tops[line] - _tops[line]).abs() > 0.001) return false;
+    }
+    return count == 0 || (other.firstBaseline - firstBaseline).abs() <= 0.001;
+  }
+
+  /// The lines of [script] as [paragraph] broke them.
+  static LineGeometry measure(ParagraphScript script, ui.Paragraph paragraph) {
+    final count = paragraph.numberOfLines;
+    final root = script.root;
+    if (script.linesAreUniform) {
+      return LineGeometry.uniform(count, root.ascent, root.descent);
+    }
+    final walk = _LineWalk(script, paragraph, count);
+    script.visit(walk);
+    return walk.finish();
+  }
+}
+
+/// Walks a script against the lines its paragraph broke into, lifting each
+/// line to the inline boxes on it. In standards mode every line holds the
+/// root box and every inline box it passes through, text or none; in quirks
+/// mode only the boxes that hold text of their own on it do, the root box
+/// for text of the block's own.
+final class _LineWalk implements ScriptVisitor {
+  _LineWalk(this.script, this.paragraph, this.count)
+    : _metrics = script.metrics,
+      _quirks = script.quirks,
+      ascents = List.filled(count, double.negativeInfinity),
+      descents = List.filled(count, double.negativeInfinity) {
+    if (!_quirks) {
+      ascents.fillRange(0, count, script.root.ascent);
+      descents.fillRange(0, count, script.root.descent);
+    }
+  }
+
+  final ParagraphScript script;
+  final ui.Paragraph paragraph;
+  final int count;
+  final InlineMetrics _metrics;
+  final bool _quirks;
+  final List<double> ascents;
+  final List<double> descents;
+
+  /// The inline boxes open, innermost last: each one's own extent, how far
+  /// it and those around it reach, and whether anything was put in it.
+  final List<BoxExtent?> _own = [];
+  final List<BoxExtent> _reach = [];
+  final List<bool> _filled = [];
+
+  var _offset = 0;
+
+  /// Placeholders in order: their line, alignment, height and offset.
+  final List<int> _lines = [];
+  final List<LineAlign> _aligns = [];
+  final List<double> _heights = [];
+  final List<double> _offsets = [];
+
+  static const BoxExtent _nothing = (
+    ascent: double.negativeInfinity,
+    descent: double.negativeInfinity,
+  );
+
+  void _lift(int line, BoxExtent extent) {
+    if (line < 0 || line >= count) return;
+    if (extent.ascent > ascents[line]) ascents[line] = extent.ascent;
+    if (extent.descent > descents[line]) descents[line] = extent.descent;
+  }
+
+  int? _lineOf(int offset) => paragraph.getLineNumberAt(offset);
+
+  void _markFilled() {
+    for (var depth = 0; depth < _filled.length; depth++) {
+      _filled[depth] = true;
+    }
+  }
+
+  @override
+  void push(ComputedStyle? style) {
+    final own = switch (style) {
+      null => null,
+      final known => _metrics.box(known),
+    };
+    final outer = switch (_reach.isEmpty) {
+      true => _nothing,
+      false => _reach.last,
+    };
+    _own.add(own);
+    _reach.add(switch (own) {
+      null => outer,
+      final box => (
+        ascent: math.max(outer.ascent, box.ascent),
+        descent: math.max(outer.descent, box.descent),
+      ),
+    });
+    _filled.add(false);
+  }
+
+  @override
+  void pop() {
+    if (_own.isEmpty) return;
+    final reach = _reach.removeLast();
+    _own.removeLast();
+    final filled = _filled.removeLast();
+    // An empty inline box still stands on its line in standards mode.
+    if (filled || _quirks || _own.isEmpty) return;
+    final offset = math.max(0, _offset - 1);
+    if (_lineOf(offset) case final line?) _lift(line, reach);
+  }
+
+  @override
+  void text(int length) {
+    if (length <= 0) return;
+    final first = _lineOf(_offset);
+    final last = _lineOf(_offset + length - 1) ?? first;
+    _offset += length;
+    _markFilled();
+    if (first == null || last == null) return;
+    final extent = switch (_quirks) {
+      true => _innermost(),
+      false => _reach.last,
+    };
+    for (var line = first; line <= last; line++) {
+      _lift(line, extent);
+    }
+  }
+
+  /// In quirks mode text lifts its line only to the box it is in, the root
+  /// box for text of the block's own.
+  BoxExtent _innermost() {
+    for (var depth = _own.length - 1; depth >= 0; depth--) {
+      if (_own[depth] case final own?) return own;
+    }
+    return script.root;
+  }
+
+  @override
+  void placeholder(
+    double height,
+    double baselineOffset,
+    LineAlign align, {
+    required bool spacer,
+  }) {
+    final line = _lineOf(_offset) ?? -1;
+    _offset += 1;
+    _lines.add(line);
+    _aligns.add(align);
+    _heights.add(height);
+    _offsets.add(baselineOffset);
+    if (spacer) {
+      if (!_quirks && _reach.isNotEmpty) _lift(line, _reach.last);
+      return;
+    }
+    _markFilled();
+    if (!_quirks && _reach.isNotEmpty) _lift(line, _reach.last);
+    if (align == LineAlign.baseline) {
+      _lift(line, (ascent: baselineOffset, descent: height - baselineOffset));
+    }
+  }
+
+  LineGeometry finish() {
+    // A line nothing reached is as flat as an empty one.
+    for (var line = 0; line < count; line++) {
+      if (ascents[line] == double.negativeInfinity) ascents[line] = 0;
+      if (descents[line] == double.negativeInfinity) descents[line] = 0;
+    }
+    // Boxes against the top or bottom of their line stretch it when taller,
+    // downward from the top or upward from the bottom.
+    for (var index = 0; index < _lines.length; index++) {
+      final line = _lines[index];
+      if (line < 0 || line >= count) continue;
+      final height = _heights[index];
+      switch (_aligns[index]) {
+        case LineAlign.lineTop:
+          descents[line] = math.max(descents[line], height - ascents[line]);
+        case LineAlign.lineBottom:
+          ascents[line] = math.max(ascents[line], height - descents[line]);
+        case LineAlign.baseline:
+          break;
+      }
+    }
+    final geometry = LineGeometry.lines(ascents, descents);
+    final tops = Float64List(_lines.length);
+    final lines = Int32List(_lines.length);
+    for (var index = 0; index < _lines.length; index++) {
+      final line = _lines[index];
+      lines[index] = line;
+      if (line < 0 || line >= count) continue;
+      tops[index] = switch (_aligns[index]) {
+        LineAlign.baseline => geometry.baselineOf(line) - _offsets[index],
+        LineAlign.lineTop => geometry.topOf(line),
+        LineAlign.lineBottom =>
+          geometry.topOf(line) + geometry.heightOf(line) - _heights[index],
+      };
+    }
+    return LineGeometry.lines(
+      ascents,
+      descents,
+      placeholderTops: tops,
+      placeholderLines: lines,
+    );
+  }
+}
