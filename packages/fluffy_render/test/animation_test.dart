@@ -164,6 +164,32 @@ void main() {
       expect(opacityOf(doc, 'a'), closeTo(0.2, 0.01));
     });
 
+    test('a change before the first frame does not transition', () {
+      final doc = FluffyDocument(
+        fonts: FontResolver(
+          sansSerif: 'Ahem',
+          monospace: 'Ahem',
+          serif: 'Ahem',
+        ),
+      );
+      doc.extraSheets.add(css);
+      doc.loadString('<div id="a">x</div>');
+      // Script in the page or a late sheet changes the style before
+      // anything was shown or read: there is no style to start from.
+      doc.arena.setAttribute(
+        doc.byId('a'),
+        doc.arena.atoms.intern('class'),
+        'on',
+      );
+      doc.pump(400, 300);
+      expect(doc.animations.active, isFalse);
+      expect(opacityOf(doc, 'a'), closeTo(1, 0.001));
+      // Once a frame styled the page, a change transitions.
+      doc.arena.removeAttribute(doc.byId('a'), doc.arena.atoms.intern('class'));
+      doc.pump(400, 300);
+      expect(doc.animations.active, isTrue);
+    });
+
     test('no transition without a duration', () {
       final doc = layoutHtml(
         '<div id="a">x</div>',

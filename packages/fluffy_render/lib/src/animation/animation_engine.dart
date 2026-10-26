@@ -120,6 +120,12 @@ final class AnimationEngine {
   /// can start again.
   void Function()? onActive;
 
+  /// Whether a frame, or a read that script forced, styled the page. Until
+  /// then no element has a style it showed to start a transition from, so
+  /// a style change before it takes effect at once, as in a browser, which
+  /// computes no style before its first frame unless script asks.
+  bool styledAFrame = false;
+
   /// Whether anything is running, so the host should keep ticking.
   bool get active => _items.isNotEmpty;
 
@@ -172,7 +178,8 @@ final class AnimationEngine {
       final next = _styles.pool[change.newId];
       final old = _styles.pool[change.oldId];
       _syncAnimations(change.node, next);
-      if (!change.isFirst) _startTransitions(change.node, old, next);
+      final hadStyle = !change.isFirst && styledAFrame;
+      if (hadStyle) _startTransitions(change.node, old, next);
       if (_apply(change.node)) marked = true;
     }
     if (active) onActive?.call();

@@ -499,6 +499,7 @@ final class FluffyDocument extends ChangeNotifier {
     // Transitions and animations the pass above started take hold before
     // anything is laid out or painted.
     if (animations.afterStyle()) styles.resolveDirty();
+    animations.styledAFrame = true;
     styleMicros += clock.elapsedMicroseconds;
     final layoutClock = Stopwatch()..start();
     final wanted = visibleBottom ?? double.infinity;
