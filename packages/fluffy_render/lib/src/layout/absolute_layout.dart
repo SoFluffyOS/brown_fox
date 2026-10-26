@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/anchor_positioning.dart';
+import 'package:fluffy_render/src/layout/anchor_scroll.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
@@ -133,7 +134,10 @@ final class AbsoluteLayouter {
       _layoutAnchored(node, container, root, style, frame);
       return;
     }
-    if (engine.anchoredStyles.isNotEmpty) engine.anchoredStyles.remove(node);
+    if (engine.anchoredStyles.isNotEmpty) {
+      engine.anchoredStyles.remove(node);
+      engine.anchorScrolls.forget(node);
+    }
 
     double? edge(int prop, double basis) {
       if (style.kindOf(prop) != ValueKind.length) return null;
@@ -182,12 +186,56 @@ final class AbsoluteLayouter {
           placed.bottom <= room.bottom + _slack;
       if (fits || plans.length == 1) {
         _finish(node, style, BoxMetrics(plan.style, plan.frame.width));
+        _follow(node, container, style, plan, plans, overflows: !fits);
         return;
       }
     }
     final own = plans.first;
     _place(node, own);
     _finish(node, style, BoxMetrics(own.style, own.frame.width));
+    _follow(node, container, style, own, plans, overflows: true);
+  }
+
+  /// Records how [node], placed by [plan], follows its anchor through the
+  /// scroll boxes between them, and whether `position-visibility` hides
+  /// it: when it [overflows] with `no-overflow`, or while its anchor is
+  /// scrolled out of view with `anchors-visible`, the initial value.
+  void _follow(
+    int node,
+    int container,
+    ComputedStyle style,
+    AnchorPlan plan,
+    List<AnchorPlan> plans, {
+    required bool overflows,
+  }) {
+    final scrolls = engine.anchorScrolls;
+    final visibility = engine.anchors.visibility(style);
+    final hide = overflows && visibility.noOverflow;
+    final anchor = plan.anchor;
+    final follows = plan.followsX || plan.followsY;
+    final scrollers = switch (anchor) {
+      final found? when follows => scrolls.scrollersBetween(found, container),
+      _ => const <int>[],
+    };
+    if (anchor == null || scrollers.isEmpty) {
+      scrolls.record(node, null, hide: hide);
+      return;
+    }
+    final scrolled = scrolls.scrolled(scrollers);
+    scrolls.record(
+      node,
+      AnchorScrollLink(
+        anchor: anchor,
+        scrollers: scrollers,
+        followsX: plan.followsX,
+        followsY: plan.followsY,
+        scrolledX: scrolled.dx,
+        scrolledY: scrolled.dy,
+        relayout: plans.length > 1 || visibility.noOverflow,
+        hidesWithAnchor: visibility.anchorsVisible,
+      ),
+      hide: hide,
+    );
   }
 
   /// The room [plan] leaves its box: its frame less the insets, reaching

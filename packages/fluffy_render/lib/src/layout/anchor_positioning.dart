@@ -30,10 +30,21 @@ final class AnchorPlan {
     required this.inArea,
     this.alignX,
     this.alignY,
+    this.anchor,
+    this.followsX = false,
+    this.followsY = false,
   });
 
   final ComputedStyle style;
   final PlacementFrame frame;
+
+  /// The default anchor, or `null`.
+  final int? anchor;
+
+  /// Whether the box is placed against its default anchor along each
+  /// axis, so it follows the anchor when a box between them scrolls.
+  final bool followsX;
+  final bool followsY;
 
   /// Whether [frame] is a `position-area`, where auto insets are zero.
   final bool inArea;
@@ -148,6 +159,17 @@ final class AnchorPositioning {
     return text;
   }
 
+  /// When `position-visibility` hides a box placed by [style].
+  ({bool anchorsVisible, bool noOverflow}) visibility(ComputedStyle style) {
+    final text = _text(style, Prop.positionVisibility)?.toLowerCase();
+    if (text == null) return (anchorsVisible: true, noOverflow: false);
+    final words = text.split(RegExp(r'\s+'));
+    return (
+      anchorsVisible: words.contains('anchors-visible'),
+      noOverflow: words.contains('no-overflow'),
+    );
+  }
+
   /// The positions [style] tries after its own, in order.
   List<TryOption> _options(ComputedStyle style) {
     final text = _text(style, Prop.positionTryFallbacks);
@@ -221,6 +243,14 @@ final class AnchorPositioning {
       transform,
       _defaultName(turned),
     );
+    bool placesBy(int prop) =>
+        turned.kinds[prop] == ValueKind.atom &&
+        engine.arena.atoms
+            .resolve(turned.first[prop].toInt())
+            .toLowerCase()
+            .contains('anchor(');
+    final insetsFollowX = placesBy(Prop.left) || placesBy(Prop.right);
+    final insetsFollowY = placesBy(Prop.top) || placesBy(Prop.bottom);
     for (final prop in _anchorProps) {
       if (turned.kinds[prop] != ValueKind.atom) continue;
       final source = transform.from[prop];
@@ -249,6 +279,10 @@ final class AnchorPositioning {
       (final area, _) => area,
     };
     final anchor = scope.rect(null);
+    final anchorNode = switch (scope.defaultAnchor) {
+      final name? => anchorOf(node, name),
+      null => null,
+    };
     final justify = resolved.keywordOf(Prop.justifySelf);
     final align = resolved.keywordOf(Prop.alignSelf);
     AnchorPlan finish(
@@ -257,12 +291,26 @@ final class AnchorPositioning {
       AreaAlignment? alignX,
       AreaAlignment? alignY,
     }) {
+      final followsX = insetsFollowX || inArea || alignX is AlignCentreOn;
+      final followsY = insetsFollowY || inArea || alignY is AlignCentreOn;
+      // A fixed box placed against an anchor in the page scrolls with it,
+      // as a box placed against the initial containing block does. The
+      // lanes are the style's own, so this is written into it.
+      final scrollsWithPage =
+          anchorNode != null &&
+          (followsX || followsY) &&
+          style.position == Kw.fixed &&
+          !_insideFixed(anchorNode);
+      if (scrollsWithPage) turned.first[Prop.position] = Kw.absolute * 1.0;
       return AnchorPlan(
         style: resolved,
         frame: placed,
         inArea: inArea,
         alignX: alignX,
         alignY: alignY,
+        anchor: anchorNode,
+        followsX: followsX,
+        followsY: followsY,
       );
     }
 
@@ -308,6 +356,16 @@ final class AnchorPositioning {
           ) ??
           _alignment(area.rowStart, area.rowEnd, anchor.center.dy - areaTop),
     );
+  }
+
+  /// Whether [node] is a fixed box or inside one.
+  bool _insideFixed(int node) {
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && engine.arena.isElement(cursor)) {
+      if (engine.cascadedStyle(cursor).position == Kw.fixed) return true;
+      cursor = engine.arena.flatParent(cursor);
+    }
+    return false;
   }
 
   /// The area [area] after the [tactics] in order.
@@ -568,6 +626,9 @@ final class _Scope implements AnchorScope {
   final Map<String, ui.Rect?> _rects;
   final TryTransform _transform;
   final String? _defaultAnchor;
+
+  /// The name of the default anchor, or `null`.
+  String? get defaultAnchor => _defaultAnchor;
 
   /// The property being resolved.
   var _prop = Prop.top;

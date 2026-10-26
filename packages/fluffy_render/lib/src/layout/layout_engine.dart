@@ -6,6 +6,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/absolute_layout.dart';
 import 'package:fluffy_render/src/layout/anchor_positioning.dart';
+import 'package:fluffy_render/src/layout/anchor_scroll.dart';
 import 'package:fluffy_render/src/layout/animated_paint.dart';
 import 'package:fluffy_render/src/layout/block_layout.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
@@ -266,6 +267,9 @@ final class LayoutEngine {
       case false:
         scrollOffsets[node] = next;
     }
+    if (_anchorsInUse && !anchorScrolls.isEmpty) {
+      anchorScrolls.scrollerMoved(node);
+    }
     return true;
   }
 
@@ -324,6 +328,17 @@ final class LayoutEngine {
 
   /// Places out-of-flow boxes against their anchors.
   late final AnchorPositioning anchors = AnchorPositioning(this);
+
+  /// Anchored boxes that follow their anchors through scroll boxes, and
+  /// those `position-visibility` hides.
+  late final AnchorScrolls anchorScrolls = AnchorScrolls(this);
+
+  /// Whether an anchored box is hidden now: [node] is neither painted nor
+  /// hit.
+  bool anchorHidden(int node) =>
+      _anchorsInUse && anchorScrolls.hidden.contains(node);
+
+  bool get _anchorsInUse => anchoredStyles.isNotEmpty;
 
   /// Breaks plain paragraphs into lines in Dart.
   late final PlainLines plainLines = PlainLines(text);

@@ -1,7 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:fluffy_render/fluffy_render.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide HitTester;
 
 FluffyDocument _document(String html, String css) {
   final document = FluffyDocument(
@@ -353,6 +353,84 @@ void main() {
       );
       expect(_box(document, 't'), const ui.Rect.fromLTWH(40, 20, 10, 10));
       expect(_box(document, 'u'), const ui.Rect.fromLTWH(140, 70, 10, 10));
+    });
+  });
+
+  group('scrolling and position-visibility', () {
+    // The anchor sits in a scroll box 100 tall; the box outside it.
+    const scroller =
+        '<div id="cb" style="position: relative; width: 300px; height: '
+        '200px"><div id="sc" style="position: absolute; left: 0; top: 0; '
+        'width: 100px; height: 100px; overflow: auto"><div style="height: '
+        '300px; width: 300px; padding-top: 50px; padding-left: 20px">'
+        '<div id="a" style="width: 40px; height: 20px; anchor-name: --a">'
+        '</div></div></div>';
+
+    test('a box follows its anchor when the box between scrolls', () {
+      final document = _document(
+        '$scroller<div class="box" id="t" style="position-anchor: --a; '
+            'top: anchor(bottom); left: anchor(right); width: 10px; '
+            'height: 10px"></div><div class="box" id="x" style="'
+            'position-anchor: --a; top: 150px; left: anchor(right); width: '
+            '10px; height: 10px"></div></div>',
+        '',
+      );
+      expect(_box(document, 't'), const ui.Rect.fromLTWH(60, 70, 10, 10));
+      final engine = document.layout;
+      final passes = engine.pass;
+      engine.setScroll(document.byId('sc'), 7, 30);
+      document.pump(800, 600);
+      // Moved without a layout, in the axes it is placed against the
+      // anchor in.
+      expect(engine.pass, passes);
+      expect(_box(document, 't'), const ui.Rect.fromLTWH(53, 40, 10, 10));
+      expect(_box(document, 'x'), const ui.Rect.fromLTWH(53, 150, 10, 10));
+      final hit = HitTester(engine).hitTest(58, 45);
+      expect(hit, document.byId('t'));
+    });
+
+    test('a box is hidden while its anchor is scrolled out of view', () {
+      final document = _document(
+        '$scroller<div class="box" id="t" style="position-anchor: --a; '
+            'top: anchor(bottom); left: anchor(right); width: 10px; '
+            'height: 10px"></div><div class="box" id="u" style="'
+            'position-anchor: --a; top: anchor(bottom); left: anchor(right); '
+            'width: 10px; height: 10px; margin-left: 20px; '
+            'position-visibility: always"></div></div>',
+        '',
+      );
+      final engine = document.layout;
+      final t = document.byId('t');
+      final u = document.byId('u');
+      expect(engine.anchorHidden(t), isFalse);
+      engine.setScroll(document.byId('sc'), 0, 120);
+      expect(engine.anchorHidden(t), isTrue);
+      expect(engine.anchorHidden(u), isFalse);
+      engine.setScroll(document.byId('sc'), 0, 60);
+      expect(engine.anchorHidden(t), isFalse);
+    });
+
+    test('no-overflow hides a box that overflows in every position', () {
+      final document = _document(
+        _page(
+          'left: 100px; top: 170px',
+          'top: anchor(bottom); left: anchor(left); width: 10px; '
+              'height: 30px; position-visibility: no-overflow',
+          more:
+              '<div id="u" style="position: absolute; position-anchor: --a; '
+              'top: anchor(bottom); left: anchor(right); width: 10px; '
+              'height: 30px"></div><div id="v" style="position: absolute; '
+              'position-anchor: --a; bottom: anchor(top); left: anchor(left); '
+              'width: 10px; height: 30px; position-visibility: no-overflow">'
+              '</div>',
+        ),
+        '',
+      );
+      final engine = document.layout;
+      expect(engine.anchorHidden(document.byId('t')), isTrue);
+      expect(engine.anchorHidden(document.byId('u')), isFalse);
+      expect(engine.anchorHidden(document.byId('v')), isFalse);
+      expect(HitTester(engine).hitTest(105, 195), document.byId('cb'));
     });
   });
 }
