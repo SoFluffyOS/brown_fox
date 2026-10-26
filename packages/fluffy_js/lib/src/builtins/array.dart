@@ -389,14 +389,39 @@ extension ArrayBuiltins on Interpreter {
     ]) {
       final original = proto.lookup(name);
       if (original is! NativeFunction) continue;
+      Object? species(Object? thisValue, Object? result) {
+        if (thisValue is! JsArray || result is! JsArray) return result;
+        if (identical(thisValue.proto, arrayProto)) return result;
+        return _speciesCopy(thisValue, result);
+      }
+
+      final one = original.call1;
+      final two = original.call2;
+      // The forms without an argument list and the loop the interpreter
+      // runs callbacks in stay, so wrapping costs a plain array nothing.
       proto.put(
         name,
-        makeNative(name, (thisValue, args) {
-          final result = original.call(thisValue, args);
-          if (thisValue is! JsArray || result is! JsArray) return result;
-          if (identical(thisValue.proto, arrayProto)) return result;
-          return _speciesCopy(thisValue, result);
-        }, arity: original.arity),
+        NativeFunction(
+          functionProto,
+          name,
+          (thisValue, args) =>
+              species(thisValue, original.call(thisValue, args)),
+          arity: original.arity,
+          call1: switch (one) {
+            final call? => (thisValue, a) => species(
+              thisValue,
+              call(thisValue, a),
+            ),
+            null => null,
+          },
+          call2: switch (two) {
+            final call? => (thisValue, a, b) => species(
+              thisValue,
+              call(thisValue, a, b),
+            ),
+            null => null,
+          },
+        )..loopKind = original.loopKind,
       );
     }
   }

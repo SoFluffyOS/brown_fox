@@ -105,6 +105,10 @@ extension ArrayLoops on Interpreter {
     int argBase,
   ) {
     if (thisValue is! JsArray) return null;
+    // A subclass of Array gets its own kind of array back from `map` and
+    // `filter`, which the built-in makes.
+    final makesArray = kind == LoopKind.map || kind == LoopKind.filter;
+    if (makesArray && !identical(thisValue.proto, arrayProto)) return null;
     final callback = stack[firstArg];
     if (callback is! JsClosure || !callback.template.runsInline) return null;
     if (kind == LoopKind.sort) {

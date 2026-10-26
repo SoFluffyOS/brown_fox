@@ -46,6 +46,22 @@ void main() {
       );
     });
 
+    test('recursion through map and filter runs as deep', () {
+      expect(
+        eval('''
+          function viaMap(n) { if (n === 0) return 0; return [n - 1].map(viaMap)[0] + 1; }
+          function viaFilter(n) {
+            if (n === 0) return 0;
+            let depth = 0;
+            [n - 1].filter((m) => { depth = viaFilter(m) + 1; return true; });
+            return depth;
+          }
+          result = viaMap(3000) + viaFilter(3000);
+        '''),
+        '6000',
+      );
+    });
+
     test('endless recursion throws a catchable RangeError', () {
       expect(
         eval('''
