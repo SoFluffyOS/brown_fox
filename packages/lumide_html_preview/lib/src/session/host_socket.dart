@@ -8,6 +8,9 @@ import 'package:fluffy_js/fluffy_js.dart';
 final class IoHostSocket implements HostSocket {
   IoHostSocket._(this._socket);
 
+  /// A script's socket over [socket], which the host connected already.
+  factory IoHostSocket.over(WebSocket socket) => IoHostSocket._(socket);
+
   final WebSocket _socket;
   StreamSubscription<dynamic>? _subscription;
 

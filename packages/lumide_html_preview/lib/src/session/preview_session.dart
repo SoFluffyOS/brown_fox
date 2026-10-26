@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show WebSocket;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -51,6 +52,7 @@ class PreviewSession extends ChangeNotifier {
     this.compileWorker,
     this.scriptSlice,
     this.styleSlice,
+    this.openWebSocket,
   }) : _entryPath = entryPath,
        _sharedImages = sharedImages,
        _fonts = fonts ?? FontResolver(),
@@ -92,6 +94,12 @@ class PreviewSession extends ChangeNotifier {
   /// only runs them; without it every script compiles here. The host owns
   /// and closes it.
   final ScriptCompileWorker? compileWorker;
+
+  /// Opens a script's `WebSocket` to [url] offering [protocols], as the
+  /// host's network does it, through its proxy and with its cookies; unset,
+  /// the socket connects over `dart:io` directly.
+  final Future<WebSocket> Function(Uri url, List<String> protocols)?
+  openWebSocket;
 
   /// How long page scripts may run in one event-loop task before the rest
   /// wait for the next, so input and frames are not held behind all of a
@@ -1185,9 +1193,12 @@ class PreviewSession extends ChangeNotifier {
     runtime.window
       ..fetchHandler = _fetch
       ..fetchSyncHandler = ((url, method, body, headers) => _fetchLocal(url))
-      ..socketConnector = switch (_remote) {
-        null => null,
-        _ => IoHostSocket.connect,
+      ..socketConnector = switch ((_remote, openWebSocket)) {
+        (null, _) => null,
+        (_, null) => IoHostSocket.connect,
+        (_, final open?) => (url, protocols) async => IoHostSocket.over(
+          await open(Uri.parse(url), protocols),
+        ),
       }
       ..onLocalStorageChanged = null;
     images.blobBytes = (url) => runtime.network.data.blobUrls[url]?.bytes;
