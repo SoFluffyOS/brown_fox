@@ -22,7 +22,7 @@ final class PropertyCache {
   PropertyCache() : isSeed = false;
 
   /// An entry a template keeps for its realm copies to start from. Copies
-  /// share it, so a site copies it before changing it; see [copy].
+  /// share it, so a site never changes it: it replaces it.
   PropertyCache.seed() : isSeed = true;
 
   final bool isSeed;
@@ -47,26 +47,6 @@ final class PropertyCache {
   static const int maxEntries = 8;
 
   bool get isMegamorphic => misses > _maxMisses;
-
-  /// A chain of entries of its own that remembers what this one does.
-  PropertyCache copy() {
-    final head = PropertyCache().._take(this);
-    var tail = head;
-    for (var entry = next; entry != null; entry = entry.next) {
-      tail = tail.next = PropertyCache().._take(entry);
-    }
-    return head;
-  }
-
-  void _take(PropertyCache other) {
-    shape = other.shape;
-    proto = other.proto;
-    holder = other.holder;
-    added = other.added;
-    slot = other.slot;
-    epoch = other.epoch;
-    misses = other.misses;
-  }
 
   /// The entry of this chain to remember a receiver of [receiver] shape and
   /// [receiverProto] in: the one that already describes it, a fresh one, or

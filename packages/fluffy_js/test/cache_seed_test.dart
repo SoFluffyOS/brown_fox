@@ -81,6 +81,26 @@ void main() {
       expect(_harness(cache).run(source), '5,17,9,23');
     });
 
+    test('a seed that missed leaves the site with what it met instead', () {
+      final cache = MemoryCodeCache();
+      _harness(cache).run(_script('work({a: 2, b: 3})'));
+      final js = _harness(cache);
+      final template = js.vm.compile(_script('work({z: 0, a: 1, b: 1})'));
+      js.vm.callFunction(
+        JsClosure(js.vm.functionProto, template, JsClosure.noUpvalues),
+        js.vm.globalObject,
+        const [],
+      );
+      expect(js.vm.globalObject.lookup('result'), 5);
+      final work = template.functions.single;
+      final entries = [for (final site in work.caches) ?site];
+      expect(entries, isNotEmpty);
+      for (final site in entries) {
+        expect(site.isSeed, isFalse);
+        expect(site.next, isNull);
+      }
+    });
+
     test('seeds go to the code store and come back with the code', () {
       final store = _MapStore();
       final source = _script('work({a: 2, b: 3})');

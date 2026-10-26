@@ -92,13 +92,15 @@ extension PropertySites on Interpreter {
     cache.entryFor(shape, first, own: false)?.rememberAbsent(shape, first);
   }
 
-  /// The cache of site [index] to remember a receiver in: a seed the realm
-  /// copies share is copied first.
+  /// The cache of site [index] to remember a receiver in. A seed that did
+  /// not answer is dropped rather than kept ahead of what the site meets,
+  /// so a wrong seed costs this one miss and nothing on later reads.
   PropertyCache _cacheAt(List<PropertyCache?> caches, int index) {
     final existing = caches[index];
-    if (existing == null) return caches[index] = PropertyCache();
-    if (!existing.isSeed) return existing;
-    return caches[index] = existing.copy();
+    if (existing == null || existing.isSeed) {
+      return caches[index] = PropertyCache();
+    }
+    return existing;
   }
 
   /// Makes every object from [first] to [last] on a prototype chain tell the
