@@ -93,6 +93,38 @@ void main() {
     });
   });
 
+  group('for-in', () {
+    test('visits own and inherited keys once, skipping deleted ones', () {
+      expect(
+        run('''
+          const out = [];
+          const o = {a: 1, b: 2, c: 3};
+          for (const k in o) { out.push(k); if (k === 'a') delete o.b; }
+          out.push('|');
+          for (const k in o) { out.push(k); if (k === 'a') o.z = 1; }
+          out.push('|');
+          const child = Object.create({inherited: 1, shared: 2});
+          child.own = 1; child.shared = 3;
+          for (const k in child) out.push(k);
+          out.push('|');
+          const big = {};
+          for (let i = 0; i < 300; i++) big['k' + i] = i;
+          let count = 0;
+          for (const k in big) { if (k === 'k0') delete big.k299; count++; }
+          out.push(count);
+          out.push('|');
+          for (const k in Array.prototype) out.push(k);
+          for (const k in [5, 6]) out.push(k);
+          for (const k in 'xy') out.push(k);
+          class A { m() {} }
+          const a = new A(); a.f = 1;
+          for (const k in a) out.push(k);
+          result = out.join(' ');'''),
+        'a c | a c | own shared inherited | 299 | 0 1 0 1 f',
+      );
+    });
+  });
+
   group('comparisons between locals and constants', () {
     test('every kind agrees with the general comparison', () {
       expect(

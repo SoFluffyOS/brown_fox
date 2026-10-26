@@ -11,11 +11,35 @@ int _toInt32(int value) => ((value & 0xFFFFFFFF) ^ 0x80000000) - 0x80000000;
 
 /// Iterates the keys of `for...in`.
 final class _KeyIterator {
-  _KeyIterator(this.target, this.keys);
+  _KeyIterator(this.target, this.keys)
+    : ownShape = switch (target) {
+        final JsObject object when _keysAreOwnShape(object) => object.propShape,
+        _ => null,
+      };
 
   final Object? target;
   final List<String> keys;
   var index = 0;
+
+  /// The shape of an ordinary [target] whose keys are all its own and
+  /// named by that shape: while the target keeps it, every key is still
+  /// there, and the loop need not look each one up.
+  final Shape? ownShape;
+
+  static bool _keysAreOwnShape(JsObject object) {
+    final shape = object.propShape;
+    if (shape.kind != ShapeKind.plain || shape.isDictionary) return false;
+    return _protosAddNoKeys(object);
+  }
+}
+
+/// Whether no prototype of [object] lists a key `for...in` would visit.
+bool _protosAddNoKeys(JsObject object) {
+  for (var cursor = object.proto; cursor != null; cursor = cursor.proto) {
+    if (cursor.hidesFromEnumeration || cursor.hasNoRawProperties) continue;
+    return false;
+  }
+  return true;
 }
 
 /// Iterates the values of `for...of` and spreads.
@@ -1252,6 +1276,9 @@ extension Exec on Interpreter {
             final key = iterator.keys[iterator.index++];
             final target = iterator.target;
             final present = switch (target) {
+              final JsObject object
+                  when identical(object.propShape, iterator.ownShape) =>
+                true,
               final JsObject object => !identical(object.lookup(key), missing),
               _ => true,
             };
@@ -2125,6 +2152,14 @@ extension Exec on Interpreter {
       return [for (var index = 0; index < target.length; index++) '$index'];
     }
     if (target is! JsObject) return const [];
+    // Most loops walk an object whose prototypes add nothing: its own keys
+    // are the answer, with no set to drop repeats.
+    if (_protosAddNoKeys(target)) {
+      return switch (target.hidesFromEnumeration) {
+        true => const [],
+        false => target.ownKeys(),
+      };
+    }
     final keys = <String>[];
     final seen = <String>{};
     JsObject? cursor = target;
