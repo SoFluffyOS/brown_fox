@@ -89,4 +89,39 @@ void main() {
     doc.pump(400, 600);
     expect(doc.layout.blocksLaidOut - before, lessThan(20));
   });
+
+  group('an edit below a box laid out through display: contents', () {
+    const long =
+        'now this cell is very much longer than before and wraps a lot';
+    for (final (name, html) in [
+      (
+        'a table body',
+        '<table style="width:200px"><tbody><tr><td><span id="x">one</span>'
+            '</td></tr></tbody></table><div id="tail">after</div>',
+      ),
+      (
+        'a contents wrapper',
+        '<div style="width:200px"><div style="display:contents">'
+            '<p><span id="x">one</span></p></div></div>'
+            '<div id="tail">after</div>',
+      ),
+    ]) {
+      test('in $name reaches the boxes above it', () {
+        final doc = layoutHtml(html, width: 400);
+        // A first edit, laid out, and a second: the second must still get
+        // past the box that is not laid out itself.
+        for (final text in ['two', long]) {
+          final node = doc.arena.firstChildIdx[doc.byId('x')];
+          doc.arena.textOverrides[node] = text;
+          doc.arena.markDirty(node, DirtyFlags.all);
+          doc.pump(400, 600);
+        }
+        final fresh = layoutHtml(
+          html.replaceFirst('>one<', '>$long<'),
+          width: 400,
+        );
+        expect(doc.boxOf('tail'), fresh.boxOf('tail'));
+      });
+    }
+  });
 }

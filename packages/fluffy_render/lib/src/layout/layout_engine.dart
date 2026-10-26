@@ -548,6 +548,10 @@ final class LayoutEngine {
       final isElement = arena.isElement(child);
       final isContents = isElement && style(child).display == Kw.contents;
       final splits = split && !isContents && splitsAroundBlock(child);
+      // A box that is not laid out itself, such as a table body, has its
+      // flag cleared as its children are taken: one left raised would stop
+      // a later change below it from reaching the box that lays them out.
+      if (isContents) arena.dirtyFlags[child] &= ~DirtyFlags.layout;
       if (isContents || splits) _collect(child, into, split, splitInto);
       if (splits) splitInto?.add(child);
       if (isText || (isElement && !isContents && !splits)) into.add(child);

@@ -76,6 +76,7 @@ final class InlineLayouter {
       return builder;
     }
 
+    if (script != null) _markLaidOut(items);
     if (script == null) {
       final builder = build(breakLongWords: false);
       if (!builder.hasContent && !builder.hasPendingBreaks) return null;
@@ -148,6 +149,24 @@ final class InlineLayouter {
       engine.paragraphs.put(run.id, paragraph);
     }
     return run;
+  }
+
+  /// Clears the layout flags of [items] and the inline boxes inside them, as
+  /// the builder does as it walks them, for a run that takes the script
+  /// measuring built: a flag left raised would stop a later change below it
+  /// from reaching the block.
+  void _markLaidOut(List<int> items) {
+    final arena = engine.arena;
+    for (final item in items) {
+      if (!arena.isElement(item)) {
+        arena.dirtyFlags[item] &= ~DirtyFlags.layout;
+        continue;
+      }
+      final style = engine.style(item);
+      if (style.isDisplayNone || style.isOutOfFlow || style.isFloat) continue;
+      arena.dirtyFlags[item] &= ~DirtyFlags.layout;
+      _markLaidOut(engine.flowChildren(item));
+    }
   }
 
   /// Runs of at least this many atomic boxes keep their line tops.
