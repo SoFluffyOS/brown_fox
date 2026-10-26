@@ -126,8 +126,21 @@ final class AnimationEngine {
   /// computes no style before its first frame unless script asks.
   bool styledAFrame = false;
 
-  /// Whether anything is running, so the host should keep ticking.
-  bool get active => _items.isNotEmpty;
+  /// Nodes whose animations all hold their last keyframe and have written
+  /// it into the style, so a tick has nothing to move.
+  final Set<int> _settled = {};
+
+  /// Whether anything is running, so the host should keep ticking: an
+  /// animation that ended holding its last keyframe asks for no frames.
+  bool get active {
+    for (final MapEntry(key: node, value: items) in _items.entries) {
+      if (!_settled.contains(node)) return true;
+      for (final item in items) {
+        if (!_holdsEnd(item)) return true;
+      }
+    }
+    return false;
+  }
 
   void dispose() {
     _styles.onStyleChanged = null;
@@ -135,6 +148,7 @@ final class AnimationEngine {
     _paint.clear();
     _uncommitted.clear();
     _items.clear();
+    _settled.clear();
     _applied.clear();
     _baseOf.clear();
   }
@@ -381,6 +395,7 @@ final class AnimationEngine {
   bool tick(double nowMs) {
     _now = nowMs;
     for (final node in _items.keys.toList()) {
+      if (_isSettled(node)) continue;
       switch (_paintsOnly(node)) {
         case true:
           _applyPaint(node);
@@ -430,7 +445,9 @@ final class AnimationEngine {
   void _applyPaint(int node) {
     final items = _items[node];
     final values = _paint.of(node);
-    if (items == null || values == null) {
+    // Once every animation holds its end, the style takes the values for
+    // good, for script and for whatever paints from styles.
+    if (items == null || values == null || items.every(_holdsEnd)) {
       _apply(node);
       return;
     }
@@ -543,6 +560,12 @@ final class AnimationEngine {
       case false:
         _items[node] = survivors;
     }
+    switch (survivors.isNotEmpty && survivors.every(_holdsEnd)) {
+      case true:
+        _settled.add(node);
+      case false:
+        _settled.remove(node);
+    }
     if (values.isEmpty) return _clear(node);
     _syncPaint(node, values);
     final previous = _applied[node];
@@ -566,6 +589,7 @@ final class AnimationEngine {
   }
 
   bool _clear(int node) {
+    _settled.remove(node);
     _uncommitted.remove(node);
     _paint.remove(node);
     if (_styles.animationOverrides.remove(node) == null) return false;
@@ -580,6 +604,23 @@ final class AnimationEngine {
     final (keep, progress) = _progressOf(item);
     if (progress != null) _sample(item, progress, out);
     return keep;
+  }
+
+  /// Whether [node]'s animations all held their last keyframe when the
+  /// style last took their values, and hold it still.
+  bool _isSettled(int node) {
+    if (!_settled.contains(node)) return false;
+    final items = _items[node];
+    return items != null && items.every(_holdsEnd);
+  }
+
+  /// Whether [item] is an animation past its end that holds its last
+  /// keyframe, which no later tick changes.
+  bool _holdsEnd(_Item item) {
+    if (item.isTransition || item.paused) return false;
+    if (item.fill != 'forwards' && item.fill != 'both') return false;
+    final total = item.duration * item.count;
+    return total.isFinite && _now - item.start - item.delay >= total;
   }
 
   /// Whether [item] still has an effect, and its progress through its

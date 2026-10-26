@@ -58,6 +58,25 @@ void main() {
       expect(opacityOf(doc, 'a'), closeTo(0.3, 0.001));
     });
 
+    test('an animation that holds its end writes it into the style and '
+        'asks for no more frames', () {
+      final doc = layoutHtml(
+        '<div id="a">x</div>',
+        css:
+            '@keyframes fade { from { opacity: 0 } to { opacity: 0.3 } }'
+            '#a { animation: fade 1s linear both }',
+      );
+      step(doc, 0);
+      step(doc, 500);
+      expect(doc.animations.active, isTrue);
+      step(doc, 2000);
+      expect(doc.styles.styleOf(doc.byId('a')).opacity, closeTo(0.3, 0.001));
+      expect(doc.layout.animated.of(doc.byId('a'))?.opacity ?? 0.3, 0.3);
+      expect(doc.animations.active, isFalse);
+      step(doc, 3000);
+      expect(doc.styles.styleOf(doc.byId('a')).opacity, closeTo(0.3, 0.001));
+    });
+
     test('infinite alternate keeps going and turns around', () {
       final doc = layoutHtml(
         '<div id="a">x</div>',
