@@ -182,6 +182,29 @@ final class ComputedStyle {
   /// `Kw.left`, `Kw.right`, `Kw.both` or `Kw.none` for `clear`.
   int get clearSide => keywordOf(Prop.clear);
 
+  /// The writing mode: `Kw.horizontalTb`, or one of the vertical ones.
+  int get writingMode => keywordOf(Prop.writingMode);
+
+  /// Whether lines run vertically.
+  bool get writesVertically => writingMode != Kw.horizontalTb;
+
+  /// Copies the lanes of the style into [kinds], [first] and [second], each
+  /// lane `prop` taken from lane `from[prop]`, for a style that reads the
+  /// same values under other names.
+  void copyLanes(
+    Uint8List kinds,
+    Float64List first,
+    Float64List second,
+    List<int> from,
+  ) {
+    for (var prop = 0; prop < Prop.count; prop++) {
+      final source = from[prop];
+      kinds[prop] = _kinds[source];
+      first[prop] = _first[source];
+      second[prop] = _second[source];
+    }
+  }
+
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;

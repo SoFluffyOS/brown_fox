@@ -236,7 +236,12 @@ abstract final class Prop {
 
   static const int objectPosition = 161;
 
-  static const int count = 162;
+  /// The direction lines run and stack in, and how glyphs stand in
+  /// vertical lines.
+  static const int writingMode = 162;
+  static const int textOrientation = 163;
+
+  static const int count = 164;
 }
 
 abstract final class PropertyTable {
@@ -1759,6 +1764,28 @@ abstract final class PropertyTable {
       affectsLayout: false,
       initial: CssValue.none,
       keywords: null,
+    ),
+    PropertyInfo(
+      'writing-mode',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.horizontalTb),
+      keywords: {
+        Kw.horizontalTb,
+        Kw.verticalRl,
+        Kw.verticalLr,
+        Kw.sidewaysRl,
+        Kw.sidewaysLr,
+      },
+    ),
+    PropertyInfo(
+      'text-orientation',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.mixed),
+      keywords: {Kw.mixed, Kw.upright, Kw.sideways},
     ),
   ];
 

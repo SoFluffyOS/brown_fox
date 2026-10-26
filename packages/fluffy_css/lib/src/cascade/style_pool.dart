@@ -66,6 +66,20 @@ final class StylePool {
     return id;
   }
 
+  final Map<(int, List<int>), int> _permuted = {};
+
+  /// The id of the style with the lanes of style [id] taken as [from] says
+  /// (lane `prop` from lane `from[prop]`), kept per style and table.
+  int permuted(int id, List<int> from) {
+    final key = (id, from);
+    if (_permuted[key] case final known?) return known;
+    final kinds = Uint8List(Prop.count);
+    final first = Float64List(Prop.count);
+    final second = Float64List(Prop.count);
+    _styles[id].copyLanes(kinds, first, second, from);
+    return _permuted[key] = intern(kinds, first, second);
+  }
+
   static bool _matches(
     ComputedStyle style,
     Uint8List kinds,

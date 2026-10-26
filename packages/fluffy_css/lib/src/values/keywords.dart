@@ -167,6 +167,16 @@ abstract final class Kw {
   static const int webkitLeft = 163;
   static const int webkitRight = 164;
 
+  /// `writing-mode` and `text-orientation`.
+  static const int horizontalTb = 165;
+  static const int verticalRl = 166;
+  static const int verticalLr = 167;
+  static const int sidewaysRl = 168;
+  static const int sidewaysLr = 169;
+  static const int mixed = 170;
+  static const int upright = 171;
+  static const int sideways = 172;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'none': none,
@@ -333,6 +343,14 @@ abstract final class Kw {
     '-webkit-center': webkitCenter,
     '-webkit-left': webkitLeft,
     '-webkit-right': webkitRight,
+    'horizontal-tb': horizontalTb,
+    'vertical-rl': verticalRl,
+    'vertical-lr': verticalLr,
+    'sideways-rl': sidewaysRl,
+    'sideways-lr': sidewaysLr,
+    'mixed': mixed,
+    'upright': upright,
+    'sideways': sideways,
   };
 
   static String nameOf(int keyword) {

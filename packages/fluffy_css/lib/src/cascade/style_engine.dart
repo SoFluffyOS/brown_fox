@@ -927,6 +927,10 @@ final class StyleEngine implements StyleInvalidation {
   /// Whether any element floats, so layout must track float exclusions.
   bool usesFloats = false;
 
+  /// Whether any element writes in vertical lines, so layout must look for
+  /// boxes whose lines run across their parent's.
+  bool usesVerticalWriting = false;
+
   /// Whether any positioned element has a negative `z-index`, so painting
   /// must keep such boxes behind the content of their stacking context.
   bool usesNegativeZIndex = false;
@@ -2096,6 +2100,9 @@ final class StyleEngine implements StyleInvalidation {
         _first[Prop.zIndex] < 0 &&
         position != Kw.staticPosition;
     if (hasNegativeZ) usesNegativeZIndex = true;
+    if (_first[Prop.writingMode].toInt() != Kw.horizontalTb) {
+      usesVerticalWriting = true;
+    }
     final floated = !outOfFlow && _first[Prop.float].toInt() != Kw.none;
     if (floated) usesFloats = true;
     if (_kinds[Prop.anchorName] == ValueKind.atom) usesAnchors = true;
