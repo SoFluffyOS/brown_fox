@@ -829,6 +829,20 @@ final class StyleEngine implements StyleInvalidation {
     return (styleId, scope);
   }
 
+  /// The longhands [declaration], which holds `var()`, sets on [node] once
+  /// its variables take [node]'s values, or `null` when one has none, as
+  /// for the declarations of an `@position-try` rule the node tries.
+  List<LonghandValue>? resolveDeferred(int node, Declaration declaration) {
+    final scope = customScopeOf(node);
+    final substituted = _substitute(
+      declaration.raw,
+      (atom) => scope[atom] ?? _registered[atom],
+      0,
+    );
+    if (substituted == null) return null;
+    return _expand(declaration, substituted);
+  }
+
   Map<int, String> _customScopeOf(int node) {
     if (node < 0 || node >= _scopes.length) return _emptyScope;
     return _scopes[node] ?? _emptyScope;

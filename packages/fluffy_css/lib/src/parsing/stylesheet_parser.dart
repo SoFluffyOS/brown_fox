@@ -231,10 +231,14 @@ final class StyleSheetParser {
           false => _index,
         };
         final name = prelude.trim();
+        // `!important` is not allowed there, so such declarations drop.
         if (name.startsWith('--')) {
-          _positionTry[name] = _declarationList(
-            _text.substring(bodyStart, bodyEnd),
-          );
+          _positionTry[name] = [
+            for (final declaration in _declarationList(
+              _text.substring(bodyStart, bodyEnd),
+            ))
+              if (!declaration.important) declaration,
+          ];
         }
       case 'font-face':
         final bodyStart = _index;

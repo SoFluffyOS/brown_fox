@@ -23,10 +23,12 @@ final class TryOption {
 
   /// The options of a `position-try-fallbacks` value [text], against the
   /// `@position-try` [rules]; options naming a rule that does not exist are
-  /// left out.
+  /// left out. [resolve] gives what a declaration holding `var()` sets for
+  /// the box.
   static List<TryOption> parseAll(
     String text,
     Map<String, List<Declaration>> rules,
+    List<LonghandValue>? Function(Declaration declaration) resolve,
   ) {
     final options = <TryOption>[];
     for (final part in _splitTopLevel(text)) {
@@ -45,7 +47,15 @@ final class TryOption {
           }
           declarations = {
             for (final declaration in rule)
-              declaration.prop: ?declaration.value,
+              for (final (:prop, :value) in switch (declaration.kind) {
+                DeclarationKind.deferred =>
+                  resolve(declaration) ?? const <LonghandValue>[],
+                _ => <LonghandValue>[
+                  if (declaration.value case final value?)
+                    (prop: declaration.prop, value: value),
+                ],
+              })
+                if (_allowed.contains(prop)) prop: value,
           };
           continue;
         }
@@ -93,6 +103,29 @@ final class TryOption {
     parts.add(text.substring(start));
     return parts;
   }
+
+  /// What an `@position-try` rule may set: insets, margins, sizes,
+  /// self-alignment, the default anchor and the position area.
+  static const Set<int> _allowed = {
+    Prop.top,
+    Prop.right,
+    Prop.bottom,
+    Prop.left,
+    Prop.marginTop,
+    Prop.marginRight,
+    Prop.marginBottom,
+    Prop.marginLeft,
+    Prop.width,
+    Prop.height,
+    Prop.minWidth,
+    Prop.minHeight,
+    Prop.maxWidth,
+    Prop.maxHeight,
+    Prop.justifySelf,
+    Prop.alignSelf,
+    Prop.positionAnchor,
+    Prop.positionArea,
+  };
 }
 
 /// What a list of tactics does to a box's properties: which property each

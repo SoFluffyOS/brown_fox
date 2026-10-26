@@ -171,10 +171,14 @@ final class AnchorPositioning {
   }
 
   /// The positions [style] tries after its own, in order.
-  List<TryOption> _options(ComputedStyle style) {
+  List<TryOption> _options(int node, ComputedStyle style) {
     final text = _text(style, Prop.positionTryFallbacks);
     if (text == null) return const [];
-    return TryOption.parseAll(text, engine.styles.positionTry);
+    return TryOption.parseAll(
+      text,
+      engine.styles.positionTry,
+      (declaration) => engine.styles.resolveDeferred(node, declaration),
+    );
   }
 
   /// The plans [node] tries in [frame], in the order it tries them: its
@@ -190,7 +194,7 @@ final class AnchorPositioning {
     final rects = <String, ui.Rect?>{};
     final own = _plan(node, container, style, frame, TryOption.own, rects);
     final fallbacks = [
-      for (final option in _options(style))
+      for (final option in _options(node, style))
         _plan(node, container, style, frame, option, rects),
     ];
     final order = _text(style, Prop.positionTryOrder)?.toLowerCase();

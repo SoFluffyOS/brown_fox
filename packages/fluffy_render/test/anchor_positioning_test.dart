@@ -356,6 +356,82 @@ void main() {
     });
   });
 
+  group('@position-try', () {
+    test('sets sizes, margins and insets, and leaves other properties', () {
+      final document = _document(
+        _page(
+          'left: 100px; top: 170px',
+          'top: anchor(bottom); left: anchor(left); width: 10px; '
+              'height: 10px; padding: 1px; position-try-fallbacks: --x',
+        ),
+        '@position-try --x { top: anchor(top); left: anchor(right); '
+        'margin: 2px 3px; width: 25px; min-height: 15px; padding: 9px }',
+      );
+      expect(_box(document, 't'), const ui.Rect.fromLTWH(143, 172, 27, 17));
+    });
+
+    test('takes logical properties, a default anchor and alignment', () {
+      final logical = _document(
+        _page(
+          'left: 100px; top: 170px',
+          'top: anchor(bottom); left: anchor(left); width: 10px; '
+              'height: 50px; position-try-fallbacks: --x',
+        ),
+        '@position-try --x { inset-block-start: auto; inset-block-end: '
+        'anchor(top); inset-inline-start: anchor(right); block-size: '
+        '12px; inline-size: anchor-size(height); margin-inline-start: '
+        '4px }',
+      );
+      expect(_box(logical, 't'), const ui.Rect.fromLTWH(144, 158, 20, 12));
+      final other = _document(
+        _page(
+          'left: 100px; top: 170px',
+          'top: anchor(bottom); left: anchor(left); width: 10px; '
+              'height: 50px; position-try-fallbacks: --x',
+        ).replaceFirst(
+          '<div id="t"',
+          '<div style="position: absolute; left: 10px; top: 20px; '
+              'width: 40px; height: 20px; anchor-name: --b"></div><div id="t"',
+        ),
+        '@position-try --x { position-anchor: --b; top: anchor(bottom) }',
+      );
+      expect(_box(other, 't'), const ui.Rect.fromLTWH(10, 40, 10, 50));
+      final area = _document(
+        _page(
+          'left: 100px; top: 170px',
+          'position-area: bottom; width: 10px; height: 50px; '
+              'position-try-fallbacks: --x',
+        ),
+        '@position-try --x { position-area: top right; justify-self: end; '
+        'align-self: start }',
+      );
+      expect(_box(area, 't'), const ui.Rect.fromLTWH(290, 0, 10, 50));
+    });
+
+    test('drops !important, reads var() and keeps the last rule of a name', () {
+      final document = _document(
+        _page(
+          'left: 100px; top: 170px',
+          'top: anchor(bottom); left: anchor(left); width: 10px; '
+              'height: 50px; position-try-fallbacks: --x, --y',
+        ),
+        '@position-try --x { top: anchor(top) !important; left: 5px } '
+        '@position-try --y { top: var(--t); left: 7px } #t { --t: 4px }',
+      );
+      expect(_box(document, 't'), const ui.Rect.fromLTWH(7, 4, 10, 50));
+      final later = _document(
+        _page(
+          'left: 100px; top: 170px',
+          'top: anchor(bottom); left: anchor(left); width: 10px; '
+              'height: 50px; position-try-fallbacks: --y',
+        ),
+        '@position-try --y { top: 3px; left: 7px } '
+        '@position-try --y { top: 9px }',
+      );
+      expect(_box(later, 't'), const ui.Rect.fromLTWH(100, 9, 10, 50));
+    });
+  });
+
   group('scrolling and position-visibility', () {
     // The anchor sits in a scroll box 100 tall; the box outside it.
     const scroller =

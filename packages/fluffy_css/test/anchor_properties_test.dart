@@ -134,4 +134,28 @@ void main() {
     );
     expect(doc.styleOfId('u').rawAtom(Prop.positionVisibility), -1);
   });
+
+  test('@position-try drops !important declarations and keeps var() for '
+      'the box that tries the rule', () {
+    final doc = StyledDocument(
+      '<div id="t"></div>',
+      extraCss:
+          '@position-try --x { top: 1px !important; left: var(--l); '
+          'margin: var(--m, 2px) } #t { --l: 7px }',
+    );
+    final rule = doc.engine.positionTry['--x'] ?? const <Declaration>[];
+    expect(rule.where((declaration) => declaration.prop == Prop.top), isEmpty);
+    final deferred = rule.where(
+      (declaration) => declaration.kind == DeclarationKind.deferred,
+    );
+    final node = doc.byId('t');
+    final values = {
+      for (final declaration in deferred)
+        for (final longhand
+            in doc.engine.resolveDeferred(node, declaration) ?? const [])
+          longhand.prop: longhand.value,
+    };
+    expect(values[Prop.left]?.px, 7);
+    expect(values[Prop.marginBottom]?.px, 2);
+  });
 }
