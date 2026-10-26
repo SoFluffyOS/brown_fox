@@ -141,6 +141,17 @@ void main() {
       expect(px.inkIn(10, 0, 38, 25), greaterThan(5));
     });
 
+    test(
+      'a list item that hides its overflow cuts away its outside marker',
+      () async {
+        final px = await render(
+          '<ul style="margin:0;padding-left:40px"><li style="font-size:20px;'
+          'overflow:hidden">item</li></ul>',
+        );
+        expect(px.inkIn(10, 0, 38, 25), 0);
+      },
+    );
+
     test('checkboxes and inputs draw their controls', () async {
       final px = await render(
         '<input type="checkbox" checked style="margin:0">',

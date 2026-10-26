@@ -557,7 +557,10 @@ final class HtmlPainter {
         _backgrounds.paintInsetShadows(canvas, style, rounded);
       }
       _paintBorders(canvas, style, rounded);
-      if (style.display == Kw.listItem) {
+      // A marker outside the box is cut away by the box's own clip, as in
+      // a browser, where a list item that hides its overflow shows none.
+      final markerClipped = clips && !ListMarker.isInside(style);
+      if (style.display == Kw.listItem && !markerClipped) {
         _controls.paintMarker(canvas, node, style, x, y, width);
       }
     }
