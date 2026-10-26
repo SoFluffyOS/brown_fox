@@ -427,6 +427,50 @@ void main() {
       );
       expect(doc.styleOfId('p').color, 0xFFFFFFFF);
     });
+
+    test('dark defaults give an unstyled page light text and links', () {
+      const html =
+          '<p id="p">x <a id="a" href="#">y</a></p><input id="i">'
+          '<button id="b">z</button>';
+      final light = StyledDocument(html);
+      final dark = StyledDocument(
+        html,
+        environment: const MediaEnvironment(darkDefaults: true),
+      );
+      expect(light.styleOfId('p').color, 0xFF000000);
+      expect(dark.styleOfId('p').color, 0xFFE8EAED);
+      expect(dark.styleOfId('a').color, 0xFF9E9EFF);
+      expect(dark.styleOfId('i').color, 0xFFE8EAED);
+      expect(dark.styleOfId('i').backgroundColor, 0xFF3B3B3B);
+      expect(dark.styleOfId('b').backgroundColor, 0xFF6B6B6B);
+    });
+
+    test('a page that colours itself keeps its colours in dark', () {
+      final doc = StyledDocument(
+        '<p id="p">x <a id="a" href="#">y</a></p>',
+        extraCss: 'body { color: #333 } a { color: green }',
+        environment: const MediaEnvironment(darkDefaults: true),
+      );
+      expect(doc.styleOfId('p').color, 0xFF333333);
+      expect(doc.styleOfId('a').color, 0xFF008000);
+    });
+
+    test('dark defaults leave prefers-color-scheme to its own flag', () {
+      final doc = StyledDocument(
+        '<p id="p">x</p>',
+        extraCss: '@media (prefers-color-scheme: dark) { p { color: red } }',
+        environment: const MediaEnvironment(darkDefaults: true),
+      );
+      expect(doc.styleOfId('p').color, 0xFFE8EAED);
+      expect(
+        doc.engine.setEnvironment(
+          const MediaEnvironment(prefersDark: true, darkDefaults: true),
+        ),
+        isTrue,
+      );
+      doc.engine.resolveAll();
+      expect(doc.styleOfId('p').color, 0xFFFF0000);
+    });
   });
 
   group('flyweight pool', () {

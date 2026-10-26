@@ -242,7 +242,48 @@ class PreviewSession extends ChangeNotifier {
   FluffyDocument? get stagedDocument => _staged?.document;
 
   FluffyDocument _emptyDocument() =>
-      FluffyDocument(fonts: _fonts)..loadString('');
+      FluffyDocument(fonts: _fonts, environment: _environmentFor(null))
+        ..loadString('');
+
+  var _isDark = false;
+
+  /// Whether pages show as in a browser in dark mode: `prefers-color-scheme:
+  /// dark` holds, and a page that does not colour itself gets light text on
+  /// a dark canvas, links and form controls to match.
+  bool get isDark => _isDark;
+
+  /// Shows pages dark or light, restyling the page on screen and the one
+  /// loading behind it. The view lays the page out again through its
+  /// document; the session's own listeners are not told, so a host can call
+  /// this as its theme changes while it builds.
+  void setDark({required bool value}) {
+    if (_isDark == value) return;
+    _isDark = value;
+    for (final page in [_current, _staged?.document]) {
+      if (page == null) continue;
+      _applyColorScheme(page);
+    }
+  }
+
+  /// What [document]'s media queries see now, in this session's colours; the
+  /// default environment for a session's first page.
+  MediaEnvironment _environmentFor(FluffyDocument? document) {
+    final current = document?.styles.environment ?? const MediaEnvironment();
+    return MediaEnvironment(
+      width: current.width,
+      height: current.height,
+      prefersDark: _isDark,
+      darkDefaults: _isDark,
+    );
+  }
+
+  void _applyColorScheme(FluffyDocument document) {
+    final environment = _environmentFor(document);
+    if (environment == document.styles.environment) return;
+    document
+      ..setEnvironment(environment)
+      ..notifyChanged();
+  }
 
   FluffyDocument get _document => document;
 
@@ -863,7 +904,7 @@ class PreviewSession extends ChangeNotifier {
     final document = FluffyDocument(
       fonts: _fonts,
       replacedSizes: images,
-      environment: _current?.styles.environment ?? const MediaEnvironment(),
+      environment: _environmentFor(_current),
     );
     images.document = document;
     document.styleAttributeJudge = _styleAttributeJudge();
@@ -2170,6 +2211,7 @@ class PreviewSession extends ChangeNotifier {
     pageKey = page.key;
     _baseUrl = page.baseUrl;
     _current = page.document;
+    _applyColorScheme(page.document);
     _runtime = page.runtime;
     _canvases = page.canvases;
     _images = page.images;

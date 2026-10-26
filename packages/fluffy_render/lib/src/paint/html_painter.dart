@@ -96,8 +96,7 @@ final class HtmlPainter {
   final BoxDecorationPainter _decoration = BoxDecorationPainter();
   final ui.Paint _layerPaint = ui.Paint();
   final ui.Paint _imagePaint = ui.Paint();
-  final ui.Paint _selectionPaint = ui.Paint()
-    ..color = const ui.Color(ControlPainter.selectionColor);
+  final ui.Paint _selectionPaint = ui.Paint();
   late final PageSelection _selection = PageSelection.of(document);
   final ui.Paint _caretPaint = ui.Paint();
 
@@ -1122,6 +1121,9 @@ final class HtmlPainter {
     };
     if (_selection.rangeIn(run) case (final start, final end)) {
       final paragraph = _engine.inline.paragraphFor(run);
+      _selectionPaint.color = ui.Color(
+        ControlPainter.selectionColorOf(_engine),
+      );
       for (final box in paragraph.getBoxesForRange(start, end)) {
         canvas.drawRect(
           box.toRect().shift(ui.Offset(left, textTop)),

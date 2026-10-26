@@ -1,5 +1,7 @@
 /// The browser's default styles: block and inline display, margins, headings,
-/// lists, links, form controls and the hidden head.
+/// lists, links, form controls and the hidden head, and the dark colours a
+/// browser uses for a page in `color-scheme: dark`, which apply while
+/// `MediaEnvironment.darkDefaults` holds.
 const String userAgentCss = '''
 html { display: block; }
 head, link, meta, script, style, title, base, template, noscript, area,
@@ -90,6 +92,21 @@ details:not([open]) > :not(summary) { display: none; }
 select:disabled { color: #808080; border-color: rgba(118, 118, 118, 0.3); }
 button:disabled, input[type="submit"]:disabled, input[type="button"]:disabled, input[type="reset"]:disabled { color: rgba(16, 16, 16, 0.3); background-color: rgba(239, 239, 239, 0.3); border-color: rgba(118, 118, 118, 0.3); }
 input:disabled:not([type="submit"]):not([type="button"]):not([type="reset"]), textarea:disabled { color: #545454; background-color: rgba(239, 239, 239, 0.3); border-color: rgba(118, 118, 118, 0.3); }
+@media (-fluffy-dark-defaults: on) {
+html { color: #e8eaed; }
+a:link { color: #9e9eff; }
+fieldset { border-color: #6b6b6b; }
+dialog { background-color: #1e1e1e; color: #e8eaed; border-color: #e8eaed; }
+button, input, select, textarea { color: #e8eaed; }
+button, input[type="submit"], input[type="button"], input[type="reset"] { background-color: #6b6b6b; border-color: #6b6b6b; }
+input, textarea { background-color: #3b3b3b; border-color: #858585; }
+select { background-color: #3b3b3b; border-color: #858585; }
+input[type="color"] { border-color: #858585; }
+[disabled] { color: #8b8b8b; }
+select:disabled { color: #8b8b8b; border-color: rgba(133, 133, 133, 0.3); }
+button:disabled, input[type="submit"]:disabled, input[type="button"]:disabled, input[type="reset"]:disabled { color: rgba(232, 234, 237, 0.3); background-color: rgba(107, 107, 107, 0.3); border-color: rgba(107, 107, 107, 0.3); }
+input:disabled:not([type="submit"]):not([type="button"]):not([type="reset"]), textarea:disabled { color: #8b8b8b; background-color: rgba(59, 59, 59, 0.3); border-color: rgba(133, 133, 133, 0.3); }
+}
 ''';
 
 /// What browsers add for pages without a modern doctype: tables do not inherit

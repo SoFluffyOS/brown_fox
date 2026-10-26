@@ -499,13 +499,7 @@ final class FluffyDocument extends ChangeNotifier {
   /// pump without it, or [layoutFor], lays them out.
   double pump(double width, double height, {double? visibleBottom}) {
     if (width != _environment.width || height != _environment.height) {
-      setEnvironment(
-        MediaEnvironment(
-          width: width,
-          height: height,
-          prefersDark: _environment.prefersDark,
-        ),
-      );
+      setEnvironment(_environment.resized(width, height));
     }
     _flushHeldBoxes();
     final clock = Stopwatch()..start();

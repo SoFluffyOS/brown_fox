@@ -1,4 +1,5 @@
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:fluffy_render/testing/testing.dart';
 import 'package:flutter/foundation.dart';
@@ -151,6 +152,20 @@ void main() {
     expect(pixels.at(85, 5), ControlPainter.selectionColor);
     expect(pixels.at(45, 5), 0xFFFFFFFF);
     expect(pixels.at(5, 5), 0xFFFFFFFF);
+  });
+
+  test('a page in dark colours gets a deeper selection', () async {
+    final doc = layoutHtml(
+      '<p style="margin:0;font-size:10px;color:transparent">aaaa bbbb</p>',
+    );
+    doc.setEnvironment(
+      const MediaEnvironment(width: 400, height: 600, darkDefaults: true),
+    );
+    final controller = InteractionController(doc);
+    controller.pointerDown(51, 5, 0, clickCount: 2);
+    final pixels = await renderPixels(doc, width: 120, height: 20);
+    expect(pixels.at(55, 5), ControlPainter.darkSelectionColor);
+    expect(pixels.at(45, 5), 0xFFFFFFFF);
   });
 
   group('the keyboard', () {

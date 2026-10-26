@@ -6,21 +6,36 @@ final class MediaEnvironment {
     this.width = 800,
     this.height = 600,
     this.prefersDark = false,
+    this.darkDefaults = false,
   });
 
   final double width;
   final double height;
   final bool prefersDark;
 
+  /// Whether the user agent's own colours are dark, as a browser shows a
+  /// page in `color-scheme: dark`: light text on a dark canvas, with links,
+  /// form controls and borders to match. A page's own colours still win.
+  final bool darkDefaults;
+
+  /// This environment at another viewport size.
+  MediaEnvironment resized(double width, double height) => MediaEnvironment(
+    width: width,
+    height: height,
+    prefersDark: prefersDark,
+    darkDefaults: darkDefaults,
+  );
+
   @override
   bool operator ==(Object other) =>
       other is MediaEnvironment &&
       other.width == width &&
       other.height == height &&
-      other.prefersDark == prefersDark;
+      other.prefersDark == prefersDark &&
+      other.darkDefaults == darkDefaults;
 
   @override
-  int get hashCode => Object.hash(width, height, prefersDark);
+  int get hashCode => Object.hash(width, height, prefersDark, darkDefaults);
 }
 
 /// A parsed `@media` condition list. Unknown features never match.
@@ -140,6 +155,10 @@ final class _Query {
   }
 }
 
+/// The feature the user-agent sheet gates its dark colours on, `on` while
+/// [MediaEnvironment.darkDefaults] holds.
+const _darkDefaultsFeature = '-fluffy-dark-defaults';
+
 final class _Feature {
   const _Feature(this._test);
 
@@ -189,6 +208,10 @@ final class _Feature {
             'light' => !environment.prefersDark,
             _ => false,
           },
+        );
+      case _darkDefaultsFeature:
+        return _Feature(
+          (environment) => environment.darkDefaults == (value == 'on'),
         );
       case 'width' || 'height' || 'inline-size' || 'block-size':
         final limit = _px(value);

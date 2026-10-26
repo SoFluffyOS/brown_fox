@@ -20,6 +20,17 @@ final class ControlPainter {
 
   /// The highlight behind selected text in a field.
   static const int selectionColor = 0xFFB3D7FF;
+
+  /// The highlight behind selected text while the user agent's colours are
+  /// dark, deep enough for light text to read on it.
+  static const int darkSelectionColor = 0xFF3A5A8C;
+
+  /// The selection highlight for the colours [engine]'s page is shown in.
+  static int selectionColorOf(LayoutEngine engine) =>
+      switch (engine.styles.environment.darkDefaults) {
+        true => darkSelectionColor,
+        false => selectionColor,
+      };
   final ui.Paint _paint = ui.Paint();
   final ui.Paint _stroke = ui.Paint()..style = ui.PaintingStyle.stroke;
 
@@ -304,7 +315,7 @@ final class ControlPainter {
     }
     final selection = _selection(node, value.length);
     if (focused && !selection.isCollapsed) {
-      _paint.color = const ui.Color(selectionColor);
+      _paint.color = ui.Color(selectionColorOf(engine));
       for (final rect in _fields.selectionRects(
         node,
         selection.start,

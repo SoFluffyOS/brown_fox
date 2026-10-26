@@ -347,6 +347,45 @@ void main() {
     });
   });
 
+  group('dark mode', () {
+    int colorOf(PreviewSession preview, String id) =>
+        preview.document.layout.styles.styleOf(preview.document.byId(id)).color;
+
+    test('an unstyled page shows light text once the session is dark', () {
+      final preview = session();
+      load(preview, '<p id="p">plain</p>');
+      expect(colorOf(preview, 'p'), 0xFF000000);
+
+      var changes = 0;
+      preview.document.addListener(() => changes++);
+      preview.setDark(value: true);
+      preview.document.pump(400, 300);
+      expect(preview.isDark, isTrue);
+      expect(changes, 1);
+      expect(colorOf(preview, 'p'), 0xFFE8EAED);
+      expect(preview.document.styles.environment.prefersDark, isTrue);
+      expect(preview.document.styles.environment.width, 400);
+      preview.dispose();
+    });
+
+    test('the next page loads dark and a dark page switches', () {
+      final preview = session()..setDark(value: true);
+      load(
+        preview,
+        '<style>p { color: black } @media (prefers-color-scheme: dark) '
+        '{ p { color: white } }</style><p id="p">x</p><span id="s">y</span>',
+      );
+      expect(colorOf(preview, 'p'), 0xFFFFFFFF);
+      expect(colorOf(preview, 's'), 0xFFE8EAED);
+
+      preview.setDark(value: false);
+      preview.document.pump(400, 300);
+      expect(colorOf(preview, 'p'), 0xFF000000);
+      expect(colorOf(preview, 's'), 0xFF000000);
+      preview.dispose();
+    });
+  });
+
   group('scroll containers', () {
     test('scripts read and set the scroll position of a box', () {
       final preview = session();
