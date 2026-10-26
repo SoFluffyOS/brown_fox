@@ -47,13 +47,19 @@ abstract final class LayoutUnit {
 /// in sixty-fourths of a pixel, and what the line height adds split with the
 /// half above rounded down to a whole pixel and the rest below.
 final class InlineMetrics {
-  InlineMetrics(this._emsOf);
+  InlineMetrics(this._emsOf, [this._drawingEmsOf]);
 
   /// The unrounded metrics of the font [style] names.
   final FontEms Function(ComputedStyle style) _emsOf;
 
+  /// The unrounded metrics of the font that draws [sample], the first
+  /// character of [group], in the fonts [style] names.
+  final FontEms Function(ComputedStyle style, int group, String sample)?
+  _drawingEmsOf;
+
   final Map<ComputedStyle, RoundedFont> _fonts = HashMap.identity();
   final Map<ComputedStyle, BoxExtent> _boxes = HashMap.identity();
+  final Map<(ComputedStyle, int), BoxExtent?> _usedBoxes = {};
 
   static const RoundedFont _none = (ascent: 0, descent: 0, lineGap: 0);
 
@@ -61,6 +67,57 @@ final class InlineMetrics {
   void clear() {
     _fonts.clear();
     _boxes.clear();
+    _usedBoxes.clear();
+  }
+
+  /// Whether text with the code unit [unit] in it may be drawn by another
+  /// font than the one its style names: anything past the Latin letters
+  /// every text font has.
+  static bool mayFallBack(int unit) => unit >= 0x0300;
+
+  /// The group of characters around [codePoint] that one font draws, as far
+  /// as lines are concerned: a block of 128, or the whole of the
+  /// ideographs, kana and hangul a CJK font draws.
+  static int groupOf(int codePoint) => switch (codePoint) {
+    >= 0x2E80 && < 0xA000 => 0x2E80,
+    >= 0xAC00 && < 0xD7B0 => 0xAC00,
+    >= 0xF900 && < 0xFB00 => 0x2E80,
+    >= 0xFF00 && < 0xFFF0 => 0x2E80,
+    >= 0x20000 && < 0x40000 => 0x2E80,
+    _ => codePoint & ~0x7F,
+  };
+
+  /// What text in [style] whose character [sample] another font draws adds
+  /// to its inline box with `line-height: normal`, as Chrome adds the fonts
+  /// it used: that font's rounded ascent and descent, each with its half of
+  /// the font's rounded line gap, or `null` when the box already reaches as
+  /// far.
+  BoxExtent? usedFontBox(ComputedStyle style, int group, String sample) {
+    final measure = _drawingEmsOf;
+    if (measure == null) return null;
+    final lineHeightSet = switch (style.kindOf(Prop.lineHeight)) {
+      ValueKind.number || ValueKind.length => true,
+      _ => false,
+    };
+    if (lineHeightSet) return null;
+    final key = (style, group);
+    if (_usedBoxes.containsKey(key)) return _usedBoxes[key];
+    final size = style.fontSize;
+    final ems = measure(style, group, sample);
+    final ascent = _whole(ems.ascent * size);
+    final descent = _whole(ems.descent * size);
+    final gap = _whole(ems.gap * size);
+    final above = splitAbove(gap);
+    final used = (ascent: ascent + above, descent: descent + gap - above);
+    final own = box(style);
+    final reaches = used.ascent > own.ascent || used.descent > own.descent;
+    final result = switch (reaches) {
+      true => used,
+      false => null,
+    };
+    if (_usedBoxes.length > 4096) _usedBoxes.clear();
+    _usedBoxes[key] = result;
+    return result;
   }
 
   /// The rounded ascent, descent and line gap of the font of [style].

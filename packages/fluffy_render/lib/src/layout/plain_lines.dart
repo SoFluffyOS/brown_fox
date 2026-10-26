@@ -153,6 +153,9 @@ final class PlainLines {
   /// The runs of [script] when it can be answered in Dart at all.
   List<StyledRun>? _runsOf(ParagraphScript script) {
     if (!enabled || _distrusted.contains(script.shapeHash)) return null;
+    // Lines lifted to the fonts their text used stand only on a native
+    // paragraph's breaks.
+    if (script.hasUsedFonts) return null;
     if (!_breaksAtSpaces(script.blockStyle)) return null;
     final runs = script.styledRuns;
     if (runs == null || runs.isEmpty || !runs.every(_isPlainRun)) {

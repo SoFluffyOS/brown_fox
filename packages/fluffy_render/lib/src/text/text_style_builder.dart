@@ -24,6 +24,10 @@ final class TextStyleBuilder {
   /// The inline boxes of lines, measured as Chrome measures them.
   late final InlineMetrics boxes = InlineMetrics(
     (style) => _spacing.emsOf(fonts.resolve(_familyList(style)).family),
+    (style, group, sample) {
+      final font = fonts.resolve(_familyList(style));
+      return _spacing.emsDrawing(font.family, font.fallbacks, group, sample);
+    },
   );
 
   /// The inline boxes, measured afresh when fonts changed since.

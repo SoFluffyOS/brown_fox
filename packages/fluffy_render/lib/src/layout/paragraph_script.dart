@@ -18,8 +18,8 @@ abstract interface class ScriptVisitor {
 
   void pop();
 
-  /// [length] code units of text.
-  void text(int length);
+  /// A run of text.
+  void text(String text);
 
   /// A placeholder [height] tall whose top is [baselineOffset] above the
   /// baseline, aligned as [align] says; a spacer only marks room.
@@ -122,6 +122,7 @@ final class ParagraphScript {
 
   void pushStyle(ComputedStyle style) {
     _noteBox(style);
+    _open.add(style);
     _record(_push, style, _shapeOf(style));
   }
 
@@ -140,22 +141,83 @@ final class ParagraphScript {
   static const double _slack = 1e-6;
 
   /// Pushes [style] for the capitals that stand in for lowercase letters.
-  void pushSmallCaps(ComputedStyle style) =>
-      _record(_pushSmallCaps, style, _shapeOf(style) ^ 0x5CA9);
+  void pushSmallCaps(ComputedStyle style) {
+    _open.add(null);
+    _record(_pushSmallCaps, style, _shapeOf(style) ^ 0x5CA9);
+  }
 
   /// Pushes [style] without the text decoration, for the spacing around text.
   void pushPlainStyle(ComputedStyle style) {
     _noteBox(style);
+    _open.add(style);
     _record(_pushPlain, style, _shapeOf(style));
   }
 
   /// Pushes a style that only removes the decoration, so boxes inside a link
   /// are not underlined.
-  void pushUndecorated() => _record(_pushUndecorated, _none, 0);
+  void pushUndecorated() {
+    _open.add(null);
+    _record(_pushUndecorated, _none, 0);
+  }
 
-  void pop() => _record(_pop, _none, 0);
+  void pop() {
+    if (_open.isNotEmpty) _open.removeLast();
+    _record(_pop, _none, 0);
+  }
 
-  void addText(String text) => _record(_text, text, text.hashCode);
+  void addText(String text) {
+    _noteUsedFonts(text);
+    _record(_text, text, text.hashCode);
+  }
+
+  /// The styles pushed and not popped, innermost last; `null` for a push
+  /// that only changes how text is drawn.
+  final List<ComputedStyle?> _open = [];
+
+  /// The style of the innermost inline box open.
+  ComputedStyle get _textStyle {
+    for (var depth = _open.length - 1; depth >= 0; depth--) {
+      if (_open[depth] case final style?) return style;
+    }
+    return blockStyle;
+  }
+
+  /// Whether some text in it is drawn by a font other than its style names
+  /// that makes its inline box taller, as CJK text or emoji in a Latin font
+  /// do with `line-height: normal`.
+  var hasUsedFonts = false;
+
+  void _noteUsedFonts(String text) {
+    if (hasUsedFonts) return;
+    ComputedStyle? style;
+    var lastGroup = -1;
+    for (var index = 0; index < text.length; index++) {
+      if (!InlineMetrics.mayFallBack(text.codeUnitAt(index))) continue;
+      final (codePoint, length) = codePointAt(text, index);
+      final group = InlineMetrics.groupOf(codePoint);
+      if (group != lastGroup) {
+        lastGroup = group;
+        style ??= _textStyle;
+        final sample = text.substring(index, index + length);
+        if (metrics.usedFontBox(style, group, sample) != null) {
+          hasUsedFonts = true;
+          hasTallBoxes = true;
+          return;
+        }
+      }
+      index += length - 1;
+    }
+  }
+
+  /// The code point at [index] of [text] and how many code units it takes.
+  static (int, int) codePointAt(String text, int index) {
+    final unit = text.codeUnitAt(index);
+    final pairs = unit & 0xFC00 == 0xD800 && index + 1 < text.length;
+    if (!pairs) return (unit, 1);
+    final low = text.codeUnitAt(index + 1);
+    if (low & 0xFC00 != 0xDC00) return (unit, 1);
+    return (0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00), 2);
+  }
 
   /// A box [width] by [height] whose top stands [baselineOffset] above the
   /// baseline, or against the top or bottom of its line as [align] says,
@@ -198,7 +260,7 @@ final class ParagraphScript {
         case _pop:
           visitor.pop();
         case _text when arg is String:
-          visitor.text(arg.length);
+          visitor.text(arg);
         case _placeholder when arg is _Placeholder:
           visitor.placeholder(
             arg.height,

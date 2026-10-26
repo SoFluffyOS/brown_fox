@@ -221,10 +221,12 @@ final class _LineWalk implements ScriptVisitor {
   }
 
   @override
-  void text(int length) {
+  void text(String text) {
+    final length = text.length;
     if (length <= 0) return;
-    final first = _lineOf(_offset);
-    final last = _lineOf(_offset + length - 1) ?? first;
+    final start = _offset;
+    final first = _lineOf(start);
+    final last = _lineOf(start + length - 1) ?? first;
     _offset += length;
     _markFilled();
     if (first == null || last == null) return;
@@ -235,6 +237,51 @@ final class _LineWalk implements ScriptVisitor {
     for (var line = first; line <= last; line++) {
       _lift(line, extent);
     }
+    if (script.hasUsedFonts) _liftUsedFonts(text, start);
+  }
+
+  /// Lifts the lines that text in [text], from [start] in the paragraph,
+  /// stands on where another font draws it and reaches further, as Chrome
+  /// unites the fonts a text box used. A stretch of characters of one group
+  /// is drawn by one font, so its first and last lines tell which lines it
+  /// is on.
+  void _liftUsedFonts(String text, int start) {
+    final style = _parentStyle ?? script.blockStyle;
+    var runGroup = -1;
+    var runStart = 0;
+    var runEnd = 0;
+    var sampleEnd = 0;
+    void flush() {
+      if (runGroup < 0) return;
+      final sample = text.substring(runStart, sampleEnd);
+      final used = _metrics.usedFontBox(style, runGroup, sample);
+      runGroup = -1;
+      if (used == null) return;
+      final from = _lineOf(start + runStart);
+      final to = _lineOf(start + runEnd - 1) ?? from;
+      if (from == null || to == null) return;
+      for (var line = from; line <= to; line++) {
+        _lift(line, used);
+      }
+    }
+
+    for (var index = 0; index < text.length; index++) {
+      if (!InlineMetrics.mayFallBack(text.codeUnitAt(index))) {
+        flush();
+        continue;
+      }
+      final (codePoint, units) = ParagraphScript.codePointAt(text, index);
+      final group = InlineMetrics.groupOf(codePoint);
+      if (group != runGroup) {
+        flush();
+        runGroup = group;
+        runStart = index;
+        sampleEnd = index + units;
+      }
+      runEnd = index + units;
+      index += units - 1;
+    }
+    flush();
   }
 
   /// In quirks mode text lifts its line only to the box it is in, the root
