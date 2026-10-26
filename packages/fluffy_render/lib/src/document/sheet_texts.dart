@@ -18,13 +18,19 @@ final class SheetTexts {
   /// How many reads found the text they had made before, for tests.
   int hits = 0;
 
-  /// Whether [css] has an `@import` rule, which only a text that names one
-  /// can have.
-  bool importsOthers(String css, String? source, List<String> medias) =>
-      switch (_known(css, source, medias)) {
-        final _SheetText known => known.importsOthers,
-        null => css.contains('@import'),
-      };
+  /// Whether [css] has an `@import` rule. A text read for the first time
+  /// is scanned once, and [prepared] keeps the answer with what it makes.
+  bool importsOthers(String css, String? source, List<String> medias) {
+    if (_known(css, source, medias) case final known?) {
+      return known.importsOthers;
+    }
+    final imports = css.contains('@import');
+    _scanned = (css, imports);
+    return imports;
+  }
+
+  /// The last text [importsOthers] scanned and its answer.
+  (String, bool)? _scanned;
 
   /// The text [build] makes of [css] read from [source] under [medias],
   /// made once while the same text is read from the same place.
@@ -38,13 +44,14 @@ final class SheetTexts {
       hits++;
       return known.prepared;
     }
+    final imports = switch (_scanned) {
+      (final scanned, final answer) when identical(scanned, css) => answer,
+      _ => css.contains('@import'),
+    };
+    _scanned = null;
     final prepared = build();
     if (_texts.length >= maxEntries) _texts.clear();
-    _texts[_keyOf(css, source, medias)] = _SheetText(
-      css,
-      css.contains('@import'),
-      prepared,
-    );
+    _texts[_keyOf(css, source, medias)] = _SheetText(css, imports, prepared);
     return prepared;
   }
 
