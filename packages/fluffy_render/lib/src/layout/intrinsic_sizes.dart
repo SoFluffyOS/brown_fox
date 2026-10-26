@@ -288,10 +288,10 @@ final class IntrinsicSizer {
     )..addAll(items);
     if (!builder.hasContent && !builder.hasPendingBreaks) return (0, 0);
     final script = builder.finish();
-    if (script.isRepeatable) {
-      final known = engine.scripts.measure(script);
-      if (known != null) return known;
-    }
+    // The widths turn on the script alone, boxes and all: a box measured
+    // stands in it at its size.
+    final known = engine.scripts.measure(script);
+    if (known != null) return known;
     if (!builder.blockNoWrap) {
       // Plain text is measured from its words in Dart; the layout that
       // follows takes the script and breaks it into lines the same way.
@@ -323,13 +323,13 @@ final class IntrinsicSizer {
       },
       longest,
     );
+    engine.scripts.storeMeasure(script, result.$1, result.$2);
     // Text alone makes the same paragraph at any width; the layout that
     // follows lays this one out again.
     if (!script.isRepeatable || items.isEmpty) {
       paragraph.dispose();
       return result;
     }
-    engine.scripts.storeMeasure(script, result.$1, result.$2);
     // Spacers were sized against no width here, so a percentage of the line
     // would come out otherwise in layout.
     if (script.hasPlaceholders) {

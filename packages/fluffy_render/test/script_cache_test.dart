@@ -87,6 +87,9 @@ void main() {
     'raised text':
         '<p>a claim<sup>1</sup> and another<sup>2</sup> that wrap on</p>'
         '<p>a claim<sup>1</sup> and another<sup>2</sup> that wrap on</p>',
+    'cells holding raised text':
+        '<table><tr><td>a claim<sup>1</sup> here</td><td>more</td></tr>'
+        '<tr><td>a claim<sup>1</sup> here</td><td>more</td></tr></table>',
     'boxes of other sizes':
         '<p>a <span style="display:inline-block;width:30px">b</span> c</p>'
         '<p>a <span style="display:inline-block;width:40px">b</span> c</p>',
@@ -152,6 +155,15 @@ void main() {
       expect(document.layout.shapedParagraphs, lessThan(6));
       final alone = _document('<ul>${items.join()}</ul>', cache: false);
       expect(_boxes(document), _boxes(alone));
+    });
+
+    test('equal cells holding boxes are measured once', () {
+      final rows = [
+        for (var index = 0; index < 20; index++)
+          '<tr><td>a claim<sup>1</sup> that is measured</td></tr>',
+      ];
+      final document = _document('<table>${rows.join()}</table>', cache: true);
+      expect(document.layout.measuredParagraphs, lessThan(6));
     });
 
     test('a page of a thousand equal items builds almost no paragraphs', () {
