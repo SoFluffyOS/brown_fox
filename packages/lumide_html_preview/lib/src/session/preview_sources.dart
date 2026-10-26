@@ -79,7 +79,9 @@ final class PathResolver {
     final cut = cleaned.indexOf(RegExp(r'[?#]'));
     if (cut >= 0) cleaned = cleaned.substring(0, cut);
     if (cleaned.startsWith('file://')) {
-      cleaned = Uri.parse(cleaned).toFilePath();
+      // A host in the address leaves no local path to convert, only the
+      // path part, which is decoded below like any other reference.
+      cleaned = Uri.parse(cleaned).path;
     }
     cleaned = Uri.decodeFull(cleaned);
     if (p.isAbsolute(cleaned)) {
