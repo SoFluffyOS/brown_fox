@@ -20,7 +20,15 @@ stop_server() { [ -z "$server" ] || kill "$server" 2>/dev/null || true; }
 trap stop_server EXIT
 if [ "${SHOT_HTTP:-0}" = 1 ]; then
   port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-  python3 -I -m http.server "$port" --bind 127.0.0.1 --directory "$dir" >/dev/null 2>&1 &
+  # Pages are served as UTF-8, which Chrome assumes for a file:// page
+  # without a charset and the engine reads them as.
+  python3 -I -c '
+import functools, http.server, sys
+handler = http.server.SimpleHTTPRequestHandler
+handler.extensions_map = {**handler.extensions_map, ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8"}
+server = http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), functools.partial(handler, directory=sys.argv[2]))
+server.serve_forever()
+' "$port" "$dir" >/dev/null 2>&1 &
   server=$!
   for _ in $(seq 50); do
     curl -s -o /dev/null "http://127.0.0.1:$port/" && break
