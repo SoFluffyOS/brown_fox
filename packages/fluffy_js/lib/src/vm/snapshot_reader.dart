@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:fluffy_js/src/ast/ast.dart';
 import 'package:fluffy_js/src/vm/function_template.dart';
 import 'package:fluffy_js/src/vm/snapshot_writer.dart';
+import 'package:fluffy_js/src/vm/values.dart';
 
 /// Builds the script once more from its source, for the functions a snapshot
 /// holds only the shape of. Every such function of one snapshot shares the
@@ -197,6 +198,7 @@ final class SnapshotReader {
     final tag = u8();
     return switch (tag) {
       ConstantTag.nullValue => null,
+      ConstantTag.undefinedValue => undefined,
       ConstantTag.trueValue => true,
       ConstantTag.falseValue => false,
       ConstantTag.integer => _i64(),

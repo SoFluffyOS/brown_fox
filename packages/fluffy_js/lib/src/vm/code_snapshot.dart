@@ -18,7 +18,7 @@ abstract final class CodeSnapshot {
 
   /// Bumped when the byte layout or the meaning of an instruction changes in
   /// a way the probe compile below would not show.
-  static const int _layout = 3;
+  static const int _layout = 4;
 
   static const int _headerBytes = 24;
 

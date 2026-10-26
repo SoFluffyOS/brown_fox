@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:fluffy_js/src/ast/ast.dart';
 import 'package:fluffy_js/src/vm/function_template.dart';
+import 'package:fluffy_js/src/vm/values.dart';
 
 /// Tags of the values a constant pool holds, as a snapshot writes them.
 abstract final class ConstantTag {
@@ -16,6 +17,9 @@ abstract final class ConstantTag {
   /// A `List<String>`, which some instructions test for by type.
   static const int strings = 7;
   static const int list = 8;
+
+  /// What a compare with undefined, as minified code writes `void 0`, keeps.
+  static const int undefinedValue = 9;
 }
 
 /// Bits of a template record's flags byte.
@@ -187,6 +191,8 @@ final class SnapshotWriter {
     switch (value) {
       case null:
         tree.u8(ConstantTag.nullValue);
+      case JsUndefined():
+        tree.u8(ConstantTag.undefinedValue);
       case true:
         tree.u8(ConstantTag.trueValue);
       case false:

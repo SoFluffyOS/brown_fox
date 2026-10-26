@@ -54,6 +54,21 @@ void main() {
       expect(store.files, hasLength(1));
     });
 
+    test('a local compared with undefined is stored and read back', () {
+      // Minified code tests locals against `void 0`; the compare-and-jump
+      // keeps undefined in the constant pool.
+      final store = _MapStore();
+      final source = library('''
+        function pick(a, b) { var x = a; if (x === void 0) { return b; } if (x == null) { return -b; } return x; }
+        result = [pick(undefined, 1), pick(null, 2), pick(3, 4)].join();''');
+      final first = run(store);
+      expect(first.run(source), '1,-2,3');
+      expect((first.vm.codeCache as MemoryCodeCache).flush(), 1);
+      final second = run(store);
+      expect(second.run(source), '1,-2,3');
+      expect(store.reads, 2);
+    });
+
     test('functions the first run never called compile in the next', () {
       final store = _MapStore();
       final slow = List.filled(30, 'n = n * 3 % 1000003;').join(' ');
