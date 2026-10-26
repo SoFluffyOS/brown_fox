@@ -5,6 +5,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/layout/replaced.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 
 /// Content-based widths: the narrowest a box can be without overflowing
@@ -53,6 +54,24 @@ final class IntrinsicSizer {
   /// its own box.
   (double, double) contentWidths(int node) =>
       _content(node, engine.style(node));
+
+  /// The content width a replaced box with a ratio takes from a definite
+  /// `height` of its own, or `null` without one.
+  static double? _widthFromOwnHeight(
+    ComputedStyle style,
+    ReplacedBox replaced,
+    bool borderBox,
+  ) {
+    final definite =
+        style.kindOf(Prop.height) == ValueKind.length &&
+        style.percentOf(Prop.height) == 0;
+    if (!definite || !replaced.ratio || replaced.height <= 0) return null;
+    final height = switch (borderBox) {
+      true => style.pxOf(Prop.height) - BoxMetrics(style, 0).extraHeight,
+      false => style.pxOf(Prop.height),
+    };
+    return math.max(0.0, height) * replaced.width / replaced.height;
+  }
 
   double _contentMinContent(int node) {
     final style = engine.style(node);
@@ -137,6 +156,12 @@ final class IntrinsicSizer {
       if (engine.replaced.fillsContainer(engine.arena, node)) {
         minimum = extra;
         maximum = extra;
+      }
+      // A height of its own gives the width through the picture's shape,
+      // as for a logo sized by `height` alone in a flex row.
+      if (_widthFromOwnHeight(style, replaced, borderBox) case final width?) {
+        maximum = width + extra;
+        if (!_isCompressible(style)) minimum = maximum;
       }
     }
     final transferred = switch (hasDefiniteWidth || replaced != null) {

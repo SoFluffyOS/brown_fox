@@ -12,6 +12,26 @@ void main() {
     expect(box.height, 100);
   });
 
+  test('a picture sized by its height alone takes its width from its shape '
+      'in a flex row', () {
+    final doc = layoutHtml(
+      '<div style="display:flex;align-items:center">'
+      '<svg id="s" viewBox="0 0 880 166" style="height:28px"></svg>'
+      '<svg id="t" viewBox="0 0 24 24" style="height:20px"></svg>'
+      '<span id="after">x</span></div>',
+      width: 600,
+    );
+    final logo = doc.layout.borderBoxInDocument(doc.byId('s'));
+    expect(logo.width, closeTo(148.4, 0.1));
+    expect(logo.height, 28);
+    final icon = doc.layout.borderBoxInDocument(doc.byId('t'));
+    expect(icon.width, 20);
+    expect(
+      doc.layout.borderBoxInDocument(doc.byId('after')).left,
+      closeTo(168.4, 0.1),
+    );
+  });
+
   test('an svg grid item takes the width of its grid area', () {
     final doc = layoutHtml(
       '<div style="display:grid;width:16px;height:16px"><svg id="s" viewBox="0 0 16 16"></svg></div>',
