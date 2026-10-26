@@ -281,43 +281,17 @@ final class HitTester {
     double y,
     double width,
     double height,
-  ) {
-    final atoms = engine.arena.atoms;
-    final matrix = style.transformMatrix(
-      atoms,
-      width: width,
-      height: height,
-      rootFontSize: engine.rootFontSize,
-      animated: animated,
-    );
-    if (matrix == null || matrix.isIdentity) return null;
-    var originX = width / 2;
-    var originY = height / 2;
-    final originAtom = style.rawAtom(Prop.transformOrigin);
-    if (originAtom >= 0) {
-      final words = atoms
-          .resolve(originAtom)
-          .toLowerCase()
-          .split(RegExp(r'\s+'))
-          .where((word) => word.isNotEmpty)
-          .toList();
-      double axis(String word, double size) => switch (word) {
-        'left' || 'top' => 0,
-        'right' || 'bottom' => size,
-        'center' => size / 2,
-        _ => switch (ValueParser.length(word)) {
-          final value? => value.percent * size / 100 + value.px,
-          null => size / 2,
-        },
-      };
-      if (words.isNotEmpty) originX = axis(words[0], width);
-      if (words.length > 1) originY = axis(words[1], height);
-    }
-    final forward = Affine.translate(x + originX, y + originY)
-        .multiply(matrix)
-        .multiply(Affine.translate(-(x + originX), -(y + originY)));
-    return forward.inverse();
-  }
+  ) => style
+      .boxTransform(
+        engine.arena.atoms,
+        left: x,
+        top: y,
+        width: width,
+        height: height,
+        rootFontSize: engine.rootFontSize,
+        animated: animated,
+      )
+      ?.inverse();
 
   bool _propagates(int node) {
     final tag = engine.arena.tagAtom[node];

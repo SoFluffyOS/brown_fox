@@ -45,6 +45,53 @@ extension TransformStyle on ComputedStyle {
     };
   }
 
+  /// The transform of a border box at ([left], [top]) of [width] by
+  /// [height], about its `transform-origin`, in the coordinates the box is
+  /// placed in, or `null` when it has none.
+  Affine? boxTransform(
+    AtomTable atoms, {
+    required double left,
+    required double top,
+    required double width,
+    required double height,
+    required double rootFontSize,
+    TransformList? animated,
+  }) {
+    final matrix = transformMatrix(
+      atoms,
+      width: width,
+      height: height,
+      rootFontSize: rootFontSize,
+      animated: animated,
+    );
+    if (matrix == null || matrix.isIdentity) return null;
+    var originX = width / 2;
+    var originY = height / 2;
+    final originAtom = rawAtom(Prop.transformOrigin);
+    if (originAtom >= 0) {
+      final words = atoms
+          .resolve(originAtom)
+          .toLowerCase()
+          .split(RegExp(r'\s+'))
+          .where((word) => word.isNotEmpty)
+          .toList();
+      double axis(String word, double size) => switch (word) {
+        'left' || 'top' => 0,
+        'right' || 'bottom' => size,
+        'center' => size / 2,
+        _ => switch (ValueParser.length(word)) {
+          final value? => value.percent * size / 100 + value.px,
+          null => size / 2,
+        },
+      };
+      if (words.isNotEmpty) originX = axis(words[0], width);
+      if (words.length > 1) originY = axis(words[1], height);
+    }
+    return Affine.translate(left + originX, top + originY)
+        .multiply(matrix)
+        .multiply(Affine.translate(-(left + originX), -(top + originY)));
+  }
+
   /// Whether `translate`, `rotate` or `scale` is set.
   bool get hasIndividualTransform =>
       rawAtom(Prop.translate) >= 0 ||

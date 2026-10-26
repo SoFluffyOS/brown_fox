@@ -1,0 +1,580 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/layout/paragraph_script.dart';
+import 'package:fluffy_render/src/layout/transform_style.dart';
+
+/// A piece of a paragraph range on one line, and the right edge of the
+/// line's content.
+typedef _Segment = ({int start, int end, double right});
+
+/// The boxes script reads of an element or of a stretch of text, as
+/// `getClientRects()`, `getBoundingClientRect()` and the `offset*` metrics
+/// answer: one border box per line an inline element spans, padding and
+/// border on the ends where its box starts and stops, else the element's
+/// border box. Rects are in document coordinates; [of] and [textRects] apply
+/// the transforms of the element and its ancestors, [untransformed] does not.
+final class ClientRects {
+  ClientRects(this.engine);
+
+  final LayoutEngine engine;
+
+  DocumentArena get _arena => engine.arena;
+
+  /// The ascent and descent of the first font of a style, by style id.
+  final Map<int, ({double ascent, double descent})> _contentAreas = {};
+
+  /// The border boxes of [node], transforms applied: none when it makes no
+  /// box, as with `display: none` or `contents`, or out of the document.
+  List<ui.Rect> of(int node) => [
+    for (final rect in untransformed(node)) _transformed(rect, node),
+  ];
+
+  /// The border boxes of [node] as laid out, before any transform.
+  List<ui.Rect> untransformed(int node) {
+    if (!_arena.isElement(node) || !_rendered(node)) return const [];
+    final style = engine.style(node);
+    if (style.display == Kw.contents) return const [];
+    if (style.display == Kw.inline) {
+      if (_inlineFragments(node) case final fragments?) return fragments;
+    }
+    return [engine.borderBoxInDocument(node)];
+  }
+
+  /// The element `offsetTop` and `offsetLeft` count from: the nearest flat
+  /// ancestor that places positioned boxes, a `td`, `th` or `table` around
+  /// a box that is not positioned, else `body`; none for the root, `body`, a
+  /// fixed box or one that makes no box.
+  int offsetParent(int node) {
+    const none = DocumentArena.noNode;
+    final arena = _arena;
+    if (!arena.isElement(node) || !_rendered(node)) return none;
+    final tag = arena.tagAtom[node];
+    if (tag == Atoms.html || tag == Atoms.body) return none;
+    final style = engine.style(node);
+    if (style.position == Kw.fixed) return none;
+    final positioned = style.position != Kw.staticPosition;
+    var cursor = arena.flatParent(node);
+    while (cursor != none && arena.isElement(cursor)) {
+      final ancestor = engine.style(cursor);
+      final ancestorTag = arena.tagAtom[cursor];
+      final placesPositioned =
+          ancestor.position != Kw.staticPosition || ancestor.hasTransform;
+      final isCell = switch (ancestorTag) {
+        Atoms.td || Atoms.th || Atoms.table => !positioned,
+        _ => false,
+      };
+      if (placesPositioned || isCell || ancestorTag == Atoms.body) {
+        return cursor;
+      }
+      cursor = arena.flatParent(cursor);
+    }
+    return none;
+  }
+
+  /// `offsetLeft`, `offsetTop`, `offsetWidth` and `offsetHeight` of [node]:
+  /// its border box, or for an inline the bounds of its lines placed at the
+  /// first, before transforms, from the padding edge of its offset parent,
+  /// or from the document when that is a `body` that is not positioned.
+  ui.Rect? offsetBox(int node) {
+    final rects = untransformed(node);
+    if (rects.isEmpty) return null;
+    final bounds = rects.reduce((all, rect) => all.expandToInclude(rect));
+    final first = rects.first;
+    final parent = offsetParent(node);
+    var origin = ui.Offset.zero;
+    final fromDocument =
+        parent == DocumentArena.noNode ||
+        (_arena.tagAtom[parent] == Atoms.body &&
+            engine.style(parent).position == Kw.staticPosition);
+    if (!fromDocument) {
+      final box = engine.borderBoxInDocument(parent);
+      final metrics = BoxMetrics(engine.style(parent), box.width);
+      origin = box.topLeft.translate(metrics.borderLeft, metrics.borderTop);
+    }
+    return ui.Rect.fromLTWH(
+      first.left - origin.dx,
+      first.top - origin.dy,
+      bounds.width,
+      bounds.height,
+    );
+  }
+
+  /// `clientLeft`, `clientTop`, `clientWidth` and `clientHeight` of [node]:
+  /// its left and top border and its padding box, the viewport for the root
+  /// element, and nothing for an inline box or one that makes no box.
+  ui.Rect clientBox(int node) {
+    if (!_arena.isElement(node) || !_rendered(node)) return ui.Rect.zero;
+    if (_arena.tagAtom[node] == Atoms.html) {
+      return ui.Rect.fromLTWH(
+        0,
+        0,
+        engine.viewportWidth,
+        engine.viewportHeight,
+      );
+    }
+    final style = engine.style(node);
+    final isInline =
+        style.display == Kw.inline && _inlineFragments(node) != null;
+    if (isInline || style.display == Kw.contents) return ui.Rect.zero;
+    final box = engine.borderBoxInDocument(node);
+    final metrics = BoxMetrics(style, box.width);
+    return ui.Rect.fromLTWH(
+      metrics.borderLeft,
+      metrics.borderTop,
+      math.max(0, box.width - metrics.borderLeft - metrics.borderRight),
+      math.max(0, box.height - metrics.borderTop - metrics.borderBottom),
+    );
+  }
+
+  /// One box per line of the text of the text node [node] from [start] to
+  /// [end] in its data, transforms applied.
+  List<ui.Rect> textRects(int node, int start, int end) {
+    final arena = _arena;
+    if (arena.tagAtom[node] != Atoms.text) return const [];
+    final parent = arena.flatParent(node);
+    if (parent == DocumentArena.noNode || !_rendered(parent)) return const [];
+    final located = _spanOf(node);
+    if (located == null) return const [];
+    final (block, run, span) = located;
+    final from = span.start + _shown(node, span, start);
+    final to = span.start + _shown(node, span, end);
+    final paragraph = engine.inline.paragraphFor(run);
+    final origin = _originOf(block, run);
+    final rects = <ui.Rect>[];
+    final area = _contentArea(parent);
+    for (final segment in _lineSegments(paragraph, from, to)) {
+      final rect = _onLine(paragraph, segment, area).shift(origin);
+      rects.add(_transformed(rect, parent));
+    }
+    return rects;
+  }
+
+  /// Whether [node] and every flat ancestor make a box in the document.
+  bool _rendered(int node) {
+    var cursor = node;
+    while (cursor != DocumentArena.noNode) {
+      final tag = _arena.tagAtom[cursor];
+      if (tag == Atoms.document) return true;
+      if (_arena.isElement(cursor) && engine.style(cursor).isDisplayNone) {
+        return false;
+      }
+      cursor = _arena.flatParent(cursor);
+    }
+    return false;
+  }
+
+  /// The run of the nearest block holding the text node [node], and its
+  /// span.
+  (int, InlineRun, InlineSpan)? _spanOf(int node) {
+    var block = _arena.flatParent(node);
+    while (block != DocumentArena.noNode) {
+      if (engine.store.runs[block] case final runs?) {
+        for (final run in runs) {
+          for (final span in run.spans) {
+            if (span.node == node) return (block, run, span);
+          }
+        }
+      }
+      block = _arena.flatParent(block);
+    }
+    return null;
+  }
+
+  /// The offset into the text the paragraph shows for [node] that its data
+  /// offset [offset] stands for, whitespace collapsed as layout did.
+  int _shown(int node, InlineSpan span, int offset) {
+    final raw = _arena.textOf(node);
+    final length = span.end - span.start;
+    final preserves = switch (engine.style(node).whiteSpace) {
+      Kw.pre || Kw.preWrap || Kw.breakSpaces => true,
+      _ => false,
+    };
+    if (preserves) return offset.clamp(0, length);
+    var shown = 0;
+    var afterSpace = false;
+    final end = offset.clamp(0, raw.length);
+    for (var index = 0; index < end; index++) {
+      final unit = raw.codeUnitAt(index);
+      final isSpace =
+          unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0C;
+      if (isSpace && afterSpace) continue;
+      afterSpace = isSpace;
+      shown++;
+    }
+    // A leading space the line or the text before already ended in is not
+    // in the paragraph.
+    final startsWithSpace =
+        raw.isNotEmpty && raw.trimLeft().length < raw.length;
+    if (startsWithSpace && _collapsedLength(raw) > length && shown > 0) {
+      shown--;
+    }
+    return shown.clamp(0, length);
+  }
+
+  static int _collapsedLength(String raw) {
+    var count = 0;
+    var afterSpace = false;
+    for (var index = 0; index < raw.length; index++) {
+      final unit = raw.codeUnitAt(index);
+      final isSpace =
+          unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0C;
+      if (isSpace && afterSpace) continue;
+      afterSpace = isSpace;
+      count++;
+    }
+    return count;
+  }
+
+  /// The line fragments of the inline element [node], or `null` when no
+  /// line holds anything of it.
+  List<ui.Rect>? _inlineFragments(int node) {
+    var block = _arena.flatParent(node);
+    while (block != DocumentArena.noNode) {
+      if (engine.store.runs[block] case final runs?) {
+        final fragments = <ui.Rect>[];
+        final keys = <int>[];
+        for (final run in runs) {
+          final range = _rangeIn(run, node, block);
+          if (range == null) continue;
+          final pieces = _fragmentsIn(block, run, node, range);
+          fragments.addAll(pieces);
+          final key = _firstInside(run, node, block);
+          keys.addAll([for (final _ in pieces) key]);
+        }
+        if (fragments.isNotEmpty) {
+          return _withBlocks(node, _withEdges(node, fragments), keys);
+        }
+      }
+      block = _arena.flatParent(block);
+    }
+    return null;
+  }
+
+  /// The first node of [run] at or below [node], in document order as
+  /// parsed, to order its fragments against the blocks [node] holds.
+  int _firstInside(InlineRun run, int node, int block) {
+    var first = 1 << 30;
+    for (final span in run.spans) {
+      if (_isInside(span.node, node, block)) first = math.min(first, span.node);
+    }
+    for (final box in run.boxes) {
+      if (_isInside(box.node, node, block)) first = math.min(first, box.node);
+    }
+    return first;
+  }
+
+  /// [fragments] of the inline [node], keyed by [keys], with the border
+  /// boxes of the blocks it was split around, in order, as Chrome lists the
+  /// pieces of a split inline.
+  List<ui.Rect> _withBlocks(int node, List<ui.Rect> fragments, List<int> keys) {
+    final blocks = <(int, ui.Rect)>[];
+    void collect(int parent) {
+      var child = _arena.flatFirstChild(parent);
+      while (child != DocumentArena.noNode) {
+        if (_arena.isElement(child)) {
+          final display = engine.style(child).display;
+          switch (display) {
+            case Kw.inline:
+              collect(child);
+            case Kw.none ||
+                Kw.contents ||
+                Kw.inlineBlock ||
+                Kw.inlineFlex ||
+                Kw.inlineGrid:
+              break;
+            default:
+              if (!engine.style(child).isOutOfFlow) {
+                blocks.add((child, engine.borderBoxInDocument(child)));
+              }
+          }
+        }
+        child = _arena.flatNextSibling(child);
+      }
+    }
+
+    collect(node);
+    if (blocks.isEmpty) return fragments;
+    // Fragments of one run share a key and keep their order.
+    final keyed =
+        [
+          for (var index = 0; index < fragments.length; index++)
+            (keys[index], index, fragments[index]),
+          for (final (key, rect) in blocks) (key, 0, rect),
+        ]..sort(
+          (a, b) => switch (a.$1.compareTo(b.$1)) {
+            0 => a.$2.compareTo(b.$2),
+            final order => order,
+          },
+        );
+    return [for (final (_, _, rect) in keyed) rect];
+  }
+
+  /// The paragraph range of [node] in [run]: its own, or for an inline split
+  /// around a block, the one its pieces in the run cover.
+  (int, int)? _rangeIn(InlineRun run, int node, int block) {
+    for (final box in run.boxes) {
+      if (box.node == node) return (box.start, box.end);
+    }
+    var start = 1 << 30;
+    var end = -1;
+    void take(int item, int from, int to) {
+      if (!_isInside(item, node, block)) return;
+      start = math.min(start, from);
+      end = math.max(end, to);
+    }
+
+    for (final span in run.spans) {
+      take(span.node, span.start, span.end);
+    }
+    for (final box in run.boxes) {
+      take(box.node, box.start, box.end);
+    }
+    if (end < 0) return null;
+    return (start, end);
+  }
+
+  /// Whether [item] is [node] or below it, short of [block].
+  bool _isInside(int item, int node, int block) {
+    var cursor = item;
+    while (cursor != DocumentArena.noNode && cursor != block) {
+      if (cursor == node) return true;
+      cursor = _arena.flatParent(cursor);
+    }
+    return false;
+  }
+
+  /// The content boxes of [node] on each line of [run] that [range] covers,
+  /// as tall as its own font's ascent and descent around the line's
+  /// baseline, as Chrome sizes an inline box whatever it holds.
+  List<ui.Rect> _fragmentsIn(
+    int block,
+    InlineRun run,
+    int node,
+    (int, int) range,
+  ) {
+    final paragraph = engine.inline.paragraphFor(run);
+    final origin = _originOf(block, run);
+    final area = _contentArea(node);
+    final (start, end) = range;
+    final fragments = <ui.Rect>[];
+    final flat = area.ascent + area.descent == 0;
+    for (final segment in _lineSegments(paragraph, start, end)) {
+      // The fragment of a forced break has no area in a font of no size,
+      // and Chrome leaves it out.
+      final emptyBreak = flat && segment.start == segment.end && end > start;
+      if (emptyBreak) continue;
+      fragments.add(_onLine(paragraph, segment, area).shift(origin));
+    }
+    return fragments;
+  }
+
+  /// Adds [node]'s padding and border: above and below every fragment, on
+  /// the start of the first and the end of the last.
+  List<ui.Rect> _withEdges(int node, List<ui.Rect> fragments) {
+    final metrics = BoxMetrics(engine.style(node), 0);
+    final top = metrics.paddingTop + metrics.borderTop;
+    final bottom = metrics.paddingBottom + metrics.borderBottom;
+    final start = metrics.paddingLeft + metrics.borderLeft;
+    final end = metrics.paddingRight + metrics.borderRight;
+    final last = fragments.length - 1;
+    return [
+      for (var index = 0; index <= last; index++)
+        ui.Rect.fromLTRB(
+          fragments[index].left -
+              switch (index == 0) {
+                true => start,
+                false => 0.0,
+              },
+          fragments[index].top - top,
+          fragments[index].right +
+              switch (index == last) {
+                true => end,
+                false => 0.0,
+              },
+          fragments[index].bottom + bottom,
+        ),
+    ];
+  }
+
+  /// [from] to [to] cut where lines of [paragraph] break, each piece with
+  /// the right edge of its line's content, so spaces a soft break left at
+  /// the end of a line are not counted, as Chrome leaves them out.
+  List<_Segment> _lineSegments(ui.Paragraph paragraph, int from, int to) {
+    if (to <= from) return [(start: from, end: from, right: double.infinity)];
+    final segments = <_Segment>[];
+    var cursor = from;
+    while (cursor < to) {
+      final line = paragraph.getLineBoundary(ui.TextPosition(offset: cursor));
+      // A forced break ends its line with an empty fragment, as Chrome
+      // lists the `<br>`.
+      if (line.end <= cursor) {
+        segments.add((start: cursor, end: cursor, right: double.infinity));
+        cursor++;
+        continue;
+      }
+      final lineEnd = math.min(line.end, to);
+      final metrics = switch (paragraph.getLineNumberAt(cursor)) {
+        final number? => paragraph.getLineMetricsAt(number),
+        null => null,
+      };
+      final right = switch (metrics) {
+        final known? when !known.hardBreak => known.left + known.width,
+        _ => double.infinity,
+      };
+      segments.add((start: cursor, end: lineEnd, right: right));
+      cursor = lineEnd;
+    }
+    return segments;
+  }
+
+  /// The box of [segment] on its line: as wide as its glyphs, or a caret
+  /// where it holds none, and as tall as [area] around the line's baseline,
+  /// as Chrome sizes inline boxes and text whatever else the line holds.
+  ui.Rect _onLine(
+    ui.Paragraph paragraph,
+    _Segment segment,
+    ({double ascent, double descent}) area,
+  ) {
+    final caret = _caret(paragraph, segment.start);
+    final lineNumber =
+        paragraph.getLineNumberAt(segment.start) ??
+        paragraph.getLineNumberAt(math.max(0, segment.start - 1)) ??
+        0;
+    final baseline = switch (paragraph.getLineMetricsAt(lineNumber)) {
+      final metrics? => metrics.baseline,
+      null => caret.bottom,
+    };
+    final (left, right) =
+        _extentOf(paragraph, segment) ?? (caret.left, caret.left);
+    return ui.Rect.fromLTRB(
+      left,
+      baseline - area.ascent,
+      right,
+      baseline + area.descent,
+    );
+  }
+
+  /// The left and right of the glyphs of [segment], or `null` when it holds
+  /// none.
+  (double, double)? _extentOf(ui.Paragraph paragraph, _Segment segment) {
+    double? left;
+    double? right;
+    for (final box in paragraph.getBoxesForRange(segment.start, segment.end)) {
+      left = math.min(left ?? box.left, box.left);
+      final clipped = math.min(box.right, segment.right);
+      right = math.max(right ?? clipped, clipped);
+    }
+    if (left == null || right == null) return null;
+    return (left, math.max(left, right));
+  }
+
+  /// A caret before [offset]: its left edge, the line's top and height.
+  ui.Rect _caret(ui.Paragraph paragraph, int offset) {
+    final lineNumber =
+        paragraph.getLineNumberAt(offset) ??
+        paragraph.getLineNumberAt(math.max(0, offset - 1)) ??
+        0;
+    final line = paragraph.getLineMetricsAt(lineNumber);
+    final glyph = paragraph.getGlyphInfoAt(offset);
+    final before = switch (offset > 0) {
+      true => paragraph.getGlyphInfoAt(offset - 1),
+      false => null,
+    };
+    final x = switch ((glyph, before)) {
+      (final info?, _) => info.graphemeClusterLayoutBounds.left,
+      (null, final previous?) => previous.graphemeClusterLayoutBounds.right,
+      _ => line?.left ?? 0.0,
+    };
+    if (line == null) return ui.Rect.fromLTWH(x, 0, 0, 0);
+    return ui.Rect.fromLTWH(
+      x,
+      line.baseline - line.ascent,
+      0,
+      line.ascent + line.descent,
+    );
+  }
+
+  /// Where [run]'s paragraph starts in the document.
+  ui.Offset _originOf(int block, InlineRun run) =>
+      engine.borderBoxInDocument(block).topLeft.translate(run.x, run.y);
+
+  /// The ascent and descent of [node]'s first available font, measured
+  /// once per style.
+  ({double ascent, double descent}) _contentArea(int node) {
+    final styleId = _arena.styleId[node];
+    final known = _contentAreas[styleId];
+    if (known != null) return known;
+    final style = engine.style(node);
+    if (style.fontSize <= 0) {
+      return _contentAreas[styleId] = (ascent: 0.0, descent: 0.0);
+    }
+    final script = ParagraphScript(
+      engine.text,
+      style,
+      ellipsis: false,
+      strut: false,
+    )..addText('x');
+    final paragraph = script.build()
+      ..layout(const ui.ParagraphConstraints(width: double.infinity));
+    final boxes = paragraph.getBoxesForRange(0, 1);
+    final baseline = paragraph.alphabeticBaseline;
+    final area = switch (boxes.isEmpty) {
+      true => (
+        ascent: (style.fontSize * 0.905).roundToDouble(),
+        descent: (style.fontSize * 0.212).roundToDouble(),
+      ),
+      // Blink rounds a font's ascent and descent to whole pixels.
+      false => (
+        ascent: (baseline - boxes.first.top).roundToDouble(),
+        descent: (boxes.first.bottom - baseline).roundToDouble(),
+      ),
+    };
+    paragraph.dispose();
+    return _contentAreas[styleId] = area;
+  }
+
+  /// [rect] of [node] mapped through the transforms of [node] and of every
+  /// flat ancestor, as the bounds of the quad they make of it.
+  ui.Rect _transformed(ui.Rect rect, int node) {
+    var result = rect;
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      final style = engine.style(cursor);
+      final animated = engine.animated.of(cursor)?.transform;
+      if (style.hasTransform || animated != null) {
+        final box = engine.borderBoxInDocument(cursor);
+        final matrix = style.boxTransform(
+          _arena.atoms,
+          left: box.left,
+          top: box.top,
+          width: box.width,
+          height: box.height,
+          rootFontSize: engine.rootFontSize,
+          animated: animated,
+        );
+        if (matrix != null) {
+          final corners = [
+            matrix.apply(result.left, result.top),
+            matrix.apply(result.right, result.top),
+            matrix.apply(result.left, result.bottom),
+            matrix.apply(result.right, result.bottom),
+          ];
+          result = ui.Rect.fromLTRB(
+            corners.map((corner) => corner.$1).reduce(math.min),
+            corners.map((corner) => corner.$2).reduce(math.min),
+            corners.map((corner) => corner.$1).reduce(math.max),
+            corners.map((corner) => corner.$2).reduce(math.max),
+          );
+        }
+      }
+      cursor = _arena.flatParent(cursor);
+    }
+    return result;
+  }
+}

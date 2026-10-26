@@ -1,0 +1,137 @@
+import 'dart:ui' as ui;
+
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+List<double> _ltwh(ui.Rect rect) => [
+  for (final value in [rect.left, rect.top, rect.width, rect.height])
+    (value * 100).roundToDouble() / 100,
+];
+
+List<double>? _offset(ClientRects rects, int node) =>
+    switch (rects.offsetBox(node)) {
+      final box? => _ltwh(box),
+      null => null,
+    };
+
+List<List<double>> _all(List<ui.Rect> rects) => [
+  for (final rect in rects) _ltwh(rect),
+];
+
+/// Ahem glyphs are one em wide with an ascent of 0.8 em and a descent of
+/// 0.2 em, so at 10px a line of text is 10px tall and each letter 10px wide.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const box = 'width:100px;font:10px/10px Ahem';
+
+  test('an inline box has a rect per line, with padding and border at its '
+      'ends', () {
+    final doc = layoutHtml(
+      '<div style="$box"><span id="s" style="padding:0 2px;'
+      'border:1px solid">aaaa bbbb cccc</span></div>',
+    );
+    final rects = ClientRects(doc.layout).of(doc.byId('s'));
+    expect(_all(rects), [
+      [0, -1, 93, 12],
+      [0, 9, 43, 12],
+    ]);
+  });
+
+  test('a forced break ends a fragment with an empty one for the break', () {
+    final doc = layoutHtml(
+      '<div style="$box"><span id="s">aa<br>bbb</span></div>',
+    );
+    expect(_all(ClientRects(doc.layout).of(doc.byId('s'))), [
+      [0, 0, 20, 10],
+      [20, 0, 0, 10],
+      [0, 10, 30, 10],
+    ]);
+  });
+
+  test('an inline is as tall as its own font, whatever it holds', () {
+    final doc = layoutHtml(
+      '<div style="$box"><span id="s">a<img width="10" height="40">'
+      '<b id="b" style="font-size:20px">b</b></span></div>',
+    );
+    final rects = ClientRects(doc.layout);
+    final span = rects.of(doc.byId('s')).single;
+    final big = rects.of(doc.byId('b')).single;
+    expect(span.height, 10);
+    expect(big.height, 20);
+    // Both sit on the line's baseline.
+    expect(span.top + 8, big.top + 16);
+  });
+
+  test('an empty inline keeps its padding where it stands', () {
+    final doc = layoutHtml(
+      '<div style="$box">aa<span id="s" style="padding:3px"></span></div>',
+    );
+    expect(_all(ClientRects(doc.layout).of(doc.byId('s'))), [
+      [20, -3, 6, 16],
+    ]);
+  });
+
+  test('a box that is not shown has no rects', () {
+    final doc = layoutHtml(
+      '<div style="$box"><span id="n" style="display:none">x</span>'
+      '<span id="c" style="display:contents">y</span></div>',
+    );
+    final rects = ClientRects(doc.layout);
+    expect(rects.of(doc.byId('n')), isEmpty);
+    expect(rects.of(doc.byId('c')), isEmpty);
+    expect(rects.offsetBox(doc.byId('n')), isNull);
+  });
+
+  test('transforms of the element and its ancestors apply', () {
+    final doc = layoutHtml(
+      '<div style="$box;transform:translate(5px,7px) scale(2);'
+      'transform-origin:0 0"><span id="s">aa</span></div>',
+    );
+    final rects = ClientRects(doc.layout);
+    expect(_all(rects.of(doc.byId('s'))), [
+      [5, 7, 40, 20],
+    ]);
+    expect(_ltwh(rects.untransformed(doc.byId('s')).single), [0, 0, 20, 10]);
+  });
+
+  test('offsets count from the padding edge of the offset parent', () {
+    final doc = layoutHtml(
+      '<div id="p" style="$box;position:relative;margin:4px;border:2px solid;'
+      'padding:3px">a<span id="s">bb</span><div id="d">c</div></div>'
+      '<table><tr><td id="c"><span id="t">x</span></td></tr></table>',
+    );
+    final rects = ClientRects(doc.layout);
+    expect(rects.offsetParent(doc.byId('s')), doc.byId('p'));
+    expect(_offset(rects, doc.byId('s')), [13, 3, 20, 10]);
+    expect(_offset(rects, doc.byId('d')), [3, 13, 100, 10]);
+    expect(rects.offsetParent(doc.byId('t')), doc.byId('c'));
+    expect(rects.offsetParent(doc.byId('p')), doc.byTag('body'));
+    // A body that is not positioned measures from the document.
+    expect(_offset(rects, doc.byId('p')), [4, 4, 110, 30]);
+  });
+
+  test('client metrics are the padding box, and nothing for an inline', () {
+    final doc = layoutHtml(
+      '<div id="d" style="$box;border:2px solid;border-left-width:4px;'
+      'padding:3px"><span id="s" style="border:1px solid">a</span></div>',
+    );
+    final rects = ClientRects(doc.layout);
+    expect(_ltwh(rects.clientBox(doc.byId('d'))), [4, 2, 106, 16]);
+    expect(rects.clientBox(doc.byId('s')), ui.Rect.zero);
+  });
+
+  test('a stretch of text has a box per line', () {
+    final doc = layoutHtml('<div id="d" style="$box">aaaa bbbb cccc</div>');
+    final text = doc.arena.firstChildIdx[doc.byId('d')];
+    final rects = ClientRects(doc.layout);
+    expect(_all(rects.textRects(text, 2, 12)), [
+      [20, 0, 70, 10],
+      [0, 10, 20, 10],
+    ]);
+    expect(_all(rects.textRects(text, 3, 3)), [
+      [30, 0, 0, 10],
+    ]);
+  });
+}

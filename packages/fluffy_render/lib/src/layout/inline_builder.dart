@@ -380,7 +380,8 @@ final class InlineBuilder {
     final start = _length;
     _addChildren(node);
     final end = _length;
-    if (end > start) boxes.add(InlineBoxRange(node, start, end));
+    // An empty box keeps its place too, for script reading its rects.
+    boxes.add(InlineBoxRange(node, start, end));
     if (trailing > 0) _spacer(trailing);
     script.pop();
   }
