@@ -1,6 +1,9 @@
 // The engine's side of tool/line_probe.sh: lays out each probe page at
 // Chrome's headless window, reads its geometry with the same probe.js and
 // compares every value with Chrome's recorded answer.
+// Vertical values are also compared from the top of the case they belong to
+// (the element whose id starts the key, as `m12` for `m12a~1`), so one case
+// off does not count against every case below it.
 //   PROBE_DIR    tool/line_probe     PROBE_PAGES  pages, comma-separated
 //   PROBE_SHOW=1 lists the values further off than half a pixel
 //   PROBE_OUT    folder to write the engine's answers into
@@ -54,6 +57,7 @@ void main() {
       final show = env['PROBE_SHOW'] == '1';
       final outDir = env['PROBE_OUT'];
       final vertical = _Tally();
+      final relative = _Tally();
       final horizontal = _Tally();
       var missing = 0;
       for (final page in pages) {
@@ -63,12 +67,13 @@ void main() {
           continue;
         }
         final chrome = jsonDecode(chromeFile.readAsStringSync()) as Map;
-        final engine = _measure('$dir/pages/$page.html', reader);
+        final engine = await _measure('$dir/pages/$page.html', reader);
         if (outDir != null) {
           Directory(outDir).createSync(recursive: true);
           File('$outDir/$page.json').writeAsStringSync(jsonEncode(engine));
         }
         final pageVertical = _Tally();
+        final pageRelative = _Tally();
         final pageHorizontal = _Tally();
         var pageMissing = 0;
         for (final MapEntry(:key, :value) in chrome.entries) {
@@ -86,7 +91,25 @@ void main() {
             }
             continue;
           }
+          final owner = _caseOf(key as String);
+          final theirTop = switch (chrome[owner]) {
+            final List rects => ((rects.first as List)[1] as num).toDouble(),
+            _ => 0.0,
+          };
+          final ourTop = switch (engine[owner]) {
+            final List rects => ((rects.first as List)[1] as num).toDouble(),
+            _ => 0.0,
+          };
           for (var index = 0; index < theirs.length; index++) {
+            final theirY = (theirs[index][1] as num).toDouble() - theirTop;
+            final ourY = (ours[index][1] as num).toDouble() - ourTop;
+            pageRelative
+              ..add((theirY - ourY).abs())
+              ..add(
+                ((theirs[index][3] as num) - (ours[index][3] as num))
+                    .abs()
+                    .toDouble(),
+              );
             for (var axis = 0; axis < 4; axis++) {
               final want = (theirs[index][axis] as num).toDouble();
               final got = (ours[index][axis] as num).toDouble();
@@ -108,24 +131,31 @@ void main() {
           }
         }
         stdout.writeln(
-          'PROBE $page vertical $pageVertical; horizontal $pageHorizontal; '
+          'PROBE $page vertical $pageVertical; in its case $pageRelative; '
+          'horizontal $pageHorizontal; '
           '$pageMissing of ${chrome.length} with another number of rects',
         );
         vertical.addAll(pageVertical);
+        relative.addAll(pageRelative);
         horizontal.addAll(pageHorizontal);
         missing += pageMissing;
       }
       if (vertical.total == 0) return;
       stdout.writeln(
-        'PROBE all vertical $vertical; horizontal $horizontal; '
-        '$missing with another number of rects',
+        'PROBE all vertical $vertical; in its case $relative; '
+        'horizontal $horizontal; $missing with another number of rects',
       );
     });
   });
 }
 
-/// Lays out the page at [path] with [reader] added and returns its answers.
-Map<String, Object?> _measure(String path, String reader) {
+/// The case [key] belongs to: the id that starts it.
+String _caseOf(String key) =>
+    RegExp(r'^[a-z]+\d+').firstMatch(key)?.group(0) ?? key;
+
+/// Lays out the page at [path] with [reader] added, lets its pictures load
+/// or fail as Chrome's virtual time does, and returns its answers.
+Future<Map<String, Object?>> _measure(String path, String reader) async {
   final html =
       File(
         path,
@@ -142,7 +172,11 @@ Map<String, Object?> _measure(String path, String reader) {
   try {
     session.document.pump(800, 600);
     session.reload(html);
-    session.document.pump(800, 600);
+    for (var round = 0; round < 20; round++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      session.runtime?.tick(Duration(milliseconds: round * 16));
+      session.document.pump(800, 600);
+    }
     final runtime = session.runtime;
     if (runtime == null) return const {};
     runtime.runScript('window.__probeOut = window.__lineProbe();');
