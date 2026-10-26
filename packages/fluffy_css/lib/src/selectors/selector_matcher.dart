@@ -366,20 +366,41 @@ final class SelectorMatcher {
   /// Whether the language [node] inherits from the closest `lang` attribute
   /// is one of [ranges] or a subtag of one: `en` matches `en-US`.
   bool _languageMatches(List<String> ranges, int node) {
-    var cursor = node;
-    while (cursor != DocumentArena.noNode) {
-      final declared = arena.attribute(cursor, _langAtom);
-      if (declared != null) {
-        final language = declared.trim().toLowerCase();
-        for (final range in ranges) {
-          if (language == range || language.startsWith('$range-')) return true;
-        }
-        return false;
-      }
-      cursor = arena.flatParent(cursor);
+    final language = _languageOf(node);
+    if (language == null) return false;
+    for (final range in ranges) {
+      if (language == range) return true;
+      final subtag =
+          language.length > range.length &&
+          language.codeUnitAt(range.length) == 0x2D &&
+          language.startsWith(range);
+      if (subtag) return true;
     }
     return false;
   }
+
+  /// The language [node] is in: the `lang` of it or its nearest ancestor
+  /// that has one, lowercased, or `null`. Kept for every element on the way
+  /// while a pass runs, so a page of `:lang()` rules walks each chain once.
+  String? _languageOf(int node) {
+    final kept = _inPass && node < _languageStamp.length;
+    if (kept && _languageStamp[node] == _passSerial) return _languages[node];
+    final declared = arena.attribute(node, _langAtom);
+    final parent = arena.flatParent(node);
+    final language = switch (declared) {
+      final value? => value.trim().toLowerCase(),
+      null when parent == DocumentArena.noNode => null,
+      null => _languageOf(parent),
+    };
+    if (kept) {
+      _languageStamp[node] = _passSerial;
+      _languages[node] = language;
+    }
+    return language;
+  }
+
+  var _languageStamp = Int32List(0);
+  var _languages = <String?>[];
 
   bool _anyMatches(List<ComplexSelector> selectors, int node) {
     for (final selector in selectors) {
@@ -406,6 +427,10 @@ final class SelectorMatcher {
       _typeIndex = Int32List(needed);
       _elementFromEnd = Int32List(needed);
       _typeFromEnd = Int32List(needed);
+    }
+    if (_languageStamp.length < needed) {
+      _languageStamp = Int32List(needed);
+      _languages = List<String?>.filled(needed, null);
     }
     _inPass = true;
   }
