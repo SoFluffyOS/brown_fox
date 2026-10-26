@@ -182,7 +182,7 @@ final class TextStyleBuilder {
       }),
       fontSize: fontSize,
       fontWeight: weight(style.fontWeight),
-      fontVariations: _variations(style.fontWeight, fontSize),
+      fontVariations: _variationsOf(style, fontSize),
       fontStyle: switch (style.isItalic) {
         true => ui.FontStyle.italic,
         false => ui.FontStyle.normal,
@@ -340,11 +340,48 @@ final class TextStyleBuilder {
   }
 
   static final Map<int, List<ui.FontVariation>> _axes = {};
+  final Map<(int, int), List<ui.FontVariation>> _setAxes = {};
+  static final RegExp _settingsAxis = RegExp(
+    r'''^(["'])(.{4})\1\s+(\S+)$''',
+  );
+
+  /// The axes [style] draws with: weight and optical size from the font
+  /// size, as Chrome sets them, and what `font-variation-settings` names
+  /// over them.
+  List<ui.FontVariation> _variationsOf(ComputedStyle style, double fontSize) {
+    final defaults = _variations(style.fontWeight, fontSize);
+    final settings = style.rawAtom(Prop.fontVariationSettings);
+    if (settings < 0) return defaults;
+    final key = (settings, _axisKey(style.fontWeight, fontSize));
+    if (_setAxes.length > 256) _setAxes.clear();
+    return _setAxes[key] ??= _withSettings(defaults, atoms.resolve(settings));
+  }
+
+  static List<ui.FontVariation> _withSettings(
+    List<ui.FontVariation> defaults,
+    String settings,
+  ) {
+    final axes = {for (final axis in defaults) axis.axis: axis.value};
+    for (final part in settings.split(',')) {
+      final match = _settingsAxis.firstMatch(part.trim());
+      final tag = match?.group(2);
+      final value = double.tryParse(match?.group(3) ?? '');
+      if (tag == null || value == null) continue;
+      axes[tag] = value;
+    }
+    return [
+      for (final MapEntry(key: tag, value: value) in axes.entries)
+        ui.FontVariation(tag, value),
+    ];
+  }
+
+  static int _axisKey(double weight, double fontSize) =>
+      weight.round().clamp(1, 1000) * 10000 + (fontSize * 4).round();
 
   /// The `wght` and `opsz` axes for variable fonts, as a browser sets them
   /// (optical size follows the font size); fixed fonts ignore them.
   static List<ui.FontVariation> _variations(double weight, double fontSize) {
-    final key = weight.round().clamp(1, 1000) * 10000 + (fontSize * 4).round();
+    final key = _axisKey(weight, fontSize);
     return _axes.putIfAbsent(
       key,
       () => [

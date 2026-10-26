@@ -246,7 +246,11 @@ abstract final class Prop {
   static const int positionTryOrder = 164;
   static const int positionVisibility = 165;
 
-  static const int count = 166;
+  /// The axes of a variable font set by hand: `normal` or a list of tags
+  /// with numbers, kept as written.
+  static const int fontVariationSettings = 166;
+
+  static const int count = 167;
 }
 
 abstract final class PropertyTable {
@@ -1807,6 +1811,14 @@ abstract final class PropertyTable {
       Grammar.raw,
       inherited: false,
       affectsLayout: false,
+      initial: CssValue.normal,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'font-variation-settings',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: true,
       initial: CssValue.normal,
       keywords: null,
     ),

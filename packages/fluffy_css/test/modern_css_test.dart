@@ -149,6 +149,32 @@ void main() {
       );
     });
 
+    test('font-variation-settings is supported and checked', () {
+      expect(
+        widthOf(
+          page,
+          '@supports (font-variation-settings: normal) { #t { width: 7px } }',
+        ),
+        7,
+      );
+      expect(
+        widthOf(
+          page,
+          '@supports not (font-variation-settings: normal) { #t { width: 7px } }',
+        ),
+        0,
+      );
+      final doc = StyledDocument(
+        '<div id="a"><p id="t">x</p></div><p id="b">y</p>',
+        extraCss:
+            "#a { font-variation-settings: 'wght' 450, \"opsz\" 32 } "
+            '#b { font-variation-settings: wght 450 }',
+      );
+      final inherited = doc.styleOfId('t').rawAtom(Prop.fontVariationSettings);
+      expect(doc.arena.atoms.resolve(inherited), "'wght' 450, \"opsz\" 32");
+      expect(doc.styleOfId('b').rawAtom(Prop.fontVariationSettings), -1);
+    });
+
     test('not, and, or and nested conditions', () {
       expect(
         widthOf(page, '@supports not (no-such: 1) { #t { width: 3px } }'),

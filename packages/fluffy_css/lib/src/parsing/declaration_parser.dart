@@ -251,6 +251,9 @@ final class DeclarationParser {
     // once the anchor is laid out.
     final anchored = _anchorProps.contains(prop) && _holdsAnchor(lower);
     if (anchored) return _rawValue(text);
+    if (prop == Prop.fontVariationSettings) {
+      return _fontVariationSettings(text);
+    }
     final individualTransform =
         prop == Prop.translate || prop == Prop.rotate || prop == Prop.scale;
     if (individualTransform && lower == 'none') return CssValue.none;
@@ -518,6 +521,20 @@ final class DeclarationParser {
   /// the same.
   CssValue _stringValue(String text) =>
       CssValue(ValueKind.atom, number: atoms.intern(text) * 1.0);
+
+  static final RegExp _variationAxis = RegExp(
+    r'''^\s*(["'])[\x20-\x7E]{4}\1\s+[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?\s*$''',
+    caseSensitive: false,
+  );
+
+  /// `normal`, or axes as four-letter tags in quotes, each with a number.
+  CssValue? _fontVariationSettings(String text) {
+    if (text.toLowerCase() == 'normal') return CssValue.normal;
+    for (final axis in text.split(',')) {
+      if (!_variationAxis.hasMatch(axis)) return null;
+    }
+    return _rawValue(text);
+  }
 
   CssValue _rawValue(String text) => CssValue(
     ValueKind.atom,
