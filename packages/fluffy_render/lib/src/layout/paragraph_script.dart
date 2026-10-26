@@ -106,6 +106,16 @@ final class ParagraphScript {
   /// The inline metrics boxes are measured with.
   InlineMetrics get metrics => _styles.boxes;
 
+  /// The inline box of text in [style] inside a box in [parent]: centred
+  /// half the parent's x-height above the baseline for `vertical-align:
+  /// middle`, which moves the box though not its text, on the baseline
+  /// otherwise.
+  BoxExtent inlineBox(ComputedStyle style, ComputedStyle parent) {
+    final box = _styles.boxes.box(style);
+    final shift = _styles.middleShift(style, parent);
+    return (ascent: box.ascent - shift, descent: box.descent + shift);
+  }
+
   /// Whether the paragraph depends on nothing but its script and width
   /// and holds no box, whose place a layout reads back from it.
   bool get isRepeatable => !hasBoxes;
@@ -117,7 +127,11 @@ final class ParagraphScript {
 
   void _noteBox(ComputedStyle style) {
     if (hasTallBoxes || identical(style, blockStyle)) return;
-    final box = _styles.boxes.box(style);
+    final box = inlineBox(style, blockStyle);
+    if (style.keywordOf(Prop.verticalAlign) == Kw.middle) {
+      hasTallBoxes = true;
+      return;
+    }
     hasTallBoxes =
         box.ascent > _root.ascent + _slack ||
         box.descent > _root.descent + _slack;
@@ -231,7 +245,13 @@ final class ParagraphScript {
     style.whiteSpace,
     style.kindOf(Prop.lineHeight),
     _lineHeight(style),
+    _middle(style),
   );
+
+  /// Whether the box is centred with `vertical-align: middle`, which moves
+  /// its box in the line.
+  static bool _middle(ComputedStyle style) =>
+      style.keywordOf(Prop.verticalAlign) == Kw.middle;
 
   static double _lineHeight(ComputedStyle style) =>
       switch (style.kindOf(Prop.lineHeight)) {
@@ -249,7 +269,8 @@ final class ParagraphScript {
           a.letterSpacing == b.letterSpacing &&
           a.whiteSpace == b.whiteSpace &&
           a.kindOf(Prop.lineHeight) == b.kindOf(Prop.lineHeight) &&
-          _lineHeight(a) == _lineHeight(b));
+          _lineHeight(a) == _lineHeight(b) &&
+          _middle(a) == _middle(b));
 
   /// Whether [other] breaks into the same lines with the same metrics, even
   /// if it is drawn in other colours or decorations, so the numbers one
@@ -314,7 +335,10 @@ final class ParagraphScript {
 
     // In quirks mode text lifts its line to its own box alone.
     void open(ComputedStyle style) {
-      final box = metrics.box(style);
+      final box = switch (stack.isEmpty) {
+        true => metrics.box(style),
+        false => inlineBox(style, stack.last),
+      };
       stack.add(style);
       reach.add(switch (reach.isEmpty || quirks) {
         true => box,

@@ -257,6 +257,17 @@ final class TextStyleBuilder {
     );
   }
 
+  /// How far below the baseline `vertical-align: middle` moves an inline
+  /// box in [style] inside a box in [parent]: its middle to half the
+  /// parent's x-height above the baseline, both halves in sixty-fourths of
+  /// a pixel as Chrome keeps them; 0 for any other alignment.
+  double middleShift(ComputedStyle style, ComputedStyle parent) {
+    if (style.keywordOf(Prop.verticalAlign) != Kw.middle) return 0;
+    final box = freshBoxes.box(style);
+    final centre = ((box.ascent - box.descent) * 64).round() ~/ 2 / 64;
+    return centre - LayoutUnit.round(xHeight(parent) / 2);
+  }
+
   /// The x-height of the font of [style], in pixels.
   double xHeight(ComputedStyle style) {
     final family = fonts.resolve(_familyList(style)).family;

@@ -165,7 +165,7 @@ final class ClientRects {
     final from = span.start + _shown(node, span, start);
     final to = span.start + _shown(node, span, end);
     final paragraph = engine.inline.paragraphFor(run);
-    final origin = _originOf(block, run);
+    final origin = _originOf(block, run).translate(0, _moved(parent, block));
     final rects = <ui.Rect>[];
     final area = _contentArea(parent);
     for (final segment in _lineSegments(paragraph, from, to)) {
@@ -379,8 +379,8 @@ final class ClientRects {
     (int, int) range,
   ) {
     final paragraph = engine.inline.paragraphFor(run);
-    final origin = _originOf(block, run);
     final area = _contentArea(node);
+    final origin = _originOf(block, run).translate(0, _moved(node, block));
     final (start, end) = range;
     final fragments = <ui.Rect>[];
     final flat = area.ascent + area.descent == 0;
@@ -392,6 +392,22 @@ final class ClientRects {
       fragments.add(_onLine(paragraph, segment, area).shift(origin));
     }
     return fragments;
+  }
+
+  /// How far below the baseline the inline boxes from [node] up to [block]
+  /// move what they hold: boxes centred with `vertical-align: middle` stand
+  /// off it.
+  double _moved(int node, int block) {
+    var moved = 0.0;
+    var cursor = node;
+    while (cursor != block && cursor != DocumentArena.noNode) {
+      final parent = _arena.flatParent(cursor);
+      if (parent == DocumentArena.noNode) break;
+      final style = engine.style(cursor);
+      moved += engine.text.middleShift(style, engine.style(parent));
+      cursor = parent;
+    }
+    return moved;
   }
 
   /// Adds [node]'s padding and border: above and below every fragment, on

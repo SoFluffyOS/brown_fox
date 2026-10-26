@@ -100,4 +100,22 @@ void main() {
     expect(rects, hasLength(1));
     expect(rects.single.height, 10);
   });
+
+  test('an inline box centred with vertical-align: middle moves its box in '
+      'the line, its text too for script', () {
+    // A 5px span on 20px lines is 11 above and 9 below; middle moves its
+    // centre, 1 above the baseline, to half the 8px x-height: 3 up.
+    final document = layoutHtml(
+      '<!DOCTYPE html><p id="m" style="margin:0;line-height:20px">x<span '
+      'id="s" style="font-size:5px;vertical-align:middle;background:#eee">'
+      'y</span></p><p id="b" style="margin:0;line-height:20px">x<span '
+      'style="font-size:5px;background:#eee">y</span></p>',
+    );
+    expect(document.boxOf('m').height, 21);
+    expect(document.boxOf('b').height, 22);
+    // The baseline is 14 down; the span's text, 4 above and 1 below it,
+    // stands 3 higher.
+    final rects = ClientRects(document.layout).of(document.byId('s'));
+    expect(rects.single.top, 14 - 4 - 3);
+  });
 }

@@ -141,8 +141,10 @@ final class _LineWalk implements ScriptVisitor {
   final List<double> ascents;
   final List<double> descents;
 
-  /// The inline boxes open, innermost last: each one's own extent, how far
-  /// it and those around it reach, and whether anything was put in it.
+  /// The inline boxes open, innermost last: each one's style and own
+  /// extent, how far it and those around it reach, and whether anything was
+  /// put in it.
+  final List<ComputedStyle?> _styles = [];
   final List<BoxExtent?> _own = [];
   final List<BoxExtent> _reach = [];
   final List<bool> _filled = [];
@@ -174,12 +176,22 @@ final class _LineWalk implements ScriptVisitor {
     }
   }
 
+  /// The style of the innermost box open, the root's at the bottom.
+  ComputedStyle? get _parentStyle {
+    for (var depth = _styles.length - 1; depth >= 0; depth--) {
+      if (_styles[depth] case final style?) return style;
+    }
+    return null;
+  }
+
   @override
   void push(ComputedStyle? style) {
-    final own = switch (style) {
-      null => null,
-      final known => _metrics.box(known),
+    final own = switch ((style, _parentStyle)) {
+      (null, _) => null,
+      (final known?, null) => _metrics.box(known),
+      (final known?, final parent?) => script.inlineBox(known, parent),
     };
+    _styles.add(style);
     final outer = switch (_reach.isEmpty) {
       true => _nothing,
       false => _reach.last,
@@ -200,6 +212,7 @@ final class _LineWalk implements ScriptVisitor {
     if (_own.isEmpty) return;
     final reach = _reach.removeLast();
     _own.removeLast();
+    _styles.removeLast();
     final filled = _filled.removeLast();
     // An empty inline box still stands on its line in standards mode.
     if (filled || _quirks || _own.isEmpty) return;
