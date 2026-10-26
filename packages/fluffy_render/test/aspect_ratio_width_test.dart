@@ -26,4 +26,27 @@ void main() {
     );
     expect(doc.boxOf('f').width, 100);
   });
+
+  test('tall content stretches a ratio box only through its automatic '
+      'minimum height', () {
+    final doc = layoutHtml(
+      '<div id="grows" style="width:100px;aspect-ratio:1">'
+      '<div style="height:150px"></div></div>'
+      '<div id="set" style="width:100px;aspect-ratio:1;min-height:0">'
+      '<div style="height:150px"></div></div>'
+      '<div id="clips" style="width:100px;aspect-ratio:1;overflow:clip">'
+      '<div style="height:150px"></div></div>',
+    );
+    expect(doc.boxOf('grows').height, 150);
+    expect(doc.boxOf('set').height, 100);
+    expect(doc.boxOf('clips').height, 100);
+  });
+
+  test('under border-box sizing the ratio holds for the border box', () {
+    final doc = layoutHtml(
+      '<div id="b" style="width:100px;padding:10px 10px 30px;box-sizing:border-box;'
+      'aspect-ratio:1;min-height:0"></div>',
+    );
+    expect(doc.boxOf('b').height, 100);
+  });
 }

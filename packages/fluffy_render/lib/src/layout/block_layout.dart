@@ -341,8 +341,21 @@ final class BlockLayouter {
 
     if (replaced == null && definiteHeight == null && !isTable) {
       final ratio = aspectRatio(style);
+      // Content taller than the ratio stretches the box only through the
+      // automatic minimum height, which a set min-height or a box that
+      // clips its overflow does without.
+      final contentStretches =
+          style.isAuto(Prop.minHeight) && !style.clipsContent;
       if (ratio != null) {
-        contentHeight = math.max(contentHeight, contentWidth / ratio);
+        // The ratio holds for the box box-sizing names.
+        final fromRatio = switch (borderBox) {
+          true => math.max(0.0, borderBoxWidth / ratio - extraHeight),
+          false => contentWidth / ratio,
+        };
+        contentHeight = switch (contentStretches) {
+          true => math.max(contentHeight, fromRatio),
+          false => fromRatio,
+        };
       }
     }
     var finalContentHeight = definiteHeight ?? contentHeight;
