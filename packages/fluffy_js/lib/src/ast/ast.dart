@@ -815,6 +815,12 @@ final class FunctionInfo {
   final List<int> captures = [];
   var localCount = 0;
   var usesArguments = false;
+
+  /// References to `arguments` in the function, and how many of them are
+  /// the object of `.length` or of an element access: when every one is,
+  /// the object can wait until code needs it.
+  var argumentsReads = 0;
+  var argumentsElementReads = 0;
   VarInfo? thisVar;
   VarInfo? argumentsVar;
   VarInfo? selfVar;

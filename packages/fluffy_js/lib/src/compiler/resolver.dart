@@ -804,6 +804,7 @@ final class Resolver {
       case Ident():
         expression.binding = _lookupName(expression.name);
         expression.withBindings = _withBindingsFor(expression.name);
+        if (expression.name == 'arguments') _context.info.argumentsReads++;
       case ThisExpr():
         expression.binding = switch (_context.isArrow) {
           true => _lookupName('this'),
@@ -897,8 +898,17 @@ final class Resolver {
         _expression(expression.callee);
         expression.arguments.forEach(_expression);
       case Member():
+        if (expression case Member(
+          object: Ident(name: 'arguments'),
+          property: 'length',
+        )) {
+          _context.info.argumentsElementReads++;
+        }
         _expression(expression.object);
       case Index():
+        if (expression.object case Ident(name: 'arguments')) {
+          _context.info.argumentsElementReads++;
+        }
         _expression(expression.object);
         _expression(expression.index);
       case Sequence():

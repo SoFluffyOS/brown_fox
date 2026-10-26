@@ -235,8 +235,13 @@ final class Compiler {
     if (argumentsVar != null) {
       // Code that only reads `arguments.length` and `arguments[i]`, as
       // compiled rest parameters do, reads the call's argument list; the
-      // object is made the first time anything else touches it.
-      final lazy = !argumentsVar.captured && !argumentsVar.reassigned;
+      // object is made the first time anything else touches it, such as an
+      // assignment to an element. A function that hands the object on, as
+      // `f.apply(this, arguments)` does, makes it at entry as before.
+      final lazy =
+          !argumentsVar.captured &&
+          !argumentsVar.reassigned &&
+          info.argumentsReads == info.argumentsElementReads;
       if (lazy) {
         _b.lazyArguments = argumentsVar;
       } else {
