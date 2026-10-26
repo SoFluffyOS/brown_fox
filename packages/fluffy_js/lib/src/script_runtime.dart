@@ -1128,6 +1128,37 @@ final class ScriptRuntime
     }
   }
 
+  static const _violationDefaults = <String, Object?>{
+    'documentURI': '',
+    'referrer': '',
+    'blockedURI': '',
+    'violatedDirective': '',
+    'effectiveDirective': '',
+    'originalPolicy': '',
+    'disposition': 'enforce',
+    'sourceFile': '',
+    'statusCode': 0,
+    'lineNumber': 0,
+    'columnNumber': 0,
+    'sample': '',
+  };
+
+  /// Queues a `securitypolicyviolation` event described by [fields] (the
+  /// members of `SecurityPolicyViolationEvent`) at [node], the document
+  /// when it is 0. It is a task of its own, as in browsers, and it bubbles
+  /// to the window.
+  void firePolicyViolation(int node, Map<String, Object?> fields) {
+    ctx.schedule?.call(() {
+      final event = eventTargets.make(
+        'securitypolicyviolation',
+        eventClass: 'SecurityPolicyViolationEvent',
+        bubbles: true,
+        properties: {..._violationDefaults, ...fields},
+      )..composed = true;
+      _dispatchSynthetic(event, node);
+    }, 0);
+  }
+
   /// Fires a non-bubbling event at [node], such as an image's `load`.
   void fireEvent(int node, String type) {
     if (arena.stateFlags[node] & StateFlags.hasListener == 0) return;

@@ -26,6 +26,9 @@ final class _Policy implements PagePolicy {
   bool allowsInlineScript(Uri page, String source, {String? nonce}) => true;
 
   @override
+  void observeViolations(Uri page, ViolationObserver? observer) {}
+
+  @override
   bool allowsScriptAttribute(Uri page, String source) => true;
 
   @override

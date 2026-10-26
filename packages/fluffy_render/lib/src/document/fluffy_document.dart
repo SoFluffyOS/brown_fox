@@ -52,14 +52,15 @@ final class FluffyDocument extends ChangeNotifier {
   /// Whether a `style` attribute holding a text applies, as the page's
   /// Content-Security-Policy decides; unset, every one does. It holds for
   /// every document parsed here.
-  bool Function(String text)? get styleAttributeJudge => _styleAttributeJudge;
+  bool Function(int node, String text)? get styleAttributeJudge =>
+      _styleAttributeJudge;
 
-  set styleAttributeJudge(bool Function(String text)? judge) {
+  set styleAttributeJudge(bool Function(int node, String text)? judge) {
     _styleAttributeJudge = judge;
     styles.styleAttributes.judge = judge;
   }
 
-  bool Function(String text)? _styleAttributeJudge;
+  bool Function(int node, String text)? _styleAttributeJudge;
 
   /// Adopted stylesheets of shadow roots, by root node.
   final Map<int, List<String>> extraScopedSheets = {};

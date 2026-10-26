@@ -639,8 +639,18 @@ final class EventApi {
       'CloseEvent': {'wasClean': false, 'code': 0, 'reason': ''},
       'PromiseRejectionEvent': {'promise': null, 'reason': null},
       'SecurityPolicyViolationEvent': {
+        'documentURI': '',
+        'referrer': '',
         'blockedURI': '',
         'violatedDirective': '',
+        'effectiveDirective': '',
+        'originalPolicy': '',
+        'disposition': 'enforce',
+        'sourceFile': '',
+        'statusCode': 0,
+        'lineNumber': 0,
+        'columnNumber': 0,
+        'sample': '',
       },
     };
     for (final entry in plain.entries) {

@@ -33,7 +33,29 @@ final class _Policy implements PagePolicy {
   @override
   bool allowsScriptAttribute(Uri page, String source) {
     handlerTexts.add(source);
-    return source.contains('allowed');
+    final allowed = source.contains('allowed');
+    if (!allowed) {
+      _violated(
+        const PolicyViolation(
+          blockedUri: 'inline',
+          effectiveDirective: 'script-src-attr',
+          originalPolicy: "script-src 'none'",
+        ),
+      );
+    }
+    return allowed;
+  }
+
+  ViolationObserver? observer;
+  final List<PolicyViolation> reported = [];
+
+  @override
+  void observeViolations(Uri page, ViolationObserver? observer) =>
+      this.observer = observer;
+
+  void _violated(PolicyViolation violation) {
+    final placed = observer?.call(violation) ?? violation;
+    reported.add(placed);
   }
 
   /// Whether style attributes are judged, as a `style-src` without
@@ -55,7 +77,19 @@ final class _Policy implements PagePolicy {
   String? evalDirective;
 
   @override
-  String? evalRefusal(Uri page) => evalDirective;
+  String? evalRefusal(Uri page) {
+    final directive = evalDirective;
+    if (directive == null) return null;
+    _violated(
+      PolicyViolation(
+        blockedUri: 'eval',
+        effectiveDirective: 'script-src',
+        originalPolicy: directive,
+        statusCode: 200,
+      ),
+    );
+    return directive;
+  }
 }
 
 PreviewSession _session(_Policy policy, RecordingNavigationHost host) {
@@ -189,6 +223,38 @@ void main() {
     expect(arena.textContent(preview.document.byId('b')), 'b');
     expect(policy.handlerTexts, hasLength(2));
     expect(policy.scripts.map((script) => script.$2), ['good']);
+  });
+
+  test('violations reach script as events on the element or the document', () {
+    final policy = _Policy()..evalDirective = "script-src 'self'";
+    final preview = _session(policy, RecordingNavigationHost());
+    preview.reload(
+      '<html><body><p id="out"></p>'
+      '<button id="b" onclick="this.textContent = \'ran\'">b</button>'
+      '<script nonce="good">'
+      'const seen = [];'
+      'window.addEventListener("securitypolicyviolation", (e) => seen.push('
+      ' [e.target.nodeName, e.blockedURI, e.effectiveDirective,'
+      ' e.disposition, e.documentURI, e.sourceFile, e.statusCode].join(" ")));'
+      'try { eval("1"); } catch (error) {}'
+      'document.getElementById("b").click();'
+      'seen.push("sync " + seen.length);'
+      'setTimeout(() => {'
+      ' document.getElementById("out").textContent = seen.join("|"); }, 5);'
+      '</script></body></html>',
+      entryPath: _pageUrl,
+    );
+    preview.document.pump(400, 300);
+    preview.runtime?.tick(const Duration(milliseconds: 40));
+    final arena = preview.document.arena;
+    expect(
+      arena.textContent(preview.document.byId('out')),
+      'sync 0|'
+      '#document eval script-src enforce $_pageUrl $_pageUrl 200|'
+      'BUTTON inline script-src-attr enforce $_pageUrl $_pageUrl 0',
+    );
+    expect(policy.reported, hasLength(2));
+    expect(policy.reported.first.documentUri, _pageUrl);
   });
 
   test('a local file is not judged', () {

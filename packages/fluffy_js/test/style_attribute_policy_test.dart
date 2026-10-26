@@ -6,7 +6,7 @@ DomHarness _judged() {
     '<html><body><div id="a" style="color: red">a</div>'
     '<div id="b" style="color: green">b</div></body></html>',
   );
-  harness.styles.styleAttributes.judge = (text) => text.contains('green');
+  harness.styles.styleAttributes.judge = (_, text) => text.contains('green');
   harness.styles.resolveAll();
   return harness..load();
 }

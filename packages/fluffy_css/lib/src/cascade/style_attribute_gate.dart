@@ -10,13 +10,13 @@ final class StyleAttributeGate {
 
   final DocumentArena _arena;
 
-  bool Function(String text)? _judge;
+  bool Function(int node, String text)? _judge;
 
-  /// Whether a `style` attribute holding a text applies. Unset, every one
-  /// does and nothing is kept.
-  bool Function(String text)? get judge => _judge;
+  /// Whether the `style` attribute of [node], holding a text, applies. Unset,
+  /// every one does and nothing is kept.
+  bool Function(int node, String text)? get judge => _judge;
 
-  set judge(bool Function(String text)? value) {
+  set judge(bool Function(int node, String text)? value) {
     _judge = value;
     _arena.styleAttributeChanging = switch (value) {
       null => null,
@@ -43,7 +43,7 @@ final class StyleAttributeGate {
   String effective(int node, String text) {
     final decide = _judge;
     if (decide == null) return text;
-    if (_written[node] == text || decide(text)) return text;
+    if (_written[node] == text || decide(node, text)) return text;
     return _kept[node] ?? '';
   }
 

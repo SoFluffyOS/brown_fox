@@ -1174,6 +1174,7 @@ class PreviewSession extends ChangeNotifier {
     );
     _runtime = runtime;
     document.scripts = runtime;
+    _flushViolations(runtime);
     runtime
       ..allowsInlineScript = _inlineScriptJudge(document.arena)
       ..evalDirective = _evalJudge()
@@ -1420,9 +1421,13 @@ class PreviewSession extends ChangeNotifier {
   /// any file of the page, or any hint, is requested.
   void _announcePolicies(String html) {
     final receiver = policy;
+    _stopObserving();
     if (receiver == null || !isRemoteDocument) return;
     final page = Uri.tryParse(_entryPath);
     if (page == null) return;
+    _observedPage = page;
+    _pendingViolations.clear();
+    receiver.observeViolations(page, _observeViolation);
     for (final tag in _metaTag.allMatches(_headOf(html))) {
       final attributes = <String, String>{};
       for (final match in _metaAttribute.allMatches(tag.group(0) ?? '')) {
@@ -1451,6 +1456,7 @@ class PreviewSession extends ChangeNotifier {
     if (page == null) return null;
     final nonce = arena.atoms.intern('nonce');
     return (node, source) {
+      _violationTarget = node;
       if (arena.tagAtom[node] != Atoms.script) {
         return judge.allowsScriptAttribute(page, source);
       }
@@ -1464,15 +1470,16 @@ class PreviewSession extends ChangeNotifier {
 
   /// Asks [policy] whether a `style` attribute of the page applies, once
   /// for each text, and reports a refusal; `null` when every one applies.
-  bool Function(String text)? _styleAttributeJudge() {
+  bool Function(int node, String text)? _styleAttributeJudge() {
     final judge = policy;
     if (judge == null || !isRemoteDocument) return null;
     final page = Uri.tryParse(_entryPath);
     if (page == null || !judge.judgesStyleAttributes(page)) return null;
     final decided = <String, bool>{};
-    return (text) {
+    return (node, text) {
       if (decided[text] case final known?) return known;
       if (decided.length > 1024) decided.clear();
+      _violationTarget = node;
       final allowed = judge.allowsStyleAttribute(page, text);
       if (!allowed) {
         host.report(
@@ -1492,7 +1499,66 @@ class PreviewSession extends ChangeNotifier {
     if (judge == null || !isRemoteDocument) return null;
     final page = Uri.tryParse(_entryPath);
     if (page == null) return null;
-    return () => judge.evalRefusal(page);
+    return () {
+      _violationTarget = 0;
+      return judge.evalRefusal(page);
+    };
+  }
+
+  Uri? _observedPage;
+
+  /// The element the policy is judging, or 0 for the document, which a
+  /// violation it raises is fired at.
+  var _violationTarget = 0;
+
+  /// Violations that happened before the page's script could hear of them,
+  /// by the element they are fired at.
+  final List<(int, Map<String, Object?>)> _pendingViolations = [];
+
+  void _stopObserving() {
+    final page = _observedPage;
+    if (page == null) return;
+    policy?.observeViolations(page, null);
+    _observedPage = null;
+  }
+
+  /// A violation of the page's policy, which script hears as a
+  /// `securitypolicyviolation` event. Refused code (`inline`, `eval`) is
+  /// fired at the element the session was judging and found in the page's
+  /// own file; a refused file is fired at the document.
+  PolicyViolation _observeViolation(PolicyViolation violation) {
+    final isCode =
+        violation.blockedUri == 'inline' || violation.blockedUri == 'eval';
+    final placed = violation.placed(
+      documentUri: switch (violation.documentUri.isEmpty) {
+        true => _entryPath,
+        false => null,
+      },
+      sourceFile: switch (isCode) {
+        true => _entryPath,
+        false => null,
+      },
+    );
+    final target = switch (isCode) {
+      true => _violationTarget,
+      false => 0,
+    };
+    final fields = placed.eventFields;
+    switch (_runtime) {
+      case final ScriptRuntime runtime:
+        runtime.firePolicyViolation(target, fields);
+      case null:
+        _pendingViolations.add((target, fields));
+    }
+    return placed;
+  }
+
+  /// Tells the script that started late of the violations that came before.
+  void _flushViolations(ScriptRuntime runtime) {
+    for (final (target, fields) in _pendingViolations) {
+      runtime.firePolicyViolation(target, fields);
+    }
+    _pendingViolations.clear();
   }
 
   /// Marks the `<style>` elements among [nodes] the policy refuses.
@@ -1505,6 +1571,7 @@ class PreviewSession extends ChangeNotifier {
     final nonce = arena.atoms.intern('nonce');
     for (final node in nodes) {
       if (arena.tagAtom[node] != Atoms.style) continue;
+      _violationTarget = node;
       final allowed = judge.allowsInlineStyle(
         page,
         arena.textContent(node),
@@ -2443,6 +2510,7 @@ class PreviewSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    _stopObserving();
     _backgroundTimers.show();
     _reloadGeneration++;
     _abandonStaged();

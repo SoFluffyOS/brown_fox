@@ -7,7 +7,9 @@ const _red = 0xFFFF0000;
 const _green = 0xFF008000;
 const _black = 0xFF000000;
 
-(DocumentArena, StyleEngine) _styled(bool Function(String text)? judge) {
+(DocumentArena, StyleEngine) _styled(
+  bool Function(int node, String text)? judge,
+) {
   final arena = DocumentArena(AtomTable());
   HtmlParser(arena).parse(
     const StringSourceText(
@@ -33,7 +35,7 @@ void main() {
 
   test('a style attribute the judge refuses does not apply', () {
     final asked = <String>[];
-    final (arena, engine) = _styled((text) {
+    final (arena, engine) = _styled((_, text) {
       asked.add(text);
       return text.contains('green');
     });
@@ -43,7 +45,7 @@ void main() {
   });
 
   test('a refused change keeps the style that applied before', () {
-    final (arena, engine) = _styled((text) => text.contains('green'));
+    final (arena, engine) = _styled((_, text) => text.contains('green'));
     final a = _byId(arena, 'a');
     final b = _byId(arena, 'b');
     arena.setAttribute(b, Atoms.style, 'color: red');
@@ -55,7 +57,7 @@ void main() {
   });
 
   test('a change judged before the first resolve keeps the earlier text', () {
-    final (arena, engine) = _styled((text) => text.contains('green'));
+    final (arena, engine) = _styled((_, text) => text.contains('green'));
     final b = _byId(arena, 'b');
     arena.setAttribute(b, Atoms.style, 'color: green; margin: 1px');
     arena.setAttribute(b, Atoms.style, 'color: red');
@@ -64,7 +66,7 @@ void main() {
   });
 
   test('removing the attribute drops what was kept', () {
-    final (arena, engine) = _styled((text) => text.contains('green'));
+    final (arena, engine) = _styled((_, text) => text.contains('green'));
     final b = _byId(arena, 'b');
     arena.setAttribute(b, Atoms.style, 'color: red');
     arena.removeAttribute(b, Atoms.style);
@@ -74,7 +76,7 @@ void main() {
   });
 
   test('what script writes through the CSSOM applies', () {
-    final (arena, engine) = _styled((text) => text.contains('green'));
+    final (arena, engine) = _styled((_, text) => text.contains('green'));
     final a = _byId(arena, 'a');
     arena.setAttribute(a, Atoms.style, 'color: red; margin: 1px;');
     engine.styleAttributes.wroteByScript(a, 'color: red; margin: 1px;');
