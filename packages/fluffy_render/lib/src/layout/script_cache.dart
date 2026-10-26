@@ -13,6 +13,8 @@ final class RunMetrics {
     this.keepsAbove = double.infinity,
     this.keepsBelow = double.negativeInfinity,
     this.plainLines = 0,
+    this.boxes,
+    this.lineTops,
   });
 
   final double layoutWidth;
@@ -28,6 +30,13 @@ final class RunMetrics {
   /// checked against, or 0 when a native paragraph gave the numbers.
   final int plainLines;
 
+  /// The left and top of each placeholder of a paragraph that holds boxes,
+  /// in order, so its boxes are placed without building it.
+  final Float64List? boxes;
+
+  /// The top of each line of a paragraph of many boxes, which keeps them.
+  final List<double>? lineTops;
+
   /// These numbers for a paragraph laid out [width] wide, where its lines
   /// break the same.
   RunMetrics at(double width) => RunMetrics(
@@ -37,6 +46,8 @@ final class RunMetrics {
     keepsAbove: keepsAbove,
     keepsBelow: keepsBelow,
     plainLines: plainLines,
+    boxes: boxes,
+    lineTops: lineTops,
   );
 
   /// The double just under [width], so a range that holds above it holds

@@ -62,7 +62,8 @@ final class ParagraphScript {
         false => null,
       };
 
-  /// Whether the paragraph depends on nothing but its script and width.
+  /// Whether the paragraph depends on nothing but its script and width
+  /// and holds no box, whose place a layout reads back from it.
   bool get isRepeatable => !hasBoxes;
 
   void pushStyle(ComputedStyle style) => _record(_push, style, _shapeOf(style));
@@ -177,6 +178,9 @@ final class ParagraphScript {
         quirks != other.quirks) {
       return false;
     }
+    // Where alignment puts the lines moves the boxes on them.
+    final aligned = blockStyle.textAlign == other.blockStyle.textAlign;
+    if (hasBoxes && !aligned) return false;
     for (var index = 0; index < _ops.length; index++) {
       if (_shapeOp(_ops[index]) != _shapeOp(other._ops[index])) return false;
       final mine = _args[index];

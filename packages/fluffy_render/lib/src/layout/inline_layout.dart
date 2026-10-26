@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -82,7 +83,20 @@ final class InlineLayouter {
       if (!builder.hasContent && !builder.hasPendingBreaks) return null;
       script = builder.finish();
     }
-    var shaped = _shape(script, measured?.paragraph, width, noWrap);
+    // Where boxes land is kept with the numbers for a paragraph that says
+    // the same again, unless the run stands for lines left out or broken
+    // pictures.
+    bool boxesKept() =>
+        head == null &&
+        tailPlaceholder < 0 &&
+        !placeholders.any((node) => node <= -2);
+    var shaped = _shape(
+      script,
+      measured?.paragraph,
+      width,
+      noWrap,
+      boxesKept: boxesKept(),
+    );
     // The head's line is its placeholder and the text's leading: once that
     // is known, the placeholder is sized so the line is the one it replaces.
     if ((found, head, shaped.paragraph) case (
@@ -101,14 +115,14 @@ final class InlineLayouter {
           height: height - slack,
         );
         script = build(breakLongWords: false).finish();
-        shaped = _shape(script, null, width, noWrap);
+        shaped = _shape(script, null, width, noWrap, boxesKept: false);
       }
     }
     if (shaped.layoutWidth > width + 0.5 && _mayBreakWords(block)) {
       // A word is wider than the line: lay it out again with break points.
       shaped.paragraph?.dispose();
       script = build(breakLongWords: true).finish();
-      shaped = _shape(script, null, width, noWrap);
+      shaped = _shape(script, null, width, noWrap, boxesKept: boxesKept());
       run.breaksLongWords = true;
     }
     run.width = width;
@@ -141,18 +155,41 @@ final class InlineLayouter {
         engine.deferral.reused(node);
       }
     }
+    if (shaped.boxes case final known?) {
+      _placeAt(run, placeholders, known, tailPlaceholder);
+      if (shaped.lineTops case final tops?) run.lineTops = tops;
+    }
     final paragraph = shaped.paragraph;
     if (paragraph != null) {
-      _recordPlaceholders(run, placeholders, paragraph, tailPlaceholder);
+      final landed = _recordPlaceholders(
+        run,
+        placeholders,
+        paragraph,
+        tailPlaceholder,
+      );
       if (run.plainAtomics && paragraph.numberOfLines > 1) {
         _keepAtomicLines(run, paragraph);
       }
+
       if (placeholders.length >= _linesKeptFrom && plain) {
         var top = 0.0;
         run.lineTops = [
           for (final line in paragraph.computeLineMetrics())
             (top, top += line.height).$1,
         ];
+      }
+      if (script.hasBoxes && landed != null && boxesKept()) {
+        engine.scripts.storeRun(
+          script,
+          width,
+          RunMetrics(
+            run.layoutWidth,
+            run.height,
+            run.baseline,
+            boxes: landed,
+            lineTops: run.lineTops,
+          ),
+        );
       }
       engine.paragraphs.put(run.id, paragraph);
     }
@@ -435,17 +472,24 @@ final class InlineLayouter {
     int plainLines,
     double keepsAbove,
     double keepsBelow,
+    Float64List? boxes,
+    List<double>? lineTops,
   })
   _shape(
     ParagraphScript script,
     ui.Paragraph? measured,
     double width,
-    bool noWrap,
-  ) {
-    if (measured == null && script.isRepeatable) {
+    bool noWrap, {
+    required bool boxesKept,
+  }) {
+    final cached = script.isRepeatable || (script.hasBoxes && boxesKept);
+    if (measured == null && cached) {
       final known = engine.scripts.run(script, width);
-      if (known != null) {
+      final complete = !script.hasBoxes || known?.boxes != null;
+      if (known != null && complete) {
         return (
+          boxes: known.boxes,
+          lineTops: known.lineTops,
           paragraph: null,
           layoutWidth: known.layoutWidth,
           height: known.height,
@@ -475,6 +519,8 @@ final class InlineLayouter {
           );
         }
         return (
+          boxes: null,
+          lineTops: null,
           paragraph: null,
           layoutWidth: width,
           height: plain.height,
@@ -521,6 +567,8 @@ final class InlineLayouter {
       );
     }
     return (
+      boxes: null,
+      lineTops: null,
       paragraph: paragraph,
       layoutWidth: layoutWidth,
       height: height,
@@ -575,14 +623,25 @@ final class InlineLayouter {
     return widest;
   }
 
-  void _recordPlaceholders(
+  /// Places the boxes of [run] where [paragraph] put them, and returns
+  /// the left and top of each placeholder, `null` when it has none or the
+  /// paragraph dropped some.
+  Float64List? _recordPlaceholders(
     InlineRun run,
     List<int> placeholders,
     ui.Paragraph paragraph,
     int tailPlaceholder,
   ) {
-    if (placeholders.isEmpty) return;
+    if (placeholders.isEmpty) return null;
     final boxes = paragraph.getBoxesForPlaceholders();
+    final landed = switch (boxes.length == placeholders.length) {
+      true => Float64List(boxes.length * 2),
+      false => null,
+    };
+    for (var index = 0; index < boxes.length && landed != null; index++) {
+      landed[index * 2] = boxes[index].left;
+      landed[index * 2 + 1] = boxes[index].top;
+    }
     for (var index = 0; index < placeholders.length; index++) {
       final node = placeholders[index];
       if (index >= boxes.length) continue;
@@ -600,6 +659,26 @@ final class InlineLayouter {
       run.atomicOffsets
         ..add(box.left)
         ..add(box.top);
+    }
+    return landed;
+  }
+
+  /// Places the atomic boxes of [run] where a paragraph that said the same
+  /// put them, from the left and top of each of its [placeholders].
+  void _placeAt(
+    InlineRun run,
+    List<int> placeholders,
+    Float64List landed,
+    int tailPlaceholder,
+  ) {
+    for (var index = 0; index < placeholders.length; index++) {
+      final node = placeholders[index];
+      if (index == tailPlaceholder) run.tailTop = landed[index * 2 + 1];
+      if (node < 0) continue;
+      run.atomics.add(node);
+      run.atomicOffsets
+        ..add(landed[index * 2])
+        ..add(landed[index * 2 + 1]);
     }
   }
 

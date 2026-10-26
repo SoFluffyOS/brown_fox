@@ -77,6 +77,19 @@ void main() {
     'text with an inline block':
         '<p>before <span style="display:inline-block">box</span> after</p>'
         '<p>before <span style="display:inline-block">box</span> after</p>',
+    'inline blocks in lines aligned apart':
+        '<p>before <span style="display:inline-block;width:30px">box</span> '
+        'after and more words that wrap</p>'
+        '<p style="text-align:center">before <span style="display:inline-block;'
+        'width:30px">box</span> after and more words that wrap</p>'
+        '<p>before <span style="display:inline-block;width:30px">box</span> '
+        'after and more words that wrap</p>',
+    'raised text':
+        '<p>a claim<sup>1</sup> and another<sup>2</sup> that wrap on</p>'
+        '<p>a claim<sup>1</sup> and another<sup>2</sup> that wrap on</p>',
+    'boxes of other sizes':
+        '<p>a <span style="display:inline-block;width:30px">b</span> c</p>'
+        '<p>a <span style="display:inline-block;width:40px">b</span> c</p>',
     'preformatted text':
         '<pre>line one\nline two</pre><pre>line one\nline two</pre>',
     'inline boxes with padding':
@@ -126,6 +139,19 @@ void main() {
       ];
       final document = _document('<ul>${items.join()}</ul>', cache: true);
       expect(document.layout.scripts.hits, greaterThanOrEqualTo(19));
+    });
+
+    test('equal paragraphs holding boxes place them from the numbers', () {
+      final items = [
+        for (var index = 0; index < 20; index++)
+          '<li>words <span style="display:inline-block;width:20px">x</span> '
+              'and a claim<sup>1</sup> that wraps</li>',
+      ];
+      final document = _document('<ul>${items.join()}</ul>', cache: true);
+      // The item, the box's word and the raised number, each shaped once.
+      expect(document.layout.shapedParagraphs, lessThan(6));
+      final alone = _document('<ul>${items.join()}</ul>', cache: false);
+      expect(_boxes(document), _boxes(alone));
     });
 
     test('a page of a thousand equal items builds almost no paragraphs', () {
