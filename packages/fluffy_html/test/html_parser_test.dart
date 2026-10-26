@@ -124,9 +124,35 @@ void main() {
     test('table cells and rows close each other', () {
       expect(
         dumpBody('<table><tr><td>a<td>b<tr><td>c</table>'),
-        'body(table(tr(td("a")td("b"))tr(td("c"))))',
+        'body(table(tbody(tr(td("a")td("b"))tr(td("c")))))',
       );
     });
+
+    test(
+      'rows and cells straight in a table get the body and row they imply',
+      () {
+        expect(
+          dumpBody('<table><td>a</table><p>b'),
+          'body(table(tbody(tr(td("a"))))p("b"))',
+        );
+        expect(
+          dumpBody('<table><tbody><td>a</table>'),
+          'body(table(tbody(tr(td("a")))))',
+        );
+        expect(
+          dumpBody('<table><thead><tr><th>h<tbody><tr><td>a</table>'),
+          'body(table(thead(tr(th("h")))tbody(tr(td("a")))))',
+        );
+        expect(
+          dumpBody('<table><tr><td>a</tr><tbody><tr><td>b</table>'),
+          'body(table(tbody(tr(td("a")))tbody(tr(td("b")))))',
+        );
+        expect(
+          dumpBody('<table><caption>c</caption><tr><td>a</td></tr></table>'),
+          'body(table(caption("c")tbody(tr(td("a")))))',
+        );
+      },
+    );
 
     test('optgroups keep their options and close each other', () {
       expect(
@@ -151,7 +177,7 @@ void main() {
     test('an end tag does not cross a table cell', () {
       expect(
         dumpBody('<div><table><tr><td>x</div>y</td></tr></table></div>'),
-        'body(div(table(tr(td("x""y")))))',
+        'body(div(table(tbody(tr(td("x""y"))))))',
       );
     });
   });

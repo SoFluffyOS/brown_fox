@@ -645,10 +645,36 @@ final class HtmlParser {
       _popTo(Atoms.p, after: _tagStart, before: _tagStart);
     }
     _closeImplied(tag);
+    _openImpliedTableParts(tag);
     return _stack[_depth - 1];
   }
 
   var _tagStart = 0;
+
+  /// Opens the `<tbody>` that a row straight in a table implies, and the
+  /// row that a cell straight in a table or row group implies, as the HTML
+  /// tree builder does; selectors and the UA sheet see them as Chrome does.
+  void _openImpliedTableParts(int tag) {
+    final isCell = tag == Atoms.td || tag == Atoms.th;
+    if (tag != Atoms.tr && !isCell) return;
+    if (_tags[_depth - 1] == Atoms.table) _openImplied(Atoms.tbody);
+    if (!isCell) return;
+    final inRowGroup = switch (_tags[_depth - 1]) {
+      Atoms.tbody || Atoms.thead || Atoms.tfoot => true,
+      _ => false,
+    };
+    if (inRowGroup) _openImplied(Atoms.tr);
+  }
+
+  void _openImplied(int tag) {
+    final node = arena.openNode(
+      tag: tag,
+      parent: _stack[_depth - 1],
+      buffer: _buffer,
+      start: _tagStart,
+    );
+    _push(node, tag);
+  }
 
   void _closeImplied(int incoming) {
     for (var depth = _depth - 1; depth > 0; depth--) {
