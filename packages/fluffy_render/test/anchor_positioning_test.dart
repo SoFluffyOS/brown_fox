@@ -305,4 +305,54 @@ void main() {
       expect(_box(document, 'u'), const ui.Rect.fromLTWH(35, 70, 30, 10));
     });
   });
+
+  group('anchor-size()', () {
+    test('sizes min and max sizes and margins', () {
+      final document = _document(
+        _page(
+          'left: 100px; top: 50px',
+          'top: 0; left: 0; width: 10px; min-width: anchor-size(width); '
+              'height: 100px; max-height: anchor-size(height); margin-left: '
+              'anchor-size(height); margin-top: calc(anchor-size(width) / 4)',
+        ),
+        '',
+      );
+      expect(_box(document, 't'), const ui.Rect.fromLTWH(20, 10, 40, 20));
+    });
+
+    test('places insets, and falls back without an anchor', () {
+      final document = _document(
+        _page(
+          'left: 100px; top: 50px',
+          'top: anchor-size(height); left: calc(anchor-size(width) * 2); '
+              'width: 10px; height: 10px',
+          more:
+              '<div id="u" style="position: absolute; top: '
+              'anchor-size(--zz height, 7px); left: anchor-size(--zz width, '
+              '9px); width: anchor-size(--zz width, 11px); height: 10px">'
+              '</div>',
+        ),
+        '',
+      );
+      expect(_box(document, 't'), const ui.Rect.fromLTWH(80, 20, 10, 10));
+      expect(_box(document, 'u'), const ui.Rect.fromLTWH(9, 7, 11, 10));
+    });
+
+    test('works in margin and inset shorthands', () {
+      final document = _document(
+        _page(
+          'left: 100px; top: 50px',
+          'top: 0; left: 0; width: 10px; height: 10px; '
+              'margin: anchor-size(height) anchor-size(width)',
+          more:
+              '<div id="u" style="position: absolute; position-anchor: --a; '
+              'inset: anchor(bottom) auto auto anchor(right); width: 10px; '
+              'height: 10px"></div>',
+        ),
+        '',
+      );
+      expect(_box(document, 't'), const ui.Rect.fromLTWH(40, 20, 10, 10));
+      expect(_box(document, 'u'), const ui.Rect.fromLTWH(140, 70, 10, 10));
+    });
+  });
 }

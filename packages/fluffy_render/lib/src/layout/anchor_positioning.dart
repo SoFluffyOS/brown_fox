@@ -87,7 +87,7 @@ final class AlignCentreOn extends AreaAlignment {
 
 /// Anchor positioning: boxes that name an anchor with `anchor-name`, and
 /// out-of-flow boxes placed against one with `anchor()` insets,
-/// `anchor-size()` sizes, a `position-area`, `anchor-center`
+/// `anchor-size()` sizes and margins, a `position-area`, `anchor-center`
 /// and `position-try-fallbacks`. Anchors in the flow are laid out before
 /// out-of-flow boxes are, so a box reads where its anchor ended up.
 ///
@@ -122,6 +122,14 @@ final class AnchorPositioning {
     Prop.left,
     Prop.width,
     Prop.height,
+    Prop.minWidth,
+    Prop.minHeight,
+    Prop.maxWidth,
+    Prop.maxHeight,
+    Prop.marginTop,
+    Prop.marginRight,
+    Prop.marginBottom,
+    Prop.marginLeft,
   ];
 
   /// Whether [prop] is an inset, the only place `anchor()` may be.
