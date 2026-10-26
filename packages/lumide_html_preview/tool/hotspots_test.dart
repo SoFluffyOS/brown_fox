@@ -1,6 +1,6 @@
 // Samples the CPU while a scenario loops on a saved page and prints the
 // hottest functions. PROFILE_HTML is the page, PROFILE_SCENARIO one of
-// edit, scroll, layout, coldlayout, viewportlayout, toggle, click, animate, style, cold, state, load or firstframe,
+// edit, scroll, layout, coldlayout, viewportlayout, toggle, click, animate, style, reload, sheetadd, reloadframe, cold, state, load or firstframe,
 // PROFILE_FONTS=1 shapes real fonts, PROFILE_SECONDS the
 // sampling time. The state scenario flips :hover and :active on the element
 // with id `go` and its ancestors.
@@ -183,6 +183,19 @@ void main() {
             pumpMicros += pumpWatch.elapsedMicroseconds;
           case 'style':
             document.styles.resolveAll();
+          case 'reload':
+            // As a sheet that arrives, or one a script adds, does.
+            document.reloadStyles();
+          case 'sheetadd':
+            // As a script that adds a small sheet does: every sheet is read
+            // again and the page restyled.
+            document.extraSheets
+              ..clear()
+              ..add('.bench-sheet-${counter++} { color: red }');
+            document.reloadStyles();
+          case 'reloadframe':
+            document.reloadStyles();
+            document.pump(width, height, visibleBottom: height);
           case 'state':
             // A press and release on one element: hover and active flip on it
             // and its ancestors, as the pointer's chain does, so the whole
