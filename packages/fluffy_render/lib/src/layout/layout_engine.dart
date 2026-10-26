@@ -351,10 +351,13 @@ final class LayoutEngine {
     }
   }
 
-  /// Lets go of the shaped and recorded text of the runs that show [node],
-  /// whose style changed: they hold its old colour, font and decoration.
-  /// Their lines stay; a change that moves them raises the layout flag too.
-  void forgetTextOf(int node) {
+  /// Lets go of the shaped and recorded text of the runs that show [node]
+  /// when its style changed in a way text shows: they hold its old colour,
+  /// font and decoration. Their lines stay; a change that moves them raises
+  /// the layout flag too.
+  void forgetTextOf(int node, int oldStyleId, int newStyleId) {
+    final pool = styles.pool;
+    if (pool[oldStyleId].drawsTextLike(pool[newStyleId])) return;
     var cursor = node;
     while (cursor != DocumentArena.noNode) {
       if (store.runs[cursor] case final runs?) {

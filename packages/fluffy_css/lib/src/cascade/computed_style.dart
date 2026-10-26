@@ -100,6 +100,51 @@ final class ComputedStyle {
     _ => fontSize * 1.2,
   };
 
+  /// Whether the inherited values that place text, its font, spacing,
+  /// wrapping and alignment, are those of [other], so a block's lines do
+  /// not change between the two.
+  bool sameTextLayout(ComputedStyle other) {
+    if (identical(this, other)) return true;
+    for (final prop in _textLayoutProps) {
+      if (_kinds[prop] != other._kinds[prop] ||
+          _first[prop] != other._first[prop] ||
+          _second[prop] != other._second[prop]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Whether text in [other] is laid out and drawn as in this style: the
+  /// same lines, glyphs, colour, decoration and shadows.
+  bool drawsTextLike(ComputedStyle other) {
+    if (identical(this, other)) return true;
+    for (final prop in _textPaintProps) {
+      if (_kinds[prop] != other._kinds[prop] ||
+          _first[prop] != other._first[prop] ||
+          _second[prop] != other._second[prop]) {
+        return false;
+      }
+    }
+    return sameTextLayout(other);
+  }
+
+  static const List<int> _textPaintProps = [
+    Prop.color,
+    Prop.visibility,
+    Prop.backgroundClip,
+    Prop.textDecorationLine,
+    Prop.textDecorationColor,
+    Prop.textShadow,
+  ];
+
+  static final List<int> _textLayoutProps = [
+    for (var prop = 0; prop < Prop.count; prop++)
+      if (PropertyTable.infos[prop].inherited &&
+          PropertyTable.infos[prop].affectsLayout)
+        prop,
+  ];
+
   int get textAlign => keywordOf(Prop.textAlign);
 
   int get whiteSpace => keywordOf(Prop.whiteSpace);
