@@ -28,6 +28,15 @@ final class _Policy implements PagePolicy {
   @override
   bool allowsInlineStyle(Uri page, String source, {String? nonce}) =>
       !source.contains('refused');
+
+  @override
+  bool judgesStyleAttributes(Uri page) => false;
+
+  @override
+  bool allowsStyleAttribute(Uri page, String source) => true;
+
+  @override
+  String? evalRefusal(Uri page) => null;
 }
 
 /// Answers each request once the test releases it.

@@ -27,6 +27,40 @@ final class _Policy implements PagePolicy {
   @override
   bool allowsInlineStyle(Uri page, String source, {String? nonce}) =>
       nonce == 'good';
+
+  /// Whether style attributes are judged, as a `style-src` without
+  /// `'unsafe-inline'` would.
+  bool styleAttributes = false;
+  final List<String> styleTexts = [];
+
+  @override
+  bool judgesStyleAttributes(Uri page) => styleAttributes;
+
+  @override
+  bool allowsStyleAttribute(Uri page, String source) {
+    styleTexts.add(source);
+    return source.contains('green');
+  }
+
+  /// The directive refusing eval, as a `script-src` without
+  /// `'unsafe-eval'` would.
+  String? evalDirective;
+
+  @override
+  String? evalRefusal(Uri page) => evalDirective;
+}
+
+PreviewSession _session(_Policy policy, RecordingNavigationHost host) {
+  final preview = PreviewSession(
+    sources: FileSystemSources(),
+    host: host,
+    entryPath: _pageUrl,
+    fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+    remote: _EmptyFetcher(),
+    policy: policy,
+  );
+  addTearDown(preview.dispose);
+  return preview;
 }
 
 void main() {
@@ -67,6 +101,66 @@ void main() {
     final styles = preview.document.styles;
     expect(styles.styleOf(preview.document.byId('a')).color, 0xFF000000);
     expect(styles.styleOf(preview.document.byId('b')).color, 0xFF0000FF);
+  });
+
+  test('style attributes the policy refuses do not apply', () {
+    final policy = _Policy()..styleAttributes = true;
+    final host = RecordingNavigationHost();
+    final preview = _session(policy, host);
+    preview.reload(
+      '<html><body><p id="a" style="color: red">a</p>'
+      '<p id="b" style="color: green">b</p><p id="c" style="color: red">c</p>'
+      '<script nonce="good">'
+      'document.getElementById("c").style.color = "blue"</script>'
+      '</body></html>',
+      entryPath: _pageUrl,
+    );
+    preview.document.pump(400, 300);
+    final styles = preview.document.styles;
+    expect(styles.styleOf(preview.document.byId('a')).color, 0xFF000000);
+    expect(styles.styleOf(preview.document.byId('b')).color, 0xFF008000);
+    expect(styles.styleOf(preview.document.byId('c')).color, 0xFF0000FF);
+    expect(policy.styleTexts.where((text) => text == 'color: red'), [
+      'color: red',
+    ]);
+    expect(
+      host.reports.where((report) => report.contains('style attribute')),
+      hasLength(1),
+    );
+  });
+
+  test('style attributes are not asked about when the policy allows all', () {
+    final policy = _Policy();
+    final preview = _session(policy, RecordingNavigationHost());
+    preview.reload(
+      '<html><body><p id="a" style="color: red">a</p></body></html>',
+      entryPath: _pageUrl,
+    );
+    preview.document.pump(400, 300);
+    final styles = preview.document.styles;
+    expect(styles.styleOf(preview.document.byId('a')).color, 0xFFFF0000);
+    expect(policy.styleTexts, isEmpty);
+  });
+
+  test('eval is refused when the policy has no unsafe-eval', () {
+    final policy = _Policy()..evalDirective = "script-src 'self'";
+    final host = RecordingNavigationHost();
+    final preview = _session(policy, host);
+    preview.reload(
+      '<html><body><p id="out"></p><script nonce="good">'
+      'let answer; try { answer = eval("1 + 1"); }'
+      ' catch (error) { answer = error.name; }'
+      'document.getElementById("out").textContent = answer;'
+      '</script></body></html>',
+      entryPath: _pageUrl,
+    );
+    preview.document.pump(400, 300);
+    final arena = preview.document.arena;
+    expect(arena.textContent(preview.document.byId('out')), 'EvalError');
+    expect(
+      host.reports.where((report) => report.contains("'unsafe-eval'")),
+      hasLength(1),
+    );
   });
 
   test('a local file is not judged', () {

@@ -858,6 +858,7 @@ class PreviewSession extends ChangeNotifier {
       environment: _current?.styles.environment ?? const MediaEnvironment(),
     );
     images.document = document;
+    document.styleAttributeJudge = _styleAttributeJudge();
     document.resolveStyleSheet = (href) =>
         _readText(href, from: baseUrl, destination: 'style');
     final blocking = <String>[];
@@ -1151,8 +1152,9 @@ class PreviewSession extends ChangeNotifier {
     );
     _runtime = runtime;
     document.scripts = runtime;
-    runtime.allowsInlineScript = _inlineScriptJudge(document.arena);
     runtime
+      ..allowsInlineScript = _inlineScriptJudge(document.arena)
+      ..evalDirective = _evalJudge()
       ..onConsole = host.console
       ..onReport = ((message, {required isError}) =>
           host.report(message, isError: isError))
@@ -1431,6 +1433,39 @@ class PreviewSession extends ChangeNotifier {
         false => null,
       },
     );
+  }
+
+  /// Asks [policy] whether a `style` attribute of the page applies, once
+  /// for each text, and reports a refusal; `null` when every one applies.
+  bool Function(String text)? _styleAttributeJudge() {
+    final judge = policy;
+    if (judge == null || !isRemoteDocument) return null;
+    final page = Uri.tryParse(_entryPath);
+    if (page == null || !judge.judgesStyleAttributes(page)) return null;
+    final decided = <String, bool>{};
+    return (text) {
+      if (decided[text] case final known?) return known;
+      if (decided.length > 1024) decided.clear();
+      final allowed = judge.allowsStyleAttribute(page, text);
+      if (!allowed) {
+        host.report(
+          'Refused to apply an inline style attribute: the '
+          'Content-Security-Policy does not allow it',
+          isError: true,
+        );
+      }
+      return decided[text] = allowed;
+    };
+  }
+
+  /// Asks [policy] whether the page's script may compile strings; `null`
+  /// when it is not asked.
+  String? Function()? _evalJudge() {
+    final judge = policy;
+    if (judge == null || !isRemoteDocument) return null;
+    final page = Uri.tryParse(_entryPath);
+    if (page == null) return null;
+    return () => judge.evalRefusal(page);
   }
 
   /// Marks the `<style>` elements among [nodes] the policy refuses.

@@ -49,6 +49,18 @@ final class FluffyDocument extends ChangeNotifier {
   /// style nothing.
   final Set<int> refusedStyles = {};
 
+  /// Whether a `style` attribute holding a text applies, as the page's
+  /// Content-Security-Policy decides; unset, every one does. It holds for
+  /// every document parsed here.
+  bool Function(String text)? get styleAttributeJudge => _styleAttributeJudge;
+
+  set styleAttributeJudge(bool Function(String text)? judge) {
+    _styleAttributeJudge = judge;
+    styles.styleAttributes.judge = judge;
+  }
+
+  bool Function(String text)? _styleAttributeJudge;
+
   /// Adopted stylesheets of shadow roots, by root node.
   final Map<int, List<String>> extraScopedSheets = {};
 
@@ -74,7 +86,8 @@ final class FluffyDocument extends ChangeNotifier {
 
   void _create() {
     styles = StyleEngine(arena, environment: _environment)
-      ..styleOnDemand = styleOnDemand;
+      ..styleOnDemand = styleOnDemand
+      ..styleAttributes.judge = _styleAttributeJudge;
     animations = AnimationEngine(this);
     // A geometry read before the first frame lays out at the size the page
     // will be shown at: at the engine's default size it restyled the whole
