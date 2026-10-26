@@ -28,6 +28,14 @@ final class _Policy implements PagePolicy {
   bool allowsInlineStyle(Uri page, String source, {String? nonce}) =>
       nonce == 'good';
 
+  final List<String> handlerTexts = [];
+
+  @override
+  bool allowsScriptAttribute(Uri page, String source) {
+    handlerTexts.add(source);
+    return source.contains('allowed');
+  }
+
   /// Whether style attributes are judged, as a `style-src` without
   /// `'unsafe-inline'` would.
   bool styleAttributes = false;
@@ -161,6 +169,26 @@ void main() {
       host.reports.where((report) => report.contains("'unsafe-eval'")),
       hasLength(1),
     );
+  });
+
+  test('on-attributes are judged as attributes, never by nonce', () {
+    final policy = _Policy();
+    final preview = _session(policy, RecordingNavigationHost());
+    preview.reload(
+      '<html><body><p id="a" onclick="this.textContent = \'allowed\'">a</p>'
+      '<p id="b" onclick="this.textContent = \'ran\'">b</p>'
+      '<script nonce="good">'
+      'document.getElementById("a").click();'
+      'document.getElementById("b").click();</script>'
+      '</body></html>',
+      entryPath: _pageUrl,
+    );
+    preview.document.pump(400, 300);
+    final arena = preview.document.arena;
+    expect(arena.textContent(preview.document.byId('a')), 'allowed');
+    expect(arena.textContent(preview.document.byId('b')), 'b');
+    expect(policy.handlerTexts, hasLength(2));
+    expect(policy.scripts.map((script) => script.$2), ['good']);
   });
 
   test('a local file is not judged', () {

@@ -15,9 +15,13 @@ abstract interface class PagePolicy {
   /// The page at [page] declared [policy] in a `<meta name="referrer">`.
   void declareReferrerPolicy(Uri page, String policy);
 
-  /// Whether the inline script [source] of [page] may run: a `<script>`
-  /// carrying [nonce], or an `on…` attribute, which carries none.
+  /// Whether the inline script [source] of [page], carrying [nonce], may
+  /// run.
   bool allowsInlineScript(Uri page, String source, {String? nonce});
+
+  /// Whether the event handler attribute (`onclick`, …) holding [source] on
+  /// [page] may run. Nonces never apply to an attribute.
+  bool allowsScriptAttribute(Uri page, String source);
 
   /// Whether the inline `<style>` [source] of [page], carrying [nonce], may
   /// apply.

@@ -1450,14 +1450,16 @@ class PreviewSession extends ChangeNotifier {
     final page = Uri.tryParse(_entryPath);
     if (page == null) return null;
     final nonce = arena.atoms.intern('nonce');
-    return (node, source) => judge.allowsInlineScript(
-      page,
-      source,
-      nonce: switch (arena.tagAtom[node] == Atoms.script) {
-        true => arena.attribute(node, nonce),
-        false => null,
-      },
-    );
+    return (node, source) {
+      if (arena.tagAtom[node] != Atoms.script) {
+        return judge.allowsScriptAttribute(page, source);
+      }
+      return judge.allowsInlineScript(
+        page,
+        source,
+        nonce: arena.attribute(node, nonce),
+      );
+    };
   }
 
   /// Asks [policy] whether a `style` attribute of the page applies, once
