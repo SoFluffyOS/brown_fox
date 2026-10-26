@@ -89,6 +89,22 @@ void main() {
       expect(px.at(96, 50) & 0xFF, greaterThan(220));
     });
 
+    test('the copy a use shows inherits custom properties and colors from '
+        'the use', () async {
+      final px = await render(
+        '<svg width="0" height="0" style="position:absolute"><symbol '
+        'id="s" viewBox="0 0 10 10"><path class="back" d="M0 0 H10 V5 H0 Z"/>'
+        '<path class="front" d="M0 5 H10 V10 H0 Z"/></symbol></svg>'
+        '<div class="pink" style="color:#0000ff"><svg width="100" '
+        'height="100"><use href="#s"/></svg></div>',
+        css:
+            '.pink { --folder: #ff0000 } .back { fill: var(--folder) }'
+            ' .front { fill: currentColor }',
+      );
+      expect(px.at(50, 25), 0xFFFF0000);
+      expect(px.at(50, 75), 0xFF0000FF);
+    });
+
     test('use draws a referenced symbol and groups apply transforms', () async {
       final px = await render(
         '<svg width="100" height="100" viewBox="0 0 100 100">'

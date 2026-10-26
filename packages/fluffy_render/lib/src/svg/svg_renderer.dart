@@ -166,14 +166,36 @@ final class SvgRenderer {
     'stop',
   };
 
+  /// What the next element drawn inherits from when it is part of the copy
+  /// a `<use>` shows: the style and custom properties of its parent in the
+  /// copy. `null` outside a copy, where elements have their own styles.
+  ({int styleId, Map<int, String> scope})? _copyParent;
+
+  /// The style of [node] where it is drawn, and what its children in a copy
+  /// inherit.
+  (ComputedStyle, ({int styleId, Map<int, String> scope})?) _styleHere(
+    int node,
+  ) {
+    final parent = _copyParent;
+    if (parent == null) return (styles.styleOf(node), null);
+    final (styleId, scope) = styles.instanceStyle(
+      node,
+      parent.styleId,
+      parent.scope,
+    );
+    return (styles.pool[styleId], (styleId: styleId, scope: scope));
+  }
+
   void _element(ui.Canvas canvas, int node) {
     if (!arena.isElement(node)) return;
     final name = _atoms.resolve(arena.tagAtom[node]);
     if (_hidden.contains(name)) return;
-    final style = styles.styleOf(node);
+    final (style, copy) = _styleHere(node);
     if (style.isDisplayNone) return;
     if (_depth > 24) return;
     _depth++;
+    final outer = _copyParent;
+    _copyParent = copy;
     canvas.save();
     final matrix = _matrixOf(node, style);
     if (!matrix.isIdentity) canvas.transform(matrix.toMatrix4());
@@ -196,7 +218,7 @@ final class SvgRenderer {
       case 'svg':
         _nested(canvas, node);
       case 'use':
-        _use(canvas, node);
+        _use(canvas, node, copy);
       case 'path':
         if (visible) _drawShape(canvas, node, style, _pathOf(node));
       case 'rect':
@@ -217,6 +239,7 @@ final class SvgRenderer {
     if (mask != DocumentArena.noNode) _applyMask(canvas, mask);
     if (layered) canvas.restore();
     canvas.restore();
+    _copyParent = outer;
     _depth--;
   }
 
@@ -804,9 +827,20 @@ final class SvgRenderer {
     _viewportHeight = savedHeight;
   }
 
-  void _use(ui.Canvas canvas, int node) {
+  /// Draws the copy of what [node] references, which inherits from [node],
+  /// itself in a copy when [copy] is its style there: the colors and custom
+  /// properties of the `<use>` reach the copy.
+  void _use(
+    ui.Canvas canvas,
+    int node,
+    ({int styleId, Map<int, String> scope})? copy,
+  ) {
     final target = _referenced(node);
     if (target == DocumentArena.noNode) return;
+    final outer = _copyParent;
+    _copyParent =
+        copy ??
+        (styleId: arena.styleId[node], scope: styles.customScopeOf(node));
     final x = _length(node, _x, _viewportWidth);
     final y = _length(node, _y, _viewportHeight);
     canvas.save();
@@ -824,12 +858,15 @@ final class SvgRenderer {
         _viewportWidth = box.$3;
         _viewportHeight = box.$4;
       }
+      final (_, symbol) = _styleHere(target);
+      _copyParent = symbol;
       _children(canvas, target);
       _viewportWidth = savedWidth;
       _viewportHeight = savedHeight;
     } else {
       _element(canvas, target);
     }
+    _copyParent = outer;
     canvas.restore();
   }
 

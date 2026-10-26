@@ -66,6 +66,24 @@ final class _Frontier {
   final int restyles;
 }
 
+/// A style [StyleEngine.instanceStyle] worked out, while nothing was
+/// restyled since.
+final class _Instance {
+  _Instance(
+    this.parentScope,
+    this.epoch,
+    this.restyles,
+    this.styleId,
+    this.scope,
+  );
+
+  final Map<int, String> parentScope;
+  final int epoch;
+  final int restyles;
+  final int styleId;
+  final Map<int, String> scope;
+}
+
 final class _SharedStyle {
   _SharedStyle(
     this.parentStyleId,
@@ -746,6 +764,65 @@ final class StyleEngine implements StyleInvalidation {
 
   late final RuleReach _beforeBoxes = RuleReach(matcher);
   late final RuleReach _afterBoxes = RuleReach(matcher);
+
+  /// The custom properties [node] passes to its children, for
+  /// [instanceStyle].
+  Map<int, String> customScopeOf(int node) {
+    _prepare();
+    if (_unstyledCount != 0 && _isUnstyled(node)) _styleOnDemand(node);
+    return _customScopeOf(node);
+  }
+
+  final Map<(int, int), _Instance> _instances = {};
+
+  /// The style [node] has in the copy a `<use>` element shows: matched by
+  /// the rules where [node] stands, but inheriting, custom properties
+  /// included, from [parentStyleId] and [parentScope], the style and scope
+  /// of what holds the copy. Returns the style's id and the scope the copy's
+  /// children inherit. Nothing of [node]'s own style changes.
+  (int, Map<int, String>) instanceStyle(
+    int node,
+    int parentStyleId,
+    Map<int, String> parentScope,
+  ) {
+    _prepare();
+    if (_unstyledCount != 0 && _isUnstyled(node)) _styleOnDemand(node);
+    if (_instances[(node, parentStyleId)] case final known?
+        when identical(known.parentScope, parentScope) &&
+            known.epoch == _epoch &&
+            known.restyles == _restyles) {
+      return (known.styleId, known.scope);
+    }
+    const words = AncestorBloom.words;
+    final frontier = _frontierOf(_styleParent(node));
+    final savedWords = _bloomWords;
+    _bloomWords = Int32List(words * 2)..setRange(0, words, frontier.words);
+    final chain = switch (_isOnChain(node)) {
+      true => _trie.child(frontier.chain, node, _bloomWords, 0),
+      false => PathTrie.none,
+    };
+    final ownScope = _customScopeOf(node);
+    final styleId = _compute(
+      node,
+      parentStyleId,
+      0,
+      chain,
+      plain: true,
+      parentScopeOverride: parentScope,
+    );
+    final scope = _customScopeOf(node);
+    _scopes[node] = ownScope;
+    _bloomWords = savedWords;
+    if (_instances.length > 4096) _instances.clear();
+    _instances[(node, parentStyleId)] = _Instance(
+      parentScope,
+      _epoch,
+      _restyles,
+      styleId,
+      scope,
+    );
+    return (styleId, scope);
+  }
 
   Map<int, String> _customScopeOf(int node) {
     if (node < 0 || node >= _scopes.length) return _emptyScope;
@@ -1787,6 +1864,7 @@ final class StyleEngine implements StyleInvalidation {
     int pseudoKind = PseudoElement.none,
     bool gathered = false,
     bool plain = false,
+    Map<int, String>? parentScopeOverride,
   }) {
     stats.nodesStyled++;
     final parent = pool[parentStyleId];
@@ -1821,10 +1899,12 @@ final class StyleEngine implements StyleInvalidation {
       true => arena.parentIdx[node],
       false => arena.flatParent(node),
     };
-    final parentScope = switch (parentNode == DocumentArena.noNode) {
-      true => _emptyScope,
-      false => _scopes[parentNode] ?? _emptyScope,
-    };
+    final parentScope =
+        parentScopeOverride ??
+        switch (parentNode == DocumentArena.noNode) {
+          true => _emptyScope,
+          false => _scopes[parentNode] ?? _emptyScope,
+        };
     final isRoot = arena.tagAtom[node] == Atoms.html;
     // The custom property scope follows from the parent's scope and the
     // blocks, so a style computed with one is shared along with it.
