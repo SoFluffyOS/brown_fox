@@ -205,6 +205,20 @@ void main() {
             document.styles.resolveAll();
           case 'load':
             open().dispose();
+          case 'coldpaint':
+            // A page just laid out in full, its view recorded by a new
+            // painter, as the benchmark's paint phase does.
+            final fresh = open();
+            final freshPainter = HtmlPainter(fresh.document);
+            final paintWatch = Stopwatch()..start();
+            final recorder = ui.PictureRecorder();
+            freshPainter.paint(
+              ui.Canvas(recorder),
+              const ui.Rect.fromLTWH(0, 0, width, height),
+            );
+            recorder.endRecording().dispose();
+            paintMicros += paintWatch.elapsedMicroseconds;
+            fresh.dispose();
           case 'firstframe':
             // A page just loaded, its first frame: the view and the margin
             // past it, styled and laid out from nothing.
