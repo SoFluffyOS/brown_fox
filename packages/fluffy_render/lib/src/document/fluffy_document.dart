@@ -333,25 +333,51 @@ final class FluffyDocument extends ChangeNotifier {
   );
 
   /// Rewrites `url()` references in a linked sheet so they are relative to
-  /// the page rather than to the sheet's own folder.
+  /// the page rather than to the sheet's own folder. A sheet none of whose
+  /// references change comes back as it is: a framework's sheet of data
+  /// URIs and absolute addresses is not copied, which for a sheet of a few
+  /// hundred kilobytes was most of the time it took to add.
   String _absolutizeUrls(String css, String? source) {
     if (source == null || !css.contains('url(')) return css;
-    final remote = RegExp(r'^https?://[^/]+', caseSensitive: false);
-    final origin = remote.firstMatch(source)?.group(0);
-    return css.replaceAllMapped(_cssUrl, (match) {
+    final origin = _origin.firstMatch(source)?.group(0);
+    StringBuffer? out;
+    var copied = 0;
+    for (final match in _cssUrl.allMatches(css)) {
       final url = (match.group(2) ?? '').trim();
-      // A root-relative address in a remote sheet means that site's root.
-      if (origin != null && url.startsWith('/') && !url.startsWith('//')) {
-        return 'url("$origin$url")';
-      }
-      final keep =
-          url.startsWith('data:') ||
-          url.startsWith('#') ||
-          url.startsWith('/') ||
-          url.contains(':');
-      if (keep) return match.group(0) ?? '';
-      return 'url("${_relativeTo(source, url)}")';
-    });
+      final replacement = _rewrittenUrl(url, source, origin);
+      if (replacement == null) continue;
+      final buffer = out ??= StringBuffer();
+      buffer
+        ..write(css.substring(copied, match.start))
+        ..write(replacement);
+      copied = match.end;
+    }
+    if (out == null) return css;
+    out.write(css.substring(copied));
+    return out.toString();
+  }
+
+  static final RegExp _origin = RegExp(
+    r'^https?://[^/]+',
+    caseSensitive: false,
+  );
+
+  /// What a `url()` of [url] in a sheet read from [source] becomes, or
+  /// `null` when it stays as it is.
+  String? _rewrittenUrl(String url, String source, String? origin) {
+    // A root-relative address in a remote sheet means that site's root.
+    if (origin != null && url.startsWith('/') && !url.startsWith('//')) {
+      return 'url("$origin$url")';
+    }
+    final keep =
+        url.startsWith('data:') ||
+        url.startsWith('#') ||
+        url.startsWith('/') ||
+        url.contains(':');
+    if (keep) return null;
+    final relative = _relativeTo(source, url);
+    if (relative == url) return null;
+    return 'url("$relative")';
   }
 
   String _relativeTo(String? source, String url) {
