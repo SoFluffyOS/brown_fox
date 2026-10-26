@@ -1,15 +1,18 @@
 import 'dart:math' as math;
 
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/text/inline_metrics.dart';
 
 /// Resolved margins, borders and paddings of one box. Percentages resolve
 /// against the containing block's width, as CSS says for all four sides.
+/// Margins and paddings are cut to sixty-fourths of a pixel toward zero, as
+/// Chrome keeps lengths in layout.
 final class BoxMetrics {
   BoxMetrics(ComputedStyle style, double basis)
-    : marginTop = style.lengthOf(Prop.marginTop, basis),
-      marginRight = style.lengthOf(Prop.marginRight, basis),
-      marginBottom = style.lengthOf(Prop.marginBottom, basis),
-      marginLeft = style.lengthOf(Prop.marginLeft, basis),
+    : marginTop = _unit(style.lengthOf(Prop.marginTop, basis)),
+      marginRight = _unit(style.lengthOf(Prop.marginRight, basis)),
+      marginBottom = _unit(style.lengthOf(Prop.marginBottom, basis)),
+      marginLeft = _unit(style.lengthOf(Prop.marginLeft, basis)),
       autoMarginLeft = style.isAuto(Prop.marginLeft),
       autoMarginRight = style.isAuto(Prop.marginRight),
       autoMarginTop = style.isAuto(Prop.marginTop),
@@ -18,10 +21,14 @@ final class BoxMetrics {
       borderRight = style.pxOf(Prop.borderRightWidth),
       borderBottom = style.pxOf(Prop.borderBottomWidth),
       borderLeft = style.pxOf(Prop.borderLeftWidth),
-      paddingTop = math.max(0, style.lengthOf(Prop.paddingTop, basis)),
-      paddingRight = math.max(0, style.lengthOf(Prop.paddingRight, basis)),
-      paddingBottom = math.max(0, style.lengthOf(Prop.paddingBottom, basis)),
-      paddingLeft = math.max(0, style.lengthOf(Prop.paddingLeft, basis));
+      paddingTop = _padding(style.lengthOf(Prop.paddingTop, basis)),
+      paddingRight = _padding(style.lengthOf(Prop.paddingRight, basis)),
+      paddingBottom = _padding(style.lengthOf(Prop.paddingBottom, basis)),
+      paddingLeft = _padding(style.lengthOf(Prop.paddingLeft, basis));
+
+  static double _unit(double px) => LayoutUnit.truncate(px);
+
+  static double _padding(double px) => math.max(0, LayoutUnit.truncate(px));
 
   double marginTop;
   double marginRight;
