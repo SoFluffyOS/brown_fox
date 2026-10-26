@@ -11,6 +11,7 @@
 //                   the whole page painted from the layout that left behind
 //                   (`_full.png`, at most SHOT_FULL_CAP px, default 16000)
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -33,11 +34,13 @@ String _firstRun(FluffyDocument document, int node) {
       'base=${run.baseline.toStringAsFixed(1)}';
 }
 
-/// Drives the page's virtual clock until it is idle: no timer or animation
-/// frame waiting, nothing in flight, and the layout unchanged a few rounds
-/// running. Frames advance 16 ms; with none waiting the clock jumps to the
-/// next timer. [virtualCapMs] bounds the page's clock and [wallCapMs] the
-/// real time spent, so a page that animates forever still gets its shot.
+/// Drives the page's virtual clock until it is idle: no timer, animation
+/// frame or CSS animation waiting, nothing in flight, and the layout
+/// unchanged a few rounds running. Frames advance 16 ms, CSS animations
+/// alone 100 ms, as a tab's view ticks them; with none waiting the clock
+/// jumps to the next timer. [virtualCapMs] bounds the page's clock and
+/// [wallCapMs] the real time spent, so a page that animates forever still
+/// gets its shot.
 Future<void> _settle(
   PreviewSession session,
   double width,
@@ -47,6 +50,7 @@ Future<void> _settle(
   required int wallCapMs,
 }) async {
   const frameMs = 16;
+  const animationStepMs = 100;
   final wall = Stopwatch()..start();
   var now = 0;
   var quiet = 0;
@@ -64,14 +68,21 @@ Future<void> _settle(
     final timers = runtime?.timers;
     final next = timers?.nextDue;
     final framesWaiting = timers?.hasFrames ?? false;
+    final animating = session.document.animations.active;
     final target = switch ((framesWaiting, next)) {
       (true, _) => now + frameMs,
+      (false, final int due) when animating && due > now => math.min(
+        due,
+        now + animationStepMs,
+      ),
+      (false, _) when animating => now + animationStepMs,
       (false, final int due) when due > now => due,
       (false, final int _) => now,
       (false, null) => now,
     };
     now = target.clamp(0, virtualCapMs);
     runtime?.tick(Duration(milliseconds: now));
+    session.document.animations.tick(now.toDouble());
     final document = session.document..pump(width, height);
     final shape =
         '${identityHashCode(document)} ${document.arena.length} '
@@ -83,7 +94,7 @@ Future<void> _settle(
     };
     lastShape = shape;
     // Observers are checked every tick but never keep the page busy.
-    final timersIdle = !framesWaiting && next == null;
+    final timersIdle = !framesWaiting && next == null && !animating;
     final clockSpent = now >= virtualCapMs;
     final idle = (timersIdle || clockSpent) && session.isNetworkIdle;
     if (idle && quiet >= 3) return;

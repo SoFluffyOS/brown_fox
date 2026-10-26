@@ -42,9 +42,12 @@ server.serve_forever()
 fi
 offline=()
 [ "${SHOT_NET:-1}" = 0 ] && offline=(--host-resolver-rules="MAP * ~NOTFOUND$except")
+# Every compositor stage runs before a frame is drawn, so CSS animations
+# follow the virtual clock to where the engine's settled clock takes them,
+# not wherever real time left them when the page loaded fast.
 shoot() {
   env -u DISPLAY timeout 40 google-chrome --headless=new --disable-gpu --no-sandbox \
-    --hide-scrollbars --force-device-scale-factor=1 "${offline[@]}" "$@" \
+    --hide-scrollbars --force-device-scale-factor=1 --run-all-compositor-stages-before-draw "${offline[@]}" "$@" \
     --screenshot="$dir/chrome.png" --window-size="$width,$height" \
     "$url" >/dev/null 2>&1 || true
 }
