@@ -6,8 +6,21 @@ import 'package:fluffy_render/src/layout/native_lines.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/word_face.dart';
 
-/// What breaking a paragraph into lines in Dart gave.
-typedef PlainLayout = ({int lines, double height, double baseline});
+/// What breaking a paragraph into lines in Dart gave: the lines, their
+/// height and first baseline, and the widths between which the same breaks
+/// hold, each just past the nearest extent the breaker compared with the
+/// width, below and above it.
+typedef PlainLayout = ({
+  int lines,
+  double height,
+  double baseline,
+  double keepsAbove,
+  double keepsBelow,
+});
+
+/// Where a greedy breaker ended its lines, and the extents nearest the width
+/// it compared: the widest that fitted and the narrowest that did not.
+typedef LineBreaks<T> = ({T ends, double fitted, double overflowed});
 
 /// Breaks paragraphs whose text runs in several fonts into lines in Dart:
 /// code spans, bold and italic words, links in another weight, and the
@@ -59,8 +72,11 @@ final class StyledLines {
       refusedForWords = true;
       return null;
     }
-    final ends = _breakLines(units, width);
-    if (ends == null) return null;
+    final breaks = _breakLines(units, width);
+    if (breaks == null) return null;
+    final ends = breaks.ends;
+    final keepsAbove = breaks.fitted + tolerance;
+    final keepsBelow = breaks.overflowed - tolerance;
     final strut = _faceFor(block).strut;
     if (strut.ascent.isNaN) return null;
     var start = 0;
@@ -99,7 +115,13 @@ final class StyledLines {
       start = end;
     }
     if (!keepsFraction) {
-      return (lines: ends.length, height: rounded, baseline: baseline);
+      return (
+        lines: ends.length,
+        height: rounded,
+        baseline: baseline,
+        keepsAbove: keepsAbove,
+        keepsBelow: keepsBelow,
+      );
     }
     // Layout sums the lines unless the first and last match, then it takes
     // the first for every line.
@@ -108,7 +130,13 @@ final class StyledLines {
       true => firstBox * ends.length,
       false => fraction,
     };
-    return (lines: ends.length, height: height, baseline: baseline);
+    return (
+      lines: ends.length,
+      height: height,
+      baseline: baseline,
+      keepsAbove: keepsAbove,
+      keepsBelow: keepsBelow,
+    );
   }
 
   /// The min-content and max-content widths of [runs], rounded up as the
@@ -312,11 +340,13 @@ final class StyledLines {
   /// Where each line ends, as an index past its last unit, for the greedy
   /// breaks the native paragraph makes, or `null` when one is too close to
   /// call.
-  List<int>? _breakLines(List<_Unit> units, double width) {
+  LineBreaks<List<int>>? _breakLines(List<_Unit> units, double width) {
     final firstWidth = units.first.body;
     if (firstWidth > width || _tooClose(firstWidth, width)) return null;
     final ends = <int>[];
     var line = firstWidth;
+    var fitted = firstWidth;
+    var overflowed = double.infinity;
     for (var position = 1; position < units.length; position++) {
       final unit = units[position];
       final body = unit.body;
@@ -324,6 +354,7 @@ final class StyledLines {
       if (_tooClose(next, width)) return null;
       if (next <= width) {
         line = next;
+        if (next > fitted) fitted = next;
         continue;
       }
       // The unit moves down whole only if nothing inside it may break, and
@@ -331,11 +362,13 @@ final class StyledLines {
       if (LineBreakRules.mayBreakInside(unit.text)) return null;
       if (!_breakable(units[position - 1], unit)) return null;
       if (body > width || _tooClose(body, width)) return null;
+      if (next < overflowed) overflowed = next;
+      if (body > fitted) fitted = body;
       ends.add(position);
       line = body;
     }
     ends.add(units.length);
-    return ends;
+    return (ends: ends, fitted: fitted, overflowed: overflowed);
   }
 
   /// The ascent and descent the runs give the line holding units [start]

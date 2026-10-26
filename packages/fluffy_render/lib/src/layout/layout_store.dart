@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:fluffy_css/fluffy_css.dart';
+
 /// One paragraph of inline content inside a block: consecutive inline-level
 /// children laid out as lines. A block with only block children has none; a
 /// block that mixes both has one per inline stretch.
@@ -82,6 +84,17 @@ final class InlineRun {
   /// leading, so the next run can size its placeholder to the line it
   /// stands for.
   double headSlack = 0;
+
+  /// The widths, exclusive, between which the run breaks into the same
+  /// lines; a run whose breaks are not known holds only at its own width.
+  double keepsAbove = double.infinity;
+  double keepsBelow = double.negativeInfinity;
+
+  /// The block's style, the store's epoch and the fonts' version the run
+  /// was laid out with, which a later layout may keep it under.
+  ComputedStyle? blockStyle;
+  int epoch = 0;
+  int fontVersion = 0;
 }
 
 /// A text node's slice of a paragraph.

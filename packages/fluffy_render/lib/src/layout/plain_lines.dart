@@ -187,14 +187,21 @@ final class PlainLines {
   PlainLayout? _layoutPlain(ComputedStyle block, String text, double width) {
     if (!_isPlain(text)) return null;
     final face = _faceFor(block);
-    final lines = _breakLines(face, text, width);
-    if (lines == null) return null;
+    final breaks = _breakLines(face, text, width);
+    if (breaks == null) return null;
+    final lines = breaks.ends;
     final metrics = face.block;
     final height = switch (NativeLines.lineHeightKeepsFraction(block)) {
       true => metrics.lineBox * lines,
       false => metrics.oneLine + (lines - 1) * metrics.lineStep,
     };
-    return (lines: lines, height: height, baseline: metrics.baseline);
+    return (
+      lines: lines,
+      height: height,
+      baseline: metrics.baseline,
+      keepsAbove: breaks.fitted + tolerance,
+      keepsBelow: breaks.overflowed - tolerance,
+    );
   }
 
   (double, double)? _measurePlain(ComputedStyle block, String text) {
@@ -303,7 +310,7 @@ final class PlainLines {
 
   /// The greedy breaks the native paragraph makes, or `null` when one is too
   /// close to call.
-  int? _breakLines(WordFace face, String text, double width) {
+  LineBreaks<int>? _breakLines(WordFace face, String text, double width) {
     final words = _words(text);
     final indices = face.lookUp(words);
     if (indices == null) return null;
@@ -318,12 +325,15 @@ final class PlainLines {
     if (firstWidth > width || _tooClose(firstWidth, width)) return null;
     var line = firstWidth;
     var lines = 1;
+    var fitted = firstWidth;
+    var overflowed = double.infinity;
     for (var position = 1; position <= last; position++) {
       final body = bodyAt(position);
       final next = line + face.lead[indices[position]] + body;
       if (_tooClose(next, width)) return null;
       if (next <= width) {
         line = next;
+        if (next > fitted) fitted = next;
         continue;
       }
       // The word moves down whole only if nothing inside it may break, and
@@ -332,10 +342,12 @@ final class PlainLines {
       if (LineBreakRules.mayBreakInside(word)) return null;
       if (LineBreakRules.glued(words[position - 1], word)) return null;
       if (body > width || _tooClose(body, width)) return null;
+      if (next < overflowed) overflowed = next;
+      if (body > fitted) fitted = body;
       line = body;
       lines++;
     }
-    return lines;
+    return (ends: lines, fitted: fitted, overflowed: overflowed);
   }
 
   /// The words of [text], split at its spaces.

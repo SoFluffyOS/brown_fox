@@ -1,14 +1,54 @@
+import 'dart:typed_data';
+
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/text/font_resolver.dart';
 
 /// The numbers a paragraph's layout gave: the width it was laid out at, its
 /// height and the baseline of its first line.
 final class RunMetrics {
-  const RunMetrics(this.layoutWidth, this.height, this.baseline);
+  const RunMetrics(
+    this.layoutWidth,
+    this.height,
+    this.baseline, {
+    this.keepsAbove = double.infinity,
+    this.keepsBelow = double.negativeInfinity,
+    this.plainLines = 0,
+  });
 
   final double layoutWidth;
   final double height;
   final double baseline;
+
+  /// The widths, exclusive, between which the paragraph breaks into the
+  /// same lines, when known.
+  final double keepsAbove;
+  final double keepsBelow;
+
+  /// The lines worked out in Dart, which the paragraph built to draw it is
+  /// checked against, or 0 when a native paragraph gave the numbers.
+  final int plainLines;
+
+  /// These numbers for a paragraph laid out [width] wide, where its lines
+  /// break the same.
+  RunMetrics at(double width) => RunMetrics(
+    width,
+    height,
+    baseline,
+    keepsAbove: keepsAbove,
+    keepsBelow: keepsBelow,
+    plainLines: plainLines,
+  );
+
+  /// The double just under [width], so a range that holds above it holds
+  /// at [width] itself and nowhere below.
+  static double justUnder(double width) {
+    if (width <= 0 || !width.isFinite) return width;
+    _bits.setFloat64(0, width);
+    _bits.setInt64(0, _bits.getInt64(0) - 1);
+    return _bits.getFloat64(0);
+  }
+
+  static final ByteData _bits = ByteData(8);
 }
 
 /// What shaping a paragraph taught, by script, so a page that says the same
@@ -69,6 +109,15 @@ final class ScriptCache {
       entry
         ..fitsFrom = fitsFrom
         ..line = metrics;
+    }
+  }
+
+  /// Lets go of what is known of [script], whose answer a native paragraph
+  /// contradicted.
+  void forget(ParagraphScript script) {
+    final key = script.shapeHash;
+    for (final generation in [_current, _previous]) {
+      generation[key]?.removeWhere((entry) => entry.script.shapesLike(script));
     }
   }
 
@@ -176,8 +225,20 @@ final class _Entry {
     for (var index = 0; index < widths.length; index++) {
       if (widths[index] == width) return runs[index];
     }
+    // Lines that break the same at this width give the same numbers.
+    for (final known in runs) {
+      if (width > known.keepsAbove && width < known.keepsBelow) {
+        return known.at(width);
+      }
+    }
     final single = line;
     if (single == null || width < fitsFrom) return null;
-    return RunMetrics(width, single.height, single.baseline);
+    return RunMetrics(
+      width,
+      single.height,
+      single.baseline,
+      keepsAbove: RunMetrics.justUnder(fitsFrom),
+      keepsBelow: double.infinity,
+    );
   }
 }

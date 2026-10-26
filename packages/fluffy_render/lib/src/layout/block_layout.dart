@@ -307,7 +307,7 @@ final class BlockLayouter {
         collapseBottom,
         definiteHeight,
       );
-      engine.store.lastRuns.remove(node);
+      _forgetReplaced(node);
       contentHeight = flow.height;
       topEscape = flow.topEscape;
       topEscapeNegative = flow.topEscapeNegative;
@@ -763,14 +763,52 @@ final class BlockLayouter {
       engine.store.offsetY[child] +
       math.max(engine.height(child), engine.store.overflowBottom[child]);
 
+  /// Takes the runs [node] had away before its layout now. With [keep],
+  /// for block flow, they wait in [LayoutStore.lastRuns] with their
+  /// paragraphs, for a new run to keep one as it is or start from its
+  /// lines; [_forgetReplaced] lets go of the rest after.
   void _forgetRuns(int node, {required bool keep}) {
     final store = engine.store;
     final old = store.runs.remove(node);
     if (old == null) return;
+    if (keep) {
+      store.lastRuns[node] = old;
+      return;
+    }
     for (final run in old) {
       engine.inline.forget(run);
     }
-    if (keep) store.lastRuns[node] = old;
+  }
+
+  /// Lets go of the paragraphs of the runs [node] had before that its
+  /// layout now did not keep.
+  void _forgetReplaced(int node) {
+    final store = engine.store;
+    final old = store.lastRuns.remove(node);
+    if (old == null) return;
+    final kept = store.runs[node] ?? const <InlineRun>[];
+    for (final run in old) {
+      if (!kept.contains(run)) engine.inline.forget(run);
+    }
+  }
+
+  /// The run [node] had for the same [items], kept as it is for [width]
+  /// when nothing in it changed and its lines break the same.
+  InlineRun? _keptRun(
+    int node,
+    List<int> items,
+    double width,
+    double indent,
+  ) {
+    final old = engine.store.lastRuns[node];
+    if (old == null || items.isEmpty) return null;
+    for (final run in old) {
+      final candidate =
+          run.items.length == items.length && run.items.first == items.first;
+      if (!candidate) continue;
+      return engine.inline.reuse(run, node, items, width, indent);
+    }
+    return null;
   }
 
   /// The run [node] had before for the same [items], if it holds enough
@@ -1272,12 +1310,17 @@ final class BlockLayouter {
         };
         // Atomic boxes of the run far below the view may be estimated.
         deferral.flowY = ownTop + metrics.contentTop + cursor;
-        var run = engine.inline.layoutRun(
+        final clearOfFloats = floats == null || floats.isEmpty;
+        var run = switch (clearOfFloats) {
+          true => _keptRun(node, items, contentWidth, indent),
+          false => null,
+        };
+        run ??= engine.inline.layoutRun(
           node,
           items,
           contentWidth,
           indent: indent,
-          previous: switch (floats == null || floats.isEmpty) {
+          previous: switch (clearOfFloats) {
             true => _previousRun(node, items, contentWidth),
             false => null,
           },

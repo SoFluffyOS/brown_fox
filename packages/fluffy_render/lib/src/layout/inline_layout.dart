@@ -112,6 +112,11 @@ final class InlineLayouter {
       run.breaksLongWords = true;
     }
     run.width = width;
+    run.keepsAbove = shaped.keepsAbove;
+    run.keepsBelow = shaped.keepsBelow;
+    run.blockStyle = engine.style(block);
+    run.epoch = engine.store.epoch;
+    run.fontVersion = engine.text.fonts.version;
     run.plainLines = shaped.plainLines;
     run.layoutWidth = shaped.layoutWidth;
     run.height = shaped.height;
@@ -139,6 +144,9 @@ final class InlineLayouter {
     final paragraph = shaped.paragraph;
     if (paragraph != null) {
       _recordPlaceholders(run, placeholders, paragraph, tailPlaceholder);
+      if (run.plainAtomics && paragraph.numberOfLines > 1) {
+        _keepAtomicLines(run, paragraph);
+      }
       if (placeholders.length >= _linesKeptFrom && plain) {
         var top = 0.0;
         run.lineTops = [
@@ -150,6 +158,194 @@ final class InlineLayouter {
     }
     return run;
   }
+
+  /// Runs kept as they were by [reuse] since the engine was made.
+  int runsReused = 0;
+
+  /// [previous], the run [block] had for the same [items], kept as it is
+  /// for a layout [width] wide when nothing in it changed since and its
+  /// lines break the same there: a padding change resizes every box on a
+  /// page by a pixel without moving a line. Returns `null` when it must be
+  /// laid out again.
+  InlineRun? reuse(
+    InlineRun previous,
+    int block,
+    List<int> items,
+    double width,
+    double indent,
+  ) {
+    final style = engine.style(block);
+    final previousStyle = previous.blockStyle;
+    final unchanged =
+        previousStyle != null &&
+        previous.epoch == engine.store.epoch &&
+        previous.fontVersion == engine.text.fonts.version &&
+        previous.indent == indent &&
+        previous.headItems == 0 &&
+        previous.tailNodes.isEmpty &&
+        previous.brokenImages.isEmpty &&
+        !previous.breaksLongWords &&
+        _sameItems(previous.items, items) &&
+        previousStyle.sameTextLayout(style) &&
+        !_endsInEllipsis(style);
+    if (!unchanged) return null;
+    final resized = previous.width != width;
+    final keepsLines =
+        !resized ||
+        (previous.layoutWidth == previous.width &&
+            width > previous.keepsAbove &&
+            width < previous.keepsBelow &&
+            _alignsAtStart(style));
+    if (!keepsLines) return null;
+    final atomics = previous.atomics;
+    // Boxes that may be estimated in this pass are laid out by the builder.
+    if (atomics.isNotEmpty && engine.deferral.limit.isFinite) return null;
+    final boxes = switch (atomics.isEmpty) {
+      true => null,
+      false => atomics.toSet(),
+    };
+    for (final item in items) {
+      if (!_untouched(item, boxes, resized: resized)) return null;
+    }
+    for (final node in atomics) {
+      if (!_sameAtomic(node, width)) return null;
+    }
+    // A run resized keeps lines as wide as the width; one at its own width
+    // keeps the width it was laid out at, wider for a word that overflows.
+    if (resized) previous.layoutWidth = width;
+    previous
+      ..width = width
+      ..blockStyle = style;
+    runsReused++;
+    return previous;
+  }
+
+  static bool _sameItems(List<int> before, List<int> now) {
+    if (before.length != now.length) return false;
+    for (var index = 0; index < now.length; index++) {
+      if (before[index] != now[index]) return false;
+    }
+    return true;
+  }
+
+  /// Whether [style] cuts its line off with an ellipsis, which sits at the
+  /// width.
+  static bool _endsInEllipsis(ComputedStyle style) =>
+      style.keywordOf(Prop.textOverflow) == Kw.ellipsis &&
+      style.whiteSpace == Kw.nowrap &&
+      style.clipsContent;
+
+  /// Whether lines of [style] start at the left whatever the width, so
+  /// nothing on them moves when only the width does.
+  static bool _alignsAtStart(ComputedStyle style) {
+    final align = style.textAlign;
+    return align == Kw.start || align == Kw.left;
+  }
+
+  /// Whether [node] and what it holds are as the run laid them out: no
+  /// layout flag raised since, and with a new width, no inline box sized
+  /// by a percentage of it or centred by its line height (which turns on
+  /// the width). Atomic [boxes] answer for themselves.
+  bool _untouched(int node, Set<int>? boxes, {required bool resized}) {
+    final arena = engine.arena;
+    if (arena.dirtyFlags[node] & DirtyFlags.layout != 0) return false;
+    if (!arena.isElement(node)) return true;
+    if (boxes != null && boxes.contains(node)) return true;
+    if (resized && _readsWidth(engine.style(node))) return false;
+    final hasPseudo = arena.pseudoNodes.isNotEmpty;
+    if (hasPseudo) {
+      final before = arena.pseudoOf(node, before: true);
+      final keeps =
+          before == DocumentArena.noNode ||
+          _untouched(before, boxes, resized: resized);
+      if (!keeps) return false;
+    }
+    var child = arena.flatFirstChild(node);
+    while (child != DocumentArena.noNode) {
+      if (!_untouched(child, boxes, resized: resized)) return false;
+      child = arena.flatNextSibling(child);
+    }
+    if (!hasPseudo) return true;
+    final after = arena.pseudoOf(node, before: false);
+    return after == DocumentArena.noNode ||
+        _untouched(after, boxes, resized: resized);
+  }
+
+  static bool _readsWidth(ComputedStyle style) =>
+      style.percentOf(Prop.paddingLeft) != 0 ||
+      style.percentOf(Prop.paddingRight) != 0 ||
+      style.percentOf(Prop.paddingTop) != 0 ||
+      style.percentOf(Prop.paddingBottom) != 0 ||
+      style.percentOf(Prop.marginLeft) != 0 ||
+      style.percentOf(Prop.marginRight) != 0 ||
+      style.percentOf(Prop.marginTop) != 0 ||
+      style.percentOf(Prop.marginBottom) != 0 ||
+      style.keywordOf(Prop.verticalAlign) == Kw.middle;
+
+  /// Lays the atomic box [node] out [width] wide as the builder does, and
+  /// tells whether it takes the room on its line it took before.
+  bool _sameAtomic(int node, double width) {
+    final store = engine.store;
+    final outerWidth =
+        engine.width(node) + store.marginLeft[node] + store.marginRight[node];
+    final outerHeight =
+        engine.height(node) + store.marginTop[node] + store.marginBottom[node];
+    final baseline = store.baseline[node];
+    final left = store.marginLeft[node];
+    final top = store.marginTop[node];
+    engine.block.layout(node, width, shrinkToFit: true, bfcRoot: true);
+    final sameBaseline =
+        (baseline.isNaN && store.baseline[node].isNaN) ||
+        baseline == store.baseline[node];
+    return sameBaseline &&
+        left == store.marginLeft[node] &&
+        top == store.marginTop[node] &&
+        outerWidth ==
+            engine.width(node) +
+                store.marginLeft[node] +
+                store.marginRight[node] &&
+        outerHeight ==
+            engine.height(node) +
+                store.marginTop[node] +
+                store.marginBottom[node];
+  }
+
+  /// Gives a run of nothing but atomic boxes on several lines the widths
+  /// its lines hold for, from where the paragraph put its boxes: every line
+  /// ends with its rightmost box, and no line's first box fits after the
+  /// line above it even with no space between.
+  void _keepAtomicLines(InlineRun run, ui.Paragraph paragraph) {
+    final boxes = paragraph.getBoxesForPlaceholders();
+    var lines = 1;
+    var right = double.negativeInfinity;
+    var previousLeft = double.negativeInfinity;
+    var previousTop = double.negativeInfinity;
+    var widest = 0.0;
+    var narrowest = double.infinity;
+    for (final box in boxes) {
+      final startsLine = box.left < previousLeft && box.top > previousTop;
+      if (startsLine) {
+        lines++;
+        final pulled = right + box.right - box.left;
+        if (pulled < narrowest) narrowest = pulled;
+        right = box.right;
+      }
+      if (box.right > right) right = box.right;
+      if (box.right > widest) widest = box.right;
+      previousLeft = box.left;
+      previousTop = box.top;
+    }
+    // A line this could not tell from the one before leaves the breaks
+    // unknown.
+    if (lines != paragraph.numberOfLines) return;
+    run
+      ..keepsAbove = widest + _atomicTolerance
+      ..keepsBelow = narrowest - _atomicTolerance;
+  }
+
+  /// How far from a line's extent a width must stay for the native breaker
+  /// to be sure to break the same, as in the Dart breaker.
+  static const double _atomicTolerance = 0.05;
 
   /// Clears the layout flags of [items] and the inline boxes inside them, as
   /// the builder does as it walks them, for a run that takes the script
@@ -237,6 +433,8 @@ final class InlineLayouter {
     double height,
     double baseline,
     int plainLines,
+    double keepsAbove,
+    double keepsBelow,
   })
   _shape(
     ParagraphScript script,
@@ -252,7 +450,9 @@ final class InlineLayouter {
           layoutWidth: known.layoutWidth,
           height: known.height,
           baseline: known.baseline,
-          plainLines: 0,
+          plainLines: known.plainLines,
+          keepsAbove: known.keepsAbove,
+          keepsBelow: known.keepsBelow,
         );
       }
     }
@@ -260,12 +460,28 @@ final class InlineLayouter {
       // Plain text breaks into lines in Dart; its paragraph is built when
       // something draws it.
       if (engine.plainLines.layout(script, width) case final plain?) {
+        if (script.isRepeatable) {
+          engine.scripts.storeRun(
+            script,
+            width,
+            RunMetrics(
+              width,
+              plain.height,
+              plain.baseline,
+              keepsAbove: plain.keepsAbove,
+              keepsBelow: plain.keepsBelow,
+              plainLines: plain.lines,
+            ),
+          );
+        }
         return (
           paragraph: null,
           layoutWidth: width,
           height: plain.height,
           baseline: plain.baseline,
           plainLines: plain.lines,
+          keepsAbove: plain.keepsAbove,
+          keepsBelow: plain.keepsBelow,
         );
       }
     }
@@ -276,17 +492,32 @@ final class InlineLayouter {
     final first = paragraph.getLineMetricsAt(0);
     final baseline = NativeLines.baseline(paragraph, first);
     final height = NativeLines.height(paragraph, script, first);
+    // One line that fits stays one line, as tall, at any wider width.
+    final fits = layoutWidth == width && paragraph.numberOfLines == 1;
+    final fitsFrom = switch (fits) {
+      true => paragraph.maxIntrinsicWidth.ceilToDouble(),
+      false => null,
+    };
+    final keepsAbove = switch (fitsFrom) {
+      null => double.infinity,
+      final from => RunMetrics.justUnder(from),
+    };
+    final keepsBelow = switch (fitsFrom) {
+      null => double.negativeInfinity,
+      _ => double.infinity,
+    };
     if (script.isRepeatable) {
-      // One line that fits stays one line, as tall, at any wider width.
-      final fits = layoutWidth == width && paragraph.numberOfLines == 1;
       engine.scripts.storeRun(
         script,
         width,
-        RunMetrics(layoutWidth, height, baseline),
-        fitsFrom: switch (fits) {
-          true => paragraph.maxIntrinsicWidth.ceilToDouble(),
-          false => null,
-        },
+        RunMetrics(
+          layoutWidth,
+          height,
+          baseline,
+          keepsAbove: keepsAbove,
+          keepsBelow: keepsBelow,
+        ),
+        fitsFrom: fitsFrom,
       );
     }
     return (
@@ -295,6 +526,8 @@ final class InlineLayouter {
       height: height,
       baseline: baseline,
       plainLines: 0,
+      keepsAbove: keepsAbove,
+      keepsBelow: keepsBelow,
     );
   }
 
@@ -440,6 +673,7 @@ final class InlineLayouter {
   void _correct(InlineRun run, ParagraphScript script) {
     run.plainLines = 0;
     engine.plainLines.distrust(script);
+    engine.scripts.forget(script);
     engine.arena.markDirty(run.block, DirtyFlags.layout);
     engine.onLayoutStale?.call();
   }
