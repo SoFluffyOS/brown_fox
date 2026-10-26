@@ -340,6 +340,16 @@ final class BlockLayouter {
       empty = flow.empty;
       baseline = flow.baseline;
       lastBaseline = flow.lastBaseline;
+      // A marker outside with no line to stand on stands on a line of its
+      // own at the top, which the item is at least as tall as, as in
+      // Chrome; what the item holds keeps its place under it.
+      final markerAlone =
+          display == Kw.listItem && baseline.isNaN && _hasOutsideMarker(node);
+      if (markerAlone) {
+        final lines = engine.text.freshBoxes;
+        contentHeight = math.max(contentHeight, lines.lineHeight(style));
+        baseline = lines.box(style).ascent;
+      }
       if (columns != null) {
         contentHeight = MultiColumn.balance(
           engine,
@@ -726,6 +736,15 @@ final class BlockLayouter {
       forcedWidth != null || shrinkToFit,
     );
     _applyRelativeOffset(node, style, containingWidth, containingHeight);
+  }
+
+  /// Whether the list item [node] shows a marker outside its lines.
+  bool _hasOutsideMarker(int node) {
+    final style = engine.style(node);
+    if (ListMarker.isInside(style)) return false;
+    final content = engine.styles.markerOf(node)?.content;
+    if (content != null) return content.isNotEmpty;
+    return ListMarker.typeOf(style) != Kw.none;
   }
 
   /// The width over height of `aspect-ratio`, or `null` for `auto`.
