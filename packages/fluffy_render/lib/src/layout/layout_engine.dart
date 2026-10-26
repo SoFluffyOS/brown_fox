@@ -345,9 +345,30 @@ final class LayoutEngine {
   /// inside an orthogonal flow (see [WritingModes]).
   ComputedStyle style(int node) {
     final written = styles.styleOf(node);
+    if (anchoredStyles.isNotEmpty) {
+      if (anchoredStyles[node] case (
+        final id,
+        final placed,
+      ) when id == arena.styleId[node]) {
+        return placed;
+      }
+    }
     if (!styles.usesVerticalWriting) return written;
     return writing.styleOf(node, written);
   }
+
+  /// The style [node] has before anchor positioning resolves its anchor
+  /// functions and picks the position it tries.
+  ComputedStyle cascadedStyle(int node) {
+    final written = styles.styleOf(node);
+    if (!styles.usesVerticalWriting) return written;
+    return writing.styleOf(node, written);
+  }
+
+  /// The styles anchored boxes are laid out with, by node, each with the
+  /// id of the cascaded style it was made from, so it stops counting when
+  /// that style changes.
+  final Map<int, (int, ComputedStyle)> anchoredStyles = {};
 
   /// Boxes whose lines run across their parent's.
   late final WritingModes writing = WritingModes(arena, styles);

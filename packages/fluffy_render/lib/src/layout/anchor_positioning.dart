@@ -1,10 +1,13 @@
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/anchor_expression.dart';
+import 'package:fluffy_render/src/layout/anchor_try.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/layout/position_area.dart';
 
 /// The containing block an out-of-flow box is placed in: where its padding
 /// box starts, from the origin the box's position is measured against, and
@@ -17,49 +20,54 @@ typedef PlacementFrame = ({
 });
 
 /// Where anchor positioning puts one box, for one of the positions it
-/// tries: its insets and sizes in the frame, the frame itself when a
-/// `position-area` narrows it, and how the box aligns in that area.
+/// tries: the style it is laid out with, its insets, sizes and margins
+/// worked out against the anchor, the frame it is placed in, narrowed by a
+/// `position-area`, and how it aligns there.
 final class AnchorPlan {
   AnchorPlan({
+    required this.style,
     required this.frame,
-    required this.left,
-    required this.right,
-    required this.top,
-    required this.bottom,
-    required this.width,
-    required this.height,
-    required this.marginTop,
-    required this.marginRight,
-    required this.marginBottom,
-    required this.marginLeft,
+    required this.inArea,
     this.alignX,
     this.alignY,
   });
 
+  final ComputedStyle style;
   final PlacementFrame frame;
-  final double? left;
-  final double? right;
-  final double? top;
-  final double? bottom;
 
-  /// Border-box sizes `anchor-size()` set, or `null`.
-  final double? width;
-  final double? height;
+  /// Whether [frame] is a `position-area`, where auto insets are zero.
+  final bool inArea;
 
-  /// Margins after a flip, or `null` for the box's own.
-  final double? marginTop;
-  final double? marginRight;
-  final double? marginBottom;
-  final double? marginLeft;
-
-  /// Where the box sits in the free room of a `position-area` along each
-  /// axis, 0 at the start; `null` outside an area.
+  /// Where the box sits in the free room along each axis, when alignment
+  /// rather than its insets places it; `null` otherwise.
   final AreaAlignment? alignX;
   final AreaAlignment? alignY;
+
+  /// The inset [prop] in pixels from its side of [frame], or `null` for
+  /// `auto`, which is zero in an area.
+  double? inset(int prop) {
+    if (style.kindOf(prop) != ValueKind.length) {
+      return switch (inArea) {
+        true => 0,
+        false => null,
+      };
+    }
+    final vertical = prop == Prop.top || prop == Prop.bottom;
+    return style.lengthOf(prop, switch (vertical) {
+      true => frame.height,
+      false => frame.width,
+    });
+  }
+
+  /// The frame shrunk by the insets: the room the box has.
+  ({double width, double height}) get room => (
+    width: frame.width - (inset(Prop.left) ?? 0) - (inset(Prop.right) ?? 0),
+    height: frame.height - (inset(Prop.top) ?? 0) - (inset(Prop.bottom) ?? 0),
+  );
 }
 
-/// How a box aligns in its `position-area`: at a fraction of the free room,
-/// or centred on a point, the anchor's centre.
+/// How a box aligns in the room it has: at a fraction of the free room, or
+/// centred on a point, the anchor's centre.
 sealed class AreaAlignment {
   const AreaAlignment();
 }
@@ -73,31 +81,18 @@ final class AlignFraction extends AreaAlignment {
 final class AlignCentreOn extends AreaAlignment {
   const AlignCentreOn(this.position);
 
-  /// The point in the area's frame the box centres on.
+  /// The point in the frame the box centres on.
   final double position;
-}
-
-/// One position a box tries: the declarations of an `@position-try` rule,
-/// flips of its own insets, margins and area, or another area.
-final class _TryOption {
-  const _TryOption({
-    this.declarations = const {},
-    this.flipBlock = false,
-    this.flipInline = false,
-    this.area,
-  });
-
-  final Map<int, CssValue> declarations;
-  final bool flipBlock;
-  final bool flipInline;
-  final String? area;
 }
 
 /// Anchor positioning: boxes that name an anchor with `anchor-name`, and
 /// out-of-flow boxes placed against one with `anchor()` insets,
-/// `anchor-size()` sizes, a `position-area` and `position-try-fallbacks`.
-/// Anchors in the flow are laid out before out-of-flow boxes are, so a box
-/// reads where its anchor ended up.
+/// `anchor-size()` sizes, a `position-area` and `position-try-fallbacks`. Anchors in the flow are laid out before
+/// out-of-flow boxes are, so a box reads where its anchor ended up.
+///
+/// Each position a box tries becomes a style of its own, its anchor
+/// functions turned into lengths, which the layout engine reads for the box
+/// while it is laid out and after, in place of the style the cascade gave.
 final class AnchorPositioning {
   AnchorPositioning(this.engine);
 
@@ -106,15 +101,32 @@ final class AnchorPositioning {
   var _pass = -1;
   final Map<String, List<int>> _anchors = {};
 
-  /// Whether [style] places its box against an anchor in any way.
-  static bool isAnchored(ComputedStyle style) =>
-      style.kindOf(Prop.top) == ValueKind.atom ||
-      style.kindOf(Prop.right) == ValueKind.atom ||
-      style.kindOf(Prop.bottom) == ValueKind.atom ||
-      style.kindOf(Prop.left) == ValueKind.atom ||
-      style.kindOf(Prop.width) == ValueKind.atom ||
-      style.kindOf(Prop.height) == ValueKind.atom ||
-      style.rawAtom(Prop.positionArea) >= 0;
+  /// Whether [style] places its box against an anchor in any way, or tries
+  /// other positions when it overflows.
+  static bool isAnchored(ComputedStyle style) {
+    for (final prop in _anchorProps) {
+      if (style.kindOf(prop) == ValueKind.atom) return true;
+    }
+    return style.rawAtom(Prop.positionArea) >= 0 ||
+        style.rawAtom(Prop.positionTryFallbacks) >= 0;
+  }
+
+  /// Properties that may hold `anchor()` or `anchor-size()`.
+  static const List<int> _anchorProps = [
+    Prop.top,
+    Prop.right,
+    Prop.bottom,
+    Prop.left,
+    Prop.width,
+    Prop.height,
+  ];
+
+  /// Whether [prop] is an inset, the only place `anchor()` may be.
+  static bool isInset(int prop) =>
+      prop == Prop.top ||
+      prop == Prop.right ||
+      prop == Prop.bottom ||
+      prop == Prop.left;
 
   String? _text(ComputedStyle style, int prop) {
     final atom = style.rawAtom(prop);
@@ -126,200 +138,221 @@ final class AnchorPositioning {
   }
 
   /// The positions [style] tries after its own, in order.
-  List<_TryOption> _options(ComputedStyle style) {
+  List<TryOption> _options(ComputedStyle style) {
     final text = _text(style, Prop.positionTryFallbacks);
     if (text == null) return const [];
-    final rules = engine.styles.positionTry;
-    final options = <_TryOption>[];
-    for (final part in text.split(',')) {
-      final words = part.trim().split(RegExp(r'\s+'));
-      if (words.isEmpty || words.first.isEmpty) continue;
-      Map<int, CssValue>? declarations;
-      var flipBlock = false;
-      var flipInline = false;
-      var known = true;
-      var area = false;
-      for (final word in words) {
-        final lower = word.toLowerCase();
-        if (word.startsWith('--')) {
-          final rule = rules[word];
-          if (rule == null) {
-            known = false;
-            continue;
-          }
-          declarations = {
-            for (final declaration in rule)
-              declaration.prop: ?declaration.value,
-          };
-          continue;
-        }
-        switch (lower) {
-          case 'flip-block':
-            flipBlock = !flipBlock;
-          case 'flip-inline':
-            flipInline = !flipInline;
-          default:
-            area = true;
-        }
-      }
-      if (!known) continue;
-      options.add(
-        _TryOption(
-          declarations: declarations ?? const {},
-          flipBlock: flipBlock,
-          flipInline: flipInline,
-          area: switch (area) {
-            true => part.trim(),
-            false => null,
-          },
-        ),
-      );
-    }
-    return options;
+    return TryOption.parseAll(text, engine.styles.positionTry);
   }
 
-  /// The plans [node] tries in [frame], the first its own position.
-  Iterable<AnchorPlan> plans(
+  /// The plans [node] tries in [frame], in the order it tries them: its
+  /// own position first, then its fallbacks, unless `position-try-order`
+  /// sorts them all by the room they leave.
+  List<AnchorPlan> plans(
     int node,
     int container,
     ComputedStyle style,
     PlacementFrame frame,
-  ) sync* {
+  ) {
     _collectAnchors();
-    final scope = _Scope(this, node, container, style, frame);
-    yield _plan(scope, style, frame, const _TryOption());
-    for (final option in _options(style)) {
-      yield _plan(scope, style, frame, option);
-    }
+    final rects = <String, ui.Rect?>{};
+    final own = _plan(node, container, style, frame, TryOption.own, rects);
+    final fallbacks = [
+      for (final option in _options(style))
+        _plan(node, container, style, frame, option, rects),
+    ];
+    final order = _text(style, Prop.positionTryOrder)?.toLowerCase();
+    final byWidth = switch (order) {
+      'most-width' || 'most-inline-size' => true,
+      'most-height' || 'most-block-size' => false,
+      _ => null,
+    };
+    if (byWidth == null || fallbacks.isEmpty) return [own, ...fallbacks];
+    double size(AnchorPlan plan) => switch (byWidth) {
+      true => plan.room.width,
+      false => plan.room.height,
+    };
+    // A stable sort, most room first.
+    final indexed = [own, ...fallbacks].indexed.toList()
+      ..sort((a, b) {
+        final bySize = size(b.$2).compareTo(size(a.$2));
+        if (bySize != 0) return bySize;
+        return a.$1.compareTo(b.$1);
+      });
+    return [for (final (_, plan) in indexed) plan];
   }
 
   AnchorPlan _plan(
-    _Scope scope,
+    int node,
+    int container,
     ComputedStyle style,
     PlacementFrame frame,
-    _TryOption option,
+    TryOption option,
+    Map<String, ui.Rect?> rects,
   ) {
-    scope
-      ..flipBlock = option.flipBlock
-      ..flipInline = option.flipInline;
-    double? inset(int prop) => scope.resolve(prop, option.declarations);
-    var left = inset(Prop.left);
-    var right = inset(Prop.right);
-    var top = inset(Prop.top);
-    var bottom = inset(Prop.bottom);
-    final metrics = BoxMetrics(style, frame.width);
-    double margin(int prop) {
-      final source = scope.source(prop);
-      final declared = option.declarations[source];
-      if (declared != null && declared.kind == ValueKind.length) {
-        return scope.lengthAlong(declared, prop);
-      }
-      return switch (source) {
-        Prop.marginTop => metrics.marginTop,
-        Prop.marginRight => metrics.marginRight,
-        Prop.marginBottom => metrics.marginBottom,
-        _ => metrics.marginLeft,
-      };
+    final transform = TryTransform.of(option.tactics);
+    final lanes = _Lanes.of(style);
+    for (final MapEntry(key: prop, value: value)
+        in option.declarations.entries) {
+      lanes.write(prop, value, style, engine);
     }
-
-    final flips = option.flipBlock || option.flipInline;
-    final hasMargins = option.declarations.keys.any(_isMargin);
-    final margins = flips || hasMargins;
-    final width = _size(scope, style, metrics, Prop.width, option);
-    final height = _size(scope, style, metrics, Prop.height, option);
-    final areaText = option.area ?? _text(style, Prop.positionArea);
-    final area = switch (areaText) {
-      final text? => _PositionArea.parse(text),
+    final turned = switch (transform.isIdentity) {
+      true => lanes,
+      false => lanes.permuted(transform.from),
+    };
+    if (!transform.isIdentity) _flipAlignment(turned, transform);
+    final scope = _Scope(
+      this,
+      node,
+      container,
+      style,
+      frame,
+      rects,
+      transform,
+      _defaultName(turned),
+    );
+    for (final prop in _anchorProps) {
+      if (turned.kinds[prop] != ValueKind.atom) continue;
+      final source = transform.from[prop];
+      final text = engine.arena.atoms.resolve(turned.first[prop].toInt());
+      final value = scope.evaluate(text, prop, source);
+      if (value == null) {
+        turned.write(prop, PropertyTable.infos[prop].initial, style, engine);
+        continue;
+      }
+      turned
+        ..kinds[prop] = ValueKind.length
+        ..first[prop] = 0
+        ..second[prop] = value;
+    }
+    final resolved = turned.toStyle(style);
+    final areaText = switch (option.area) {
+      final area? => area,
+      null => _text(resolved, Prop.positionArea),
+    };
+    final parsed = switch (areaText) {
+      final text? => PositionArea.parse(text),
       null => null,
     };
-    if (area == null) {
+    final area = switch ((parsed, option.area)) {
+      (final area?, null) => _turnArea(area, option.tactics),
+      (final area, _) => area,
+    };
+    final anchor = scope.rect(null);
+    final justify = resolved.keywordOf(Prop.justifySelf);
+    final align = resolved.keywordOf(Prop.alignSelf);
+    AnchorPlan finish(
+      PlacementFrame placed, {
+      required bool inArea,
+      AreaAlignment? alignX,
+      AreaAlignment? alignY,
+    }) {
       return AnchorPlan(
-        frame: frame,
-        left: left,
-        right: right,
-        top: top,
-        bottom: bottom,
-        width: width,
-        height: height,
-        marginTop: _when(margins, () => margin(Prop.marginTop)),
-        marginRight: _when(margins, () => margin(Prop.marginRight)),
-        marginBottom: _when(margins, () => margin(Prop.marginBottom)),
-        marginLeft: _when(margins, () => margin(Prop.marginLeft)),
+        style: resolved,
+        frame: placed,
+        inArea: inArea,
+        alignX: alignX,
+        alignY: alignY,
       );
     }
-    final flipped = area.flipped(
-      block: option.flipBlock,
-      inline: option.flipInline,
-    );
-    final anchor = scope.rect(null);
-    if (anchor == null) {
-      return AnchorPlan(
-        frame: frame,
-        left: left,
-        right: right,
-        top: top,
-        bottom: bottom,
-        width: width,
-        height: height,
-        marginTop: null,
-        marginRight: null,
-        marginBottom: null,
-        marginLeft: null,
+
+    if (area == null || anchor == null) {
+      return finish(
+        frame,
+        inArea: false,
       );
     }
     final columns = [0.0, anchor.left, anchor.right, frame.width];
     final rows = [0.0, anchor.top, anchor.bottom, frame.height];
-    final areaLeft = columns[flipped.columnStart];
-    final areaRight = columns[flipped.columnEnd + 1];
-    final areaTop = rows[flipped.rowStart];
-    final areaBottom = rows[flipped.rowEnd + 1];
+    final areaLeft = columns[area.columnStart];
+    final areaRight = columns[area.columnEnd + 1];
+    final areaTop = rows[area.rowStart];
+    final areaBottom = rows[area.rowEnd + 1];
     final areaFrame = (
       x: frame.x + areaLeft,
       y: frame.y + areaTop,
       width: (areaRight - areaLeft).clamp(0.0, double.infinity),
       height: (areaBottom - areaTop).clamp(0.0, double.infinity),
     );
-    // Insets in an area are measured from its edges; auto ones are zero.
-    left ??= 0;
-    right ??= 0;
-    top ??= 0;
-    bottom ??= 0;
-    return AnchorPlan(
-      frame: areaFrame,
-      left: left,
-      right: right,
-      top: top,
-      bottom: bottom,
-      width: width,
-      height: height,
-      marginTop: _when(margins, () => margin(Prop.marginTop)),
-      marginRight: _when(margins, () => margin(Prop.marginRight)),
-      marginBottom: _when(margins, () => margin(Prop.marginBottom)),
-      marginLeft: _when(margins, () => margin(Prop.marginLeft)),
-      alignX: _alignment(
-        flipped.columnStart,
-        flipped.columnEnd,
-        anchor.center.dx - areaLeft,
-      ),
-      alignY: _alignment(
-        flipped.rowStart,
-        flipped.rowEnd,
-        anchor.center.dy - areaTop,
-      ),
+    return finish(
+      areaFrame,
+      inArea: true,
+      alignX:
+          _selfAlignment(justify, horizontal: true) ??
+          _alignment(
+            area.columnStart,
+            area.columnEnd,
+            anchor.center.dx - areaLeft,
+          ),
+      alignY:
+          _selfAlignment(align, horizontal: false) ??
+          _alignment(area.rowStart, area.rowEnd, anchor.center.dy - areaTop),
     );
   }
 
-  static double? _when(bool condition, double Function() value) =>
-      switch (condition) {
-        true => value(),
-        false => null,
+  /// The area [area] after the [tactics] in order.
+  static PositionArea _turnArea(PositionArea area, List<TryTactic> tactics) {
+    var turned = area;
+    for (final tactic in tactics) {
+      turned = switch (tactic) {
+        TryTactic.flipBlock => turned.flipped(block: true, inline: false),
+        TryTactic.flipInline => turned.flipped(block: false, inline: true),
+        TryTactic.flipStart => turned.transposed,
       };
+    }
+    return turned;
+  }
 
-  static bool _isMargin(int prop) =>
-      prop == Prop.marginTop ||
-      prop == Prop.marginRight ||
-      prop == Prop.marginBottom ||
-      prop == Prop.marginLeft;
+  /// Mirrors the self-alignment of [lanes] where [transform] mirrors its
+  /// axis: start for end.
+  static void _flipAlignment(_Lanes lanes, TryTransform transform) {
+    for (final (prop, vertical) in const [
+      (Prop.justifySelf, false),
+      (Prop.alignSelf, true),
+    ]) {
+      if (lanes.kinds[prop] != ValueKind.keyword) continue;
+      // The value came from the other property when the axes trade places.
+      final sourceVertical = switch (transform.swapsAxes) {
+        true => !vertical,
+        false => vertical,
+      };
+      if (!transform.mirrors(vertical: sourceVertical)) continue;
+      final mirrored = switch (lanes.first[prop].toInt()) {
+        Kw.start => Kw.end,
+        Kw.end => Kw.start,
+        Kw.selfStart => Kw.selfEnd,
+        Kw.selfEnd => Kw.selfStart,
+        Kw.flexStart => Kw.flexEnd,
+        Kw.flexEnd => Kw.flexStart,
+        Kw.left => Kw.right,
+        Kw.right => Kw.left,
+        final other => other,
+      };
+      lanes.first[prop] = mirrored * 1.0;
+    }
+  }
+
+  String? _defaultName(_Lanes lanes) {
+    if (lanes.kinds[Prop.positionAnchor] != ValueKind.atom) return null;
+    final text = engine.arena.atoms
+        .resolve(lanes.first[Prop.positionAnchor].toInt())
+        .trim();
+    if (!text.startsWith('--')) return null;
+    return text;
+  }
+
+  /// The alignment [keyword] asks for in an area, or `null` for the one
+  /// toward the anchor that `normal` gives.
+  static AreaAlignment? _selfAlignment(
+    int keyword, {
+    required bool horizontal,
+  }) => switch (keyword) {
+    Kw.start || Kw.selfStart || Kw.flexStart => const AlignFraction(0),
+    Kw.end || Kw.selfEnd || Kw.flexEnd => const AlignFraction(1),
+    Kw.left when horizontal => const AlignFraction(0),
+    Kw.right when horizontal => const AlignFraction(1),
+    Kw.center => const AlignFraction(0.5),
+    _ => null,
+  };
 
   /// How a box aligns in the area from region [start] to [end]: toward the
   /// anchor in a region beside it, centred in the middle region, from the
@@ -334,44 +367,6 @@ final class AnchorPositioning {
         (1, 2) => const AlignFraction(0),
         _ => AlignCentreOn(anchorCentre),
       };
-
-  /// The border-box size `anchor-size()` gives [prop], or `null`.
-  double? _size(
-    _Scope scope,
-    ComputedStyle style,
-    BoxMetrics metrics,
-    int prop,
-    _TryOption option,
-  ) {
-    final declared = option.declarations[prop];
-    final value = switch (declared) {
-      final value? when value.kind == ValueKind.atom => scope.expression(
-        engine.arena.atoms.resolve(value.number.toInt()),
-        prop,
-      ),
-      final value? when value.kind == ValueKind.length => scope.lengthAlong(
-        value,
-        prop,
-      ),
-      _ => switch (style.kindOf(prop) == ValueKind.atom) {
-        true => scope.expression(
-          engine.arena.atoms.resolve(style.rawAtom(prop)),
-          prop,
-        ),
-        false => null,
-      },
-    };
-    if (value == null) return null;
-    final contentBox = style.boxSizing != Kw.borderBox;
-    final extra = switch (prop == Prop.width) {
-      true => metrics.extraWidth,
-      false => metrics.extraHeight,
-    };
-    return switch (contentBox) {
-      true => value + extra,
-      false => value,
-    };
-  }
 
   /// Gathers, once per layout pass, the elements that are anchors, by name,
   /// in tree order.
@@ -430,114 +425,157 @@ final class AnchorPositioning {
   }
 }
 
-/// What one box's anchor functions are resolved against.
+/// The lanes of a style being made: copied from one, written over, and
+/// made a style of their own.
+final class _Lanes {
+  _Lanes(this.kinds, this.first, this.second);
+
+  factory _Lanes.of(ComputedStyle style) {
+    final lanes = _Lanes(
+      Uint8List(Prop.count),
+      Float64List(Prop.count),
+      Float64List(Prop.count),
+    );
+    style.copyLanes(lanes.kinds, lanes.first, lanes.second, _identity);
+    return lanes;
+  }
+
+  static final List<int> _identity = [
+    for (var prop = 0; prop < Prop.count; prop++) prop,
+  ];
+
+  final Uint8List kinds;
+  final Float64List first;
+  final Float64List second;
+
+  /// These lanes, lane `prop` taken from lane `from[prop]`.
+  _Lanes permuted(List<int> from) {
+    final next = _Lanes(
+      Uint8List(Prop.count),
+      Float64List(Prop.count),
+      Float64List(Prop.count),
+    );
+    for (var prop = 0; prop < Prop.count; prop++) {
+      final source = from[prop];
+      next.kinds[prop] = kinds[source];
+      next.first[prop] = first[source];
+      next.second[prop] = second[source];
+    }
+    return next;
+  }
+
+  /// Writes [value] into lane [prop], its lengths resolved against the font
+  /// of [style].
+  void write(
+    int prop,
+    CssValue value,
+    ComputedStyle style,
+    LayoutEngine engine,
+  ) {
+    switch (value.kind) {
+      case ValueKind.initial:
+        write(prop, PropertyTable.infos[prop].initial, style, engine);
+      case ValueKind.inherit || ValueKind.unsetKeyword:
+        return;
+      case ValueKind.length:
+        kinds[prop] = ValueKind.length;
+        if (value.math case final math?) {
+          final resolved = math.resolved(
+            style.fontSize,
+            engine.rootFontSize,
+            engine.viewportWidth,
+            engine.viewportHeight,
+          );
+          if (!resolved.hasPercent) {
+            first[prop] = 0;
+            second[prop] = resolved.evaluate(style.fontSize);
+            return;
+          }
+          first[prop] = MathRegistry.register(resolved) * 1.0;
+          second[prop] = MathRegistry.marker;
+          return;
+        }
+        first[prop] = value.percent;
+        second[prop] = value.resolvePx(
+          fontSize: style.fontSize,
+          rootFontSize: engine.rootFontSize,
+          viewportWidth: engine.viewportWidth,
+          viewportHeight: engine.viewportHeight,
+        );
+      default:
+        kinds[prop] = value.kind;
+        first[prop] = value.number;
+        second[prop] = 0;
+    }
+  }
+
+  /// A style of these lanes, standing in for [base], whose hashes it keeps.
+  ComputedStyle toStyle(ComputedStyle base) =>
+      ComputedStyle(kinds, first, second, base.hash, base.layoutKey);
+}
+
+/// What one box's anchor functions are resolved against, for one of the
+/// positions it tries.
 final class _Scope implements AnchorScope {
-  _Scope(this._owner, this.node, this.container, this.style, this.frame);
+  _Scope(
+    this._owner,
+    this.node,
+    this.container,
+    this.style,
+    this.frame,
+    this._rects,
+    this._transform,
+    this._defaultAnchor,
+  );
 
   final AnchorPositioning _owner;
   final int node;
   final int container;
   final ComputedStyle style;
   final PlacementFrame frame;
+  final Map<String, ui.Rect?> _rects;
+  final TryTransform _transform;
+  final String? _defaultAnchor;
 
-  var flipBlock = false;
-  var flipInline = false;
-
-  /// The property being resolved, after any flip.
+  /// The property being resolved.
   var _prop = Prop.top;
 
-  /// Whether the anchor sides read now are mirrored by a flip.
-  var _mirrored = false;
-
-  final Map<String?, ui.Rect?> _rects = {};
+  /// Whether the value being resolved was written for the vertical axis.
+  var _sourceVertical = true;
 
   LayoutEngine get _engine => _owner.engine;
 
-  bool get _vertical =>
-      _prop == Prop.top ||
-      _prop == Prop.bottom ||
-      _prop == Prop.height ||
-      _prop == Prop.marginTop ||
-      _prop == Prop.marginBottom;
+  static bool _isVertical(int prop) =>
+      prop == Prop.top ||
+      prop == Prop.bottom ||
+      prop == Prop.height ||
+      prop == Prop.minHeight ||
+      prop == Prop.maxHeight ||
+      prop == Prop.marginTop ||
+      prop == Prop.marginBottom;
+
+  bool get _vertical => _isVertical(_prop);
 
   bool get _fromEnd => _prop == Prop.bottom || _prop == Prop.right;
 
-  /// The property whose value [prop] takes under the flips.
-  int source(int prop) {
-    if (flipBlock) {
-      switch (prop) {
-        case Prop.top:
-          return Prop.bottom;
-        case Prop.bottom:
-          return Prop.top;
-        case Prop.marginTop:
-          return Prop.marginBottom;
-        case Prop.marginBottom:
-          return Prop.marginTop;
-      }
-    }
-    if (flipInline) {
-      switch (prop) {
-        case Prop.left:
-          return Prop.right;
-        case Prop.right:
-          return Prop.left;
-        case Prop.marginLeft:
-          return Prop.marginRight;
-        case Prop.marginRight:
-          return Prop.marginLeft;
-      }
-    }
-    return prop;
-  }
+  bool get _isMargin =>
+      _prop == Prop.marginTop ||
+      _prop == Prop.marginRight ||
+      _prop == Prop.marginBottom ||
+      _prop == Prop.marginLeft;
 
-  /// The inset [prop] in pixels from its side of the frame, or `null` for
-  /// `auto` or an anchor that cannot be found without a fallback.
-  double? resolve(int prop, Map<int, CssValue> declarations) {
-    final from = source(prop);
+  /// The value of [text] for [prop], written for [source] before the
+  /// tactics moved it, or `null` when it is invalid there.
+  double? evaluate(String text, int prop, int source) {
     _prop = prop;
-    _mirrored = from != prop;
-    final declared = declarations[from];
-    if (declared != null) {
-      return switch (declared.kind) {
-        ValueKind.length => lengthAlong(declared, prop),
-        ValueKind.atom => _expression(
-          _engine.arena.atoms.resolve(declared.number.toInt()),
-        ),
-        _ => null,
-      };
-    }
-    return switch (style.kindOf(from)) {
-      ValueKind.length => style.lengthOf(from, switch (_vertical) {
-        true => frame.height,
-        false => frame.width,
-      }),
-      ValueKind.atom => _expression(
-        _engine.arena.atoms.resolve(style.rawAtom(from)),
-      ),
-      _ => null,
-    };
-  }
-
-  /// The value of [text], an expression for [prop].
-  double? expression(String text, int prop) {
-    _prop = prop;
-    _mirrored = false;
-    return _expression(text);
-  }
-
-  double? _expression(String text) =>
-      AnchorExpression.parse(text)?.resolve(this);
-
-  /// [value] in pixels, its percentage of the frame along [prop]'s axis.
-  double lengthAlong(CssValue value, int prop) {
-    _prop = prop;
-    return length(value);
+    _sourceVertical = _isVertical(source);
+    return AnchorExpression.parse(text)?.resolve(this);
   }
 
   @override
   double length(CssValue value) {
-    final basis = switch (_vertical) {
+    // Margins count percentages of the containing block's width.
+    final basis = switch (_vertical && !_isMargin) {
       true => frame.height,
       false => frame.width,
     };
@@ -553,26 +591,16 @@ final class _Scope implements AnchorScope {
   /// The border box of the anchor named [name], or the default anchor, in
   /// the frame's coordinates.
   ui.Rect? rect(String? name) {
-    if (_rects.containsKey(name)) return _rects[name];
-    final wanted = name ?? _defaultName();
-    final anchor = switch (wanted) {
-      final found? => _owner.anchorOf(node, found),
-      null => null,
-    };
+    final wanted = name ?? _defaultAnchor;
+    if (wanted == null) return null;
+    if (_rects.containsKey(wanted)) return _rects[wanted];
+    final anchor = _owner.anchorOf(node, wanted);
     final result = switch (anchor) {
       final found? => _relative(found),
       null => null,
     };
-    _rects[name] = result;
+    _rects[wanted] = result;
     return result;
-  }
-
-  String? _defaultName() {
-    final atom = style.rawAtom(Prop.positionAnchor);
-    if (atom < 0) return null;
-    final text = _engine.arena.atoms.resolve(atom).trim();
-    if (!text.startsWith('--')) return null;
-    return text;
   }
 
   ui.Rect _relative(int anchor) {
@@ -624,24 +652,24 @@ final class _Scope implements AnchorScope {
 
   @override
   double? anchorEdge(String? name, AnchorSide side) {
+    // `anchor()` places insets only.
+    if (!AnchorPositioning.isInset(_prop)) return null;
     final anchor = rect(name);
     if (anchor == null) return null;
     final vertical = _vertical;
-    var fraction = switch (side) {
-      AnchorFraction(:final fraction, vertical: final axis?) => switch (axis ==
-          vertical) {
-        true => fraction,
-        false => null,
-      },
-      AnchorFraction(:final fraction) => fraction,
+    final fraction = switch (side) {
+      AnchorFraction(:final fraction, vertical: final axis?) =>
+        switch (_transform.endsVertical(vertical: axis) == vertical) {
+          true => _mirror(fraction, axis),
+          false => null,
+        },
+      AnchorFraction(:final fraction) => _mirror(fraction, _sourceVertical),
       AnchorRelative(:final outside) => switch (_fromEnd != outside) {
         true => 1.0,
         false => 0.0,
       },
     };
     if (fraction == null) return null;
-    // A flipped inset reads the opposite side of the one written.
-    if (_mirrored && side is AnchorFraction) fraction = 1 - fraction;
     final position = switch (vertical) {
       true => anchor.top + fraction * anchor.height,
       false => anchor.left + fraction * anchor.width,
@@ -656,115 +684,32 @@ final class _Scope implements AnchorScope {
     };
   }
 
+  /// [fraction] along an axis written as [vertical], mirrored when the
+  /// tactics mirror that axis.
+  double _mirror(double fraction, bool vertical) =>
+      switch (_transform.mirrors(vertical: vertical)) {
+        true => 1 - fraction,
+        false => fraction,
+      };
+
   @override
   double? anchorSize(String? name, AnchorDimension dimension) {
     final anchor = rect(name);
     if (anchor == null) return null;
+    final swaps = _transform.swapsAxes;
     return switch (dimension) {
-      AnchorDimension.width => anchor.width,
-      AnchorDimension.height => anchor.height,
+      AnchorDimension.width => switch (swaps) {
+        true => anchor.height,
+        false => anchor.width,
+      },
+      AnchorDimension.height => switch (swaps) {
+        true => anchor.width,
+        false => anchor.height,
+      },
       AnchorDimension.sameAxis => switch (_vertical) {
         true => anchor.height,
         false => anchor.width,
       },
     };
-  }
-}
-
-/// The regions of a `position-area`: columns and rows of the three around
-/// the anchor, 0 before it, 1 across it, 2 after it.
-final class _PositionArea {
-  const _PositionArea(
-    this.columnStart,
-    this.columnEnd,
-    this.rowStart,
-    this.rowEnd,
-  );
-
-  final int columnStart;
-  final int columnEnd;
-  final int rowStart;
-  final int rowEnd;
-
-  _PositionArea flipped({required bool block, required bool inline}) {
-    final (columnFrom, columnTo) = switch (inline) {
-      true => (2 - columnEnd, 2 - columnStart),
-      false => (columnStart, columnEnd),
-    };
-    final (rowFrom, rowTo) = switch (block) {
-      true => (2 - rowEnd, 2 - rowStart),
-      false => (rowStart, rowEnd),
-    };
-    return _PositionArea(columnFrom, columnTo, rowFrom, rowTo);
-  }
-
-  static (int, int)? _column(String word) => switch (word) {
-    'left' || 'x-start' || 'inline-start' || 'self-x-start' => (0, 0),
-    'right' || 'x-end' || 'inline-end' || 'self-x-end' => (2, 2),
-    'span-left' || 'span-x-start' || 'span-inline-start' => (0, 1),
-    'span-right' || 'span-x-end' || 'span-inline-end' => (1, 2),
-    _ => null,
-  };
-
-  static (int, int)? _row(String word) => switch (word) {
-    'top' || 'y-start' || 'block-start' || 'self-y-start' => (0, 0),
-    'bottom' || 'y-end' || 'block-end' || 'self-y-end' => (2, 2),
-    'span-top' || 'span-y-start' || 'span-block-start' => (0, 1),
-    'span-bottom' || 'span-y-end' || 'span-block-end' => (1, 2),
-    _ => null,
-  };
-
-  /// Keywords that fit either axis.
-  static (int, int)? _either(String word) => switch (word) {
-    'center' => (1, 1),
-    'span-all' => (0, 2),
-    'start' || 'self-start' => (0, 0),
-    'end' || 'self-end' => (2, 2),
-    'span-start' || 'span-self-start' => (0, 1),
-    'span-end' || 'span-self-end' => (1, 2),
-    _ => null,
-  };
-
-  static _PositionArea? parse(String text) {
-    final words = text.trim().toLowerCase().split(RegExp(r'\s+'));
-    if (words.isEmpty || words.length > 2) return null;
-    (int, int)? column;
-    (int, int)? row;
-    final pending = <(int, int)>[];
-    for (final word in words) {
-      if (_column(word) case final found?) {
-        if (column != null) return null;
-        column = found;
-        continue;
-      }
-      if (_row(word) case final found?) {
-        if (row != null) return null;
-        row = found;
-        continue;
-      }
-      final either = _either(word);
-      if (either == null) return null;
-      pending.add(either);
-    }
-    // Keywords that fit either axis fill the rows first, as the block axis
-    // comes first, then the columns; one alone covers both.
-    if (words.length == 1 && pending.length == 1) {
-      return _PositionArea(
-        pending.first.$1,
-        pending.first.$2,
-        pending.first.$1,
-        pending.first.$2,
-      );
-    }
-    for (final either in pending) {
-      if (row == null) {
-        row = either;
-        continue;
-      }
-      column ??= either;
-    }
-    final (columnStart, columnEnd) = column ?? (0, 2);
-    final (rowStart, rowEnd) = row ?? (0, 2);
-    return _PositionArea(columnStart, columnEnd, rowStart, rowEnd);
   }
 }

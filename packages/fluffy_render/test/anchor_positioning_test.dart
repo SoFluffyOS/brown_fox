@@ -27,6 +27,16 @@ const _anchorCss =
 
 const _anchors = '<div id="a"></div><div id="b"></div>';
 
+/// A containing block of 300 by 200 holding the anchor `#a`, 40 by 20 and
+/// placed by [anchor], and the box `#t` placed against it by [box], then
+/// [more].
+String _page(String anchor, String box, {String more = ''}) =>
+    '<div id="cb" style="position: relative; width: 300px; '
+    'height: 200px"><div id="a" style="position: absolute; '
+    'anchor-name: --a; width: 40px; height: 20px; $anchor"></div>'
+    '<div id="t" style="position: absolute; position-anchor: --a; '
+    '$box"></div>$more</div>';
+
 void main() {
   test('anchor() places an inset at a side of the anchor', () {
     final document = _document(
@@ -137,5 +147,89 @@ void main() {
     // Ahem draws every glyph 10px wide; the span starts after `ab `.
     expect(tip.left, closeTo(30 + 2 + 5 + 30, 0.01));
     expect(tip.top, closeTo(20 + 2 + 5 + 10, 0.01));
+  });
+
+  group('try tactics and order', () {
+    test('flip-start swaps the start insets, the sizes and the margins', () {
+      final document = _document(
+        _page(
+          'left: 20px; top: 150px',
+          'top: anchor(bottom); left: anchor(left); width: 30px; '
+              'height: 60px; margin: 1px 2px 3px 4px; '
+              'position-try-fallbacks: flip-start',
+        ),
+        '',
+      );
+      // Below the anchor it overflows; flipped, it sits to its right, its
+      // top at the anchor's top, 60 wide and 30 tall, margins turned.
+      expect(_box(document, 't'), const ui.Rect.fromLTWH(61, 154, 60, 30));
+    });
+
+    test('tactics combine in the order they are written', () {
+      final both = _document(
+        _page(
+          'left: 200px; top: 150px',
+          'top: anchor(bottom); left: anchor(left); width: 30px; '
+              'height: 60px; position-try-fallbacks: flip-block flip-inline '
+              'flip-start',
+        ),
+        '',
+      );
+      expect(_box(both, 't'), const ui.Rect.fromLTWH(140, 140, 60, 30));
+      final blockFirst = _document(
+        _page(
+          'left: 200px; top: 150px',
+          'top: anchor(bottom); left: anchor(left); width: 30px; '
+              'height: 60px; position-try-fallbacks: flip-block flip-start',
+        ),
+        '',
+      );
+      expect(_box(blockFirst, 't'), const ui.Rect.fromLTWH(140, 150, 60, 30));
+      final startFirst = _document(
+        _page(
+          'left: 200px; top: 150px',
+          'top: anchor(bottom); left: anchor(left); width: 30px; '
+              'height: 60px; position-try-fallbacks: flip-start flip-block',
+        ),
+        '',
+      );
+      expect(_box(startFirst, 't'), const ui.Rect.fromLTWH(240, 140, 60, 30));
+    });
+
+    test('flip-start turns a position area across its diagonal', () {
+      final document = _document(
+        _page(
+          'left: 20px; top: 150px',
+          'position-area: bottom span-right; width: 30px; height: 60px; '
+              'position-try-fallbacks: flip-start',
+        ),
+        '',
+      );
+      // `right span-bottom`: right of the anchor, from its top down.
+      expect(_box(document, 't'), const ui.Rect.fromLTWH(60, 150, 60, 30));
+    });
+
+    test('position-try-order tries the position with the most room first', () {
+      final document = _document(
+        _page(
+          'left: 100px; top: 120px',
+          'position-area: bottom; width: 30px; height: 10px; '
+              'position-try: most-height top, left',
+        ),
+        '',
+      );
+      // Left of the anchor the area is the full 200 tall, the most.
+      expect(_box(document, 't'), const ui.Rect.fromLTWH(70, 125, 30, 10));
+      final byInset = _document(
+        _page(
+          'left: 100px; top: 120px',
+          'top: anchor(bottom); left: 0; width: 30px; height: 10px; '
+              'position-try-order: most-block-size; '
+              'position-try-fallbacks: --up',
+        ),
+        '@position-try --up { top: auto; bottom: anchor(top) }',
+      );
+      expect(_box(byInset, 't'), const ui.Rect.fromLTWH(0, 110, 30, 10));
+    });
   });
 }

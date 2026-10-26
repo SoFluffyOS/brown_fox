@@ -93,7 +93,7 @@ final class AbsoluteLayouter {
   }
 
   void _layout(int node, int container, int root) {
-    final style = engine.style(node);
+    final style = engine.cascadedStyle(node);
     final isViewport = container == root;
     final containerStyle = engine.style(container);
     final containerMetrics = BoxMetrics(containerStyle, 0);
@@ -133,6 +133,7 @@ final class AbsoluteLayouter {
       _layoutAnchored(node, container, root, style, frame);
       return;
     }
+    if (engine.anchoredStyles.isNotEmpty) engine.anchoredStyles.remove(node);
 
     double? edge(int prop, double basis) {
       if (style.kindOf(prop) != ValueKind.length) return null;
@@ -153,9 +154,9 @@ final class AbsoluteLayouter {
     _finish(node, style, metrics);
   }
 
-  /// Places [node] against its anchor: in its own position, or in the first
-  /// of its fallbacks that keeps it inside its containing block, or in its
-  /// own when none does.
+  /// Places [node] against its anchor: in the first of the positions it
+  /// tries that keeps it inside the room its insets leave, or in the first
+  /// when none does.
   void _layoutAnchored(
     int node,
     int container,
@@ -165,76 +166,71 @@ final class AbsoluteLayouter {
   ) {
     // Boxes against the initial containing block may overflow down to the
     // end of the page before they count as overflowing.
-    final bottom = switch (container == root && style.position != Kw.fixed) {
-      true => math.max(frame.height, engine.height(root)),
-      false => frame.height,
+    final pageBottom = switch (container == root &&
+        style.position != Kw.fixed) {
+      true => frame.y + math.max(frame.height, engine.height(root)),
+      false => frame.y + frame.height,
     };
-    final limit = (
-      left: frame.x,
-      top: frame.y,
-      right: frame.x + frame.width,
-      bottom: frame.y + bottom,
-    );
-    AnchorPlan? first;
-    BoxMetrics? firstMetrics;
-    for (final plan in engine.anchors.plans(node, container, style, frame)) {
-      final metrics = _metrics(style, plan);
-      final placed = _place(node, style, metrics, plan);
+    final plans = engine.anchors.plans(node, container, style, frame);
+    for (final plan in plans) {
+      final placed = _place(node, plan);
+      final room = _room(plan, pageBottom);
       final fits =
-          placed.left >= limit.left - _slack &&
-          placed.top >= limit.top - _slack &&
-          placed.right <= limit.right + _slack &&
-          placed.bottom <= limit.bottom + _slack;
-      if (first == null) {
-        first = plan;
-        firstMetrics = metrics;
-      }
-      if (fits) {
-        _finish(node, style, metrics);
+          placed.left >= room.left - _slack &&
+          placed.top >= room.top - _slack &&
+          placed.right <= room.right + _slack &&
+          placed.bottom <= room.bottom + _slack;
+      if (fits || plans.length == 1) {
+        _finish(node, style, BoxMetrics(plan.style, plan.frame.width));
         return;
       }
     }
-    final own = first;
-    final ownMetrics = firstMetrics;
-    if (own == null || ownMetrics == null) return;
-    _place(node, style, ownMetrics, own);
-    _finish(node, style, ownMetrics);
+    final own = plans.first;
+    _place(node, own);
+    _finish(node, style, BoxMetrics(own.style, own.frame.width));
+  }
+
+  /// The room [plan] leaves its box: its frame less the insets, reaching
+  /// down to [pageBottom] in the initial containing block when the bottom
+  /// inset is auto.
+  ui.Rect _room(AnchorPlan plan, double pageBottom) {
+    final frame = plan.frame;
+    final bottom = switch (plan.inset(Prop.bottom)) {
+      final inset? => frame.y + frame.height - inset,
+      null => math.max(frame.y + frame.height, pageBottom),
+    };
+    return ui.Rect.fromLTRB(
+      frame.x + (plan.inset(Prop.left) ?? 0),
+      frame.y + (plan.inset(Prop.top) ?? 0),
+      frame.x + frame.width - (plan.inset(Prop.right) ?? 0),
+      bottom,
+    );
   }
 
   /// How far a box may poke out of its containing block and still fit, for
   /// rounding.
   static const double _slack = 0.5;
 
-  BoxMetrics _metrics(ComputedStyle style, AnchorPlan plan) {
-    final metrics = BoxMetrics(style, plan.frame.width);
-    if (plan.marginTop case final value?) metrics.marginTop = value;
-    if (plan.marginRight case final value?) metrics.marginRight = value;
-    if (plan.marginBottom case final value?) metrics.marginBottom = value;
-    if (plan.marginLeft case final value?) metrics.marginLeft = value;
-    return metrics;
-  }
-
   /// Lays out and places [node] by [plan], and returns its margin box in
   /// the coordinates positions are measured in.
-  ui.Rect _place(
-    int node,
-    ComputedStyle style,
-    BoxMetrics metrics,
-    AnchorPlan plan,
-  ) {
+  ui.Rect _place(int node, AnchorPlan plan) {
+    final style = plan.style;
+    engine.anchoredStyles[node] = (engine.arena.styleId[node], style);
+    // The box's own style is the same; what it is laid out with is not.
+    engine.store.cacheFlags[node] = 0;
+    final metrics = BoxMetrics(style, plan.frame.width);
     final (x, y) = _position(
       node,
       style,
       metrics,
       plan.frame,
-      left: plan.left,
-      right: plan.right,
-      top: plan.top,
-      bottom: plan.bottom,
-      width: plan.width,
-      height: plan.height,
+      left: plan.inset(Prop.left),
+      right: plan.inset(Prop.right),
+      top: plan.inset(Prop.top),
+      bottom: plan.inset(Prop.bottom),
       alignX: plan.alignX,
       alignY: plan.alignY,
+      inArea: plan.inArea,
     );
     return ui.Rect.fromLTRB(
       x - metrics.marginLeft,
@@ -246,9 +242,9 @@ final class AbsoluteLayouter {
 
   /// Lays out [node] in [frame] with the insets given, `null` for `auto`,
   /// and places it; returns its border box's corner in the coordinates
-  /// positions are measured in. [width] and [height] are border-box sizes
-  /// set from outside; [alignX] and [alignY] align the box in a
-  /// `position-area` instead of the insets placing it.
+  /// positions are measured in. [alignX] and [alignY] align the box in
+  /// the room its insets leave instead of the insets placing it, as in a
+  /// `position-area` ([inArea]) or for `anchor-center`.
   (double, double) _position(
     int node,
     ComputedStyle style,
@@ -258,22 +254,21 @@ final class AbsoluteLayouter {
     required double? right,
     required double? top,
     required double? bottom,
-    double? width,
-    double? height,
     AreaAlignment? alignX,
     AreaAlignment? alignY,
+    bool inArea = false,
   }) {
     final arena = engine.arena;
     final store = engine.store;
     final blockWidth = frame.width;
     final blockHeight = frame.height;
 
-    double? forcedWidth = width;
+    double? forcedWidth;
     final widthKind = style.kindOf(Prop.width);
     final widthIsSet =
         widthKind == ValueKind.length || widthKind == ValueKind.keyword;
-    final inArea = alignX != null;
-    if (!widthIsSet && forcedWidth == null && !inArea) {
+    final aligned = alignX != null;
+    if (!widthIsSet && !aligned) {
       if (left != null && right != null) {
         forcedWidth = math.max(
           0.0,
@@ -281,7 +276,7 @@ final class AbsoluteLayouter {
         );
       }
     }
-    double? forcedHeight = height;
+    double? forcedHeight;
     // A box with a ratio and a set width gets its height from the ratio and
     // is not stretched between its insets.
     final heightFromRatio =
@@ -290,7 +285,6 @@ final class AbsoluteLayouter {
     final stretchesHeight =
         style.kindOf(Prop.height) != ValueKind.length &&
         !heightFromRatio &&
-        forcedHeight == null &&
         alignY == null;
     if (stretchesHeight) {
       if (top != null && bottom != null) {
@@ -312,11 +306,11 @@ final class AbsoluteLayouter {
       containingHeight: blockHeight,
       shrinkToFit:
           (style.kindOf(Prop.width) == ValueKind.auto ||
-              (inArea && !widthIsSet)) &&
+              (aligned && !widthIsSet)) &&
           forcedWidth == null,
       bfcRoot: true,
     );
-    if (shrink && !inArea) {
+    if (shrink && !aligned) {
       engine.block.layout(
         node,
         blockWidth,
@@ -326,7 +320,7 @@ final class AbsoluteLayouter {
     }
     final boxWidth = engine.width(node);
     final boxHeight = engine.height(node);
-    final marginLeft = switch (inArea) {
+    final marginLeft = switch (inArea || aligned) {
       true => metrics.marginLeft,
       false => store.marginLeft[node],
     };
@@ -377,8 +371,8 @@ final class AbsoluteLayouter {
     return (absoluteX, absoluteY);
   }
 
-  /// Where a box [size] long starts in a `position-area` from [start] to
-  /// [end] of [origin]'s frame, its margins around it, by [align].
+  /// Where a box [size] long starts in the room from [start] to [end] of
+  /// [origin]'s frame, its margins around it, by [align].
   static double _aligned(
     double origin,
     double start,
