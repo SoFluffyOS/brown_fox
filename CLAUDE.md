@@ -21,9 +21,12 @@ cd packages/fluffy_html && dart test test/parse_benchmark_test.dart   # mileston
 cd packages/fluffy_js && dart run tool/dom_sweep.dart [--failures] [--update]  # DOM conformance sweep against Chrome's answers
 cd packages/fluffy_js && tool/dom_sweep_chrome.sh   # re-record Chrome's answers (holds the bench lock shared, as a suite)
 packages/lumide_html_preview/tool/compare.sh SITE_DIR [W] [H]   # one page against Chrome's screenshot (holds the bench lock)
+packages/lumide_html_preview/tool/line_probe.sh [--chrome] [page ...]   # line and box geometry of the probe pages against Chrome's, value by value (--chrome re-records Chrome)
 ```
 
 The DOM conformance sweep (`packages/fluffy_js/conformance/dom_sweep/`) runs 563 checks of DOM, event, form, CSSOM, observer and geometry APIs (561 counted; Chrome times out on 2) on a fresh fixture in the engine, each under the runtime's fuel budget and a fake-clock and wall-time limit, and compares every answer with headless Chrome's (`chrome.json`). `expected_pass.txt` lists the checks that pass and `test/dom_sweep_test.dart` fails when one of them stops passing; after a fix, record the new passes with `--update` and commit `expected_pass.txt` and `summary.json` with it. Checks named `layout.*` read geometry, which the headless page lacks: `packages/lumide_html_preview/test/dom_sweep_layout_test.dart` runs them in a page that lays out and records them with `SWEEP_UPDATE=1`.
+
+Lines are stacked as Chrome stacks them (`LineGeometry`, `InlineMetrics`): the text engine only breaks and shapes them, and a run's paragraph is a `LaidParagraph` that moves every vertical answer to where its line stands and draws each line on its own baseline; draw it with `paintParagraph`, never `Canvas.drawParagraph`. The probe pages in `packages/lumide_html_preview/tool/line_probe/` check this against Chrome.
 
 ## Architecture
 
