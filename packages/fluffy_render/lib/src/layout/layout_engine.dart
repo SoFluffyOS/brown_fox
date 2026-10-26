@@ -48,6 +48,7 @@ final class LayoutEngine {
     grid = GridLayouter(this);
     intrinsic = IntrinsicSizer(this);
     deferral = ViewportDeferral(this);
+    styles.onRestyle = forgetTextOf;
   }
 
   final DocumentArena arena;
@@ -346,6 +347,25 @@ final class LayoutEngine {
       store.contentMinCleanEpoch[cursor] = 0;
       store.replacedStamp[cursor] = 0;
       store.replacedCleanEpoch[cursor] = 0;
+      cursor = arena.flatParent(cursor);
+    }
+  }
+
+  /// Lets go of the shaped and recorded text of the runs that show [node],
+  /// whose style changed: they hold its old colour, font and decoration.
+  /// Their lines stay; a change that moves them raises the layout flag too.
+  void forgetTextOf(int node) {
+    var cursor = node;
+    while (cursor != DocumentArena.noNode) {
+      if (store.runs[cursor] case final runs?) {
+        for (final run in runs) {
+          inline.forget(run);
+        }
+      }
+      if (cursor != node && !arena.isElement(cursor)) return;
+      final display = style(cursor).display;
+      final drawnAbove = display == Kw.inline || display == Kw.contents;
+      if (!drawnAbove) return;
       cursor = arena.flatParent(cursor);
     }
   }

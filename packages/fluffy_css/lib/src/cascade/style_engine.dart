@@ -919,6 +919,10 @@ final class StyleEngine implements StyleInvalidation {
   void Function(int node, int oldStyleId, int newStyleId, bool isFirst)?
   onStyleChanged;
 
+  /// Told when a node's style became another one, even one only painting
+  /// tells apart, so what was drawn from the old one is let go.
+  void Function(int node)? onRestyle;
+
   /// Whether any element floats, so layout must track float exclusions.
   bool usesFloats = false;
 
@@ -1590,6 +1594,7 @@ final class StyleEngine implements StyleInvalidation {
 
   void _flagChange(int node, int oldId, int newId) {
     if (oldId == newId) return;
+    onRestyle?.call(node);
     final oldLayout = pool[oldId].layoutKey;
     final newLayout = pool[newId].layoutKey;
     if (oldLayout != newLayout) {

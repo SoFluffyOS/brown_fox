@@ -56,4 +56,38 @@ void main() {
     expect(doc.boxOf('a').height, 30);
     expect(doc.boxOf('b').y, 30);
   });
+
+  test('a class that only recolours text draws it in the new colour', () async {
+    // The link's text is drawn from its block's paragraph, which no layout
+    // builds again when only a colour changes.
+    final doc = layoutHtml(
+      '<p id="p">some words <a href="#">a link</a></p>',
+      css:
+          'body { margin: 0; font-size: 30px } a { color: #000 } '
+          '.red a { color: #f00 }',
+      width: 400,
+      height: 60,
+    );
+    int reddish(Pixels pixels) {
+      var count = 0;
+      for (var y = 0; y < 60; y++) {
+        for (var x = 0; x < 400; x++) {
+          final color = pixels.at(x, y);
+          if ((color >> 16 & 255) > 150 && (color >> 8 & 255) < 80) count++;
+        }
+      }
+      return count;
+    }
+
+    expect(reddish(await renderPixels(doc, width: 400, height: 60)), 0);
+    doc.arena.setAttribute(
+      doc.byId('p'),
+      doc.arena.atoms.intern('class'),
+      'red',
+    );
+    expect(
+      reddish(await renderPixels(doc, width: 400, height: 60)),
+      isPositive,
+    );
+  });
 }
