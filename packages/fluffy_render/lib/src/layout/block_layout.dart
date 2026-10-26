@@ -461,6 +461,15 @@ final class BlockLayouter {
       containingHeight,
       shrinkToFit,
       floatFree,
+      widthFree:
+          !isRoot &&
+          _readsNoContainingWidth(
+            node,
+            style,
+            replaced,
+            forcedWidth: forcedWidth,
+            shrinkToFit: shrinkToFit,
+          ),
     );
     arena.dirtyFlags[node] &= ~DirtyFlags.layout;
     deferral.exit(node, countAtEntry);
@@ -843,7 +852,8 @@ final class BlockLayouter {
     if (flags & LayoutStore.cacheValid == 0) return false;
     final wasShrink = flags & LayoutStore.cacheShrink != 0;
     if (wasShrink != shrinkToFit) return false;
-    return _same(store.cacheWidth[node], containingWidth) &&
+    final anyWidth = flags & LayoutStore.cacheWidthFree != 0;
+    return (anyWidth || _same(store.cacheWidth[node], containingWidth)) &&
         _same(store.cacheForcedWidth[node], forcedWidth) &&
         _same(store.cacheForcedHeight[node], forcedHeight) &&
         _same(store.cacheContainingHeight[node], containingHeight);
@@ -856,8 +866,9 @@ final class BlockLayouter {
     double? forcedHeight,
     double? containingHeight,
     bool shrinkToFit,
-    bool floatFree,
-  ) {
+    bool floatFree, {
+    bool widthFree = false,
+  }) {
     final store = engine.store;
     store.cacheWidth[node] = containingWidth;
     store.cacheForcedWidth[node] = forcedWidth ?? double.nan;
@@ -872,8 +883,57 @@ final class BlockLayouter {
         switch (floatFree) {
           true => LayoutStore.cacheFloatFree,
           false => 0,
+        } |
+        switch (widthFree) {
+          true => LayoutStore.cacheWidthFree,
+          false => 0,
         };
   }
+
+  /// Whether laying [node] out read nothing of its containing block's
+  /// width: a box of a set width, given one, or a picture of its own size,
+  /// that sits where it is put (shrink-to-fit or forced, so no auto margin
+  /// takes up the room left) and holds no percentage of that width. A row of
+  /// pictures in a box that narrows by a pixel then measures none of them
+  /// again.
+  bool _readsNoContainingWidth(
+    int node,
+    ComputedStyle style,
+    ReplacedBox? replaced, {
+    required double? forcedWidth,
+    required bool shrinkToFit,
+  }) {
+    if (forcedWidth == null && !shrinkToFit) return false;
+    final ownWidth =
+        style.kindOf(Prop.width) == ValueKind.length &&
+        style.percentOf(Prop.width) == 0;
+    final pictureWidth =
+        replaced != null &&
+        style.kindOf(Prop.width) != ValueKind.keyword &&
+        !engine.replaced.fillsContainer(engine.arena, node);
+    final decided = forcedWidth != null || ownWidth || pictureWidth;
+    if (!decided) return false;
+    for (final prop in _widthPercentProps) {
+      if (style.percentOf(prop) != 0) return false;
+    }
+    return true;
+  }
+
+  static const List<int> _widthPercentProps = [
+    Prop.width,
+    Prop.minWidth,
+    Prop.maxWidth,
+    Prop.marginLeft,
+    Prop.marginRight,
+    Prop.marginTop,
+    Prop.marginBottom,
+    Prop.paddingLeft,
+    Prop.paddingRight,
+    Prop.paddingTop,
+    Prop.paddingBottom,
+    Prop.left,
+    Prop.right,
+  ];
 
   static final Float32List _narrow = Float32List(1);
 

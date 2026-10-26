@@ -250,6 +250,10 @@ final class LayoutStore {
   /// The box neither read nor added floats of its formatting context.
   static const int cacheFloatFree = 4;
 
+  /// The box's layout did not read the width of its containing block, so
+  /// it holds in one of any width.
+  static const int cacheWidthFree = 8;
+
   var _nextRunId = 0;
 
   int nextRunId() => _nextRunId++;

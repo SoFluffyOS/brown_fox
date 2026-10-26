@@ -131,6 +131,38 @@ void main() {
     expect(both.kept, both.fresh);
   });
 
+  test('boxes of a set width are not laid out again in a narrower row', () {
+    final boxes = [
+      for (var index = 0; index < 40; index++)
+        '<span style="display:inline-block;width:30px;height:20px">'
+            '<i>x</i></span>',
+    ].join(' ');
+    final html = '<div id="wall">$boxes</div>';
+    const css = '.pad div { padding-left: 1px }';
+    final doc = layoutHtml(html, css: css);
+    final body = doc.byTag('body');
+    final classAtom = doc.arena.atoms.intern('class');
+    final before = doc.layout.blocksLaidOut;
+    doc.arena.setAttribute(body, classAtom, 'pad');
+    doc.pump(400, 600);
+    // The div and the boxes above it, none of the forty.
+    expect(doc.layout.blocksLaidOut - before, lessThan(10));
+    final both = _keptAndFresh(doc);
+    expect(both.kept, both.fresh);
+  });
+
+  test('a box sized by a percentage of the row is laid out again', () {
+    final boxes = [
+      for (var index = 0; index < 10; index++)
+        '<span style="display:inline-block;width:5%;height:20px"></span>',
+    ].join(' ');
+    final html = '<div id="wall">$boxes</div>';
+    const css = '.pad div { padding-left: 20px }';
+    final toggled = _toggled(html, css: css, classes: 'pad');
+    final both = _keptAndFresh(toggled.doc);
+    expect(both.kept, both.fresh);
+  });
+
   test('a row of boxes narrowed past a box lays its lines out again', () {
     final boxes = [
       for (var index = 0; index < 40; index++)
