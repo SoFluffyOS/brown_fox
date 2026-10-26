@@ -258,6 +258,8 @@ final class ShadowApi {
   /// at [origin]: a host stands in for everything inside its shadow tree,
   /// unless the listener is inside that tree too.
   int retarget(int origin, int current) {
+    // An event at the window began at no node.
+    if (origin == DocumentArena.noNode) return origin;
     var target = origin;
     while (true) {
       final root = tree.scopeOf(target);

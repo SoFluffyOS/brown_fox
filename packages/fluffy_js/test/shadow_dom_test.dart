@@ -346,4 +346,17 @@ void main() {
       );
     });
   });
+  test('an event at the window of a page with a shadow tree reaches its '
+      'listeners', () {
+    expect(
+      eval('''
+        document.createElement('div').attachShadow({ mode: 'open' });
+        const seen = [];
+        addEventListener('ping', (event) => seen.push(event.target === window));
+        dispatchEvent(new Event('ping'));
+        result = seen.join();
+      '''),
+      "'true'",
+    );
+  });
 }
