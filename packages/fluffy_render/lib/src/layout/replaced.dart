@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/content_image.dart';
+import 'package:fluffy_render/src/layout/control_metrics.dart';
 import 'package:fluffy_render/src/svg/svg_geometry.dart';
 import 'package:fluffy_render/src/svg/svg_image.dart';
 
@@ -224,10 +225,15 @@ class ReplacedSizes {
 
   /// Whether [node] is a control that shows a line of text centred in its
   /// box, which then sits on the baseline of that text among inline boxes.
-  bool showsCentredText(DocumentArena arena, int node) {
+  bool showsCentredText(DocumentArena arena, int node) =>
+      controlKind(arena, node) != null;
+
+  /// The kind of control [node] is when it shows a line of text centred in
+  /// its box, or `null`.
+  ControlKind? controlKind(DocumentArena arena, int node) {
     final tag = arena.tagAtom[node];
-    if (tag == Atoms.select) return true;
-    if (tag != Atoms.input) return false;
+    if (tag == Atoms.select) return ControlKind.select;
+    if (tag != Atoms.input) return null;
     final type = (arena.attribute(node, Atoms.typeAttr) ?? 'text')
         .toLowerCase();
     return switch (type) {
@@ -236,9 +242,33 @@ class ReplacedSizes {
       'radio' ||
       'range' ||
       'color' ||
-      'image' => false,
-      _ => true,
+      'image' => null,
+      'submit' || 'reset' || 'button' => ControlKind.button,
+      _ => ControlKind.field,
     };
+  }
+
+  /// The rows a select shows as a list box, with `multiple` or a `size`
+  /// above one, or `null` for a drop-down.
+  int? listBoxRows(DocumentArena arena, int node) {
+    final rows = int.tryParse(
+      arena.attribute(node, arena.atoms.intern('size')) ?? '',
+    );
+    if (rows != null && rows > 1) return rows;
+    final multiple = arena.attribute(node, arena.atoms.intern('multiple'));
+    return switch (multiple) {
+      null => null,
+      _ => rows ?? 4,
+    };
+  }
+
+  /// Whether [node] is a box Chrome stands on the bottom of its border box
+  /// rather than of its margin box: a checkbox or a radio button.
+  bool standsOnBorderBox(DocumentArena arena, int node) {
+    if (arena.tagAtom[node] != Atoms.input) return false;
+    final type = (arena.attribute(node, Atoms.typeAttr) ?? 'text')
+        .toLowerCase();
+    return type == 'checkbox' || type == 'radio';
   }
 
   /// Whether [node] is an inline `<svg>` that has a `viewBox` but no size of

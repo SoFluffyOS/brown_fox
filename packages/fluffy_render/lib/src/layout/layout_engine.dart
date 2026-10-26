@@ -9,6 +9,7 @@ import 'package:fluffy_render/src/layout/anchor_positioning.dart';
 import 'package:fluffy_render/src/layout/animated_paint.dart';
 import 'package:fluffy_render/src/layout/block_layout.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/control_metrics.dart';
 import 'package:fluffy_render/src/layout/flex_layout.dart';
 import 'package:fluffy_render/src/layout/float_context.dart';
 import 'package:fluffy_render/src/layout/grid_layout.dart';
@@ -55,6 +56,9 @@ final class LayoutEngine {
   final DocumentArena arena;
   final StyleEngine styles;
   final TextStyleBuilder text;
+
+  /// Form controls sized as Chrome sizes them.
+  late final ControlMetrics controls = ControlMetrics(() => text.freshBoxes);
   final ParagraphPool paragraphs;
 
   /// Recorded text of runs, keyed like [paragraphs].
@@ -159,8 +163,15 @@ final class LayoutEngine {
     if (box == null) return box;
     if (replaced.buttonLabel(arena, node) case final label?) {
       return (
-        width: _labelWidth(label, node, style),
-        height: box.height,
+        width: LayoutUnit.ceil(_labelWidth(label, node, style)),
+        height: controls.buttonHeight(style),
+        ratio: false,
+      );
+    }
+    if (replaced.controlKind(arena, node) == ControlKind.field) {
+      return (
+        width: box.width,
+        height: controls.fieldHeight(style),
         ratio: false,
       );
     }
@@ -175,12 +186,10 @@ final class LayoutEngine {
       final width = _labelWidth(label, node, style);
       if (width > widest) widest = width;
     }
-    final fontSize = style.fontSize;
-    return (
-      width: widest + 17 * (fontSize / 13.3333),
-      height: fontSize * 1.15,
-      ratio: false,
-    );
+    return switch (replaced.listBoxRows(arena, node)) {
+      final rows? => controls.listBox(widest, rows, style),
+      null => controls.select(widest, style),
+    };
   }
 
   /// The width [label] takes in the font of [node], shaped once per style.
@@ -383,34 +392,12 @@ final class LayoutEngine {
     }
   }
 
-  final Map<int, (double, double)> _controlText = {};
-  var _controlFontVersion = -1;
-
-  /// The height and baseline of one line of the text a form control of
-  /// [node] shows, as the painter lays it out.
+  /// The height of the line of text a control shows and its baseline
+  /// below the line's top.
   (double, double) controlTextMetrics(int node, ComputedStyle style) {
-    if (_controlFontVersion != text.fonts.version ||
-        _controlText.length > 128) {
-      _controlText.clear();
-      _controlFontVersion = text.fonts.version;
-    }
-    final key = arena.styleId[node];
-    final known = _controlText[key];
-    if (known != null) return known;
-    final paragraph =
-        (ui.ParagraphBuilder(
-                ui.ParagraphStyle(
-                  textDirection: ui.TextDirection.ltr,
-                  fontSize: style.fontSize,
-                ),
-              )
-              ..pushStyle(text.textStyle(style))
-              ..addText('x'))
-            .build()
-          ..layout(const ui.ParagraphConstraints(width: 1000));
-    final metrics = (paragraph.height, paragraph.alphabeticBaseline);
-    paragraph.dispose();
-    return _controlText[key] = metrics;
+    final kind = replaced.controlKind(arena, node) ?? ControlKind.field;
+    final line = controls.textLine(kind, style);
+    return (line.height, line.baseline);
   }
 
   /// The height of one line of text in [style].

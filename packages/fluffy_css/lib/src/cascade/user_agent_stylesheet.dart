@@ -74,10 +74,13 @@ input, textarea, select { padding: 1px 2px; border: 1px solid #767676; backgroun
 input { border: 2px inset #767676; }
 input[type="hidden"] { display: none; }
 input[type="checkbox"], input[type="radio"] { width: 13px; height: 13px; padding: 0; border: none; }
+input[type="checkbox"] { margin: 3px 3px 3px 4px; }
+input[type="radio"] { margin: 3px 3px 0 5px; }
 input[type="range"], input[type="file"], input[type="image"] { border: none; }
 input[type="color"] { border: 1px solid #767676; }
 input[type="submit"], input[type="button"], input[type="reset"] { background-color: #efefef; border: 2px outset #767676; border-radius: 3px; padding: 1px 6px; text-align: center; cursor: default; }
-select { padding: 0; background-color: #efefef; }
+select { padding: 0; background-color: #efefef; line-height: normal !important; }
+button, select, input[type="submit"], input[type="button"], input[type="reset"], input[type="search"], input[type="color"], input[type="checkbox"], input[type="radio"] { box-sizing: border-box; }
 textarea { white-space: pre-wrap; font-family: Monaspace, monospace; padding: 2px; }
 label { cursor: default; }
 details > summary:first-of-type { display: list-item; list-style: disclosure-closed inside; cursor: default; }

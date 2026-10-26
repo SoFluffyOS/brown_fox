@@ -279,6 +279,9 @@ final class BlockLayouter {
         );
         baseline = (contentHeight - lineHeight) / 2 + lineBaseline;
       }
+      if (engine.replaced.standsOnBorderBox(engine.arena, node)) {
+        baseline = contentHeight + metrics.paddingBottom + metrics.borderBottom;
+      }
     }
     var flexReadsHeight = true;
     if (replaced == null && isFlex) {

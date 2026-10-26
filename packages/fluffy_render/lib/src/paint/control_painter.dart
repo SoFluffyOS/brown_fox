@@ -45,13 +45,20 @@ final class ControlPainter {
     final top = y + metrics.contentTop;
     final width = w - metrics.extraWidth;
     final height = h - metrics.extraHeight;
+    // Text stands on the baseline layout gave the control, on a whole pixel
+    // as lines of text are drawn.
+    final baseline = engine.store.baseline[node];
+    final baselineY = switch (baseline.isNaN) {
+      true => null,
+      false => (y + baseline).roundToDouble(),
+    };
     switch (arena.tagAtom[node]) {
       case Atoms.input when _fields.isTextField(node):
         _field(canvas, node, style, x, y, w, h);
       case Atoms.input:
-        _input(canvas, node, style, left, top, width, height);
+        _input(canvas, node, style, left, top, width, height, baselineY);
       case Atoms.select:
-        _select(canvas, node, style, left, top, width, height);
+        _select(canvas, node, style, left, top, width, height, baselineY);
       case Atoms.textarea:
         _field(canvas, node, style, x, y, w, h);
     }
@@ -65,6 +72,7 @@ final class ControlPainter {
     double top,
     double width,
     double height,
+    double? baselineY,
   ) {
     final arena = engine.arena;
     final type = (arena.attribute(node, Atoms.typeAttr) ?? 'text')
@@ -96,6 +104,7 @@ final class ControlPainter {
           width,
           ui.TextAlign.center,
           centerVertically: height,
+          baselineY: baselineY,
         );
       default:
         _text(
@@ -108,6 +117,7 @@ final class ControlPainter {
           width,
           ui.TextAlign.left,
           centerVertically: height,
+          baselineY: baselineY,
         );
     }
   }
@@ -202,18 +212,21 @@ final class ControlPainter {
     double top,
     double width,
     double height,
+    double? baselineY,
   ) {
     final label = _selectedLabel(node);
+    const start = ControlMetrics.selectTextStart;
     _text(
       canvas,
       node,
       style,
       label,
-      left,
+      left + start,
       top,
-      width - 16,
+      width - ControlMetrics.selectArrowRoom,
       ui.TextAlign.left,
       centerVertically: height,
+      baselineY: baselineY,
     );
     _stroke
       ..color = ui.Color(style.color)
@@ -364,6 +377,7 @@ final class ControlPainter {
     int? colorOverride,
     bool wrap = false,
     double? centerVertically,
+    double? baselineY,
   }) {
     if (text.isEmpty) return 0;
     final key = _controlKeyBase + node;
@@ -395,9 +409,10 @@ final class ControlPainter {
       engine.paragraphs.put(key, paragraph);
       _signatures[key] = signature;
     }
-    final offset = switch (centerVertically) {
-      final height? => (height - paragraph.height) / 2,
-      null => 0.0,
+    final offset = switch ((baselineY, centerVertically)) {
+      (final baseline?, _) => baseline - top - paragraph.alphabeticBaseline,
+      (null, final height?) => (height - paragraph.height) / 2,
+      (null, null) => 0.0,
     };
     canvas.save();
     canvas.clipRect(
