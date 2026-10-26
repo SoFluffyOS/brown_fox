@@ -92,8 +92,9 @@ final class ParagraphScript {
   var hasTallBoxes = false;
 
   /// Whether every line is the root box alone: no placeholder, no inline
-  /// box taller than the root, standards mode.
-  bool get linesAreUniform => !hasPlaceholders && !hasTallBoxes && !quirks;
+  /// box taller than the root, no text a taller font draws, standards mode.
+  bool get linesAreUniform =>
+      !hasPlaceholders && !hasTallBoxes && !quirks && !hasUsedFonts;
 
   /// The box every line holds whatever is on it: the root box in standards
   /// mode, none in quirks mode, where the root box counts only on lines
@@ -122,7 +123,6 @@ final class ParagraphScript {
 
   void pushStyle(ComputedStyle style) {
     _noteBox(style);
-    _open.add(style);
     _record(_push, style, _shapeOf(style));
   }
 
@@ -141,55 +141,59 @@ final class ParagraphScript {
   static const double _slack = 1e-6;
 
   /// Pushes [style] for the capitals that stand in for lowercase letters.
-  void pushSmallCaps(ComputedStyle style) {
-    _open.add(null);
-    _record(_pushSmallCaps, style, _shapeOf(style) ^ 0x5CA9);
-  }
+  void pushSmallCaps(ComputedStyle style) =>
+      _record(_pushSmallCaps, style, _shapeOf(style) ^ 0x5CA9);
 
   /// Pushes [style] without the text decoration, for the spacing around text.
   void pushPlainStyle(ComputedStyle style) {
     _noteBox(style);
-    _open.add(style);
     _record(_pushPlain, style, _shapeOf(style));
   }
 
   /// Pushes a style that only removes the decoration, so boxes inside a link
   /// are not underlined.
-  void pushUndecorated() {
-    _open.add(null);
-    _record(_pushUndecorated, _none, 0);
+  void pushUndecorated() => _record(_pushUndecorated, _none, 0);
+
+  void pop() => _record(_pop, _none, 0);
+
+  void addText(String text) => _record(_text, text, text.hashCode);
+
+  /// Whether some text in it is drawn by a font other than its style names
+  /// that makes its inline box taller, as CJK text or emoji in a Latin font
+  /// do with `line-height: normal`. Worked out the first time it is asked,
+  /// which only laying out a native paragraph does.
+  bool get hasUsedFonts => _usedFonts ??= _findUsedFonts();
+
+  bool? _usedFonts;
+
+  bool _findUsedFonts() {
+    final open = <ComputedStyle?>[];
+    for (var index = 0; index < _ops.length; index++) {
+      final arg = _args[index];
+      switch (_ops[index]) {
+        case _push || _pushPlain when arg is ComputedStyle:
+          open.add(arg);
+        case _pushSmallCaps || _pushUndecorated:
+          open.add(null);
+        case _pop:
+          if (open.isNotEmpty) open.removeLast();
+        case _text when arg is String:
+          if (_drawsTaller(arg, _innermost(open))) return true;
+      }
+    }
+    return false;
   }
 
-  void pop() {
-    if (_open.isNotEmpty) _open.removeLast();
-    _record(_pop, _none, 0);
-  }
-
-  void addText(String text) {
-    _noteUsedFonts(text);
-    _record(_text, text, text.hashCode);
-  }
-
-  /// The styles pushed and not popped, innermost last; `null` for a push
-  /// that only changes how text is drawn.
-  final List<ComputedStyle?> _open = [];
-
-  /// The style of the innermost inline box open.
-  ComputedStyle get _textStyle {
-    for (var depth = _open.length - 1; depth >= 0; depth--) {
-      if (_open[depth] case final style?) return style;
+  ComputedStyle _innermost(List<ComputedStyle?> open) {
+    for (var depth = open.length - 1; depth >= 0; depth--) {
+      if (open[depth] case final style?) return style;
     }
     return blockStyle;
   }
 
-  /// Whether some text in it is drawn by a font other than its style names
-  /// that makes its inline box taller, as CJK text or emoji in a Latin font
-  /// do with `line-height: normal`.
-  var hasUsedFonts = false;
-
-  void _noteUsedFonts(String text) {
-    if (hasUsedFonts) return;
-    ComputedStyle? style;
+  /// Whether a font other than [style]'s draws some of [text] and reaches
+  /// further than its inline box.
+  bool _drawsTaller(String text, ComputedStyle style) {
     var lastGroup = -1;
     for (var index = 0; index < text.length; index++) {
       if (!InlineMetrics.mayFallBack(text.codeUnitAt(index))) continue;
@@ -197,16 +201,12 @@ final class ParagraphScript {
       final group = InlineMetrics.groupOf(codePoint);
       if (group != lastGroup) {
         lastGroup = group;
-        style ??= _textStyle;
         final sample = text.substring(index, index + length);
-        if (metrics.usedFontBox(style, group, sample) != null) {
-          hasUsedFonts = true;
-          hasTallBoxes = true;
-          return;
-        }
+        if (metrics.usedFontBox(style, group, sample) != null) return true;
       }
       index += length - 1;
     }
+    return false;
   }
 
   /// The code point at [index] of [text] and how many code units it takes.
