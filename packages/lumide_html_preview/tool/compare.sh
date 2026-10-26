@@ -6,7 +6,10 @@
 # from one run to the next. SHOT_HTTP=1 serves the folder to Chrome from a
 # server on loopback instead of file://, where Chrome refuses module scripts
 # and fetches the engine runs.
+# It runs under the machine-wide bench lock (tool/bench_lock.sh), alone.
 set -euo pipefail
+source "$(cd "$(dirname "$0")/../../.." && pwd)/tool/bench_lock.sh"
+bench_lock_exclusive_exec "$BASH" "$0" "$@"
 dir=$(realpath "$1")
 width=${2:-1280}
 height=${3:-800}

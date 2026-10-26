@@ -19,8 +19,8 @@ cd packages/fluffy_core && dart test           # one pure-Dart package
 cd packages/fluffy_render && flutter test      # Flutter packages
 cd packages/fluffy_html && dart test test/parse_benchmark_test.dart   # milestone benchmarks
 cd packages/fluffy_js && dart run tool/dom_sweep.dart [--failures] [--update]  # DOM conformance sweep against Chrome's answers
-cd packages/fluffy_js && tool/dom_sweep_chrome.sh   # re-record Chrome's answers (BENCH_LOCK=<bench lock> to queue)
-packages/lumide_html_preview/tool/compare.sh SITE_DIR [W] [H]   # one page against Chrome's screenshot
+cd packages/fluffy_js && tool/dom_sweep_chrome.sh   # re-record Chrome's answers (holds the bench lock shared, as a suite)
+packages/lumide_html_preview/tool/compare.sh SITE_DIR [W] [H]   # one page against Chrome's screenshot (holds the bench lock)
 ```
 
 The DOM conformance sweep (`packages/fluffy_js/conformance/dom_sweep/`) runs 563 checks of DOM, event, form, CSSOM, observer and geometry APIs (561 counted; Chrome times out on 2) on a fresh fixture in the engine, each under the runtime's fuel budget and a fake-clock and wall-time limit, and compares every answer with headless Chrome's (`chrome.json`). `expected_pass.txt` lists the checks that pass and `test/dom_sweep_test.dart` fails when one of them stops passing; after a fix, record the new passes with `--update` and commit `expected_pass.txt` and `summary.json` with it. Checks named `layout.*` read geometry, which the headless page lacks: `packages/lumide_html_preview/test/dom_sweep_layout_test.dart` runs them in a page that lays out and records them with `SWEEP_UPDATE=1`.
@@ -96,6 +96,7 @@ Run expensive work (parse, cascade, layout) synchronously only within a frame bu
 - Benchmarks that guard a milestone are tests with a generous but real threshold, warmed up, best of several runs.
 - Prefer tests on real behavior (parse, cascade, run, lay out) over mocks.
 - Run suites one package at a time with `tool/test.sh [package]`: each run is memory-capped (`TEST_MEMORY_MAX`, default 6G), uses `--concurrency=2` and a timeout, and waits for one of two machine-wide test slots (`TEST_SLOTS`). Never run several packages' suites in parallel. Each package's `dart_test.yaml` sets the same concurrency and a per-test timeout.
+- Benches and suites never overlap. `tool/bench_lock.sh` keeps one machine-wide lock, `${XDG_RUNTIME_DIR:-/tmp}/brownfox-bench.lock` (beside the `brownfox-test-slots` directory): `compare.sh` and the other benches hold it exclusively, and the test runner holds it shared around each suite, so a suite waits while a bench runs and a bench waits for the suites already running (and stops new ones from starting). Time things only through those tools; a timing you run by hand belongs under `flock -o ${XDG_RUNTIME_DIR:-/tmp}/brownfox-bench.lock <command>`. An older outer `flock` around a bench still works beside it.
 - A script test must be bounded: every loop in test JavaScript terminates on its own, and a test that raises the harness fuel raises it only as far as the work needs. A runaway loop that also grows an array is how a test reached 20 GB and was killed by the kernel.
 
 ## Commits

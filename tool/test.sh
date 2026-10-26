@@ -24,6 +24,13 @@ acquire_slot() {
   done
 }
 acquire_slot
+# Each suite holds the machine-wide bench lock shared, so it never runs
+# beside a bench and a bench never starts beside it.
+source tool/bench_lock.sh
+run_suite() {
+  (cd "$1" && systemd-run --user --scope -q -p MemoryMax="$cap" -p MemorySwapMax=0 \
+    timeout 1800 $2 --concurrency=2 -r "${TEST_REPORTER:-failures-only}" ${TEST_ARGS:-})
+}
 packages=("$@")
 if [ ${#packages[@]} -eq 0 ]; then
   packages=(fluffy_core fluffy_html fluffy_css fluffy_js fluffy_render lumide_html_preview)
@@ -34,7 +41,6 @@ for name in "${packages[@]}"; do
   runner="dart test"
   if grep -q 'sdk: flutter' "$dir/pubspec.yaml"; then runner="flutter test"; fi
   echo "== $name ($runner, cap $cap)"
-  (cd "$dir" && systemd-run --user --scope -q -p MemoryMax="$cap" -p MemorySwapMax=0 \
-    timeout 1800 $runner --concurrency=2 -r "${TEST_REPORTER:-failures-only}" ${TEST_ARGS:-}) || { echo "!! $name failed"; status=1; }
+  bench_lock_shared_run run_suite "$dir" "$runner" || { echo "!! $name failed"; status=1; }
 done
 exit $status

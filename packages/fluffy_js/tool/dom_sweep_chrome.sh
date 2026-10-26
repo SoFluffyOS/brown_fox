@@ -3,11 +3,13 @@
 # conformance/dom_sweep/chrome.json. Run it after changing battery.txt or
 # runner.js, then `dart run tool/dom_sweep.dart --update`.
 #
-# Chrome runs headless (never on the user's display), under the shared bench
-# lock when BENCH_LOCK names one, and only the processes it started are
+# Chrome runs headless (never on the user's display), holding the
+# machine-wide bench lock shared as a test suite does (tool/bench_lock.sh) and
+# also the lock BENCH_LOCK names, if any; only the processes it started are
 # stopped afterwards.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source ../../tool/bench_lock.sh
 dir=conformance/dom_sweep
 chrome="${CHROME:-google-chrome}"
 work=$(mktemp -d "${TMPDIR:-/tmp}/dom_sweep.XXXXXX")
@@ -33,10 +35,10 @@ run_chrome() {
 if [ -n "${BENCH_LOCK:-}" ]; then
   exec {lock_fd}>"$BENCH_LOCK"
   timeout "${BENCH_LOCK_WAIT:-7200}" flock "$lock_fd"
-  run_chrome
+  bench_lock_shared_run run_chrome {lock_fd}>&-
   exec {lock_fd}>&-
 else
-  run_chrome
+  bench_lock_shared_run run_chrome
 fi
 # The profile directory is unique to this run, so these are our processes.
 for pid in $(pgrep -f "[u]ser-data-dir=$work/profile" || true); do kill "$pid" 2>/dev/null || true; done
