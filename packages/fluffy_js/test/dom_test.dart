@@ -226,6 +226,24 @@ void main() {
       );
     });
 
+    test('the document has element children as a parent node', () {
+      final dom = DomHarness('<!doctype html>$page');
+      expect(
+        dom.run(
+          'document.firstElementChild.setAttribute("data-theme", "light"); '
+          'result = [document.firstElementChild === document.documentElement, '
+          'document.lastElementChild.tagName, document.childElementCount, '
+          'document.children.length, document.children[0].tagName, '
+          'document.documentElement.getAttribute("data-theme")].join("|");',
+        ),
+        'true|HTML|1|1|HTML|light',
+      );
+      expect(
+        dom.run('result = typeof document.replaceChildren;'),
+        'function',
+      );
+    });
+
     test('document title, body and fragments', () {
       final dom = DomHarness(page);
       expect(

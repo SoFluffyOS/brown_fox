@@ -715,17 +715,8 @@ final class NodeApi {
 
   // ───────────── Element ─────────────
 
-  void _elementMembers(JsObject proto) {
-    vm.accessor(
-      proto,
-      'tagName',
-      (thisValue, _) => ctx.displayName(_self(thisValue)),
-    );
-    vm.accessor(
-      proto,
-      'localName',
-      (thisValue, _) => ctx.tagName(_self(thisValue)),
-    );
+  /// The element children of a node, as elements and documents have them.
+  void _parentNodeMembers(JsObject proto) {
     vm.accessor(
       proto,
       'children',
@@ -763,6 +754,20 @@ final class NodeApi {
       'lastElementChild',
       (thisValue, _) => ctx.wrap(_lastElementChild(_self(thisValue))),
     );
+  }
+
+  void _elementMembers(JsObject proto) {
+    vm.accessor(
+      proto,
+      'tagName',
+      (thisValue, _) => ctx.displayName(_self(thisValue)),
+    );
+    vm.accessor(
+      proto,
+      'localName',
+      (thisValue, _) => ctx.tagName(_self(thisValue)),
+    );
+    _parentNodeMembers(proto);
     vm.accessor(
       proto,
       'nextElementSibling',
@@ -1786,10 +1791,12 @@ final class NodeApi {
         'getElementsByClassName',
         'append',
         'prepend',
+        'replaceChildren',
       ]) {
         proto.put(name, ctx.elementProto.lookup(name));
       }
     });
+    _parentNodeMembers(proto);
     vm.method2(proto, 'elementFromPoint', (_, first, second) {
       final node = ctx.hitTest?.call(
         vm.toNumber(first).toDouble(),
