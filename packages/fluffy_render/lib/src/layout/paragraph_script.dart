@@ -14,6 +14,7 @@ final class ParagraphScript {
     this.blockStyle, {
     required this.ellipsis,
     required this.strut,
+    this.quirks = false,
   }) {
     pushStyle(blockStyle);
   }
@@ -34,6 +35,10 @@ final class ParagraphScript {
   final ComputedStyle blockStyle;
   final bool ellipsis;
   final bool strut;
+
+  /// Whether the document is in quirks mode, where the block's strut only
+  /// counts on a line through text of the block's own.
+  final bool quirks;
   final List<int> _ops = [];
   final List<Object> _args = [];
   var _shapeHash = 0;
@@ -46,6 +51,16 @@ final class ParagraphScript {
   /// a paragraph is never taken for another. A spacer, the padding, border
   /// and margin of an inline box, is a fixed size and compared as one.
   var hasBoxes = false;
+
+  /// The ascent and descent the block's strut gives every line, which a
+  /// line of smaller text grows to, as CSS 2 lays out inline formatting
+  /// contexts; `null` without a strut, and in quirks mode, where text of
+  /// the block's own font is what brings it in.
+  ({double ascent, double descent})? get lineStrut =>
+      switch (strut && !quirks) {
+        true => _styles.ownLineExtent(blockStyle),
+        false => null,
+      };
 
   /// Whether the paragraph depends on nothing but its script and width.
   bool get isRepeatable => !hasBoxes;
@@ -158,7 +173,8 @@ final class ParagraphScript {
     }
     if (!_sameShape(blockStyle, other.blockStyle) ||
         ellipsis != other.ellipsis ||
-        strut != other.strut) {
+        strut != other.strut ||
+        quirks != other.quirks) {
       return false;
     }
     for (var index = 0; index < _ops.length; index++) {

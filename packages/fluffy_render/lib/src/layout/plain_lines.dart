@@ -84,6 +84,7 @@ final class PlainLines {
         runs,
         width,
         keepsFraction: keepsFraction,
+        fractionStrut: script.lineStrut,
       ),
     };
     if (result == null) {

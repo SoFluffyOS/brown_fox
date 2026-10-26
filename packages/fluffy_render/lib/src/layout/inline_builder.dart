@@ -47,6 +47,7 @@ final class InlineBuilder {
       blockStyle,
       ellipsis: clips,
       strut: strut,
+      quirks: engine.styles.quirksMode,
     );
     if (indent > 0) _spacer(indent);
   }

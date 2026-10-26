@@ -17,6 +17,8 @@ final class TextStyleBuilder {
   final Map<ComputedStyle, ui.TextStyle> _decorated = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _plain = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _small = HashMap.identity();
+  final Map<ComputedStyle, ({double ascent, double descent})> _ownLines =
+      HashMap.identity();
   var _fontVersion = 0;
 
   /// The text style of [style], kept: one pool style makes one text style.
@@ -36,6 +38,7 @@ final class TextStyleBuilder {
     _decorated.clear();
     _plain.clear();
     _small.clear();
+    _ownLines.clear();
     _spacing.clear();
   }
 
@@ -211,6 +214,27 @@ final class TextStyleBuilder {
     if (multiplier == null) return (ascent: ascent, descent: descent);
     final room = multiplier * size - ascent - descent;
     return (ascent: ascent + room / 2, descent: descent + room / 2);
+  }
+
+  /// The ascent and descent a line of text in [style] alone has, as shaping
+  /// gives them: the strut of a block in [style], measured the way the
+  /// lines it holds are.
+  ({double ascent, double descent}) ownLineExtent(ComputedStyle style) {
+    _dropStaleStyles();
+    if (_ownLines[style] case final known?) return known;
+    final paragraph =
+        (ui.ParagraphBuilder(paragraphStyle(style, strut: false))
+              ..pushStyle(cachedTextStyle(style, decorated: false))
+              ..addText('x'))
+            .build()
+          ..layout(const ui.ParagraphConstraints(width: double.infinity));
+    final line = paragraph.getLineMetricsAt(0);
+    paragraph.dispose();
+    final extent = switch (line) {
+      null => strutExtent(style),
+      final metrics => (ascent: metrics.ascent, descent: metrics.descent),
+    };
+    return _ownLines[style] = extent;
   }
 
   ui.ParagraphStyle paragraphStyle(

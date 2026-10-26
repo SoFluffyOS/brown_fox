@@ -19,7 +19,7 @@ abstract final class NativeLines {
     ParagraphScript script,
     ui.LineMetrics? first,
   ) => switch (keepsFraction(script)) {
-    true => _exactHeight(paragraph, first),
+    true => _exactHeight(paragraph, first, script.lineStrut),
     false => paragraph.height,
   };
 
@@ -43,23 +43,57 @@ abstract final class NativeLines {
   /// fraction, and over a page the difference is far larger than a pixel.
   /// Boxes inside a line change its height by more than its text does, so
   /// only text lines are measured this way.
-  static double _exactHeight(ui.Paragraph paragraph, ui.LineMetrics? first) {
+  static double _exactHeight(
+    ui.Paragraph paragraph,
+    ui.LineMetrics? first,
+    ({double ascent, double descent})? strut,
+  ) {
     final count = paragraph.numberOfLines;
     if (first == null || count == 0) return paragraph.height;
-    final firstHeight = first.ascent + first.descent;
+    final firstHeight = _lineHeight(first, strut);
     if (count == 1) return firstHeight;
     final last = paragraph.getLineMetricsAt(count - 1);
     final lastHeight = switch (last) {
       null => firstHeight,
-      final line => line.ascent + line.descent,
+      final line => _lineHeight(line, strut),
     };
     if ((lastHeight - firstHeight).abs() < 0.01) return firstHeight * count;
     var total = firstHeight + lastHeight;
     for (var index = 1; index < count - 1; index++) {
       if (paragraph.getLineMetricsAt(index) case final line?) {
-        total += line.ascent + line.descent;
+        total += _lineHeight(line, strut);
       }
     }
     return total;
   }
+
+  /// The ascent and descent of [line], each at least the strut's: a line's
+  /// metrics hold its runs alone.
+  static double _lineHeight(
+    ui.LineMetrics line,
+    ({double ascent, double descent})? strut,
+  ) => extentWithStrut(line.ascent, line.descent, strut);
+
+  /// [ascent] plus [descent], each raised to the strut's where the strut
+  /// reaches further. A line of the block's own text measures a hair off its
+  /// strut alone, so only a strut taller by more than a tenth of a pixel
+  /// counts: it is there for smaller text.
+  static double extentWithStrut(
+    double ascent,
+    double descent,
+    ({double ascent, double descent})? strut,
+  ) {
+    if (strut == null) return ascent + descent;
+    final above = switch (strut.ascent > ascent + _metricsSlack) {
+      true => strut.ascent,
+      false => ascent,
+    };
+    final below = switch (strut.descent > descent + _metricsSlack) {
+      true => strut.descent,
+      false => descent,
+    };
+    return above + below;
+  }
+
+  static const double _metricsSlack = 0.1;
 }

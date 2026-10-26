@@ -1,3 +1,4 @@
+import 'package:fluffy_render/fluffy_render.dart';
 import 'package:fluffy_render/testing/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -56,5 +57,49 @@ void main() {
     // and lowers sub by a fifth plus one.
     expect(doc.boxOf('d').y - raised, closeTo(11 + 7, 0.01));
     expect(doc.boxOf('l').y - raised, closeTo(11 - 5, 0.01));
+  });
+
+  group('smaller text in a block with a numeric line-height', () {
+    // Ahem at 16px with line-height 1 makes a 16px strut; small text alone
+    // is 13.33px tall, and the line must still hold the strut.
+    const block =
+        '<p id="p" style="margin:0;font-size:16px;line-height:1;width:40px">';
+    for (final dart in [true, false]) {
+      final path = switch (dart) {
+        true => 'lines worked out in Dart',
+        false => 'native paragraphs',
+      };
+      FluffyDocument page(String html) {
+        final document = FluffyDocument(
+          fonts: FontResolver(
+            sansSerif: 'Ahem',
+            monospace: 'Ahem',
+            serif: 'Ahem',
+          ),
+        );
+        document.extraSheets.add('body { margin: 0 }');
+        document.layout.plainLines.enabled = dart;
+        document.loadString(html);
+        document.pump(400, 600);
+        return document;
+      }
+
+      test('standards mode: each line is as tall as the strut ($path)', () {
+        final one = page('<!DOCTYPE html>$block<small>x</small></p>');
+        expect(one.boxOf('p').height, closeTo(16, 0.01));
+        final three = page(
+          '<!DOCTYPE html>$block<small>aa bb cc</small></p>',
+        );
+        expect(three.boxOf('p').height, closeTo(48, 0.01));
+      });
+
+      test("quirks mode: text of the block's own font brings the strut in "
+          '($path)', () {
+        final alone = page('$block<small>x</small></p>');
+        expect(alone.boxOf('p').height, closeTo(16 * 5 / 6, 0.01));
+        final mixed = page('${block}x<small>x</small></p>');
+        expect(mixed.boxOf('p').height, closeTo(16, 0.01));
+      });
+    }
   });
 }

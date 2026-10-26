@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/line_break_rules.dart';
+import 'package:fluffy_render/src/layout/native_lines.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/word_face.dart';
 
@@ -37,13 +38,14 @@ final class StyledLines {
   /// The lines of [runs] in a block of [block] laid out [width] wide, or
   /// `null` when only a native paragraph can tell them. With
   /// [keepsFraction], the height adds up the lines' own ascent and descent
-  /// as layout reads them; otherwise each line is rounded as the native
+  /// as layout reads them, each at least [fractionStrut]'s; otherwise each line is rounded as the native
   /// paragraph rounds it.
   PlainLayout? layout(
     ComputedStyle block,
     List<StyledRun> runs,
     double width, {
     required bool keepsFraction,
+    ({double ascent, double descent})? fractionStrut,
   }) {
     refusedForWords = false;
     if (_mostlyNew(runs)) {
@@ -71,9 +73,8 @@ final class StyledLines {
       final end = ends[line];
       final runs = _runExtent(units, start, end);
       if (runs == null) return null;
-      // The strut raises the line and moves its baseline, but the line's
-      // own ascent and descent, which the fractional height reads, are its
-      // runs' alone.
+      // The strut raises the line and moves its baseline; the fractional
+      // height counts it only where layout does.
       final ascent = math.max(strut.ascent, runs.ascent);
       final descent = math.max(strut.descent, runs.descent);
       final extent = ascent + descent;
@@ -83,7 +84,11 @@ final class StyledLines {
       // the native paragraph sums, which only matters at a half pixel.
       if (strutAscent && half < 0.01) return null;
       final lineHeight = WordFace.lineHeight(extent);
-      final box = runs.ascent + runs.descent;
+      final box = NativeLines.extentWithStrut(
+        runs.ascent,
+        runs.descent,
+        fractionStrut,
+      );
       if (line == 0) {
         baseline = lineHeight - descent;
         firstBox = box;
