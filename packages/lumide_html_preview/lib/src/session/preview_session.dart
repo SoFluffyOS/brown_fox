@@ -1131,6 +1131,20 @@ class PreviewSession extends ChangeNotifier {
   /// Whether the page can do anything with a script engine: it has a script
   /// element, or an attribute named like an inline handler. An atom that only
   /// looks like one costs an engine that was not needed.
+  /// The element under a viewport point of a page no view shows, for
+  /// `document.elementFromPoint`: laid out as far as the point first.
+  int _hitWithoutView(FluffyDocument document, double x, double y) {
+    _flushSheetChanges();
+    final layout = document.layout;
+    final scrollY = controller.scrollY;
+    document.pump(
+      layout.viewportWidth,
+      layout.viewportHeight,
+      visibleBottom: scrollY + y,
+    );
+    return HitTester(layout).hitTest(x, y, scrollY: scrollY);
+  }
+
   bool _pageNeedsScripts(FluffyDocument document) {
     if (document.parsed?.scriptNodes.isNotEmpty ?? false) return true;
     final atoms = document.arena.atoms;
@@ -1184,7 +1198,7 @@ class PreviewSession extends ChangeNotifier {
       ..activeElement = (() => _interaction?.focused ?? DocumentArena.noNode)
       ..hitTest = ((x, y) =>
           _interaction?.hitTest(x, y, controller.scrollY) ??
-          DocumentArena.noNode)
+          _hitWithoutView(document, x, y))
       ..resolveScript = _readScript
       ..loadScriptAsync = _scriptLoader(trace, runtime, module: false)
       ..loadModuleAsync = _scriptLoader(trace, runtime, module: true)
