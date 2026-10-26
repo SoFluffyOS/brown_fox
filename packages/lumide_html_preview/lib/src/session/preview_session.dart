@@ -2295,19 +2295,8 @@ class PreviewSession extends ChangeNotifier {
   /// handed to the host as external.
   /// The referrer policy [link] asks for itself: `no-referrer` for
   /// `rel=noreferrer`, else its `referrerpolicy` attribute, else `null`.
-  String? _linkReferrerPolicy(int link) {
-    if (link == DocumentArena.noNode) return null;
-    final arena = _document.arena;
-    final rel = arena.attribute(link, arena.atoms.intern('rel')) ?? '';
-    final tokens = rel.toLowerCase().split(RegExp(r'\s+'));
-    if (tokens.contains('noreferrer')) return 'no-referrer';
-    final policy = arena
-        .attribute(link, arena.atoms.intern('referrerpolicy'))
-        ?.trim()
-        .toLowerCase();
-    if (policy == null || policy.isEmpty) return null;
-    return policy;
-  }
+  String? _linkReferrerPolicy(int link) =>
+      referrerPolicyOf(_document.arena, link);
 
   void _navigate(
     String href, {

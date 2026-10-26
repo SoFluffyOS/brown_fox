@@ -234,6 +234,32 @@ void main() {
       expect(controller.followedLink, DocumentArena.noNode);
     });
 
+    test('a context menu on a link says what referrer policy it asks for', () {
+      final doc = layoutHtml(
+        '<a href="/a" rel="noopener noreferrer" style="display:block;height:20px">a</a>'
+        '<a href="/b" referrerpolicy="Origin" style="display:block;height:20px">b</a>'
+        '<a href="/c" style="display:block;height:20px"><b>c</b></a>'
+        '<p style="margin:0">plain</p>',
+      );
+      final controller = InteractionController(doc);
+      final targets = [
+        for (final y in [5.0, 25.0, 45.0, 65.0])
+          controller.contextMenuAt(5, y, 0),
+      ];
+      expect(
+        [
+          for (final target in targets)
+            (target?.link, target?.linkReferrerPolicy),
+        ],
+        [
+          ('/a', 'no-referrer'),
+          ('/b', 'origin'),
+          ('/c', null),
+          (null, null),
+        ],
+      );
+    });
+
     test('a submit button reports its form unless a script cancels it', () {
       final doc = layoutHtml(
         '<form id="f" action="/s" method="post">'

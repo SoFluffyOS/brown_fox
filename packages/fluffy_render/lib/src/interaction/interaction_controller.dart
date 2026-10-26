@@ -7,6 +7,7 @@ import 'package:fluffy_render/src/interaction/context_menu_target.dart';
 import 'package:fluffy_render/src/interaction/editing/editing.dart';
 import 'package:fluffy_render/src/interaction/focus_order.dart';
 import 'package:fluffy_render/src/interaction/hit_tester.dart';
+import 'package:fluffy_render/src/interaction/link_referrer_policy.dart';
 import 'package:fluffy_render/src/interaction/select_request.dart';
 import 'package:fluffy_render/src/interaction/selection/selection.dart';
 import 'package:fluffy_render/src/paint/paint.dart';
@@ -1008,8 +1009,13 @@ final class InteractionController {
       true => _arena.attribute(target, Atoms.srcAttr),
       false => null,
     };
+    final link = _linkElementAt(target);
     return ContextMenuTarget(
-      link: _linkAt(target),
+      link: switch (link) {
+        DocumentArena.noNode => null,
+        _ => _arena.attribute(link, Atoms.hrefAttr),
+      },
+      linkReferrerPolicy: referrerPolicyOf(_arena, link),
       image: image,
       editable: editable,
       selectedText: switch (editable) {
@@ -1143,14 +1149,9 @@ final class InteractionController {
 
   /// The `href` of the link around [target], if it is inside one.
   String? _linkAt(int target) {
-    var cursor = target;
-    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
-      if (_arena.tagAtom[cursor] == Atoms.a) {
-        return _arena.attribute(cursor, Atoms.hrefAttr);
-      }
-      cursor = _arena.flatParent(cursor);
-    }
-    return null;
+    final link = _linkElementAt(target);
+    if (link == DocumentArena.noNode) return null;
+    return _arena.attribute(link, Atoms.hrefAttr);
   }
 
   /// The element whose activation behavior a click on [target] runs: the

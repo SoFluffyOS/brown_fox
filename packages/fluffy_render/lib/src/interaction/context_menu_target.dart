@@ -3,6 +3,7 @@
 final class ContextMenuTarget {
   const ContextMenuTarget({
     this.link,
+    this.linkReferrerPolicy,
     this.image,
     this.selectedText = '',
     this.editable = false,
@@ -14,6 +15,10 @@ final class ContextMenuTarget {
 
   /// The `href` of the link under the point, as written in the page.
   final String? link;
+
+  /// The referrer policy the link asks for itself (`no-referrer` for
+  /// `rel=noreferrer`, else its `referrerpolicy` attribute), or `null`.
+  final String? linkReferrerPolicy;
 
   /// The `src` of the image under the point, as written in the page.
   final String? image;
@@ -45,6 +50,7 @@ final class ContextMenuTarget {
     required void Function() selectAll,
   }) => ContextMenuTarget(
     link: link,
+    linkReferrerPolicy: linkReferrerPolicy,
     image: image,
     selectedText: selectedText,
     editable: editable,
