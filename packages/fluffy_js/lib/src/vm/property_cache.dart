@@ -6,10 +6,12 @@ import 'package:fluffy_js/src/vm/values.dart';
 /// where the value is. A read or write whose receiver matches one of them
 /// skips the lookup.
 ///
-/// Three things can be remembered:
+/// Four things can be remembered:
 /// * an own property: [shape] and [slot];
 /// * an inherited one: also the receiver's [proto], the [holder] that owns
 ///   it and the [epoch] the prototype chain was last known unchanged in;
+/// * a property no object on the chain has, which reads as `undefined`: an
+///   inherited one held by [nowhere];
 /// * a new property a write adds: [added], the shape after adding it.
 ///
 /// A site that sees several kinds of object (DOM nodes of different element
@@ -111,6 +113,21 @@ final class PropertyCache {
     holder = owner;
     added = null;
     slot = position;
+    epoch = Shape.epoch;
+  }
+
+  /// What holds the properties no object on a receiver's chain has: one
+  /// slot that reads `undefined`, so the cached read of an absent property
+  /// is the inherited read it looks like. Writes never go through it.
+  static final JsObject nowhere = JsObject()
+    ..slots = List<Object?>.filled(1, undefined);
+
+  void rememberAbsent(Shape receiver, JsObject? receiverProto) {
+    shape = receiver;
+    proto = receiverProto;
+    holder = nowhere;
+    added = null;
+    slot = 0;
     epoch = Shape.epoch;
   }
 

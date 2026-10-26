@@ -85,6 +85,11 @@ extension PropertySites on Interpreter {
       }
       cursor = cursor.proto;
     }
+    // No object on the chain has the property, as code that tests options
+    // or flags finds again and again: the read is `undefined` until the
+    // receiver's shape or a prototype on its chain changes.
+    if (first != null) _watchChain(first, _lastOf(first));
+    cache.entryFor(shape, first, own: false)?.rememberAbsent(shape, first);
   }
 
   /// The cache of site [index] to remember a receiver in: a seed the realm

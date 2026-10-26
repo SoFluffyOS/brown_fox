@@ -262,4 +262,102 @@ void main() {
       );
     });
   });
+
+  group('reads of absent properties', () {
+    test('see the property once the object or a prototype gets it', () {
+      expect(
+        run('''
+          class A {}
+          const a = new A();
+          function read(o) { return o.flag; }
+          const out = [read(a), read(a)];
+          a.flag = 'own';
+          out.push(read(a));
+          delete a.flag;
+          out.push(read(a));
+          A.prototype.flag = 'proto';
+          out.push(read(a));
+          delete A.prototype.flag;
+          out.push(read(a));
+          Object.prototype.flag = 'root';
+          out.push(read(a));
+          delete Object.prototype.flag;
+          out.push(read(a));
+          result = out.map(String).join();'''),
+        'undefined,undefined,own,undefined,proto,undefined,root,undefined',
+      );
+    });
+
+    test('run a getter installed where nothing was', () {
+      expect(
+        run('''
+          const proto = {};
+          const o = Object.create(proto);
+          function read(x) { return x.n; }
+          const out = [read(o), read(o)];
+          Object.defineProperty(proto, 'n', {get() { return 'got'; }, configurable: true});
+          out.push(read(o));
+          result = out.map(String).join();'''),
+        'undefined,undefined,got',
+      );
+    });
+
+    test('follow a prototype swapped in and objects without one', () {
+      expect(
+        run('''
+          const bare = Object.create(null);
+          const o = {};
+          function read(x) { return x.v; }
+          const out = [read(bare), read(bare), read(o), read(o)];
+          Object.setPrototypeOf(o, {v: 'swapped'});
+          out.push(read(o));
+          bare.v = 'bare';
+          out.push(read(bare));
+          result = out.map(String).join();'''),
+        'undefined,undefined,undefined,undefined,swapped,bare',
+      );
+    });
+
+    test('a dictionary prototype that gains the property is seen', () {
+      expect(
+        run('''
+          const proto = {};
+          for (let i = 0; i < 200; i++) proto['k' + i] = i;
+          delete proto.k3;
+          const o = Object.create(proto);
+          function read(x) { return x.late; }
+          const out = [read(o), read(o)];
+          proto.late = 'late';
+          out.push(read(o));
+          result = out.map(String).join();'''),
+        'undefined,undefined,late',
+      );
+    });
+
+    test('strings and arrays read absent methods through their prototypes', () {
+      expect(
+        run('''
+          function read(x) { return x.extra; }
+          const out = [read('s'), read('s'), read([1]), read([1])];
+          String.prototype.extra = 'string';
+          Array.prototype.extra = 'array';
+          out.push(read('s'), read([1]));
+          delete String.prototype.extra;
+          delete Array.prototype.extra;
+          result = out.map(String).join();'''),
+        'undefined,undefined,undefined,undefined,string,array',
+      );
+    });
+
+    test('a site that keeps reading an absent property takes no slow path', () {
+      final js = JsHarness();
+      js.run('''
+        function enabled(options) { return options.debug === true; }
+        var opts = {verbose: 1};
+        enabled(opts);''');
+      final before = js.vm.propertyMisses;
+      js.run('for (var i = 0; i < 50; i++) enabled(opts);');
+      expect(js.vm.propertyMisses - before, lessThan(5));
+    });
+  });
 }
