@@ -792,7 +792,7 @@ final class FlexLayouter {
           !item.autoCrossStart &&
           !item.autoCrossEnd;
       final forcedHeight = switch ((stretches, containerCross)) {
-        (true, final cross?) => _clampHeight(
+        (true, final cross?) => BoxMetrics.clampHeight(
           style,
           math.max(0.0, cross - item.crossMarginStart - item.crossMarginEnd),
           cross,
@@ -1022,34 +1022,6 @@ final class FlexLayouter {
     }
   }
 
-  /// [height], a border-box height an item is stretched to, kept within
-  /// its `min-height` and `max-height`, as stretching does.
-  static double _clampHeight(
-    ComputedStyle style,
-    double height,
-    double? containing,
-  ) {
-    final extra = BoxMetrics(style, 0).extraHeight;
-    double? limit(int prop) {
-      if (style.kindOf(prop) != ValueKind.length) return null;
-      if (style.percentOf(prop) != 0 && containing == null) return null;
-      final value = style.lengthOf(prop, containing ?? 0);
-      return switch (style.sizesBorderBox) {
-        true => value,
-        false => value + extra,
-      };
-    }
-
-    var clamped = height;
-    if (limit(Prop.maxHeight) case final maximum?) {
-      clamped = math.min(clamped, maximum);
-    }
-    if (limit(Prop.minHeight) case final minimum?) {
-      clamped = math.max(clamped, minimum);
-    }
-    return clamped;
-  }
-
   void _stretch(_Line line, double contentWidth, bool isRow) {
     for (final item in line.items) {
       if (item.textItems.isNotEmpty || item.estimated) continue;
@@ -1060,7 +1032,7 @@ final class FlexLayouter {
       if (isRow) {
         if (!item.style.isAuto(Prop.height)) continue;
         if ((item.cross - available).abs() < 0.001) continue;
-        final stretched = _clampHeight(
+        final stretched = BoxMetrics.clampHeight(
           item.style,
           math.max(0.0, available),
           line.cross,

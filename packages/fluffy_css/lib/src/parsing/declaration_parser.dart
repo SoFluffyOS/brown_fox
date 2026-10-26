@@ -512,10 +512,23 @@ final class DeclarationParser {
     return parse(tokens.first);
   }
 
+  /// [value] unless it is negative whatever it is resolved against: a sum
+  /// such as `calc(100vh - 98px)` may come out either way, and is clamped
+  /// once resolved instead.
   static CssValue? _nonNegative(CssValue? value) {
     if (value == null) return null;
+    final parts = [
+      value.px,
+      value.percent,
+      value.em,
+      value.rem,
+      value.vw,
+      value.vh,
+      value.cqw,
+      value.cqh,
+    ];
     final negative =
-        value.px < 0 || value.percent < 0 || value.em < 0 || value.rem < 0;
+        parts.any((part) => part < 0) && !parts.any((part) => part > 0);
     if (negative) return null;
     return value;
   }

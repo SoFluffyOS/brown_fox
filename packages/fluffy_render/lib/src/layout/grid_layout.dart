@@ -1557,9 +1557,10 @@ final class GridLayouter {
         false => null,
       },
       shrinkToFit: !item.stretchesWidth,
-      forcedHeight: math.max(
-        0.0,
-        height - metrics.marginTop - metrics.marginBottom,
+      forcedHeight: BoxMetrics.clampHeight(
+        item.style,
+        math.max(0.0, height - metrics.marginTop - metrics.marginBottom),
+        containerHeight,
       ),
     );
     if (!resized) return false;
@@ -1599,9 +1600,10 @@ final class GridLayouter {
       false => null,
     };
     final forcedHeight = switch ((height, item.stretchesHeight)) {
-      (final value?, true) => math.max(
-        0.0,
-        value - metrics.marginTop - metrics.marginBottom,
+      (final value?, true) => BoxMetrics.clampHeight(
+        item.style,
+        math.max(0.0, value - metrics.marginTop - metrics.marginBottom),
+        containerHeight,
       ),
       _ => null,
     };

@@ -271,4 +271,15 @@ void main() {
     expect(doc.boxOf('c').width, 220);
     expect(doc.boxOf('c').x - doc.boxOf('t').x, 160);
   });
+
+  test('a stretched item keeps to its max-height, a calc() of the viewport '
+      'height included', () {
+    final doc = page(
+      '<div style="display:grid;grid-template-columns:50px 50px">'
+      '<div id="side" style="max-height:calc(100vh - 500px);overflow:auto">'
+      '<div style="height:400px"></div></div>'
+      '<div style="height:300px"></div></div>',
+    );
+    expect(doc.boxOf('side').height, 100);
+  });
 }

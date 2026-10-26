@@ -93,6 +93,15 @@ void main() {
       expect(parser.expand('margin', '1px 2px 3px 4px 5px'), isNull);
     });
 
+    test('a calc() that may come out positive is kept where negatives are '
+        'not', () {
+      final height = expand('max-height', 'calc(100vh - 98px)');
+      expect(height[Prop.maxHeight]?.vh, 100);
+      expect(height[Prop.maxHeight]?.px, -98);
+      expect(expand('padding', 'calc(2em - 4px)')[Prop.paddingTop]?.em, 2);
+      expect(parser.expand('max-height', 'calc(-1px - 2em)'), isNull);
+    });
+
     test('padding rejects negatives', () {
       expect(parser.expand('padding', '-1px'), isNull);
       expect(expand('padding-inline', '4px 8px')[Prop.paddingRight]?.px, 8);
