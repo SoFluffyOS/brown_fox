@@ -147,7 +147,22 @@ final class ComputedStyle {
 
   int get textAlign => keywordOf(Prop.textAlign);
 
-  int get whiteSpace => keywordOf(Prop.whiteSpace);
+  /// `white-space` as `text-wrap-mode` leaves it: a later `text-wrap`
+  /// turns wrapping on or off without touching how spaces collapse.
+  int get whiteSpace {
+    final declared = keywordOf(Prop.whiteSpace);
+    return switch ((declared, keywordOf(Prop.textWrapMode))) {
+      (Kw.normal || Kw.preLine, Kw.nowrap) => Kw.nowrap,
+      (Kw.preWrap || Kw.breakSpaces, Kw.nowrap) => Kw.pre,
+      (Kw.nowrap, Kw.wrap) => Kw.normal,
+      (Kw.pre, Kw.wrap) => Kw.preWrap,
+      _ => declared,
+    };
+  }
+
+  /// Whether lines are broken to even lengths, as `text-wrap: balance`
+  /// asks.
+  bool get balancesLines => keywordOf(Prop.textWrapStyle) == Kw.balance;
 
   int get decorationLine => _first[Prop.textDecorationLine].toInt();
 

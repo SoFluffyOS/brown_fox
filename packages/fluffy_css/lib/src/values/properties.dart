@@ -250,7 +250,12 @@ abstract final class Prop {
   /// with numbers, kept as written.
   static const int fontVariationSettings = 166;
 
-  static const int count = 167;
+  /// Whether lines wrap, which `white-space` sets too, and how their breaks
+  /// are chosen.
+  static const int textWrapMode = 167;
+  static const int textWrapStyle = 168;
+
+  static const int count = 169;
 }
 
 abstract final class PropertyTable {
@@ -1821,6 +1826,22 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.normal,
       keywords: null,
+    ),
+    PropertyInfo(
+      'text-wrap-mode',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.wrap),
+      keywords: {Kw.wrap, Kw.nowrap},
+    ),
+    PropertyInfo(
+      'text-wrap-style',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: {Kw.auto, Kw.balance, Kw.pretty, Kw.stable},
     ),
   ];
 

@@ -87,6 +87,7 @@ final class DeclarationParser {
     if (_globals.contains(global)) {
       return _global(property, global);
     }
+    if (property == 'white-space') return _whiteSpace(value);
     final direct = PropertyTable.idOf(property);
     if (direct >= 0) {
       final parsed = _longhand(direct, value);
@@ -96,12 +97,67 @@ final class DeclarationParser {
     return _shorthand(property, value);
   }
 
+  /// `white-space`, which also sets whether lines wrap, so a `text-wrap`
+  /// before or after it in the cascade is weighed against it.
+  List<LonghandValue>? _whiteSpace(String value) {
+    final parsed = _longhand(Prop.whiteSpace, value);
+    if (parsed == null) return null;
+    final keepsOneLine = switch (parsed.kind) {
+      ValueKind.keyword => switch (parsed.number.toInt()) {
+        Kw.nowrap || Kw.pre => true,
+        _ => false,
+      },
+      _ => false,
+    };
+    return [
+      (prop: Prop.whiteSpace, value: parsed),
+      (
+        prop: Prop.textWrapMode,
+        value: switch (keepsOneLine) {
+          true => const CssValue.keyword(Kw.nowrap),
+          false => const CssValue.keyword(Kw.wrap),
+        },
+      ),
+    ];
+  }
+
+  /// `text-wrap`: whether lines wrap, how their breaks are chosen, or both.
+  List<LonghandValue>? _textWrap(List<String> tokens) {
+    CssValue? mode;
+    CssValue? style;
+    for (final token in tokens) {
+      final keyword = Kw.byName[token.toLowerCase()];
+      switch (keyword) {
+        case Kw.wrap || Kw.nowrap when mode == null:
+          mode = CssValue.keyword(keyword ?? Kw.wrap);
+        case Kw.auto || Kw.balance || Kw.pretty || Kw.stable when style == null:
+          style = CssValue.keyword(keyword ?? Kw.auto);
+        case _:
+          return null;
+      }
+    }
+    if (mode == null && style == null) return null;
+    return [
+      (prop: Prop.textWrapMode, value: mode ?? const CssValue.keyword(Kw.wrap)),
+      (
+        prop: Prop.textWrapStyle,
+        value: style ?? const CssValue.keyword(Kw.auto),
+      ),
+    ];
+  }
+
   List<LonghandValue>? _global(String property, String keyword) {
     final value = switch (keyword) {
       'inherit' => CssValue.inherit,
       'initial' => CssValue.initial,
       _ => CssValue.unsetKeyword,
     };
+    if (property == 'white-space') {
+      return [
+        (prop: Prop.whiteSpace, value: value),
+        (prop: Prop.textWrapMode, value: value),
+      ];
+    }
     final direct = PropertyTable.idOf(property);
     final longhands = switch (direct >= 0) {
       true => [direct],
@@ -224,6 +280,7 @@ final class DeclarationParser {
       'gap' => ids(['row-gap', 'column-gap']),
       'columns' => ids(['column-width', 'column-count']),
       'overflow' => ids(['overflow-x', 'overflow-y']),
+      'text-wrap' => ids(['text-wrap-mode', 'text-wrap-style']),
       'text-decoration' => ids([
         'text-decoration-line',
         'text-decoration-color',
@@ -748,6 +805,8 @@ final class DeclarationParser {
         return _columns(tokens);
       case 'overflow':
         return _overflow(tokens);
+      case 'text-wrap':
+        return _textWrap(tokens);
       case 'text-decoration':
         return _textDecoration(tokens);
       case 'outline':

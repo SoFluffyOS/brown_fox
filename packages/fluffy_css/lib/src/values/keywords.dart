@@ -180,6 +180,11 @@ abstract final class Kw {
   /// Self-alignment that centres an anchored box on its anchor.
   static const int anchorCenter = 173;
 
+  /// How `text-wrap-style` chooses where lines break.
+  static const int balance = 174;
+  static const int pretty = 175;
+  static const int stable = 176;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'none': none,
@@ -355,6 +360,9 @@ abstract final class Kw {
     'upright': upright,
     'sideways': sideways,
     'anchor-center': anchorCenter,
+    'balance': balance,
+    'pretty': pretty,
+    'stable': stable,
   };
 
   static String nameOf(int keyword) {

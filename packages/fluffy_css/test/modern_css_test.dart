@@ -135,6 +135,52 @@ void main() {
     });
   });
 
+  group('text-wrap', () {
+    int whiteSpaceOf(String css) => StyledDocument(
+      '<p id="t">x</p>',
+      extraCss: css,
+    ).styleOfId('t').whiteSpace;
+
+    test('turns wrapping off and on as white-space does', () {
+      expect(whiteSpaceOf('#t { text-wrap: nowrap }'), Kw.nowrap);
+      expect(
+        whiteSpaceOf('#t { white-space: nowrap; text-wrap: wrap }'),
+        Kw.normal,
+      );
+      expect(
+        whiteSpaceOf('#t { white-space: pre; text-wrap: wrap }'),
+        Kw.preWrap,
+      );
+      expect(
+        whiteSpaceOf('#t { white-space: pre-wrap; text-wrap-mode: nowrap }'),
+        Kw.pre,
+      );
+      expect(
+        whiteSpaceOf('#t { text-wrap: nowrap; white-space: normal }'),
+        Kw.normal,
+      );
+      expect(whiteSpaceOf('#t { text-wrap: balance }'), Kw.normal);
+      expect(
+        whiteSpaceOf('#t { white-space: nowrap; text-wrap: balance }'),
+        Kw.normal,
+      );
+      expect(whiteSpaceOf('#t { text-wrap: banana }'), Kw.normal);
+    });
+
+    test('balance is inherited and set alone or with the mode', () {
+      final doc = StyledDocument(
+        '<div id="a"><p id="t">x</p></div><p id="b">y</p><p id="c">z</p>',
+        extraCss:
+            '#a { text-wrap: balance } #b { text-wrap: nowrap balance } '
+            '#c { text-wrap-style: pretty }',
+      );
+      expect(doc.styleOfId('t').balancesLines, isTrue);
+      expect(doc.styleOfId('b').balancesLines, isTrue);
+      expect(doc.styleOfId('b').whiteSpace, Kw.nowrap);
+      expect(doc.styleOfId('c').balancesLines, isFalse);
+    });
+  });
+
   group('@supports', () {
     const page = '<p id="t">x</p>';
 
