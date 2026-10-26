@@ -221,11 +221,23 @@ void main() {
           'var __s=document.createElement("style");'
           '__s.textContent=".bench-toggle p,.bench-toggle li,.bench-toggle div,'
           '.bench-toggle span{padding-left:1px}.bench-toggle a{color:#c00}";'
-          '(document.head||document.documentElement).appendChild(__s);',
+          '(document.head||document.documentElement).appendChild(__s);'
+          'var __d=document.createElement("div");__d.id="__bench_host";'
+          'document.body.appendChild(__d);',
           name: 'setup',
         );
         await Future<void>.delayed(const Duration(milliseconds: 20));
         document.pump(width, height);
+        // The benchmark's five markup edits come before its toggles.
+        for (var edit = 0; edit < 5; edit++) {
+          session.runtime?.runScript(
+            'var __h=document.getElementById("__bench_host");var __m="";'
+            'for(var __i=0;__i<200;__i++)__m+="<p class=\\"b"+(__i%5)+"\\">row "+__i+'
+            '" <b>bold</b> <a href=\\"#\\">link</a></p>";__h.innerHTML=__m;',
+            name: 'edit',
+          );
+          document.pump(width, height);
+        }
       }
       for (var warm = 0; warm < 20; warm++) {
         step();
@@ -242,6 +254,12 @@ void main() {
       final service = await vmServiceConnectUri(socket);
       final isolate = Service.getIsolateId(Isolate.current);
       if (isolate == null) return;
+      final styleBefore = document.styleMicros;
+      final layoutBefore = document.layoutMicros;
+      final engine = document.layout;
+      final blocksBefore = engine.blocksLaidOut;
+      final runsBefore = engine.runsLaidOut;
+      final reusedBefore = engine.inline.runsReused;
       final start = Timeline.now;
       final watch = Stopwatch()..start();
       var iterations = 0;
@@ -251,8 +269,16 @@ void main() {
       }
       final span = Timeline.now - start;
       stdout.writeln(
-        'HOT styleMs=${document.styleMicros / 1000} '
-        'layoutMs=${document.layoutMicros / 1000}',
+        'HOT per iteration blocks='
+        '${(engine.blocksLaidOut - blocksBefore) ~/ iterations} '
+        'runs=${(engine.runsLaidOut - runsBefore) ~/ iterations} '
+        'kept=${(engine.inline.runsReused - reusedBefore) ~/ iterations}',
+      );
+      stdout.writeln(
+        'HOT per iteration styleMs='
+        '${((document.styleMicros - styleBefore) / iterations / 1000).toStringAsFixed(3)} '
+        'layoutMs='
+        '${((document.layoutMicros - layoutBefore) / iterations / 1000).toStringAsFixed(3)}',
       );
       stdout.writeln(
         'HOT script=${scriptMicros / iterations / 1000}ms '
