@@ -552,23 +552,25 @@ final class DeclarationParser {
   }
 
   CssValue? _fontSize(String lower) {
+    // A keyword's size is kept with its index, which picks its size again
+    // for a monospace family.
     switch (lower) {
       case 'xx-small':
-        return const CssValue.px(9);
+        return const CssValue(ValueKind.length, px: 9, number: 1);
       case 'x-small':
-        return const CssValue.px(10);
+        return const CssValue(ValueKind.length, px: 10, number: 2);
       case 'small':
-        return const CssValue.px(13);
+        return const CssValue(ValueKind.length, px: 13, number: 3);
       case 'medium':
-        return const CssValue.px(16);
+        return const CssValue(ValueKind.length, px: 16, number: 4);
       case 'large':
-        return const CssValue.px(18);
+        return const CssValue(ValueKind.length, px: 18, number: 5);
       case 'x-large':
-        return const CssValue.px(24);
+        return const CssValue(ValueKind.length, px: 24, number: 6);
       case 'xx-large':
-        return const CssValue.px(32);
+        return const CssValue(ValueKind.length, px: 32, number: 7);
       case 'xxx-large':
-        return const CssValue.px(48);
+        return const CssValue(ValueKind.length, px: 48, number: 8);
       case 'larger':
         return const CssValue(ValueKind.length, em: 1.2);
       case 'smaller':

@@ -376,7 +376,7 @@ abstract final class PropertyTable {
       Grammar.fontSize,
       inherited: true,
       affectsLayout: true,
-      initial: CssValue.px(16),
+      initial: CssValue(ValueKind.length, px: 16, number: 4),
       keywords: null,
     ),
     PropertyInfo(

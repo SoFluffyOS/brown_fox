@@ -8,6 +8,7 @@ import 'package:fluffy_css/src/cascade/counter_pass.dart';
 import 'package:fluffy_css/src/cascade/counters.dart';
 import 'package:fluffy_css/src/cascade/element_signals.dart';
 import 'package:fluffy_css/src/cascade/estimate_risk.dart';
+import 'package:fluffy_css/src/cascade/font_sizes.dart';
 import 'package:fluffy_css/src/cascade/invalidation_sets.dart';
 import 'package:fluffy_css/src/cascade/part_matcher.dart';
 import 'package:fluffy_css/src/cascade/path_trie.dart';
@@ -1964,18 +1965,23 @@ final class StyleEngine implements StyleInvalidation {
     };
     final parentFont = parent.fontSize;
     for (var index = 0; index < _assignedProps.length; index++) {
-      if (_assignedProps[index] != Prop.fontSize) continue;
-      _assign(
-        _assignedProps[index],
-        _assignedValues[index],
-        parent,
-        parentFont,
-        rootFont,
-      );
+      final prop = _assignedProps[index];
+      if (prop != Prop.fontSize && prop != Prop.fontFamily) continue;
+      _assign(prop, _assignedValues[index], parent, parentFont, rootFont);
     }
+    _second[Prop.fontSize] = FontSizes.adjusted(
+      _second[Prop.fontSize],
+      _first[Prop.fontSize],
+      monospace: _isMonospace(_kinds[Prop.fontFamily], _first[Prop.fontFamily]),
+      parentMonospace: _isMonospace(
+        parent.kindOf(Prop.fontFamily),
+        parent.numberOf(Prop.fontFamily),
+      ),
+    );
     final fontSize = _second[Prop.fontSize];
     for (var index = 0; index < _assignedProps.length; index++) {
-      if (_assignedProps[index] == Prop.fontSize) continue;
+      final prop = _assignedProps[index];
+      if (prop == Prop.fontSize || prop == Prop.fontFamily) continue;
       _assign(
         _assignedProps[index],
         _assignedValues[index],
@@ -2198,6 +2204,7 @@ final class StyleEngine implements StyleInvalidation {
         }
         if (value.math case final math?) {
           _assignMath(prop, math, fontSize, rootFont);
+          if (prop == Prop.fontSize) _first[prop] = FontSizes.absolute;
           return;
         }
         final (
@@ -2208,7 +2215,10 @@ final class StyleEngine implements StyleInvalidation {
           false => (0.0, 0.0),
         };
         _kinds[prop] = ValueKind.length;
-        _first[prop] = value.percent;
+        _first[prop] = switch (prop == Prop.fontSize) {
+          true => FontSizes.originOf(value, parent.numberOf(Prop.fontSize)),
+          false => value.percent,
+        };
         _second[prop] = value.resolvePx(
           fontSize: fontSize,
           rootFontSize: rootFont,
@@ -2234,6 +2244,18 @@ final class StyleEngine implements StyleInvalidation {
         _first[prop] = value.number;
         _second[prop] = 0;
     }
+  }
+
+  final Map<int, bool> _monospaceFamilies = {};
+
+  /// Whether a font family lane of [kind] and [number] names the generic
+  /// `monospace` alone.
+  bool _isMonospace(int kind, double number) {
+    if (kind != ValueKind.atom) return false;
+    final atom = number.toInt();
+    return _monospaceFamilies[atom] ??= FontSizes.isMonospace(
+      arena.atoms.resolve(atom),
+    );
   }
 
   static double _relativeWeight(int keyword, double inherited) {

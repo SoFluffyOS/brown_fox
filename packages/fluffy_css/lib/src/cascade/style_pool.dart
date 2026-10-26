@@ -15,7 +15,11 @@ final class StylePool {
       kinds[prop] = initial.kind;
       switch (initial.kind) {
         case ValueKind.length:
-          first[prop] = initial.percent;
+          // A font size keeps where it came from in its number lane.
+          first[prop] = switch (prop == Prop.fontSize) {
+            true => initial.number,
+            false => initial.percent,
+          };
           second[prop] = initial.px;
         default:
           first[prop] = initial.number;
