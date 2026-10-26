@@ -333,6 +333,19 @@ final class Interpreter {
   /// Describes host objects (DOM nodes) for `console.log`.
   String? Function(JsObject object)? hostInspector;
 
+  /// Asked before `eval`, the `Function` constructors or a string timer
+  /// handler compile text as script: the message of the `EvalError` that
+  /// refuses it, as a Content-Security-Policy without `'unsafe-eval'` does,
+  /// or `null` to compile. Unset, every string compiles.
+  String? Function()? refusesStringCompile;
+
+  /// Throws the `EvalError` of [refusesStringCompile], when it refuses.
+  void ensureStringCompiles() {
+    if (refusesStringCompile?.call() case final message?) {
+      throwError('EvalError', message);
+    }
+  }
+
   /// Receives promise rejections nobody handled.
   void Function(Object? reason)? onUnhandledRejection;
 

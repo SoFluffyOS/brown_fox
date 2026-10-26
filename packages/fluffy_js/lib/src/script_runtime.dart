@@ -351,6 +351,38 @@ final class ScriptRuntime
   /// `on…` attribute holds [source]. Unset, all inline script runs.
   bool Function(int node, String source)? allowsInlineScript;
 
+  /// The directive of the page's Content-Security-Policy that refuses to
+  /// compile strings as script (`eval`, `new Function`, string handlers of
+  /// `setTimeout` and `setInterval`), as written, or `null` while it allows
+  /// them. Unset, every string compiles.
+  String? Function()? get evalDirective => _evalDirective;
+
+  set evalDirective(String? Function()? value) {
+    _evalDirective = value;
+    vm.refusesStringCompile = switch (value) {
+      null => null,
+      _ => _evalRefusal,
+    };
+  }
+
+  String? Function()? _evalDirective;
+
+  /// The message of the `EvalError` that refuses a string, reported as a
+  /// browser reports the violation, or `null` when the policy allows it.
+  String? _evalRefusal() {
+    final directive = _evalDirective?.call();
+    if (directive == null) return null;
+    report(
+      "Refused to evaluate a string as JavaScript because 'unsafe-eval' is "
+      'not an allowed source of script in the following Content Security '
+      'Policy directive: "$directive".',
+      isError: true,
+    );
+    return 'Evaluating a string as JavaScript violates the following Content '
+        "Security Policy directive because 'unsafe-eval' is not an allowed "
+        'source of script: $directive';
+  }
+
   /// Whether the inline [source] of [node] may run; a refusal is reported
   /// as a browser reports a policy violation.
   bool _inlineAllowed(int node, String source) {
@@ -1404,8 +1436,11 @@ final class ScriptRuntime
 
   void _runTimer(Object? callback, List<Object?> arguments) {
     _task(callbackBudget, () {
-      if (callback is JsFunction) {
-        vm.callFunction(callback, vm.globalObject, arguments);
+      switch (callback) {
+        case final JsFunction function:
+          vm.callFunction(function, vm.globalObject, arguments);
+        case final String source:
+          vm.runScript(source);
       }
     }, name: 'timer');
   }

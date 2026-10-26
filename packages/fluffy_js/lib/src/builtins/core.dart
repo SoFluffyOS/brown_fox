@@ -591,6 +591,7 @@ extension CoreBuiltins on Interpreter {
   void _installFunction() {
     // `new Function(a, b, body)` compiles in the global scope.
     Object? create(List<Object?> args, [String keyword = 'function']) {
+      ensureStringCompiles();
       final params = [
         for (var index = 0; index < args.length - 1; index++)
           toStringValue(args[index]),

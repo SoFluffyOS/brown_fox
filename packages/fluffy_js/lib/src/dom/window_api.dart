@@ -238,27 +238,44 @@ final class WindowApi {
     });
   }
 
+  /// The handler of `setTimeout` or `setInterval`: a function, or the text
+  /// of anything else, which runs as script when the timer fires.
+  Object? _handler(Object? callback) => switch (callback) {
+    final JsFunction function => function,
+    final other => vm.toStringValue(other),
+  };
+
+  /// Sets a timer for [callback], or none, answering 0 as browsers do, for
+  /// a string the page's policy does not let compile.
+  Object? _setTimer(
+    Object? callback,
+    List<Object?> args, {
+    required bool repeat,
+  }) {
+    final handler = _handler(callback);
+    final refused =
+        handler is String && vm.refusesStringCompile?.call() != null;
+    if (refused) return 0;
+    return timers.setTimeout(
+      handler,
+      vm.toNumber(_arg(args, 1)),
+      args.skip(2).toList(),
+      repeat: repeat,
+      clamp: true,
+    );
+  }
+
   void _timers() {
-    vm.method(window, 'setTimeout', (_, args) {
-      final callback = _arg(args, 0);
-      return timers.setTimeout(
-        callback,
-        vm.toNumber(_arg(args, 1)),
-        args.skip(2).toList(),
-        repeat: false,
-        clamp: true,
-      );
-    });
-    vm.method(window, 'setInterval', (_, args) {
-      final callback = _arg(args, 0);
-      return timers.setTimeout(
-        callback,
-        vm.toNumber(_arg(args, 1)),
-        args.skip(2).toList(),
-        repeat: true,
-        clamp: true,
-      );
-    });
+    vm.method(
+      window,
+      'setTimeout',
+      (_, args) => _setTimer(_arg(args, 0), args, repeat: false),
+    );
+    vm.method(
+      window,
+      'setInterval',
+      (_, args) => _setTimer(_arg(args, 0), args, repeat: true),
+    );
     vm.method(
       window,
       'setImmediate',

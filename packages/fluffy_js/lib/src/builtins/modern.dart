@@ -38,6 +38,7 @@ extension ModernBuiltins on Interpreter {
         false => argAt(args, 0),
       };
       if (source is! String) return source;
+      ensureStringCompiles();
       try {
         if (last is JsArray && isDirect) {
           return evalWithScope(source, last.list);
