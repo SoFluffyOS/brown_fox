@@ -360,4 +360,33 @@ void main() {
       expect(js.vm.propertyMisses - before, lessThan(5));
     });
   });
+
+  group('sites that meet many kinds of receiver', () {
+    test('read own, inherited, absent and accessor properties correctly', () {
+      expect(
+        run(
+          '''
+          const proto = {inherited: 'p'};
+          const objects = [];
+          for (let i = 0; i < 24; i++) {
+            const o = Object.create(proto);
+            o['k' + i] = i;
+            o.own = i;
+            if (i % 3 === 0) Object.defineProperty(o, 'got', {get() { return 'g' + i; }});
+            objects.push(o);
+          }
+          function read(o) { return [o.own, o.inherited, o.absent, o.got].join(); }
+          const first = objects.map(read).join(';');
+          proto.inherited = 'changed';
+          proto.absent = 'now';
+          const second = objects.map(read).join(';');
+          delete proto.absent;
+          objects[5].own = 'five';
+          const third = read(objects[5]) + ';' + read(objects[6]);
+          result = [first.split(';')[3], first.split(';')[4], second.split(';')[3], third].join('|');''',
+        ),
+        '3,p,,g3|4,p,,|3,changed,now,g3|five,changed,,;6,changed,,g6',
+      );
+    });
+  });
 }
