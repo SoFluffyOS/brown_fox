@@ -5,6 +5,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/text/inline_metrics.dart';
 
 /// Content-based widths: the narrowest a box can be without overflowing
 /// (`min-content`) and the width it would take with no wrapping
@@ -331,12 +332,13 @@ final class IntrinsicSizer {
     engine.measuredParagraphs++;
     final paragraph = script.build();
     paragraph.layout(const ui.ParagraphConstraints(width: _unbounded));
-    final longest = paragraph.maxIntrinsicWidth.ceilToDouble();
+    // Shaped widths are kept in sixty-fourths, as Chrome keeps them.
+    final longest = LayoutUnit.ceil(paragraph.maxIntrinsicWidth);
     // Text that never wraps cannot be squeezed below its full width.
     final result = (
       switch (builder.blockNoWrap) {
         true => longest,
-        false => paragraph.minIntrinsicWidth.ceilToDouble(),
+        false => LayoutUnit.ceil(paragraph.minIntrinsicWidth),
       },
       longest,
     );

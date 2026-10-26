@@ -12,6 +12,7 @@ import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/line_geometry.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
+import 'package:fluffy_render/src/text/inline_metrics.dart';
 
 /// Lays out a stretch of inline-level nodes as lines of text inside one
 /// paragraph, placing atomic inline boxes where the paragraph leaves room.
@@ -549,7 +550,7 @@ final class InlineLayouter {
     // One line that fits stays one line, as tall, at any wider width.
     final fits = layoutWidth == width && paragraph.numberOfLines == 1;
     final fitsFrom = switch (fits) {
-      true => paragraph.maxIntrinsicWidth.ceilToDouble(),
+      true => LayoutUnit.ceil(paragraph.maxIntrinsicWidth),
       false => null,
     };
     final keepsAbove = switch (fitsFrom) {
@@ -625,8 +626,8 @@ final class InlineLayouter {
   double _layoutWidth(ui.Paragraph paragraph, double width, bool noWrap) {
     paragraph.layout(ui.ParagraphConstraints(width: width));
     final widest = switch (noWrap) {
-      true => paragraph.maxIntrinsicWidth.ceilToDouble(),
-      false => paragraph.minIntrinsicWidth.ceilToDouble(),
+      true => LayoutUnit.ceil(paragraph.maxIntrinsicWidth),
+      false => LayoutUnit.ceil(paragraph.minIntrinsicWidth),
     };
     if (widest <= width) return width;
     paragraph.layout(ui.ParagraphConstraints(width: widest));

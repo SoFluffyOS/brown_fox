@@ -21,8 +21,14 @@ typedef PlainLayout = ({
 });
 
 /// Where a greedy breaker ended its lines, and the extents nearest the width
-/// it compared: the widest that fitted and the narrowest that did not.
-typedef LineBreaks<T> = ({T ends, double fitted, double overflowed});
+/// it compared: the widest that fitted, with how far above it the same
+/// breaks are certain, and the narrowest that did not.
+typedef LineBreaks<T> = ({
+  T ends,
+  double fitted,
+  double fitMargin,
+  double overflowed,
+});
 
 /// Breaks paragraphs whose text runs in several fonts into lines in Dart:
 /// code spans, bold and italic words, links in another weight, and the
@@ -85,13 +91,13 @@ final class StyledLines {
       height: lines.height,
       baseline: lines.firstBaseline,
       lastBaseline: lines.lastBaseline,
-      keepsAbove: breaks.fitted + tolerance,
+      keepsAbove: breaks.fitted + breaks.fitMargin,
       keepsBelow: breaks.overflowed - tolerance,
     );
   }
 
-  /// The min-content and max-content widths of [runs], rounded up as the
-  /// inline layout rounds a native paragraph's, or `null`.
+  /// The min-content and max-content widths of [runs], rounded up to a
+  /// sixty-fourth as a native paragraph's are, or `null`.
   (double, double)? measure(List<StyledRun> runs) {
     refusedForWords = false;
     refusedForText = false;
@@ -122,19 +128,27 @@ final class StyledLines {
       if (body > widest) widest = body;
       line += unit.lead + body;
     }
-    if (_nearWhole(widest) || _nearWhole(line)) return null;
-    return (widest.ceilToDouble(), line.ceilToDouble());
-  }
-
-  static bool _nearWhole(double value) {
-    final off = (value - value.roundToDouble()).abs();
-    return off > 0 && off < tolerance;
+    final minimum = LayoutUnit.ceilSum(widest);
+    final maximum = LayoutUnit.ceilSum(line);
+    if (minimum == null || maximum == null) return null;
+    return (minimum, maximum);
   }
 
   static bool _tooClose(double extent, double width) {
     final off = (extent - width).abs();
     return off > 0 && off <= tolerance;
   }
+
+  /// How far under the width a paragraph's one line must end to fit for
+  /// certain: as far as a sum in Dart may lie from the text engine's, which
+  /// a width measured in Dart and rounded up leaves at least, so text laid
+  /// out at its own max-content width stays one line.
+  static const double oneLineMargin = LayoutUnit.sumNoise;
+
+  /// Whether a paragraph's only line, [extent] wide, fits [width] for
+  /// certain though it is too close to call for a line that may break.
+  static bool fitsAsOneLine(double extent, double width) =>
+      extent <= width - oneLineMargin;
 
   /// The words and spacers of [runs], each word made of pieces in the fonts
   /// they were written in, or `null` when the text is not plain: it starts
@@ -300,16 +314,27 @@ final class StyledLines {
   /// call.
   LineBreaks<List<int>>? _breakLines(List<_Unit> units, double width) {
     final firstWidth = units.first.body;
-    if (firstWidth > width || _tooClose(firstWidth, width)) return null;
+    final last = units.length - 1;
+    var fitMargin = tolerance;
+    if (firstWidth > width) return null;
+    if (_tooClose(firstWidth, width)) {
+      if (last > 0 || !fitsAsOneLine(firstWidth, width)) return null;
+      fitMargin = oneLineMargin;
+    }
     final ends = <int>[];
     var line = firstWidth;
     var fitted = firstWidth;
     var overflowed = double.infinity;
-    for (var position = 1; position < units.length; position++) {
+    for (var position = 1; position <= last; position++) {
       final unit = units[position];
       final body = unit.body;
       final next = line + unit.lead + body;
-      if (_tooClose(next, width)) return null;
+      if (_tooClose(next, width)) {
+        final oneLine =
+            ends.isEmpty && position == last && fitsAsOneLine(next, width);
+        if (!oneLine) return null;
+        fitMargin = oneLineMargin;
+      }
       if (next <= width) {
         line = next;
         if (next > fitted) fitted = next;
@@ -326,7 +351,12 @@ final class StyledLines {
       line = body;
     }
     ends.add(units.length);
-    return (ends: ends, fitted: fitted, overflowed: overflowed);
+    return (
+      ends: ends,
+      fitted: fitted,
+      fitMargin: fitMargin,
+      overflowed: overflowed,
+    );
   }
 
   /// How far the line holding units [start] to [end] reaches above and

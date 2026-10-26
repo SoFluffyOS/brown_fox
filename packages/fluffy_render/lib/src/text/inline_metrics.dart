@@ -20,6 +20,26 @@ abstract final class LayoutUnit {
 
   /// [px] rounded to the nearest sixty-fourth, halves away from zero.
   static double round(double px) => (px * _scale).roundToDouble() / _scale;
+
+  /// [px] rounded up to a sixty-fourth, as the width of shaped text is
+  /// kept.
+  static double ceil(double px) => (px * _scale).ceilToDouble() / _scale;
+
+  /// How far a width summed in Dart from shaped words may lie from the sum
+  /// the text engine makes of the same advances in single precision.
+  static const double sumNoise = 1 / 4096;
+
+  /// A width summed in Dart rounded up to a sixty-fourth as the text engine's
+  /// own sum would be, or `null` when it lies too close to a sixty-fourth
+  /// to tell which way that sum rounds. A sum on a sixty-fourth is exact in
+  /// both and kept.
+  static double? ceilSum(double px) {
+    final units = px * _scale;
+    final nearest = units.roundToDouble();
+    if (units == nearest) return px;
+    if ((units - nearest).abs() < sumNoise * _scale) return null;
+    return units.ceilToDouble() / _scale;
+  }
 }
 
 /// The inline boxes lines are made of, measured as Chrome measures them: a

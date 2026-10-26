@@ -6,6 +6,7 @@ import 'package:fluffy_render/src/layout/line_break_rules.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/styled_lines.dart';
 import 'package:fluffy_render/src/layout/word_face.dart';
+import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/text_style_builder.dart';
 
 export 'package:fluffy_render/src/layout/styled_lines.dart' show PlainLayout;
@@ -91,8 +92,8 @@ final class PlainLines {
     return result;
   }
 
-  /// The min-content and max-content widths of [script], rounded up as the
-  /// inline layout rounds a native paragraph's, or `null` when only a native
+  /// The min-content and max-content widths of [script], rounded up to a
+  /// sixty-fourth as a native paragraph's are, or `null` when only a native
   /// paragraph can tell them.
   (double, double)? measure(ParagraphScript script) {
     final runs = _runsOf(script);
@@ -192,7 +193,7 @@ final class PlainLines {
       height: height * lines,
       baseline: root.ascent,
       lastBaseline: height * (lines - 1) + root.ascent,
-      keepsAbove: breaks.fitted + tolerance,
+      keepsAbove: breaks.fitted + breaks.fitMargin,
       keepsBelow: breaks.overflowed - tolerance,
     );
   }
@@ -220,9 +221,10 @@ final class PlainLines {
       line += body;
       if (position > 0) line += face.lead[word];
     }
-    // Rounding up near a whole number could go either way.
-    if (_nearWhole(widest) || _nearWhole(line)) return null;
-    return (widest.ceilToDouble(), line.ceilToDouble());
+    final minimum = LayoutUnit.ceilSum(widest);
+    final maximum = LayoutUnit.ceilSum(line);
+    if (minimum == null || maximum == null) return null;
+    return (minimum, maximum);
   }
 
   /// Whether a line [extent] wide lies just off [width], where a native sum
@@ -231,15 +233,6 @@ final class PlainLines {
   static bool _tooClose(double extent, double width) {
     final off = (extent - width).abs();
     return off > 0 && off <= tolerance;
-  }
-
-  /// Whether [value] lies just off a whole number, where a native sum
-  /// rounded differently would round up to another one. Advances are exact
-  /// binary fractions, so a sum that lands on a whole number lands there in
-  /// both.
-  static bool _nearWhole(double value) {
-    final off = (value - value.roundToDouble()).abs();
-    return off > 0 && off < tolerance;
   }
 
   /// Compares a layout with what a native paragraph gives.
@@ -276,8 +269,8 @@ final class PlainLines {
       ..layout(const ui.ParagraphConstraints(width: 1e6));
     final (minimum, maximum) = widths;
     final same =
-        paragraph.minIntrinsicWidth.ceilToDouble() == minimum &&
-        paragraph.maxIntrinsicWidth.ceilToDouble() == maximum;
+        _measuredAlike(paragraph.minIntrinsicWidth, minimum) &&
+        _measuredAlike(paragraph.maxIntrinsicWidth, maximum);
     if (!same) {
       mismatches++;
       onMismatch?.call(
@@ -288,6 +281,11 @@ final class PlainLines {
     }
     paragraph.dispose();
   }
+
+  /// Whether [dart], a width measured in Dart, is what a native paragraph
+  /// measured, [native], rounds up to.
+  static bool _measuredAlike(double native, double dart) =>
+      LayoutUnit.ceil(native) == dart;
 
   /// Remembers that [script] did not break as answered, so it is shaped
   /// natively from now on.
@@ -318,7 +316,14 @@ final class PlainLines {
       followedBySpace: position < last || endsWithSpace,
     );
     final firstWidth = bodyAt(0);
-    if (firstWidth > width || _tooClose(firstWidth, width)) return null;
+    var fitMargin = tolerance;
+    if (firstWidth > width) return null;
+    if (_tooClose(firstWidth, width)) {
+      if (last > 0 || !StyledLines.fitsAsOneLine(firstWidth, width)) {
+        return null;
+      }
+      fitMargin = StyledLines.oneLineMargin;
+    }
     var line = firstWidth;
     var lines = 1;
     var fitted = firstWidth;
@@ -326,7 +331,14 @@ final class PlainLines {
     for (var position = 1; position <= last; position++) {
       final body = bodyAt(position);
       final next = line + face.lead[indices[position]] + body;
-      if (_tooClose(next, width)) return null;
+      if (_tooClose(next, width)) {
+        final oneLine =
+            lines == 1 &&
+            position == last &&
+            StyledLines.fitsAsOneLine(next, width);
+        if (!oneLine) return null;
+        fitMargin = StyledLines.oneLineMargin;
+      }
       if (next <= width) {
         line = next;
         if (next > fitted) fitted = next;
@@ -343,7 +355,12 @@ final class PlainLines {
       line = body;
       lines++;
     }
-    return (ends: lines, fitted: fitted, overflowed: overflowed);
+    return (
+      ends: lines,
+      fitted: fitted,
+      fitMargin: fitMargin,
+      overflowed: overflowed,
+    );
   }
 
   /// The words of [text], split at its spaces.
