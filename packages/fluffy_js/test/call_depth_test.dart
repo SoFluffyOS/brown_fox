@@ -75,6 +75,36 @@ void main() {
       );
     });
 
+    test('template literals convert objects through toString as deep', () {
+      expect(
+        eval(r'''
+          class Node { constructor(next) { this.next = next; } toString() { return this.next ? `(${this.next})` : 'x'; } }
+          let chain = null;
+          for (let i = 0; i < 2000; i++) chain = new Node(chain);
+          result = `${chain}`.length;
+        '''),
+        '3999',
+      );
+    });
+
+    test('template literals convert like String does in every case', () {
+      expect(
+        eval(r'''
+          const plain = { toString() { return 'plain'; } };
+          const viaValueOf = { toString() { return {}; }, valueOf() { return 42; } };
+          const viaGetter = { get toString() { return () => 'getter'; } };
+          const primitive = { [Symbol.toPrimitive](hint) { return hint; } };
+          const thrower = { toString() { throw new Error('boom'); } };
+          const symbolic = { toString() { return Symbol('s'); } };
+          const out = [`${plain}`, `${viaValueOf}`, `${viaGetter}`, `${primitive}`, `${{}}`, `${[1, 2]}`, `${new Date(0).getTime()}`];
+          try { `${thrower}`; } catch (e) { out.push(e.message); }
+          try { `${symbolic}`; } catch (e) { out.push(e.constructor.name); }
+          result = out.join('|');
+        '''),
+        "'plain|42|getter|string|[object Object]|1,2|0|boom|TypeError'",
+      );
+    });
+
     test('endless recursion throws a catchable RangeError', () {
       expect(
         eval('''

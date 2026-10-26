@@ -655,6 +655,18 @@ extension Exec on Interpreter {
               sp = fiber.sp;
               continue;
             }
+            if (finished.exit == FrameExit.toText) {
+              _leaveToString(fiber, finished, value);
+              stack = fiber.stack;
+              frame = fiber.top;
+              template = frame.closure.template;
+              code = template.code;
+              constants = template.constants;
+              ip = frame.ip;
+              base = frame.base;
+              sp = fiber.sp;
+              continue;
+            }
             if (finished.exit >= FrameExit.setterKeep) {
               fiber.depth--;
               sp = finished.returnSp;
@@ -1162,6 +1174,17 @@ extension Exec on Interpreter {
           if (a is! String) {
             frame.ip = ip;
             fiber.sp = sp;
+            if (a is JsObject && _enterToString(fiber, a, sp)) {
+              stack = fiber.stack;
+              frame = fiber.top;
+              template = frame.closure.template;
+              code = template.code;
+              constants = template.constants;
+              ip = 0;
+              base = frame.base;
+              sp = fiber.sp;
+              continue;
+            }
             stack[sp - 1] = toStringValue(a);
             stack = fiber.stack;
           }

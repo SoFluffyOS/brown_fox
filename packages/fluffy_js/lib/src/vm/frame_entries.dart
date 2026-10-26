@@ -101,6 +101,55 @@ extension FrameEntries on Interpreter {
     _runFieldInitializers(caller.closure, made);
   }
 
+  /// Starts the `toString` a template literal converts [object], the top
+  /// of the stack at [sp], with, in a frame of its own, when it is script
+  /// code found as plain data and nothing else would run first. Returns
+  /// false when the conversion has to take the general way.
+  bool _enterToString(Fiber fiber, JsObject object, int sp) {
+    if (object.propShape.kind == ShapeKind.exotic) return false;
+    if (fiber.depth > Interpreter.maxFrameDepth) return false;
+    if (!identical(object.lookup('@@toPrimitive'), missing)) return false;
+    final method = object.lookup('toString');
+    if (method is! JsClosure || !method.template.runsInline) return false;
+    fuel--;
+    if (fuel < 0) throw const FuelExhausted();
+    final callee = method.template;
+    if (callee.isPending) _compileLazily(callee);
+    // The object stays below the frame and the result takes its place.
+    fiber.ensure(sp + callee.frameSize);
+    final next = fiber.pushFrame(method, sp, sp - 1)
+      ..exit = FrameExit.toText
+      ..thisValue = _boundThis(callee, object);
+    _initFrame(fiber, next, 0, null);
+    return true;
+  }
+
+  /// Finishes the `toString` frame [finished] that returned [value]: a
+  /// primitive becomes the string, an object sends the conversion on to
+  /// `valueOf`, as for any object.
+  void _leaveToString(Fiber fiber, Frame finished, Object? value) {
+    fiber.depth--;
+    final slot = finished.returnSp;
+    fiber.sp = slot + 1;
+    final Object? primitive;
+    if (value is JsObject) {
+      final object = fiber.stack[slot];
+      final valueOf = getProp(object, 'valueOf');
+      final converted = switch (valueOf) {
+        final JsFunction function => callFunction(function, object, const []),
+        _ => value,
+      };
+      if (converted is JsObject) {
+        throwError('TypeError', 'Cannot convert object to primitive value');
+      }
+      primitive = converted;
+    } else {
+      primitive = value;
+    }
+    final text = toStringValue(primitive);
+    fiber.stack[slot] = text;
+  }
+
   /// Runs [getter] on [target], which is the top of the stack at [sp]: the
   /// getter's frame replaces it and the getter's result takes its place.
   void _enterGetter(Fiber fiber, JsClosure getter, Object? target, int sp) {
