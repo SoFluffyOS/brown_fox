@@ -339,4 +339,16 @@ void main() {
     expect(doc.boxOf('a').width, 90);
     expect(doc.boxOf('b').width, 130);
   });
+
+  test('a stretched row container keeps to its max-height and its items '
+      'resolve a percentage height against it', () {
+    final doc = layoutHtml(
+      '<div style="display:flex"><div id="side" style="display:flex;'
+      'max-height:200px"><div style="width:50px"></div>'
+      '<div id="bar" style="width:10px;height:100%"></div></div>'
+      '<div style="width:50px;height:500px"></div></div>',
+    );
+    expect(doc.boxOf('side').height, 200);
+    expect(doc.boxOf('bar').height, 200);
+  });
 }

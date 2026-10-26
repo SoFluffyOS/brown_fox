@@ -792,17 +792,21 @@ final class FlexLayouter {
           !item.autoCrossStart &&
           !item.autoCrossEnd;
       final forcedHeight = switch ((stretches, containerCross)) {
-        (true, final cross?) => math.max(
-          0.0,
-          cross - item.crossMarginStart - item.crossMarginEnd,
+        (true, final cross?) => _clampHeight(
+          style,
+          math.max(0.0, cross - item.crossMarginStart - item.crossMarginEnd),
+          cross,
         ),
         _ => null,
       };
+      // A percentage height in a row resolves against the container's
+      // height when it is definite, a stretched container's included.
       engine.block.layout(
         node,
         contentWidth,
         forcedWidth: item.target,
         forcedHeight: forcedHeight,
+        containingHeight: containerCross,
         bfcRoot: true,
       );
       item.cross = engine.height(node);
@@ -1018,6 +1022,34 @@ final class FlexLayouter {
     }
   }
 
+  /// [height], a border-box height an item is stretched to, kept within
+  /// its `min-height` and `max-height`, as stretching does.
+  static double _clampHeight(
+    ComputedStyle style,
+    double height,
+    double? containing,
+  ) {
+    final extra = BoxMetrics(style, 0).extraHeight;
+    double? limit(int prop) {
+      if (style.kindOf(prop) != ValueKind.length) return null;
+      if (style.percentOf(prop) != 0 && containing == null) return null;
+      final value = style.lengthOf(prop, containing ?? 0);
+      return switch (style.sizesBorderBox) {
+        true => value,
+        false => value + extra,
+      };
+    }
+
+    var clamped = height;
+    if (limit(Prop.maxHeight) case final maximum?) {
+      clamped = math.min(clamped, maximum);
+    }
+    if (limit(Prop.minHeight) case final minimum?) {
+      clamped = math.max(clamped, minimum);
+    }
+    return clamped;
+  }
+
   void _stretch(_Line line, double contentWidth, bool isRow) {
     for (final item in line.items) {
       if (item.textItems.isNotEmpty || item.estimated) continue;
@@ -1028,7 +1060,11 @@ final class FlexLayouter {
       if (isRow) {
         if (!item.style.isAuto(Prop.height)) continue;
         if ((item.cross - available).abs() < 0.001) continue;
-        final stretched = math.max(0.0, available);
+        final stretched = _clampHeight(
+          item.style,
+          math.max(0.0, available),
+          line.cross,
+        );
         final resized = engine.block.resizeHeight(
           item.node,
           contentWidth,
