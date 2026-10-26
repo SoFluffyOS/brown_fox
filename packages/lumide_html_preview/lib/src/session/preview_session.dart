@@ -1933,6 +1933,10 @@ class PreviewSession extends ChangeNotifier {
       } on Exception {
         continue;
       }
+      // `vertical-align: middle` centres boxes on the font's x-height.
+      if (FontXHeight.ofSfnt(bytes) case final ems?) {
+        _fonts.setXHeight(family, ems);
+      }
       _registeredFonts.add(key);
       _announceFont(face, family, fallbackFor);
       _imageLoaded();

@@ -102,4 +102,20 @@ void main() {
       });
     }
   });
+
+  group('vertical-align: middle', () {
+    // Ahem has no x-height known to the engine, so it is half an em: 5px at
+    // 10px, and the middle of a box sits 2.5px above the baseline.
+    test('centres an inline box by its line height, its text overflowing', () {
+      final doc = layoutHtml(
+        '<!DOCTYPE html><p id="p" style="margin:0;font-size:10px;'
+        'line-height:10px">x<span style="font-size:20px;'
+        'vertical-align:middle">y</span></p>',
+      );
+      // A 10px box centred 2.5px above a baseline 8px down reaches 0.5px
+      // below the strut, where its text alone would make the line 13px; a
+      // line holding a box is rounded to whole pixels.
+      expect(doc.boxOf('p').height, closeTo(10.5, 0.51));
+    });
+  });
 }

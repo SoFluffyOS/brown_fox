@@ -1,3 +1,5 @@
+import 'package:fluffy_render/src/text/font_x_height.dart';
+
 /// A resolved CSS `font-family` list for Flutter: a primary family and the
 /// rest as fallbacks.
 final class ResolvedFont {
@@ -51,6 +53,21 @@ final class FontResolver {
   int version = 0;
 
   final Map<String, List<String>> _extras = {};
+
+  final Map<String, double> _xHeights = {};
+
+  /// Records the x-height of the font loaded as [family], in ems, as read
+  /// from its bytes.
+  void setXHeight(String family, double ems) {
+    _xHeights[FontXHeight.keyOf(family)] = ems;
+  }
+
+  /// The x-height of [family] in ems: as recorded for it, as known for a
+  /// common font, or [FontXHeight.fallback].
+  double xHeightOf(String family) {
+    final key = FontXHeight.keyOf(family);
+    return _xHeights[key] ?? FontXHeight.known[key] ?? FontXHeight.fallback;
+  }
 
   /// Adds [family] as a fallback right after the family [name] stands for, so
   /// a page font split into `unicode-range` subsets covers every script.

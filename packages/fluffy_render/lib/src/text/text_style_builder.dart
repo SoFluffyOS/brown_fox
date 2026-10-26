@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/text/font_resolver.dart';
+import 'package:fluffy_render/src/text/font_x_height.dart';
 import 'package:fluffy_render/src/text/line_spacing.dart';
 
 /// Turns computed styles into the `dart:ui` text styles paragraphs need.
@@ -214,6 +215,16 @@ final class TextStyleBuilder {
     if (multiplier == null) return (ascent: ascent, descent: descent);
     final room = multiplier * size - ascent - descent;
     return (ascent: ascent + room / 2, descent: descent + room / 2);
+  }
+
+  /// The x-height of the font of [style], in pixels.
+  double xHeight(ComputedStyle style) {
+    final family = fonts.resolve(_familyList(style)).family;
+    final ems = switch (family) {
+      null => FontXHeight.fallback,
+      final name => fonts.xHeightOf(name),
+    };
+    return ems * style.fontSize;
   }
 
   /// The ascent and descent a line of text in [style] alone has, as shaping

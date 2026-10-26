@@ -246,6 +246,10 @@ final class InlineBuilder {
       _addAtomic(node, style, shift: shift);
       return;
     }
+    if (_centresAsBox(node, style)) {
+      _addAtomic(node, style, inlineBox: true);
+      return;
+    }
     _laidOut(node);
     if (style.display == Kw.contents) {
       _addChildren(node);
@@ -388,6 +392,35 @@ final class InlineBuilder {
     _length++;
   }
 
+  /// Whether the inline box [node] is centred on the line as a box of its
+  /// own: `vertical-align: middle` centres it by its line height, which a
+  /// paragraph cannot shift a run by. Only a box that draws nothing of its
+  /// own and fits on one line, so keeping it whole breaks no line
+  /// differently.
+  bool _centresAsBox(int node, ComputedStyle style) {
+    if (style.keywordOf(Prop.verticalAlign) != Kw.middle) return false;
+    if (style.display != Kw.inline) return false;
+    // Its background and border would be drawn around the whole line
+    // height rather than its text.
+    final metrics = BoxMetrics(style, width);
+    final paintsBox =
+        style.backgroundColor >> 24 != 0 ||
+        style.rawAtom(Prop.backgroundImage) >= 0 ||
+        metrics.borderTop + metrics.borderBottom > 0 ||
+        metrics.paddingTop + metrics.paddingBottom > 0;
+    if (paintsBox) return false;
+    if (_arena.flatFirstChild(node) == DocumentArena.noNode) return false;
+    return engine.intrinsic.maxContent(node) <= width;
+  }
+
+  /// An inline box set as a box of its own takes only its line height in
+  /// the line: its vertical margins do nothing, as for any inline box.
+  void _keepToLineHeight(int node) {
+    final store = engine.store;
+    store.marginTop[node] = 0;
+    store.marginBottom[node] = 0;
+  }
+
   /// How far `vertical-align` raises the inline box [node] above the
   /// baseline, as Chrome works it out, or `null` when it stays on it.
   double? _baselineShift(int node, ComputedStyle style) {
@@ -435,7 +468,12 @@ final class InlineBuilder {
   /// Where the run starts on the page; never below where it really is.
   late final double _runTop = engine.deferral.flowY;
 
-  void _addAtomic(int node, ComputedStyle style, {double shift = 0}) {
+  void _addAtomic(
+    int node,
+    ComputedStyle style, {
+    double shift = 0,
+    bool inlineBox = false,
+  }) {
     if (_startsTail(node)) {
       _collapsed = true;
       _tailTop = _packY;
@@ -448,6 +486,7 @@ final class InlineBuilder {
       case AtomicMode.layout:
         if (!_estimateAtomic(node, style)) {
           engine.block.layout(node, width, shrinkToFit: true, bfcRoot: true);
+          if (inlineBox) _keepToLineHeight(node);
           _sizeByStyle[engine.arena.styleId[node]] = (
             engine.width(node),
             engine.height(node),
@@ -487,7 +526,7 @@ final class InlineBuilder {
     final alignment = switch (style.keywordOf(Prop.verticalAlign)) {
       Kw.top || Kw.textTop => ui.PlaceholderAlignment.top,
       Kw.bottom || Kw.textBottom => ui.PlaceholderAlignment.bottom,
-      Kw.middle => ui.PlaceholderAlignment.middle,
+      Kw.middle when !inlineBox => ui.PlaceholderAlignment.middle,
       _ => ui.PlaceholderAlignment.baseline,
     };
     script.pushUndecorated();
@@ -495,12 +534,27 @@ final class InlineBuilder {
       boxWidth,
       boxHeight,
       alignment,
-      baselineOffset: offset,
+      baselineOffset: switch (inlineBox) {
+        // The middle of the inline box sits half the parent's x-height
+        // above the baseline, as CSS has it.
+        true => boxHeight / 2 + _parentXHeight(node) / 2,
+        false => offset,
+      },
     );
     script.pop();
     placeholders.add(node);
     _length++;
     _markContent();
+  }
+
+  /// The x-height of the font of the box [node] sits in.
+  double _parentXHeight(int node) {
+    final parent = _arena.flatParent(node);
+    final style = switch (parent == DocumentArena.noNode) {
+      true => engine.style(node),
+      false => engine.style(parent),
+    };
+    return engine.text.xHeight(style);
   }
 
   /// Estimates the atomic box [node] instead of laying it out when the line
