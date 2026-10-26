@@ -946,6 +946,73 @@ final class BlockLayouter {
 
   /// The run [node] had for the same [items], kept as it is for [width]
   /// when nothing in it changed and its lines break the same.
+  /// Chrome balances paragraphs of at most this many lines.
+  static const int _balancedLines = 6;
+
+  /// [run] broken into lines as even as keeps their number, as
+  /// `text-wrap: balance` asks: laid out again at the narrowest width,
+  /// found by halving, at which it grows no taller and no word overflows.
+  InlineRun _balanced(
+    int node,
+    List<int> items,
+    InlineRun run,
+    double width,
+    double indent,
+  ) {
+    if (run.balanced || run.width != width) return run;
+    if (run.blockStyle?.textAlign == Kw.justify) return run;
+    final lines = switch (run.plainLines > 0) {
+      true => run.plainLines,
+      false => engine.paragraphs[run.id]?.numberOfLines ?? 0,
+    };
+    if (lines < 2 || lines > _balancedLines) return run;
+    var best = run;
+    var low = width / lines;
+    var high = width;
+    while (high - low > 0.5) {
+      final middle = (low + high) / 2;
+      final trial = engine.inline.layoutRun(
+        node,
+        items,
+        middle,
+        indent: indent,
+      );
+      if (trial == null) break;
+      final fits =
+          trial.height <= run.height + 0.5 && trial.layoutWidth <= middle + 0.5;
+      if (!fits) {
+        engine.inline.forget(trial);
+        low = middle;
+        continue;
+      }
+      if (!identical(best, run)) engine.inline.forget(best);
+      best = trial;
+      high = middle;
+    }
+    if (identical(best, run)) return run;
+    engine.inline.forget(run);
+    return best
+      ..width = width
+      ..balanced = true;
+  }
+
+  /// How far the lines of a balanced [run] move to sit where `text-align`
+  /// puts them in the block [width] wide rather than in the narrower width
+  /// they were broken at.
+  static double _balancedOffset(
+    InlineRun run,
+    ComputedStyle style,
+    double width,
+  ) {
+    if (!run.balanced) return 0;
+    final room = width - run.layoutWidth;
+    return switch (style.textAlign) {
+      Kw.center || Kw.webkitCenter => room / 2,
+      Kw.right || Kw.end || Kw.webkitRight => room,
+      _ => 0,
+    };
+  }
+
   InlineRun? _keptRun(
     int node,
     List<int> items,
@@ -1586,6 +1653,10 @@ final class BlockLayouter {
             placeFloat(waiting);
           }
           continue;
+        }
+        if (clearOfFloats && blockStyle.balancesLines) {
+          run = _balanced(node, items, run, contentWidth, indent);
+          runOffset = _balancedOffset(run, blockStyle, contentWidth);
         }
         advanceBeforeContent();
         cursor += shift;

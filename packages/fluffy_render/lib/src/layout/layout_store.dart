@@ -86,6 +86,10 @@ final class InlineRun {
   /// stands for.
   double headSlack = 0;
 
+  /// Whether the run was broken narrower than [width] to even out its
+  /// lines, for `text-wrap: balance`; [layoutWidth] is then that width.
+  bool balanced = false;
+
   /// The widths, exclusive, between which the run breaks into the same
   /// lines; a run whose breaks are not known holds only at its own width.
   double keepsAbove = double.infinity;
