@@ -1,3 +1,4 @@
+import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_js/testing/js_harness.dart';
 import 'package:test/test.dart';
 
@@ -18,6 +19,24 @@ void main() {
           out.push(m.get('a'), m.get('b'), m.get('c'), m.has('a'), m.get());
           result = out.join('|');'''),
         'a|b|c|2|5|-1|ello|el|lo||2|3|true|',
+      );
+    });
+
+    test('String, Number and Object convert one argument without a list', () {
+      final js = JsHarness();
+      for (final name in ['String', 'Number', 'Object']) {
+        final constructor = js.vm.globalObject.lookup(name);
+        expect(constructor, isA<NativeFunction>());
+        expect((constructor as NativeFunction).call1, isNotNull, reason: name);
+      }
+      expect(
+        js.run('''
+          const out = [String(1.5), String(Symbol('s')), String(null), String(), String('a', 'b')];
+          out.push(Number('12'), Number(''), Number(), Number(10n), Number('x'));
+          const o = {};
+          out.push(Object(o) === o, typeof Object(1), Object(null).constructor === Object, typeof Object());
+          result = out.join('|');'''),
+        '1.5|Symbol(s)|null||a|12|0|0|10|NaN|true|object|true|object',
       );
     });
 

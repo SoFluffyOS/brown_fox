@@ -18,12 +18,14 @@ extension BuiltinHelpers on Interpreter {
     NativeCall call,
     NativeConstruct construct, {
     int arity = 0,
+    NativeCall1? call1,
   }) {
     final constructor = makeNative(
       name,
       call,
       arity: arity,
       construct: construct,
+      call1: call1,
     );
     constructor.put('prototype', prototype);
     constructor.nonEnumerable = prototypeHiddenKeys;

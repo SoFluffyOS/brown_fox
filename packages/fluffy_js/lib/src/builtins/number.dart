@@ -35,6 +35,7 @@ extension NumberBuiltins on Interpreter {
         kind: 'Number',
       ),
       arity: 1,
+      call1: (_, value) => _numberFrom(value),
     );
     constructor.put('MAX_SAFE_INTEGER', 9007199254740991);
     constructor.put('MIN_SAFE_INTEGER', -9007199254740991);

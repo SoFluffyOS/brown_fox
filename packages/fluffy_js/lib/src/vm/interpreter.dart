@@ -533,17 +533,21 @@ final class Interpreter {
 
   JsArray newArray([List<Object?>? items]) => JsArray(arrayProto, items);
 
+  /// A built-in function. [call1] is an optional form for exactly one
+  /// argument, which must give the same result as [call].
   NativeFunction makeNative(
     String name,
     NativeCall call, {
     int arity = 0,
     NativeConstruct? construct,
+    NativeCall1? call1,
   }) => NativeFunction(
     functionProto,
     name,
     call,
     arity: arity,
     construct: construct,
+    call1: call1,
   );
 
   /// Runs [fill], which defines properties on [objects], the first time

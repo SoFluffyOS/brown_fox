@@ -26,6 +26,10 @@ extension StringBuiltins on Interpreter {
         kind: 'String',
       ),
       arity: 1,
+      call1: (_, value) => switch (value) {
+        final JsSymbol symbol => symbol.toString(),
+        _ => toStringValue(value),
+      },
     );
     method(stringProto, '@@iterator', (thisValue, _) {
       final text = toStringValue(thisValue);

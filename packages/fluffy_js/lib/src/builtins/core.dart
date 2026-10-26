@@ -43,6 +43,10 @@ extension CoreBuiltins on Interpreter {
         return toObject(value);
       },
       arity: 1,
+      call1: (_, value) => switch (isNullish(value)) {
+        true => newObject(),
+        false => toObject(value),
+      },
     );
     method1(constructor, 'keys', (_, first) {
       final target = toObject(first);
