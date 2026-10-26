@@ -46,6 +46,29 @@ void main() {
         'var a = []; for (var i = 0; i < 3000000; i++) { a.push(i); a.pop(); }',
     'try{}':
         'var x = 0; for (var i = 0; i < 3000000; i++) { try { x++; } catch (e) {} }',
+    // The call path: frame entry and return in its common shapes.
+    'f(a, b) exact':
+        'function f(a, b) { return a; } var x; for (var i = 0; i < 3000000; i++) { x = f(i, i); }',
+    'f(a) extra args':
+        'function f(a) { return a; } var x; for (var i = 0; i < 3000000; i++) { x = f(i, i, i); }',
+    'f(a, b, c) missing':
+        'function f(a, b, c) { return a; } var x; for (var i = 0; i < 3000000; i++) { x = f(i); }',
+    'arguments.length':
+        'function f() { return arguments.length; } var x; for (var i = 0; i < 3000000; i++) { x = f(i, i); }',
+    'arguments[0]':
+        'function f() { return arguments[0]; } var x; for (var i = 0; i < 3000000; i++) { x = f(i, i); }',
+    'g.apply(this, arguments)':
+        'function g(a) { return a; } function f() { return g.apply(this, arguments); } var x; for (var i = 0; i < 3000000; i++) { x = f(i); }',
+    'closure over a param':
+        'function make(v) { return function () { return v; }; } var x; for (var i = 0; i < 3000000; i++) { x = make(i); }',
+    'new B, super()':
+        'class A { constructor(v) { this.v = v; } } class B extends A { constructor(v) { super(v); } } var o; for (var i = 0; i < 3000000; i++) { o = new B(i); }',
+    '[1].map(f)':
+        'function f(v) { return v; } var a = [1], x; for (var i = 0; i < 3000000; i++) { x = a.map(f); }',
+    'getter o.g':
+        'var o = {get g() { return 1; }}, x; for (var i = 0; i < 3000000; i++) { x = o.g; }',
+    'absent o.b':
+        'var o = {a: 1}, x; for (var i = 0; i < 3000000; i++) { x = o.b; }',
   };
   for (final entry in cases.entries) {
     var best = double.infinity;
