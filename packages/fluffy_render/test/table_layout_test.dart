@@ -23,6 +23,29 @@ void main() {
     expect(doc.boxOf('c').y, 10);
   });
 
+  test('a box between cells of a CSS table takes a cell of its own', () {
+    final doc = layoutHtml(
+      '<div id="t" style="display:table;width:300px">'
+      '<div id="a"><div style="height:20px">x</div></div>'
+      '<div id="b" style="display:table-cell;width:1%">'
+      '<div style="width:50px;height:30px"></div></div></div>',
+    );
+    expect(doc.boxOf('a').y, doc.boxOf('b').y);
+    expect(doc.boxOf('a').x, 0);
+    expect(doc.boxOf('a').width, 250);
+    expect(doc.boxOf('b').x, 250);
+    expect(doc.boxOf('t').height, 30);
+  });
+
+  test('boxes in a CSS table with no cells stay blocks', () {
+    final doc = layoutHtml(
+      '<div id="t" style="display:table;width:300px">'
+      '<div id="a" style="height:10px"></div><div id="b">x</div></div>',
+    );
+    expect(doc.boxOf('a').width, 300);
+    expect(doc.boxOf('b').y, 10);
+  });
+
   test('rows take the height of their tallest cell', () {
     final doc = layoutHtml(
       '<table><tr><td id="a" style="height:30px">x</td><td id="b">y</td></tr><tr><td id="c">z</td></tr></table>',

@@ -87,12 +87,33 @@ final class TableLayouter {
       pending.clear();
     }
 
-    for (final child in engine.flowChildren(table)) {
-      final kind = engine.classify(child);
-      if (kind == FlowKind.skip || kind == FlowKind.outOfFlow) continue;
-      if (!engine.arena.isElement(child)) continue;
+    final children = [
+      for (final child in engine.flowChildren(table))
+        if (engine.arena.isElement(child) &&
+            switch (engine.classify(child)) {
+              FlowKind.skip || FlowKind.outOfFlow => false,
+              _ => true,
+            })
+          child,
+    ];
+    final mixesCells = children.any(_isTablePart);
+    for (var index = 0; index < children.length; index++) {
+      final child = children[index];
       final display = engine.style(child).display;
       if (display == Kw.tableCell) {
+        pending.add(child);
+        continue;
+      }
+      // A box between cells is wrapped in a cell of its own, as CSS does;
+      // several in a row stay blocks under the rows, which looks the same
+      // as the one cell CSS would wrap them in.
+      final wrapsAsCell =
+          mixesCells &&
+          _mayWrapAsCell(child) &&
+          (index == 0 || !_mayWrapAsCell(children[index - 1])) &&
+          (index == children.length - 1 ||
+              !_mayWrapAsCell(children[index + 1]));
+      if (wrapsAsCell) {
         pending.add(child);
         continue;
       }
@@ -101,8 +122,7 @@ final class TableLayouter {
         rows.add(_buildRow(child));
         continue;
       }
-      final isCaption =
-          engine.arena.atoms.resolve(engine.arena.tagAtom[child]) == 'caption';
+      final isCaption = engine.arena.tagAtom[child] == Atoms.caption;
       if (isCaption) {
         captions.add(child);
         continue;
@@ -112,6 +132,22 @@ final class TableLayouter {
     flushCells();
     _assignColumns(rows);
     return rows;
+  }
+
+  bool _isTablePart(int node) => switch (engine.style(node).display) {
+    Kw.tableCell || Kw.tableRow => true,
+    _ => false,
+  };
+
+  /// Whether [node], a box straight in a table, takes the place of a cell
+  /// when it stands between cells: not a row, cell, caption, column or a
+  /// form the parser left in the table.
+  bool _mayWrapAsCell(int node) {
+    if (_isTablePart(node)) return false;
+    return switch (engine.arena.tagAtom[node]) {
+      Atoms.caption || Atoms.form || Atoms.col || Atoms.colgroup => false,
+      _ => true,
+    };
   }
 
   /// A row made of cells that sit straight in the table with no row element,
