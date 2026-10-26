@@ -59,23 +59,33 @@ void main(List<String> args) {
     false => <String>{},
   };
   final passed = passing.toSet();
+  // Checks that read layout run in lumide_html_preview's
+  // test/dom_sweep_layout_test.dart, which records them; they are kept here.
+  final layoutNames = {for (final check in sweep.layoutChecks) check.name};
+  final layoutPassing = [
+    for (final name in expected)
+      if (layoutNames.contains(name)) name,
+  ];
   final regressed = [
     for (final name in expected)
-      if (!passed.contains(name)) name,
+      if (!passed.contains(name) && !layoutNames.contains(name)) name,
   ];
   final gained = [
     for (final name in passing)
       if (!expected.contains(name)) name,
   ];
-  final total = outcomes.length;
+  final total = outcomes.length + layoutNames.length;
+  final passCount = passing.length + layoutPassing.length;
   final rate = switch (total) {
     0 => 0.0,
-    _ => 100 * passing.length / total,
+    _ => 100 * passCount / total,
   };
   stdout
     ..writeln()
     ..writeln(
-      'pass ${passing.length}/$total (${rate.toStringAsFixed(1)}%) '
+      'pass $passCount/$total (${rate.toStringAsFixed(1)}%), of them '
+      '${layoutPassing.length}/${layoutNames.length} layout checks as '
+      'recorded, '
       'skipped ${sweep.skipped.length} in ${watch.elapsedMilliseconds} ms',
     )
     ..writeln(
@@ -89,14 +99,21 @@ void main(List<String> args) {
     stdout.writeln('NEW PASS $name');
   }
   if (update) {
+    final kept = {...passed, ...layoutPassing};
+    final ordered = [
+      for (final check in sweep.checks)
+        if (kept.contains(check.name)) check.name,
+    ];
     expectedFile.writeAsStringSync(
       '# Checks of battery.txt that pass in the engine, in battery order.\n'
-      '# Regenerate with `dart run tool/dom_sweep.dart --update`.\n'
-      '${passing.join('\n')}\n',
+      '# Regenerate with `dart run tool/dom_sweep.dart --update`; the\n'
+      '# `layout.*` checks are recorded by lumide_html_preview\'s\n'
+      '# test/dom_sweep_layout_test.dart (SWEEP_UPDATE=1).\n'
+      '${ordered.join('\n')}\n',
     );
     File('$dir/summary.json').writeAsStringSync(
       '${const JsonEncoder.withIndent('  ').convert({
-        'passed': passing.length,
+        'passed': passCount,
         'total': total,
         'skipped': sweep.skipped.length,
         'rate': double.parse(rate.toStringAsFixed(2)),

@@ -1,6 +1,6 @@
 {
  "chrome": "Google Chrome 155.0.8059.84",
- "captured": "2026-10-25",
+ "captured": "2026-10-26",
  "results": {
   "ins.beforebegin": "<I#x>",
   "ins.afterbegin": "\"I\"",
@@ -549,6 +549,21 @@
   "media.audio.src": "\"x.mp3\"",
   "media.muted.attr": "[false,true,true]",
   "media.instanceof": "[true,true,true]",
-  "media.fastSeek": "[\"undefined\",\"function\"]"
+  "media.fastSeek": "[\"undefined\",\"function\"]",
+  "layout.inline.bcr": "[30,7,38,6]",
+  "layout.inline.rects.wrap": "[[-3,9,33,2],[-3,19,30,2],[-3,29,33,2]]",
+  "layout.inline.rects.br": "[[0,10,30,0],[0,20,30,0]]",
+  "layout.inline.empty": "[[30,5,10,10],1]",
+  "layout.inline.nested": "[[-7,10,69,0],[-2,8,34,4]]",
+  "layout.inline.img": "[0,30,20,0]",
+  "layout.inline.offset": "[33,12,32,2,true]",
+  "layout.inline.client": "[0,0,0,0]",
+  "layout.block.client": "[4,2,56,26,62,30]",
+  "layout.block.rects": "[[7,5,42,11]]",
+  "layout.inline.transform": "[[60,20,60,0],1,30]",
+  "layout.none": "[0,0,null,0,0]",
+  "layout.contents": "[0,0,0]",
+  "layout.offsetParent": "[\"c\",\"p\",null,\"BODY\",null]",
+  "layout.range.node": "[1,[30,10,32,0]]"
  }
 }

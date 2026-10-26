@@ -16,6 +16,27 @@ typedef SweepOutcome = ({
   Duration elapsed,
 });
 
+/// A page the sweep runs checks in: its script runtime, and a clock to move
+/// so timers and promises settle.
+abstract interface class SweepPage {
+  ScriptRuntime get runtime;
+
+  /// Moves the page's clock forward and runs what is due.
+  void advance(double milliseconds);
+}
+
+final class _HarnessPage implements SweepPage {
+  _HarnessPage(this.harness);
+
+  final DomHarness harness;
+
+  @override
+  ScriptRuntime get runtime => harness.runtime;
+
+  @override
+  void advance(double milliseconds) => harness.advance(milliseconds);
+}
+
 /// The DOM conformance sweep in `conformance/dom_sweep/`: checks of widely
 /// used DOM, event, form and CSSOM APIs, each run on a fresh fixture in the
 /// engine and compared with the value headless Chrome recorded.
@@ -98,21 +119,40 @@ final class DomSweep {
       if (value == '!timeout') key,
   };
 
-  /// Runs every check in order in one page and compares it with Chrome.
+  /// Whether [check] reads layout (its name starts with `layout.`), which
+  /// the headless page of [run] does not have: those run in a page that
+  /// lays out, `lumide_html_preview/test/dom_sweep_layout_test.dart`.
+  static bool needsLayout(SweepCheck check) => check.name.startsWith('layout.');
+
+  /// The checks that read layout.
+  List<SweepCheck> get layoutChecks => [
+    for (final check in checks)
+      if (needsLayout(check) && !skipped.contains(check.name)) check,
+  ];
+
+  /// The page every check runs in, for a host that opens its own.
+  static String get page => _page;
+
+  /// Runs every check that needs no layout in order in one headless page and
+  /// compares it with Chrome.
   List<SweepOutcome> run() {
     final harness = DomHarness(
       _page,
       scripts: {'runner.js': runner},
       baseUrl: 'file:///conformance/dom_sweep/page.html',
     ).load();
+    final page = _HarnessPage(harness);
     final skip = skipped;
     return [
       for (final check in checks)
-        if (!skip.contains(check.name)) _runOne(harness, check),
+        if (!skip.contains(check.name) && !needsLayout(check))
+          runOne(page, check),
     ];
   }
 
-  SweepOutcome _runOne(DomHarness harness, SweepCheck check) {
+  /// Runs [check] in [page], whose runner is loaded, and compares it with
+  /// Chrome.
+  SweepOutcome runOne(SweepPage harness, SweepCheck check) {
     final watch = Stopwatch()..start();
     final name = jsonEncode(check.name);
     harness.runtime.runScript(
@@ -143,11 +183,12 @@ final class DomSweep {
     );
   }
 
-  String? _answer(DomHarness harness, String name) {
-    final results = harness.vm.globalObject.lookup('__results');
+  String? _answer(SweepPage harness, String name) {
+    final vm = harness.runtime.vm;
+    final results = vm.globalObject.lookup('__results');
     if (results is! JsObject) return null;
     final value = results.lookup(name);
     if (identical(value, missing)) return null;
-    return harness.vm.toStringValue(value);
+    return vm.toStringValue(value);
   }
 }

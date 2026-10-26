@@ -1,0 +1,128 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:fluffy_js/fluffy_js.dart';
+import 'package:fluffy_js/testing/dom_sweep.dart';
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lumide_html_preview/lumide_html_preview.dart';
+import 'package:path/path.dart' as p;
+
+const _dir = '../fluffy_js/conformance/dom_sweep';
+
+/// The sweep page in a session that lays out, at Chrome's headless window.
+final class _SessionPage implements SweepPage {
+  _SessionPage(this.session);
+
+  final PreviewSession session;
+
+  @override
+  ScriptRuntime get runtime => switch (session.runtime) {
+    final runtime? => runtime,
+    null => throw StateError('the sweep page runs no script'),
+  };
+
+  @override
+  void advance(double milliseconds) {}
+}
+
+/// The checks of the DOM conformance sweep that read layout (`layout.*` in
+/// battery.txt) run here, in a page laid out at 800 by 600 as Chrome's
+/// headless window is, against Chrome's answers. Every one listed in
+/// expected_pass.txt must keep passing; SWEEP_UPDATE=1 records the layout
+/// checks that pass now in expected_pass.txt and summary.json.
+void main() {
+  test('the layout checks of the DOM conformance sweep keep passing', () {
+    final sweep = DomSweep.load(_dir);
+    final expectedFile = File('$_dir/expected_pass.txt');
+    final expected = DomSweep.readPassList(expectedFile.readAsStringSync());
+    final directory = Directory.systemTemp.createTempSync('dom_sweep_layout');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final session = PreviewSession(
+      sources: FileSystemSources(),
+      host: RecordingPreviewHost(),
+      entryPath: p.join(directory.path, 'page.html'),
+      fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+    );
+    addTearDown(session.dispose);
+    session.reload(
+      DomSweep.page.replaceFirst(
+        '<script src="runner.js"></script>',
+        '<script>${sweep.runner}</script>',
+      ),
+    );
+    session.document.pump(800, 600);
+    final page = _SessionPage(session);
+    final outcomes = [
+      for (final check in sweep.layoutChecks) sweep.runOne(page, check),
+    ];
+    final failures = [
+      for (final outcome in outcomes)
+        if (!outcome.passed)
+          '${outcome.name}: chrome ${outcome.chrome}, engine ${outcome.engine}',
+    ];
+    final regressions = [
+      for (final outcome in outcomes)
+        if (!outcome.passed && expected.contains(outcome.name)) outcome.name,
+    ];
+    if (Platform.environment['SWEEP_SHOW'] == '1') {
+      for (final outcome in outcomes) {
+        stdout.writeln(
+          'SWEEP ${outcome.passed} ${outcome.name}: chrome ${outcome.chrome}, '
+          'engine ${outcome.engine}',
+        );
+      }
+    }
+    if (Platform.environment['SWEEP_UPDATE'] == '1') {
+      _record(sweep, expectedFile, expected, {
+        for (final outcome in outcomes)
+          if (outcome.passed) outcome.name,
+      });
+    }
+    expect(
+      regressions,
+      isEmpty,
+      reason: failures.join('\n'),
+    );
+  });
+}
+
+/// Rewrites the layout checks of expected_pass.txt to [passing] and the
+/// counts of summary.json to match.
+void _record(
+  DomSweep sweep,
+  File expectedFile,
+  Set<String> expected,
+  Set<String> passing,
+) {
+  final layout = {for (final check in sweep.layoutChecks) check.name};
+  final kept = {
+    for (final name in expected)
+      if (!layout.contains(name)) name,
+    ...passing,
+  };
+  final lines = const LineSplitter().convert(expectedFile.readAsStringSync());
+  final header = [
+    for (final line in lines)
+      if (line.startsWith('#')) line,
+  ];
+  expectedFile.writeAsStringSync(
+    '${[
+      ...header,
+      for (final check in sweep.checks)
+        if (kept.contains(check.name)) check.name,
+    ].join('\n')}\n',
+  );
+  final summaryFile = File('$_dir/summary.json');
+  final summary = jsonDecode(summaryFile.readAsStringSync()) as Map;
+  final total = sweep.checks.length - sweep.skipped.length;
+  final rate = 100 * kept.length / total;
+  summaryFile.writeAsStringSync(
+    '${const JsonEncoder.withIndent('  ').convert({
+      ...summary,
+      'passed': kept.length,
+      'total': total,
+      'rate': double.parse(rate.toStringAsFixed(2)),
+    })}\n',
+  );
+}

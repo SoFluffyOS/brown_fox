@@ -15,11 +15,14 @@ void main() {
     );
     final outcomes = sweep.run();
     final byName = {for (final outcome in outcomes) outcome.name: outcome};
+    // Checks that read layout are held by lumide_html_preview's
+    // test/dom_sweep_layout_test.dart.
+    final layout = {for (final check in sweep.layoutChecks) check.name};
     final regressions = [
       for (final name in expected)
         if (byName[name] case final outcome? when !outcome.passed)
           '$name: chrome ${outcome.chrome}, engine ${outcome.engine}'
-        else if (byName[name] == null)
+        else if (byName[name] == null && !layout.contains(name))
           '$name: no longer in the battery',
     ];
     expect(regressions, isEmpty, reason: regressions.join('\n'));
