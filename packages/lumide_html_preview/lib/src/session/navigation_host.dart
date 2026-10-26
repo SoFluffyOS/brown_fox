@@ -16,11 +16,16 @@ abstract interface class NavigationHost {
   /// script setting `location`. [newTab] is set for `target="_blank"`;
   /// [background] with it asks for the new tab to open behind the current
   /// one, as a middle click does; [body] is set when a form posts.
+  /// [referrerPolicy] is the link's own policy, which overrides the page's:
+  /// `no-referrer` for `rel=noreferrer` or the `noreferrer` feature of
+  /// `window.open`, or the token of a `referrerpolicy` attribute. A new tab
+  /// never has an opener.
   void navigate(
     Uri uri, {
     bool newTab = false,
     bool background = false,
     NavigationBody? body,
+    String? referrerPolicy,
   });
 
   /// A link to another place in the same page scrolled it: [uri] is the
@@ -31,7 +36,15 @@ abstract interface class NavigationHost {
 /// A [NavigationHost] that records what it was asked, for tests.
 final class RecordingNavigationHost extends RecordingPreviewHost
     implements NavigationHost {
-  final List<({Uri uri, bool newTab, bool background, NavigationBody? body})>
+  final List<
+    ({
+      Uri uri,
+      bool newTab,
+      bool background,
+      NavigationBody? body,
+      String? referrerPolicy,
+    })
+  >
   navigations = [];
   final List<Uri> fragments = [];
 
@@ -41,11 +54,13 @@ final class RecordingNavigationHost extends RecordingPreviewHost
     bool newTab = false,
     bool background = false,
     NavigationBody? body,
+    String? referrerPolicy,
   }) => navigations.add((
     uri: uri,
     newTab: newTab,
     background: background,
     body: body,
+    referrerPolicy: referrerPolicy,
   ));
 
   @override

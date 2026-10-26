@@ -10,6 +10,7 @@ import 'package:fluffy_js/src/dom/event_target.dart';
 import 'package:fluffy_js/src/dom/scroll_behavior.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
 import 'package:fluffy_js/src/dom/websocket_api.dart';
+import 'package:fluffy_js/src/dom/window_features.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -232,10 +233,49 @@ final class WindowApi {
     vm.method(window, 'print', (_, _) => undefined);
     vm.method(window, 'close', (_, _) => undefined);
     vm.method(window, 'open', (_, args) {
-      final url = _arg(args, 0);
-      if (url is String) env.navigate(url);
+      final address = switch (_arg(args, 0)) {
+        null => '',
+        final Object value when identical(value, undefined) => '',
+        final Object value => vm.toStringValue(value),
+      };
+      if (address.isEmpty) return null;
+      final target = switch (_arg(args, 1)) {
+        final String name when name.isNotEmpty => name.toLowerCase(),
+        _ => '_blank',
+      };
+      final features = switch (_arg(args, 2)) {
+        final String text => WindowFeatures.parse(text),
+        _ => const WindowFeatures(),
+      };
+      final inPlace =
+          target == '_self' || target == '_top' || target == '_parent';
+      if (inPlace) {
+        env.navigate(address, noReferrer: features.noReferrer);
+        return null;
+      }
+      // Browsers open a new window only for a user's gesture, once each.
+      if (!_consumeActivation()) return null;
+      env.navigate(address, newTab: true, noReferrer: features.noReferrer);
       return null;
     });
+  }
+
+  /// When the user last pressed a key, button or the screen, in document
+  /// time, unless a popup used that gesture up.
+  double? _activatedAt;
+
+  /// How long a gesture lets the page open a window, as in Chrome.
+  static const _activationMs = 5000;
+
+  /// The user pressed a key, a button or the screen just now.
+  void noteActivation() => _activatedAt = ctx.now?.call() ?? 0;
+
+  bool _consumeActivation() {
+    final at = _activatedAt;
+    final now = ctx.now?.call() ?? 0;
+    if (at == null || now - at > _activationMs) return false;
+    _activatedAt = null;
+    return true;
   }
 
   /// The handler of `setTimeout` or `setInterval`: a function, or the text

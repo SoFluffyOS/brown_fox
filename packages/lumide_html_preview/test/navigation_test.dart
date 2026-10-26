@@ -93,6 +93,50 @@ void main() {
     });
   });
 
+  group('referrer policies of links', () {
+    test('rel=noreferrer and referrerpolicy reach the host', () {
+      final host = RecordingNavigationHost();
+      final preview = open(
+        host,
+        '<a id="a" href="/a" target="_blank" rel="noopener noreferrer"'
+        ' style="display:block">a</a>'
+        '<a id="b" href="/b" referrerpolicy="Origin" style="display:block">'
+        'b</a><a id="c" href="/c" rel="noopener" style="display:block">c</a>'
+        '<form id="f" action="/f" rel="noreferrer">'
+        '<button id="go" style="display:block">go</button></form>',
+      );
+      addTearDown(preview.dispose);
+      final interaction = attach(preview);
+      for (final id in ['a', 'b', 'c', 'go']) {
+        interaction.clickNode(preview.document.byId(id));
+      }
+      expect(
+        [
+          for (final entry in host.navigations)
+            (entry.uri.path, entry.newTab, entry.referrerPolicy),
+        ],
+        [
+          ('/a', true, 'no-referrer'),
+          ('/b', false, 'origin'),
+          ('/c', false, null),
+          ('/f', false, 'no-referrer'),
+        ],
+      );
+    });
+
+    test('window.open with noreferrer asks for no referrer', () {
+      final host = RecordingNavigationHost();
+      final preview = open(
+        host,
+        '<script>window.open("/w", "_self", "noreferrer")</script>',
+      );
+      addTearDown(preview.dispose);
+      final navigation = host.navigations.single;
+      expect(navigation.uri.toString(), 'https://site.example/w');
+      expect(navigation.referrerPolicy, 'no-referrer');
+    });
+  });
+
   group('forms in a web page', () {
     test('GET puts the fields in the query of the action', () {
       final host = RecordingNavigationHost();

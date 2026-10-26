@@ -1042,8 +1042,23 @@ final class ScriptRuntime
 
   @override
   void dispatchEvent(DomEvent event) {
+    if (_activationTypes.contains(event.type)) window.noteActivation();
     dispatcher.dispatch(event, _eventFor(event));
   }
+
+  /// The input events that give the page a user's gesture, for opening a
+  /// window; a script's own `click()` is not one.
+  late final Set<int> _activationTypes = {
+    for (final name in const [
+      'keydown',
+      'mousedown',
+      'mouseup',
+      'pointerdown',
+      'pointerup',
+      'touchend',
+    ])
+      arena.atoms.intern(name),
+  };
 
   @override
   void invokeListeners(DomEvent event) {

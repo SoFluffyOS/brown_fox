@@ -96,8 +96,10 @@ abstract interface class DomEnvironment {
 
   String? prompt(String message, String defaultValue);
 
-  /// Navigates, for `location.href = ...` and `window.open`.
-  void navigate(String url);
+  /// Navigates, for `location.href = ...` and `window.open`: [newTab]
+  /// opens [url] in a tab of its own, which never has an opener, and
+  /// [noReferrer] sends no `Referer`, as the `noreferrer` feature asks.
+  void navigate(String url, {bool newTab = false, bool noReferrer = false});
 }
 
 /// A [DomEnvironment] with fixed values, for tests and headless runs.
@@ -195,8 +197,17 @@ final class HeadlessEnvironment implements DomEnvironment {
   @override
   String? prompt(String message, String defaultValue) => defaultValue;
 
+  /// The tabs `window.open` opened, in order.
+  final List<({String url, bool noReferrer})> tabs = [];
+
   @override
-  void navigate(String url) => navigations.add(url);
+  void navigate(String url, {bool newTab = false, bool noReferrer = false}) {
+    if (newTab) {
+      tabs.add((url: url, noReferrer: noReferrer));
+      return;
+    }
+    navigations.add(url);
+  }
 }
 
 /// Shared state of the DOM bindings.

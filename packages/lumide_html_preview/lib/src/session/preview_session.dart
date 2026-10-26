@@ -2177,8 +2177,16 @@ class PreviewSession extends ChangeNotifier {
     _interaction = interaction;
     interaction
       ..onNavigate = _navigate
-      ..onLink = ((href, target) => _navigate(href, target: target))
-      ..onBackgroundLink = ((href) => _navigate(href, background: true))
+      ..onLink = ((href, target) => _navigate(
+        href,
+        target: target,
+        referrerPolicy: _linkReferrerPolicy(interaction.followedLink),
+      ))
+      ..onBackgroundLink = ((href) => _navigate(
+        href,
+        background: true,
+        referrerPolicy: _linkReferrerPolicy(interaction.followedLink),
+      ))
       ..onLinkHover = _linkHovered
       ..onFormSubmit = _submitForm;
   }
@@ -2191,7 +2199,28 @@ class PreviewSession extends ChangeNotifier {
   /// Follows [href]: a fragment scrolls, a web address goes to the host, a
   /// local file replaces the page. Other schemes such as `mailto:` are
   /// handed to the host as external.
-  void _navigate(String href, {String? target, bool background = false}) {
+  /// The referrer policy [link] asks for itself: `no-referrer` for
+  /// `rel=noreferrer`, else its `referrerpolicy` attribute, else `null`.
+  String? _linkReferrerPolicy(int link) {
+    if (link == DocumentArena.noNode) return null;
+    final arena = _document.arena;
+    final rel = arena.attribute(link, arena.atoms.intern('rel')) ?? '';
+    final tokens = rel.toLowerCase().split(RegExp(r'\s+'));
+    if (tokens.contains('noreferrer')) return 'no-referrer';
+    final policy = arena
+        .attribute(link, arena.atoms.intern('referrerpolicy'))
+        ?.trim()
+        .toLowerCase();
+    if (policy == null || policy.isEmpty) return null;
+    return policy;
+  }
+
+  void _navigate(
+    String href, {
+    String? target,
+    bool background = false,
+    String? referrerPolicy,
+  }) {
     final reference = href.trim();
     if (reference.startsWith('#')) {
       _followFragment(reference.substring(1));
@@ -2217,6 +2246,7 @@ class PreviewSession extends ChangeNotifier {
         web,
         newTab: target == '_blank' || background,
         background: background,
+        referrerPolicy: referrerPolicy,
       );
       return;
     }
@@ -2235,6 +2265,7 @@ class PreviewSession extends ChangeNotifier {
     bool newTab = false,
     bool background = false,
     NavigationBody? body,
+    String? referrerPolicy,
   }) {
     final page = Uri.tryParse(_entryPath);
     final isSamePage =
@@ -2254,6 +2285,7 @@ class PreviewSession extends ChangeNotifier {
           newTab: newTab,
           background: background,
           body: body,
+          referrerPolicy: referrerPolicy,
         );
       case null:
         host.openExternal(uri.toString());
@@ -2304,6 +2336,7 @@ class PreviewSession extends ChangeNotifier {
     };
     if (destination == null) return;
     final newTab = submission.target == '_blank';
+    final referrerPolicy = _linkReferrerPolicy(form);
     switch (submission.isPost) {
       case true:
         _goToWebAddress(
@@ -2313,11 +2346,13 @@ class PreviewSession extends ChangeNotifier {
             contentType: 'application/x-www-form-urlencoded',
             text: submission.urlEncoded,
           ),
+          referrerPolicy: referrerPolicy,
         );
       case false:
         _goToWebAddress(
           destination.removeFragment().replace(query: submission.urlEncoded),
           newTab: newTab,
+          referrerPolicy: referrerPolicy,
         );
     }
   }
@@ -2610,5 +2645,16 @@ final class _SessionEnvironment implements DomEnvironment {
       session.host.prompt(message, defaultValue);
 
   @override
-  void navigate(String url) => session._navigate(url);
+  void navigate(String url, {bool newTab = false, bool noReferrer = false}) =>
+      session._navigate(
+        url,
+        target: switch (newTab) {
+          true => '_blank',
+          false => null,
+        },
+        referrerPolicy: switch (noReferrer) {
+          true => 'no-referrer',
+          false => null,
+        },
+      );
 }
