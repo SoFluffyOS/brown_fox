@@ -18,7 +18,8 @@ final class LineGeometry {
       _descents = Float64List(count)..fillRange(0, count, descent),
       uniform = true,
       placeholderTops = Float64List(0),
-      placeholderLines = Int32List(0) {
+      placeholderLines = Int32List(0),
+      textShifts = _noShifts {
     _stack();
   }
 
@@ -29,13 +30,17 @@ final class LineGeometry {
     List<double> descents, {
     Float64List? placeholderTops,
     Int32List? placeholderLines,
+    Float64List? textShifts,
   }) : _ascents = Float64List.fromList(ascents),
        _descents = Float64List.fromList(descents),
        uniform = false,
        placeholderTops = placeholderTops ?? Float64List(0),
-       placeholderLines = placeholderLines ?? Int32List(0) {
+       placeholderLines = placeholderLines ?? Int32List(0),
+       textShifts = textShifts ?? _noShifts {
     _stack();
   }
+
+  static final Float64List _noShifts = Float64List(0);
 
   final Float64List _ascents;
   final Float64List _descents;
@@ -47,6 +52,11 @@ final class LineGeometry {
   /// The top of each placeholder's box and its line, in placeholder order.
   final Float64List placeholderTops;
   final Int32List placeholderLines;
+
+  /// Text drawn off its line's baseline, as the glyphs of an inline box
+  /// that `vertical-align: middle` moves: the start and end of each stretch
+  /// in the paragraph and how far down it is drawn, three numbers each.
+  final Float64List textShifts;
 
   void _stack() {
     final count = _ascents.length;
@@ -100,6 +110,10 @@ final class LineGeometry {
     for (var line = 0; line <= count; line++) {
       if ((other._tops[line] - _tops[line]).abs() > 0.001) return false;
     }
+    if (other.textShifts.length != textShifts.length) return false;
+    for (var index = 0; index < textShifts.length; index++) {
+      if (other.textShifts[index] != textShifts[index]) return false;
+    }
     return count == 0 || (other.firstBaseline - firstBaseline).abs() <= 0.001;
   }
 
@@ -149,6 +163,14 @@ final class _LineWalk implements ScriptVisitor {
   final List<BoxExtent> _reach = [];
   final List<bool> _filled = [];
 
+  /// How far down the text of each box open is drawn, those around it
+  /// included.
+  final List<double> _drops = [];
+
+  /// The stretches of text drawn off the baseline, as [textShifts] keeps
+  /// them.
+  final List<double> _shifts = [];
+
   var _offset = 0;
 
   /// Placeholders in order: their line, alignment, height and offset.
@@ -191,6 +213,16 @@ final class _LineWalk implements ScriptVisitor {
       (final known?, null) => _metrics.box(known),
       (final known?, final parent?) => script.inlineBox(known, parent),
     };
+    final outerDrop = switch (_drops.isEmpty) {
+      true => 0.0,
+      false => _drops.last,
+    };
+    // A middle box moves down from the baseline its text would stand on.
+    final drop = switch ((style, own)) {
+      (final known?, final box?) => _metrics.box(known).ascent - box.ascent,
+      _ => 0.0,
+    };
+    _drops.add(outerDrop + drop);
     _styles.add(style);
     final outer = switch (_reach.isEmpty) {
       true => _nothing,
@@ -213,6 +245,7 @@ final class _LineWalk implements ScriptVisitor {
     final reach = _reach.removeLast();
     _own.removeLast();
     _styles.removeLast();
+    _drops.removeLast();
     final filled = _filled.removeLast();
     // An empty inline box still stands on its line in standards mode.
     if (filled || _quirks || _own.isEmpty) return;
@@ -238,6 +271,11 @@ final class _LineWalk implements ScriptVisitor {
       _lift(line, extent);
     }
     if (script.hasUsedFonts) _liftUsedFonts(text, start);
+    final drop = switch (_drops.isEmpty) {
+      true => 0.0,
+      false => _drops.last,
+    };
+    if (drop != 0) _shifts.addAll([start.toDouble(), _offset.toDouble(), drop]);
   }
 
   /// Lifts the lines that text in [text], from [start] in the paragraph,
@@ -357,6 +395,10 @@ final class _LineWalk implements ScriptVisitor {
       descents,
       placeholderTops: tops,
       placeholderLines: lines,
+      textShifts: switch (_shifts.isEmpty) {
+        true => null,
+        false => Float64List.fromList(_shifts),
+      },
     );
   }
 }

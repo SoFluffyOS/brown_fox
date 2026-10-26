@@ -118,4 +118,23 @@ void main() {
     final rects = ClientRects(document.layout).of(document.byId('s'));
     expect(rects.single.top, 14 - 4 - 3);
   });
+
+  test('the text of an inline box centred with vertical-align: middle is '
+      'drawn with its box', () async {
+    // As above: the span's 5px glyph stands 3 above the line's baseline at
+    // 14, from 7 to 12, on its box's background.
+    final document = layoutHtml(
+      '<!DOCTYPE html><p style="margin:0;line-height:20px">x<span '
+      'style="font-size:5px;vertical-align:middle;background:#0f0">'
+      'y</span></p>',
+      width: 40,
+      height: 30,
+    );
+    final pixels = await renderPixels(document, width: 40, height: 30);
+    bool black(int y) => pixels.at(12, y) == 0xFF000000;
+    expect(
+      [black(6), black(7), black(11), black(12)],
+      [false, true, true, false],
+    );
+  });
 }

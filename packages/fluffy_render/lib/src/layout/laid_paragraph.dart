@@ -136,6 +136,58 @@ final class LaidParagraph implements ui.Paragraph {
   /// engine spaced otherwise than they stand are each drawn on their own,
   /// clipped to their band.
   void paint(ui.Canvas canvas, double left, double top) {
+    final shifts = lines.textShifts;
+    if (shifts.isEmpty) {
+      _paintLines(canvas, left, top);
+      return;
+    }
+    // Text an inline box moves off the baseline is cut out of the
+    // paragraph and drawn again moved, within its own boxes.
+    final cuts = _shiftedCuts(left, top);
+    canvas.save();
+    for (final (rect, _) in cuts) {
+      canvas.clipRect(rect, clipOp: ui.ClipOp.difference);
+    }
+    _paintLines(canvas, left, top);
+    canvas.restore();
+    for (final (rect, drop) in cuts) {
+      canvas
+        ..save()
+        ..clipRect(rect.shift(ui.Offset(0, drop)));
+      _paintLines(canvas, left, top + drop);
+      canvas.restore();
+    }
+  }
+
+  /// Where each stretch of text drawn off the baseline stands when the
+  /// paragraph is drawn at [left], [top]: across its boxes in the text
+  /// engine's paragraph, down the band of its line, with how far it moves.
+  List<(ui.Rect, double)> _shiftedCuts(double left, double top) {
+    final shifts = lines.textShifts;
+    final cuts = <(ui.Rect, double)>[];
+    for (var index = 0; index + 2 < shifts.length; index += 3) {
+      final start = shifts[index].toInt();
+      final end = shifts[index + 1].toInt();
+      final drop = shifts[index + 2];
+      for (final box in native.getBoxesForRange(start, end)) {
+        final line = _engineLineAt((box.top + box.bottom) / 2);
+        if (line >= lines.count) continue;
+        final lineTop = top + lines.topOf(line);
+        cuts.add((
+          ui.Rect.fromLTRB(
+            left + box.left,
+            lineTop,
+            left + box.right,
+            lineTop + lines.heightOf(line),
+          ),
+          drop,
+        ));
+      }
+    }
+    return cuts;
+  }
+
+  void _paintLines(ui.Canvas canvas, double left, double top) {
     final count = lines.count;
     if (count == 0) {
       canvas.drawParagraph(native, ui.Offset(left, top));
