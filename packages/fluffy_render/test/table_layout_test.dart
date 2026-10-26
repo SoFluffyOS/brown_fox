@@ -197,4 +197,42 @@ void main() {
     expect(doc.boxOf('a').width, 300);
     expect(doc.boxOf('b').width, 200);
   });
+
+  group('column widths as Chrome shares them', () {
+    test('a fixed width does not raise the minimum of an empty cell between '
+        'percentage columns', () {
+      final doc = layoutHtml(
+        '<table style="width:400px"><tr><td id="a" style="width:50%">a</td>'
+        '<td id="b" style="width:2px"></td>'
+        '<td id="c" style="width:50%">b</td></tr></table>',
+        css: 'table { border-spacing: 0 } td { padding: 1px }',
+      );
+      expect(doc.boxOf('b').width, closeTo(2, 0.01));
+      expect(doc.boxOf('a').width, closeTo(199, 0.01));
+      expect(doc.boxOf('c').width, closeTo(199, 0.01));
+    });
+
+    test('room past every maximum goes to the auto columns', () {
+      final doc = layoutHtml(
+        '<table style="width:400px"><tr><td id="a" style="width:100px">a'
+        '</td><td id="b">b</td></tr></table>',
+        css: reset,
+      );
+      expect(doc.boxOf('a').width, closeTo(100, 0.01));
+      expect(doc.boxOf('b').width, closeTo(300, 0.01));
+    });
+
+    test('a cell spanning percentage columns is shared by percentage', () {
+      final doc = layoutHtml(
+        '<table style="width:300px"><tr><td colspan="2">'
+        '<span style="display:inline-block;width:300px"></span></td></tr>'
+        '<tr><td id="a" style="width:50%">'
+        '<span style="display:inline-block;width:100px"></span></td>'
+        '<td id="b" style="width:50%">x</td></tr></table>',
+        css: reset,
+      );
+      expect(doc.boxOf('a').width, closeTo(150, 0.01));
+      expect(doc.boxOf('b').width, closeTo(150, 0.01));
+    });
+  });
 }

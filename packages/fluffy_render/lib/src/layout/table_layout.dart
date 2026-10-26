@@ -31,6 +31,46 @@ final class _Row {
   bool estimated = false;
 }
 
+enum _ColumnKind { percent, fixed, auto }
+
+/// What the cells of one column ask of it.
+final class _Column {
+  double minimum = 0;
+  double maximum = 0;
+  double percent = 0;
+
+  /// Whether a cell of the column has a fixed `width`: the column's maximum
+  /// is then that width, whatever the content of its other cells.
+  bool fixed = false;
+
+  _ColumnKind get kind => switch ((percent > 0, fixed)) {
+    (true, _) => _ColumnKind.percent,
+    (false, true) => _ColumnKind.fixed,
+    (false, false) => _ColumnKind.auto,
+  };
+
+  /// Takes in a cell of [minimum] and [maximum] width.
+  void encompass(
+    double minimum,
+    double maximum, {
+    required bool fixed,
+    required double percent,
+  }) {
+    this.minimum = math.max(this.minimum, minimum);
+    switch ((this.fixed, fixed)) {
+      case (true, false):
+        break;
+      case (false, true):
+        this.maximum = maximum;
+        this.fixed = true;
+      case _:
+        this.maximum = math.max(this.maximum, maximum);
+    }
+    this.maximum = math.max(this.maximum, this.minimum);
+    this.percent = math.max(this.percent, percent);
+  }
+}
+
 /// A simplified automatic table layout: columns sized from the cells'
 /// min-content and max-content widths, `colspan` honoured, `rowspan` ignored.
 final class TableLayouter {
@@ -149,8 +189,8 @@ final class TableLayouter {
     var minimum = 0.0;
     var maximum = 0.0;
     for (final column in columns) {
-      minimum += column.$1;
-      maximum += column.$2;
+      minimum += column.minimum;
+      maximum += column.maximum;
     }
     final gaps = spacing * (columns.length + 1);
     var captionMin = 0.0;
@@ -165,53 +205,111 @@ final class TableLayouter {
     );
   }
 
-  List<(double, double)> _measureColumns(List<_Row> rows) {
+  List<_Column> _measureColumns(List<_Row> rows) {
     var count = 0;
     for (final row in rows) {
       for (final cell in row.cells) {
         count = math.max(count, cell.column + cell.span);
       }
     }
-    final minimum = List<double>.filled(count, 0);
-    final maximum = List<double>.filled(count, 0);
+    final columns = [for (var index = 0; index < count; index++) _Column()];
     for (final row in rows) {
       for (final cell in row.cells) {
-        cell.minimum = engine.intrinsic.minContent(cell.node);
-        cell.maximum = engine.intrinsic.maxContent(cell.node);
+        final fixed = _measureCell(cell);
         if (cell.span != 1) continue;
-        minimum[cell.column] = math.max(minimum[cell.column], cell.minimum);
-        maximum[cell.column] = math.max(maximum[cell.column], cell.maximum);
+        columns[cell.column].encompass(
+          cell.minimum,
+          cell.maximum,
+          fixed: fixed,
+          percent: _percentOf(cell),
+        );
       }
     }
+    _limitPercents(columns);
     for (final row in rows) {
       for (final cell in row.cells) {
         if (cell.span == 1) continue;
-        var haveMin = 0.0;
-        var haveMax = 0.0;
-        for (
-          var index = cell.column;
-          index < cell.column + cell.span;
-          index++
-        ) {
-          haveMin += minimum[index];
-          haveMax += maximum[index];
-        }
-        final extraMin = math.max(0.0, cell.minimum - haveMin) / cell.span;
-        final extraMax = math.max(0.0, cell.maximum - haveMax) / cell.span;
-        for (
-          var index = cell.column;
-          index < cell.column + cell.span;
-          index++
-        ) {
-          minimum[index] += extraMin;
-          maximum[index] += extraMax;
-        }
+        _spread(columns.sublist(cell.column, cell.column + cell.span), cell);
       }
     }
-    return [
-      for (var i = 0; i < count; i++)
-        (minimum[i], math.max(maximum[i], minimum[i])),
-    ];
+    return columns;
+  }
+
+  /// Grows the [spanned] columns to hold [cell], which spans them all, as
+  /// Chrome does: its minimum and its maximum are each shared out over them
+  /// the way a table shares its width, so columns that ask for a percentage
+  /// take their part by it.
+  static void _spread(List<_Column> spanned, _Cell cell) {
+    final haveMin = spanned.fold(0.0, (sum, column) => sum + column.minimum);
+    if (cell.minimum > haveMin) {
+      final widths = _distribute(spanned, cell.minimum);
+      for (var index = 0; index < spanned.length; index++) {
+        final column = spanned[index];
+        column.minimum = math.max(column.minimum, widths[index]);
+        column.maximum = math.max(column.maximum, column.minimum);
+      }
+    }
+    final haveMax = spanned.fold(0.0, (sum, column) => sum + column.maximum);
+    if (cell.maximum <= haveMax) return;
+    final widths = _distribute(spanned, cell.maximum);
+    for (var index = 0; index < spanned.length; index++) {
+      final column = spanned[index];
+      column.maximum = math.max(column.maximum, widths[index]);
+    }
+  }
+
+  /// Sets the min-content and max-content widths [cell] gives its column,
+  /// and returns whether its width is a fixed length. A cell's `width` does
+  /// not raise its minimum, which only its content and `min-width` set: it
+  /// sets the cell's maximum instead, past which the column does not grow
+  /// for it, as in the CSS table algorithm Chrome follows.
+  bool _measureCell(_Cell cell) {
+    final style = engine.style(cell.node);
+    final fixed =
+        style.kindOf(Prop.width) == ValueKind.length &&
+        style.percentOf(Prop.width) == 0 &&
+        style.pxOf(Prop.width) > 0;
+    if (!fixed) {
+      cell.minimum = engine.intrinsic.minContent(cell.node);
+      cell.maximum = engine.intrinsic.maxContent(cell.node);
+
+      return false;
+    }
+    final metrics = BoxMetrics(style, 0);
+    final extra = metrics.extraWidth;
+    final outer = switch (style.sizesBorderBox) {
+      true => style.pxOf(Prop.width),
+      false => style.pxOf(Prop.width) + extra,
+    };
+    var minimum = engine.intrinsic.contentMinContent(cell.node);
+    if (style.kindOf(Prop.minWidth) == ValueKind.length &&
+        style.percentOf(Prop.minWidth) == 0) {
+      final floor = switch (style.sizesBorderBox) {
+        true => style.pxOf(Prop.minWidth),
+        false => style.pxOf(Prop.minWidth) + extra,
+      };
+      minimum = math.max(minimum, floor);
+    }
+    cell.minimum = math.max(minimum, extra);
+    cell.maximum = math.max(cell.minimum, outer);
+    return true;
+  }
+
+  /// The percentage of the table's width [cell] asks for, or 0.
+  double _percentOf(_Cell cell) {
+    final style = engine.style(cell.node);
+    if (style.kindOf(Prop.width) != ValueKind.length) return 0;
+    return math.max(0.0, style.percentOf(Prop.width));
+  }
+
+  /// Percentages past 100% in all are cut, the last columns first.
+  static void _limitPercents(List<_Column> columns) {
+    var left = 100.0;
+    for (final column in columns) {
+      if (column.percent <= 0) continue;
+      column.percent = math.min(column.percent, left);
+      left -= column.percent;
+    }
   }
 
   /// Lays out the table [node] inside [contentWidth] and returns its content
@@ -244,11 +342,7 @@ final class TableLayouter {
         engine.store.paintItems[node] = paint;
     }
     final available = contentWidth - spacing * (columns.length + 1);
-    final widths = _distribute(
-      columns,
-      available,
-      _percents(rows, columns.length),
-    );
+    final widths = _distribute(columns, available);
 
     var cursor = 0.0;
     for (final caption in captions) {
@@ -286,107 +380,136 @@ final class TableLayouter {
     return math.max(0.0, cursor);
   }
 
-  /// The percentage width each column asks for through its cells, or 0.
-  List<double> _percents(List<_Row> rows, int count) {
-    final percents = List<double>.filled(count, 0);
-    for (final row in rows) {
-      for (final cell in row.cells) {
-        if (cell.span != 1) continue;
-        final style = engine.style(cell.node);
-        if (style.kindOf(Prop.width) != ValueKind.length) continue;
-        final percent = style.percentOf(Prop.width);
-        if (percent <= 0) continue;
-        percents[cell.column] = math.max(percents[cell.column], percent);
+  /// The widths of [columns] sharing [available], as the CSS table
+  /// algorithm Chrome follows does: from every column at its minimum, the
+  /// width goes first to percentage columns up to their share, then to
+  /// columns of a fixed width up to it, then to the others up to their
+  /// maximum, each step in proportion to what its columns still ask for;
+  /// what is left over goes to the auto columns, or failing those to the
+  /// fixed ones, or to the percentage ones.
+  static List<double> _distribute(List<_Column> columns, double available) {
+    if (columns.isEmpty) return const [];
+
+    var minGuess = 0.0;
+    var percentGuess = 0.0;
+    var specifiedGuess = 0.0;
+    var maxGuess = 0.0;
+    final percentWidths = [
+      for (final column in columns)
+        math.max(column.minimum, available * column.percent / 100),
+    ];
+    for (var index = 0; index < columns.length; index++) {
+      final column = columns[index];
+      minGuess += column.minimum;
+      switch (column.kind) {
+        case _ColumnKind.percent:
+          percentGuess += percentWidths[index];
+          specifiedGuess += percentWidths[index];
+          maxGuess += percentWidths[index];
+        case _ColumnKind.fixed:
+          percentGuess += column.minimum;
+          specifiedGuess += column.maximum;
+          maxGuess += column.maximum;
+        case _ColumnKind.auto:
+          percentGuess += column.minimum;
+          specifiedGuess += column.minimum;
+          maxGuess += column.maximum;
       }
     }
-    return percents;
-  }
-
-  List<double> _distribute(
-    List<(double, double)> columns,
-    double available,
-    List<double> percents,
-  ) {
-    final asked = percents.fold(0.0, (sum, value) => sum + value);
-    if (asked > 0 && columns.isNotEmpty) {
-      final scale = switch (asked > 100) {
-        true => 100 / asked,
-        false => 1.0,
-      };
-      final fixed = <int, double>{};
-      var used = 0.0;
-      for (var index = 0; index < columns.length; index++) {
-        if (percents[index] <= 0) continue;
-        final width = math.max(
-          columns[index].$1,
-          available * percents[index] * scale / 100,
-        );
-        fixed[index] = width;
-        used += width;
-      }
-      final rest = <(double, double)>[
-        for (var index = 0; index < columns.length; index++)
-          if (!fixed.containsKey(index)) columns[index],
-      ];
-      // Percentages that ask for more than the table holds, once a column
-      // has grown to its content, give way down to their own content.
-      final restMinimum = rest.fold(0.0, (sum, column) => sum + column.$1);
-      final excess = used - math.max(0.0, available - restMinimum);
-      var slack = 0.0;
-      for (final MapEntry(key: index, value: width) in fixed.entries) {
-        slack += width - columns[index].$1;
-      }
-      if (excess > 0 && slack > 0) {
-        final share = math.min(1.0, excess / slack);
-        for (final index in fixed.keys.toList()) {
-          final width = fixed[index] ?? 0;
-          final given = (width - columns[index].$1) * share;
-          fixed[index] = width - given;
-          used -= given;
-        }
-      }
-      final shared = _distribute(
-        rest,
-        math.max(0.0, available - used),
-        const [],
-      );
-      var next = 0;
+    if (available <= minGuess) {
+      return [for (final column in columns) column.minimum];
+    }
+    double between(double from, double to, double low, double high) =>
+        switch (high - low <= 0) {
+          true => to,
+          false => from + (to - from) * (available - low) / (high - low),
+        };
+    if (available <= percentGuess) {
       return [
         for (var index = 0; index < columns.length; index++)
-          switch (fixed[index]) {
-            final width? => width,
-            null => shared[next++],
+          switch (columns[index].kind) {
+            _ColumnKind.percent => between(
+              columns[index].minimum,
+              percentWidths[index],
+              minGuess,
+              percentGuess,
+            ),
+            _ => columns[index].minimum,
           },
       ];
     }
-    var sumMin = 0.0;
-    var sumMax = 0.0;
-    for (final column in columns) {
-      sumMin += column.$1;
-      sumMax += column.$2;
-    }
-    if (columns.isEmpty) return const [];
-    if (available >= sumMax) {
-      final extra = switch (sumMax == 0) {
-        true => 0.0,
-        false => available - sumMax,
-      };
+    if (available <= specifiedGuess) {
       return [
-        for (final column in columns)
-          column.$2 +
-              switch (sumMax == 0) {
-                true => available / columns.length,
-                false => extra * column.$2 / sumMax,
-              },
+        for (var index = 0; index < columns.length; index++)
+          switch (columns[index].kind) {
+            _ColumnKind.percent => percentWidths[index],
+            _ColumnKind.fixed => between(
+              columns[index].minimum,
+              columns[index].maximum,
+              percentGuess,
+              specifiedGuess,
+            ),
+            _ColumnKind.auto => columns[index].minimum,
+          },
       ];
     }
-    if (available <= sumMin || sumMax == sumMin) {
-      return [for (final column in columns) column.$1];
+    if (available <= maxGuess) {
+      return [
+        for (var index = 0; index < columns.length; index++)
+          switch (columns[index].kind) {
+            _ColumnKind.percent => percentWidths[index],
+            _ColumnKind.fixed => columns[index].maximum,
+            _ColumnKind.auto => between(
+              columns[index].minimum,
+              columns[index].maximum,
+              specifiedGuess,
+              maxGuess,
+            ),
+          },
+      ];
     }
-    final ratio = (available - sumMin) / (sumMax - sumMin);
-    return [
-      for (final column in columns) column.$1 + (column.$2 - column.$1) * ratio,
+    final widths = [
+      for (var index = 0; index < columns.length; index++)
+        switch (columns[index].kind) {
+          _ColumnKind.percent => percentWidths[index],
+          _ => columns[index].maximum,
+        },
     ];
+    _shareExcess(columns, widths, available - maxGuess);
+    return widths;
+  }
+
+  /// Gives [excess] to the auto columns in proportion to their maximum, or
+  /// evenly when they are empty; without auto columns to the fixed ones the
+  /// same way, and without those to the percentage ones by percentage.
+  static void _shareExcess(
+    List<_Column> columns,
+    List<double> widths,
+    double excess,
+  ) {
+    for (final kind in [_ColumnKind.auto, _ColumnKind.fixed]) {
+      final taking = [
+        for (var index = 0; index < columns.length; index++)
+          if (columns[index].kind == kind) index,
+      ];
+      if (taking.isEmpty) continue;
+      final total = taking.fold(
+        0.0,
+        (sum, index) => sum + columns[index].maximum,
+      );
+      for (final index in taking) {
+        widths[index] += switch (total <= 0) {
+          true => excess / taking.length,
+          false => excess * columns[index].maximum / total,
+        };
+      }
+      return;
+    }
+    final total = columns.fold(0.0, (sum, column) => sum + column.percent);
+    if (total <= 0) return;
+    for (var index = 0; index < columns.length; index++) {
+      widths[index] += excess * columns[index].percent / total;
+    }
   }
 
   double _cellWidth(_Cell cell, List<double> widths, double spacing) {
