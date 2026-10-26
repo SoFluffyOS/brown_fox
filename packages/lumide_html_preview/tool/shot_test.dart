@@ -21,61 +21,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
 
-const _fontDirs = {
-  'NotoSans': [
-    '/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf',
-    '/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf',
-    '/usr/share/fonts/truetype/noto/NotoSans-Italic.ttf',
-    '/usr/share/fonts/truetype/noto/NotoSans-BoldItalic.ttf',
-  ],
-  'LiberationSerif': [
-    '/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf',
-    '/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf',
-    '/usr/share/fonts/truetype/liberation/LiberationSerif-Italic.ttf',
-    '/usr/share/fonts/truetype/liberation/LiberationSerif-BoldItalic.ttf',
-  ],
-  'DejaVuMono': [
-    '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',
-    '/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf',
-  ],
-  'LiberationSans': [
-    '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
-    '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
-    '/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf',
-    '/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf',
-  ],
-  'LiberationMono': [
-    '/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf',
-    '/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf',
-  ],
-  'NotoEmoji': ['/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf'],
-  'NotoSansDisplay': [
-    '/usr/share/fonts/truetype/noto/NotoSansDisplay-Regular.ttf',
-    '/usr/share/fonts/truetype/noto/NotoSansDisplay-Bold.ttf',
-    '/usr/share/fonts/truetype/noto/NotoSansDisplay-Italic.ttf',
-    '/usr/share/fonts/truetype/noto/NotoSansDisplay-BoldItalic.ttf',
-  ],
-  // Chrome's fallback for Chinese, Japanese and Korean text.
-  'NotoSansCJK': ['/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'],
-  // Chrome's fallback for symbols the other fonts lack, such as arrows.
-  'DejaVuSans': [
-    '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
-    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
-  ],
-};
-
-Future<void> _loadFonts() async {
-  for (final entry in _fontDirs.entries) {
-    final loader = FontLoader(entry.key);
-    for (final path in entry.value) {
-      final file = File(path);
-      if (!file.existsSync()) continue;
-      final bytes = file.readAsBytesSync();
-      loader.addFont(Future.value(ByteData.sublistView(bytes)));
-    }
-    await loader.load();
-  }
-}
+import 'shot_fonts.dart';
 
 /// ` run=x,y` of the first text run a block lays out itself, if any.
 String _firstRun(FluffyDocument document, int node) {
@@ -160,7 +106,7 @@ void main() {
     final scrollOut = env['SHOT_SCROLL_OUT'];
     PreviewSession? scrolled;
     await tester.runAsync(() async {
-      await _loadFonts();
+      await loadShotFonts();
       final host = RecordingPreviewHost();
       final network = env['SHOT_NET'] != '0';
       if (network) HttpOverrides.global = null;
@@ -178,39 +124,7 @@ void main() {
           true => HttpRemoteFetcher(),
           false => null,
         },
-        fonts: FontResolver(
-          sansSerif: 'LiberationSans',
-          systemUi: 'NotoSans',
-          serif: 'LiberationSerif',
-          monospace: 'DejaVuMono',
-          fallbacks: const [
-            'NotoSans',
-            'NotoEmoji',
-            'DejaVuSans',
-            'NotoSansCJK',
-          ],
-          aliases: const {
-            'arial': 'LiberationSans',
-            'helvetica': 'LiberationSans',
-            'liberation sans': 'LiberationSans',
-            'times new roman': 'LiberationSerif',
-            'times': 'LiberationSerif',
-            'courier new': 'LiberationMono',
-            'courier': 'LiberationMono',
-            'dejavu sans mono': 'DejaVuMono',
-            'noto sans': 'NotoSans',
-            'noto sans display': 'NotoSansDisplay',
-            'dejavu sans': 'DejaVuSans',
-          },
-          installed: const {
-            'notosans',
-            'liberationsans',
-            'liberationserif',
-            'dejavumono',
-            'notosansdisplay',
-            'dejavusans',
-          },
-        ),
+        fonts: shotFontResolver(),
       );
       final stopwatch = Stopwatch()..start();
       // The page is styled at the size it is shown at from the start, as
