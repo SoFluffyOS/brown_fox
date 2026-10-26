@@ -384,6 +384,10 @@ final class DomContext {
   /// Runs [action] as its own task after [delay] milliseconds of page time.
   void Function(void Function() action, int delay)? schedule;
 
+  /// Where a policy violation goes instead of the page's document while a
+  /// worker is being judged: the worker hears its own.
+  void Function(Map<String, Object?> fields)? violationSink;
+
   /// Called when a script gives or takes focus; `noNode` clears it.
   void Function(int node)? onFocus;
 

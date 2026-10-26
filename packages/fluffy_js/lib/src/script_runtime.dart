@@ -1148,12 +1148,17 @@ final class ScriptRuntime
   /// when it is 0. It is a task of its own, as in browsers, and it bubbles
   /// to the window.
   void firePolicyViolation(int node, Map<String, Object?> fields) {
+    final complete = {..._violationDefaults, ...fields};
+    if (ctx.violationSink case final sink?) {
+      sink(complete);
+      return;
+    }
     ctx.schedule?.call(() {
       final event = eventTargets.make(
         'securitypolicyviolation',
         eventClass: 'SecurityPolicyViolationEvent',
         bubbles: true,
-        properties: {..._violationDefaults, ...fields},
+        properties: complete,
       )..composed = true;
       _dispatchSynthetic(event, node);
     }, 0);

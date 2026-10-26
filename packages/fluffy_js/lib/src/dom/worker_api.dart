@@ -177,8 +177,46 @@ final class WorkerApi {
     inner.onConsole = (level, text) => vm.onConsole?.call(level, text);
     inner.onUnhandledRejection = (reason) =>
         _failInWorker(scope, inner.toStringValue(reason));
+    if (vm.refusesStringCompile != null) {
+      inner.refusesStringCompile = () => _workerRefusal(scope);
+    }
     _installScope(scope, url);
     _run(scope, () => inner.runScript(source));
+  }
+
+  /// The refusal of the page's policy to compile a string, which a worker
+  /// of the page follows; a violation it raises reaches the worker.
+  String? _workerRefusal(WorkerScope scope) {
+    final judge = vm.refusesStringCompile;
+    if (judge == null) return null;
+    final before = ctx.violationSink;
+    ctx.violationSink = (fields) => _violationInWorker(scope, fields);
+    try {
+      return judge();
+    } finally {
+      ctx.violationSink = before;
+    }
+  }
+
+  void _violationInWorker(WorkerScope scope, Map<String, Object?> fields) {
+    ctx.schedule?.call(() {
+      _run(scope, () {
+        final inner = scope.vm;
+        final event = inner.newObject()..put('type', 'securitypolicyviolation');
+        fields.forEach(event.put);
+        event
+          ..put('target', inner.globalObject)
+          ..put('currentTarget', inner.globalObject);
+        final handler = inner.globalObject.lookup('onsecuritypolicyviolation');
+        if (handler is JsFunction) {
+          inner.call1(handler, inner.globalObject, event);
+        }
+        final listeners = scope.listeners['securitypolicyviolation'];
+        for (final listener in List.of(listeners ?? const [])) {
+          _invoke(inner, listener, event);
+        }
+      });
+    }, 0);
   }
 
   /// Runs [body] as one task of [scope] under the instruction budget,
@@ -361,7 +399,13 @@ final class WorkerApi {
     final inner = scope.vm;
     final global = inner.globalObject;
     int start(List<Object?> args, {required bool repeat}) {
-      final callback = argAt(args, 0);
+      final handler = argAt(args, 0);
+      final isText = handler is! JsFunction;
+      if (isText && inner.refusesStringCompile?.call() != null) return 0;
+      final callback = switch (isText) {
+        true => inner.toStringValue(handler),
+        false => handler,
+      };
       final delay = switch (argAt(args, 1)) {
         final num value when value > 0 => value.toInt(),
         _ => 0,
@@ -373,8 +417,11 @@ final class WorkerApi {
         if (scope.closed || !scope.timers.contains(id)) return;
         if (!repeat) scope.timers.remove(id);
         _run(scope, () {
-          if (callback is JsFunction) {
-            inner.callFunction(callback, inner.globalObject, extra);
+          switch (callback) {
+            case final JsFunction function:
+              inner.callFunction(function, inner.globalObject, extra);
+            case final String text:
+              inner.runScript(text);
           }
         });
         if (repeat && scope.timers.contains(id)) {
