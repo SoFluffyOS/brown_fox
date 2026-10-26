@@ -1117,11 +1117,10 @@ final class NodeApi {
       'getBoundingClientRect',
       (thisValue, _) => _rect(_self(thisValue)),
     );
-    vm.method(
-      proto,
-      'getClientRects',
-      (thisValue, _) => vm.newArray([_rect(_self(thisValue))]),
-    );
+    vm.method(proto, 'getClientRects', (thisValue, _) {
+      ctx.environment.ensureLayout();
+      return ctx.rectList(ctx.environment.clientRects(_self(thisValue)));
+    });
   }
 
   void _afterAttribute(int node, String name) {
@@ -1207,31 +1206,9 @@ final class NodeApi {
 
   JsObject _rect(int node) {
     ctx.environment.ensureLayout();
-    final box = ctx.environment.boundingBox(node);
-    final scroll = ctx.environment.scrollY;
-    final x = box?.x ?? 0;
-    final y = (box?.y ?? 0) - scroll;
-    final width = box?.width ?? 0;
-    final height = box?.height ?? 0;
-    final make = ctx.makeRect;
-    if (make != null) {
-      return make(
-        x.toDouble(),
-        y.toDouble(),
-        width.toDouble(),
-        height.toDouble(),
-      );
-    }
-    final rect = vm.newObject();
-    rect.put('x', x);
-    rect.put('y', y);
-    rect.put('width', width);
-    rect.put('height', height);
-    rect.put('top', y);
-    rect.put('left', x);
-    rect.put('right', x + width);
-    rect.put('bottom', y + height);
-    return rect;
+    return ctx.viewportRect(
+      DomContext.boundsOf(ctx.environment.clientRects(node)),
+    );
   }
 
   // ───────────── reflected properties ─────────────
@@ -1401,23 +1378,46 @@ final class NodeApi {
       return read(node, fallback);
     }
 
+    num client(int node, double Function(DomBox box) pick) {
+      ctx.environment.ensureLayout();
+      return pick(ctx.environment.clientBox(node)).round();
+    }
+
+    num clientSize(int node, bool horizontal) {
+      ctx.environment.ensureLayout();
+      final scroll = ctx.environment.elementScroll(node);
+      if (scroll != null && !isViewportNode(node)) {
+        return switch (horizontal) {
+          true => scroll.clientWidth,
+          false => scroll.clientHeight,
+        }.round();
+      }
+      final box = ctx.environment.clientBox(node);
+      return switch (horizontal) {
+        true => box.width,
+        false => box.height,
+      }.round();
+    }
+
     vm.accessor(
       proto,
       'clientWidth',
-      (thisValue, _) => scrollMetric(
-        _self(thisValue),
-        (scroll) => scroll.clientWidth,
-        (box) => box.width,
-      ),
+      (thisValue, _) => clientSize(_self(thisValue), true),
     );
     vm.accessor(
       proto,
       'clientHeight',
-      (thisValue, _) => scrollMetric(
-        _self(thisValue),
-        (scroll) => scroll.clientHeight,
-        (box) => box.height,
-      ),
+      (thisValue, _) => clientSize(_self(thisValue), false),
+    );
+    vm.accessor(
+      proto,
+      'clientLeft',
+      (thisValue, _) => client(_self(thisValue), (box) => box.x),
+    );
+    vm.accessor(
+      proto,
+      'clientTop',
+      (thisValue, _) => client(_self(thisValue), (box) => box.y),
     );
     vm.accessor(
       proto,
@@ -1480,31 +1480,39 @@ final class NodeApi {
         return undefined;
       },
     );
+    num offset(int node, double Function(DomBox box) pick) {
+      ctx.environment.ensureLayout();
+      final geometry = ctx.environment.offsetGeometry(node);
+      if (geometry == null) return 0;
+      return pick(geometry.box).round();
+    }
+
     vm.accessor(
       proto,
       'offsetWidth',
-      (thisValue, _) => read(_self(thisValue), (box) => box.width),
+      (thisValue, _) => offset(_self(thisValue), (box) => box.width),
     );
     vm.accessor(
       proto,
       'offsetHeight',
-      (thisValue, _) => read(_self(thisValue), (box) => box.height),
+      (thisValue, _) => offset(_self(thisValue), (box) => box.height),
     );
     vm.accessor(
       proto,
       'offsetTop',
-      (thisValue, _) => read(_self(thisValue), (box) => box.y),
+      (thisValue, _) => offset(_self(thisValue), (box) => box.y),
     );
     vm.accessor(
       proto,
       'offsetLeft',
-      (thisValue, _) => read(_self(thisValue), (box) => box.x),
+      (thisValue, _) => offset(_self(thisValue), (box) => box.x),
     );
-    vm.accessor(
-      proto,
-      'offsetParent',
-      (thisValue, _) => ctx.wrap(arena.parentIdx[_self(thisValue)]),
-    );
+    vm.accessor(proto, 'offsetParent', (thisValue, _) {
+      ctx.environment.ensureLayout();
+      final parent = ctx.environment.offsetGeometry(_self(thisValue))?.parent;
+      if (parent == null || parent < 0) return null;
+      return ctx.wrap(parent);
+    });
     vm.method(proto, 'scrollTo', (thisValue, args) {
       final first = argAt(args, 0);
       final top = switch (first) {

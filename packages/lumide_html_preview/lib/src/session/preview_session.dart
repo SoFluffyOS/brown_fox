@@ -2396,8 +2396,59 @@ final class _SessionEnvironment implements DomEnvironment {
     }
     session._flushSheetChanges();
     _document.layoutFor(node);
-    final rect = _document.layout.borderBoxInDocument(node);
-    return (x: rect.left, y: rect.top, width: rect.width, height: rect.height);
+    // An inline box is the bounds of its lines.
+    final lines = ClientRects(_document.layout).untransformed(node);
+    final rect = switch (lines.isEmpty) {
+      true => _document.layout.borderBoxInDocument(node),
+      false => lines.reduce((all, line) => all.expandToInclude(line)),
+    };
+    return _box(rect);
+  }
+
+  /// Brings layout up to date down to [node] and returns its geometry, or
+  /// `null` when [node] is not an element of the document.
+  ClientRects? _geometryFor(int node) {
+    final arena = _document.arena;
+    if (node < 0 || node >= arena.length) return null;
+    session._flushSheetChanges();
+    _document.layoutFor(node);
+    return ClientRects(_document.layout);
+  }
+
+  static DomBox _box(ui.Rect rect) =>
+      (x: rect.left, y: rect.top, width: rect.width, height: rect.height);
+
+  @override
+  List<DomBox> clientRects(int node) {
+    if (!_document.arena.isElement(node)) return const [];
+    final geometry = _geometryFor(node);
+    if (geometry == null) return const [];
+    return [for (final rect in geometry.of(node)) _box(rect)];
+  }
+
+  @override
+  List<DomBox> textRects(int node, int start, int end) {
+    final geometry = _geometryFor(node);
+    if (geometry == null) return const [];
+    return [
+      for (final rect in geometry.textRects(node, start, end)) _box(rect),
+    ];
+  }
+
+  @override
+  ({int parent, DomBox box})? offsetGeometry(int node) {
+    if (!_document.arena.isElement(node)) return null;
+    final geometry = _geometryFor(node);
+    final box = geometry?.offsetBox(node);
+    if (geometry == null || box == null) return null;
+    return (parent: geometry.offsetParent(node), box: _box(box));
+  }
+
+  @override
+  DomBox clientBox(int node) {
+    final geometry = _geometryFor(node);
+    if (geometry == null) return (x: 0, y: 0, width: 0, height: 0);
+    return _box(geometry.clientBox(node));
   }
 
   @override

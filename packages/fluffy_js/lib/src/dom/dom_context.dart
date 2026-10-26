@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
@@ -18,6 +20,9 @@ base class JsDomNode extends JsObject {
   @override
   String get className => 'HTMLElement';
 }
+
+/// A box in document coordinates.
+typedef DomBox = ({double x, double y, double width, double height});
 
 /// What the script engine needs to know about the page it runs in.
 abstract interface class DomEnvironment {
@@ -44,6 +49,22 @@ abstract interface class DomEnvironment {
   /// Scrolls the viewport to [y]; a [smooth] scroll animates there, as the
   /// page asked with `behavior` or `scroll-behavior`.
   void scrollTo(double y, {bool smooth = false});
+
+  /// The border boxes of [node] in document coordinates, transforms
+  /// applied: one per line an inline element spans, one for another box,
+  /// none when it makes no box.
+  List<DomBox> clientRects(int node);
+
+  /// The boxes of the text node [node] from [start] to [end] in its data,
+  /// one per line, in document coordinates.
+  List<DomBox> textRects(int node, int start, int end);
+
+  /// `offsetParent` of [node], or `-1`, and its `offsetLeft`, `offsetTop`,
+  /// `offsetWidth` and `offsetHeight`; `null` when it makes no box.
+  ({int parent, DomBox box})? offsetGeometry(int node);
+
+  /// `clientLeft`, `clientTop`, `clientWidth` and `clientHeight` of [node].
+  DomBox clientBox(int node);
 
   /// The scroll state of the element box [node], or `null` when it is not
   /// laid out.
@@ -133,6 +154,28 @@ final class HeadlessEnvironment implements DomEnvironment {
     int node,
     double y,
   ) => null;
+
+  /// One box per element, as if every element made one: the box a test
+  /// gave it, else an empty one at the origin.
+  @override
+  List<DomBox> clientRects(int node) => [
+    boxes[node] ?? (x: 0, y: 0, width: 0, height: 0),
+  ];
+
+  @override
+  List<DomBox> textRects(int node, int start, int end) => const [];
+
+  @override
+  ({int parent, DomBox box})? offsetGeometry(int node) => switch (boxes[node]) {
+    final box? => (parent: -1, box: box),
+    null => null,
+  };
+
+  @override
+  DomBox clientBox(int node) => switch (boxes[node]) {
+    final box? => (x: 0, y: 0, width: box.width, height: box.height),
+    null => (x: 0, y: 0, width: 0, height: 0),
+  };
 
   @override
   void scrollTo(double y, {bool smooth = false}) {
@@ -273,6 +316,52 @@ final class DomContext {
 
   /// Makes a `DOMRect`, once the geometry classes are installed.
   JsObject Function(double x, double y, double width, double height)? makeRect;
+
+  /// What `getBoundingClientRect` makes of [rects]: nothing at the origin,
+  /// the first when none has an area, else the bounds of those that have.
+  static DomBox boundsOf(List<DomBox> rects) {
+    const empty = (x: 0.0, y: 0.0, width: 0.0, height: 0.0);
+    if (rects.isEmpty) return empty;
+    final sized = [
+      for (final rect in rects)
+        if (rect.width != 0 || rect.height != 0) rect,
+    ];
+    if (sized.isEmpty) return rects.first;
+    var left = sized.first.x;
+    var top = sized.first.y;
+    var right = left + sized.first.width;
+    var bottom = top + sized.first.height;
+    for (final rect in sized.skip(1)) {
+      left = math.min(left, rect.x);
+      top = math.min(top, rect.y);
+      right = math.max(right, rect.x + rect.width);
+      bottom = math.max(bottom, rect.y + rect.height);
+    }
+    return (x: left, y: top, width: right - left, height: bottom - top);
+  }
+
+  /// [rects] in viewport coordinates, as `getClientRects` lists them.
+  JsObject rectList(List<DomBox> rects) =>
+      vm.newArray([for (final rect in rects) viewportRect(rect)]);
+
+  /// A `DOMRect` of the document box [box] in viewport coordinates.
+  JsObject viewportRect(DomBox box) {
+    final x = box.x;
+    final y = box.y - environment.scrollY;
+    final width = box.width;
+    final height = box.height;
+    if (makeRect case final make?) return make(x, y, width, height);
+    final rect = vm.newObject();
+    rect.put('x', x);
+    rect.put('y', y);
+    rect.put('width', width);
+    rect.put('height', height);
+    rect.put('top', y);
+    rect.put('left', x);
+    rect.put('right', x + width);
+    rect.put('bottom', y + height);
+    return rect;
+  }
 
   /// Page time in milliseconds.
   double Function()? now;

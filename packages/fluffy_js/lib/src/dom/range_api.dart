@@ -51,6 +51,80 @@ final class RangeApi {
 
   // ───────────── tree helpers ─────────────
 
+  /// The boxes of [range] in document coordinates, as CSSOM View lists
+  /// them: the border boxes of each element it selects whole whose parent
+  /// it does not, and the part of each text node it holds, line by line.
+  List<DomBox> _rangeRects(JsRange range) {
+    const none = DocumentArena.noNode;
+    final environment = ctx.environment;
+    final startNode = range.startNode;
+    final endNode = range.endNode;
+    if (startNode == endNode && arena.tagAtom[startNode] == Atoms.text) {
+      return environment.textRects(
+        startNode,
+        range.startOffset,
+        range.endOffset,
+      );
+    }
+    final first = switch (_isCharacterData(startNode)) {
+      true => startNode,
+      false => switch (_childAt(startNode, range.startOffset)) {
+        final child when child != none => child,
+        _ => _after(startNode),
+      },
+    };
+    // The first node past the range, in tree order.
+    final stop = switch (_isCharacterData(endNode)) {
+      true => _next(endNode),
+      false => switch (_childAt(endNode, range.endOffset)) {
+        final child when child != none => child,
+        _ => _after(endNode),
+      },
+    };
+    final rects = <DomBox>[];
+    final selected = <int>{};
+    for (var node = first; node != none && node != stop; node = _next(node)) {
+      if (arena.tagAtom[node] == Atoms.text) {
+        final from = switch (node == startNode) {
+          true => range.startOffset,
+          false => 0,
+        };
+        final to = switch (node == endNode) {
+          true => range.endOffset,
+          false => arena.textOf(node).length,
+        };
+        rects.addAll(environment.textRects(node, from, to));
+        continue;
+      }
+      final wholeElement =
+          arena.isElement(node) && !_inclusiveAncestor(node, endNode);
+      if (!wholeElement) continue;
+      selected.add(node);
+      if (!selected.contains(arena.parentIdx[node])) {
+        rects.addAll(environment.clientRects(node));
+      }
+    }
+    return rects;
+  }
+
+  /// The node after [node] in tree order, its children first.
+  int _next(int node) {
+    final child = arena.firstChildIdx[node];
+    if (child != DocumentArena.noNode) return child;
+    return _after(node);
+  }
+
+  /// The node after [node]'s subtree in tree order.
+  int _after(int node) {
+    var cursor = node;
+    while (cursor != DocumentArena.noNode) {
+      final sibling = arena.nextSiblingIdx[cursor];
+      if (sibling != DocumentArena.noNode) return sibling;
+      cursor = arena.parentIdx[cursor];
+    }
+    return DocumentArena.noNode;
+  }
+
   bool _isCharacterData(int node) {
     final tag = arena.tagAtom[node];
     return tag == Atoms.text || tag == Atoms.comment;
@@ -899,22 +973,13 @@ final class RangeApi {
         return ctx.wrap(fragment);
       }, arity: 1);
       vm.method(rangeProto, 'getBoundingClientRect', (thisValue, _) {
-        final range = _self(thisValue);
-        var node = range.startNode;
-        if (!arena.isElement(node)) node = arena.parentIdx[node];
-        if (node == DocumentArena.noNode || node == 0) {
-          node = ctx.documentElement();
-        }
-        return _call(node, 'getBoundingClientRect', const []);
+        ctx.environment.ensureLayout();
+        final rects = _rangeRects(_self(thisValue));
+        return ctx.viewportRect(DomContext.boundsOf(rects));
       });
       vm.method(rangeProto, 'getClientRects', (thisValue, _) {
-        final range = _self(thisValue);
-        var node = range.startNode;
-        if (!arena.isElement(node)) node = arena.parentIdx[node];
-        if (node == DocumentArena.noNode || node == 0) {
-          node = ctx.documentElement();
-        }
-        return _call(node, 'getClientRects', const []);
+        ctx.environment.ensureLayout();
+        return ctx.rectList(_rangeRects(_self(thisValue)));
       });
       rangeProto.put('@@toStringTag', 'Range');
     });

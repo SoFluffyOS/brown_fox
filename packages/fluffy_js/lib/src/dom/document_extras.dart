@@ -774,8 +774,6 @@ final class DocumentExtras {
     }, arity: 2);
 
     vm.accessor(element, 'shadowRoot', (_, _) => null);
-    vm.accessor(element, 'clientTop', (_, _) => 0);
-    vm.accessor(element, 'clientLeft', (_, _) => 0);
     vm.accessor(element, 'isContentEditable', (thisValue, _) {
       var cursor = _self(thisValue);
       final atom = arena.atoms.lookup('contenteditable');

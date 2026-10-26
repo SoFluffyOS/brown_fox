@@ -8,7 +8,7 @@ export 'package:fluffy_js/src/builtins/typed_arrays.dart'
     show JsArrayBuffer, JsTypedArray, TypedKind;
 export 'package:fluffy_js/src/compile/script_compile_worker.dart';
 export 'package:fluffy_js/src/dom/dom_context.dart'
-    show DomEnvironment, HeadlessEnvironment, JsDomNode;
+    show DomBox, DomEnvironment, HeadlessEnvironment, JsDomNode;
 export 'package:fluffy_js/src/dom/geometry_api.dart' show JsDomMatrix;
 export 'package:fluffy_js/src/dom/image_bitmap_api.dart'
     show
