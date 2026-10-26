@@ -35,12 +35,16 @@ abstract final class FrameExit {
   /// `this`.
   static const int construct = 3;
 
+  /// A parent class constructor called by `super(...)`: as [construct],
+  /// and the object also becomes the calling constructor's `this`.
+  static const int superConstruct = 4;
+
   /// A setter called by an assignment: the assigned value, not the setter's
   /// return value, is the result of the assignment, and stays on the stack.
-  static const int setterKeep = 4;
+  static const int setterKeep = 5;
 
   /// The same for an assignment used as a statement: nothing stays.
-  static const int setterDrop = 5;
+  static const int setterDrop = 6;
 }
 
 /// A built-in running a script callback over and over in the interpreter

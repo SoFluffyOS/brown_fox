@@ -37,13 +37,53 @@ extension FrameEntries on Interpreter {
     _initFrame(fiber, next, argc, null);
   }
 
-  /// Finishes the `new` whose frame [finished] just returned [value]: the
-  /// result is the object the constructor returned, else `this`.
+  /// Starts `super(...)` with [argc] arguments on the stack below [sp] as a
+  /// frame of the parent constructor, when it is script code, instead of a
+  /// call that nests the interpreter loop. Returns false when it cannot.
+  bool _enterSuperConstructor(Fiber fiber, Frame frame, int argc, int sp) {
+    final closure = frame.closure;
+    final parent = closure.parentClass;
+    final runsHere =
+        parent is JsClosure &&
+        parent.isConstructor &&
+        fiber.depth <= Interpreter.maxFrameDepth;
+    if (!runsHere) return false;
+    fuel--;
+    if (fuel < 0) throw const FuelExhausted();
+    final callee = parent.template;
+    if (callee.isPending) _compileLazily(callee);
+    fiber.sp = sp;
+    final newTarget = frame.newTarget ?? closure;
+    JsObject? instance;
+    if (!parent.isDerived) {
+      final prototype = getProp(newTarget, 'prototype');
+      instance = JsObject(switch (prototype) {
+        final JsObject proto => proto,
+        _ => objectProto,
+      });
+      _runFieldInitializers(parent, instance);
+    }
+    // The arguments become the parent's first locals, and its result takes
+    // the place of the first of them.
+    final newBase = sp - argc;
+    fiber.ensure(newBase + callee.frameSize);
+    final next = fiber.pushFrame(parent, newBase, newBase)
+      ..exit = FrameExit.superConstruct
+      ..newTarget = newTarget
+      ..thisValue = instance;
+    _initFrame(fiber, next, argc, null);
+    return true;
+  }
+
+  /// Finishes the `new` or `super(...)` whose frame [finished] just returned
+  /// [value]: the result is the object the constructor returned, else
+  /// `this`. After `super(...)` it is also the caller's `this`, and the
+  /// caller's fields are initialized on it.
   void _leaveConstructor(Fiber fiber, Frame finished, Object? value) {
     fiber.depth--;
     final slot = finished.returnSp;
     final instance = finished.thisValue;
-    final Object? made;
+    final JsObject made;
     switch ((value, instance)) {
       case (final JsObject result, _):
         made = result;
@@ -55,6 +95,10 @@ extension FrameEntries on Interpreter {
     }
     fiber.stack[slot] = made;
     fiber.sp = slot + 1;
+    if (finished.exit != FrameExit.superConstruct) return;
+    final caller = fiber.top;
+    caller.thisValue = made;
+    _runFieldInitializers(caller.closure, made);
   }
 
   /// Runs [getter] on [target], which is the top of the stack at [sp]: the

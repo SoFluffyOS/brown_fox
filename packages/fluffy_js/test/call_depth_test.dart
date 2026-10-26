@@ -62,6 +62,19 @@ void main() {
       );
     });
 
+    test('a chain of super calls runs as deep', () {
+      expect(
+        eval('''
+          let C = class { constructor() { this.depth = 0; } };
+          for (let i = 0; i < 2000; i++) {
+            C = class extends C { constructor() { super(); this.depth++; } };
+          }
+          result = new C().depth;
+        '''),
+        '2000',
+      );
+    });
+
     test('endless recursion throws a catchable RangeError', () {
       expect(
         eval('''

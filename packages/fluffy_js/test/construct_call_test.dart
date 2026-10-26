@@ -7,6 +7,34 @@ import 'bench_support.dart' as speed;
 String run(String source) => '${JsHarness().run(source)}';
 
 void main() {
+  group('super calls', () {
+    test(
+      'run the parent constructor with its result, fields and new.target',
+      () {
+        expect(
+          run('''
+function Old(v) { this.v = v; this.kind = new.target.name; }
+class A extends Old { a = this.v * 2; constructor(v) { super(v + 1); this.after = this.a + 1; } }
+class B extends A { b = this.a + this.v; constructor() { super(10); } }
+class R { constructor() { return {made: 'returned'}; } }
+class S extends R { s = 1; constructor() { super(); } }
+class T { constructor(fail) { if (fail) throw new Error('parent failed'); this.ok = true; } }
+class U extends T { constructor(fail) { super(fail); this.u = 'set'; } }
+var b = new B();
+var out = [b.v, b.kind, b.a, b.after, b.b, b instanceof Old];
+var s = new S();
+out.push(s.made, s.s, s instanceof S);
+try { new U(true); } catch (e) { out.push(e.message); }
+var u = new U(false);
+out.push(u.ok, u.u);
+result = out.join();
+'''),
+          '11,B,22,23,33,true,returned,1,false,parent failed,true,set',
+        );
+      },
+    );
+  });
+
   group('new on script constructors', () {
     test('plain functions and prototypes', () {
       expect(

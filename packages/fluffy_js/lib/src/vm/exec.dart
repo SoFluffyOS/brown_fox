@@ -179,6 +179,7 @@ extension Exec on Interpreter {
       case MiscOp.superCall:
         final argc = code[ip++];
         frame.ip = ip;
+        if (_enterSuperConstructor(fiber, frame, argc, sp)) return;
         final args = stack.sublist(sp - argc, sp);
         sp -= argc;
         fiber.sp = sp;
@@ -641,7 +642,8 @@ extension Exec on Interpreter {
               fiber.sp = finished.returnSp;
               return value;
             }
-            if (finished.exit == FrameExit.construct) {
+            if (finished.exit == FrameExit.construct ||
+                finished.exit == FrameExit.superConstruct) {
               _leaveConstructor(fiber, finished, value);
               stack = fiber.stack;
               frame = fiber.top;
@@ -1125,10 +1127,19 @@ extension Exec on Interpreter {
         case Op.misc:
           frame.ip = ip;
           fiber.sp = sp;
+          final depth = fiber.depth;
           _misc(fiber, frame, template);
           stack = fiber.stack;
-          ip = frame.ip;
           sp = fiber.sp;
+          if (fiber.depth != depth) {
+            // `super(...)` started the parent constructor in a frame.
+            frame = fiber.top;
+            template = frame.closure.template;
+            code = template.code;
+            constants = template.constants;
+            base = frame.base;
+          }
+          ip = frame.ip;
         case Op.sub:
           final b = stack[--sp];
           final a = stack[sp - 1];
