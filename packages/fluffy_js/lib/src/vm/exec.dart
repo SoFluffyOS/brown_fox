@@ -11,26 +11,11 @@ int _toInt32(int value) => ((value & 0xFFFFFFFF) ^ 0x80000000) - 0x80000000;
 
 /// Iterates the keys of `for...in`.
 final class _KeyIterator {
-  _KeyIterator(this.target, this.keys)
-    : ownShape = switch (target) {
-        final JsObject object when _keysAreOwnShape(object) => object.propShape,
-        _ => null,
-      };
+  _KeyIterator(this.target, this.keys);
 
   final Object? target;
   final List<String> keys;
   var index = 0;
-
-  /// The shape of an ordinary [target] whose keys are all its own and
-  /// named by that shape: while the target keeps it, every key is still
-  /// there, and the loop need not look each one up.
-  final Shape? ownShape;
-
-  static bool _keysAreOwnShape(JsObject object) {
-    final shape = object.propShape;
-    if (shape.kind != ShapeKind.plain || shape.isDictionary) return false;
-    return _protosAddNoKeys(object);
-  }
 }
 
 /// Whether no prototype of [object] lists a key `for...in` would visit.
@@ -1276,9 +1261,6 @@ extension Exec on Interpreter {
             final key = iterator.keys[iterator.index++];
             final target = iterator.target;
             final present = switch (target) {
-              final JsObject object
-                  when identical(object.propShape, iterator.ownShape) =>
-                true,
               final JsObject object => !identical(object.lookup(key), missing),
               _ => true,
             };
