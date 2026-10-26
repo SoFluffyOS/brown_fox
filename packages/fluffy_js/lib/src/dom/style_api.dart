@@ -136,7 +136,23 @@ bool isCssProperty(String kebab) =>
     knownCssProperties.contains(kebab);
 
 List<(String, String)> readInlineStyle(DomContext ctx, int node) =>
-    parseDeclarations(ctx.arena.attribute(node, Atoms.style) ?? '');
+    parseDeclarations(appliedStyleText(ctx, node));
+
+/// The `style` attribute of [node] as it applies: empty when the page's
+/// policy refuses it, as `element.style` then reads in browsers.
+String appliedStyleText(DomContext ctx, int node) {
+  final text = ctx.arena.attribute(node, Atoms.style) ?? '';
+  final gate = ctx.styles?.styleAttributes;
+  if (gate == null || text.isEmpty || gate.applies(node, text)) return text;
+  return '';
+}
+
+/// Sets the `style` attribute of [node] to [text] on behalf of the CSSOM,
+/// which the page's policy lets apply.
+void _writeStyleText(DomContext ctx, int node, String text) {
+  ctx.arena.setAttribute(node, Atoms.style, text);
+  ctx.styles?.styleAttributes.wroteByScript(node, text);
+}
 
 /// The `name: value` pairs of a declaration block's [text].
 List<(String, String)> parseDeclarations(String text) {
@@ -213,11 +229,7 @@ void writeInlineStyle(
   if (declarations.isEmpty) {
     ctx.arena.removeAttribute(node, Atoms.style);
   } else {
-    ctx.arena.setAttribute(
-      node,
-      Atoms.style,
-      serializeDeclarations(declarations),
-    );
+    _writeStyleText(ctx, node, serializeDeclarations(declarations));
   }
   ctx.changed();
 }
@@ -393,7 +405,7 @@ final class JsStyleObject extends JsStyleBase {
 
   @override
   List<(String, String)> declarations() {
-    final text = ctx.arena.attribute(node, Atoms.style) ?? '';
+    final text = appliedStyleText(ctx, node);
     if (text != _knownText) {
       _known = parseDeclarations(text);
       _knownText = text;
@@ -404,13 +416,13 @@ final class JsStyleObject extends JsStyleBase {
   @override
   void store(List<(String, String)> declarations) {
     writeInlineStyle(ctx, node, declarations);
-    _knownText = ctx.arena.attribute(node, Atoms.style) ?? '';
+    _knownText = appliedStyleText(ctx, node);
     _known = declarations;
   }
 
   @override
   set text(String value) {
-    ctx.arena.setAttribute(node, Atoms.style, value);
+    _writeStyleText(ctx, node, value);
     ctx.changed();
   }
 }
@@ -828,11 +840,7 @@ final class StyleApi {
           () => JsStyleObject(styleProto, ctx, node),
         );
         style.put('cssText', argAt(args, 0));
-        ctx.arena.setAttribute(
-          node,
-          Atoms.style,
-          vm.toStringValue(argAt(args, 0)),
-        );
+        _writeStyleText(ctx, node, vm.toStringValue(argAt(args, 0)));
         ctx.changed();
         return undefined;
       },

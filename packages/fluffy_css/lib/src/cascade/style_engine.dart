@@ -19,6 +19,7 @@ import 'package:fluffy_css/src/cascade/scope_matcher.dart';
 import 'package:fluffy_css/src/cascade/scope_memo.dart';
 import 'package:fluffy_css/src/cascade/shared_user_agent.dart';
 import 'package:fluffy_css/src/cascade/stable_rules.dart';
+import 'package:fluffy_css/src/cascade/style_attribute_gate.dart';
 import 'package:fluffy_css/src/cascade/style_pool.dart';
 import 'package:fluffy_css/src/cascade/style_stats.dart';
 import 'package:fluffy_css/src/cascade/user_agent_stylesheet.dart';
@@ -144,6 +145,9 @@ final class StyleEngine implements StyleInvalidation {
   final StyleSheetParser parser;
   final SelectorMatcher matcher;
   final StyleStats stats = StyleStats();
+
+  /// Which `style` attributes apply, as the page's policy decides.
+  final StyleAttributeGate styleAttributes = StyleAttributeGate();
 
   late final StyleSheet _userAgent;
   late final StyleSheet _quirks;
@@ -2246,6 +2250,7 @@ final class StyleEngine implements StyleInvalidation {
   DeclarationBlock? _inlineBlock(int node) {
     final text = arena.attribute(node, Atoms.style);
     if (text == null || text.isEmpty) return null;
+    if (!styleAttributes.applies(node, text)) return null;
     if (_inlineCache[text] case final cached?) return cached;
     if (_inlineCache.length > 1024) _inlineCache.clear();
     return _inlineCache[text] = parser.parseInline(text);
