@@ -173,6 +173,21 @@ final class InteractionController {
   /// modified click, which a browser shows in a tab behind the current one.
   void Function(String href)? onBackgroundLink;
 
+  /// The `<a>` element whose link [onLink], [onNavigate] or
+  /// [onBackgroundLink] is being told about, so the host can read its `rel`
+  /// and `referrerpolicy`; [DocumentArena.noNode] at any other time.
+  int get followedLink => _followedLink;
+  var _followedLink = DocumentArena.noNode;
+
+  void _follow(int link, void Function() tell) {
+    _followedLink = link;
+    try {
+      tell();
+    } finally {
+      _followedLink = DocumentArena.noNode;
+    }
+  }
+
   /// Called with the `href` of the link the pointer moved onto, so a host can
   /// warm up the connection a click would need.
   void Function(String href)? onLinkHover;
@@ -635,8 +650,11 @@ final class InteractionController {
     final opensBehind = button == 1 || (button == 0 && background);
     if (opensBehind) {
       if (common == DocumentArena.noNode) return;
-      final href = _linkAt(common);
-      if (href != null) onBackgroundLink?.call(href);
+      final link = _linkElementAt(common);
+      if (link == DocumentArena.noNode) return;
+      final href = _arena.attribute(link, Atoms.hrefAttr);
+      if (href == null) return;
+      _follow(link, () => onBackgroundLink?.call(href));
       return;
     }
     if (button != 0) return;
@@ -1280,12 +1298,14 @@ final class InteractionController {
     if (tag == Atoms.a) {
       final href = arena.attribute(activation, Atoms.hrefAttr);
       if (href == null) return;
-      switch (onLink) {
-        case final link?:
-          link(href, arena.attribute(activation, _target));
-        case null:
-          onNavigate?.call(href);
-      }
+      _follow(activation, () {
+        switch (onLink) {
+          case final link?:
+            link(href, arena.attribute(activation, _target));
+          case null:
+            onNavigate?.call(href);
+        }
+      });
       return;
     }
     if (tag == Atoms.input) {

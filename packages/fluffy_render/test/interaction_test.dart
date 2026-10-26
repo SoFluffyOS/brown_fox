@@ -217,6 +217,23 @@ void main() {
       expect(links, [('/next', '_blank')]);
     });
 
+    test('a followed link names its element while the host is told', () {
+      final doc = layoutHtml(
+        '<a id="l" href="/next" rel="noreferrer">go</a>',
+      );
+      final seen = <int>[];
+      late final InteractionController controller;
+      controller = InteractionController(doc)
+        ..onLink = ((href, target) => seen.add(controller.followedLink))
+        ..onBackgroundLink = ((href) => seen.add(controller.followedLink));
+      controller.pointerDown(5, 5, 0);
+      controller.pointerUp(5, 5, 0);
+      controller.pointerDown(5, 5, 1);
+      controller.pointerUp(5, 5, 1);
+      expect(seen, [doc.byId('l'), doc.byId('l')]);
+      expect(controller.followedLink, DocumentArena.noNode);
+    });
+
     test('a submit button reports its form unless a script cancels it', () {
       final doc = layoutHtml(
         '<form id="f" action="/s" method="post">'
