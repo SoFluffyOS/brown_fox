@@ -44,6 +44,21 @@ void main() {
       expect(declarations[2].kind, DeclarationKind.deferred);
     });
 
+    test('an escaped quote or bracket in a selector opens nothing', () {
+      final sheet = parser.parse(
+        r".a\'b { color: red } .c\(d { color: blue } .e { color: green }",
+      );
+      expect(sheet.rules.length, 3);
+      expect(
+        parser.atoms.resolve(sheet.rules[0].selector.subject.classes.single),
+        "a'b",
+      );
+      expect(
+        parser.atoms.resolve(sheet.rules[2].selector.subject.classes.single),
+        'e',
+      );
+    });
+
     test('recovers from broken input', () {
       final sheet = parser.parse('p { color: red } } } q { color: blue ');
       expect(sheet.rules.length, 2);

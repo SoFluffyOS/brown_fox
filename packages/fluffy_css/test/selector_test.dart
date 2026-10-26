@@ -64,6 +64,24 @@ void main() {
       expect(parser.atoms.resolve(escaped.subject.classes.single), 'md:flex');
     });
 
+    test('reads hex escapes in names as the characters they stand for', () {
+      String classOf(String text) => parser.atoms.resolve(
+        parser.parseList(text).single.subject.classes.single,
+      );
+      expect(
+        classOf(r'.grid-cols-\[repeat\(auto-fill\2c minmax\(8rem\2c 1fr\)\)\]'),
+        'grid-cols-[repeat(auto-fill,minmax(8rem,1fr))]',
+      );
+      expect(classOf(r'.\31 0'), '10');
+      expect(classOf(r'.a\3A b'), 'a:b');
+      expect(classOf(r'.\000041x'), 'Ax');
+      expect(classOf(r'.\0 a'), '\u{FFFD}a');
+      expect(classOf(r'.\1F600'), '\u{1F600}');
+      final listed = parser.parseList(r'.a\2c b, .c');
+      expect(listed.length, 2);
+      expect(parser.atoms.resolve(listed.first.subject.classes.single), 'a,b');
+    });
+
     test('ancestor masks cover descendant and child links only', () {
       expect(parser.parseList('.a .b').single.needsAncestors, isTrue);
       expect(parser.parseList('.a > .b').single.needsAncestors, isTrue);

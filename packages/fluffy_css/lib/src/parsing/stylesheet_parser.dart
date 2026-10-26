@@ -459,6 +459,11 @@ final class StyleSheetParser {
     String? quote;
     for (var index = 0; index < body.length; index++) {
       final char = body[index];
+      // A backslash escapes the character after it, in a string or not.
+      if (char == '\\') {
+        index++;
+        continue;
+      }
       if (quote != null) {
         if (char == quote) quote = null;
         continue;
@@ -708,6 +713,11 @@ final class StyleSheetParser {
     String? quote;
     for (var index = 0; index < body.length; index++) {
       final char = body[index];
+      // A backslash escapes the character after it, in a string or not.
+      if (char == '\\') {
+        index++;
+        continue;
+      }
       if (quote != null) {
         if (char == quote) quote = null;
         continue;
@@ -749,6 +759,11 @@ final class StyleSheetParser {
     String? quote;
     for (var index = _index; index < _text.length; index++) {
       final char = _text[index];
+      // A backslash escapes the character after it, in a string or not.
+      if (char == '\\') {
+        index++;
+        continue;
+      }
       if (quote != null) {
         if (char == quote) quote = null;
         continue;
@@ -779,6 +794,10 @@ final class StyleSheetParser {
     while (_index < _text.length) {
       final char = _text[_index];
       _index++;
+      if (char == '\\') {
+        _index++;
+        continue;
+      }
       if (quote != null) {
         if (char == quote) quote = null;
         continue;

@@ -28,6 +28,8 @@ final class SelectorParser {
     var start = 0;
     for (var index = 0; index < text.length; index++) {
       switch (text[index]) {
+        case r'\':
+          index++;
         case '(' || '[':
           depth++;
         case ')' || ']':
@@ -201,8 +203,7 @@ final class _Cursor {
     while (_index < _text.length) {
       final unit = _text.codeUnitAt(_index);
       if (unit == 0x5C && _index + 1 < _text.length) {
-        buffer.write(_text[_index + 1]);
-        _index += 2;
+        _index = _escape(buffer, _index + 1);
         continue;
       }
       if (!_isIdentChar(unit)) break;
@@ -210,6 +211,51 @@ final class _Cursor {
       _index++;
     }
     return buffer.toString();
+  }
+
+  /// Writes the character an escape names, reading from just after its
+  /// backslash at [start], and returns where the name goes on. Up to six hex
+  /// digits, and one white space after them, name a code point (Tailwind
+  /// writes a comma as `\2c `); any other character stands for itself.
+  int _escape(StringBuffer buffer, int start) {
+    var end = start;
+    var codePoint = 0;
+    while (end < _text.length && end - start < 6) {
+      final digit = _hexValue(_text.codeUnitAt(end));
+      if (digit < 0) break;
+      codePoint = codePoint * 16 + digit;
+      end++;
+    }
+    if (end == start) {
+      buffer.write(_text[start]);
+      return start + 1;
+    }
+    if (end < _text.length && _isSpace(_text.codeUnitAt(end))) {
+      final crlf =
+          _text.codeUnitAt(end) == 0x0D &&
+          end + 1 < _text.length &&
+          _text.codeUnitAt(end + 1) == 0x0A;
+      end += switch (crlf) {
+        true => 2,
+        false => 1,
+      };
+    }
+    final outOfRange =
+        codePoint == 0 ||
+        (codePoint >= 0xD800 && codePoint <= 0xDFFF) ||
+        codePoint > 0x10FFFF;
+    buffer.writeCharCode(switch (outOfRange) {
+      true => 0xFFFD,
+      false => codePoint,
+    });
+    return end;
+  }
+
+  static int _hexValue(int unit) {
+    if (unit >= 0x30 && unit <= 0x39) return unit - 0x30;
+    if (unit >= 0x41 && unit <= 0x46) return unit - 0x41 + 10;
+    if (unit >= 0x61 && unit <= 0x66) return unit - 0x61 + 10;
+    return -1;
   }
 
   AttributeSelector? _attribute() {
@@ -505,6 +551,8 @@ final class _Cursor {
     var depth = 0;
     for (var index = open; index < _text.length; index++) {
       switch (_text[index]) {
+        case r'\':
+          index++;
         case '(':
           depth++;
         case ')':
