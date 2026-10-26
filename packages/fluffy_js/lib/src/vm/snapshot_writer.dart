@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:fluffy_js/src/ast/ast.dart';
 import 'package:fluffy_js/src/vm/function_template.dart';
+import 'package:fluffy_js/src/vm/property_cache.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
 /// Tags of the values a constant pool holds, as a snapshot writes them.
@@ -20,6 +21,17 @@ abstract final class ConstantTag {
 
   /// What a compare with undefined, as minified code writes `void 0`, keeps.
   static const int undefinedValue = 9;
+}
+
+/// How a snapshot packs a property cache seed's shape and slot in one word.
+abstract final class SeedWord {
+  static const int slotBits = 10;
+
+  /// The low bits of an object literal's addition, which has no slot.
+  static const int define = (1 << slotBits) - 1;
+
+  /// The highest shape index a word holds.
+  static const int maxShape = (1 << (31 - slotBits)) - 1;
 }
 
 /// Bits of a template record's flags byte.
@@ -148,6 +160,65 @@ final class SnapshotWriter {
     }
   }
 
+  /// Shapes the seeds of the tree refer to, by their index in the table.
+  final Map<Shape, int> _shapes = Map.identity();
+
+  /// Writes the table of every shape the property cache seeds of [root] and
+  /// the functions inside it refer to, each as its parent's index (or the
+  /// kind of the root it starts from) and its key, parents first, so a
+  /// reader can build them again by adding the keys.
+  void shapes(FunctionTemplate root) {
+    final ordered = <Shape>[];
+    final chain = <Shape>[];
+    void add(Shape shape) {
+      chain.clear();
+      Shape? cursor = shape;
+      while (cursor != null && !_shapes.containsKey(cursor)) {
+        if (cursor.parent == null) break;
+        chain.add(cursor);
+        cursor = cursor.parent;
+      }
+      final startsAtRoot =
+          cursor == null ||
+          _shapes.containsKey(cursor) ||
+          identical(cursor, Shape.root(cursor.kind));
+      if (!startsAtRoot) return;
+      for (final link in chain.reversed) {
+        _shapes[link] = ordered.length;
+        ordered.add(link);
+      }
+    }
+
+    final pending = [root];
+    while (pending.isNotEmpty) {
+      final template = pending.removeLast();
+      if (template.isPending) continue;
+      pending.addAll(template.functions);
+      for (final seed in template.seeds ?? const <PropertyCache?>[]) {
+        if (_seededShape(seed) case final shape?) add(shape);
+      }
+    }
+    tree.u32(ordered.length);
+    for (final shape in ordered) {
+      final parent = shape.parent;
+      final parentRef = switch (_shapes[parent]) {
+        final int index => index,
+        null => -1 - (parent?.kind ?? 0),
+      };
+      tree
+        ..i32(parentRef)
+        ..u32(_string(shape.key ?? ''));
+    }
+  }
+
+  /// The shape a seed is written by: the receiver's for an own property,
+  /// the one after the addition for an object literal's.
+  static Shape? _seededShape(PropertyCache? seed) => switch (seed) {
+    null => null,
+    PropertyCache(added: final Shape after) => after,
+    PropertyCache(:final shape) => shape,
+  };
+
   /// Writes [template] and the functions inside it. Throws
   /// [UnsupportedError] for a constant no snapshot can hold.
   void template(FunctionTemplate template) {
@@ -181,10 +252,36 @@ final class SnapshotWriter {
     for (final constant in template.constants) {
       _constant(constant);
     }
+    _seeds(template);
     tree.u32(template.functions.length);
     for (final inner in template.functions) {
       this.template(inner);
     }
+  }
+
+  /// The seeds of [template] as pairs: the site, then the shape's index in
+  /// the table shifted past [SeedWord.slotBits] bits that hold the own
+  /// property's slot or [SeedWord.define].
+  void _seeds(FunctionTemplate template) {
+    final words = <int>[];
+    final seeds = template.seeds ?? const <PropertyCache?>[];
+    for (var site = 0; site < seeds.length; site++) {
+      final seed = seeds[site];
+      final shape = _seededShape(seed);
+      if (seed == null || shape == null) continue;
+      final index = _shapes[shape];
+      if (index == null || index > SeedWord.maxShape) continue;
+      final low = switch (seed.added) {
+        null => seed.slot,
+        _ => SeedWord.define,
+      };
+      final fits = seed.added != null || (low >= 0 && low < SeedWord.define);
+      if (!fits) continue;
+      words
+        ..add(site)
+        ..add(index << SeedWord.slotBits | low);
+    }
+    tree.int32s(Int32List.fromList(words));
   }
 
   void _constant(Object? value) {

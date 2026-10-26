@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:fluffy_js/src/ast/ast.dart';
 import 'package:fluffy_js/src/vm/function_template.dart';
+import 'package:fluffy_js/src/vm/property_cache.dart';
 import 'package:fluffy_js/src/vm/snapshot_writer.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -47,6 +48,7 @@ final class SnapshotReader {
   final SourceRebuild _rebuild;
   int _position;
   List<String> _strings = const [];
+  List<Shape?> _shapes = const [];
 
   int get position => _position;
 
@@ -125,6 +127,53 @@ final class SnapshotReader {
     return ModuleUnit(function, requests, reExports, isAsync);
   }
 
+  /// Builds the shapes of the table [SnapshotWriter.shapes] wrote, by adding
+  /// each key to its parent; one that cannot be built again is `null`, and
+  /// the seeds that name it are dropped.
+  void shapes() {
+    final count = u32();
+    final built = List<Shape?>.filled(count, null);
+    for (var index = 0; index < count; index++) {
+      final parentRef = i32();
+      final key = _strings[u32()];
+      final parent = switch (parentRef) {
+        >= 0 when parentRef < index => built[parentRef],
+        < 0 when -1 - parentRef < 4 => Shape.root(-1 - parentRef),
+        _ => null,
+      };
+      built[index] = parent?.add(key, Shape.maxPrototypeKeys);
+    }
+    _shapes = built;
+  }
+
+  /// The seeds [SnapshotWriter] wrote for a template of [siteCount] sites.
+  (List<PropertyCache?>?, int) _seeds(int siteCount) {
+    final words = _int32s();
+    if (words.isEmpty) return (null, 0);
+    final seeds = List<PropertyCache?>.filled(siteCount, null);
+    var count = 0;
+    for (var index = 0; index + 1 < words.length; index += 2) {
+      final site = words[index];
+      final shapeIndex = words[index + 1] >> SeedWord.slotBits;
+      final low = words[index + 1] & SeedWord.define;
+      if (site < 0 || site >= siteCount || shapeIndex >= _shapes.length) {
+        continue;
+      }
+      final shape = _shapes[shapeIndex];
+      if (shape == null) continue;
+      if (low == SeedWord.define) {
+        final before = shape.parent;
+        if (before == null) continue;
+        seeds[site] = PropertyCache.seed()..rememberAdd(before, shape, null);
+      } else {
+        if (low >= shape.count) continue;
+        seeds[site] = PropertyCache.seed()..rememberOwn(shape, low);
+      }
+      count++;
+    }
+    return (seeds, count);
+  }
+
   FunctionTemplate template(List<int> path) {
     final flags = u8();
     final kind = FunctionKindCode.values[u8()];
@@ -164,6 +213,7 @@ final class SnapshotReader {
       (_) => _constant(),
       growable: false,
     );
+    final (seeds, seedCount) = _seeds(siteCount);
     final functionCount = u32();
     final functions = List<FunctionTemplate>.generate(
       functionCount,
@@ -171,27 +221,29 @@ final class SnapshotReader {
       growable: false,
     );
     return FunctionTemplate(
-      name: name,
-      code: code,
-      constants: constants,
-      functions: functions,
-      paramCount: paramCount,
-      length: length,
-      localCount: localCount,
-      maxStack: maxStack,
-      captures: captures,
-      kind: kind,
-      isAsync: isAsync,
-      isGenerator: isGenerator,
-      usesArguments: flags & TemplateFlag.usesArguments != 0,
-      restIndex: restIndex,
-      lines: lines,
-      strict: strict,
-      sourceBase: _source,
-      sourceStart: sourceStart,
-      sourceEnd: sourceEnd,
-      siteCount: siteCount,
-    );
+        name: name,
+        code: code,
+        constants: constants,
+        functions: functions,
+        paramCount: paramCount,
+        length: length,
+        localCount: localCount,
+        maxStack: maxStack,
+        captures: captures,
+        kind: kind,
+        isAsync: isAsync,
+        isGenerator: isGenerator,
+        usesArguments: flags & TemplateFlag.usesArguments != 0,
+        restIndex: restIndex,
+        lines: lines,
+        strict: strict,
+        sourceBase: _source,
+        sourceStart: sourceStart,
+        sourceEnd: sourceEnd,
+        siteCount: siteCount,
+      )
+      ..seeds = seeds
+      ..seedCount = seedCount;
   }
 
   Object? _constant() {

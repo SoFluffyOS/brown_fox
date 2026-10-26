@@ -419,6 +419,11 @@ final class Interpreter {
   /// source, in this interpreter or another. `null` compiles every time.
   ScriptCodeCache? codeCache = MemoryCodeCache.shared;
 
+  /// Property reads and writes at sites of script code that their caches
+  /// did not answer, so the lookup ran in full: what seeding the caches of
+  /// code read from the cache saves.
+  int propertyMisses = 0;
+
   /// Characters of script and module source this interpreter compiled or
   /// took from the code cache: how much code a page holds, for a host that
   /// estimates what keeping the page costs.

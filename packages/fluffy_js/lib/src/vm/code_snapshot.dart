@@ -18,7 +18,7 @@ abstract final class CodeSnapshot {
 
   /// Bumped when the byte layout or the meaning of an instruction changes in
   /// a way the probe compile below would not show.
-  static const int _layout = 4;
+  static const int _layout = 5;
 
   static const int _headerBytes = 24;
 
@@ -35,7 +35,9 @@ abstract final class CodeSnapshot {
     String source, {
     ModuleUnit? module,
   }) {
-    final writer = SnapshotWriter()..unit(module);
+    final writer = SnapshotWriter()
+      ..unit(module)
+      ..shapes(template);
     try {
       writer.template(template);
     } on UnsupportedError {
@@ -94,6 +96,7 @@ abstract final class CodeSnapshot {
       reader.strings(count);
       if (reader.position != _headerBytes + tableBytes) return null;
       final module = reader.unit();
+      reader.shapes();
       final template = reader.template(const []);
       if (reader.position != aligned.length) return null;
       return (template: template, module: module);

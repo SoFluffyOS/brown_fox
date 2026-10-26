@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:fluffy_js/src/vm/global_object.dart';
 import 'package:fluffy_js/src/vm/property_cache.dart';
+import 'package:fluffy_js/src/vm/shape.dart';
 
 /// What kind of function a template compiles.
 enum FunctionKindCode {
@@ -100,7 +101,8 @@ final class FunctionTemplate {
   /// several realms. A body [origin] has not compiled yet is compiled there
   /// on the first call, once for every copy.
   FunctionTemplate._sharing(FunctionTemplate origin)
-    : name = origin.name,
+    : _origin = origin,
+      name = origin.name,
       paramCount = origin.paramCount,
       length = origin.length,
       captures = origin.captures,
@@ -181,8 +183,53 @@ final class FunctionTemplate {
   Int32List lines;
 
   /// What each property access site in the code remembered, by the site
-  /// number its instruction carries. Filled in as the code runs.
+  /// number its instruction carries. Filled in as the code runs, starting
+  /// from the [seeds] of the template this one copies.
   List<PropertyCache?> caches;
+
+  /// The template this one is a realm copy of, which keeps what its copies
+  /// learn for the next copy.
+  FunctionTemplate? _origin;
+
+  /// What the realm copies of this template learned at each property site
+  /// that holds in any realm: an own property of a shape, or a property an
+  /// object literal adds to one. Shapes are shared by every realm of the
+  /// isolate, so a copy starts its [caches] from these, and a seed that does
+  /// not fit the objects a site meets costs one ordinary miss. `null` until
+  /// a copy learns something.
+  List<PropertyCache?>? seeds;
+
+  /// How many [seeds] are set.
+  int seedCount = 0;
+
+  /// Keeps [shape]'s own property at [slot] as what the next copy's [site]
+  /// starts with, unless the site has a seed already.
+  void seedOwn(int site, Shape shape, int slot) {
+    if (_seedsFor(site) case final seeds?) {
+      seeds[site] = PropertyCache.seed()..rememberOwn(shape, slot);
+    }
+  }
+
+  /// Keeps an object literal's addition of a property to [before], giving
+  /// [after], as what the next copy's [site] starts with.
+  void seedDefine(int site, Shape before, Shape after) {
+    if (_seedsFor(site) case final seeds?) {
+      seeds[site] = PropertyCache.seed()..rememberAdd(before, after, null);
+    }
+  }
+
+  /// The origin's seeds, when [site] has none yet and counts it as set.
+  List<PropertyCache?>? _seedsFor(int site) {
+    final origin = _origin;
+    if (origin == null) return null;
+    final seeds = origin.seeds ??= List<PropertyCache?>.filled(
+      caches.length,
+      null,
+    );
+    if (site >= seeds.length || seeds[site] != null) return null;
+    origin.seedCount++;
+    return seeds;
+  }
 
   final String _sourceBase;
   final int _sourceStart;
@@ -251,7 +298,11 @@ final class FunctionTemplate {
     usesArguments = origin.usesArguments;
     restIndex = origin.restIndex;
     lines = origin.lines;
-    caches = List<PropertyCache?>.filled(origin.caches.length, null);
+    caches = switch (origin.seeds) {
+      final known? when known.length == origin.caches.length =>
+        List<PropertyCache?>.of(known, growable: false),
+      _ => List<PropertyCache?>.filled(origin.caches.length, null),
+    };
     strict = origin.strict;
     refreshFlags();
   }
@@ -260,7 +311,7 @@ final class FunctionTemplate {
   /// functions inside it hold.
   int get compiledBytes {
     var bytes = 96 + (code.length + lines.length + captures.length) * 4;
-    bytes += (constants.length + caches.length) * 8;
+    bytes += (constants.length + caches.length) * 8 + seedCount * 48;
     for (final constant in constants) {
       if (constant is String) bytes += constant.length * 2;
     }

@@ -16,18 +16,19 @@ extension PropertySites on Interpreter {
   Object? readSite(
     Object? target,
     String key,
-    List<PropertyCache?> caches,
+    FunctionTemplate template,
     int index,
   ) {
+    propertyMisses++;
     // Remembered before the read, so a getter that reads the same site again
     // finds the cache and runs in a frame instead of nesting on the Dart
     // stack.
     if (target is JsObject) {
-      _rememberRead(target, key, caches, index);
+      _rememberRead(target, key, template, index);
     } else if (target is String && _stringProtoAnswers(key)) {
       // A string's methods live on `String.prototype`, whose shape the
       // cache checks in place of the string's.
-      _rememberRead(stringProto, key, caches, index);
+      _rememberRead(stringProto, key, template, index);
     }
     return getProp(target, key);
   }
@@ -50,17 +51,19 @@ extension PropertySites on Interpreter {
   void _rememberRead(
     JsObject target,
     String key,
-    List<PropertyCache?> caches,
+    FunctionTemplate template,
     int index,
   ) {
+    final caches = template.caches;
     final existing = caches[index];
     if (existing != null && existing.isMegamorphic) return;
     final shape = target.propShape;
     if (shape.isDictionary || _classAnswers(shape.kind, key)) return;
     final own = shape.indexOf(key);
-    final cache = existing ?? (caches[index] = PropertyCache());
+    final cache = _cacheAt(caches, index);
     if (own >= 0) {
       cache.entryFor(shape, null, own: true)?.rememberOwn(shape, own);
+      template.seedOwn(index, shape, own);
       return;
     }
     final first = target.proto;
@@ -84,6 +87,15 @@ extension PropertySites on Interpreter {
     }
   }
 
+  /// The cache of site [index] to remember a receiver in: a seed the realm
+  /// copies share is copied first.
+  PropertyCache _cacheAt(List<PropertyCache?> caches, int index) {
+    final existing = caches[index];
+    if (existing == null) return caches[index] = PropertyCache();
+    if (!existing.isSeed) return existing;
+    return caches[index] = existing.copy();
+  }
+
   /// Makes every object from [first] to [last] on a prototype chain tell the
   /// caches when it changes.
   void _watchChain(JsObject first, JsObject last) {
@@ -100,10 +112,12 @@ extension PropertySites on Interpreter {
     Object? target,
     String key,
     Object? value,
-    List<PropertyCache?> caches,
+    FunctionTemplate template,
     int index, {
     required bool strict,
   }) {
+    final caches = template.caches;
+    propertyMisses++;
     if (target is! JsObject) {
       setProp(target, key, value, strict: strict);
       return;
@@ -127,9 +141,11 @@ extension PropertySites on Interpreter {
     if (identical(before, after)) {
       final position = before.indexOf(key);
       if (position >= 0) {
-        (existing ?? (caches[index] = PropertyCache()))
-            .entryFor(before, null, own: true)
-            ?.rememberOwn(before, position);
+        _cacheAt(
+          caches,
+          index,
+        ).entryFor(before, null, own: true)?.rememberOwn(before, position);
+        template.seedOwn(index, before, position);
         return;
       }
       _rememberInheritedSetter(target, key, caches, index, existing);
@@ -143,9 +159,10 @@ extension PropertySites on Interpreter {
       cursor = cursor.proto;
     }
     if (first != null) _watchChain(first, _lastOf(first));
-    (existing ?? (caches[index] = PropertyCache()))
-        .entryFor(before, first, own: false)
-        ?.rememberAdd(before, after, first);
+    _cacheAt(
+      caches,
+      index,
+    ).entryFor(before, first, own: false)?.rememberAdd(before, after, first);
   }
 
   /// Remembers the setter a write to [key] on [target] is about to run, and
@@ -165,9 +182,10 @@ extension PropertySites on Interpreter {
       return _rememberInheritedSetter(target, key, caches, index, existing);
     }
     if (target.slots[own] is! Accessor) return false;
-    (existing ?? (caches[index] = PropertyCache()))
-        .entryFor(shape, null, own: true)
-        ?.rememberOwn(shape, own);
+    _cacheAt(
+      caches,
+      index,
+    ).entryFor(shape, null, own: true)?.rememberOwn(shape, own);
     return true;
   }
 
@@ -193,7 +211,7 @@ extension PropertySites on Interpreter {
       if (found >= 0 && first != null) {
         if (cursor.slots[found] is! Accessor) return false;
         _watchChain(first, cursor);
-        (existing ?? (caches[index] = PropertyCache()))
+        _cacheAt(caches, index)
             .entryFor(shape, first, own: false)
             ?.rememberInherited(shape, first, cursor, found);
         return true;
@@ -217,18 +235,22 @@ extension PropertySites on Interpreter {
     JsObject target,
     String key,
     Object? value,
-    List<PropertyCache?> caches,
+    FunctionTemplate template,
     int index,
   ) {
+    propertyMisses++;
     final before = target.propShape;
     target.put(key, value);
+    final caches = template.caches;
     final existing = caches[index];
     if (existing != null && existing.isMegamorphic) return;
     final after = target.propShape;
     if (before.isDictionary || after.isDictionary) return;
     if (!identical(after.parent, before) || after.key != key) return;
-    (existing ?? (caches[index] = PropertyCache()))
-        .entryFor(before, null, own: true)
-        ?.rememberAdd(before, after, null);
+    _cacheAt(
+      caches,
+      index,
+    ).entryFor(before, null, own: true)?.rememberAdd(before, after, null);
+    template.seedDefine(index, before, after);
   }
 }

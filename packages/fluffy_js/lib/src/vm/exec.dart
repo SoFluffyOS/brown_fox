@@ -865,7 +865,7 @@ extension Exec on Interpreter {
             target,
             constants[keyIndex] as String,
             value,
-            template.caches,
+            template,
             site >> 1,
             strict: template.strict,
           );
@@ -901,7 +901,7 @@ extension Exec on Interpreter {
             found = readSite(
               target,
               constants[keyIndex] as String,
-              template.caches,
+              template,
               site >> 1,
             );
             stack = fiber.stack;
@@ -1005,7 +1005,7 @@ extension Exec on Interpreter {
             found = readSite(
               target,
               constants[keyIndex] as String,
-              template.caches,
+              template,
               site >> 1,
             );
             stack = fiber.stack;
@@ -1026,7 +1026,7 @@ extension Exec on Interpreter {
           }
           final cache = template.caches[site >> 1];
           if (cache == null || !cache.define(target, value)) {
-            defineSite(target, key, value, template.caches, site >> 1);
+            defineSite(target, key, value, template, site >> 1);
           }
         case Op.loadCell:
           stack[sp++] = (stack[base + code[ip++]] as Cell).value;
