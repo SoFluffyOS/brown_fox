@@ -364,14 +364,16 @@ final class FluffyDocument extends ChangeNotifier {
   }
 
   /// Re-reads the style elements, linked sheets and extra sheets, and
-  /// restyles everything.
+  /// restyles everything. Layout is kept where no style changed: restyling
+  /// flags each box whose style moves its layout, as any restyle does, so a
+  /// sheet a script adds after reading geometry does not throw away what
+  /// that read laid out.
   void reloadStyles() {
     final clock = Stopwatch()..start();
     styles.clearAuthorSheets();
     _applySheets();
     styles.resolveAll();
     if (animations.afterStyle()) styles.resolveDirty();
-    layout.store.invalidateAll();
     _laidOut = false;
     styleMicros += clock.elapsedMicroseconds;
   }
