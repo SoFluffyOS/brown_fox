@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
@@ -221,6 +222,23 @@ final class HitTester {
       childPx += scroll.dx;
       childPy += scroll.dy;
     }
+    // What an orthogonal flow holds is laid out turned, from the box's top
+    // left: the pointer is turned with it.
+    var originX = x;
+    var originY = y;
+    final writing = engine.writing;
+    if (writing.inUse && writing.isRoot(node)) {
+      final turned = writing.toTurned(
+        node,
+        ui.Offset(childPx - x, childPy - y),
+        width,
+        height,
+      );
+      childPx = turned.dx;
+      childPy = turned.dy;
+      originX = 0;
+      originY = 0;
+    }
     final items = store.paintItems[node];
     final runs = store.runs[node];
     if (items != null) {
@@ -229,13 +247,21 @@ final class HitTester {
           final run = runs?[-1 - item];
           if (run == null) continue;
           candidates.add(
-            _Candidate.run(run, node, x, y, shift, childPx, childPy),
+            _Candidate.run(
+              run,
+              node,
+              originX,
+              originY,
+              shift,
+              childPx,
+              childPy,
+            ),
           );
           for (final atomic in run.atomics) {
             _visit(
               atomic,
-              x,
-              y,
+              originX,
+              originY,
               childPx,
               childPy,
               scrollY,
@@ -249,13 +275,13 @@ final class HitTester {
         final childStyle = engine.style(item);
         final positioned = childStyle.position != Kw.staticPosition;
         if (positioned && childStyle.kindOf(Prop.zIndex) == ValueKind.number) {
-          _defer(local, item, x, y);
+          _defer(local, item, originX, originY);
           continue;
         }
         _visit(
           item,
-          x,
-          y,
+          originX,
+          originY,
           childPx,
           childPy,
           scrollY,

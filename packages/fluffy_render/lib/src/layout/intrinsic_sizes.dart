@@ -48,9 +48,17 @@ final class IntrinsicSizer {
     return width;
   }
 
+  /// The min-content and max-content widths of what [node] holds, without
+  /// its own box.
+  (double, double) contentWidths(int node) =>
+      _content(node, engine.style(node));
+
   double _contentMinContent(int node) {
     final style = engine.style(node);
     if (style.isDisplayNone) return 0;
+    if (engine.writing.inUse && engine.writing.isRoot(node)) {
+      return minContent(node);
+    }
     final replaced = engine.measureReplaced(node, style);
     final extra = BoxMetrics(style, 0).extraWidth;
     if (replaced != null) {
@@ -95,6 +103,15 @@ final class IntrinsicSizer {
     final metrics = BoxMetrics(style, 0);
     final extra = metrics.extraWidth;
     final borderBox = style.sizesBorderBox;
+    // The root of an orthogonal flow is as wide as its turned lines stack,
+    // which only laying it out tells.
+    if (engine.writing.inUse && engine.writing.isRoot(node)) {
+      engine.block.layout(node, engine.viewportWidth, shrinkToFit: true);
+      final width = engine.width(node);
+      store.minContent[node] = width;
+      store.maxContent[node] = width;
+      return;
+    }
 
     final replaced = engine.measureReplaced(node, style);
     var minimum = 0.0;

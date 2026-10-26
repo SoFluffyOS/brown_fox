@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>sizes</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.c { width: 360px; margin: 0 0 6px; }
+.w { width: 150px; }
+.ib { display: inline-block; width: 20px; background: #8ad; }
+.f1 { font-family: 'Liberation Sans'; }
+.f2 { font-family: 'Liberation Serif'; }
+.f3 { font-family: 'DejaVu Sans'; }
+.f4 { font-family: 'Noto Sans Display'; }
+.f5 { font-family: 'Noto Sans'; }
+</style></head><body>
+<div id="s1" class="c w f1" data-t style="font-size:5px">Hxg brown fox jumps over <span id="s1a">fox</span> end</div>
+<div id="w1" class="c" data-t><div id="w1a" style="writing-mode:vertical-rl">Hxg brown fox</div></div>
+<div id="w2" class="c" data-t><div id="w2a" style="writing-mode:vertical-rl;height:80px">Hxg brown fox jumps over</div></div>
+<div id="w3" class="c" data-t><div id="w3a" style="writing-mode:vertical-rl;padding:2px 4px 6px 8px;border:1px solid;height:70px;font-size:13px">Pad <span id="w3s">ded</span> box text</div></div>
+<div id="w4" class="c" data-t style="display:flex"><b id="w4a" style="writing-mode:vertical-rl;text-transform:uppercase;font-size:12px;margin-top:5px">Label</b><span id="w4b">next to it</span></div>
+<div id="w5" class="c" data-t><div id="w5a" style="writing-mode:sideways-lr">Sideways text</div></div>
+<div id="w6" class="c" data-t><div id="w6a" style="writing-mode:vertical-lr">Vertical lr</div></div>
+<div id="w7" class="c" data-t>Before <span id="w7a" style="display:inline-block;writing-mode:vertical-rl">abc</span> after</div>
+<div id="w8" class="c" data-t><div id="w8a" style="writing-mode:vertical-rl;font-size:13px;line-height:1.5;height:100px">Line height one and a half <span id="w8s">wraps</span> here</div></div>
+<div id="w9" class="c" data-t><div id="w9a" style="writing-mode:vertical-rl;width:50px;height:60px;background:#eee">Set size</div></div>
+<div id="w10" class="c" data-t style="display:flex;align-items:flex-start"><div id="w10a" style="writing-mode:vertical-rl;padding:4px">One</div><div id="w10b" style="writing-mode:vertical-rl;padding:4px">Two words</div></div>
+</body></html>

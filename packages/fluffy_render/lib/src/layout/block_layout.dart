@@ -56,7 +56,8 @@ final class BlockLayouter {
   /// flex or table parent. [shrinkToFit] sizes an auto width by content, for
   /// inline-blocks and floats. The box size lands in the arena's lanes, the
   /// collapsed margins, used horizontal margins and baseline in the store.
-  /// The parent places the box.
+  /// The parent places the box. A [turnedStyle] lays the root of an
+  /// orthogonal flow out in its turned frame (see [WritingModes]).
   void layout(
     int node,
     double containingWidth, {
@@ -66,13 +67,31 @@ final class BlockLayouter {
     bool shrinkToFit = false,
     bool isRoot = false,
     bool bfcRoot = false,
+    ComputedStyle? turnedStyle,
   }) {
     final arena = engine.arena;
     final store = engine.store;
-    final style = engine.style(node);
+    final style = turnedStyle ?? engine.style(node);
     final deferral = engine.deferral;
     final isCandidate = deferral.candidate;
     deferral.candidate = false;
+    final turns =
+        turnedStyle == null &&
+        engine.writing.inUse &&
+        !style.isDisplayNone &&
+        engine.writing.isRoot(node);
+    if (turns) {
+      _layoutOrthogonal(
+        node,
+        style,
+        containingWidth,
+        forcedWidth: forcedWidth,
+        forcedHeight: forcedHeight,
+        containingHeight: containingHeight,
+        shrinkToFit: shrinkToFit,
+      );
+      return;
+    }
     if (style.isDisplayNone) {
       deferral.reused(node);
       engine.setSize(node, 0, 0);
@@ -611,6 +630,99 @@ final class BlockLayouter {
       );
       if (fits) room -= outer;
     }
+  }
+
+  /// Lays out the root [node] of an orthogonal flow: its height, as set or
+  /// as the room available (the containing block's height or else the
+  /// viewport's), is the width its turned frame's lines fill, shrunk to fit
+  /// its content; its width is how far those lines stack, unless set. The
+  /// box takes its place in its parent with its sides as written.
+  void _layoutOrthogonal(
+    int node,
+    ComputedStyle style,
+    double containingWidth, {
+    required double? forcedWidth,
+    required double? forcedHeight,
+    required double? containingHeight,
+    required bool shrinkToFit,
+  }) {
+    final store = engine.store;
+    final writing = engine.writing;
+    final turned = writing.turned(node, style.writingMode);
+    final metrics = BoxMetrics(style, containingWidth);
+    final turnedMetrics = BoxMetrics(turned, containingWidth);
+    final borderBox = style.sizesBorderBox;
+    double? content(int prop, double? forced, double extra, double? basis) {
+      if (forced != null) return math.max(0.0, forced - extra);
+      if (style.kindOf(prop) != ValueKind.length) return null;
+      if (style.percentOf(prop) != 0 && basis == null) return null;
+      final value = style.lengthOf(prop, basis ?? 0);
+      return math.max(0.0, switch (borderBox) {
+        true => value - extra,
+        false => value,
+      });
+    }
+
+    final setHeight = content(
+      Prop.height,
+      forcedHeight,
+      metrics.extraHeight,
+      containingHeight,
+    );
+    final setWidth = switch (shrinkToFit && forcedWidth == null) {
+      true => content(Prop.width, null, metrics.extraWidth, containingWidth),
+      false => content(
+        Prop.width,
+        forcedWidth,
+        metrics.extraWidth,
+        containingWidth,
+      ),
+    };
+    final room = math.max(
+      0.0,
+      (containingHeight ?? engine.viewportHeight) -
+          metrics.extraHeight -
+          metrics.marginHeight,
+    );
+    final inline =
+        setHeight ??
+        () {
+          final (least, most) = engine.intrinsic.contentWidths(node);
+          return math.min(math.max(least, room), most);
+        }();
+    // A layout that finds the box cached leaves the turned size it had.
+    engine.setSize(node, engine.height(node), engine.width(node));
+    layout(
+      node,
+      inline + turnedMetrics.extraWidth,
+      forcedWidth: inline + turnedMetrics.extraWidth,
+      forcedHeight: switch (setWidth) {
+        final width? => width + turnedMetrics.extraHeight,
+        null => null,
+      },
+      bfcRoot: true,
+      turnedStyle: turned,
+    );
+    final turnedWidth = engine.width(node);
+    final turnedHeight = engine.height(node);
+    engine.setSize(node, turnedHeight, turnedWidth);
+    store.marginTop[node] = metrics.marginTop;
+    store.marginBottom[node] = metrics.marginBottom;
+    store.marginTopNegative[node] = math.min(metrics.marginTop, 0.0);
+    store.marginBottomNegative[node] = math.min(metrics.marginBottom, 0.0);
+    store.collapsesThrough[node] = 0;
+    store.baseline[node] = double.nan;
+    store.lastBaseline[node] = double.nan;
+    store.overflowRight[node] = turnedHeight;
+    store.overflowBottom[node] = turnedWidth;
+    _resolveHorizontalMargins(
+      node,
+      metrics,
+      containingWidth,
+      turnedHeight,
+      forcedWidth != null || shrinkToFit,
+    );
+    _applyRelativeOffset(node, style, containingWidth, containingHeight);
   }
 
   /// The width over height of `aspect-ratio`, or `null` for `auto`.

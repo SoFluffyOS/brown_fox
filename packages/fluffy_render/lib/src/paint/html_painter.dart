@@ -612,17 +612,23 @@ final class HtmlPainter {
       true => ui.PictureRecorder(),
       false => null,
     };
-    _paintChildren(
-      switch (recorder) {
-        final recording? => ui.Canvas(recording),
-        null => canvas,
-      },
-      node,
-      x,
-      y,
-      contentArea,
-      active,
-    );
+    final target = switch (recorder) {
+      final recording? => ui.Canvas(recording),
+      null => canvas,
+    };
+    // What an orthogonal flow holds is laid out turned, and drawn turned
+    // back into the box.
+    final turns = engine.writing.inUse && engine.writing.isRoot(node);
+    if (turns) {
+      target
+        ..save()
+        ..translate(x, y);
+      engine.writing.turnCanvas(target, node, width, height);
+      _paintChildren(target, node, 0, 0, _everywhere, active);
+      target.restore();
+    } else {
+      _paintChildren(target, node, x, y, contentArea, active);
+    }
     if (textClip) {
       canvas
         ..restore()

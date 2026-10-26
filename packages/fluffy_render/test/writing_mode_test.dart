@@ -1,0 +1,95 @@
+import 'dart:ui';
+
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart' hide HitTester;
+
+/// Vertical writing modes in Ahem at 10px: a glyph is a 10px square on a
+/// 10px line.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const red = 0xFFFF0000;
+  const blue = 0xFF0000FF;
+  const twoWords =
+      '<span id="r" style="color:#f00">ab</span> '
+      '<span id="b" style="color:#00f">de</span>';
+
+  test('a vertical-rl box is as tall as its line and as wide as its lines '
+      'stack', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl">abc def'
+      '</div><div id="after">x</div>',
+    );
+    // Seven glyphs on one line, as the room the viewport gives allows.
+    expect(document.rect('v'), [0, 0, 10, 70]);
+    expect(document.boxOf('after').y, 70);
+  });
+
+  test('vertical-rl lines run down and stack from the right', () async {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl;'
+      'height:20px">$twoWords</div>',
+      width: 100,
+      height: 100,
+    );
+    expect(document.rect('v'), [0, 0, 20, 20]);
+    final pixels = await renderPixels(document, width: 100, height: 100);
+    expect(pixels.at(15, 5), red);
+    expect(pixels.at(15, 15), red);
+    expect(pixels.at(5, 5), blue);
+    expect(pixels.at(25, 5), 0xFFFFFFFF);
+  });
+
+  test('sideways-lr lines run up and stack from the left', () async {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:sideways-lr;'
+      'height:20px">$twoWords</div>',
+      width: 100,
+      height: 100,
+    );
+    final pixels = await renderPixels(document, width: 100, height: 100);
+    expect(pixels.at(5, 15), red);
+    expect(pixels.at(5, 5), red);
+    expect(pixels.at(15, 15), blue);
+  });
+
+  test('script reads and the pointer finds boxes in vertical lines', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl;'
+      'height:20px;margin-left:30px">$twoWords</div>',
+    );
+    final rects = ClientRects(document.layout);
+    _near(rects.of(document.byId('r')).single, [40, 0, 10, 20]);
+    _near(rects.of(document.byId('b')).single, [30, 0, 10, 20]);
+    final hits = HitTester(document.layout);
+    expect(hits.hitTest(45, 5), document.byId('r'));
+    expect(hits.hitTest(35, 15), document.byId('b'));
+  });
+
+  test('padding and borders stay on the sides they are written for', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl;'
+      'padding:5px 1px 2px 3px">ab<span id="s">c</span></div>',
+    );
+    expect(document.rect('v'), [0, 0, 14, 37]);
+    final span = ClientRects(document.layout).of(document.byId('s')).single;
+    _near(span, [3, 25, 10, 10]);
+  });
+
+  test('a vertical flex item is as wide as its line', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div style="display:flex"><b id="v" '
+      'style="writing-mode:vertical-rl">abc</b><span id="s">x</span></div>',
+    );
+    expect(document.rect('v'), [0, 0, 10, 30]);
+    expect(document.boxOf('s').x, 10);
+  });
+}
+
+void _near(Rect rect, List<double> expected) {
+  final actual = [rect.left, rect.top, rect.width, rect.height];
+  for (var index = 0; index < 4; index++) {
+    expect(actual[index], closeTo(expected[index], 0.01));
+  }
+}

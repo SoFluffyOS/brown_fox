@@ -165,11 +165,12 @@ final class ClientRects {
     final from = span.start + _shown(node, span, start);
     final to = span.start + _shown(node, span, end);
     final paragraph = engine.inline.paragraphFor(run);
-    final origin = _originOf(block, run).translate(0, _moved(parent, block));
+    final raised = _moved(parent, block);
     final rects = <ui.Rect>[];
     final area = _contentArea(parent);
     for (final segment in _lineSegments(paragraph, from, to)) {
-      final rect = _onLine(paragraph, segment, area).shift(origin);
+      final line = _onLine(paragraph, segment, area).translate(0, raised);
+      final rect = _inDocument(block, run, line);
       rects.add(_transformed(rect, parent));
     }
     return rects;
@@ -380,7 +381,7 @@ final class ClientRects {
   ) {
     final paragraph = engine.inline.paragraphFor(run);
     final area = _contentArea(node);
-    final origin = _originOf(block, run).translate(0, _moved(node, block));
+    final raised = _moved(node, block);
     final (start, end) = range;
     final fragments = <ui.Rect>[];
     final flat = area.ascent + area.descent == 0;
@@ -389,7 +390,8 @@ final class ClientRects {
       // and Chrome leaves it out.
       final emptyBreak = flat && segment.start == segment.end && end > start;
       if (emptyBreak) continue;
-      fragments.add(_onLine(paragraph, segment, area).shift(origin));
+      final line = _onLine(paragraph, segment, area).translate(0, raised);
+      fragments.add(_inDocument(block, run, line));
     }
     return fragments;
   }
@@ -536,9 +538,9 @@ final class ClientRects {
     );
   }
 
-  /// Where [run]'s paragraph starts in the document.
-  ui.Offset _originOf(int block, InlineRun run) =>
-      engine.borderBoxInDocument(block).topLeft.translate(run.x, run.y);
+  /// [rect] of [run]'s paragraph in the document.
+  ui.Rect _inDocument(int block, InlineRun run, ui.Rect rect) => engine
+      .rectInDocument(block, rect.translate(run.x, run.y), inContent: true);
 
   /// The content area of [node]'s font: its ascent and descent rounded to
   /// whole pixels, as Chrome sizes inline boxes and text.

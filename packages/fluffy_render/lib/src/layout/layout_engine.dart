@@ -21,6 +21,7 @@ import 'package:fluffy_render/src/layout/replaced.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
 import 'package:fluffy_render/src/layout/table_layout.dart';
 import 'package:fluffy_render/src/layout/viewport_deferral.dart';
+import 'package:fluffy_render/src/layout/writing_mode.dart';
 import 'package:fluffy_render/src/text/text.dart';
 
 /// How a child takes part in its parent's formatting context.
@@ -331,7 +332,16 @@ final class LayoutEngine {
   /// Width of the widest box after the last layout.
   double documentWidth = 0;
 
-  ComputedStyle style(int node) => styles.styleOf(node);
+  /// The style [node] is laid out and drawn with: as written, or turned
+  /// inside an orthogonal flow (see [WritingModes]).
+  ComputedStyle style(int node) {
+    final written = styles.styleOf(node);
+    if (!styles.usesVerticalWriting) return written;
+    return writing.styleOf(node, written);
+  }
+
+  /// Boxes whose lines run across their parent's.
+  late final WritingModes writing = WritingModes(arena, styles);
 
   /// Drops what layout kept of [node] and of the boxes holding it, after
   /// something inside changed that they were measured without, as the
@@ -423,22 +433,56 @@ final class LayoutEngine {
 
   /// The border box of [node] in document coordinates, including
   /// `position: relative` shifts along the way.
-  ui.Rect borderBoxInDocument(int node) {
-    var left = 0.0;
-    var top = 0.0;
+  ui.Rect borderBoxInDocument(int node) =>
+      rectInDocument(node, ui.Rect.fromLTWH(0, 0, width(node), height(node)));
+
+  /// [rect], in the frame of [node]'s border box, in the document: or in
+  /// the frame its content is laid out in, with [inContent], which differs
+  /// for the root of an orthogonal flow, whose content is laid out turned.
+  ui.Rect rectInDocument(int node, ui.Rect rect, {bool inContent = false}) {
+    if (!writing.inUse) {
+      var left = rect.left;
+      var top = rect.top;
+      var cursor = node;
+      while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
+        left += x(cursor) + store.offsetX[cursor];
+        top += y(cursor) + store.offsetY[cursor];
+        cursor = arena.flatParent(cursor);
+        // Content inside a scrolled box has moved the other way.
+        if (cursor != DocumentArena.noNode &&
+            scrollOffsets.containsKey(cursor)) {
+          final scroll = scrollOf(cursor);
+          left -= scroll.dx;
+          top -= scroll.dy;
+        }
+      }
+      return ui.Rect.fromLTWH(left, top, rect.width, rect.height);
+    }
+    var result = rect;
     var cursor = node;
+    var turnsOwn = inContent;
     while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
-      left += x(cursor) + store.offsetX[cursor];
-      top += y(cursor) + store.offsetY[cursor];
+      if (turnsOwn && writing.isRoot(cursor)) {
+        result = writing.toPhysical(
+          cursor,
+          result,
+          width(cursor),
+          height(cursor),
+        );
+      }
+      turnsOwn = true;
+      result = result.translate(
+        x(cursor) + store.offsetX[cursor],
+        y(cursor) + store.offsetY[cursor],
+      );
       cursor = arena.flatParent(cursor);
       // Content inside a scrolled box has moved the other way.
       if (cursor != DocumentArena.noNode && scrollOffsets.containsKey(cursor)) {
         final scroll = scrollOf(cursor);
-        left -= scroll.dx;
-        top -= scroll.dy;
+        result = result.translate(-scroll.dx, -scroll.dy);
       }
     }
-    return ui.Rect.fromLTWH(left, top, width(node), height(node));
+    return result;
   }
 
   /// Lays out the document for a viewport and returns the content height.
