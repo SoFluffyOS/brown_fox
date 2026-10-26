@@ -5,7 +5,8 @@
 // (the element whose id starts the key, as `m12` for `m12a~1`), so one case
 // off does not count against every case below it.
 //   PROBE_DIR    tool/line_probe     PROBE_PAGES  pages, comma-separated
-//   PROBE_SHOW=1 lists the values further off than half a pixel
+//   PROBE_SHOW=1 lists the vertical values further off than half a pixel,
+//   PROBE_SHOW=all the horizontal ones too
 //   PROBE_OUT    folder to write the engine's answers into
 import 'dart:convert';
 import 'dart:io';
@@ -54,7 +55,8 @@ void main() {
       await loadShotFonts();
       final reader = File('$dir/probe.js').readAsStringSync();
       final pages = (env['PROBE_PAGES'] ?? '').split(',');
-      final show = env['PROBE_SHOW'] == '1';
+      final showAll = env['PROBE_SHOW'] == 'all';
+      final show = env['PROBE_SHOW'] == '1' || showAll;
       final outDir = env['PROBE_OUT'];
       final vertical = _Tally();
       final relative = _Tally();
@@ -121,7 +123,8 @@ void main() {
                 case false:
                   pageHorizontal.add(off);
               }
-              if (show && isVertical && off > 0.5) {
+              final listed = isVertical || showAll;
+              if (show && listed && off > 0.5) {
                 stdout.writeln(
                   'OFF $page $key[$index] ${'xywh'[axis]} '
                   'chrome $want engine $got',

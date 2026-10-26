@@ -7,8 +7,9 @@
 # first (headless, holding the machine-wide bench lock shared as a test suite
 # does). The engine side runs tool/line_probe_test.dart and prints, per page
 # and in all, how many values lie within half a pixel and within one pixel of
-# Chrome's. PROBE_SHOW=1 lists every value further off than half a pixel,
-# PROBE_OUT=DIR writes the engine's answers there.
+# Chrome's. PROBE_SHOW=1 lists every vertical value further off than half a
+# pixel, PROBE_SHOW=all the horizontal ones too, PROBE_OUT=DIR writes the
+# engine's answers there.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 probe="$here/tool/line_probe"
