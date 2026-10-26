@@ -241,7 +241,12 @@ abstract final class Prop {
   static const int writingMode = 162;
   static const int textOrientation = 163;
 
-  static const int count = 164;
+  /// The order an anchored box tries its fallbacks in, and when it is
+  /// hidden for its anchor or its own overflow.
+  static const int positionTryOrder = 164;
+  static const int positionVisibility = 165;
+
+  static const int count = 166;
 }
 
 abstract final class PropertyTable {
@@ -907,6 +912,7 @@ abstract final class PropertyTable {
         Kw.flexStart,
         Kw.flexEnd,
         Kw.center,
+        Kw.anchorCenter,
         Kw.baseline,
         Kw.start,
         Kw.end,
@@ -1141,6 +1147,7 @@ abstract final class PropertyTable {
         Kw.flexStart,
         Kw.flexEnd,
         Kw.center,
+        Kw.anchorCenter,
         Kw.baseline,
         Kw.start,
         Kw.end,
@@ -1786,6 +1793,22 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.mixed),
       keywords: {Kw.mixed, Kw.upright, Kw.sideways},
+    ),
+    PropertyInfo(
+      'position-try-order',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.normal,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'position-visibility',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.normal,
+      keywords: null,
     ),
   ];
 

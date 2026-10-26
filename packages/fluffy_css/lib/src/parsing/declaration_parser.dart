@@ -123,7 +123,7 @@ final class DeclarationParser {
       'margin-inline' => ids(['margin-left', 'margin-right']),
       'inset-inline' => ids(['left', 'right']),
       'inset-block' => ids(['top', 'bottom']),
-      'position-try' => ids(['position-try-fallbacks']),
+      'position-try' => ids(['position-try-order', 'position-try-fallbacks']),
       'border-inline' => ids([
         for (final s in const ['left', 'right']) ...[
           'border-$s-width',
@@ -249,9 +249,7 @@ final class DeclarationParser {
     final lower = text.toLowerCase();
     // Insets and sizes placed against an anchor are worked out by layout,
     // once the anchor is laid out.
-    final anchored =
-        _anchorProps.contains(prop) &&
-        (lower.contains('anchor(') || lower.contains('anchor-size('));
+    final anchored = _anchorProps.contains(prop) && _holdsAnchor(lower);
     if (anchored) return _rawValue(text);
     final individualTransform =
         prop == Prop.translate || prop == Prop.rotate || prop == Prop.scale;
@@ -342,7 +340,6 @@ final class DeclarationParser {
     }
   }
 
-  /// Sizes that fill the containing block, as `auto` does for a block.
   /// Properties that may hold `anchor()` or `anchor-size()`.
   static const Set<int> _anchorProps = {
     Prop.top,
@@ -351,7 +348,27 @@ final class DeclarationParser {
     Prop.left,
     Prop.width,
     Prop.height,
+    Prop.minWidth,
+    Prop.minHeight,
+    Prop.maxWidth,
+    Prop.maxHeight,
+    Prop.marginTop,
+    Prop.marginRight,
+    Prop.marginBottom,
+    Prop.marginLeft,
   };
+
+  static bool _holdsAnchor(String lower) =>
+      lower.contains('anchor(') || lower.contains('anchor-size(');
+
+  /// A margin or inset of a shorthand: `auto`, a length, or one placed
+  /// against an anchor, kept as written for layout.
+  CssValue? _sideValue(String token) {
+    final lower = token.toLowerCase();
+    if (lower == 'auto') return CssValue.auto;
+    if (_holdsAnchor(lower)) return _rawValue(token);
+    return ValueParser.length(token);
+  }
 
   /// The orders `position-try` may name before its fallbacks.
   static const Set<String> _tryOrders = {
@@ -362,6 +379,7 @@ final class DeclarationParser {
     'most-inline-size',
   };
 
+  /// Sizes that fill the containing block, as `auto` does for a block.
   static const Set<String> _stretches = {
     'stretch',
     '-webkit-fill-available',
@@ -655,16 +673,24 @@ final class DeclarationParser {
     final tokens = ValueParser.tokens(value);
     switch (property) {
       case 'position-try':
-        // The order the fallbacks are tried in is not kept: they are tried
-        // as listed.
-        final order = _tryOrders.contains(tokens.firstOrNull?.toLowerCase());
-        final fallbacks = switch (order) {
-          true => tokens.skip(1).join(' '),
+        final first = tokens.firstOrNull?.toLowerCase() ?? '';
+        final hasOrder = _tryOrders.contains(first);
+        final fallbacks = switch (hasOrder) {
+          true => value.trim().substring(first.length),
           false => value,
         };
-        final id = PropertyTable.idOf('position-try-fallbacks');
-        if (fallbacks.trim().isEmpty) return [(prop: id, value: CssValue.none)];
-        return [(prop: id, value: _rawValue(fallbacks))];
+        final order = (
+          prop: Prop.positionTryOrder,
+          value: switch (hasOrder) {
+            true => _rawValue(first),
+            false => CssValue.normal,
+          },
+        );
+        const id = Prop.positionTryFallbacks;
+        if (fallbacks.trim().isEmpty) {
+          return [order, (prop: id, value: CssValue.none)];
+        }
+        return [order, (prop: id, value: _rawValue(fallbacks))];
       case 'margin' || 'padding' || 'inset':
         return _box(property, tokens);
       case 'margin-inline' || 'padding-inline':
@@ -759,10 +785,7 @@ final class DeclarationParser {
       for (final token in tokens)
         switch (property) {
           'padding' => _nonNegative(ValueParser.length(token)),
-          _ => switch (token.toLowerCase()) {
-            'auto' => CssValue.auto,
-            _ => ValueParser.length(token),
-          },
+          _ => _sideValue(token),
         },
     ];
     final values = _fourValues(parsed, tokens);
@@ -779,13 +802,7 @@ final class DeclarationParser {
     List<String> tokens,
   ) {
     if (tokens.isEmpty || tokens.length > 2) return null;
-    final values = [
-      for (final token in tokens)
-        switch (token.toLowerCase()) {
-          'auto' => CssValue.auto,
-          _ => ValueParser.length(token),
-        },
-    ];
+    final values = [for (final token in tokens) _sideValue(token)];
     final head = values.first;
     final tail = values.last;
     if (head == null || tail == null) return null;
@@ -804,9 +821,12 @@ final class DeclarationParser {
     if (tokens.isEmpty || tokens.length > 2) return null;
     final parsed = [
       for (final token in tokens)
-        switch (token.toLowerCase()) {
-          'auto' => CssValue.auto,
-          _ => ValueParser.length(token),
+        switch (base) {
+          'margin' => _sideValue(token),
+          _ => switch (token.toLowerCase()) {
+            'auto' => CssValue.auto,
+            _ => ValueParser.length(token),
+          },
         },
     ];
     if (parsed.any((value) => value == null)) return null;

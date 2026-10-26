@@ -60,4 +60,78 @@ void main() {
     expect(props, containsAll([Prop.top, Prop.bottom, Prop.marginLeft]));
     expect(sheet.rules, hasLength(1));
   });
+
+  test('the order fallbacks are tried in, from the longhand or the '
+      'position-try shorthand', () {
+    final doc = StyledDocument(
+      '<div id="t"></div><div id="u"></div><div id="v"></div>',
+      extraCss:
+          '#t { position-try-order: most-width } '
+          '#u { position-try: most-block-size flip-block, --x } '
+          '#v { position-try-order: most-height; position-try: --y }',
+    );
+    String text(String id, int prop) =>
+        doc.arena.atoms.resolve(doc.styleOfId(id).rawAtom(prop));
+    expect(text('t', Prop.positionTryOrder), 'most-width');
+    expect(text('u', Prop.positionTryOrder), 'most-block-size');
+    expect(text('u', Prop.positionTryFallbacks), 'flip-block, --x');
+    // The shorthand resets the order it does not name.
+    expect(doc.styleOfId('v').rawAtom(Prop.positionTryOrder), -1);
+    expect(text('v', Prop.positionTryFallbacks), '--y');
+  });
+
+  test('anchor-center aligns a box itself, not the items of a box', () {
+    final doc = StyledDocument(
+      '<div id="t"></div><div id="g"></div>',
+      extraCss:
+          '#t { justify-self: anchor-center; align-self: anchor-center } '
+          '#g { justify-items: anchor-center; align-items: anchor-center }',
+    );
+    final t = doc.styleOfId('t');
+    final g = doc.styleOfId('g');
+    expect(t.keywordOf(Prop.justifySelf), Kw.anchorCenter);
+    expect(t.keywordOf(Prop.alignSelf), Kw.anchorCenter);
+    // As in Chrome, which keeps the items' alignment as it was.
+    expect(g.keywordOf(Prop.justifyItems), Kw.normal);
+    expect(g.keywordOf(Prop.alignItems), Kw.stretch);
+  });
+
+  test('margins, min and max sizes and shorthands may hold anchor-size()', () {
+    final doc = StyledDocument(
+      '<div id="t"></div><div id="u"></div>',
+      extraCss:
+          '#t { min-width: anchor-size(width); max-height: '
+          'anchor-size(--a height, 30px); margin-left: '
+          'calc(anchor-size(width) / 2) } '
+          '#u { margin: anchor-size(height) 4px; '
+          'inset: anchor(--a bottom) auto auto anchor(--a left) }',
+    );
+    final t = doc.styleOfId('t');
+    for (final prop in [Prop.minWidth, Prop.maxHeight, Prop.marginLeft]) {
+      expect(t.kindOf(prop), ValueKind.atom);
+    }
+    final u = doc.styleOfId('u');
+    expect(
+      doc.arena.atoms.resolve(u.rawAtom(Prop.marginTop)),
+      'anchor-size(height)',
+    );
+    expect(u.kindOf(Prop.marginRight), ValueKind.length);
+    expect(doc.arena.atoms.resolve(u.rawAtom(Prop.top)), 'anchor(--a bottom)');
+    expect(u.kindOf(Prop.right), ValueKind.auto);
+    expect(doc.arena.atoms.resolve(u.rawAtom(Prop.left)), 'anchor(--a left)');
+  });
+
+  test('position-visibility is kept as written', () {
+    final doc = StyledDocument(
+      '<div id="t"></div><div id="u"></div>',
+      extraCss: '#t { position-visibility: no-overflow }',
+    );
+    expect(
+      doc.arena.atoms.resolve(
+        doc.styleOfId('t').rawAtom(Prop.positionVisibility),
+      ),
+      'no-overflow',
+    );
+    expect(doc.styleOfId('u').rawAtom(Prop.positionVisibility), -1);
+  });
 }

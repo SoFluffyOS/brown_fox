@@ -177,6 +177,9 @@ abstract final class Kw {
   static const int upright = 171;
   static const int sideways = 172;
 
+  /// Self-alignment that centres an anchored box on its anchor.
+  static const int anchorCenter = 173;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'none': none,
@@ -351,6 +354,7 @@ abstract final class Kw {
     'mixed': mixed,
     'upright': upright,
     'sideways': sideways,
+    'anchor-center': anchorCenter,
   };
 
   static String nameOf(int keyword) {
