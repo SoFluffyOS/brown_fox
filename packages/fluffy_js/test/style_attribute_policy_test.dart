@@ -49,15 +49,34 @@ void main() {
     );
   });
 
-  test('setAttribute("style") is judged', () {
+  test('a refused setAttribute("style") keeps the style that applied', () {
     final harness = _judged();
     expect(
       harness.show(
+        'const a = document.getElementById("a");'
         'const b = document.getElementById("b");'
         'b.setAttribute("style", "color: blue");'
-        'result = getComputedStyle(b).color',
+        'a.setAttribute("style", "color: blue");'
+        'result = [getComputedStyle(b).color, b.style.cssText,'
+        ' b.getAttribute("style"), getComputedStyle(a).color].join("|")',
       ),
-      "'rgb(0, 0, 0)'",
+      "'rgb(0, 128, 0)|color: green;|color: blue|rgb(0, 0, 0)'",
     );
   });
+
+  test(
+    'what script wrote through the CSSOM stays when a refused text comes',
+    () {
+      final harness = _judged();
+      expect(
+        harness.show(
+          'const b = document.getElementById("b");'
+          'b.style.color = "blue";'
+          'b.setAttribute("style", "color: purple");'
+          'result = [getComputedStyle(b).color, b.style.cssText].join("|")',
+        ),
+        "'rgb(0, 0, 255)|color: blue;'",
+      );
+    },
+  );
 }

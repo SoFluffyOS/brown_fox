@@ -42,9 +42,32 @@ void main() {
     expect(asked, containsAll(['color: red', 'color: green']));
   });
 
-  test('a markup change is judged again', () {
+  test('a refused change keeps the style that applied before', () {
+    final (arena, engine) = _styled((text) => text.contains('green'));
+    final a = _byId(arena, 'a');
+    final b = _byId(arena, 'b');
+    arena.setAttribute(b, Atoms.style, 'color: red');
+    arena.setAttribute(a, Atoms.style, 'color: blue');
+    engine.resolveDirty();
+    expect(engine.styleOf(b).color, _green);
+    expect(engine.styleOf(a).color, _black);
+    expect(arena.attribute(b, Atoms.style), 'color: red');
+  });
+
+  test('a change judged before the first resolve keeps the earlier text', () {
     final (arena, engine) = _styled((text) => text.contains('green'));
     final b = _byId(arena, 'b');
+    arena.setAttribute(b, Atoms.style, 'color: green; margin: 1px');
+    arena.setAttribute(b, Atoms.style, 'color: red');
+    engine.resolveDirty();
+    expect(engine.styleOf(b).color, _green);
+  });
+
+  test('removing the attribute drops what was kept', () {
+    final (arena, engine) = _styled((text) => text.contains('green'));
+    final b = _byId(arena, 'b');
+    arena.setAttribute(b, Atoms.style, 'color: red');
+    arena.removeAttribute(b, Atoms.style);
     arena.setAttribute(b, Atoms.style, 'color: red');
     engine.resolveDirty();
     expect(engine.styleOf(b).color, _black);
@@ -57,7 +80,11 @@ void main() {
     engine.styleAttributes.wroteByScript(a, 'color: red; margin: 1px;');
     engine.resolveDirty();
     expect(engine.styleOf(a).color, _red);
-    arena.setAttribute(a, Atoms.style, 'color: red;');
+    arena.setAttribute(a, Atoms.style, 'color: blue;');
+    engine.resolveDirty();
+    expect(engine.styleOf(a).color, _red);
+    arena.removeAttribute(a, Atoms.style);
+    arena.setAttribute(a, Atoms.style, 'color: blue;');
     engine.resolveDirty();
     expect(engine.styleOf(a).color, _black);
   });

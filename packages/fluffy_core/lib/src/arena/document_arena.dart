@@ -531,8 +531,14 @@ final class DocumentArena {
     }
   }
 
+  /// Told before the `style` attribute of a node is set to a text, or
+  /// removed (`null`), while it still holds the old one. Set by the style
+  /// engine only when a page's policy judges `style` attributes.
+  void Function(int node, String? text)? styleAttributeChanging;
+
   /// Sets or adds an attribute value from script.
   void setAttribute(int node, int name, String value) {
+    if (name == Atoms.style) styleAttributeChanging?.call(node, value);
     final oldValue = switch (onMutation == null) {
       true => null,
       false => attribute(node, name),
@@ -568,6 +574,7 @@ final class DocumentArena {
   void removeAttribute(int node, int name) {
     final slot = findAttribute(node, name);
     if (slot == noNode) return;
+    if (name == Atoms.style) styleAttributeChanging?.call(node, null);
     final oldValue = switch (onMutation == null) {
       true => null,
       false => attributeAt(slot),

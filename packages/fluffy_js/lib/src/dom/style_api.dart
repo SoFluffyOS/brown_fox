@@ -138,13 +138,14 @@ bool isCssProperty(String kebab) =>
 List<(String, String)> readInlineStyle(DomContext ctx, int node) =>
     parseDeclarations(appliedStyleText(ctx, node));
 
-/// The `style` attribute of [node] as it applies: empty when the page's
-/// policy refuses it, as `element.style` then reads in browsers.
+/// The `style` attribute of [node] as it applies: when the page's policy
+/// refuses it, the text that applied before, or empty, as `element.style`
+/// then reads in browsers.
 String appliedStyleText(DomContext ctx, int node) {
   final text = ctx.arena.attribute(node, Atoms.style) ?? '';
   final gate = ctx.styles?.styleAttributes;
-  if (gate == null || text.isEmpty || gate.applies(node, text)) return text;
-  return '';
+  if (gate == null || text.isEmpty) return text;
+  return gate.effective(node, text);
 }
 
 /// Sets the `style` attribute of [node] to [text] on behalf of the CSSOM,

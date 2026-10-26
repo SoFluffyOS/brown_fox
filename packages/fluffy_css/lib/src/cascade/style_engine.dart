@@ -148,7 +148,7 @@ final class StyleEngine implements StyleInvalidation {
   final StyleStats stats = StyleStats();
 
   /// Which `style` attributes apply, as the page's policy decides.
-  final StyleAttributeGate styleAttributes = StyleAttributeGate();
+  late final StyleAttributeGate styleAttributes = StyleAttributeGate(arena);
 
   late final StyleSheet _userAgent;
   late final StyleSheet _quirks;
@@ -2286,10 +2286,11 @@ final class StyleEngine implements StyleInvalidation {
   DeclarationBlock? _inlineBlock(int node) {
     final text = arena.attribute(node, Atoms.style);
     if (text == null || text.isEmpty) return null;
-    if (!styleAttributes.applies(node, text)) return null;
-    if (_inlineCache[text] case final cached?) return cached;
+    final applied = styleAttributes.effective(node, text);
+    if (applied.isEmpty) return null;
+    if (_inlineCache[applied] case final cached?) return cached;
     if (_inlineCache.length > 1024) _inlineCache.clear();
-    return _inlineCache[text] = parser.parseInline(text);
+    return _inlineCache[applied] = parser.parseInline(applied);
   }
 
   /// Whether every custom property in [declared] is a plain value the
