@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 
+import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/laid_paragraph.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
@@ -659,7 +660,9 @@ final class InlineLayouter {
         run.brokenImages.add(-2 - node);
         run.brokenOffsets
           ..add(boxes[index].left)
-          ..add(boxes[index].top);
+          ..add(boxes[index].top)
+          ..add(boxes[index].right - boxes[index].left)
+          ..add(boxes[index].bottom - boxes[index].top);
         continue;
       }
       if (node < 0) continue;
@@ -701,6 +704,26 @@ final class InlineLayouter {
       final left = offsets[index * 2] + store.marginLeft[node];
       final top = offsets[index * 2 + 1] + store.marginTop[node];
       engine.setPosition(node, run.x + left, run.y + top);
+    }
+    // A picture shown as its `alt` is the box of the icon and the text.
+    final broken = run.brokenOffsets;
+    for (var index = 0; index < run.brokenImages.length; index++) {
+      final node = run.brokenImages[index];
+      final metrics = BoxMetrics(engine.style(node), run.width);
+      final before = metrics.borderLeft + metrics.paddingLeft;
+      engine.setPosition(
+        node,
+        run.x + broken[index * 4] - before,
+        run.y + broken[index * 4 + 1] + metrics.marginTop,
+      );
+      engine.setSize(
+        node,
+        broken[index * 4 + 2] +
+            before +
+            metrics.borderRight +
+            metrics.paddingRight,
+        broken[index * 4 + 3] - metrics.marginTop - metrics.marginBottom,
+      );
     }
     for (final node in run.tailNodes) {
       engine.setPosition(

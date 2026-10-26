@@ -54,9 +54,9 @@ final class InlineRun {
   /// Left and top of each atomic box's margin box inside the run.
   final List<double> atomicOffsets = [];
 
-  /// Broken images whose `alt` text the run shows, with the left and top of
-  /// their icon slot inside the run (taller than the icon when the image has
-  /// padding).
+  /// Broken images whose `alt` text the run shows, with the left, top,
+  /// width and height of their icon and text inside the run (taller than
+  /// the text when the image has padding).
   final List<int> brokenImages = [];
   final List<double> brokenOffsets = [];
 

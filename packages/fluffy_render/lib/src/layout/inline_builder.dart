@@ -308,19 +308,21 @@ final class InlineBuilder {
         metrics.marginRight + metrics.borderRight + metrics.paddingRight;
     if (leading > 0) _spacer(leading);
     _flushPending();
-    // The icon and the text are one box, as tall as the text plus the box's
-    // own vertical padding, border and margin, which a line grows to hold;
-    // the painter draws both in it.
+    // The icon and the text are one inline block, as Chrome draws the
+    // fallback: a line of the text with the icon floated beside it, as tall
+    // as the text's line or the icon, whichever is taller, and standing on
+    // the text's baseline; the box's own vertical padding, border and
+    // margin go around it. The painter draws both in it.
     final above = metrics.marginTop + metrics.borderTop + metrics.paddingTop;
     final below =
         metrics.marginBottom + metrics.borderBottom + metrics.paddingBottom;
-    final ascent = shown.fontSize * 0.905;
-    final descent = shown.fontSize * 0.212;
+    final line = engine.text.freshBoxes.box(shown);
+    final inner = math.max(line.ascent + line.descent, brokenIconSize);
     final begin = _length;
     script.addPlaceholder(
       brokenIconSize + textWidth,
-      above + ascent + descent + below,
-      baselineOffset: above + ascent,
+      above + inner + below,
+      baselineOffset: above + line.ascent,
     );
     placeholders.add(-2 - node);
     _length++;

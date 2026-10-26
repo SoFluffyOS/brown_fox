@@ -21,6 +21,22 @@ FluffyDocument _page(String html) {
 }
 
 void main() {
+  test('a broken image with alt text is an inline block of its icon and a '
+      'line of the text, standing on the text\'s baseline', () {
+    final document = _page(
+      '<!doctype html><p id="p" style="margin:0">x<img id="i" alt="ab" '
+      'src="x"></p>',
+    );
+    // The 10px line is shorter than the 16px icon beside it: the box is 16
+    // tall with its baseline 8 down, as Chrome draws the fallback.
+    final image = document.layout.borderBoxInDocument(document.byId('i'));
+    expect(image.top, 0);
+    expect(image.width, closeTo(36, 0.001));
+    expect(image.height, 16);
+    final line = document.layout.borderBoxInDocument(document.byId('p'));
+    expect(line.height, 16);
+  });
+
   test('a broken image with alt text grows its line by its padding', () {
     final plain = _page(
       '<p id="p" style="margin:0"><img alt="ab" src="x"></p>',
@@ -116,7 +132,8 @@ void main() {
     final runs = document.layout.store.runs[document.byId('p')] ?? const [];
     expect(runs, isNotEmpty);
     final offsets = runs.first.brokenOffsets;
-    expect(offsets, hasLength(2));
+    // Left, top, width and height of the one image.
+    expect(offsets, hasLength(4));
     // The icon starts the second line rather than ending the first.
     expect(offsets[0], 0);
     expect(offsets[1], greaterThan(5));

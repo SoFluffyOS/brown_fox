@@ -1135,8 +1135,8 @@ final class HtmlPainter {
       final metrics = BoxMetrics(_engine.style(image), 0);
       final above = metrics.marginTop + metrics.borderTop + metrics.paddingTop;
       final origin = ui.Offset(
-        left + run.brokenOffsets[index * 2],
-        top + run.brokenOffsets[index * 2 + 1] + above,
+        left + run.brokenOffsets[index * 4],
+        top + run.brokenOffsets[index * 4 + 1] + above,
       );
       paintBrokenImageIcon(canvas, origin);
       _paintAltText(canvas, image, origin);
@@ -1411,7 +1411,7 @@ final class HtmlPainter {
     if (text.isEmpty) return;
     final style = BrokenAlt.shownStyle(_engine, image);
     final paragraph = BrokenAlt.paragraph(_engine, text, style);
-    final baseline = origin.dy + style.fontSize * 0.905;
+    final baseline = origin.dy + _engine.text.freshBoxes.box(style).ascent;
     canvas.drawParagraph(
       paragraph,
       ui.Offset(
