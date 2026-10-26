@@ -62,4 +62,65 @@ void main() {
       );
     });
   });
+
+  group('arguments read by length and index', () {
+    test('read what the call passed without making the object', () {
+      final js = JsHarness();
+      final shown = js.run(
+        '''
+        function rest() {
+          for (var n = arguments.length, all = Array(n), i = 0; i < n; i++) all[i] = arguments[i];
+          return all.join();
+        }
+        function tail(first) {
+          for (var n = arguments.length, all = Array(n > 1 ? n - 1 : 0), i = 1; i < n; i++) all[i - 1] = arguments[i];
+          return first + ':' + all.join();
+        }
+        function third() { return 2 < arguments.length && void 0 !== arguments[2] ? arguments[2] : 'none'; }
+        result = [rest(1, 2, 3), rest(), tail('a', 'b', 'c'), third(1, 2), third(1, 2, 'x')].join('|');''',
+      );
+      expect(shown, '1,2,3||a:b,c|none|x');
+      expect(js.vm.argumentsObjects, 0);
+    });
+
+    test('keys that are not elements read the object', () {
+      expect(
+        run('''
+          function keys() {
+            return [arguments[5], arguments['0'], arguments[-1], arguments[1.5], typeof arguments[Symbol.iterator]].join();
+          }
+          result = keys('a', 'b');'''),
+        ',a,,,function',
+      );
+    });
+
+    test('see what code did to the object once it exists', () {
+      expect(
+        run('''
+          function f() {
+            var before = arguments.length;
+            Array.prototype.push.call(arguments, 'x');
+            arguments[0] = 9;
+            return [before, arguments.length, arguments[0], arguments[2], arguments.callee === f].join();
+          }
+          result = f(1, 2);'''),
+        '2,3,9,x,true',
+      );
+    });
+
+    test('assigned, captured, evaluated and generator arguments', () {
+      expect(
+        run(
+          '''
+          function assigned() { arguments = [7]; return arguments.length + arguments[0]; }
+          function captured() { return (() => arguments.length + arguments[0])(); }
+          function evaluated() { return eval('arguments.length'); }
+          function* steps() { yield arguments.length; yield arguments[1]; }
+          function bumped() { arguments[0]++; return arguments[0]; }
+          result = [assigned(1, 2), captured(4, 5), evaluated(1, 2, 3), [...steps(1, 2)].join('+'), bumped(1)].join();''',
+        ),
+        '8,6,3,2+2,2',
+      );
+    });
+  });
 }

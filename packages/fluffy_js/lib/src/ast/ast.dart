@@ -733,6 +733,7 @@ final class VarInfo {
   static const int _hoistedFunctionFlag = 16;
   static const int _usesTdzFlag = 32;
   static const int _noTdzFlag = 64;
+  static const int _reassignedFlag = 128;
 
   final String name;
   final int slot;
@@ -781,6 +782,11 @@ final class VarInfo {
   /// Whether a direct `eval` can reach it, which cannot test for the marker.
   bool get noTdz => _has(_noTdzFlag);
   set noTdz(bool value) => _set(_noTdzFlag, value);
+
+  /// Whether code assigns to it after its declaration, as sloppy code may
+  /// assign to `arguments`.
+  bool get reassigned => _has(_reassignedFlag);
+  set reassigned(bool value) => _set(_reassignedFlag, value);
 
   /// When resolution passed the end of its declaration, or `-1` before that.
   int initTick = -1;

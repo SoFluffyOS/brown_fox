@@ -757,7 +757,9 @@ final class Resolver {
   void _resolveTarget(Pattern pattern) {
     switch (pattern) {
       case PatIdent():
-        pattern.binding = _lookupName(pattern.name);
+        final binding = _lookupName(pattern.name);
+        binding.variable?.reassigned = true;
+        pattern.binding = binding;
         pattern.withBindings = _withBindingsFor(pattern.name);
       case PatDefault():
         _expression(pattern.defaultValue);
@@ -837,6 +839,9 @@ final class Resolver {
         _expression(expression.argument);
       case Update():
         _expression(expression.argument);
+        if (expression.argument case Ident(:final binding?)) {
+          binding.variable?.reassigned = true;
+        }
       case Binary():
         _expression(expression.left);
         _expression(expression.right);
@@ -860,6 +865,9 @@ final class Resolver {
             }
           case Expr():
             _expression(target);
+            if (target case Ident(:final binding?)) {
+              binding.variable?.reassigned = true;
+            }
             if (expression.operator == '+=' &&
                 target is Ident &&
                 !isNumericExpr(expression.value)) {

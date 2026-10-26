@@ -101,6 +101,10 @@ final class FunctionBuilder {
   /// The local that holds the completion value of an `eval` script.
   int? completion;
 
+  /// The `arguments` of a function that builds the object only when code
+  /// needs more than its length and elements; see [Compiler]'s prologue.
+  VarInfo? lazyArguments;
+
   final List<Object?> constants = [];
   Map<String, int>? _stringIndex;
   Map<int, int>? _intIndex;

@@ -353,6 +353,50 @@ extension Exec on Interpreter {
         stack[sp++] = array;
       case MiscOp.newTarget:
         stack[sp++] = frame.newTarget ?? undefined;
+      case MiscOp.argumentsObject:
+        final slot = base + code[ip++];
+        final held = stack[slot];
+        stack[sp++] = switch (held) {
+          final JsArguments made => made,
+          _ => stack[slot] = _makeArguments(frame),
+        };
+      case MiscOp.argumentsLength:
+        final held = stack[base + code[ip++]];
+        if (held is JsArguments) {
+          frame.ip = ip;
+          fiber.sp = sp;
+          final length = getProp(held, 'length');
+          stack = fiber.stack;
+          stack[sp++] = length;
+        } else {
+          stack[sp++] = frame.arguments?.length ?? 0;
+        }
+      case MiscOp.argumentsAt:
+        final slot = base + code[ip++];
+        final key = stack[sp - 1];
+        final held = stack[slot];
+        final list = frame.arguments;
+        final inRange =
+            held is! JsArguments &&
+            key is int &&
+            list != null &&
+            key >= 0 &&
+            key < list.length;
+        if (inRange) {
+          stack[sp - 1] = list[key];
+        } else {
+          // Anything else reads the object, as a key past the end may
+          // find a property of a prototype.
+          final made = switch (held) {
+            final JsArguments existing => existing,
+            _ => stack[slot] = _makeArguments(frame),
+          };
+          frame.ip = ip;
+          fiber.sp = sp;
+          final value = getElem(made, key);
+          stack = fiber.stack;
+          stack[sp - 1] = value;
+        }
       default:
         throw StateError('unknown misc operation $miscKind');
     }
@@ -1670,29 +1714,7 @@ extension Exec on Interpreter {
           stack[sp - 1] = joined;
         }
       case Op.initArguments:
-        final arguments = JsArguments.wide(
-          objectProto,
-          frame.arguments ?? <Object?>[],
-        );
-        final iterator = _argumentsIterator ??= arrayProto.lookup(
-          '@@iterator',
-        );
-        // Every arguments object starts with the same two properties, so
-        // the shape they make is found once and reused.
-        final known = _argumentsShape;
-        if (known != null) {
-          arguments
-            ..propShape = known
-            ..slots = (List<Object?>.filled(2, null)
-              ..[0] = iterator
-              ..[1] = frame.closure);
-        } else {
-          arguments
-            ..put('@@iterator', iterator)
-            ..put('callee', frame.closure);
-          _argumentsShape = arguments.propShape;
-        }
-        stack[base + code[ip++]] = arguments;
+        stack[base + code[ip++]] = _makeArguments(frame);
       case Op.tryBeginFinally:
         fiber.handlers.add(
           _Handler(fiber.depth, code[ip++], sp, isFinally: true),
@@ -1961,6 +1983,32 @@ extension Exec on Interpreter {
       return a / b;
     }
     return a / b;
+  }
+
+  /// The `arguments` object of [frame], over the list of its arguments.
+  JsArguments _makeArguments(Frame frame) {
+    argumentsObjects++;
+    final arguments = JsArguments.wide(
+      objectProto,
+      frame.arguments ?? <Object?>[],
+    );
+    final iterator = _argumentsIterator ??= arrayProto.lookup('@@iterator');
+    // Every arguments object starts with the same two properties, so the
+    // shape they make is found once and reused.
+    final known = _argumentsShape;
+    if (known != null) {
+      arguments
+        ..propShape = known
+        ..slots = (List<Object?>.filled(2, null)
+          ..[0] = iterator
+          ..[1] = frame.closure);
+    } else {
+      arguments
+        ..put('@@iterator', iterator)
+        ..put('callee', frame.closure);
+      _argumentsShape = arguments.propShape;
+    }
+    return arguments;
   }
 
   JsClosure _makeClosure(

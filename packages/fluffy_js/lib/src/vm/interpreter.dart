@@ -424,6 +424,10 @@ final class Interpreter {
   /// code read from the cache saves.
   int propertyMisses = 0;
 
+  /// `arguments` objects made so far. A function that reads only
+  /// `arguments.length` and `arguments[i]` makes none.
+  int argumentsObjects = 0;
+
   /// Characters of script and module source this interpreter compiled or
   /// took from the code cache: how much code a page holds, for a host that
   /// estimates what keeping the page costs.

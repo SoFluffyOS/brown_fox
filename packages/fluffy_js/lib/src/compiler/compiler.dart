@@ -233,8 +233,18 @@ final class Compiler {
     }
     final argumentsVar = info.argumentsVar;
     if (argumentsVar != null) {
-      _b.emit1(Op.initArguments, argumentsVar.slot, 0);
-      if (argumentsVar.captured) _b.emit1(Op.wrapCell, argumentsVar.slot, 0);
+      // Code that only reads `arguments.length` and `arguments[i]`, as
+      // compiled rest parameters do, reads the call's argument list; the
+      // object is made the first time anything else touches it.
+      final lazy = !argumentsVar.captured && !argumentsVar.reassigned;
+      if (lazy) {
+        _b.lazyArguments = argumentsVar;
+      } else {
+        _b.emit1(Op.initArguments, argumentsVar.slot, 0);
+        if (argumentsVar.captured) {
+          _b.emit1(Op.wrapCell, argumentsVar.slot, 0);
+        }
+      }
     }
     final selfVar = info.selfVar;
     if (selfVar != null) {
@@ -329,6 +339,10 @@ final class Compiler {
         binding.index,
         1,
       );
+      return;
+    }
+    if (_lazyArgumentsOf(binding) case final variable?) {
+      _b.emitMisc1(MiscOp.argumentsObject, variable.slot, 1);
       return;
     }
     switch (binding.kind) {
@@ -2335,7 +2349,46 @@ final class Compiler {
     _b.depth = resultDepth;
   }
 
+  /// The function's lazy `arguments` when [binding] names it.
+  VarInfo? _lazyArgumentsOf(Binding? binding) {
+    final lazy = _b.lazyArguments;
+    if (lazy == null || binding == null) return null;
+    final named =
+        binding.kind == BindingKind.local && identical(binding.variable, lazy);
+    if (!named) return null;
+    return lazy;
+  }
+
+  /// The lazy `arguments` that [object] reads, as `arguments.length` and
+  /// `arguments[i]` do.
+  VarInfo? _lazyArgumentsRead(Expr object) => switch (object) {
+    Ident(name: 'arguments', :final binding) => _lazyArgumentsOf(binding),
+    _ => null,
+  };
+
+  /// Compiles `arguments.length` or `arguments[i]` of a lazy `arguments`,
+  /// and tells whether [expression] was one.
+  bool _lazyArgumentsAccess(Expr expression) {
+    switch (expression) {
+      case Member(property: 'length', optional: false, :final object):
+        if (_lazyArgumentsRead(object) case final variable?) {
+          _b.emitMisc1(MiscOp.argumentsLength, variable.slot, 1);
+          return true;
+        }
+      case Index(optional: false, :final object, :final index):
+        if (_lazyArgumentsRead(object) case final variable?) {
+          _expression(index);
+          _b.emitMisc1(MiscOp.argumentsAt, variable.slot, 0);
+          return true;
+        }
+      default:
+        break;
+    }
+    return false;
+  }
+
   void _chainNode(Expr expression, void Function(int, int)? onNullish) {
+    if (_lazyArgumentsAccess(expression)) return;
     switch (expression) {
       case Member():
         if (expression.object is SuperExpr) {

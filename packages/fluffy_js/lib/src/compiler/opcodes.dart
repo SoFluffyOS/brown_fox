@@ -166,6 +166,11 @@ abstract final class MiscOp {
   static const int setProto = 22; // [obj, v] -> obj
   static const int loadHole = 23; // -> hole
   static const int markHoles = 24; // [array] -> [array], may contain holes
+
+  /// A function's `arguments` object, made in its slot on first use.
+  static const int argumentsObject = 25; // slot -> object
+  static const int argumentsLength = 26; // slot -> length
+  static const int argumentsAt = 27; // slot  [index] -> element
 }
 
 /// The [Op.jumpCmp] kinds: which comparison of the two values on top of the
