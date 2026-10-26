@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -1203,19 +1204,27 @@ final class HtmlPainter {
   ) {
     final whole = top.floorToDouble();
     final within = top - whole;
-    var picture = _engine.pictures.at(run.id, within);
-    if (picture == null) {
-      final paragraph = _engine.inline.paragraphFor(run);
-      final recorder = ui.PictureRecorder();
-      paintParagraph(ui.Canvas(recorder), paragraph, 0, within);
-      picture = recorder.endRecording();
-      _engine.pictures.put(run.id, picture, within: within);
-    }
+    final (picture, shift) =
+        _engine.pictures.at(run.id, within) ?? _recordText(run, within);
     canvas
       ..save()
-      ..translate(left, whole)
+      ..translate(left, whole + shift)
       ..drawPicture(picture)
       ..restore();
+  }
+
+  /// Records the text of [run] starting [within] a pixel, and keeps it.
+  (ui.Picture, double) _recordText(InlineRun run, double within) {
+    final paragraph = _engine.inline.paragraphFor(run);
+    final recorder = ui.PictureRecorder();
+    paintParagraph(ui.Canvas(recorder), paragraph, 0, within);
+    final picture = recorder.endRecording();
+    final phases = switch (paragraph) {
+      final LaidParagraph laid => laid.baselinePhases,
+      _ => Float64List(0),
+    };
+    _engine.pictures.put(run.id, picture, within: within, phases: phases);
+    return (picture, 0);
   }
 
   void _paintLiveText(

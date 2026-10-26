@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:fluffy_render/testing/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,5 +51,27 @@ void main() {
     expect(pixels.inkIn(0, 0, 20, 14), greaterThan(0));
     final last = (document.layout.documentHeight - 14).floor();
     expect(pixels.inkIn(0, last, 20, last + 14), greaterThan(0));
+  });
+
+  test('a sticky line keeps its recorded text while the page scrolls by '
+      'fractions of a pixel', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><body style="margin:0"><div style="height:3000px">'
+      '<p style="position:sticky;top:0;margin:0;font:14px/1.4 Ahem">aa</p>'
+      '</div></body>',
+      width: 200,
+      height: 300,
+    );
+    final painter = HtmlPainter(document);
+    LaidParagraph.draws = 0;
+    for (final scrollY in [10.25, 20.5, 30.75, 41.1, 52.6]) {
+      final visible = ui.Rect.fromLTWH(0, scrollY, 200, 300);
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      final moving = painter.paintPage(canvas, visible);
+      painter.paintMoving(canvas, visible, boxes: moving);
+      recorder.endRecording().dispose();
+    }
+    expect(LaidParagraph.draws, 1);
   });
 }

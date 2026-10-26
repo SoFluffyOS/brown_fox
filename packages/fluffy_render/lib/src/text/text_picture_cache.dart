@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 /// Recorded drawing of paragraphs, so a screenful of text that no longer
@@ -15,9 +16,10 @@ final class TextPictureCache {
   var _bytes = 0;
   final LinkedHashMap<int, ui.Picture> _pictures = LinkedHashMap();
 
-  /// Where within a pixel each picture was recorded to start, for drawing
-  /// that depends on it.
-  final Map<int, double> _within = {};
+  /// Where within a pixel each picture was recorded to start, and where
+  /// within a pixel its lines' baselines fall, for drawing that depends on
+  /// them.
+  final Map<int, (double, Float64List?)> _within = {};
 
   /// Pictures currently held.
   int get length => _pictures.length;
@@ -32,23 +34,65 @@ final class TextPictureCache {
     return picture;
   }
 
-  /// The picture under [key] when it was recorded for [within].
-  ui.Picture? at(int key, double within) {
-    if (_within[key] != within) return null;
-    return this[key];
+  /// The picture under [key] and how far down to draw it, to show what
+  /// recording it again for [within] would: the same picture moved by a
+  /// whole pixel serves as long as the lines' baselines round alike.
+  (ui.Picture, double)? at(int key, double within) {
+    final recorded = _within[key];
+    if (recorded == null) return null;
+    final (recordedWithin, phases) = recorded;
+    final shift = switch (recordedWithin == within) {
+      true => 0.0,
+      false => switch (phases) {
+        null => null,
+        final known => shiftBetween(
+          known,
+          recordedWithin,
+          within,
+        ),
+      },
+    };
+    if (shift == null) return null;
+    final picture = this[key];
+    if (picture == null) return null;
+    return (picture, shift);
   }
 
   /// Keeps [picture] under [key], disposing what it replaces or evicts;
-  /// [within] is where within a pixel it was recorded to start.
-  void put(int key, ui.Picture picture, {double within = 0}) {
+  /// [within] is where within a pixel it was recorded to start, and
+  /// [phases] those of its lines' baselines, or `null` when it serves that
+  /// place alone.
+  void put(
+    int key,
+    ui.Picture picture, {
+    double within = 0,
+    Float64List? phases,
+  }) {
     remove(key);
     _pictures[key] = picture;
-    _within[key] = within;
+    _within[key] = (within, phases);
     _bytes += picture.approximateBytesUsed;
     while (_pictures.length > 1 &&
         (_pictures.length > capacity || _bytes > maxBytes)) {
       remove(_pictures.keys.first);
     }
+  }
+
+  /// How far down a drawing made at [from] within a pixel moves to show
+  /// what drawing at [to] would, or `null` when lines would round
+  /// otherwise: by whole pixels while every baseline rounds alike, by the
+  /// distance itself for a drawing without rounding ([phases] empty).
+  static double? shiftBetween(Float64List phases, double from, double to) {
+    if (phases.isEmpty) return to - from;
+    final shift =
+        (to + phases[0]).roundToDouble() - (from + phases[0]).roundToDouble();
+    for (var index = 1; index < phases.length; index++) {
+      final phase = phases[index];
+      final moved =
+          (to + phase).roundToDouble() - (from + phase).roundToDouble();
+      if (moved != shift) return null;
+    }
+    return shift;
   }
 
   void remove(int key) {

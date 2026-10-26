@@ -266,6 +266,23 @@ final class LaidParagraph implements ui.Paragraph {
   /// that keep the number down: each draw walks every line.
   static int draws = 0;
 
+  /// Where within a pixel each line's baseline falls, without repeats,
+  /// which with where the paragraph starts within a pixel is all that
+  /// decides how [paint] rounds its lines (see
+  /// [TextPictureCache.shiftBetween]): empty when it draws the text
+  /// engine's paragraph as it lies, `null` when text an inline box moves is
+  /// cut out at a place that depends on more.
+  Float64List? get baselinePhases {
+    if (lines.textShifts.isNotEmpty) return null;
+    final phases = <double>[];
+    for (var line = 0; line < lines.count; line++) {
+      final baseline = lines.baselineOf(line);
+      final phase = baseline - baseline.floorToDouble();
+      if (!phases.contains(phase)) phases.add(phase);
+    }
+    return Float64List.fromList(phases);
+  }
+
   static bool _isWhole(double value) =>
       (value - value.roundToDouble()).abs() < 0.001;
 
