@@ -39,6 +39,29 @@ void main() {
       expect(doc.engine.canvasColor, _darkCanvas);
     });
 
+    test('the host can pick the canvas a dark page is painted on', () {
+      const hostCanvas = 0xFF1E2024;
+      final doc = _doc(
+        _page,
+        environment: const MediaEnvironment(
+          darkDefaults: true,
+          prefersDark: true,
+          darkCanvas: hostCanvas,
+        ),
+      );
+      expect(doc.engine.canvasColor, hostCanvas);
+      final light = _doc(
+        _page,
+        css: 'body { background: #fff }',
+        environment: const MediaEnvironment(
+          darkDefaults: true,
+          prefersDark: true,
+          darkCanvas: hostCanvas,
+        ),
+      );
+      expect(light.engine.canvasColor, 0);
+    });
+
     test('the same page in light keeps the light defaults', () {
       final doc = _doc(_page);
       expect(doc.styleOfId('p').color, _black);

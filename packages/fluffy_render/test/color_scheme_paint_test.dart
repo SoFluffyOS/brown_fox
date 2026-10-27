@@ -40,6 +40,21 @@ void main() {
     },
   );
 
+  test('a plain page is painted on the canvas the host chose', () async {
+    final pixels = await _render(
+      _text,
+      environment: const MediaEnvironment(
+        width: 200,
+        height: 100,
+        darkDefaults: true,
+        prefersDark: true,
+        darkCanvas: 0xFF1E2024,
+      ),
+    );
+    expect(pixels.at(150, 60), 0xFF1E2024);
+    expect(pixels.at(5, 5), 0xFFFFFFFF);
+  });
+
   test('a plain page is dark in dark defaults and light without', () async {
     final dark = await _render(_text, environment: _dark);
     expect(dark.at(150, 60), 0xFF121212);

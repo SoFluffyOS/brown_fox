@@ -7,7 +7,11 @@ final class MediaEnvironment {
     this.height = 600,
     this.prefersDark = false,
     this.darkDefaults = false,
+    this.darkCanvas = defaultDarkCanvas,
   });
+
+  /// The canvas a browser paints under a page in a dark scheme.
+  static const int defaultDarkCanvas = 0xFF121212;
 
   final double width;
   final double height;
@@ -19,12 +23,18 @@ final class MediaEnvironment {
   /// its own, or a `color-scheme` that says light, keeps the light defaults.
   final bool darkDefaults;
 
+  /// The opaque ARGB colour painted under a dark page that paints no
+  /// background of its own. A host that shows the page inside its own dark
+  /// surface passes that surface here.
+  final int darkCanvas;
+
   /// This environment at another viewport size.
   MediaEnvironment resized(double width, double height) => MediaEnvironment(
     width: width,
     height: height,
     prefersDark: prefersDark,
     darkDefaults: darkDefaults,
+    darkCanvas: darkCanvas,
   );
 
   @override
@@ -33,10 +43,12 @@ final class MediaEnvironment {
       other.width == width &&
       other.height == height &&
       other.prefersDark == prefersDark &&
-      other.darkDefaults == darkDefaults;
+      other.darkDefaults == darkDefaults &&
+      other.darkCanvas == darkCanvas;
 
   @override
-  int get hashCode => Object.hash(width, height, prefersDark, darkDefaults);
+  int get hashCode =>
+      Object.hash(width, height, prefersDark, darkDefaults, darkCanvas);
 }
 
 /// A parsed `@media` condition list. Unknown features never match.

@@ -491,6 +491,30 @@ void main() {
       preview.dispose();
     });
 
+    test('the host picks the canvas under a plain dark page', () {
+      final preview = session();
+      load(preview, '<p id="p">plain</p>');
+      expect(preview.document.styles.canvasColor, 0);
+
+      preview.setDark(value: true);
+      expect(preview.document.styles.canvasColor, 0xFF121212);
+
+      const surface = Color(0xFF23272E);
+      preview.setDark(value: true, canvas: surface);
+      expect(preview.document.styles.canvasColor, 0xFF23272E);
+
+      load(preview, '<p id="p">next</p>');
+      expect(preview.document.styles.canvasColor, 0xFF23272E);
+
+      load(preview, '<body style="background: white"><p id="p">x</p>');
+      expect(preview.document.styles.canvasColor, 0);
+
+      preview.setDark(value: false, canvas: surface);
+      load(preview, '<p id="p">plain</p>');
+      expect(preview.document.styles.canvasColor, 0);
+      preview.dispose();
+    });
+
     test('a page that is light stays light as the session turns dark', () {
       final preview = session();
       load(preview, '<body style="background: white"><p id="p">plain</p>');

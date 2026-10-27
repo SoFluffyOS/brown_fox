@@ -29,7 +29,7 @@ final class ColorSchemes {
   static const double _lightBackground = 0.18;
 
   /// What a browser paints under a page in a dark scheme.
-  static const int darkCanvas = 0xFF121212;
+  static const int darkCanvas = MediaEnvironment.defaultDarkCanvas;
 
   final DocumentArena arena;
   final StylePool pool;
@@ -206,10 +206,10 @@ final class ColorSchemes {
   }
 
   /// What a browser paints under the page where the page paints nothing:
-  /// the dark canvas when the root is in a dark scheme, else nothing, for
-  /// the host to show its own.
+  /// the environment's dark canvas when the root is in a dark scheme, else
+  /// nothing, for the host to show its own.
   int canvasColor(int root) => switch (rootIsDark(root)) {
-    true => darkCanvas,
+    true => _environment().darkCanvas,
     false => 0,
   };
 

@@ -262,6 +262,7 @@ class PreviewSession extends ChangeNotifier {
 
   var _isDark = false;
   var _darkDefaults = false;
+  var _darkCanvas = MediaEnvironment.defaultDarkCanvas;
 
   /// Whether `prefers-color-scheme: dark` holds for pages.
   bool get isDark => _isDark;
@@ -279,11 +280,27 @@ class PreviewSession extends ChangeNotifier {
   /// With [darkDefaults] a page that does not colour itself turns dark too,
   /// as a preview inside a dark editor wants. A browser passes `false`: it
   /// tells pages the user prefers dark but leaves their own colours alone.
-  void setDark({required bool value, bool darkDefaults = true}) {
+  ///
+  /// [canvas] is what such a page is painted on, the host's own surface;
+  /// without it the page gets the `#121212` a browser paints.
+  void setDark({
+    required bool value,
+    bool darkDefaults = true,
+    ui.Color? canvas,
+  }) {
     final defaults = value && darkDefaults;
-    if (_isDark == value && _darkDefaults == defaults) return;
+    final canvasArgb = switch (canvas) {
+      final ui.Color color => 0xFF000000 | (color.toARGB32() & 0xFFFFFF),
+      null => MediaEnvironment.defaultDarkCanvas,
+    };
+    if (_isDark == value &&
+        _darkDefaults == defaults &&
+        _darkCanvas == canvasArgb) {
+      return;
+    }
     _isDark = value;
     _darkDefaults = defaults;
+    _darkCanvas = canvasArgb;
     for (final page in [_current, _staged?.document]) {
       if (page == null) continue;
       _applyColorScheme(page);
@@ -299,6 +316,7 @@ class PreviewSession extends ChangeNotifier {
       height: current.height,
       prefersDark: _isDark,
       darkDefaults: _darkDefaults,
+      darkCanvas: _darkCanvas,
     );
   }
 
