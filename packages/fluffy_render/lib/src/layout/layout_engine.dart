@@ -18,6 +18,7 @@ import 'package:fluffy_render/src/layout/inline_layout.dart';
 import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/measured_runs.dart';
+import 'package:fluffy_render/src/layout/paint_order.dart';
 import 'package:fluffy_render/src/layout/plain_lines.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
@@ -70,6 +71,10 @@ final class LayoutEngine {
   /// Transform and opacity of running animations, which painting and hit
   /// testing read ahead of the computed style.
   final AnimatedPaint animated = AnimatedPaint();
+
+  /// Stacking contexts, `z-index` and tree order, as painting and hit
+  /// testing both read them.
+  late final PaintOrder paintOrder = PaintOrder(this);
 
   late final BlockLayouter block;
   late final InlineLayouter inline;

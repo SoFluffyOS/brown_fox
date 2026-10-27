@@ -51,13 +51,26 @@ final class _Candidate {
 }
 
 final class _Deferred {
-  const _Deferred(this.node, this.x, this.y, this.z, this.order);
+  _Deferred(this.node, this.x, this.y, this.z, this.order);
 
   final int node;
   final double x;
   final double y;
   final int z;
   final int order;
+  var rank = 0;
+}
+
+/// The boxes left for one stacking context's positioned layer, or a
+/// clipping box's, as the painter keeps them.
+final class _Layer {
+  _Layer([this.up]);
+
+  final List<_Deferred> items = [];
+
+  /// Where boxes with a negative `z-index` go instead, for a clipping box
+  /// that is not a stacking context.
+  final _Layer? up;
 }
 
 /// Finds the element under a point by walking the document in paint order and
@@ -80,9 +93,11 @@ final class HitTester {
     if (root == DocumentArena.noNode) return DocumentArena.noNode;
     final documentY = viewportY + scrollY;
     final candidates = <_Candidate>[];
-    final context = <_Deferred>[];
+    final context = _Layer();
+    _absoluteTarget = context;
+    _fixedTarget = context;
     _visit(root, 0, 0, viewportX, documentY, scrollY, 0, candidates, context);
-    _flush(candidates, context, viewportX, documentY, scrollY);
+    _flush(candidates, context, viewportX, documentY, scrollY, under: 0);
     for (var index = candidates.length - 1; index >= 0; index--) {
       final candidate = candidates[index];
       final hit = _test(candidate, candidate.pointerX, candidate.pointerY);
@@ -109,9 +124,11 @@ final class HitTester {
     if (root == DocumentArena.noNode) return null;
     final documentY = viewportY + scrollY;
     final candidates = <_Candidate>[];
-    final context = <_Deferred>[];
+    final context = _Layer();
+    _absoluteTarget = context;
+    _fixedTarget = context;
     _visit(root, 0, 0, viewportX, documentY, scrollY, 0, candidates, context);
-    _flush(candidates, context, viewportX, documentY, scrollY);
+    _flush(candidates, context, viewportX, documentY, scrollY, under: 0);
     for (var index = candidates.length - 1; index >= 0; index--) {
       final candidate = candidates[index];
       final px = candidate.pointerX;
@@ -154,7 +171,7 @@ final class HitTester {
     double scrollY,
     double shift,
     List<_Candidate> candidates,
-    List<_Deferred> context,
+    _Layer context,
   ) {
     final style = engine.style(node);
     if (style.isDisplayNone) return;
@@ -200,19 +217,96 @@ final class HitTester {
     final outside = px < x || py < y || px > x + right || py > y + bottom;
     if (outside && store.escapes[node] & LayoutStore.escapesCull == 0) return;
 
-    final stacking = animated != null || _isStacking(style);
+    final order = engine.paintOrder;
+    final stacking = animated != null || order.isStackingContext(node, style);
     final clips = style.clipsContent;
-    final flushesHere =
-        stacking || (clips && style.position != Kw.staticPosition);
+    final positioned = style.position != Kw.staticPosition;
+    final turns = engine.writing.inUse && engine.writing.isRoot(node);
+    final flushesHere = stacking || clips || turns;
     final local = switch (flushesHere) {
-      true => <_Deferred>[],
+      true => _Layer(switch (stacking) {
+        true => null,
+        false => context,
+      }),
       false => context,
     };
     if (!outside) {
       candidates.add(_Candidate.box(node, x, y, width, height, shift, px, py));
     }
+    // Boxes with a negative `z-index` go under the content of a layer that
+    // keeps them, above its own box.
+    final under = candidates.length;
+    final (savedAbsolute, savedFixed) = (_absoluteTarget, _fixedTarget);
+    if (stacking) {
+      _absoluteTarget = local;
+      _fixedTarget = local;
+    } else if (positioned) {
+      _absoluteTarget = local;
+    }
+    // The boxes left for this one's layer see the pointer as its content
+    // does: moved by its scroll, turned with an orthogonal flow.
+    final (contentX, contentY) = _visitContent(
+      node,
+      style,
+      x,
+      y,
+      width,
+      height,
+      px,
+      py,
+      scrollY,
+      shift,
+      candidates,
+      local,
+    );
+    _absoluteTarget = savedAbsolute;
+    _fixedTarget = savedFixed;
+    if (flushesHere) {
+      _flush(
+        candidates,
+        local,
+        contentX,
+        contentY,
+        scrollY,
+        under: switch (local.up) {
+          null => under,
+          _ => null,
+        },
+      );
+    }
+  }
+
+  /// Where an absolutely positioned box goes, as in the painter: the layer
+  /// of its containing block, unless a stacking context comes between.
+  _Layer? _absoluteTarget;
+
+  /// Where a fixed box goes: the nearest stacking context's layer.
+  _Layer? _fixedTarget;
+
+  (double, double) _visitContent(
+    int node,
+    ComputedStyle style,
+    double x,
+    double y,
+    double width,
+    double height,
+    double px,
+    double py,
+    double scrollY,
+    double shift,
+    List<_Candidate> candidates,
+    _Layer local,
+  ) {
+    final store = engine.store;
+    final order = engine.paintOrder;
+    final clips = style.clipsContent;
     final insideBox = px >= x && py >= y && px <= x + width && py <= y + height;
-    if (clips && !insideBox) return;
+    if (clips && !insideBox) {
+      // What the box clips cannot be hit outside it, but a box positioned
+      // against one further out is not clipped by it.
+      _deferOutOfFlow(node, x, y, local, escapingOnly: true);
+      return (px, py);
+    }
 
     // Inside a scrolled box the content sits that far from where it is laid
     // out, so the pointer is moved the other way for everything below it.
@@ -259,6 +353,10 @@ final class HitTester {
             ),
           );
           for (final atomic in run.atomics) {
+            if (order.isLayer(atomic, engine.style(atomic))) {
+              _defer(local, atomic, originX, originY);
+              continue;
+            }
             _visit(
               atomic,
               originX,
@@ -273,9 +371,7 @@ final class HitTester {
           }
           continue;
         }
-        final childStyle = engine.style(item);
-        final positioned = childStyle.position != Kw.staticPosition;
-        if (positioned && childStyle.kindOf(Prop.zIndex) == ValueKind.number) {
+        if (order.isLayer(item, engine.style(item))) {
           _defer(local, item, originX, originY);
           continue;
         }
@@ -292,13 +388,28 @@ final class HitTester {
         );
       }
     }
-    final floating = store.outOfFlow[node];
-    if (floating != null) {
-      for (final child in floating) {
-        _defer(local, child, x, y);
-      }
+    _deferOutOfFlow(node, originX, originY, local, escapingOnly: false);
+    return (childPx, childPy);
+  }
+
+  void _deferOutOfFlow(
+    int node,
+    double x,
+    double y,
+    _Layer local, {
+    required bool escapingOnly,
+  }) {
+    final floating = engine.store.outOfFlow[node];
+    if (floating == null) return;
+    for (final child in floating) {
+      final target = switch (engine.style(child).position == Kw.fixed) {
+        true => _fixedTarget,
+        false => _absoluteTarget,
+      };
+      final layer = target ?? local;
+      if (escapingOnly && identical(layer, local)) continue;
+      _defer(layer, child, x, y);
     }
-    if (flushesHere) _flush(candidates, local, px, py, scrollY);
   }
 
   Affine? _inverseTransform(
@@ -325,71 +436,111 @@ final class HitTester {
     return tag == Atoms.html || tag == Atoms.body;
   }
 
-  bool _isStacking(ComputedStyle style) {
-    if (style.hasTransform) return true;
-    if (style.opacity < 1) return true;
-    if (style.position == Kw.staticPosition) return false;
-    return style.kindOf(Prop.zIndex) == ValueKind.number;
-  }
-
-  void _defer(List<_Deferred> context, int node, double x, double y) {
+  void _defer(_Layer context, int node, double x, double y) {
     final style = engine.style(node);
     if (style.isDisplayNone) return;
-    final z = switch (style.kindOf(Prop.zIndex)) {
-      ValueKind.number => style.numberOf(Prop.zIndex).toInt(),
-      _ => 0,
-    };
-    context.add(_Deferred(node, x, y, z, context.length));
+    final z = engine.paintOrder.zIndex(node, style);
+    var target = context;
+    while (z < 0) {
+      final outer = target.up;
+      if (outer == null) break;
+      target = outer;
+    }
+    target.items.add(_Deferred(node, x, y, z, target.items.length));
+  }
+
+  static int _paintsBefore(_Deferred a, _Deferred b) {
+    final byZ = a.z.compareTo(b.z);
+    if (byZ != 0) return byZ;
+    final byRank = a.rank.compareTo(b.rank);
+    if (byRank != 0) return byRank;
+    return a.order.compareTo(b.order);
+  }
+
+  /// Ranks the items from [start] on and sorts them into place among the
+  /// sorted ones from [sorted] back, as the painter does.
+  void _sortFrom(List<_Deferred> list, int sorted, int start) {
+    if (list.length - sorted < 2) return;
+    final order = engine.paintOrder;
+    for (var index = start; index < list.length; index++) {
+      list[index].rank = order.rank(list[index].node);
+    }
+    for (
+      var index = math.max(start, sorted + 1);
+      index < list.length;
+      index++
+    ) {
+      final item = list[index];
+      var slot = index;
+      while (slot > sorted && _paintsBefore(list[slot - 1], item) > 0) {
+        list[slot] = list[slot - 1];
+        slot--;
+      }
+      list[slot] = item;
+    }
   }
 
   void _flush(
     List<_Candidate> candidates,
-    List<_Deferred> context,
+    _Layer context,
+    double px,
+    double py,
+    double scrollY, {
+    int? under,
+  }) {
+    final list = context.items;
+    if (list.isEmpty) return;
+    _sortFrom(list, 0, 0);
+    // Those with a negative `z-index` are found while the rest is visited,
+    // and go [under] it.
+    final negatives = <_Deferred>[];
+    for (var index = 0; index < list.length; index++) {
+      final item = list[index];
+      if (under != null && item.z < 0) {
+        negatives.add(item);
+        continue;
+      }
+      final count = list.length;
+      _flushOne(candidates, item, px, py, scrollY, context);
+      if (list.length != count) _sortFrom(list, index + 1, count);
+    }
+    list.clear();
+    if (under == null || negatives.isEmpty) return;
+    final below = <_Candidate>[];
+    negatives.sort(_paintsBefore);
+    for (final item in negatives) {
+      _flushOne(below, item, px, py, scrollY, context);
+    }
+    candidates.insertAll(under, below);
+  }
+
+  void _flushOne(
+    List<_Candidate> candidates,
+    _Deferred item,
     double px,
     double py,
     double scrollY,
+    _Layer context,
   ) {
-    if (context.isEmpty) return;
-    context.sort((a, b) {
-      final byZ = a.z.compareTo(b.z);
-      if (byZ != 0) return byZ;
-      return a.order.compareTo(b.order);
-    });
-    for (var index = 0; index < context.length; index++) {
-      final item = context[index];
-      final fixed = engine.style(item.node).position == Kw.fixed;
-      if (fixed) {
-        // A fixed box is laid out against the viewport but stored relative
-        // to its parent, so it is placed from the parent's own origin.
-        final (parentX, parentY) = _layoutOrigin(
-          engine.arena.flatParent(item.node),
-        );
-        _visit(
-          item.node,
-          parentX,
-          parentY,
-          px,
-          py - scrollY,
-          scrollY,
-          scrollY,
-          candidates,
-          context,
-        );
-        continue;
-      }
-      _visit(
-        item.node,
-        item.x,
-        item.y,
-        px,
-        py,
-        scrollY,
-        0,
-        candidates,
-        context,
-      );
+    final node = item.node;
+    if (engine.style(node).position != Kw.fixed) {
+      _visit(node, item.x, item.y, px, py, scrollY, 0, candidates, context);
+      return;
     }
-    context.clear();
+    // A fixed box is laid out against the viewport but stored relative to
+    // its parent, so it is placed from the parent's own origin.
+    final (parentX, parentY) = _layoutOrigin(engine.arena.flatParent(node));
+    _visit(
+      node,
+      parentX,
+      parentY,
+      px,
+      py - scrollY,
+      scrollY,
+      scrollY,
+      candidates,
+      context,
+    );
   }
 
   /// Where [node] sits in the document from layout positions alone, ignoring

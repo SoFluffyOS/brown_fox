@@ -10,6 +10,7 @@ export 'package:fluffy_render/src/layout/layout_store.dart';
 export 'package:fluffy_render/src/layout/line_geometry.dart';
 export 'package:fluffy_render/src/layout/list_marker.dart';
 export 'package:fluffy_render/src/layout/measured_runs.dart';
+export 'package:fluffy_render/src/layout/paint_order.dart';
 export 'package:fluffy_render/src/layout/replaced.dart';
 export 'package:fluffy_render/src/layout/script_cache.dart';
 export 'package:fluffy_render/src/layout/transform_list.dart';

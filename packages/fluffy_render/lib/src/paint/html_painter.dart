@@ -22,18 +22,38 @@ import 'package:fluffy_render/src/svg/svg_image.dart';
 import 'package:fluffy_render/src/svg/svg_renderer.dart';
 import 'package:fluffy_render/src/svg/svg_transform.dart';
 
-final class _Deferred {
-  const _Deferred(this.node, this.originX, this.originY, this.z, this.order);
+/// Which of a context's deferred boxes a flush paints: a negative `z-index`
+/// goes under the content, found only once the rest is painted.
+enum _Layers { all, negative, nonNegative }
 
-  final int node;
-  final double originX;
-  final double originY;
-  final int z;
-  final int order;
+/// A box left for the positioned layer of its stacking context. Kept in a
+/// pool, so a frame allocates none once the pool has grown.
+final class _Deferred {
+  var node = 0;
+  var originX = 0.0;
+  var originY = 0.0;
+  var z = 0;
+  var rank = 0;
+  var order = 0;
+
+  /// What the clipping boxes it was sent on from cut it to, for a box with a
+  /// negative `z-index` painted under its stacking context's content.
+  ui.Rect? clip;
 }
 
+/// The boxes left for one stacking context's positioned layer, or for a
+/// clipping box that is not one, which paints those of its positioned
+/// descendants under its own clip and scroll.
 final class _Context {
   final List<_Deferred> deferred = [];
+
+  /// Where boxes with a negative `z-index` go instead, for a box that is
+  /// not a stacking context: under its stacking context's content.
+  _Context? up;
+
+  /// The padding box of the clipping box this context is for, which still
+  /// cuts the boxes it sends [up].
+  ui.Rect? clip;
 }
 
 /// A box that moves with the scroll offset, left out of a recorded page and
@@ -264,7 +284,10 @@ final class HtmlPainter {
     final moving = boxes?._boxes ?? _moving;
     if (moving.isEmpty) return;
     _scrollY = visible.top;
-    final context = _Context();
+    final context = _openContext(null);
+    final (savedAbsolute, savedFixed) = (_absoluteTarget, _fixedTarget);
+    _absoluteTarget = context;
+    _fixedTarget = context;
     for (final box in moving) {
       if (!box.fixed) {
         _paintBox(canvas, box.node, box.parentX, box.parentY, visible, context);
@@ -283,6 +306,9 @@ final class HtmlPainter {
       canvas.restore();
     }
     _flush(canvas, context, visible);
+    _absoluteTarget = savedAbsolute;
+    _fixedTarget = savedFixed;
+    _closeContext(context);
   }
 
   void _paintDocument(ui.Canvas canvas, ui.Rect visible) {
@@ -297,21 +323,58 @@ final class HtmlPainter {
       canvas.drawRect(visible, _layerPaint);
     }
     _paintCanvasImages(canvas, root, visible);
-    final context = _Context();
+    final context = _openContext(null);
+    final (savedAbsolute, savedFixed) = (_absoluteTarget, _fixedTarget);
+    _absoluteTarget = context;
+    _fixedTarget = context;
     switch (_engine.styles.usesNegativeZIndex) {
       case true:
         // Boxes with a negative z-index go under the content of the root
-        // context, but are only found while that content is painted.
+        // context, but are only found while that content and the boxes
+        // above it are painted.
         final recorder = ui.PictureRecorder();
-        _paintBox(ui.Canvas(recorder), root, 0, 0, visible, context);
+        final recording = ui.Canvas(recorder);
+        _paintBox(recording, root, 0, 0, visible, context);
+        _flush(recording, context, visible, layers: _Layers.nonNegative);
         final content = recorder.endRecording();
-        _flush(canvas, context, visible, negativeOnly: true);
+        _flush(canvas, context, visible, layers: _Layers.negative);
         canvas.drawPicture(content);
         content.dispose();
       case false:
         _paintBox(canvas, root, 0, 0, visible, context);
     }
     _flush(canvas, context, visible);
+    _absoluteTarget = savedAbsolute;
+    _fixedTarget = savedFixed;
+    _closeContext(context);
+  }
+
+  final List<_Deferred> _spareItems = [];
+  final List<_Context> _spareContexts = [];
+
+  /// Where an absolutely positioned box goes: the context of its containing
+  /// block, unless a stacking context comes between, which keeps it.
+  _Context? _absoluteTarget;
+
+  /// Where a fixed box goes: the nearest stacking context's.
+  _Context? _fixedTarget;
+
+  _Context _openContext(_Context? up) {
+    final context = switch (_spareContexts.isEmpty) {
+      true => _Context(),
+      false => _spareContexts.removeLast(),
+    };
+    context
+      ..up = up
+      ..clip = null;
+    return context;
+  }
+
+  void _closeContext(_Context context) {
+    _spareItems.addAll(context.deferred);
+    context.deferred.clear();
+    context.up = null;
+    _spareContexts.add(context);
   }
 
   /// The element whose background covers the whole canvas: the root, or the
@@ -504,24 +567,52 @@ final class HtmlPainter {
         _layerPaint..color = const ui.Color(0xFF000000),
       );
     }
-    final inner = _Context();
     final stackingContext =
-        animated != null || clipPath != null || _isStackingContext(style);
+        animated != null ||
+        clipPath != null ||
+        engine.paintOrder.isStackingContext(node, style);
     final clips = style.clipsContent;
+    final scrollsOwn = clips && !_propagatesOverflow(node);
     final wraps =
         transform != null ||
         clipPath != null ||
         layered ||
         filter != null ||
         masked ||
-        (clips && !_propagatesOverflow(node));
+        scrollsOwn;
     if (wraps) _wrapDepth++;
-    final flushesHere =
-        stackingContext || (clips && style.position != Kw.staticPosition);
-    final active = switch (flushesHere) {
-      true => inner,
-      false => context,
+    final positioned = style.position != Kw.staticPosition;
+    // What an orthogonal flow holds is laid out turned, and drawn turned
+    // back into the box.
+    final turns = engine.writing.inUse && engine.writing.isRoot(node);
+    // A clipping box paints the positioned boxes inside it under its clip
+    // and scroll; one that is no stacking context sends those with a
+    // negative `z-index` on to its stacking context, cut to its clip.
+    final flushesHere = stackingContext || clips || turns;
+    final inner = switch (flushesHere) {
+      true => _openContext(switch (stackingContext) {
+        true => null,
+        false => context,
+      }),
+      false => null,
     };
+    if (inner != null && clips && !stackingContext) {
+      final metrics = BoxMetrics(style, width);
+      inner.clip = ui.Rect.fromLTRB(
+        x + metrics.borderLeft,
+        y + metrics.borderTop,
+        x + width - metrics.borderRight,
+        y + height - metrics.borderBottom,
+      );
+    }
+    final active = inner ?? context;
+    final (savedAbsolute, savedFixed) = (_absoluteTarget, _fixedTarget);
+    if (stackingContext) {
+      _absoluteTarget = active;
+      _fixedTarget = active;
+    } else if (positioned) {
+      _absoluteTarget = active;
+    }
 
     final visibleBox = style.isVisible;
     final rounded = _decoration.roundedBox(style, x, y, width, height);
@@ -607,8 +698,13 @@ final class HtmlPainter {
         ui.Paint()..blendMode = ui.BlendMode.dstIn,
       );
     }
+    // Only a stacking context or a positioned clipping box keeps boxes with
+    // a negative `z-index`, which go under its content.
     final reorders =
-        flushesHere && !textClip && _engine.styles.usesNegativeZIndex;
+        inner != null &&
+        inner.up == null &&
+        !textClip &&
+        _engine.styles.usesNegativeZIndex;
     final recorder = switch (reorders) {
       true => ui.PictureRecorder(),
       false => null,
@@ -617,15 +713,16 @@ final class HtmlPainter {
       final recording? => ui.Canvas(recording),
       null => canvas,
     };
-    // What an orthogonal flow holds is laid out turned, and drawn turned
-    // back into the box.
-    final turns = engine.writing.inUse && engine.writing.isRoot(node);
     if (turns) {
       target
         ..save()
         ..translate(x, y);
       engine.writing.turnCanvas(target, node, width, height);
       _paintChildren(target, node, 0, 0, _everywhere, active);
+      _deferOutOfFlow(node, 0, 0, active);
+      if (inner != null && recorder == null) {
+        _flush(target, inner, _everywhere);
+      }
       target.restore();
     } else {
       _paintChildren(target, node, x, y, contentArea, active);
@@ -635,19 +732,20 @@ final class HtmlPainter {
         ..restore()
         ..restore();
     }
-    final floating = store.outOfFlow[node];
-    if (floating != null) {
-      for (final child in floating) {
-        _defer(active, child, x, y);
+    if (!turns) _deferOutOfFlow(node, x, y, active);
+    _absoluteTarget = savedAbsolute;
+    _fixedTarget = savedFixed;
+    if (inner != null) {
+      if (recorder != null) {
+        _flush(target, inner, contentArea, layers: _Layers.nonNegative);
+        final content = recorder.endRecording();
+        _flush(canvas, inner, contentArea, layers: _Layers.negative);
+        canvas.drawPicture(content);
+        content.dispose();
       }
+      _flush(canvas, inner, contentArea);
+      _closeContext(inner);
     }
-    if (recorder != null) {
-      final content = recorder.endRecording();
-      _flush(canvas, inner, contentArea, negativeOnly: true);
-      canvas.drawPicture(content);
-      content.dispose();
-    }
-    if (flushesHere) _flush(canvas, inner, contentArea);
     if (scrolled) canvas.restore();
     if (clips && !_propagatesOverflow(node)) {
       if (showScrollbars) {
@@ -910,34 +1008,80 @@ final class HtmlPainter {
     );
   }
 
-  bool _isStackingContext(ComputedStyle style) {
-    if (style.hasIndividualTransform) return true;
-    if (style.rawAtom(Prop.transform) >= 0 &&
-        _engine.arena.atoms.resolve(style.rawAtom(Prop.transform)) != 'none') {
-      return true;
+  /// Leaves the absolutely positioned and fixed children of [node] for the
+  /// context of their containing block.
+  void _deferOutOfFlow(int node, double x, double y, _Context active) {
+    final floating = _engine.store.outOfFlow[node];
+    if (floating == null) return;
+    for (final child in floating) {
+      final target = switch (_engine.style(child).position == Kw.fixed) {
+        true => _fixedTarget,
+        false => _absoluteTarget,
+      };
+      _defer(target ?? active, child, x, y);
     }
-    if (style.opacity < 1) return true;
-    if (style.position == Kw.staticPosition) return false;
-    return style.kindOf(Prop.zIndex) == ValueKind.number;
   }
 
-  int _zIndex(ComputedStyle style) => switch (style.kindOf(Prop.zIndex)) {
-    ValueKind.number => style.numberOf(Prop.zIndex).toInt(),
-    _ => 0,
-  };
-
   void _defer(_Context context, int node, double originX, double originY) {
+    final order = _engine.paintOrder;
     final style = _engine.style(node);
     if (style.isDisplayNone) return;
-    context.deferred.add(
-      _Deferred(
-        node,
-        originX,
-        originY,
-        _zIndex(style),
-        context.deferred.length,
-      ),
-    );
+    final z = order.zIndex(node, style);
+    var target = context;
+    ui.Rect? clip;
+    while (z < 0) {
+      final outer = target.up;
+      if (outer == null) break;
+      if (target.clip case final cut?) {
+        clip = clip?.intersect(cut) ?? cut;
+      }
+      target = outer;
+    }
+    final item = switch (_spareItems.isEmpty) {
+      true => _Deferred(),
+      false => _spareItems.removeLast(),
+    };
+    item
+      ..node = node
+      ..originX = originX
+      ..originY = originY
+      ..z = z
+      ..rank = 0
+      ..clip = clip
+      ..order = target.deferred.length;
+    target.deferred.add(item);
+  }
+
+  /// Back to front: by `z-index`, then in tree order.
+  static int _paintsBefore(_Deferred a, _Deferred b) {
+    final byZ = a.z.compareTo(b.z);
+    if (byZ != 0) return byZ;
+    final byRank = a.rank.compareTo(b.rank);
+    if (byRank != 0) return byRank;
+    return a.order.compareTo(b.order);
+  }
+
+  /// Ranks the items of [list] from [start] on and sorts them into place
+  /// among the sorted ones from [sorted] back.
+  void _sortFrom(List<_Deferred> list, int sorted, int start) {
+    if (list.length - sorted < 2) return;
+    final order = _engine.paintOrder;
+    for (var index = start; index < list.length; index++) {
+      list[index].rank = order.rank(list[index].node);
+    }
+    for (
+      var index = math.max(start, sorted + 1);
+      index < list.length;
+      index++
+    ) {
+      final item = list[index];
+      var slot = index;
+      while (slot > sorted && _paintsBefore(list[slot - 1], item) > 0) {
+        list[slot] = list[slot - 1];
+        slot--;
+      }
+      list[slot] = item;
+    }
   }
 
   /// Where [node] sits in the document from layout positions alone, ignoring
@@ -954,65 +1098,84 @@ final class HtmlPainter {
     return (x, y);
   }
 
-  /// Paints the deferred boxes of [context] by z-index. With [negativeOnly],
-  /// only those below the content go now and the others stay for later.
+  /// Paints the deferred boxes of [context] by z-index and tree order, those
+  /// [layers] names; the others stay for later.
   void _flush(
     ui.Canvas canvas,
     _Context context,
     ui.Rect visible, {
-    bool negativeOnly = false,
+    _Layers layers = _Layers.all,
   }) {
     final list = context.deferred;
     if (list.isEmpty) return;
-    list.sort((a, b) {
-      final byZ = a.z.compareTo(b.z);
-      if (byZ != 0) return byZ;
-      return a.order.compareTo(b.order);
-    });
-    final kept = <_Deferred>[];
+    _sortFrom(list, 0, 0);
+    var kept = 0;
     for (var index = 0; index < list.length; index++) {
       final item = list[index];
-      if (negativeOnly && item.z >= 0) {
-        kept.add(item);
+      final paints = switch (layers) {
+        _Layers.all => true,
+        _Layers.negative => item.z < 0,
+        _Layers.nonNegative => item.z >= 0,
+      };
+      if (!paints) {
+        list[kept++] = item;
         continue;
       }
-      final style = _engine.style(item.node);
-      if (style.position == Kw.fixed) {
-        // A fixed box is laid out against the viewport but stored relative
-        // to its parent, so it is painted from the parent's own origin.
-        final (parentX, parentY) = _layoutOrigin(
-          _engine.arena.flatParent(item.node),
-        );
-        if (_splitsMoving && _wrapDepth == 0) {
-          _moving.add(_Moving(item.node, parentX, parentY, true));
-          continue;
-        }
-        if (_splitsMoving) _scrollBound = true;
-        canvas.save();
-        canvas.translate(0, _scrollY);
-        _paintBox(
-          canvas,
-          item.node,
-          parentX,
-          parentY,
-          visible.shift(ui.Offset(0, -_scrollY)),
-          context,
-        );
-        canvas.restore();
-        continue;
-      }
-      _paintBox(
-        canvas,
-        item.node,
-        item.originX,
-        item.originY,
-        visible,
-        context,
-      );
+      final count = list.length;
+      _paintDeferred(canvas, item, visible, context);
+      _spareItems.add(item);
+      // Boxes inside one with `z-index: auto` that went to this context
+      // follow it in tree order, before the boxes after it.
+      if (list.length != count) _sortFrom(list, index + 1, count);
     }
-    list
-      ..clear()
-      ..addAll(kept);
+    list.length = kept;
+  }
+
+  void _paintDeferred(
+    ui.Canvas canvas,
+    _Deferred item,
+    ui.Rect visible,
+    _Context context,
+  ) {
+    if (item.clip case final clip?) {
+      canvas
+        ..save()
+        ..clipRect(clip);
+    }
+    _paintPlaced(canvas, item, visible, context);
+    if (item.clip != null) canvas.restore();
+  }
+
+  void _paintPlaced(
+    ui.Canvas canvas,
+    _Deferred item,
+    ui.Rect visible,
+    _Context context,
+  ) {
+    final node = item.node;
+    if (_engine.style(node).position != Kw.fixed) {
+      _paintBox(canvas, node, item.originX, item.originY, visible, context);
+      return;
+    }
+    // A fixed box is laid out against the viewport but stored relative to
+    // its parent, so it is painted from the parent's own origin.
+    final (parentX, parentY) = _layoutOrigin(_engine.arena.flatParent(node));
+    if (_splitsMoving && _wrapDepth == 0) {
+      _moving.add(_Moving(node, parentX, parentY, true));
+      return;
+    }
+    if (_splitsMoving) _scrollBound = true;
+    canvas.save();
+    canvas.translate(0, _scrollY);
+    _paintBox(
+      canvas,
+      node,
+      parentX,
+      parentY,
+      visible.shift(ui.Offset(0, -_scrollY)),
+      context,
+    );
+    canvas.restore();
   }
 
   void _paintChildren(
@@ -1063,9 +1226,7 @@ final class HtmlPainter {
         index = tail - 1;
         continue;
       }
-      final style = _engine.style(item);
-      final positioned = style.position != Kw.staticPosition;
-      if (positioned && style.kindOf(Prop.zIndex) == ValueKind.number) {
+      if (_engine.paintOrder.isLayer(item, _engine.style(item))) {
         _defer(context, item, x, y);
         continue;
       }
@@ -1151,7 +1312,12 @@ final class HtmlPainter {
       paintBrokenImageIcon(canvas, origin);
       _paintAltText(canvas, image, origin);
     }
+    final order = _engine.paintOrder;
     for (final atomic in run.atomics) {
+      if (order.isLayer(atomic, _engine.style(atomic))) {
+        _defer(context, atomic, x, y);
+        continue;
+      }
       _paintBox(canvas, atomic, x, y, visible, context);
     }
   }
