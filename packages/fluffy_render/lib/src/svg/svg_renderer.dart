@@ -98,6 +98,144 @@ final class SvgRenderer {
   double _viewportWidth = 100;
   double _viewportHeight = 100;
 
+  /// The box [target], an element inside the `<svg>` element [svg] drawn
+  /// into [dest], covers on the page, as `getBoundingClientRect()` reads it:
+  /// its geometry, or that of what it holds, through every transform on the
+  /// way, without stroke. `null` when it draws nothing.
+  ui.Rect? boundsOf(int svg, ui.Rect dest, int target) {
+    if (dest.width <= 0 || dest.height <= 0) return null;
+    final chain = <int>[];
+    var cursor = target;
+    while (cursor != svg) {
+      if (cursor == DocumentArena.noNode) return null;
+      chain.add(cursor);
+      cursor = arena.parentIdx[cursor];
+    }
+    final savedWidth = _viewportWidth;
+    final savedHeight = _viewportHeight;
+    var matrix = Affine.translate(dest.left, dest.top);
+    _viewportWidth = dest.width;
+    _viewportHeight = dest.height;
+    if (_box(svg) case final box?) {
+      matrix = matrix.multiply(_fitted(svg, box, dest.width, dest.height));
+      _viewportWidth = box.$3;
+      _viewportHeight = box.$4;
+    }
+    try {
+      for (var index = chain.length - 1; index > 0; index--) {
+        matrix = _enter(matrix, chain[index]);
+      }
+      return _extent(target, matrix);
+    } finally {
+      _viewportWidth = savedWidth;
+      _viewportHeight = savedHeight;
+    }
+  }
+
+  /// [outer] with the transform of [node] applied, and an inner `<svg>`'s
+  /// viewport, whose size its children's percentages then read.
+  Affine _enter(Affine outer, int node) {
+    var matrix = outer.multiply(_matrixOf(node, styles.styleOf(node)));
+    if (_atoms.resolve(arena.tagAtom[node]) != 'svg') return matrix;
+    final width = _length(node, _width, _viewportWidth, _viewportWidth);
+    final height = _length(node, _height, _viewportHeight, _viewportHeight);
+    matrix = matrix.multiply(
+      Affine.translate(
+        _length(node, _x, _viewportWidth),
+        _length(node, _y, _viewportHeight),
+      ),
+    );
+    if (_box(node) case final box?) {
+      matrix = matrix.multiply(_fitted(node, box, width, height));
+      _viewportWidth = box.$3;
+      _viewportHeight = box.$4;
+    }
+    return matrix;
+  }
+
+  /// The page box of [node] and what it holds under [outer], its own
+  /// transform not yet applied.
+  ui.Rect? _extent(int node, Affine outer) {
+    if (!arena.isElement(node)) return null;
+    final name = _atoms.resolve(arena.tagAtom[node]);
+    if (_hidden.contains(name)) return null;
+    if (styles.styleOf(node).isDisplayNone) return null;
+    final savedWidth = _viewportWidth;
+    final savedHeight = _viewportHeight;
+    final matrix = _enter(outer, node);
+    try {
+      final shape = switch (name) {
+        'line' => _line(node),
+        _ => _shapePath(node),
+      };
+      if (shape != null) return _mapped(shape.getBounds(), matrix);
+      ui.Rect? union;
+      var child = arena.firstChildIdx[node];
+      while (child != DocumentArena.noNode) {
+        if (_extent(child, matrix) case final rect?) {
+          union = union?.expandToInclude(rect) ?? rect;
+        }
+        child = arena.nextSiblingIdx[child];
+      }
+      return union;
+    } finally {
+      _viewportWidth = savedWidth;
+      _viewportHeight = savedHeight;
+    }
+  }
+
+  static ui.Rect _mapped(ui.Rect rect, Affine matrix) {
+    final corners = [
+      matrix.apply(rect.left, rect.top),
+      matrix.apply(rect.right, rect.top),
+      matrix.apply(rect.left, rect.bottom),
+      matrix.apply(rect.right, rect.bottom),
+    ];
+    var left = double.infinity;
+    var top = double.infinity;
+    var right = double.negativeInfinity;
+    var bottom = double.negativeInfinity;
+    for (final (x, y) in corners) {
+      left = math.min(left, x);
+      top = math.min(top, y);
+      right = math.max(right, x);
+      bottom = math.max(bottom, y);
+    }
+    return ui.Rect.fromLTRB(left, top, right, bottom);
+  }
+
+  /// What [_fit] does to a canvas, as a matrix.
+  Affine _fitted(
+    int node,
+    (double, double, double, double) box,
+    double width,
+    double height,
+  ) {
+    final (minX, minY, boxWidth, boxHeight) = box;
+    final (align, slice) = _aspect(node);
+    var scaleX = width / boxWidth;
+    var scaleY = height / boxHeight;
+    if (align != null) {
+      final scale = switch (slice) {
+        true => math.max(scaleX, scaleY),
+        false => math.min(scaleX, scaleY),
+      };
+      scaleX = scale;
+      scaleY = scale;
+    }
+    final offsetX = switch (align) {
+      (final horizontal, _)? => (width - boxWidth * scaleX) * horizontal,
+      null => 0.0,
+    };
+    final offsetY = switch (align) {
+      (_, final vertical)? => (height - boxHeight * scaleY) * vertical,
+      null => 0.0,
+    };
+    return Affine.translate(offsetX, offsetY)
+        .multiply(Affine.scale(scaleX, scaleY))
+        .multiply(Affine.translate(-minX, -minY));
+  }
+
   (double, double, double, double)? _box(int svg) {
     final raw = arena.attribute(svg, _viewBox);
     if (raw == null) return null;

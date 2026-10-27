@@ -7,6 +7,7 @@ import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
+import 'package:fluffy_render/src/svg/svg_renderer.dart';
 
 /// A piece of a paragraph range on one line, and the right edge of the
 /// line's content.
@@ -19,28 +20,105 @@ typedef _Segment = ({int start, int end, double right});
 /// border box. Rects are in document coordinates; [of] and [textRects] apply
 /// the transforms of the element and its ancestors, [untransformed] does not.
 final class ClientRects {
-  ClientRects(this.engine);
+  ClientRects(this.engine, {this.scrollY = 0});
 
   final LayoutEngine engine;
+
+  /// Where the viewport is scrolled to, which places sticky boxes.
+  final double scrollY;
 
   DocumentArena get _arena => engine.arena;
 
   /// The border boxes of [node], transforms applied: none when it makes no
-  /// box, as with `display: none` or `contents`, or out of the document.
-  List<ui.Rect> of(int node) => [
-    for (final rect in untransformed(node)) _transformed(rect, node),
-  ];
+  /// box, as with `display: none` or `contents`, or out of the document. An
+  /// element inside an `<svg>` has the box its geometry covers.
+  List<ui.Rect> of(int node) {
+    if (_svgOf(node) case final svg?) {
+      return switch (_svgBox(node, svg)) {
+        final rect? => [_transformed(rect, svg)],
+        null => const [],
+      };
+    }
+    return [for (final rect in untransformed(node)) _transformed(rect, node)];
+  }
 
-  /// The border boxes of [node] as laid out, before any transform.
+  /// The border boxes of [node] as laid out, before any transform, sticky
+  /// boxes where the scroll puts them.
   List<ui.Rect> untransformed(int node) {
     if (!_arena.isElement(node) || !_rendered(node)) return const [];
     final style = engine.style(node);
     if (style.display == Kw.contents) return const [];
+    final shift = _stickyShift(node);
+    final rects = _laidOut(node, style);
+    if (shift == 0) return rects;
+    return [for (final rect in rects) rect.translate(0, shift)];
+  }
+
+  List<ui.Rect> _laidOut(int node, ComputedStyle style) {
     if (style.display == Kw.inline) {
       if (_inlineFragments(node) case final fragments?) return fragments;
       if (_alignedInline(node) case final rect?) return [rect];
     }
     return [engine.borderBoxInDocument(node)];
+  }
+
+  /// How far the sticky boxes [node] is in, itself included, are pushed at
+  /// [scrollY], as the painter pushes them.
+  double _stickyShift(int node) {
+    var shift = 0.0;
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      final parent = _arena.flatParent(cursor);
+      if (engine.style(cursor).position == Kw.sticky &&
+          parent != DocumentArena.noNode &&
+          _arena.isElement(parent)) {
+        final box = engine.borderBoxInDocument(cursor);
+        final around = engine.borderBoxInDocument(parent);
+        shift += engine.stickyShift(
+          cursor,
+          top: box.top,
+          height: box.height,
+          parentTop: around.top,
+          parentBottom: around.bottom,
+          scrollY: scrollY,
+        );
+      }
+      cursor = parent;
+    }
+    return shift;
+  }
+
+  late final int _svgAtom = _arena.atoms.intern('svg');
+  late final SvgRenderer _svgRenderer = SvgRenderer(
+    arena: _arena,
+    styles: engine.styles,
+    text: engine.text,
+  );
+
+  /// The outermost `<svg>` [node] is drawn in, laid out as a box of the
+  /// page, or `null` when [node] is not inside one.
+  int? _svgOf(int node) {
+    if (!_arena.isElement(node)) return null;
+    int? found;
+    var cursor = _arena.flatParent(node);
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      if (_arena.tagAtom[cursor] == _svgAtom) found = cursor;
+      cursor = _arena.flatParent(cursor);
+    }
+    return found;
+  }
+
+  ui.Rect? _svgBox(int node, int svg) {
+    if (!_rendered(svg) || engine.style(node).isDisplayNone) return null;
+    final box = engine.borderBoxInDocument(svg);
+    final metrics = BoxMetrics(engine.style(svg), box.width);
+    final content = ui.Rect.fromLTRB(
+      box.left + metrics.contentLeft,
+      box.top + metrics.contentTop,
+      box.right - metrics.borderRight - metrics.paddingRight,
+      box.bottom - metrics.borderBottom - metrics.paddingBottom,
+    ).translate(0, _stickyShift(svg));
+    return _svgRenderer.boundsOf(svg, content, node);
   }
 
   /// The box of an inline element laid out as a box of its own to raise,

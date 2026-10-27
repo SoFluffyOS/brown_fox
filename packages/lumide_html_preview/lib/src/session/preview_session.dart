@@ -2717,7 +2717,10 @@ final class _SessionEnvironment implements DomEnvironment {
     session._flushSheetChanges();
     _document.layoutFor(node);
     // An inline box is the bounds of its lines.
-    final lines = ClientRects(_document.layout).untransformed(node);
+    final lines = ClientRects(
+      _document.layout,
+      scrollY: scrollY,
+    ).untransformed(node);
     final rect = switch (lines.isEmpty) {
       true => _document.layout.borderBoxInDocument(node),
       false => lines.reduce((all, line) => all.expandToInclude(line)),
@@ -2732,7 +2735,7 @@ final class _SessionEnvironment implements DomEnvironment {
     if (node < 0 || node >= arena.length) return null;
     session._flushSheetChanges();
     _document.layoutFor(node);
-    return ClientRects(_document.layout);
+    return ClientRects(_document.layout, scrollY: scrollY);
   }
 
   static DomBox _box(ui.Rect rect) =>

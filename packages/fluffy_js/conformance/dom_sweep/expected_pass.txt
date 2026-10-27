@@ -588,3 +588,7 @@ layout.anchor.try.var
 layout.anchor.try.later
 layout.anchor.visibility.overflow
 layout.anchor.scroll.inner
+layout.svg.rect
+layout.svg.group
+layout.svg.path
+layout.sticky.bcr
