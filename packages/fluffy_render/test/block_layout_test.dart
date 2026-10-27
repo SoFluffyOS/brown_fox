@@ -185,6 +185,49 @@ void main() {
       expect(doc.boxOf('b').y, 40);
     });
 
+    test('an empty block stands where its top margin, collapsed with the '
+        'margins before it, puts it, and its bottom margin moves what '
+        'follows', () {
+      // The offsets are those of Chrome's getBoundingClientRect on the
+      // margins probe page.
+      final after = layoutHtml(
+        '<div style="height:10px;margin-bottom:20px"></div>'
+        '<div id="b" style="margin-bottom:6px"></div>'
+        '<div id="c" style="height:10px"></div>',
+      );
+      expect(after.boxOf('b').y, 30);
+      expect(after.boxOf('c').y, 30);
+      final top = layoutHtml(
+        '<div style="height:10px;margin-bottom:6px"></div>'
+        '<div id="b" style="margin:4px 0 12px"></div>'
+        '<div id="c" style="height:10px;margin-top:3px"></div>',
+      );
+      expect(top.boxOf('b').y, 16);
+      expect(top.boxOf('c').y, 22);
+      final chain = layoutHtml(
+        '<div style="height:10px"></div>'
+        '<div id="b" style="margin:5px 0 9px"></div>'
+        '<div id="c" style="margin:7px 0"></div>'
+        '<div id="d" style="height:10px"></div>',
+      );
+      expect(chain.boxOf('b').y, 15);
+      expect(chain.boxOf('c').y, 19);
+      expect(chain.boxOf('d').y, 19);
+      final negative = layoutHtml(
+        '<div style="height:10px;margin-bottom:10px"></div>'
+        '<div id="b" style="margin-bottom:-6px"></div>'
+        '<div id="c" style="height:10px"></div>',
+      );
+      expect(negative.boxOf('b').y, 20);
+      expect(negative.boxOf('c').y, 14);
+      final first = layoutHtml(
+        '<div style="padding-top:1px"><div id="b" style="margin:9px 0 4px">'
+        '</div><div id="c" style="height:10px;margin-top:2px"></div></div>',
+      );
+      expect(first.boxOf('b').y, 10);
+      expect(first.boxOf('c').y, 10);
+    });
+
     test('body margin joins the first heading margin', () {
       final doc = layoutHtml(
         '<h1 id="h" style="margin:20px 0 0;height:10px"></h1>',

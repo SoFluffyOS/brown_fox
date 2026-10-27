@@ -1768,12 +1768,20 @@ final class BlockLayouter {
       final marginLeft = store.marginLeft[child];
       if (store.collapsesThrough[child] != 0 &&
           clearTo == double.negativeInfinity) {
+        // The box stands where its top margin, collapsed with the margins
+        // waiting before it, puts it; its bottom margin only moves what
+        // follows (CSS 2.1 8.3.1, as Chrome positions it).
         addMargin(marginTop, negativeTop);
+        final escapes = atTop && collapseTop;
+        final waiting = switch (escapes) {
+          true => 0.0,
+          false => positive + negative,
+        };
         addMargin(marginBottom, negativeBottom);
         engine.setPosition(
           child,
           metrics.contentLeft + shiftX + marginLeft,
-          metrics.contentTop + cursor,
+          metrics.contentTop + cursor + waiting,
         );
         paintList.add(child);
         continue;
