@@ -207,6 +207,10 @@ final class WritingModes {
   /// their band: a block of a `vertical-lr` flow not itself on a line.
   bool flipsLines(int node) {
     if (!inUse || !_arena.isElement(node)) return false;
+    // A block of a mirrored flow writes as the flow does; only the root
+    // element may write otherwise than the page.
+    final own = _styles.styleOf(node).writingMode;
+    if (!mirrors(own) && _arena.tagAtom[node] != Atoms.html) return false;
     if (isRoot(node)) return mirrors(modeOf(node));
     final (:root, :onLine) = _frameAbove(node);
     return root != DocumentArena.noNode && mirrors(modeOf(root)) && !onLine;
@@ -216,6 +220,10 @@ final class WritingModes {
   /// frame of a flow writing vertically.
   bool laysOutTurned(int node) {
     if (!inUse || !_arena.isElement(node)) return false;
+    // A block writing across has lines across: in the page's frame, or as
+    // the root of a frame of its own.
+    final own = _styles.styleOf(node).writingMode;
+    if (!_vertical(own) && _arena.tagAtom[node] != Atoms.html) return false;
     if (isRoot(node)) return _vertical(modeOf(node));
     final root = _frameAbove(node).root;
     return root != DocumentArena.noNode && _vertical(modeOf(root));
