@@ -269,6 +269,9 @@
   "obs.queueMicrotask": "\"s,q,p\"",
   "gcs.color": "\"rgb(10, 20, 30)\"",
   "gcs.display": "[\"block\",\"inline\",\"table\",\"list-item\"]",
+  "gcs.display.flexItem": "[\"block\",\"flex\"]",
+  "gcs.display.gridItem": "\"flex\"",
+  "gcs.display.float": "\"block\"",
   "gcs.sheet": "\"1px\"",
   "gcs.class": "\"rgb(255, 0, 0)\"",
   "gcs.getPropertyValue": "[\"3px\",\"3px\"]",
@@ -566,6 +569,8 @@
   "media.muted.attr": "[false,true,true]",
   "media.instanceof": "[true,true,true]",
   "media.fastSeek": "[\"undefined\",\"function\"]",
+  "parse.foster.div": "[\"DIV\",\"f\",2,\"TABLE\"]",
+  "parse.foster.text": "[3,\"hi\",2]",
   "layout.inline.bcr": "[30,7,38,6]",
   "layout.inline.rects.wrap": "[[-3,9,33,2],[-3,19,30,2],[-3,29,33,2]]",
   "layout.inline.rects.br": "[[0,10,30,0],[0,20,30,0]]",
@@ -614,6 +619,10 @@
   "layout.anchor.try.var": "[7,4,10,50]",
   "layout.anchor.try.later": "[100,9,10,50]",
   "layout.anchor.visibility.overflow": "[\"c\",\"u\",\"v\",[100,190,10,30]]",
-  "layout.anchor.scroll.inner": "[40,40,10,10]"
+  "layout.anchor.scroll.inner": "[40,40,10,10]",
+  "layout.svg.rect": "[10,5,20,30]",
+  "layout.svg.group": "[10,5,50,30]",
+  "layout.svg.path": "[8,12,32,4]",
+  "layout.sticky.bcr": "[5,105]"
  }
 }

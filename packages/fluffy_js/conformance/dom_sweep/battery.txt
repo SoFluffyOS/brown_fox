@@ -277,6 +277,9 @@ obs.queueMicrotask | var log=[]; queueMicrotask(function(){ log.push('q') }); Pr
 # ---- getComputedStyle
 gcs.color | $('#box').style.color='rgb(10, 20, 30)'; return getComputedStyle($('#box')).color
 gcs.display | return [getComputedStyle($('#box')).display, getComputedStyle($('#s1')).display, getComputedStyle($('#tb')).display, getComputedStyle($('#list').firstChild).display]
+gcs.display.flexItem | var b=$('#box'); b.style.display='flex'; return [getComputedStyle($('#s1')).display, getComputedStyle(b).display]
+gcs.display.gridItem | $('#box').style.display='inline-grid'; $('#s1').style.display='inline-flex'; return getComputedStyle($('#s1')).display
+gcs.display.float | $('#s1').style.cssFloat='left'; return getComputedStyle($('#s1')).display
 gcs.sheet | return getComputedStyle($('#box')).marginTop
 gcs.class | $('#box').classList.add('zz'); return getComputedStyle($('#box')).color
 gcs.getPropertyValue | $('#box').style.paddingLeft='3px'; return [getComputedStyle($('#box')).getPropertyValue('padding-left'), getComputedStyle($('#box'))['padding-left']]

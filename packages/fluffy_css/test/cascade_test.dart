@@ -17,6 +17,22 @@ void main() {
       expect(doc.styleOf(doc.byTag('script')).isDisplayNone, isTrue);
     });
 
+    test('flex and grid items are blockified', () {
+      final doc = StyledDocument(
+        '<div style="display:flex"><span id="s">a</span>'
+        '<b id="f" style="display:inline-flex">b</b></div>'
+        '<div style="display:inline-grid"><i id="g" '
+        'style="display:inline-grid">c</i><em id="c" '
+        'style="display:contents">d</em></div>'
+        '<p><span id="plain">e</span></p>',
+      );
+      expect(doc.styleOfId('s').display, Kw.block);
+      expect(doc.styleOfId('f').display, Kw.flex);
+      expect(doc.styleOfId('g').display, Kw.grid);
+      expect(doc.styleOfId('c').display, Kw.contents);
+      expect(doc.styleOfId('plain').display, Kw.inline);
+    });
+
     test('body margin, headings and paragraphs', () {
       final doc = StyledDocument('<h1 id="h">T</h1><p id="p">x</p>');
       final body = doc.styleOf(doc.byTag('body'));

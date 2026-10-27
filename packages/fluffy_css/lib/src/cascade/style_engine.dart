@@ -1673,9 +1673,12 @@ final class StyleEngine implements StyleInvalidation {
           explicit || contextChanged || _containerChanged(oldId, styleId);
       // Custom properties live outside the computed values, so a new scope
       // reaches the children as a changed inherited value does.
+      // So does a box that starts or stops laying its children out as flex
+      // or grid items, which are blockified.
       final passesOn =
           !identical(oldScope, _customScopeOf(node)) ||
-          !_sameInherited(oldId, styleId);
+          !_sameInherited(oldId, styleId) ||
+          _itemsChanged(oldId, styleId);
       childMode = switch ((reachesDown, mode)) {
         (true, _) => _Mode.all,
         (_, _Mode.all) => _Mode.all,
@@ -1690,6 +1693,16 @@ final class StyleEngine implements StyleInvalidation {
     final childBloom = _extendBloom(bloom, node);
     _descend(node, childMode, childBloom, styleId, _trie.descent(chain));
   }
+
+  bool _itemsChanged(int oldId, int styleId) {
+    if (oldId == styleId || oldId < 0) return false;
+    return _holdsItems(pool[oldId]) != _holdsItems(pool[styleId]);
+  }
+
+  static bool _holdsItems(ComputedStyle style) => switch (style.display) {
+    Kw.flex || Kw.inlineFlex || Kw.grid || Kw.inlineGrid => true,
+    _ => false,
+  };
 
   /// Whether the first pass leaves an element it reached unstyled: it has
   /// styled its budget, and nothing needs every element styled.
@@ -2478,7 +2491,13 @@ final class StyleEngine implements StyleInvalidation {
     final floated = !outOfFlow && _first[Prop.float].toInt() != Kw.none;
     if (floated) usesFloats = true;
     if (_kinds[Prop.anchorName] == ValueKind.atom) usesAnchors = true;
-    if (!outOfFlow && !floated) return;
+    // A flex or grid item is a block box whatever it says, as an absolutely
+    // positioned or floated box is.
+    final item = switch (parent.display) {
+      Kw.flex || Kw.inlineFlex || Kw.grid || Kw.inlineGrid => true,
+      _ => false,
+    };
+    if (!outOfFlow && !floated && !item) return;
     final blockified = switch (_first[Prop.display].toInt()) {
       Kw.inline || Kw.inlineBlock => Kw.block,
       Kw.inlineFlex => Kw.flex,

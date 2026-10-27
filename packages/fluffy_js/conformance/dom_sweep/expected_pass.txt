@@ -256,6 +256,9 @@ obs.raf.order
 obs.queueMicrotask
 gcs.color
 gcs.display
+gcs.display.flexItem
+gcs.display.gridItem
+gcs.display.float
 gcs.sheet
 gcs.class
 gcs.getPropertyValue
