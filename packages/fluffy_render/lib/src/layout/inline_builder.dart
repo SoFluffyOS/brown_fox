@@ -8,6 +8,7 @@ import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
+import 'package:fluffy_render/src/text/upright_text.dart';
 
 /// How atomic inline boxes get their size while a paragraph is built.
 enum AtomicMode {
@@ -881,8 +882,12 @@ final class InlineBuilder {
     switch (caps == Kw.normal) {
       case true:
         text = _withBreaks(text, style);
-        script.addText(text);
-        _length += text.length;
+        if (_writesVertically && UprightText.inStyle(style)) {
+          _addVertical(text, style);
+        } else {
+          script.addText(text);
+          _length += text.length;
+        }
       case false:
         _addSmallCaps(text, style, allLetters: caps == Kw.allSmallCaps);
     }
@@ -1007,6 +1012,76 @@ final class InlineBuilder {
 
   static bool _isCollapsible(int unit) =>
       unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0C;
+
+  /// Whether the block's lines run vertically, laid out turned.
+  late final bool _writesVertically =
+      engine.writing.inUse && engine.writing.laysOutTurned(blockNode);
+
+  /// Writes [text] of vertical lines: what lies on its side as it is, and
+  /// what stands upright to be drawn afterwards, as [UprightGlyphs] does: a
+  /// stretch of CJK glyphs, which advance an em down the line as they do
+  /// across, as text pushed unseen, and any other upright glyph as room of
+  /// its upright advance.
+  void _addVertical(String text, ComputedStyle style) {
+    final all = UprightText.allUpright(style);
+    final upright = engine.text.upright;
+    var from = 0;
+    var index = 0;
+    void flush(int end) {
+      if (end <= from) return;
+      final piece = text.substring(from, end);
+      script.addText(piece);
+      _length += piece.length;
+      from = end;
+    }
+
+    while (index < text.length) {
+      final (codePoint, length) = ParagraphScript.codePointAt(text, index);
+      final stands =
+          !UprightText.invisible(codePoint) &&
+          (all || UprightText.uprightByDefault(codePoint));
+      if (!stands) {
+        index += length;
+        continue;
+      }
+      flush(index);
+      final advance = upright.advance(style, codePoint);
+      final fillsEm =
+          advance == style.fontSize && UprightText.fillsEm(codePoint);
+      var end = index + length;
+      if (fillsEm) {
+        while (end < text.length) {
+          final (next, nextLength) = ParagraphScript.codePointAt(text, end);
+          final alike =
+              UprightText.fillsEm(next) &&
+              !UprightText.invisible(next) &&
+              upright.advance(style, next) == advance;
+          if (!alike) break;
+          end += nextLength;
+        }
+      }
+      final piece = text.substring(index, end);
+      script.uprights.add(
+        UprightStretch(_length, _length + piece.length, style, advance, piece),
+      );
+      switch (fillsEm) {
+        case true:
+          script
+            ..pushUpright(style)
+            ..addText(piece)
+            ..pop();
+        case false:
+          // The room stands for one code unit; a glyph of two is followed
+          // by a joiner that takes none.
+          script.addSpacer(advance + style.letterSpacing);
+          if (length == 2) script.addText('\u2060');
+      }
+      _length += piece.length;
+      index = end;
+      from = end;
+    }
+    flush(text.length);
+  }
 
   /// Writes [text] as small capitals: letters that would be lowercase (every
   /// letter with [allLetters]) become capitals pushed at a smaller size.

@@ -182,6 +182,16 @@ final class WritingModes {
     return root != DocumentArena.noNode && !onLine;
   }
 
+  /// Whether [node] is laid out turned: the root of an orthogonal flow or
+  /// a box inside one.
+  bool laysOutTurned(int node) {
+    if (!inUse || !_arena.isElement(node)) return false;
+    if (isRoot(node)) return true;
+    final mode = _styles.styleOf(node).writingMode;
+    if (mode == Kw.horizontalTb) return false;
+    return _flowOf(node, mode).root != DocumentArena.noNode;
+  }
+
   /// Whether [node] stands on a line of its parent: an inline box or an
   /// inline block, other than an item of a flex or grid container.
   bool isOnLine(int node) {

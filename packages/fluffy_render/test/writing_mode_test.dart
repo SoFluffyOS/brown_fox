@@ -88,6 +88,41 @@ void main() {
     expect(hits.hitTest(48, 15), document.byId('b'));
   });
 
+  test('text-orientation: upright stands each glyph up in its cell', () async {
+    // Ahem's p fills the em below the baseline: upright, a bar across the
+    // bottom of its cell; turned with the line, a bar down its left side.
+    Future<Pixels> render(String orientation) {
+      final document = layoutHtml(
+        '<!DOCTYPE html><div style="writing-mode:vertical-rl;'
+        'text-orientation:$orientation;color:#f00">pp</div>',
+        width: 100,
+        height: 100,
+      );
+      return renderPixels(document, width: 100, height: 100);
+    }
+
+    final upright = await render('upright');
+    expect(upright.at(5, 9), red);
+    expect(upright.at(5, 19), red);
+    expect(upright.at(5, 4), 0xFFFFFFFF);
+    expect(upright.at(1, 4), 0xFFFFFFFF);
+    final sideways = await render('mixed');
+    expect(sideways.at(1, 5), red);
+    expect(sideways.at(5, 9), 0xFFFFFFFF);
+  });
+
+  test('CJK, kana and their punctuation stand upright, Latin does not', () {
+    for (final upright in [0x65E5, 0x3042, 0x30A2, 0x3002, 0x300C, 0xAC00]) {
+      expect(UprightText.uprightByDefault(upright), isTrue);
+      expect(UprightText.fillsEm(upright), isTrue);
+    }
+    for (final sideways in [0x41, 0x61, 0x31, 0x20, 0x2D, 0x3B1]) {
+      expect(UprightText.uprightByDefault(sideways), isFalse);
+    }
+    expect(UprightText.uprightByDefault(0xA9), isTrue);
+    expect(UprightText.fillsEm(0xA9), isFalse);
+  });
+
   test('script reads and the pointer finds boxes in vertical lines', () {
     final document = layoutHtml(
       '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl;'

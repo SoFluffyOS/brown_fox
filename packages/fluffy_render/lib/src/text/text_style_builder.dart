@@ -8,6 +8,7 @@ import 'package:fluffy_render/src/text/font_resolver.dart';
 import 'package:fluffy_render/src/text/font_x_height.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/line_spacing.dart';
+import 'package:fluffy_render/src/text/upright_styles.dart';
 
 /// Turns computed styles into the `dart:ui` text styles paragraphs need.
 final class TextStyleBuilder {
@@ -22,6 +23,9 @@ final class TextStyleBuilder {
   final Map<ComputedStyle, ui.TextStyle> _small = HashMap.identity();
   final Map<ComputedStyle, CharWidths> _chars = HashMap.identity();
   var _fontVersion = 0;
+
+  /// The styles and advances of glyphs set upright in vertical lines.
+  late final UprightStyles upright = UprightStyles(this);
 
   /// The inline boxes of lines, measured as Chrome measures them.
   late final InlineMetrics boxes = InlineMetrics(
@@ -61,6 +65,7 @@ final class TextStyleBuilder {
     _small.clear();
     _chars.clear();
     _spacing.clear();
+    upright.clear();
     boxes.clear();
   }
 
@@ -159,12 +164,18 @@ final class TextStyleBuilder {
   /// block, whose height comes from the inline boxes worked out in layout
   /// and the block's strut alone: its own runs are given no height, so they
   /// never move a line.
+  ///
+  /// [unseen] text takes its room undrawn, [extraSpacing] adds to its
+  /// letter spacing and [fontFeatures] turn on OpenType features.
   ui.TextStyle textStyle(
     ComputedStyle style, {
     int? colorOverride,
     bool decorated = true,
     double scale = 1,
     bool inLine = false,
+    bool unseen = false,
+    double extraSpacing = 0,
+    List<ui.FontFeature>? fontFeatures,
   }) {
     final font = fonts.resolve(_familyList(style));
     // A shrunken run (small-caps) keeps its natural height: the block's strut
@@ -177,7 +188,8 @@ final class TextStyleBuilder {
     };
     final fontSize = style.fontSize * scale;
     // Hidden text still takes its space, so it is drawn invisibly.
-    final hidden = !style.isVisible;
+    final hidden = !style.isVisible || unseen;
+    final spacing = style.letterSpacing + extraSpacing;
     return ui.TextStyle(
       color: ui.Color(switch (hidden) {
         true => 0x00000000,
@@ -192,10 +204,11 @@ final class TextStyleBuilder {
       },
       fontFamily: font.family,
       fontFamilyFallback: font.fallbacks,
-      letterSpacing: switch (style.letterSpacing == 0) {
+      letterSpacing: switch (spacing == 0) {
         true => null,
-        false => style.letterSpacing,
+        false => spacing,
       },
+      fontFeatures: fontFeatures,
       height: lineHeight,
       leadingDistribution: switch (inLine) {
         true => ui.TextLeadingDistribution.proportional,
@@ -349,6 +362,9 @@ final class TextStyleBuilder {
       false => null,
     },
   );
+
+  /// The comma-separated families of [style], or `null` for none.
+  String? familyList(ComputedStyle style) => _familyList(style);
 
   String? _familyList(ComputedStyle style) {
     final atom = style.fontFamilyAtom;

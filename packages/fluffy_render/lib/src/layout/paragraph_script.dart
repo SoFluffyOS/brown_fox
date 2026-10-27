@@ -55,12 +55,17 @@ final class ParagraphScript {
   static const int _text = 4;
   static const int _placeholder = 5;
   static const int _pushSmallCaps = 6;
+  static const int _pushUpright = 7;
 
   static final ui.TextStyle _undecorated = ui.TextStyle(
     decoration: ui.TextDecoration.none,
   );
 
   final TextStyleBuilder _styles;
+
+  /// What turns styles into text styles for the paragraph.
+  TextStyleBuilder get styles => _styles;
+
   final ComputedStyle blockStyle;
   final bool ellipsis;
   final bool strut;
@@ -156,6 +161,16 @@ final class ParagraphScript {
 
   void pop() => _record(_pop, _none, 0);
 
+  /// Pushes the style of CJK glyphs set upright in vertical lines: [style]
+  /// unseen, as they advance down the line as far as across it. The glyphs
+  /// are drawn afterwards, as [uprights] lists them.
+  void pushUpright(ComputedStyle style) =>
+      _record(_pushUpright, style, _shapeOf(style) ^ 0x0B1D);
+
+  /// The stretches of upright glyphs, in paragraph order, each a run of
+  /// glyphs in one style that advance alike down the line.
+  final List<UprightStretch> uprights = [];
+
   void addText(String text) => _record(_text, text, text.hashCode);
 
   /// Whether some text in it is drawn by a font other than its style names
@@ -173,7 +188,7 @@ final class ParagraphScript {
       switch (_ops[index]) {
         case _push || _pushPlain when arg is ComputedStyle:
           open.add(arg);
-        case _pushSmallCaps || _pushUndecorated:
+        case _pushSmallCaps || _pushUndecorated || _pushUpright:
           open.add(null);
         case _pop:
           if (open.isNotEmpty) open.removeLast();
@@ -271,7 +286,7 @@ final class ParagraphScript {
       switch (_ops[index]) {
         case _push || _pushPlain when arg is ComputedStyle:
           visitor.push(arg);
-        case _pushSmallCaps || _pushUndecorated:
+        case _pushSmallCaps || _pushUndecorated || _pushUpright:
           visitor.push(null);
         case _pop:
           visitor.pop();
@@ -537,6 +552,8 @@ final class ParagraphScript {
           builder.pushStyle(_styles.cachedTextStyle(arg, decorated: false));
         case _pushUndecorated:
           builder.pushStyle(_undecorated);
+        case _pushUpright when arg is ComputedStyle:
+          builder.pushStyle(_styles.upright.room(arg));
         case _pop:
           builder.pop();
         case _text when arg is String:
@@ -577,6 +594,24 @@ final class StyledRun {
   /// quirks mode only the box the text is in counts, and a spacer gives
   /// nothing.
   final BoxExtent? reach;
+}
+
+/// The glyphs of [text], set upright from [start] to [end] in a paragraph
+/// in [style], each [advance] down the line.
+final class UprightStretch {
+  const UprightStretch(
+    this.start,
+    this.end,
+    this.style,
+    this.advance,
+    this.text,
+  );
+
+  final int start;
+  final int end;
+  final ComputedStyle style;
+  final double advance;
+  final String text;
 }
 
 final class _Placeholder {

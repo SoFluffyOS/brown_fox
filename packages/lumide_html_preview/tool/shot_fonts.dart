@@ -88,6 +88,10 @@ FontResolver shotFontResolver() => FontResolver(
     'noto sans': 'NotoSans',
     'noto sans display': 'NotoSansDisplay',
     'dejavu sans': 'DejaVuSans',
+    'noto sans cjk jp': 'NotoSansCJK',
+    'noto sans cjk sc': 'NotoSansCJK',
+    'noto sans cjk tc': 'NotoSansCJK',
+    'noto sans cjk kr': 'NotoSansCJK',
   },
   installed: const {
     'notosans',
@@ -96,5 +100,6 @@ FontResolver shotFontResolver() => FontResolver(
     'dejavumono',
     'notosansdisplay',
     'dejavusans',
+    'notosanscjk',
   },
 );

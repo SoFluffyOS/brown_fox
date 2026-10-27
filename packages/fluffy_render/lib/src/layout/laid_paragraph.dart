@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_render/src/layout/line_geometry.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
+import 'package:fluffy_render/src/layout/upright_glyphs.dart';
 
 /// A paragraph whose lines stand where [LineGeometry] puts them rather than
 /// where the text engine stacked them: the engine breaks and shapes the
@@ -144,6 +145,12 @@ final class LaidParagraph implements ui.Paragraph {
   /// engine spaced otherwise than they stand are each drawn on their own,
   /// clipped to their band.
   void paint(ui.Canvas canvas, double left, double top) {
+    _paintText(canvas, left, top);
+    if (script.uprights.isEmpty) return;
+    UprightGlyphs.paint(canvas, this, script, left, top);
+  }
+
+  void _paintText(ui.Canvas canvas, double left, double top) {
     final shifts = lines.textShifts;
     if (shifts.isEmpty) {
       _paintLines(canvas, left, top);
