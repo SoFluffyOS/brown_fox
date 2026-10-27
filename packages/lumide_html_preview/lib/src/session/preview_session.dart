@@ -1409,18 +1409,25 @@ class PreviewSession extends ChangeNotifier {
     }
     if (_compiling.containsKey(url)) return;
     final bytes = remote.bytesIfDone(url);
-    if (bytes == null || !ScriptCompileWorker.shouldCompile(bytes.length)) {
-      return;
-    }
+    if (bytes == null || !worker.takes(bytes.length)) return;
     _compiling[url] = (
       module: module,
       code: worker.compileBytes(
         bytes,
         module: module,
         lazyThreshold: defaultLazyBodyThreshold,
+        known: _knowsCode,
       ),
     );
   }
+
+  /// Whether the code of a script is had here already, in memory or in a
+  /// store that kept it, so the worker need not compile it.
+  bool _knowsCode(CodeKey key) =>
+      switch (_runtime?.vm.codeCache ?? MemoryCodeCache.shared) {
+        final MemoryCodeCache cache => cache.knows(key),
+        final ScriptCodeCache other => other.lookup(key) != null,
+      };
 
   /// The text of a script the page names, when it is at hand and small
   /// enough to compile here; a large one goes through [_scriptLoader] so
@@ -1439,6 +1446,7 @@ class PreviewSession extends ChangeNotifier {
   bool _compilesElsewhere(RemoteResources remote, String address) {
     final worker = compileWorker;
     if (worker == null || worker.isClosed) return false;
+    if (_compiling.containsKey(address)) return true;
     final bytes = remote.bytesIfDone(address);
     return bytes != null && ScriptCompileWorker.shouldCompile(bytes.length);
   }
@@ -1472,11 +1480,11 @@ class PreviewSession extends ChangeNotifier {
         remote.fetch(address, destination: 'script').then((bytes) async {
           if (!_created || _runtime != runtime) return;
           final worker = compileWorker;
+          final early = _compiling[address];
           final offThread =
               bytes != null &&
               worker != null &&
-              !worker.isClosed &&
-              ScriptCompileWorker.shouldCompile(bytes.length);
+              (early != null || worker.takes(bytes.length));
           if (!offThread) {
             hand(done, switch (bytes) {
               final Uint8List loaded => utf8.decode(
@@ -1488,7 +1496,6 @@ class PreviewSession extends ChangeNotifier {
             return;
           }
           final threshold = runtime.vm.lazyBodyThreshold;
-          final early = _compiling[address];
           final compiled = await switch (early) {
             (module: final kind, :final code)
                 when kind == module && threshold == defaultLazyBodyThreshold =>
@@ -1497,6 +1504,7 @@ class PreviewSession extends ChangeNotifier {
               bytes,
               module: module,
               lazyThreshold: threshold,
+              known: _knowsCode,
             ),
           };
           if (!_created || _runtime != runtime) return;

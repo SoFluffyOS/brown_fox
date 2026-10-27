@@ -31,6 +31,13 @@ final class CompiledScript {
   /// The compiled wrapper of [module].
   final FunctionTemplate? moduleWrapper;
 
+  /// A script the worker did not compile, since the code it would make is
+  /// known here already: running [source] finds it.
+  const CompiledScript._known({required this.source, required this.key})
+    : script = null,
+      module = null,
+      moduleWrapper = null;
+
   /// Puts the code where an interpreter compiling [source] looks first,
   /// unless [cache] holds it already.
   void storeIn(ScriptCodeCache cache) {
@@ -51,8 +58,14 @@ final class CompiledScript {
 
 /// A long-lived isolate that decodes, lexes, parses and compiles page
 /// scripts as their files arrive, so the isolate that runs them only runs
-/// them. Below [minimumLength] bytes the hop costs more than the compile it
-/// saves and [shouldCompile] says so.
+/// them. Scripts of [minimumLength] bytes or more always go; smaller ones
+/// down to [idleLength] go while the worker has nothing else to do, as
+/// [takes] says: receiving their code costs the isolate that runs them a
+/// fifth of compiling them there, but one behind others waits for them.
+///
+/// With `known`, the worker first sends back the script's text and key,
+/// and compiles it only when the code is not known where it runs already,
+/// as for a page loaded again or code a store kept from an earlier run.
 ///
 /// The templates come back as copies made by the worker, which reach the
 /// receiving isolate without a copy there.
@@ -66,14 +79,20 @@ final class ScriptCompileWorker {
     _replies = replies.listen(_answered);
   }
 
-  /// Scripts shorter than this are compiled where they run.
+  /// Scripts at least this long are always worth the hop.
   static const int minimumLength = 16 * 1024;
+
+  /// Scripts shorter than [minimumLength] but at least this long go when
+  /// no other compile waits; github.com's 48 chunks under 16 KB compiled in
+  /// 13 ms here and cost 2.7 ms to receive.
+  static const int idleLength = 1024;
 
   final Isolate _isolate;
   final SendPort _requests;
   final ReceivePort _port;
   late final StreamSubscription<Object?> _replies;
   final Map<int, Completer<CompiledScript?>> _pending = {};
+  final Map<int, bool Function(CodeKey key)> _knownChecks = {};
   var _nextId = 0;
   var _closed = false;
 
@@ -95,6 +114,22 @@ final class ScriptCompileWorker {
   /// Whether a script of [length] bytes is worth the hop.
   static bool shouldCompile(int length) => length >= minimumLength;
 
+  /// Whether a script of [length] bytes goes to the worker now: always
+  /// past [minimumLength], down to [idleLength] while nothing waits.
+  bool takes(int length) {
+    if (_closed) return false;
+    if (length >= minimumLength) return true;
+    return length >= idleLength && _pending.isEmpty;
+  }
+
+  /// Compiles waiting for an answer.
+  int get pendingCount => _pending.length;
+
+  /// Scripts whose code came back compiled, and those the worker left
+  /// since their code was known where they run, for tests and profiling.
+  int compiled = 0;
+  int skipped = 0;
+
   /// Whether [close] was called.
   bool get isClosed => _closed;
 
@@ -104,22 +139,42 @@ final class ScriptCompileWorker {
   /// Completes with `null` when the script does not compile or the worker
   /// closed; the caller then compiles it where it runs, which reports the
   /// error as the page expects.
+  ///
+  /// With [known], the worker sends the text and key back first and the
+  /// script is compiled only when [known] says the code is not had here; a
+  /// known one completes with the text alone.
   Future<CompiledScript?> compileBytes(
     Uint8List bytes, {
     bool module = false,
     int lazyThreshold = defaultLazyBodyThreshold,
+    bool Function(CodeKey key)? known,
   }) {
     if (_closed) return Future.value();
     final id = _nextId++;
     final completer = Completer<CompiledScript?>();
     _pending[id] = completer;
-    _requests.send(_CompileRequest(id, bytes, module, lazyThreshold));
+    if (known != null) _knownChecks[id] = known;
+    _requests.send(
+      _CompileRequest(id, bytes, module, lazyThreshold, asks: known != null),
+    );
     return completer.future;
   }
 
   void _answered(Object? message) {
-    if (message is! _CompileReply) return;
-    _pending.remove(message.id)?.complete(message.compiled);
+    switch (message) {
+      case _CompileReply(id: final id, compiled: final code):
+        _knownChecks.remove(id);
+        if (code != null) compiled++;
+        _pending.remove(id)?.complete(code);
+      case _Decoded(:final id, :final source, :final key):
+        final known = _knownChecks.remove(id)?.call(key) ?? false;
+        _requests.send(_Decision(id, compile: !known));
+        if (!known) return;
+        skipped++;
+        _pending
+            .remove(id)
+            ?.complete(CompiledScript._known(source: source, key: key));
+    }
   }
 
   /// Stops the worker. Compiles still waiting complete with `null`.
@@ -133,16 +188,43 @@ final class ScriptCompileWorker {
       waiting.complete();
     }
     _pending.clear();
+    _knownChecks.clear();
   }
 }
 
 final class _CompileRequest {
-  const _CompileRequest(this.id, this.bytes, this.module, this.lazyThreshold);
+  const _CompileRequest(
+    this.id,
+    this.bytes,
+    this.module,
+    this.lazyThreshold, {
+    required this.asks,
+  });
 
   final int id;
   final Uint8List bytes;
   final bool module;
   final int lazyThreshold;
+
+  /// Whether to send the text and key first and wait for a [_Decision].
+  final bool asks;
+}
+
+/// The text and key of a script whose request asks before it compiles.
+final class _Decoded {
+  const _Decoded(this.id, this.source, this.key);
+
+  final int id;
+  final String source;
+  final CodeKey key;
+}
+
+/// Whether to compile a script the worker sent [_Decoded] for.
+final class _Decision {
+  const _Decision(this.id, {required this.compile});
+
+  final int id;
+  final bool compile;
 }
 
 final class _CompileReply {
@@ -155,22 +237,43 @@ final class _CompileReply {
 void _workerMain(SendPort replies) {
   final requests = ReceivePort('script compile requests');
   replies.send(requests.sendPort);
+  // Requests waiting for a decision, with their text.
+  final asked = <int, (_CompileRequest, String)>{};
   requests.listen((message) {
-    if (message is! _CompileRequest) return;
-    replies.send(_CompileReply(message.id, _compileOrNull(message)));
+    switch (message) {
+      case _CompileRequest(:final id, :final asks) when asks:
+        final source = utf8.decode(message.bytes, allowMalformed: true);
+        final mode = switch (message.module) {
+          true => CodeMode.module,
+          false => CodeMode.script,
+        };
+        asked[id] = (message, source);
+        replies.send(
+          _Decoded(id, source, CodeKey.of(source, mode, message.lazyThreshold)),
+        );
+      case final _CompileRequest request:
+        final source = utf8.decode(request.bytes, allowMalformed: true);
+        replies.send(
+          _CompileReply(request.id, _compileOrNull(request, source)),
+        );
+      case _Decision(:final id, :final compile):
+        final waiting = asked.remove(id);
+        if (waiting == null || !compile) return;
+        final (request, source) = waiting;
+        replies.send(_CompileReply(id, _compileOrNull(request, source)));
+    }
   });
 }
 
-CompiledScript? _compileOrNull(_CompileRequest request) {
+CompiledScript? _compileOrNull(_CompileRequest request, String source) {
   try {
-    return _compile(request);
+    return _compile(request, source);
   } on Object {
     return null;
   }
 }
 
-CompiledScript _compile(_CompileRequest request) {
-  final source = utf8.decode(request.bytes, allowMalformed: true);
+CompiledScript _compile(_CompileRequest request, String source) {
   final threshold = request.lazyThreshold;
   final parser = Parser(source, lazy: true, lazyThreshold: threshold);
   if (request.module) {

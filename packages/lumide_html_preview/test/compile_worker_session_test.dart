@@ -93,6 +93,31 @@ void main() {
     expect(MemoryCodeCache.shared.lookup(key)?.source, big);
   });
 
+  test('a small script goes to the worker while it is idle, and one whose '
+      'code is had already is not compiled again', () async {
+    final small = [
+      for (var index = 0; index < 40; index++)
+        'function s$index(x) { return x + $index; }',
+      'console.log("small " + s3(1));',
+    ].join('\n');
+    final length = utf8.encode(small).length;
+    expect(length, greaterThan(ScriptCompileWorker.idleLength));
+    expect(length, lessThan(ScriptCompileWorker.minimumLength));
+    MemoryCodeCache.shared.clear();
+    final files = {'https://site.example/small.js': small};
+    const html = '<script src="/small.js"></script>';
+    session = open(files)..reload(html, entryPath: _page);
+    await _until(() => host.consoleLines.isNotEmpty);
+    expect(host.consoleLines, ['small 4']);
+    expect(worker.compiled, 1);
+    session.dispose();
+    session = open(files)..reload(html, entryPath: _page);
+    await _until(() => host.consoleLines.length == 2);
+    expect(host.consoleLines, ['small 4', 'small 4']);
+    expect(worker.compiled, 1);
+    expect(worker.skipped, 1);
+  });
+
   test('a large module is compiled on the worker as a module', () async {
     final body = _large('mod');
     session =

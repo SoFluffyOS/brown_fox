@@ -59,6 +59,12 @@ abstract interface class CodeStore {
   void write(String name, Uint8List bytes);
 }
 
+/// A [CodeStore] that can tell what it holds without reading it.
+abstract interface class CodeStoreIndex {
+  /// Whether bytes are saved under [name].
+  bool holds(String name);
+}
+
 /// A [ScriptCodeCache] in memory that keeps the most recently used entries
 /// within [maxBytes], over an optional [CodeStore] that keeps scripts
 /// between runs.
@@ -173,6 +179,16 @@ final class MemoryCodeCache implements ScriptCodeCache {
   }
 
   bool _isStorable(CodeKey key) => key.length >= minStoredLength;
+
+  /// Whether compiling the source of [key] would find its code: in memory,
+  /// or in a store that can tell without reading it.
+  bool knows(CodeKey key) {
+    if (_entries.containsKey(key)) return true;
+    return switch (codeStore) {
+      final CodeStoreIndex index when _isStorable(key) => index.holds(key.name),
+      _ => false,
+    };
+  }
 
   void clear() {
     _entries.clear();

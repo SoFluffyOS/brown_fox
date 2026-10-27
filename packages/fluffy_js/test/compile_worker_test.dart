@@ -119,4 +119,34 @@ void main() {
       isTrue,
     );
   });
+
+  test('a small script goes to the worker only while nothing waits', () {
+    const small = ScriptCompileWorker.idleLength;
+    expect(worker.takes(small - 1), isFalse);
+    expect(worker.takes(small), isTrue);
+    final waiting = worker.compileBytes(_bytes(_script));
+    expect(worker.takes(small), isFalse);
+    expect(worker.takes(ScriptCompileWorker.minimumLength), isTrue);
+    return waiting;
+  });
+
+  test('code known where the script runs is not compiled again', () async {
+    final cache = MemoryCodeCache();
+    final first = await worker.compileBytes(
+      _bytes(_script),
+      known: cache.knows,
+    );
+    if (first == null) fail('the worker did not compile the script');
+    expect(first.script, isNotNull);
+    first.storeIn(cache);
+    final again = await worker.compileBytes(
+      _bytes(_script),
+      known: cache.knows,
+    );
+    if (again == null) fail('the worker did not answer');
+    expect(again.source, _script);
+    expect(again.script, isNull);
+    final harness = JsHarness()..vm.codeCache = cache;
+    expect(harness.run(_script), JsHarness().run(_script));
+  });
 }
