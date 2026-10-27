@@ -539,6 +539,8 @@ media.audio.src
 media.muted.attr
 media.instanceof
 media.fastSeek
+parse.foster.div
+parse.foster.text
 layout.inline.bcr
 layout.inline.rects.wrap
 layout.inline.rects.br

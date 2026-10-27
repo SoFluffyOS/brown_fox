@@ -154,6 +154,21 @@ void main() {
       },
     );
 
+    test('content not allowed in a table is fostered out before it', () {
+      expect(
+        dumpBody('<table><tr><td>a</td></tr><div>x<b>y</b></div></table>'),
+        'body(div("x"b("y"))table(tbody(tr(td("a")))))',
+      );
+      expect(
+        dumpBody('<p>q</p><table>t<tr><td>a</table>'),
+        'body(p("q")"t"table(tbody(tr(td("a")))))',
+      );
+      expect(
+        dumpBody('<table><tr><td><div>in</div></td></tr></table>'),
+        'body(table(tbody(tr(td(div("in"))))))',
+      );
+    });
+
     test('optgroups keep their options and close each other', () {
       expect(
         dumpBody(

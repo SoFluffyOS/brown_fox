@@ -358,6 +358,7 @@ final class HtmlParser {
         start: lessThan,
       ),
     };
+    if (!isDuplicate) _foster(node);
     var selfClosing = false;
     while (cursor < _length) {
       cursor = _skipSpace(cursor);
@@ -549,13 +550,14 @@ final class HtmlParser {
       true => _stack[_depth - 1],
       false => _placeForText(),
     };
-    arena.addLeaf(
+    final leaf = arena.addLeaf(
       tag: Atoms.text,
       parent: parent,
       buffer: _buffer,
       start: start,
       length: end - start,
     );
+    _foster(leaf);
   }
 
   int _attribute(int node, int from) {
@@ -646,7 +648,35 @@ final class HtmlParser {
     }
     _closeImplied(tag);
     _openImpliedTableParts(tag);
+    if (!TagRules.staysInTable(tag)) return _fosterParent();
     return _stack[_depth - 1];
+  }
+
+  /// The table that content not allowed in it goes before, as the HTML
+  /// tree builder fosters it out, or [DocumentArena.noNode].
+  var _fosterTable = DocumentArena.noNode;
+
+  /// The parent of what is added next: the open element, or, when that is
+  /// a table, row group or row, the table's parent, the new node to go
+  /// before the table.
+  int _fosterParent() {
+    _fosterTable = DocumentArena.noNode;
+    final current = _stack[_depth - 1];
+    if (!TagRules.fostersContent(_tags[_depth - 1])) return current;
+    for (var depth = _depth - 1; depth > 0; depth--) {
+      if (_tags[depth] != Atoms.table) continue;
+      _fosterTable = _stack[depth];
+      return _stack[depth - 1];
+    }
+    return current;
+  }
+
+  /// Moves [node], just added, before the table it was fostered out of.
+  void _foster(int node) {
+    final table = _fosterTable;
+    if (table == DocumentArena.noNode) return;
+    _fosterTable = DocumentArena.noNode;
+    arena.placeBefore(node, table);
   }
 
   var _tagStart = 0;
@@ -695,7 +725,7 @@ final class HtmlParser {
 
   int _placeForText() {
     _ensureBody();
-    return _stack[_depth - 1];
+    return _fosterParent();
   }
 
   void _enter(int node, int tag, {required bool selfClosing}) {

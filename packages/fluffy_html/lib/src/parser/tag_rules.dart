@@ -117,6 +117,41 @@ abstract final class TagRules {
     _ => false,
   };
 
+  /// Open elements whose content may only be table parts: anything else
+  /// is fostered out, before the table.
+  static bool fostersContent(int open) => switch (open) {
+    Atoms.table ||
+    Atoms.tbody ||
+    Atoms.thead ||
+    Atoms.tfoot ||
+    Atoms.tr => true,
+    _ => false,
+  };
+
+  /// Elements that go where they are inside a table: its parts, and those
+  /// that draw nothing.
+  static bool staysInTable(int tag) => switch (tag) {
+    Atoms.table ||
+    Atoms.caption ||
+    Atoms.colgroup ||
+    Atoms.col ||
+    Atoms.tbody ||
+    Atoms.thead ||
+    Atoms.tfoot ||
+    Atoms.tr ||
+    Atoms.td ||
+    Atoms.th ||
+    Atoms.script ||
+    Atoms.style ||
+    Atoms.template ||
+    Atoms.input ||
+    Atoms.form ||
+    Atoms.html ||
+    Atoms.head ||
+    Atoms.body => true,
+    _ => false,
+  };
+
   /// Elements an end tag search must not cross.
   static bool isScopeBoundary(int tag) => switch (tag) {
     Atoms.table || Atoms.td || Atoms.th || Atoms.html || Atoms.body => true,

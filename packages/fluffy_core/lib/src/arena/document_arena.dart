@@ -744,6 +744,28 @@ final class DocumentArena {
     _mutated(mutationChildAdded, parent, child, 0);
   }
 
+  /// Moves [node], which a parse just added, before its sibling
+  /// [reference], as the HTML parser places content it fosters out of a
+  /// table. Nothing is told: the parse is still writing the tree.
+  void placeBefore(int node, int reference) {
+    final parent = parentIdx[reference];
+    if (parent == noNode || parentIdx[node] != parent) return;
+    detach(node);
+    isLinear = false;
+    structureVersion++;
+    final previous = prevSiblingIdx[reference];
+    parentIdx[node] = parent;
+    prevSiblingIdx[node] = previous;
+    nextSiblingIdx[node] = reference;
+    prevSiblingIdx[reference] = node;
+    switch (previous == noNode) {
+      case true:
+        firstChildIdx[parent] = node;
+      case false:
+        nextSiblingIdx[previous] = node;
+    }
+  }
+
   /// Unlinks [node] from its parent. Its slot stays until [reset].
   void detach(int node) {
     final parent = parentIdx[node];
