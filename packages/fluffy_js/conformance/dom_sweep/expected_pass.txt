@@ -545,6 +545,8 @@ layout.inline.bcr
 layout.inline.rects.wrap
 layout.inline.rects.br
 layout.inline.empty
+layout.inline.zerotext
+layout.range.zerotext
 layout.inline.nested
 layout.inline.img
 layout.inline.offset
