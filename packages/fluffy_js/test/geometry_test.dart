@@ -28,6 +28,22 @@ void main() {
     });
   });
 
+  test('the root element is as big as the viewport, read without layout', () {
+    final dom = DomHarness(
+      '<html><body><div id="d"></div></body></html>',
+    ).load();
+    dom.environment
+      ..viewportWidth = 1024
+      ..viewportHeight = 700;
+    final reads = dom.environment.layoutReads;
+    expect(
+      '${dom.run('result = [document.documentElement.clientWidth, '
+          'document.documentElement.clientHeight].join();')}',
+      '1024,700',
+    );
+    expect(dom.environment.layoutReads, reads);
+  });
+
   group('DOMPoint', () {
     test('defaults, fromPoint and matrixTransform', () {
       expect(

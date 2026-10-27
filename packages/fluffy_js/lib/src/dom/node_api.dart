@@ -1389,6 +1389,17 @@ final class NodeApi {
     }
 
     num clientSize(int node, bool horizontal) {
+      // The root's client box is the viewport, whatever the page holds:
+      // pages read it on every scroll and resize, and laying out the whole
+      // document to answer it cost github.com 100 ms a read.
+      final isRoot = node == ctx.documentElement();
+      final shown = !(ctx.styles?.styleOf(node).isDisplayNone ?? false);
+      if (isRoot && shown) {
+        return switch (horizontal) {
+          true => ctx.environment.viewportWidth,
+          false => ctx.environment.viewportHeight,
+        }.round();
+      }
       ctx.environment.ensureLayout();
       final scroll = ctx.environment.elementScroll(node);
       if (scroll != null && !isViewportNode(node)) {
