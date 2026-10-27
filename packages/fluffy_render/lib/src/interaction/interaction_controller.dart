@@ -243,9 +243,12 @@ final class InteractionController {
   /// The element under the pointer.
   int get hovered => _hovered;
 
-  int hitTest(double x, double y, double scrollY) {
+  /// The element at ([x], [y]) of the view scrolled to [scrollY]. With
+  /// [layOut] off, a point layout has not reached hits nothing rather than
+  /// laying the page out there first.
+  int hitTest(double x, double y, double scrollY, {bool layOut = true}) {
     // A script can ask about a point that layout has not reached yet.
-    if (document.needsLayoutFor(scrollY + y)) {
+    if (layOut && document.needsLayoutFor(scrollY + y)) {
       document.pump(
         document.layout.viewportWidth,
         document.layout.viewportHeight,
@@ -311,7 +314,10 @@ final class InteractionController {
   /// [dy]. Returns whether one did, so the page scrolls only when none does.
   bool wheel(double x, double y, double scrollY, double dx, double dy) {
     final engine = document.layout;
-    var cursor = hitTest(x, y, scrollY);
+    // What is past the laid out page holds no box that scrolls yet: the
+    // page scrolls, and its frames lay that part out a slice at a time,
+    // where laying it out here held the wheel for the whole restyle.
+    var cursor = hitTest(x, y, scrollY, layOut: false);
     while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
       final tag = _arena.tagAtom[cursor];
       if (tag == Atoms.html || tag == Atoms.body) return false;

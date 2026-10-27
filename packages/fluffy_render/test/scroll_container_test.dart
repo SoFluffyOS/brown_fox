@@ -70,6 +70,23 @@ void main() {
     expect(controller.wheel(20, 80, 0, 0, 30), isFalse);
   });
 
+  test('the wheel over a part of the page not laid out yet lays out '
+      'nothing and leaves the scroll to the page', () {
+    final rows = [
+      for (var index = 0; index < 400; index++)
+        '<p style="height:40px;margin:0">row $index</p>',
+    ].join();
+    final doc = FluffyDocument()
+      ..loadString('<body style="margin:0">$rows</body>');
+    doc.pump(200, 100, visibleBottom: 100);
+    expect(doc.needsLayoutFor(5000), isTrue);
+    final laidOut = doc.layoutMicros;
+    final controller = InteractionController(doc);
+    expect(controller.wheel(20, 20, 4900, 0, 30), isFalse);
+    expect(doc.needsLayoutFor(5000), isTrue);
+    expect(doc.layoutMicros, laidOut);
+  });
+
   test('hits inside a scrolled box land on the scrolled content', () {
     final doc = layoutHtml(
       '<div id="box" style="width:100px;height:50px;overflow:auto">'
