@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/text/font_char_widths.dart';
 import 'package:fluffy_render/src/text/font_resolver.dart';
 import 'package:fluffy_render/src/text/font_x_height.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
@@ -19,6 +20,7 @@ final class TextStyleBuilder {
   final Map<ComputedStyle, ui.TextStyle> _decorated = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _plain = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _small = HashMap.identity();
+  final Map<ComputedStyle, CharWidths> _chars = HashMap.identity();
   var _fontVersion = 0;
 
   /// The inline boxes of lines, measured as Chrome measures them.
@@ -57,6 +59,7 @@ final class TextStyleBuilder {
     _decorated.clear();
     _plain.clear();
     _small.clear();
+    _chars.clear();
     _spacing.clear();
     boxes.clear();
   }
@@ -270,6 +273,45 @@ final class TextStyleBuilder {
     final box = freshBoxes.box(style);
     final centre = ((box.ascent - box.descent) * 64).round() ~/ 2 / 64;
     return centre - LayoutUnit.round(xHeight(parent) / 2);
+  }
+
+  /// The average and the widest character of the font of [style], in
+  /// pixels, as a browser reads them to size a text control. A family it
+  /// does not trust gives the width of `0` for the average and no widest.
+  CharWidths controlChars(ComputedStyle style) {
+    _dropStaleStyles();
+    return _chars[style] ??= _controlChars(style);
+  }
+
+  CharWidths _controlChars(ComputedStyle style) {
+    final list = _familyList(style) ?? '';
+    final first = list
+        .split(',')
+        .first
+        .trim()
+        .replaceAll('"', '')
+        .replaceAll("'", '');
+    final size = style.fontSize;
+    if (FontCharWidths.untrusted.contains(first)) {
+      final zero =
+          (ui.ParagraphBuilder(
+                  ui.ParagraphStyle(textDirection: ui.TextDirection.ltr),
+                )
+                ..pushStyle(textStyle(style))
+                ..addText('0'))
+              .build()
+            ..layout(const ui.ParagraphConstraints(width: double.infinity));
+      // The engine's single-precision advance may lie a hair off a whole
+      // number of pixels where the font's is exact.
+      final width = (zero.longestLine * 4096).roundToDouble() / 4096;
+      zero.dispose();
+      return (average: width, widest: 0);
+    }
+    final widths = switch (fonts.resolve(list).family) {
+      final family? => fonts.charWidthsOf(family),
+      null => FontCharWidths.fallback,
+    };
+    return (average: widths.average * size, widest: widths.widest * size);
   }
 
   /// The x-height of the font of [style], in pixels.

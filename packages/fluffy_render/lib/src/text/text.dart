@@ -1,3 +1,4 @@
+export 'package:fluffy_render/src/text/font_char_widths.dart';
 export 'package:fluffy_render/src/text/font_resolver.dart';
 export 'package:fluffy_render/src/text/font_x_height.dart';
 export 'package:fluffy_render/src/text/inline_metrics.dart';

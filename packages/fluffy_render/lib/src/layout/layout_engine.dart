@@ -61,7 +61,10 @@ final class LayoutEngine {
   final TextStyleBuilder text;
 
   /// Form controls sized as Chrome sizes them.
-  late final ControlMetrics controls = ControlMetrics(() => text.freshBoxes);
+  late final ControlMetrics controls = ControlMetrics(
+    () => text.freshBoxes,
+    text.controlChars,
+  );
   final ParagraphPool paragraphs;
 
   /// Recorded text of runs, keyed like [paragraphs].
@@ -181,9 +184,19 @@ final class LayoutEngine {
         ratio: false,
       );
     }
+    if (arena.tagAtom[node] == Atoms.textarea) {
+      final area = controls.areaSize(
+        style,
+        _countOf(node, 'cols', ControlMetrics.defaultCols),
+        _countOf(node, 'rows', ControlMetrics.defaultRows),
+      );
+      return (width: area.width, height: area.height, ratio: false);
+    }
     if (replaced.controlKind(arena, node) == ControlKind.field) {
+      // A `width` attribute only sizes a picture, not a field.
+      final width = controls.fieldWidth(style, _fieldSize(node));
       return (
-        width: box.width,
+        width: width,
         height: controls.fieldHeight(style),
         ratio: false,
       );
@@ -202,6 +215,29 @@ final class LayoutEngine {
     return switch (replaced.listBoxRows(arena, node)) {
       final rows? => controls.listBox(widest, rows, style),
       null => controls.select(widest, style),
+    };
+  }
+
+  /// The number the attribute [name] of [node] gives, or [fallback].
+  int _countOf(int node, String name, int fallback) =>
+      ControlMetrics.positive(
+        arena.attribute(node, arena.atoms.intern(name)),
+      ) ??
+      fallback;
+
+  /// How many characters the text field [node] shows: its `size`, which
+  /// only the types that take text read.
+  int _fieldSize(int node) {
+    final type = (arena.attribute(node, Atoms.typeAttr) ?? 'text')
+        .toLowerCase();
+    return switch (type) {
+      'number' ||
+      'date' ||
+      'datetime-local' ||
+      'month' ||
+      'time' ||
+      'week' => ControlMetrics.defaultSize,
+      _ => _countOf(node, 'size', ControlMetrics.defaultSize),
     };
   }
 

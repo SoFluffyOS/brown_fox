@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
+import 'package:fluffy_render/src/text/font_char_widths.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 
 /// The kinds of control that show a line of text centred in their box.
@@ -10,9 +11,88 @@ enum ControlKind { select, field, button }
 /// Form controls sized as Chrome sizes them with their native look: text in
 /// them measured by the font's rounded ascent and descent, as lines are.
 final class ControlMetrics {
-  ControlMetrics(this._metrics);
+  ControlMetrics(this._metrics, this._chars);
 
   final InlineMetrics Function() _metrics;
+
+  /// The average and widest character of a style's font, in pixels.
+  final CharWidths Function(ComputedStyle style) _chars;
+
+  /// What a text area adds to its width for the scrollbar its text may
+  /// need, a classic one's thickness.
+  static const double scrollbarThickness = 15;
+
+  /// How many characters a text field shows when its `size` is not given or
+  /// is no use.
+  static const int defaultSize = 20;
+
+  /// How many columns and rows a text area shows when they are not given or
+  /// are no use.
+  static const int defaultCols = 20;
+  static const int defaultRows = 2;
+
+  /// The positive whole number [value] begins with after white space and a
+  /// sign, as `size`, `cols` and `rows` are read, or `null`.
+  static int? positive(String? value) {
+    if (value == null) return null;
+    final match = RegExp(r'^[ \t\n\f\r]*\+?(\d+)').firstMatch(value);
+    if (match == null) return null;
+    final number = int.tryParse(match.group(1) ?? '');
+    if (number == null || number <= 0) return null;
+    return number;
+  }
+
+  /// The content width of a text field that shows [size] characters. A
+  /// browser takes the font's average character, whole pixels when it is
+  /// past a half and else as it is, times [size], and adds the room for
+  /// the widest one beyond one average; the sum goes up to a whole pixel.
+  double fieldWidth(ComputedStyle style, int size) {
+    final (:average, :widest) = _chars(style);
+    final each = _each(average, widest);
+    final room = switch (widest > 0) {
+      true => (widest + 0.5).floorToDouble() - each,
+      false => 0.0,
+    };
+    return (size * each + room - _noise).ceilToDouble();
+  }
+
+  /// The content size of a text area of [cols] columns and [rows] rows: the
+  /// average character wide, and with the room a scrollbar takes unless it
+  /// is hidden vertically, [rows] lines of its line height tall.
+  ({double width, double height}) areaSize(
+    ComputedStyle style,
+    int cols,
+    int rows,
+  ) {
+    final (:average, :widest) = _chars(style);
+    final scrolls = style.overflowY != Kw.hidden;
+    final width = (cols * _each(average, widest) - _noise).ceilToDouble();
+    final line = _metrics().lineHeight(style);
+    final bar = switch (style.overflowX == Kw.scroll) {
+      true => scrollbarThickness,
+      false => 0.0,
+    };
+    return (
+      width:
+          width +
+          switch (scrolls) {
+            true => scrollbarThickness,
+            false => 0.0,
+          },
+      height: rows * line + bar,
+    );
+  }
+
+  /// The width one character counts for: the average rounded to a whole
+  /// pixel when that is more, else as it is, and as it is for a font that
+  /// has no widest (its widths are not trusted).
+  static double _each(double average, double widest) => switch (widest > 0) {
+    true => math.max(average, (average + 0.5).floorToDouble()),
+    false => average,
+  };
+
+  /// Slack for a sum that lies on a whole pixel but for rounding in Dart.
+  static const double _noise = LayoutUnit.sumNoise;
 
   /// What a drop-down select adds to its widest option across: 4px before
   /// the text and 16 after it for the arrow.

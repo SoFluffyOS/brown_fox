@@ -1,3 +1,4 @@
+import 'package:fluffy_render/src/text/font_char_widths.dart';
 import 'package:fluffy_render/src/text/font_x_height.dart';
 
 /// A resolved CSS `font-family` list for Flutter: a primary family and the
@@ -67,6 +68,23 @@ final class FontResolver {
   double xHeightOf(String family) {
     final key = FontXHeight.keyOf(family);
     return _xHeights[key] ?? FontXHeight.known[key] ?? FontXHeight.fallback;
+  }
+
+  final Map<String, CharWidths> _charWidths = {};
+
+  /// Records the average and widest character of the font loaded as
+  /// [family], in ems, as read from its bytes.
+  void setCharWidths(String family, CharWidths widths) {
+    _charWidths[FontCharWidths.keyOf(family)] = widths;
+  }
+
+  /// The average and widest character of [family] in ems: as recorded for
+  /// it, as known for a common font, or [FontCharWidths.fallback].
+  CharWidths charWidthsOf(String family) {
+    final key = FontCharWidths.keyOf(family);
+    return _charWidths[key] ??
+        FontCharWidths.known[key] ??
+        FontCharWidths.fallback;
   }
 
   /// Adds [family] as a fallback right after the family [name] stands for, so

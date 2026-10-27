@@ -2282,6 +2282,11 @@ class PreviewSession extends ChangeNotifier {
       if (FontXHeight.ofSfnt(bytes) case final ems?) {
         _fonts.setXHeight(family, ems);
       }
+      // Text fields are as wide as that many of the font's average
+      // characters.
+      if (FontCharWidths.ofSfnt(bytes) case final widths?) {
+        _fonts.setCharWidths(family, widths);
+      }
       _registeredFonts.add(key);
       _announceFont(face, family, fallbackFor);
       _imageLoaded();
