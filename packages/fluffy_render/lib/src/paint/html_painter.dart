@@ -675,6 +675,10 @@ final class HtmlPainter {
     if (visibleBox) {
       if (!propagated) {
         _backgrounds.paintShadows(canvas, style, rounded);
+        // The layers blend with each other and the colour, not with what is
+        // behind the box.
+        final blendsLayers = _backgrounds.blendsLayers(style);
+        if (blendsLayers) canvas.saveLayer(rounded.outerRect, ui.Paint());
         _decoration.paintBackground(canvas, style, rounded);
         if (_backgrounds.hasImages(style)) {
           final box = BoxMetrics(style, width);
@@ -692,6 +696,7 @@ final class HtmlPainter {
             _lookupSvg,
           );
         }
+        if (blendsLayers) canvas.restore();
         _backgrounds.paintInsetShadows(canvas, style, rounded);
       }
       _paintBorders(canvas, style, rounded);

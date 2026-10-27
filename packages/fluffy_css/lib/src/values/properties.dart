@@ -268,7 +268,11 @@ abstract final class Prop {
   static const int willChange = 172;
   static const int contain = 173;
 
-  static const int count = 174;
+  /// How each background image blends with the layers under it and the
+  /// background colour.
+  static const int backgroundBlendMode = 174;
+
+  static const int count = 175;
 }
 
 abstract final class PropertyTable {
@@ -1894,6 +1898,14 @@ abstract final class PropertyTable {
       inherited: false,
       affectsLayout: false,
       initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'background-blend-mode',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.normal,
       keywords: null,
     ),
   ];

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/paint/blend_plan.dart';
 import 'package:fluffy_render/src/paint/shader_cache.dart';
 import 'package:fluffy_render/src/svg/svg_image.dart';
 
@@ -525,7 +526,25 @@ final class BackgroundPainter {
     Prop.backgroundSize,
     Prop.backgroundPosition,
     Prop.backgroundRepeat,
+    blendProp: Prop.backgroundBlendMode,
   );
+
+  final Map<int, List<ui.BlendMode?>> _blendModes = {};
+
+  List<ui.BlendMode?> _modesOf(int atom) => _blendModes.putIfAbsent(
+    atom,
+    () => [
+      for (final word in _commas(atoms.resolve(atom))) BlendPlan.parse(word),
+    ],
+  );
+
+  /// Whether a background image of [style] blends with the layers under it,
+  /// which then have to be drawn apart from what is behind the box.
+  bool blendsLayers(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.backgroundBlendMode);
+    if (atom < 0) return false;
+    return _modesOf(atom).any((mode) => mode != null);
+  }
 
   /// Whether [style] has a `mask-image` to apply.
   bool hasMask(ComputedStyle style) {
@@ -569,12 +588,21 @@ final class BackgroundPainter {
     int imageProp,
     int sizeProp,
     int positionProp,
-    int repeatProp,
-  ) {
+    int repeatProp, {
+    int? blendProp,
+  }) {
     final atom = style.rawAtom(imageProp);
     if (atom < 0) return;
     final layers = _layersOf(atom);
     if (layers.isEmpty) return;
+    final blendAtom = switch (blendProp) {
+      final prop? => style.rawAtom(prop),
+      null => -1,
+    };
+    final blends = switch (blendAtom < 0) {
+      true => const <ui.BlendMode?>[],
+      false => _modesOf(blendAtom),
+    };
     final sizes = _perLayer(style.rawAtom(sizeProp));
     final positions = _perLayer(style.rawAtom(positionProp));
     final repeats = _perLayer(style.rawAtom(repeatProp));
@@ -585,6 +613,13 @@ final class BackgroundPainter {
       final size = _at(sizes, index, 'auto');
       final position = _at(positions, index, '0% 0%');
       final repeat = _at(repeats, index, 'repeat');
+      final blend = switch (blends.isEmpty) {
+        true => null,
+        false => blends[index % blends.length],
+      };
+      if (blend != null) {
+        canvas.saveLayer(clip.outerRect, ui.Paint()..blendMode = blend);
+      }
       switch (layer.kind) {
         case _Kind.none:
           break;
@@ -626,6 +661,7 @@ final class BackgroundPainter {
             repeat,
           );
       }
+      if (blend != null) canvas.restore();
     }
     canvas.restore();
   }
