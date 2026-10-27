@@ -239,6 +239,7 @@ extension Slices on Interpreter {
     var run = start;
     while (true) {
       _slicedFiber = run.fiber;
+      _sliceRunStart = Interpreter.sliceClock.elapsedMicroseconds;
       if (fuel > _chunk) {
         _fuelReserve = fuel - _chunk;
         fuel = _chunk;
@@ -372,6 +373,27 @@ extension Slices on Interpreter {
     // The host may let the run go on while nothing waits for the turn.
     return !(sliceGoesOn?.call() ?? false);
   }
+
+  /// Whether a sliced run that is about to compile a function body on its
+  /// first call stops first: the compile takes several milliseconds and
+  /// cannot be cut, so one that would start late in the slice starts the
+  /// next one, unless nothing waits for the turn.
+  @pragma('vm:never-inline')
+  bool _stopsBeforeCompile(Fiber fiber) {
+    if (!identical(fiber, _slicedFiber) || _runs != 1 || sliceEnd < 0) {
+      return false;
+    }
+    final now = Interpreter.sliceClock.elapsedMicroseconds;
+    // A run just resumed compiles, so every slice makes progress.
+    final late =
+        now >= sliceEnd - _compileMargin &&
+        now - _sliceRunStart >= _compileMargin;
+    if (!late) return false;
+    return !(sliceGoesOn?.call() ?? false);
+  }
+
+  /// How much of a slice must be left for a compile to start in it.
+  static const int _compileMargin = 3000;
 
   /// [fuel] fell below zero: takes the next chunk of the reserve, or throws
   /// [FuelExhausted] when the budget is spent.

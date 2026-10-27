@@ -345,6 +345,9 @@ final class Interpreter {
   /// The fiber of the sliced run in progress, which alone may stop.
   Fiber? _slicedFiber;
 
+  /// When the sliced run in progress started or resumed, on [sliceClock].
+  int _sliceRunStart = 0;
+
   /// The run its slice stopped, waiting for [resumeSuspended].
   SlicedRun? _suspendedRun;
 

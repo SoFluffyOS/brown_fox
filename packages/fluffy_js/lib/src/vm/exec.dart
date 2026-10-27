@@ -536,7 +536,15 @@ extension Exec on Interpreter {
               throwError('RangeError', 'Maximum call stack size exceeded');
             }
             final callee = function.template;
-            if (callee.isPending) _compileLazily(callee);
+            if (callee.isPending) {
+              // A compile late in a slice starts the next one instead.
+              if (_stopsBeforeCompile(fiber)) {
+                frame.ip = ip - 3;
+                fiber.sp = sp;
+                throw const ScriptSuspended();
+              }
+              _compileLazily(callee);
+            }
             final newBase = functionIndex + slots;
             fiber.sp = sp;
             fiber.ensure(newBase + callee.frameSize);

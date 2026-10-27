@@ -130,6 +130,49 @@ void main() {
       expect(got, '199990000,199990000,199990000');
     });
 
+    test('calls of functions compiled on their first call make progress '
+        'and finish', () {
+      final vm = Interpreter()..installBuiltins();
+      final padding = List.filled(
+        40,
+        'total = (total * 31 + 7) % 1000003;',
+      ).join(' ');
+      final functions = [
+        for (var index = 0; index < 30; index++)
+          'function f$index(total) { $padding return total + $index; }',
+      ].join('\n');
+      vm.runScript('''
+        $functions
+        function all() {
+          let total = 1;
+          for (let i = 0; i < 30; i++) total = globalThis['f' + i](total);
+          return total;
+        }
+      ''');
+      final whole = Interpreter()..installBuiltins();
+      whole.runScript(
+        '$functions result = (function () { let total = 1; '
+        "for (let i = 0; i < 30; i++) total = globalThis['f' + i](total); "
+        'return total; })();',
+      );
+      Object? got;
+      vm.sliceEnd = 0;
+      vm.callThen(
+        vm.globalObject.lookup('all'),
+        undefined,
+        const [],
+        (result) => got = result,
+      );
+      var resumes = 0;
+      while (vm.isSuspended && resumes < 100000) {
+        vm.resumeSuspended();
+        resumes++;
+      }
+      vm.sliceEnd = -1;
+      expect(resumes, lessThan(100000));
+      expect(got, whole.globalObject.lookup('result'));
+    });
+
     test('a throw after a resume goes to its handler', () {
       final vm = Interpreter()..installBuiltins();
       vm.runScript('''
@@ -234,8 +277,8 @@ void main() {
         final dom = slicedPage('<p></p>');
         var wanted = false;
         dom.runtime
-        ..turnWanted = (() => wanted)
-        ..longTaskSlice = const Duration(seconds: 30);
+          ..turnWanted = (() => wanted)
+          ..longTaskSlice = const Duration(seconds: 30);
         const spin = '''
         var n = 0;
         for (let i = 0; i < 3000; i++) n += i;
