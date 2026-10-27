@@ -784,6 +784,7 @@ final class InlineLayouter {
       LaidParagraph(
         native,
         (paragraph) => LineGeometry.measure(script, paragraph),
+        script,
       );
 
   /// The paragraph of [run] broke into other lines than worked out in Dart:

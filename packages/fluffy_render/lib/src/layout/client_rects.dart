@@ -4,10 +4,17 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/laid_paragraph.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
 import 'package:fluffy_render/src/svg/svg_renderer.dart';
+
+/// How many spaces of a text node's slice of its paragraph are not its own,
+/// at the start, and how many of its own lie after the slice.
+typedef _Spaces = ({int before, int after});
+
+const _Spaces _noSpaces = (before: 0, after: 0);
 
 /// A piece of a paragraph range on one line, and the right edge of the
 /// line's content.
@@ -240,18 +247,42 @@ final class ClientRects {
     final located = _spanOf(node);
     if (located == null) return const [];
     final (block, run, span) = located;
-    final from = span.start + _shown(node, span, start);
-    final to = span.start + _shown(node, span, end);
     final paragraph = engine.inline.paragraphFor(run);
+    final text = _spaces(node, span, paragraph);
+    final from = span.start + _shown(node, span, start, text);
+    final to = span.start + _shown(node, span, end, text);
     final raised = _moved(parent, block);
     final rects = <ui.Rect>[];
     final area = _contentArea(parent);
-    for (final segment in _lineSegments(paragraph, from, to)) {
+    final segments = _lineSegments(paragraph, from, to);
+    for (var index = 0; index < segments.length; index++) {
+      final segment = segments[index];
       final line = _onLine(paragraph, segment, area).translate(0, raised);
+      // Spaces that hang at the end of a line, with more of the text on
+      // the next, are in no rect of it.
+      final hangs =
+          index < segments.length - 1 &&
+          line.width == 0 &&
+          _isSpaces(paragraph, segment);
+      if (hangs) continue;
       final rect = _inDocument(block, run, line);
       rects.add(_transformed(rect, parent));
     }
     return rects;
+  }
+
+  /// Whether [segment] is some spaces and nothing else.
+  bool _isSpaces(ui.Paragraph paragraph, _Segment segment) {
+    if (paragraph is! LaidParagraph || segment.end <= segment.start) {
+      return false;
+    }
+    final text = paragraph.text;
+    if (segment.end > text.length) return false;
+    for (var index = segment.start; index < segment.end; index++) {
+      final unit = text.codeUnitAt(index);
+      if (unit != 0x20 && unit != 0xA0) return false;
+    }
+    return true;
   }
 
   /// Whether [node] and every flat ancestor make a box in the document.
@@ -287,9 +318,9 @@ final class ClientRects {
 
   /// The offset into the text the paragraph shows for [node] that its data
   /// offset [offset] stands for, whitespace collapsed as layout did.
-  int _shown(int node, InlineSpan span, int offset) {
+  int _shown(int node, InlineSpan span, int offset, _Spaces spaces) {
     final raw = _arena.textOf(node);
-    final length = span.end - span.start;
+    final length = span.end - span.start - spaces.before;
     final preserves = switch (engine.style(node).whiteSpace) {
       Kw.pre || Kw.preWrap || Kw.breakSpaces => true,
       _ => false,
@@ -310,11 +341,59 @@ final class ClientRects {
     // in the paragraph.
     final startsWithSpace =
         raw.isNotEmpty && raw.trimLeft().length < raw.length;
-    if (startsWithSpace && _collapsedLength(raw) > length && shown > 0) {
+    if (startsWithSpace &&
+        _collapsedLength(raw) > length + spaces.after &&
+        shown > 0) {
       shown--;
     }
-    return shown.clamp(0, length);
+    return spaces.before + shown.clamp(0, length + spaces.after);
   }
+
+  /// The spaces beside the slice [span] of the paragraph that belong to the
+  /// text node [node] or not, and the line breaks before it that do not.
+  /// Collapsed white space leaves a space that
+  /// ends a text node to layout, which writes it when the next thing is: at
+  /// the start of the next text's slice, or on its own, so the slice of the
+  /// node leaves it out where Chrome counts it with the node, and the slice
+  /// that starts with it holds a space the node does not.
+  _Spaces _spaces(int node, InlineSpan span, ui.Paragraph paragraph) {
+    if (paragraph is! LaidParagraph) return _noSpaces;
+    final raw = _arena.textOf(node);
+    if (raw.isEmpty) return _noSpaces;
+    final preserves = switch (engine.style(node).whiteSpace) {
+      Kw.pre || Kw.preWrap || Kw.breakSpaces => true,
+      _ => false,
+    };
+    if (preserves) return _noSpaces;
+    final text = paragraph.text;
+    bool isSpaceAt(int index) =>
+        index >= 0 &&
+        index < text.length &&
+        (text.codeUnitAt(index) == 0x20 || text.codeUnitAt(index) == 0xA0);
+    // What stands before the node's own text: the space, or the line breaks
+    // of a `<br>`, that were pending when its text was written.
+    var before = 0;
+    if (!_isSpace(raw.codeUnitAt(0))) {
+      var index = span.start;
+      while (index < span.end - 1) {
+        final unit = text.codeUnitAt(index);
+        if (unit != 0x20 && unit != 0xA0 && unit != 0x0A && unit != 0x200B) {
+          break;
+        }
+        index++;
+      }
+      before = index - span.start;
+    }
+    final after = switch (_isSpace(raw.codeUnitAt(raw.length - 1)) &&
+        isSpaceAt(span.end)) {
+      true => 1,
+      false => 0,
+    };
+    return (before: before, after: after);
+  }
+
+  static bool _isSpace(int unit) =>
+      unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0C;
 
   static int _collapsedLength(String raw) {
     var count = 0;
@@ -341,7 +420,12 @@ final class ClientRects {
         for (final run in runs) {
           final range = _rangeIn(run, node, block);
           if (range == null) continue;
-          final pieces = _fragmentsIn(block, run, node, range);
+          final pieces = _fragmentsIn(
+            block,
+            run,
+            node,
+            _withSpace(run, node, block, range),
+          );
           fragments.addAll(pieces);
           final key = _firstInside(run, node, block);
           keys.addAll([for (final _ in pieces) key]);
@@ -436,6 +520,20 @@ final class ClientRects {
     }
     if (end < 0) return null;
     return (start, end);
+  }
+
+  /// [range] of [node] in [run], one longer when its last text ends in a
+  /// space the paragraph holds after it, as Chrome counts it in the box.
+  (int, int) _withSpace(InlineRun run, int node, int block, (int, int) range) {
+    final (start, end) = range;
+    for (final span in run.spans) {
+      if (span.end != end || !_isInside(span.node, node, block)) continue;
+      final paragraph = engine.inline.paragraphFor(run);
+      if (_spaces(span.node, span, paragraph).after > 0) {
+        return (start, end + 1);
+      }
+    }
+    return range;
   }
 
   /// Whether [item] is [node] or below it, short of [block].

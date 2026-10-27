@@ -134,4 +134,69 @@ void main() {
       [30, 0, 0, 10],
     ]);
   });
+
+  test('the space ending a text node is in its rect, but not at a break', () {
+    final doc = layoutHtml(
+      '<div id="d" style="$box">aaaa <b id="b">bb</b> cc<i id="i"> dd </i>'
+      'ee <u>ff</u></div>',
+    );
+    final text = doc.arena.firstChildIdx[doc.byId('d')];
+    final rects = ClientRects(doc.layout);
+    // Chrome counts the space before the bold text in the text before it.
+    expect(_all(rects.textRects(text, 0, 5)), [
+      [0, 0, 50, 10],
+    ]);
+    expect(_all(rects.of(doc.byId('b'))), [
+      [50, 0, 20, 10],
+    ]);
+    // The space before "dd" hangs at the end of the line and is in no rect;
+    // the one after it is in the text's, as is the one after "ee".
+    final italic = doc.arena.firstChildIdx[doc.byId('i')];
+    expect(_all(rects.textRects(italic, 0, 4)), [
+      [0, 10, 30, 10],
+    ]);
+    final after = doc.arena.nextSiblingIdx[doc.byId('i')];
+    expect(_all(rects.textRects(after, 0, 3)), [
+      [30, 10, 30, 10],
+    ]);
+  });
+
+  test('an inline element ending in a space has it in its box', () {
+    final doc = layoutHtml(
+      '<div style="$box">aa <b id="b">bb </b>cc<i id="i">dd </i>eeee</div>',
+    );
+    final rects = ClientRects(doc.layout);
+    expect(_all(rects.of(doc.byId('b'))), [
+      [30, 0, 30, 10],
+    ]);
+    // The space at the end of the italic text falls at the break.
+    expect(_all(rects.of(doc.byId('i'))), [
+      [80, 0, 20, 10],
+    ]);
+  });
+
+  test('a space hanging at the end of a line is in no rect of the text', () {
+    final doc = layoutHtml(
+      '<div id="d" style="$box">aaaaaaaa<b>bb</b> ccc</div>',
+    );
+    final run =
+        doc.arena.nextSiblingIdx[doc.arena.firstChildIdx[doc.byId('d')]];
+    final text = doc.arena.nextSiblingIdx[run];
+    // The space after "bb" is at the end of the first line; Chrome lists
+    // only the second.
+    expect(_all(ClientRects(doc.layout).textRects(text, 0, 4)), [
+      [0, 10, 30, 10],
+    ]);
+  });
+
+  test('the break before a text is not in its rects', () {
+    final doc = layoutHtml('<div id="d" style="$box">aa<br>bbb</div>');
+    final text =
+        doc.arena.nextSiblingIdx[doc.arena.nextSiblingIdx[doc
+            .arena
+            .firstChildIdx[doc.byId('d')]]];
+    expect(_all(ClientRects(doc.layout).textRects(text, 0, 3)), [
+      [0, 10, 30, 10],
+    ]);
+  });
 }

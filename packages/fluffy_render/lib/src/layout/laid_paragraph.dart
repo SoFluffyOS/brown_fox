@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_render/src/layout/line_geometry.dart';
+import 'package:fluffy_render/src/layout/paragraph_script.dart';
 
 /// A paragraph whose lines stand where [LineGeometry] puts them rather than
 /// where the text engine stacked them: the engine breaks and shapes the
@@ -9,7 +10,14 @@ import 'package:fluffy_render/src/layout/line_geometry.dart';
 /// how far its line's baseline was moved. Draw it with [paint], never with
 /// `Canvas.drawParagraph`.
 final class LaidParagraph implements ui.Paragraph {
-  LaidParagraph(this.native, this._measure) : lines = _measure(native);
+  LaidParagraph(this.native, this._measure, this.script)
+    : lines = _measure(native);
+
+  /// What the paragraph was built from.
+  final ParagraphScript script;
+
+  /// The paragraph's text, a replacement character standing for each box.
+  late final String text = script.plainText;
 
   /// The text engine's paragraph.
   final ui.Paragraph native;

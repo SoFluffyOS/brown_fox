@@ -248,6 +248,22 @@ final class ParagraphScript {
     );
   }
 
+  /// The paragraph's text as code units, a replacement character for each
+  /// box or spacer, so an offset in it is an offset in the paragraph.
+  String get plainText {
+    final out = StringBuffer();
+    for (var index = 0; index < _ops.length; index++) {
+      final arg = _args[index];
+      switch (_ops[index]) {
+        case _text when arg is String:
+          out.write(arg);
+        case _placeholder:
+          out.write('\uFFFC');
+      }
+    }
+    return out.toString();
+  }
+
   /// Tells [visitor] what the script holds, in order.
   void visit(ScriptVisitor visitor) {
     for (var index = 0; index < _ops.length; index++) {
