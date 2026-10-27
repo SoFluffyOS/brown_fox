@@ -3,35 +3,304 @@ import 'dart:ui' as ui;
 /// The side of the broken-image icon.
 const double brokenImageIconSize = 16;
 
+/// Chrome's broken-image icon, row by row as `0xAARRGGBB`, taken from its
+/// own rendering over white and over black so the alpha is exact.
+const List<int> _icon = [
+  0xFFA3A3A3,
+  0xFFA3A3A3,
+  0xFFA3A3A3,
+  0xFFA3A3A3,
+  0xFFA3A3A3,
+  0xFFA3A3A3,
+  0xFFA3A3A3,
+  0xFFA3A3A3,
+  0xFFA3A3A3,
+  0xFFA3A3A3,
+  0xFFA3A3A3,
+  0x849C9C9C,
+  0x06000000,
+  0x00000000,
+  0x00000000,
+  0x00000000,
+  0xFFA2A2A3,
+  0xFFDEE1E7,
+  0xFFF1F6FE,
+  0xFFF1F6FE,
+  0xFFF1F6FE,
+  0xFFF1F6FE,
+  0xFFF1F6FE,
+  0xFFF1F6FE,
+  0xFFF1F6FE,
+  0xFFF1F6FD,
+  0xFFB8BABC,
+  0xFF9C9C9C,
+  0xA39E9E9E,
+  0x07000000,
+  0x00000000,
+  0x00000000,
+  0xFFA1A1A2,
+  0xFFD3DAE6,
+  0xFFDDE8FB,
+  0xFFDAE6FB,
+  0xFFDAE6FB,
+  0xFFDAE6FB,
+  0xFFDAE6FB,
+  0xFFDAE6FB,
+  0xFFDAE6FB,
+  0xFFDEE9FA,
+  0xFFB1B5BB,
+  0xFFCACACA,
+  0xFFDBDBDC,
+  0xC19F9FA0,
+  0x08000000,
+  0x00000000,
+  0xFFA0A0A0,
+  0xFFCDD6E5,
+  0xFFD3E2FA,
+  0xFFCEDEF9,
+  0xFFE0EAFB,
+  0xFFFFFFFF,
+  0xFFF8FAFE,
+  0xFFCEDEF9,
+  0xFFCEDEF9,
+  0xFFD5E1F8,
+  0xFFAEB2BA,
+  0xFFCACACA,
+  0xFFFFFFFF,
+  0xFFE7E7E7,
+  0xE09F9F9F,
+  0x0A000000,
+  0xFF9E9E9F,
+  0xFFCBD5E5,
+  0xFFD2E1F9,
+  0xFFE6EEFB,
+  0xFFFFFFFF,
+  0xFFFFFFFF,
+  0xFFFFFFFF,
+  0xFFFFFFFF,
+  0xFFD3E1F8,
+  0xFFD4E1F8,
+  0xFFABAFB7,
+  0xFF919191,
+  0xFF919191,
+  0xFF919191,
+  0xFF929292,
+  0xFF9E9E9F,
+  0xFF9D9D9E,
+  0xFFCBD5E5,
+  0xFFF1F6FE,
+  0xFFFFFFFF,
+  0xFFFFFFFF,
+  0xFFFFFFFF,
+  0xFFFFFFFF,
+  0xFFFFFFFF,
+  0xFFD1DFF8,
+  0xFFCDDBF4,
+  0xFFDCE6F8,
+  0xFFE9F0FB,
+  0xFFEEF3FC,
+  0xFFEFF4FC,
+  0xFFE8EBF2,
+  0xFF9D9D9E,
+  0xFF9B9B9C,
+  0xFFCBD4E4,
+  0xFFCFDEF8,
+  0xFFC9DAF5,
+  0xFFC9DAF5,
+  0xFFC9DAF5,
+  0xFFC9DAF5,
+  0xFFC9DAF5,
+  0xFFC9DAF5,
+  0xFFCBDBF5,
+  0xFFCFDEF6,
+  0xFFD3E1F7,
+  0xFFD5E2F7,
+  0xFFD8E4F8,
+  0xFFDAE1F0,
+  0xFF9B9B9C,
+  0xFF9A9A9B,
+  0xFFC9D3E3,
+  0xFFCDDDF7,
+  0xFFC6D8F4,
+  0xFFC6D8F4,
+  0xFFC6D8F4,
+  0xFFC6D8F4,
+  0xFFC6D8F4,
+  0xFFC6D8F4,
+  0xFFC6D8F4,
+  0xFFC6D8F4,
+  0xFFC6D8F4,
+  0xFFC6D8F4,
+  0xFFCADBF6,
+  0xFFD1DCEF,
+  0xFF9A9A9B,
+  0xFF989899,
+  0xFFC8D2E3,
+  0xFFCCDCF6,
+  0xFFC5D6F3,
+  0xFFC5D6F3,
+  0xFFC5D6F3,
+  0xFFC5D6F3,
+  0xFFC5D6F3,
+  0xFFC5D6F3,
+  0xFFC5D6F3,
+  0xFFC5D6F3,
+  0xFFC5D6F3,
+  0xFFC5D6F3,
+  0xFFC9DAF5,
+  0xDFD8E6FC,
+  0x00000000,
+  0xFF969697,
+  0xFFC7D1E2,
+  0xFFCADAF6,
+  0xFFC3D4F3,
+  0xFFC3D4F3,
+  0xFFC2D4F2,
+  0xFFBFD3ED,
+  0xFFB1CED4,
+  0xFFB3CED8,
+  0xFFBFD2EC,
+  0xFFC3D4F3,
+  0xFFC3D4F3,
+  0xFFC3D4F3,
+  0xBFC3D4F3,
+  0x00000000,
+  0x00000000,
+  0xFF959596,
+  0xFFC6D1E2,
+  0xFFC8D8F4,
+  0xFFC0D1F0,
+  0xFFB3CCDA,
+  0xFF8CBE97,
+  0xFF56A938,
+  0xFF58AE39,
+  0xFF58AE39,
+  0xFF67B155,
+  0xFF98C2AA,
+  0xFFB9CEE4,
+  0x9FC0D0F1,
+  0x00000000,
+  0x00000000,
+  0x00000000,
+  0xFF939394,
+  0xFFC5CFE2,
+  0xFFC7D7F4,
+  0xFFA7C8C8,
+  0xFF7BB979,
+  0xFF58AE39,
+  0xFF58AE39,
+  0xFF58AE39,
+  0xFF58AE39,
+  0xFF58AE39,
+  0xFF5BAE3E,
+  0x7F5CAF42,
+  0x00000000,
+  0x00000000,
+  0x1F949494,
+  0xFF939394,
+  0xFF929293,
+  0xFFC5CFE1,
+  0xFFB2D0CF,
+  0xFF7AB977,
+  0xFF58AE39,
+  0xFF58AE39,
+  0xFF58AE39,
+  0xFF58AE39,
+  0xFF58AE39,
+  0xFF58AE39,
+  0x5F59AE38,
+  0x00000000,
+  0x00000000,
+  0x3FD7E7FF,
+  0xFFCDD9EE,
+  0xFF929293,
+  0xFF909092,
+  0xFFB9C9D1,
+  0xFF86C082,
+  0xFF5BAF3F,
+  0xFF58AE39,
+  0xFF58AE39,
+  0xFF58AE39,
+  0xFF58AE39,
+  0xFF58AE39,
+  0x3F59AE39,
+  0x00000000,
+  0x00000000,
+  0x5F6EB463,
+  0xFF87BF88,
+  0xFFCBD8ED,
+  0xFF909092,
+  0xFF8F8F90,
+  0xFF81B279,
+  0xFF65B44E,
+  0xFF58AE39,
+  0xFF58AE39,
+  0xFF58AE39,
+  0xFF58AE39,
+  0xFF58AE39,
+  0x1F5AAD3A,
+  0x00000000,
+  0x00000000,
+  0x7F58AF38,
+  0xFF58AE39,
+  0xFF65B34D,
+  0xFF8DBE8C,
+  0xFF8D908E,
+  0xFF868687,
+  0xFF838384,
+  0xFF838384,
+  0xFF838384,
+  0xFF838384,
+  0xFF838384,
+  0xDF828284,
+  0x00000000,
+  0x00000000,
+  0x00000000,
+  0x9F828284,
+  0xFF838384,
+  0xFF838384,
+  0xFF838384,
+  0xFF838484,
+  0xFF8A8B8B,
+];
+
+ui.Picture? _picture;
+
+ui.Picture _build() {
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder);
+  final paint = ui.Paint()..isAntiAlias = false;
+  for (var index = 0; index < _icon.length; index++) {
+    final argb = _icon[index];
+    if (argb >> 24 == 0) continue;
+    paint.color = ui.Color(argb);
+    canvas.drawRect(
+      ui.Rect.fromLTWH(
+        (index % 16).toDouble(),
+        (index ~/ 16).toDouble(),
+        1,
+        1,
+      ),
+      paint,
+    );
+  }
+  return recorder.endRecording();
+}
+
 /// Draws the 16px picture-with-a-fold icon a browser puts before the `alt`
-/// text of an image that did not load, at [origin].
+/// text of an image that did not load, at [origin], on whole pixels as the
+/// browser does.
 void paintBrokenImageIcon(ui.Canvas canvas, ui.Offset origin) {
+  final picture = _picture ??= _build();
   canvas
     ..save()
-    ..translate(origin.dx, origin.dy);
-  final page = ui.Path()
-    ..moveTo(1.5, 1.5)
-    ..lineTo(10.5, 1.5)
-    ..lineTo(14.5, 5.5)
-    ..lineTo(14.5, 14.5)
-    ..lineTo(1.5, 14.5)
-    ..close();
-  canvas.drawPath(page, ui.Paint()..color = const ui.Color(0xFFE8F0FA));
-  canvas.drawPath(
-    ui.Path()
-      ..moveTo(1.5, 14.5)
-      ..lineTo(1.5, 11)
-      ..lineTo(6, 8.5)
-      ..lineTo(14.5, 14.5)
-      ..close(),
-    ui.Paint()..color = const ui.Color(0xFF4CAF50),
-  );
-  canvas.drawPath(
-    page,
-    ui.Paint()
-      ..style = ui.PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..color = const ui.Color(0xFF9A9A9A),
-  );
-  canvas.restore();
+    ..translate(origin.dx.roundToDouble(), origin.dy.roundToDouble())
+    ..drawPicture(picture)
+    ..restore();
+}
+
+/// Releases the icon's picture; the next icon builds it again.
+void disposeBrokenImageIcon() {
+  _picture?.dispose();
+  _picture = null;
 }

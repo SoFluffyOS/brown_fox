@@ -132,6 +132,7 @@ final class HtmlPainter {
   /// Releases the shaders the painter kept between frames.
   void dispose() {
     _backgrounds.shaders.clear();
+    disposeBrokenImageIcon();
   }
 
   /// Boxes painted in the last frame, for tests and profiling.

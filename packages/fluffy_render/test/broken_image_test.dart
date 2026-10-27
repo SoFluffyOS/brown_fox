@@ -181,6 +181,14 @@ void main() {
     expect(beside, 0);
   });
 
+  test('the icon is Chrome\'s own pixels', () async {
+    final document = _page('<!doctype html><p style="margin:0"><img src="x">');
+    final pixels = await renderPixels(document, width: 60, height: 40);
+    expect(pixels.at(0, 0), 0xFFA3A3A3);
+    expect(pixels.at(8, 12), 0xFF58AE39);
+    expect(pixels.at(1, 1), 0xFFDEE1E7);
+  });
+
   test('an empty alt with a size is an outlined box with its icon', () async {
     final document = _page(
       '<!doctype html><img alt="" src="x" width="50" height="50" '
