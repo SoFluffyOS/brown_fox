@@ -19,6 +19,7 @@ import 'package:lumide_html_preview/src/session/load_trace.dart';
 import 'package:lumide_html_preview/src/session/navigation_host.dart';
 import 'package:lumide_html_preview/src/session/page_find.dart';
 import 'package:lumide_html_preview/src/session/page_policy.dart';
+import 'package:lumide_html_preview/src/session/platform_clipboard_access.dart';
 import 'package:lumide_html_preview/src/session/preview_host.dart';
 import 'package:lumide_html_preview/src/session/preview_images.dart';
 import 'package:lumide_html_preview/src/session/preview_sources.dart';
@@ -66,6 +67,10 @@ class PreviewSession extends ChangeNotifier {
 
   final PreviewSources sources;
   final PreviewHost host;
+
+  /// What `navigator.clipboard` reaches: the system clipboard unless a host
+  /// puts its own here, before pages load.
+  ClipboardAccess clipboardAccess = const PlatformClipboardAccess();
 
   /// The host's cookies for web pages; without it `document.cookie` only
   /// remembers what the page itself wrote.
@@ -1230,6 +1235,7 @@ class PreviewSession extends ChangeNotifier {
     runtime
       ..allowsInlineScript = _inlineScriptJudge(document.arena)
       ..evalDirective = _evalJudge()
+      ..clipboard = clipboardAccess
       ..onConsole = host.console
       ..onReport = ((message, {required isError}) =>
           host.report(message, isError: isError))

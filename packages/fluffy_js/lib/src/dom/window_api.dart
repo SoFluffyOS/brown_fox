@@ -270,6 +270,15 @@ final class WindowApi {
   /// The user pressed a key, a button or the screen just now.
   void noteActivation() => _activatedAt = ctx.now?.call() ?? 0;
 
+  /// Whether the user pressed a key, a button or the screen within the last
+  /// few seconds, as the gesture `navigator.clipboard.writeText` needs. Unlike
+  /// opening a window it leaves the gesture for the next use.
+  bool get hasTransientActivation {
+    final at = _activatedAt;
+    if (at == null) return false;
+    return (ctx.now?.call() ?? 0) - at <= _activationMs;
+  }
+
   bool _consumeActivation() {
     final at = _activatedAt;
     final now = ctx.now?.call() ?? 0;

@@ -6,6 +6,7 @@ import 'package:fluffy_js/src/compile/script_compile_worker.dart';
 import 'package:fluffy_js/src/dom/abort_api.dart';
 import 'package:fluffy_js/src/dom/animation_api.dart';
 import 'package:fluffy_js/src/dom/click_activation.dart';
+import 'package:fluffy_js/src/dom/clipboard_access.dart';
 import 'package:fluffy_js/src/dom/crypto_api.dart';
 import 'package:fluffy_js/src/dom/cssom_api.dart';
 import 'package:fluffy_js/src/dom/custom_elements.dart';
@@ -184,7 +185,14 @@ final class ScriptRuntime
       ..install();
     HistoryApi(ctx, eventTargets, exceptions, dispatchWindowEvent).install();
     CryptoApi(ctx, exceptions).install();
-    NavigatorApi(ctx, eventTargets, exceptions).install();
+    NavigatorApi(
+      ctx,
+      eventTargets,
+      exceptions,
+      owner: window,
+      runLater: _runLater,
+      clipboardAccess: () => clipboard,
+    ).install();
     WindowExtras(ctx, eventTargets, exceptions, timers).install();
     vm.method(vm.globalObject, 'reportError', (_, args) {
       _uncaught(args.isEmpty ? undefined : args.first);
@@ -298,6 +306,10 @@ final class ScriptRuntime
 
   /// Called when a script changed the document.
   void Function()? onChanged;
+
+  /// The host's clipboard behind `navigator.clipboard`. `null` keeps the
+  /// clipboard a stub that takes writes and reads back nothing.
+  ClipboardAccess? clipboard;
 
   /// How long the document's scripts may run in one event-loop task before
   /// the rest continue in the next, so input is not held behind all of

@@ -12,6 +12,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
 import 'package:path/path.dart' as p;
 
+final class _RecordingClipboard implements ClipboardAccess {
+  @override
+  Future<void> writeText(String text) async {}
+
+  @override
+  Future<String?> readText({required bool userGesture}) async => null;
+}
+
 void main() {
   late Directory directory;
   late FileSystemSources sources;
@@ -204,6 +212,24 @@ void main() {
         preview.dispose();
       },
     );
+  });
+
+  group('clipboard', () {
+    test('pages reach the session\'s clipboard access', () {
+      final preview = session();
+      final access = _RecordingClipboard();
+      preview.clipboardAccess = access;
+      load(preview, '<p>x</p><script>window.here = 1;</script>');
+      expect(preview.runtime?.clipboard, same(access));
+      preview.dispose();
+    });
+
+    test('the system clipboard is the default', () {
+      final preview = session();
+      load(preview, '<p>x</p><script>window.here = 1;</script>');
+      expect(preview.runtime?.clipboard, isA<PlatformClipboardAccess>());
+      preview.dispose();
+    });
   });
 
   group('interactive pages', () {
