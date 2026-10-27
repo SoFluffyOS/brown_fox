@@ -11,6 +11,7 @@ import 'package:fluffy_css/src/cascade/element_signals.dart';
 import 'package:fluffy_css/src/cascade/estimate_risk.dart';
 import 'package:fluffy_css/src/cascade/font_sizes.dart';
 import 'package:fluffy_css/src/cascade/invalidation_sets.dart';
+import 'package:fluffy_css/src/cascade/logical_sides.dart';
 import 'package:fluffy_css/src/cascade/part_matcher.dart';
 import 'package:fluffy_css/src/cascade/path_trie.dart';
 import 'package:fluffy_css/src/cascade/presentational_hints.dart';
@@ -306,6 +307,10 @@ final class StyleEngine implements StyleInvalidation {
   final List<DeclarationBlock> _matchBlocks = [];
   final List<int> _assignedProps = [];
   final List<CssValue> _assignedValues = [];
+
+  /// Indices into [_assignedProps] of flow-relative declarations, which
+  /// land on the sides the element's writing mode and direction give them.
+  final List<int> _assignedLogical = [];
   final List<Map<int, String>?> _scopes = [];
   final Map<String, DeclarationBlock> _inlineCache = {};
   final Map<int, _SharedStyle> _shareCache = {};
@@ -2463,6 +2468,7 @@ final class StyleEngine implements StyleInvalidation {
     }
     _scopes[node] = scope;
     _collectAssignments(scope, inline, animated);
+    _placeLogical(parent);
 
     _kinds.setAll(0, _initialKinds);
     _first.setAll(0, _initialFirst);
@@ -2924,6 +2930,7 @@ final class StyleEngine implements StyleInvalidation {
   ) {
     _assignedProps.clear();
     _assignedValues.clear();
+    _assignedLogical.clear();
     void visit(DeclarationBlock block, bool important) {
       for (final declaration in block.declarations) {
         if (declaration.important != important) continue;
@@ -2933,6 +2940,9 @@ final class StyleEngine implements StyleInvalidation {
           case DeclarationKind.longhand:
             final value = declaration.value;
             if (value == null) continue;
+            if (declaration.logical) {
+              _assignedLogical.add(_assignedProps.length);
+            }
             _assignedProps.add(declaration.prop);
             _assignedValues.add(value);
           case DeclarationKind.deferred:
@@ -2944,7 +2954,9 @@ final class StyleEngine implements StyleInvalidation {
             if (substituted == null) continue;
             final expanded = _expand(declaration, substituted);
             if (expanded == null) continue;
+            final logical = declaration.logical;
             for (final longhand in expanded) {
+              if (logical) _assignedLogical.add(_assignedProps.length);
               _assignedProps.add(longhand.prop);
               _assignedValues.add(longhand.value);
             }
@@ -2958,6 +2970,43 @@ final class StyleEngine implements StyleInvalidation {
       }
       if (inline != null) visit(inline, important);
       if (animated != null && !important) visit(animated, important);
+    }
+  }
+
+  /// Turns the flow-relative assignments to the sides and axes the
+  /// element's writing mode and direction give them, as the last
+  /// `writing-mode` and `direction` assigned, or else [parent]'s, say.
+  void _placeLogical(ComputedStyle parent) {
+    if (_assignedLogical.isEmpty) return;
+    var mode = parent.writingMode;
+    var direction = parent.keywordOf(Prop.direction);
+    for (var index = 0; index < _assignedProps.length; index++) {
+      final prop = _assignedProps[index];
+      if (prop != Prop.writingMode && prop != Prop.direction) continue;
+      final value = _assignedValues[index];
+      final keyword = switch (value.kind) {
+        ValueKind.keyword => value.number.toInt(),
+        ValueKind.initial => switch (prop) {
+          Prop.writingMode => Kw.horizontalTb,
+          _ => Kw.ltr,
+        },
+        _ => parent.keywordOf(prop),
+      };
+      switch (prop) {
+        case Prop.writingMode:
+          mode = keyword;
+        case _:
+          direction = keyword;
+      }
+    }
+    final rtl = direction == Kw.rtl;
+    if (mode == Kw.horizontalTb && !rtl) return;
+    for (final index in _assignedLogical) {
+      _assignedProps[index] = LogicalSides.physical(
+        _assignedProps[index],
+        mode,
+        rtl: rtl,
+      );
     }
   }
 

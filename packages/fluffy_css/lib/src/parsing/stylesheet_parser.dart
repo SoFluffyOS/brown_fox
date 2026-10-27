@@ -682,18 +682,25 @@ final class StyleSheetParser {
       if (value.isEmpty) continue;
       if (value.contains('var(')) {
         result.add(
-          Declaration.deferred(name.toLowerCase(), value, important: important),
+          Declaration.deferred(
+            name.toLowerCase(),
+            value,
+            important: important,
+            logical: DeclarationParser.isLogical(name),
+          ),
         );
         continue;
       }
       final expanded = _declarations.expand(name, value);
       if (expanded == null) continue;
+      final logical = DeclarationParser.isLogical(name);
       for (final longhand in expanded) {
         result.add(
           Declaration.longhand(
             longhand.prop,
             longhand.value,
             important: important,
+            logical: logical,
           ),
         );
       }

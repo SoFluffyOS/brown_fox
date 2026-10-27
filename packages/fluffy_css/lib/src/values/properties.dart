@@ -276,7 +276,11 @@ abstract final class Prop {
   /// room of one upright glyph: `none` or `all`.
   static const int textCombineUpright = 175;
 
-  static const int count = 176;
+  /// The direction of text in a line, `ltr` or `rtl`, which the
+  /// flow-relative properties and `text-align: start` and `end` follow.
+  static const int direction = 176;
+
+  static const int count = 177;
 }
 
 abstract final class PropertyTable {
@@ -1919,6 +1923,14 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.none),
       keywords: {Kw.none, Kw.all},
+    ),
+    PropertyInfo(
+      'direction',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.ltr),
+      keywords: {Kw.ltr, Kw.rtl},
     ),
   ];
 

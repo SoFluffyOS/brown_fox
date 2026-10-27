@@ -13,8 +13,9 @@ final class DeclarationParser {
 
   static const Set<String> _globals = {'inherit', 'initial', 'unset'};
 
-  /// Flow-relative properties in the horizontal, left-to-right writing mode
-  /// the engine lays out.
+  /// Flow-relative properties as they stand in horizontal lines from the
+  /// left; the cascade turns them to the element's writing mode and
+  /// direction (see [isLogical]).
   static const Map<String, String> _logical = {
     'grid-gap': 'gap',
     'grid-row-gap': 'row-gap',
@@ -54,6 +55,32 @@ final class DeclarationParser {
     'min-block-size': 'min-height',
     'max-block-size': 'max-height',
   };
+
+  /// Whether the property [name] is flow-relative, set on the sides and
+  /// axes of the element's lines rather than of the page: the inline and
+  /// block margins, paddings, borders, insets and sizes.
+  static bool isLogical(String name) {
+    final property = name.trim().toLowerCase();
+    if (_logicalSizes.contains(property)) return true;
+    return (property.contains('-inline') || property.contains('-block')) &&
+        _logicalGroups.any(property.startsWith);
+  }
+
+  static const Set<String> _logicalSizes = {
+    'inline-size',
+    'block-size',
+    'min-inline-size',
+    'max-inline-size',
+    'min-block-size',
+    'max-block-size',
+  };
+
+  static const List<String> _logicalGroups = [
+    'margin-',
+    'padding-',
+    'border-',
+    'inset-',
+  ];
 
   /// The longhands for `name: raw`, or `null` when the property is unknown or
   /// the value is invalid, in which case the declaration is ignored.

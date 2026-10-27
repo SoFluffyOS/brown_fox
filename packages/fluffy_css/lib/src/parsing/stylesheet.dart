@@ -19,19 +19,31 @@ final class Declaration {
     this.prop,
     CssValue this.value, {
     this.important = false,
+    this.logical = false,
   }) : kind = DeclarationKind.longhand,
        name = '',
        raw = '';
 
-  const Declaration.deferred(this.name, this.raw, {this.important = false})
-    : kind = DeclarationKind.deferred,
-      prop = -1,
-      value = null;
+  const Declaration.deferred(
+    this.name,
+    this.raw, {
+    this.important = false,
+    this.logical = false,
+  }) : kind = DeclarationKind.deferred,
+       prop = -1,
+       value = null;
 
   const Declaration.custom(this.name, this.raw, {this.important = false})
     : kind = DeclarationKind.custom,
       prop = -1,
-      value = null;
+      value = null,
+      logical = false;
+
+  /// Whether the property was written flow-relative, as `margin-inline-start`
+  /// is: [prop], or what a deferred value expands to, is what it stands for
+  /// in horizontal lines from the left, and the cascade turns it to the
+  /// side the element's writing mode and direction make it.
+  final bool logical;
 
   final DeclarationKind kind;
   final int prop;

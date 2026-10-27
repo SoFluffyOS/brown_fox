@@ -21,22 +21,22 @@ tbody, thead, tfoot, tr { vertical-align: middle; }
 th { font-weight: bold; text-align: center; }
 caption { text-align: center; }
 center { text-align: -webkit-center; }
-p { margin: 1em 0; }
-h1 { font-size: 2em; margin: 0.67em 0; font-weight: bold; }
-h2 { font-size: 1.5em; margin: 0.83em 0; font-weight: bold; }
-h3 { font-size: 1.17em; margin: 1em 0; font-weight: bold; }
-h4 { margin: 1.33em 0; font-weight: bold; }
-h5 { font-size: 0.83em; margin: 1.67em 0; font-weight: bold; }
-h6 { font-size: 0.67em; margin: 2.33em 0; font-weight: bold; }
-blockquote, figure { margin: 1em 40px; }
-dl { margin: 1em 0; }
-dd { margin-left: 40px; }
-ul, ol, menu, dir { margin: 1em 0; padding-left: 40px; }
+p { margin-block: 1em; margin-inline: 0; }
+h1 { font-size: 2em; margin-block: 0.67em; margin-inline: 0; font-weight: bold; }
+h2 { font-size: 1.5em; margin-block: 0.83em; margin-inline: 0; font-weight: bold; }
+h3 { font-size: 1.17em; margin-block: 1em; margin-inline: 0; font-weight: bold; }
+h4 { margin-block: 1.33em; margin-inline: 0; font-weight: bold; }
+h5 { font-size: 0.83em; margin-block: 1.67em; margin-inline: 0; font-weight: bold; }
+h6 { font-size: 0.67em; margin-block: 2.33em; margin-inline: 0; font-weight: bold; }
+blockquote, figure { margin-block: 1em; margin-inline: 40px; }
+dl { margin-block: 1em; margin-inline: 0; }
+dd { margin-inline-start: 40px; }
+ul, ol, menu, dir { margin-block: 1em; margin-inline: 0; padding-inline-start: 40px; }
 ul { list-style-type: disc; }
 ol { list-style-type: decimal; }
 ul ul, ol ul { list-style-type: circle; }
 ul ul ul, ol ul ul, ul ol ul, ol ol ul { list-style-type: square; }
-ul ul, ul ol, ol ul, ol ol { margin: 0; }
+ul ul, ul ol, ol ul, ol ol { margin-block: 0; }
 pre { font-family: Monaspace, monospace; white-space: pre; margin: 1em 0; }
 code, kbd, samp, tt { font-family: Monaspace, monospace; }
 a:link { color: linktext; text-decoration-line: underline; cursor: pointer; }

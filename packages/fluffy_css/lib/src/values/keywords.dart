@@ -185,8 +185,14 @@ abstract final class Kw {
   static const int pretty = 175;
   static const int stable = 176;
 
+  /// `direction`.
+  static const int ltr = 177;
+  static const int rtl = 178;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
+    'ltr': ltr,
+    'rtl': rtl,
     'none': none,
     'block': block,
     'inline': inline,

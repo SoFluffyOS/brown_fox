@@ -145,7 +145,18 @@ final class ComputedStyle {
         prop,
   ];
 
-  int get textAlign => keywordOf(Prop.textAlign);
+  /// `text-align`, `start` and `end` taken to the sides the direction
+  /// gives them.
+  int get textAlign {
+    final align = keywordOf(Prop.textAlign);
+    if (keywordOf(Prop.direction) != Kw.rtl) return align;
+    // Lines from the right start at the right.
+    return switch (align) {
+      Kw.start => Kw.right,
+      Kw.end => Kw.left,
+      _ => align,
+    };
+  }
 
   /// `white-space` as `text-wrap-mode` leaves it: a later `text-wrap`
   /// turns wrapping on or off without touching how spaces collapse.

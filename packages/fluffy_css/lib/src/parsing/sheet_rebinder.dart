@@ -90,6 +90,7 @@ final class SheetRebinder {
             declaration.prop,
             CssValue(ValueKind.atom, number: atom(value.number.toInt()) * 1.0),
             important: declaration.important,
+            logical: declaration.logical,
           ),
         _ => declaration,
       },
