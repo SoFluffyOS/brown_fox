@@ -123,6 +123,19 @@ void main() {
     expect(UprightText.fillsEm(0xA9), isFalse);
   });
 
+  test('an inline block in vertical lines centres on the central '
+      'baseline', () {
+    // Ahem stands 8px above its baseline and 2px below, its middle 3px up:
+    // a 30px box centred there reaches 18px up and 12px down, where on the
+    // baseline it would make the line 32px thick.
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl">x'
+      '<span style="display:inline-block;width:30px;height:10px"></span>'
+      '</div>',
+    );
+    expect(document.rect('v')[2], 30);
+  });
+
   test('script reads and the pointer finds boxes in vertical lines', () {
     final document = layoutHtml(
       '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl;'
