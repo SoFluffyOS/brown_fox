@@ -109,4 +109,32 @@ void main() {
       expect(cache.hits, 1);
     });
   });
+
+  group('a sheet parsed off the isolate', () {
+    test('styles a document as one parsed here does', () async {
+      final reference = _styles([_sheet], cached: false);
+      expect(await SheetParseWorker.parseInto(SheetCache.shared, _sheet), true);
+      expect(SheetCache.shared.holds(_sheet), true);
+      final hits = SheetCache.shared.hits;
+      final adopted = _styles(
+        [_sheet],
+        cached: true,
+        noise: 'zebra brand-new note-x fancy item2 on2',
+      );
+      expect(SheetCache.shared.hits, hits + 1);
+      expect(adopted, reference);
+    });
+
+    test('its blocks keep ids no block made here takes', () async {
+      final parser = StyleSheetParser(AtomTable());
+      const sheet = '.a { color: red } .b { margin: 1px } .c { padding: 2px }';
+      await SheetParseWorker.parseInto(SheetCache.shared, sheet);
+      final adopted = SheetCache.shared.parse(parser, sheet);
+      final local = parser.parse('.d { color: blue } .e { margin: 3px }');
+      final ids = {
+        for (final rule in [...adopted.rules, ...local.rules]) rule.block.id,
+      };
+      expect(ids.length, adopted.rules.length + local.rules.length);
+    });
+  });
 }

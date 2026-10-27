@@ -67,6 +67,19 @@ final class DeclarationBlock {
 
   static var _nextId = 0;
 
+  /// Takes [count] ids for blocks another isolate makes, such as a sheet
+  /// parsed off this one, and returns the first, so no block made here
+  /// gets one of them.
+  static int reserveIds(int count) {
+    final first = _nextId;
+    _nextId += count;
+    return first;
+  }
+
+  /// Numbers the blocks made from now on from [first], on an isolate that
+  /// makes them for another with ids that isolate reserved.
+  static void startIdsAt(int first) => _nextId = first;
+
   /// Unique per block, so a set of matched blocks has a cheap identity.
   final int id;
   final List<Declaration> declarations;

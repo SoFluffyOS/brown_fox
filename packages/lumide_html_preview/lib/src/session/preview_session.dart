@@ -1169,7 +1169,7 @@ class PreviewSession extends ChangeNotifier {
     if (_staged != null || _loading != null) return;
     final remote = _remote;
     if (remote != null && remote.requestedCount != remote.arrivedCount) return;
-    if (_stylesDirty) return;
+    if (_stylesDirty || _sheetsParsing > 0) return;
     if (!(_runtime?.isDocumentComplete ?? true)) return;
     _settledReported = true;
     trace.settledAt = clock.elapsed;
@@ -1193,9 +1193,38 @@ class PreviewSession extends ChangeNotifier {
       if (_gateOpen(staged)) _commit(staged);
       return;
     }
-    if (destination == 'style') _styleSheetsChanged();
+    if (destination == 'style') _sheetArrived(url);
     _loadUsedFonts();
     _checkSettled();
+  }
+
+  /// Sheets parsed off the main isolate that have not come back yet.
+  var _sheetsParsing = 0;
+
+  /// A stylesheet arrived for the page on screen: a large one is parsed
+  /// on an isolate of its own first, so reading the page's sheets again
+  /// only adopts it.
+  void _sheetArrived(String url) {
+    final document = _document;
+    final prepared = document.preparedLinkedSheet(
+      (href) => _remoteUrl(href, _baseUrl) == url,
+    );
+    final parsesAhead =
+        prepared != null &&
+        SheetParseWorker.shouldParse(prepared.length) &&
+        !SheetCache.shared.holds(prepared);
+    if (!parsesAhead) {
+      _styleSheetsChanged();
+      return;
+    }
+    _sheetsParsing++;
+    unawaited(
+      SheetParseWorker.parseInto(SheetCache.shared, prepared).then((_) {
+        _sheetsParsing--;
+        if (!_created || !identical(_document, document)) return;
+        _styleSheetsChanged();
+      }),
+    );
   }
 
   /// Builds what the page needs to run: the script runtime, the canvas

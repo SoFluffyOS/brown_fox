@@ -309,17 +309,45 @@ final class FluffyDocument extends ChangeNotifier {
         }
       }
     }
-    final prepared = _sheetTexts.prepared(css, source, medias, () {
-      var wrapped = _absolutizeUrls(css, source);
-      for (final media in medias.reversed) {
-        final text = media.trim();
-        if (text.isEmpty || text == 'all') continue;
-        wrapped = '@media $text { $wrapped }';
-      }
-      return wrapped;
-    });
+    final prepared = _prepared(css, source, medias);
     final sheet = styles.addAuthorSheet(prepared, scope: scope);
     fontFaces.addAll(sheet.fontFaces);
+  }
+
+  /// The text the cascade parses for [css] read from [source] under
+  /// [medias]: its `url()`s made relative to the page and its media
+  /// conditions around it, made once while it is read as before.
+  String _prepared(String css, String? source, List<String> medias) =>
+      _sheetTexts.prepared(css, source, medias, () {
+        var wrapped = _absolutizeUrls(css, source);
+        for (final media in medias.reversed) {
+          final text = media.trim();
+          if (text.isEmpty || text == 'all') continue;
+          wrapped = '@media $text { $wrapped }';
+        }
+        return wrapped;
+      });
+
+  /// The text the cascade will parse for the stylesheet `<link>` whose
+  /// `href` [isFile] picks, once the file is at hand, so a host can parse
+  /// it ahead elsewhere; `null` when no such link reads a file without
+  /// `@import`.
+  String? preparedLinkedSheet(bool Function(String href) isFile) {
+    final root = parsed?.root ?? 0;
+    for (final node in _sheetElements(root)) {
+      if (arena.tagAtom[node] != Atoms.link) continue;
+      final rel = (arena.attribute(node, Atoms.relAttr) ?? '').toLowerCase();
+      if (!rel.split(RegExp(r'\s+')).contains('stylesheet')) continue;
+      final href = arena.attribute(node, Atoms.hrefAttr);
+      if (href == null || !isFile(href)) continue;
+      final media = arena.attribute(node, arena.atoms.intern('media')) ?? '';
+      if (_isPrintOnly(media)) return null;
+      final css = _readSheet(href);
+      if (css == null) return null;
+      if (_sheetTexts.importsOthers(css, href, [media])) return null;
+      return _prepared(css, href, [media]);
+    }
+    return null;
   }
 
   /// The texts sheets were made into, read again on every sheet change.

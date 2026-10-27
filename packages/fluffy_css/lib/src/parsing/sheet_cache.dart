@@ -115,6 +115,35 @@ final class SheetCache {
     return sheet;
   }
 
+  /// Whether [css] is parsed and kept.
+  bool holds(String css) {
+    final bucket = _entries[Object.hash(css.length, css.hashCode)];
+    if (bucket == null) return false;
+    for (final cached in bucket) {
+      if (cached.text == css) return true;
+    }
+    return false;
+  }
+
+  /// Keeps [sheet], parsed from [css] elsewhere with its atoms in [atoms]
+  /// and its rules numbered from zero, as [parse] would have; the first
+  /// document that parses [css] takes a copy with its own atoms.
+  void keepParsed(
+    String css,
+    StyleSheet sheet,
+    AtomTable atoms,
+    ({Map<String, int> paths, List<String> anonymous}) layers,
+  ) {
+    if (holds(css) || css.length > maxChars ~/ 4) return;
+    final cached = _CachedSheet(css, sheet, atoms, 0, (
+      paths: Map.of(layers.paths),
+      anonymous: List.of(layers.anonymous),
+    ));
+    (_entries[Object.hash(css.length, css.hashCode)] ??= []).add(cached);
+    _chars += css.length;
+    _trim();
+  }
+
   StyleSheet _adopt(
     StyleSheetParser parser,
     _CachedSheet cached,
