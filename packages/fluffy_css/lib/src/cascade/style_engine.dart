@@ -1267,6 +1267,17 @@ final class StyleEngine implements StyleInvalidation {
     arena.pipelineDirtyMask &= ~DirtyFlags.style;
   }
 
+  /// Flags every element for the restyle [resolveAll] would do now, for a
+  /// pass that runs later, a slice at a time or at once.
+  void flagAll() {
+    if (arena.length == 0) return;
+    var child = arena.firstChildIdx[0];
+    while (child != DocumentArena.noNode) {
+      if (arena.isElement(child)) arena.markDirty(child, DirtyFlags.style);
+      child = arena.nextSiblingIdx[child];
+    }
+  }
+
   /// Restyles only dirty subtrees. Returns whether any element changed.
   bool resolveDirty() {
     if (arena.pipelineDirtyMask & DirtyFlags.style == 0) return false;
@@ -1288,9 +1299,20 @@ final class StyleEngine implements StyleInvalidation {
   /// Returns whether every element is styled. For a document whose elements
   /// are all flagged, as after a parse; restyles after a change go through
   /// [resolveDirty], which also finishes a sliced pass.
-  bool resolveSlice(Duration budget) {
-    if (arena.pipelineDirtyMask & DirtyFlags.style == 0) return true;
+  bool resolveSlice(Duration budget) => restyleSlice(budget);
+
+  /// [resolveDirty], or with [everything] [resolveAll], a slice of time at
+  /// a time: elements in document order until [budget] is used, what is
+  /// left flagged for the next call, which goes on from there. Returns
+  /// whether the pass is done. Elements the pass owed a restyle to through
+  /// their parents when it stopped are flagged for one of their own, so a
+  /// pass that stops anywhere gives what one pass gives. [resolveDirty]
+  /// finishes a pass in one go.
+  bool restyleSlice(Duration budget, {bool everything = false}) {
+    final flagged = arena.pipelineDirtyMask & DirtyFlags.style != 0;
+    if (!everything && !flagged) return true;
     _prepare();
+    flushHeldBoxes();
     if (arena.length == 0) return true;
     _sliceMicros = budget.inMicroseconds;
     _sliceChecks = 0;
@@ -1300,18 +1322,23 @@ final class StyleEngine implements StyleInvalidation {
       ..start();
     var interrupted = false;
     try {
-      _visitWithMemo(_Mode.none);
+      if (everything) _passStyled = 0;
+      _visitWithMemo(switch (everything) {
+        true => _Mode.all,
+        false => _Mode.none,
+      });
     } finally {
       interrupted = _sliceInterrupted;
       _sliceInterrupted = false;
       _sliceMicros = -1;
       _sliceClock.stop();
     }
-    if (_settleSchemes()) {
-      _restyleEverything();
-      interrupted = false;
+    if (interrupted) {
+      arena.pipelineDirtyMask |= DirtyFlags.style;
+      return false;
     }
-    if (interrupted) return false;
+    if (_settleSchemes()) _restyleEverything();
+    if (everything) _firstPass = false;
     if (_usesCounters) _counterPass.run();
     arena.pipelineDirtyMask &= ~DirtyFlags.style;
     return true;
@@ -1582,8 +1609,15 @@ final class StyleEngine implements StyleInvalidation {
     final needsStyle = owed || explicit || selfOnly;
     if (!needsStyle && flags & DirtyFlags.subtreeStyle == 0) return;
     // A sliced pass that ran out leaves this element and what follows it
-    // flagged; the ancestors keep their subtree flag on the way out.
-    if (needsStyle && _outOfSlice()) return;
+    // flagged; the ancestors keep their subtree flag on the way out. An
+    // element the pass owed a restyle to, through its parent, is flagged
+    // for one of its own.
+    if (needsStyle && _outOfSlice()) {
+      if (owed && !explicit) {
+        arena.dirtyFlags[node] = arena.dirtyFlags[node] | DirtyFlags.style;
+      }
+      return;
+    }
     if (needsStyle && _defers(mode, tag, node)) {
       final parent = arena.flatParent(node);
       if (parent != DocumentArena.noNode && !_frontiers.containsKey(parent)) {
@@ -1684,9 +1718,21 @@ final class StyleEngine implements StyleInvalidation {
       _visit(child, mode, bloom, styleId, chain);
       if (_sliceInterrupted) {
         arena.dirtyFlags[node] |= DirtyFlags.subtreeStyle;
+        // The siblings not reached yet owe what the pass carried to them.
+        if (mode != _Mode.none) _flagRest(arena.flatNextSibling(child));
         return;
       }
       child = arena.flatNextSibling(child);
+    }
+  }
+
+  /// Flags [first] and the siblings after it for a restyle of their own,
+  /// for a sliced pass that stopped before it reached them.
+  void _flagRest(int first) {
+    var sibling = first;
+    while (sibling != DocumentArena.noNode) {
+      arena.dirtyFlags[sibling] |= DirtyFlags.style;
+      sibling = arena.flatNextSibling(sibling);
     }
   }
 

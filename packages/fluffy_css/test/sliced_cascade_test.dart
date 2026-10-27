@@ -89,4 +89,70 @@ void main() {
     final (_, engine) = _parsed();
     expect(engine.resolveSlice(const Duration(seconds: 5)), isTrue);
   });
+
+  /// Styles [arena] with [engine] a slice at a time and checks every
+  /// element against [whole], styled in one pass after the same change.
+  void expectSame(
+    DocumentArena arena,
+    StyleEngine engine,
+    StyleEngine whole, {
+    bool everything = false,
+  }) {
+    var slices = 1;
+    while (!engine.restyleSlice(Duration.zero, everything: everything)) {
+      everything = false;
+      slices++;
+      expect(slices, lessThan(10000));
+    }
+    expect(slices, greaterThan(3));
+    for (var node = 0; node < arena.length; node++) {
+      if (!arena.isElement(node)) continue;
+      expect(
+        engine.styleOf(node),
+        whole.styleOf(node),
+        reason: 'element $node ${arena.atoms.resolve(arena.tagAtom[node])}',
+      );
+    }
+  }
+
+  test('a restyle after a change that reaches down, in slices, gives what '
+      'one pass gives', () {
+    final (wholeArena, whole) = _parsed();
+    whole.resolveAll();
+    final (arena, sliced) = _parsed();
+    sliced.resolveAll();
+    // An inherited colour and a custom property on body reach every element
+    // below it.
+    for (final target in [wholeArena, arena]) {
+      target.setAttribute(
+        _body(target),
+        target.atoms.intern('style'),
+        'color: rgb(9, 8, 7); --gap: 11px',
+      );
+    }
+    whole.resolveDirty();
+    expectSame(arena, sliced, whole);
+  });
+
+  test('a restyle of every element, in slices, gives what one pass gives', () {
+    final (wholeArena, whole) = _parsed();
+    whole.resolveAll();
+    final (arena, sliced) = _parsed();
+    sliced.resolveAll();
+    for (final engine in [whole, sliced]) {
+      engine.addAuthorSheet('li { letter-spacing: 2px } span { color: red }');
+    }
+    whole.resolveAll();
+    expectSame(arena, sliced, whole, everything: true);
+    expect(wholeArena.length, arena.length);
+  });
+}
+
+int _body(DocumentArena arena) {
+  for (var node = 0; node < arena.length; node++) {
+    if (arena.isElement(node) && arena.tagAtom[node] == Atoms.body) {
+      return node;
+    }
+  }
+  return DocumentArena.noNode;
 }
