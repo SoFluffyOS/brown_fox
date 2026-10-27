@@ -419,6 +419,22 @@ void main() {
     expect(doc.rect('c')[1], 0);
   });
 
+  test('a button with no line in it stands on the bottom of its content', () {
+    // In Ahem at 10px the baseline is 8 below the line's top; the empty
+    // button's padding and border are below it, as in Chrome.
+    final doc = layoutHtml(
+      '<div id="d" style="font:10px/10px Ahem">x<button id="b" '
+      'style="padding:1px;border:2px solid"></button>y</div>'
+      '<div id="f" style="font:10px/10px Ahem">x<button id="e" '
+      'style="height:30px;padding:1px;border:2px solid"></button></div>',
+    );
+    expect(doc.boxOf('b').y, 5);
+    expect(doc.boxOf('d').height, 11);
+    // A set height puts the bottom of the content at the baseline too.
+    expect(doc.boxOf('e').y - doc.boxOf('f').y, 0);
+    expect(doc.boxOf('f').height, 30);
+  });
+
   group('-webkit-center', () {
     test('center centres a table narrower than it', () {
       final doc = layoutHtml(

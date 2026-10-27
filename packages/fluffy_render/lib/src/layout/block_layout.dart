@@ -416,6 +416,16 @@ final class BlockLayouter {
       // the padding and border are below the baseline.
       baseline = finalContentHeight;
     }
+    // A button with no line in it stands on the bottom of its content box,
+    // so its padding and border are below the baseline, not on it.
+    final holdsNoLine =
+        arena.tagAtom[node] == Atoms.button &&
+        replaced == null &&
+        baseline.isNaN;
+    if (holdsNoLine) {
+      baseline = finalContentHeight;
+      lastBaseline = finalContentHeight;
+    }
     // A button centres its content vertically in the room a set height gives.
     final centresContent =
         arena.tagAtom[node] == Atoms.button &&
