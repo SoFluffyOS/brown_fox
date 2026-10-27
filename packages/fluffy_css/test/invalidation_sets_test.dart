@@ -242,4 +242,62 @@ div.e { padding-left: 47px } p { padding-left: inherit }
       });
     }
   });
+
+  group('the sets follow the page sheets', () {
+    const base = '.dark .menu { color: red }';
+    const added = '.warm .cell { color: red }';
+
+    /// Reads the sheets [sheets] again, as a page whose sheets changed does.
+    void reread(StyledDocument doc, List<String> sheets) {
+      doc.engine.clearAuthorSheets();
+      for (final css in sheets) {
+        doc.engine.addAuthorSheet(css);
+      }
+      doc.engine.resolveAll();
+    }
+
+    test('a sheet added later is read into them alone', () {
+      final doc = StyledDocument(_rows(40), extraCss: base);
+      _change(doc, 'top', Atoms.classAttr, 'dark');
+      final first = doc.engine.invalidationRulesRead;
+      expect(first, greaterThan(0));
+      reread(doc, [base, added]);
+      final styled = _change(doc, 'top', Atoms.classAttr, 'dark warm');
+      expect(doc.engine.invalidationRulesRead - first, 1);
+      final cell = doc.arena.firstChildIdx[doc.byId('r3')];
+      expect(doc.styleOf(cell).color, _red);
+      expect(doc.styleOfId('menu').color, _red);
+      expect(styled, lessThan(50));
+    });
+
+    test('a sheet that left still gives what a fresh engine gives', () {
+      final doc = StyledDocument(_rows(40), extraCss: added);
+      _change(doc, 'top', Atoms.classAttr, 'warm');
+      reread(doc, [base]);
+      _change(doc, 'top', Atoms.classAttr, 'dark');
+      final cell = doc.arena.firstChildIdx[doc.byId('r3')];
+      expect(doc.styleOf(cell).color, isNot(_red));
+      expect(doc.styleOfId('menu').color, _red);
+      _change(doc, 'top', Atoms.classAttr, '');
+      expect(doc.styleOfId('menu').color, isNot(_red));
+    });
+
+    test('sheets that left are dropped once they are most of the sets', () {
+      final doc = StyledDocument(_rows(10), extraCss: base);
+      _change(doc, 'top', Atoms.classAttr, 'dark');
+      final rules = [
+        for (var index = 0; index < 5000; index++)
+          '.k$index .cell { color: red }',
+      ].join(' ');
+      reread(doc, [base, rules]);
+      _change(doc, 'top', Atoms.classAttr, '');
+      reread(doc, [base]);
+      final before = doc.engine.invalidationRulesRead;
+      _change(doc, 'top', Atoms.classAttr, 'k3');
+      // Read again from the rules in use: the user-agent sheet and base.
+      expect(doc.engine.invalidationRulesRead, greaterThan(before + 1));
+      final cell = doc.arena.firstChildIdx[doc.byId('r3')];
+      expect(doc.styleOf(cell).color, isNot(_red));
+    });
+  });
 }

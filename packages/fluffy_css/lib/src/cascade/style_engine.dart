@@ -1856,22 +1856,61 @@ final class StyleEngine implements StyleInvalidation {
   /// many times before a script changes anything.
   var _invalidationStale = true;
 
+  /// The sheets whose rules [_invalidation] holds, by whether they were
+  /// read as a shadow tree's. A sheet that leaves keeps its names there:
+  /// the sets only ever reach too far, never too short, so a page adding a
+  /// sheet reads that sheet's rules and not every rule again.
+  final Set<StyleSheet> _invalidatedSheets = Set.identity();
+  final Set<StyleSheet> _invalidatedScoped = Set.identity();
+
+  /// Rules in [_invalidation], and whether the quirks sheet's are.
+  var _invalidatedRules = 0;
+  var _invalidatedQuirks = false;
+
+  /// Rules read into the invalidation sets so far, for tests and profiling.
+  int invalidationRulesRead = 0;
+
   void _buildInvalidation() {
     _invalidationStale = false;
-    _invalidation.clear();
-    for (final rule in _userAgent.rules) {
-      _invalidation.addRule(rule, scoped: false);
+    var present = _userAgent.rules.length;
+    for (final scoped in _authorSheets) {
+      present += scoped.sheet.rules.length;
     }
-    if (_quirksMode) {
-      for (final rule in _quirks.rules) {
-        _invalidation.addRule(rule, scoped: false);
-      }
+    // Names of sheets that left only cost restyles they did not need;
+    // once they are most of the sets, the sets are read again.
+    final fresh =
+        _invalidatedRules == 0 ||
+        _invalidatedRules > present * 2 ||
+        (_invalidatedQuirks && !_quirksMode);
+    if (fresh) {
+      _invalidation.clear();
+      _invalidatedSheets.clear();
+      _invalidatedScoped.clear();
+      _invalidatedRules = 0;
+      _invalidatedQuirks = false;
+      _invalidateRules(_userAgent.rules, scoped: false);
+    }
+    if (_quirksMode && !_invalidatedQuirks) {
+      _invalidatedQuirks = true;
+      _invalidateRules(_quirks.rules, scoped: false);
     }
     for (final scoped in _authorSheets) {
-      for (final rule in scoped.sheet.rules) {
-        _invalidation.addRule(rule, scoped: scoped.scope != 0);
-      }
+      final inShadow = scoped.scope != 0;
+      final seen = switch (inShadow) {
+        true => _invalidatedScoped,
+        false => _invalidatedSheets,
+      };
+      if (!seen.add(scoped.sheet)) continue;
+      _invalidateRules(scoped.sheet.rules, scoped: inShadow);
     }
+  }
+
+  void _invalidateRules(List<StyleRule> rules, {required bool scoped}) {
+    for (final rule in rules) {
+      _invalidation.addRule(rule, scoped: scoped);
+    }
+    _invalidatedRules += rules.length;
+    invalidationRulesRead += rules.length;
   }
 
   final InvalidationSubjects _reached = InvalidationSubjects();
