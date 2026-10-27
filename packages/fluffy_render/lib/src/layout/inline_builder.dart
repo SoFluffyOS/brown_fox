@@ -133,6 +133,16 @@ final class InlineBuilder {
   var _length = 0;
   var _pendingSpace = false;
 
+  /// The text node whose collapsed space is pending: the first of a run of
+  /// white space, wherever it is written, owns the space and its font.
+  var _pendingOwner = DocumentArena.noNode;
+
+  /// The text node being added, owner of the spaces it starts.
+  var _textNode = DocumentArena.noNode;
+
+  /// The style of the inline box being added, the one text goes in.
+  late ComputedStyle _boxStyle = _blockStyle;
+
   /// Whether the last thing emitted was a collapsed space, so whitespace that
   /// follows it, even in the next inline box, adds nothing.
   var _afterSpace = false;
@@ -419,10 +429,13 @@ final class InlineBuilder {
     // inline box that follows, so it is neither underlined nor tinted by it.
     if (_pendingSpace && _pendingBreaks == 0) _flushPending();
     script.pushStyle(style);
+    final outer = _boxStyle;
+    _boxStyle = style;
     if (leading > 0) _spacer(leading);
     final start = _length;
     _addChildren(node);
     final end = _length;
+    _boxStyle = outer;
     // An empty box keeps its place too, for script reading its rects.
     boxes.add(InlineBoxRange(node, start, end));
     if (trailing > 0) _spacer(trailing);
@@ -762,10 +775,52 @@ final class InlineBuilder {
     _pendingSpace = false;
     if (_atLineStart) return;
     _afterSpace = true;
-    _emitRaw(switch (_needsNbsp(_blockStyle.whiteSpace)) {
+    _emitSpace(switch (_needsNbsp(_blockStyle.whiteSpace)) {
       true => '\u00A0',
       false => ' ',
-    });
+    }, _boxStyle);
+  }
+
+  /// Writes the pending space [char] in the font of the text that owns it,
+  /// and in the inline boxes of that text that closed before it was written,
+  /// as Chrome does, wherever [inBox] is the style text is being added in.
+  void _emitSpace(String char, ComputedStyle inBox) {
+    final owner = _pendingOwner;
+    _pendingOwner = DocumentArena.noNode;
+    if (owner == DocumentArena.noNode) {
+      _emitRaw(char);
+      return;
+    }
+    final ownerStyle = engine.style(owner);
+    final elsewhere = !identical(ownerStyle, inBox);
+    if (elsewhere) script.pushStyle(ownerStyle);
+    final at = _length;
+    _emitRaw(char);
+    if (elsewhere) script.pop();
+    _closedBoxesTake(owner, at);
+  }
+
+  /// Extends the inline boxes of [owner] that closed at [at] over the space
+  /// written there.
+  void _closedBoxesTake(int owner, int at) {
+    for (var index = boxes.length - 1; index >= 0; index--) {
+      final box = boxes[index];
+      if (box.end != at) {
+        if (box.end < at) break;
+        continue;
+      }
+      if (!_isAncestor(box.node, owner)) continue;
+      boxes[index] = InlineBoxRange(box.node, box.start, at + 1);
+    }
+  }
+
+  bool _isAncestor(int ancestor, int node) {
+    var cursor = _arena.flatParent(node);
+    while (cursor != DocumentArena.noNode) {
+      if (cursor == ancestor) return true;
+      cursor = _arena.flatParent(cursor);
+    }
+    return false;
   }
 
   /// [count] line breaks where every empty line in between holds a zero-width
@@ -798,6 +853,7 @@ final class InlineBuilder {
     final style = engine.style(node);
     final raw = _arena.textOf(node);
     if (raw.isEmpty) return;
+    _textNode = node;
     final whiteSpace = style.whiteSpace;
     final preserveSpaces =
         whiteSpace == Kw.pre ||
@@ -855,7 +911,7 @@ final class InlineBuilder {
         continue;
       }
       if (_isCollapsible(unit)) {
-        if (!_afterSpace) _pendingSpace = true;
+        if (!_afterSpace) _startPending();
         index++;
         continue;
       }
@@ -893,7 +949,7 @@ final class InlineBuilder {
         continue;
       }
       if (_isCollapsible(unit) && !preserveSpaces) {
-        if (!_afterSpace) _pendingSpace = true;
+        if (!_afterSpace) _startPending();
         continue;
       }
       _takePending(out, spaceChar);
@@ -931,7 +987,7 @@ final class InlineBuilder {
     var start = 0;
     var end = raw.length;
     if (raw.codeUnitAt(0) == 0x20) {
-      if (!_afterSpace) _pendingSpace = true;
+      if (!_afterSpace) _startPending();
       start = 1;
     }
     if (end <= start) return;
@@ -946,7 +1002,7 @@ final class InlineBuilder {
         false => raw.substring(start, end),
       });
     }
-    if (trailing && !_afterSpace) _pendingSpace = true;
+    if (trailing && !_afterSpace) _startPending();
   }
 
   static bool _isCollapsible(int unit) =>
@@ -1022,6 +1078,12 @@ final class InlineBuilder {
     return out.toString();
   }
 
+  void _startPending() {
+    if (_pendingSpace) return;
+    _pendingSpace = true;
+    _pendingOwner = _textNode;
+  }
+
   void _takePending(StringBuffer out, String spaceChar) {
     if (_pendingBreaks > 0) {
       out.write(_lineBreaks(_pendingBreaks));
@@ -1035,7 +1097,17 @@ final class InlineBuilder {
     if (!_pendingSpace) return;
     _pendingSpace = false;
     if (_atLineStart) return;
-    out.write(spaceChar);
+    final owner = _pendingOwner;
+    final ownedHere =
+        owner == DocumentArena.noNode ||
+        identical(engine.style(owner), engine.style(_textNode));
+    if (ownedHere) {
+      _pendingOwner = DocumentArena.noNode;
+      out.write(spaceChar);
+      return;
+    }
+    _afterSpace = true;
+    _emitSpace(spaceChar, engine.style(_textNode));
   }
 
   String _transform(String text, int transform) {

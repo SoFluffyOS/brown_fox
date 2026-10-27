@@ -219,4 +219,33 @@ void main() {
       [0, 18, 0, 0],
     ]);
   });
+
+  test('a collapsed space is in the font of the text node that owns it', () {
+    // Chrome's answers on the spaces probe page, in Ahem: a space is one em.
+    final doc = layoutHtml(
+      '<div style="$box"><span id="a" style="font-size:20px"> </span>b</div>'
+      '<div style="$box">a<span id="c" style="font-size:20px"> </span>'
+      '<span id="d" style="font-size:40px">d</span></div>'
+      '<div style="$box">a<span id="e" style="font-size:20px"> </span> '
+      'b</div>'
+      '<div style="$box">a<span id="f" style="font-size:20px">f </span>g'
+      '</div>'
+      '<div style="$box;font-size:0">a<span id="h" style="font-size:10px"> '
+      '</span>b</div>'
+      '<div style="$box">a<span id="i" style="font-size:0"> </span>'
+      '<span id="j" style="font-size:20px">j</span></div>',
+    );
+    final rects = ClientRects(doc.layout);
+    // The space leads the line, so it takes no room.
+    expect(_all(rects.of(doc.byId('a'))).single[2], 0);
+    expect(_all(rects.of(doc.byId('c'))).single[0], 10);
+    expect(_all(rects.of(doc.byId('c'))).single[2], 20);
+    expect(_all(rects.of(doc.byId('d'))).single[0], 30);
+    expect(_all(rects.of(doc.byId('e'))).single[0], 10);
+    expect(_all(rects.of(doc.byId('e'))).single[2], 20);
+    expect(_all(rects.of(doc.byId('f'))).single[2], 40);
+    expect(_all(rects.of(doc.byId('h'))).single[2], 10);
+    expect(_all(rects.of(doc.byId('i'))).single[2], 0);
+    expect(_all(rects.of(doc.byId('j'))).single[0], 10);
+  });
 }
