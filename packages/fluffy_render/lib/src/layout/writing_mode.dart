@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -10,8 +11,14 @@ import 'package:fluffy_css/fluffy_css.dart';
 /// box were turned a quarter turn, its height as the width lines fill, and
 /// drawn turned back. Lines of `vertical-rl` and `sideways-rl` stack from
 /// the right with their glyphs turned clockwise; `sideways-lr` lines stack
-/// from the left with their glyphs turned the other way. `vertical-lr` is
-/// laid out as `vertical-rl`, which differs only where lines or blocks stack.
+/// from the left with their glyphs turned the other way.
+///
+/// `vertical-lr` lines and blocks stack from the left with their glyphs
+/// turned clockwise, which no turn gives: the flow is drawn mirrored across
+/// its diagonal, so blocks and lines stack from the left, and each line is
+/// drawn flipped within its own band, so what it holds stands as in
+/// `vertical-rl` (see [flipsLines]). What is on a line, inline boxes and
+/// inline blocks with all they hold, reads its sides as in `vertical-rl`.
 ///
 /// Inside the flow, styles are read turned: a box's `height` is the width
 /// layout gives it, its `padding-top` the padding at the start of its lines,
@@ -39,6 +46,14 @@ final class WritingModes {
   static final List<int> counterclockwise = _table(
     left: Prop.bottom,
     right: Prop.top,
+    top: Prop.left,
+    bottom: Prop.right,
+  );
+
+  /// Mirrored across the diagonal, for the blocks of `vertical-lr`.
+  static final List<int> transposed = _table(
+    left: Prop.top,
+    right: Prop.bottom,
     top: Prop.left,
     bottom: Prop.right,
   );
@@ -125,6 +140,10 @@ final class WritingModes {
   /// counterclockwise.
   static bool turnsBack(int mode) => mode == Kw.sidewaysLr;
 
+  /// Whether the flow is drawn mirrored across its diagonal rather than
+  /// turned.
+  static bool mirrors(int mode) => mode == Kw.verticalLr;
+
   /// The style [node] is laid out and drawn with: [base] as written, or
   /// turned when the node sits inside an orthogonal flow, below its root.
   ComputedStyle styleOf(int node, ComputedStyle base) {
@@ -135,34 +154,73 @@ final class WritingModes {
     }
     final mode = base.writingMode;
     if (_styles.styleOf(parent).writingMode != mode) return base;
-    if (_rootOf(parent, mode) == DocumentArena.noNode) return base;
-    return turned(node, mode);
+    final (:root, :onLine) = _flowOf(node, mode);
+    if (root == DocumentArena.noNode) return base;
+    return turned(node, mode, onLine: onLine);
   }
 
-  /// The style of [node] turned for writing [mode].
-  ComputedStyle turned(int node, int mode) {
+  /// The style of [node] turned for writing [mode], as a box on a line
+  /// reads it with [onLine].
+  ComputedStyle turned(int node, int mode, {bool onLine = false}) {
     final pool = _styles.pool;
-    final table = switch (turnsBack(mode)) {
-      true => counterclockwise,
-      false => clockwise,
+    final table = switch (mode) {
+      Kw.sidewaysLr => counterclockwise,
+      Kw.verticalLr when !onLine => transposed,
+      _ => clockwise,
     };
     return pool[pool.permuted(_arena.styleId[node], table)];
   }
 
-  /// The root of the orthogonal flow [node] is in, itself included, or none.
-  int _rootOf(int node, int mode) {
+  /// Whether the lines of the block [node] are each drawn flipped within
+  /// their band: a block of a `vertical-lr` flow not itself on a line.
+  bool flipsLines(int node) {
+    if (!inUse || !_arena.isElement(node)) return false;
+    final style = _styles.styleOf(node);
+    if (!mirrors(style.writingMode)) return false;
+    if (isRoot(node)) return true;
+    final (:root, :onLine) = _flowOf(node, style.writingMode);
+    return root != DocumentArena.noNode && !onLine;
+  }
+
+  /// Whether [node] stands on a line of its parent: an inline box or an
+  /// inline block, other than an item of a flex or grid container.
+  bool isOnLine(int node) {
+    final parent = _arena.flatParent(node);
+    if (parent == DocumentArena.noNode || !_arena.isElement(parent)) {
+      return false;
+    }
+    final blockified = switch (_styles.styleOf(parent).display) {
+      Kw.flex || Kw.inlineFlex || Kw.grid || Kw.inlineGrid => true,
+      _ => false,
+    };
+    if (blockified) return false;
+    return switch (_styles.styleOf(node).display) {
+      Kw.inline || Kw.inlineBlock || Kw.inlineFlex || Kw.inlineGrid => true,
+      _ => false,
+    };
+  }
+
+  /// The root of the orthogonal flow of writing [mode] that [node] is in,
+  /// itself included, or none; and whether [node] or a box between it and
+  /// the root stands on a line.
+  ({int root, bool onLine}) _flowOf(int node, int mode) {
     var cursor = node;
+    var onLine = false;
     while (true) {
       final parent = _arena.flatParent(cursor);
       if (parent == DocumentArena.noNode || !_arena.isElement(parent)) {
-        return DocumentArena.noNode;
+        return (root: DocumentArena.noNode, onLine: onLine);
       }
       if (_styles.styleOf(parent).writingMode != mode) {
-        return switch (isRoot(cursor)) {
-          true => cursor,
-          false => DocumentArena.noNode,
-        };
+        return (
+          root: switch (isRoot(cursor)) {
+            true => cursor,
+            false => DocumentArena.noNode,
+          },
+          onLine: onLine,
+        );
       }
+      if (!onLine && isOnLine(cursor)) onLine = true;
       cursor = parent;
     }
   }
@@ -198,6 +256,9 @@ final class WritingModes {
   /// [width] by [height] as it stands, in the box's own frame.
   ui.Rect toPhysical(int node, ui.Rect rect, double width, double height) {
     final mode = _styles.styleOf(node).writingMode;
+    if (mirrors(mode)) {
+      return ui.Rect.fromLTWH(rect.top, rect.left, rect.height, rect.width);
+    }
     return switch (turnsBack(mode)) {
       true => ui.Rect.fromLTWH(
         rect.top,
@@ -218,16 +279,28 @@ final class WritingModes {
   /// root [node] of [width] by [height].
   ui.Offset toTurned(int node, ui.Offset point, double width, double height) {
     final mode = _styles.styleOf(node).writingMode;
+    if (mirrors(mode)) return ui.Offset(point.dy, point.dx);
     return switch (turnsBack(mode)) {
       true => ui.Offset(height - point.dy, point.dx),
       false => ui.Offset(point.dy, width - point.dx),
     };
   }
 
+  static final Float64List _diagonal = Float64List.fromList([
+    0, 1, 0, 0, //
+    1, 0, 0, 0, //
+    0, 0, 1, 0, //
+    0, 0, 0, 1, //
+  ]);
+
   /// Turns [canvas], whose origin is the root [node]'s border box top left
   /// and which is [width] by [height], so the turned frame draws in place.
   void turnCanvas(ui.Canvas canvas, int node, double width, double height) {
     final mode = _styles.styleOf(node).writingMode;
+    if (mirrors(mode)) {
+      canvas.transform(_diagonal);
+      return;
+    }
     switch (turnsBack(mode)) {
       case true:
         canvas

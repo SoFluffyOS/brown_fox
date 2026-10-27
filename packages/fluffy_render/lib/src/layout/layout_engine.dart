@@ -13,6 +13,7 @@ import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/broken_alt.dart';
 import 'package:fluffy_render/src/layout/control_metrics.dart';
 import 'package:fluffy_render/src/layout/flex_layout.dart';
+import 'package:fluffy_render/src/layout/flipped_lines.dart';
 import 'package:fluffy_render/src/layout/float_context.dart';
 import 'package:fluffy_render/src/layout/grid_layout.dart';
 import 'package:fluffy_render/src/layout/inline_layout.dart';
@@ -473,6 +474,9 @@ final class LayoutEngine {
   /// Boxes whose lines run across their parent's.
   late final WritingModes writing = WritingModes(arena, styles);
 
+  /// The lines of `vertical-lr` flows, drawn flipped within their bands.
+  late final FlippedLines flippedLines = FlippedLines(this);
+
   /// Drops what layout kept of [node] and of the boxes holding it, after
   /// something inside changed that they were measured without, as the
   /// generated boxes of elements styled while layout ran.
@@ -583,7 +587,9 @@ final class LayoutEngine {
         x(cursor) + store.offsetX[cursor],
         y(cursor) + store.offsetY[cursor],
       );
-      cursor = arena.flatParent(cursor);
+      final parent = arena.flatParent(cursor);
+      result = flippedLines.placeOnFlippedLine(cursor, parent, result);
+      cursor = parent;
       // Content inside a scrolled box has moved the other way.
       if (cursor != DocumentArena.noNode && scrollOffsets.containsKey(cursor)) {
         final scroll = scrollOf(cursor);

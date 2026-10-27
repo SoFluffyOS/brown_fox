@@ -54,6 +54,40 @@ void main() {
     expect(pixels.at(15, 15), blue);
   });
 
+  test('vertical-lr lines run down and stack from the left', () async {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:vertical-lr;'
+      'height:20px">$twoWords</div>',
+      width: 100,
+      height: 100,
+    );
+    expect(document.rect('v'), [0, 0, 20, 20]);
+    final pixels = await renderPixels(document, width: 100, height: 100);
+    expect(pixels.at(5, 5), red);
+    expect(pixels.at(5, 15), red);
+    expect(pixels.at(15, 5), blue);
+    expect(pixels.at(25, 5), 0xFFFFFFFF);
+  });
+
+  test('vertical-lr blocks stack from the left with their sides as '
+      'written, and script and the pointer find their lines', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:vertical-lr;'
+      'height:20px;margin-left:30px;padding:0 1px 0 3px">'
+      '<p id="p" style="margin:0 2px 0 0">$twoWords</p>'
+      '<p id="q" style="margin:0;border-left:4px solid">x</p></div>',
+    );
+    expect(document.rect('v'), [30, 0, 40, 20]);
+    final rects = ClientRects(document.layout);
+    _near(rects.of(document.byId('p')).single, [33, 0, 20, 20]);
+    _near(rects.of(document.byId('q')).single, [55, 0, 14, 20]);
+    _near(rects.of(document.byId('r')).single, [33, 0, 10, 20]);
+    _near(rects.of(document.byId('b')).single, [43, 0, 10, 20]);
+    final hits = HitTester(document.layout);
+    expect(hits.hitTest(38, 5), document.byId('r'));
+    expect(hits.hitTest(48, 15), document.byId('b'));
+  });
+
   test('script reads and the pointer finds boxes in vertical lines', () {
     final document = layoutHtml(
       '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl;'

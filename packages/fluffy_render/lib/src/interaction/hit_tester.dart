@@ -357,11 +357,18 @@ final class HitTester {
     }
     final items = store.paintItems[node];
     final runs = store.runs[node];
+    // The lines of a `vertical-lr` flow are drawn flipped within their
+    // bands, and the pointer is flipped with the line it is on.
+    final flips = writing.inUse && writing.flipsLines(node);
     if (items != null) {
       for (final item in items) {
         if (item < 0) {
           final run = runs?[-1 - item];
           if (run == null) continue;
+          final runPy = switch (flips) {
+            true => originY + engine.flippedLines.flipY(run, childPy - originY),
+            false => childPy,
+          };
           candidates.add(
             _Candidate.run(
               run,
@@ -370,7 +377,7 @@ final class HitTester {
               originY,
               shift,
               childPx,
-              childPy,
+              runPy,
             ),
           );
           for (final atomic in run.atomics) {
@@ -383,7 +390,7 @@ final class HitTester {
               originX,
               originY,
               childPx,
-              childPy,
+              runPy,
               scrollY,
               shift,
               candidates,

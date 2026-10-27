@@ -1335,9 +1335,65 @@ final class HtmlPainter {
     ui.Rect visible,
     _Context context,
   ) {
-    final left = x + run.x;
     final top = y + run.y;
     if (top > visible.bottom || top + run.height < visible.top) return;
+    final writing = _engine.writing;
+    if (writing.inUse && writing.flipsLines(node)) {
+      _paintFlippedRun(canvas, run, x, y, visible, context);
+      return;
+    }
+    _paintRunContent(canvas, run, x, y);
+    for (final atomic in run.atomics) {
+      _paintBox(canvas, atomic, x, y, visible, context, inFlow: true);
+    }
+  }
+
+  /// Paints [run] of a `vertical-lr` flow, which is drawn mirrored across
+  /// its diagonal, each line flipped within its band so its glyphs face the
+  /// way they do in `vertical-rl`: a line at a time, cut to its band unless
+  /// it is the only one, and each inline block once, on its line.
+  void _paintFlippedRun(
+    ui.Canvas canvas,
+    InlineRun run,
+    double x,
+    double y,
+    ui.Rect visible,
+    _Context context,
+  ) {
+    final flipped = _engine.flippedLines;
+    final bands = flipped.bandsOf(run);
+    void flip(double top, double bottom) {
+      canvas
+        ..translate(0, 2 * y + top + bottom)
+        ..scale(1, -1);
+    }
+
+    // Every pass draws all the lines, flipped about one: cut to its band,
+    // the others, flipped out of their own, are not seen.
+    final alone = bands.length == 1;
+    for (final (top, bottom) in bands) {
+      canvas.save();
+      if (!alone) {
+        canvas.clipRect(ui.Rect.fromLTRB(-1e9, y + top, 1e9, y + bottom));
+      }
+      flip(top, bottom);
+      _paintRunContent(canvas, run, x, y);
+      canvas.restore();
+    }
+    for (final atomic in run.atomics) {
+      final (top, bottom) = flipped.bandOfAtomic(run, atomic);
+      canvas.save();
+      flip(top, bottom);
+      _paintBox(canvas, atomic, x, y, visible, context, inFlow: true);
+      canvas.restore();
+    }
+  }
+
+  /// Paints the text of [run] with its selection, caret and the inline
+  /// boxes and broken pictures on its lines, in its block at [x], [y].
+  void _paintRunContent(ui.Canvas canvas, InlineRun run, double x, double y) {
+    final left = x + run.x;
+    final top = y + run.y;
     // Browsers put a text baseline on a whole pixel; a fractional one blurs
     // every glyph, and line heights like 1.1em make fractions the rule.
     final textTop = switch (run.baseline.isFinite) {
@@ -1367,9 +1423,6 @@ final class HtmlPainter {
     }
     for (var index = 0; index < run.brokenImages.length; index++) {
       _paintBrokenInLine(canvas, run, index, left, top);
-    }
-    for (final atomic in run.atomics) {
-      _paintBox(canvas, atomic, x, y, visible, context, inFlow: true);
     }
   }
 

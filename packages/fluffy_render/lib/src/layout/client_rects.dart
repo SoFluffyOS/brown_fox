@@ -741,8 +741,19 @@ final class ClientRects {
   }
 
   /// [rect] of [run]'s paragraph in the document.
-  ui.Rect _inDocument(int block, InlineRun run, ui.Rect rect) => engine
-      .rectInDocument(block, rect.translate(run.x, run.y), inContent: true);
+  ui.Rect _inDocument(int block, InlineRun run, ui.Rect rect) {
+    final inBlock = rect.translate(run.x, run.y);
+    final writing = engine.writing;
+    final flips = writing.inUse && writing.flipsLines(block);
+    return engine.rectInDocument(
+      block,
+      switch (flips) {
+        true => engine.flippedLines.flipRect(run, inBlock),
+        false => inBlock,
+      },
+      inContent: true,
+    );
+  }
 
   /// The content area of [node]'s font: its ascent and descent rounded to
   /// whole pixels, as Chrome sizes inline boxes and text.
