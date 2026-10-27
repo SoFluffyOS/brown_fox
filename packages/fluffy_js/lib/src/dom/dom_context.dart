@@ -32,6 +32,9 @@ abstract interface class DomEnvironment {
 
   double get scrollY;
 
+  /// How far a page written down is scrolled across, as `scrollX` counts.
+  double get scrollX;
+
   /// Brings layout up to date, for synchronous layout reads.
   void ensureLayout();
 
@@ -127,6 +130,9 @@ final class HeadlessEnvironment implements DomEnvironment {
 
   @override
   double scrollY = 0;
+
+  @override
+  double scrollX = 0;
 
   final List<String> alerts = [];
   final List<String> navigations = [];

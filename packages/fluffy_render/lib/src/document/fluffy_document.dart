@@ -832,6 +832,30 @@ final class FluffyDocument extends ChangeNotifier {
     _laidOut = false;
   }
 
+  /// Scrolls a page written down from its root across, for a wheel or
+  /// trackpad step of [dx] and [dy] or an arrow key: a step across as it
+  /// is, a step down, when the page cannot scroll down, toward where its
+  /// lines stack. Answers whether the page moved; a page written across
+  /// never does.
+  bool scrollAcross(double dx, double dy) {
+    final engine = layout;
+    if (!engine.pageTurned) return false;
+    final scrollsDown = engine.documentHeight > engine.viewportHeight + 0.5;
+    if (dx == 0 && scrollsDown) return false;
+    final root = engine.rootElement();
+    final towardStart = engine.writing.stacksFromRight(root);
+    final delta = switch (dx != 0) {
+      true => dx,
+      false => switch (towardStart) {
+        true => -dy,
+        false => dy,
+      },
+    };
+    if (!engine.scrollAcross(delta)) return false;
+    notifyChanged();
+    return true;
+  }
+
   /// Tells listeners, such as the render object, that the document changed.
   void notifyChanged() {
     if (_disposed || _holdsForTask()) return;

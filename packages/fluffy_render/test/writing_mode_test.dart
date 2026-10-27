@@ -198,6 +198,38 @@ void main() {
     expect(HitTester(document.layout).hitTest(85, 5), document.byId('b'));
   });
 
+  test('a page written down from the right scrolls across to the left', () {
+    final paragraphs = [
+      for (var index = 1; index <= 15; index++)
+        '<p id="p$index" style="margin:0">ab</p>',
+    ].join();
+    final document = layoutHtml(
+      '<!DOCTYPE html><html style="writing-mode:vertical-rl"><body>'
+      '$paragraphs</body></html>',
+      width: 100,
+      height: 100,
+    );
+    final rects = ClientRects(document.layout);
+    double left(int index) => rects.of(document.byId('p$index')).single.left;
+    expect(left(1), 90);
+    expect(left(15), -50);
+    // A wheel step down moves on to where the lines stack, until the last.
+    expect(document.scrollAcross(0, 30), isTrue);
+    expect(left(1), 120);
+    expect(document.scrollAcross(0, 100), isTrue);
+    expect(left(15), 0);
+    expect(document.scrollAcross(0, 10), isFalse);
+    expect(document.scrollAcross(20, 0), isTrue);
+    expect(left(15), -20);
+    document.pump(100, 100);
+    expect(left(15), -20);
+  });
+
+  test('a page written across does not scroll across', () {
+    final document = layoutHtml('<!DOCTYPE html><p>ab</p>');
+    expect(document.scrollAcross(10, 10), isFalse);
+  });
+
   test('the body\'s writing mode is the page\'s', () {
     final document = layoutHtml(
       '<!DOCTYPE html><html><body style="writing-mode:vertical-lr">'

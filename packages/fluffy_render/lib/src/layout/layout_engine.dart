@@ -679,12 +679,8 @@ final class LayoutEngine {
       containingHeight: viewportHeight,
       isRoot: true,
     );
-    // Lines stacking from the right start the page at the right edge of
-    // the view; what does not fit lies to the left of it.
-    setPosition(root, switch (turnsPage && writing.stacksFromRight(root)) {
-      true => viewportWidth - width(root),
-      false => 0,
-    }, 0);
+    pageTurned = turnsPage;
+    _placeTurnedPage(root);
     store.offsetX[root] = 0;
     store.offsetY[root] = 0;
     deferral.beginOutOfFlow();
@@ -701,6 +697,57 @@ final class LayoutEngine {
     );
     if (width(root) > documentWidth) documentWidth = width(root);
     return documentHeight;
+  }
+
+  /// Whether the page is written down from its root, so it scrolls across
+  /// rather than down.
+  bool pageTurned = false;
+
+  /// How far a page written down is scrolled across, as `scrollX` counts:
+  /// from 0 at its start, negative to the left for lines stacking from the
+  /// right, positive to the right otherwise.
+  double scrolledAcross = 0;
+
+  /// The least and most [scrolledAcross] reaches.
+  (double, double) get acrossRange {
+    final root = rootElement();
+    if (!pageTurned || root == DocumentArena.noNode) return (0, 0);
+    final beyond = math.max(0.0, width(root) - viewportWidth);
+    return switch (writing.stacksFromRight(root)) {
+      true => (-beyond, 0),
+      false => (0, beyond),
+    };
+  }
+
+  /// Scrolls a page written down across by [delta] as `scrollX` counts,
+  /// moving its root; answers whether it moved.
+  bool scrollAcross(double delta) {
+    final root = rootElement();
+    if (!pageTurned || root == DocumentArena.noNode) return false;
+    final (least, most) = acrossRange;
+    final next = (scrolledAcross + delta).clamp(least, most);
+    if (next == scrolledAcross) return false;
+    scrolledAcross = next;
+    _placeTurnedPage(root);
+    return true;
+  }
+
+  /// Puts the root of a page written down where its scroll across shows
+  /// it: lines stacking from the right start the page at the right edge of
+  /// the view, what does not fit lying to the left of it.
+  void _placeTurnedPage(int root) {
+    if (!pageTurned) {
+      scrolledAcross = 0;
+      setPosition(root, 0, 0);
+      return;
+    }
+    final (least, most) = acrossRange;
+    scrolledAcross = scrolledAcross.clamp(least, most);
+    final start = switch (writing.stacksFromRight(root)) {
+      true => viewportWidth - width(root),
+      false => 0.0,
+    };
+    setPosition(root, start - scrolledAcross, 0);
   }
 
   /// The `html` element, or the first element under the document.

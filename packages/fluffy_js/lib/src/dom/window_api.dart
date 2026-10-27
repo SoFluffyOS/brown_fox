@@ -184,8 +184,8 @@ final class WindowApi {
     getter('outerHeight', () => env.viewportHeight.round());
     getter('scrollY', () => env.scrollY);
     getter('pageYOffset', () => env.scrollY);
-    getter('scrollX', () => 0);
-    getter('pageXOffset', () => 0);
+    getter('scrollX', () => env.scrollX);
+    getter('pageXOffset', () => env.scrollX);
     getter('devicePixelRatio', () => ctx.devicePixelRatio);
     // `scrollTo(x, y)` or `scrollTo({top, behavior})`; a missing top keeps
     // the current one.

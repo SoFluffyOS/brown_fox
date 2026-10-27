@@ -2772,6 +2772,9 @@ final class _SessionEnvironment implements DomEnvironment {
   double get scrollY => session.controller.scrollY;
 
   @override
+  double get scrollX => _document.layout.scrolledAcross;
+
+  @override
   bool get layoutOwed =>
       session._viewMoving() &&
       _document.restyleSlice != null &&

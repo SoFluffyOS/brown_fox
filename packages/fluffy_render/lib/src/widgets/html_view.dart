@@ -753,8 +753,11 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
       pageDelta.dx,
       pageDelta.dy,
     );
-    if (!moved) _controller.scrollBy(pageDelta.dy);
-    return moved;
+    if (moved) return true;
+    // A page written down scrolls across.
+    if (widget.document.scrollAcross(pageDelta.dx, pageDelta.dy)) return true;
+    _controller.scrollBy(pageDelta.dy);
+    return false;
   }
 
   KeyEventResult _key(FocusNode node, KeyEvent event) =>
@@ -771,6 +774,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     if (scroller != DocumentArena.noNode) {
       return _interaction.scrollBox(scroller, step.dx, step.dy);
     }
+    if (step.dx != 0 && widget.document.scrollAcross(step.dx, 0)) return true;
     final before = _controller.scrollY;
     _controller.scrollBy(step.dy);
     return _controller.scrollY != before;
