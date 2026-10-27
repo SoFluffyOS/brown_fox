@@ -308,6 +308,21 @@ final class ShadowApi {
 
   var _seenVersion = -1;
   Map<int, List<int>> _lastAssigned = {};
+  var _flushQueued = false;
+
+  /// After a change to the tree, looks for slots whose assigned nodes
+  /// changed once, in a microtask, where `slotchange` is signalled: looking
+  /// after every change walked every shadow tree for each node a script
+  /// appended, 50 ms for a fragment github.com puts in.
+  void flushSoon() {
+    if (_flushQueued || tree.isEmpty) return;
+    if (_seenVersion == arena.structureVersion) return;
+    _flushQueued = true;
+    vm.microtasks.add(() {
+      _flushQueued = false;
+      flush();
+    });
+  }
 
   /// Fires `slotchange` at every slot whose assigned nodes changed since the
   /// last call.

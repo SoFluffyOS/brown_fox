@@ -155,7 +155,7 @@ final class ScriptRuntime
     );
     ctx.flushReactions = () {
       customElements.drain();
-      shadow.flush();
+      shadow.flushSoon();
     };
     ctx.document = ctx.wrap(0) as JsDomNode;
     timers = TimerQueue(vm, () => _virtualMs);
