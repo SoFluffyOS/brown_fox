@@ -272,7 +272,11 @@ abstract final class Prop {
   /// background colour.
   static const int backgroundBlendMode = 174;
 
-  static const int count = 175;
+  /// Whether the text of a box in vertical lines is set across in the
+  /// room of one upright glyph: `none` or `all`.
+  static const int textCombineUpright = 175;
+
+  static const int count = 176;
 }
 
 abstract final class PropertyTable {
@@ -1907,6 +1911,14 @@ abstract final class PropertyTable {
       affectsLayout: false,
       initial: CssValue.normal,
       keywords: null,
+    ),
+    PropertyInfo(
+      'text-combine-upright',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.none),
+      keywords: {Kw.none, Kw.all},
     ),
   ];
 

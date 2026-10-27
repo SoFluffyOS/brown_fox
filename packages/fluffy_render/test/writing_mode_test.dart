@@ -123,6 +123,28 @@ void main() {
     expect(UprightText.fillsEm(0xA9), isFalse);
   });
 
+  test('text-combine-upright sets its text in the room of one glyph', () async {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl;'
+      'color:#f00">a<span id="s" style="text-combine-upright:all">12</span>'
+      '</div>',
+      width: 100,
+      height: 100,
+    );
+    expect(document.rect('v'), [0, 0, 10, 20]);
+    _near(ClientRects(document.layout).of(document.byId('s')).single, [
+      0,
+      10,
+      10,
+      10,
+    ]);
+    // Two Ahem squares squeezed across into one, standing in the second.
+    final pixels = await renderPixels(document, width: 100, height: 100);
+    expect(pixels.at(2, 15), red);
+    expect(pixels.at(8, 15), red);
+    expect(pixels.at(5, 25), 0xFFFFFFFF);
+  });
+
   test('an inline block in vertical lines centres on the central '
       'baseline', () {
     // Ahem stands 8px above its baseline and 2px below, its middle 3px up:

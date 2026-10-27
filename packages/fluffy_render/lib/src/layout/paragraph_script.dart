@@ -597,15 +597,19 @@ final class StyledRun {
 }
 
 /// The glyphs of [text], set upright from [start] to [end] in a paragraph
-/// in [style], each [advance] down the line.
+/// in [style], each [advance] down the line, or all of them [combined]
+/// across in the room of one.
 final class UprightStretch {
   const UprightStretch(
     this.start,
     this.end,
     this.style,
     this.advance,
-    this.text,
-  );
+    this.text, {
+    this.combined = false,
+  });
+
+  final bool combined;
 
   final int start;
   final int end;

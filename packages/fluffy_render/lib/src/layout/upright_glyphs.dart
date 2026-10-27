@@ -21,6 +21,10 @@ abstract final class UprightGlyphs {
     final boxes = script.styles.freshBoxes;
     for (final stretch in script.uprights) {
       final font = boxes.font(stretch.style);
+      if (stretch.combined) {
+        _paintCombined(canvas, paragraph, script, stretch, left, top);
+        continue;
+      }
       final cell = stretch.advance + stretch.style.letterSpacing;
       var at = 0;
       for (final box in paragraph.getBoxesForRange(
@@ -58,6 +62,56 @@ abstract final class UprightGlyphs {
         );
       }
     }
+  }
+
+  /// Draws text of `text-combine-upright` across its line, in the room of
+  /// one upright glyph, squeezed to an em when wider.
+  static void _paintCombined(
+    ui.Canvas canvas,
+    ui.Paragraph paragraph,
+    ParagraphScript script,
+    UprightStretch stretch,
+    double left,
+    double top,
+  ) {
+    final boxes = paragraph.getBoxesForRange(stretch.start, stretch.start + 1);
+    if (boxes.isEmpty) return;
+    final box = boxes.first;
+    final line = paragraph.getLineNumberAt(stretch.start) ?? 0;
+    final baseline = switch (paragraph.getLineMetricsAt(line)) {
+      final metrics? => metrics.baseline,
+      null => box.bottom,
+    };
+    final style = stretch.style;
+    final font = script.styles.freshBoxes.font(style);
+    final builder =
+        ui.ParagraphBuilder(
+            ui.ParagraphStyle(textDirection: ui.TextDirection.ltr),
+          )
+          ..pushStyle(script.styles.textStyle(style, decorated: false))
+          ..addText(stretch.text);
+    final text = builder.build()
+      ..layout(const ui.ParagraphConstraints(width: double.infinity));
+    final width = text.maxIntrinsicWidth;
+    final em = stretch.advance;
+    final squeeze = switch (width > em && width > 0) {
+      true => em / width,
+      false => 1.0,
+    };
+    final thickness = font.ascent + font.descent;
+    // The middle of the text's em box at the middle of the room, which is
+    // halfway between the font's ascent and descent across the line.
+    final textMiddle =
+        text.alphabeticBaseline - (font.ascent - font.descent) / 2;
+    canvas
+      ..save()
+      ..translate(left + box.left, top + baseline + font.descent)
+      ..rotate(-math.pi / 2)
+      ..translate((thickness - width * squeeze) / 2, em / 2 - textMiddle)
+      ..scale(squeeze, 1)
+      ..drawParagraph(text, ui.Offset.zero)
+      ..restore();
+    text.dispose();
   }
 
   static void _drawColumn(

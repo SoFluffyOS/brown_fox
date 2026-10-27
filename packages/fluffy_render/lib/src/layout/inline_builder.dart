@@ -1051,6 +1051,10 @@ final class InlineBuilder {
   /// across, as text pushed unseen, and any other upright glyph as room of
   /// its upright advance.
   void _addVertical(String text, ComputedStyle style) {
+    if (style.keywordOf(Prop.textCombineUpright) == Kw.all) {
+      _addCombined(text, style);
+      return;
+    }
     final all = UprightText.allUpright(style);
     final upright = engine.text.upright;
     var from = 0;
@@ -1109,6 +1113,26 @@ final class InlineBuilder {
       from = end;
     }
     flush(text.length);
+  }
+
+  /// Writes [text] of `text-combine-upright: all`: set across in the room
+  /// of one upright glyph, an em down the line, drawn squeezed to fit it.
+  /// The room stands for one code unit and joiners that take none for the
+  /// rest.
+  void _addCombined(String text, ComputedStyle style) {
+    script.uprights.add(
+      UprightStretch(
+        _length,
+        _length + text.length,
+        style,
+        style.fontSize,
+        text,
+        combined: true,
+      ),
+    );
+    script.addSpacer(style.fontSize);
+    if (text.length > 1) script.addText('\u2060' * (text.length - 1));
+    _length += text.length;
   }
 
   /// Writes [text] as small capitals: letters that would be lowercase (every
