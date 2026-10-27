@@ -9,7 +9,6 @@ import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:lumide_html_preview/src/canvas/canvas2d.dart';
 import 'package:lumide_html_preview/src/fonts/woff2.dart';
 import 'package:lumide_html_preview/src/session/background_timers.dart';
@@ -62,6 +61,7 @@ class PreviewSession extends ChangeNotifier {
        _storage = localStorage ?? {},
        controller = HtmlViewportController() {
     find = PageFind(document: () => document, controller: controller);
+    controller.addListener(_viewMoved);
     if (remote != null) {
       _remote = RemoteResources(fetcher: remote, onArrived: _resourceArrived);
     }
@@ -153,6 +153,17 @@ class PreviewSession extends ChangeNotifier {
   static const Duration streamHoldLimit = Duration(milliseconds: 100);
 
   final HtmlViewportController controller;
+
+  /// Since the view last scrolled or zoomed.
+  final Stopwatch _sinceMove = Stopwatch();
+
+  void _viewMoved() => _sinceMove
+    ..reset()
+    ..start();
+
+  bool _viewMoving() =>
+      _sinceMove.isRunning &&
+      _sinceMove.elapsed < const Duration(milliseconds: 500);
   final SharedImages? _sharedImages;
 
   /// Told when a page load reaches a milestone: started, committed, first
@@ -1313,9 +1324,10 @@ class PreviewSession extends ChangeNotifier {
       ..onHiddenTimerSet = _backgroundTimers.poke
       ..scriptSlice = scriptSlice
       ..taskSlice = taskSlice
-      // A slice ends a turn only when a frame waits, as while the page
-      // scrolls; a page loading unwatched runs its tasks on.
-      ..turnWanted = (() => SchedulerBinding.instance.hasScheduledFrame)
+      // A slice ends a turn only while the page scrolls or zooms, when a
+      // frame behind it would show; a page loading unwatched runs its
+      // tasks on.
+      ..turnWanted = _viewMoving
       ..runsTasksBetweenFrames = true
       ..onDocumentComplete = _checkSettled
       ..onStyleSheetsChanged = _styleSheetsChanged
@@ -2652,6 +2664,7 @@ class PreviewSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    controller.removeListener(_viewMoved);
     _stopObserving();
     _backgroundTimers.show();
     _reloadGeneration++;
