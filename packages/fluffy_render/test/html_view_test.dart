@@ -111,4 +111,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.scrollY, 87.5);
   });
+
+  testWidgets('Cmd+Down and Cmd+Up scroll to the end and the start, Option '
+      'pages, and Cmd+Left leaves the page alone', (tester) async {
+    final document = makeDocument('<div style="height:1000px"></div>');
+    final controller = HtmlViewportController();
+    await tester.pumpWidget(
+      host(HtmlView(document: document, controller: controller)),
+    );
+    await tester.tapAt(const Offset(20, 20));
+    Future<void> press(
+      LogicalKeyboardKey key,
+      LogicalKeyboardKey modifier,
+    ) async {
+      await tester.sendKeyDownEvent(modifier);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(modifier);
+      await tester.pumpAndSettle();
+    }
+
+    await press(LogicalKeyboardKey.arrowDown, LogicalKeyboardKey.metaLeft);
+    expect(controller.maxScroll, greaterThan(500));
+    expect(controller.scrollY, controller.maxScroll);
+    await press(LogicalKeyboardKey.arrowUp, LogicalKeyboardKey.metaLeft);
+    expect(controller.scrollY, 0);
+    await press(LogicalKeyboardKey.arrowDown, LogicalKeyboardKey.altLeft);
+    expect(controller.scrollY, 87.5);
+    await press(LogicalKeyboardKey.arrowUp, LogicalKeyboardKey.altLeft);
+    expect(controller.scrollY, 0);
+    final before = controller.scrollY;
+    await press(LogicalKeyboardKey.arrowLeft, LogicalKeyboardKey.metaLeft);
+    expect(controller.scrollY, before);
+  });
 }

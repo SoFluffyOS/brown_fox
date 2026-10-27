@@ -760,10 +760,21 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
 
   /// Scrolls for a key the page left alone: arrows by a step, Space, Shift
   /// Space and the page keys by most of a view, Home and End to the ends,
-  /// in the scroll box the keyboard is in, gliding there.
+  /// in the scroll box the keyboard is in, gliding there. With Cmd the up
+  /// and down arrows go to the ends and with Option they page, as in Safari
+  /// and Chrome on a Mac; Cmd with left or right is the browser's history
+  /// key, so it never scrolls.
   bool _scrollKey(LogicalKeyboardKey key, int modifiers) {
     final shift = modifiers & DomEvent.shiftKey != 0;
+    final command = modifiers & DomEvent.metaKey != 0;
+    final option = modifiers & DomEvent.altKey != 0;
     final direction = switch (key) {
+      LogicalKeyboardKey.arrowDown when command => (0.0, 1.0, _Reach.end),
+      LogicalKeyboardKey.arrowUp when command => (0.0, -1.0, _Reach.end),
+      LogicalKeyboardKey.arrowRight ||
+      LogicalKeyboardKey.arrowLeft when command => null,
+      LogicalKeyboardKey.arrowDown when option => (0.0, 1.0, _Reach.page),
+      LogicalKeyboardKey.arrowUp when option => (0.0, -1.0, _Reach.page),
       LogicalKeyboardKey.arrowDown => (0.0, 1.0, _Reach.step),
       LogicalKeyboardKey.arrowUp => (0.0, -1.0, _Reach.step),
       LogicalKeyboardKey.arrowRight => (1.0, 0.0, _Reach.step),
