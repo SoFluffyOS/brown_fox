@@ -202,6 +202,54 @@ void main() {
     expect(await colorAt(clear, 50, 50), 0xFFFFFFFF);
   });
 
+  test('a negative z-index box in a scrolled box that is no stacking context '
+      'moves with the scroll and stays in its clip', () async {
+    final doc = layoutHtml(
+      '<div style="position:relative;z-index:0">'
+      '<div id="s" style="position:relative;overflow:hidden;width:80px;'
+      'height:80px;pointer-events:none"><div id="n" style="position:absolute;left:0;top:40px;$square;'
+      'z-index:-1;pointer-events:auto;background:#f00"></div></div></div>',
+      css: 'body { margin: 0 }',
+    );
+    doc.pump(100, 100);
+    doc.layout.setScroll(doc.byId('s'), 0, 10);
+    final px = await renderPixels(doc, width: 100, height: 100);
+    // Scrolled from 40 to 30, and cut at the box's bottom, 80.
+    expect(px.at(30, 25), 0xFFFFFFFF);
+    expect(px.at(30, 35), red);
+    expect(px.at(30, 75), red);
+    expect(px.at(30, 85), 0xFFFFFFFF);
+    // The pointer finds it where it is drawn.
+    expect(hit(doc, 30, 35), doc.byId('n'));
+    expect(hit(doc, 30, 75), doc.byId('n'));
+    expect(hit(doc, 30, 25), isNot(doc.byId('n')));
+  });
+
+  test(
+    'a negative z-index box inside two scrolled boxes follows both',
+    () async {
+      final doc = layoutHtml(
+        '<div style="position:relative;z-index:0">'
+        '<div id="a" style="position:relative;overflow:hidden;width:90px;'
+        'height:90px"><div style="height:30px"></div>'
+        '<div id="b" style="position:relative;overflow:hidden;width:90px;'
+        'height:200px"><div style="position:absolute;left:0;top:20px;$square;'
+        'z-index:-1;background:#f00"></div>'
+        '<div style="height:300px"></div></div></div></div>',
+        css: 'body { margin: 0 }',
+      );
+      doc.pump(100, 100);
+      doc.layout.setScroll(doc.byId('a'), 0, 10);
+      doc.layout.setScroll(doc.byId('b'), 0, 5);
+      final px = await renderPixels(doc, width: 100, height: 100);
+      // At 30 + 20 in the layout, less 10 and 5, and cut at 90.
+      expect(px.at(30, 33), 0xFFFFFFFF);
+      expect(px.at(30, 40), red);
+      expect(px.at(30, 85), red);
+      expect(px.at(30, 95), 0xFFFFFFFF);
+    },
+  );
+
   test('generated boxes keep their place in tree order after script edits '
       'the tree', () async {
     final doc = layoutHtml(

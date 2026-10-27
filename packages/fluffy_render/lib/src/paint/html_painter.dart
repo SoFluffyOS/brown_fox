@@ -54,6 +54,10 @@ final class _Context {
   /// The padding box of the clipping box this context is for, which still
   /// cuts the boxes it sends [up].
   ui.Rect? clip;
+
+  /// How far the clipping box this context is for has scrolled its content,
+  /// which boxes sent [up] move with.
+  ui.Offset scroll = ui.Offset.zero;
 }
 
 /// A box that moves with the scroll offset, left out of a recorded page and
@@ -368,7 +372,8 @@ final class HtmlPainter {
     };
     context
       ..up = up
-      ..clip = null;
+      ..clip = null
+      ..scroll = ui.Offset.zero;
     return context;
   }
 
@@ -425,18 +430,12 @@ final class HtmlPainter {
   /// the plain border before that or when there is none.
   void _paintBorders(ui.Canvas canvas, ComputedStyle style, ui.RRect box) {
     if (_borderImages.urlOf(style) case final source?) {
-      final drawn = _borderImages.paint(
-        canvas,
-        style,
-        box.outerRect,
-        [
-          style.pxOf(Prop.borderTopWidth),
-          style.pxOf(Prop.borderRightWidth),
-          style.pxOf(Prop.borderBottomWidth),
-          style.pxOf(Prop.borderLeftWidth),
-        ],
-        _lookupImage(source),
-      );
+      final drawn = _borderImages.paint(canvas, style, box.outerRect, [
+        style.pxOf(Prop.borderTopWidth),
+        style.pxOf(Prop.borderRightWidth),
+        style.pxOf(Prop.borderBottomWidth),
+        style.pxOf(Prop.borderLeftWidth),
+      ], _lookupImage(source));
       if (drawn) return;
     }
     _decoration.paintBorders(canvas, style, box);
@@ -563,12 +562,7 @@ final class HtmlPainter {
     final filter = _filterOf(style);
     if (filter != null) {
       canvas.saveLayer(
-        ui.Rect.fromLTWH(
-          x,
-          y,
-          extentRight,
-          extentBottom,
-        ).inflate(filter.reach),
+        ui.Rect.fromLTWH(x, y, extentRight, extentBottom).inflate(filter.reach),
         filter.paint(),
       );
     }
@@ -694,6 +688,7 @@ final class HtmlPainter {
       false => ui.Offset.zero,
     };
     final scrolled = scroll != ui.Offset.zero;
+    if (scrolled && inner != null) inner.scroll = scroll;
     if (scrolled) {
       canvas.save();
       canvas.translate(-scroll.dx, -scroll.dy);
@@ -1039,13 +1034,27 @@ final class HtmlPainter {
     final z = order.zIndex(node, style);
     var target = context;
     ui.Rect? clip;
-    while (z < 0) {
-      final outer = target.up;
-      if (outer == null) break;
-      if (target.clip case final cut?) {
-        clip = clip?.intersect(cut) ?? cut;
+    var moved = ui.Offset.zero;
+    if (z < 0) {
+      // Sent up out of the scrolled content it was laid out in, a box moves
+      // with every scroller it passes, and each of them cuts it where that
+      // scroller sits in the scrollers outside it.
+      var scrolled = ui.Offset.zero;
+      for (var up = context; up.up != null; up = up.up ?? up) {
+        scrolled += up.scroll;
       }
-      target = outer;
+      var inside = ui.Offset.zero;
+      while (true) {
+        final outer = target.up;
+        if (outer == null) break;
+        inside += target.scroll;
+        if (target.clip case final cut?) {
+          final placed = cut.shift(inside - scrolled);
+          clip = clip?.intersect(placed) ?? placed;
+        }
+        target = outer;
+      }
+      moved = -scrolled;
     }
     final item = switch (_spareItems.isEmpty) {
       true => _Deferred(),
@@ -1053,8 +1062,8 @@ final class HtmlPainter {
     };
     item
       ..node = node
-      ..originX = originX
-      ..originY = originY
+      ..originX = originX + moved.dx
+      ..originY = originY + moved.dy
       ..z = z
       ..rank = 0
       ..clip = clip
@@ -1661,10 +1670,7 @@ final class HtmlPainter {
         content.width >= brokenImageIconSize + inset * 2 &&
         content.height >= brokenImageIconSize + inset * 2;
     if (!fits) return;
-    paintBrokenImageIcon(
-      canvas,
-      content.topLeft.translate(inset, inset),
-    );
+    paintBrokenImageIcon(canvas, content.topLeft.translate(inset, inset));
   }
 
   void _paintReplaced(

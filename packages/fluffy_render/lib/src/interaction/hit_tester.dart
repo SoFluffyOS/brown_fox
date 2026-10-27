@@ -51,11 +51,24 @@ final class _Candidate {
 }
 
 final class _Deferred {
-  _Deferred(this.node, this.x, this.y, this.z, this.order);
+  _Deferred(
+    this.node,
+    this.x,
+    this.y,
+    this.z,
+    this.order, [
+    this.scrollX = 0,
+    this.scrollY = 0,
+  ]);
 
   final int node;
   final double x;
   final double y;
+
+  /// How far the boxes it was sent up out of had scrolled, which the
+  /// pointer is moved by to meet it where it was laid out.
+  final double scrollX;
+  final double scrollY;
   final int z;
   final int order;
   var rank = 0;
@@ -71,6 +84,10 @@ final class _Layer {
   /// Where boxes with a negative `z-index` go instead, for a clipping box
   /// that is not a stacking context.
   final _Layer? up;
+
+  /// How far the clipping box this layer is for has scrolled its content.
+  var scrollX = 0.0;
+  var scrollY = 0.0;
 }
 
 /// Finds the element under a point by walking the document in paint order and
@@ -317,6 +334,9 @@ final class HitTester {
       final scroll = engine.scrollOf(node);
       childPx += scroll.dx;
       childPy += scroll.dy;
+      local
+        ..scrollX = scroll.dx
+        ..scrollY = scroll.dy;
     }
     // What an orthogonal flow holds is laid out turned, from the box's top
     // left: the pointer is turned with it.
@@ -442,12 +462,18 @@ final class HitTester {
     if (style.isDisplayNone) return;
     final z = engine.paintOrder.zIndex(node, style);
     var target = context;
+    var scrollX = 0.0;
+    var scrollY = 0.0;
     while (z < 0) {
       final outer = target.up;
       if (outer == null) break;
+      scrollX += target.scrollX;
+      scrollY += target.scrollY;
       target = outer;
     }
-    target.items.add(_Deferred(node, x, y, z, target.items.length));
+    target.items.add(
+      _Deferred(node, x, y, z, target.items.length, scrollX, scrollY),
+    );
   }
 
   static int _paintsBefore(_Deferred a, _Deferred b) {
@@ -525,7 +551,17 @@ final class HitTester {
   ) {
     final node = item.node;
     if (engine.style(node).position != Kw.fixed) {
-      _visit(node, item.x, item.y, px, py, scrollY, 0, candidates, context);
+      _visit(
+        node,
+        item.x,
+        item.y,
+        px + item.scrollX,
+        py + item.scrollY,
+        scrollY,
+        0,
+        candidates,
+        context,
+      );
       return;
     }
     // A fixed box is laid out against the viewport but stored relative to
