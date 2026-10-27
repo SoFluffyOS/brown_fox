@@ -19,6 +19,11 @@ enum AtomicMode {
 
   /// Use the box's max-content width, for intrinsic measurement.
   measure,
+
+  /// Use the box's min-content width, for the minimum an intrinsic
+  /// measurement finds: a box that can narrow adds only as much as its
+  /// longest word to the narrowest its line can be.
+  measureLeast,
 }
 
 /// Builds one `ui.Paragraph` for a stretch of inline-level nodes: applies the
@@ -100,6 +105,10 @@ final class InlineBuilder {
   /// For a paragraph built again, the first atomic box its layout left out
   /// of it, so it is left out the same way.
   final int collapseFrom;
+
+  /// Whether an atomic box met while measuring is narrower at its min-content
+  /// width than at its max-content one.
+  var atomicsNarrow = false;
 
   /// Atomic boxes left out of the paragraph, and the placeholder that
   /// stands for them, or `-1`.
@@ -533,8 +542,17 @@ final class InlineBuilder {
         }
       case AtomicMode.reuse:
         break;
-      case AtomicMode.measure:
-        final intrinsic = engine.intrinsic.maxContent(node);
+      case AtomicMode.measure || AtomicMode.measureLeast:
+        final widest = engine.intrinsic.maxContent(node);
+        final narrowest = engine.intrinsic.minContent(node);
+        // Only a box of its own can narrow: an inline element set apart to
+        // be raised or aligned stays one piece in its line.
+        final narrows = !inlineBox && shift == 0 && narrowest < widest;
+        if (narrows) atomicsNarrow = true;
+        final intrinsic = switch (mode == AtomicMode.measureLeast && narrows) {
+          true => narrowest,
+          false => widest,
+        };
         final metrics = BoxMetrics(style, width);
         script.pushUndecorated();
         script.addPlaceholder(

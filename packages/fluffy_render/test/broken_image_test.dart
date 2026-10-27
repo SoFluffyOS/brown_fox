@@ -228,6 +228,22 @@ void main() {
     expect(pixels.at(18, 15), 0xFFFFFFFF);
   });
 
+  test('alt text wraps inside nested shrink-to-fit inline blocks whose '
+      'percent padding takes room from it', () {
+    final document = _page(
+      '<!doctype html><div style="width:250px">'
+      '<div id="s" style="display:inline-block;padding:.2em 8%">'
+      '<a id="a" href="#" style="display:inline-block">'
+      '<img id="i" src="x" alt="&nbsp;[Search www.gnu.org]&nbsp;" '
+      'width="30" height="30" style="height:1.7em;width:auto"></a></div></div>',
+    );
+    final outer = document.layout.borderBoxInDocument(document.byId('s'));
+    final link = document.layout.borderBoxInDocument(document.byId('a'));
+    expect(outer.width, closeTo(250, 0.01));
+    expect(link.width, closeTo(210, 0.01));
+    expect(link.height, 20);
+  });
+
   test('alt text moves to the next line whole, as an inline box does', () {
     final document = _page(
       '<!doctype html><p id="p" style="margin:0;width:100px">'

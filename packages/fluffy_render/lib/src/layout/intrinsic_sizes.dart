@@ -322,6 +322,32 @@ final class IntrinsicSizer {
   /// Min-content and max-content widths of a stretch of inline nodes in
   /// [block].
   (double, double) runIntrinsic(int block, List<int> items) {
+    final (least, most) = _runWidths(block, items);
+    if (!_atomicsNarrow) return (least, most);
+    // An atomic box that can narrow adds its longest word to the narrowest
+    // line, not its whole width: the minimum comes from a paragraph built
+    // with the boxes at their min-content width.
+    final builder = InlineBuilder(
+      engine,
+      blockNode: block,
+      width: _unbounded,
+      mode: AtomicMode.measureLeast,
+      items: items,
+    )..addAll(items);
+    final script = builder.finish();
+    engine.measuredParagraphs++;
+    final paragraph = script.build()
+      ..layout(const ui.ParagraphConstraints(width: _unbounded));
+    final narrowest = LayoutUnit.ceil(paragraph.minIntrinsicWidth);
+    paragraph.dispose();
+    return (math.min(narrowest, least), most);
+  }
+
+  /// Whether the run last measured held an atomic box that can narrow, and
+  /// has no line breaks forbidden.
+  var _atomicsNarrow = false;
+
+  (double, double) _runWidths(int block, List<int> items) {
     final builder = InlineBuilder(
       engine,
       blockNode: block,
@@ -329,6 +355,7 @@ final class IntrinsicSizer {
       mode: AtomicMode.measure,
       items: items,
     )..addAll(items);
+    _atomicsNarrow = builder.atomicsNarrow && !builder.blockNoWrap;
     if (!builder.hasContent && !builder.hasPendingBreaks) return (0, 0);
     final script = builder.finish();
     // The widths turn on the script alone, boxes and all: a box measured
