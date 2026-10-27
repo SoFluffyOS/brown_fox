@@ -202,6 +202,25 @@ void main() {
     expect(await colorAt(clear, 50, 50), 0xFFFFFFFF);
   });
 
+  test('generated boxes keep their place in tree order after script edits '
+      'the tree', () async {
+    final doc = layoutHtml(
+      '<div id="p" style="position:relative">'
+      '<div id="c" style="position:relative;$square;background:#00f"></div>'
+      '</div><div id="q" style="position:relative"></div>',
+      css:
+          'body { margin: 0 } #p::before, #q::after { content: ""; '
+          'position: absolute; left: 0; top: 0; width: 60px; height: 60px; '
+          'background: #f00 } #q::after { background: #0f0; top: 10px }',
+    );
+    // Moving the child to where it is leaves the nodes out of pre-order.
+    doc.arena.appendChild(doc.byId('p'), doc.byId('c'));
+    final px = await renderPixels(doc, width: 100, height: 100);
+    expect(doc.arena.isLinear, isFalse);
+    expect(px.at(30, 5), blue);
+    expect(px.at(30, 75), green);
+  });
+
   test('a ::before positioned box paints under the later positioned children '
       'of its element', () async {
     final doc = layoutHtml(

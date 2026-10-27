@@ -24,10 +24,20 @@ final class PaintOrder {
   var _rankPseudos = -1;
 
   /// Where [node] falls in the flat tree, a generated `::before` right after
-  /// its element and `::after` after the element's children. Worked out
-  /// once for every node when the tree has changed since.
+  /// its element and `::after` after the element's children: from node
+  /// indices while they are in pre-order, else worked out once for every
+  /// node when the tree has changed since.
   int rank(int node) {
     final arena = _arena;
+    // While nodes are in pre-order, their indices give the order at once,
+    // and a generated box sits by its element.
+    if (arena.isLinear && arena.shadow.isEmpty) {
+      return switch (arena.tagAtom[node]) {
+        Atoms.pseudoBefore => arena.parentIdx[node] * 2 + 1,
+        Atoms.pseudoAfter => _afterRank(arena.parentIdx[node]),
+        _ => node * 2,
+      };
+    }
     final stale =
         _rankVersion != arena.structureVersion ||
         _rankLength != arena.length ||
@@ -35,6 +45,11 @@ final class PaintOrder {
     if (stale) _rebuildRanks();
     if (node < 0 || node >= _rank.length) return 0;
     return _rank[node];
+  }
+
+  int _afterRank(int element) {
+    if (element < 0) return 0;
+    return (element + _arena.subtreeSize[element] - 1) * 2 + 1;
   }
 
   void _rebuildRanks() {
