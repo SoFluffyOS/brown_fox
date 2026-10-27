@@ -1127,6 +1127,10 @@ class PreviewSession extends ChangeNotifier {
     _images = staged.images;
     _created = true;
     _trace = trace;
+    // A page that just appeared is about to be scrolled, as a page that
+    // moves is: its scripts take short turns and its restyles are cut
+    // over frames for a while, so the first wheel turns are not held.
+    _viewMoved();
     _create(staged);
     // A page still arriving goes on growing now that it is shown.
     if (_loading case final load? when identical(load.staged, staged)) {

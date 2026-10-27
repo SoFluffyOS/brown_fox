@@ -76,6 +76,10 @@ class RenderHtmlViewport extends RenderBox {
       _document.repaints.removeListener(markNeedsPaint);
     }
     _document = value;
+    // A page just shown is handled as one that moves: it is about to be.
+    _lastMove
+      ..reset()
+      ..start();
     _forgetPage();
     _painter.dispose();
     _painter = HtmlPainter(value);
