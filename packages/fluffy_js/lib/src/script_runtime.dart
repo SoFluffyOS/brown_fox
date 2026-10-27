@@ -33,6 +33,7 @@ import 'package:fluffy_js/src/dom/observers.dart';
 import 'package:fluffy_js/src/dom/performance_api.dart';
 import 'package:fluffy_js/src/dom/range_api.dart';
 import 'package:fluffy_js/src/dom/shadow_api.dart';
+import 'package:fluffy_js/src/dom/sliced_dispatch.dart';
 import 'package:fluffy_js/src/dom/style_api.dart';
 import 'package:fluffy_js/src/dom/task_wake.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
@@ -520,19 +521,20 @@ final class ScriptRuntime
       runClassic: _executeClassic,
       runModule: _runModuleElement,
       failed: (node, src) => _scriptFailed(node, src),
-      parsed: () {
+      parsed: () => _afterStopped(() {
         observers.deliverParsedContent();
         ctx.readyState = 'interactive';
         _fireDocumentEvent('readystatechange');
         _fireDocumentEvent('DOMContentLoaded', bubbles: true);
-      },
-      complete: () {
+      }),
+      complete: () => _afterStopped(() {
         ctx.readyState = 'complete';
         _fireDocumentEvent('readystatechange');
         _fireWindowEvent('load');
         _firePageTransition('pageshow', persisted: false);
-        onDocumentComplete?.call();
-      },
+        // After the load listeners, which a slice may have stopped.
+        _afterStopped(() => onDocumentComplete?.call());
+      }),
       slice: scriptSlice,
       parsing: parsing,
       parserUnblocked: () => onParserUnblocked?.call(),
@@ -756,16 +758,113 @@ final class ScriptRuntime
 
   void _fireDocumentEvent(String type, {bool bubbles = false}) {
     if (_gate.hold(() => _fireDocumentEvent(type, bubbles: bubbles))) return;
-    dispatchEvent(DomEvent(arena.atoms.intern(type), 0, bubbles: bubbles));
+    _dispatchLifecycle(
+      DomEvent(arena.atoms.intern(type), 0, bubbles: bubbles),
+      atWindow: false,
+    );
     _task(callbackBudget, () => vm.runMicrotasks(), name: type);
   }
 
   void _fireWindowEvent(String type) {
     if (_gate.hold(() => _fireWindowEvent(type))) return;
     final source = DomEvent(arena.atoms.intern(type), 0, bubbles: false);
-    _gate.atomically(
-      () => dispatcher.dispatchAtWindow(source, _eventFor(source)),
-    );
+    _dispatchLifecycle(source, atWindow: true);
+  }
+
+  /// Fires an event of the page's own lifecycle, which nothing waits on
+  /// to read what its listeners did, with each listener a task its time
+  /// slice may stop; the listeners after it, and what the page does next,
+  /// wait for it. `DOMContentLoaded` and `load` listeners of a large page
+  /// held the main isolate for 15 to 25 ms each in one go.
+  void _dispatchLifecycle(DomEvent source, {required bool atWindow}) {
+    final event = _eventFor(source);
+    SlicedDispatch(
+      arena: arena,
+      registry: dispatcher.registry,
+      shadow: dispatcher.shadow,
+      source: source,
+      event: event,
+      runThen: _runListenerThen,
+      done: _ignoreDone,
+      steps: switch (atWindow) {
+        true => SlicedDispatch.atWindow(),
+        false => SlicedDispatch.pathOf(
+          arena,
+          dispatcher.registry,
+          source,
+          event,
+        ),
+      },
+    ).start();
+  }
+
+  static void _ignoreDone() {}
+
+  /// Runs [action] now, or after the task a slice stopped and what waits
+  /// for it, so a lifecycle step does not overtake listeners of the last.
+  void _afterStopped(void Function() action) {
+    if (_gate.hold(action)) return;
+    action();
+  }
+
+  /// [_runListener] as a task its slice may stop, calling [done] once the
+  /// listener has finished.
+  void _runListenerThen(
+    Listener listener,
+    int node,
+    JsEvent event,
+    void Function() done,
+  ) {
+    var finished = false;
+    var inline = true;
+    void finish(Object? result) {
+      if (finished) return;
+      finished = true;
+      // A listener its slice stopped finished in a later turn: its
+      // microtasks run before the next listener, as a task's would.
+      if (!inline) _checkpoint();
+      // An `on<type>` handler that returns false cancels the event.
+      final cancels =
+          (listener.isInline || listener.isHandler) &&
+          identical(result, false) &&
+          event.cancelable &&
+          !event.inPassiveListener;
+      if (cancels) event.defaultPrevented = true;
+      done();
+    }
+
+    final isWindow = node == DocumentArena.noNode;
+    final Object? thisValue = switch (isWindow) {
+      true => vm.globalObject,
+      false => ctx.wrap(node),
+    };
+    _task(callbackBudget, () {
+      final (function, receiver) = switch (listener.isInline) {
+        true => (_attributeHandler(node, event.type), thisValue),
+        false => switch (listener.callback) {
+          final JsFunction callback => (callback, thisValue),
+          final JsObject object => (vm.getProp(object, 'handleEvent'), object),
+          _ => (null, null),
+        },
+      };
+      if (function is! JsFunction) {
+        finish(undefined);
+        return;
+      }
+      vm.callThen(
+        function,
+        receiver,
+        [event],
+        finish,
+        onError: (error) {
+          _uncaught(error);
+          finish(undefined);
+        },
+      );
+    }, name: 'event handler');
+    inline = false;
+    // A listener that threw before it ran, or found nothing to call.
+    if (!finished && !_gate.isBusy) finish(undefined);
   }
 
   void _firePageTransition(String type, {required bool persisted}) {

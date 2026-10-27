@@ -400,6 +400,36 @@ void main() {
       );
     });
 
+    test('DOMContentLoaded and load listeners are sliced, keep their order, '
+        'and see the document as it was when their event fired', () async {
+      final dom = slicedPage('''
+        <script>
+          var log = [];
+          function spin() { let n = 0; for (let i = 0; i < 30000; i++) n += i; return n; }
+          document.addEventListener('readystatechange', () => {
+            log.push('state ' + document.readyState);
+          });
+          document.addEventListener('DOMContentLoaded', () => {
+            log.push('dcl ' + spin() + ' ' + document.readyState);
+            Promise.resolve().then(() => log.push('micro dcl'));
+          });
+          window.addEventListener('DOMContentLoaded', () => log.push('dcl window'));
+          window.addEventListener('load', () => log.push('load ' + spin()));
+          window.addEventListener('load', () => log.push('load second'));
+          window.addEventListener('pageshow', () => log.push('pageshow'));
+        </script>
+      ''');
+      dom.load();
+      final stops = dom.vm.suspensions;
+      await settle(dom);
+      expect(dom.vm.suspensions - stops, greaterThan(5));
+      expect(
+        read(dom, 'log.join()'),
+        "'state interactive,dcl 449985000 interactive,micro dcl,dcl window,"
+        "state complete,load 449985000,load second,pageshow'",
+      );
+    });
+
     test('modules run after their dependencies, each to its end', () async {
       final dom = slicedPage(
         '<script type="module" src="main.js"></script>',
