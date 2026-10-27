@@ -180,6 +180,37 @@ void main() {
     expect(HitTester(document.layout).hitTest(75, 5), document.byId('h'));
   });
 
+  test('a page written down from the root fills the viewport along its '
+      'lines and starts at its right edge', () async {
+    final document = layoutHtml(
+      '<!DOCTYPE html><html style="writing-mode:vertical-rl"><body>'
+      '<p id="a" style="margin:0;color:#f00">ab</p>'
+      '<p id="b" style="margin:0">cd</p></body></html>',
+      width: 100,
+      height: 100,
+    );
+    final rects = ClientRects(document.layout);
+    _near(rects.of(document.byId('a')).single, [90, 0, 10, 100]);
+    _near(rects.of(document.byId('b')).single, [80, 0, 10, 100]);
+    final pixels = await renderPixels(document, width: 100, height: 100);
+    expect(pixels.at(95, 15), red);
+    expect(pixels.at(95, 25), 0xFFFFFFFF);
+    expect(HitTester(document.layout).hitTest(85, 5), document.byId('b'));
+  });
+
+  test('the body\'s writing mode is the page\'s', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><html><body style="writing-mode:vertical-lr">'
+      '<p id="a" style="margin:0">ab</p><p id="b" style="margin:0">cd</p>'
+      '</body></html>',
+      width: 100,
+      height: 100,
+    );
+    final rects = ClientRects(document.layout);
+    _near(rects.of(document.byId('a')).single, [0, 0, 10, 100]);
+    _near(rects.of(document.byId('b')).single, [10, 0, 10, 100]);
+  });
+
   test('script reads and the pointer finds boxes in vertical lines', () {
     final document = layoutHtml(
       '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl;'

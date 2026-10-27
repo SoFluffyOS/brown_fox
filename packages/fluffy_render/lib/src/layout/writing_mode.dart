@@ -258,12 +258,11 @@ final class WritingModes {
 
   /// Whether [node] starts an orthogonal flow, whose lines run across its
   /// parent's: a block container writing down inside one writing across, or
-  /// the other way round.
+  /// the other way round, and the root element when the page writes down.
   bool isRoot(int node) {
     if (!inUse || !_arena.isElement(node)) return false;
     final tag = _arena.tagAtom[node];
-    // A page written down is not turned.
-    if (tag == Atoms.html) return false;
+    if (tag == Atoms.html) return _vertical(modeOf(node));
     final parent = _arena.flatParent(node);
     if (parent == DocumentArena.noNode || !_arena.isElement(parent)) {
       return false;
@@ -291,6 +290,12 @@ final class WritingModes {
     // is laid out turned.
     return writesDown || laysOutTurned(parent);
   }
+
+  /// Whether the lines of the root [node] stack from the right.
+  bool stacksFromRight(int node) => switch (modeOf(node)) {
+    Kw.verticalRl || Kw.sidewaysRl => true,
+    _ => false,
+  };
 
   /// How the frame of the root [node] stands in its parent's: the turn of
   /// its own writing mode, or for one writing across inside a flow writing

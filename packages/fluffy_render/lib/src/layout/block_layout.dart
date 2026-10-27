@@ -90,6 +90,7 @@ final class BlockLayouter {
         forcedHeight: forcedHeight,
         containingHeight: containingHeight,
         shrinkToFit: shrinkToFit,
+        isRoot: isRoot,
       );
       return;
     }
@@ -683,6 +684,7 @@ final class BlockLayouter {
     required double? forcedHeight,
     required double? containingHeight,
     required bool shrinkToFit,
+    required bool isRoot,
   }) {
     final store = engine.store;
     final writing = engine.writing;
@@ -729,12 +731,17 @@ final class BlockLayouter {
           metrics.extraHeight -
           metrics.marginHeight,
     );
+    // The root element fills the viewport along its lines, as any block
+    // fills its containing block; other roots shrink to fit.
     final inline =
         setHeight ??
-        () {
-          final (least, most) = engine.intrinsic.contentWidths(node);
-          return math.min(math.max(least, room), most);
-        }();
+        switch (isRoot) {
+          true => room,
+          false => () {
+            final (least, most) = engine.intrinsic.contentWidths(node);
+            return math.min(math.max(least, room), most);
+          }(),
+        };
     // A layout that finds the box cached leaves the turned size it had.
     engine.setSize(node, engine.height(node), engine.width(node));
     layout(
@@ -746,6 +753,7 @@ final class BlockLayouter {
         null => null,
       },
       bfcRoot: true,
+      isRoot: isRoot,
       turnedStyle: turned,
     );
     final turnedWidth = engine.width(node);

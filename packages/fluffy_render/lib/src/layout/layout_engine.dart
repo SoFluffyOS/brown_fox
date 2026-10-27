@@ -662,14 +662,29 @@ final class LayoutEngine {
     if (root == DocumentArena.noNode) return 0;
     measured.clear();
     rootFontSize = style(root).fontSize;
-    deferral.beginPass(until: until, target: target);
+    // A page written down is laid out whole: its turned frame runs across
+    // the view, where the deferral, which follows the view down, cannot
+    // tell what is in sight.
+    final turnsPage = writing.inUse && writing.isRoot(root);
+    deferral.beginPass(
+      until: switch (turnsPage) {
+        true => double.infinity,
+        false => until,
+      },
+      target: target,
+    );
     block.layout(
       root,
       viewportWidth,
       containingHeight: viewportHeight,
       isRoot: true,
     );
-    setPosition(root, 0, 0);
+    // Lines stacking from the right start the page at the right edge of
+    // the view; what does not fit lies to the left of it.
+    setPosition(root, switch (turnsPage && writing.stacksFromRight(root)) {
+      true => viewportWidth - width(root),
+      false => 0,
+    }, 0);
     store.offsetX[root] = 0;
     store.offsetY[root] = 0;
     deferral.beginOutOfFlow();
