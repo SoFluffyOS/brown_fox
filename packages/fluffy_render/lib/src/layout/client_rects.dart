@@ -73,8 +73,69 @@ final class ClientRects {
     if (style.display == Kw.inline) {
       if (_inlineFragments(node) case final fragments?) return fragments;
       if (_alignedInline(node) case final rect?) return [rect];
+      if (_emptyInline(node) case final rect?) return [rect];
     }
     return [engine.borderBoxInDocument(node)];
+  }
+
+  /// The box of an inline element that holds nothing in a block with no
+  /// line: a point where an empty line of the block would start, at the
+  /// edge of the content its text alignment starts from, and for a button
+  /// in the middle of the room its content has, as Chrome puts it.
+  ui.Rect? _emptyInline(int node) {
+    if (!_holdsNothing(node)) return null;
+    var block = _arena.flatParent(node);
+    while (block != DocumentArena.noNode &&
+        _arena.isElement(block) &&
+        engine.style(block).display == Kw.inline) {
+      block = _arena.flatParent(block);
+    }
+    if (block == DocumentArena.noNode || !_arena.isElement(block)) return null;
+    if (engine.store.runs[block] != null) return null;
+    final style = engine.style(block);
+    final box = engine.borderBoxInDocument(block);
+    final metrics = BoxMetrics(style, box.width);
+    final left = box.left + metrics.contentLeft;
+    final right = box.right - metrics.borderRight - metrics.paddingRight;
+    final room = math.max(0.0, box.height - metrics.extraHeight);
+    final x = switch (style.textAlign) {
+      Kw.center || Kw.webkitCenter => (left + right) / 2,
+      Kw.right || Kw.end || Kw.webkitRight => right,
+      _ => left,
+    };
+    final centres =
+        _arena.tagAtom[block] == Atoms.button &&
+        switch (style.display) {
+          Kw.flex || Kw.inlineFlex || Kw.grid || Kw.inlineGrid => false,
+          _ => true,
+        };
+    final y =
+        box.top +
+        metrics.contentTop +
+        switch (centres) {
+          true => room / 2,
+          false => 0,
+        };
+    return ui.Rect.fromLTWH(x, y, 0, 0);
+  }
+
+  /// Whether [node] holds no text but white space and no box but inline
+  /// ones that hold nothing either, so no line has anything of it.
+  bool _holdsNothing(int node) {
+    var child = _arena.flatFirstChild(node);
+    while (child != DocumentArena.noNode) {
+      if (_arena.isElement(child)) {
+        final style = engine.style(child);
+        final isNone = style.display == Kw.none;
+        final isEmptyInline =
+            style.display == Kw.inline && _holdsNothing(child);
+        if (!isNone && !isEmptyInline) return false;
+      } else if (_arena.textOf(child).trim().isNotEmpty) {
+        return false;
+      }
+      child = _arena.flatNextSibling(child);
+    }
+    return true;
   }
 
   /// How far the sticky boxes [node] is in, itself included, are pushed at

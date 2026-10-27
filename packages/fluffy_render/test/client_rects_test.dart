@@ -39,6 +39,99 @@ void main() {
     ]);
   });
 
+  group('an inline element that holds nothing in a block with no line', () {
+    // Chrome puts its point where an empty line of the block would start
+    // (tool/line_probe.sh, pages emptyspan and buttons).
+    List<List<double>> rectsOf(String html, String id) {
+      final doc = layoutHtml(html);
+      return _all(ClientRects(doc.layout).of(doc.byId(id)));
+    }
+
+    test('stands on the content edge of the block, not its border edge', () {
+      expect(
+        rectsOf(
+          '<div style="width:100px;padding:6px 10px;border:2px solid">'
+              '<span id="s"></span></div>',
+          's',
+        ),
+        [
+          [12, 8, 0, 0],
+        ],
+      );
+    });
+
+    test('follows the alignment of the block', () {
+      expect(
+        rectsOf(
+          '<div style="width:100px;padding:6px 10px;border:2px solid;'
+              'text-align:center"><span id="s"></span></div>',
+          's',
+        ),
+        [
+          [62, 8, 0, 0],
+        ],
+      );
+      expect(
+        rectsOf(
+          '<div style="width:100px;padding:6px 10px;border:2px solid;'
+              'text-align:right;height:50px"><span id="s"></span></div>',
+          's',
+        ),
+        [
+          [112, 8, 0, 0],
+        ],
+      );
+    });
+
+    test('so do empty boxes inside each other', () {
+      expect(
+        rectsOf(
+          '<div style="padding:6px 10px"><b id="a"><i id="s"></i></b></div>',
+          's',
+        ),
+        [
+          [10, 6, 0, 0],
+        ],
+      );
+    });
+
+    test('in a button, stands on its content edge', () {
+      expect(
+        rectsOf(
+          '<button style="font:10px/10px Ahem;padding:6px 10px">'
+              '<span id="s"></span></button>',
+          's',
+        ),
+        [
+          [12, 8, 0, 0],
+        ],
+      );
+    });
+
+    test('in a button of set size, is centred in it as its content is', () {
+      expect(
+        rectsOf(
+          '<button style="font:10px/10px Ahem;padding:4px;border:3px solid;'
+              'height:50px"><span id="s"></span></button>',
+          's',
+        ),
+        [
+          [7, 25, 0, 0],
+        ],
+      );
+      expect(
+        rectsOf(
+          '<button style="font:10px/10px Ahem;padding:6px 10px;width:120px">'
+              '<span id="s"></span></button>',
+          's',
+        ),
+        [
+          [60, 8, 0, 0],
+        ],
+      );
+    });
+  });
+
   test('a forced break ends a fragment with an empty one for the break', () {
     final doc = layoutHtml(
       '<div style="$box"><span id="s">aa<br>bbb</span></div>',
