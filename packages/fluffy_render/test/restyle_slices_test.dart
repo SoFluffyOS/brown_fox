@@ -33,12 +33,22 @@ void main() {
       ),
     );
     expect(document.boxOf('r3').y, 60);
+    // A page that does not move restyles in one frame.
+    document.extraSheets.add('.row { height: 25px }');
+    document.reloadStyles();
+    document.notifyChanged();
+    await tester.pump();
+    expect(document.restyleLeft, isFalse);
+    expect(document.boxOf('r3').y, 75);
+    // While it scrolls, a restyle is cut over frames.
+    controller.scrollTo(10);
+    await tester.pump();
     document.extraSheets.add('.row { height: 30px }');
     document.reloadStyles();
     document.notifyChanged();
     await tester.pump();
     expect(document.restyleLeft, isTrue);
-    expect(document.boxOf('r3').y, 60);
+    expect(document.boxOf('r3').y, 75);
     var frames = 1;
     while (document.restyleLeft && frames < 2000) {
       await tester.pump();

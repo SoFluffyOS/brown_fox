@@ -130,9 +130,18 @@ class RenderHtmlViewport extends RenderBox {
   var _laidOutZoom = 1.0;
   var _laidOutSize = Size.zero;
 
+  /// Since the view last scrolled or zoomed. A restyle is cut over frames
+  /// only while the page moves, when a frame that waits for it would show;
+  /// otherwise it runs in one frame and the page settles sooner.
+  final Stopwatch _lastMove = Stopwatch();
+  static const _moving = Duration(milliseconds: 500);
+
   /// A zoom change reflows the page; a scroll only repaints it, unless it
   /// comes near the part of the page layout has not reached.
   void _controllerChanged() {
+    _lastMove
+      ..reset()
+      ..start();
     idleLayout.yieldToInput();
     final zoom = _controller.zoom;
     final bottom = _controller.scrollY + size.height / zoom;
@@ -175,7 +184,7 @@ class RenderHtmlViewport extends RenderBox {
       size.width / zoom,
       viewHeight,
       visibleBottom: _controller.scrollY + viewHeight,
-      sliced: true,
+      sliced: _lastMove.isRunning && _lastMove.elapsed < _moving,
     );
     // A restyle left for the next frame goes on there; this one shows the
     // page as laid out before, from what was recorded of it.
