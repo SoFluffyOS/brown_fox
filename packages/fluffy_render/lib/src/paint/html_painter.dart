@@ -9,6 +9,7 @@ import 'package:fluffy_render/src/interaction/selection/selection.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
 import 'package:fluffy_render/src/paint/background_painter.dart';
+import 'package:fluffy_render/src/paint/blend_plan.dart';
 import 'package:fluffy_render/src/paint/border_image.dart';
 import 'package:fluffy_render/src/paint/box_decoration.dart';
 import 'package:fluffy_render/src/paint/broken_image_icon.dart';
@@ -119,6 +120,8 @@ final class HtmlPainter {
   final SvgRenderer _svg;
   final BoxDecorationPainter _decoration = BoxDecorationPainter();
   final ui.Paint _layerPaint = ui.Paint();
+  final ui.Paint _blendPaint = ui.Paint();
+  late final BlendPlan _blends = BlendPlan(document.layout);
   final ui.Paint _imagePaint = ui.Paint();
   final ui.Paint _selectionPaint = ui.Paint();
   late final PageSelection _selection = PageSelection.of(document);
@@ -230,9 +233,12 @@ final class HtmlPainter {
     );
     if (transform != null) canvas.transform(transform.toMatrix4());
     final opacity = animated?.opacity ?? style.opacity;
-    if (opacity < 1) {
-      _layerPaint.color = ui.Color.fromRGBO(0, 0, 0, opacity);
-      canvas.saveLayer(box.bounds, _layerPaint);
+    final blend = _blends.modeOf(style);
+    if (opacity < 1 || blend != null) {
+      _blendPaint
+        ..color = ui.Color.fromRGBO(0, 0, 0, opacity)
+        ..blendMode = blend ?? ui.BlendMode.srcOver;
+      canvas.saveLayer(box.bounds, _blendPaint);
     }
     canvas.drawPicture(box.content);
     canvas.restoreToCount(depth);
@@ -327,6 +333,18 @@ final class HtmlPainter {
       _layerPaint.color = ui.Color(canvasColor);
       canvas.drawRect(visible, _layerPaint);
     }
+    // A page with no background of its own has nothing behind its root
+    // stacking context, so what blends in it blends with what the page
+    // holds alone, not with whatever the host drew under the page.
+    final transparentRoot = canvasColor >> 24 == 0 && _blends.isUsed;
+    if (transparentRoot) {
+      canvas.saveLayer(
+        visible,
+        _blendPaint
+          ..blendMode = ui.BlendMode.srcOver
+          ..color = const ui.Color(0xFF000000),
+      );
+    }
     _paintCanvasImages(canvas, root, visible);
     final context = _openContext(null);
     final savedAbsolute = _absoluteTarget;
@@ -353,6 +371,7 @@ final class HtmlPainter {
     _absoluteTarget = savedAbsolute;
     _fixedTarget = savedFixed;
     _closeContext(context);
+    if (transparentRoot) canvas.restore();
   }
 
   final List<_Deferred> _spareItems = [];
@@ -552,6 +571,28 @@ final class HtmlPainter {
       false => animated?.opacity ?? style.opacity,
     };
     final layered = opacity < 1;
+    // A box that blends is drawn apart and laid over what is behind it as
+    // its mode says, and a stacking context holding one is drawn apart too,
+    // so the blend reaches only what that context holds.
+    final blend = switch (flat) {
+      true => null,
+      false => _blends.modeOf(style),
+    };
+    final isolated =
+        blend == null &&
+        !flat &&
+        stacks &&
+        _blends.blendsInside(node) &&
+        node != engine.rootElement();
+    final blended = blend != null || isolated;
+    if (blended) {
+      canvas.saveLayer(
+        ui.Rect.fromLTWH(x, y, extentRight, extentBottom),
+        _blendPaint
+          ..color = const ui.Color(0xFF000000)
+          ..blendMode = blend ?? ui.BlendMode.srcOver,
+      );
+    }
     if (layered) {
       _layerPaint.color = ui.Color.fromRGBO(0, 0, 0, opacity);
       canvas.saveLayer(
@@ -580,6 +621,7 @@ final class HtmlPainter {
         transform != null ||
         clipPath != null ||
         layered ||
+        blended ||
         filter != null ||
         masked ||
         scrollsOwn;
@@ -765,6 +807,7 @@ final class HtmlPainter {
     if (visibleBox) _backgrounds.paintOutline(canvas, style, rounded);
     if (filter != null) canvas.restore();
     if (layered) canvas.restore();
+    if (blended) canvas.restore();
     if (clipPath != null) canvas.restore();
     if (transform != null) canvas.restore();
     if (wraps) _wrapDepth--;
