@@ -9,6 +9,7 @@ import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:lumide_html_preview/src/canvas/canvas2d.dart';
 import 'package:lumide_html_preview/src/fonts/woff2.dart';
 import 'package:lumide_html_preview/src/session/background_timers.dart';
@@ -1312,6 +1313,9 @@ class PreviewSession extends ChangeNotifier {
       ..onHiddenTimerSet = _backgroundTimers.poke
       ..scriptSlice = scriptSlice
       ..taskSlice = taskSlice
+      // A slice ends a turn only when a frame waits, as while the page
+      // scrolls; a page loading unwatched runs its tasks on.
+      ..turnWanted = (() => SchedulerBinding.instance.hasScheduledFrame)
       ..runsTasksBetweenFrames = true
       ..onDocumentComplete = _checkSettled
       ..onStyleSheetsChanged = _styleSheetsChanged
@@ -1485,10 +1489,14 @@ class PreviewSession extends ChangeNotifier {
           if (!_created || _runtime != runtime) return;
           final worker = compileWorker;
           final early = _compiling[address];
+          // A small script wanted now compiles here: the round trip to the
+          // worker would hold the page's next script longer than the
+          // compile takes. One the worker began on arrival is taken.
           final offThread =
               bytes != null &&
               worker != null &&
-              (early != null || worker.takes(bytes.length));
+              (early != null ||
+                  ScriptCompileWorker.shouldCompile(bytes.length));
           if (!offThread) {
             hand(done, switch (bytes) {
               final Uint8List loaded => utf8.decode(

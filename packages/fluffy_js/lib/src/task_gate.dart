@@ -13,7 +13,9 @@ import 'package:fluffy_js/src/vm/interpreter.dart';
 /// network) wait in order and run once it is done, so to the page the task
 /// ran to completion as it does in a browser.
 final class TaskGate {
-  TaskGate(this.vm, this.resume);
+  TaskGate(this.vm, this.resume) {
+    vm.sliceGoesOn = _goesOn;
+  }
 
   final Interpreter vm;
 
@@ -23,6 +25,18 @@ final class TaskGate {
   /// Script time per event-loop turn, or `null` to run each task to its end
   /// at once.
   Duration? slice;
+
+  /// Whether something waits for the event loop, such as a frame the view
+  /// asked for while the page scrolls. While nothing does, a task runs on
+  /// past its [slice], up to [longSlice], so a page that loads unwatched is
+  /// not cut into turns it does not need. Unset, every slice ends a turn.
+  bool Function()? turnWanted;
+
+  /// The longest a task runs in one turn when nothing waits: input that
+  /// arrives meanwhile is seen this late at most.
+  Duration longSlice = const Duration(milliseconds: 50);
+
+  var _turnStart = -1;
 
   final Queue<void Function()> _held = Queue();
   final List<void Function()> _whenDone = [];
@@ -61,11 +75,24 @@ final class TaskGate {
     final length = slice;
     if (length == null || _atomic > 0) return;
     if (_turnEnd < 0) {
-      _turnEnd =
-          Interpreter.sliceClock.elapsedMicroseconds + length.inMicroseconds;
+      _turnStart = Interpreter.sliceClock.elapsedMicroseconds;
+      _turnEnd = _turnStart + length.inMicroseconds;
       scheduleMicrotask(() => _turnEnd = -1);
     }
     vm.sliceEnd = _turnEnd;
+  }
+
+  /// Moves the slice on when nothing waits for the turn and the turn is
+  /// within [longSlice].
+  bool _goesOn() {
+    final wanted = turnWanted;
+    final length = slice;
+    if (wanted == null || length == null || _turnEnd < 0) return false;
+    final now = Interpreter.sliceClock.elapsedMicroseconds;
+    if (now - _turnStart >= longSlice.inMicroseconds || wanted()) return false;
+    _turnEnd = now + length.inMicroseconds;
+    vm.sliceEnd = _turnEnd;
+    return true;
   }
 
   /// Ends the slice of an outermost task.

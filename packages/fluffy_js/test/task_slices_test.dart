@@ -228,6 +228,28 @@ void main() {
       expect(read(dom, 'log.join()'), "'start,end,micro,click,timer'");
     });
 
+    test(
+      'a task runs on past its slice while nothing waits for the turn',
+      () async {
+        final dom = slicedPage('<p></p>');
+        var wanted = false;
+        dom.runtime
+        ..turnWanted = (() => wanted)
+        ..longTaskSlice = const Duration(seconds: 30);
+        const spin = '''
+        var n = 0;
+        for (let i = 0; i < 3000; i++) n += i;
+      ''';
+        dom.runtime.runScript(spin);
+        expect(dom.runtime.isBusy, isFalse);
+        wanted = true;
+        dom.runtime.runScript(spin);
+        expect(dom.runtime.isBusy, isTrue);
+        await settle(dom);
+        expect(read(dom, 'n'), '4498500');
+      },
+    );
+
     test('a timer the stopped task clears does not fire', () async {
       final dom = slicedPage('<p></p>');
       dom.run('''

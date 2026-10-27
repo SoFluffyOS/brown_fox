@@ -358,6 +358,10 @@ final class Interpreter {
   /// How many times a time slice stopped a run, for tests and profiling.
   int suspensions = 0;
 
+  /// Asked when a sliced run passes [sliceEnd]: `true`, after moving
+  /// [sliceEnd] on, lets it go on instead of stopping.
+  bool Function()? sliceGoesOn;
+
   /// The clock [sliceEnd] is read on.
   static final Stopwatch sliceClock = Stopwatch()..start();
 

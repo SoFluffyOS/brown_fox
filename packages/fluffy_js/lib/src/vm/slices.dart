@@ -364,9 +364,13 @@ extension Slices on Interpreter {
   @pragma('vm:never-inline')
   bool _fuelOut(Fiber fiber) {
     _refuel();
-    return identical(fiber, _slicedFiber) &&
+    final over =
+        identical(fiber, _slicedFiber) &&
         _runs == 1 &&
         Interpreter.sliceClock.elapsedMicroseconds >= sliceEnd;
+    if (!over) return false;
+    // The host may let the run go on while nothing waits for the turn.
+    return !(sliceGoesOn?.call() ?? false);
   }
 
   /// [fuel] fell below zero: takes the next chunk of the reserve, or throws

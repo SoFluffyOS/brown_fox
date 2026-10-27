@@ -345,6 +345,18 @@ final class ScriptRuntime
 
   late final TaskGate _gate;
 
+  /// Whether something waits for the event loop, such as a frame the view
+  /// asked for; while nothing does, a task runs on past [taskSlice], up to
+  /// [longTaskSlice] a turn. Unset, every slice ends a turn.
+  /// The longest a task runs in one turn while nothing waits for it.
+  Duration get longTaskSlice => _gate.longSlice;
+
+  set longTaskSlice(Duration value) => _gate.longSlice = value;
+
+  bool Function()? get turnWanted => _gate.turnWanted;
+
+  set turnWanted(bool Function()? value) => _gate.turnWanted = value;
+
   /// Whether a task was stopped by its slice and waits to carry on; until
   /// it is done the page runs nothing else, and the host holds what would
   /// run script or change the document under it, such as the parser.
