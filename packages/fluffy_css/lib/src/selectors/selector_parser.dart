@@ -375,6 +375,8 @@ final class _Cursor {
         return const PseudoSelector(PseudoKind.focusWithin);
       case 'focus-visible':
         return const PseudoSelector(PseudoKind.focusVisible);
+      case 'fullscreen' || '-webkit-full-screen':
+        return const PseudoSelector(PseudoKind.fullscreen);
       case 'valid':
         return const PseudoSelector(PseudoKind.valid);
       case 'invalid':
@@ -462,7 +464,6 @@ final class _Cursor {
           'target' ||
           'target-within' ||
           'modal' ||
-          'fullscreen' ||
           'picture-in-picture' ||
           'popover-open' ||
           'autofill' ||

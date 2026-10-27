@@ -96,6 +96,13 @@ abstract interface class DomEnvironment {
 
   String? prompt(String message, String defaultValue);
 
+  /// Whether the host can show the page fullscreen: `fullscreenEnabled`.
+  bool get supportsFullscreen;
+
+  /// Asks the host to enter or leave fullscreen. Completes with whether it
+  /// did; Esc and the host's own controls end it without a call from here.
+  Future<bool> setFullscreen({required bool on});
+
   /// Navigates, for `location.href = ...` and `window.open`: [newTab]
   /// opens [url] in a tab of its own, which never has an opener, and
   /// [noReferrer] sends no `Referer`, as the `noreferrer` feature asks.
@@ -196,6 +203,21 @@ final class HeadlessEnvironment implements DomEnvironment {
 
   @override
   String? prompt(String message, String defaultValue) => defaultValue;
+
+  @override
+  bool supportsFullscreen = false;
+
+  /// What the host answers a request to enter fullscreen.
+  bool fullscreenAnswer = true;
+
+  /// Every request to enter (`true`) or leave (`false`) fullscreen.
+  final List<bool> fullscreenCalls = [];
+
+  @override
+  Future<bool> setFullscreen({required bool on}) async {
+    fullscreenCalls.add(on);
+    return fullscreenAnswer;
+  }
 
   /// The tabs `window.open` opened, in order.
   final List<({String url, bool noReferrer})> tabs = [];

@@ -3023,6 +3023,7 @@ final class StyleEngine implements StyleInvalidation {
     StateFlags.focus,
     StateFlags.focusWithin,
     StateFlags.focusVisible,
+    StateFlags.fullscreen,
   ];
 
   void _readOwnBloom(int node) {

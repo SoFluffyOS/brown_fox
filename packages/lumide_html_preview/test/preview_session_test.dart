@@ -572,6 +572,70 @@ void main() {
     });
   });
 
+  group('fullscreen', () {
+    test('pages see support only when the host gives it', () {
+      final preview = session();
+      load(
+        preview,
+        '<p>x</p><script>console.log(document.fullscreenEnabled)</script>',
+      );
+      expect(host.consoleLines, ['false']);
+      preview.dispose();
+
+      host.consoleLines.clear();
+      final capable = session()..onFullscreen = (on) async => true;
+      load(
+        capable,
+        '<p>x</p><script>console.log(document.fullscreenEnabled)</script>',
+      );
+      expect(host.consoleLines, ['true']);
+      capable.dispose();
+    });
+
+    test(
+      'a request goes to the host and Esc from the host tells the page',
+      () async {
+        final calls = <bool>[];
+        final preview = session()
+          ..onFullscreen = (on) async {
+            calls.add(on);
+            return true;
+          };
+        load(
+          preview,
+          '<div id="v">video</div><script>'
+          'document.addEventListener("fullscreenchange", () =>'
+          ' console.log("change", String(document.fullscreenElement && document.fullscreenElement.id)));'
+          '</script>',
+        );
+        final runtime = preview.runtime;
+        expect(runtime, isNotNull);
+        runtime?.window.noteActivation();
+        runtime?.runScript('document.getElementById("v").requestFullscreen()');
+        await Future<void>.delayed(Duration.zero);
+        runtime?.tick(const Duration(milliseconds: 16));
+        expect(calls, [true]);
+        expect(host.consoleLines, ['change v']);
+        expect(
+          preview.document.arena.stateFlags[preview.document.byId('v')] &
+              StateFlags.fullscreen,
+          isNot(0),
+        );
+
+        preview.fullscreenEnded();
+        await Future<void>.delayed(Duration.zero);
+        runtime?.tick(const Duration(milliseconds: 32));
+        expect(host.consoleLines, ['change v', 'change null']);
+        expect(
+          preview.document.arena.stateFlags[preview.document.byId('v')] &
+              StateFlags.fullscreen,
+          0,
+        );
+        preview.dispose();
+      },
+    );
+  });
+
   group('remote resources', () {
     PreviewSession remoteSession(Map<String, String> files) => PreviewSession(
       sources: sources,

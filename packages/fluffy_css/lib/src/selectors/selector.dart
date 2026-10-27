@@ -82,6 +82,9 @@ enum PseudoKind {
   focusWithin,
   focusVisible,
 
+  /// `:fullscreen`: the element the page asked to show fullscreen.
+  fullscreen,
+
   /// `:host` and `:host(sel)`: the host of the shadow tree the rule is from.
   host,
 
@@ -305,7 +308,7 @@ final class ComplexSelector {
   CompoundSelector get subject => compounds.last;
 
   /// Bits of the states this selector reads: 1 hover, 2 active, 4 focus, 8
-  /// form validity.
+  /// form validity, 16 fullscreen.
   int get stateMask {
     var mask = 0;
     for (final compound in compounds) {
@@ -320,6 +323,7 @@ final class ComplexSelector {
           PseudoKind.invalid ||
           PseudoKind.userValid ||
           PseudoKind.userInvalid => 8,
+          PseudoKind.fullscreen => 16,
           _ => 0,
         };
         for (final argument in pseudo.arguments) {

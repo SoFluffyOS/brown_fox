@@ -167,6 +167,8 @@ final class SelectorMatcher {
         return arena.stateFlags[node] & StateFlags.focusWithin != 0;
       case PseudoKind.focusVisible:
         return arena.stateFlags[node] & StateFlags.focusVisible != 0;
+      case PseudoKind.fullscreen:
+        return arena.stateFlags[node] & StateFlags.fullscreen != 0;
       case PseudoKind.firstChild:
         return _previousElement(node) == DocumentArena.noNode;
       case PseudoKind.lastChild:

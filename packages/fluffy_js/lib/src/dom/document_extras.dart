@@ -577,18 +577,10 @@ final class DocumentExtras {
       ),
       arity: 2,
     );
-    vm.accessor(proto, 'fullscreenElement', (_, _) => null);
-    vm.accessor(proto, 'webkitFullscreenElement', (_, _) => null);
-    vm.accessor(proto, 'fullscreenEnabled', (_, _) => false);
     vm.accessor(proto, 'pictureInPictureEnabled', (_, _) => false);
     vm.accessor(proto, 'pictureInPictureElement', (_, _) => null);
     vm.accessor(proto, 'pointerLockElement', (_, _) => null);
     vm.accessor(proto, 'prerendering', (_, _) => false);
-    vm.method(
-      proto,
-      'exitFullscreen',
-      (_, _) => vm.promiseResolveValue(undefined),
-    );
     vm.method(proto, 'exitPointerLock', (_, _) => undefined);
     vm.method(proto, 'queryCommandSupported', (_, _) => false);
     vm.method(proto, 'queryCommandEnabled', (_, _) => false);
@@ -793,14 +785,6 @@ final class DocumentExtras {
       if (style != null && style.isDisplayNone) return false;
       ctx.environment.ensureLayout();
       return ctx.environment.boundingBox(id) != null;
-    });
-    vm.method(element, 'requestFullscreen', (_, _) {
-      final promise = vm.newPromise();
-      vm.rejectPromise(
-        promise,
-        vm.makeError('TypeError', 'Fullscreen is not supported'),
-      );
-      return promise;
     });
     for (final name in const [
       'setPointerCapture',

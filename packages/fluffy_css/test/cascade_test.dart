@@ -610,6 +610,35 @@ void main() {
       doc.engine.resolveDirty();
       expect(doc.styleOf(button).color, 0xFFFF0000);
     });
+
+    test('the fullscreen element fills the viewport by user agent rules', () {
+      final doc = StyledDocument(
+        '<div id="v" style="width:300px;height:200px;margin:20px">x</div>'
+        '<div id="o">y</div>',
+        extraCss: '#v:fullscreen { color: red }',
+      );
+      final arena = doc.arena;
+      final video = doc.byId('v');
+      expect(doc.styleOf(video).position, isNot(Kw.fixed));
+      expect(doc.styleOf(video).pxOf(Prop.width), 300);
+      arena.clearDirty();
+      arena.stateFlags[video] |= StateFlags.fullscreen;
+      arena.markDirty(video, DirtyFlags.style);
+      doc.engine.resolveDirty();
+      final shown = doc.styleOf(video);
+      expect(shown.color, 0xFFFF0000);
+      expect(shown.position, Kw.fixed);
+      expect(shown.percentOf(Prop.width), 100);
+      expect(shown.percentOf(Prop.height), 100);
+      expect(shown.pxOf(Prop.marginLeft), 0);
+      expect(doc.styleOf(doc.byId('o')).position, isNot(Kw.fixed));
+
+      arena.stateFlags[video] &= ~StateFlags.fullscreen;
+      arena.markDirty(video, DirtyFlags.style);
+      doc.engine.resolveDirty();
+      expect(doc.styleOf(video).position, isNot(Kw.fixed));
+      expect(doc.styleOf(video).pxOf(Prop.width), 300);
+    });
   });
 
   group('math functions', () {

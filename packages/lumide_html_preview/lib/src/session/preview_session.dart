@@ -237,6 +237,17 @@ class PreviewSession extends ChangeNotifier {
 
   /// Reports a click's source position, when a script-free jump is wanted.
   void Function(int offset)? onJumpToSource;
+
+  /// Shows the window fullscreen (`true`) or back to normal (`false`) for a
+  /// page's `requestFullscreen()` and `exitFullscreen()`; completes with
+  /// whether it did. Without it a page sees no fullscreen support. When the
+  /// host leaves fullscreen on its own (Esc), it calls [fullscreenEnded].
+  Future<bool> Function(bool on)? onFullscreen;
+
+  /// The window left fullscreen without the page asking, as it does on Esc:
+  /// the page's `fullscreenElement` clears and `fullscreenchange` fires.
+  void fullscreenEnded() => _runtime?.fullscreenEnded();
+
   /// The document currently shown. A session that has not loaded a page yet
   /// shows an empty one.
   FluffyDocument get document => _current ??= _emptyDocument();
@@ -2786,6 +2797,16 @@ final class _SessionEnvironment implements DomEnvironment {
   @override
   String? prompt(String message, String defaultValue) =>
       session.host.prompt(message, defaultValue);
+
+  @override
+  bool get supportsFullscreen => session.onFullscreen != null;
+
+  @override
+  Future<bool> setFullscreen({required bool on}) async {
+    final host = session.onFullscreen;
+    if (host == null) return false;
+    return host(on);
+  }
 
   @override
   void navigate(String url, {bool newTab = false, bool noReferrer = false}) =>

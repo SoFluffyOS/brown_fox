@@ -17,6 +17,7 @@ import 'package:fluffy_js/src/dom/elements/elements.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
 import 'package:fluffy_js/src/dom/event_dispatcher.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
+import 'package:fluffy_js/src/dom/fullscreen_api.dart';
 import 'package:fluffy_js/src/dom/geometry_api.dart';
 import 'package:fluffy_js/src/dom/history_api.dart';
 import 'package:fluffy_js/src/dom/idb/idb_api.dart';
@@ -194,6 +195,15 @@ final class ScriptRuntime
       clipboardAccess: () => clipboard,
     ).install();
     WindowExtras(ctx, eventTargets, exceptions, timers).install();
+    fullscreen = FullscreenApi(
+      ctx,
+      exceptions,
+      window: window,
+      runLater: _runLater,
+      dispatchChange: (node) => dispatchEvent(
+        DomEvent(arena.atoms.intern('fullscreenchange'), node, bubbles: true),
+      ),
+    )..install();
     vm.method(vm.globalObject, 'reportError', (_, args) {
       _uncaught(args.isEmpty ? undefined : args.first);
       return undefined;
@@ -1398,6 +1408,14 @@ final class ScriptRuntime
     }
     return vm.inspect(value, top: false);
   }
+
+  /// The Fullscreen API's state. The host calls [fullscreenEnded] when the
+  /// window leaves fullscreen without the page asking.
+  late final FullscreenApi fullscreen;
+
+  /// The host left fullscreen by itself, as Esc does: `fullscreenElement`
+  /// clears and `fullscreenchange` fires, as after `exitFullscreen()`.
+  void fullscreenEnded() => fullscreen.hostLeft();
 
   /// Sends a message to the host and the console.
   void report(String message, {required bool isError}) {
