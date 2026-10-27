@@ -236,6 +236,9 @@ final class FunctionTemplate {
   final int _sourceEnd;
   PendingCode? _pending;
 
+  /// The whole source the function was compiled from.
+  String get sourceText => _sourceBase;
+
   /// Where the function's text starts and ends in the script's source.
   int get sourceStart => _sourceStart;
 

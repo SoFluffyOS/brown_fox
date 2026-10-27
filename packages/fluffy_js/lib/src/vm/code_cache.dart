@@ -100,9 +100,16 @@ final class MemoryCodeCache implements ScriptCodeCache {
 
   int get length => _entries.length;
 
+  /// Entries let go of over the budget, held only as long as something
+  /// else holds their code, as a page still running it does: the code costs
+  /// nothing more while it lives, and a reload of that page finds it. A
+  /// page as large as the budget no longer pushes its own code out of the
+  /// cache as it loads.
+  final Map<CodeKey, WeakReference<Object>> _released = {};
+
   @override
   CachedCode? lookup(CodeKey key) {
-    final entry = _entries.remove(key);
+    final entry = _entries.remove(key) ?? _revive(key);
     if (entry == null) return null;
     _entries[key] = entry;
     // Measuring walks every compiled function; nothing grew unless some
@@ -184,6 +191,7 @@ final class MemoryCodeCache implements ScriptCodeCache {
   /// or in a store that can tell without reading it.
   bool knows(CodeKey key) {
     if (_entries.containsKey(key)) return true;
+    if (_released[key]?.target != null) return true;
     return switch (codeStore) {
       final CodeStoreIndex index when _isStorable(key) => index.holds(key.name),
       _ => false,
@@ -192,6 +200,7 @@ final class MemoryCodeCache implements ScriptCodeCache {
 
   void clear() {
     _entries.clear();
+    _released.clear();
     _sizes.clear();
     _measuredAt.clear();
     _stored.clear();
@@ -215,7 +224,40 @@ final class MemoryCodeCache implements ScriptCodeCache {
 
   void _evict() {
     while (_bytes > maxBytes && _entries.isNotEmpty) {
-      _forget(_entries.keys.first);
+      final key = _entries.keys.first;
+      final entry = _entries[key];
+      _forget(key);
+      if (entry != null) _release(key, entry);
     }
+  }
+
+  void _release(CodeKey key, CachedCode entry) {
+    final Object? code = entry.script ?? entry.module;
+    if (code == null) return;
+    _released[key] = WeakReference(code);
+    if (_released.length > _entries.length * 2 + 256) {
+      _released.removeWhere((_, held) => held.target == null);
+    }
+  }
+
+  /// Takes back an entry let go of whose code is still alive.
+  CachedCode? _revive(CodeKey key) {
+    final code = _released.remove(key)?.target;
+    final revived = switch (code) {
+      final FunctionTemplate script => CachedCode.script(
+        script.sourceText,
+        script,
+      ),
+      final ModuleUnit unit => switch (moduleCode[unit]) {
+        final wrapper? => CachedCode.module(wrapper.sourceText, unit),
+        null => null,
+      },
+      _ => null,
+    };
+    if (revived == null) return null;
+    _entries[key] = revived;
+    _sizes[key] = 0;
+    _measure(key, revived);
+    return revived;
   }
 }

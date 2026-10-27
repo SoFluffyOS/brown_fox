@@ -129,6 +129,23 @@ void main() {
       );
     });
 
+    test('code let go of over the budget is found again while it runs', () {
+      final cache = MemoryCodeCache(maxBytes: 6000);
+      final kept = 'result = "kept" + ${'1 + ' * 40}0;';
+      realm(cache).run(kept);
+      final key = CodeKey.of(kept, CodeMode.script, defaultLazyBodyThreshold);
+      final first = cache.lookup(key)?.script;
+      for (var index = 0; index < 20; index++) {
+        realm(cache).run('result = $index + ${'1 + ' * 40}0;');
+      }
+      expect(cache.bytes, lessThanOrEqualTo(6000));
+      expect(cache.knows(key), isTrue);
+      final again = cache.lookup(key);
+      expect(again?.source, kept);
+      expect(first, isNotNull);
+      expect(identical(again?.script, first), isTrue);
+    });
+
     test('an interpreter counts the source it was given', () {
       final js = realm(MemoryCodeCache());
       js.run('result = 1;');
