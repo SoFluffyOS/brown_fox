@@ -7,6 +7,7 @@ import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/laid_paragraph.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/layout/preserved_space.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
 import 'package:fluffy_render/src/svg/svg_renderer.dart';
 
@@ -464,7 +465,7 @@ final class ClientRects {
       Kw.pre || Kw.preWrap || Kw.breakSpaces => true,
       _ => false,
     };
-    if (preserves) return offset.clamp(0, length);
+    if (preserves) return _preservedOffset(node, offset, length);
     // `word-break: break-all` follows each character with a break point.
     final breaksAll =
         engine.style(node).keywordOf(Prop.wordBreak) == Kw.breakAll;
@@ -493,6 +494,21 @@ final class ClientRects {
       shown--;
     }
     return spaces.before + shown.clamp(0, length + spaces.after);
+  }
+
+  /// The offset into the text the paragraph shows for [node] of the preserved
+  /// text before data offset [offset]: one unit for each character, but
+  /// where a space is written as several, or a tab as eight spaces.
+  int _preservedOffset(int node, int offset, int length) {
+    final whiteSpace = engine.style(node).whiteSpace;
+    if (whiteSpace != Kw.breakSpaces) return offset.clamp(0, length);
+    final raw = _arena.textOf(node);
+    final end = offset.clamp(0, raw.length);
+    var shown = 0;
+    for (var index = 0; index < end; index++) {
+      shown += PreservedSpace.unitsOf(whiteSpace, raw.codeUnitAt(index));
+    }
+    return shown.clamp(0, length);
   }
 
   /// The spaces beside the slice [span] of the paragraph that belong to the

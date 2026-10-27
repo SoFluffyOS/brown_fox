@@ -8,6 +8,7 @@ import 'package:fluffy_render/src/layout/broken_alt.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
+import 'package:fluffy_render/src/layout/preserved_space.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/upright_text.dart';
 
@@ -922,10 +923,27 @@ final class InlineBuilder {
       false => ' ',
     };
 
+    // The widths of a paragraph that is measured are read from the text
+    // engine, which finds a word to be the text between spaces, so the
+    // spaces of `break-spaces` text stay as they are there and the
+    // paragraph is not the layout's.
+    final measuring =
+        mode == AtomicMode.measure || mode == AtomicMode.measureLeast;
+    final measuresPlain = whiteSpace == Kw.breakSpaces && measuring;
+    if (measuresPlain) breaksOnlyInMinimum = true;
     final out = StringBuffer();
     switch (preserveBreaks) {
       case true:
-        _keepBreaksInto(out, raw, spaceChar, preserveSpaces: preserveSpaces);
+        _keepBreaksInto(
+          out,
+          raw,
+          spaceChar,
+          switch (measuresPlain) {
+            true => spaceChar,
+            false => PreservedSpace.spaceFor(whiteSpace, spaceChar),
+          },
+          preserveSpaces: preserveSpaces,
+        );
       case false:
         _collapseInto(out, raw, spaceChar);
     }
@@ -997,7 +1015,8 @@ final class InlineBuilder {
   void _keepBreaksInto(
     StringBuffer out,
     String raw,
-    String spaceChar, {
+    String spaceChar,
+    String keptSpace, {
     required bool preserveSpaces,
   }) {
     for (var index = 0; index < raw.length; index++) {
@@ -1017,9 +1036,9 @@ final class InlineBuilder {
       _afterSpace = false;
       switch (unit) {
         case 0x09:
-          out.write(spaceChar * 8);
+          out.write(keptSpace * 8);
         case 0x20:
-          out.write(spaceChar);
+          out.write(keptSpace);
         default:
           out.writeCharCode(unit);
       }

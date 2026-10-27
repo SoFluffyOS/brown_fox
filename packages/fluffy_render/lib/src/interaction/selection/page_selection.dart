@@ -375,11 +375,7 @@ final class PageSelection {
       final collapsed = !preserves && isSpace && afterSpace;
       if (shown >= point.offset && !collapsed) return index;
       if (preserves) {
-        shown += switch (unit) {
-          0x09 => 8,
-          0x0D => 0,
-          _ => 1,
-        };
+        shown += PreservedSpace.unitsOf(whiteSpace, unit);
         continue;
       }
       if (isSpace && afterSpace) continue;
@@ -406,11 +402,7 @@ final class PageSelection {
       final isSpace =
           unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0C;
       if (preserves) {
-        shown += switch (unit) {
-          0x09 => 8,
-          0x0D => 0,
-          _ => 1,
-        };
+        shown += PreservedSpace.unitsOf(whiteSpace, unit);
         continue;
       }
       if (isSpace && afterSpace) continue;
