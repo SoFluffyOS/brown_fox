@@ -206,13 +206,21 @@ final class LayoutEngine {
   }
 
   /// A picture that did not load and has `alt` text, out of a line: as big
-  /// as its icon and the text on one line, as Chrome sizes the fallback.
+  /// as its icon and the text on one line, as Chrome sizes the fallback; as
+  /// big as its icon alone when it has no `alt` attribute.
   ReplacedBox? _brokenAltBox(int node, ComputedStyle style) {
     if (arena.tagAtom[node] != Atoms.img || !replaced.isBroken(node)) {
       return null;
     }
     final alt = BrokenAlt.textOf(this, node);
-    if (alt.isEmpty) return null;
+    if (alt.isEmpty) {
+      if (arena.hasAttribute(node, arena.atoms.intern('alt'))) return null;
+      return (
+        width: BrokenAlt.iconSize,
+        height: BrokenAlt.iconSize,
+        ratio: false,
+      );
+    }
     final styleId = arena.styleId[node];
     final (_, widest) = BrokenAlt.widthsOf(this, alt, style, styleId);
     final (height, _) = BrokenAlt.linesAt(this, alt, style, styleId, widest);

@@ -1702,10 +1702,13 @@ final class HtmlPainter {
     paragraph.dispose();
   }
 
-  /// A picture with no `alt` that did not load: Chrome outlines its box in
-  /// silver and puts the broken-image icon in the corner when it fits.
+  /// A picture with no text to show that did not load and has a box of
+  /// its own: Chrome outlines the box in silver and puts the broken-image
+  /// icon in the corner, cut to the box. Under 18px on a side it shows
+  /// neither.
   void _paintBrokenBox(ui.Canvas canvas, ui.Rect content) {
-    if (content.width < 1 || content.height < 1) return;
+    const smallest = 18.0;
+    if (content.width < smallest || content.height < smallest) return;
     canvas.drawRect(
       content.deflate(0.5),
       ui.Paint()
@@ -1714,11 +1717,11 @@ final class HtmlPainter {
         ..color = const ui.Color(0xFFC0C0C0),
     );
     const inset = 2.0;
-    final fits =
-        content.width >= brokenImageIconSize + inset * 2 &&
-        content.height >= brokenImageIconSize + inset * 2;
-    if (!fits) return;
+    canvas
+      ..save()
+      ..clipRect(content.deflate(1));
     paintBrokenImageIcon(canvas, content.topLeft.translate(inset, inset));
+    canvas.restore();
   }
 
   void _paintReplaced(
@@ -1754,8 +1757,18 @@ final class HtmlPainter {
     final contentUrl = ContentImage.urlOf(arena, node, style);
     if (contentUrl == null && arena.tagAtom[node] != Atoms.img) return;
     final broken = contentUrl == null && _engine.replaced.isBroken(node);
-    if (broken && !arena.hasAttribute(node, _altAtom)) {
-      _paintBrokenBox(canvas, content);
+    if (broken && BrokenAlt.textOf(_engine, node).isEmpty) {
+      // With both sizes the box is kept, outlined; without, a picture with
+      // no `alt` attribute is its icon alone, and one with an empty `alt`
+      // is nothing.
+      final sized = BrokenAlt.isSized(_engine, node, style);
+      if (sized) {
+        _paintBrokenBox(canvas, content);
+        return;
+      }
+      if (!arena.hasAttribute(node, _altAtom)) {
+        paintBrokenImageIcon(canvas, content.topLeft);
+      }
       return;
     }
     // A block-level or positioned picture keeps its box and shows its icon

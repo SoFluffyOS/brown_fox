@@ -266,19 +266,20 @@ final class InlineBuilder {
 
   /// Whether [node] is a picture that did not load shown as its `alt`
   /// text: one in a line, whatever size it is given, except in quirks mode,
-  /// where a width and a height keep its box. The user-agent sheet makes
-  /// pictures `inline-block`, so that counts as in a line too.
+  /// where a width and a height keep its box. One with no `alt` attribute
+  /// is only its icon, unless it has both sizes, which keep its box in any
+  /// mode. The user-agent sheet makes pictures `inline-block`, so that
+  /// counts as in a line too.
   bool _isBrokenWithAlt(int node, ComputedStyle style) {
     if (!engine.replaced.isBroken(node)) return false;
-    if ((_arena.attribute(node, _alt) ?? '').trim().isEmpty) return false;
+    final alt = _arena.attribute(node, _alt);
+    final textless = (alt ?? '').trim().isEmpty;
+    if (alt != null && textless) return false;
     final inLine =
         style.display == Kw.inline || style.display == Kw.inlineBlock;
     if (!inLine) return false;
-    final sized =
-        (style.kindOf(Prop.width) == ValueKind.length ||
-            _arena.hasAttribute(node, Atoms.width)) &&
-        (style.kindOf(Prop.height) == ValueKind.length ||
-            _arena.hasAttribute(node, Atoms.height));
+    final sized = BrokenAlt.isSized(engine, node, style);
+    if (textless) return !sized;
     return !(engine.styles.quirksMode && sized);
   }
 

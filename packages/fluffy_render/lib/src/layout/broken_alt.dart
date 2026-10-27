@@ -21,6 +21,16 @@ abstract final class BrokenAlt {
   static final Map<(String, int), (double, double)> _widths = {};
   static final Map<(String, int, double), (double, double)> _lines = {};
 
+  /// Whether the picture [node] is given both a width and a height, by
+  /// attributes or by [style].
+  static bool isSized(LayoutEngine engine, int node, ComputedStyle style) {
+    final arena = engine.arena;
+    return (style.kindOf(Prop.width) == ValueKind.length ||
+            arena.hasAttribute(node, Atoms.width)) &&
+        (style.kindOf(Prop.height) == ValueKind.length ||
+            arena.hasAttribute(node, Atoms.height));
+  }
+
   /// The text of the `alt` of [node]: only ASCII white space collapses, so
   /// a no-break space stays.
   static String textOf(LayoutEngine engine, int node) {
@@ -89,6 +99,9 @@ abstract final class BrokenAlt {
     int styleId,
     double width,
   ) {
+    // Nothing but the icon: a line of text adds no height to it, and it
+    // stands on the baseline as an empty inline block does.
+    if (text.isEmpty) return (iconSize, iconSize);
     final key = (text, styleId, width);
     if (_lines[key] case final known?) return known;
     final built = paragraph(engine, text, style)

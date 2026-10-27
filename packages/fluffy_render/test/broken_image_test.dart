@@ -124,6 +124,102 @@ void main() {
     expect(painted, greaterThan(60));
   });
 
+  test('a broken image with no alt attribute and no size is its icon, in a '
+      'line, whatever one side or CSS says', () {
+    for (final attributes in const [
+      '',
+      'width="40"',
+      'height="40"',
+      'style="width:80px"',
+    ]) {
+      final document = _page(
+        '<!doctype html><p id="p" style="margin:0">x<img id="i" src="x" '
+        '$attributes></p>',
+      );
+      final image = document.layout.borderBoxInDocument(document.byId('i'));
+      expect(image.width, 16, reason: attributes);
+      expect(image.height, 16, reason: attributes);
+    }
+  });
+
+  test('a broken image with an empty alt and no size takes no room', () {
+    final document = _page(
+      '<!doctype html><p id="p" style="margin:0">x<img id="i" alt="" '
+      'src="x"></p>',
+    );
+    final image = document.layout.borderBoxInDocument(document.byId('i'));
+    expect(image.width, 0);
+  });
+
+  test('a block-level broken image with no alt attribute and no size is its '
+      'icon', () {
+    final document = _page(
+      '<!doctype html><img id="i" src="x" style="display:block">',
+    );
+    final image = document.layout.borderBoxInDocument(document.byId('i'));
+    expect(image.width, 16);
+    expect(image.height, 16);
+  });
+
+  test('the icon alone has no outline', () async {
+    final document = _page('<!doctype html><p style="margin:0"><img src="x">');
+    final pixels = await renderPixels(document, width: 60, height: 40);
+    var icon = 0;
+    var beside = 0;
+    for (var y = 0; y < 40; y++) {
+      for (var x = 0; x < 60; x++) {
+        if (pixels.at(x, y) == 0xFFFFFFFF) continue;
+        switch (x < 16) {
+          case true:
+            icon++;
+          case false:
+            beside++;
+        }
+      }
+    }
+    expect(icon, greaterThan(100));
+    expect(beside, 0);
+  });
+
+  test('an empty alt with a size is an outlined box with its icon', () async {
+    final document = _page(
+      '<!doctype html><img alt="" src="x" width="50" height="50" '
+      'style="display:block">',
+    );
+    final pixels = await renderPixels(document, width: 120, height: 60);
+    expect(pixels.at(0, 25), 0xFFC0C0C0);
+    expect(pixels.at(49, 25), 0xFFC0C0C0);
+    expect(pixels.at(30, 40), 0xFFFFFFFF);
+  });
+
+  test(
+    'a sized broken image smaller than 18px on a side draws nothing',
+    () async {
+      for (final size in const [
+        'width="17" height="40"',
+        'width="40" height="17"',
+      ]) {
+        final document = _page(
+          '<!doctype html><img src="x" $size style="display:block">',
+        );
+        final pixels = await renderPixels(document, width: 60, height: 60);
+        expect(pixels.inkIn(0, 0, 60, 60), 0, reason: size);
+      }
+    },
+  );
+
+  test('a sized broken image of 18px on a side has its outline and the icon '
+      'cut to it', () async {
+    final document = _page(
+      '<!doctype html><img src="x" width="18" height="30" '
+      'style="display:block">',
+    );
+    final pixels = await renderPixels(document, width: 60, height: 60);
+    expect(pixels.at(0, 15), 0xFFC0C0C0);
+    expect(pixels.at(17, 15), 0xFFC0C0C0);
+    expect(pixels.at(18, 15), 0xFFFFFFFF);
+  });
+
   test('alt text moves to the next line whole, as an inline box does', () {
     final document = _page(
       '<!doctype html><p id="p" style="margin:0;width:100px">'
