@@ -350,12 +350,6 @@ final class ScriptRuntime
 
   set frameShare(Duration? value) => _gate.frameShare = value;
 
-  /// Whether the view moves, when [frameShare] holds; see
-  /// [TaskGate.shareWanted].
-  bool Function()? get shareWanted => _gate.shareWanted;
-
-  set shareWanted(bool Function()? value) => _gate.shareWanted = value;
-
   late final TaskGate _gate;
 
   /// Whether something waits for the event loop, such as a frame the view

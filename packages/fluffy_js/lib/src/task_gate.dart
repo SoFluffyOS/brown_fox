@@ -36,14 +36,8 @@ final class TaskGate {
   /// arrives meanwhile is seen this late at most.
   Duration longSlice = const Duration(milliseconds: 50);
 
-  /// Whether the view itself is moving, as the user scrolls it, when the
-  /// turns between two frames share [frameShare]; unset, [turnWanted].
-  bool Function()? shareWanted;
-
-  bool get _shares => (shareWanted ?? turnWanted)?.call() ?? false;
-
   /// Script time all the turns from one frame of the view to the next may
-  /// take while the view moves ([shareWanted]); past
+  /// take while something waits for the event loop ([turnWanted]); past
   /// it, a task its slice stopped carries on after the next frame. A frame
   /// that came after two turns of a slice each, a timer's and its own
   /// animation frames', held the view twice as long as one. Unset, each
@@ -115,7 +109,7 @@ final class TaskGate {
   /// but never under a millisecond, so every turn makes progress.
   int _turnLength(int length) {
     final share = frameShare;
-    if (share == null || !_shares) return length;
+    if (share == null || !(turnWanted?.call() ?? false)) return length;
     final left = share.inMicroseconds - _sinceFrame;
     if (left >= length) return length;
     if (left < 1000) return 1000;
@@ -182,7 +176,9 @@ final class TaskGate {
     _resumeScheduled = true;
     final share = frameShare;
     final waitsForFrame =
-        share != null && _shares && _spentSinceFrame >= share.inMicroseconds;
+        share != null &&
+        (turnWanted?.call() ?? false) &&
+        _spentSinceFrame >= share.inMicroseconds;
     if (waitsForFrame) {
       _afterFrame = true;
       _frameFallback ??= Timer(_frameWait, () {

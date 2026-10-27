@@ -1141,8 +1141,9 @@ class PreviewSession extends ChangeNotifier {
     _created = true;
     _trace = trace;
     // A page that just appeared is about to be scrolled, as a page that
-    // moves is: its scripts take short turns and its restyles are cut
-    // over frames for a while, so the first wheel turns are not held.
+    // moves is: its restyles are cut over frames and its observers wait
+    // for them for a while, so the first wheel turns are not held; its
+    // script tasks run on, which cutting short held flask's load 13 ms.
     _sinceMove
       ..reset()
       ..start();
@@ -1373,13 +1374,12 @@ class PreviewSession extends ChangeNotifier {
       ..scriptSlice = scriptSlice
       ..taskSlice = taskSlice
       // The turns between two frames share one slice while the view
-      // scrolls; a page just shown loads on at a slice a turn.
+      // scrolls.
       ..frameShare = taskSlice
-      ..shareWanted = _viewScrolling
       // A slice ends a turn only while the page scrolls or zooms, when a
       // frame behind it would show; a page loading unwatched runs its
       // tasks on.
-      ..turnWanted = _viewMoving
+      ..turnWanted = _viewScrolling
       ..runsTasksBetweenFrames = true
       ..onDocumentComplete = _checkSettled
       ..onStyleSheetsChanged = _styleSheetsChanged
