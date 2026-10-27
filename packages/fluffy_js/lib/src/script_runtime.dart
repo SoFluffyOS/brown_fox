@@ -162,7 +162,7 @@ final class ScriptRuntime
     _wake = TaskWake(
       timers: timers,
       runTimer: _runTimer,
-      canRun: () => !_frozen && !_disposed && !_gate.isBusy,
+      canRun: () => !_frozen && !_leaving && !_disposed && !_gate.isBusy,
       holdsThrottled: () => !ctx.visible,
     );
     timers
@@ -930,12 +930,25 @@ final class ScriptRuntime
     _frozen = true;
   }
 
+  var _leaving = false;
+
+  /// Whether a navigation away from the page started, see [leave].
+  bool get isLeaving => _leaving;
+
+  /// A navigation away from the page started: its timers, animation
+  /// frames and observers wait from now on, as the page is about to be
+  /// replaced, so the frames until the next page shows are not spent on
+  /// it. Events, answers to requests and the page's own script still run.
+  /// A page kept for back and forward carries on once it is thawed.
+  void leave() => _leaving = true;
+
   /// Brings a frozen page back: it is shown, hears `pageshow` with
   /// `persisted` set, and its timers carry on from where they stopped once
   /// the next [tick] has started the clock again.
   void thaw() {
     if (!_frozen) return;
     _frozen = false;
+    _leaving = false;
     _rebase = true;
     setVisible(visible: true);
     // Time spent frozen does not count.
@@ -1713,11 +1726,13 @@ final class ScriptRuntime
 
   @override
   bool get needsFrame =>
-      !_frozen && (timers.hasWork || observers.hasWork || _mediaChanged);
+      !_frozen &&
+      !_leaving &&
+      (timers.hasWork || observers.hasWork || _mediaChanged);
 
   @override
   void tick(Duration now) {
-    if (_frozen) return;
+    if (_frozen || _leaving) return;
     _advanceClock(now);
     final frameTime = _virtualMs;
     _wake.frame();
@@ -1733,7 +1748,8 @@ final class ScriptRuntime
   void Function()? onHiddenTimerSet;
 
   /// Whether [backgroundTick] has anything to run, now or later.
-  bool get hasBackgroundWork => !_frozen && !_disposed && timers.hasTimers;
+  bool get hasBackgroundWork =>
+      !_frozen && !_leaving && !_disposed && timers.hasTimers;
 
   void _timerSet() {
     if (!ctx.visible) onHiddenTimerSet?.call();
@@ -1743,7 +1759,7 @@ final class ScriptRuntime
   /// without animation frames, observers or media queries, which wait until
   /// the page is shown and ticked by its view again.
   void backgroundTick(Duration hiddenFor) {
-    if (_frozen || _disposed) return;
+    if (_frozen || _leaving || _disposed) return;
     final at = _hiddenAtMs + hiddenFor.inMicroseconds / 1000;
     if (at > _virtualMs) _virtualMs = at;
     _sinceTick

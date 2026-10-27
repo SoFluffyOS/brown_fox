@@ -415,6 +415,7 @@ class PreviewSession extends ChangeNotifier {
     Object? pageKey,
   }) {
     final leavingIdle = _isIdle;
+    _quietCurrent();
     if (entryPath != null) {
       _entryPath = entryPath;
       _beginPage();
@@ -476,6 +477,7 @@ class PreviewSession extends ChangeNotifier {
       return;
     }
     final leavingIdle = _isIdle;
+    _quietCurrent();
     if (entryPath != null) {
       _entryPath = entryPath;
       _beginPage();
@@ -497,6 +499,16 @@ class PreviewSession extends ChangeNotifier {
   /// Whether the page on screen has everything it asked for, so a page
   /// replacing it may freeze it for back and forward.
   bool get _isIdle => _created && _filesIdle && _loading == null;
+
+  /// A load started that replaces the page on screen: its timers,
+  /// animation frames, observers and layout ahead of the view stop, so the
+  /// frames until the next page shows are not spent on it. A frame of the
+  /// old page held wiki's reload 37 ms while its sheet arrived.
+  void _quietCurrent() {
+    if (!_created) return;
+    _runtime?.leave();
+    _document.isLeaving = true;
+  }
 
   /// Parses [bytes] on the worker when there is one and the page is large,
   /// here otherwise, and stages the page.
@@ -559,6 +571,7 @@ class PreviewSession extends ChangeNotifier {
     Object? pageKey,
   }) {
     final leavingIdle = _isIdle;
+    _quietCurrent();
     if (entryPath != null) {
       _entryPath = entryPath;
       _beginPage();
@@ -2397,6 +2410,7 @@ class PreviewSession extends ChangeNotifier {
     pageKey = page.key;
     _baseUrl = page.baseUrl;
     _current = page.document;
+    page.document.isLeaving = false;
     _applyColorScheme(page.document);
     _runtime = page.runtime;
     _canvases = page.canvases;

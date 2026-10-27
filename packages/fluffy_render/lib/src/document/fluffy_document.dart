@@ -605,11 +605,12 @@ final class FluffyDocument extends ChangeNotifier {
     double? visibleBottom,
     bool sliced = false,
   }) {
-    // The tree is in the middle of a script task: the view keeps what it
-    // laid out before it, until the task is done.
+    // The tree is in the middle of a script task, or a page being loaded
+    // is about to replace it: the view keeps what it laid out before.
     final sameView =
         width == layout.viewportWidth && height == layout.viewportHeight;
-    if (_laidOut && sameView && _taskStopped) return layout.documentHeight;
+    final holds = _taskStopped || isLeaving;
+    if (_laidOut && sameView && holds) return layout.documentHeight;
     if (width != _environment.width || height != _environment.height) {
       setEnvironment(_environment.resized(width, height));
     }
@@ -726,7 +727,7 @@ final class FluffyDocument extends ChangeNotifier {
   /// height, or `null` when there was nothing to do now: everything is laid
   /// out, or a change waits for the next [pump], which lays it out itself.
   double? layoutAhead(double distance) {
-    if (!hasEstimates || _taskStopped) return null;
+    if (!hasEstimates || _taskStopped || isLeaving) return null;
     final waiting =
         arena.pipelineDirtyMask & (DirtyFlags.style | DirtyFlags.layout) != 0;
     if (waiting) return null;
@@ -739,6 +740,12 @@ final class FluffyDocument extends ChangeNotifier {
     layoutMicros += clock.elapsedMicroseconds;
     return result;
   }
+
+  /// Whether a page being loaded is about to replace this one: its frames
+  /// show what was laid out before and it lays out nothing ahead of the
+  /// view, so the frames until the next page shows are not spent on it. A
+  /// page kept for back and forward is shown again with it unset.
+  bool isLeaving = false;
 
   /// The bottom of what the view showed at its last pump.
   double? _visibleBottom;
