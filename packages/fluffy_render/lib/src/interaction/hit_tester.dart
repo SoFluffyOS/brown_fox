@@ -610,6 +610,11 @@ final class HitTester {
     }
 
     _onText = false;
+    // A picture shown as its `alt` text in the line answers for itself.
+    for (final span in run.spans) {
+      if (!engine.arena.isElement(span.node)) continue;
+      if (within(span.start, span.end)) return span.node;
+    }
     for (final box in run.boxes) {
       if (!within(box.start, box.end)) continue;
       _onText = run.spans.any(

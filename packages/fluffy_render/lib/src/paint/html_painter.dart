@@ -1308,19 +1308,49 @@ final class HtmlPainter {
       _paintCaret(canvas, run, offset, left, textTop);
     }
     for (var index = 0; index < run.brokenImages.length; index++) {
-      final image = run.brokenImages[index];
-      final metrics = BoxMetrics(_engine.style(image), 0);
-      final above = metrics.marginTop + metrics.borderTop + metrics.paddingTop;
-      final origin = ui.Offset(
-        left + run.brokenOffsets[index * 4],
-        top + run.brokenOffsets[index * 4 + 1] + above,
-      );
-      paintBrokenImageIcon(canvas, origin);
-      _paintAltText(canvas, image, origin);
+      _paintBrokenInLine(canvas, run, index, left, top);
     }
     for (final atomic in run.atomics) {
       _paintBox(canvas, atomic, x, y, visible, context, inFlow: true);
     }
+  }
+
+  /// The picture of [run] at [index] that did not load, shown in the line
+  /// as its icon and `alt` in an inline block, with its own background and
+  /// border around them.
+  void _paintBrokenInLine(
+    ui.Canvas canvas,
+    InlineRun run,
+    int index,
+    double left,
+    double top,
+  ) {
+    final image = run.brokenImages[index];
+    final style = _engine.style(image);
+    final metrics = BoxMetrics(style, 0);
+    final offsets = run.brokenOffsets;
+    final content = ui.Rect.fromLTWH(
+      left + offsets[index * 4],
+      top +
+          offsets[index * 4 + 1] +
+          metrics.marginTop +
+          metrics.borderTop +
+          metrics.paddingTop,
+      offsets[index * 4 + 2],
+      offsets[index * 4 + 3] - metrics.extraHeight - metrics.marginHeight,
+    );
+    if (style.isVisible) {
+      final rounded = _decoration.roundedBox(
+        style,
+        content.left - metrics.borderLeft - metrics.paddingLeft,
+        content.top - metrics.borderTop - metrics.paddingTop,
+        content.width + metrics.extraWidth,
+        content.height + metrics.extraHeight,
+      );
+      _decoration.paintBackground(canvas, style, rounded);
+      _paintBorders(canvas, style, rounded);
+    }
+    _paintAltText(canvas, image, BrokenAlt.shownStyle(_engine, image), content);
   }
 
   /// Draws the caret of an element with `contenteditable` in [run], unless
@@ -1589,20 +1619,28 @@ final class HtmlPainter {
     return (axis(horizontal, freeX), axis(vertical, freeY));
   }
 
-  /// The `alt` text of the picture [image] that did not load, after its
-  /// icon at [origin], on the baseline the line gave the pair.
-  void _paintAltText(ui.Canvas canvas, int image, ui.Offset origin) {
+  /// The broken-image icon of the picture [image] that did not load and
+  /// its `alt` text in [style] after it and below, wrapped at the width of
+  /// [content], whose top left they start at.
+  void _paintAltText(
+    ui.Canvas canvas,
+    int image,
+    ComputedStyle style,
+    ui.Rect content,
+  ) {
+    paintBrokenImageIcon(canvas, content.topLeft);
     final text = BrokenAlt.textOf(_engine, image);
     if (text.isEmpty) return;
-    final style = BrokenAlt.shownStyle(_engine, image);
-    final paragraph = BrokenAlt.paragraph(_engine, text, style);
-    final baseline = origin.dy + _engine.text.freshBoxes.box(style).ascent;
-    canvas.drawParagraph(
+    final paragraph = BrokenAlt.paragraph(_engine, text, style)
+      ..layout(ui.ParagraphConstraints(width: content.width));
+    // The first line's baseline at the text's ascent from the top, where
+    // layout put the line's baseline.
+    final ascent = BrokenAlt.firstLine(_engine, style).ascent;
+    paintParagraph(
+      canvas,
       paragraph,
-      ui.Offset(
-        origin.dx + BrokenAlt.iconSize,
-        baseline - paragraph.alphabeticBaseline,
-      ),
+      content.left,
+      content.top + ascent - paragraph.alphabeticBaseline,
     );
     paragraph.dispose();
   }
@@ -1661,12 +1699,20 @@ final class HtmlPainter {
     }
     final contentUrl = ContentImage.urlOf(arena, node, style);
     if (contentUrl == null && arena.tagAtom[node] != Atoms.img) return;
-    final brokenBox =
-        contentUrl == null &&
-        _engine.replaced.isBroken(node) &&
-        !arena.hasAttribute(node, _altAtom);
-    if (brokenBox) {
+    final broken = contentUrl == null && _engine.replaced.isBroken(node);
+    if (broken && !arena.hasAttribute(node, _altAtom)) {
       _paintBrokenBox(canvas, content);
+      return;
+    }
+    // A block-level or positioned picture keeps its box and shows its icon
+    // and `alt` inside it, cut to it.
+    if (broken && BrokenAlt.textOf(_engine, node).isNotEmpty) {
+      if (content.width < 1 || content.height < 1) return;
+      canvas
+        ..save()
+        ..clipRect(content);
+      _paintAltText(canvas, node, style, content);
+      canvas.restore();
       return;
     }
     final rounded = _decoration.roundedBox(style, x, y, width, height);

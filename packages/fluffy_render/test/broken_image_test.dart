@@ -149,4 +149,116 @@ void main() {
     expect(pixels.at(34, 5), 0xFFFF0000);
     expect(pixels.at(40, 5), 0xFFFFFFFF);
   });
+
+  test('alt text wraps in a box as wide as its line, whatever size the '
+      'picture was given', () {
+    final document = _page(
+      '<!doctype html><div style="width:100px"><img id="i" '
+      'alt="aaaa bbbb cccc dddd" src="x" width="20" height="200"></div>',
+    );
+    // 16 + 40 on the first line, then "bbbb cccc" and "dddd".
+    final image = document.layout.borderBoxInDocument(document.byId('i'));
+    expect(image.width, 100);
+    expect(image.height, 30);
+  });
+
+  test('alt text narrower than its line shrinks its box to fit', () {
+    final document = _page(
+      '<!doctype html><div style="width:200px"><img id="i" alt="ab cd" '
+      'src="x"></div>',
+    );
+    final image = document.layout.borderBoxInDocument(document.byId('i'));
+    expect(image.width, 66);
+    expect(image.height, 16);
+  });
+
+  test('a box around alt text can be as narrow as its longest word', () {
+    final document = _page(
+      '<!doctype html><div id="d" style="width:min-content">'
+      '<img alt="aaaa bbbbbb cc" src="x"></div>'
+      '<div id="m" style="width:max-content">'
+      '<img alt="aaaa bbbbbb cc" src="x"></div>',
+    );
+    final narrow = document.layout.borderBoxInDocument(document.byId('d'));
+    final wide = document.layout.borderBoxInDocument(document.byId('m'));
+    expect(narrow.width, 60);
+    expect(wide.width, 156);
+    expect(narrow.height, 30);
+  });
+
+  test('a table column holding alt text narrows to its longest word', () {
+    final document = _page(
+      '<!doctype html><table style="width:300px;border-spacing:0">'
+      '<tr><td id="c" style="padding:0"><img alt="aaaa bbbb cccc dddd" '
+      'src="x"></td><td style="padding:0">${'x ' * 60}</td></tr></table>',
+    );
+    final cell = document.layout.borderBoxInDocument(document.byId('c'));
+    expect(cell.width, lessThan(150));
+  });
+
+  test('a block-level picture shows its icon and alt text inside its box, '
+      'wrapped and cut to it', () async {
+    final document = _page(
+      '<!doctype html><img alt="ab cd ef" src="x" '
+      'style="display:block;width:60px;height:15px;color:#ff0000">',
+    );
+    final pixels = await renderPixels(document, width: 120, height: 60);
+    var icon = 0;
+    for (var y = 2; y < 14; y++) {
+      for (var x = 2; x < 14; x++) {
+        if (pixels.at(x, y) != 0xFFFFFFFF) icon++;
+      }
+    }
+    expect(icon, greaterThan(60));
+    expect(pixels.at(20, 5), 0xFFFF0000);
+    expect(pixels.at(65, 5), 0xFFFFFFFF);
+    // The second line, "cd ef", starts at the left and is cut at 15px.
+    expect(pixels.at(5, 12), 0xFFFF0000);
+    expect(pixels.at(5, 17), 0xFFFFFFFF);
+  });
+
+  test('a positioned picture shows its alt text inside its box', () async {
+    final document = _page(
+      '<!doctype html><div style="position:relative;height:50px">'
+      '<img alt="ab" src="x" style="position:absolute;left:10px;top:10px;'
+      'width:80px;height:30px;color:#0000ff"></div>',
+    );
+    final pixels = await renderPixels(document, width: 120, height: 60);
+    expect(pixels.at(30, 15), 0xFF0000FF);
+    expect(pixels.at(44, 15), 0xFF0000FF);
+  });
+
+  test(
+    'alt text in a line draws the border of its picture around it',
+    () async {
+      final document = _page(
+        '<!doctype html><p style="margin:0"><img alt="ab" src="x" '
+        'style="border:2px solid #00ff00"></p>',
+      );
+      final pixels = await renderPixels(document, width: 120, height: 40);
+      expect(pixels.at(0, 8), 0xFF00FF00);
+      expect(pixels.at(38, 8), 0xFF00FF00);
+    },
+  );
+
+  test('a pointer on alt text in a line finds the picture', () {
+    final document = _page(
+      '<!doctype html><p style="margin:0"><a href="#"><img id="i" alt="ab" '
+      'src="x"></a></p>',
+    );
+    expect(
+      InteractionController(document).hitTest(25, 5, 0),
+      document.byId('i'),
+    );
+  });
+
+  test('a flex item picture with alt text is as big as its icon and text', () {
+    final document = _page(
+      '<!doctype html><div style="display:flex"><img id="i" alt="ab cd" '
+      'src="x"></div>',
+    );
+    final image = document.layout.borderBoxInDocument(document.byId('i'));
+    expect(image.width, 66);
+    expect(image.height, 16);
+  });
 }

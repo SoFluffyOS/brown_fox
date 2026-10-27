@@ -10,6 +10,7 @@ import 'package:fluffy_render/src/layout/anchor_scroll.dart';
 import 'package:fluffy_render/src/layout/animated_paint.dart';
 import 'package:fluffy_render/src/layout/block_layout.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/broken_alt.dart';
 import 'package:fluffy_render/src/layout/control_metrics.dart';
 import 'package:fluffy_render/src/layout/flex_layout.dart';
 import 'package:fluffy_render/src/layout/float_context.dart';
@@ -167,6 +168,12 @@ final class LayoutEngine {
   ReplacedBox? _measureReplaced(int node, ComputedStyle style) {
     final box = replaced.measure(arena, node, style);
     if (box == null) return box;
+    final unsized =
+        !arena.hasAttribute(node, Atoms.width) &&
+        !arena.hasAttribute(node, Atoms.height);
+    if (unsized) {
+      if (_brokenAltBox(node, style) case final alt?) return alt;
+    }
     if (replaced.buttonLabel(arena, node) case final label?) {
       return (
         width: LayoutUnit.ceil(_labelWidth(label, node, style)),
@@ -196,6 +203,20 @@ final class LayoutEngine {
       final rows? => controls.listBox(widest, rows, style),
       null => controls.select(widest, style),
     };
+  }
+
+  /// A picture that did not load and has `alt` text, out of a line: as big
+  /// as its icon and the text on one line, as Chrome sizes the fallback.
+  ReplacedBox? _brokenAltBox(int node, ComputedStyle style) {
+    if (arena.tagAtom[node] != Atoms.img || !replaced.isBroken(node)) {
+      return null;
+    }
+    final alt = BrokenAlt.textOf(this, node);
+    if (alt.isEmpty) return null;
+    final styleId = arena.styleId[node];
+    final (_, widest) = BrokenAlt.widthsOf(this, alt, style, styleId);
+    final (height, _) = BrokenAlt.linesAt(this, alt, style, styleId, widest);
+    return (width: widest, height: height, ratio: false);
   }
 
   /// The width [label] takes in the font of [node], shaped once per style.

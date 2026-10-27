@@ -1,19 +1,25 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/layout/paragraph_script.dart';
+import 'package:fluffy_render/src/text/inline_metrics.dart';
 
-/// The `alt` text a browser shows in the line for a picture that did not
-/// load: an icon and the text after it, kept together as one box that moves
-/// to the next line whole.
+/// The `alt` text a browser shows for a picture that did not load: the
+/// broken-image icon at the top left and the text after it, wrapping like
+/// any text. In a line the pair is a shrink-to-fit inline block, whatever
+/// size the picture was given; a block-level or positioned picture keeps
+/// its box and shows them inside it.
 abstract final class BrokenAlt {
   /// Side of the icon before the text.
   static const double iconSize = 16;
 
   static final RegExp _asciiSpaces = RegExp('[ \t\n\r\f]+');
   static final RegExp _edgeSpaces = RegExp(r'^ | $');
-  static final Map<(String, int), double> _widths = {};
+  static final Map<(String, int), (double, double)> _widths = {};
+  static final Map<(String, int, double), (double, double)> _lines = {};
 
   /// The text of the `alt` of [node]: only ASCII white space collapses, so
   /// a no-break space stays.
@@ -24,8 +30,8 @@ abstract final class BrokenAlt {
         .replaceAll(_edgeSpaces, '');
   }
 
-  /// The style the text takes: that of the inline box around the picture,
-  /// so it is tinted and underlined like the link it sits in.
+  /// The style the text takes in a line: that of the inline box around the
+  /// picture, so it is tinted and underlined like the link it sits in.
   static ComputedStyle shownStyle(LayoutEngine engine, int node) {
     final parent = engine.arena.flatParent(node);
     return switch (parent == DocumentArena.noNode) {
@@ -34,22 +40,28 @@ abstract final class BrokenAlt {
     };
   }
 
-  /// The paragraph of [text] in [style], for measuring and drawing.
+  /// The room of the icon and [text] after it in [style], on lines as a
+  /// block of that text makes them, not laid out yet.
   static ui.Paragraph paragraph(
     LayoutEngine engine,
     String text,
     ComputedStyle style,
-  ) =>
-      (ui.ParagraphBuilder(
-              ui.ParagraphStyle(textDirection: ui.TextDirection.ltr),
-            )
-            ..pushStyle(engine.text.textStyle(style))
-            ..addText(text))
-          .build()
-        ..layout(const ui.ParagraphConstraints(width: double.infinity));
+  ) {
+    final script = ParagraphScript(
+      engine.text,
+      style,
+      ellipsis: false,
+      strut: true,
+      quirks: engine.styles.quirksMode,
+    )..addSpacer(iconSize);
+    script.addText(text);
+    return script.build();
+  }
 
-  /// How wide [text] is in [style], measured once per text and style.
-  static double widthOf(
+  /// The narrowest and the widest the icon and [text] stand in [style]: the
+  /// longest word or the icon, and the whole text on one line. Measured once
+  /// per text and style.
+  static (double, double) widthsOf(
     LayoutEngine engine,
     String text,
     ComputedStyle style,
@@ -57,10 +69,64 @@ abstract final class BrokenAlt {
   ) {
     final key = (text, styleId);
     if (_widths[key] case final known?) return known;
-    final built = paragraph(engine, text, style);
-    final width = built.maxIntrinsicWidth;
+    final built = paragraph(engine, text, style)
+      ..layout(const ui.ParagraphConstraints(width: double.infinity));
+    final widths = (
+      LayoutUnit.ceil(math.max(iconSize, built.minIntrinsicWidth)),
+      LayoutUnit.ceil(built.maxIntrinsicWidth),
+    );
     built.dispose();
     if (_widths.length > 256) _widths.clear();
-    return _widths[key] = width;
+    return _widths[key] = widths;
+  }
+
+  /// How tall the icon and [text] stand at [width], at least the icon, and
+  /// where the first line's baseline is from their top.
+  static (double, double) linesAt(
+    LayoutEngine engine,
+    String text,
+    ComputedStyle style,
+    int styleId,
+    double width,
+  ) {
+    final key = (text, styleId, width);
+    if (_lines[key] case final known?) return known;
+    final built = paragraph(engine, text, style)
+      ..layout(ui.ParagraphConstraints(width: width));
+    // The first line is as tall as the text's content area, as Chrome
+    // sizes a line of the fallback, and each further line adds the line
+    // height; the text stands on the first line's ascent.
+    final count = math.max(1, built.computeLineMetrics().length);
+    final step = built.height / count;
+    final area = firstLine(engine, style);
+    final lines = (
+      math.max(iconSize, area.ascent + area.descent + (count - 1) * step),
+      area.ascent,
+    );
+    built.dispose();
+    if (_lines.length > 256) _lines.clear();
+    return _lines[key] = lines;
+  }
+
+  /// The content area of a line of the text in [style].
+  static ({double ascent, double descent}) firstLine(
+    LayoutEngine engine,
+    ComputedStyle style,
+  ) {
+    final box = engine.text.freshBoxes.box(style);
+    return (ascent: box.ascent, descent: box.descent);
+  }
+
+  /// The width of the inline block of the icon and [text] in a line [room]
+  /// wide: shrink-to-fit, between the longest word and the whole text.
+  static double fitWidth(
+    LayoutEngine engine,
+    String text,
+    ComputedStyle style,
+    int styleId,
+    double room,
+  ) {
+    final (narrowest, widest) = widthsOf(engine, text, style, styleId);
+    return math.min(widest, math.max(narrowest, room));
   }
 }

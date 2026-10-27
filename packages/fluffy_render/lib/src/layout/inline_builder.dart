@@ -284,21 +284,17 @@ final class InlineBuilder {
 
   late final int _alt = _arena.atoms.intern('alt');
 
-  /// A picture that did not load, shown as a 16px icon slot and its `alt`.
+  /// A picture that did not load, shown as its icon and its `alt` in an
+  /// inline block that shrinks to fit the line and wraps the text.
   void _addAlt(int node, ComputedStyle style) {
     final alt = BrokenAlt.textOf(engine, node);
     if (_pendingSpace && _pendingBreaks == 0) _flushPending();
     final shown = BrokenAlt.shownStyle(engine, node);
     final parent = _arena.flatParent(node);
-    final textWidth = BrokenAlt.widthOf(
-      engine,
-      alt,
-      shown,
-      switch (parent == DocumentArena.noNode) {
-        true => _arena.styleId[node],
-        false => _arena.styleId[parent],
-      },
-    );
+    final styleId = switch (parent == DocumentArena.noNode) {
+      true => _arena.styleId[node],
+      false => _arena.styleId[parent],
+    };
     // Spacing around the text is not underlined, as in a browser.
     script.pushPlainStyle(shown);
     final metrics = BoxMetrics(style, width);
@@ -308,21 +304,35 @@ final class InlineBuilder {
         metrics.marginRight + metrics.borderRight + metrics.paddingRight;
     if (leading > 0) _spacer(leading);
     _flushPending();
+    if (mode == AtomicMode.measure) {
+      _measureAlt(alt, shown, styleId);
+      if (trailing > 0) _spacer(trailing);
+      script.pop();
+      return;
+    }
     // The icon and the text are one inline block, as Chrome draws the
-    // fallback: a line of the text with the icon floated beside it, as tall
-    // as the text's line or the icon, whichever is taller, and standing on
-    // the text's baseline; the box's own vertical padding, border and
+    // fallback: the icon floated at the top left and the text beside and
+    // below it, as wide as the line allows between its longest word and
+    // the whole text, at least as tall as the icon, and standing on the
+    // first line's baseline; the box's own vertical padding, border and
     // margin go around it. The painter draws both in it.
     final above = metrics.marginTop + metrics.borderTop + metrics.paddingTop;
     final below =
         metrics.marginBottom + metrics.borderBottom + metrics.paddingBottom;
-    final line = engine.text.freshBoxes.box(shown);
-    final inner = math.max(line.ascent + line.descent, brokenIconSize);
+    final room = width - leading - trailing;
+    final boxWidth = BrokenAlt.fitWidth(engine, alt, shown, styleId, room);
+    final (inner, baseline) = BrokenAlt.linesAt(
+      engine,
+      alt,
+      shown,
+      styleId,
+      boxWidth,
+    );
     final begin = _length;
     script.addPlaceholder(
-      brokenIconSize + textWidth,
+      boxWidth,
       above + inner + below,
-      baselineOffset: above + line.ascent,
+      baselineOffset: above + baseline,
     );
     placeholders.add(-2 - node);
     _length++;
@@ -333,6 +343,32 @@ final class InlineBuilder {
     if (trailing > 0) _spacer(trailing);
     script.pop();
   }
+
+  /// Stands for the icon and [alt] while widths are measured: pieces no
+  /// wider than the longest word, with a break between each, so the line
+  /// may be as narrow as that word and is as wide as the whole text.
+  void _measureAlt(String alt, ComputedStyle shown, int styleId) {
+    final (narrowest, widest) = BrokenAlt.widthsOf(
+      engine,
+      alt,
+      shown,
+      styleId,
+    );
+    final piece = math.max(narrowest, widest / _altPieces);
+    var left = widest;
+    while (left > 0) {
+      final next = math.min(piece, left);
+      script.addPlaceholder(next, 0, baselineOffset: 0);
+      placeholders.add(-1);
+      _length++;
+      left -= next;
+    }
+    _markContent();
+    _atLineStart = false;
+    _afterSpace = false;
+  }
+
+  static const int _altPieces = 64;
 
   /// Side of the icon a browser draws before the `alt` of a broken image.
   static const double brokenIconSize = BrokenAlt.iconSize;
