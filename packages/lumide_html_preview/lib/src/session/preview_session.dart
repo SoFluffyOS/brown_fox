@@ -959,7 +959,11 @@ class PreviewSession extends ChangeNotifier {
       environment: _environmentFor(_current),
     );
     images.document = document;
-    document.styleAttributeJudge = _styleAttributeJudge();
+    // Once shown, a restyle runs over the view's frames as the cascade of
+    // the page being staged does over tasks.
+    document
+      ..restyleSlice = styleSlice
+      ..styleAttributeJudge = _styleAttributeJudge();
     document.resolveStyleSheet = (href) =>
         _readText(href, from: baseUrl, destination: 'style');
     final blocking = <String>[];

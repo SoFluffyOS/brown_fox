@@ -444,11 +444,19 @@ final class FluffyDocument extends ChangeNotifier {
     styles.clearAuthorSheets();
     _applySheets();
     final pass = styles.stats.nodesStyled;
-    switch (styles.keepIndex()) {
+    final kept = styles.keepIndex();
+    if (!kept) _laidOut = false;
+    // The view restyles a page it shows in slices, over its frames.
+    if (restyleSlice != null && paintCount > 0) {
+      if (!kept) styles.flagAll();
+      if (arena.pipelineDirtyMask & DirtyFlags.style != 0) sheetRestyles++;
+      styleMicros += clock.elapsedMicroseconds;
+      return;
+    }
+    switch (kept) {
       case false:
         styles.resolveAll();
         if (animations.afterStyle()) styles.resolveDirty();
-        _laidOut = false;
       case true:
         // Only the elements the new rules can reach are flagged.
         styles.resolveDirty();
@@ -457,6 +465,16 @@ final class FluffyDocument extends ChangeNotifier {
     if (styles.stats.nodesStyled != pass) sheetRestyles++;
     styleMicros += clock.elapsedMicroseconds;
   }
+
+  /// How long a frame of the view may restyle the page it shows before it
+  /// paints the page as laid out before and goes on in the next frame;
+  /// `null` restyles at once. Only the view's frames slice: a script that
+  /// reads styles or geometry finishes the restyle first.
+  Duration? restyleSlice;
+
+  /// Whether a restyle sliced over the view's frames has elements left.
+  bool get restyleLeft => _restyleLeft;
+  var _restyleLeft = false;
 
   /// Whether a `media` attribute names only media a screen is not: a sheet
   /// that never applies is not worth fetching.
@@ -577,7 +595,16 @@ final class FluffyDocument extends ChangeNotifier {
   /// only the page down to a margin past it is laid out: blocks further down
   /// get estimated heights, and the document height is an estimate until a
   /// pump without it, or [layoutFor], lays them out.
-  double pump(double width, double height, {double? visibleBottom}) {
+  ///
+  /// With [sliced], as for a frame of the view, a restyle of a page already
+  /// shown takes at most [restyleSlice]; when elements are left the page
+  /// keeps the layout it had, and [restyleLeft] says so.
+  double pump(
+    double width,
+    double height, {
+    double? visibleBottom,
+    bool sliced = false,
+  }) {
     // The tree is in the middle of a script task: the view keeps what it
     // laid out before it, until the task is done.
     final sameView =
@@ -588,6 +615,15 @@ final class FluffyDocument extends ChangeNotifier {
     }
     _flushHeldBoxes();
     final clock = Stopwatch()..start();
+    final slice = restyleSlice;
+    if (sliced && slice != null && sameView && paintCount > 0) {
+      if (!styles.restyleSlice(slice)) {
+        _restyleLeft = true;
+        styleMicros += clock.elapsedMicroseconds;
+        return layout.documentHeight;
+      }
+    }
+    _restyleLeft = false;
     // A restyle raises the layout flag itself where a value layout reads
     // changed, so a change only painting shows needs no layout pass.
     styles.resolveDirty();

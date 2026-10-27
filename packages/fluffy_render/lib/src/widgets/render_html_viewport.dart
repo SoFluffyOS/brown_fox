@@ -6,6 +6,7 @@ import 'package:fluffy_render/src/widgets/idle_layout.dart';
 import 'package:fluffy_render/src/widgets/page_tiles.dart';
 import 'package:fluffy_render/src/widgets/viewport_controller.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 
 /// Shows a [FluffyDocument]: lays it out for the box it is given, paints the
 /// visible part at the controller's scroll offset, and draws a scrollbar.
@@ -127,6 +128,7 @@ class RenderHtmlViewport extends RenderBox {
   void _documentChanged() => markNeedsLayout();
 
   var _laidOutZoom = 1.0;
+  var _laidOutSize = Size.zero;
 
   /// A zoom change reflows the page; a scroll only repaints it, unless it
   /// comes near the part of the page layout has not reached.
@@ -165,15 +167,26 @@ class RenderHtmlViewport extends RenderBox {
   @override
   void performLayout() {
     final zoom = _controller.zoom;
+    final resized = zoom != _laidOutZoom || size != _laidOutSize;
     _laidOutZoom = zoom;
-    // A new size can move anything, whether or not the document said so.
-    _forgetPage();
+    _laidOutSize = size;
     final viewHeight = size.height / zoom;
     final height = _document.pump(
       size.width / zoom,
       viewHeight,
       visibleBottom: _controller.scrollY + viewHeight,
+      sliced: true,
     );
+    // A restyle left for the next frame goes on there; this one shows the
+    // page as laid out before, from what was recorded of it.
+    final restyling = _document.restyleLeft;
+    if (restyling) {
+      SchedulerBinding.instance.scheduleFrameCallback((_) {
+        if (attached) markNeedsLayout();
+      });
+    }
+    // A new size can move anything, whether or not the document said so.
+    if (resized || !restyling) _forgetPage();
     _controller.updateExtent(height, size.height / zoom);
     _findHighlights?.layoutChanged((size.width / zoom, zoom));
     markNeedsPaint();
