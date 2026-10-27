@@ -1,6 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A script engine whose task can be held stopped half-way, as a runtime
@@ -115,6 +116,53 @@ void main() {
         'mouseup',
         'click',
       ]);
+    });
+
+    testWidgets('a scroll past what is laid out lays out nothing until the '
+        'task is done', (tester) async {
+      final rows = [
+        for (var index = 0; index < 400; index++)
+          '<p id="r$index" style="margin:0;height:20px">row $index</p>',
+      ].join();
+      final document = FluffyDocument(
+        fonts: FontResolver(
+          sansSerif: 'Ahem',
+          monospace: 'Ahem',
+          serif: 'Ahem',
+        ),
+      );
+      document.extraSheets.add('html { font-size: 10px } body { margin: 0 }');
+      document.loadString(rows);
+      final host = _StoppedHost(document.arena.atoms);
+      document.scripts = host;
+      final controller = HtmlViewportController();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 300,
+              height: 200,
+              child: HtmlView(document: document, controller: controller),
+            ),
+          ),
+        ),
+      );
+      host.stopped = true;
+      final passes = document.layout.pass;
+      final styled = document.styles.stats.nodesStyled;
+      for (var top = 0.0; top <= 6000; top += 600) {
+        controller.scrollTo(top);
+        await tester.pump();
+      }
+      expect(document.layout.pass, passes);
+      expect(document.styles.stats.nodesStyled, styled);
+      expect(document.layout.deferral.isDeferred(document.byId('r300')), true);
+      host.finish();
+      controller.scrollTo(5990);
+      await tester.pump();
+      expect(document.layout.deferral.isDeferred(document.byId('r300')), false);
     });
   });
 }
