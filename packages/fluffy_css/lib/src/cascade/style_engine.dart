@@ -196,6 +196,7 @@ final class StyleEngine implements StyleInvalidation {
     if (_quirksMode == value) return;
     _quirksMode = value;
     _indexStale = true;
+    _sheetsVersion++;
   }
 
   final List<_AuthorSheet> _authorSheets = [];
@@ -954,6 +955,7 @@ final class StyleEngine implements StyleInvalidation {
     _authorSheets.add(_AuthorSheet(sheet, scope, _nextOrder));
     _nextOrder += sheet.rules.length;
     _indexStale = true;
+    _sheetsVersion++;
     return sheet;
   }
 
@@ -1173,6 +1175,7 @@ final class StyleEngine implements StyleInvalidation {
     positionTry.clear();
     _nextOrder = _userAgent.rules.length + _quirks.rules.length;
     _indexStale = true;
+    _sheetsVersion++;
   }
 
   /// The `@keyframes` rules of the author sheets, by name.
@@ -1299,7 +1302,7 @@ final class StyleEngine implements StyleInvalidation {
   /// Returns whether every element is styled. For a document whose elements
   /// are all flagged, as after a parse; restyles after a change go through
   /// [resolveDirty], which also finishes a sliced pass.
-  bool resolveSlice(Duration budget) => restyleSlice(budget);
+  bool resolveSlice(Duration budget) => restyleSlice(budget, sliceIndex: false);
 
   /// [resolveDirty], or with [everything] [resolveAll], a slice of time at
   /// a time: elements in document order until [budget] is used, what is
@@ -1307,14 +1310,34 @@ final class StyleEngine implements StyleInvalidation {
   /// whether the pass is done. Elements the pass owed a restyle to through
   /// their parents when it stopped are flagged for one of their own, so a
   /// pass that stops anywhere gives what one pass gives. [resolveDirty]
-  /// finishes a pass in one go.
-  bool restyleSlice(Duration budget, {bool everything = false}) {
+  /// finishes a pass in one go. With [sliceIndex] a rule index built again
+  /// is cut into slices too; a page styled for its first paint builds it
+  /// at once, which leaves the page it replaces on screen for less time.
+  bool restyleSlice(
+    Duration budget, {
+    bool everything = false,
+    bool sliceIndex = true,
+  }) {
     final flagged = arena.pipelineDirtyMask & DirtyFlags.style != 0;
     if (!everything && !flagged) return true;
+    var micros = budget.inMicroseconds;
+    if (_indexStale && sliceIndex) {
+      // The index is built a slice at a time too; the restyle takes what
+      // is left of the slice it is done in.
+      final clock = Stopwatch()..start();
+      if (!_buildIndex(micros)) {
+        // What the pass was asked to restyle waits for the next slice.
+        if (everything) flagAll();
+        arena.pipelineDirtyMask |= DirtyFlags.style;
+        return false;
+      }
+      micros -= clock.elapsedMicroseconds;
+      if (micros < 0) micros = 0;
+    }
     _prepare();
     flushHeldBoxes();
     if (arena.length == 0) return true;
-    _sliceMicros = budget.inMicroseconds;
+    _sliceMicros = micros;
     _sliceChecks = 0;
     _sliceInterrupted = false;
     _sliceClock
@@ -1391,83 +1414,135 @@ final class StyleEngine implements StyleInvalidation {
     }
   }
 
-  void _rebuildIndex() {
-    final index = RuleSet(optgroupTag: _optgroupAtom);
-    final beforeIndex = RuleSet(optgroupTag: _optgroupAtom);
-    final afterIndex = RuleSet(optgroupTag: _optgroupAtom);
-    final beforeContent = RuleSet(optgroupTag: _optgroupAtom);
-    final afterContent = RuleSet(optgroupTag: _optgroupAtom);
-    final markerIndex = RuleSet(optgroupTag: _optgroupAtom);
-    _invalidationStale = true;
-    void add(StyleRule rule, int origin, [int scope = 0, int base = 0]) {
-      switch (rule.selector.pseudoElement) {
-        case PseudoElement.before:
-          beforeIndex.add(rule, origin, scope, base);
-          if (rule.block.setsContent) {
-            beforeContent.add(rule, origin, scope, base);
-          }
-        case PseudoElement.after:
-          afterIndex.add(rule, origin, scope, base);
-          if (rule.block.setsContent) {
-            afterContent.add(rule, origin, scope, base);
-          }
-        case PseudoElement.marker:
-          markerIndex.add(rule, origin, scope, base);
-        default:
-          index.add(rule, origin, scope, base);
-      }
-    }
+  void _rebuildIndex() => _buildIndex(-1);
 
-    var siblings = _userAgent.hasSiblingCombinators;
-    var relational = _userAgent.hasRelational;
-    var relationalSiblings = _userAgent.relationalLooksAtSiblings;
-    final contexts = <ComplexSelector>[..._userAgent.contexts];
-    final hasBases = <CompoundSelector>[..._userAgent.hasBases];
-    final siblingBases = <CompoundSelector>[..._userAgent.siblingBases];
-    var states = _userAgent.stateMask;
+  /// An index being built a slice at a time; the one in place serves until
+  /// it is done. See [_buildIndex].
+  _IndexBuild? _building;
+
+  /// Moves on every change to what the index is built from.
+  var _sheetsVersion = 0;
+
+  /// Builds the rule index from the sheets in use, for at most
+  /// [budgetMicros] when that is not negative, and returns whether it is
+  /// done. A build stopped short goes on where it was at the next call,
+  /// unless the sheets changed meanwhile: github.com's 20,000 rules took a
+  /// frame of the view 20 ms to index each time a sheet moved.
+  bool _buildIndex(int budgetMicros) {
+    var build = _building;
+    if (build == null || build.version != _sheetsVersion) {
+      build = _building = _startIndex();
+    }
+    if (!_fillIndex(build, budgetMicros)) return false;
+    _building = null;
+    _finishIndex(build);
+    return true;
+  }
+
+  _IndexBuild _startIndex() {
+    final build =
+        _IndexBuild(
+            _sheetsVersion,
+            List.of(_authorSheets),
+            RuleSet(optgroupTag: _optgroupAtom),
+            RuleSet(optgroupTag: _optgroupAtom),
+            RuleSet(optgroupTag: _optgroupAtom),
+            RuleSet(optgroupTag: _optgroupAtom),
+            RuleSet(optgroupTag: _optgroupAtom),
+            RuleSet(optgroupTag: _optgroupAtom),
+          )
+          ..siblings = _userAgent.hasSiblingCombinators
+          ..relational = _userAgent.hasRelational
+          ..relationalSiblings = _userAgent.relationalLooksAtSiblings
+          ..states = _userAgent.stateMask;
+    build.contexts.addAll(_userAgent.contexts);
+    build.hasBases.addAll(_userAgent.hasBases);
+    build.siblingBases.addAll(_userAgent.siblingBases);
     for (final rule in _userAgent.rules) {
-      add(rule, 0);
+      build.add(rule, 0);
     }
     if (_quirksMode) {
       for (final rule in _quirks.rules) {
-        add(rule, 0);
+        build.add(rule, 0);
       }
     }
-    final rules = _authorSheets.fold<int>(
+    final sheets = build.sheets;
+    final rules = sheets.fold<int>(
       0,
       (sum, scoped) => sum + scoped.sheet.rules.length,
     );
     final room = switch (_firstAuthorOrder +
             rules +
-            _authorSheets.length * _roomAfterSheet <
+            sheets.length * _roomAfterSheet <
         _maxOrder) {
       true => _roomAfterSheet,
       false => 0,
     };
     var base = _firstAuthorOrder;
-    for (final scoped in _authorSheets) {
-      scoped.base = base;
-      base = scoped.end + room;
+    for (final scoped in sheets) {
+      build.bases.add(base);
+      base += scoped.sheet.rules.length + room;
     }
-    for (final scoped in _authorSheets) {
+    return build;
+  }
+
+  /// Files the author rules of [build] into its sets, from where it
+  /// stopped, until [budgetMicros] is used when that is not negative.
+  bool _fillIndex(_IndexBuild build, int budgetMicros) {
+    final clock = build.clock
+      ..reset()
+      ..start();
+    final sheets = build.sheets;
+    while (build.sheet < sheets.length) {
+      final scoped = sheets[build.sheet];
       final sheet = scoped.sheet;
-      if (sheet.hasSiblingCombinators) siblings = true;
-      if (sheet.hasRelational) relational = true;
-      if (sheet.relationalLooksAtSiblings) relationalSiblings = true;
-      contexts.addAll(sheet.contexts);
-      hasBases.addAll(sheet.hasBases);
-      siblingBases.addAll(sheet.siblingBases);
-      states |= sheet.stateMask;
+      if (build.rule == 0) {
+        if (sheet.hasSiblingCombinators) build.siblings = true;
+        if (sheet.hasRelational) build.relational = true;
+        if (sheet.relationalLooksAtSiblings) build.relationalSiblings = true;
+        build.contexts.addAll(sheet.contexts);
+        build.hasBases.addAll(sheet.hasBases);
+        build.siblingBases.addAll(sheet.siblingBases);
+        build.states |= sheet.stateMask;
+      }
       // The document's rules outrank a shadow tree's where both reach an
       // element, as `:host` and `::slotted()` rules do.
       final origin = switch (scoped.scope) {
         0 => 2,
         _ => 1,
       };
-      for (final rule in sheet.rules) {
-        add(rule, origin, scoped.scope, scoped.base);
+      final rules = sheet.rules;
+      final base = build.bases[build.sheet];
+      while (build.rule < rules.length) {
+        build.add(rules[build.rule++], origin, scoped.scope, base);
+        final checks = budgetMicros >= 0 && build.rule & 255 == 0;
+        if (checks && clock.elapsedMicroseconds >= budgetMicros) return false;
       }
+      build.sheet++;
+      build.rule = 0;
     }
+    return true;
+  }
+
+  void _finishIndex(_IndexBuild build) {
+    final sheets = build.sheets;
+    for (var at = 0; at < sheets.length; at++) {
+      sheets[at].base = build.bases[at];
+    }
+    _invalidationStale = true;
+    final index = build.index;
+    final beforeIndex = build.beforeIndex;
+    final afterIndex = build.afterIndex;
+    final beforeContent = build.beforeContent;
+    final afterContent = build.afterContent;
+    final markerIndex = build.markerIndex;
+    final contexts = build.contexts;
+    final hasBases = build.hasBases;
+    final siblingBases = build.siblingBases;
+    final siblings = build.siblings;
+    final relational = build.relational;
+    final relationalSiblings = build.relationalSiblings;
+    final states = build.states;
     _containers.reset([
       for (final scoped in _authorSheets) ...scoped.sheet.rules,
     ]);
@@ -3210,6 +3285,64 @@ final class StyleEngine implements StyleInvalidation {
       }
       _matchKeys[cursor + 1] = key;
       _matchBlocks[cursor + 1] = block;
+    }
+  }
+}
+
+/// The state of a rule index built a slice at a time.
+final class _IndexBuild {
+  _IndexBuild(
+    this.version,
+    this.sheets,
+    this.index,
+    this.beforeIndex,
+    this.afterIndex,
+    this.beforeContent,
+    this.afterContent,
+    this.markerIndex,
+  );
+
+  final int version;
+  final List<_AuthorSheet> sheets;
+  final RuleSet index;
+  final RuleSet beforeIndex;
+  final RuleSet afterIndex;
+  final RuleSet beforeContent;
+  final RuleSet afterContent;
+  final RuleSet markerIndex;
+
+  /// Where each sheet's rules start in source order, given to the sheets
+  /// once the index is done.
+  final List<int> bases = [];
+  final List<ComplexSelector> contexts = [];
+  final List<CompoundSelector> hasBases = [];
+  final List<CompoundSelector> siblingBases = [];
+  var siblings = false;
+  var relational = false;
+  var relationalSiblings = false;
+  var states = 0;
+
+  /// The next sheet and rule to file.
+  var sheet = 0;
+  var rule = 0;
+  final Stopwatch clock = Stopwatch();
+
+  void add(StyleRule rule, int origin, [int scope = 0, int base = 0]) {
+    switch (rule.selector.pseudoElement) {
+      case PseudoElement.before:
+        beforeIndex.add(rule, origin, scope, base);
+        if (rule.block.setsContent) {
+          beforeContent.add(rule, origin, scope, base);
+        }
+      case PseudoElement.after:
+        afterIndex.add(rule, origin, scope, base);
+        if (rule.block.setsContent) {
+          afterContent.add(rule, origin, scope, base);
+        }
+      case PseudoElement.marker:
+        markerIndex.add(rule, origin, scope, base);
+      default:
+        index.add(rule, origin, scope, base);
     }
   }
 }

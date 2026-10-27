@@ -146,6 +146,45 @@ void main() {
     expectSame(arena, sliced, whole, everything: true);
     expect(wholeArena.length, arena.length);
   });
+
+  test('a rule index too large for a slice is built over several, and a '
+      'sheet added meanwhile starts it again', () {
+    final big = [
+      for (var rule = 0; rule < 3000; rule++)
+        '.list .x$rule, section .k$rule > span { margin-left: ${rule % 7}px }',
+    ].join('\n');
+    final (_, whole) = _parsed();
+    whole.resolveAll();
+    final (arena, sliced) = _parsed();
+    sliced.resolveAll();
+    for (final engine in [whole, sliced]) {
+      engine
+        ..addAuthorSheet(big)
+        ..flagAll();
+    }
+    // A few slices into the build, a sheet that changes styles comes.
+    var slices = 0;
+    while (slices < 2 && !sliced.restyleSlice(Duration.zero)) {
+      slices++;
+    }
+    expect(slices, 2);
+    for (final engine in [whole, sliced]) {
+      engine
+        ..addAuthorSheet('li { letter-spacing: 3px }')
+        ..flagAll();
+    }
+    whole.resolveDirty();
+    expectSame(arena, sliced, whole);
+    final li = _first(arena, arena.atoms.intern('li'));
+    expect(sliced.styleOf(li).pxOf(Prop.letterSpacing), 3);
+  });
+}
+
+int _first(DocumentArena arena, int tag) {
+  for (var node = 0; node < arena.length; node++) {
+    if (arena.isElement(node) && arena.tagAtom[node] == tag) return node;
+  }
+  return DocumentArena.noNode;
 }
 
 int _body(DocumentArena arena) {
