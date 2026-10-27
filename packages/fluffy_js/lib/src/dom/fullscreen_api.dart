@@ -130,8 +130,13 @@ final class FullscreenApi {
   /// The host left fullscreen by itself, as Esc does: the page is told as if
   /// it had called `exitFullscreen`.
   void hostLeft() {
-    if (_element == DocumentArena.noNode) return;
-    runLater(_clear);
+    final was = _element;
+    if (was == DocumentArena.noNode) return;
+    // The state goes at once, so a request that follows is not taken for a
+    // second element; the event waits for the page to be able to run it.
+    _mark(was, on: false);
+    _element = DocumentArena.noNode;
+    runLater(() => dispatchChange(was));
   }
 
   void _show(int node) {

@@ -130,6 +130,11 @@ void main() {
     harness.dispatch('mousedown', harness.byId('b'));
     await _settle(harness);
     harness.runtime.fullscreenEnded();
+    expect(
+      harness.show('result = document.fullscreenElement'),
+      'null',
+      reason: 'cleared at once, the event follows',
+    );
     await _settle(harness);
     expect(_out(harness), "'change:box:box,change:box:null'");
     harness.runtime.fullscreenEnded();
