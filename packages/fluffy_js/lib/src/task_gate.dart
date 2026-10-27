@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:fluffy_js/src/vm/interpreter.dart';
 
@@ -37,7 +38,8 @@ final class TaskGate {
   Duration longSlice = const Duration(milliseconds: 50);
 
   /// Script time all the turns from one frame of the view to the next may
-  /// take while something waits for the event loop ([turnWanted]); past
+  /// take while something waits for the event loop ([turnWanted]), at
+  /// least, and as much more as is left before the next frame is due; past
   /// it, a task its slice stopped carries on after the next frame. A frame
   /// that came after two turns of a slice each, a timer's and its own
   /// animation frames', held the view twice as long as one. Unset, each
@@ -46,6 +48,17 @@ final class TaskGate {
 
   /// Script time since the last [frame], turns ended.
   var _sinceFrame = 0;
+
+  /// When the last [frame] began, on [Interpreter.sliceClock], or -1.
+  var _frameAt = -1;
+
+  /// The time from one frame to the next, as the last ones came.
+  var _frameInterval = _defaultInterval;
+
+  static const _defaultInterval = 16667;
+
+  /// How long before the next frame is due the turns before it end.
+  static const _frameMargin = 3000;
 
   /// Whether a stopped task waits for the next frame to carry on.
   var _afterFrame = false;
@@ -110,7 +123,8 @@ final class TaskGate {
   int _turnLength(int length) {
     final share = frameShare;
     if (share == null || !(turnWanted?.call() ?? false)) return length;
-    final left = share.inMicroseconds - _sinceFrame;
+    final now = Interpreter.sliceClock.elapsedMicroseconds;
+    final left = math.max(share.inMicroseconds - _sinceFrame, _untilFrame(now));
     if (left >= length) return length;
     if (left < 1000) return 1000;
     return left;
@@ -123,9 +137,23 @@ final class TaskGate {
       _sinceFrame + Interpreter.sliceClock.elapsedMicroseconds - _turnStart,
   };
 
+  /// Script time left before the next frame is due, as the frames come:
+  /// a frame that drew quickly leaves the turns after it the rest of the
+  /// interval, less a margin. A share alone left a GitHub page's script
+  /// idle half of every frame while it scrolled.
+  int _untilFrame(int now) {
+    if (_frameAt < 0) return 0;
+    return _frameAt + _frameInterval - _frameMargin - now;
+  }
+
   /// A frame of the view began: the turns after it start a share of their
   /// own, and a task that waited for it carries on once it is drawn.
   void frame() {
+    final now = Interpreter.sliceClock.elapsedMicroseconds;
+    final gap = now - _frameAt;
+    final steady = _frameAt >= 0 && gap > 4000 && gap < 50000;
+    if (steady) _frameInterval = (_frameInterval * 3 + gap) ~/ 4;
+    _frameAt = now;
     _sinceFrame = 0;
     if (!_afterFrame) return;
     _afterFrame = false;
@@ -178,7 +206,8 @@ final class TaskGate {
     final waitsForFrame =
         share != null &&
         (turnWanted?.call() ?? false) &&
-        _spentSinceFrame >= share.inMicroseconds;
+        _spentSinceFrame >= share.inMicroseconds &&
+        _untilFrame(Interpreter.sliceClock.elapsedMicroseconds) < 1000;
     if (waitsForFrame) {
       _afterFrame = true;
       _frameFallback ??= Timer(_frameWait, () {

@@ -457,6 +457,30 @@ void main() {
       expect(read(dom, 'n'), '899997');
     });
 
+    test('after a frame the turns run on until shortly before the next one '
+        'is due, past their share', () async {
+      final dom = DomHarness('<p></p>');
+      dom.runtime
+        ..runsTasksBetweenFrames = true
+        ..taskSlice = const Duration(milliseconds: 1)
+        ..frameShare = const Duration(milliseconds: 1)
+        ..turnWanted = (() => true);
+      dom.runtime.runScript(
+        'var n = 0; for (let i = 0; i < 3000000; i++) n += i % 7;',
+      );
+      expect(dom.runtime.isBusy, isTrue);
+      dom.advance(16);
+      final stops = dom.vm.suspensions;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      // A share alone would have stopped after one turn until a frame.
+      expect(dom.vm.suspensions - stops, greaterThan(2));
+      for (var turn = 0; turn < 4000 && dom.runtime.isBusy; turn++) {
+        dom.advance(16);
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(dom.runtime.isBusy, isFalse);
+    });
+
     test('modules run after their dependencies, each to its end', () async {
       final dom = slicedPage(
         '<script type="module" src="main.js"></script>',
