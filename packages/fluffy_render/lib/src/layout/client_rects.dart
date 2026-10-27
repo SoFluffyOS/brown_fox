@@ -254,7 +254,12 @@ final class ClientRects {
     final raised = _moved(parent, block);
     final rects = <ui.Rect>[];
     final area = _contentArea(parent);
-    final segments = _lineSegments(paragraph, from, to);
+    final segments = _withHangingSpaces(
+      node,
+      paragraph,
+      _lineSegments(paragraph, from, to),
+      to,
+    );
     for (var index = 0; index < segments.length; index++) {
       final segment = segments[index];
       final line = _onLine(paragraph, segment, area).translate(0, raised);
@@ -270,6 +275,62 @@ final class ClientRects {
     }
     return rects;
   }
+
+  /// [segments] of the preserved text of [node] with the spaces that hang at
+  /// the end of a line in a segment of their own, at their full width, as
+  /// Chrome lists them. Where [to], the end of what is measured, is the end
+  /// of the line and the spaces fit in the line, they are part of its last
+  /// segment instead.
+  List<_Segment> _withHangingSpaces(
+    int node,
+    ui.Paragraph paragraph,
+    List<_Segment> segments,
+    int to,
+  ) {
+    if (paragraph is! LaidParagraph) return segments;
+    final whiteSpace = engine.style(node).whiteSpace;
+    // Spaces that wrap with their words take room, so none of them hangs.
+    if (whiteSpace == Kw.breakSpaces) {
+      return [
+        for (final segment in segments)
+          (start: segment.start, end: segment.end, right: double.infinity),
+      ];
+    }
+    if (whiteSpace != Kw.preWrap) return segments;
+    final text = paragraph.text;
+    final apart = <_Segment>[];
+    for (final segment in segments) {
+      final wraps = segment.right.isFinite && segment.end <= text.length;
+      var content = segment.end;
+      while (wraps && content > segment.start && text[content - 1] == ' ') {
+        content--;
+      }
+      if (!wraps || content == segment.end) {
+        apart.add(segment);
+        continue;
+      }
+      var spacesRight = 0.0;
+      for (final box in paragraph.getBoxesForRange(content, segment.end)) {
+        spacesRight = math.max(spacesRight, box.right);
+      }
+      final fits = spacesRight <= paragraph.width + _hangSlack;
+      if (segment.end == to && fits) {
+        apart.add((
+          start: segment.start,
+          end: segment.end,
+          right: double.infinity,
+        ));
+        continue;
+      }
+      if (content > segment.start) {
+        apart.add((start: segment.start, end: content, right: segment.right));
+      }
+      apart.add((start: content, end: segment.end, right: double.infinity));
+    }
+    return apart;
+  }
+
+  static const double _hangSlack = 0.01;
 
   /// Whether [segment] is some spaces and nothing else.
   bool _isSpaces(ui.Paragraph paragraph, _Segment segment) {
@@ -561,7 +622,13 @@ final class ClientRects {
     final (start, end) = range;
     final fragments = <ui.Rect>[];
     final flat = area.ascent + area.descent == 0;
-    for (final segment in _lineSegments(paragraph, start, end)) {
+    final segments = _withHangingSpaces(
+      node,
+      paragraph,
+      _lineSegments(paragraph, start, end),
+      end,
+    );
+    for (final segment in segments) {
       // The fragment of a forced break has no area in a font of no size,
       // and Chrome leaves it out.
       final emptyBreak = flat && segment.start == segment.end && end > start;

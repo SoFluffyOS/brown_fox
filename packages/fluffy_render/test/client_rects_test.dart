@@ -248,4 +248,48 @@ void main() {
     expect(_all(rects.of(doc.byId('i'))).single[2], 0);
     expect(_all(rects.of(doc.byId('j'))).single[0], 10);
   });
+
+  test('a space hanging at the end of a preserved line is a rect of its '
+      'own', () {
+    // Chrome's answers on the prewrap probe page, in Ahem.
+    const wrap = '$box;white-space:pre-wrap';
+    final doc = layoutHtml(
+      '<div id="a" style="$wrap">aaaaaaaa bbbb</div>'
+      '<div id="b" style="$wrap">aaaaaaaaaa   bbbb</div>'
+      '<div id="c" style="$wrap"><b id="cb">aaaaaaaa </b>bbbb</div>'
+      '<div id="d" style="$wrap"><b id="db">aaaaaaaaaa   </b>bbbb</div>',
+    );
+    final rects = ClientRects(doc.layout);
+    List<List<double>> textOf(String id) => _all(
+      rects.textRects(
+        doc.arena.firstChildIdx[doc.byId(id)],
+        0,
+        doc.arena.textOf(doc.arena.firstChildIdx[doc.byId(id)]).length,
+      ),
+    );
+    List<List<double>> xw(List<List<double>> all) => [
+      for (final rect in all) [rect[0], rect[2]],
+    ];
+    // The space fits, but the text goes on below, so it is apart.
+    expect(xw(textOf('a')), [
+      [0, 80],
+      [80, 10],
+      [0, 40],
+    ]);
+    // Three spaces past the end of the line.
+    expect(xw(textOf('b')), [
+      [0, 100],
+      [100, 30],
+      [0, 40],
+    ]);
+    // Where the text ends at the break and the space fits, it is in the
+    // text's rect, and where it does not fit, it is apart.
+    expect(xw(_all(rects.of(doc.byId('cb')))), [
+      [0, 90],
+    ]);
+    expect(xw(_all(rects.of(doc.byId('db')))), [
+      [0, 100],
+      [100, 30],
+    ]);
+  });
 }
