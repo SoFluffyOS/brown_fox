@@ -625,6 +625,12 @@
   "layout.svg.rect": "[10,5,20,30]",
   "layout.svg.group": "[10,5,50,30]",
   "layout.svg.path": "[8,12,32,4]",
-  "layout.sticky.bcr": "[5,105]"
+  "layout.sticky.bcr": "[5,105]",
+  "layout.writing.lr.blocks": "[[0,0,25,50],[3,0,10,20],[13,0,12,50]]",
+  "layout.writing.lr.lines": "[[0,0,24,50],[0,0,10,30],[10,0,14,30]]",
+  "layout.writing.lr.hit": "\"b\"",
+  "layout.writing.across": "[[0,0,35,50],[5,0,30,10],[0,0,5,50]]",
+  "layout.writing.logical.rtl": "[[0,0,80,5],\"20px\",\"4px\"]",
+  "layout.writing.logical.vertical": "[[0,0,13,42],[0,0,10,42],\"3px\",\"2px\"]"
  }
 }

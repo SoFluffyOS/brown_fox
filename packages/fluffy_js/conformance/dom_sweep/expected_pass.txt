@@ -596,3 +596,9 @@ layout.svg.rect
 layout.svg.group
 layout.svg.path
 layout.sticky.bcr
+layout.writing.lr.blocks
+layout.writing.lr.lines
+layout.writing.lr.hit
+layout.writing.across
+layout.writing.logical.rtl
+layout.writing.logical.vertical
