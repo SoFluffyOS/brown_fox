@@ -10,6 +10,9 @@ class HtmlPreviewView extends StatelessWidget {
     this.modifierInspects = true,
     this.onContextMenu,
     this.onHoverLink,
+    this.onPinch,
+    this.onPinchEnd,
+    this.onSwipe,
     this.clipboard = const PlainTextClipboard(),
     super.key,
   });
@@ -27,6 +30,17 @@ class HtmlPreviewView extends StatelessWidget {
 
   /// Called with the `href` of the link under the pointer as it changes.
   final void Function(String? href)? onHoverLink;
+
+  /// Called with the scale of a trackpad pinch since it began; a pinch never
+  /// scrolls the page, so a host can zoom with it.
+  final void Function(double scale)? onPinch;
+
+  /// Called when the fingers of a pinch lift.
+  final void Function()? onPinchEnd;
+
+  /// Called after a two-finger swipe sideways that no scroll box in the page
+  /// took, for a host to go back or forward.
+  final void Function(PageSwipe swipe)? onSwipe;
 
   /// Where copies of the page's text go, with its HTML when the clipboard
   /// takes it.
@@ -48,6 +62,9 @@ class HtmlPreviewView extends StatelessWidget {
       modifierInspects: modifierInspects,
       onContextMenu: onContextMenu,
       onHoverLink: onHoverLink,
+      onPinch: onPinch,
+      onPinchEnd: onPinchEnd,
+      onSwipe: onSwipe,
       findHighlights: session.find.highlights,
       clipboard: clipboard,
     ),

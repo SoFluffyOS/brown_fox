@@ -6,6 +6,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
@@ -236,6 +237,66 @@ void main() {
         preview.document.arena.textContent(preview.document.byId('n')),
         '2',
       );
+      preview.dispose();
+    });
+
+    testWidgets('the view hands pinches and swipes to its host', (
+      tester,
+    ) async {
+      final preview = session();
+      load(preview, '<div style="height:2000px"></div>');
+      final scales = <double>[];
+      final swipes = <PageSwipe>[];
+      var ends = 0;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 400,
+              height: 300,
+              child: HtmlPreviewView(
+                session: preview,
+                onPinch: scales.add,
+                onPinchEnd: () => ends++,
+                onSwipe: swipes.add,
+              ),
+            ),
+          ),
+        ),
+      );
+      final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+      const at = Offset(100, 100);
+      await tester.sendEventToBinding(pointer.panZoomStart(at));
+      await tester.sendEventToBinding(
+        pointer.panZoomUpdate(
+          at,
+          scale: 1.3,
+          timeStamp: const Duration(milliseconds: 16),
+        ),
+      );
+      await tester.sendEventToBinding(
+        pointer.panZoomEnd(timeStamp: const Duration(milliseconds: 32)),
+      );
+      expect(scales, [1.3]);
+      expect(ends, 1);
+
+      await tester.sendEventToBinding(pointer.panZoomStart(at));
+      for (var step = 1; step <= 4; step++) {
+        await tester.sendEventToBinding(
+          pointer.panZoomUpdate(
+            at,
+            pan: Offset(40.0 * step, 0),
+            timeStamp: Duration(seconds: step),
+          ),
+        );
+      }
+      await tester.sendEventToBinding(
+        pointer.panZoomEnd(timeStamp: const Duration(seconds: 5)),
+      );
+      expect(swipes, [PageSwipe.right]);
+      await tester.pumpAndSettle();
       preview.dispose();
     });
 

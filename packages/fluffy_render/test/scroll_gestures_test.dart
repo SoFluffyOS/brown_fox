@@ -374,4 +374,133 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(controller.scrollY, after);
   });
+
+  testWidgets('the end of a pinch is reported and a plain pan reports none', (
+    tester,
+  ) async {
+    final document = _document(_tall);
+    var ends = 0;
+    await tester.pumpWidget(
+      _host(
+        HtmlView(document: document, onPinch: (_) {}, onPinchEnd: () => ends++),
+      ),
+    );
+    final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+    const at = Offset(50, 50);
+    await tester.sendEventToBinding(pointer.panZoomStart(at));
+    await tester.sendEventToBinding(
+      pointer.panZoomUpdate(
+        at,
+        scale: 1.4,
+        timeStamp: const Duration(milliseconds: 16),
+      ),
+    );
+    await tester.sendEventToBinding(
+      pointer.panZoomEnd(timeStamp: const Duration(milliseconds: 32)),
+    );
+    expect(ends, 1);
+    await _pan(
+      tester,
+      pointer,
+      at,
+      step: const Offset(0, -10),
+      stepTime: const Duration(seconds: 1),
+    );
+    expect(ends, 1);
+    await tester.pumpAndSettle();
+  });
+
+  group('two-finger swipe', () {
+    Future<List<PageSwipe>> swipe(
+      WidgetTester tester,
+      String html,
+      Offset step, {
+      int steps = 5,
+      Offset at = const Offset(50, 50),
+      HtmlViewportController? controller,
+    }) async {
+      final swipes = <PageSwipe>[];
+      await tester.pumpWidget(
+        _host(
+          HtmlView(
+            document: _document(html),
+            controller: controller,
+            onSwipe: swipes.add,
+          ),
+        ),
+      );
+      await _pan(
+        tester,
+        TestPointer(1, PointerDeviceKind.trackpad),
+        at,
+        step: step,
+        steps: steps,
+        stepTime: const Duration(seconds: 1),
+      );
+      await tester.pumpAndSettle();
+      return swipes;
+    }
+
+    testWidgets('right with the fingers is back, left is forward', (
+      tester,
+    ) async {
+      final controller = HtmlViewportController();
+      expect(
+        await swipe(tester, _tall, const Offset(30, 0), controller: controller),
+        [PageSwipe.right],
+      );
+      expect(controller.scrollY, 0);
+      expect(
+        await swipe(
+          tester,
+          _tall,
+          const Offset(-30, 2),
+          controller: controller,
+        ),
+        [PageSwipe.left],
+      );
+      expect(controller.scrollY, 0);
+    });
+
+    testWidgets('a short or mostly vertical pan is no swipe', (tester) async {
+      expect(
+        await swipe(tester, _tall, const Offset(10, 0), steps: 3),
+        isEmpty,
+      );
+      final controller = HtmlViewportController();
+      expect(
+        await swipe(
+          tester,
+          _tall,
+          const Offset(20, -20),
+          controller: controller,
+        ),
+        isEmpty,
+      );
+      expect(controller.scrollY, greaterThan(0));
+    });
+
+    testWidgets('a box that scrolls sideways takes the pan, not the page', (
+      tester,
+    ) async {
+      final document = _document(
+        '<div id="box" style="width:100px;height:50px;overflow:auto">'
+        '<div style="width:600px;height:20px"></div></div>$_tall',
+      );
+      final swipes = <PageSwipe>[];
+      await tester.pumpWidget(
+        _host(HtmlView(document: document, onSwipe: swipes.add)),
+      );
+      await _pan(
+        tester,
+        TestPointer(1, PointerDeviceKind.trackpad),
+        const Offset(20, 20),
+        step: const Offset(-30, 0),
+        stepTime: const Duration(seconds: 1),
+      );
+      await tester.pumpAndSettle();
+      expect(swipes, isEmpty);
+      expect(document.layout.scrollOf(document.byId('box')).dx, 150);
+    });
+  });
 }

@@ -1,11 +1,13 @@
+import 'package:fluffy_render/src/widgets/page_swipe.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 /// Scrolls the page at a view position by a delta in view pixels, positive
-/// down and right as a wheel gives it.
-typedef ScrollAt = void Function(Offset position, Offset delta);
+/// down and right as a wheel gives it. Answers whether a scroll box under the
+/// position took part of it, as opposed to the page.
+typedef ScrollAt = bool Function(Offset position, Offset delta);
 
 /// Trackpad and touch scrolling for the page view: two-finger pans and touch
 /// drags move the page with the fingers, and a flick keeps it moving after
@@ -16,6 +18,8 @@ final class ScrollGestures {
     required TickerProvider vsync,
     required this.scrollAt,
     this.onPinch,
+    this.onPinchEnd,
+    this.onSwipe,
     TargetPlatform? platform,
   }) : _platform = platform {
     _ticker = vsync.createTicker(_tick);
@@ -26,6 +30,14 @@ final class ScrollGestures {
   /// Called with the scale of a pinch since it began.
   void Function(double scale)? onPinch;
 
+  /// Called when the fingers of a pinch lift.
+  void Function()? onPinchEnd;
+
+  /// Called when a two-finger pan that moved mostly sideways, further than
+  /// [swipeDistance], ends and no scroll box took any of it. The page never
+  /// moved while it was under way, so a host can go back or forward.
+  void Function(PageSwipe swipe)? onSwipe;
+
   final TargetPlatform? _platform;
   late final Ticker _ticker;
 
@@ -35,6 +47,10 @@ final class ScrollGestures {
   var _touching = false;
   var _dragging = false;
   var _pinching = false;
+  var _pinched = false;
+  var _swipeVoid = false;
+  var _swipeLocked = false;
+  var _lastPan = Offset.zero;
 
   Simulation? _flight;
   Offset _direction = Offset.zero;
@@ -56,6 +72,10 @@ final class ScrollGestures {
   void panZoomStart(PointerPanZoomStartEvent event) {
     stop();
     _pinching = false;
+    _pinched = false;
+    _swipeVoid = false;
+    _swipeLocked = false;
+    _lastPan = Offset.zero;
     _position = event.localPosition;
     _tracker = VelocityTracker.withKind(PointerDeviceKind.trackpad)
       ..addPosition(event.timeStamp, Offset.zero);
@@ -63,21 +83,45 @@ final class ScrollGestures {
 
   void panZoomUpdate(PointerPanZoomUpdateEvent event) {
     final scale = event.scale;
-    if ((scale - 1).abs() > _pinchSlop) _pinching = true;
+    if ((scale - 1).abs() > _pinchSlop) {
+      _pinching = true;
+      _pinched = true;
+    }
     if (_pinching) {
       onPinch?.call(scale);
       return;
     }
     _tracker?.addPosition(event.timeStamp, event.pan);
+    _lastPan = event.pan;
     final delta = event.localPanDelta;
-    if (delta == Offset.zero) return;
-    scrollAt(_position, -delta);
+    if (delta == Offset.zero || _swipeLocked) return;
+    if (scrollAt(_position, -delta)) _swipeVoid = true;
+    final sideways =
+        event.pan.dx.abs() > _swipeSlop &&
+        event.pan.dx.abs() > 2 * event.pan.dy.abs();
+    if (sideways && !_swipeVoid) _swipeLocked = true;
   }
 
   void panZoomEnd(PointerPanZoomEndEvent event) {
     final tracker = _tracker;
     _tracker = null;
-    if (tracker == null || _pinching) return;
+    if (_pinched) {
+      onPinchEnd?.call();
+      return;
+    }
+    if (_swipeLocked) {
+      _swipeLocked = false;
+      if (_lastPan.dx.abs() >= swipeDistance) {
+        onSwipe?.call(
+          switch (_lastPan.dx > 0) {
+            true => PageSwipe.right,
+            false => PageSwipe.left,
+          },
+        );
+      }
+      return;
+    }
+    if (tracker == null) return;
     _fling(tracker.getVelocity().pixelsPerSecond);
   }
 
@@ -167,4 +211,11 @@ final class ScrollGestures {
 
   /// How far the scale may drift from 1 before a pan counts as a pinch.
   static const double _pinchSlop = 0.02;
+
+  /// How far a pan must go sideways, and how much further than up or down,
+  /// before it is a swipe and the page stops following it.
+  static const double _swipeSlop = 24;
+
+  /// How far a swipe must travel to count, in view pixels.
+  static const double swipeDistance = 80;
 }

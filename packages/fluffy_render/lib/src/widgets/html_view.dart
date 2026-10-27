@@ -9,6 +9,7 @@ import 'package:fluffy_render/src/widgets/dom_keys.dart';
 import 'package:fluffy_render/src/widgets/find_highlights.dart';
 import 'package:fluffy_render/src/widgets/page_clipboard.dart';
 import 'package:fluffy_render/src/widgets/page_keyboard.dart';
+import 'package:fluffy_render/src/widgets/page_swipe.dart';
 import 'package:fluffy_render/src/widgets/page_text_input.dart';
 import 'package:fluffy_render/src/widgets/render_html_viewport.dart';
 import 'package:fluffy_render/src/widgets/scroll_gestures.dart';
@@ -38,6 +39,8 @@ class HtmlView extends StatefulWidget {
     this.modifierInspects = true,
     this.findHighlights,
     this.onPinch,
+    this.onPinchEnd,
+    this.onSwipe,
     this.onContextMenu,
     this.onHoverLink,
     this.showTitles = true,
@@ -81,6 +84,14 @@ class HtmlView extends StatefulWidget {
   /// scrolls, so a host can zoom with it.
   final void Function(double scale)? onPinch;
 
+  /// Called when the fingers of a pinch lift, so a host that zooms in steps
+  /// starts counting again.
+  final void Function()? onPinchEnd;
+
+  /// Called after a two-finger swipe sideways that no scroll box took and
+  /// the page did not follow, for a host to go back or forward.
+  final void Function(PageSwipe swipe)? onSwipe;
+
   /// Called after a right click (or a Ctrl click on macOS) that no page
   /// script cancelled, with what is under the pointer and where the pointer
   /// is on screen, for the host to show its context menu.
@@ -121,6 +132,8 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     vsync: this,
     scrollAt: _scrollAt,
     onPinch: widget.onPinch,
+    onPinchEnd: widget.onPinchEnd,
+    onSwipe: widget.onSwipe,
   );
   late final SmoothScroll _smooth = SmoothScroll(
     vsync: this,
@@ -206,7 +219,10 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
       _documentChanged();
     }
     _interaction.onNavigate = widget.onNavigate;
-    _gestures.onPinch = widget.onPinch;
+    _gestures
+      ..onPinch = widget.onPinch
+      ..onPinchEnd = widget.onPinchEnd
+      ..onSwipe = widget.onSwipe;
     if (!identical(oldWidget.controller, widget.controller)) {
       _controller
         ..removeListener(_syncTextInput)
@@ -723,8 +739,9 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   }
 
   /// Scrolls the innermost scroll box under [position] that can move, or
-  /// the page when none can. Both are in view pixels.
-  void _scrollAt(Offset position, Offset delta) {
+  /// the page when none can. Both are in view pixels. Answers whether a box
+  /// moved.
+  bool _scrollAt(Offset position, Offset delta) {
     _hideTitle();
     final zoom = _controller.zoom;
     final pageDelta = delta / zoom;
@@ -737,6 +754,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
       pageDelta.dy,
     );
     if (!moved) _controller.scrollBy(pageDelta.dy);
+    return moved;
   }
 
   KeyEventResult _key(FocusNode node, KeyEvent event) =>
