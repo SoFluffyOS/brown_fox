@@ -20,6 +20,9 @@ enum Grammar {
   letterSpacing,
   family,
   decorationLine,
+
+  /// `normal`, or the schemes a page supports, kept as normalized text.
+  colorScheme,
   flexBasis,
 
   /// `none`, a color, `currentcolor` or a `url()` reference, for SVG.
@@ -255,7 +258,9 @@ abstract final class Prop {
   static const int textWrapMode = 167;
   static const int textWrapStyle = 168;
 
-  static const int count = 169;
+  static const int colorScheme = 169;
+
+  static const int count = 170;
 }
 
 abstract final class PropertyTable {
@@ -1842,6 +1847,14 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.auto),
       keywords: {Kw.auto, Kw.balance, Kw.pretty, Kw.stable},
+    ),
+    PropertyInfo(
+      'color-scheme',
+      Grammar.colorScheme,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.normal,
+      keywords: null,
     ),
   ];
 

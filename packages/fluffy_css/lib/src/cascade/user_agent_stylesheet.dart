@@ -1,9 +1,9 @@
 /// The browser's default styles: block and inline display, margins, headings,
-/// lists, links, form controls and the hidden head, and the dark colours a
-/// browser uses for a page in `color-scheme: dark`, which apply while
-/// `MediaEnvironment.darkDefaults` holds.
+/// lists, links, form controls and the hidden head. Colours that differ
+/// between a light and a dark `color-scheme` are system colors or
+/// `light-dark()`, which the element's own scheme resolves.
 const String userAgentCss = '''
-html { display: block; }
+html { display: block; color: canvastext; }
 head, link, meta, script, style, title, base, template, noscript, area,
 datalist, param, source, track, [hidden] { display: none; }
 body { display: block; margin: 8px; }
@@ -39,7 +39,7 @@ ul ul ul, ol ul ul, ul ol ul, ol ol ul { list-style-type: square; }
 ul ul, ul ol, ol ul, ol ol { margin: 0; }
 pre { font-family: Monaspace, monospace; white-space: pre; margin: 1em 0; }
 code, kbd, samp, tt { font-family: Monaspace, monospace; }
-a:link { color: #0000ee; text-decoration-line: underline; cursor: pointer; }
+a:link { color: linktext; text-decoration-line: underline; cursor: pointer; }
 b, strong { font-weight: bold; }
 i, em, cite, dfn, var, address { font-style: italic; }
 u, ins { text-decoration-line: underline; }
@@ -51,9 +51,9 @@ sup { vertical-align: super; font-size: smaller; }
 mark { background-color: yellow; color: black; }
 abbr[title] { text-decoration-line: underline; }
 hr { margin: 0.5em auto; border: 1px inset; color: gray; overflow: hidden; }
-fieldset { margin: 0 2px; padding: 0.35em 0.75em 0.625em; border: 1px solid #c0c0c0; }
+fieldset { margin: 0 2px; padding: 0.35em 0.75em 0.625em; border: 1px solid light-dark(#c0c0c0, #6b6b6b); }
 legend { padding: 0 2px; }
-dialog { position: absolute; left: 0; right: 0; width: fit-content; height: fit-content; margin: auto; border: 3px solid black; padding: 1em; background-color: white; color: black; }
+dialog { position: absolute; left: 0; right: 0; width: fit-content; height: fit-content; margin: auto; border: 3px solid canvastext; padding: 1em; background-color: canvas; color: canvastext; }
 dialog:not([open]) { display: none; }
 img, svg, canvas, video, audio, iframe { display: inline-block; }
 button, input, select, textarea {
@@ -67,46 +67,31 @@ button, input, select, textarea {
   word-spacing: normal;
   text-transform: none;
   text-indent: 0;
-  color: black;
+  color: fieldtext;
   cursor: text;
 }
 button, select { cursor: default; text-align: center; }
-button { padding: 1px 6px; border: 2px outset #767676; background-color: #efefef; border-radius: 3px; }
-input, textarea, select { padding: 1px 2px; border: 1px solid #767676; background-color: white; }
-input { border: 2px inset #767676; }
+button { padding: 1px 6px; border: 2px outset light-dark(#767676, #6b6b6b); background-color: buttonface; border-radius: 3px; }
+input, textarea, select { padding: 1px 2px; border: 1px solid light-dark(#767676, #858585); background-color: field; }
+input { border: 2px inset light-dark(#767676, #858585); }
 input[type="hidden"] { display: none; }
 input[type="checkbox"], input[type="radio"] { width: 13px; height: 13px; padding: 0; border: none; }
 input[type="checkbox"] { margin: 3px 3px 3px 4px; }
 input[type="radio"] { margin: 3px 3px 0 5px; }
 input[type="range"], input[type="file"], input[type="image"] { border: none; }
-input[type="color"] { border: 1px solid #767676; }
-input[type="submit"], input[type="button"], input[type="reset"] { background-color: #efefef; border: 2px outset #767676; border-radius: 3px; padding: 1px 6px; text-align: center; cursor: default; }
-select { padding: 0; background-color: #efefef; line-height: normal !important; }
+input[type="color"] { border: 1px solid light-dark(#767676, #858585); }
+input[type="submit"], input[type="button"], input[type="reset"] { background-color: buttonface; border: 2px outset light-dark(#767676, #6b6b6b); border-radius: 3px; padding: 1px 6px; text-align: center; cursor: default; }
+select { padding: 0; background-color: buttonface; line-height: normal !important; }
 button, select, input[type="submit"], input[type="button"], input[type="reset"], input[type="search"], input[type="color"], input[type="checkbox"], input[type="radio"] { box-sizing: border-box; }
 textarea { white-space: pre-wrap; font-family: Monaspace, monospace; padding: 2px; }
 label { cursor: default; }
 details > summary:first-of-type { display: list-item; list-style: disclosure-closed inside; cursor: default; }
 details[open] > summary:first-of-type { list-style-type: disclosure-open; }
 details:not([open]) > :not(summary) { display: none; }
-[disabled] { color: #6d6d6d; cursor: default; }
-select:disabled { color: #808080; border-color: rgba(118, 118, 118, 0.3); }
-button:disabled, input[type="submit"]:disabled, input[type="button"]:disabled, input[type="reset"]:disabled { color: rgba(16, 16, 16, 0.3); background-color: rgba(239, 239, 239, 0.3); border-color: rgba(118, 118, 118, 0.3); }
-input:disabled:not([type="submit"]):not([type="button"]):not([type="reset"]), textarea:disabled { color: #545454; background-color: rgba(239, 239, 239, 0.3); border-color: rgba(118, 118, 118, 0.3); }
-@media (-fluffy-dark-defaults: on) {
-html { color: #e8eaed; }
-a:link { color: #9e9eff; }
-fieldset { border-color: #6b6b6b; }
-dialog { background-color: #1e1e1e; color: #e8eaed; border-color: #e8eaed; }
-button, input, select, textarea { color: #e8eaed; }
-button, input[type="submit"], input[type="button"], input[type="reset"] { background-color: #6b6b6b; border-color: #6b6b6b; }
-input, textarea { background-color: #3b3b3b; border-color: #858585; }
-select { background-color: #3b3b3b; border-color: #858585; }
-input[type="color"] { border-color: #858585; }
-[disabled] { color: #8b8b8b; }
-select:disabled { color: #8b8b8b; border-color: rgba(133, 133, 133, 0.3); }
-button:disabled, input[type="submit"]:disabled, input[type="button"]:disabled, input[type="reset"]:disabled { color: rgba(232, 234, 237, 0.3); background-color: rgba(107, 107, 107, 0.3); border-color: rgba(107, 107, 107, 0.3); }
-input:disabled:not([type="submit"]):not([type="button"]):not([type="reset"]), textarea:disabled { color: #8b8b8b; background-color: rgba(59, 59, 59, 0.3); border-color: rgba(133, 133, 133, 0.3); }
-}
+[disabled] { color: light-dark(#6d6d6d, #8b8b8b); cursor: default; }
+select:disabled { color: light-dark(#808080, #8b8b8b); border-color: light-dark(rgba(118, 118, 118, 0.3), rgba(133, 133, 133, 0.3)); }
+button:disabled, input[type="submit"]:disabled, input[type="button"]:disabled, input[type="reset"]:disabled { color: light-dark(rgba(16, 16, 16, 0.3), rgba(255, 255, 255, 0.3)); background-color: light-dark(rgba(239, 239, 239, 0.3), rgba(107, 107, 107, 0.3)); border-color: light-dark(rgba(118, 118, 118, 0.3), rgba(107, 107, 107, 0.3)); }
+input:disabled:not([type="submit"]):not([type="button"]):not([type="reset"]), textarea:disabled { color: light-dark(#545454, #aaaaaa); background-color: light-dark(rgba(239, 239, 239, 0.3), rgba(59, 59, 59, 0.3)); border-color: rgba(118, 118, 118, 0.3); }
 ''';
 
 /// What browsers add for pages without a modern doctype: tables do not inherit

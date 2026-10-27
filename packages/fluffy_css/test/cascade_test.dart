@@ -438,9 +438,9 @@ void main() {
         environment: const MediaEnvironment(darkDefaults: true),
       );
       expect(light.styleOfId('p').color, 0xFF000000);
-      expect(dark.styleOfId('p').color, 0xFFE8EAED);
+      expect(dark.styleOfId('p').color, 0xFFFFFFFF);
       expect(dark.styleOfId('a').color, 0xFF9E9EFF);
-      expect(dark.styleOfId('i').color, 0xFFE8EAED);
+      expect(dark.styleOfId('i').color, 0xFFFFFFFF);
       expect(dark.styleOfId('i').backgroundColor, 0xFF3B3B3B);
       expect(dark.styleOfId('b').backgroundColor, 0xFF6B6B6B);
     });
@@ -461,7 +461,7 @@ void main() {
         extraCss: '@media (prefers-color-scheme: dark) { p { color: red } }',
         environment: const MediaEnvironment(darkDefaults: true),
       );
-      expect(doc.styleOfId('p').color, 0xFFE8EAED);
+      expect(doc.styleOfId('p').color, 0xFFFFFFFF);
       expect(
         doc.engine.setEnvironment(
           const MediaEnvironment(prefersDark: true, darkDefaults: true),

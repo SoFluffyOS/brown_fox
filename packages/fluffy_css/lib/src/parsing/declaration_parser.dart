@@ -388,6 +388,8 @@ final class DeclarationParser {
         return _family(text);
       case Grammar.decorationLine:
         return _decorationLine(lower);
+      case Grammar.colorScheme:
+        return _colorScheme(text);
       case Grammar.flexBasis:
         if (lower == 'auto' || lower == 'content') return CssValue.auto;
         return _nonNegative(ValueParser.length(text));
@@ -722,6 +724,13 @@ final class DeclarationParser {
     final cleaned = text.replaceAll('"', '').replaceAll("'", '').trim();
     if (cleaned.isEmpty) return null;
     return CssValue(ValueKind.atom, number: atoms.intern(cleaned) * 1.0);
+  }
+
+  CssValue? _colorScheme(String text) {
+    final normalized = ColorSchemeBits.normalize(text);
+    if (normalized == null) return null;
+    if (normalized == 'normal') return CssValue.normal;
+    return CssValue(ValueKind.atom, number: atoms.intern(normalized) * 1.0);
   }
 
   CssValue? _decorationLine(String lower) {

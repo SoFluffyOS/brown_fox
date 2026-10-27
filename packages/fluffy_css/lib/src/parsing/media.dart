@@ -13,9 +13,10 @@ final class MediaEnvironment {
   final double height;
   final bool prefersDark;
 
-  /// Whether the user agent's own colours are dark, as a browser shows a
-  /// page in `color-scheme: dark`: light text on a dark canvas, with links,
-  /// form controls and borders to match. A page's own colours still win.
+  /// Whether a page that chose no colours of its own is shown as a browser
+  /// shows a page in `color-scheme: dark`: light text on a dark canvas, with
+  /// links, form controls and borders to match. A page with a background of
+  /// its own, or a `color-scheme` that says light, keeps the light defaults.
   final bool darkDefaults;
 
   /// This environment at another viewport size.
@@ -155,10 +156,6 @@ final class _Query {
   }
 }
 
-/// The feature the user-agent sheet gates its dark colours on, `on` while
-/// [MediaEnvironment.darkDefaults] holds.
-const _darkDefaultsFeature = '-fluffy-dark-defaults';
-
 final class _Feature {
   const _Feature(this._test);
 
@@ -208,10 +205,6 @@ final class _Feature {
             'light' => !environment.prefersDark,
             _ => false,
           },
-        );
-      case _darkDefaultsFeature:
-        return _Feature(
-          (environment) => environment.darkDefaults == (value == 'on'),
         );
       case 'width' || 'height' || 'inline-size' || 'block-size':
         final limit = _px(value);

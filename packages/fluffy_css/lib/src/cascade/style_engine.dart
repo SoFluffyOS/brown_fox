@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/cascade/candidate_filter.dart';
+import 'package:fluffy_css/src/cascade/color_schemes.dart';
 import 'package:fluffy_css/src/cascade/computed_style.dart';
 import 'package:fluffy_css/src/cascade/container_queries.dart';
 import 'package:fluffy_css/src/cascade/counter_pass.dart';
@@ -247,6 +248,46 @@ final class StyleEngine implements StyleInvalidation {
   var _stateMask = 0;
   MediaEnvironment _environment;
   var _rootFontSize = 16.0;
+
+  /// The colour scheme each element is in, for the system colors and
+  /// `light-dark()` colors it uses.
+  late final ColorSchemes colorSchemes = ColorSchemes(
+    arena: arena,
+    pool: pool,
+    environment: () => _environment,
+    hasStyle: hasStyle,
+  );
+
+  /// What the page shows under itself where it paints no background: the
+  /// canvas of a dark scheme, else `0` for the host's own.
+  int get canvasColor => colorSchemes.canvasColor(_rootNode());
+
+  /// Whether the page is shown in a dark scheme: its root is in one.
+  bool get isDark => colorSchemes.rootIsDark(_rootNode());
+
+  int _rootNode() {
+    if (arena.length == 0) return DocumentArena.noNode;
+    var node = arena.firstChildIdx[0];
+    while (node != DocumentArena.noNode && arena.tagAtom[node] != Atoms.html) {
+      node = arena.nextSiblingIdx[node];
+    }
+    return node;
+  }
+
+  /// Decides again whether the page is dark, from the styles just made.
+  /// Returns whether every style needs making again.
+  bool _settleSchemes() {
+    if (!_environment.darkDefaults) return false;
+    if (!colorSchemes.settle(_rootNode())) return false;
+    _shareCache.clear();
+    return true;
+  }
+
+  /// Styles every element again, as after a change that reaches them all.
+  void _restyleEverything() {
+    _passStyled = 0;
+    _visitWithMemo(_Mode.all);
+  }
 
   /// Ancestor filters of the elements on the path being styled, one block of
   /// [AncestorBloom.words] words per depth.
@@ -1187,6 +1228,7 @@ final class StyleEngine implements StyleInvalidation {
   /// viewport unit costs nothing.
   bool setEnvironment(MediaEnvironment environment) {
     if (environment == _environment) return false;
+    final before = _environment;
     final resized =
         environment.width != _environment.width ||
         environment.height != _environment.height;
@@ -1196,7 +1238,9 @@ final class StyleEngine implements StyleInvalidation {
     if (_afterIndex.applyEnvironment(environment)) rulesChanged = true;
     _beforeContent.applyEnvironment(environment);
     _afterContent.applyEnvironment(environment);
-    if (!rulesChanged && !(resized && _usesViewportUnits)) return false;
+    final schemeChanged = colorSchemes.environmentChanged(before, _rootNode());
+    final unitsChanged = resized && _usesViewportUnits;
+    if (!rulesChanged && !unitsChanged && !schemeChanged) return false;
     _shareCache.clear();
     return true;
   }
@@ -1217,6 +1261,7 @@ final class StyleEngine implements StyleInvalidation {
     if (arena.length == 0) return;
     _passStyled = 0;
     _visitWithMemo(_Mode.all);
+    if (_settleSchemes()) _restyleEverything();
     _firstPass = false;
     if (_usesCounters) _counterPass.run();
     arena.pipelineDirtyMask &= ~DirtyFlags.style;
@@ -1232,6 +1277,7 @@ final class StyleEngine implements StyleInvalidation {
     // `:has()` and sibling selectors flag the few elements whose answer may
     // have moved; the elements below them follow when it did.
     _visitWithMemo(_Mode.none);
+    if (_settleSchemes()) _restyleEverything();
     final counted = _usesCounters && _counterPass.run();
     arena.pipelineDirtyMask &= ~DirtyFlags.style;
     return counted || stats.nodesStyled != before;
@@ -1260,6 +1306,10 @@ final class StyleEngine implements StyleInvalidation {
       _sliceInterrupted = false;
       _sliceMicros = -1;
       _sliceClock.stop();
+    }
+    if (_settleSchemes()) {
+      _restyleEverything();
+      interrupted = false;
     }
     if (interrupted) return false;
     if (_usesCounters) _counterPass.run();
@@ -1299,6 +1349,11 @@ final class StyleEngine implements StyleInvalidation {
 
   void _prepare() {
     if (_indexStale) _rebuildIndex();
+    if (colorSchemes.metaChanged(_rootNode())) {
+      _shareCache.clear();
+      final root = _rootNode();
+      if (root != DocumentArena.noNode) arena.markDirty(root, DirtyFlags.style);
+    }
     if (_trie.length > _maxChains) _forgetChains();
     while (_scopes.length < arena.length) {
       _scopes.add(null);
@@ -2220,7 +2275,7 @@ final class StyleEngine implements StyleInvalidation {
     final parentFont = parent.fontSize;
     for (var index = 0; index < _assignedProps.length; index++) {
       final prop = _assignedProps[index];
-      if (prop != Prop.fontSize && prop != Prop.fontFamily) continue;
+      if (!_isFirstAssigned(prop)) continue;
       _assign(prop, _assignedValues[index], parent, parentFont, rootFont);
     }
     _second[Prop.fontSize] = FontSizes.adjusted(
@@ -2235,7 +2290,7 @@ final class StyleEngine implements StyleInvalidation {
     final fontSize = _second[Prop.fontSize];
     for (var index = 0; index < _assignedProps.length; index++) {
       final prop = _assignedProps[index];
-      if (prop == Prop.fontSize || prop == Prop.fontFamily) continue;
+      if (_isFirstAssigned(prop)) continue;
       _assign(
         _assignedProps[index],
         _assignedValues[index],
@@ -2272,6 +2327,13 @@ final class StyleEngine implements StyleInvalidation {
     }
     return id;
   }
+
+  /// Whether [prop] is read while other values are assigned: the font, for
+  /// units that follow it, and the colour scheme, for system colors.
+  static bool _isFirstAssigned(int prop) =>
+      prop == Prop.fontSize ||
+      prop == Prop.fontFamily ||
+      prop == Prop.colorScheme;
 
   /// The scope of custom properties for the element being computed, built
   /// once for each parent scope and set of blocks that declare any.
@@ -2481,6 +2543,17 @@ final class StyleEngine implements StyleInvalidation {
           containerWidth: containerWidth,
           containerHeight: containerHeight,
         );
+      case ValueKind.schemeColor:
+        final bits = colorSchemes.bitsOf(
+          _kinds[Prop.colorScheme],
+          _first[Prop.colorScheme],
+        );
+        _kinds[prop] = ValueKind.color;
+        _first[prop] = switch (colorSchemes.isDark(bits)) {
+          true => value.px,
+          false => value.number,
+        };
+        _second[prop] = 0;
       case ValueKind.keyword:
         _kinds[prop] = ValueKind.number;
         if (prop == Prop.fontWeight) {

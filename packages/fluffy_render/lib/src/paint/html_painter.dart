@@ -394,7 +394,9 @@ final class HtmlPainter {
 
   int _canvasBackground() {
     if (_backgroundSource == DocumentArena.noNode) return 0;
-    return _engine.style(_backgroundSource).backgroundColor;
+    final own = _engine.style(_backgroundSource).backgroundColor;
+    if (own >> 24 != 0) return own;
+    return _engine.styles.canvasColor;
   }
 
   void _paintCanvasImages(ui.Canvas canvas, int root, ui.Rect visible) {

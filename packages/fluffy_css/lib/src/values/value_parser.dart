@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fluffy_css/src/values/css_color.dart';
 import 'package:fluffy_css/src/values/css_value.dart';
 import 'package:fluffy_css/src/values/math_expr.dart';
+import 'package:fluffy_css/src/values/system_colors.dart';
 
 /// Parses single value tokens: lengths, numbers, colors and `calc()`.
 abstract final class ValueParser {
@@ -96,9 +97,24 @@ abstract final class ValueParser {
   static CssValue? color(String token) {
     final text = token.trim().toLowerCase();
     if (text == 'currentcolor') return CssValue.currentColor;
+    if (SystemColors.named(text) case final system?) return system;
+    if (text.startsWith('light-dark(') && text.endsWith(')')) {
+      return _lightDark(text.substring(11, text.length - 1));
+    }
     final argb = CssColor.parse(text);
     if (argb == null) return null;
     return CssValue.color(argb);
+  }
+
+  /// `light-dark(<color>, <color>)`: the color for a light scheme and the one
+  /// for a dark scheme.
+  static CssValue? _lightDark(String inner) {
+    final arguments = CssColor.topLevelArguments(inner);
+    if (arguments.length != 2) return null;
+    final light = CssColor.parse(arguments[0]);
+    final dark = CssColor.parse(arguments[1]);
+    if (light == null || dark == null) return null;
+    return CssValue.schemeColor(light, dark);
   }
 
   static CssValue? _dimensionValue(

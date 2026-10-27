@@ -165,8 +165,25 @@ void main() {
     controller.pointerDown(51, 5, 0, clickCount: 2);
     final pixels = await renderPixels(doc, width: 120, height: 20);
     expect(pixels.at(55, 5), ControlPainter.darkSelectionColor);
-    expect(pixels.at(45, 5), 0xFFFFFFFF);
+    expect(pixels.at(45, 5), 0xFF121212);
   });
+
+  test(
+    'a page that keeps its light colours keeps the light selection',
+    () async {
+      final doc = layoutHtml(
+        '<p style="margin:0;font-size:10px;color:transparent">aaaa bbbb</p>',
+        css: 'body { background: #fff }',
+      );
+      doc.setEnvironment(
+        const MediaEnvironment(width: 400, height: 600, darkDefaults: true),
+      );
+      final controller = InteractionController(doc);
+      controller.pointerDown(51, 5, 0, clickCount: 2);
+      final pixels = await renderPixels(doc, width: 120, height: 20);
+      expect(pixels.at(55, 5), ControlPainter.selectionColor);
+    },
+  );
 
   group('the keyboard', () {
     Future<InteractionController> show(WidgetTester tester) async {

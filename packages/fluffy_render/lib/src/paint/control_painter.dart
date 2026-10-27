@@ -27,7 +27,7 @@ final class ControlPainter {
 
   /// The selection highlight for the colours [engine]'s page is shown in.
   static int selectionColorOf(LayoutEngine engine) =>
-      switch (engine.styles.environment.darkDefaults) {
+      switch (engine.styles.isDark) {
         true => darkSelectionColor,
         false => selectionColor,
       };

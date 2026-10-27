@@ -362,7 +362,7 @@ void main() {
       preview.document.pump(400, 300);
       expect(preview.isDark, isTrue);
       expect(changes, 1);
-      expect(colorOf(preview, 'p'), 0xFFE8EAED);
+      expect(colorOf(preview, 'p'), 0xFFFFFFFF);
       expect(preview.document.styles.environment.prefersDark, isTrue);
       expect(preview.document.styles.environment.width, 400);
       preview.dispose();
@@ -376,12 +376,40 @@ void main() {
         '{ p { color: white } }</style><p id="p">x</p><span id="s">y</span>',
       );
       expect(colorOf(preview, 'p'), 0xFFFFFFFF);
-      expect(colorOf(preview, 's'), 0xFFE8EAED);
+      expect(colorOf(preview, 's'), 0xFFFFFFFF);
 
       preview.setDark(value: false);
       preview.document.pump(400, 300);
       expect(colorOf(preview, 'p'), 0xFF000000);
       expect(colorOf(preview, 's'), 0xFF000000);
+      preview.dispose();
+    });
+
+    test('a page with a light background or color-scheme keeps dark text', () {
+      final preview = session()..setDark(value: true);
+      load(preview, '<body style="background: white"><p id="p">plain</p>');
+      expect(colorOf(preview, 'p'), 0xFF000000);
+      load(
+        preview,
+        '<style>:root { color-scheme: light }</style><p id="p">plain</p>',
+      );
+      expect(colorOf(preview, 'p'), 0xFF000000);
+      load(
+        preview,
+        '<meta name="color-scheme" content="light"><p id="p">x</p>',
+      );
+      expect(colorOf(preview, 'p'), 0xFF000000);
+      load(preview, '<p id="p">plain</p>');
+      expect(colorOf(preview, 'p'), 0xFFFFFFFF);
+      preview.dispose();
+    });
+
+    test('a page that is light stays light as the session turns dark', () {
+      final preview = session();
+      load(preview, '<body style="background: white"><p id="p">plain</p>');
+      preview.setDark(value: true);
+      preview.document.pump(400, 300);
+      expect(colorOf(preview, 'p'), 0xFF000000);
       preview.dispose();
     });
   });

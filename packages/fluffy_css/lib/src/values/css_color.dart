@@ -28,14 +28,14 @@ abstract final class CssColor {
       'lab' => _lab(inner, polar: false),
       'lch' => _lab(inner, polar: true),
       'color' => _colorFunction(inner),
-      'light-dark' => parse(_topLevelArguments(inner).first),
+      'light-dark' => parse(topLevelArguments(inner).first),
       'color-mix' => _mix(inner),
       _ => null,
     };
   }
 
   /// Splits [inner] on commas outside parentheses.
-  static List<String> _topLevelArguments(String inner) {
+  static List<String> topLevelArguments(String inner) {
     final parts = <String>[];
     var depth = 0;
     var start = 0;
@@ -56,7 +56,7 @@ abstract final class CssColor {
 
   /// `color-mix(in srgb, a 30%, b)`, mixed in sRGB whatever the space named.
   static int? _mix(String inner) {
-    final arguments = _topLevelArguments(inner);
+    final arguments = topLevelArguments(inner);
     if (arguments.length != 3 || !arguments.first.startsWith('in ')) {
       return null;
     }

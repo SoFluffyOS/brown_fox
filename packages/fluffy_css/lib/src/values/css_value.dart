@@ -16,6 +16,10 @@ abstract final class ValueKind {
   static const int inherit = 11;
   static const int initial = 12;
   static const int unsetKeyword = 13;
+
+  /// A color that depends on the element's used `color-scheme`: the light
+  /// ARGB in `number`, the dark one in `px`. System colors and `light-dark()`.
+  static const int schemeColor = 14;
 }
 
 /// A parsed, unresolved declaration value. Lengths are linear: they hold a
@@ -48,6 +52,9 @@ final class CssValue {
   const CssValue.color(int argb) : this(ValueKind.color, number: argb * 1.0);
 
   const CssValue.flags(int bits) : this(ValueKind.flags, number: bits * 1.0);
+
+  const CssValue.schemeColor(int light, int dark)
+    : this(ValueKind.schemeColor, number: light * 1.0, px: dark * 1.0);
 
   static const CssValue auto = CssValue(ValueKind.auto);
   static const CssValue none = CssValue(ValueKind.none);
