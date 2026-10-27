@@ -199,4 +199,24 @@ void main() {
       [0, 10, 30, 10],
     ]);
   });
+
+  test('text in a font of no size stands where the text before it ends', () {
+    final doc = layoutHtml(
+      '<div style="$box">aa<span id="z" style="font-size:0">zz</span>bb'
+      '<br><i id="i" style="font-size:0">y</i></div>',
+    );
+    final rects = ClientRects(doc.layout);
+    // On the baseline, 8 below the top, with no height.
+    expect(_all(rects.of(doc.byId('z'))), [
+      [20, 8, 0, 0],
+    ]);
+    final text = doc.arena.firstChildIdx[doc.byId('z')];
+    expect(_all(rects.textRects(text, 0, 2)), [
+      [20, 8, 0, 0],
+    ]);
+    // Alone on its line it is at the start.
+    expect(_all(rects.of(doc.byId('i'))), [
+      [0, 18, 0, 0],
+    ]);
+  });
 }

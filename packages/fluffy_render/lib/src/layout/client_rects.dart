@@ -695,16 +695,7 @@ final class ClientRects {
         paragraph.getLineNumberAt(math.max(0, offset - 1)) ??
         0;
     final line = paragraph.getLineMetricsAt(lineNumber);
-    final glyph = paragraph.getGlyphInfoAt(offset);
-    final before = switch (offset > 0) {
-      true => paragraph.getGlyphInfoAt(offset - 1),
-      false => null,
-    };
-    final x = switch ((glyph, before)) {
-      (final info?, _) => info.graphemeClusterLayoutBounds.left,
-      (null, final previous?) => previous.graphemeClusterLayoutBounds.right,
-      _ => line?.left ?? 0.0,
-    };
+    final x = _edgeAt(paragraph, offset, lineNumber) ?? line?.left ?? 0.0;
     if (line == null) return ui.Rect.fromLTWH(x, 0, 0, 0);
     return ui.Rect.fromLTWH(
       x,
@@ -712,6 +703,41 @@ final class ClientRects {
       0,
       line.ascent + line.descent,
     );
+  }
+
+  /// How far text is looked through for a glyph that has a place, past
+  /// those of a font of no size.
+  static const int _reach = 4096;
+
+  /// Where a caret before [offset] stands on line [lineNumber]: the left
+  /// edge of the glyph at it, or the right edge of the glyph before it. Text
+  /// in a font of no size has glyphs that stand nowhere, so the nearest
+  /// glyph that has a place on the line says where it is.
+  double? _edgeAt(ui.Paragraph paragraph, int offset, int lineNumber) {
+    bool stands(ui.GlyphInfo? glyph) =>
+        glyph != null &&
+        glyph.graphemeClusterCodeUnitRange.end >
+            glyph.graphemeClusterCodeUnitRange.start;
+    final here = paragraph.getGlyphInfoAt(offset);
+    if (here != null && stands(here)) {
+      return here.graphemeClusterLayoutBounds.left;
+    }
+    for (var step = 1; step <= math.min(offset, _reach); step++) {
+      final glyph = paragraph.getGlyphInfoAt(offset - step);
+      if (!stands(glyph)) continue;
+      final onLine = paragraph.getLineNumberAt(offset - step) == lineNumber;
+      if (!onLine) break;
+      return glyph?.graphemeClusterLayoutBounds.right;
+    }
+    for (var step = 1; step < _reach; step++) {
+      final glyph = paragraph.getGlyphInfoAt(offset + step);
+      if (glyph == null) break;
+      if (!stands(glyph)) continue;
+      final onLine = paragraph.getLineNumberAt(offset + step) == lineNumber;
+      if (!onLine) break;
+      return glyph.graphemeClusterLayoutBounds.left;
+    }
+    return null;
   }
 
   /// [rect] of [run]'s paragraph in the document.
