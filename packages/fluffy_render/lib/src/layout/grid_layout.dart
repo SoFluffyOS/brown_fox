@@ -1269,7 +1269,8 @@ final class GridLayouter {
       final justify = _justify(item, style);
       final replaced =
           item.textItems.isEmpty &&
-          engine.measureReplaced(item.node, item.style) != null;
+          engine.measureReplaced(item.node, item.style) != null &&
+          !engine.isBrokenBlockPicture(item.node, item.style);
       item
         ..stretchesWidth =
             _isStretch(justify, replaced) &&

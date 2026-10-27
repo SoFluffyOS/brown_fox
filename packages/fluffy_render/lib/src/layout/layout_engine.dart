@@ -241,6 +241,21 @@ final class LayoutEngine {
     };
   }
 
+  /// Whether [node] is a picture that did not load and is laid out as a
+  /// block: not in a line, and not given both its sizes. Chrome shows it as
+  /// a block of its own holding the icon and the `alt` text, so it is as
+  /// wide as the room it has unless it is given a width, and as tall as
+  /// what it holds unless it is given a height.
+  bool isBrokenBlockPicture(int node, ComputedStyle style) {
+    if (arena.tagAtom[node] != Atoms.img || !replaced.isBroken(node)) {
+      return false;
+    }
+    final inLine =
+        style.display == Kw.inline || style.display == Kw.inlineBlock;
+    if (inLine) return false;
+    return !BrokenAlt.isSized(this, node, style);
+  }
+
   /// A picture that did not load and has `alt` text, out of a line: as big
   /// as its icon and the text on one line, as Chrome sizes the fallback; as
   /// big as its icon alone when it has no `alt` attribute.

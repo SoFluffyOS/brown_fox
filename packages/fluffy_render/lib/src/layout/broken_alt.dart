@@ -121,6 +121,36 @@ abstract final class BrokenAlt {
     return _lines[key] = lines;
   }
 
+  /// How tall the icon and the `alt` text of the picture [node] are in a
+  /// block [width] wide: nothing for an empty `alt` attribute, the icon for
+  /// none, else the lines the text wraps into beside the icon.
+  static double heightAt(
+    LayoutEngine engine,
+    int node,
+    ComputedStyle style,
+    double width,
+  ) {
+    final alt = textOf(engine, node);
+    if (alt.isNotEmpty) {
+      final (height, _) = linesAt(
+        engine,
+        alt,
+        style,
+        engine.arena.styleId[node],
+        width,
+      );
+      return height;
+    }
+    final present = engine.arena.hasAttribute(
+      node,
+      engine.arena.atoms.intern('alt'),
+    );
+    return switch (present) {
+      true => 0,
+      false => iconSize,
+    };
+  }
+
   /// The content area of a line of the text in [style].
   static ({double ascent, double descent}) firstLine(
     LayoutEngine engine,

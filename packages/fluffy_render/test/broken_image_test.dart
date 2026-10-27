@@ -151,13 +151,14 @@ void main() {
     expect(image.width, 0);
   });
 
-  test('a block-level broken image with no alt attribute and no size is its '
-      'icon', () {
+  test('a block-level broken image with no alt attribute and no size is a '
+      'block with its icon in it', () {
     final document = _page(
       '<!doctype html><img id="i" src="x" style="display:block">',
     );
     final image = document.layout.borderBoxInDocument(document.byId('i'));
-    expect(image.width, 16);
+    // As wide as the page, as Chrome makes it, and as tall as the icon.
+    expect(image.width, 300);
     expect(image.height, 16);
   });
 
@@ -380,5 +381,64 @@ void main() {
     final image = document.layout.borderBoxInDocument(document.byId('i'));
     expect(image.width, 66);
     expect(image.height, 16);
+  });
+
+  test('a block picture that did not load takes the room there is, and is as '
+      'tall as its icon and text', () {
+    final document = _page(
+      '<div style="width:100px">'
+      '<img id="a" src="x" style="display:block">'
+      '<img id="b" src="x" style="display:block;margin:0 5px" alt="">'
+      '<img id="c" src="x" style="display:block" alt="ab cd ef gh ij kl">'
+      '<img id="d" src="x" style="display:block;padding:4px;border:1px solid">'
+      '</div>',
+    );
+    List<double> size(String id) {
+      final box = document.layout.borderBoxInDocument(document.byId(id));
+      return [box.width, box.height];
+    }
+
+    // Chrome: the width of its container less its margins, and the height
+    // of what it holds: the icon, nothing for an empty alt, the wrapped text.
+    expect(size('a'), [100, 16]);
+    expect(size('b'), [90, 0]);
+    expect(size('c'), [100, 20]);
+    expect(size('d'), [100, 26]);
+  });
+
+  test('a block picture given one size takes the other from what it holds', () {
+    final document = _page(
+      '<div style="width:100px">'
+      '<img id="a" src="x" style="display:block" width="46">'
+      '<img id="b" src="x" style="display:block" height="46">'
+      '<img id="c" src="x" style="display:block;width:40px">'
+      '<img id="d" src="x" style="display:block;height:30px">'
+      '</div>',
+    );
+    List<double> size(String id) {
+      final box = document.layout.borderBoxInDocument(document.byId(id));
+      return [box.width, box.height];
+    }
+
+    expect(size('a'), [46, 16]);
+    expect(size('b'), [100, 46]);
+    expect(size('c'), [40, 16]);
+    expect(size('d'), [100, 30]);
+  });
+
+  test('a sized picture in a line stands on the bottom of its content, the '
+      'padding and border below the baseline', () {
+    final document = _page(
+      '<p id="p" style="margin:0">x<img src="x" width="46" height="46" '
+      'style="padding:3px;border:2px solid"></p>'
+      '<p id="q" style="margin:0">x<img src="x" width="46" height="46"></p>',
+    );
+    // 5px of padding and border under the baseline are more than the 2px
+    // the text's descent asks, so the line is the box and no more.
+    final line = document.layout.borderBoxInDocument(document.byId('p'));
+    expect(line.height, 56);
+    // With none it stands on the bottom and the descent is added.
+    final plain = document.layout.borderBoxInDocument(document.byId('q'));
+    expect(plain.height, 48);
   });
 }

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/broken_alt.dart';
 import 'package:fluffy_render/src/layout/float_context.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
@@ -282,6 +283,15 @@ final class BlockLayouter {
       if (engine.replaced.standsOnBorderBox(engine.arena, node)) {
         baseline = contentHeight + metrics.paddingBottom + metrics.borderBottom;
       }
+      if (engine.isBrokenBlockPicture(node, style) &&
+          !engine.arena.hasAttribute(node, Atoms.height)) {
+        contentHeight = BrokenAlt.heightAt(
+          engine,
+          node,
+          style,
+          contentWidth,
+        );
+      }
     }
     var flexReadsHeight = true;
     if (replaced == null && isFlex) {
@@ -401,6 +411,11 @@ final class BlockLayouter {
       extraHeight,
       borderBox,
     );
+    if (replaced != null && _isBrokenSizedPicture(node, style)) {
+      // The fallback of a sized picture stands on the bottom of its content:
+      // the padding and border are below the baseline.
+      baseline = finalContentHeight;
+    }
     // A button centres its content vertically in the room a set height gives.
     final centresContent =
         arena.tagAtom[node] == Atoms.button &&
@@ -1155,6 +1170,13 @@ final class BlockLayouter {
     return stored == _narrow[0];
   }
 
+  /// Whether [node] is a picture that did not load and is given both its
+  /// sizes, so it keeps its box.
+  bool _isBrokenSizedPicture(int node, ComputedStyle style) =>
+      engine.arena.tagAtom[node] == Atoms.img &&
+      engine.replaced.isBroken(node) &&
+      BrokenAlt.isSized(engine, node, style);
+
   double _borderBoxWidth(
     int node,
     ComputedStyle style,
@@ -1189,6 +1211,12 @@ final class BlockLayouter {
       }
     }
     if (replaced != null) {
+      if (!shrinkToFit && engine.isBrokenBlockPicture(node, style)) {
+        // Without a width of its own it takes the room there is.
+        if (!engine.arena.hasAttribute(node, Atoms.width)) {
+          return math.max(0.0, containingWidth - metrics.marginWidth);
+        }
+      }
       if (replaced.ratio && definiteHeight != null && replaced.height > 0) {
         return definiteHeight * replaced.width / replaced.height + extra;
       }
