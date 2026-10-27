@@ -158,6 +158,28 @@ void main() {
     expect(document.rect('v')[2], 30);
   });
 
+  test('a box writing across inside one writing down is laid out and '
+      'drawn across', () async {
+    // Its line runs across as wide as its text, the viewport's width giving
+    // the room, and the box stacks as a block of the flow, from the right.
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl;'
+      'height:50px;margin-left:20px"><div id="h" '
+      'style="writing-mode:horizontal-tb;color:#f00">ab cd</div>x</div>',
+      width: 100,
+      height: 100,
+    );
+    expect(document.rect('v'), [20, 0, 60, 50]);
+    final rects = ClientRects(document.layout);
+    _near(rects.of(document.byId('h')).single, [30, 0, 50, 10]);
+    final pixels = await renderPixels(document, width: 100, height: 100);
+    expect(pixels.at(35, 5), red);
+    expect(pixels.at(75, 5), red);
+    expect(pixels.at(55, 5), 0xFFFFFFFF);
+    expect(pixels.at(35, 15), 0xFFFFFFFF);
+    expect(HitTester(document.layout).hitTest(75, 5), document.byId('h'));
+  });
+
   test('script reads and the pointer finds boxes in vertical lines', () {
     final document = layoutHtml(
       '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl;'

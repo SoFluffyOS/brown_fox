@@ -686,7 +686,7 @@ final class BlockLayouter {
   }) {
     final store = engine.store;
     final writing = engine.writing;
-    final turned = writing.turned(node, style.writingMode);
+    final turned = writing.innerStyle(node);
     final metrics = BoxMetrics(style, containingWidth);
     final turnedMetrics = BoxMetrics(turned, containingWidth);
     final borderBox = style.sizesBorderBox;
@@ -716,9 +716,16 @@ final class BlockLayouter {
         containingWidth,
       ),
     };
+    // Without a containing block size the viewport gives the room, along
+    // the axis the lines run: its height for lines running down, its width
+    // for lines running across inside a flow running down.
+    final viewportRoom = switch (writing.laysOutTurned(node)) {
+      true => engine.viewportHeight,
+      false => engine.viewportWidth,
+    };
     final room = math.max(
       0.0,
-      (containingHeight ?? engine.viewportHeight) -
+      (containingHeight ?? viewportRoom) -
           metrics.extraHeight -
           metrics.marginHeight,
     );
