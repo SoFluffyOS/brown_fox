@@ -298,6 +298,22 @@ gcs.lineHeight | return getComputedStyle($('#box')).lineHeight
 gcs.boxSizing | return getComputedStyle($('#box')).boxSizing
 gcs.transform | $('#box').style.transform='translateX(10px)'; return getComputedStyle($('#box')).transform
 gcs.bg | $('#box').style.background='red'; return [getComputedStyle($('#box')).backgroundColor, getComputedStyle($('#box')).backgroundImage]
+gcs.colorscheme.initial | return getComputedStyle($('#box')).colorScheme
+gcs.colorscheme.parse | var b=$('#box'); b.style.setProperty('color-scheme', 'only Light  DARK'); return getComputedStyle(b).colorScheme
+gcs.colorscheme.only.dark | var b=$('#box'); b.style.setProperty('color-scheme', 'only dark'); return getComputedStyle(b).colorScheme
+gcs.colorscheme.invalid | var b=$('#box'); b.style.setProperty('color-scheme', 'normal dark'); return getComputedStyle(b).colorScheme
+gcs.colorscheme.inherit | $('#box').style.setProperty('color-scheme', 'dark'); return getComputedStyle($('#s1')).colorScheme
+gcs.colorscheme.syscolor.light | var b=$('#box'); b.style.color='CanvasText'; b.style.backgroundColor='Canvas'; return [getComputedStyle(b).color, getComputedStyle(b).backgroundColor]
+gcs.colorscheme.syscolor.dark | var b=$('#box'); b.style.setProperty('color-scheme', 'dark'); b.style.color='CanvasText'; b.style.backgroundColor='Canvas'; return [getComputedStyle(b).color, getComputedStyle(b).backgroundColor]
+gcs.colorscheme.lightdark | var b=$('#box'); b.style.color='light-dark(red, blue)'; var r=[getComputedStyle(b).color]; b.style.setProperty('color-scheme', 'dark'); r.push(getComputedStyle(b).color); return r
+gcs.colorscheme.field.dark | var b=$('#box'); b.style.setProperty('color-scheme', 'dark'); var i=document.createElement('input'); b.appendChild(i); return [getComputedStyle(i).color, getComputedStyle(i).backgroundColor]
+gcs.colorscheme.field.light | var b=$('#box'); var i=document.createElement('input'); b.appendChild(i); return [getComputedStyle(i).color, getComputedStyle(i).backgroundColor]
+gcs.colorscheme.button.dark | var b=$('#box'); b.style.setProperty('color-scheme', 'dark'); var i=document.createElement('button'); b.appendChild(i); return [getComputedStyle(i).color, getComputedStyle(i).backgroundColor]
+gcs.colorscheme.link.dark | var b=$('#box'); b.style.setProperty('color-scheme', 'dark'); var a=document.createElement('a'); a.setAttribute('href', '#'); b.appendChild(a); return getComputedStyle(a).color
+gcs.colorscheme.text.inherited | var b=$('#box'); b.style.setProperty('color-scheme', 'dark'); return getComputedStyle($('#s1')).color
+gcs.colorscheme.root.dark | var d=document.documentElement; d.style.setProperty('color-scheme', 'dark'); var r=[getComputedStyle(document.body).color, getComputedStyle($('#box')).color]; d.style.removeProperty('color-scheme'); return r
+gcs.colorscheme.meta | var m=document.createElement('meta'); m.setAttribute('name', 'color-scheme'); m.setAttribute('content', 'dark'); document.head.appendChild(m); var r=[getComputedStyle(document.body).color]; m.remove(); return r.concat(getComputedStyle(document.body).color)
+gcs.colorscheme.meta.light | var m=document.createElement('meta'); m.setAttribute('name', 'color-scheme'); m.setAttribute('content', 'light dark'); document.head.appendChild(m); var r=getComputedStyle(document.body).color; m.remove(); return r
 gcs.shorthand | $('#box').style.margin='1px 2px'; return [getComputedStyle($('#box')).margin, getComputedStyle($('#box')).marginRight]
 gcs.border | $('#box').style.border='2px solid red'; return [getComputedStyle($('#box')).borderTopWidth, getComputedStyle($('#box')).borderTopStyle, getComputedStyle($('#box')).borderTopColor]
 # ---- style / cssText
