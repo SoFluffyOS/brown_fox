@@ -1446,8 +1446,17 @@ final class ScriptRuntime
       ..start();
   }
 
+  var _mediaChanged = false;
+
+  /// Tells the page that what its media queries see changed (the colour
+  /// scheme, say). The next tick re-evaluates every `matchMedia` result and
+  /// fires `change` on those that differ, so a page with no timer hears of
+  /// it too, and no script runs inside the call that reported the change.
+  void mediaEnvironmentChanged() => _mediaChanged = true;
+
   @override
-  bool get needsFrame => !_frozen && (timers.hasWork || observers.hasWork);
+  bool get needsFrame =>
+      !_frozen && (timers.hasWork || observers.hasWork || _mediaChanged);
 
   @override
   void tick(Duration now) {
@@ -1457,6 +1466,7 @@ final class ScriptRuntime
     _wake.frame();
     timers.tick(_runTimer, frameTime);
     observers.check();
+    _mediaChanged = false;
     window.checkMediaQueries();
   }
 

@@ -232,7 +232,6 @@ class PreviewSession extends ChangeNotifier {
 
   /// Reports a click's source position, when a script-free jump is wanted.
   void Function(int offset)? onJumpToSource;
-
   /// The document currently shown. A session that has not loaded a page yet
   /// shows an empty one.
   FluffyDocument get document => _current ??= _emptyDocument();
@@ -246,19 +245,29 @@ class PreviewSession extends ChangeNotifier {
         ..loadString('');
 
   var _isDark = false;
+  var _darkDefaults = false;
 
-  /// Whether pages show as in a browser in dark mode: `prefers-color-scheme:
-  /// dark` holds, and a page that does not colour itself gets light text on
-  /// a dark canvas, links and form controls to match.
+  /// Whether `prefers-color-scheme: dark` holds for pages.
   bool get isDark => _isDark;
+
+  /// Whether a page that does not colour itself gets light text on a dark
+  /// canvas, links and form controls to match.
+  bool get darkDefaults => _darkDefaults;
 
   /// Shows pages dark or light, restyling the page on screen and the one
   /// loading behind it. The view lays the page out again through its
   /// document; the session's own listeners are not told, so a host can call
-  /// this as its theme changes while it builds.
-  void setDark({required bool value}) {
-    if (_isDark == value) return;
+  /// this as its theme changes while it builds. A page with `matchMedia`
+  /// listeners hears of the change on the view's next tick.
+  ///
+  /// With [darkDefaults] a page that does not colour itself turns dark too,
+  /// as a preview inside a dark editor wants. A browser passes `false`: it
+  /// tells pages the user prefers dark but leaves their own colours alone.
+  void setDark({required bool value, bool darkDefaults = true}) {
+    final defaults = value && darkDefaults;
+    if (_isDark == value && _darkDefaults == defaults) return;
     _isDark = value;
+    _darkDefaults = defaults;
     for (final page in [_current, _staged?.document]) {
       if (page == null) continue;
       _applyColorScheme(page);
@@ -273,16 +282,18 @@ class PreviewSession extends ChangeNotifier {
       width: current.width,
       height: current.height,
       prefersDark: _isDark,
-      darkDefaults: _isDark,
+      darkDefaults: _darkDefaults,
     );
   }
 
   void _applyColorScheme(FluffyDocument document) {
     final environment = _environmentFor(document);
     if (environment == document.styles.environment) return;
-    document
-      ..setEnvironment(environment)
-      ..notifyChanged();
+    document.setEnvironment(environment);
+    if (document.scripts case final ScriptRuntime runtime) {
+      runtime.mediaEnvironmentChanged();
+    }
+    document.notifyChanged();
   }
 
   FluffyDocument get _document => document;

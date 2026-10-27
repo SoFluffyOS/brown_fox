@@ -473,6 +473,56 @@ void main() {
       expect(colorOf(preview, 'p'), 0xFF000000);
       preview.dispose();
     });
+
+    test('a browser can tell pages it prefers dark and keep their colours', () {
+      final preview = session()..setDark(value: true, darkDefaults: false);
+      load(
+        preview,
+        '<style>@media (prefers-color-scheme: dark) { #q { color: white } }'
+        '</style><p id="p">plain</p><p id="q">queried</p>',
+      );
+      expect(preview.isDark, isTrue);
+      expect(preview.darkDefaults, isFalse);
+      expect(preview.document.styles.environment.prefersDark, isTrue);
+      expect(preview.document.styles.environment.darkDefaults, isFalse);
+      expect(colorOf(preview, 'p'), 0xFF000000);
+      expect(colorOf(preview, 'q'), 0xFFFFFFFF);
+
+      preview.setDark(value: false, darkDefaults: false);
+      preview.document.pump(400, 300);
+      expect(colorOf(preview, 'q'), 0xFF000000);
+      preview.dispose();
+    });
+
+    test('matchMedia follows the colour scheme and fires change once', () {
+      final preview = session();
+      load(
+        preview,
+        '<p id="p">x</p><script>'
+        'const dark = matchMedia("(prefers-color-scheme: dark)");'
+        'console.log("start", dark.matches);'
+        'dark.addEventListener("change", e => console.log("change", e.matches, dark.matches));'
+        '</script>',
+      );
+      expect(host.consoleLines, ['start false']);
+      final runtime = preview.runtime;
+      expect(runtime, isNotNull);
+      expect(runtime?.needsFrame, isFalse);
+
+      preview.setDark(value: true, darkDefaults: false);
+      expect(host.consoleLines, ['start false'], reason: 'not inside setDark');
+      expect(runtime?.needsFrame, isTrue);
+      runtime?.tick(const Duration(milliseconds: 16));
+      expect(host.consoleLines, ['start false', 'change true true']);
+      expect(runtime?.needsFrame, isFalse);
+      runtime?.tick(const Duration(milliseconds: 32));
+      expect(host.consoleLines, hasLength(2));
+
+      preview.setDark(value: false, darkDefaults: false);
+      runtime?.tick(const Duration(milliseconds: 48));
+      expect(host.consoleLines.last, 'change false false');
+      preview.dispose();
+    });
   });
 
   group('scroll containers', () {
