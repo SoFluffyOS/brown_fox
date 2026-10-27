@@ -260,6 +260,50 @@ extension FrameEntries on Interpreter {
     return true;
   }
 
+  /// Starts a call of [function], a script function or one bound to one,
+  /// with [args] in a frame of its own whose operands sat at
+  /// [functionIndex], as a spread call or a call of a bound function does,
+  /// instead of nesting a run on the Dart stack. Returns false when it
+  /// cannot run that way.
+  bool _enterWithList(
+    Fiber fiber,
+    JsFunction function,
+    Object? thisValue,
+    List<Object?> args,
+    int functionIndex,
+  ) {
+    var target = function;
+    var receiver = thisValue;
+    var list = args;
+    while (target is BoundFunction) {
+      list = [...target.boundArgs, ...list];
+      receiver = target.boundThis;
+      target = target.target;
+    }
+    if (target is! JsClosure) return false;
+    final callee = target.template;
+    if (!callee.runsInline || fiber.depth > Interpreter.maxFrameDepth) {
+      return false;
+    }
+    fuel--;
+    if (fuel < 0) _refuel();
+    if (callee.isPending) _compileLazily(callee);
+    final newBase = functionIndex + 2;
+    final count = list.length;
+    fiber.ensure(newBase + count + callee.frameSize);
+    final stack = fiber.stack;
+    for (var index = 0; index < count; index++) {
+      stack[newBase + index] = list[index];
+    }
+    stack[functionIndex] = target;
+    stack[functionIndex + 1] = receiver;
+    fiber.sp = newBase + count;
+    final next = fiber.pushFrame(target, newBase, functionIndex)
+      ..thisValue = _boundThis(callee, receiver);
+    _initFrame(fiber, next, count, list);
+    return true;
+  }
+
   /// `native.call(thisArg, ...)` or `native.apply(thisArg, list)` with the
   /// arguments of the call or apply from [firstArg] on the stack: calls the
   /// built-in [target] straight, with one or two arguments without a list,

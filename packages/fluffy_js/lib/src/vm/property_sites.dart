@@ -33,6 +33,22 @@ extension PropertySites on Interpreter {
     return getProp(target, key);
   }
 
+  /// [readSite], except that an accessor of an object comes back as it is,
+  /// for the loop to run its getter in a frame.
+  Object? readSiteRaw(
+    Object? target,
+    String key,
+    FunctionTemplate template,
+    int index,
+  ) {
+    if (target is! JsObject) return readSite(target, key, template, index);
+    propertyMisses++;
+    _rememberRead(target, key, template, index);
+    final value = target.lookup(key);
+    if (identical(value, missing)) return undefined;
+    return value;
+  }
+
   /// Whether `String.prototype` answers [key] for a string, which answers
   /// `length` and its indices itself.
   bool _stringProtoAnswers(String key) {

@@ -709,6 +709,18 @@ extension Exec on Interpreter {
             _startAsyncCall(function, thisValue, args);
             return _switching;
           }
+          if (function is BoundFunction &&
+              _enterWithList(fiber, function, thisValue, args, functionIndex)) {
+            stack = fiber.stack;
+            frame = fiber.top;
+            template = frame.closure.template;
+            code = template.code;
+            constants = template.constants;
+            ip = 0;
+            base = frame.base;
+            sp = fiber.sp;
+            continue;
+          }
           final Object? result;
           _markNative(fiber);
           if (function is NativeFunction && profiler == null) {
@@ -1047,14 +1059,16 @@ extension Exec on Interpreter {
           frame.ip = ip;
           fiber.sp = sp;
           if (identical(found, missing)) {
-            found = readSite(
+            // A getter the cache missed still runs in a frame of its own.
+            found = readSiteRaw(
               target,
               constants[keyIndex] as String,
               template,
               site >> 1,
             );
             stack = fiber.stack;
-          } else if (found is Accessor) {
+          }
+          if (found is Accessor) {
             final getter = found.getter;
             if (getter is JsClosure &&
                 getter.template.runsInline &&
@@ -1948,6 +1962,17 @@ extension Exec on Interpreter {
             'TypeError',
             '${constants[nameIndex]} is not a function',
           );
+        }
+        // The callee's frame is the loop's next; ip and the stack height
+        // are its own now.
+        if (_enterWithList(
+          fiber,
+          function,
+          thisValue,
+          List<Object?>.of(list),
+          sp,
+        )) {
+          return;
         }
         _markNative(fiber);
         final result = callFunction(

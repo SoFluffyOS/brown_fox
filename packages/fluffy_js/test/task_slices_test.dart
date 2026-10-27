@@ -96,6 +96,40 @@ void main() {
       expect(vm.mainFiber.sp, 0);
     });
 
+    test('a getter, a bound function and a spread call run in frames that '
+        'the slice can stop', () {
+      final vm = Interpreter()..installBuiltins();
+      vm.runScript('''
+        function spin(limit) {
+          let n = 0;
+          for (let i = 0; i < limit; i++) n += i;
+          return n;
+        }
+        const holder = { get total() { return spin(20000); } };
+        const bound = spin.bind(null);
+        function all() {
+          return [holder.total, bound(20000), spin(...[20000])].join();
+        }
+      ''');
+      Object? got;
+      vm.sliceEnd = 0;
+      final before = vm.suspensions;
+      vm.callThen(
+        vm.globalObject.lookup('all'),
+        undefined,
+        const [],
+        (result) => got = result,
+      );
+      var resumes = 0;
+      while (vm.isSuspended && resumes < 100000) {
+        vm.resumeSuspended();
+        resumes++;
+      }
+      vm.sliceEnd = -1;
+      expect(vm.suspensions - before, greaterThan(20));
+      expect(got, '199990000,199990000,199990000');
+    });
+
     test('a throw after a resume goes to its handler', () {
       final vm = Interpreter()..installBuiltins();
       vm.runScript('''
