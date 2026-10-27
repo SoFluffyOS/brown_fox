@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>writing modes</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.c { width: 360px; margin: 0 0 6px; }
+.lr { writing-mode: vertical-lr; }
+.rl { writing-mode: vertical-rl; }
+.ib { display: inline-block; background: #8ad; }
+.j { font-family: 'Noto Sans CJK JP'; }
+</style></head><body>
+<div id="l1" class="c" data-t><div id="l1a" class="lr" style="height:80px">Hxg brown fox jumps over</div></div>
+<div id="l2" class="c" data-t><div id="l2a" class="lr" style="padding:2px 4px 6px 8px;border:1px solid;border-left-width:3px;height:70px;font-size:13px">Pad <span id="l2s">ded</span> box text</div></div>
+<div id="l3" class="c" data-t><div id="l3a" class="lr"><p id="l3b" style="margin:0 10px 0 4px">First</p><p id="l3c" style="margin:0 2px;padding-left:5px">Second par</p></div></div>
+<div id="l4" class="c" data-t><div id="l4a" class="lr" style="font-size:13px;line-height:1.5;height:100px">Line height one and a half <span id="l4s">wraps</span> here</div></div>
+<div id="l5" class="c" data-t style="display:flex;align-items:flex-start"><div id="l5a" class="lr" style="padding:4px;height:60px">Two words more</div><div id="l5b" class="rl" style="padding:4px;height:60px">Two words more</div></div>
+<div id="l6" class="c" data-t><div id="l6a" class="lr" style="height:90px">Text <span id="l6s" class="ib" style="width:20px;height:12px;margin-left:3px"></span> after it wraps</div></div>
+<div id="u1" class="c" data-t><div id="u1a" class="rl" style="text-orientation:upright;font-size:14px">Upright</div></div>
+<div id="u2" class="c" data-t><div id="u2a" class="rl j">日本語の文章</div></div>
+<div id="u3" class="c" data-t><div id="u3a" class="rl j" style="height:120px">縦書きとLatin混在の文章です</div></div>
+<div id="u4" class="c" data-t><div id="u4a" class="lr j" style="font-size:14px;height:60px">日本語の縦書きの段落</div></div>
+<div id="u5" class="c" data-t><div id="u5a" class="rl j">令和<span id="u5s" style="text-combine-upright:all">12</span>年</div></div>
+<div id="u6" class="c" data-t><div id="u6a" class="rl" style="text-orientation:upright;font-family:'Noto Sans CJK JP';font-size:12px">ABC 日本</div></div>
+<div id="h1" class="c" data-t><div id="h1a" class="rl" style="height:100px"><div id="h1b" style="writing-mode:horizontal-tb">Across inside down text</div></div></div>
+<div id="h2" class="c" data-t><div id="h2a" class="rl" style="width:120px;height:80px">Down <div id="h2b" style="writing-mode:horizontal-tb;width:60px">wide one more</div> tail</div></div>
+<div id="h3" class="c" data-t><div id="h3a" class="lr" style="height:90px">Lr <div id="h3b" style="writing-mode:horizontal-tb;padding:3px;border:1px solid">a b</div> end</div></div>
+<div id="g1" class="c" data-t><div id="g1a" style="direction:rtl;margin-inline-start:20px;padding-inline-end:7px;border-inline-start:3px solid">Right to left</div></div>
+<div id="g2" class="c" data-t><div id="g2a" class="rl" style="margin-block-start:10px;padding-block:2px 6px;padding-inline:3px 9px;inline-size:70px;block-size:40px">Logical box</div></div>
+<div id="g3" class="c" data-t><div id="g3a" class="rl" style="min-inline-size:90px;max-block-size:30px">Min max logical</div></div>
+<div id="g4" class="c" data-t style="position:relative;height:40px"><div id="g4a" class="rl" style="position:absolute;inset-block-start:5px;inset-inline-start:9px">Ab</div><div id="g4b" style="position:absolute;direction:rtl;inset-inline-start:11px;top:0">Cd</div></div>
+<div id="g5" class="c" data-t><div id="g5a" class="lr" style="margin-inline:4px 12px;padding-block-end:8px;border-block-start:2px solid;inline-size:50px">Lr logical</div></div>
+</body></html>

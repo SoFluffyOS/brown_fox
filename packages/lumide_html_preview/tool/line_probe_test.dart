@@ -1,5 +1,5 @@
-// The engine's side of tool/line_probe.sh: lays out each probe page at
-// Chrome's headless window, reads its geometry with the same probe.js and
+// The engine's side of tool/line_probe.sh: lays out each probe page in
+// Chrome's headless viewport, reads its geometry with the same probe.js and
 // compares every value with Chrome's recorded answer.
 // Vertical values are also compared from the top of the case they belong to
 // (the element whose id starts the key, as `m12` for `m12a~1`), so one case
@@ -152,6 +152,11 @@ void main() {
   });
 }
 
+/// The viewport headless Chrome gives a window of 800 by 600, which pages
+/// written in vertical lines fill along its height.
+const _viewportWidth = 800.0;
+const _viewportHeight = 457.0;
+
 /// The case [key] belongs to: the id that starts it.
 String _caseOf(String key) =>
     RegExp(r'^[a-z]+\d+').firstMatch(key)?.group(0) ?? key;
@@ -173,12 +178,12 @@ Future<Map<String, Object?>> _measure(String path, String reader) async {
     fonts: shotFontResolver(),
   );
   try {
-    session.document.pump(800, 600);
+    session.document.pump(_viewportWidth, _viewportHeight);
     session.reload(html);
     for (var round = 0; round < 20; round++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
       session.runtime?.tick(Duration(milliseconds: round * 16));
-      session.document.pump(800, 600);
+      session.document.pump(_viewportWidth, _viewportHeight);
     }
     final runtime = session.runtime;
     if (runtime == null) return const {};
