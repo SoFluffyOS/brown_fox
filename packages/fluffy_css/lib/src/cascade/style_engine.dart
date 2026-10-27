@@ -311,6 +311,7 @@ final class StyleEngine implements StyleInvalidation {
   /// Indices into [_assignedProps] of flow-relative declarations, which
   /// land on the sides the element's writing mode and direction give them.
   final List<int> _assignedLogical = [];
+  final List<int> _assignedRanks = [];
   final List<Map<int, String>?> _scopes = [];
   final Map<String, DeclarationBlock> _inlineCache = {};
   final Map<int, _SharedStyle> _shareCache = {};
@@ -2719,7 +2720,7 @@ final class StyleEngine implements StyleInvalidation {
         _kinds[prop] = _initialKinds[prop];
         _first[prop] = _initialFirst[prop];
         _second[prop] = _initialSecond[prop];
-      case ValueKind.unsetKeyword:
+      case ValueKind.unsetKeyword || ValueKind.revert || ValueKind.revertLayer:
         final inherits = PropertyTable.infos[prop].inherited;
         _kinds[prop] = switch (inherits) {
           true => parent.kindOf(prop),
@@ -2834,9 +2835,8 @@ final class StyleEngine implements StyleInvalidation {
       if (_nonInheriting.contains(entry.key)) return false;
       if (text.contains('var(')) return false;
       final keyword = text.trim().toLowerCase();
-      if (keyword == 'initial' || keyword == 'inherit' || keyword == 'unset') {
-        return false;
-      }
+      const wide = {'initial', 'inherit', 'unset', 'revert', 'revert-layer'};
+      if (wide.contains(keyword)) return false;
     }
     return true;
   }
@@ -2894,13 +2894,14 @@ final class StyleEngine implements StyleInvalidation {
       if (!visiting.add(atom)) return null;
       // Custom properties inherit, so `inherit` and `unset` keep the parent's
       // value, and `initial` is the guaranteed-invalid value that makes a
-      // `var()` fall back.
+      // `var()` fall back. No origin below the author's sets one, so `revert`
+      // and `revert-layer` end as `unset`.
       final keyword = text.trim().toLowerCase();
       final String? value;
       switch (keyword) {
         case 'initial':
           value = null;
-        case 'inherit' || 'unset':
+        case 'inherit' || 'unset' || 'revert' || 'revert-layer':
           value = parentScope[atom] ?? _registered[atom];
         default:
           value = _substitute(text, resolve, 0);
@@ -2931,7 +2932,20 @@ final class StyleEngine implements StyleInvalidation {
     _assignedProps.clear();
     _assignedValues.clear();
     _assignedLogical.clear();
-    void visit(DeclarationBlock block, bool important) {
+    _assignedRanks.clear();
+    var rollsBack = false;
+    void visit(DeclarationBlock block, int rank, bool important) {
+      void add(int prop, CssValue value, {required bool logical}) {
+        if (logical) _assignedLogical.add(_assignedProps.length);
+        _assignedProps.add(prop);
+        _assignedValues.add(value);
+        _assignedRanks.add(rank);
+        final kind = value.kind;
+        if (kind == ValueKind.revert || kind == ValueKind.revertLayer) {
+          rollsBack = true;
+        }
+      }
+
       for (final declaration in block.declarations) {
         if (declaration.important != important) continue;
         switch (declaration.kind) {
@@ -2940,11 +2954,7 @@ final class StyleEngine implements StyleInvalidation {
           case DeclarationKind.longhand:
             final value = declaration.value;
             if (value == null) continue;
-            if (declaration.logical) {
-              _assignedLogical.add(_assignedProps.length);
-            }
-            _assignedProps.add(declaration.prop);
-            _assignedValues.add(value);
+            add(declaration.prop, value, logical: declaration.logical);
           case DeclarationKind.deferred:
             final substituted = _substitute(
               declaration.raw,
@@ -2956,21 +2966,71 @@ final class StyleEngine implements StyleInvalidation {
             if (expanded == null) continue;
             final logical = declaration.logical;
             for (final longhand in expanded) {
-              if (logical) _assignedLogical.add(_assignedProps.length);
-              _assignedProps.add(longhand.prop);
-              _assignedValues.add(longhand.value);
+              add(longhand.prop, longhand.value, logical: logical);
             }
         }
       }
     }
 
     for (final important in const [false, true]) {
-      for (final block in _matchBlocks) {
-        visit(block, important);
+      for (var index = 0; index < _matchBlocks.length; index++) {
+        visit(_matchBlocks[index], _rankOf(_matchKeys[index]), important);
       }
-      if (inline != null) visit(inline, important);
-      if (animated != null && !important) visit(animated, important);
+      if (inline != null) visit(inline, _authorTopRank, important);
+      if (animated != null && !important) {
+        visit(animated, _authorTopRank, important);
+      }
     }
+    if (rollsBack) _resolveRollbacks();
+  }
+
+  /// A rule's place in the cascade for `revert` and `revert-layer`: the
+  /// origin group (user agent or author) above the layer, so a bigger rank
+  /// is a later layer or a later origin.
+  static const int _authorTopRank = (1 << 8) | 255;
+
+  static int _rankOf(int key) {
+    if (key == _hintKey) return 1 << 8;
+    final author = switch (key >> 60) {
+      0 => 0,
+      _ => 1,
+    };
+    return (author << 8) | ((key >> 52) & 0xFF);
+  }
+
+  /// Swaps every `revert` and `revert-layer` in the assignments for the value
+  /// the cascade gives once the origin, or the layer, it came from is taken
+  /// out.
+  void _resolveRollbacks() {
+    for (var index = 0; index < _assignedValues.length; index++) {
+      final kind = _assignedValues[index].kind;
+      if (kind != ValueKind.revert && kind != ValueKind.revertLayer) continue;
+      _assignedValues[index] = _rolledBack(index);
+    }
+  }
+
+  /// The value of the assignment the cascade would use for the property of
+  /// [index] with the declarations at or above its origin, or at or above its
+  /// layer, left out; `unset` when nothing lower sets the property.
+  CssValue _rolledBack(int index) {
+    final prop = _assignedProps[index];
+    final rank = _assignedRanks[index];
+    final wholeOrigin = _assignedValues[index].kind == ValueKind.revert;
+    for (var at = _assignedProps.length - 1; at >= 0; at--) {
+      if (at == index || _assignedProps[at] != prop) continue;
+      final other = _assignedRanks[at];
+      final lower = switch (wholeOrigin) {
+        true => other >> 8 < rank >> 8,
+        false => other < rank,
+      };
+      if (!lower) continue;
+      final value = _assignedValues[at];
+      return switch (value.kind) {
+        ValueKind.revert || ValueKind.revertLayer => _rolledBack(at),
+        _ => value,
+      };
+    }
+    return CssValue.unsetKeyword;
   }
 
   /// Turns the flow-relative assignments to the sides and axes the

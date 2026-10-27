@@ -11,7 +11,13 @@ final class DeclarationParser {
 
   final AtomTable atoms;
 
-  static const Set<String> _globals = {'inherit', 'initial', 'unset'};
+  static const Set<String> _globals = {
+    'inherit',
+    'initial',
+    'unset',
+    'revert',
+    'revert-layer',
+  };
 
   /// Flow-relative properties as they stand in horizontal lines from the
   /// left; the cascade turns them to the element's writing mode and
@@ -177,6 +183,8 @@ final class DeclarationParser {
     final value = switch (keyword) {
       'inherit' => CssValue.inherit,
       'initial' => CssValue.initial,
+      'revert' => CssValue.revert,
+      'revert-layer' => CssValue.revertLayer,
       _ => CssValue.unsetKeyword,
     };
     if (property == 'white-space') {
@@ -200,6 +208,10 @@ final class DeclarationParser {
     ];
     const sides = ['top', 'right', 'bottom', 'left'];
     return switch (shorthand) {
+      'all' => [
+        for (var id = 0; id < Prop.count; id++)
+          if (id != Prop.direction && id != Prop.unicodeBidi) id,
+      ],
       'margin' => ids([for (final s in sides) 'margin-$s']),
       'padding' => ids([for (final s in sides) 'padding-$s']),
       'inset' => ids(sides),

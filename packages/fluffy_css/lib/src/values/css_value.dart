@@ -20,6 +20,11 @@ abstract final class ValueKind {
   /// A color that depends on the element's used `color-scheme`: the light
   /// ARGB in `number`, the dark one in `px`. System colors and `light-dark()`.
   static const int schemeColor = 14;
+
+  /// `revert` and `revert-layer`: resolved by the cascade, which swaps them
+  /// for the value the rolled-back cascade gives, before any lane reads them.
+  static const int revert = 15;
+  static const int revertLayer = 16;
 }
 
 /// A parsed, unresolved declaration value. Lengths are linear: they hold a
@@ -63,6 +68,8 @@ final class CssValue {
   static const CssValue inherit = CssValue(ValueKind.inherit);
   static const CssValue initial = CssValue(ValueKind.initial);
   static const CssValue unsetKeyword = CssValue(ValueKind.unsetKeyword);
+  static const CssValue revert = CssValue(ValueKind.revert);
+  static const CssValue revertLayer = CssValue(ValueKind.revertLayer);
 
   final int kind;
 
