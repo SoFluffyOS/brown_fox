@@ -48,7 +48,19 @@ final class PageScripts {
     this.slice,
     bool parsing = false,
     this.parserUnblocked,
+    this.busy,
+    this.whenIdle,
   }) : _parserDone = !parsing;
+
+  /// Whether the last script's task was stopped by its time slice and has
+  /// not finished; the next script waits for it.
+  final bool Function()? busy;
+
+  /// Runs an action once the stopped task is done.
+  final void Function(void Function() action)? whenIdle;
+
+  /// Whether the run waits for a stopped task.
+  var _waitsForTask = false;
 
   /// Time scripts may run in one event-loop task before the rest wait for
   /// the next; `null` runs all that can run at once.
@@ -186,7 +198,7 @@ final class PageScripts {
   }
 
   /// Whether a script the parser waits for has not run yet.
-  bool get blocksParser => _syncCursor < _sync.length;
+  bool get blocksParser => _syncCursor < _sync.length || _waitsForTask;
 
   _Item? _itemFor(int node) {
     final type = (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
@@ -257,8 +269,9 @@ final class PageScripts {
       _again = true;
       return;
     }
-    // A slice waits for its timer; what came due meanwhile runs then.
-    if (_resume != null) return;
+    // A slice waits for its timer, and a stopped script for its end; what
+    // came due meanwhile runs then.
+    if (_resume != null || _waitsForTask) return;
     _advancing = true;
     _ranInTask = false;
     _sliceClock
@@ -267,7 +280,7 @@ final class PageScripts {
     do {
       _again = false;
       _step();
-    } while (_again && _resume == null);
+    } while (_again && _resume == null && !_waitsForTask);
     _advancing = false;
   }
 
@@ -291,8 +304,7 @@ final class PageScripts {
       if (!item.ready) return;
       if (_yielded()) return;
       _syncCursor++;
-      _run(item);
-      if (_cancelled) return;
+      if (_run(item) || _cancelled) return;
     }
     if (!_runReadyAsync()) return;
     if (!_parserDone) {
@@ -304,8 +316,7 @@ final class PageScripts {
       if (!item.ready) return;
       if (_yielded()) return;
       _deferredCursor++;
-      _run(item);
-      if (_cancelled) return;
+      if (_run(item) || _cancelled) return;
     }
     if (!_parsedFired) {
       if (_yielded()) return;
@@ -326,16 +337,33 @@ final class PageScripts {
     for (final item in _async) {
       if (item.done || !item.ready) continue;
       if (_yielded()) return false;
-      _run(item);
-      if (_cancelled) return false;
+      if (_run(item) || _cancelled) return false;
     }
     return true;
   }
 
-  void _run(_Item item) {
+  /// Runs [item]; `true` when its task was stopped by its slice, so the
+  /// run waits until it is done.
+  bool _run(_Item item) {
     final started = _sliceClock.elapsedMicroseconds;
     _runItem(item);
     runMicros += _sliceClock.elapsedMicroseconds - started;
+    final stopped = busy?.call() ?? false;
+    if (!stopped) return false;
+    _waitsForTask = true;
+    final idle = whenIdle;
+    void carryOn() {
+      _waitsForTask = false;
+      _advance();
+    }
+
+    switch (idle) {
+      case final run?:
+        run(carryOn);
+      case null:
+        carryOn();
+    }
+    return true;
   }
 
   void _runItem(_Item item) {

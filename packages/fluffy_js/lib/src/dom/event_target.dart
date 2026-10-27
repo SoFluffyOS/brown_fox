@@ -25,12 +25,34 @@ base class JsEventTarget extends JsObject {
   String get className => 'EventTarget';
 }
 
+/// One dispatch to a [JsEventTarget] in progress: what is left of its
+/// listeners, so a listener a time slice stopped can hand over to the next.
+final class _Delivery {
+  _Delivery(this.target, this.event, this.entries, this.list);
+
+  final JsEventTarget target;
+  final JsEvent event;
+
+  /// The `on<type>` handler, if any, then the listeners as they were when
+  /// the dispatch began.
+  final List<Object?> entries;
+  final List<EventListenerEntry>? list;
+  var index = 0;
+}
+
 /// `EventTarget`, and the helper host objects use to fire events.
 final class EventTargets {
   EventTargets(this.ctx, this.events);
 
   final DomContext ctx;
   final EventApi events;
+
+  /// Reports what a listener run in a time slice threw.
+  void Function(Object? error)? reportError;
+
+  /// Queues a dispatch behind a task its time slice stopped, when there
+  /// is one; `false` when it may run now.
+  bool Function(void Function() dispatch)? holdsWhileBusy;
 
   late final JsObject proto;
 
@@ -141,32 +163,114 @@ final class EventTargets {
   /// Runs the listeners of [target] for [event], then its `on<type>`
   /// handler property. [origin] is the object the event began at when
   /// [target] is one further up the chain it bubbles through.
-  void dispatch(JsEventTarget target, JsEvent event, {JsEventTarget? origin}) {
+  ///
+  /// Fired by the host between tasks, as a message or a request's answer
+  /// is, a listener may be stopped by its time slice: the rest of the
+  /// listeners follow once it is done, and the dispatch ends then. With
+  /// [atomic] every listener runs before this returns, for a caller that
+  /// reads what they did.
+  void dispatch(
+    JsEventTarget target,
+    JsEvent event, {
+    JsEventTarget? origin,
+    bool atomic = false,
+  }) {
+    final held =
+        holdsWhileBusy?.call(
+          () => dispatch(target, event, origin: origin, atomic: atomic),
+        ) ??
+        false;
+    if (held) return;
     event
       ..targetObject = origin ?? target
       ..currentTargetObject = target
       ..dispatching = true;
+    final handler = target.lookup('on${event.type}');
+    final list = target.listeners[event.type];
+    final delivery = _Delivery(target, event, [
+      if (handler is JsFunction) handler,
+      ...?list,
+    ], list);
+    var ended = false;
     try {
-      final handler = target.lookup('on${event.type}');
-      if (handler is JsFunction) {
-        _run(handler, target, event);
-      }
-      final list = target.listeners[event.type];
-      if (list != null) {
-        for (final entry in List.of(list)) {
-          if (event.immediateStopped) break;
-          if (entry.removed) continue;
-          if (entry.once) {
-            entry.removed = true;
-            list.remove(entry);
-          }
-          _run(entry.callback, target, event);
-        }
-      }
+      _deliverFrom(delivery, atomic: atomic);
+      ended = true;
     } finally {
-      event.dispatching = false;
-      event.currentTargetObject = null;
+      if (!ended) _end(event);
     }
+  }
+
+  /// Runs the listeners of [delivery] from where it stands; when a time
+  /// slice stops one, the rest wait for it.
+  void _deliverFrom(_Delivery delivery, {required bool atomic}) {
+    final event = delivery.event;
+    final entries = delivery.entries;
+    while (delivery.index < entries.length) {
+      if (event.immediateStopped) break;
+      final entry = entries[delivery.index++];
+      final Object? callback;
+      switch (entry) {
+        case final EventListenerEntry listener:
+          if (listener.removed) continue;
+          if (listener.once) {
+            listener.removed = true;
+            delivery.list?.remove(listener);
+          }
+          callback = listener.callback;
+        default:
+          callback = entry;
+      }
+      if (_runSliced(callback, delivery, atomic: atomic)) return;
+    }
+    _end(event);
+  }
+
+  void _end(JsEvent event) {
+    event.dispatching = false;
+    event.currentTargetObject = null;
+  }
+
+  /// Runs one listener; `true` when its time slice stopped it and the rest
+  /// follow from its continuation.
+  bool _runSliced(
+    Object? callback,
+    _Delivery delivery, {
+    required bool atomic,
+  }) {
+    final target = delivery.target;
+    final event = delivery.event;
+    if (atomic || !vm.canSlice) {
+      _run(callback, target, event);
+      return false;
+    }
+    final (function, receiver) = switch (callback) {
+      final JsFunction function => (function, target),
+      final JsObject object => (vm.getProp(object, 'handleEvent'), object),
+      _ => (null, null),
+    };
+    if (function is! JsFunction) return false;
+    var inline = true;
+    var finishedInline = false;
+    void after() {
+      if (inline) {
+        finishedInline = true;
+        return;
+      }
+      _deliverFrom(delivery, atomic: false);
+    }
+
+    vm.callThen(
+      function,
+      receiver,
+      [event],
+      (_) => after(),
+      onError: (error) {
+        reportError?.call(error);
+        after();
+      },
+    );
+    inline = false;
+    return !finishedInline;
   }
 
   void _run(Object? callback, JsEventTarget target, JsEvent event) {
@@ -215,11 +319,15 @@ final class EventTargets {
   }
 
   /// Fires a new event named [name] at [target].
+  ///
+  /// With [atomic] its listeners all run before this returns, so the
+  /// answer says whether one cancelled it.
   bool fire(
     JsEventTarget target,
     String name, {
     String eventClass = 'Event',
     bool cancelable = false,
+    bool atomic = false,
     Map<String, Object?> properties = const {},
   }) {
     final event = make(
@@ -228,7 +336,7 @@ final class EventTargets {
       cancelable: cancelable,
       properties: properties,
     );
-    dispatch(target, event);
+    dispatch(target, event, atomic: atomic);
     return !event.defaultPrevented;
   }
 }

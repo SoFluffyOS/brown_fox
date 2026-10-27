@@ -26,7 +26,9 @@ part 'exec.dart';
 part 'frame_entries.dart';
 part 'property_ops.dart';
 part 'property_sites.dart';
+part 'reactions.dart';
 part 'rope_ops.dart';
+part 'slices.dart';
 
 /// Time and call counts per native function, for finding what is slow. Set
 /// [Interpreter.profiler] to collect them.
@@ -321,6 +323,44 @@ final class Interpreter {
   /// Instructions left before the script is stopped.
   int fuel = 5000000;
 
+  /// Fuel a sliced run keeps back from [fuel], so the loop counts it down
+  /// a chunk at a time and looks at the clock between chunks.
+  int _fuelReserve = 0;
+
+  /// Runs of the interpreter loop on the Dart stack, of any fiber.
+  int _runs = 0;
+
+  /// Where the DOM keeps reactions the interpreter runs as frames.
+  ReactionQueue? reactionQueue;
+
+  /// The frame depth, fiber and runs at the built-in call in progress from
+  /// a place in the loop that looks for deferred reactions after it, or -1.
+  int _nativeSite = -1;
+  Fiber? _nativeFiber;
+  int _nativeRuns = 0;
+
+  /// Whether reactions wait for the built-in call in progress to return.
+  bool _reactionsWaiting = false;
+
+  /// The fiber of the sliced run in progress, which alone may stop.
+  Fiber? _slicedFiber;
+
+  /// The run its slice stopped, waiting for [resumeSuspended].
+  SlicedRun? _suspendedRun;
+
+  /// The run of an async function's body the sliced run just called.
+  SlicedRun? _calledAsync;
+
+  /// When the time slice of script ends, in microseconds of [sliceClock],
+  /// or -1 when script runs until it is done.
+  int sliceEnd = -1;
+
+  /// How many times a time slice stopped a run, for tests and profiling.
+  int suspensions = 0;
+
+  /// The clock [sliceEnd] is read on.
+  static final Stopwatch sliceClock = Stopwatch()..start();
+
   /// Collects native call timings when set.
   VmProfiler? profiler;
 
@@ -520,7 +560,8 @@ final class Interpreter {
   /// Runs queued microtasks until none are left.
   void runMicrotasks() {
     var guard = 0;
-    while (microtasks.isNotEmpty && guard < 100000) {
+    // A reaction its slice stopped holds the rest until it is done.
+    while (microtasks.isNotEmpty && guard < 100000 && _suspendedRun == null) {
       final task = microtasks.removeFirst();
       task();
       guard++;

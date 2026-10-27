@@ -530,9 +530,12 @@ final class ObserverHub {
 
   void _deliver(_Observer observer, List<Object?> entries) {
     final task = runTask;
-    void call() {
-      _vm.call2(observer.callback, observer, _vm.newArray(entries), observer);
-    }
+    void call() => _vm.callThen(
+      observer.callback,
+      observer,
+      [_vm.newArray(entries), observer],
+      _ignore,
+    );
 
     switch (task) {
       case final run?:
@@ -794,3 +797,5 @@ final class ObserverHub {
     });
   }
 }
+
+void _ignore(Object? _) {}

@@ -188,22 +188,27 @@ final class ModuleLoader {
     finish();
   }
 
-  /// Runs the module [source] known as [url], with its imports.
-  Object? runSource(String url, String source) {
+  /// Runs the module [source] known as [url], with its imports. A slice
+  /// of time may stop it, and the rest runs when the interpreter resumes.
+  void runSource(String url, String source) {
     final existing = _records[url];
-    if (existing != null) return _finish(existing);
-    final record = _link(url, source);
-    return _finish(record);
+    if (existing != null) {
+      _finish(existing);
+      return;
+    }
+    _finish(_link(url, source));
   }
 
   /// Loads, links and runs the module at [url].
-  Object? run(String url) => _finish(_link(url, null));
+  void run(String url) => _finish(_link(url, null));
 
-  Object? _finish(ModuleRecord record) {
-    final promise = _evaluate(record);
-    if (record.state == 4) throw JsThrow(record.error);
-    return promise;
-  }
+  void _finish(ModuleRecord record) => _evaluateThen(
+    record,
+    (_) {
+      if (record.state == 4) throw JsThrow(record.error);
+    },
+    (error) => throw JsThrow(error),
+  );
 
   ModuleRecord _link(String url, String? given) {
     final existing = _records[url];
@@ -351,23 +356,117 @@ final class ModuleLoader {
     );
   }
 
-  /// Runs [record] after the modules it imports. Returns a promise when it
-  /// or something it imports uses top-level `await`.
-  JsPromise? _evaluate(ModuleRecord record) {
-    if (record.state >= 2) return record.done;
-    record.state = 2;
-    final waits = <JsPromise>[];
-    for (final dependency in record.dependencies.values) {
-      final pending = _evaluate(dependency);
-      if (dependency.state == 4) {
-        record
-          ..state = 4
-          ..error = dependency.error;
-        throw JsThrow(dependency.error);
+  /// Runs [record] after the modules it imports, dependencies first, and
+  /// hands [then] its promise when it or something it imports uses
+  /// top-level `await`, or [fail] what one of them threw. A module's body
+  /// may be sliced: the modules after it run when it is done.
+  void _evaluateThen(
+    ModuleRecord record,
+    void Function(JsPromise?) then,
+    void Function(Object? error) fail,
+  ) {
+    if (record.state >= 2) {
+      then(record.done);
+      return;
+    }
+    final order = <ModuleRecord>[];
+    void visit(ModuleRecord next) {
+      if (next.state >= 2) return;
+      next.state = 2;
+      for (final dependency in next.dependencies.values) {
+        visit(dependency);
       }
-      if (pending != null && pending.state == 0) waits.add(pending);
+      order.add(next);
     }
 
+    visit(record);
+    _evaluateFrom(order, 0, () => then(record.done), fail);
+  }
+
+  /// Evaluates [order] from [start] on, then calls [then].
+  void _evaluateFrom(
+    List<ModuleRecord> order,
+    int start,
+    void Function() then,
+    void Function(Object? error) fail,
+  ) {
+    for (var index = start; index < order.length; index++) {
+      final record = order[index];
+      final waits = <JsPromise>[];
+      for (final dependency in record.dependencies.values) {
+        if (dependency.state == 4) {
+          record
+            ..state = 4
+            ..error = dependency.error;
+          fail(dependency.error);
+          return;
+        }
+        final pending = dependency.done;
+        if (pending != null && pending.state == 0) waits.add(pending);
+      }
+      if (waits.isNotEmpty) {
+        _evaluateAfter(record, waits);
+        continue;
+      }
+      final generator = record._generator;
+      if (generator == null) {
+        record.state = 3;
+        try {
+          if (_runAsyncBody(record) case final promise?) {
+            record.done = promise;
+          }
+        } on JsThrow catch (thrown) {
+          fail(thrown.value);
+          return;
+        }
+        continue;
+      }
+      var inline = true;
+      var finishedInline = false;
+      final next = index + 1;
+      vm.resumeGeneratorThen(
+        generator,
+        (_) {
+          record.state = 3;
+          if (inline) {
+            finishedInline = true;
+            return;
+          }
+          _evaluateFrom(order, next, then, fail);
+        },
+        onError: (error) {
+          record
+            ..state = 4
+            ..error = error;
+          fail(error);
+        },
+      );
+      inline = false;
+      if (!finishedInline) return;
+    }
+    then();
+  }
+
+  /// Calls the body of a module with top-level `await`; its promise.
+  JsPromise? _runAsyncBody(ModuleRecord record) {
+    final async = record._asyncBody;
+    if (async == null) return null;
+    try {
+      final result = vm.callFunction(async, undefined, record._arguments);
+      return switch (result) {
+        final JsPromise promise => promise,
+        _ => null,
+      };
+    } on JsThrow catch (thrown) {
+      record
+        ..state = 4
+        ..error = thrown.value;
+      rethrow;
+    }
+  }
+
+  /// Runs [record] once the modules it waits for have settled.
+  void _evaluateAfter(ModuleRecord record, List<JsPromise> waits) {
     Object? body() {
       try {
         final generator = record._generator;
@@ -388,15 +487,6 @@ final class ModuleLoader {
       }
     }
 
-    if (waits.isEmpty) {
-      final result = body();
-      record.state = 3;
-      if (result is JsPromise) {
-        record.done = result;
-        return result;
-      }
-      return null;
-    }
     final promise = vm.newPromise();
     record.done = promise;
     var remaining = waits.length;
@@ -438,7 +528,6 @@ final class ModuleLoader {
         }),
       );
     }
-    return promise;
   }
 
   /// `import(specifier)` from the module at [from].
@@ -454,26 +543,36 @@ final class ModuleLoader {
     // The module and its imports may still be on their way; the promise
     // settles when they are in.
     var waited = false;
+    void settle(ModuleRecord record, JsPromise? pending) {
+      if (record.state == 4) {
+        vm.rejectPromise(result, record.error);
+        return;
+      }
+      if (pending == null || pending.state != 0) {
+        vm.resolvePromise(result, record.namespace);
+        return;
+      }
+      vm.promiseThen(
+        pending,
+        vm.makeNative('', (_, _) {
+          vm.resolvePromise(result, record.namespace);
+          return undefined;
+        }),
+        vm.makeNative('', (_, args) {
+          vm.rejectPromise(result, argAt(args, 0));
+          return undefined;
+        }),
+      );
+    }
+
     void link() {
       try {
         final record = _link(target, null);
-        final pending = _evaluate(record);
-        if (record.state == 4) throw JsThrow(record.error);
-        if (pending != null && pending.state == 0) {
-          vm.promiseThen(
-            pending,
-            vm.makeNative('', (_, _) {
-              vm.resolvePromise(result, record.namespace);
-              return undefined;
-            }),
-            vm.makeNative('', (_, args) {
-              vm.rejectPromise(result, argAt(args, 0));
-              return undefined;
-            }),
-          );
-        } else {
-          vm.resolvePromise(result, record.namespace);
-        }
+        _evaluateThen(
+          record,
+          (pending) => settle(record, pending),
+          (error) => vm.rejectPromise(result, error),
+        );
       } on JsThrow catch (thrown) {
         vm.rejectPromise(result, thrown.value);
       }

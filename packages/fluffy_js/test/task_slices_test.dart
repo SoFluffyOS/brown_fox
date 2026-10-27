@@ -1,0 +1,369 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_html/fluffy_html.dart';
+import 'package:fluffy_js/fluffy_js.dart';
+import 'package:fluffy_js/testing/dom_harness.dart';
+import 'package:test/test.dart';
+
+/// A page whose tasks stop at every look at the clock, so each long run is
+/// cut into many slices.
+DomHarness slicedPage(String html, {Map<String, String> scripts = const {}}) {
+  final dom = DomHarness(html, scripts: scripts);
+  dom.runtime
+    ..runsTasksBetweenFrames = true
+    ..taskSlice = Duration.zero;
+  return dom;
+}
+
+/// Lets the event loop carry on with stopped tasks until the page has
+/// stayed idle for a while; the number of turns it took.
+Future<int> settle(DomHarness dom) async {
+  var turns = 0;
+  var idle = 0;
+  while (turns < 20000 && idle < 20) {
+    final waiting = dom.runtime.isBusy || dom.runtime.hasWaitingTasks;
+    idle = switch (waiting) {
+      true => 0,
+      false => idle + 1,
+    };
+    await Future<void>.delayed(Duration.zero);
+    turns++;
+  }
+  return turns;
+}
+
+/// What [expression] gives now, read past the gate, as no page script
+/// could while a task is stopped.
+String peek(DomHarness dom, String expression) =>
+    dom.vm.inspect(dom.vm.evalSource(expression), top: false);
+
+String read(DomHarness dom, String expression) {
+  dom.runtime.taskSlice = null;
+  final shown = dom.show('result = $expression;');
+  dom.runtime.taskSlice = Duration.zero;
+  return shown;
+}
+
+/// Code that exercises loops, calls, recursion, closures, exceptions and
+/// generators, ending in one value that depends on all of them.
+const String workload = '''
+  function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
+  function work() {
+    let total = 0;
+    for (let i = 0; i < 20000; i++) {
+      total = (total + i * 7) % 1000003;
+      try {
+        if (i % 500 === 0) throw new Error('at ' + i);
+      } catch (error) {
+        total += error.message.length;
+      } finally {
+        total += 1;
+      }
+    }
+    const adders = [];
+    for (let i = 0; i < 50; i++) adders.push((x) => x + i);
+    for (const add of adders) total = add(total);
+    function* count(limit) { for (let i = 0; i < limit; i++) yield i; }
+    for (const value of count(200)) total += value;
+    let words = '';
+    for (let i = 0; i < 300; i++) words += String.fromCharCode(97 + i % 26);
+    total += words.length + fib(18);
+    const list = [];
+    for (let i = 0; i < 2000; i++) list.push(i % 13);
+    total += list.map((x) => x * 2).filter((x) => x > 5).reduce((a, b) => a + b, 0);
+    return total;
+  }
+''';
+
+void main() {
+  group('a run stopped by its time slice', () {
+    test('carries on to the same result as a run in one go', () {
+      final vm = Interpreter()..installBuiltins();
+      vm.runScript(workload);
+      final work = vm.globalObject.lookup('work');
+      final whole = vm.callFunction(work, undefined, const []);
+      Object? sliced;
+      vm.sliceEnd = 0;
+      vm.callThen(work, undefined, const [], (result) => sliced = result);
+      var resumes = 0;
+      while (vm.isSuspended && resumes < 100000) {
+        vm.resumeSuspended();
+        resumes++;
+      }
+      vm.sliceEnd = -1;
+      expect(resumes, greaterThan(10));
+      expect(sliced, whole);
+      expect(vm.mainFiber.depth, 0);
+      expect(vm.mainFiber.sp, 0);
+    });
+
+    test('a throw after a resume goes to its handler', () {
+      final vm = Interpreter()..installBuiltins();
+      vm.runScript('''
+        function late() {
+          let n = 0;
+          for (let i = 0; i < 20000; i++) n += i;
+          throw new TypeError('late ' + n);
+        }
+      ''');
+      Object? caught;
+      vm.sliceEnd = 0;
+      vm.callThen(
+        vm.globalObject.lookup('late'),
+        undefined,
+        const [],
+        (_) => fail('it returned'),
+        onError: (error) => caught = error,
+      );
+      expect(vm.isSuspended, isTrue);
+      var resumes = 0;
+      while (vm.isSuspended && resumes < 100000) {
+        vm.resumeSuspended();
+        resumes++;
+      }
+      vm.sliceEnd = -1;
+      expect(vm.inspect(caught, top: false), contains('late 199990000'));
+    });
+
+    test('a run under a Dart callback is not stopped', () {
+      final vm = Interpreter()..installBuiltins();
+      vm.runScript('''
+        function outer() {
+          return [1, 2, 3].sort((a, b) => {
+            let n = 0;
+            for (let i = 0; i < 5000; i++) n += i;
+            return b - a + n * 0;
+          }).join();
+        }
+      ''');
+      Object? got;
+      vm.sliceEnd = 0;
+      vm.callThen(
+        vm.globalObject.lookup('outer'),
+        undefined,
+        const [],
+        (result) => got = result,
+      );
+      var resumes = 0;
+      while (vm.isSuspended && resumes < 100000) {
+        vm.resumeSuspended();
+        resumes++;
+      }
+      vm.sliceEnd = -1;
+      expect(got, '3,2,1');
+    });
+  });
+
+  group('a page task stopped by its slice', () {
+    test('yields to the event loop and resumes with the same result', () async {
+      final dom = slicedPage('<p></p>');
+      dom.runtime.runScript('$workload; var result = work();');
+      expect(dom.runtime.isBusy, isTrue);
+      final turns = await settle(dom);
+      expect(turns, greaterThan(5));
+      final vm = Interpreter()..installBuiltins();
+      vm.runScript(workload);
+      final whole = vm.callFunction(
+        vm.globalObject.lookup('work'),
+        undefined,
+        const [],
+      );
+      expect(read(dom, 'result'), '$whole');
+    });
+
+    test('runs to completion before its microtasks and later tasks', () async {
+      final dom = slicedPage('<p id="p"></p>');
+      dom.run('''
+        var log = [];
+        document.getElementById('p').addEventListener('click', () => {
+          log.push('click');
+        });
+      ''');
+      dom.runtime.runScript('''
+        log.push('start');
+        Promise.resolve().then(() => log.push('micro'));
+        setTimeout(() => log.push('timer'), 0);
+        let n = 0;
+        for (let i = 0; i < 30000; i++) n += i;
+        log.push('end');
+      ''');
+      expect(dom.runtime.isBusy, isTrue);
+      // Input that arrives meanwhile waits for the task.
+      dom.dispatch('click', dom.byId('p'));
+      expect(peek(dom, 'log.join()'), "'start'");
+      await settle(dom);
+      expect(read(dom, 'log.join()'), "'start,end,micro,click,timer'");
+    });
+
+    test('a timer the stopped task clears does not fire', () async {
+      final dom = slicedPage('<p></p>');
+      dom.run('''
+        var log = [];
+        var later;
+        setTimeout(() => {
+          let n = 0;
+          for (let i = 0; i < 30000; i++) n += i;
+          clearTimeout(later);
+          log.push('first');
+        }, 0);
+        later = setTimeout(() => log.push('second'), 0);
+      ''');
+      dom.advance(1);
+      await settle(dom);
+      dom.advance(1);
+      await settle(dom);
+      expect(read(dom, 'log.join()'), "'first'");
+    });
+
+    test('an async function sliced after its await keeps its order', () async {
+      final dom = slicedPage('<p></p>');
+      dom.runtime.runScript('''
+        var log = [];
+        async function load() {
+          log.push('before');
+          await null;
+          let n = 0;
+          for (let i = 0; i < 30000; i++) n += i;
+          log.push('after ' + n);
+          return n;
+        }
+        load().then((n) => log.push('then ' + (n > 0)));
+        Promise.resolve().then(() => log.push('second'));
+      ''');
+      await settle(dom);
+      expect(
+        read(dom, 'log.join()'),
+        "'before,after 449985000,second,then true'",
+      );
+    });
+
+    test('an async function called by a sliced run is sliced before its '
+        'first await, and its caller gets the promise', () async {
+      final dom = slicedPage('<p></p>');
+      dom.runtime.runScript('''
+        var log = [];
+        async function prepare(limit) {
+          let n = 0;
+          for (let i = 0; i < limit; i++) n += i;
+          log.push('body ' + n);
+          if (limit < 0) throw new Error('never');
+          await null;
+          log.push('resumed');
+          return n;
+        }
+        async function fails() {
+          let n = 0;
+          for (let i = 0; i < 20000; i++) n += i;
+          throw new Error('failed ' + n);
+        }
+        const first = prepare(30000);
+        log.push('caller ' + (first instanceof Promise));
+        first.then((n) => log.push('then ' + n));
+        fails().catch((error) => log.push(error.message));
+        log.push('end');
+      ''');
+      expect(dom.runtime.isBusy, isTrue);
+      final stops = dom.vm.suspensions;
+      await settle(dom);
+      expect(dom.vm.suspensions - stops, greaterThan(5));
+      expect(
+        read(dom, 'log.join()'),
+        "'body 449985000,caller true,end,resumed,failed 199990000,"
+        "then 449985000'",
+      );
+    });
+
+    test('a message listener is sliced, and the next listener and later '
+        'messages wait for it', () async {
+      final dom = slicedPage('<p></p>');
+      dom.runtime.runScript('''
+        var log = [];
+        const channel = new MessageChannel();
+        channel.port1.onmessage = (event) => {
+          let n = 0;
+          for (let i = 0; i < 30000; i++) n += i;
+          log.push('first ' + event.data + ' ' + n);
+          Promise.resolve().then(() => log.push('micro ' + event.data));
+        };
+        channel.port1.addEventListener('message', (event) => {
+          log.push('second ' + event.data + ' ' +
+            (event.currentTarget === channel.port1));
+        });
+        channel.port2.postMessage('a');
+        channel.port2.postMessage('b');
+      ''');
+      final stops = dom.vm.suspensions;
+      await settle(dom);
+      expect(dom.vm.suspensions - stops, greaterThan(5));
+      expect(
+        read(dom, 'log.join()'),
+        "'first a 449985000,second a true,micro a,"
+        "first b 449985000,second b true,micro b'",
+      );
+    });
+
+    test('modules run after their dependencies, each to its end', () async {
+      final dom = slicedPage(
+        '<script type="module" src="main.js"></script>',
+        scripts: {
+          'dep.js': '''
+            export const log = [];
+            let n = 0;
+            for (let i = 0; i < 30000; i++) n += i;
+            log.push('dep ' + n);
+          ''',
+          'main.js': '''
+            import { log } from './dep.js';
+            log.push('main');
+            window.result = log;
+            document.addEventListener('DOMContentLoaded', () => {
+              log.push('loaded');
+            });
+          ''',
+        },
+      );
+      dom.load();
+      await settle(dom);
+      expect(read(dom, 'result.join()'), "'dep 449985000,main,loaded'");
+    });
+
+    test('the next script waits for a stopped one', () async {
+      final dom = slicedPage('''
+        <script>
+          var log = [];
+          let n = 0;
+          for (let i = 0; i < 30000; i++) n += i;
+          log.push('first ' + document.currentScript.id);
+        </script>
+        <script id="second">log.push('second ' + document.currentScript.id);</script>
+      ''');
+      dom.load();
+      await settle(dom);
+      expect(read(dom, 'log.join()'), "'first ,second second'");
+    });
+
+    test('a task over its budget is still stopped', () async {
+      final arena = DocumentArena(AtomTable());
+      final parsed = HtmlParser(arena).parse(const StringSourceText('<p></p>'));
+      final reports = <String>[];
+      final runtime =
+          ScriptRuntime(
+              arena: arena,
+              environment: HeadlessEnvironment(),
+              scriptBudget: 50000,
+              callbackBudget: 50000,
+            )
+            ..onReport = ((message, {required isError}) => reports.add(message))
+            ..runsTasksBetweenFrames = true
+            ..taskSlice = Duration.zero;
+      runtime.runDocument(parsed);
+      runtime.runScript('var spins = 0; while (spins < 1e9) spins++;');
+      var turns = 0;
+      while (runtime.isBusy && turns < 20000) {
+        await Future<void>.delayed(Duration.zero);
+        turns++;
+      }
+      expect(runtime.isBusy, isFalse);
+      expect(reports.join(), contains('ran too long'));
+    });
+  });
+}

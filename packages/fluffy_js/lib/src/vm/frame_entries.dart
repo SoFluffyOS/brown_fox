@@ -14,7 +14,7 @@ extension FrameEntries on Interpreter {
     int sp,
   ) {
     fuel--;
-    if (fuel < 0) throw const FuelExhausted();
+    if (fuel < 0) _refuel();
     final functionIndex = sp - argc - 1;
     final callee = constructor.template;
     if (callee.isPending) _compileLazily(callee);
@@ -49,7 +49,7 @@ extension FrameEntries on Interpreter {
         fiber.depth <= Interpreter.maxFrameDepth;
     if (!runsHere) return false;
     fuel--;
-    if (fuel < 0) throw const FuelExhausted();
+    if (fuel < 0) _refuel();
     final callee = parent.template;
     if (callee.isPending) _compileLazily(callee);
     fiber.sp = sp;
@@ -112,7 +112,7 @@ extension FrameEntries on Interpreter {
     final method = object.lookup('toString');
     if (method is! JsClosure || !method.template.runsInline) return false;
     fuel--;
-    if (fuel < 0) throw const FuelExhausted();
+    if (fuel < 0) _refuel();
     final callee = method.template;
     if (callee.isPending) _compileLazily(callee);
     // The object stays below the frame and the result takes its place.
@@ -154,7 +154,7 @@ extension FrameEntries on Interpreter {
   /// getter's frame replaces it and the getter's result takes its place.
   void _enterGetter(Fiber fiber, JsClosure getter, Object? target, int sp) {
     fuel--;
-    if (fuel < 0) throw const FuelExhausted();
+    if (fuel < 0) _refuel();
     final callee = getter.template;
     if (callee.isPending) _compileLazily(callee);
     final functionIndex = sp - 1;
@@ -183,7 +183,7 @@ extension FrameEntries on Interpreter {
     fuel--;
     if (fuel < 0) {
       fiber.sp = sp;
-      throw const FuelExhausted();
+      _refuel();
     }
     final callee = setter.template;
     if (callee.isPending) _compileLazily(callee);
@@ -230,7 +230,7 @@ extension FrameEntries on Interpreter {
       _ => null,
     };
     fuel--;
-    if (fuel < 0) throw const FuelExhausted();
+    if (fuel < 0) _refuel();
     if (callee.isPending) _compileLazily(callee);
     final newBase = functionIndex + 2;
     final count = switch (spread) {

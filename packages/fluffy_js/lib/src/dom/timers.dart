@@ -49,6 +49,10 @@ final class TimerQueue {
   /// tasks between frames can run it without waiting for the next [tick].
   void Function()? onDueNow;
 
+  /// Whether a task of the page is stopped and the callbacks still due
+  /// must wait for it: they stay queued for the next run.
+  bool Function()? waits;
+
   /// Called whenever a timer is set, so a host that wakes a page out of
   /// sight only while it has timers knows to start again.
   void Function()? onSet;
@@ -157,8 +161,14 @@ final class TimerQueue {
     runDue(run);
     final frames = _frames;
     _frames = [];
-    for (final (_, callback) in frames) {
-      run(callback, [frameTime]);
+    final waiting = waits;
+    for (var index = 0; index < frames.length; index++) {
+      if (waiting != null && waiting()) {
+        // The rest run with the next frame, ahead of those asked since.
+        _frames = [...frames.sublist(index), ..._frames];
+        return;
+      }
+      run(frames[index].$2, [frameTime]);
     }
   }
 
@@ -179,7 +189,9 @@ final class TimerQueue {
         if (byTime != 0) return byTime;
         return a.id.compareTo(b.id);
       });
+    final waiting = waits;
     for (final timer in due) {
+      if (waiting != null && waiting()) return;
       if (!_timers.contains(timer)) continue;
       final interval = timer.interval;
       if (interval == null) {

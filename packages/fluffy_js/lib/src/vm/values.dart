@@ -1135,6 +1135,16 @@ final class FuelExhausted implements Exception {
   String toString() => 'Script took too long';
 }
 
+/// What stops a run of script whose time slice ran out, at a point where
+/// every frame it holds is the interpreter's own, so it can carry on from
+/// there later; only the interpreter raises and catches it.
+final class ScriptSuspended implements Exception {
+  const ScriptSuspended();
+
+  @override
+  String toString() => 'Script suspended';
+}
+
 /// An error object: `Error` and its subclasses.
 final class JsErrorObject extends JsObject {
   JsErrorObject(super.proto);

@@ -49,6 +49,10 @@ abstract final class FrameExit {
 
   /// The same for an assignment used as a statement: nothing stays.
   static const int setterDrop = 7;
+
+  /// A reaction a DOM call deferred: when it returns, the next one starts,
+  /// and its value is dropped.
+  static const int reaction = 8;
 }
 
 /// A built-in running a script callback over and over in the interpreter
@@ -272,7 +276,7 @@ extension ArrayLoops on Interpreter {
     final template = callback.template;
     final base = loop.argBase;
     fuel--;
-    if (fuel < 0) throw const FuelExhausted();
+    if (fuel < 0) _refuel();
     var argc = 3;
     final Frame frame;
     final List<Object?> stack;
@@ -431,7 +435,7 @@ extension SortLoops on Interpreter {
     final template = comparator.template;
     final base = loop.argBase;
     fuel--;
-    if (fuel < 0) throw const FuelExhausted();
+    if (fuel < 0) _refuel();
     final Frame frame;
     if (reuse == null) {
       if (template.isPending) _compileLazily(template);

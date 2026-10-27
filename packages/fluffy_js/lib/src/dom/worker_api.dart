@@ -258,6 +258,7 @@ final class WorkerApi {
         'error',
         eventClass: 'ErrorEvent',
         cancelable: true,
+        atomic: true,
         properties: {
           'message': 'Uncaught $message',
           'filename': '',

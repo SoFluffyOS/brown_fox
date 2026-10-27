@@ -244,6 +244,9 @@ extension Calls on Interpreter {
     } on JsSyntaxError catch (error) {
       throwError('SyntaxError', error.message);
     }
+    // A compile costs far more than its fuel says: a sliced run looks at
+    // the clock at its next chance.
+    _lookAtClockSoon();
   }
 
   Frame _pushEntryFrame(
@@ -332,6 +335,16 @@ extension Calls on Interpreter {
   /// Runs [fiber] until the frame stack falls back to [stopDepth], returning
   /// the value of the frame that finished, or [_suspended].
   Object? _run(Fiber fiber, int stopDepth) {
+    if (_reactionsWaiting) _runWaitingReactions();
+    _runs++;
+    try {
+      return _runLoop(fiber, stopDepth);
+    } finally {
+      _runs--;
+    }
+  }
+
+  Object? _runLoop(Fiber fiber, int stopDepth) {
     while (true) {
       try {
         return _exec(fiber, stopDepth);
@@ -361,10 +374,13 @@ extension Calls on Interpreter {
 
   void _discardFrames(Fiber fiber, int stopDepth) {
     if (fiber.depth > stopDepth) fiber.depth = stopDepth;
+    var reactions = false;
     while (fiber.handlers.isNotEmpty &&
         fiber.handlers.last.frameDepth > stopDepth) {
-      fiber.handlers.removeLast();
+      final handler = fiber.handlers.removeLast();
+      if (handler.catchIp == _reactionFloor) reactions = true;
     }
+    if (reactions) reactionQueue?.reactionsDropped();
   }
 
   bool _unwind(Fiber fiber, Object? exception, int stopDepth) {
@@ -374,6 +390,10 @@ extension Calls on Interpreter {
       final handler = fiber.handlers.last;
       if (handler.frameDepth <= stopDepth) return false;
       fiber.handlers.removeLast();
+      if (handler.catchIp == _reactionFloor) {
+        _reactionThrew(fiber, handler, exception);
+        return true;
+      }
       // A generator's `return` passes over `catch` blocks.
       if (returning && !handler.isFinally) continue;
       if (fiber.depth > handler.frameDepth) fiber.depth = handler.frameDepth;
@@ -593,12 +613,19 @@ extension Calls on Interpreter {
         fiber.ensure(fiber.sp + 2);
         fiber.stack[fiber.sp++] = value;
       }
-      final result = _run(fiber, 0);
-      if (identical(result, _suspended)) return;
-      resolvePromise(promise, result);
     } on JsThrow catch (thrown) {
       rejectPromise(promise, thrown.value);
+      return;
     }
+    _runThen(
+      fiber,
+      0,
+      (result) {
+        if (identical(result, _suspended)) return;
+        resolvePromise(promise, result);
+      },
+      onError: (error) => rejectPromise(promise, error),
+    );
   }
 
   /// Parks the running async fiber on [value].
@@ -839,14 +866,17 @@ extension Calls on Interpreter {
             });
             return undefined;
           });
-          try {
-            call2(then, value, resolve, reject);
-          } on JsThrow catch (thrown) {
-            if (!called) {
+          callThen(
+            then,
+            value,
+            [resolve, reject],
+            _ignore,
+            onError: (error) {
+              if (called) return;
               called = true;
-              rejectPromise(promise, thrown.value);
-            }
-          }
+              rejectPromise(promise, error);
+            },
+          );
         });
         return;
       }
@@ -905,30 +935,38 @@ extension Calls on Interpreter {
           resolvePromise(derived, value);
           return;
         }
-        try {
-          resolvePromise(
-            derived,
-            call1(onFulfilled, undefined, value),
-          );
-        } on JsThrow catch (thrown) {
-          rejectPromise(derived, thrown.value);
-        }
+        _react(onFulfilled, value, derived);
       },
       (reason) {
         if (onRejected is! JsFunction) {
           rejectPromise(derived, reason);
           return;
         }
-        try {
-          resolvePromise(
-            derived,
-            call1(onRejected, undefined, reason),
-          );
-        } on JsThrow catch (thrown) {
-          rejectPromise(derived, thrown.value);
-        }
+        _react(onRejected, reason, derived);
       },
     );
     return derived;
   }
+
+  /// Runs a promise reaction [handler] on [argument] and settles [derived]
+  /// with what it gives, in a slice when one may stop it.
+  void _react(JsFunction handler, Object? argument, JsPromise derived) {
+    if (!_canSlice) {
+      try {
+        resolvePromise(derived, call1(handler, undefined, argument));
+      } on JsThrow catch (thrown) {
+        rejectPromise(derived, thrown.value);
+      }
+      return;
+    }
+    callThen(
+      handler,
+      undefined,
+      [argument],
+      (result) => resolvePromise(derived, result),
+      onError: (error) => rejectPromise(derived, error),
+    );
+  }
 }
+
+void _ignore(Object? _) {}

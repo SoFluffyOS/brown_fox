@@ -43,8 +43,11 @@ final class _Reaction {
 /// `customElements`: the registry, element upgrades and the lifecycle
 /// callbacks. Reactions queue while the tree changes and run once the API
 /// call that changed it is done, as the platform does.
-final class CustomElementsApi {
+final class CustomElementsApi implements ReactionQueue {
   CustomElementsApi(this.ctx, this.exceptions);
+
+  /// Reports what a callback the interpreter ran as a frame threw.
+  void Function(Object? error)? reportError;
 
   final DomContext ctx;
   final DomExceptionApi exceptions;
@@ -58,6 +61,14 @@ final class CustomElementsApi {
   final Map<String, List<JsPromise>> _waiting = {};
   final Map<int, _Definition> _custom = {};
   final List<_Reaction> _queue = [];
+
+  /// The next reaction of [_queue] to run.
+  var _cursor = 0;
+
+  /// The callbacks an upgrade that just ran left, which run before the
+  /// rest of the queue.
+  final List<_Reaction> _followUps = [];
+  var _followCursor = 0;
 
   /// The element an upgrade is running the constructor for: the base
   /// `HTMLElement` constructor hands it back instead of making a new one.
@@ -84,6 +95,7 @@ final class CustomElementsApi {
       ..createCustom = _create
       ..flushReactions = drain
       ..markParsed = _parsed;
+    vm.reactionQueue = this;
     final registry = vm.newObject();
     vm.globalObject.put('customElements', registry);
     final proto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
@@ -358,45 +370,100 @@ final class CustomElementsApi {
     }
   }
 
-  /// Runs the queued reactions in order, including ones they add.
+  /// Runs the queued reactions in order, including ones they add. Inside
+  /// a DOM call that script made, the interpreter runs them as frames of
+  /// its own once the call returns, which a time slice can stop.
   void drain() {
-    if (_draining || _queue.isEmpty) return;
+    if (_draining || !_hasReactions) return;
     _draining = true;
+    if (vm.deferReactions()) return;
     try {
       var guard = 0;
-      var index = 0;
-      while (index < _queue.length && guard < 200000) {
-        final reaction = _queue[index++];
+      while (guard < 200000) {
+        final next = nextReaction();
+        if (next == null) break;
         guard++;
-        _run(reaction);
-        // Keep the list short on long runs.
-        if (index > 1024) {
-          _queue.removeRange(0, index);
-          index = 0;
-        }
+        // A callback the parser's nodes start may be sliced; one inside a
+        // script's own call runs to its end.
+        _guarded(
+          () => vm.callThen(
+            next.callback,
+            next.receiver,
+            next.arguments,
+            _ignore,
+          ),
+        );
       }
-      _queue.clear();
+      _clear();
     } finally {
       _draining = false;
     }
   }
 
-  void _run(_Reaction reaction) {
+  bool get _hasReactions =>
+      _cursor < _queue.length || _followCursor < _followUps.length;
+
+  void _clear() {
+    _queue.clear();
+    _cursor = 0;
+    _followUps.clear();
+    _followCursor = 0;
+  }
+
+  @override
+  Reaction? nextReaction() {
+    while (true) {
+      final _Reaction reaction;
+      if (_followCursor < _followUps.length) {
+        reaction = _followUps[_followCursor++];
+      } else {
+        _followUps.clear();
+        _followCursor = 0;
+        if (_cursor >= _queue.length) {
+          _clear();
+          _draining = false;
+          return null;
+        }
+        reaction = _queue[_cursor++];
+        // Keep the list short on long runs.
+        if (_cursor > 1024) {
+          _queue.removeRange(0, _cursor);
+          _cursor = 0;
+        }
+      }
+      if (_callbackOf(reaction) case final ready?) return ready;
+    }
+  }
+
+  @override
+  void reactionFailed(Object? error) => reportError?.call(error);
+
+  @override
+  void reactionsDropped() => _draining = false;
+
+  /// The callback [reaction] runs, or `null` when it has none; an upgrade
+  /// runs its constructor here and queues its callbacks to follow.
+  Reaction? _callbackOf(_Reaction reaction) {
     final node = reaction.node;
+    final definition = _custom[node];
+    final JsFunction? callback;
+    final List<Object?> arguments;
     switch (reaction.kind) {
       case _Kind.upgrade:
         _upgradeNode(node);
+        return null;
       case _Kind.connected:
-        _call(_custom[node]?.connected, node, const []);
+        callback = definition?.connected;
+        arguments = const [];
       case _Kind.disconnected:
-        _call(_custom[node]?.disconnected, node, const []);
+        callback = definition?.disconnected;
+        arguments = const [];
       case _Kind.attribute:
-        _call(_custom[node]?.attributeChanged, node, [
-          reaction.name,
-          reaction.oldValue,
-          reaction.value,
-        ]);
+        callback = definition?.attributeChanged;
+        arguments = [reaction.name, reaction.oldValue, reaction.value];
     }
+    if (callback == null) return null;
+    return (callback: callback, receiver: ctx.wrap(node), arguments: arguments);
   }
 
   void _upgradeNode(int node) {
@@ -420,16 +487,9 @@ final class CustomElementsApi {
     _upgrading = DocumentArena.noNode;
     if (!_custom.containsKey(node)) return;
     for (final (attribute, value) in seen) {
-      _call(definition.attributeChanged, node, [attribute, null, value]);
+      _followUps.add(_Reaction(_Kind.attribute, node, attribute, null, value));
     }
-    if (ctx.isConnected(node)) _call(definition.connected, node, const []);
-  }
-
-  void _call(JsFunction? callback, int node, List<Object?> args) {
-    if (callback == null) return;
-    _guarded(() {
-      vm.callFunction(callback, ctx.wrap(node), args);
-    });
+    if (ctx.isConnected(node)) _followUps.add(_Reaction(_Kind.connected, node));
   }
 
   void _guarded(void Function() body) {
@@ -442,3 +502,5 @@ final class CustomElementsApi {
     }
   }
 }
+
+void _ignore(Object? _) {}

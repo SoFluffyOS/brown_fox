@@ -524,7 +524,13 @@ extension Exec on Interpreter {
           if (function is JsClosure && function.template.runsInline) {
             profiler?.tick('call ${function.template.name}');
             fuel--;
-            if (fuel < 0) throw const FuelExhausted();
+            if (fuel < 0) {
+              // A slice that ends here starts the call again on resume.
+              frame.ip = ip - 3;
+              fiber.sp = sp;
+              if (_fuelOut(fiber)) throw const ScriptSuspended();
+              frame.ip = ip;
+            }
             if (fiber.depth > Interpreter.maxFrameDepth) {
               fiber.sp = sp;
               throwError('RangeError', 'Maximum call stack size exceeded');
@@ -638,20 +644,50 @@ extension Exec on Interpreter {
             }
             final one = function.call1;
             if (argc == 1 && one != null) {
+              _markNative(fiber);
               final result = one(thisValue, stack[sp - 1]);
+              _nativeSite = -1;
               sp = functionIndex;
               fiber.sp = sp;
               stack = fiber.stack;
               stack[sp++] = result;
+              if (_reactionsWaiting) {
+                fiber.sp = sp;
+                if (_startReactions(fiber)) {
+                  stack = fiber.stack;
+                  frame = fiber.top;
+                  template = frame.closure.template;
+                  code = template.code;
+                  constants = template.constants;
+                  ip = frame.ip;
+                  base = frame.base;
+                  sp = fiber.sp;
+                }
+              }
               continue;
             }
             final two = function.call2;
             if (argc == 2 && two != null) {
+              _markNative(fiber);
               final result = two(thisValue, stack[sp - 2], stack[sp - 1]);
+              _nativeSite = -1;
               sp = functionIndex;
               fiber.sp = sp;
               stack = fiber.stack;
               stack[sp++] = result;
+              if (_reactionsWaiting) {
+                fiber.sp = sp;
+                if (_startReactions(fiber)) {
+                  stack = fiber.stack;
+                  frame = fiber.top;
+                  template = frame.closure.template;
+                  code = template.code;
+                  constants = template.constants;
+                  ip = frame.ip;
+                  base = frame.base;
+                  sp = fiber.sp;
+                }
+              }
               continue;
             }
           }
@@ -669,14 +705,33 @@ extension Exec on Interpreter {
             final name = constants[nameIndex] as String;
             throwError('TypeError', '$name is not a function');
           }
+          if (function is JsClosure && _switchesToAsync(function, fiber)) {
+            _startAsyncCall(function, thisValue, args);
+            return _switching;
+          }
           final Object? result;
+          _markNative(fiber);
           if (function is NativeFunction && profiler == null) {
             result = function.call(thisValue, args);
           } else {
             result = callFunction(function, thisValue, args);
           }
+          _nativeSite = -1;
           stack = fiber.stack;
           stack[sp++] = result;
+          if (_reactionsWaiting) {
+            fiber.sp = sp;
+            if (_startReactions(fiber)) {
+              stack = fiber.stack;
+              frame = fiber.top;
+              template = frame.closure.template;
+              code = template.code;
+              constants = template.constants;
+              ip = frame.ip;
+              base = frame.base;
+              sp = fiber.sp;
+            }
+          }
         case Op.returnOp:
           final mode = code[ip++];
           final Object? value;
@@ -710,6 +765,18 @@ extension Exec on Interpreter {
             }
             if (finished.exit == FrameExit.toText) {
               _leaveToString(fiber, finished, value);
+              stack = fiber.stack;
+              frame = fiber.top;
+              template = frame.closure.template;
+              code = template.code;
+              constants = template.constants;
+              ip = frame.ip;
+              base = frame.base;
+              sp = fiber.sp;
+              continue;
+            }
+            if (finished.exit == FrameExit.reaction) {
+              _endReaction(fiber, finished);
               stack = fiber.stack;
               frame = fiber.top;
               template = frame.closure.template;
@@ -797,9 +864,9 @@ extension Exec on Interpreter {
             if (target < ip) {
               fuel--;
               if (fuel < 0) {
-                frame.ip = ip;
+                frame.ip = target;
                 fiber.sp = sp;
-                throw const FuelExhausted();
+                if (_fuelOut(fiber)) throw const ScriptSuspended();
               }
             }
             ip = target;
@@ -840,9 +907,9 @@ extension Exec on Interpreter {
             if (target < ip) {
               fuel--;
               if (fuel < 0) {
-                frame.ip = ip;
+                frame.ip = target;
                 fiber.sp = sp;
-                throw const FuelExhausted();
+                if (_fuelOut(fiber)) throw const ScriptSuspended();
               }
             }
             ip = target;
@@ -928,6 +995,7 @@ extension Exec on Interpreter {
           }
           frame.ip = ip;
           fiber.sp = sp;
+          _markNative(fiber);
           writeSite(
             target,
             constants[keyIndex] as String,
@@ -936,8 +1004,22 @@ extension Exec on Interpreter {
             site >> 1,
             strict: template.strict,
           );
+          _nativeSite = -1;
           stack = fiber.stack;
           if (keepValue) stack[sp++] = value;
+          if (_reactionsWaiting) {
+            fiber.sp = sp;
+            if (_startReactions(fiber)) {
+              stack = fiber.stack;
+              frame = fiber.top;
+              template = frame.closure.template;
+              code = template.code;
+              constants = template.constants;
+              ip = frame.ip;
+              base = frame.base;
+              sp = fiber.sp;
+            }
+          }
         case Op.getProp:
           final keyIndex = code[ip++];
           final site = code[ip++];
@@ -1155,9 +1237,9 @@ extension Exec on Interpreter {
             if (target < ip) {
               fuel--;
               if (fuel < 0) {
-                frame.ip = ip;
+                frame.ip = target;
                 fiber.sp = sp;
-                throw const FuelExhausted();
+                if (_fuelOut(fiber)) throw const ScriptSuspended();
               }
             }
             ip = target;
@@ -1245,9 +1327,9 @@ extension Exec on Interpreter {
           profiler?.tick('loop ${template.name}:${template.lineAt(ip)}');
           fuel--;
           if (fuel < 0) {
-            frame.ip = ip;
+            frame.ip = code[ip];
             fiber.sp = sp;
-            throw const FuelExhausted();
+            if (_fuelOut(fiber)) throw const ScriptSuspended();
           }
           ip = code[ip];
         case Op.wrapCell:
@@ -1326,7 +1408,7 @@ extension Exec on Interpreter {
           final function = stack[--sp];
           fiber.sp = sp;
           fuel--;
-          if (fuel < 0) throw const FuelExhausted();
+          if (fuel < 0) _refuel();
           final result = construct(function, args);
           stack = fiber.stack;
           stack[sp++] = result;
@@ -1688,10 +1770,20 @@ extension Exec on Interpreter {
         default:
           frame.ip = ip;
           fiber.sp = sp;
+          final depth = fiber.depth;
           _coldOp(op, fiber, frame);
+          // A spread call into the DOM may leave reactions to run.
+          if (_reactionsWaiting) _startReactions(fiber);
           stack = fiber.stack;
-          ip = frame.ip;
           sp = fiber.sp;
+          if (fiber.depth != depth) {
+            frame = fiber.top;
+            template = frame.closure.template;
+            code = template.code;
+            constants = template.constants;
+            base = frame.base;
+          }
+          ip = frame.ip;
       }
     }
   }
@@ -1857,11 +1949,13 @@ extension Exec on Interpreter {
             '${constants[nameIndex]} is not a function',
           );
         }
+        _markNative(fiber);
         final result = callFunction(
           function,
           thisValue,
           List<Object?>.of(list),
         );
+        _nativeSite = -1;
         stack = fiber.stack;
         stack[sp++] = result;
       case Op.freshCell:

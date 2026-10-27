@@ -47,6 +47,7 @@ import 'package:fluffy_js/src/dom/xpath_api.dart';
 import 'package:fluffy_js/src/lexer/lexer_export.dart';
 import 'package:fluffy_js/src/module_loader.dart';
 import 'package:fluffy_js/src/page_scripts.dart';
+import 'package:fluffy_js/src/task_gate.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -60,7 +61,8 @@ final class ScriptRuntime
         EventPathHost,
         SelectionHost,
         SelectionSource,
-        DisplayHost {
+        DisplayHost,
+        TaskHost {
   ScriptRuntime({
     required this.arena,
     required this.environment,
@@ -79,6 +81,7 @@ final class ScriptRuntime
   /// script first touches the object that holds them (see [PendingFill]).
   void _install(String baseUrl) {
     vm = Interpreter()..installBuiltins();
+    _gate = TaskGate(vm, _resumeTask);
     final builtinNames = InterfaceTags.namesOf(vm.globalObject);
     vm.onConsole = _console;
     vm.onUnhandledRejection = _unhandledRejection;
@@ -116,10 +119,15 @@ final class ScriptRuntime
       ..install();
     events.dispatchSynthetic = _dispatchSynthetic;
     events.dispatchWindow = dispatchWindowEvent;
-    eventTargets = EventTargets(ctx, events)..install();
+    eventTargets = EventTargets(ctx, events)
+      ..reportError = _uncaught
+      ..holdsWhileBusy = ((dispatch) => _gate.hold(dispatch))
+      ..install();
     exceptions = DomExceptionApi(ctx)..install();
     abort = AbortApi(ctx, eventTargets, exceptions)..install();
-    customElements = CustomElementsApi(ctx, exceptions)..install();
+    customElements = CustomElementsApi(ctx, exceptions)
+      ..reportError = _uncaught
+      ..install();
     GeometryApi(ctx).install();
     imageData = ImageDataApi(vm)..install();
     imageBitmaps = ImageBitmapApi(ctx, imageData, _runLater)..install();
@@ -153,12 +161,13 @@ final class ScriptRuntime
     _wake = TaskWake(
       timers: timers,
       runTimer: _runTimer,
-      canRun: () => !_frozen && !_disposed,
+      canRun: () => !_frozen && !_disposed && !_gate.isBusy,
       holdsThrottled: () => !ctx.visible,
     );
     timers
       ..onDueNow = _wake.wake
-      ..onSet = _timerSet;
+      ..onSet = _timerSet
+      ..waits = (() => _gate.isBusy);
     ctx.now = () => _virtualMs;
     ctx.loadScript = (url) => resolveScript?.call(url);
     ctx.schedule = (action, delay) => timers.setTimeout(
@@ -326,6 +335,31 @@ final class ScriptRuntime
   /// them; `null` runs every script that can run at once.
   Duration? scriptSlice;
 
+  /// How long script may run in one event-loop turn before the task is
+  /// stopped and carries on in the next, after frames and input; `null`
+  /// runs each task to its end at once. Only a host that runs the event
+  /// loop for real sets it.
+  Duration? get taskSlice => _gate.slice;
+
+  set taskSlice(Duration? value) => _gate.slice = value;
+
+  late final TaskGate _gate;
+
+  /// Whether a task was stopped by its slice and waits to carry on; until
+  /// it is done the page runs nothing else, and the host holds what would
+  /// run script or change the document under it, such as the parser.
+  @override
+  bool get isBusy => _gate.isBusy;
+
+  /// Whether tasks that came due while one was stopped wait to run.
+  bool get hasWaitingTasks => _gate.hasHeld;
+
+  /// Runs [action] once the stopped task is done, or now when none is.
+  @override
+  void whenIdle(void Function() action) {
+    if (!_gate.hold(action)) action();
+  }
+
   /// Called once the document's scripts have all run and `load` fired.
   void Function()? onDocumentComplete;
 
@@ -440,7 +474,7 @@ final class ScriptRuntime
 
   /// Runs [source] as a script, reporting errors instead of throwing.
   void runScript(String source, {String name = 'script'}) {
-    _task(scriptBudget, () => vm.runScript(source), name: name);
+    _task(scriptBudget, () => vm.runScriptThen(source), name: name);
   }
 
   /// Runs the scripts of a parsed document the way a browser orders them,
@@ -490,6 +524,8 @@ final class ScriptRuntime
       slice: scriptSlice,
       parsing: parsing,
       parserUnblocked: () => onParserUnblocked?.call(),
+      busy: () => _gate.isBusy,
+      whenIdle: whenIdle,
     );
     _page = page;
     page.start();
@@ -509,7 +545,7 @@ final class ScriptRuntime
   void Function()? onParserUnblocked;
 
   /// Whether a script the parser waits for has not run yet.
-  bool get blocksParser => _page?.blocksParser ?? false;
+  bool get blocksParser => _gate.isBusy || (_page?.blocksParser ?? false);
 
   /// The parser added the nodes from [from] to the end of the arena, with
   /// the [scripts] among them, while the document is still parsing: their
@@ -590,7 +626,7 @@ final class ScriptRuntime
     if (src != null) {
       final before = _reports;
       _task(scriptBudget, () => modules.run(src), name: src);
-      _scriptSettled(node, loaded: _reports == before);
+      _gate.whenDone(() => _scriptSettled(node, loaded: _reports == before));
       return;
     }
     final text = arena.textContent(node);
@@ -624,9 +660,12 @@ final class ScriptRuntime
     try {
       runScript(code, name: src ?? 'inline script');
     } finally {
-      ctx.currentScript = previous;
+      // A script its slice stopped keeps `currentScript` until it is done.
+      _gate.whenDone(() {
+        ctx.currentScript = previous;
+        if (src != null) _scriptSettled(node, loaded: true);
+      });
     }
-    if (src != null) _scriptSettled(node, loaded: true);
   }
 
   void _scriptFailed(int node, String src) {
@@ -704,13 +743,17 @@ final class ScriptRuntime
   }
 
   void _fireDocumentEvent(String type, {bool bubbles = false}) {
+    if (_gate.hold(() => _fireDocumentEvent(type, bubbles: bubbles))) return;
     dispatchEvent(DomEvent(arena.atoms.intern(type), 0, bubbles: bubbles));
     _task(callbackBudget, () => vm.runMicrotasks(), name: type);
   }
 
   void _fireWindowEvent(String type) {
+    if (_gate.hold(() => _fireWindowEvent(type))) return;
     final source = DomEvent(arena.atoms.intern(type), 0, bubbles: false);
-    dispatcher.dispatchAtWindow(source, _eventFor(source));
+    _gate.atomically(
+      () => dispatcher.dispatchAtWindow(source, _eventFor(source)),
+    );
   }
 
   void _firePageTransition(String type, {required bool persisted}) {
@@ -726,7 +769,7 @@ final class ScriptRuntime
           ..currentTarget = source.target;
     _task(
       callbackBudget,
-      () => dispatcher.dispatchAtWindow(source, event),
+      () => _gate.atomically(() => dispatcher.dispatchAtWindow(source, event)),
       name: type,
     );
   }
@@ -784,6 +827,7 @@ final class ScriptRuntime
     final waiting = List.of(_deferred);
     _deferred.clear();
     waiting.forEach(_runLater);
+    if (_gate.isBusy || _gate.hasHeld) _gate.scheduleResume();
     if (timers.hasDue) _wake.wake();
   }
 
@@ -1064,8 +1108,9 @@ final class ScriptRuntime
 
   @override
   void dispatchEvent(DomEvent event) {
+    if (_gate.hold(() => dispatchEvent(event))) return;
     if (_activationTypes.contains(event.type)) window.noteActivation();
-    dispatcher.dispatch(event, _eventFor(event));
+    _gate.atomically(() => dispatcher.dispatch(event, _eventFor(event)));
   }
 
   /// The input events that give the page a user's gesture, for opening a
@@ -1084,12 +1129,18 @@ final class ScriptRuntime
 
   @override
   void invokeListeners(DomEvent event) {
-    dispatcher.deliverToNode(event, _eventFor(event));
+    if (_gate.hold(() => invokeListeners(event))) return;
+    _gate.atomically(
+      () => dispatcher.deliverToNode(event, _eventFor(event)),
+    );
   }
 
   @override
   void invokeWindowListeners(DomEvent event) {
-    dispatcher.deliverToWindow(event, _eventFor(event));
+    if (_gate.hold(() => invokeWindowListeners(event))) return;
+    _gate.atomically(
+      () => dispatcher.deliverToWindow(event, _eventFor(event)),
+    );
   }
 
   void _runListener(Listener listener, int node, JsEvent event) {
@@ -1196,9 +1247,10 @@ final class ScriptRuntime
 
   /// Delivers [event] to the window's listeners.
   void dispatchWindowEvent(JsEvent event) {
+    if (_gate.hold(() => dispatchWindowEvent(event))) return;
     final source = DomEvent(arena.atoms.intern(event.type), 0, bubbles: false);
     event.targetObject = vm.globalObject;
-    dispatcher.dispatchAtWindow(source, event);
+    _gate.atomically(() => dispatcher.dispatchAtWindow(source, event));
   }
 
   void _dispatchSynthetic(JsEvent event, int target) {
@@ -1312,35 +1364,93 @@ final class ScriptRuntime
   var _taskDepth = 0;
 
   void _task(int budget, void Function() body, {String name = 'script'}) {
+    if (_gate.hold(() => _task(budget, body, name: name))) return;
     final saved = vm.fuel;
     vm.fuel = budget;
+    final outermost = _taskDepth == 0;
+    if (outermost) _gate.arm();
     _taskDepth++;
     try {
       body();
       // Microtasks wait for the outermost task, so an event a script
       // dispatches does not run promise callbacks in the middle of it.
-      if (_taskDepth == 1) {
-        ctx.flushReactions();
-        vm.runMicrotasks();
-      }
-    } on JsThrow catch (error) {
-      _uncaught(error.value);
-    } on JsSyntaxError catch (error) {
-      report(
-        'SyntaxError: ${error.message} (line ${error.line}) in $name',
-        isError: true,
-      );
-    } on FuelExhausted {
-      report(
-        'Script stopped: it ran too long without yielding ($name).',
-        isError: true,
-      );
-    } on Error catch (error) {
-      // A bug in the engine must not take the page down with it.
-      report('Internal engine error in $name: $error', isError: true);
+      if (_taskDepth == 1) _checkpoint();
+    } on Object catch (error, stack) {
+      _failed(error, stack, name);
     } finally {
       _taskDepth--;
       vm.fuel = saved;
+      if (outermost) {
+        _gate.disarm();
+        if (_gate.isBusy) {
+          _stoppedName = name;
+          _gate.scheduleResume();
+        }
+      }
+    }
+  }
+
+  /// The name of the task its slice stopped, for its reports.
+  var _stoppedName = 'script';
+
+  /// Custom element reactions, then microtasks, unless a slice stopped one.
+  void _checkpoint() {
+    if (_gate.isBusy) return;
+    ctx.flushReactions();
+    if (_gate.isBusy) return;
+    vm.runMicrotasks();
+  }
+
+  /// Carries on with the task its slice stopped, then with what waited.
+  void _resumeTask() {
+    if (_disposed || _frozen) return;
+    if (_gate.isBusy) {
+      final saved = vm.fuel;
+      _gate.arm();
+      _taskDepth++;
+      try {
+        vm.resumeSuspended();
+        if (!_gate.isBusy) _checkpoint();
+      } on Object catch (error, stack) {
+        _failed(error, stack, _stoppedName);
+      } finally {
+        _taskDepth--;
+        vm.fuel = saved;
+        _gate.disarm();
+      }
+      onChanged?.call();
+      if (_gate.isBusy) {
+        _gate.scheduleResume();
+        return;
+      }
+    }
+    _gate.drain();
+    if (_gate.isBusy || _gate.hasHeld) return;
+    // What the stopped task held back may run now.
+    if (timers.hasDue) _wake.wake();
+    onParserUnblocked?.call();
+  }
+
+  /// Reports what a task threw, as a browser reports it.
+  void _failed(Object error, StackTrace stack, String name) {
+    switch (error) {
+      case JsThrow(:final value):
+        _uncaught(value);
+      case JsSyntaxError(:final message, :final line):
+        report(
+          'SyntaxError: $message (line $line) in $name',
+          isError: true,
+        );
+      case FuelExhausted():
+        report(
+          'Script stopped: it ran too long without yielding ($name).',
+          isError: true,
+        );
+      case Error():
+        // A bug in the engine must not take the page down with it.
+        report('Internal engine error in $name: $error', isError: true);
+      default:
+        Error.throwWithStackTrace(error, stack);
     }
   }
 
@@ -1529,9 +1639,9 @@ final class ScriptRuntime
     _task(callbackBudget, () {
       switch (callback) {
         case final JsFunction function:
-          vm.callFunction(function, vm.globalObject, arguments);
+          vm.callThen(function, vm.globalObject, arguments, _ignore);
         case final String source:
-          vm.runScript(source);
+          vm.runScriptThen(source);
       }
     }, name: 'timer');
   }
@@ -1555,6 +1665,7 @@ final class ScriptRuntime
   @override
   void dispose() {
     _disposed = true;
+    _gate.clear();
     _page?.cancel();
     arena.onMutation = null;
     timers.clearAll();
@@ -1569,3 +1680,5 @@ final class ScriptRuntime
 
   Map<String, String> get localStorageItems => window.local;
 }
+
+void _ignore(Object? _) {}
