@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -6,6 +7,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
+import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/laid_paragraph.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
@@ -61,15 +63,8 @@ final class InlineLayouter {
     var plain = false;
     var noWrap = measured?.noWrap ?? false;
     var script = measured?.script;
-    InlineBuilder build({required bool breakLongWords}) {
-      final builder = _build(
-        block,
-        items,
-        width,
-        indent,
-        breakLongWords: breakLongWords,
-        head: head,
-      );
+    InlineBuilder build() {
+      final builder = _build(block, items, width, indent, head: head);
       spans = builder.spans;
       boxes = builder.boxes;
       placeholders = builder.placeholders;
@@ -82,7 +77,7 @@ final class InlineLayouter {
 
     if (script != null) _markLaidOut(items);
     if (script == null) {
-      final builder = build(breakLongWords: false);
+      final builder = build();
       if (!builder.hasContent && !builder.hasPendingBreaks) return null;
       script = builder.finish();
     }
@@ -117,16 +112,9 @@ final class InlineLayouter {
           atomics: placed.atomics,
           height: height - slack,
         );
-        script = build(breakLongWords: false).finish();
+        script = build().finish();
         shaped = _shape(script, null, width, noWrap, boxesKept: false);
       }
-    }
-    if (shaped.layoutWidth > width + 0.5 && _mayBreakWords(block)) {
-      // A word is wider than the line: lay it out again with break points.
-      shaped.paragraph?.dispose();
-      script = build(breakLongWords: true).finish();
-      shaped = _shape(script, null, width, noWrap, boxesKept: boxesKept());
-      run.breaksLongWords = true;
     }
     run.width = width;
     run.keepsAbove = shaped.keepsAbove;
@@ -226,7 +214,6 @@ final class InlineLayouter {
         previous.headItems == 0 &&
         previous.tailNodes.isEmpty &&
         previous.brokenImages.isEmpty &&
-        !previous.breaksLongWords &&
         _sameItems(previous.items, items) &&
         previousStyle.sameTextLayout(style) &&
         !_endsInEllipsis(style);
@@ -423,7 +410,6 @@ final class InlineLayouter {
     double indent,
   ) {
     if (previous == null || indent > 0 || !previous.plainAtomics) return null;
-    if (previous.breaksLongWords) return null;
     final deferral = engine.deferral;
     if (!deferral.limit.isFinite || deferral.holdsForTarget) return null;
     final cut = deferral.limit - 3 * engine.viewportHeight - deferral.flowY;
@@ -542,7 +528,7 @@ final class InlineLayouter {
     }
     if (measured == null) engine.shapedParagraphs++;
     final native = measured ?? script.build();
-    final layoutWidth = _layoutWidth(native, width, noWrap);
+    final layoutWidth = _layoutWidth(native, width, noWrap, script.blockStyle);
     final paragraph = laid(script, native);
     final baseline = paragraph.alphabeticBaseline;
     final lastBaseline = paragraph.lines.lastBaseline;
@@ -595,7 +581,6 @@ final class InlineLayouter {
     List<int> items,
     double width,
     double indent, {
-    required bool breakLongWords,
     ({int count, int atomics, double height})? head,
   }) {
     final rest = switch (head) {
@@ -608,30 +593,37 @@ final class InlineLayouter {
       width: width,
       mode: AtomicMode.layout,
       indent: indent,
-      breakLongWords: breakLongWords,
       items: rest,
     );
     if (head != null) builder.addHead(head.height);
     return builder..addAll(rest);
   }
 
-  bool _mayBreakWords(int block) {
-    final style = engine.style(block);
-    return style.keywordOf(Prop.overflowWrap) != Kw.normal ||
-        style.keywordOf(Prop.wordBreak) == Kw.breakWord;
-  }
-
-  /// Lays [paragraph] out at [width], or at the widest unbreakable word if
-  /// that is wider, so words overflow instead of breaking mid-word.
-  double _layoutWidth(ui.Paragraph paragraph, double width, bool noWrap) {
-    paragraph.layout(ui.ParagraphConstraints(width: width));
+  /// Lays [paragraph] out at [width]. A word wider than the line overflows
+  /// it, as CSS has it, unless the style lets such a word break: the paragraph
+  /// is then laid out at the widest unbreakable word if that is wider, which
+  /// is read with the paragraph unwrapped, as a paragraph laid out narrower
+  /// reports the pieces of a word it cut.
+  double _layoutWidth(
+    ui.Paragraph paragraph,
+    double width,
+    bool noWrap,
+    ComputedStyle style,
+  ) {
+    if (!noWrap && ParagraphScript.breaksLongWords(style)) {
+      paragraph.layout(ui.ParagraphConstraints(width: width));
+      return width;
+    }
+    paragraph.layout(
+      const ui.ParagraphConstraints(width: IntrinsicSizer.unbounded),
+    );
     final widest = switch (noWrap) {
       true => LayoutUnit.ceil(paragraph.maxIntrinsicWidth),
       false => LayoutUnit.ceil(paragraph.minIntrinsicWidth),
     };
-    if (widest <= width) return width;
-    paragraph.layout(ui.ParagraphConstraints(width: widest));
-    return widest;
+    final target = math.max(width, widest);
+    paragraph.layout(ui.ParagraphConstraints(width: target));
+    return target;
   }
 
   /// Places the boxes of [run] where [paragraph] put them, and returns
@@ -746,7 +738,6 @@ final class InlineLayouter {
       width: run.width,
       mode: AtomicMode.reuse,
       indent: run.indent,
-      breakLongWords: run.breaksLongWords,
       collapseFrom: switch (run.tailNodes.isEmpty) {
         true => DocumentArena.noNode,
         false => run.tailNodes.first,

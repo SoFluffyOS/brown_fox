@@ -387,6 +387,9 @@ final class ClientRects {
       _ => false,
     };
     if (preserves) return offset.clamp(0, length);
+    // `word-break: break-all` follows each character with a break point.
+    final breaksAll =
+        engine.style(node).keywordOf(Prop.wordBreak) == Kw.breakAll;
     var shown = 0;
     var afterSpace = false;
     final end = offset.clamp(0, raw.length);
@@ -396,7 +399,11 @@ final class ClientRects {
           unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0C;
       if (isSpace && afterSpace) continue;
       afterSpace = isSpace;
-      shown++;
+      final isHighSurrogate = unit >= 0xD800 && unit <= 0xDBFF;
+      shown += switch (breaksAll && !isSpace && !isHighSurrogate) {
+        true => 2,
+        false => 1,
+      };
     }
     // A leading space the line or the text before already ended in is not
     // in the paragraph.

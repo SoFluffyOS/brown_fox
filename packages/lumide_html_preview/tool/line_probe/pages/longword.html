@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>long words</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.c { width: 360px; margin: 0 0 6px; }
+.n { width: 40px; }
+.rl { writing-mode: vertical-rl; height: 40px; }
+.lr { writing-mode: vertical-lr; height: 40px; }
+.ow-any { overflow-wrap: anywhere; }
+.ow-bw { overflow-wrap: break-word; }
+.wb-all { word-break: break-all; }
+.wb-bw { word-break: break-word; }
+.wb-keep { word-break: keep-all; }
+.ib { display: inline-block; background: #8ad; }
+</style></head><body>
+<div id="a1" class="c" data-t><div id="a1a" class="n">Quote</div></div>
+<div id="a2" class="c" data-t><div id="a2a" class="n ow-any">Quote</div></div>
+<div id="a3" class="c" data-t><div id="a3a" class="n ow-bw">Quote</div></div>
+<div id="a4" class="c" data-t><div id="a4a" class="n wb-all">Quote</div></div>
+<div id="a5" class="c" data-t><div id="a5a" class="n wb-bw">Quote</div></div>
+<div id="a6" class="c" data-t><div id="a6a" class="n">Quote words here</div></div>
+<div id="a7" class="c" data-t><div id="a7a" style="width:70px">An Extraordinarily long word and a b</div></div>
+<div id="a8" class="c" data-t><div id="a8a" style="width:70px" class="ow-any">An Extraordinarily long word and a b</div></div>
+<div id="a9" class="c" data-t><div id="a9a" style="width:70px" class="ow-bw">An Extraordinarily long word and a b</div></div>
+<div id="a10" class="c" data-t><div id="a10a" style="width:70px;font-size:20px;font-family:'Liberation Serif'">Pneumonoultramicroscopic</div></div>
+<div id="a11" class="c" data-t><div id="a11a" class="n">Quote<span id="a11s" style="font-weight:bold">bold</span> x</div></div>
+<div id="m1" class="c" data-t><span id="m1a" class="ib" style="width:min-content;background:#8ad">Supercalifragilistic word</span></div>
+<div id="m2" class="c" data-t><span id="m2a" class="ib ow-any" style="width:min-content">Supercalifragilistic word</span></div>
+<div id="m3" class="c" data-t><span id="m3a" class="ib ow-bw" style="width:min-content">Supercalifragilistic word</span></div>
+<div id="m4" class="c" data-t><span id="m4a" class="ib wb-all" style="width:min-content">Supercalifragilistic word</span></div>
+<div id="m5" class="c" data-t><span id="m5a" class="ib wb-bw" style="width:min-content">Supercalifragilistic word</span></div>
+<div id="m6" class="c" data-t><span id="m6a" class="ib wb-keep" style="width:min-content">Supercalifragilistic word</span></div>
+<div id="m7" class="c" data-t style="width:50px"><div id="m7a" style="width:fit-content" class="ow-any">Supercalifragilistic word</div></div>
+<div id="m8" class="c" data-t style="width:50px"><div id="m8a" style="width:fit-content" class="ow-bw">Supercalifragilistic word</div></div>
+<div id="m9" class="c" data-t style="width:50px"><div id="m9a" style="width:fit-content">Supercalifragilistic word</div></div>
+<div id="f1" class="c" data-t style="display:flex;width:100px"><div id="f1a">Supercalifragilisticexpialidocious</div></div>
+<div id="f2" class="c" data-t style="display:flex;width:100px"><div id="f2a" class="ow-any">Supercalifragilisticexpialidocious</div></div>
+<div id="f3" class="c" data-t style="display:flex;width:100px"><div id="f3a" class="ow-bw">Supercalifragilisticexpialidocious</div></div>
+<div id="f4" class="c" data-t style="display:flex;width:100px"><div id="f4a" class="wb-all">Supercalifragilisticexpialidocious</div></div>
+<div id="t1" class="c" data-t><table id="t1a" style="width:80px;border-collapse:collapse"><tr><td id="t1b" class="ow-any">Supercalifragilistic</td><td id="t1c">x</td></tr></table></div>
+<div id="t2" class="c" data-t><table id="t2a" style="width:80px;border-collapse:collapse"><tr><td id="t2b" class="ow-bw">Supercalifragilistic</td><td id="t2c">x</td></tr></table></div>
+<div id="t3" class="c" data-t><table id="t3a" style="width:80px;border-collapse:collapse"><tr><td id="t3b">Supercalifragilistic</td><td id="t3c">x</td></tr></table></div>
+<div id="v1" class="c" data-t><div id="v1a" class="rl">Quote</div></div>
+<div id="v2" class="c" data-t><div id="v2a" class="rl ow-any">Quote</div></div>
+<div id="v3" class="c" data-t><div id="v3a" class="rl ow-bw">Quote</div></div>
+<div id="v4" class="c" data-t><div id="v4a" class="lr wb-all">Quote</div></div>
+<div id="v5" class="c" data-t><div id="v5a" class="lr">Quote words</div></div>
+</body></html>

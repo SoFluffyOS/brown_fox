@@ -37,7 +37,6 @@ final class InlineBuilder {
     required this.width,
     required this.mode,
     this.indent = 0,
-    this.breakLongWords = false,
     this.collapseFrom = DocumentArena.noNode,
     List<int> items = const [],
   }) {
@@ -99,13 +98,18 @@ final class InlineBuilder {
   /// The `text-indent` of the first line, as leading space.
   final double indent;
 
-  /// Whether words too long for the line may break anywhere, for
-  /// `overflow-wrap` and `word-break`.
-  final bool breakLongWords;
-
   /// For a paragraph built again, the first atomic box its layout left out
   /// of it, so it is left out the same way.
   final int collapseFrom;
+
+  /// Whether the text carries break points inside words, which a paragraph's
+  /// own min-content width does not see: the narrowest its lines can be is
+  /// found by laying it out as narrow as it goes.
+  var breaksInsideWords = false;
+
+  /// Whether those break points are there for measuring alone, so a
+  /// paragraph built for it must not stand in for the layout's.
+  var breaksOnlyInMinimum = false;
 
   /// Whether an atomic box met while measuring is narrower at its min-content
   /// width than at its max-content one.
@@ -1182,25 +1186,30 @@ final class InlineBuilder {
   }
 
   /// Adds break opportunities inside words for `word-break: break-all` and,
-  /// when the paragraph is being laid out a second time because a word did
-  /// not fit, for `overflow-wrap: break-word`.
+  /// when the paragraph is measured for the narrowest its lines can be, for
+  /// the styles that let a word break anywhere (`overflow-wrap: anywhere`,
+  /// `word-break: break-word`), as those count in min-content. A laid out
+  /// paragraph breaks a word that does not fit by itself.
   String _withBreaks(String text, ComputedStyle style) {
+    final measuring =
+        mode == AtomicMode.measure || mode == AtomicMode.measureLeast;
+    final leastBreaks =
+        measuring &&
+        (style.keywordOf(Prop.overflowWrap) == Kw.anywhere ||
+            style.keywordOf(Prop.wordBreak) == Kw.breakWord);
     final breakAll = style.keywordOf(Prop.wordBreak) == Kw.breakAll;
-    if (!breakAll && !breakLongWords) return _joinSlashes(text);
+    if (!breakAll && !leastBreaks) return _joinSlashes(text);
+    breaksInsideWords = true;
+    if (leastBreaks && !breakAll) breaksOnlyInMinimum = true;
     final out = StringBuffer();
-    var run = 0;
     for (var index = 0; index < text.length; index++) {
       final unit = text.codeUnitAt(index);
       final isSpace = unit == 0x20 || unit == 0x0A || unit == 0x00A0;
       out.writeCharCode(unit);
-      if (isSpace) {
-        run = 0;
-        continue;
-      }
-      run++;
+      if (isSpace) continue;
       final isHighSurrogate = unit >= 0xD800 && unit <= 0xDBFF;
       if (isHighSurrogate) continue;
-      if (breakAll || run >= 6) out.write('\u200B');
+      out.write('\u200B');
     }
     return out.toString();
   }

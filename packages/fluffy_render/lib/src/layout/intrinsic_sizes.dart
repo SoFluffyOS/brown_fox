@@ -17,7 +17,18 @@ final class IntrinsicSizer {
 
   final LayoutEngine engine;
 
-  static const double _unbounded = 100000;
+  /// The width a paragraph is laid out at to read its intrinsic widths.
+  static const double unbounded = 100000;
+
+  /// The min-content width of [paragraph], laid out unbounded. A paragraph
+  /// with break points inside its words is laid out as narrow as it goes
+  /// first, as its width unwrapped ignores them; the pieces it then breaks
+  /// into give the width, where a line may carry the space that follows a
+  /// piece.
+  static double leastWidth(ui.Paragraph paragraph, {required bool inWords}) {
+    if (inWords) paragraph.layout(const ui.ParagraphConstraints(width: 1));
+    return LayoutUnit.ceil(paragraph.minIntrinsicWidth);
+  }
 
   /// Intrinsic widths worked out rather than read from the lanes, for tests
   /// and profiling.
@@ -330,15 +341,15 @@ final class IntrinsicSizer {
     final builder = InlineBuilder(
       engine,
       blockNode: block,
-      width: _unbounded,
+      width: unbounded,
       mode: AtomicMode.measureLeast,
       items: items,
     )..addAll(items);
     final script = builder.finish();
     engine.measuredParagraphs++;
     final paragraph = script.build()
-      ..layout(const ui.ParagraphConstraints(width: _unbounded));
-    final narrowest = LayoutUnit.ceil(paragraph.minIntrinsicWidth);
+      ..layout(const ui.ParagraphConstraints(width: unbounded));
+    final narrowest = leastWidth(paragraph, inWords: builder.breaksInsideWords);
     paragraph.dispose();
     return (math.min(narrowest, least), most);
   }
@@ -351,7 +362,7 @@ final class IntrinsicSizer {
     final builder = InlineBuilder(
       engine,
       blockNode: block,
-      width: _unbounded,
+      width: unbounded,
       mode: AtomicMode.measure,
       items: items,
     )..addAll(items);
@@ -383,21 +394,21 @@ final class IntrinsicSizer {
     }
     engine.measuredParagraphs++;
     final paragraph = script.build();
-    paragraph.layout(const ui.ParagraphConstraints(width: _unbounded));
+    paragraph.layout(const ui.ParagraphConstraints(width: unbounded));
     // Shaped widths are kept in sixty-fourths, as Chrome keeps them.
     final longest = LayoutUnit.ceil(paragraph.maxIntrinsicWidth);
     // Text that never wraps cannot be squeezed below its full width.
     final result = (
       switch (builder.blockNoWrap) {
         true => longest,
-        false => LayoutUnit.ceil(paragraph.minIntrinsicWidth),
+        false => leastWidth(paragraph, inWords: builder.breaksInsideWords),
       },
       longest,
     );
     engine.scripts.storeMeasure(script, result.$1, result.$2);
     // Text alone makes the same paragraph at any width; the layout that
     // follows lays this one out again.
-    if (!script.isRepeatable || items.isEmpty) {
+    if (!script.isRepeatable || items.isEmpty || builder.breaksOnlyInMinimum) {
       paragraph.dispose();
       return result;
     }

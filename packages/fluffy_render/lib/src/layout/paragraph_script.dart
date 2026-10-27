@@ -336,10 +336,20 @@ final class ParagraphScript {
     style.isItalic,
     style.letterSpacing,
     style.whiteSpace,
+    breaksLongWords(style),
     style.kindOf(Prop.lineHeight),
     _lineHeight(style),
     _middle(style),
   );
+
+  /// Whether a word wider than its line may break inside, for
+  /// `overflow-wrap: break-word | anywhere` and
+  /// `word-break: break-word | break-all`: such a word breaks where the
+  /// paragraph is laid out, any other overflows its line.
+  static bool breaksLongWords(ComputedStyle style) =>
+      style.keywordOf(Prop.overflowWrap) != Kw.normal ||
+      style.keywordOf(Prop.wordBreak) == Kw.breakWord ||
+      style.keywordOf(Prop.wordBreak) == Kw.breakAll;
 
   /// Whether the box is centred with `vertical-align: middle`, which moves
   /// its box in the line.
@@ -361,6 +371,7 @@ final class ParagraphScript {
           a.isItalic == b.isItalic &&
           a.letterSpacing == b.letterSpacing &&
           a.whiteSpace == b.whiteSpace &&
+          breaksLongWords(a) == breaksLongWords(b) &&
           a.kindOf(Prop.lineHeight) == b.kindOf(Prop.lineHeight) &&
           _lineHeight(a) == _lineHeight(b) &&
           _middle(a) == _middle(b));
