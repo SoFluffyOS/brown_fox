@@ -394,7 +394,9 @@ final class ObserverHub {
     }
     _waited = 0;
     _layoutKey = key;
-    environment.ensureLayout();
+    // Each box read brings layout up to date for that box alone: bringing
+    // the whole page up to date held a frame of github.com 20 to 30 ms
+    // each time the check could wait no more.
     for (final observer in watching) {
       final entries = <Object?>[];
       switch (observer.kind) {
@@ -428,6 +430,7 @@ final class ObserverHub {
     for (final entry in observer.targets.entries.toList()) {
       final state = entry.value;
       if (state is! _Size) continue;
+      ctx.environment.ensureLayoutFor(entry.key);
       final box = ctx.environment.boundingBox(entry.key);
       final width = box?.width ?? 0;
       final height = box?.height ?? 0;
@@ -459,6 +462,7 @@ final class ObserverHub {
     var rootWidth = environment.viewportWidth;
     var rootHeight = environment.viewportHeight;
     if (observer.rootNode != DocumentArena.noNode) {
+      environment.ensureLayoutFor(observer.rootNode);
       final rootBox = environment.boundingBox(observer.rootNode);
       if (rootBox != null) {
         rootLeft = rootBox.x;
@@ -487,6 +491,7 @@ final class ObserverHub {
         true => environment.boxBelow(entry.key, bottom),
         false => null,
       };
+      if (far == null) environment.ensureLayoutFor(entry.key);
       final box = far ?? environment.boundingBox(entry.key);
       final x = box?.x ?? 0;
       final y = box?.y ?? 0;
