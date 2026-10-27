@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/src/cascade/auto_direction.dart';
 import 'package:fluffy_css/src/forms/forms.dart';
 import 'package:fluffy_css/src/selectors/selector.dart';
 
@@ -235,6 +236,8 @@ final class SelectorMatcher {
         return false;
       case PseudoKind.lang:
         return _languageMatches(pseudo.languages, node);
+      case PseudoKind.dir:
+        return _directionOf(node) == pseudo.languages.first;
       case PseudoKind.defined:
         return _isDefined(node);
       case PseudoKind.always:
@@ -364,6 +367,27 @@ final class SelectorMatcher {
   }
 
   late final int _langAtom = arena.atoms.intern('lang');
+  late final int _dirAtom = arena.atoms.intern('dir');
+  late final int _bdiAtom = arena.atoms.intern('bdi');
+
+  /// `ltr` or `rtl`: the directionality of [node], as its `dir` says, as its
+  /// first strong character says for `auto` and `<bdi>`, or as its parent's.
+  String _directionOf(int node) {
+    final named = arena.attribute(node, _dirAtom)?.trim().toLowerCase();
+    if (named == 'ltr' || named == 'rtl') return named ?? 'ltr';
+    final isolated = named == 'auto' || arena.tagAtom[node] == _bdiAtom;
+    if (isolated) {
+      return switch (AutoDirection.ofText(arena, node, _dirAtom, _bdiAtom)) {
+        AutoDirection.rtl => 'rtl',
+        _ => 'ltr',
+      };
+    }
+    final parent = arena.flatParent(node);
+    if (parent == DocumentArena.noNode || !arena.isElement(parent)) {
+      return 'ltr';
+    }
+    return _directionOf(parent);
+  }
 
   /// Whether the language [node] inherits from the closest `lang` attribute
   /// is one of [ranges] or a subtag of one: `en` matches `en-US`.

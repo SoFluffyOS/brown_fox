@@ -95,6 +95,10 @@ enum PseudoKind {
   /// that names one.
   lang,
 
+  /// `:dir(ltr)` and `:dir(rtl)`: the directionality of the element, from its
+  /// `dir` attribute or its closest ancestor that has one.
+  dir,
+
   /// `:defined`: built-in elements, and custom elements script has defined.
   defined,
 

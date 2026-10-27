@@ -439,6 +439,10 @@ final class _Cursor {
         ];
         if (ranges.any((range) => range.isEmpty)) return null;
         return PseudoSelector(PseudoKind.lang, languages: ranges);
+      case 'dir':
+        final value = argument?.trim().toLowerCase();
+        if (value == null || (value != 'ltr' && value != 'rtl')) return null;
+        return PseudoSelector(PseudoKind.dir, languages: [value]);
       case 'host' || 'host-context':
         final kind = switch (name) {
           'host' => PseudoKind.host,

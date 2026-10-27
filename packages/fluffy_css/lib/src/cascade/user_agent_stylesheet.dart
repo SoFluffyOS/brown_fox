@@ -40,6 +40,8 @@ ul ul, ul ol, ol ul, ol ol { margin-block: 0; }
 pre { font-family: Monaspace, monospace; white-space: pre; margin: 1em 0; }
 code, kbd, samp, tt { font-family: Monaspace, monospace; }
 a:link { color: linktext; text-decoration-line: underline; cursor: pointer; }
+bdi, output { unicode-bidi: isolate; }
+bdo { unicode-bidi: bidi-override; }
 b, strong { font-weight: bold; }
 i, em, cite, dfn, var, address { font-style: italic; }
 u, ins { text-decoration-line: underline; }

@@ -189,10 +189,22 @@ abstract final class Kw {
   static const int ltr = 177;
   static const int rtl = 178;
 
+  /// `unicode-bidi`.
+  static const int embed = 179;
+  static const int bidiOverride = 180;
+  static const int isolate = 181;
+  static const int isolateOverride = 182;
+  static const int plaintext = 183;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'ltr': ltr,
     'rtl': rtl,
+    'embed': embed,
+    'bidi-override': bidiOverride,
+    'isolate': isolate,
+    'isolate-override': isolateOverride,
+    'plaintext': plaintext,
     'none': none,
     'block': block,
     'inline': inline,

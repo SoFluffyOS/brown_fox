@@ -1,10 +1,11 @@
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/src/cascade/auto_direction.dart';
 import 'package:fluffy_css/src/values/css_color.dart';
 
 /// The styling old HTML attributes ask for, as CSS the cascade treats like an
 /// author rule of zero specificity: `bgcolor`, `width`, `align`, `valign`,
 /// `cellpadding`, `cellspacing`, `border`, `nowrap`, `text`, `clear` on
-/// `<br>`, and `<font>`.
+/// `<br>`, `<font>` and `dir`.
 final class PresentationalHints {
   PresentationalHints(AtomTable atoms)
     : _bgcolor = atoms.intern('bgcolor'),
@@ -24,6 +25,9 @@ final class PresentationalHints {
       _thead = atoms.intern('thead'),
       _tfoot = atoms.intern('tfoot'),
       _caption = atoms.intern('caption'),
+      _dir = atoms.intern('dir'),
+      _bdi = atoms.intern('bdi'),
+      _bdo = atoms.intern('bdo'),
       _svgTags = {
         for (final name in const [
           'svg',
@@ -97,6 +101,9 @@ final class PresentationalHints {
   final int _thead;
   final int _tfoot;
   final int _caption;
+  final int _dir;
+  final int _bdi;
+  final int _bdo;
   final Set<int> _svgTags;
   final List<(String, int)> _svgAttributes;
 
@@ -109,8 +116,12 @@ final class PresentationalHints {
     // A cell with no attributes of its own still takes the table's
     // `cellpadding` and `border`.
     final isCell = tag == Atoms.td || tag == Atoms.th;
-    if (arena.firstAttr[node] == DocumentArena.noNode && !isCell) return null;
+    final isBdi = tag == _bdi;
+    if (arena.firstAttr[node] == DocumentArena.noNode && !isCell && !isBdi) {
+      return null;
+    }
     final out = StringBuffer();
+    _direction(arena, node, tag, out);
     switch (tag) {
       case Atoms.body:
         _color(arena, node, _bgcolor, 'background-color', out);
@@ -202,6 +213,35 @@ final class PresentationalHints {
       false => out.toString(),
     };
   }
+
+  /// The `dir` attribute as Chrome's default sheet has it: the direction it
+  /// names, or for `auto` and a `<bdi>` without one the direction of the
+  /// first strong character of its text, with its content isolated from the
+  /// text around it (`<bdo>` overrides the order inside instead).
+  void _direction(DocumentArena arena, int node, int tag, StringBuffer out) {
+    final value = arena.attribute(node, _dir)?.trim().toLowerCase();
+    final named = switch (value) {
+      'ltr' => 'ltr',
+      'rtl' => 'rtl',
+      'auto' => _auto(arena, node),
+      _ => switch (tag == _bdi) {
+        true => _auto(arena, node),
+        false => null,
+      },
+    };
+    if (named == null) return;
+    final isolation = switch (tag == _bdo) {
+      true => 'isolate-override',
+      false => 'isolate',
+    };
+    out.write('direction:$named;unicode-bidi:$isolation;');
+  }
+
+  String _auto(DocumentArena arena, int node) =>
+      switch (AutoDirection.ofText(arena, node, _dir, _bdi)) {
+        AutoDirection.rtl => 'rtl',
+        _ => 'ltr',
+      };
 
   int _tableOf(DocumentArena arena, int cell) {
     var node = arena.parentIdx[cell];

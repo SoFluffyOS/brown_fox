@@ -280,7 +280,12 @@ abstract final class Prop {
   /// flow-relative properties and `text-align: start` and `end` follow.
   static const int direction = 176;
 
-  static const int count = 177;
+  /// How the text of an element takes part in the bidirectional ordering of
+  /// its paragraph: `normal`, `embed`, `bidi-override`, `isolate`,
+  /// `isolate-override` or `plaintext`.
+  static const int unicodeBidi = 177;
+
+  static const int count = 178;
 }
 
 abstract final class PropertyTable {
@@ -1931,6 +1936,21 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.ltr),
       keywords: {Kw.ltr, Kw.rtl},
+    ),
+    PropertyInfo(
+      'unicode-bidi',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.normal),
+      keywords: {
+        Kw.normal,
+        Kw.embed,
+        Kw.bidiOverride,
+        Kw.isolate,
+        Kw.isolateOverride,
+        Kw.plaintext,
+      },
     ),
   ];
 
