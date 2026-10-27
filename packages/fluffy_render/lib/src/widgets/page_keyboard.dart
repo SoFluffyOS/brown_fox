@@ -93,6 +93,16 @@ final class PageKeyboard {
     final key = DomKeys.keyOf(event);
     final code = DomKeys.codeOf(event.physicalKey);
     final modifiers = DomKeys.modifiers();
+    final command = modifiers & (DomEvent.ctrlKey | DomEvent.metaKey) != 0;
+    final forHost = command && _hostKeys.contains(event.logicalKey);
+    // A key that reaches the page while one of its script tasks is stopped
+    // waits for the task, then goes through here in order with the rest.
+    if (!forHost && page.holdsInput(() => handle(event))) {
+      return switch (event) {
+        KeyUpEvent() => KeyEventResult.ignored,
+        _ => KeyEventResult.handled,
+      };
+    }
     if (event is KeyUpEvent) {
       page.dispatchKeyUp(key, code: code, modifiers: modifiers);
       return KeyEventResult.ignored;
@@ -109,10 +119,7 @@ final class PageKeyboard {
       );
       return KeyEventResult.skipRemainingHandlers;
     }
-    final command = modifiers & (DomEvent.ctrlKey | DomEvent.metaKey) != 0;
-    if (command && _hostKeys.contains(event.logicalKey)) {
-      return KeyEventResult.ignored;
-    }
+    if (forHost) return KeyEventResult.ignored;
     final prevented = page.dispatchKeyDown(
       key,
       code: code,

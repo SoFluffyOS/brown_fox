@@ -52,6 +52,7 @@ class PreviewSession extends ChangeNotifier {
     this.parseWorker,
     this.compileWorker,
     this.scriptSlice,
+    this.taskSlice,
     this.styleSlice,
     this.openWebSocket,
   }) : _entryPath = entryPath,
@@ -111,6 +112,12 @@ class PreviewSession extends ChangeNotifier {
   /// page's scripts; `null` runs them all at once, as a host that reads the
   /// page right after loading it expects.
   final Duration? scriptSlice;
+
+  /// How long one task of page script may run in an event-loop turn before
+  /// the interpreter stops it and carries on in the next turn, after frames
+  /// and input; the page sees it run to completion. `null` runs each task
+  /// to its end at once.
+  final Duration? taskSlice;
 
   /// How long the cascade of a page about to be shown may run in one
   /// event-loop task before it continues in the next; the page is shown
@@ -1271,6 +1278,7 @@ class PreviewSession extends ChangeNotifier {
       ..onChanged = document.notifyChanged
       ..onHiddenTimerSet = _backgroundTimers.poke
       ..scriptSlice = scriptSlice
+      ..taskSlice = taskSlice
       ..runsTasksBetweenFrames = true
       ..onDocumentComplete = _checkSettled
       ..onStyleSheetsChanged = _styleSheetsChanged
@@ -1984,13 +1992,21 @@ class PreviewSession extends ChangeNotifier {
   void _styleSheetsChanged() {
     if (_stylesDirty) return;
     _stylesDirty = true;
-    scheduleMicrotask(() {
-      if (!_stylesDirty || !_created) return;
-      _applySheetChanges();
-      _document.notifyChanged();
-      // The load may have waited only for this.
-      _checkSettled();
-    });
+    scheduleMicrotask(_sheetChangesDue);
+  }
+
+  void _sheetChangesDue() {
+    if (!_stylesDirty || !_created) return;
+    // A script task its slice stopped sees no sheet change under it: the
+    // sheets are read again once it is done.
+    if (_runtime case final runtime? when runtime.isBusy) {
+      runtime.whenIdle(_sheetChangesDue);
+      return;
+    }
+    _applySheetChanges();
+    _document.notifyChanged();
+    // The load may have waited only for this.
+    _checkSettled();
   }
 
   /// Applies sheet changes a script made and has not seen applied yet, so a

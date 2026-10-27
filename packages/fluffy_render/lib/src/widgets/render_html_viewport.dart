@@ -134,7 +134,11 @@ class RenderHtmlViewport extends RenderBox {
     idleLayout.yieldToInput();
     final zoom = _controller.zoom;
     final bottom = _controller.scrollY + size.height / zoom;
-    final reflows = zoom != _laidOutZoom || _document.needsLayoutFor(bottom);
+    // While a script task is stopped half-way the page scrolls over what
+    // it laid out before; the rest comes when the task is done.
+    final reaches =
+        !_document.isTaskStopped && _document.needsLayoutFor(bottom);
+    final reflows = zoom != _laidOutZoom || reaches;
     switch (reflows) {
       case true:
         markNeedsLayout();

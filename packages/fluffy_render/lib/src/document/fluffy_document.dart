@@ -550,6 +550,11 @@ final class FluffyDocument extends ChangeNotifier {
   /// get estimated heights, and the document height is an estimate until a
   /// pump without it, or [layoutFor], lays them out.
   double pump(double width, double height, {double? visibleBottom}) {
+    // The tree is in the middle of a script task: the view keeps what it
+    // laid out before it, until the task is done.
+    final sameView =
+        width == layout.viewportWidth && height == layout.viewportHeight;
+    if (_laidOut && sameView && _taskStopped) return layout.documentHeight;
     if (width != _environment.width || height != _environment.height) {
       setEnvironment(_environment.resized(width, height));
     }
@@ -657,7 +662,7 @@ final class FluffyDocument extends ChangeNotifier {
   /// height, or `null` when there was nothing to do now: everything is laid
   /// out, or a change waits for the next [pump], which lays it out itself.
   double? layoutAhead(double distance) {
-    if (!hasEstimates) return null;
+    if (!hasEstimates || _taskStopped) return null;
     final waiting =
         arena.pipelineDirtyMask & (DirtyFlags.style | DirtyFlags.layout) != 0;
     if (waiting) return null;
@@ -758,9 +763,37 @@ final class FluffyDocument extends ChangeNotifier {
 
   /// Tells listeners, such as the render object, that the document changed.
   void notifyChanged() {
-    if (_disposed) return;
+    if (_disposed || _holdsForTask()) return;
     changeCount++;
     notifyListeners();
+  }
+
+  /// Whether a script task was stopped by its time slice and has not
+  /// finished, so the tree may be half-way through its changes: the view
+  /// scrolls over what it drew before and lays out nothing new.
+  bool get isTaskStopped => _taskStopped;
+
+  bool get _taskStopped => switch (scripts) {
+    final TaskHost tasks => tasks.isBusy,
+    _ => false,
+  };
+
+  var _changeHeld = false;
+
+  /// Holds a change while a script task is stopped: the page keeps showing
+  /// and scrolling what it drew before the task, as a browser does, and
+  /// lays out and draws the change once the task is done.
+  bool _holdsForTask() {
+    if (scripts case final TaskHost tasks when tasks.isBusy) {
+      if (_changeHeld) return true;
+      _changeHeld = true;
+      tasks.whenIdle(() {
+        _changeHeld = false;
+        notifyChanged();
+      });
+      return true;
+    }
+    return false;
   }
 
   /// Whether something on the page changes without the tree changing, as a

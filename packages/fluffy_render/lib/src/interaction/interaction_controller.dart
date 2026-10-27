@@ -405,8 +405,31 @@ final class InteractionController {
     );
   }
 
+  /// Input held while a script task of the page is stopped half-way.
+  var _heldInput = 0;
+
+  /// Holds input that reaches the page while one of its script tasks is
+  /// stopped half-way: [replay] delivers it, in order with the rest, once
+  /// the task is done, as a browser queues input behind a long task.
+  /// Returns whether it was held.
+  bool holdsInput(void Function() replay) {
+    if (document.scripts case final TaskHost tasks when tasks.isBusy) {
+      _heldInput++;
+      tasks.whenIdle(() {
+        _heldInput--;
+        replay();
+      });
+      return true;
+    }
+    return false;
+  }
+
   /// Moves the pointer. Returns the cursor keyword of the element below it.
   int pointerMove(double x, double y, double scrollY) {
+    // A move after a held press waits with it, so a drag starts in order.
+    if (_heldInput > 0 && holdsInput(() => pointerMove(x, y, scrollY))) {
+      return Kw.auto;
+    }
     if (_dragsField) _dragFieldTo(x, y, scrollY);
     if (_selectsText) _dragSelectionTo(x, y, scrollY);
     final node = hitTest(x, y, scrollY);
@@ -441,6 +464,19 @@ final class InteractionController {
     int buttons = 0,
     bool extend = false,
   }) {
+    final held = holdsInput(
+      () => pointerDown(
+        x,
+        y,
+        scrollY,
+        button: button,
+        clickCount: clickCount,
+        modifiers: modifiers,
+        buttons: buttons,
+        extend: extend,
+      ),
+    );
+    if (held) return;
     final node = hitTest(x, y, scrollY);
     _pressed = node;
     _lastPressed = node;
@@ -613,6 +649,18 @@ final class InteractionController {
     int clickCount = 1,
     int modifiers = 0,
   }) {
+    final held = holdsInput(
+      () => pointerUp(
+        x,
+        y,
+        scrollY,
+        button: button,
+        background: background,
+        clickCount: clickCount,
+        modifiers: modifiers,
+      ),
+    );
+    if (held) return;
     if (_dragsField) _dragFieldTo(x, y, scrollY);
     _dragsField = false;
     final selected = _selectsText && !selection.isEmpty;
@@ -693,6 +741,7 @@ final class InteractionController {
   /// Forgets the press in progress without a click, as when a touch turns
   /// into a scroll.
   void cancelPress() {
+    if (holdsInput(cancelPress)) return;
     final pressed = _pressed;
     _pressed = DocumentArena.noNode;
     if (pressed != DocumentArena.noNode) _setActive(pressed, false);
