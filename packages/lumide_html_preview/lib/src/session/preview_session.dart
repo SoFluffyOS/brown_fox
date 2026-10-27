@@ -2796,6 +2796,29 @@ final class _SessionEnvironment implements DomEnvironment {
   }
 
   @override
+  void ensureStyleFor(int node) {
+    session._flushSheetChanges();
+    _document
+      ..commitAnimations()
+      ..styleFor(node);
+  }
+
+  @override
+  void ensureLayoutFor(int node) {
+    session._flushSheetChanges();
+    _document.commitAnimations();
+    final arena = _document.arena;
+    final layout = _document.layout;
+    final sameView =
+        layout.viewportWidth == viewportWidth &&
+        layout.viewportHeight == viewportHeight;
+    final isElement = node >= 0 && node < arena.length && arena.isElement(node);
+    // A page not laid out for this view yet is laid out whole first.
+    if (!sameView || !isElement) ensureLayout();
+    if (isElement) _document.layoutFor(node);
+  }
+
+  @override
   ({double x, double y, double width, double height})? boundingBox(int node) {
     if (node < 0 ||
         node >= _document.arena.length ||

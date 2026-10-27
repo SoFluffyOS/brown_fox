@@ -591,9 +591,10 @@ final class JsComputedStyle extends JsObject {
   void _refresh() {
     final styles = ctx.styles;
     if (styles == null) return;
-    ctx.environment.ensureLayout();
+    ctx.environment.ensureStyleFor(node);
+    // A host without a cascade of its own leaves the restyle here.
     if (ctx.arena.pipelineDirtyMask & DirtyFlags.style != 0) {
-      styles.resolveDirty();
+      styles.restyleThrough(node);
     }
   }
 
@@ -641,7 +642,7 @@ final class JsComputedStyle extends JsObject {
     };
     final computed = styles.styleOf(styled);
     if (kebab == 'width' || kebab == 'height') {
-      ctx.environment.ensureLayout();
+      ctx.environment.ensureLayoutFor(node);
       final box = ctx.environment.boundingBox(node);
       if (box != null && !computed.isDisplayNone) {
         final size = switch (kebab) {

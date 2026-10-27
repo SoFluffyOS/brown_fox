@@ -38,6 +38,14 @@ abstract interface class DomEnvironment {
   /// Brings layout up to date, for synchronous layout reads.
   void ensureLayout();
 
+  /// Brings the style of [node] up to date for a computed-style read, and
+  /// as little else as that allows.
+  void ensureStyleFor(int node);
+
+  /// Brings layout up to date for a read of [node]'s geometry, and as
+  /// little else as that allows.
+  void ensureLayoutFor(int node);
+
   /// Whether bringing layout up to date now would restyle or lay out what
   /// the view's next frames do anyway, cut to fit them, as while the page
   /// scrolls: work that may wait a frame, as observers' checks may, waits
@@ -142,6 +150,12 @@ final class HeadlessEnvironment implements DomEnvironment {
 
   @override
   void ensureLayout() => layoutReads++;
+
+  @override
+  void ensureStyleFor(int node) => layoutReads++;
+
+  @override
+  void ensureLayoutFor(int node) => layoutReads++;
 
   /// Whether the host's frames owe layout, as while the page scrolls; set by
   /// tests.

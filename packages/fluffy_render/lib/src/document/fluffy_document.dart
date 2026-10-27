@@ -6,6 +6,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/src/animation/animation_engine.dart';
 import 'package:fluffy_render/src/document/sheet_texts.dart';
+import 'package:fluffy_render/src/document/style_reach.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/text/text.dart';
 import 'package:flutter/foundation.dart';
@@ -599,11 +600,16 @@ final class FluffyDocument extends ChangeNotifier {
   /// With [sliced], as for a frame of the view, a restyle of a page already
   /// shown takes at most [restyleSlice]; when elements are left the page
   /// keeps the layout it had, and [restyleLeft] says so.
+  ///
+  /// With [styleReach] the restyle goes in document order only as far as
+  /// the end of that element's subtree, as [layoutFor] needs, and the rest
+  /// waits for the next pump.
   double pump(
     double width,
     double height, {
     double? visibleBottom,
     bool sliced = false,
+    int styleReach = DocumentArena.noNode,
   }) {
     // The tree is in the middle of a script task, or a page being loaded
     // is about to replace it: the view keeps what it laid out before.
@@ -627,10 +633,10 @@ final class FluffyDocument extends ChangeNotifier {
     _restyleLeft = false;
     // A restyle raises the layout flag itself where a value layout reads
     // changed, so a change only painting shows needs no layout pass.
-    styles.resolveDirty();
+    _restyle(styleReach);
     // Transitions and animations the pass above started take hold before
     // anything is laid out or painted.
-    if (animations.afterStyle()) styles.resolveDirty();
+    if (animations.afterStyle()) _restyle(styleReach);
     animations.styledAFrame = true;
     styleMicros += clock.elapsedMicroseconds;
     final layoutClock = Stopwatch()..start();
@@ -773,12 +779,63 @@ final class FluffyDocument extends ChangeNotifier {
   /// pass first, so a scroll can ask for one instead of only a repaint.
   bool needsLayoutFor(double bottom) => _reaches(bottom, layout.viewportHeight);
 
+  void _restyle(int reach) {
+    if (reach == DocumentArena.noNode) {
+      styles.resolveDirty();
+      return;
+    }
+    styles.restyleThrough(reach);
+  }
+
+  /// Brings the style of [node] up to date for a script's read, and no
+  /// more: the restyle waiting goes as far as [node]'s subtree in
+  /// document order, which holds everything its style depends on, and
+  /// nothing is laid out.
+  void styleFor(int node) {
+    _flushHeldBoxes();
+    final clock = Stopwatch()..start();
+    _restyle(_styleTarget(node));
+    if (animations.afterStyle()) _restyle(_styleTarget(node));
+    animations.styledAFrame = true;
+    styleMicros += clock.elapsedMicroseconds;
+  }
+
+  /// The element a read's restyle stops after, or [DocumentArena.noNode]
+  /// for the whole restyle: before the first paint, which restyles the
+  /// whole page in one go anyway, a read that left the rest to it made
+  /// that frame the longest stretch of the load.
+  int _styleTarget(int node) {
+    final scoped = paintCount > 0 && node > 0 && node < arena.length;
+    return switch (scoped) {
+      true => node,
+      false => DocumentArena.noNode,
+    };
+  }
+
+  /// How far in document order the restyle before a geometry read of
+  /// [node] must go, see [StyleReach.of]; [DocumentArena.noNode], the
+  /// whole restyle, for a page not painted yet.
+  int _styleReach(int node) {
+    final target = _styleTarget(node);
+    if (!_laidOut || target == DocumentArena.noNode) {
+      return DocumentArena.noNode;
+    }
+    // The styles on the way up decide how far the restyle reaches.
+    styles.restyleThrough(target);
+    return StyleReach.of(arena, styles, target);
+  }
+
   /// Lays out what places and sizes [node] exactly, as script geometry reads
   /// need, and as little else as that allows.
   void layoutFor(int node) {
     final width = layout.viewportWidth;
     final height = layout.viewportHeight;
-    pump(width, height, visibleBottom: _visibleBottom ?? height);
+    pump(
+      width,
+      height,
+      visibleBottom: _visibleBottom ?? height,
+      styleReach: _styleReach(node),
+    );
     if (layout.deferral.isExact(node)) return;
     final clock = Stopwatch()..start();
     _layOut(width, height, until: layout.deferral.limit, target: node);

@@ -1367,6 +1367,37 @@ final class StyleEngine implements StyleInvalidation {
     return true;
   }
 
+  /// [resolveDirty] in document order as far as the end of [last]'s
+  /// subtree in the flat tree: [last], its ancestors, the elements before
+  /// it and the ones inside it get the styles one pass gives them, the rest
+  /// stays flagged for a later pass, as when a sliced pass stops there.
+  /// Returns whether no restyle is left. A script's read of one element's
+  /// style or geometry needs only what comes before it and around it, not
+  /// the rest of a restyle the view would cut into frames.
+  bool restyleThrough(int last) {
+    if (arena.pipelineDirtyMask & DirtyFlags.style == 0) return true;
+    if (last <= 0 || last >= arena.length) {
+      resolveDirty();
+      return true;
+    }
+    var cursor = last;
+    while (cursor > 0) {
+      _stopChain.add(cursor);
+      cursor = arena.flatParent(cursor);
+    }
+    try {
+      return restyleSlice(_unlimited, sliceIndex: false);
+    } finally {
+      _stopChain.clear();
+    }
+  }
+
+  static const Duration _unlimited = Duration(days: 1);
+
+  /// The flat-tree ancestors of the element a [restyleThrough] pass stops
+  /// after, and that element: the pass is past it once it leaves one.
+  final Set<int> _stopChain = {};
+
   /// The time a [resolveSlice] pass may take, or `-1` outside one.
   var _sliceMicros = -1;
   var _sliceChecks = 0;
@@ -1804,6 +1835,9 @@ final class StyleEngine implements StyleInvalidation {
     var child = arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
       _visit(child, mode, bloom, styleId, chain);
+      if (_stopChain.isNotEmpty && _stopChain.contains(child)) {
+        _sliceInterrupted = true;
+      }
       if (_sliceInterrupted) {
         arena.dirtyFlags[node] |= DirtyFlags.subtreeStyle;
         // The siblings not reached yet owe what the pass carried to them.

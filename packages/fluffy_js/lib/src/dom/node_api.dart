@@ -1097,7 +1097,7 @@ final class NodeApi {
         false => ('end', undefined),
         _ => ('start', undefined),
       };
-      ctx.environment.ensureLayout();
+      ctx.environment.ensureLayoutFor(_self(thisValue));
       final box = ctx.environment.boundingBox(_self(thisValue));
       if (box == null) return undefined;
       final scrollY = ctx.environment.scrollY;
@@ -1123,7 +1123,7 @@ final class NodeApi {
       (thisValue, _) => _rect(_self(thisValue)),
     );
     vm.method(proto, 'getClientRects', (thisValue, _) {
-      ctx.environment.ensureLayout();
+      ctx.environment.ensureLayoutFor(_self(thisValue));
       return ctx.rectList(ctx.environment.clientRects(_self(thisValue)));
     });
   }
@@ -1210,7 +1210,7 @@ final class NodeApi {
   }
 
   JsObject _rect(int node) {
-    ctx.environment.ensureLayout();
+    ctx.environment.ensureLayoutFor(node);
     return ctx.viewportRect(
       DomContext.boundsOf(ctx.environment.clientRects(node)),
     );
@@ -1351,7 +1351,7 @@ final class NodeApi {
       double Function(({double x, double y, double width, double height}) box)
       pick,
     ) {
-      ctx.environment.ensureLayout();
+      ctx.environment.ensureLayoutFor(node);
       final box = ctx.environment.boundingBox(node);
       if (box == null) return 0;
       return pick(box).round();
@@ -1377,14 +1377,14 @@ final class NodeApi {
       double Function(({double x, double y, double width, double height}) box)
       fallback,
     ) {
-      ctx.environment.ensureLayout();
+      ctx.environment.ensureLayoutFor(node);
       final scroll = ctx.environment.elementScroll(node);
       if (scroll != null) return pick(scroll).round();
       return read(node, fallback);
     }
 
     num client(int node, double Function(DomBox box) pick) {
-      ctx.environment.ensureLayout();
+      ctx.environment.ensureLayoutFor(node);
       return pick(ctx.environment.clientBox(node)).round();
     }
 
@@ -1400,7 +1400,7 @@ final class NodeApi {
           false => ctx.environment.viewportHeight,
         }.round();
       }
-      ctx.environment.ensureLayout();
+      ctx.environment.ensureLayoutFor(node);
       final scroll = ctx.environment.elementScroll(node);
       if (scroll != null && !isViewportNode(node)) {
         return switch (horizontal) {
@@ -1497,7 +1497,7 @@ final class NodeApi {
       },
     );
     num offset(int node, double Function(DomBox box) pick) {
-      ctx.environment.ensureLayout();
+      ctx.environment.ensureLayoutFor(node);
       final geometry = ctx.environment.offsetGeometry(node);
       if (geometry == null) return 0;
       return pick(geometry.box).round();
@@ -1524,7 +1524,7 @@ final class NodeApi {
       (thisValue, _) => offset(_self(thisValue), (box) => box.x),
     );
     vm.accessor(proto, 'offsetParent', (thisValue, _) {
-      ctx.environment.ensureLayout();
+      ctx.environment.ensureLayoutFor(_self(thisValue));
       final parent = ctx.environment.offsetGeometry(_self(thisValue))?.parent;
       if (parent == null || parent < 0) return null;
       return ctx.wrap(parent);
