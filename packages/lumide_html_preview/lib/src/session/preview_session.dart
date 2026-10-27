@@ -2695,6 +2695,14 @@ final class _SessionEnvironment implements DomEnvironment {
   double get scrollY => session.controller.scrollY;
 
   @override
+  bool get layoutOwed =>
+      session._viewMoving() &&
+      _document.restyleSlice != null &&
+      _document.arena.pipelineDirtyMask &
+              (DirtyFlags.style | DirtyFlags.layout) !=
+          0;
+
+  @override
   void ensureLayout() {
     session._flushSheetChanges();
     // Running transform and opacity animations update only what is painted;

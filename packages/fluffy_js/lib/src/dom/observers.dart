@@ -88,6 +88,13 @@ final class ObserverHub {
   var _layoutKey = '';
   var _changes = 0;
 
+  /// Ticks in a row a check waited for the view's frames to bring layout up
+  /// to date; past [maxWaitedTicks] it brings it up to date itself.
+  var _waited = 0;
+
+  /// About half a second of frames.
+  static const maxWaitedTicks = 30;
+
   /// Whether something still needs the page to tick: a resize or
   /// intersection observer is watching.
   bool get hasWork => _observers.any(
@@ -377,6 +384,15 @@ final class ObserverHub {
         '$_changes|${_observers.length}|'
         '${watching.fold<int>(0, (sum, o) => sum + o.targets.length)}';
     if (key == _layoutKey) return;
+    // Browsers look at observed boxes after the frame's layout. While the
+    // view's frames restyle and lay out the page a slice at a time, the
+    // check waits for them rather than forcing all of it now, for a while.
+    final waits = environment.layoutOwed && _waited < maxWaitedTicks;
+    if (waits) {
+      _waited++;
+      return;
+    }
+    _waited = 0;
     _layoutKey = key;
     environment.ensureLayout();
     for (final observer in watching) {

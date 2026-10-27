@@ -84,6 +84,39 @@ void main() {
     });
   });
 
+  group('checks while the view owes layout', () {
+    test('wait for the frames to lay out, and not for long', () {
+      final dom = DomHarness(page).load();
+      dom.environment
+        ..viewportWidth = 400
+        ..viewportHeight = 300;
+      place(dom, 'a', 0, 10, 100, 50);
+      dom.runtime.runScript(
+        'const seen = [];'
+        'new IntersectionObserver((entries) => {'
+        '  for (const e of entries) seen.push(e.target.id + ":" + e.isIntersecting);'
+        '}).observe(document.getElementById("a"));',
+      );
+      dom.environment.layoutOwed = true;
+      final reads = dom.environment.layoutReads;
+      dom.advance(16);
+      dom.advance(16);
+      expect(eval(dom, 'seen.length'), '0');
+      expect(dom.environment.layoutReads, reads);
+      dom.environment.layoutOwed = false;
+      dom.advance(16);
+      expect(eval(dom, 'seen.join()'), 'a:true');
+      // A check that waited long enough lays out itself.
+      dom.environment
+        ..layoutOwed = true
+        ..scrollY = 900;
+      for (var tick = 0; tick <= 30; tick++) {
+        dom.advance(16);
+      }
+      expect(eval(dom, 'seen.join()'), 'a:true,a:false');
+    });
+  });
+
   group('ResizeObserver', () {
     test('fires with the first size and again when it changes', () {
       final dom = DomHarness(page).load();

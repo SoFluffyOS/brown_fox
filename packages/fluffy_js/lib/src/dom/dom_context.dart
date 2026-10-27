@@ -35,6 +35,12 @@ abstract interface class DomEnvironment {
   /// Brings layout up to date, for synchronous layout reads.
   void ensureLayout();
 
+  /// Whether bringing layout up to date now would restyle or lay out what
+  /// the view's next frames do anyway, cut to fit them, as while the page
+  /// scrolls: work that may wait a frame, as observers' checks may, waits
+  /// rather than doing all of it at once.
+  bool get layoutOwed;
+
   /// The border box of [node] in document coordinates, if laid out.
   ({double x, double y, double width, double height})? boundingBox(int node);
 
@@ -125,8 +131,16 @@ final class HeadlessEnvironment implements DomEnvironment {
   final List<String> alerts = [];
   final List<String> navigations = [];
 
+  /// How many times script or observers asked for layout, for tests.
+  int layoutReads = 0;
+
   @override
-  void ensureLayout() {}
+  void ensureLayout() => layoutReads++;
+
+  /// Whether the host's frames owe layout, as while the page scrolls; set by
+  /// tests.
+  @override
+  bool layoutOwed = false;
 
   @override
   ({
