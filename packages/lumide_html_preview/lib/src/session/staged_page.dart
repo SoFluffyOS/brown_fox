@@ -53,6 +53,10 @@ final class StagedPage {
   /// Fires when waiting for files has gone on too long.
   Timer? timeout;
 
+  /// Stylesheets of the page parsed on an isolate of their own as they
+  /// arrived and not back yet: the page is styled once they are.
+  var sheetsParsing = 0;
+
   /// Drops a page that was replaced or abandoned before it was shown.
   void dispose() {
     timeout?.cancel();

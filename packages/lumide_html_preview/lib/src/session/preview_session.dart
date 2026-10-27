@@ -1079,6 +1079,7 @@ class PreviewSession extends ChangeNotifier {
   /// Whether what a staged page waits for has arrived: its render-blocking
   /// stylesheets and imports, and the head scripts.
   bool _gateOpen(StagedPage page) {
+    if (page.sheetsParsing > 0) return false;
     if (_loading case final load? when identical(load.staged, page)) {
       final arriving = !(load.streamed?.isFullyReceived ?? true);
       if (arriving && !load.quietReached && !load.holdOver) return false;
@@ -1206,6 +1207,11 @@ class PreviewSession extends ChangeNotifier {
         if (destination == 'style') _sheetArrivedWhileStyling = true;
         return;
       }
+      // A sheet the first paint waits on alone is parsed here: the hop
+      // would only hold the paint longer.
+      if (destination == 'style' && !_gateOpen(staged)) {
+        _parseAhead(staged, url);
+      }
       if (_gateOpen(staged)) _commit(staged);
       return;
     }
@@ -1216,6 +1222,29 @@ class PreviewSession extends ChangeNotifier {
 
   /// Sheets parsed off the main isolate that have not come back yet.
   var _sheetsParsing = 0;
+
+  /// A large stylesheet arrived for a page not shown yet: it is parsed on
+  /// an isolate of its own while the page's other files come, and the page
+  /// is styled once it is back, so styling the page for its first paint
+  /// adopts the sheet instead of parsing it.
+  void _parseAhead(StagedPage staged, String url) {
+    final prepared = staged.document.preparedLinkedSheet(
+      (href) => _remoteUrl(href, staged.baseUrl) == url,
+    );
+    final parsesAhead =
+        prepared != null &&
+        SheetParseWorker.shouldParse(prepared.length) &&
+        !SheetCache.shared.holds(prepared);
+    if (!parsesAhead) return;
+    staged.sheetsParsing++;
+    unawaited(
+      SheetParseWorker.parseInto(SheetCache.shared, prepared).then((_) {
+        staged.sheetsParsing--;
+        if (!identical(_staged, staged) || identical(_styling, staged)) return;
+        if (_gateOpen(staged)) _commit(staged);
+      }),
+    );
+  }
 
   /// A stylesheet arrived for the page on screen: a large one is parsed
   /// on an isolate of its own first, so reading the page's sheets again
