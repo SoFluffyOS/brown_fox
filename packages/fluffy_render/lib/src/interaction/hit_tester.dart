@@ -236,7 +236,8 @@ final class HitTester {
     // Boxes with a negative `z-index` go under the content of a layer that
     // keeps them, above its own box.
     final under = candidates.length;
-    final (savedAbsolute, savedFixed) = (_absoluteTarget, _fixedTarget);
+    final savedAbsolute = _absoluteTarget;
+    final savedFixed = _fixedTarget;
     if (stacking) {
       _absoluteTarget = local;
       _fixedTarget = local;

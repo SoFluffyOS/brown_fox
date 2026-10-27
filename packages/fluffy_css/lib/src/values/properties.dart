@@ -260,7 +260,15 @@ abstract final class Prop {
 
   static const int colorScheme = 169;
 
-  static const int count = 170;
+  /// What makes a box a stacking context of its own besides `z-index`,
+  /// `opacity` and the transforms: `isolation: isolate`, a blend mode, a
+  /// promise to change such a property and paint or layout containment.
+  static const int isolation = 170;
+  static const int mixBlendMode = 171;
+  static const int willChange = 172;
+  static const int contain = 173;
+
+  static const int count = 174;
 }
 
 abstract final class PropertyTable {
@@ -1854,6 +1862,38 @@ abstract final class PropertyTable {
       inherited: true,
       affectsLayout: false,
       initial: CssValue.normal,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'isolation',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.auto,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'mix-blend-mode',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.normal,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'will-change',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.auto,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'contain',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
       keywords: null,
     ),
   ];

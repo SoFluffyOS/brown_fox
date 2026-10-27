@@ -285,7 +285,8 @@ final class HtmlPainter {
     if (moving.isEmpty) return;
     _scrollY = visible.top;
     final context = _openContext(null);
-    final (savedAbsolute, savedFixed) = (_absoluteTarget, _fixedTarget);
+    final savedAbsolute = _absoluteTarget;
+    final savedFixed = _fixedTarget;
     _absoluteTarget = context;
     _fixedTarget = context;
     for (final box in moving) {
@@ -324,7 +325,8 @@ final class HtmlPainter {
     }
     _paintCanvasImages(canvas, root, visible);
     final context = _openContext(null);
-    final (savedAbsolute, savedFixed) = (_absoluteTarget, _fixedTarget);
+    final savedAbsolute = _absoluteTarget;
+    final savedFixed = _fixedTarget;
     _absoluteTarget = context;
     _fixedTarget = context;
     switch (_engine.styles.usesNegativeZIndex) {
@@ -452,11 +454,19 @@ final class HtmlPainter {
     double parentX,
     double parentY,
     ui.Rect visible,
-    _Context context,
-  ) {
+    _Context context, {
+    bool inFlow = false,
+  }) {
     final engine = _engine;
     final style = engine.style(node);
     if (style.isDisplayNone) return;
+    final stacks = engine.paintOrder.isStackingContext(node, style);
+    // Met in the flow of its parent, a positioned box or a stacking context
+    // waits for its stacking context's positioned layer.
+    if (inFlow && (stacks || style.position != Kw.staticPosition)) {
+      _defer(context, node, parentX, parentY);
+      return;
+    }
     // Not laid out yet: below what layout reached.
     if (engine.deferral.isDeferred(node)) return;
     if (engine.anchorHidden(node)) return;
@@ -569,10 +579,7 @@ final class HtmlPainter {
         _layerPaint..color = const ui.Color(0xFF000000),
       );
     }
-    final stackingContext =
-        animated != null ||
-        clipPath != null ||
-        engine.paintOrder.isStackingContext(node, style);
+    final stackingContext = animated != null || clipPath != null || stacks;
     final clips = style.clipsContent;
     final scrollsOwn = clips && !_propagatesOverflow(node);
     final wraps =
@@ -608,7 +615,8 @@ final class HtmlPainter {
       );
     }
     final active = inner ?? context;
-    final (savedAbsolute, savedFixed) = (_absoluteTarget, _fixedTarget);
+    final savedAbsolute = _absoluteTarget;
+    final savedFixed = _fixedTarget;
     if (stackingContext) {
       _absoluteTarget = active;
       _fixedTarget = active;
@@ -1228,11 +1236,7 @@ final class HtmlPainter {
         index = tail - 1;
         continue;
       }
-      if (_engine.paintOrder.isLayer(item, _engine.style(item))) {
-        _defer(context, item, x, y);
-        continue;
-      }
-      _paintBox(canvas, item, x, y, visible, context);
+      _paintBox(canvas, item, x, y, visible, context, inFlow: true);
     }
   }
 
@@ -1314,13 +1318,8 @@ final class HtmlPainter {
       paintBrokenImageIcon(canvas, origin);
       _paintAltText(canvas, image, origin);
     }
-    final order = _engine.paintOrder;
     for (final atomic in run.atomics) {
-      if (order.isLayer(atomic, _engine.style(atomic))) {
-        _defer(context, atomic, x, y);
-        continue;
-      }
-      _paintBox(canvas, atomic, x, y, visible, context);
+      _paintBox(canvas, atomic, x, y, visible, context, inFlow: true);
     }
   }
 

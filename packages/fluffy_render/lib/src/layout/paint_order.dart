@@ -88,11 +88,46 @@ final class PaintOrder {
   /// Whether [node] makes a stacking context: what it holds is drawn
   /// together, at its own `z-index`, and nothing outside comes between.
   bool isStackingContext(int node, ComputedStyle style) {
-    final position = style.position;
-    if (position == Kw.fixed || position == Kw.sticky) return true;
     if (style.kindOf(Prop.zIndex) == ValueKind.number && _zApplies(node)) {
       return true;
     }
+    if (_styleStacks(node, style)) return true;
+    return engine.animated.of(node) != null;
+  }
+
+  /// Per style, whether it makes a stacking context by itself: 0 not yet
+  /// known, 1 no, 2 yes. Painting asks for every box of every frame, and
+  /// boxes share a handful of styles.
+  Uint8List _known = Uint8List(0);
+
+  bool _styleStacks(int node, ComputedStyle style) {
+    final id = _arena.styleId[node];
+    final pooled =
+        id >= 0 &&
+        id < engine.styles.pool.length &&
+        identical(engine.styles.pool[id], style);
+    if (!pooled) return _stacksAlone(style);
+    if (id >= _known.length) {
+      _known = Uint8List(id + (id >> 1) + 64)
+        ..setRange(0, _known.length, _known);
+    }
+    switch (_known[id]) {
+      case 1:
+        return false;
+      case 2:
+        return true;
+    }
+    final stacks = _stacksAlone(style);
+    _known[id] = switch (stacks) {
+      true => 2,
+      false => 1,
+    };
+    return stacks;
+  }
+
+  bool _stacksAlone(ComputedStyle style) {
+    final position = style.position;
+    if (position == Kw.fixed || position == Kw.sticky) return true;
     if (style.opacity < 1) return true;
     if (_set(style, Prop.transform)) return true;
     if (_set(style, Prop.translate) ||
@@ -104,7 +139,10 @@ final class PaintOrder {
       return true;
     }
     if (_set(style, Prop.clipPath) || _set(style, Prop.maskImage)) return true;
-    return engine.animated.of(node) != null;
+    if (_stacksBy(style, Prop.isolation)) return true;
+    if (_stacksBy(style, Prop.mixBlendMode)) return true;
+    if (_stacksBy(style, Prop.willChange)) return true;
+    return _stacksBy(style, Prop.contain);
   }
 
   /// The `z-index` [node] is stacked by: its own where it applies, to a
@@ -124,6 +162,57 @@ final class PaintOrder {
       _ => false,
     };
   }
+
+  final Map<int, bool> _stacking = {};
+
+  /// Whether the value of [prop] in [style], kept as written, makes a
+  /// stacking context: `isolation: isolate`, a `mix-blend-mode` other than
+  /// `normal`, a `will-change` naming a property that makes one, and
+  /// `contain` with paint or layout containment. Decided once per value.
+  bool _stacksBy(ComputedStyle style, int prop) {
+    final atom = style.rawAtom(prop);
+    if (atom < 0) return false;
+    final key = atom * 4 + (prop - Prop.isolation);
+    if (_stacking[key] case final known?) return known;
+    final words = _arena.atoms
+        .resolve(atom)
+        .toLowerCase()
+        .split(RegExp(r'[\s,]+'))
+        .where((word) => word.isNotEmpty)
+        .toSet();
+    final stacks = switch (prop) {
+      Prop.isolation => words.contains('isolate'),
+      Prop.mixBlendMode => !words.contains('normal'),
+      Prop.willChange => words.any(_willChangeStacking.contains),
+      _ => words.any(_containStacking.contains),
+    };
+    return _stacking[key] = stacks;
+  }
+
+  static const Set<String> _willChangeStacking = {
+    'transform',
+    'translate',
+    'rotate',
+    'scale',
+    'opacity',
+    'filter',
+    'backdrop-filter',
+    'clip-path',
+    'mask',
+    'mask-image',
+    'isolation',
+    'mix-blend-mode',
+    'perspective',
+    'contain',
+    'z-index',
+  };
+
+  static const Set<String> _containStacking = {
+    'paint',
+    'layout',
+    'strict',
+    'content',
+  };
 
   /// Whether a property kept as written, such as `transform`, holds
   /// anything but `none`.

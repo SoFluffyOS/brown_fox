@@ -74,6 +74,29 @@ void main() {
     expect(color & 0xFF, lessThan(0x10));
   });
 
+  for (final (name, declaration) in const [
+    ('isolation: isolate', 'isolation:isolate'),
+    ('will-change: opacity', 'will-change:opacity'),
+    ('contain: paint', 'contain:paint'),
+  ]) {
+    test('$name makes a stacking context painted over later in-flow '
+        'blocks', () async {
+      final html =
+          '<div style="$declaration;$square;background:#f00"></div>'
+          '<div style="$square;margin-top:-60px;background:#00f"></div>';
+      expect(await colorAt(html, 30, 30), red);
+    });
+  }
+
+  test('will-change and contain without a property that stacks leave a box '
+      'in the flow', () async {
+    const html =
+        '<div style="will-change:scroll-position;contain:size;$square;'
+        'background:#f00"></div>'
+        '<div style="$square;margin-top:-60px;background:#00f"></div>';
+    expect(await colorAt(html, 30, 30), blue);
+  });
+
   test('a transformed box paints after a later relative sibling only by tree '
       'order', () async {
     const html =
