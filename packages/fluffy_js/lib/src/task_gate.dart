@@ -36,6 +36,30 @@ final class TaskGate {
   /// arrives meanwhile is seen this late at most.
   Duration longSlice = const Duration(milliseconds: 50);
 
+  /// Whether the view itself is moving, as the user scrolls it, when the
+  /// turns between two frames share [frameShare]; unset, [turnWanted].
+  bool Function()? shareWanted;
+
+  bool get _shares => (shareWanted ?? turnWanted)?.call() ?? false;
+
+  /// Script time all the turns from one frame of the view to the next may
+  /// take while the view moves ([shareWanted]); past
+  /// it, a task its slice stopped carries on after the next frame. A frame
+  /// that came after two turns of a slice each, a timer's and its own
+  /// animation frames', held the view twice as long as one. Unset, each
+  /// turn has its [slice].
+  Duration? frameShare;
+
+  /// Script time since the last [frame], turns ended.
+  var _sinceFrame = 0;
+
+  /// Whether a stopped task waits for the next frame to carry on.
+  var _afterFrame = false;
+  Timer? _frameFallback;
+
+  /// Carries on without the frame when none comes this soon.
+  static const _frameWait = Duration(milliseconds: 20);
+
   var _turnStart = -1;
 
   final Queue<void Function()> _held = Queue();
@@ -76,10 +100,45 @@ final class TaskGate {
     if (length == null || _atomic > 0) return;
     if (_turnEnd < 0) {
       _turnStart = Interpreter.sliceClock.elapsedMicroseconds;
-      _turnEnd = _turnStart + length.inMicroseconds;
-      scheduleMicrotask(() => _turnEnd = -1);
+      _turnEnd = _turnStart + _turnLength(length.inMicroseconds);
+      scheduleMicrotask(_endTurn);
     }
     vm.sliceEnd = _turnEnd;
+  }
+
+  void _endTurn() {
+    _sinceFrame += Interpreter.sliceClock.elapsedMicroseconds - _turnStart;
+    _turnEnd = -1;
+  }
+
+  /// The slice of a turn that starts now: what the frame's share leaves,
+  /// but never under a millisecond, so every turn makes progress.
+  int _turnLength(int length) {
+    final share = frameShare;
+    if (share == null || !_shares) return length;
+    final left = share.inMicroseconds - _sinceFrame;
+    if (left >= length) return length;
+    if (left < 1000) return 1000;
+    return left;
+  }
+
+  /// Script time since the last frame, the turn running now included.
+  int get _spentSinceFrame => switch (_turnEnd < 0) {
+    true => _sinceFrame,
+    false =>
+      _sinceFrame + Interpreter.sliceClock.elapsedMicroseconds - _turnStart,
+  };
+
+  /// A frame of the view began: the turns after it start a share of their
+  /// own, and a task that waited for it carries on once it is drawn.
+  void frame() {
+    _sinceFrame = 0;
+    if (!_afterFrame) return;
+    _afterFrame = false;
+    _frameFallback?.cancel();
+    _frameFallback = null;
+    _resumeScheduled = false;
+    scheduleResume();
   }
 
   /// Moves the slice on when nothing waits for the turn and the turn is
@@ -121,6 +180,21 @@ final class TaskGate {
   void scheduleResume() {
     if (_resumeScheduled) return;
     _resumeScheduled = true;
+    final share = frameShare;
+    final waitsForFrame =
+        share != null && _shares && _spentSinceFrame >= share.inMicroseconds;
+    if (waitsForFrame) {
+      _afterFrame = true;
+      _frameFallback ??= Timer(_frameWait, () {
+        _frameFallback = null;
+        if (!_afterFrame) return;
+        _afterFrame = false;
+        _resumeScheduled = false;
+        _sinceFrame = 0;
+        scheduleResume();
+      });
+      return;
+    }
     Timer.run(() {
       _resumeScheduled = false;
       resume();
@@ -150,6 +224,9 @@ final class TaskGate {
 
   /// Forgets the stopped task and everything that waited for it.
   void clear() {
+    _frameFallback?.cancel();
+    _frameFallback = null;
+    _afterFrame = false;
     vm.dropSuspended();
     _held.clear();
     _whenDone.clear();

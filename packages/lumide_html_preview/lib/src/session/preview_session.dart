@@ -157,9 +157,22 @@ class PreviewSession extends ChangeNotifier {
   /// Since the view last scrolled or zoomed.
   final Stopwatch _sinceMove = Stopwatch();
 
-  void _viewMoved() => _sinceMove
-    ..reset()
-    ..start();
+  void _viewMoved() {
+    _sinceMove
+      ..reset()
+      ..start();
+    _sinceScroll
+      ..reset()
+      ..start();
+  }
+
+  /// Since the view last scrolled or zoomed itself, not counting a page
+  /// just shown.
+  final Stopwatch _sinceScroll = Stopwatch();
+
+  bool _viewScrolling() =>
+      _sinceScroll.isRunning &&
+      _sinceScroll.elapsed < const Duration(milliseconds: 500);
 
   bool _viewMoving() =>
       _sinceMove.isRunning &&
@@ -1130,7 +1143,9 @@ class PreviewSession extends ChangeNotifier {
     // A page that just appeared is about to be scrolled, as a page that
     // moves is: its scripts take short turns and its restyles are cut
     // over frames for a while, so the first wheel turns are not held.
-    _viewMoved();
+    _sinceMove
+      ..reset()
+      ..start();
     _create(staged);
     // A page still arriving goes on growing now that it is shown.
     if (_loading case final load? when identical(load.staged, staged)) {
@@ -1357,6 +1372,10 @@ class PreviewSession extends ChangeNotifier {
       ..onHiddenTimerSet = _backgroundTimers.poke
       ..scriptSlice = scriptSlice
       ..taskSlice = taskSlice
+      // The turns between two frames share one slice while the view
+      // scrolls; a page just shown loads on at a slice a turn.
+      ..frameShare = taskSlice
+      ..shareWanted = _viewScrolling
       // A slice ends a turn only while the page scrolls or zooms, when a
       // frame behind it would show; a page loading unwatched runs its
       // tasks on.

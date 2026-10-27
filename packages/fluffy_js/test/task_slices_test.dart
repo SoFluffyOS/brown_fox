@@ -430,6 +430,33 @@ void main() {
       );
     });
 
+    test('turns between two frames share one slice while the view moves, '
+        'and a task past its share carries on after the next frame', () async {
+      final dom = DomHarness('<p></p>');
+      dom.runtime
+        ..runsTasksBetweenFrames = true
+        ..taskSlice = const Duration(milliseconds: 2)
+        ..frameShare = const Duration(milliseconds: 2)
+        ..turnWanted = (() => true);
+      dom.runtime.runScript(
+        'var n = 0; for (let i = 0; i < 300000; i++) n += i % 7;',
+      );
+      expect(dom.runtime.isBusy, isTrue);
+      final stops = dom.vm.suspensions;
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      // No frame came: the task waits for one.
+      expect(dom.vm.suspensions, stops);
+      dom.advance(16);
+      await Future<void>.delayed(Duration.zero);
+      expect(dom.vm.suspensions, greaterThan(stops));
+      // Without frames it still carries on, a turn every little while.
+      for (var turn = 0; turn < 2000 && dom.runtime.isBusy; turn++) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(dom.runtime.isBusy, isFalse);
+      expect(read(dom, 'n'), '899997');
+    });
+
     test('modules run after their dependencies, each to its end', () async {
       final dom = slicedPage(
         '<script type="module" src="main.js"></script>',

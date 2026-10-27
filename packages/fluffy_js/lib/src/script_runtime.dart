@@ -344,6 +344,18 @@ final class ScriptRuntime
 
   set taskSlice(Duration? value) => _gate.slice = value;
 
+  /// Script time the turns from one frame to the next may take in all while
+  /// the view moves; see [TaskGate.frameShare].
+  Duration? get frameShare => _gate.frameShare;
+
+  set frameShare(Duration? value) => _gate.frameShare = value;
+
+  /// Whether the view moves, when [frameShare] holds; see
+  /// [TaskGate.shareWanted].
+  bool Function()? get shareWanted => _gate.shareWanted;
+
+  set shareWanted(bool Function()? value) => _gate.shareWanted = value;
+
   late final TaskGate _gate;
 
   /// Whether something waits for the event loop, such as a frame the view
@@ -1715,6 +1727,7 @@ final class ScriptRuntime
     _advanceClock(now);
     final frameTime = _virtualMs;
     _wake.frame();
+    _gate.frame();
     timers.tick(_runTimer, frameTime);
     observers.check();
     _mediaChanged = false;
