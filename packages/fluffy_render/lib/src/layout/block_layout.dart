@@ -195,7 +195,7 @@ final class BlockLayouter {
       replaced,
       containingWidth,
       forcedWidth,
-      shrinkToFit || style.display == Kw.table,
+      shrinkToFit || style.display == Kw.table || _fitsContent(node),
       borderBox,
       definiteHeight,
     );
@@ -1267,6 +1267,10 @@ final class BlockLayouter {
     }
     return math.max(0.0, containingWidth - metrics.marginWidth);
   }
+
+  /// Whether [node] is as wide as its content when its width is auto,
+  /// whatever its display: a button never fills the line as a block does.
+  bool _fitsContent(int node) => engine.arena.tagAtom[node] == Atoms.button;
 
   static bool _hasPercentPadding(ComputedStyle style) =>
       style.percentOf(Prop.paddingLeft) != 0 ||
