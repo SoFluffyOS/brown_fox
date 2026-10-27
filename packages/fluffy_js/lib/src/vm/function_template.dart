@@ -270,6 +270,17 @@ final class FunctionTemplate {
     compilations++;
   }
 
+  /// Takes the code of [built], the same function compiled elsewhere ahead
+  /// of its first call, unless this template has its code already. Returns
+  /// whether it took it.
+  bool takeAhead(FunctionTemplate built) {
+    if (_pending == null || built.isPending) return false;
+    _pending = null;
+    adopt(built);
+    compilations++;
+    return true;
+  }
+
   /// Takes the compiled parts of [built], which describes the same function.
   void adopt(FunctionTemplate built) {
     code = built.code;

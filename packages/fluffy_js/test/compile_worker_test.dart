@@ -149,4 +149,70 @@ void main() {
     final harness = JsHarness()..vm.codeCache = cache;
     expect(harness.run(_script), JsHarness().run(_script));
   });
+
+  /// Waits, a bounded number of turns, until [done] holds.
+  Future<void> until(bool Function() done) async {
+    for (var turn = 0; turn < 400 && !done(); turn++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
+  test('the bodies of the top-level functions of a script follow it compiled, '
+      'and its first calls compile nothing here', () async {
+    final expected = JsHarness().run(_script);
+    final compiled = await worker.compileBytes(_bytes(_script));
+    final script = compiled?.script;
+    if (compiled == null || script == null) fail('no script came back');
+    expect(script.functions.where((inner) => inner.isPending), hasLength(40));
+    await until(() => worker.bodiesAhead == 40);
+    expect(worker.bodiesAhead, 40);
+    expect(script.functions.where((inner) => inner.isPending), isEmpty);
+    final cache = MemoryCodeCache();
+    compiled.storeIn(cache);
+    final before = FunctionTemplate.compilations;
+    expect((JsHarness()..vm.codeCache = cache).run(_script), expected);
+    expect(FunctionTemplate.compilations, before);
+  });
+
+  test('a body compiled here before its batch came keeps its code', () async {
+    final compiled = await worker.compileBytes(_bytes(_script));
+    final script = compiled?.script;
+    if (compiled == null || script == null) fail('no script came back');
+    final first = script.functions.first..ensureCompiled();
+    final code = first.code;
+    await until(() => worker.bodiesAhead == 39);
+    expect(worker.bodiesAhead, 39);
+    expect(identical(first.code, code), isTrue);
+    final cache = MemoryCodeCache();
+    compiled.storeIn(cache);
+    expect(
+      (JsHarness()..vm.codeCache = cache).run(_script),
+      JsHarness().run(_script),
+    );
+  });
+
+  test('the bodies of a module bundle follow it compiled too', () async {
+    final factories = [
+      for (var index = 0; index < 12; index++)
+        'm$index(e) { var total = 0, label = "module $index"; '
+            'for (var i = 0; i < 20; i++) { total += (i * $index) % 5; } '
+            'e.value = total + $index + label.length; }',
+    ].join(',');
+    final source =
+        'export const modules = {$factories};'
+        'export function run() { const e = {}; let sum = 0; '
+        'for (const key in modules) { modules[key](e); sum += e.value; } '
+        'return sum; }';
+    final compiled = await worker.compileBytes(_bytes(source), module: true);
+    final wrapper = compiled?.moduleWrapper;
+    if (compiled == null || wrapper == null) fail('no module came back');
+    await until(() => worker.bodiesAhead == 13);
+    expect(worker.bodiesAhead, 13);
+    final pending = [
+      for (final module in wrapper.functions)
+        for (final body in module.functions)
+          if (body.isPending) body,
+    ];
+    expect(pending, isEmpty);
+  });
 }

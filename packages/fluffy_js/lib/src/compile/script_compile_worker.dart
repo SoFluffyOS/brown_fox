@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -37,6 +38,11 @@ final class CompiledScript {
     : script = null,
       module = null,
       moduleWrapper = null;
+
+  /// The template whose functions are the script's or module's top-level
+  /// ones: the script's, or the module's function inside its wrapper.
+  FunctionTemplate? get _outermost =>
+      script ?? moduleWrapper?.functions.singleOrNull;
 
   /// Puts the code where an interpreter compiling [source] looks first,
   /// unless [cache] holds it already.
@@ -93,6 +99,10 @@ final class ScriptCompileWorker {
   late final StreamSubscription<Object?> _replies;
   final Map<int, Completer<CompiledScript?>> _pending = {};
   final Map<int, bool Function(CodeKey key)> _knownChecks = {};
+
+  /// Scripts sent back whose outermost functions the worker goes on
+  /// compiling, by request.
+  final Map<int, FunctionTemplate> _aheadOf = {};
   var _nextId = 0;
   var _closed = false;
 
@@ -130,6 +140,10 @@ final class ScriptCompileWorker {
   int compiled = 0;
   int skipped = 0;
 
+  /// Function bodies compiled here after their script came back and taken
+  /// before their first call, for tests and profiling.
+  int bodiesAhead = 0;
+
   /// Whether [close] was called.
   bool get isClosed => _closed;
 
@@ -162,10 +176,23 @@ final class ScriptCompileWorker {
 
   void _answered(Object? message) {
     switch (message) {
-      case _CompileReply(id: final id, compiled: final code):
+      case _CompileReply(id: final id, compiled: final code, :final ahead):
         _knownChecks.remove(id);
         if (code != null) compiled++;
+        if (code?._outermost case final outermost? when ahead) {
+          _aheadOf[id] = outermost;
+        }
         _pending.remove(id)?.complete(code);
+      case _Bodies(:final id, :final indices, :final bodies, :final last):
+        final script = _aheadOf[id];
+        if (last) _aheadOf.remove(id);
+        if (script == null) return;
+        final functions = script.functions;
+        for (var at = 0; at < indices.length; at++) {
+          final index = indices[at];
+          if (index >= functions.length) continue;
+          if (functions[index].takeAhead(bodies[at])) bodiesAhead++;
+        }
       case _Decoded(:final id, :final source, :final key):
         final known = _knownChecks.remove(id)?.call(key) ?? false;
         _requests.send(_Decision(id, compile: !known));
@@ -189,6 +216,7 @@ final class ScriptCompileWorker {
     }
     _pending.clear();
     _knownChecks.clear();
+    _aheadOf.clear();
   }
 }
 
@@ -228,10 +256,109 @@ final class _Decision {
 }
 
 final class _CompileReply {
-  const _CompileReply(this.id, this.compiled);
+  const _CompileReply(this.id, this.compiled, {this.ahead = false});
 
   final int id;
   final CompiledScript? compiled;
+
+  /// Whether [_Bodies] for the script's outermost functions follow.
+  final bool ahead;
+}
+
+/// Bodies of a script's outermost functions, compiled after the script was
+/// sent back, for the functions at [indices] of its template.
+final class _Bodies {
+  const _Bodies(this.id, this.indices, this.bodies, {required this.last});
+
+  final int id;
+  final Int32List indices;
+  final List<FunctionTemplate> bodies;
+
+  /// Whether no more bodies of the script follow.
+  final bool last;
+}
+
+/// A script whose outermost function bodies the worker compiles while it
+/// has nothing else to do.
+final class _AheadJob {
+  _AheadJob(this.id, this.script);
+
+  final int id;
+  final FunctionTemplate script;
+  var next = 0;
+  var compiledLength = 0;
+}
+
+/// Compiles the bodies of the functions a script defines at its top level,
+/// such as the modules of a bundle that the script registers and the page
+/// requires as it starts, between requests, a slice at a time, and sends
+/// them back for their first call to find compiled. A body called before
+/// its batch arrives is compiled where it runs, and the batch's copy is
+/// dropped.
+final class _CompileAhead {
+  _CompileAhead(this.replies);
+
+  final SendPort replies;
+
+  /// Work per turn of the worker's loop, so a request waits at most this.
+  static const slice = Duration(milliseconds: 4);
+
+  /// Source of a script's bodies compiled ahead at most, so a large bundle
+  /// whose modules mostly never run does not fill memory with their code.
+  static const maxLength = 512 * 1024;
+
+  final Queue<_AheadJob> _jobs = Queue();
+  var _scheduled = false;
+
+  /// Whether [script] has bodies to compile ahead, in which case they are
+  /// queued and follow its reply.
+  bool plan(int id, FunctionTemplate script) {
+    if (!script.functions.any((inner) => inner.isPending)) return false;
+    _jobs.add(_AheadJob(id, script));
+    _schedule();
+    return true;
+  }
+
+  void _schedule() {
+    if (_scheduled || _jobs.isEmpty) return;
+    _scheduled = true;
+    Timer.run(_run);
+  }
+
+  void _run() {
+    _scheduled = false;
+    final clock = Stopwatch()..start();
+    final budget = slice.inMicroseconds;
+    while (_jobs.isNotEmpty && clock.elapsedMicroseconds < budget) {
+      final job = _jobs.first;
+      final functions = job.script.functions;
+      final indices = <int>[];
+      final bodies = <FunctionTemplate>[];
+      while (job.next < functions.length &&
+          job.compiledLength < maxLength &&
+          clock.elapsedMicroseconds < budget) {
+        final index = job.next++;
+        final inner = functions[index];
+        if (!inner.isPending) continue;
+        try {
+          inner.ensureCompiled();
+        } on Object {
+          continue;
+        }
+        job.compiledLength += inner.sourceEnd - inner.sourceStart;
+        indices.add(index);
+        bodies.add(inner);
+      }
+      final last =
+          job.next >= functions.length || job.compiledLength >= maxLength;
+      if (last) _jobs.removeFirst();
+      if (indices.isEmpty && !last) continue;
+      replies.send(
+        _Bodies(job.id, Int32List.fromList(indices), bodies, last: last),
+      );
+    }
+    _schedule();
+  }
 }
 
 void _workerMain(SendPort replies) {
@@ -239,6 +366,15 @@ void _workerMain(SendPort replies) {
   replies.send(requests.sendPort);
   // Requests waiting for a decision, with their text.
   final asked = <int, (_CompileRequest, String)>{};
+  final ahead = _CompileAhead(replies);
+  void reply(int id, CompiledScript? compiled) {
+    final planned = switch (compiled?._outermost) {
+      final FunctionTemplate outermost => ahead.plan(id, outermost),
+      null => false,
+    };
+    replies.send(_CompileReply(id, compiled, ahead: planned));
+  }
+
   requests.listen((message) {
     switch (message) {
       case _CompileRequest(:final id, :final asks) when asks:
@@ -253,14 +389,12 @@ void _workerMain(SendPort replies) {
         );
       case final _CompileRequest request:
         final source = utf8.decode(request.bytes, allowMalformed: true);
-        replies.send(
-          _CompileReply(request.id, _compileOrNull(request, source)),
-        );
+        reply(request.id, _compileOrNull(request, source));
       case _Decision(:final id, :final compile):
         final waiting = asked.remove(id);
         if (waiting == null || !compile) return;
         final (request, source) = waiting;
-        replies.send(_CompileReply(id, _compileOrNull(request, source)));
+        reply(id, _compileOrNull(request, source));
     }
   });
 }
