@@ -2109,7 +2109,13 @@ class PreviewSession extends ChangeNotifier {
   }
 
   void _sheetChangesDue() {
-    if (!_stylesDirty || !_created) return;
+    if (!_created) return;
+    // A geometry or style read applied the change already, and the load
+    // may have waited only for it.
+    if (!_stylesDirty) {
+      _checkSettled();
+      return;
+    }
     // A script task its slice stopped sees no sheet change under it: the
     // sheets are read again once it is done.
     if (_runtime case final runtime? when runtime.isBusy) {
