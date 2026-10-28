@@ -362,11 +362,15 @@ final class ClientRects {
     final segments = _withHangingSpaces(
       node,
       paragraph,
-      _lineSegments(
+      _withLeadingSpaces(
+        node,
         paragraph,
-        from,
-        to,
-        splitTabs: preserved && _arena.textOf(node).contains('\t'),
+        _lineSegments(
+          paragraph,
+          from,
+          to,
+          splitTabs: preserved && _arena.textOf(node).contains('\t'),
+        ),
       ),
       to,
     );
@@ -406,6 +410,70 @@ final class ClientRects {
       }
     }
     return rects;
+  }
+
+  /// [segments] of the text of [node] with the spaces a line of `pre-wrap` or
+  /// `break-spaces` text starts with in a segment of their own, as Chrome
+  /// lists them apart from the words after them.
+  List<_Segment> _withLeadingSpaces(
+    int node,
+    ui.Paragraph paragraph,
+    List<_Segment> segments,
+  ) {
+    final whiteSpace = engine.style(node).whiteSpace;
+    final wraps = whiteSpace == Kw.preWrap || whiteSpace == Kw.breakSpaces;
+    if (!wraps || paragraph is! LaidParagraph) return segments;
+    final text = paragraph.text;
+    final apart = <_Segment>[];
+    for (final segment in segments) {
+      final startsLine =
+          segment.end > segment.start &&
+          segment.end <= text.length &&
+          _startsText(text, paragraph, segment.start);
+      var cut = segment.start;
+      while (startsLine && cut < segment.end && _isSpaceUnit(text, cut)) {
+        cut++;
+      }
+      final splits = cut > segment.start && cut < segment.end;
+      if (!splits) {
+        apart.add(segment);
+        continue;
+      }
+      apart
+        ..add((
+          start: segment.start,
+          end: cut,
+          left: segment.left,
+          right: segment.right,
+        ))
+        ..add((
+          start: cut,
+          end: segment.end,
+          left: segment.left,
+          right: segment.right,
+        ));
+    }
+    return apart;
+  }
+
+  /// Whether [offset] is where a line starts that is not the result of
+  /// wrapping: the text's start or what follows a forced break, after the
+  /// room text-indent leaves.
+  static bool _startsText(String text, ui.Paragraph paragraph, int offset) {
+    final lineStart = paragraph
+        .getLineBoundary(ui.TextPosition(offset: offset))
+        .start;
+    for (var index = lineStart; index < offset; index++) {
+      if (text.codeUnitAt(index) != 0xFFFC) return false;
+    }
+    return lineStart == 0 || text.codeUnitAt(lineStart - 1) == 0x0A;
+  }
+
+  /// Whether the code unit at [index] of [text] is a space, a no-break space
+  /// or the zero-width space that follows one in `break-spaces` text.
+  static bool _isSpaceUnit(String text, int index) {
+    final unit = text.codeUnitAt(index);
+    return unit == 0x20 || unit == 0xA0 || unit == 0x200B;
   }
 
   /// [segments] of the preserved text of [node] with the spaces that hang at
@@ -789,7 +857,7 @@ final class ClientRects {
       _lineSegments(paragraph, start, end),
       end,
     );
-    for (final segment in segments) {
+    for (final segment in _withLeadingSpaces(node, paragraph, segments)) {
       // The fragment of a forced break has no area in a font of no size,
       // and Chrome leaves it out.
       final emptyBreak = flat && segment.start == segment.end && end > start;

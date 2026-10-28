@@ -30,6 +30,7 @@ final class TextStyleBuilder {
   final Map<ComputedStyle, Map<String, double>> _widths = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _small = HashMap.identity();
   final Map<ComputedStyle, Map<int, ui.TextStyle?>> _rooms = HashMap.identity();
+  final Map<ComputedStyle, ui.TextStyle> _unspaced = HashMap.identity();
   final Map<ComputedStyle, CharWidths> _chars = HashMap.identity();
   var _fontVersion = 0;
 
@@ -67,6 +68,20 @@ final class TextStyleBuilder {
       decorated: decorated,
       inLine: true,
       separatorsApart: true,
+    );
+  }
+
+  /// The text style of [style] without its letter spacing, for the
+  /// characters that take none. Kept like [cachedTextStyle].
+  ui.TextStyle cachedUnspacedStyle(ComputedStyle style) {
+    _dropStaleStyles();
+    return _unspaced[style] ??= textStyle(
+      style,
+      decorated: false,
+      inLine: true,
+      separatorsApart: true,
+      extraSpacing: -style.letterSpacing,
+      noSpacing: true,
     );
   }
 
@@ -258,6 +273,7 @@ final class TextStyleBuilder {
     _decorated.clear();
     _plain.clear();
     _rooms.clear();
+    _unspaced.clear();
     _separators.clear();
     _plainSeparators.clear();
     _spaces.clear();
@@ -370,7 +386,9 @@ final class TextStyleBuilder {
   /// letter spacing and [fontFeatures] turn on OpenType features. A
   /// [asSeparator] style is for one word separator: its word spacing is
   /// given as letter spacing. With [separatorsApart] the text engine adds no
-  /// word spacing, as the separators stand in styles of their own.
+  /// word spacing, as the separators stand in styles of their own, and with
+  /// [noSpacing] it adds no letter spacing either, where the style of the text
+  /// around would give some.
   ui.TextStyle textStyle(
     ComputedStyle style, {
     int? colorOverride,
@@ -381,6 +399,7 @@ final class TextStyleBuilder {
     double extraSpacing = 0,
     bool asSeparator = false,
     bool separatorsApart = false,
+    bool noSpacing = false,
     List<ui.FontFeature>? fontFeatures,
   }) {
     final font = fonts.resolve(_familyList(style));
@@ -417,9 +436,9 @@ final class TextStyleBuilder {
       },
       fontFamily: font.family,
       fontFamilyFallback: font.fallbacks,
-      letterSpacing: switch (spacing == 0) {
-        true => null,
-        false => spacing,
+      letterSpacing: switch ((spacing == 0, noSpacing)) {
+        (true, false) => null,
+        _ => spacing,
       },
       // Always given, so a run with none does not take the room of the run
       // around it.

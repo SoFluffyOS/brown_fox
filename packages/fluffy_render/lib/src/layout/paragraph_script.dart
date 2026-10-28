@@ -160,16 +160,43 @@ final class ParagraphScript {
   /// where Chrome does when the lines start at the left: it puts half the
   /// letter spacing before the first glyph of a line, where Chrome puts all
   /// of it after each, so every glyph of the line stands that much further
-  /// along. Taken as the block's letter spacing, which most lines start
-  /// with; lines that are not aligned to the left do not move.
+  /// along. Taken from the first glyph of the paragraph, which is the one the
+  /// first line starts with; lines that are not aligned to the left do not
+  /// move.
   double get glyphShift {
-    final spacing = blockStyle.letterSpacing;
+    final spacing = _firstSpacing();
     if (spacing == 0) return 0;
     final aligned = TextStyleBuilder.textAlign(blockStyle.textAlign);
     return switch (aligned == ui.TextAlign.left) {
       true => spacing / 2,
       false => 0,
     };
+  }
+
+  /// The letter spacing the first glyph is drawn with: its style's, the
+  /// block's when a box comes first.
+  double _firstSpacing() {
+    final open = <(ComputedStyle, bool)>[];
+    for (var index = 0; index < _ops.length; index++) {
+      final arg = _args[index];
+      switch (_ops[index]) {
+        case _push when arg is ComputedStyle:
+          open.add((arg, true));
+        case _pushPlain when arg is ComputedStyle:
+          open.add((arg, false));
+        case _pushRoom when arg is _Room:
+          open.add((arg.style, false));
+        case _pushSmallCaps || _pushUndecorated || _pushUpright:
+          if (open.isNotEmpty) open.add((open.last.$1, false));
+        case _pop:
+          if (open.isNotEmpty) open.removeLast();
+        case _placeholder:
+          return blockStyle.letterSpacing;
+        case _text when arg is String && arg.isNotEmpty && open.isNotEmpty:
+          return open.last.$1.letterSpacing;
+      }
+    }
+    return blockStyle.letterSpacing;
   }
 
   void _noteBox(ComputedStyle style) {
@@ -993,13 +1020,44 @@ final class ParagraphScript {
     return out?.toString() ?? text;
   }
 
+  /// Adds [text]. A zero-width space, which lets a line end where `break-spaces`
+  /// text has a space, takes none of the letter spacing, as Chrome has no
+  /// character there, so it is set in a style of its own.
+  void _addText(
+    ui.ParagraphBuilder builder,
+    String text,
+    (ComputedStyle, bool)? inside,
+  ) {
+    final spacing = switch (inside) {
+      (final style, _) => style.letterSpacing,
+      null => 0.0,
+    };
+    if (inside == null || spacing == 0 || !text.contains(_zeroWidth)) {
+      _addSpaced(builder, text, inside);
+      return;
+    }
+    var from = 0;
+    for (var at = 0; at < text.length; at++) {
+      if (text[at] != _zeroWidth) continue;
+      if (at > from) _addSpaced(builder, text.substring(from, at), inside);
+      builder
+        ..pushStyle(_styles.cachedUnspacedStyle(inside.$1))
+        ..addText(_zeroWidth)
+        ..pop();
+      from = at + 1;
+    }
+    if (from < text.length) _addSpaced(builder, text.substring(from), inside);
+  }
+
+  static const String _zeroWidth = '\u200B';
+
   /// Adds [text] to [builder] in the style [inside] names. Where that style
   /// has word spacing, each space and no-break space stands in a style of
   /// its own that carries the room as letter spacing: the text engine adds
   /// word spacing to a space only after a letter, never to the first of a
   /// line, one that ends its style or a no-break space, where Chrome adds
   /// it to every one.
-  void _addText(
+  void _addSpaced(
     ui.ParagraphBuilder builder,
     String text,
     (ComputedStyle, bool)? inside,

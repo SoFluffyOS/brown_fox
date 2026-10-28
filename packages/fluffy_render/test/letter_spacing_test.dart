@@ -74,4 +74,20 @@ void main() {
     final text = doc.arena.firstChildIdx[doc.byId('d')];
     expect(ClientRects(doc.layout).textRects(text, 0, 3).single.left, 0);
   });
+
+  test('a span that starts the line starts it with its own room', () {
+    final doc = layoutHtml(
+      box(
+        'letter-spacing:4px',
+        '<span id="s" style="letter-spacing:8px">bb</span>cc',
+      ),
+    );
+    final text = doc.arena.firstChildIdx[doc.byId('s')];
+    expect(
+      _all(ClientRects(doc.layout).textRects(text, 0, 2)),
+      [
+        [0, 0, 36, 10],
+      ],
+    );
+  });
 }
