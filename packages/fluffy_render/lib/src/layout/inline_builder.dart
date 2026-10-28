@@ -435,17 +435,11 @@ final class InlineBuilder {
     final left = metrics.marginLeft + metrics.borderLeft + metrics.paddingLeft;
     final right =
         metrics.marginRight + metrics.borderRight + metrics.paddingRight;
-    // The edge a line meets first is the one on the right where it reads
-    // from the right.
-    final reads = style.keywordOf(Prop.direction) == Kw.rtl;
-    final leading = switch (reads) {
-      true => right,
-      false => left,
-    };
-    final trailing = switch (reads) {
-      true => left,
-      false => right,
-    };
+    // A paragraph places the spacers at the two ends of a box on the sides
+    // they name whichever way the box or its text reads, as Chrome puts
+    // the edges of a box that stands on one line.
+    final leading = left;
+    final trailing = right;
     // A collapsed space belongs to the text that produced it, not to the
     // inline box that follows, so it is neither underlined nor tinted by it.
     if (_pendingSpace && _pendingBreaks == 0) _flushPending();

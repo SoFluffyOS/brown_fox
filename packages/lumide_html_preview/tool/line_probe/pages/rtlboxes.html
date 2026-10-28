@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>rtl inline boxes</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.c { width: 360px; margin: 0 0 6px; }
+.rtl { direction: rtl; }
+.e { margin: 0 4px 0 9px; padding: 0 3px 0 6px; border: solid #333; border-width: 0 2px 0 5px; background: #ccc; }
+</style></head><body>
+<div id="e1" class="c rtl" data-t>שלום <b id="e1a" class="e">עולם יפה</b> שלום</div>
+<div id="e2" class="c rtl" data-t>abc <b id="e2a" class="e">def ghi</b> jkl</div>
+<div id="e3" class="c" data-t>abc <b id="e3a" class="e" style="direction:rtl">def ghi</b> jkl</div>
+<div id="e4" class="c" data-t>abc <b id="e4a" class="e" style="direction:rtl">עולם יפה</b> jkl</div>
+<div id="e5" class="c rtl" data-t>שלום <b id="e5a" class="e" style="direction:ltr">עולם יפה</b> שלום</div>
+<div id="e6" class="c rtl" data-t>שלום <b id="e6a" class="e" style="direction:ltr">abc def</b> שלום</div>
+<div id="e7" class="c" data-t>abc <b id="e7a" class="e">def ghi</b> jkl</div>
+<div id="e8" class="c rtl" data-t>שלום <b id="e8a" class="e">abc def</b> שלום</div>
+<div id="e9" class="c rtl" data-t><b id="e9a" class="e">שלום</b></div>
+<div id="e10" class="c rtl" data-t>שלום <b id="e10a" class="e"><i id="e10b" class="e">עולם</i> יפה</b> שלום</div>
+</body></html>
