@@ -149,6 +149,7 @@ final class ScriptRuntime
     ElementsApi(ctx, eventTargets, _dispatchSynthetic).install();
     topLayer = TopLayerApi(ctx, eventTargets, _dispatchSynthetic)..install();
     pointerApi = PointerApi(ctx, events)..install();
+    arena.pointers.isSecure = () => isSecureContext(ctx.baseUrl);
     ctx.clickWithoutHost = ClickActivation(
       ctx,
       events,

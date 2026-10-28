@@ -500,6 +500,9 @@ final class InteractionController {
     if (_selectsText) _dragSelectionTo(x, y, scrollY);
     final node = pointers.target(input, hitTest(x, y, scrollY));
     final overText = _overText;
+    if (node != DocumentArena.noNode) {
+      pointers.raw(input, node, x, y, buttons: buttons, modifiers: modifiers);
+    }
     pointers.boundary(
       input,
       node,

@@ -98,6 +98,7 @@ final class PointerDispatcher {
   late final int _enter = _arena.atoms.intern('pointerenter');
   late final int _leave = _arena.atoms.intern('pointerleave');
   late final int _cancel = _arena.atoms.intern('pointercancel');
+  late final int _raw = _arena.atoms.intern('pointerrawupdate');
   late final int _got = _arena.atoms.intern('gotpointercapture');
   late final int _lost = _arena.atoms.intern('lostpointercapture');
 
@@ -176,6 +177,33 @@ final class PointerDispatcher {
         tiltY: input.tiltY,
         twist: input.twist,
         coalesced: coalesced,
+      ),
+    );
+  }
+
+  /// Fires `pointerrawupdate` for a move of [input] to [node]: it comes
+  /// before the boundary events and the `pointermove` of the same move, and
+  /// only a page that listens for it, in a secure context, is sent it.
+  void raw(
+    PointerInput input,
+    int node,
+    double x,
+    double y, {
+    int buttons = 0,
+    int modifiers = 0,
+  }) {
+    if (input.compat || !_pointers.wantsRawUpdates) return;
+    _dispatch(
+      _make(
+        _raw,
+        node,
+        input,
+        x,
+        y,
+        buttons: buttons,
+        modifiers: modifiers,
+        cancelable: false,
+        coalesced: true,
       ),
     );
   }
@@ -420,6 +448,7 @@ final class PointerDispatcher {
     int modifiers = 0,
   }) {
     if (!isListening) return;
+    raw(input, node, x, y, buttons: 1, modifiers: modifiers);
     settle(input, x, y, buttons: 1, modifiers: modifiers);
     _dispatch(
       _make(

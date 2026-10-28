@@ -197,13 +197,11 @@ final class WindowExtras {
 
   void _properties() {
     Uri uri() => Uri.tryParse(ctx.baseUrl) ?? Uri.parse('about:blank');
-    vm.accessor(window, 'isSecureContext', (_, _) {
-      final scheme = uri().scheme;
-      return scheme == 'https' ||
-          scheme == 'file' ||
-          uri().host == 'localhost' ||
-          uri().host == '127.0.0.1';
-    });
+    vm.accessor(
+      window,
+      'isSecureContext',
+      (_, _) => isSecureContext(ctx.baseUrl),
+    );
     window
       ..put('crossOriginIsolated', false)
       ..put('closed', false)
@@ -213,4 +211,14 @@ final class WindowExtras {
       ..put('name', '');
     vm.accessor(window, 'origin', (_, _) => UrlParts.origin(uri()));
   }
+}
+
+/// Whether a page loaded from [baseUrl] is a secure context: served over
+/// https or from a file, or from the machine itself.
+bool isSecureContext(String baseUrl) {
+  final uri = Uri.tryParse(baseUrl) ?? Uri.parse('about:blank');
+  return uri.scheme == 'https' ||
+      uri.scheme == 'file' ||
+      uri.host == 'localhost' ||
+      uri.host == '127.0.0.1';
 }

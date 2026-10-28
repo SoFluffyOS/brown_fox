@@ -29,6 +29,15 @@ final class PointerRegistry {
   /// makes only for a page that asks.
   bool rawListened = false;
 
+  /// Whether the page is a secure context, the only kind that is sent
+  /// `pointerrawupdate`.
+  bool Function() isSecure = _always;
+
+  static bool _always() => true;
+
+  /// Whether `pointerrawupdate` is worth making.
+  bool get wantsRawUpdates => rawListened && isSecure();
+
   /// The mouse is a pointer from the start: scripts can ask for its capture
   /// before it moves.
   final Map<int, _Contact> _contacts = {1: _Contact(PointerKind.mouse)};

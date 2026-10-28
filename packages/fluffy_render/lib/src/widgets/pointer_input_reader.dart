@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/src/interaction/interaction.dart';
 import 'package:flutter/gestures.dart';
@@ -36,12 +38,31 @@ final class PointerInputReader {
   PointerInput mouseOrPen(PointerEvent event, double zoom) {
     final kind = kindOf(event.kind);
     if (kind != PointerKind.pen) return PointerInput.mouse;
+    final (tiltX, tiltY) = _tilt(event);
     return PointerInput(
       kind: kind,
       id: _pointers.idFor(kind, event.device),
       pressure: _pressure(event, down: event.down),
       width: _size(event.radiusMajor, zoom),
       height: _size(event.radiusMinor, zoom),
+      tiltX: tiltX,
+      tiltY: tiltY,
+    );
+  }
+
+  /// The pen's lean as `tiltX` and `tiltY`. Flutter reports the angle from
+  /// the surface's normal and the direction the pen points, measured from
+  /// the top of the screen; a pen that reports neither stands upright.
+  (int, int) _tilt(PointerEvent event) {
+    if (event.tilt <= 0) return (0, 0);
+    final altitude = math.pi / 2 - event.tilt;
+    final azimuth = event.orientation - math.pi / 2;
+    return PenAngles.toTilt(
+      altitude,
+      switch (azimuth < 0) {
+        true => azimuth + 2 * math.pi,
+        false => azimuth,
+      },
     );
   }
 

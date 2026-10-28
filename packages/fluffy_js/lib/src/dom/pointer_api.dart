@@ -143,6 +143,7 @@ final class PointerApi {
 
   /// Sets what a pointer event carries on [event] from [source].
   void fill(JsEvent event, DomEvent source, PointerData data) {
+    final (altitude, azimuth) = PenAngles.toSpherical(data.tiltX, data.tiltY);
     event
       ..put('pointerId', data.id)
       ..put('pointerType', data.kind.domName)
@@ -154,8 +155,8 @@ final class PointerApi {
       ..put('tiltX', data.tiltX)
       ..put('tiltY', data.tiltY)
       ..put('twist', data.twist)
-      ..put('altitudeAngle', 1.5707963267948966)
-      ..put('azimuthAngle', 0)
+      ..put('altitudeAngle', altitude)
+      ..put('azimuthAngle', azimuth)
       ..put('persistentDeviceId', 0);
     event.put(_coalescedKey, data.coalesced);
     event.nonEnumerable = {...?event.nonEnumerable, _coalescedKey};

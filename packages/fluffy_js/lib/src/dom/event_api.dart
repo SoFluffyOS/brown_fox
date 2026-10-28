@@ -1104,6 +1104,7 @@ final class EventApi {
   void _derivePointer(JsEvent event, JsObject? init) {
     _deriveMouse(event, init);
     if (init == null) return;
+    _derivePenAngles(event, init);
     for (final (key, hidden) in const [
       ('coalescedEvents', coalescedListKey),
       ('predictedEvents', predictedListKey),
@@ -1112,6 +1113,51 @@ final class EventApi {
       if (given is! JsArray) continue;
       event.put(hidden, vm.newArray(given.list.whereType<JsEvent>().toList()));
       event.nonEnumerable = {...?event.nonEnumerable, hidden};
+    }
+  }
+
+  /// A pen's lean as the page gave it: tilts are whole degrees, and the
+  /// pair of angles it did not give is worked out from the other, as the
+  /// Pointer Events spec says.
+  void _derivePenAngles(JsEvent event, JsObject init) {
+    int tilt(String key) => switch (vm.getProp(init, key)) {
+      undefined => 0,
+      final value => vm.toInt32(value),
+    };
+    double angle(String key, double fallback) =>
+        switch (vm.getProp(init, key)) {
+          undefined => fallback,
+          final value => vm.toNumber(value).toDouble(),
+        };
+    final tiltGiven = _given(init, 'tiltX') || _given(init, 'tiltY');
+    final anglesGiven =
+        _given(init, 'altitudeAngle') || _given(init, 'azimuthAngle');
+    final tiltX = tilt('tiltX');
+    final tiltY = tilt('tiltY');
+    event
+      ..put('tiltX', tiltX)
+      ..put('tiltY', tiltY)
+      ..put('twist', tilt('twist'));
+    if (_given(init, 'tangentialPressure')) {
+      event.put('tangentialPressure', angle('tangentialPressure', 0));
+    }
+    if (tiltGiven && !anglesGiven) {
+      final (altitude, azimuth) = PenAngles.toSpherical(tiltX, tiltY);
+      event
+        ..put('altitudeAngle', altitude)
+        ..put('azimuthAngle', azimuth);
+      return;
+    }
+    final altitude = angle('altitudeAngle', 1.5707963267948966);
+    final azimuth = angle('azimuthAngle', 0);
+    event
+      ..put('altitudeAngle', altitude)
+      ..put('azimuthAngle', azimuth);
+    if (anglesGiven && !tiltGiven) {
+      final (x, y) = PenAngles.toTilt(altitude, azimuth);
+      event
+        ..put('tiltX', x)
+        ..put('tiltY', y);
     }
   }
 

@@ -1039,3 +1039,26 @@ touch.passive.uncancelable | var p=[]; var f=function(e){e.preventDefault();p.pu
 touch.passive.stoppropagation | var p=[]; var f=function(e){e.stopPropagation();p.push('doc')}; var g=function(e){p.push('win')}; document.addEventListener('touchstart',f); window.addEventListener('touchstart',g); S.dispatchEvent(new TouchEvent('touchstart',{cancelable:true,bubbles:true})); document.removeEventListener('touchstart',f); window.removeEventListener('touchstart',g); return p
 touch.passive.inline.body | window.__bp=[]; document.body.setAttribute('ontouchstart','__bp.push(event.defaultPrevented);event.preventDefault();__bp.push(event.defaultPrevented)'); var r=S.dispatchEvent(new TouchEvent('touchstart',{cancelable:true,bubbles:true})); document.body.removeAttribute('ontouchstart'); return [r,window.__bp]
 touch.passive.inline.wheel | window.__bw=[]; document.body.setAttribute('onwheel','__bw.push(event.defaultPrevented);event.preventDefault();__bw.push(event.defaultPrevented)'); var r=S.dispatchEvent(new WheelEvent('wheel',{cancelable:true,bubbles:true})); document.body.removeAttribute('onwheel'); return [r,window.__bw]
+ptr.pen.tilt.altaz | return [[0,0],[20,-30],[-45,10],[90,0],[0,90],[0,45],[45,45],[-30,0],[0,-60],[89,89],[-90,-90],[10,0],[0,-10]].map(function(t){var e=new PointerEvent('pointermove',{tiltX:t[0],tiltY:t[1]});return [e.tiltX,e.tiltY,e.altitudeAngle,e.azimuthAngle]})
+ptr.pen.tilt.fromaz | return [[1.5707963267948966,0],[0.5,1],[1,3.5],[0,0],[0.3,6],[1.2,4.7123889803846897],[0.9,-1],[1.6,1],[2,1]].map(function(t){var e=new PointerEvent('pointermove',{altitudeAngle:t[0],azimuthAngle:t[1]});return [e.tiltX,e.tiltY,e.altitudeAngle,e.azimuthAngle]})
+ptr.pen.tilt.altonly | var e=new PointerEvent('pointermove',{altitudeAngle:0.5}); return [e.tiltX,e.tiltY,e.altitudeAngle,e.azimuthAngle]
+ptr.pen.tilt.azonly | var e=new PointerEvent('pointermove',{azimuthAngle:1}); return [e.tiltX,e.tiltY,e.altitudeAngle,e.azimuthAngle]
+ptr.pen.tilt.all | var e=new PointerEvent('pointermove',{tiltX:10,tiltY:20,altitudeAngle:0.5,azimuthAngle:1}); return [e.tiltX,e.tiltY,e.altitudeAngle,e.azimuthAngle]
+ptr.pen.tilt.tiltx.only | var e=new PointerEvent('pointermove',{tiltX:30}); return [e.tiltX,e.tiltY,e.altitudeAngle,e.azimuthAngle]
+ptr.pen.tilt.float | var e=new PointerEvent('pointermove',{tiltX:20.6,tiltY:-30.4}); return [e.tiltX,e.tiltY,e.altitudeAngle,e.azimuthAngle]
+ptr.pen.tilt.range | var e=new PointerEvent('pointermove',{tiltX:120,tiltY:-100}); return [e.tiltX,e.tiltY,e.azimuthAngle]
+ptr.pen.tilt.string | var e=new PointerEvent('pointermove',{tiltX:'15',tiltY:'-5'}); return [e.tiltX,e.tiltY,typeof e.tiltX]
+ptr.pen.tilt.nan | try { var e=new PointerEvent('pointermove',{tiltX:NaN,tiltY:Infinity}); return [e.tiltX,e.tiltY,e.altitudeAngle,e.azimuthAngle] } catch(x) { return x.name }
+ptr.pen.twist | return [0,90,359,360,400,-10,1.5].map(function(t){return new PointerEvent('pointermove',{twist:t}).twist})
+ptr.pen.tangential | return [0,0.5,-0.5,1,-1,2,-3].map(function(t){return new PointerEvent('pointermove',{tangentialPressure:t}).tangentialPressure})
+ptr.pen.pressure | return [0,0.5,1,2,-1].map(function(t){return new PointerEvent('pointermove',{pressure:t}).pressure})
+ptr.pen.defaults | var e=new PointerEvent('pointermove',{pointerType:'pen'}); return [e.pointerId,e.width,e.height,e.pressure,e.tangentialPressure,e.tiltX,e.tiltY,e.twist,e.altitudeAngle,e.azimuthAngle,e.pointerType,e.isPrimary]
+ptr.raw.event | var e=new PointerEvent('pointerrawupdate'); return [e.type,e.bubbles,e.cancelable,e.composed,e instanceof PointerEvent,e instanceof MouseEvent]
+ptr.raw.event.init | var e=new PointerEvent('pointerrawupdate',{bubbles:true,cancelable:true}); return [e.bubbles,e.cancelable]
+ptr.raw.dispatch | var r=[]; S.addEventListener('pointerrawupdate',function(e){r.push(e.type,e.target===S,e.isTrusted)}); S.dispatchEvent(new PointerEvent('pointerrawupdate',{bubbles:true})); return r
+ptr.raw.handler | var r=[]; S.onpointerrawupdate=function(e){r.push(e.type)}; S.dispatchEvent(new PointerEvent('pointerrawupdate')); return [r,typeof S.onpointerrawupdate]
+ptr.raw.bubbles | var r=[]; document.addEventListener('pointerrawupdate',function(e){r.push('doc')}); window.addEventListener('pointerrawupdate',function(e){r.push('win')}); S.dispatchEvent(new PointerEvent('pointerrawupdate',{bubbles:true})); return r
+ptr.raw.secure | return [typeof PointerEvent.prototype.getCoalescedEvents,typeof PointerEvent.prototype.getPredictedEvents,typeof window.onpointerrawupdate,'onpointerrawupdate' in document]
+ptr.raw.coalesced | var e=new PointerEvent('pointerrawupdate',{coalescedEvents:[new PointerEvent('pointerrawupdate')]}); return [e.getCoalescedEvents().length,e.getPredictedEvents().length]
+ptr.raw.coalesced.self | var e=new PointerEvent('pointerrawupdate'); return [e.getCoalescedEvents().length]
+ptr.raw.createevent | try { var e=document.createEvent('PointerEvent'); return [typeof e] } catch(x) { return x.name }
