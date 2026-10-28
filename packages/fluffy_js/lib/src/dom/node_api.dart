@@ -1400,6 +1400,15 @@ final class NodeApi {
           false => ctx.environment.viewportHeight,
         }.round();
       }
+      // A width needs only the boxes holding the element laid out.
+      if (horizontal && shown) {
+        if (ctx.environment.widths(node) case (
+          client: final width,
+          offset: _,
+        )) {
+          return width.round();
+        }
+      }
       ctx.environment.ensureLayoutFor(node);
       final scroll = ctx.environment.elementScroll(node);
       if (scroll != null && !isViewportNode(node)) {
@@ -1509,11 +1518,13 @@ final class NodeApi {
       return pick(geometry.box).round();
     }
 
-    vm.accessor(
-      proto,
-      'offsetWidth',
-      (thisValue, _) => offset(_self(thisValue), (box) => box.width),
-    );
+    vm.accessor(proto, 'offsetWidth', (thisValue, _) {
+      final node = _self(thisValue);
+      if (ctx.environment.widths(node) case (offset: final width, client: _)) {
+        return width.round();
+      }
+      return offset(node, (box) => box.width);
+    });
     vm.accessor(
       proto,
       'offsetHeight',

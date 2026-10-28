@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show WebSocket;
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
@@ -2775,6 +2776,20 @@ final class _SessionEnvironment implements DomEnvironment {
 
   @override
   double get scrollX => _document.layout.scrolledAcross;
+
+  @override
+  ({double offset, double client})? widths(int node) {
+    final arena = _document.arena;
+    if (node < 0 || node >= arena.length || !arena.isElement(node)) {
+      return null;
+    }
+    session._flushSheetChanges();
+    if (!_document.layoutWidthFor(node)) return null;
+    final offset = _document.layout.width(node);
+    final metrics = BoxMetrics(_document.layout.style(node), offset);
+    final client = offset - metrics.borderLeft - metrics.borderRight;
+    return (offset: offset, client: math.max(0.0, client));
+  }
 
   @override
   bool get layoutOwed =>

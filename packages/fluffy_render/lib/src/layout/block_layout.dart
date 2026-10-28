@@ -125,6 +125,7 @@ final class BlockLayouter {
     // Outside a float's reach a block lays out the same wherever it sits, so
     // it can be reused as long as it held no floats itself.
     final outer = engine.floats;
+    if (outer != null && !outer.isEmpty) deferral.besideFloats(node);
     final reachesFloats =
         floatsOn &&
         !isBfc &&

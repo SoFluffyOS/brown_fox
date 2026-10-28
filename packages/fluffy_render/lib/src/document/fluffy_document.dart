@@ -922,6 +922,79 @@ final class FluffyDocument extends ChangeNotifier {
     layoutMicros += clock.elapsedMicroseconds;
   }
 
+  /// Lays out what a read of [node]'s width needs, as `clientWidth` and
+  /// `offsetWidth` do, and answers whether [node]'s width is now exact;
+  /// `false` leaves the read to [layoutFor]. Only [node] and the boxes
+  /// holding it are laid out: how tall a box is never makes another box
+  /// wider, so what is before it in the page, which places it down the
+  /// page, waits under estimates like what is after it. github.com read
+  /// the width of a box below its contribution calendar right after
+  /// putting the calendar in, and a layout of what places that box laid
+  /// out the calendar's 2,500 boxes, 60 to 80 ms.
+  bool layoutWidthFor(int node) {
+    final width = layout.viewportWidth;
+    final height = layout.viewportHeight;
+    if (!_viewLaysOutTheRest(width, height)) return false;
+    _flushHeldBoxes();
+    if (_notShown(node)) return false;
+    final styleClock = Stopwatch()..start();
+    final reach = _styleReach(node);
+    _restyle(reach);
+    if (animations.afterStyle()) _restyle(reach);
+    animations.styledAFrame = true;
+    styleMicros += styleClock.elapsedMicroseconds;
+    final waiting = arena.pipelineDirtyMask & DirtyFlags.layout != 0;
+    final deferral = layout.deferral;
+    final settled = deferral.isExact(node) || deferral.widthSettled(node);
+    if (!waiting && settled) return true;
+    if (!_widthFollowsFromAbove(node)) return false;
+    final clock = Stopwatch()..start();
+    deferral.widthOnly = true;
+    try {
+      _layOut(width, height, until: 0, target: node);
+    } finally {
+      deferral.widthOnly = false;
+    }
+    final queried = styles.updateContainerQueries();
+    if (queried) styles.resolveDirty();
+    layoutMicros += clock.elapsedMicroseconds;
+    if (queried || !deferral.widthSettled(node)) return false;
+    // What the pass estimated waits for the view's next frame, and a read
+    // of where a box is lays out as far as that box, as after [layoutFor].
+    arena.pipelineDirtyMask &= ~DirtyFlags.layout;
+    widthReads++;
+    return true;
+  }
+
+  /// Whether the width of [node] follows from the boxes holding it alone:
+  /// each is a block-level box laid out in the page's own writing mode,
+  /// none takes its size from a ratio, and none sits in a line, whose
+  /// breaks follow from what is before it.
+  bool _widthFollowsFromAbove(int node) {
+    if (layout.writing.inUse) return false;
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
+      final style = layout.style(cursor);
+      final blockLevel = switch (style.display) {
+        Kw.block ||
+        Kw.listItem ||
+        Kw.flex ||
+        Kw.grid ||
+        Kw.flowRoot ||
+        Kw.table ||
+        Kw.tableRow ||
+        Kw.tableCell => true,
+        _ => false,
+      };
+      if (!blockLevel || layout.block.aspectRatio(style) != null) return false;
+      cursor = arena.flatParent(cursor);
+    }
+    return cursor == DocumentArena.noNode || !arena.isElement(cursor);
+  }
+
+  /// Width reads [layoutWidthFor] answered; for tests and profiling.
+  int widthReads = 0;
+
   /// The estimated box holding [node] when, without laying out more, it is
   /// certain that [node] starts below the document y [y], as an
   /// IntersectionObserver needs to know of a target far down the page;

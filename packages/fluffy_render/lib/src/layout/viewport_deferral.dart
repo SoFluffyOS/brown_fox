@@ -5,6 +5,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
 
 /// What [ViewportDeferral.enterBox] saved for a box's content.
@@ -38,6 +39,7 @@ final class ViewportDeferral {
   Uint8List _flowLike = Uint8List(0);
   Int32List _staticPass = Int32List(0);
   Uint8List _scanRises = Uint8List(0);
+  Uint8List _scanFloats = Uint8List(0);
 
   /// Document y below which a block box may be estimated.
   double limit = double.infinity;
@@ -93,6 +95,7 @@ final class ViewportDeferral {
     _flowLike = Uint8List(next)..setRange(0, used, _flowLike);
     _staticPass = Int32List(next)..setRange(0, used, _staticPass);
     _scanRises = Uint8List(next)..setRange(0, used, _scanRises);
+    _scanFloats = Uint8List(next)..setRange(0, used, _scanFloats);
     _capacity = next;
   }
 
@@ -112,7 +115,17 @@ final class ViewportDeferral {
       true => until,
       false => double.infinity,
     };
-    if (target != DocumentArena.noNode && limit.isFinite) {
+    _chain.clear();
+    _widthUnsure = false;
+    _widthPass = widthOnly && target != DocumentArena.noNode && limit.isFinite;
+    if (_widthPass) {
+      var cursor = target;
+      while (cursor != DocumentArena.noNode) {
+        _chain.add(cursor);
+        cursor = engine.arena.flatParent(cursor);
+      }
+    }
+    if (target != DocumentArena.noNode && limit.isFinite && !_widthPass) {
       final (:root, :viaOutOfFlow) = _holdRoot(target);
       var cursor = root;
       while (cursor != DocumentArena.noNode) {
@@ -124,6 +137,49 @@ final class ViewportDeferral {
     }
     _passDefers = limit.isFinite;
     active = _passDefers;
+  }
+
+  /// Set before a pass that targets a box only for its width, as a
+  /// `clientWidth` or `offsetWidth` read needs: the pass lays out the
+  /// target and its ancestors and may estimate everything else, before the
+  /// target as after it, since how tall a box is never makes another box
+  /// wider. [widthSettled] tells whether that held.
+  bool widthOnly = false;
+
+  var _widthPass = false;
+  var _widthUnsure = false;
+  final Set<int> _chain = {};
+
+  /// Whether the width pass just ended gave [node] the width a full layout
+  /// gives it: neither it nor an ancestor was estimated, and no float a
+  /// box above or beside it took the place of could have moved it.
+  bool widthSettled(int node) {
+    if (!_widthPass || _widthUnsure || !_chain.contains(node)) return false;
+    return !_chain.any(isDeferred);
+  }
+
+  /// Called as the block [node] is laid out among floats of its formatting
+  /// context: a box beside a float is narrowed by it, and where it ends up
+  /// against the float follows from the heights before it, which a width
+  /// pass may have estimated.
+  void besideFloats(int node) {
+    if (_widthPass && count != 0 && _chain.contains(node)) {
+      _widthUnsure = true;
+    }
+  }
+
+  /// Whether a width pass must lay [node] out: it is the target or holds
+  /// it, it holds a float that reaches past it into its neighbours' lines,
+  /// or it is laid out already and cheap to take from the cache.
+  bool _widthKeeps(int node) {
+    if (!_widthPass) return false;
+    if (_chain.contains(node)) return true;
+    if (_scanFloats[node] != 0) return true;
+    final clean =
+        engine.arena.dirtyFlags[node] & DirtyFlags.layout == 0 &&
+        _partial[node] == 0 &&
+        engine.store.cacheFlags[node] & LayoutStore.cacheValid != 0;
+    return clean;
   }
 
   /// Called once the flow is laid out, before the out-of-flow boxes are:
@@ -370,6 +426,7 @@ final class ViewportDeferral {
     if (_layoutPass[node] == engine.pass) return false;
     final metrics = BoxMetrics(style, containingWidth);
     _scan(node);
+    if (_widthKeeps(node)) return false;
     if (_scanRises[node] != 0) _mayRise = true;
     if (_scanOutOfFlow[node] != 0) return false;
     final width = math.max(
@@ -490,6 +547,7 @@ final class ViewportDeferral {
     var chars = 0;
     var blocks = 0;
     var rises = 0;
+    var floats = 0;
     if (arena.tagAtom[node] == Atoms.text) {
       chars = switch (arena.textOverrides[node]) {
         final String text => text.length,
@@ -506,6 +564,7 @@ final class ViewportDeferral {
         _scan(child);
         outOfFlow |= _scanOutOfFlow[child];
         rises |= _scanRises[child];
+        floats |= _scanFloats[child];
         chars += _scanChars[child];
         blocks += _scanBlocks[child];
         child = arena.flatNextSibling(child);
@@ -519,6 +578,7 @@ final class ViewportDeferral {
           _scan(child);
           outOfFlow |= _scanOutOfFlow[child];
           rises |= _scanRises[child];
+          floats |= _scanFloats[child];
           chars += _scanChars[child];
           blocks += _scanBlocks[child];
         }
@@ -545,12 +605,26 @@ final class ViewportDeferral {
         if (position == Kw.absolute) outOfFlow |= _escapingAbsolute;
         if (position == Kw.fixed) outOfFlow |= _escapingFixed;
         if (_rises(style)) rises = 1;
+        // Floats inside a box that starts a formatting context of its own
+        // stay in it; others reach the lines and boxes after it.
+        if (_startsContext(style)) floats = 0;
+        if (style.isFloat) floats = 1;
       }
     }
+    _scanFloats[node] = floats;
     _scanRises[node] = rises;
     _scanOutOfFlow[node] = outOfFlow;
     _scanChars[node] = chars;
     _scanBlocks[node] = blocks;
+  }
+
+  /// Whether a box styled so lays its floats out in a formatting context of
+  /// its own, so they cannot narrow anything outside it.
+  static bool _startsContext(ComputedStyle style) {
+    final display = style.display;
+    final flows =
+        display == Kw.block || display == Kw.listItem || display == Kw.inline;
+    return !flows || style.clipsContent || style.isOutOfFlow || style.isFloat;
   }
 
   /// Whether a box styled so may show higher than the flow puts it, or pull
