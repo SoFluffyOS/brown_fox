@@ -426,6 +426,26 @@ void main() {
     expect(size('d'), [100, 30]);
   });
 
+  test('an empty or invalid size attribute gives a broken picture no size', () {
+    final document = _page(
+      '<div style="width:100px">'
+      '<img id="a" src="x" style="display:block;width:100%;height:auto" '
+      'width="680" height="" alt="ab">'
+      '<img id="b" src="x" style="display:block" width="46" height="x">'
+      '<img id="c" src="x" style="display:block" width="" height="">'
+      '</div>',
+    );
+    List<double> size(String id) {
+      final box = document.layout.borderBoxInDocument(document.byId(id));
+      return [box.width, box.height];
+    }
+
+    // Chrome reads neither attribute as a size, as if it were not there.
+    expect(size('a'), [100, 16]);
+    expect(size('b'), [46, 16]);
+    expect(size('c'), [100, 16]);
+  });
+
   test('a sized picture in a line stands on the bottom of its content, the '
       'padding and border below the baseline', () {
     final document = _page(

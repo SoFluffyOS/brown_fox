@@ -288,7 +288,7 @@ final class BlockLayouter {
         baseline = contentHeight + metrics.paddingBottom + metrics.borderBottom;
       }
       if (engine.isBrokenBlockPicture(node, style) &&
-          !engine.arena.hasAttribute(node, Atoms.height)) {
+          !BrokenAlt.givesSize(engine.arena, node, Atoms.height)) {
         contentHeight = BrokenAlt.heightAt(
           engine,
           node,
@@ -1244,7 +1244,7 @@ final class BlockLayouter {
     if (replaced != null) {
       if (!shrinkToFit && engine.isBrokenBlockPicture(node, style)) {
         // Without a width of its own it takes the room there is.
-        if (!engine.arena.hasAttribute(node, Atoms.width)) {
+        if (!BrokenAlt.givesSize(engine.arena, node, Atoms.width)) {
           return math.max(0.0, containingWidth - metrics.marginWidth);
         }
       }

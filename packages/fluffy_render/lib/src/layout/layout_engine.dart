@@ -196,8 +196,8 @@ final class LayoutEngine {
     final box = replaced.measure(arena, node, style);
     if (box == null) return box;
     final unsized =
-        !arena.hasAttribute(node, Atoms.width) &&
-        !arena.hasAttribute(node, Atoms.height);
+        !BrokenAlt.givesSize(arena, node, Atoms.width) &&
+        !BrokenAlt.givesSize(arena, node, Atoms.height);
     if (unsized) {
       if (_brokenAltBox(node, style) case final alt?) return alt;
     }

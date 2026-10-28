@@ -26,10 +26,20 @@ abstract final class BrokenAlt {
   static bool isSized(LayoutEngine engine, int node, ComputedStyle style) {
     final arena = engine.arena;
     return (style.kindOf(Prop.width) == ValueKind.length ||
-            arena.hasAttribute(node, Atoms.width)) &&
+            givesSize(arena, node, Atoms.width)) &&
         (style.kindOf(Prop.height) == ValueKind.length ||
-            arena.hasAttribute(node, Atoms.height));
+            givesSize(arena, node, Atoms.height));
   }
+
+  /// Whether the `width` or `height` [attribute] of [node] is a size: an
+  /// empty or wordy one is not, as if it were not there.
+  static bool givesSize(DocumentArena arena, int node, int attribute) {
+    final raw = arena.attribute(node, attribute);
+    if (raw == null) return false;
+    return _size.hasMatch(raw);
+  }
+
+  static final RegExp _size = RegExp(r'^[ \t\n\r\f]*\d');
 
   /// The text of the `alt` of [node]: only ASCII white space collapses, so
   /// a no-break space stays.
