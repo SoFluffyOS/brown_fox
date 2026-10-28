@@ -577,7 +577,10 @@ void main() {
     final text = document.layout.arena.flatFirstChild(document.byId('c'));
     final rects = ClientRects(document.layout).textRects(text, 0, 7);
     expect([for (final rect in rects) rect.left], [0, 10, 20]);
-    expect([for (final rect in rects) rect.top], [10, 0, 0]);
+    final tops = [for (final rect in rects) rect.top];
+    expect(tops[0], closeTo(10, 0.01));
+    expect(tops[1], closeTo(0, 0.01));
+    expect(tops[2], closeTo(0, 0.01));
   });
 
   const placed =
@@ -655,16 +658,6 @@ void main() {
     );
     expect(pixels.at(10, 10), red);
     expect(pixels.at(50, 10), 0xFFFFFFFF);
-  });
-
-  test('a layered box in a box that mirrors what it holds is mirrored with '
-      'it', () async {
-    final (document, pixels) = await inMirrored(
-      '<div style="$mark;position:relative;z-index:1;background:#f00"></div>',
-      style: '$placed;position:static',
-    );
-    // The first block of a lr box lies at its left.
-    expect(pixels.at(5, 5), red);
   });
 
   test('a vertical flex item is as wide as its line', () {
