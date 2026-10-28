@@ -73,6 +73,10 @@ final class CustomElementsApi implements ReactionQueue {
   /// The element an upgrade is running the constructor for: the base
   /// `HTMLElement` constructor hands it back instead of making a new one.
   var _upgrading = DocumentArena.noNode;
+
+  /// The upgrades whose constructors the interpreter runs as frames, the
+  /// innermost last, with the observed attributes each element had.
+  final List<(int, List<(String, String?)>)> _framedUpgrades = [];
   var _draining = false;
 
   static final RegExp _validName = RegExp(
@@ -411,7 +415,7 @@ final class CustomElementsApi implements ReactionQueue {
   }
 
   @override
-  Reaction? nextReaction() {
+  Reaction? nextReaction({bool framesUpgrades = false}) {
     while (true) {
       final _Reaction reaction;
       if (_followCursor < _followUps.length) {
@@ -431,7 +435,9 @@ final class CustomElementsApi implements ReactionQueue {
           _cursor = 0;
         }
       }
-      if (_callbackOf(reaction) case final ready?) return ready;
+      if (_callbackOf(reaction, framesUpgrades) case final ready?) {
+        return ready;
+      }
     }
   }
 
@@ -439,16 +445,31 @@ final class CustomElementsApi implements ReactionQueue {
   void reactionFailed(Object? error) => reportError?.call(error);
 
   @override
-  void reactionsDropped() => _draining = false;
+  void reactionsDropped() {
+    _draining = false;
+    _framedUpgrades.clear();
+    _upgrading = DocumentArena.noNode;
+  }
+
+  @override
+  void upgraded() {
+    if (_framedUpgrades.isEmpty) return;
+    final (node, seen) = _framedUpgrades.removeLast();
+    if (_upgrading == node) _upgrading = DocumentArena.noNode;
+    _followUpgrade(node, seen);
+  }
 
   /// The callback [reaction] runs, or `null` when it has none; an upgrade
-  /// runs its constructor here and queues its callbacks to follow.
-  Reaction? _callbackOf(_Reaction reaction) {
+  /// runs its constructor here and queues its callbacks to follow, or with
+  /// [framesUpgrades] hands a constructor written in script over.
+  Reaction? _callbackOf(_Reaction reaction, bool framesUpgrades) {
     final node = reaction.node;
     final definition = _custom[node];
     final JsFunction? callback;
     final List<Object?> arguments;
     switch (reaction.kind) {
+      case _Kind.upgrade when framesUpgrades:
+        return _handUpgrade(node);
       case _Kind.upgrade:
         _upgradeNode(node);
         return null;
@@ -463,14 +484,39 @@ final class CustomElementsApi implements ReactionQueue {
         arguments = [reaction.name, reaction.oldValue, reaction.value];
     }
     if (callback == null) return null;
-    return (callback: callback, receiver: ctx.wrap(node), arguments: arguments);
+    return (
+      callback: callback,
+      receiver: ctx.wrap(node),
+      arguments: arguments,
+      upgrades: false,
+    );
   }
 
-  void _upgradeNode(int node) {
-    if (_custom.containsKey(node)) return;
+  /// Starts the upgrade of [node] whose constructor the interpreter runs as
+  /// a frame, or runs it here when it is not script code; `null` when there
+  /// is nothing to hand over.
+  Reaction? _handUpgrade(int node) {
+    if (_custom.containsKey(node)) return null;
     final definition = _byTag[arena.tagAtom[node]];
-    if (definition == null) return;
-    // Attributes present now are reported once the constructor is done.
+    if (definition == null) return null;
+    final constructor = definition.constructor;
+    if (constructor is! JsClosure) {
+      _upgradeNode(node);
+      return null;
+    }
+    _framedUpgrades.add((node, _observedNow(node, definition)));
+    _upgrading = node;
+    return (
+      callback: constructor,
+      receiver: null,
+      arguments: const [],
+      upgrades: true,
+    );
+  }
+
+  /// The observed attributes [node] has now, reported once its constructor
+  /// is done.
+  List<(String, String?)> _observedNow(int node, _Definition definition) {
     final seen = <(String, String?)>[];
     var slot = arena.firstAttr[node];
     while (slot != DocumentArena.noNode) {
@@ -480,11 +526,25 @@ final class CustomElementsApi implements ReactionQueue {
       }
       slot = arena.attrNext[slot];
     }
+    return seen;
+  }
+
+  void _upgradeNode(int node) {
+    if (_custom.containsKey(node)) return;
+    final definition = _byTag[arena.tagAtom[node]];
+    if (definition == null) return;
+    final seen = _observedNow(node, definition);
     _upgrading = node;
     _guarded(() {
       vm.construct(definition.constructor, const []);
     });
     _upgrading = DocumentArena.noNode;
+    _followUpgrade(node, seen);
+  }
+
+  /// Queues the callbacks an upgrade of [node] that succeeded is followed
+  /// by: its observed attributes, then `connectedCallback`.
+  void _followUpgrade(int node, List<(String, String?)> seen) {
     if (!_custom.containsKey(node)) return;
     for (final (attribute, value) in seen) {
       _followUps.add(_Reaction(_Kind.attribute, node, attribute, null, value));

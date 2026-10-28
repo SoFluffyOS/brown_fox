@@ -795,7 +795,8 @@ extension Exec on Interpreter {
               sp = fiber.sp;
               continue;
             }
-            if (finished.exit == FrameExit.reaction) {
+            if (finished.exit == FrameExit.reaction ||
+                finished.exit == FrameExit.upgrade) {
               _endReaction(fiber, finished);
               stack = fiber.stack;
               frame = fiber.top;

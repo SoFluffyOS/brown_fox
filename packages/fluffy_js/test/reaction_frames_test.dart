@@ -133,5 +133,71 @@ void main() {
         expect(logOf(dom), "'connected 449985000,after append,micro'");
       },
     );
+
+    test(
+      'constructors define runs on the elements already in the page are '
+      'sliced, keep their order and are followed by their callbacks',
+      () async {
+        final dom = DomHarness(
+          '<x-heavy id="a" tone="1"></x-heavy><div><x-heavy id="b"></x-heavy>'
+          '</div>',
+        );
+        dom.run('var log = [];');
+        dom.runtime
+          ..runsTasksBetweenFrames = true
+          ..taskSlice = Duration.zero;
+        dom.runtime.runScript('''
+        class Heavy extends HTMLElement {
+          static get observedAttributes() { return ['tone']; }
+          constructor() {
+            super();
+            let n = 0;
+            for (let i = 0; i < 30000; i++) n += i;
+            log.push('made ' + this.id + ' ' + n);
+          }
+          attributeChangedCallback(name, before, after) {
+            log.push(name + ' ' + after);
+          }
+          connectedCallback() { log.push('connected ' + this.id); }
+        }
+        customElements.define('x-heavy', Heavy);
+        log.push('defined ' + (document.getElementById('b') instanceof Heavy));
+      ''');
+        expect(dom.runtime.isBusy, isTrue);
+        final stops = dom.vm.suspensions;
+        var turns = 0;
+        while (dom.runtime.isBusy && turns < 20000) {
+          await Future<void>.delayed(Duration.zero);
+          turns++;
+        }
+        expect(dom.vm.suspensions - stops, greaterThan(2));
+        dom.runtime.taskSlice = null;
+        expect(
+          logOf(dom),
+          "'made a 449985000,tone 1,connected a,made b 449985000,connected b,"
+          "defined true'",
+        );
+      },
+    );
+
+    test('a constructor that throws in an upgrade is reported and the next '
+        'element is upgraded', () {
+      final dom = DomHarness('<x-odd id="a"></x-odd><x-odd id="b"></x-odd>');
+      dom.run('''
+        var log = [];
+        class Odd extends HTMLElement {
+          constructor() {
+            super();
+            if (this.id === 'a') throw new Error('odd ' + this.id);
+            log.push('made ' + this.id);
+          }
+          connectedCallback() { log.push('connected ' + this.id); }
+        }
+        customElements.define('x-odd', Odd);
+        log.push('defined');
+      ''');
+      expect(logOf(dom), "'connected a,made b,connected b,defined'");
+      expect(dom.reports.join('\n'), contains('odd a'));
+    });
   });
 }

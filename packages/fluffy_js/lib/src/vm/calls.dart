@@ -378,7 +378,8 @@ extension Calls on Interpreter {
     while (fiber.handlers.isNotEmpty &&
         fiber.handlers.last.frameDepth > stopDepth) {
       final handler = fiber.handlers.removeLast();
-      if (handler.catchIp == _reactionFloor) reactions = true;
+      final floor = handler.catchIp;
+      if (floor == _reactionFloor || floor == _upgradeFloor) reactions = true;
     }
     if (reactions) reactionQueue?.reactionsDropped();
   }
@@ -390,7 +391,8 @@ extension Calls on Interpreter {
       final handler = fiber.handlers.last;
       if (handler.frameDepth <= stopDepth) return false;
       fiber.handlers.removeLast();
-      if (handler.catchIp == _reactionFloor) {
+      final floor = handler.catchIp;
+      if (floor == _reactionFloor || floor == _upgradeFloor) {
         _reactionThrew(fiber, handler, exception);
         return true;
       }

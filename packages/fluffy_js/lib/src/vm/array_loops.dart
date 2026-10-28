@@ -57,6 +57,10 @@ abstract final class FrameExit {
   /// A reaction a DOM call deferred: when it returns, the next one starts,
   /// and its value is dropped.
   static const int reaction = 8;
+
+  /// The constructor of a custom element an upgrade runs: when it returns
+  /// the queue finishes the upgrade, and the next reaction starts.
+  static const int upgrade = 9;
 }
 
 /// A built-in running a script callback over and over in the interpreter
