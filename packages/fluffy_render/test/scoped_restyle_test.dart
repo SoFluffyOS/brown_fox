@@ -6,6 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 const _css = 'body { margin: 0 } p { margin: 0 }';
 
+/// The restyle slice of the pages read: set, a view lays the page out in
+/// frames and a read lays out only what places its box.
+Duration? _slice;
+
 /// Lays out [html], gives each element of [changes] the `style` it names,
 /// reads the geometry of [target] as script does, and checks it against
 /// the same page loaded with the changes in it. Returns the document after
@@ -17,7 +21,8 @@ FluffyDocument _readAfter(
 ) {
   final doc = layoutHtml(html, css: _css)
     ..pump(400, 600)
-    ..markPainted();
+    ..markPainted()
+    ..restyleSlice = _slice;
   final style = doc.arena.atoms.intern('style');
   for (final MapEntry(key: id, value: value) in changes.entries) {
     doc.arena.setAttribute(doc.byId(id), style, value);
@@ -39,6 +44,17 @@ double _height(FluffyDocument doc, String id) =>
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  group('a read in one pass:', () {
+    setUp(() => _slice = null);
+    _cases();
+  });
+  group('a read on a page a view lays out:', () {
+    setUp(() => _slice = const Duration(milliseconds: 8));
+    _cases();
+  });
+}
+
+void _cases() {
   test('a geometry read of a block restyles what comes before it and what '
       'it holds, and leaves what follows it to the next frame', () {
     final doc = _readAfter(
@@ -120,7 +136,8 @@ void main() {
             css: _css,
           )
           ..pump(400, 600)
-          ..markPainted();
+          ..markPainted()
+          ..restyleSlice = _slice;
     final style = doc.arena.atoms.intern('style');
     doc.arena
       ..setAttribute(doc.byId('target'), style, 'height:12px')

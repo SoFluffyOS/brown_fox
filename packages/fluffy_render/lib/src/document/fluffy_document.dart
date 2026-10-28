@@ -830,6 +830,10 @@ final class FluffyDocument extends ChangeNotifier {
   void layoutFor(int node) {
     final width = layout.viewportWidth;
     final height = layout.viewportHeight;
+    if (_viewLaysOutTheRest(width, height)) {
+      _layoutTarget(node, width, height);
+      return;
+    }
     pump(
       width,
       height,
@@ -840,6 +844,43 @@ final class FluffyDocument extends ChangeNotifier {
     final clock = Stopwatch()..start();
     _layOut(width, height, until: layout.deferral.limit, target: node);
     // What the pass held for did not settle the box, so lay out the rest.
+    if (!layout.deferral.isExact(node)) {
+      fullReads++;
+      _layOut(width, height);
+    }
+    layoutMicros += clock.elapsedMicroseconds;
+  }
+
+  /// Whether a geometry read may lay out only what places and sizes its
+  /// box: the page is shown, and the view's frames lay out what is in
+  /// sight and past it. On github.com a read after the page put in a large
+  /// fragment laid out the view and its margin, 57 to 135 ms, where its
+  /// own box took 3 to 12.
+  bool _viewLaysOutTheRest(double width, double height) =>
+      _laidOut &&
+      paintCount > 0 &&
+      restyleSlice != null &&
+      !isLeaving &&
+      width == _environment.width &&
+      height == _environment.height;
+
+  void _layoutTarget(int node, double width, double height) {
+    _flushHeldBoxes();
+    final styleClock = Stopwatch()..start();
+    final reach = _styleReach(node);
+    _restyle(reach);
+    if (animations.afterStyle()) _restyle(reach);
+    animations.styledAFrame = true;
+    styleMicros += styleClock.elapsedMicroseconds;
+    final waiting = arena.pipelineDirtyMask & DirtyFlags.layout != 0;
+    if (!waiting && layout.deferral.isExact(node)) return;
+    final clock = Stopwatch()..start();
+    // Below the box, what changed is estimated until a frame reaches it.
+    _layOut(width, height, until: 0, target: node);
+    for (var pass = 0; pass < 3 && styles.updateContainerQueries(); pass++) {
+      styles.resolveDirty();
+      _layOut(width, height, until: 0, target: node);
+    }
     if (!layout.deferral.isExact(node)) {
       fullReads++;
       _layOut(width, height);

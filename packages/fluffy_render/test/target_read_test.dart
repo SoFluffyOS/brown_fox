@@ -1,0 +1,61 @@
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const _css = 'body { margin: 0 } p { margin: 0; height: 20px }';
+
+String _paragraphs(int from, int to) => [
+  for (var index = from; index < to; index++) '<p id="p$index">$index</p>',
+].join();
+
+/// A shown page of ten paragraphs to which a script then appends 300 more,
+/// as a page puts in a large fragment.
+FluffyDocument _grown({Duration? slice}) {
+  final doc = layoutHtml(_paragraphs(0, 10), css: _css)
+    ..pump(400, 600, visibleBottom: 600)
+    ..markPainted()
+    ..restyleSlice = slice;
+  final arena = doc.arena;
+  final body = arena.parentIdx[doc.byId('p0')];
+  final p = arena.atoms.intern('p');
+  final id = arena.atoms.intern('id');
+  for (var index = 10; index < 310; index++) {
+    final paragraph = arena.createElement(p);
+    arena
+      ..setAttribute(paragraph, id, 'p$index')
+      ..appendChild(paragraph, arena.createTextNode('$index'))
+      ..appendChild(body, paragraph);
+  }
+  // Styled already, as by a frame's restyle: only their layout waits.
+  doc.styles.resolveDirty();
+  return doc;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('a read on a shown page lays out what places its box and leaves the '
+      'boxes below it to the view', () {
+    final doc = _grown(slice: const Duration(milliseconds: 8));
+    final before = doc.layout.blocksLaidOut;
+    doc.layoutFor(doc.byId('p3'));
+    expect(doc.rect('p3'), [0, 60, 400, 20]);
+    expect(doc.layout.blocksLaidOut - before, lessThan(10));
+    // The view's next frame lays out what is in sight, as a fresh load.
+    doc.pump(400, 600, visibleBottom: 600);
+    final fresh = layoutHtml(_paragraphs(0, 310), css: _css)..pump(400, 600);
+    for (final id in ['p0', 'p3', 'p12', 'p40']) {
+      expect(doc.rect(id), fresh.rect(id), reason: id);
+    }
+    doc.layoutFor(doc.byId('p250'));
+    expect(doc.rect('p250'), fresh.rect('p250'));
+  });
+
+  test('without a view the read lays out the view as a frame would', () {
+    final doc = _grown();
+    final before = doc.layout.blocksLaidOut;
+    doc.layoutFor(doc.byId('p3'));
+    expect(doc.rect('p3'), [0, 60, 400, 20]);
+    expect(doc.layout.blocksLaidOut - before, greaterThan(20));
+  });
+}
