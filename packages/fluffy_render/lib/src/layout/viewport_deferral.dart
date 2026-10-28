@@ -29,6 +29,7 @@ final class ViewportDeferral {
   Uint8List _deferred = Uint8List(0);
   Uint8List _partial = Uint8List(0);
   Int32List _exactPass = Int32List(0);
+  Int32List _layoutPass = Int32List(0);
   Float32List _lastHeight = Float32List(0);
   Int32List _scanPass = Int32List(0);
   Uint8List _scanOutOfFlow = Uint8List(0);
@@ -82,6 +83,7 @@ final class ViewportDeferral {
     _deferred = Uint8List(next)..setRange(0, used, _deferred);
     _partial = Uint8List(next)..setRange(0, used, _partial);
     _exactPass = Int32List(next)..setRange(0, used, _exactPass);
+    _layoutPass = Int32List(next)..setRange(0, used, _layoutPass);
     _lastHeight = (Float32List(next)..setRange(0, used, _lastHeight))
       ..fillRange(used, next, double.nan);
     _scanPass = Int32List(next)..setRange(0, used, _scanPass);
@@ -224,6 +226,7 @@ final class ViewportDeferral {
   /// Called as [node]'s layout starts; returns what [exit] needs.
   int enter(int node) {
     _deferred[node] = 0;
+    _layoutPass[node] = engine.pass;
     // A box laid out exactly earlier in this pass and again now, as a grid
     // or table stretches it to its row, keeps what it was.
     final settled = _exactPass[node] == engine.pass;
@@ -360,6 +363,11 @@ final class ViewportDeferral {
     double? forcedWidth, {
     double? likeHeight,
   }) {
+    // A box this pass laid out already, which a grid or flex box lays out
+    // again as it stretches it to its row, is laid out again too: its
+    // estimate would replace what places the boxes inside it, the box a
+    // targeted pass held for among them, and leave them inexact.
+    if (_layoutPass[node] == engine.pass) return false;
     final metrics = BoxMetrics(style, containingWidth);
     _scan(node);
     if (_scanRises[node] != 0) _mayRise = true;
