@@ -92,6 +92,36 @@ void main() {
       ]);
     });
 
+    test('moves to the next line before it breaks, for break-word', () {
+      final doc = layoutHtml(
+        '<p id="p">ab Extraordinarily x</p>',
+        css:
+            'p { margin: 0; width: 100px; font: 16px sans-serif; '
+            'overflow-wrap: break-word }',
+      );
+      expect(linesText(doc, 'p'), ['ab', 'Extrao', 'rdinar', 'ily x']);
+    });
+
+    test('moves to the next line before it breaks, for anywhere', () {
+      final doc = layoutHtml(
+        '<p id="p">ab Extraordinarily x</p>',
+        css:
+            'p { margin: 0; width: 100px; font: 16px sans-serif; '
+            'overflow-wrap: anywhere }',
+      );
+      expect(linesText(doc, 'p'), ['ab', 'Extrao', 'rdinar', 'ily x']);
+    });
+
+    test('breaks at the line start when nothing precedes the word', () {
+      final doc = layoutHtml(
+        '<p id="p">Extraordinarily x</p>',
+        css:
+            'p { margin: 0; width: 100px; font: 16px sans-serif; '
+            'overflow-wrap: break-word }',
+      );
+      expect(linesText(doc, 'p'), ['Extrao', 'rdinar', 'ily x']);
+    });
+
     for (final rule in [
       'overflow-wrap: anywhere',
       'overflow-wrap: break-word',

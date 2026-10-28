@@ -35,6 +35,34 @@ final class LongWordLines {
     _ => false,
   };
 
+  /// [first], laid out [width] wide with its words that do not fit a line
+  /// broken where the line they stand on ends, for a style that breaks such
+  /// a word: when it follows other words on its line it starts a line of its
+  /// own first, as CSS moves it. The paragraph is [first] itself when no word
+  /// moves.
+  static ui.Paragraph moved(
+    ParagraphScript script,
+    ui.Paragraph first,
+    double width,
+  ) {
+    final units = _unitsOf(script);
+    final changes = <int, int>{};
+    var current = first;
+    for (var pass = 0; pass < _passes; pass++) {
+      final spaceBefore = _wordStartedAfterContent(current, units);
+      if (spaceBefore < 0) break;
+      changes[spaceBefore] = _newLine;
+      units[spaceBefore] = _newLine;
+      if (!identical(current, first)) current.dispose();
+      current = script.build(rewritten: changes)
+        ..layout(ui.ParagraphConstraints(width: width));
+    }
+    if (identical(current, first)) return current;
+    first.dispose();
+    script.forcedBreaks = _sorted(changes);
+    return current;
+  }
+
   /// A paragraph of [script] laid out [layoutWidth] wide, where each word wider
   /// than [width] has a line of its own and the other words wrap at [width],
   /// as CSS lets such a word overflow its line. `null` when a long word has no
@@ -116,6 +144,27 @@ final class LongWordLines {
   /// The text of [script] as code units.
   static Uint16List _unitsOf(ParagraphScript script) =>
       Uint16List.fromList(script.plainText.codeUnits);
+
+  /// The offset of the space before the first word that starts a line
+  /// partway, after other words, and does not fit a line, `-1` when there is
+  /// none or the word does not follow a space.
+  static int _wordStartedAfterContent(
+    ui.Paragraph paragraph,
+    Uint16List units,
+  ) {
+    var lineStart = 0;
+    while (lineStart < units.length) {
+      final lineEnd = _lineEnd(paragraph, lineStart);
+      if (lineEnd <= lineStart) return -1;
+      if (_cutsWord(units, lineEnd)) {
+        final start = _wordStart(units, lineEnd);
+        final startsLine = start <= lineStart;
+        if (!startsLine && units[start - 1] == _space) return start - 1;
+      }
+      lineStart = _afterSpaces(units, lineEnd);
+    }
+    return -1;
+  }
 
   /// The first word the text engine cut across two lines, as its start and
   /// end, or `null` when no line ends inside a word.

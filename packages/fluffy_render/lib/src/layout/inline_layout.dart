@@ -621,7 +621,13 @@ final class InlineLayouter {
     final forces = !noWrap && LongWordLines.handles(style);
     if (!noWrap && ParagraphScript.breaksLongWords(style)) {
       paragraph.layout(ui.ParagraphConstraints(width: width));
-      return (paragraph: paragraph, layoutWidth: width);
+      if (!forces || paragraph.numberOfLines < 2) {
+        return (paragraph: paragraph, layoutWidth: width);
+      }
+      return (
+        paragraph: LongWordLines.moved(script, paragraph, width),
+        layoutWidth: width,
+      );
     }
     paragraph.layout(
       const ui.ParagraphConstraints(width: IntrinsicSizer.unbounded),
@@ -802,7 +808,14 @@ final class InlineLayouter {
   ui.Paragraph _rebuilt(InlineRun run, ParagraphScript script, bool noWrap) {
     final style = script.blockStyle;
     final forces = !noWrap && !run.balanced && LongWordLines.handles(style);
+    final breaks = ParagraphScript.breaksLongWords(style);
     final overflows = run.layoutWidth > run.width + 0.5;
+    if (forces && breaks) {
+      final native = script.build()
+        ..layout(ui.ParagraphConstraints(width: run.layoutWidth));
+      if (native.numberOfLines < 2) return native;
+      return LongWordLines.moved(script, native, run.layoutWidth);
+    }
     if (forces && overflows) {
       final forced = LongWordLines.overflowing(
         script,
