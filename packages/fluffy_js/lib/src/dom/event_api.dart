@@ -634,7 +634,7 @@ final class EventApi {
       'AnimationPlaybackEvent': {'currentTime': null, 'timelineTime': null},
       'MediaQueryListEvent': {'matches': false, 'media': ''},
       'PageTransitionEvent': {'persisted': false},
-      'ToggleEvent': {'oldState': '', 'newState': ''},
+      'ToggleEvent': {'oldState': '', 'newState': '', 'source': null},
       'FormDataEvent': {'formData': null},
       'CloseEvent': {'wasClean': false, 'code': 0, 'reason': ''},
       'PromiseRejectionEvent': {'promise': null, 'reason': null},

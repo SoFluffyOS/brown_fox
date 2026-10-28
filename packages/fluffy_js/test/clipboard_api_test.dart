@@ -86,7 +86,7 @@ void main() {
       );
       await _settle(harness);
       // The refusal is immediate; the write waits for the host.
-    expect(clipboard.written, ['late enough']);
+      expect(clipboard.written, ['late enough']);
       expect(harness.show('result = out.join()'), "'NotAllowedError,a'");
     },
   );

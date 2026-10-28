@@ -37,6 +37,7 @@ import 'package:fluffy_js/src/dom/sliced_dispatch.dart';
 import 'package:fluffy_js/src/dom/style_api.dart';
 import 'package:fluffy_js/src/dom/task_wake.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
+import 'package:fluffy_js/src/dom/top_layer_api.dart';
 import 'package:fluffy_js/src/dom/traversal_api.dart';
 import 'package:fluffy_js/src/dom/url_api.dart';
 import 'package:fluffy_js/src/dom/url_pattern_api.dart';
@@ -63,7 +64,8 @@ final class ScriptRuntime
         SelectionHost,
         SelectionSource,
         DisplayHost,
-        TaskHost {
+        TaskHost,
+        TopLayerHost {
   ScriptRuntime({
     required this.arena,
     required this.environment,
@@ -108,6 +110,9 @@ final class ScriptRuntime
     ctx.onNodeInserted = _nodeInserted;
     ctx.onInlineHandler = _markInlineHandler;
     ctx.activeElement = () => activeElement?.call() ?? DocumentArena.noNode;
+    ctx.focusDelegate = (root, {autofocusOnly = false}) =>
+        focusDelegate?.call(root, autofocusOnly: autofocusOnly) ??
+        DocumentArena.noNode;
     ctx.hitTest = (x, y) => hitTest?.call(x, y) ?? DocumentArena.noNode;
 
     NodeApi(ctx).install();
@@ -141,6 +146,7 @@ final class ScriptRuntime
     shadow = ShadowApi(ctx, exceptions, events)..install();
     cssom.installRootAdopted(shadow.rootProto);
     ElementsApi(ctx, eventTargets, _dispatchSynthetic).install();
+    topLayer = TopLayerApi(ctx, eventTargets, _dispatchSynthetic)..install();
     ctx.clickWithoutHost = ClickActivation(
       ctx,
       events,
@@ -235,6 +241,10 @@ final class ScriptRuntime
         observers.characterDataChanged(target, oldValue ?? '');
         return;
       }
+      final isAttribute = kind == DocumentArena.mutationAttribute;
+      if (isAttribute && arena.topLayer.isNotEmpty) {
+        topLayer.attributeChanged(target, name);
+      }
       observers.onArenaMutation(kind, target, related, name, oldValue);
       customElements.onArenaMutation(kind, target, related, name, oldValue);
       final isImageSource =
@@ -304,6 +314,9 @@ final class ScriptRuntime
   /// `ImageBitmap` and `createImageBitmap`; a canvas host sets its reader.
   late final ImageBitmapApi imageBitmaps;
   late final CustomElementsApi customElements;
+
+  /// Dialogs and popovers.
+  late final TopLayerApi topLayer;
   late final ShadowApi shadow;
   late final AbortApi abort;
   late final CssomApi cssom;
@@ -410,6 +423,10 @@ final class ScriptRuntime
   /// Stores an assignment to `document.cookie`; returns whether it did.
   bool Function(String cookie)? cookieWriter;
   int Function()? activeElement;
+
+  /// The element in [root] a dialog or popover that opens gives focus to:
+  /// the host knows which elements can hold it.
+  int Function(int root, {bool autofocusOnly})? focusDelegate;
   int Function(double x, double y)? hitTest;
 
   /// Resolves `<script src>` to source text, or `null` when it is not at
@@ -1241,7 +1258,38 @@ final class ScriptRuntime
     if (_gate.hold(() => dispatchEvent(event))) return;
     if (_activationTypes.contains(event.type)) window.noteActivation();
     _gate.atomically(() => dispatcher.dispatch(event, _eventFor(event)));
+    _afterInput(event);
   }
+
+  late final int _mouseDown = arena.atoms.intern('mousedown');
+  late final int _mouseUp = arena.atoms.intern('mouseup');
+  late final int _keyDown = arena.atoms.intern('keydown');
+
+  /// What the page's dialogs and popovers do with an input event once its
+  /// listeners have run: a press outside a popover dismisses it.
+  void _afterInput(DomEvent event) {
+    final type = event.type;
+    if (type == _keyDown) {
+      if (event.key != 'Escape') topLayer.keyPressed();
+      return;
+    }
+    final isMouse = type == _mouseDown || type == _mouseUp;
+    if (!isMouse) return;
+    topLayer.pointer(
+      arena.atoms.resolve(type),
+      event.target,
+      primary: event.button == 0,
+    );
+  }
+
+  @override
+  bool get hasTopLayer => topLayer.hasTopLayer;
+
+  @override
+  bool activateInvoker(int node) => topLayer.activateInvoker(node);
+
+  @override
+  bool closeRequest() => topLayer.closeRequest();
 
   /// The input events that give the page a user's gesture, for opening a
   /// window; a script's own `click()` is not one.

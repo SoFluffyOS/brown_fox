@@ -158,6 +158,8 @@ final class ClickActivation {
   void _activate(int activation) {
     if (activation == DocumentArena.noNode) return;
     final tag = arena.tagAtom[activation];
+    final isButton = tag == Atoms.input || tag == Atoms.button;
+    if (isButton && (ctx.activateInvoker?.call(activation) ?? false)) return;
     if (tag == Atoms.input) {
       switch (_type(activation)) {
         case 'checkbox' || 'radio':

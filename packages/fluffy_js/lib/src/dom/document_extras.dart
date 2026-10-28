@@ -790,14 +790,11 @@ final class DocumentExtras {
       'setPointerCapture',
       'releasePointerCapture',
       'requestPointerLock',
-      'showPopover',
-      'hidePopover',
       'scrollIntoViewIfNeeded',
     ]) {
       vm.method(element, name, (_, _) => undefined);
     }
     vm.method(element, 'hasPointerCapture', (_, _) => false);
-    vm.method(element, 'togglePopover', (_, _) => false);
 
     void reflect(String property, String attribute, {bool boolean = false}) {
       final atom = arena.atoms.intern(attribute);
@@ -834,7 +831,6 @@ final class DocumentExtras {
     }
 
     reflect('inert', 'inert', boolean: true);
-    reflect('popover', 'popover');
     reflect('slot', 'slot');
     reflect('nonce', 'nonce');
     reflect('enterKeyHint', 'enterkeyhint');

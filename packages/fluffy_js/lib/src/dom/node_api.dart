@@ -1831,6 +1831,8 @@ final class NodeApi {
     });
     _parentNodeMembers(proto);
     vm.method2(proto, 'elementFromPoint', (_, first, second) {
+      // What a script changed is laid out before it is asked what is there.
+      ctx.environment.ensureLayout();
       final node = ctx.hitTest?.call(
         vm.toNumber(first).toDouble(),
         vm.toNumber(second).toDouble(),

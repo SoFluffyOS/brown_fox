@@ -279,4 +279,39 @@ abstract final class MathRegistry {
 
   /// The registered expression [id] against [basis].
   static double evaluate(int id, double basis) => _items[id].evaluate(basis);
+
+  /// The registered expression [id] as `calc()` writes a percentage and a
+  /// length, as `getComputedStyle` gives it, or `null` for one that is
+  /// more than that.
+  static String? text(int id) {
+    final linear = _linear(_items[id]);
+    if (linear == null) return null;
+    final (percent, px) = linear;
+    String number(double value) => switch (value == value.truncate()) {
+      true => value.truncate().toString(),
+      false => value.toString(),
+    };
+    if (px == 0) return 'calc(${number(percent)}%)';
+    if (percent == 0) return 'calc(${number(px)}px)';
+    final sign = switch (px < 0) {
+      true => '-',
+      false => '+',
+    };
+    return 'calc(${number(percent)}% $sign ${number(px.abs())}px)';
+  }
+
+  static (double, double)? _linear(MathExpr expression) {
+    switch (expression) {
+      case MathLinear(:final percent, :final px, :final cqw, :final cqh):
+        if (cqw != 0 || cqh != 0) return null;
+        return (percent, px);
+      case MathSum(:final first, :final second, :final sign):
+        final left = _linear(first);
+        final right = _linear(second);
+        if (left == null || right == null) return null;
+        return (left.$1 + sign * right.$1, left.$2 + sign * right.$2);
+      default:
+        return null;
+    }
+  }
 }

@@ -117,7 +117,10 @@ void main() {
         dom.show('result = log.join(" ")'),
         "'0.5:true 0.5:false IndexSizeError NotSupportedError'",
       );
-      expect(dom.run('result = document.getElementById("vid").defaultMuted'), true);
+      expect(
+        dom.run('result = document.getElementById("vid").defaultMuted'),
+        true,
+      );
     });
   });
 }

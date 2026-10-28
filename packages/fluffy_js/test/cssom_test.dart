@@ -180,10 +180,12 @@ void main() {
       );
     });
 
-    test('changes through style, insertRule and deleteRule, and not by name', () {
-      final dom = tryPage('@position-try --y { top: 3px; left: 7px }');
-      expect(
-        dom.show('''
+    test(
+      'changes through style, insertRule and deleteRule, and not by name',
+      () {
+        final dom = tryPage('@position-try --y { top: 3px; left: 7px }');
+        expect(
+          dom.show('''
           const sheet = document.getElementById('s').sheet;
           const r = sheet.cssRules[0];
           r.style.top = '9px';
@@ -202,14 +204,15 @@ void main() {
           a.push(sheet.cssRules.length);
           result = a.join('|');
         '''),
-        "'--y|@position-try --y { top: 9px; width: 5px; }|left: 4px;"
-        "|@position-try --n { left: 5px; }|2|1'",
-      );
-      expect(
-        dom.show("result = document.getElementById('s').textContent"),
-        "'@position-try --n { left: 5px; }'",
-      );
-    });
+          "'--y|@position-try --y { top: 9px; width: 5px; }|left: 4px;"
+          "|@position-try --n { left: 5px; }|2|1'",
+        );
+        expect(
+          dom.show("result = document.getElementById('s').textContent"),
+          "'@position-try --n { left: 5px; }'",
+        );
+      },
+    );
 
     test('a rule without a dashed name is not a rule', () {
       expect(

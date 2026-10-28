@@ -13,7 +13,10 @@ new MutationObserver(list => {
     final text = dom.arena.firstChildIdx[dom.byId('d')];
     dom.arena.setText(text, 'abc');
     dom.advance(1);
-    expect(dom.run("result = document.getElementById('d').textContent;"), 'abc');
+    expect(
+      dom.run("result = document.getElementById('d').textContent;"),
+      'abc',
+    );
     expect(dom.run('result = records.join();'), 'characterData:ab>abc');
   });
 }

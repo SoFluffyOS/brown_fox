@@ -355,7 +355,9 @@ final class DeclarationParser {
     if (individualTransform && lower == 'none') return CssValue.none;
     final isStringMarker = prop == Prop.listStyleType && _isString(text);
     if (isStringMarker) return _stringValue(text);
-    if (prop == Prop.width) {
+    // A height of these sizes to its content, as `auto` does, but is not
+    // stretched between insets.
+    if (prop == Prop.width || prop == Prop.height) {
       switch (lower) {
         case 'min-content' || 'max-content' || 'fit-content':
           return CssValue.keyword(Kw.byName[lower] ?? Kw.auto);

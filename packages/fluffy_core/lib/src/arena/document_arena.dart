@@ -845,6 +845,61 @@ final class DocumentArena {
   /// The elements drawn above the page: modal dialogs and showing popovers.
   final TopLayer topLayer = TopLayer();
 
+  late final int _inertAtom = atoms.intern('inert');
+  late final int _openAtom = atoms.intern('open');
+
+  /// Whether [node] is inert, out of reach of pointer and keyboard: inside
+  /// an element with `inert`, or outside the modal dialog that blocks the
+  /// rest of the page. A modal dialog that lost its `open` attribute blocks
+  /// nothing.
+  bool isInert(int node) {
+    final modal = topLayer.topModal;
+    final blocked =
+        modal != noNode &&
+        hasAttribute(modal, _openAtom) &&
+        !_isFlatInside(node, modal);
+    if (blocked) return true;
+    if (!_mayHaveInert) return false;
+    var cursor = node;
+    while (cursor != noNode) {
+      if (hasAttribute(cursor, _inertAtom)) return true;
+      cursor = flatParent(cursor);
+    }
+    return false;
+  }
+
+  var _inertScanVersion = -1;
+  var _inertScanCount = -1;
+  var _inertSeen = false;
+
+  /// Whether any element carries `inert`, found again only after attributes
+  /// changed, so pages without one skip the walk up the tree.
+  bool get _mayHaveInert {
+    if (_inertScanVersion == attributeVersion &&
+        _inertScanCount == _attrLength) {
+      return _inertSeen;
+    }
+    _inertScanVersion = attributeVersion;
+    _inertScanCount = _attrLength;
+    _inertSeen = false;
+    for (var slot = 0; slot < _attrLength; slot++) {
+      if (attrName[slot] == _inertAtom) {
+        _inertSeen = true;
+        break;
+      }
+    }
+    return _inertSeen;
+  }
+
+  bool _isFlatInside(int node, int ancestor) {
+    var cursor = node;
+    while (cursor != noNode) {
+      if (cursor == ancestor) return true;
+      cursor = flatParent(cursor);
+    }
+    return false;
+  }
+
   /// Drops the top layer elements a removal took out of the document, as
   /// the removing steps of a dialog or popover do, without events.
   void _leaveTopLayer() {

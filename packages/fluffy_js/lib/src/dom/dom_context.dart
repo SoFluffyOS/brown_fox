@@ -462,6 +462,15 @@ final class DomContext {
   /// Called when a script gives or takes focus; `noNode` clears it.
   void Function(int node)? onFocus;
 
+  /// The element inside [root] that takes focus when a dialog or popover
+  /// opens: one that asks for it with `autofocus`, or, unless
+  /// [autofocusOnly], the first that can hold focus. `noNode` when none.
+  int Function(int root, {bool autofocusOnly})? focusDelegate;
+
+  /// Runs the activation behavior of a button that invokes a popover or
+  /// dialog; returns whether it did.
+  bool Function(int node)? activateInvoker;
+
   /// Called for `element.click()`; returns whether the host clicked it.
   bool Function(int node)? onClick;
 

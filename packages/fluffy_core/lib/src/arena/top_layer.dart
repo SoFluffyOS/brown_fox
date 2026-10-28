@@ -16,6 +16,7 @@ abstract final class TopLayerKind {
 final class TopLayer {
   final List<int> _nodes = [];
   final List<int> _kinds = [];
+  final List<int> _invokers = [];
 
   /// Raised on every change, for readers that keep what they worked out.
   int version = 0;
@@ -39,11 +40,20 @@ final class TopLayer {
 
   bool contains(int node) => _nodes.contains(node);
 
+  /// The element that opened [node], which a popover is placed against when
+  /// it has no anchor of its own; `-1` when none did.
+  int invokerOf(int node) {
+    final index = _nodes.indexOf(node);
+    if (index < 0) return -1;
+    return _invokers[index];
+  }
+
   /// Puts [node] on top; one already in the layer moves to the top.
-  void add(int node, int kind) {
+  void add(int node, int kind, {int invoker = -1}) {
     remove(node);
     _nodes.add(node);
     _kinds.add(kind);
+    _invokers.add(invoker);
     version++;
   }
 
@@ -53,6 +63,7 @@ final class TopLayer {
     if (index < 0) return false;
     _nodes.removeAt(index);
     _kinds.removeAt(index);
+    _invokers.removeAt(index);
     version++;
     return true;
   }
@@ -74,6 +85,7 @@ final class TopLayer {
       gone.add(_nodes[index]);
       _nodes.removeAt(index);
       _kinds.removeAt(index);
+      _invokers.removeAt(index);
     }
     if (gone.isNotEmpty) version++;
     return gone;
@@ -83,6 +95,7 @@ final class TopLayer {
     if (_nodes.isEmpty) return;
     _nodes.clear();
     _kinds.clear();
+    _invokers.clear();
     version++;
   }
 }

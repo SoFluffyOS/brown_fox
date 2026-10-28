@@ -38,7 +38,7 @@ void main() {
     final reads = dom.environment.layoutReads;
     expect(
       '${dom.run('result = [document.documentElement.clientWidth, '
-          'document.documentElement.clientHeight].join();')}',
+      'document.documentElement.clientHeight].join();')}',
       '1024,700',
     );
     expect(dom.environment.layoutReads, reads);

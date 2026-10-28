@@ -2431,6 +2431,10 @@ final class StyleEngine implements StyleInvalidation {
     return (style: pool[styleId], styleId: styleId);
   }
 
+  /// The box [element]'s `::backdrop` style lives on, or `-1` when it has
+  /// none.
+  int backdropBoxOf(int element) => _backdrops[element] ?? DocumentArena.noNode;
+
   /// Keeps the `::backdrop` style of [element] in step with the rules that
   /// match it now, on a detached box as a marker's is.
   void _syncBackdrop(int element, int styleId, int bloom, int chain) {
@@ -2822,6 +2826,9 @@ final class StyleEngine implements StyleInvalidation {
     if (atTop && position != Kw.absolute && position != Kw.fixed) {
       position = Kw.absolute;
       _first[Prop.position] = position * 1.0;
+    }
+    if (atTop && _first[Prop.display].toInt() == Kw.contents) {
+      _first[Prop.display] = Kw.block * 1.0;
     }
     final outOfFlow = position == Kw.absolute || position == Kw.fixed;
     final hasNegativeZ =

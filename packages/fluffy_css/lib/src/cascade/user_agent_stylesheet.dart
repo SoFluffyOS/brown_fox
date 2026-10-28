@@ -57,7 +57,7 @@ hr { margin: 0.5em auto; border: 1px inset; color: gray; overflow: hidden; }
 fieldset { margin: 0 2px; padding: 0.35em 0.75em 0.625em; border: 1px solid light-dark(#c0c0c0, #6b6b6b); }
 legend { padding: 0 2px; }
 dialog { position: absolute; inset-inline: 0; width: fit-content; height: fit-content; margin: auto; border: solid; padding: 1em; background-color: canvas; color: canvastext; }
-dialog:not([open]) { display: none; }
+dialog:not([open]):not(:popover-open) { display: none; }
 dialog:modal { position: fixed; overflow: auto; inset-block: 0; max-width: calc(100% - 6px - 2em); max-height: calc(100% - 6px - 2em); }
 [popover] { position: fixed; inset: 0; width: fit-content; height: fit-content; margin: auto; border: solid; padding: 0.25em; overflow: auto; color: canvastext; background-color: canvas; }
 [popover]:not(:popover-open):not(dialog[open]) { display: none; }

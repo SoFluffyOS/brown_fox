@@ -558,6 +558,10 @@ final class JsComputedStyle extends JsObject {
 
   /// The generated box this declaration describes, or the element.
   int get _target {
+    if (pseudo == '::backdrop') {
+      ctx.styles?.styleOf(node);
+      return ctx.styles?.backdropBoxOf(node) ?? DocumentArena.noNode;
+    }
     final before = switch (pseudo) {
       '::before' || ':before' => true,
       '::after' || ':after' => false,
@@ -641,6 +645,14 @@ final class JsComputedStyle extends JsObject {
       false => target,
     };
     final computed = styles.styleOf(styled);
+    // A backdrop is the size of the viewport, which its element's box is not.
+    if (pseudo == '::backdrop' && (kebab == 'width' || kebab == 'height')) {
+      final size = switch (kebab) {
+        'width' => ctx.environment.viewportWidth,
+        _ => ctx.environment.viewportHeight,
+      };
+      return '${_trim(size)}px';
+    }
     if (kebab == 'width' || kebab == 'height') {
       ctx.environment.ensureLayoutFor(node);
       final box = ctx.environment.boundingBox(node);
@@ -685,6 +697,8 @@ final class JsComputedStyle extends JsObject {
         return sides('padding', '');
       case 'border-width':
         return sides('border', '-width');
+      case 'inset':
+        return sides('', '');
       case 'overflow':
         return serialize(ctx.arena.atoms, style, Prop.overflowX);
       case 'background':
@@ -698,7 +712,18 @@ final class JsComputedStyle extends JsObject {
       case ValueKind.length:
         final percent = style.percentOf(prop);
         final px = style.pxOf(prop);
+        if (px == MathRegistry.marker) {
+          final text = MathRegistry.text(style.numberOf(prop).toInt());
+          if (text != null) return text;
+        }
         if (percent != 0 && px == 0) return '${_trim(percent)}%';
+        if (percent != 0 && _takesPercent(prop)) {
+          final sign = switch (px < 0) {
+            true => '-',
+            false => '+',
+          };
+          return 'calc(${_trim(percent)}% $sign ${_trim(px.abs())}px)';
+        }
         return '${_trim(px)}px';
       case ValueKind.color:
         return _color(style.numberOf(prop).toInt());
@@ -732,7 +757,39 @@ final class JsComputedStyle extends JsObject {
     final green = (argb >> 8) & 0xFF;
     final blue = argb & 0xFF;
     if (alpha == 255) return 'rgb($red, $green, $blue)';
-    return 'rgba($red, $green, $blue, ${_trim(alpha / 255)})';
+    return 'rgba($red, $green, $blue, ${_alpha(alpha)})';
+  }
+
+  static const Set<String> _percentSizes = {
+    'width',
+    'height',
+    'min-width',
+    'min-height',
+    'max-width',
+    'max-height',
+    'top',
+    'right',
+    'bottom',
+    'left',
+  };
+
+  /// Whether the length of [prop] may be a percentage with a length added,
+  /// which `calc()` then writes.
+  static bool _takesPercent(int prop) {
+    final name = PropertyTable.infos[prop].name;
+    return _percentSizes.contains(name) ||
+        name.startsWith('margin-') ||
+        name.startsWith('padding-');
+  }
+
+  /// The alpha as the fewest decimals that still give back the same eight
+  /// bits, as browsers write it: `0.1` for 26 of 255.
+  static String _alpha(int alpha) {
+    for (final places in const [2, 3]) {
+      final written = double.parse((alpha / 255).toStringAsFixed(places));
+      if ((written * 255).round() == alpha) return _trim(written);
+    }
+    return _trim(alpha / 255);
   }
 
   static String _trim(num value) {
