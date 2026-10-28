@@ -90,4 +90,18 @@ void main() {
       ],
     );
   });
+
+  test('so does an underlined separator, whose word spacing is its room', () {
+    expect(
+      rectsOf(
+        box(
+          'word-spacing:10px;white-space:pre;text-decoration:underline',
+          '  aa',
+        ),
+      ),
+      [
+        [0, 0, 60, 10],
+      ],
+    );
+  });
 }

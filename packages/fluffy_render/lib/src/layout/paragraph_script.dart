@@ -173,8 +173,10 @@ final class ParagraphScript {
     };
   }
 
-  /// The letter spacing the first glyph is drawn with: its style's, the
-  /// block's when a box comes first.
+  /// The letter spacing the first glyph is drawn with: its style's, with
+  /// the word spacing of a separator that draws a line, as such a separator
+  /// takes its word spacing as letter spacing. The block's when a box comes
+  /// first.
   double _firstSpacing() {
     final open = <(ComputedStyle, bool)>[];
     for (var index = 0; index < _ops.length; index++) {
@@ -193,7 +195,14 @@ final class ParagraphScript {
         case _placeholder:
           return blockStyle.letterSpacing;
         case _text when arg is String && arg.isNotEmpty && open.isNotEmpty:
-          return open.last.$1.letterSpacing;
+          final (style, decorated) = open.last;
+          final unit = arg.codeUnitAt(0);
+          final separator = unit == 0x20 || unit == 0xA0;
+          final drawsLines = decorated && style.decorationLine != 0;
+          return switch (separator && drawsLines) {
+            true => style.letterSpacing + style.wordSpacing,
+            false => style.letterSpacing,
+          };
       }
     }
     return blockStyle.letterSpacing;
