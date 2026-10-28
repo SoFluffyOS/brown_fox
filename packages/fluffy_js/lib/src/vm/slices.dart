@@ -80,6 +80,22 @@ extension Slices on Interpreter {
     void Function(Object? result) then, {
     void Function(Object? error)? onError,
   }) {
+    // A bound function's target is sliced as a call of it would be: a
+    // promise reaction github.com binds ran 120 to 180 ms in one piece.
+    if (function is BoundFunction && _canSlice) {
+      var target = function.target;
+      var receiver = function.boundThis;
+      var arguments = [...function.boundArgs, ...args];
+      while (target is BoundFunction) {
+        arguments = [...target.boundArgs, ...arguments];
+        receiver = target.boundThis;
+        target = target.target;
+      }
+      if (target is JsClosure) {
+        callThen(target, receiver, arguments, then, onError: onError);
+        return;
+      }
+    }
     if (function is JsClosure && _canSlice) {
       final template = function.template;
       final plain =

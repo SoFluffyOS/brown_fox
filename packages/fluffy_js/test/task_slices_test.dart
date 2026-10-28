@@ -210,6 +210,36 @@ void main() {
       expect(got, 1500);
     });
 
+    test('a bound function is sliced as its target is, with its bound '
+        'receiver and arguments', () {
+      final vm = Interpreter()..installBuiltins();
+      vm.runScript('''
+        function spin(base, limit) {
+          let n = this.start;
+          for (let i = 0; i < limit; i++) n += i;
+          return base + n;
+        }
+        var bound = spin.bind({ start: 1 }, 10).bind(null);
+      ''');
+      Object? got;
+      vm.sliceEnd = 0;
+      final before = vm.suspensions;
+      vm.callThen(
+        vm.globalObject.lookup('bound'),
+        undefined,
+        const [20000],
+        (result) => got = result,
+      );
+      var resumes = 0;
+      while (vm.isSuspended && resumes < 100000) {
+        vm.resumeSuspended();
+        resumes++;
+      }
+      vm.sliceEnd = -1;
+      expect(vm.suspensions - before, greaterThan(5));
+      expect(got, 199990011);
+    });
+
     test('a throw after a resume goes to its handler', () {
       final vm = Interpreter()..installBuiltins();
       vm.runScript('''
