@@ -55,6 +55,7 @@ List<ScannedResource> scanResources(DocumentArena arena, int from, int to) {
   final deferAtom = atoms.intern('defer');
   final lazyAtom = atoms.intern('loading');
   final mediaAtom = atoms.intern('media');
+  final noModuleAtom = atoms.intern('nomodule');
   for (var node = from; node < to; node++) {
     switch (arena.tagAtom[node]) {
       case Atoms.link:
@@ -103,7 +104,14 @@ List<ScannedResource> scanResources(DocumentArena arena, int from, int to) {
         if (src.isEmpty) continue;
         final type = (arena.attribute(node, Atoms.typeAttr) ?? '')
             .toLowerCase();
+        final isModule = type == 'module';
         final isClassic = type.isEmpty || type.contains('javascript');
+        // A browser that runs modules never runs a classic script marked
+        // nomodule, nor one of a type it does not know, so it does not
+        // fetch them: react.dev's polyfills are 110 KB.
+        final runs =
+            isModule || (isClassic && !arena.hasAttribute(node, noModuleAtom));
+        if (!runs) continue;
         final isParserBlocking =
             isClassic &&
             !arena.hasAttribute(node, asyncAtom) &&
@@ -114,7 +122,7 @@ List<ScannedResource> scanResources(DocumentArena arena, int from, int to) {
             reference: src,
             destination: 'script',
             blocking: isParserBlocking && _isInHead(arena, node),
-            module: type == 'module',
+            module: isModule,
           ),
         );
       case Atoms.img:

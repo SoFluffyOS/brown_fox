@@ -204,6 +204,25 @@ void main() {
     expect(chunks.last.inBody, isTrue);
   });
 
+  test('the scan leaves out scripts a browser that runs modules skips', () {
+    final page = Uint8List.fromList(
+      utf8.encode(
+        '<!doctype html><head>'
+        '<script nomodule src="polyfills.js" defer></script>'
+        '<script type="text/template" src="template.html"></script>'
+        '<script type="text/javascript" src="classic.js"></script>'
+        '<script type="module" src="module.js"></script>'
+        '</head><body></body>',
+      ),
+    );
+    final (arena: _, streamed: _, :chunks) = _stream(page, const []);
+    final found = [
+      for (final chunk in chunks)
+        for (final resource in chunk.resources) resource.reference,
+    ];
+    expect(found, ['classic.js', 'module.js']);
+  });
+
   test('nodes script made in between keep their place', () {
     final stream = HtmlStreamParse(Utf8ChunkDecoder());
     final head = utf8.encode('<!doctype html><body><div id="a">x</div><p>');

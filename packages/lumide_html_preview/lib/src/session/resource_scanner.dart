@@ -16,7 +16,7 @@ final class ScannedPage {
   /// for (`style`, `script`, `font`, `image`, `fetch`).
   final List<({String reference, String destination})> preloads;
 
-  /// The `src` of every `<script>`.
+  /// The `src` of every `<script>` that runs.
   final List<String> scripts;
 
   /// The `src` of every `<img>` that is not lazy.
@@ -54,16 +54,22 @@ ScannedPage scanPage(DocumentArena arena, HtmlParseResult page) {
 
   final asyncAtom = arena.atoms.intern('async');
   final deferAtom = arena.atoms.intern('defer');
+  final noModuleAtom = arena.atoms.intern('nomodule');
   final scripts = <String>[];
   final blocking = <String>[];
   final modules = <String>{};
   for (final node in page.scriptNodes) {
     final src = arena.attribute(node, Atoms.srcAttr)?.trim() ?? '';
     if (src.isEmpty) continue;
-    scripts.add(src);
     final type = (arena.attribute(node, Atoms.typeAttr) ?? '').toLowerCase();
-    if (type == 'module') modules.add(src);
+    final isModule = type == 'module';
     final isClassic = type.isEmpty || type.contains('javascript');
+    // Neither runs nor is fetched by a browser that runs modules.
+    final runs =
+        isModule || (isClassic && !arena.hasAttribute(node, noModuleAtom));
+    if (!runs) continue;
+    scripts.add(src);
+    if (isModule) modules.add(src);
     final isParserBlocking =
         isClassic &&
         !arena.hasAttribute(node, asyncAtom) &&

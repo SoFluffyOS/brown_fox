@@ -13,6 +13,9 @@ final class _Files implements RemoteFetcher {
 
   final Map<String, String> files;
 
+  /// Every address asked for, in order.
+  final List<String> requested = [];
+
   @override
   Future<RemoteResponse?> fetch(
     Uri url, {
@@ -21,6 +24,7 @@ final class _Files implements RemoteFetcher {
     Map<String, String> headers = const {},
   }) async {
     final address = url.toString();
+    requested.add(address);
     final text = files[address];
     return RemoteResponse(
       status: switch (text) {
@@ -65,12 +69,14 @@ void main() {
     worker.close();
   });
 
+  late _Files fetcher;
+
   PreviewSession open(Map<String, String> files) => PreviewSession(
     sources: FileSystemSources(),
     host: host,
     entryPath: _page,
     fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
-    remote: _Files(files),
+    remote: fetcher = _Files(files),
     compileWorker: worker,
   );
 
@@ -163,5 +169,27 @@ void main() {
         );
     await _until(() => host.consoleLines.contains('after'));
     expect(host.consoleLines, [startsWith('SyntaxError'), 'after']);
+  });
+
+  test('a classic script marked nomodule is neither fetched nor compiled, '
+      'nor one of a type that does not run', () async {
+    session =
+        open({
+          'https://site.example/poly.js': _large('poly'),
+          'https://site.example/data.js': _large('data'),
+          'https://site.example/app.js': _large('app'),
+        })..reload(
+          '<script nomodule src="/poly.js" defer></script>'
+          '<script type="text/x-template" src="/data.js"></script>'
+          '<script src="/app.js" defer></script>',
+          entryPath: _page,
+        );
+    await _until(() => host.consoleLines.isNotEmpty);
+    expect(host.consoleLines, ['app 6']);
+    expect(
+      fetcher.requested.where((address) => address.endsWith('.js')),
+      ['https://site.example/app.js'],
+    );
+    expect(worker.compiled, 1);
   });
 }
