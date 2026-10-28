@@ -161,6 +161,16 @@ final class SelectorMatcher {
     return arena.topLayer.kindOf(node) == kind;
   }
 
+  late final int _openAtom = arena.atoms.intern('open');
+
+  /// Whether [node] shows what it hides: a `details` or `dialog` that is
+  /// open, or a `select` whose choices are showing.
+  bool _isOpen(int node) => switch (arena.tagAtom[node]) {
+    Atoms.details || Atoms.dialog => arena.hasAttribute(node, _openAtom),
+    Atoms.select => arena.controls.openPicker == node,
+    _ => false,
+  };
+
   bool _pseudoMatches(PseudoSelector pseudo, int node) {
     switch (pseudo.kind) {
       case PseudoKind.hover:
@@ -179,6 +189,8 @@ final class SelectorMatcher {
         return _inTopLayerAs(node, TopLayerKind.modal);
       case PseudoKind.popoverOpen:
         return _inTopLayerAs(node, TopLayerKind.popover);
+      case PseudoKind.open:
+        return _isOpen(node);
       case PseudoKind.firstChild:
         return _previousElement(node) == DocumentArena.noNode;
       case PseudoKind.lastChild:

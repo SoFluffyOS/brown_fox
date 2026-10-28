@@ -1038,6 +1038,27 @@
   "ptr.raw.secure": "[\"function\",\"function\",\"object\",true]",
   "ptr.raw.coalesced": "[1,0]",
   "ptr.raw.coalesced.self": "[0]",
-  "ptr.raw.createevent": "\"NotSupportedError\""
+  "ptr.raw.createevent": "\"NotSupportedError\"",
+  "sel.open.details": "[false,true,1,\"d2\",true]",
+  "sel.open.details.toggle": "[false,true,false,true,false]",
+  "sel.open.details.attrvalue": "[true,true]",
+  "sel.open.dialog": "[false,true,true,false,true,true,false]",
+  "sel.open.dialog.attr": "[true,false]",
+  "sel.open.dialog.modal.removed": "[false,true]",
+  "sel.open.select": "[false,false,false]",
+  "sel.open.select.focus": "false",
+  "sel.open.input": "[false,false,false,false,false]",
+  "sel.open.other": "[false,false,true,false,false,false,false,false]",
+  "sel.open.popover": "[false,false,false,true,false]",
+  "sel.open.popover.manual": "[false,true]",
+  "sel.open.popover.dialog": "[false,false,true,false,false]",
+  "sel.open.query": "[1,1,1,1,\"DETAILS\"]",
+  "sel.open.is": "[true,true,false,true,false,true]",
+  "sel.open.has": "[true,false,1]",
+  "sel.open.invalid": "[\"SyntaxError\",\"SyntaxError\",\"ok\",\"ok\",\"ok\",\"ok\",\"ok\",\"ok\"]",
+  "sel.open.style": "[\"rgb(1, 2, 3)\",\"rgb(4, 5, 6)\",\"auto\",\"rgb(0, 0, 0)\",\"rgb(0, 0, 0)\",\"7px\"]",
+  "sel.open.specificity": "[\"rgb(3, 3, 3)\",\"rgb(2, 2, 2)\"]",
+  "sel.open.matches.detached": "[true,true]",
+  "sel.open.pseudo.list": "[\"ok\",\"ok\",\"ok\",\"SyntaxError\",\"ok\",\"ok\",\"SyntaxError\",\"SyntaxError\"]"
  }
 }

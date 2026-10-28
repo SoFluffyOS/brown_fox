@@ -298,6 +298,7 @@ final class RuleIndex {
     PseudoKind.root => const [Atoms.html],
     PseudoKind.link => const [Atoms.a],
     PseudoKind.checked => const [Atoms.input, Atoms.option],
+    PseudoKind.open => const [Atoms.details, Atoms.dialog, Atoms.select],
     PseudoKind.placeholderShown => const [Atoms.input, Atoms.textarea],
     PseudoKind.required => const [Atoms.input, Atoms.select, Atoms.textarea],
     PseudoKind.optional => const [

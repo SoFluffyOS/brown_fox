@@ -49,7 +49,9 @@ void main() {
     document = FluffyDocument(
       fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
     );
-    document.extraSheets.add('html { font-size: 10px } body { margin: 0 }');
+    document.extraSheets.add(
+      'html { font-size: 10px } body { margin: 0 } select:open { opacity: 0.5 }',
+    );
     document.loadString(_select);
     final changes = _Changes(document.arena.atoms);
     document.scripts = changes;
@@ -95,6 +97,20 @@ void main() {
     expect(chosen(), 'Two');
     expect(find.text('Three'), findsNothing);
     expect(changes.names, ['input', 'change']);
+  });
+
+  testWidgets('a select matches :open while its choices are showing', (
+    tester,
+  ) async {
+    await show(tester);
+    double opacity() => document.layout.style(document.byId('s')).opacity;
+    expect(opacity(), 1);
+    await tester.tapAt(const Offset(20, 10));
+    await tester.pump();
+    expect(opacity(), 0.5);
+    await tester.tap(find.text('Two'));
+    await tester.pump();
+    expect(opacity(), 1);
   });
 
   testWidgets('a click outside or Escape closes without choosing', (

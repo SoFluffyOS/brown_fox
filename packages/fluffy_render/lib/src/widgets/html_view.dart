@@ -589,6 +589,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   }
 
   void _closeSelect() {
+    _interaction.closePicker();
     setState(() => _selectRequest = null);
     _focus.requestFocus();
   }

@@ -1825,6 +1825,7 @@ final class InteractionController {
     if (open == null || _isDisabled(select)) return;
     if (_arena.hasAttribute(select, _multiple)) return;
     final box = document.layout.borderBoxInDocument(select);
+    _setOpenPicker(select);
     open(
       SelectRequest(
         select: select,
@@ -1836,6 +1837,22 @@ final class InteractionController {
         fontSize: document.layout.style(select).fontSize,
       ),
     );
+  }
+
+  /// The choices of the open select are no longer showing: `:open` stops
+  /// matching it.
+  void closePicker() => _setOpenPicker(DocumentArena.noNode);
+
+  void _setOpenPicker(int select) {
+    final controls = _arena.controls;
+    final before = controls.openPicker;
+    if (before == select) return;
+    controls.openPicker = select;
+    for (final node in [before, select]) {
+      if (node == DocumentArena.noNode) continue;
+      _arena.markDirty(node, DirtyFlags.style);
+    }
+    document.notifyChanged();
   }
 
   /// Chooses [option] of [select], as picking it from the popup does:

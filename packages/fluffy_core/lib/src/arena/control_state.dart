@@ -30,6 +30,10 @@ final class ControlState {
   /// sets it from the sheets in use.
   bool restylesAncestors = false;
 
+  /// The `select` whose choices are showing, or `-1`: what `:open` asks of
+  /// a select.
+  int openPicker = -1;
+
   /// The live value of a text-like control.
   String value(int node) {
     if (_values[node] case final live?) return live;

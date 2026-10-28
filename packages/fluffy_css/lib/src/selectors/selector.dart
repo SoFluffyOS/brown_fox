@@ -91,6 +91,10 @@ enum PseudoKind {
   /// `:popover-open`: a popover that is showing.
   popoverOpen,
 
+  /// `:open`: a `details` or `dialog` with its `open` attribute, or a
+  /// `select` whose choices are showing.
+  open,
+
   /// `:host` and `:host(sel)`: the host of the shadow tree the rule is from.
   host,
 

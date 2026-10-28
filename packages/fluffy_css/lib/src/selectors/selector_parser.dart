@@ -384,6 +384,8 @@ final class _Cursor {
         return const PseudoSelector(PseudoKind.modal);
       case 'popover-open':
         return const PseudoSelector(PseudoKind.popoverOpen);
+      case 'open' when argument == null:
+        return const PseudoSelector(PseudoKind.open);
       case 'valid':
         return const PseudoSelector(PseudoKind.valid);
       case 'invalid':
