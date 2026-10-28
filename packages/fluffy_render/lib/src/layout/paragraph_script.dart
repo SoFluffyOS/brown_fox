@@ -57,6 +57,7 @@ final class ParagraphScript {
   static const int _placeholder = 5;
   static const int _pushSmallCaps = 6;
   static const int _pushUpright = 7;
+  static const int _pushRoom = 8;
 
   static final ui.TextStyle _undecorated = ui.TextStyle(
     decoration: ui.TextDecoration.none,
@@ -154,7 +155,6 @@ final class ParagraphScript {
     _record(_push, style, _shapeOf(style));
   }
 
-  void _noteBox(ComputedStyle style) {
   /// How far the text engine draws the glyphs of a line to the right of
   /// where Chrome does when the lines start at the left: it puts half the
   /// letter spacing before the first glyph of a line, where Chrome puts all
@@ -171,6 +171,7 @@ final class ParagraphScript {
     };
   }
 
+  void _noteBox(ComputedStyle style) {
     if (hasTallBoxes || identical(style, blockStyle)) return;
     final box = inlineBox(style, blockStyle);
     final off = _styles.dropOf(style, blockStyle) != 0;
@@ -276,7 +277,7 @@ final class ParagraphScript {
       switch (_ops[at]) {
         case _push || _pushPlain || _pushUndecorated:
           open.add(at);
-        case _pushSmallCaps || _pushUpright:
+        case _pushSmallCaps || _pushUpright || _pushRoom:
           open.add(at);
         case _pop:
           if (open.isNotEmpty) open.removeLast();
@@ -343,6 +344,21 @@ final class ParagraphScript {
   /// A tab [width] across, which takes the room of one code unit.
   void addTab(double width) => addSpacer(width);
 
+  /// A tab [width] across in [style] written as a space that advances so
+  /// far, which the text engine hangs at the end of a line as it does any
+  /// space, or `false` when no glyph size gives the advance and a spacer
+  /// must do.
+  bool addRoom(ComputedStyle style, double width) {
+    if (_styles.cachedRoomStyle(style, width) == null) return false;
+    _record(_pushRoom, _Room(style, width), _shapeOf(style) ^ width.hashCode);
+    _record(_text, ' ', 0x20);
+    _record(_pop, _none, 0);
+    _lineKnown = _lineKnown && _tracking;
+    if (_lineKnown) _lineX += width;
+    _end++;
+    return true;
+  }
+
   /// Whether some text in it is drawn by a font other than its style names
   /// that makes its inline box taller, as CJK text or emoji in a Latin font
   /// do with `line-height: normal`. Worked out the first time it is asked,
@@ -358,7 +374,7 @@ final class ParagraphScript {
       switch (_ops[index]) {
         case _push || _pushPlain when arg is ComputedStyle:
           open.add(arg);
-        case _pushSmallCaps || _pushUndecorated || _pushUpright:
+        case _pushSmallCaps || _pushUndecorated || _pushUpright || _pushRoom:
           open.add(null);
         case _pop:
           if (open.isNotEmpty) open.removeLast();
@@ -447,7 +463,12 @@ final class ParagraphScript {
       final arg = _args[index];
       switch (_ops[index]) {
         case _text when arg is String:
-          out.write(arg);
+          // The space after a tab's room is the tab.
+          final isTab = index > 0 && _ops[index - 1] == _pushRoom;
+          out.write(switch (isTab) {
+            true => '\t',
+            false => arg,
+          });
         case _placeholder:
           out.write('\uFFFC');
       }
@@ -462,7 +483,7 @@ final class ParagraphScript {
       switch (_ops[index]) {
         case _push || _pushPlain when arg is ComputedStyle:
           visitor.push(arg);
-        case _pushSmallCaps || _pushUndecorated || _pushUpright:
+        case _pushSmallCaps || _pushUndecorated || _pushUpright || _pushRoom:
           visitor.push(null);
         case _pop:
           visitor.pop();
@@ -489,7 +510,7 @@ final class ParagraphScript {
       switch (op) {
         case _push || _pushPlain || _pushUndecorated:
           _openOps.add(_ops.length);
-        case _pushSmallCaps || _pushUpright:
+        case _pushSmallCaps || _pushUpright || _pushRoom:
           _openOps.add(_ops.length);
         case _pop:
           if (_openOps.isNotEmpty) _openOps.removeLast();
@@ -593,6 +614,11 @@ final class ParagraphScript {
           if (mine != theirs) return false;
         case _Placeholder() when theirs is _Placeholder:
           if (!mine.sameAs(theirs)) return false;
+        case _Room() when theirs is _Room:
+          if (!_sameShape(mine.style, theirs.style) ||
+              mine.width != theirs.width) {
+            return false;
+          }
         default:
           if (!identical(mine, theirs)) return false;
       }
@@ -770,7 +796,8 @@ final class ParagraphScript {
             _pushSmallCaps ||
             _pushPlain ||
             _pushUndecorated ||
-            _pushUpright:
+            _pushUpright ||
+            _pushRoom:
           _open(builder, open, _ops[index], arg);
         case _pop:
           if (open.isNotEmpty) open.removeLast();
@@ -831,6 +858,12 @@ final class ParagraphScript {
       case _pushUpright when arg is ComputedStyle:
         open.add(null);
         builder.pushStyle(_styles.upright.room(arg));
+      case _pushRoom when arg is _Room:
+        open.add(null);
+        builder.pushStyle(
+          _styles.cachedRoomStyle(arg.style, arg.width) ??
+              _styles.cachedTextStyle(arg.style),
+        );
     }
   }
 
@@ -935,6 +968,14 @@ final class UprightStretch {
   final ComputedStyle style;
   final double advance;
   final String text;
+}
+
+/// A tab's room written as a space of [style] that advances [width].
+final class _Room {
+  const _Room(this.style, this.width);
+
+  final ComputedStyle style;
+  final double width;
 }
 
 final class _Placeholder {

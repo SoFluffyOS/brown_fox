@@ -29,6 +29,7 @@ final class TextStyleBuilder {
   final Map<ComputedStyle, double> _spaces = HashMap.identity();
   final Map<ComputedStyle, Map<String, double>> _widths = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _small = HashMap.identity();
+  final Map<ComputedStyle, Map<int, ui.TextStyle?>> _rooms = HashMap.identity();
   final Map<ComputedStyle, CharWidths> _chars = HashMap.identity();
   var _fontVersion = 0;
 
@@ -98,6 +99,32 @@ final class TextStyleBuilder {
     return styles[slot] ??= _separatorStyle(style, unit, decorated: decorated);
   }
 
+  /// The text style of a space of [style] that advances [width], letter
+  /// spacing included, as a tab does, or `null` when no size of the glyph
+  /// comes near. The text engine hangs a space at the end of a line whatever
+  /// its size, where it wraps the room of a spacer; the glyph is drawn at the
+  /// size that gives the advance, which nothing shows. Kept like
+  /// [cachedTextStyle].
+  ui.TextStyle? cachedRoomStyle(ComputedStyle style, double width) {
+    _dropStaleStyles();
+    final known = _rooms[style] ??= {};
+    if (known.length > _widthsLimit) known.clear();
+    final key = (width * 64).round();
+    if (known.containsKey(key)) return known[key];
+    final advance = spaceAdvance(style);
+    final scale = _scaleFor(style, 0x20, advance, width - style.letterSpacing);
+    return known[key] = switch (scale) {
+      final found? => textStyle(
+        style,
+        decorated: false,
+        inLine: true,
+        separatorsApart: true,
+        scale: found,
+      ),
+      null => null,
+    };
+  }
+
   /// How wide [text] is set in [style] on one line, kept: the room a tab
   /// measures its stop from.
   double textWidth(ComputedStyle style, String text) {
@@ -161,7 +188,17 @@ final class TextStyleBuilder {
   /// and the closest is taken.
   double? _separatorScale(ComputedStyle style, int unit) {
     final advance = _separatorAdvance(style, unit, 1);
-    final target = advance + style.wordSpacing;
+    return _scaleFor(style, unit, advance, advance + style.wordSpacing);
+  }
+
+  /// The factor at which the glyph of [unit], which advances [advance] at the
+  /// size of [style], advances [target], by the same search.
+  double? _scaleFor(
+    ComputedStyle style,
+    int unit,
+    double advance,
+    double target,
+  ) {
     if (advance <= 0 || target <= 0) return null;
     var scale = target / advance;
     double? best;
@@ -213,6 +250,7 @@ final class TextStyleBuilder {
     _fontVersion = fonts.version;
     _decorated.clear();
     _plain.clear();
+    _rooms.clear();
     _separators.clear();
     _plainSeparators.clear();
     _spaces.clear();

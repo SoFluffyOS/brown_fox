@@ -1136,6 +1136,16 @@ final class InlineBuilder {
         _pendingBreaks++;
         continue;
       }
+    // Where lines wrap a tab goes on a line as far as it does not fit: in
+    // text that hangs its spaces it hangs too, as a space the text engine
+    // hangs, and in text that does not, which is `break-spaces`, a line may
+    // break after it.
+    final whiteSpace = style.whiteSpace;
+    final hangs = whiteSpace == Kw.preWrap && style.decorationLine == 0;
+    if (hangs && script.addRoom(style, width)) {
+      _length++;
+      return;
+    }
       if (_isCollapsible(unit) && !preserveSpaces) {
         if (!_afterSpace) _startPending();
         continue;

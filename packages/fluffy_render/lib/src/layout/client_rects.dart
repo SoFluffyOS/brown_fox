@@ -360,11 +360,20 @@ final class ClientRects {
     );
     for (var index = 0; index < segments.length; index++) {
       final segment = segments[index];
-      final line = _combinedBox(
+      final spanned = _combinedBox(
         paragraph,
         segment,
         _onLine(paragraph, segment, area).translate(0, raised),
       );
+      final line = switch (_tabRunWidth(paragraph, segment)) {
+        final width? => ui.Rect.fromLTWH(
+          spanned.left,
+          spanned.top,
+          width,
+          spanned.height,
+        ),
+        null => spanned,
+      };
       // Spaces that hang at the end of a line, with more of the text on
       // the next, are in no rect of it.
       final hangs =
@@ -412,7 +421,9 @@ final class ClientRects {
     for (final segment in segments) {
       final wraps = segment.right.isFinite && segment.end <= text.length;
       var content = segment.end;
-      while (wraps && content > segment.start && text[content - 1] == ' ') {
+      while (wraps &&
+          content > segment.start &&
+          (text[content - 1] == ' ' || text[content - 1] == '\t')) {
         content--;
       }
       if (!wraps || content == segment.end) {
@@ -931,6 +942,35 @@ final class ClientRects {
     int from,
     int to,
     double left,
+  /// The zero-width space that lets a line break after a tab of
+  /// `break-spaces` text, which belongs to the tab.
+  static const String _zeroWidth = '\u200B';
+
+  /// How wide the tabs of [segment] are together when it is nothing else but
+  /// tabs written as spaces: those that hang at the end of a line the text
+  /// engine puts all at its end, each as far across as the tab is wide, so
+  /// the room they take is the sum of theirs. `null` for any other segment.
+  double? _tabRunWidth(ui.Paragraph paragraph, _Segment segment) {
+    if (paragraph is! LaidParagraph || segment.end <= segment.start) {
+      return null;
+    }
+    final text = paragraph.text;
+    if (segment.end > text.length) return null;
+    var width = 0.0;
+    for (var index = segment.start; index < segment.end; index++) {
+      if (text.codeUnitAt(index) != 0x09) return null;
+      final boxes = paragraph.getBoxesForRange(index, index + 1);
+      if (boxes.isEmpty) return null;
+      width += boxes.first.right - boxes.first.left;
+    }
+    return width;
+  }
+
+  static bool _isTabAt(String text, int index) {
+    final unit = text.codeUnitAt(index);
+    return unit == 0xFFFC || unit == 0x09;
+  }
+
     double right,
   ) {
     if (paragraph is! LaidParagraph) {
@@ -942,7 +982,8 @@ final class ClientRects {
     var start = from;
     var index = from;
     while (index < last) {
-      if (text.codeUnitAt(index) != 0xFFFC) {
+      final unit = text.codeUnitAt(index);
+      if (unit != 0xFFFC && unit != 0x09) {
         index++;
         continue;
       }
@@ -950,7 +991,7 @@ final class ClientRects {
         segments.add((start: start, end: index, left: left, right: right));
       }
       var run = index + 1;
-      while (run < last && text.codeUnitAt(run) == 0xFFFC) {
+      while (run < last && (_isTabAt(text, run) || text[run] == _zeroWidth)) {
         run++;
       }
       segments.add((start: index, end: run, left: left, right: right));

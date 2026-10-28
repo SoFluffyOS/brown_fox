@@ -21,11 +21,12 @@ abstract final class PreservedSpace {
   };
 
   /// The code units the paragraph spends on the preserved character
-  /// [unit] of text in [whiteSpace]: a tab is the room of one, and a carriage
-  /// return is dropped.
+  /// [unit] of text in [whiteSpace]: a tab is the room of one, or of a space and
+  /// a zero-width space in `break-spaces` text, and a carriage return is
+  /// dropped.
   static int unitsOf(int whiteSpace, int unit) => switch ((unit, whiteSpace)) {
     (0x0D, _) => 0,
-    (0x20, Kw.breakSpaces) => 2,
+    (0x20 || 0x09, Kw.breakSpaces) => 2,
     _ => 1,
   };
 }
