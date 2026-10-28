@@ -159,6 +159,10 @@ final class ClickActivation {
     if (activation == DocumentArena.noNode) return;
     final tag = arena.tagAtom[activation];
     final isButton = tag == Atoms.input || tag == Atoms.button;
+    if (tag == Atoms.button &&
+        (ctx.activateCommand?.call(activation) ?? false)) {
+      return;
+    }
     if (isButton && (ctx.activateInvoker?.call(activation) ?? false)) return;
     if (tag == Atoms.input) {
       switch (_type(activation)) {

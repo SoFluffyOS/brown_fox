@@ -158,4 +158,61 @@ void main() {
     settle();
     expect(js('document.activeElement.id'), "'dd'");
   });
+
+  test(
+    'closedby="any": a press on the backdrop asks a modal dialog to close',
+    () {
+      js('dd.setAttribute("closedby", "any"); dd.showModal()');
+      settle();
+      js('log.length = 0');
+      pressAt(5, 5);
+      expect(js('dd.open'), 'false');
+      expect(
+        js('log.join()'),
+        startsWith("'cancel:dd,beforetoggle:dd,click:dd"),
+      );
+    },
+  );
+
+  test('a press that began on the backdrop and ended in the dialog stays', () {
+    js('dd.setAttribute("closedby", "any"); dd.showModal()');
+    settle();
+    interaction
+      ..pointerDown(5, 5, 0, buttons: 1)
+      ..pointerUp(200, 300, 0);
+    expect(js('dd.open'), 'true');
+    interaction
+      ..pointerDown(200, 300, 0, buttons: 1)
+      ..pointerUp(5, 5, 0);
+    expect(js('dd.open'), 'true');
+    pressAt(200, 300);
+    expect(js('dd.open'), 'true');
+  });
+
+  test('a right press on the backdrop leaves the dialog open', () {
+    js('dd.setAttribute("closedby", "any"); dd.showModal()');
+    settle();
+    interaction
+      ..pointerDown(5, 5, 0, button: 2, buttons: 2)
+      ..pointerUp(5, 5, 0, button: 2);
+    expect(js('dd.open'), 'true');
+  });
+
+  test(
+    'closedby="any" closes a dialog that is not modal by a press outside',
+    () {
+      js('dd.setAttribute("closedby", "any"); dd.show()');
+      settle();
+      expect(js('dd.open'), 'true');
+      press('out');
+      expect(js('dd.open'), 'false');
+    },
+  );
+
+  test('a dialog that does not close by it is left open', () {
+    js('dd.show()');
+    settle();
+    press('out');
+    expect(js('dd.open'), 'true');
+  });
 }

@@ -247,6 +247,7 @@ final class ScriptRuntime
       if (isAttribute && arena.topLayer.isNotEmpty) {
         topLayer.attributeChanged(target, name);
       }
+      if (isAttribute) topLayer.commands.attributeChanged(target, name);
       observers.onArenaMutation(kind, target, related, name, oldValue);
       customElements.onArenaMutation(kind, target, related, name, oldValue);
       final isImageSource =
@@ -1290,12 +1291,20 @@ final class ScriptRuntime
   }
 
   @override
-  void pointerPressed(int target, {required bool primary}) =>
-      topLayer.pointerPressed(target, primary: primary);
+  void pointerPressed(
+    int target, {
+    required bool primary,
+    required double x,
+    required double y,
+  }) => topLayer.pointerPressed(target, primary: primary, x: x, y: y);
 
   @override
-  void pointerReleased(int target, {required bool primary}) =>
-      topLayer.pointerReleased(target, primary: primary);
+  void pointerReleased(
+    int target, {
+    required bool primary,
+    required double x,
+    required double y,
+  }) => topLayer.pointerReleased(target, primary: primary, x: x, y: y);
 
   @override
   bool get hasTopLayer => topLayer.hasTopLayer;

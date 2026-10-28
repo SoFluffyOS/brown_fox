@@ -601,6 +601,7 @@ final class EventApi {
         'colno': 0,
         'error': null,
       },
+      'CommandEvent': {'command': '', 'source': null},
       'ProgressEvent': {'lengthComputable': false, 'loaded': 0, 'total': 0},
       'MessageEvent': {
         'data': null,
@@ -659,6 +660,10 @@ final class EventApi {
         entry.key,
         JsObject(eventProto)..hidesFromEnumeration = true,
         defaults: entry.value,
+        derive: switch (entry.key) {
+          'CommandEvent' => _deriveCommand,
+          _ => null,
+        },
       );
     }
     compositionProto = JsObject(uiProto)..hidesFromEnumeration = true;
@@ -1079,6 +1084,19 @@ final class EventApi {
       event.put(hidden, vm.newArray(given.list.whereType<JsEvent>().toList()));
       event.nonEnumerable = {...?event.nonEnumerable, hidden};
     }
+  }
+
+  /// A `CommandEvent`'s source is an element or nothing.
+  void _deriveCommand(JsEvent event, JsObject? init) {
+    if (init == null) return;
+    final source = vm.getProp(init, 'source');
+    if (isNullish(source) || ctx.unwrap(source) != DocumentArena.noNode) return;
+    vm.throwError(
+      'TypeError',
+      "Failed to construct 'CommandEvent': Failed to read the 'source' "
+          "property from 'CommandEventInit': Failed to convert value to "
+          "'Element'.",
+    );
   }
 
   /// Where a constructed `PointerEvent` keeps the lists it was given.

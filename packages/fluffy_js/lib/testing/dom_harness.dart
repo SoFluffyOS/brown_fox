@@ -102,9 +102,9 @@ final class DomHarness {
     // The controller tells light dismiss about the buttons itself.
     switch (type) {
       case 'mousedown':
-        runtime.pointerPressed(target, primary: true);
+        runtime.pointerPressed(target, primary: true, x: 0, y: 0);
       case 'mouseup':
-        runtime.pointerReleased(target, primary: true);
+        runtime.pointerReleased(target, primary: true, x: 0, y: 0);
     }
   }
 }

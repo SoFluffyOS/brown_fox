@@ -47,6 +47,15 @@ final class DialogApi {
     return node;
   }
 
+  /// The dialog a press began on the backdrop of, or `noNode`.
+  var _backdropPress = DocumentArena.noNode;
+
+  /// The element the press that is going on began at.
+  var _pressedAt = DocumentArena.noNode;
+
+  /// The dialogs shown without modality that may close by a press outside.
+  final Set<int> _shown = {};
+
   bool isOpen(int node) => arena.hasAttribute(node, _open);
 
   bool isModal(int node) =>
@@ -145,6 +154,7 @@ final class DialogApi {
     popovers.hideForDialog(node);
     if (isOpen(node)) return;
     arena.setAttribute(node, _open, '');
+    _shown.add(node);
     _opened(node);
   }
 
@@ -260,6 +270,74 @@ final class DialogApi {
     if (closedBy(node) == 'none') return true;
     requestClose(node, byUser: true);
     return true;
+  }
+
+  /// Whether the view point ([x], [y]) is outside the box of [dialog].
+  bool _outside(int dialog, double x, double y) {
+    ctx.environment.ensureLayoutFor(dialog);
+    final box = DomContext.boundsOf(ctx.environment.clientRects(dialog));
+    final top = y + ctx.environment.scrollY;
+    final inside =
+        x >= box.x &&
+        x <= box.x + box.width &&
+        top >= box.y &&
+        top <= box.y + box.height;
+    return !inside;
+  }
+
+  /// The topmost modal dialog, when it is open.
+  int _topModal() {
+    final modal = arena.topLayer.topModal;
+    if (modal == DocumentArena.noNode || !isOpen(modal)) {
+      return DocumentArena.noNode;
+    }
+    return modal;
+  }
+
+  /// The primary button went down at [target]: a press on the backdrop of
+  /// the topmost modal dialog is on the dialog itself and outside its box.
+  void pointerDown(int target, double x, double y) {
+    _pressedAt = target;
+    final modal = _topModal();
+    final onBackdrop =
+        modal == target &&
+        modal != DocumentArena.noNode &&
+        _outside(modal, x, y);
+    _backdropPress = switch (onBackdrop) {
+      true => modal,
+      false => DocumentArena.noNode,
+    };
+  }
+
+  /// The primary button came up at [target]. A press on the backdrop of a
+  /// modal dialog that closes by it, begun and ended there, asks it to
+  /// close, as does one outside a non-modal dialog that does.
+  void pointerUp(int target, double x, double y) {
+    final began = _pressedAt;
+    final backdrop = _backdropPress;
+    _pressedAt = DocumentArena.noNode;
+    _backdropPress = DocumentArena.noNode;
+    final modal = _topModal();
+    if (modal != DocumentArena.noNode && backdrop == modal) {
+      final endsThere = target == modal && _outside(modal, x, y);
+      if (endsThere && closedBy(modal) == 'any') {
+        requestClose(modal, byUser: true);
+        return;
+      }
+    }
+    if (_shown.isEmpty || began == DocumentArena.noNode) return;
+    for (final dialog in List.of(_shown)) {
+      final stillShown =
+          isOpen(dialog) && arena.topLayer.kindOf(dialog) != TopLayerKind.modal;
+      if (!stillShown) {
+        _shown.remove(dialog);
+        continue;
+      }
+      if (closedBy(dialog) != 'any') continue;
+      final outsideBoth =
+          !arena.isInside(began, dialog) && !arena.isInside(target, dialog);
+      if (outsideBoth) requestClose(dialog, byUser: true);
+    }
   }
 
   /// The `open` attribute of a modal dialog went: it is no longer one.

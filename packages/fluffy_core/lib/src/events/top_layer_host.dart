@@ -13,12 +13,23 @@ abstract interface class TopLayerHost {
   /// closes by it; returns whether one took it.
   bool closeRequest();
 
-  /// A pointer's button went down at [target], for light dismiss to note
-  /// what was pressed. Only the [primary] button takes part.
-  void pointerPressed(int target, {required bool primary});
+  /// A pointer's button went down at [target], at ([x], [y]) of the view,
+  /// for light dismiss to note what was pressed. Only the [primary] button
+  /// takes part.
+  void pointerPressed(
+    int target, {
+    required bool primary,
+    required double x,
+    required double y,
+  });
 
   /// The button came up at [target], after the page's listeners for the
   /// release ran: a press that began and ended outside a popover or a
   /// dialog that closes by it dismisses it.
-  void pointerReleased(int target, {required bool primary});
+  void pointerReleased(
+    int target, {
+    required bool primary,
+    required double x,
+    required double y,
+  });
 }

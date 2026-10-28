@@ -591,7 +591,7 @@ final class InteractionController {
       buttons: buttons,
       modifiers: modifiers,
     );
-    _lightDismiss?.pointerPressed(node, primary: button == 0);
+    _lightDismiss?.pointerPressed(node, primary: button == 0, x: x, y: y);
     final down = DomEvent(
       _arena.atoms.intern('mousedown'),
       node,
@@ -801,7 +801,7 @@ final class InteractionController {
         ),
       );
     }
-    _lightDismiss?.pointerReleased(node, primary: button == 0);
+    _lightDismiss?.pointerReleased(node, primary: button == 0, x: x, y: y);
     final released = pointers.endPress(input, x, y, modifiers: modifiers);
     _clickAfterUp(
       pressed,

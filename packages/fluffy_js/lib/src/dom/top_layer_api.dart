@@ -1,4 +1,5 @@
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_js/src/dom/command_api.dart';
 import 'package:fluffy_js/src/dom/dialog_api.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
@@ -13,18 +14,21 @@ final class TopLayerApi implements TopLayerHost {
     : events = ToggleEvents(ctx, targets, fire) {
     popovers = PopoverApi(ctx, events);
     dialogs = DialogApi(ctx, events, targets, fire, popovers);
+    commands = CommandApi(ctx, targets, fire, popovers, dialogs);
   }
 
   final DomContext ctx;
   final ToggleEvents events;
   late final PopoverApi popovers;
   late final DialogApi dialogs;
+  late final CommandApi commands;
 
   DocumentArena get arena => ctx.arena;
 
   void install() {
     popovers.install();
     dialogs.install();
+    commands.install();
     ctx.activateInvoker = activateInvoker;
   }
 
@@ -49,15 +53,29 @@ final class TopLayerApi implements TopLayerHost {
   }
 
   @override
-  void pointerPressed(int target, {required bool primary}) {
+  void pointerPressed(
+    int target, {
+    required bool primary,
+    required double x,
+    required double y,
+  }) {
     dialogs.noteActivation();
-    if (primary) popovers.pointerDown(target);
+    if (!primary) return;
+    popovers.pointerDown(target);
+    dialogs.pointerDown(target, x, y);
   }
 
   @override
-  void pointerReleased(int target, {required bool primary}) {
+  void pointerReleased(
+    int target, {
+    required bool primary,
+    required double x,
+    required double y,
+  }) {
     dialogs.noteActivation();
-    if (primary) popovers.pointerUp(target);
+    if (!primary) return;
+    popovers.pointerUp(target);
+    dialogs.pointerUp(target, x, y);
   }
 
   /// A key went down that is not Escape, so the page acted.

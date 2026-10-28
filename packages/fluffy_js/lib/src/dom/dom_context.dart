@@ -471,6 +471,10 @@ final class DomContext {
   /// dialog; returns whether it did.
   bool Function(int node)? activateInvoker;
 
+  /// Runs what a button with `command` and `commandfor` does when pressed;
+  /// returns whether it took the press.
+  bool Function(int node)? activateCommand;
+
   /// Called for `element.click()`; returns whether the host clicked it.
   bool Function(int node)? onClick;
 
