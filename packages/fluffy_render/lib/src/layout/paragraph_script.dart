@@ -679,7 +679,13 @@ final class ParagraphScript {
       if (unit != 0x20 && unit != 0xA0) continue;
       if (at > from) builder.addText(text.substring(from, at));
       builder
-        ..pushStyle(_styles.cachedSeparatorStyle(style, decorated: decorated))
+        ..pushStyle(
+          _styles.cachedSeparatorStyle(
+            style,
+            unit: unit,
+            decorated: decorated,
+          ),
+        )
         ..addText(text[at])
         ..pop();
       from = at + 1;

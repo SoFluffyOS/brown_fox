@@ -93,12 +93,55 @@ void main() {
       '<div style="font:10px/10px Ahem;word-spacing:5px">'
       '<span id="s" style="display:inline-block">aa bb</span></div>',
     );
-    expect(doc.boxOf('s').width, 55);
+    expect(doc.boxOf('s').width, closeTo(55, 0.02));
   });
 
   test('other white space gets none', () {
     expect(rectsOf(box('word-spacing:5px', 'aa bb')), [
       [0, 0, 50, 10],
     ]);
+  });
+
+  group('a line that starts with a separator', () {
+    test('is not moved by half the room', () {
+      expect(rectsOf(box('word-spacing:6px;white-space:pre', '  aa b')), [
+        [0, 0, 78, 10],
+      ]);
+    });
+
+    test('starts after a box at the edge of the line', () {
+      final doc = layoutHtml(
+        box(
+          'word-spacing:6px',
+          '<span id="s" style="display:inline-block;width:20px;height:10px">'
+              '</span> aa b',
+        ),
+      );
+      expect(doc.layout.borderBoxInDocument(doc.byId('s')).left, 0);
+      final text = doc.arena.nextSiblingIdx[doc.byId('s')];
+      final rects = ClientRects(doc.layout).textRects(text, 0, 100);
+      expect(rects.single.left, 20);
+      expect(rects.single.width, closeTo(62, 0.01));
+    });
+
+    test('holds for a no-break space after a box', () {
+      final doc = layoutHtml(
+        box(
+          'word-spacing:6px',
+          '<span id="s" style="display:inline-block;width:20px;height:10px">'
+              '</span>&nbsp;aa',
+        ),
+      );
+      expect(doc.layout.borderBoxInDocument(doc.byId('s')).left, 0);
+    });
+
+    test('keeps a no-break space the text starts with in its rect', () {
+      expect(rectsOf(box('word-spacing:6px', '&nbsp;aa b')), [
+        [0, 0, 62, 10],
+      ]);
+      expect(rectsOf(box('', '&nbsp;aa b')), [
+        [0, 0, 50, 10],
+      ]);
+    });
   });
 }

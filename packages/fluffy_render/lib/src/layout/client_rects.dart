@@ -544,7 +544,12 @@ final class ClientRects {
         }
         index++;
       }
-      before = index - span.start;
+      // No-break spaces the node starts with are its own.
+      var own = 0;
+      while (own < raw.length && raw.codeUnitAt(own) == 0xA0) {
+        own++;
+      }
+      before = math.max(0, index - span.start - own);
     }
     final after = switch (_isSpace(raw.codeUnitAt(raw.length - 1)) &&
         isSpaceAt(span.end)) {

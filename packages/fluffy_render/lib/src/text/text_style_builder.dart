@@ -20,8 +20,10 @@ final class TextStyleBuilder {
   final LineSpacing _spacing = LineSpacing();
   final Map<ComputedStyle, ui.TextStyle> _decorated = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _plain = HashMap.identity();
-  final Map<ComputedStyle, ui.TextStyle> _separators = HashMap.identity();
-  final Map<ComputedStyle, ui.TextStyle> _plainSeparators = HashMap.identity();
+  final Map<ComputedStyle, List<ui.TextStyle?>> _separators =
+      HashMap.identity();
+  final Map<ComputedStyle, List<ui.TextStyle?>> _plainSeparators =
+      HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _small = HashMap.identity();
   final Map<ComputedStyle, CharWidths> _chars = HashMap.identity();
   var _fontVersion = 0;
@@ -60,12 +62,20 @@ final class TextStyleBuilder {
     );
   }
 
-  /// The text style of a word separator of [style]: its room as letter
-  /// spacing, which the text engine applies to every glyph, where it adds
-  /// word spacing to a space that ends neither a run nor a style and to no
-  /// no-break space, as Chrome adds it to both. Kept like [cachedTextStyle].
+  /// The text style of the word separator [unit], a space or a no-break
+  /// space, of [style]: the text engine adds word spacing to a space that
+  /// ends neither a run nor a style and to no no-break space, where Chrome
+  /// adds it to both, so each separator stands in a style of its own that
+  /// gives it the room. Kept like [cachedTextStyle].
+  ///
+  /// Where the text is not decorated the glyph is drawn at the size that
+  /// makes its advance the space's and the room together, which nothing
+  /// shows. Otherwise the room is letter spacing, which the text engine
+  /// splits around the glyph and so moves a line that starts with it by half
+  /// the room.
   ui.TextStyle cachedSeparatorStyle(
     ComputedStyle style, {
+    required int unit,
     bool decorated = true,
   }) {
     _dropStaleStyles();
@@ -73,12 +83,93 @@ final class TextStyleBuilder {
       true => _separators,
       false => _plainSeparators,
     };
-    return kept[style] ??= textStyle(
+    final slot = switch (unit) {
+      0xA0 => 1,
+      _ => 0,
+    };
+    final styles = kept[style] ??= List.filled(2, null);
+    return styles[slot] ??= _separatorStyle(style, unit, decorated: decorated);
+  }
+
+  ui.TextStyle _separatorStyle(
+    ComputedStyle style,
+    int unit, {
+    required bool decorated,
+  }) {
+    final drawsLines = decorated && style.decorationLine != 0;
+    final scale = switch (drawsLines) {
+      true => null,
+      false => _separatorScale(style, unit),
+    };
+    if (scale == null) {
+      return textStyle(
+        style,
+        decorated: decorated,
+        inLine: true,
+        asSeparator: true,
+      );
+    }
+    return textStyle(
       style,
       decorated: decorated,
       inLine: true,
-      asSeparator: true,
+      separatorsApart: true,
+      scale: scale,
     );
+  }
+
+  /// The factor of the font size at which the glyph of [unit] advances as
+  /// far as it does and the word spacing of [style] more, or `null` when no
+  /// size comes near. The advance is not quite proportional to the size and
+  /// moves in small steps, so the size is measured and corrected a few times
+  /// and the closest is taken.
+  double? _separatorScale(ComputedStyle style, int unit) {
+    final advance = _separatorAdvance(style, unit, 1);
+    final target = advance + style.wordSpacing;
+    if (advance <= 0 || target <= 0) return null;
+    var scale = target / advance;
+    double? best;
+    var bestOff = double.infinity;
+    for (var step = 0; step < _scaleSteps; step++) {
+      final got = _separatorAdvance(style, unit, scale);
+      final off = (got - target).abs();
+      if (off < bestOff) {
+        best = scale;
+        bestOff = off;
+      }
+      if (off <= _advanceExact || got <= 0) break;
+      scale *= target / got;
+    }
+    return switch (bestOff <= _advanceSlack) {
+      true => best,
+      false => null,
+    };
+  }
+
+  static const int _scaleSteps = 6;
+  static const double _advanceExact = 0.0005;
+  static const double _advanceSlack = 0.006;
+
+  /// How far the glyph of [unit] advances in the font of [style] drawn
+  /// [scale] times its size, without the letter spacing.
+  double _separatorAdvance(ComputedStyle style, int unit, double scale) {
+    final builder = ui.ParagraphBuilder(paragraphStyle(style, strut: false))
+      ..pushStyle(
+        textStyle(
+          style,
+          decorated: false,
+          inLine: true,
+          separatorsApart: true,
+          extraSpacing: -style.letterSpacing,
+          scale: scale,
+        ),
+      )
+      ..addText(String.fromCharCode(unit));
+    final paragraph = builder.build()
+      ..layout(const ui.ParagraphConstraints(width: 100000));
+    final advance = paragraph.maxIntrinsicWidth;
+    paragraph.dispose();
+    return advance;
   }
 
   void _dropStaleStyles() {
