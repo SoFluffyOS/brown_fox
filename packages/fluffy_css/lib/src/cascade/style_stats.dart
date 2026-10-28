@@ -16,6 +16,10 @@ final class StyleStats {
 
   int matched = 0;
 
+  /// Chains of ancestors whose stable rules were worked out, not found
+  /// remembered.
+  int chainScans = 0;
+
   /// Elements that reused a style from an element with the same parent style
   /// and the same matched blocks, skipping declaration application.
   int styleShares = 0;
@@ -39,6 +43,7 @@ final class StyleStats {
     bloomRejected = 0;
     fullMatches = 0;
     matched = 0;
+    chainScans = 0;
     styleShares = 0;
     fullMatchesWithAncestors = 0;
     matchedWithAncestors = 0;

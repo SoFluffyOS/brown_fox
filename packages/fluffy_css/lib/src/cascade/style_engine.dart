@@ -1106,23 +1106,25 @@ final class StyleEngine implements StyleInvalidation {
           PseudoElement.marker => (_markerIndex, null, null),
           _ => (_index, null, null),
         };
-        set.addVolatile(rule, origin, scoped.scope, scoped.base);
+        set.addVolatile(rule, origin, scoped.scope, scoped.base, _environment);
         if (content == null || boxes == null || !rule.block.setsContent) {
           continue;
         }
-        content.addVolatile(rule, origin, scoped.scope, scoped.base);
+        content.addVolatile(
+          rule,
+          origin,
+          scoped.scope,
+          scoped.base,
+          _environment,
+        );
         boxes.add(rule.selector);
       }
     }
-    for (final set in [
-      _index,
-      _beforeIndex,
-      _afterIndex,
-      _beforeContent,
-      _afterContent,
-    ]) {
-      set.applyEnvironment(_environment);
-    }
+    // The rules indexed before keep their media answers, as the environment
+    // did not change: going over all of them again took github.com 2 ms a
+    // sheet, and a rule of the new sheet that switched off forgot what
+    // every chain of ancestors matched, which the restyle after then
+    // worked out again for each.
     _stateMask = states;
     arena.controls.restylesAncestors = states & 8 != 0;
     _invalidationStale = true;
@@ -3421,6 +3423,7 @@ final class StyleEngine implements StyleInvalidation {
       _matchBlocks.addAll(known.blocks);
       return;
     }
+    stats.chainScans++;
     _scanIndex(set.stable, node, bloom, 0);
     _sortMatches();
     set.remember(

@@ -249,6 +249,21 @@ void main() {
       same(document, page(middle: many));
     });
 
+    test('with a rule for another medium keeps what the chains of '
+        'ancestors matched, and leaves that rule out', () {
+      const media =
+          '@media (max-width: 100px) { .card { padding: 9px } } '
+          '.card { padding: 2px }';
+      final document = page();
+      final scans = document.styles.stats.chainScans;
+      insert(document, media);
+      document.reloadStyles();
+      document.pump(400, 600);
+      // The style element put in is the one new chain.
+      expect(document.styles.stats.chainScans - scans, lessThan(2));
+      same(document, page(middle: media));
+    });
+
     test('with many rules, one of them for the cards, gives what a fresh '
         'load gives', () {
       final many = [

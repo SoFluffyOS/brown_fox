@@ -46,8 +46,19 @@ final class RuleSet {
   /// Files [rule] as [add] does, but as one matched for every element even
   /// when it reads only an element's chain, so the chains remembered stay
   /// as they are.
-  void addVolatile(StyleRule rule, int origin, [int scope = 0, int base = 0]) {
+  void addVolatile(
+    StyleRule rule,
+    int origin, [
+    int scope = 0,
+    int base = 0,
+    MediaEnvironment? environment,
+  ]) {
     final entry = IndexedRule(rule, origin, scope, base);
+    if (environment != null) {
+      entry.active = rule.media.every(
+        (condition) => condition.matches(environment),
+      );
+    }
     volatile.addEntry(entry);
     everything.addEntry(entry);
   }
