@@ -466,6 +466,38 @@ final class SelectorMatcher {
     _inPass = false;
   }
 
+  /// Answers of `:has()` worked out outside a pass, for elements styled
+  /// one at a time as layout reaches them, kept while the tree, its
+  /// attributes and the states of its elements stay as they are: github.com
+  /// styled thousands of elements so in one layout, each walking the
+  /// subtrees its `:has()` rules ask about again, 20 ms in a read.
+  Map<ComplexSelector, Map<int, bool>> _idleMemo = {};
+  var _idleStructure = -1;
+  var _idleAttributes = -1;
+  var _idleFlags = -1;
+  var _idleAnswers = 0;
+
+  Map<ComplexSelector, Map<int, bool>> _answersBetweenPasses() {
+    final held =
+        _idleStructure == arena.structureVersion &&
+        _idleAttributes == arena.attributeVersion &&
+        _idleFlags == arena.styleFlagVersion &&
+        _idleAnswers < _maxIdleAnswers;
+    if (held) {
+      _idleAnswers++;
+      return _idleMemo;
+    }
+    _idleMemo = {};
+    _idleStructure = arena.structureVersion;
+    _idleAttributes = arena.attributeVersion;
+    _idleFlags = arena.styleFlagVersion;
+    _idleAnswers = 0;
+    return _idleMemo;
+  }
+
+  /// Answers kept between passes at most before they are worked out again.
+  static const _maxIdleAnswers = 1 << 18;
+
   var _inPass = false;
   var _passSerial = 0;
   var _stamp = Int32List(0);
@@ -478,10 +510,8 @@ final class SelectorMatcher {
   /// Whether some element related to [anchor] by the leading combinator of
   /// [relative] (a selector written `:scope <combinator> ...`) matches it.
   bool _hasMatch(ComplexSelector relative, int anchor) {
-    final memo = _hasMemo;
-    if (memo == null || hostRoot != DocumentArena.noNode) {
-      return _hasUncached(relative, anchor);
-    }
+    if (hostRoot != DocumentArena.noNode) return _hasUncached(relative, anchor);
+    final memo = _hasMemo ?? _answersBetweenPasses();
     final answers = memo.putIfAbsent(relative, () => {});
     final known = answers[anchor];
     if (known != null) return known;

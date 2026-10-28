@@ -52,6 +52,12 @@ final class DocumentArena {
   /// selected by attribute such as `getElementsByClassName`.
   int attributeVersion = 0;
 
+  /// Moves on whenever an element is flagged for a restyle, as a change to
+  /// its state, such as hover or focus, flags it: answers worked out from
+  /// the tree, such as those of `:has()`, hold while it and the structure
+  /// and attribute versions stay.
+  int styleFlagVersion = 0;
+
   /// Shadow roots, slot assignment and the flat tree.
   late final ShadowTree shadow;
 
@@ -876,6 +882,7 @@ final class DocumentArena {
   void markDirty(int node, int flag) {
     dirtyFlags[node] |= flag;
     pipelineDirtyMask |= flag;
+    if (flag & _restyleBits != 0) styleFlagVersion++;
     if (flag & DirtyFlags.style != 0) {
       _flagAncestors(node, DirtyFlags.subtreeStyle);
       if (relationalInvalidation != 0) _flagRelational(node);
@@ -949,6 +956,7 @@ final class DocumentArena {
   /// Raises [flag] on [node] and every ancestor, for work that must reach
   /// the root such as a layout change.
   void markDirtyUp(int node, int flag) {
+    if (flag & _restyleBits != 0) styleFlagVersion++;
     var cursor = node;
     while (cursor != noNode) {
       dirtyFlags[cursor] |= flag;
@@ -956,6 +964,12 @@ final class DocumentArena {
     }
     pipelineDirtyMask |= flag;
   }
+
+  static const int _restyleBits =
+      DirtyFlags.style |
+      DirtyFlags.ownStyle |
+      DirtyFlags.selfStyle |
+      DirtyFlags.relationStyle;
 
   void clearDirty() {
     dirtyFlags.fillRange(0, _length, DirtyFlags.clean);

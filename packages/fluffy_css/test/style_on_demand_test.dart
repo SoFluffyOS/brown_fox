@@ -91,6 +91,35 @@ List<String> _lanes(
 
 void main() {
   group('styles wait until something reads them', () {
+    test('a :has() answer worked out for one element styled when read is '
+        'not kept past a change to the tree', () {
+      final rows = [
+        for (var index = 0; index < 900; index++) '<p>$index</p>',
+      ].join();
+      final html =
+          '<html><body>$rows<section class="card"><b class="t">a</b>'
+          '<i id="flag">f</i><b class="t" id="second">b</b></section>'
+          '</body></html>';
+      final arena = DocumentArena(AtomTable());
+      HtmlParser(arena).parse(StringSourceText(html));
+      final engine = StyleEngine(arena)
+        ..styleOnDemand = true
+        ..onDemandBudget = 50
+        ..addAuthorSheet('.card:has(.hot) .t { margin-left: 5px }')
+        ..resolveAll();
+      final second = arena.elementById(arena.atoms.intern('second'));
+      final first = arena.prevSiblingIdx[arena.prevSiblingIdx[second]];
+      expect(engine.hasStyle(first), isFalse);
+      expect(engine.styleOf(first).pxOf(Prop.marginLeft), 0);
+      final flag = arena.elementById(arena.atoms.intern('flag'));
+      arena.setAttribute(flag, Atoms.classAttr, 'hot');
+      // A read restyles what waits as far as the element, then styles it.
+      engine.restyleThrough(second);
+      expect(engine.styleOf(second).pxOf(Prop.marginLeft), 5);
+      engine.resolveDirty();
+      expect(engine.styleOf(first).pxOf(Prop.marginLeft), 5);
+    });
+
     test('the first pass styles the top and reads give every style', () {
       final html = _page(400);
       final eager = _open(html, onDemand: false);
