@@ -197,28 +197,76 @@ final class ParagraphScript {
 
   void addText(String text) {
     _record(_text, text, text.hashCode);
+    final start = _end;
+    _end += text.length;
+    // Where a line starts is only looked at once a tab asks how far along
+    // its line it is; from then on it is kept up as text is added.
+    if (!_tracking) return;
+    _noteLines(text, start);
+  }
+
+  /// Keeps the last line up for [text], the operation just recorded, which
+  /// starts at offset [start].
+  void _noteLines(String text, int start) {
     final lastBreak = text.lastIndexOf('\n');
     if (lastBreak >= 0) {
-      _lineBreakAt = _end + lastBreak + 1;
+      _lineBreakAt = start + lastBreak + 1;
       _lineOpIndex = _ops.length - 1;
-      _lineOpStart = _end;
+      _lineOpStart = start;
       _lineStack = List.of(_openOps);
       _lineX = 0;
       _lineKnown = true;
     }
     final tail = text.substring(lastBreak + 1);
-    _end += text.length;
     if (tail.isEmpty || !_lineKnown) return;
-    final width = switch (_tracking) {
-      true => _openWidthOf(tail),
-      false => null,
-    };
-    switch (width) {
+    switch (_openWidthOf(tail)) {
       case final known?:
         _lineX += known;
       case null:
         _lineKnown = false;
     }
+  }
+
+  /// Finds where the last line starts by looking back over the operations,
+  /// when no text has been followed until now.
+  void _findLastLine() {
+    var at = _end;
+    for (var index = _ops.length - 1; index >= 0; index--) {
+      final arg = _args[index];
+      switch (_ops[index]) {
+        case _text when arg is String:
+          at -= arg.length;
+          final lastBreak = arg.lastIndexOf('\n');
+          if (lastBreak < 0) continue;
+          _lineBreakAt = at + lastBreak + 1;
+          _lineOpIndex = index;
+          _lineOpStart = at;
+          _lineStack = _openAt(index);
+          return;
+        case _placeholder:
+          at--;
+      }
+    }
+    _lineBreakAt = 0;
+    _lineOpIndex = 0;
+    _lineOpStart = 0;
+    _lineStack = const [];
+  }
+
+  /// The operations of the styles open just before operation [index].
+  List<int> _openAt(int index) {
+    final open = <int>[];
+    for (var at = 0; at < index; at++) {
+      switch (_ops[at]) {
+        case _push || _pushPlain || _pushUndecorated:
+          open.add(at);
+        case _pushSmallCaps || _pushUpright:
+          open.add(at);
+        case _pop:
+          if (open.isNotEmpty) open.removeLast();
+      }
+    }
+    return open;
   }
 
   /// The width of [text] in the innermost style open, or `null` when it is
@@ -248,19 +296,25 @@ final class ParagraphScript {
   var _lineOpIndex = 0;
   var _lineOpStart = 0;
   var _lineStack = const <int>[];
-  final List<int> _openOps = [];
+  late final List<int> _openOps = [];
 
   /// Whether how far across the last line the script has gone, [_lineX], is
   /// known, and whether it is kept up as text is added: it is from the first
   /// time it is asked for, which is laid out for.
-  var _lineKnown = true;
+  var _lineKnown = false;
   var _tracking = false;
   var _lineX = 0.0;
 
   /// How far across the last line the script has gone: what it holds since
   /// its last line break, laid out unwrapped.
   double widthOfLastLine() {
-    if (_lineKnown) return _lineX;
+    if (_lineKnown && _tracking) return _lineX;
+    if (!_tracking) {
+      _findLastLine();
+      _openOps
+        ..clear()
+        ..addAll(_openAt(_ops.length));
+    }
     final paragraph = build(lastLine: true)
       ..layout(const ui.ParagraphConstraints(width: 100000));
     final width = paragraph.maxIntrinsicWidth;
@@ -415,13 +469,15 @@ final class ParagraphScript {
   static const Object _none = Object();
 
   void _record(int op, Object arg, int shapeHash) {
-    switch (op) {
-      case _push || _pushPlain || _pushUndecorated:
-        _openOps.add(_ops.length);
-      case _pushSmallCaps || _pushUpright:
-        _openOps.add(_ops.length);
-      case _pop:
-        if (_openOps.isNotEmpty) _openOps.removeLast();
+    if (_tracking) {
+      switch (op) {
+        case _push || _pushPlain || _pushUndecorated:
+          _openOps.add(_ops.length);
+        case _pushSmallCaps || _pushUpright:
+          _openOps.add(_ops.length);
+        case _pop:
+          if (_openOps.isNotEmpty) _openOps.removeLast();
+      }
     }
     _ops.add(op);
     _args.add(arg);
