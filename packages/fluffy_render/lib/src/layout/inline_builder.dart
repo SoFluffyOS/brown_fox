@@ -435,11 +435,22 @@ final class InlineBuilder {
     final left = metrics.marginLeft + metrics.borderLeft + metrics.paddingLeft;
     final right =
         metrics.marginRight + metrics.borderRight + metrics.paddingRight;
-    // A paragraph places the spacers at the two ends of a box on the sides
-    // they name whichever way the box or its text reads, as Chrome puts
-    // the edges of a box that stands on one line.
-    final leading = left;
-    final trailing = right;
+    // The spacers at the two ends of a box stand on the sides they name,
+    // whichever way the box reads, as Chrome puts the edges of a box that
+    // stands on one line. A box of text that reads from the right that is
+    // longer than a line is split, and the text engine, which keeps a
+    // spacer where it is written and turns the text round it, then has the
+    // edge a line needs first: the box's start, on the right.
+    final reads = style.keywordOf(Prop.direction) == Kw.rtl;
+    final splits = reads && _splitsFromRight(node, left + right);
+    final leading = switch (splits) {
+      true => right,
+      false => left,
+    };
+    final trailing = switch (splits) {
+      true => left,
+      false => right,
+    };
     // A collapsed space belongs to the text that produced it, not to the
     // inline box that follows, so it is neither underlined nor tinted by it.
     if (_pendingSpace && _pendingBreaks == 0) _flushPending();
@@ -458,6 +469,59 @@ final class InlineBuilder {
     boxes.add(InlineBoxRange(node, start, end));
     if (trailing > 0) _spacer(trailing);
     script.pop();
+  }
+
+  /// Whether the inline box [node], with [edges] of margin, border and
+  /// padding, holds text that reads from the right and is longer than the
+  /// line, so it is split over lines.
+  bool _splitsFromRight(int node, double edges) {
+    if (edges <= 0 || !_textReadsFromRight(node)) return false;
+    return engine.intrinsic.maxContent(node) + edges > width;
+  }
+
+  /// Whether the first letter below [node] reads from the right.
+  bool _textReadsFromRight(int node) => _firstReading(node) > 0;
+
+  /// How the first letter below [node] reads: 1 from the right, -1 from the
+  /// left, 0 when there is none.
+  int _firstReading(int node) {
+    var child = _arena.flatFirstChild(node);
+    while (child != DocumentArena.noNode) {
+      var reading = 0;
+      if (_arena.tagAtom[child] == Atoms.text) {
+        final text = _arena.textOf(child);
+        final scanned = math.min(text.length, _directionScan);
+        for (var index = 0; index < scanned && reading == 0; index++) {
+          reading = _readingOf(text.codeUnitAt(index));
+        }
+      } else if (_arena.isElement(child)) {
+        reading = _firstReading(child);
+      }
+      if (reading != 0) return reading;
+      child = _arena.flatNextSibling(child);
+    }
+    return 0;
+  }
+
+  static const int _directionScan = 64;
+
+  /// 1 for a letter that reads from the right, -1 for one that reads from
+  /// the left, 0 for anything else.
+  static int _readingOf(int unit) {
+    final fromRight =
+        (unit >= 0x0590 && unit <= 0x08FF) ||
+        (unit >= 0xFB1D && unit <= 0xFDFF) ||
+        (unit >= 0xFE70 && unit <= 0xFEFF) ||
+        unit == 0x200F;
+    if (fromRight) return 1;
+    final fromLeft =
+        (unit >= 0x41 && unit <= 0x5A) ||
+        (unit >= 0x61 && unit <= 0x7A) ||
+        (unit >= 0xC0 && unit < 0x0590 && unit != 0xD7 && unit != 0xF7);
+    return switch (fromLeft) {
+      true => -1,
+      false => 0,
+    };
   }
 
   /// Writes the formatting characters [controls], which take no room, so
@@ -1072,8 +1136,21 @@ final class InlineBuilder {
       width = stop - across % stop;
       if (width < space / 2 || width < _tabSlack) width += stop;
     }
+    // Where lines wrap a tab goes on a line as far as it does not fit: in
+    // text that hangs its spaces it hangs too, as a space the text engine
+    // hangs, and in text that does not, which is `break-spaces`, a line may
+    // break after it.
+    final whiteSpace = style.whiteSpace;
+    final hangs = whiteSpace == Kw.preWrap && style.decorationLine == 0;
+    if (hangs && script.addRoom(style, width)) {
+      _length++;
+      return;
+    }
     script.addTab(width);
     placeholders.add(-1);
+    _length++;
+    if (whiteSpace != Kw.breakSpaces) return;
+    script.addText('\u200B');
     _length++;
   }
 
@@ -1136,16 +1213,6 @@ final class InlineBuilder {
         _pendingBreaks++;
         continue;
       }
-    // Where lines wrap a tab goes on a line as far as it does not fit: in
-    // text that hangs its spaces it hangs too, as a space the text engine
-    // hangs, and in text that does not, which is `break-spaces`, a line may
-    // break after it.
-    final whiteSpace = style.whiteSpace;
-    final hangs = whiteSpace == Kw.preWrap && style.decorationLine == 0;
-    if (hangs && script.addRoom(style, width)) {
-      _length++;
-      return;
-    }
       if (_isCollapsible(unit) && !preserveSpaces) {
         if (!_afterSpace) _startPending();
         continue;

@@ -814,21 +814,30 @@ final class ClientRects {
     final metrics = BoxMetrics(engine.style(node), 0);
     final top = metrics.paddingTop + metrics.borderTop;
     final bottom = metrics.paddingBottom + metrics.borderBottom;
-    final start = metrics.paddingLeft + metrics.borderLeft;
-    final end = metrics.paddingRight + metrics.borderRight;
+    final left = metrics.paddingLeft + metrics.borderLeft;
+    final right = metrics.paddingRight + metrics.borderRight;
+    // The first fragment keeps the start of the box and the last its end:
+    // the left side and the right for a box that reads from the left, the
+    // right side and the left for one that reads from the right.
+    final reads = engine.style(node).keywordOf(Prop.direction) == Kw.rtl;
     final last = fragments.length - 1;
+    final leftFragment = switch (reads) {
+      true => last,
+      false => 0,
+    };
+    final rightFragment = last - leftFragment;
     return [
       for (var index = 0; index <= last; index++)
         ui.Rect.fromLTRB(
           fragments[index].left -
-              switch (index == 0) {
-                true => start,
+              switch (index == leftFragment) {
+                true => left,
                 false => 0.0,
               },
           fragments[index].top - top,
           fragments[index].right +
-              switch (index == last) {
-                true => end,
+              switch (index == rightFragment) {
+                true => right,
                 false => 0.0,
               },
           fragments[index].bottom + bottom,
@@ -933,15 +942,6 @@ final class ClientRects {
     return segments;
   }
 
-  /// Adds [from] to [to] to [segments], cut around the tabs in it, each run
-  /// of which is a fragment of its own, as Chrome lists them. A tab is the
-  /// room a paragraph keeps for one in the place of a character.
-  void _splitAtTabs(
-    ui.Paragraph paragraph,
-    List<_Segment> segments,
-    int from,
-    int to,
-    double left,
   /// The zero-width space that lets a line break after a tab of
   /// `break-spaces` text, which belongs to the tab.
   static const String _zeroWidth = '\u200B';
@@ -971,6 +971,15 @@ final class ClientRects {
     return unit == 0xFFFC || unit == 0x09;
   }
 
+  /// Adds [from] to [to] to [segments], cut around the tabs in it, each run
+  /// of which is a fragment of its own, as Chrome lists them. A tab is the
+  /// room a paragraph keeps for one in the place of a character.
+  void _splitAtTabs(
+    ui.Paragraph paragraph,
+    List<_Segment> segments,
+    int from,
+    int to,
+    double left,
     double right,
   ) {
     if (paragraph is! LaidParagraph) {

@@ -1671,10 +1671,18 @@ final class HtmlPainter {
     final textClip = _clipsToText(style);
     final taken = <ui.Rect>[];
     final metrics = BoxMetrics(style, 0);
+    // The first line of a box that reads from the right has its start on
+    // the right, the last its end on the left.
+    final reads = style.keywordOf(Prop.direction) == Kw.rtl;
+    final last = boxes.length - 1;
+    final leftmost = switch (reads) {
+      true => last,
+      false => 0,
+    };
     for (var index = 0; index < boxes.length; index++) {
       final textBox = boxes[index];
-      final isFirst = index == 0;
-      final isLast = index == boxes.length - 1;
+      final isFirst = index == leftmost;
+      final isLast = index == last - leftmost;
       final rect = ui.Rect.fromLTRB(
         left +
             textBox.left -
