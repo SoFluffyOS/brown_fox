@@ -585,6 +585,15 @@ extension Exec on Interpreter {
           }
           fiber.sp = sp;
           if (function is NativeFunction && profiler == null) {
+            // A built-in is counted too: a forEach whose callback only
+            // calls into the DOM spent no fuel a slice could stop it at,
+            // 40 ms on github.com.
+            fuel--;
+            if (fuel < 0) {
+              frame.ip = ip - 3;
+              if (_fuelOut(fiber)) throw const ScriptSuspended();
+              frame.ip = ip;
+            }
             final thisValue = switch (slots) {
               2 => stack[functionIndex + 1],
               _ => undefined,

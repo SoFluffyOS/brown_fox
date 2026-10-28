@@ -210,6 +210,40 @@ void main() {
       expect(got, 1500);
     });
 
+    test('a forEach whose callback only calls built-ins stops near the end '
+        'of its slice', () {
+      final vm = Interpreter()..installBuiltins();
+      vm.runScript('''
+        const big = [];
+        for (let i = 0; i < 20000; i++) big.push(i);
+        const items = [];
+        for (let i = 0; i < 1500; i++) items.push(-i - 1);
+        var turns = 0;
+        function heavy() {
+          items.forEach((item) => { big.indexOf(item); turns++; });
+          return turns;
+        }
+      ''');
+      Object? got;
+      vm.sliceEnd = Interpreter.sliceClock.elapsedMicroseconds + 2000;
+      vm.callThen(
+        vm.globalObject.lookup('heavy'),
+        undefined,
+        const [],
+        (result) => got = result,
+      );
+      expect(vm.isSuspended, isTrue);
+      expect(vm.globalObject.lookup('turns'), lessThan(1000));
+      var resumes = 0;
+      while (vm.isSuspended && resumes < 100000) {
+        vm.sliceEnd = Interpreter.sliceClock.elapsedMicroseconds + 2000;
+        vm.resumeSuspended();
+        resumes++;
+      }
+      vm.sliceEnd = -1;
+      expect(got, 1500);
+    });
+
     test('a bound function is sliced as its target is, with its bound '
         'receiver and arguments', () {
       final vm = Interpreter()..installBuiltins();
