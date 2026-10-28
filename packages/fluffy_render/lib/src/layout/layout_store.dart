@@ -21,6 +21,10 @@ final class InlineRun {
   double y = 0;
   double width = 0;
 
+  /// How far the text engine draws the glyphs to the right of where the
+  /// lines start, which the run's [x] is moved back by.
+  double glyphShift = 0;
+
   /// Room left before the first line, for `text-indent` and inside markers,
   /// and whether words that do not fit were broken, so the paragraph can be
   /// built the same way again after the pool dropped it.

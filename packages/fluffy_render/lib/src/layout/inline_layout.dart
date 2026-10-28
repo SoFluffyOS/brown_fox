@@ -123,6 +123,11 @@ final class InlineLayouter {
     run.blockStyle = engine.style(block);
     run.epoch = engine.store.epoch;
     run.fontVersion = engine.text.fonts.version;
+    run.glyphShift = switch (engine.writing.inUse &&
+        engine.writing.laysOutTurned(block)) {
+      true => 0,
+      false => script.glyphShift,
+    };
     run.plainLines = shaped.plainLines;
     run.layoutWidth = shaped.layoutWidth;
     run.height = shaped.height;

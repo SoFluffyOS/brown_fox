@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>letter spacing</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.c { width: 360px; margin: 0 0 6px; letter-spacing: 3px; }
+.n { width: 100px; }
+</style></head><body>
+<div id="l1" class="c" data-t>abc def</div>
+<div id="l2" class="c n" data-t>abc def ghi jkl</div>
+<div id="l3" class="c" data-t style="white-space:pre">  abc</div>
+<div id="l4" class="c" data-t style="text-align:center">abc def</div>
+<div id="l5" class="c" data-t style="text-align:right">abc def</div>
+<div id="l6" class="c" data-t>a<span id="l6a" style="letter-spacing:8px">bc</span>d</div>
+<div id="l7" class="c" data-t style="text-decoration:underline">abc def</div>
+<div id="l8" class="c" data-t style="direction:rtl">abc def</div>
+<div id="l9" class="c" data-t><span id="l9a" style="letter-spacing:8px"> a</span>b</div>
+<div id="l10" class="c" data-t style="white-space:break-spaces">  abc</div>
+<div id="l11" class="c n" data-t style="white-space:pre-wrap">abc def ghi jkl</div>
+<div id="l12" class="c" data-t style="white-space:pre">a
+ bc
+  d</div>
+<div id="l13" class="c" data-t><b id="l13a">abc</b> <i id="l13b">def</i></div>
+<div id="l14" class="c" data-t style="direction:rtl;text-align:left">שלום עולם</div>
+<div id="l15" class="c" data-t style="letter-spacing:-2px">abc def</div>
+<div id="l16" class="c" data-t style="letter-spacing:0.5em;font-size:20px">abc def</div>
+<div id="l17" class="c" data-t><span id="l17a" style="display:inline-block;width:20px;height:10px"></span>abc</div>
+<div id="l18" class="c" data-t>x<br>abc</div>
+</body></html>

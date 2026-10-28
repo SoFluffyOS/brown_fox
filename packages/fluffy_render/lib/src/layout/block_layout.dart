@@ -1729,7 +1729,7 @@ final class BlockLayouter {
         }
         advanceBeforeContent();
         cursor += shift;
-        run.x = metrics.contentLeft + runOffset;
+        run.x = metrics.contentLeft + runOffset - run.glyphShift;
         run.y = metrics.contentTop + cursor;
         engine.inline.placeRun(run);
         if (baseline.isNaN) baseline = cursor + run.baseline;

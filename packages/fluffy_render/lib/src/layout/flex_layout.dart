@@ -1203,7 +1203,7 @@ final class FlexLayouter {
     };
     final run = item.run;
     if (run != null) {
-      run.x = x;
+      run.x = x - run.glyphShift;
       run.y = y;
       engine.inline.placeRun(run);
       return;

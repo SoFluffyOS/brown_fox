@@ -1698,7 +1698,7 @@ final class GridLayouter {
     final top =
         metrics.contentTop + rowPosition + math.max(0.0, y) + item.marginTop;
     if (item.run case final run?) {
-      run.x = left;
+      run.x = left - run.glyphShift;
       run.y = top;
       engine.inline.placeRun(run);
       return;

@@ -155,6 +155,22 @@ final class ParagraphScript {
   }
 
   void _noteBox(ComputedStyle style) {
+  /// How far the text engine draws the glyphs of a line to the right of
+  /// where Chrome does when the lines start at the left: it puts half the
+  /// letter spacing before the first glyph of a line, where Chrome puts all
+  /// of it after each, so every glyph of the line stands that much further
+  /// along. Taken as the block's letter spacing, which most lines start
+  /// with; lines that are not aligned to the left do not move.
+  double get glyphShift {
+    final spacing = blockStyle.letterSpacing;
+    if (spacing == 0) return 0;
+    final aligned = TextStyleBuilder.textAlign(blockStyle.textAlign);
+    return switch (aligned == ui.TextAlign.left) {
+      true => spacing / 2,
+      false => 0,
+    };
+  }
+
     if (hasTallBoxes || identical(style, blockStyle)) return;
     final box = inlineBox(style, blockStyle);
     final off = _styles.dropOf(style, blockStyle) != 0;
