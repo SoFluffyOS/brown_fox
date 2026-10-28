@@ -76,4 +76,25 @@ void main() {
     final doc = layoutHtml(box('break-spaces', 'a\t'));
     expect(doc.boxOf('d').height, 20);
   });
+
+  group('min-content', () {
+    double minWidth(String text) => layoutHtml(
+      '<div id="d" style="width:min-content;font:10px/10px Ahem;'
+      'white-space:break-spaces">$text</div>',
+    ).boxOf('d').width;
+
+    test('is the widest word with the space after it, which cannot hang', () {
+      expect(minWidth('aa bbb cc'), 40);
+      expect(minWidth('aaaa bbb'), 50);
+    });
+
+    test('takes one space of a run, as a line may break after each', () {
+      expect(minWidth('aa     bbb'), 30);
+      expect(minWidth('aaaa     bb'), 50);
+    });
+
+    test('has no space to count after the last word', () {
+      expect(minWidth('aa bbbb'), 40);
+    });
+  });
 }

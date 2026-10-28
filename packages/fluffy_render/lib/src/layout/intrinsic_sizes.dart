@@ -5,6 +5,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 
@@ -25,9 +26,42 @@ final class IntrinsicSizer {
   /// first, as its width unwrapped ignores them; the pieces it then breaks
   /// into give the width, where a line may carry the space that follows a
   /// piece.
-  static double leastWidth(ui.Paragraph paragraph, {required bool inWords}) {
+  static double leastWidth(
+    ui.Paragraph paragraph, {
+    required bool inWords,
+    String? spaced,
+  }) {
+    if (spaced != null) {
+      return LayoutUnit.ceil(widestPiece(paragraph, spaced));
+    }
     if (inWords) paragraph.layout(const ui.ParagraphConstraints(width: 1));
     return LayoutUnit.ceil(paragraph.minIntrinsicWidth);
+  }
+
+  /// The width of the widest stretch of [text], laid out in [paragraph]
+  /// unwrapped, that has no break point inside, a space or a line break
+  /// ending the stretch it follows. A space of `break-spaces` text never
+  /// hangs and a line may break after each, so the narrowest line holds a
+  /// word and the one space after it; the text engine's own widest word
+  /// leaves the space out, and in the layout's text, where the no-break space
+  /// of each space is followed by a zero-width space that is the break
+  /// point, it is the whole text.
+  static double widestPiece(ui.Paragraph paragraph, String text) {
+    var widest = 0.0;
+    var start = 0;
+    for (var at = 0; at < text.length; at++) {
+      final unit = text.codeUnitAt(at);
+      final breaksAfter = unit == 0x200B || unit == 0x20 || unit == 0x0A;
+      if (!breaksAfter && at + 1 < text.length) continue;
+      final boxes = paragraph.getBoxesForRange(start, at + 1);
+      if (boxes.isNotEmpty) {
+        final left = boxes.map((box) => box.left).reduce(math.min);
+        final right = boxes.map((box) => box.right).reduce(math.max);
+        widest = math.max(widest, right - left);
+      }
+      start = at + 1;
+    }
+    return widest;
   }
 
   /// Intrinsic widths worked out rather than read from the lanes, for tests
@@ -349,10 +383,22 @@ final class IntrinsicSizer {
     engine.measuredParagraphs++;
     final paragraph = script.build()
       ..layout(const ui.ParagraphConstraints(width: unbounded));
-    final narrowest = leastWidth(paragraph, inWords: builder.breaksInsideWords);
+    final narrowest = leastWidth(
+      paragraph,
+      inWords: builder.breaksInsideWords,
+      spaced: _spacedText(builder, script),
+    );
     paragraph.dispose();
     return (math.min(narrowest, least), most);
   }
+
+  /// The text of [script] when its spaces are kept and the narrowest line
+  /// holds the space after a word, as `break-spaces` text has it.
+  static String? _spacedText(InlineBuilder builder, ParagraphScript script) =>
+      switch (builder.measuresSpaces) {
+        true => script.plainText,
+        false => null,
+      };
 
   /// Whether the run last measured held an atomic box that can narrow, and
   /// has no line breaks forbidden.
@@ -401,7 +447,11 @@ final class IntrinsicSizer {
     final result = (
       switch (builder.blockNoWrap) {
         true => longest,
-        false => leastWidth(paragraph, inWords: builder.breaksInsideWords),
+        false => leastWidth(
+          paragraph,
+          inWords: builder.breaksInsideWords,
+          spaced: _spacedText(builder, script),
+        ),
       },
       longest,
     );

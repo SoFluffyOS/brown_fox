@@ -634,7 +634,9 @@ final class InlineLayouter {
     );
     final widest = switch ((noWrap, style.whiteSpace == Kw.breakSpaces)) {
       (true, _) => LayoutUnit.ceil(paragraph.maxIntrinsicWidth),
-      (false, true) => LayoutUnit.ceil(_widestPiece(paragraph, script)),
+      (false, true) => LayoutUnit.ceil(
+        IntrinsicSizer.widestPiece(paragraph, script.plainText),
+      ),
       (false, false) => LayoutUnit.ceil(paragraph.minIntrinsicWidth),
     };
     final target = math.max(width, widest);
@@ -647,30 +649,6 @@ final class InlineLayouter {
     }
     paragraph.layout(ui.ParagraphConstraints(width: target));
     return (paragraph: paragraph, layoutWidth: target);
-  }
-
-  /// The width of the widest stretch of [script]'s text, laid out in
-  /// [paragraph] unwrapped, that has no break point inside: the text engine
-  /// does not end a word at the no-break space of a `break-spaces` space,
-  /// whose break point is the zero-width space after it, so its own widest
-  /// word is the whole text.
-  double _widestPiece(ui.Paragraph paragraph, ParagraphScript script) {
-    final text = script.plainText;
-    var widest = 0.0;
-    var start = 0;
-    for (var at = 0; at < text.length; at++) {
-      final unit = text.codeUnitAt(at);
-      final breaksAfter = unit == 0x200B || unit == 0x20 || unit == 0x0A;
-      if (!breaksAfter && at + 1 < text.length) continue;
-      final boxes = paragraph.getBoxesForRange(start, at + 1);
-      if (boxes.isNotEmpty) {
-        final left = boxes.map((box) => box.left).reduce(math.min);
-        final right = boxes.map((box) => box.right).reduce(math.max);
-        widest = math.max(widest, right - left);
-      }
-      start = at + 1;
-    }
-    return widest;
   }
 
   /// Places the boxes of [run] where [paragraph] put them, and returns

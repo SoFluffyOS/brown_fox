@@ -113,6 +113,10 @@ final class InlineBuilder {
   /// paragraph built for it must not stand in for the layout's.
   var breaksOnlyInMinimum = false;
 
+  /// Whether the text being measured keeps its spaces, as `break-spaces` text
+  /// does, so its narrowest line holds a word and the space after it.
+  var measuresSpaces = false;
+
   /// Whether an atomic box met while measuring is narrower at its min-content
   /// width than at its max-content one.
   var atomicsNarrow = false;
@@ -930,7 +934,10 @@ final class InlineBuilder {
     final measuring =
         mode == AtomicMode.measure || mode == AtomicMode.measureLeast;
     final measuresPlain = whiteSpace == Kw.breakSpaces && measuring;
-    if (measuresPlain) breaksOnlyInMinimum = true;
+    if (measuresPlain) {
+      breaksOnlyInMinimum = true;
+      measuresSpaces = true;
+    }
     final out = StringBuffer();
     switch (preserveBreaks) {
       case true:
