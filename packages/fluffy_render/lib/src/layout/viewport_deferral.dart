@@ -306,7 +306,11 @@ final class ViewportDeferral {
   /// Called when [node]'s cached layout is reused.
   void reused(int node) {
     _deferred[node] = 0;
-    _exactPass[node] = switch (count == 0) {
+    // A box given exactly earlier in this pass and again now, as a grid
+    // stretches what holds it to its row, keeps what it was, as [enter]
+    // has it.
+    final settled = _exactPass[node] == engine.pass;
+    _exactPass[node] = switch (count == 0 || settled) {
       true => engine.pass,
       false => -1,
     };

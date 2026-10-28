@@ -49,8 +49,76 @@ FluffyDocument _changed(String container) {
   return doc;
 }
 
+/// As [_page], with the avatar on a line before the float, so the float
+/// is placed after the line and comes from the cache, and more after it.
+String _trailingPage({int main = 10}) =>
+    '<div class="grid"><div><div class="card" id="card">'
+    '<div class="clearfix" id="clearfix">'
+    '<div class="avatar" style="display:inline-block;width:100%"></div>'
+    '<div class="names" id="names">Simon</div>'
+    '<div>${_paragraphs(0, 3)}</div></div>'
+    '<div>${_paragraphs(0, 5)}</div></div></div>'
+    '<div id="main">${_paragraphs(0, main)}</div></div>';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('a read of a float the cache gives again as a grid stretches its '
+      'item to its row lays out what places it, not the page', () {
+    final doc = layoutHtml(_trailingPage(), css: _css)
+      ..pump(400, 600, visibleBottom: 600)
+      ..markPainted()
+      ..restyleSlice = const Duration(milliseconds: 8);
+    final arena = doc.arena;
+    final style = arena.atoms.intern('style');
+    arena.setAttribute(doc.byId('clearfix'), style, 'padding-top: 2px');
+    final main = doc.byId('main');
+    final p = arena.atoms.intern('p');
+    for (var index = 10; index < 310; index++) {
+      final paragraph = arena.createElement(p);
+      arena
+        ..appendChild(paragraph, arena.createTextNode('$index'))
+        ..appendChild(main, paragraph);
+    }
+    doc.styles.resolveDirty();
+    doc.layoutFor(doc.byId('names'));
+    expect(doc.fullReads, 0);
+    final fresh = layoutHtml(
+      _trailingPage(main: 310).replaceFirst(
+        'id="clearfix"',
+        'id="clearfix" style="padding-top: 2px"',
+      ),
+      css: _css,
+    );
+    expect(doc.rect('names'), fresh.rect('names'));
+  });
+
+  test('a read of a box in a column item of a set height lays out none '
+      'of the items after it', () {
+    String page(int more) =>
+        '<div id="column" style="display:flex;flex-direction:column">'
+        '<div style="flex:0 0 60px;min-height:0"><div style="display:flex">'
+        '<div id="box">x</div></div></div>${_paragraphs(0, more)}</div>';
+    final doc = layoutHtml(page(10), css: _css)
+      ..pump(400, 600, visibleBottom: 600)
+      ..markPainted()
+      ..restyleSlice = const Duration(milliseconds: 8);
+    final arena = doc.arena;
+    final column = doc.byId('column');
+    final p = arena.atoms.intern('p');
+    for (var index = 10; index < 300; index++) {
+      final paragraph = arena.createElement(p);
+      arena
+        ..appendChild(paragraph, arena.createTextNode('$index'))
+        ..appendChild(column, paragraph);
+    }
+    doc.styles.resolveDirty();
+    final before = doc.layout.blocksLaidOut;
+    doc.layoutFor(doc.byId('box'));
+    expect(doc.layout.blocksLaidOut - before, lessThan(20));
+    expect(doc.fullReads, 0);
+    expect(doc.rect('box'), layoutHtml(page(300), css: _css).rect('box'));
+  });
 
   for (final container in ['grid', 'flex']) {
     test('a read of a float in a $container item the $container stretches '

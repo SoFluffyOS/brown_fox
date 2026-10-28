@@ -599,6 +599,9 @@ final class BlockLayouter {
     _recordOverflow(node, engine.style(node).clipsContent);
     store.cacheForcedHeight[node] = forcedHeight;
     if (store.heightFlags[node] & _percentBits != 0) engine.percentReads++;
+    // What the box holds stays as laid out, which a pass that targets a
+    // box inside it must know of to find that box exact.
+    engine.deferral.reused(node);
     return true;
   }
 
