@@ -885,6 +885,11 @@ final class FluffyDocument extends ChangeNotifier {
       fullReads++;
       _layOut(width, height);
     }
+    // What the pass did not reach waits under its estimates, which the
+    // view's next frame lays out; the next read finds its box exact or
+    // lays out as far as it, instead of passing over the page again, 3 ms
+    // a read on github.com.
+    arena.pipelineDirtyMask &= ~DirtyFlags.layout;
     layoutMicros += clock.elapsedMicroseconds;
   }
 

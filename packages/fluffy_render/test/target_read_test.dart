@@ -41,6 +41,11 @@ void main() {
     doc.layoutFor(doc.byId('p3'));
     expect(doc.rect('p3'), [0, 60, 400, 20]);
     expect(doc.layout.blocksLaidOut - before, lessThan(10));
+    // A box the read laid out exactly is read again with no pass.
+    final passes = doc.layout.pass;
+    doc.layoutFor(doc.byId('p2'));
+    expect(doc.rect('p2'), [0, 40, 400, 20]);
+    expect(doc.layout.pass, passes);
     // The view's next frame lays out what is in sight, as a fresh load.
     doc.pump(400, 600, visibleBottom: 600);
     final fresh = layoutHtml(_paragraphs(0, 310), css: _css)..pump(400, 600);
