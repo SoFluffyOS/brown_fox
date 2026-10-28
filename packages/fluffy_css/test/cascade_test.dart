@@ -17,6 +17,17 @@ void main() {
       expect(doc.styleOf(doc.byTag('script')).isDisplayNone, isTrue);
     });
 
+    test('a popover is not shown until it opens, as Chrome has it', () {
+      final doc = StyledDocument(
+        '<div id="tip" popover="manual">7 contributions</div>'
+        '<dialog id="d" open popover>x</dialog>'
+        '<div id="authored" popover style="display:block">y</div>',
+      );
+      expect(doc.styleOfId('tip').isDisplayNone, isTrue);
+      expect(doc.styleOfId('d').isDisplayNone, isFalse);
+      expect(doc.styleOfId('authored').display, Kw.block);
+    });
+
     test('flex and grid items are blockified', () {
       final doc = StyledDocument(
         '<div style="display:flex"><span id="s">a</span>'

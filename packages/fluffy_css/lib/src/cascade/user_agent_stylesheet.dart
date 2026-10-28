@@ -58,6 +58,7 @@ fieldset { margin: 0 2px; padding: 0.35em 0.75em 0.625em; border: 1px solid ligh
 legend { padding: 0 2px; }
 dialog { position: absolute; left: 0; right: 0; width: fit-content; height: fit-content; margin: auto; border: 3px solid canvastext; padding: 1em; background-color: canvas; color: canvastext; }
 dialog:not([open]) { display: none; }
+[popover]:not(:popover-open):not(dialog[open]) { display: none; }
 img, svg, canvas, video, audio, iframe { display: inline-block; }
 button, input, select, textarea {
   display: inline-block;
