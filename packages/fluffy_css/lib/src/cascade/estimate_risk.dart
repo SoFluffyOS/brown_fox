@@ -127,7 +127,12 @@ final class RuleReach {
     // The element a page shows fullscreen is styled before it is marked, so
     // a rule that needs `:fullscreen` cannot reach an element that waits.
     final needsFullscreen = selector.subject.pseudos.any(
-      (pseudo) => pseudo.kind == PseudoKind.fullscreen,
+      (pseudo) => switch (pseudo.kind) {
+        PseudoKind.fullscreen ||
+        PseudoKind.modal ||
+        PseudoKind.popoverOpen => true,
+        _ => false,
+      },
     );
     if (needsFullscreen) return;
     if (!_add(selector, selector)) _everything = true;

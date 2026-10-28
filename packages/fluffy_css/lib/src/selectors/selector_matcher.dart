@@ -156,6 +156,11 @@ final class SelectorMatcher {
     };
   }
 
+  bool _inTopLayerAs(int node, int kind) {
+    if (arena.stateFlags[node] & StateFlags.topLayer == 0) return false;
+    return arena.topLayer.kindOf(node) == kind;
+  }
+
   bool _pseudoMatches(PseudoSelector pseudo, int node) {
     switch (pseudo.kind) {
       case PseudoKind.hover:
@@ -170,6 +175,10 @@ final class SelectorMatcher {
         return arena.stateFlags[node] & StateFlags.focusVisible != 0;
       case PseudoKind.fullscreen:
         return arena.stateFlags[node] & StateFlags.fullscreen != 0;
+      case PseudoKind.modal:
+        return _inTopLayerAs(node, TopLayerKind.modal);
+      case PseudoKind.popoverOpen:
+        return _inTopLayerAs(node, TopLayerKind.popover);
       case PseudoKind.firstChild:
         return _previousElement(node) == DocumentArena.noNode;
       case PseudoKind.lastChild:

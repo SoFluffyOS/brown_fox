@@ -313,6 +313,9 @@ final class _Cursor {
       case 'marker' when doubled:
         _index = end;
         return PseudoElement.marker;
+      case 'backdrop' when doubled:
+        _index = end;
+        return PseudoElement.backdrop;
       case 'slotted':
         if (end >= _text.length || _text[end] != '(') return -1;
         final close = _matchingParen(end);
@@ -377,6 +380,10 @@ final class _Cursor {
         return const PseudoSelector(PseudoKind.focusVisible);
       case 'fullscreen' || '-webkit-full-screen':
         return const PseudoSelector(PseudoKind.fullscreen);
+      case 'modal':
+        return const PseudoSelector(PseudoKind.modal);
+      case 'popover-open':
+        return const PseudoSelector(PseudoKind.popoverOpen);
       case 'valid':
         return const PseudoSelector(PseudoKind.valid);
       case 'invalid':
@@ -467,9 +474,7 @@ final class _Cursor {
       case 'visited' ||
           'target' ||
           'target-within' ||
-          'modal' ||
           'picture-in-picture' ||
-          'popover-open' ||
           'autofill' ||
           'paused' ||
           'playing' ||

@@ -287,6 +287,7 @@ final class RuleIndex {
     PseudoKind.focusWithin => StateFlags.focusWithin,
     PseudoKind.focusVisible => StateFlags.focusVisible,
     PseudoKind.fullscreen => StateFlags.fullscreen,
+    PseudoKind.modal || PseudoKind.popoverOpen => StateFlags.topLayer,
     _ => null,
   };
 

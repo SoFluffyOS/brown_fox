@@ -85,6 +85,12 @@ enum PseudoKind {
   /// `:fullscreen`: the element the page asked to show fullscreen.
   fullscreen,
 
+  /// `:modal`: a dialog opened with `showModal()`.
+  modal,
+
+  /// `:popover-open`: a popover that is showing.
+  popoverOpen,
+
   /// `:host` and `:host(sel)`: the host of the shadow tree the rule is from.
   host,
 
@@ -312,7 +318,7 @@ final class ComplexSelector {
   CompoundSelector get subject => compounds.last;
 
   /// Bits of the states this selector reads: 1 hover, 2 active, 4 focus, 8
-  /// form validity, 16 fullscreen.
+  /// form validity, 16 fullscreen, 32 top layer.
   int get stateMask {
     var mask = 0;
     for (final compound in compounds) {
@@ -328,6 +334,7 @@ final class ComplexSelector {
           PseudoKind.userValid ||
           PseudoKind.userInvalid => 8,
           PseudoKind.fullscreen => 16,
+          PseudoKind.modal || PseudoKind.popoverOpen => 32,
           _ => 0,
         };
         for (final argument in pseudo.arguments) {
@@ -496,4 +503,7 @@ abstract final class PseudoElement {
 
   /// `::marker`: the marker box of a list item.
   static const int marker = 5;
+
+  /// `::backdrop`: the box drawn under an element of the top layer.
+  static const int backdrop = 6;
 }
