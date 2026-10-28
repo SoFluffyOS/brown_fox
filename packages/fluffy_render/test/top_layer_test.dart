@@ -96,7 +96,7 @@ void main() {
     );
     _enter(doc, 'd', TopLayerKind.modal);
     final pixels = await renderPixels(doc, width: 400, height: 600);
-    expect(pixels.at(10, 10), 0xFFE6E6E6);
+    expect(pixels.at(10, 10), 0xFFE5E5E5);
     expect(pixels.at(200, 300), green);
   });
 

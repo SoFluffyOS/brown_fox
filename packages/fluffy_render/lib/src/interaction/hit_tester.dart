@@ -121,6 +121,7 @@ final class HitTester {
     _absoluteTarget = context;
     _fixedTarget = context;
     _visitPage(root, viewportX, documentY, scrollY, candidates, context);
+    var skippedInert = false;
     for (var index = candidates.length - 1; index >= 0; index--) {
       final candidate = candidates[index];
       final hit = _test(candidate, candidate.pointerX, candidate.pointerY);
@@ -128,10 +129,15 @@ final class HitTester {
       final owner = _owner(hit);
       // What is inert is not there for a pointer, which goes on to what is
       // under it.
-      if (engine.arena.isInert(owner)) continue;
+      if (engine.arena.isInert(owner)) {
+        skippedInert = true;
+        continue;
+      }
       hitText = candidate.run != null && _onText;
       return owner;
     }
+    // Where all there is to hit is out of reach, the page itself is hit.
+    if (skippedInert) return root;
     return DocumentArena.noNode;
   }
 

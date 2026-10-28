@@ -1258,6 +1258,10 @@ final class ClientRects {
           );
         }
       }
+      // An element of the top layer is not moved by what it sits in.
+      final atTop =
+          _arena.topLayer.isNotEmpty && _arena.topLayer.contains(cursor);
+      if (atTop) break;
       cursor = _arena.flatParent(cursor);
     }
     return result;

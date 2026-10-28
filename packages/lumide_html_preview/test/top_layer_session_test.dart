@@ -20,6 +20,9 @@ const _page = '''
 <button id="out">out</button>
 <dialog id="dd"><button id="db">x</button><button id="db2">y</button></dialog>
 <script>
+  for (const id of ['b', 'p', 'pb', 'out', 'dd', 'db', 'db2']) {
+    window[id] = document.getElementById(id);
+  }
   window.log = [];
   for (const n of ['beforetoggle', 'cancel', 'close', 'click']) {
     document.addEventListener(n, e => log.push(n + ':' + (e.target.id || e.target.nodeName)), true);

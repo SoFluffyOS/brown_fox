@@ -413,6 +413,7 @@ final class AbsoluteLayouter {
         engine.block.aspectRatio(style) != null;
     final stretchesHeight =
         style.kindOf(Prop.height) != ValueKind.length &&
+        style.kindOf(Prop.height) != ValueKind.keyword &&
         !heightFromRatio &&
         alignY == null;
     if (stretchesHeight) {
