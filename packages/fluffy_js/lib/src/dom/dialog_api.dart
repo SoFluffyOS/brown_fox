@@ -128,7 +128,7 @@ final class DialogApi {
       'any' => 'any',
       'closerequest' => 'closerequest',
       'none' => 'none',
-      _ => switch (isModal(node)) {
+      _ => switch (arena.topLayer.kindOf(node) == TopLayerKind.modal) {
         true => 'closerequest',
         false => 'none',
       },
@@ -338,13 +338,5 @@ final class DialogApi {
           !arena.isInside(began, dialog) && !arena.isInside(target, dialog);
       if (outsideBoth) requestClose(dialog, byUser: true);
     }
-  }
-
-  /// The `open` attribute of a modal dialog went: it is no longer one.
-  void attributeChanged(int node, int name) {
-    if (name != _open || isOpen(node)) return;
-    if (arena.topLayer.kindOf(node) != TopLayerKind.modal) return;
-    _leaveTopLayer(node);
-    arena.markDirty(node, DirtyFlags.all);
   }
 }

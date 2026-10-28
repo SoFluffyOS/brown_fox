@@ -851,18 +851,14 @@ final class DocumentArena {
   final PointerRegistry pointers = PointerRegistry();
 
   late final int _inertAtom = atoms.intern('inert');
-  late final int _openAtom = atoms.intern('open');
 
   /// Whether [node] is inert, out of reach of pointer and keyboard: inside
   /// an element with `inert`, or outside the modal dialog that blocks the
-  /// rest of the page. A modal dialog that lost its `open` attribute blocks
-  /// nothing.
+  /// rest of the page. A modal dialog that lost its `open` attribute is
+  /// still modal, and blocks it as before.
   bool isInert(int node) {
     final modal = topLayer.topModal;
-    final blocked =
-        modal != noNode &&
-        hasAttribute(modal, _openAtom) &&
-        !_isFlatInside(node, modal);
+    final blocked = modal != noNode && !_isFlatInside(node, modal);
     if (blocked) return true;
     if (!_mayHaveInert) return false;
     var cursor = node;

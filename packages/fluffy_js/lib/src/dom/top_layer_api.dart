@@ -84,6 +84,5 @@ final class TopLayerApi implements TopLayerHost {
   /// An attribute of [node] changed.
   void attributeChanged(int node, int name) {
     popovers.attributeChanged(node, name);
-    dialogs.attributeChanged(node, name);
   }
 }
