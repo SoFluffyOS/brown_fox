@@ -295,7 +295,11 @@ abstract final class Prop {
   /// The width of a tab stop, a number of space widths or a length.
   static const int tabSize = 179;
 
-  static const int count = 180;
+  /// Which gestures a touch may start in the browser: `auto`, `none`,
+  /// `manipulation`, or `pan-x`, `pan-y` and `pinch-zoom`, kept as text.
+  static const int touchAction = 180;
+
+  static const int count = 181;
 }
 
 abstract final class PropertyTable {
@@ -1976,6 +1980,14 @@ abstract final class PropertyTable {
       inherited: true,
       affectsLayout: true,
       initial: CssValue.number(8),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'touch-action',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.auto,
       keywords: null,
     ),
   ];

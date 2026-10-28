@@ -8,6 +8,7 @@ import 'package:fluffy_render/src/interaction/editing/editing.dart';
 import 'package:fluffy_render/src/interaction/focus_order.dart';
 import 'package:fluffy_render/src/interaction/hit_tester.dart';
 import 'package:fluffy_render/src/interaction/link_referrer_policy.dart';
+import 'package:fluffy_render/src/interaction/pointer_dispatcher.dart';
 import 'package:fluffy_render/src/interaction/select_request.dart';
 import 'package:fluffy_render/src/interaction/selection/selection.dart';
 import 'package:fluffy_render/src/paint/paint.dart';
@@ -131,6 +132,14 @@ final class InteractionController {
   }
 
   final FluffyDocument document;
+
+  /// Makes the pointer events of the input this controller turns into
+  /// mouse events.
+  late final PointerDispatcher pointers = PointerDispatcher(
+    _arena,
+    _dispatch,
+    _chain,
+  );
 
   late final FocusOrder _order = FocusOrder(document.arena, document.styles);
 
@@ -455,18 +464,62 @@ final class InteractionController {
   }
 
   /// Moves the pointer. Returns the cursor keyword of the element below it.
-  int pointerMove(double x, double y, double scrollY) {
+  /// [input] says which device moved and [buttons] what it holds down.
+  int pointerMove(
+    double x,
+    double y,
+    double scrollY, {
+    PointerInput input = PointerInput.mouse,
+    int buttons = 0,
+    int modifiers = 0,
+  }) {
     // A move after a held press waits with it, so a drag starts in order.
-    if (_heldInput > 0 && holdsInput(() => pointerMove(x, y, scrollY))) {
-      return Kw.auto;
+    void replay() {
+      pointerMove(
+        x,
+        y,
+        scrollY,
+        input: input,
+        buttons: buttons,
+        modifiers: modifiers,
+      );
     }
+
+    if (_heldInput > 0 && holdsInput(replay)) return Kw.auto;
     if (_dragsField) _dragFieldTo(x, y, scrollY);
     if (_selectsText) _dragSelectionTo(x, y, scrollY);
-    final node = hitTest(x, y, scrollY);
+    final node = pointers.target(input, hitTest(x, y, scrollY));
     final overText = _overText;
-    _setHover(node, x, y);
+    pointers.boundary(
+      input,
+      node,
+      x,
+      y,
+      buttons: buttons,
+      modifiers: modifiers,
+    );
+    _setHover(node, x, y, buttons: buttons, modifiers: modifiers);
     if (node == DocumentArena.noNode) return Kw.auto;
-    _dispatch(DomEvent(_mouseMove, node, clientX: x, clientY: y));
+    final leftOut = pointers.move(
+      input,
+      node,
+      x,
+      y,
+      buttons: buttons,
+      modifiers: modifiers,
+    );
+    if (!leftOut) {
+      _dispatch(
+        DomEvent(
+          _mouseMove,
+          node,
+          clientX: x,
+          clientY: y,
+          buttons: buttons,
+          modifiers: modifiers,
+        ),
+      );
+    }
     final style = document.styles.styleOf(node);
     final cursor = style.keywordOf(Prop.cursor);
     if (cursor != Kw.auto) return cursor;
@@ -478,7 +531,10 @@ final class InteractionController {
     };
   }
 
-  void pointerLeave() => _setHover(DocumentArena.noNode, 0, 0);
+  void pointerLeave() {
+    pointers.boundary(PointerInput.mouse, DocumentArena.noNode, 0, 0);
+    _setHover(DocumentArena.noNode, 0, 0);
+  }
 
   /// A button pressed at ([x], [y]). [clickCount] says whether this is the
   /// first, second or third press of a quick series: in a text field the
@@ -493,6 +549,7 @@ final class InteractionController {
     int modifiers = 0,
     int buttons = 0,
     bool extend = false,
+    PointerInput input = PointerInput.mouse,
   }) {
     final held = holdsInput(
       () => pointerDown(
@@ -504,10 +561,11 @@ final class InteractionController {
         modifiers: modifiers,
         buttons: buttons,
         extend: extend,
+        input: input,
       ),
     );
     if (held) return;
-    final node = hitTest(x, y, scrollY);
+    final node = pointers.target(input, hitTest(x, y, scrollY));
     _pressed = node;
     _lastPressed = node;
     _dragsField = false;
@@ -518,6 +576,15 @@ final class InteractionController {
       return;
     }
     _setActive(node, true);
+    final leftOut = pointers.press(
+      input,
+      node,
+      x,
+      y,
+      button: button,
+      buttons: buttons,
+      modifiers: modifiers,
+    );
     final down = DomEvent(
       _arena.atoms.intern('mousedown'),
       node,
@@ -528,10 +595,11 @@ final class InteractionController {
       modifiers: modifiers,
       buttons: buttons,
     );
-    _dispatch(down);
+    if (!leftOut) _dispatch(down);
     final focusable = _focusableAncestor(node);
-    // A cancelled mousedown keeps focus and the caret where they were.
-    if (down.defaultPrevented) return;
+    // A cancelled pointerdown or mousedown keeps focus and the caret where
+    // they were.
+    if (leftOut || down.defaultPrevented) return;
     _setFocus(focusable, visible: _typesText(focusable));
     final pressesField =
         button == 0 && editor.isEditing && focusable == editor.node;
@@ -678,6 +746,7 @@ final class InteractionController {
     bool background = false,
     int clickCount = 1,
     int modifiers = 0,
+    PointerInput input = PointerInput.mouse,
   }) {
     final held = holdsInput(
       () => pointerUp(
@@ -688,6 +757,7 @@ final class InteractionController {
         background: background,
         clickCount: clickCount,
         modifiers: modifiers,
+        input: input,
       ),
     );
     if (held) return;
@@ -695,22 +765,65 @@ final class InteractionController {
     _dragsField = false;
     final selected = _selectsText && !selection.isEmpty;
     _selectsText = false;
-    final node = hitTest(x, y, scrollY);
+    final node = pointers.target(input, hitTest(x, y, scrollY));
     final pressed = _pressed;
     _pressed = DocumentArena.noNode;
     if (pressed != DocumentArena.noNode) _setActive(pressed, false);
-    if (node == DocumentArena.noNode) return;
-    _dispatch(
-      DomEvent(
-        _arena.atoms.intern('mouseup'),
-        node,
-        clientX: x,
-        clientY: y,
-        button: button,
-        detail: clickCount,
-        modifiers: modifiers,
-      ),
+    if (node == DocumentArena.noNode) {
+      pointers.endPress(input, x, y, modifiers: modifiers);
+      return;
+    }
+    final leftOut = pointers.release(
+      input,
+      node,
+      x,
+      y,
+      button: button,
+      modifiers: modifiers,
     );
+    if (!leftOut) {
+      _dispatch(
+        DomEvent(
+          _arena.atoms.intern('mouseup'),
+          node,
+          clientX: x,
+          clientY: y,
+          button: button,
+          detail: clickCount,
+          modifiers: modifiers,
+        ),
+      );
+    }
+    final released = pointers.endPress(input, x, y, modifiers: modifiers);
+    _clickAfterUp(
+      pressed,
+      node,
+      x,
+      y,
+      button: button,
+      background: background,
+      clickCount: clickCount,
+      modifiers: modifiers,
+      selected: selected,
+    );
+    if (!released) return;
+    // What the pointer was held to no longer decides what it is over.
+    final under = hitTest(x, y, scrollY);
+    pointers.boundary(input, under, x, y, button: button, modifiers: modifiers);
+    _setHover(under, x, y, modifiers: modifiers);
+  }
+
+  void _clickAfterUp(
+    int pressed,
+    int node,
+    double x,
+    double y, {
+    required int button,
+    required bool background,
+    required int clickCount,
+    required int modifiers,
+    required bool selected,
+  }) {
     if (pressed == DocumentArena.noNode) return;
     final common = _commonAncestor(pressed, node);
     if (button != 0 && common != DocumentArena.noNode) {
@@ -766,6 +879,152 @@ final class InteractionController {
         activation != DocumentArena.noNode &&
         _arena.tagAtom[activation] == Atoms.input;
     if (isControl) _arena.controls.markInteracted(activation);
+  }
+
+  final Map<int, int> _touchActions = {};
+
+  /// What the `touch-action` of the elements from the one at ([x], [y]) up
+  /// leaves a touch there to do, as [TouchAction] bits: what every one of
+  /// them allows.
+  int touchActionAt(double x, double y, double scrollY) {
+    final node = hitTest(x, y, scrollY);
+    var allowed = TouchAction.all;
+    for (final element in _chain(node)) {
+      final atom = document.styles.styleOf(element).rawAtom(Prop.touchAction);
+      if (atom < 0) continue;
+      allowed &= _touchActions.putIfAbsent(
+        atom,
+        () => TouchAction.parse(_arena.atoms.resolve(atom)),
+      );
+      if (allowed == TouchAction.none) break;
+    }
+    return allowed;
+  }
+
+  /// A finger touched the page at ([x], [y]). Its pointer events go out now;
+  /// the mouse events of a tap wait for [touchUp], as in a browser, so a
+  /// touch that turns into a scroll never presses anything.
+  void touchDown(
+    PointerInput input,
+    double x,
+    double y,
+    double scrollY, {
+    int modifiers = 0,
+  }) {
+    final held = holdsInput(
+      () => touchDown(input, x, y, scrollY, modifiers: modifiers),
+    );
+    if (held) return;
+    final node = hitTest(x, y, scrollY);
+    if (node == DocumentArena.noNode) return;
+    _pressed = node;
+    _setActive(node, true);
+    pointers.touchDown(input, node, x, y, modifiers: modifiers);
+  }
+
+  /// The finger moved while down.
+  void touchMove(
+    PointerInput input,
+    double x,
+    double y,
+    double scrollY, {
+    int modifiers = 0,
+  }) {
+    // A move after a held touch waits with it, so they arrive in order.
+    void replay() {
+      touchMove(input, x, y, scrollY, modifiers: modifiers);
+    }
+
+    if (_heldInput > 0 && holdsInput(replay)) return;
+    if (_pressed == DocumentArena.noNode) return;
+    final node = pointers.target(input, hitTest(x, y, scrollY));
+    if (node == DocumentArena.noNode) return;
+    pointers.touchMove(input, node, x, y, modifiers: modifiers);
+  }
+
+  /// The finger lifted. A [tap] goes on to the mouse events and the click
+  /// that a tap stands for.
+  void touchUp(
+    PointerInput input,
+    double x,
+    double y,
+    double scrollY, {
+    required bool tap,
+    int modifiers = 0,
+    int clickCount = 1,
+    bool background = false,
+    bool extend = false,
+  }) {
+    final held = holdsInput(
+      () => touchUp(
+        input,
+        x,
+        y,
+        scrollY,
+        tap: tap,
+        modifiers: modifiers,
+        clickCount: clickCount,
+        background: background,
+        extend: extend,
+      ),
+    );
+    if (held) return;
+    final pressed = _pressed;
+    final node = pointers.target(input, hitTest(x, y, scrollY));
+    final target = switch (node == DocumentArena.noNode) {
+      true => pressed,
+      false => node,
+    };
+    final leftOut = switch (target == DocumentArena.noNode) {
+      true => false,
+      false => pointers.touchUp(input, target, x, y, modifiers: modifiers),
+    };
+    if (!tap || pressed == DocumentArena.noNode) {
+      cancelPress();
+      return;
+    }
+    final compat = PointerInput.compatibility(leftOut: leftOut);
+    pointerMove(x, y, scrollY, input: compat, modifiers: modifiers);
+    pointerDown(
+      x,
+      y,
+      scrollY,
+      clickCount: clickCount,
+      modifiers: modifiers,
+      buttons: 1,
+      extend: extend,
+      input: compat,
+    );
+    pointerUp(
+      x,
+      y,
+      scrollY,
+      background: background,
+      clickCount: clickCount,
+      modifiers: modifiers,
+      input: compat,
+    );
+  }
+
+  /// The browser took the touch for itself, as when it starts a scroll:
+  /// the page hears `pointercancel` and no tap follows.
+  void touchCancel(
+    PointerInput input,
+    double x,
+    double y,
+    double scrollY, {
+    int modifiers = 0,
+  }) {
+    final held = holdsInput(
+      () => touchCancel(input, x, y, scrollY, modifiers: modifiers),
+    );
+    if (held) return;
+    final node = pointers.target(input, _pressed);
+    // A cancelled pointer has no position, as in a browser.
+    if (node != DocumentArena.noNode) {
+      pointers.touchCancel(input, node, 0, 0, modifiers: modifiers);
+    }
+    cancelPress();
   }
 
   /// Forgets the press in progress without a click, as when a touch turns
@@ -977,7 +1236,13 @@ final class InteractionController {
     _submitFormOf(field);
   }
 
-  void _setHover(int node, double x, double y) {
+  void _setHover(
+    int node,
+    double x,
+    double y, {
+    int buttons = 0,
+    int modifiers = 0,
+  }) {
     if (node == _hovered) return;
     final previous = _chain(_hovered);
     final next = _chain(node);
@@ -996,17 +1261,35 @@ final class InteractionController {
       _markState(element, document.styles.usesHover);
       changed = true;
     }
+    DomEvent boundary(
+      int type,
+      int at,
+      int related, {
+      required bool bubbles,
+    }) => DomEvent(
+      type,
+      at,
+      clientX: x,
+      clientY: y,
+      bubbles: bubbles,
+      cancelable: bubbles,
+      relatedTarget: related,
+      buttons: buttons,
+      modifiers: modifiers,
+    );
     if (old != DocumentArena.noNode) {
-      _dispatch(DomEvent(Atoms.mouseout, old, clientX: x, clientY: y));
-      _dispatch(
-        DomEvent(_mouseLeave, old, clientX: x, clientY: y, bubbles: false),
-      );
+      _dispatch(boundary(Atoms.mouseout, old, node, bubbles: true));
+      for (final element in previous) {
+        if (next.contains(element)) continue;
+        _dispatch(boundary(_mouseLeave, element, node, bubbles: false));
+      }
     }
     if (node != DocumentArena.noNode) {
-      _dispatch(DomEvent(Atoms.mouseover, node, clientX: x, clientY: y));
-      _dispatch(
-        DomEvent(_mouseEnter, node, clientX: x, clientY: y, bubbles: false),
-      );
+      _dispatch(boundary(Atoms.mouseover, node, old, bubbles: true));
+      for (final element in next.reversed) {
+        if (previous.contains(element)) continue;
+        _dispatch(boundary(_mouseEnter, element, old, bubbles: false));
+      }
     }
     if (changed) document.notifyChanged();
     _reportLinkHover(node);

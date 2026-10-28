@@ -1,3 +1,5 @@
+import 'package:fluffy_core/src/events/pointer_data.dart';
+
 /// An event travelling through the tree: a pointer, keyboard or form event.
 final class DomEvent {
   DomEvent(
@@ -17,6 +19,8 @@ final class DomEvent {
     this.detail = 0,
     this.buttons = 0,
     this.cancelable = true,
+    this.relatedTarget = -1,
+    this.pointer,
   }) : currentTarget = target;
 
   /// [modifiers] bits.
@@ -69,6 +73,13 @@ final class DomEvent {
 
   /// Whether a listener can cancel the event's default action.
   final bool cancelable;
+
+  /// The element a pointer or mouse boundary event comes from or goes to,
+  /// or `-1` for none.
+  final int relatedTarget;
+
+  /// The pointer data of a pointer event, `null` for any other.
+  final PointerData? pointer;
 
   bool get shift => modifiers & shiftKey != 0;
   bool get ctrl => modifiers & ctrlKey != 0;

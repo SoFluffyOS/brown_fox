@@ -350,6 +350,7 @@ final class DeclarationParser {
     if (prop == Prop.fontVariationSettings) {
       return _fontVariationSettings(text);
     }
+    if (prop == Prop.touchAction) return _touchAction(lower);
     final individualTransform =
         prop == Prop.translate || prop == Prop.rotate || prop == Prop.scale;
     if (individualTransform && lower == 'none') return CssValue.none;
@@ -771,6 +772,40 @@ final class DeclarationParser {
     final cleaned = text.replaceAll('"', '').replaceAll("'", '').trim();
     if (cleaned.isEmpty) return null;
     return CssValue(ValueKind.atom, number: atoms.intern(cleaned) * 1.0);
+  }
+
+  /// `auto | none | manipulation | [pan-x | pan-left | pan-right] ||
+  /// [pan-y | pan-up | pan-down] || pinch-zoom`, kept as the words in the
+  /// order of that grammar. Anything else is not a value.
+  CssValue? _touchAction(String lower) {
+    final words = ValueParser.tokens(lower);
+    if (words.isEmpty) return null;
+    CssValue keep(String text) =>
+        CssValue(ValueKind.atom, number: atoms.intern(text) * 1.0);
+    if (words.length == 1) {
+      switch (words.first) {
+        case 'auto':
+          return CssValue.auto;
+        case 'none' || 'manipulation':
+          return keep(words.first);
+      }
+    }
+    String? across;
+    String? down;
+    var pinch = false;
+    for (final word in words) {
+      switch (word) {
+        case 'pan-x' || 'pan-left' || 'pan-right' when across == null:
+          across = word;
+        case 'pan-y' || 'pan-up' || 'pan-down' when down == null:
+          down = word;
+        case 'pinch-zoom' when !pinch:
+          pinch = true;
+        default:
+          return null;
+      }
+    }
+    return keep([?across, ?down, if (pinch) 'pinch-zoom'].join(' '));
   }
 
   CssValue? _colorScheme(String text) {

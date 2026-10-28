@@ -738,7 +738,12 @@ final class JsComputedStyle extends JsObject {
       case ValueKind.normal:
         return 'normal';
       case ValueKind.atom:
-        return atoms.resolve(style.numberOf(prop).toInt());
+        final text = atoms.resolve(style.numberOf(prop).toInt());
+        // The computed value names all three gestures `manipulation`.
+        if (prop == Prop.touchAction && text == 'pan-x pan-y pinch-zoom') {
+          return 'manipulation';
+        }
+        return text;
       case ValueKind.flags:
         final bits = style.numberOf(prop).toInt();
         if (bits == 0) return 'none';

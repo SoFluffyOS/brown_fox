@@ -11,6 +11,7 @@ import 'package:fluffy_render/src/widgets/page_clipboard.dart';
 import 'package:fluffy_render/src/widgets/page_keyboard.dart';
 import 'package:fluffy_render/src/widgets/page_swipe.dart';
 import 'package:fluffy_render/src/widgets/page_text_input.dart';
+import 'package:fluffy_render/src/widgets/pointer_input_reader.dart';
 import 'package:fluffy_render/src/widgets/render_html_viewport.dart';
 import 'package:fluffy_render/src/widgets/scroll_gestures.dart';
 import 'package:fluffy_render/src/widgets/select_popup.dart';
@@ -119,6 +120,7 @@ class HtmlView extends StatefulWidget {
 class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   late HtmlViewportController _controller;
   late InteractionController _interaction;
+  late PointerInputReader _inputs;
   late Ticker _ticker;
   late Ticker _autoScroll;
   Offset? _dragAt;
@@ -203,6 +205,7 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     _interaction
       ..onHoveredLinkChanged = ((href) => widget.onHoverLink?.call(href))
       ..onSelectOpen = _openSelect;
+    _inputs = PointerInputReader(_interaction.pointers);
     widget.onInteraction?.call(_interaction);
   }
 
@@ -419,11 +422,21 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
       event.localPosition.dx / _controller.zoom,
       event.localPosition.dy / _controller.zoom,
       _controller.scrollY,
+      input: _inputs.mouseOrPen(event, _controller.zoom),
+      buttons: _heldButtons(event),
+      modifiers: DomKeys.modifiers(),
     );
     final next = _cursorFor(kw);
     if (next != _cursor) setState(() => _cursor = next);
     _restTitle(_interaction.hoveredTitle, event.localPosition);
   }
+
+  /// The buttons held at [event]. A pen's tip touching is the primary button,
+  /// though Flutter says none.
+  int _heldButtons(PointerEvent event) => switch ((event.buttons, event.down)) {
+    (0, true) => kPrimaryButton,
+    (final held, _) => held,
+  };
 
   /// Waits for the pointer to rest on an element with a `title`, then shows
   /// it; moving to another title or away hides it.
@@ -499,7 +512,16 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     _hideTitle();
     _gestures.stop();
     _smooth.stop();
-    if (event.kind == PointerDeviceKind.touch) _gestures.touchDown(event);
+    if (event.kind == PointerDeviceKind.touch) {
+      _gestures.touchDown(
+        event,
+        allowed: _interaction.touchActionAt(
+          event.localPosition.dx / _controller.zoom,
+          event.localPosition.dy / _controller.zoom,
+          _controller.scrollY,
+        ),
+      );
+    }
     final zoom = _controller.zoom;
     final x = event.localPosition.dx / zoom;
     final y = event.localPosition.dy / zoom;
@@ -510,6 +532,18 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
       if (node != DocumentArena.noNode) widget.onInspect?.call(node);
       return;
     }
+    // A touch with a button of its own, as a Ctrl press on a Mac is, goes
+    // the way of a mouse press.
+    if (event.kind == PointerDeviceKind.touch && _pressedButton == 0) {
+      _interaction.touchDown(
+        _inputs.landing(event, zoom),
+        x,
+        y,
+        _controller.scrollY,
+        modifiers: DomKeys.modifiers(),
+      );
+      return;
+    }
     _interaction.pointerDown(
       x,
       y,
@@ -517,8 +551,9 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
       button: _pressedButton,
       clickCount: _clickCount,
       modifiers: DomKeys.modifiers(),
-      buttons: event.buttons,
+      buttons: _heldButtons(event),
       extend: HardwareKeyboard.instance.isShiftPressed,
+      input: _inputs.mouseOrPen(event, zoom),
     );
     _syncTextInput();
     if (_pressedButton == 2) _openContextMenu(event, x, y);
@@ -629,6 +664,10 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   }
 
   void _move(PointerMoveEvent event) {
+    if (_inputs.touch(event) != null) {
+      _touchMoved(event);
+      return;
+    }
     final scrolls =
         event.kind == PointerDeviceKind.touch && _gestures.touchMove(event);
     if (scrolls) return;
@@ -643,6 +682,46 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
         _autoScroll.start();
       }
     }
+  }
+
+  /// A finger moved. The page hears `pointermove` until the finger starts
+  /// a scroll, which takes the touch from it with `pointercancel`.
+  void _touchMoved(PointerMoveEvent event) {
+    if (_inspecting || _inputs.isCancelled(event)) {
+      _gestures.touchMove(event);
+      return;
+    }
+    final zoom = _controller.zoom;
+    final input = _inputs.touch(event);
+    if (input == null) return;
+    final at = event.localPosition;
+    if (_gestures.touchMove(event)) {
+      // The move that starts the scroll is still the page's before the
+      // touch is taken from it.
+      _interaction.touchMove(
+        input,
+        at.dx / zoom,
+        at.dy / zoom,
+        _controller.scrollY,
+        modifiers: DomKeys.modifiers(),
+      );
+      _inputs.markCancelled(event);
+      _interaction.touchCancel(
+        input,
+        at.dx / zoom,
+        at.dy / zoom,
+        _controller.scrollY,
+        modifiers: DomKeys.modifiers(),
+      );
+      return;
+    }
+    _interaction.touchMove(
+      input,
+      at.dx / zoom,
+      at.dy / zoom,
+      _controller.scrollY,
+      modifiers: DomKeys.modifiers(),
+    );
   }
 
   /// How far the pointer is above (negative) or below the view, or `0`.
@@ -681,6 +760,11 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   void _up(PointerUpEvent event) {
     _autoScroll.stop();
     _dragAt = null;
+    final zoom = _controller.zoom;
+    if (_inputs.touch(event) != null) {
+      _touchLifted(event, zoom);
+      return;
+    }
     final scrolled =
         event.kind == PointerDeviceKind.touch && _gestures.touchUp(event);
     if (scrolled) {
@@ -689,7 +773,6 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
       return;
     }
     if (_inspecting) return;
-    final zoom = _controller.zoom;
     // The button is already released when the pointer goes up, so the
     // event cannot say which one it was.
     _interaction.pointerUp(
@@ -700,8 +783,35 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
       background: !widget.modifierInspects && _modifierHeld,
       clickCount: _clickCount,
       modifiers: DomKeys.modifiers(),
+      input: _inputs.mouseOrPen(event, zoom),
     );
     _pressedButton = 0;
+    _syncTextInput();
+  }
+
+  void _touchLifted(PointerUpEvent event, double zoom) {
+    final scrolled = _gestures.touchUp(event);
+    final input = _inputs.touch(event);
+    final cancelled = _inputs.wasCancelled(event);
+    _inputs.lifted(event);
+    _pressedButton = 0;
+    if (input == null || _inspecting) return;
+    if (scrolled || cancelled) {
+      _interaction.cancelPress();
+      return;
+    }
+    final at = event.localPosition;
+    _interaction.touchUp(
+      input,
+      at.dx / zoom,
+      at.dy / zoom,
+      _controller.scrollY,
+      tap: true,
+      modifiers: DomKeys.modifiers(),
+      clickCount: _clickCount,
+      background: !widget.modifierInspects && _modifierHeld,
+      extend: HardwareKeyboard.instance.isShiftPressed,
+    );
     _syncTextInput();
   }
 
@@ -719,7 +829,22 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
   void _cancel(PointerCancelEvent event) {
     if (event.kind != PointerDeviceKind.touch) return;
     _gestures.touchCancel();
-    _interaction.cancelPress();
+    final input = _inputs.touch(event);
+    final told = _inputs.wasCancelled(event);
+    _inputs.lifted(event);
+    if (input == null || told) {
+      _interaction.cancelPress();
+      return;
+    }
+    final at = event.localPosition;
+    final zoom = _controller.zoom;
+    _interaction.touchCancel(
+      input,
+      at.dx / zoom,
+      at.dy / zoom,
+      _controller.scrollY,
+      modifiers: DomKeys.modifiers(),
+    );
   }
 
   void _signal(PointerSignalEvent event) {

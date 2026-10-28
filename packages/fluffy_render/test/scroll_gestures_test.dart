@@ -503,4 +503,61 @@ void main() {
       expect(document.layout.scrollOf(document.byId('box')).dx, 150);
     });
   });
+
+  Future<void> dragUp(WidgetTester tester, Offset from, Offset by) async {
+    final gesture = await tester.startGesture(from);
+    for (var step = 1; step <= 6; step++) {
+      await gesture.moveBy(
+        by,
+        timeStamp: Duration(seconds: step),
+      );
+    }
+    await gesture.up(timeStamp: const Duration(seconds: 7));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('touch-action: none keeps a touch from scrolling the page', (
+    tester,
+  ) async {
+    final document = _document(
+      '<div style="height:2000px;touch-action:none"></div>',
+    );
+    final controller = HtmlViewportController();
+    await tester.pumpWidget(
+      _host(HtmlView(document: document, controller: controller)),
+    );
+    await dragUp(tester, const Offset(50, 80), const Offset(0, -10));
+    expect(controller.scrollY, 0);
+  });
+
+  testWidgets('touch-action: pan-x stops a vertical drag, pan-y allows it', (
+    tester,
+  ) async {
+    for (final (action, expected) in [('pan-x', 0.0), ('pan-y', 60.0)]) {
+      final document = _document(
+        '<div style="height:2000px;touch-action:$action"></div>',
+      );
+      final controller = HtmlViewportController();
+      await tester.pumpWidget(
+        _host(HtmlView(document: document, controller: controller)),
+      );
+      await dragUp(tester, const Offset(50, 80), const Offset(0, -10));
+      expect(controller.scrollY, expected, reason: action);
+    }
+  });
+
+  testWidgets('the touch-action of an ancestor limits what a child allows', (
+    tester,
+  ) async {
+    final document = _document(
+      '<div style="touch-action:pan-x"><div style="height:2000px;'
+      'touch-action:pan-y"></div></div>',
+    );
+    final controller = HtmlViewportController();
+    await tester.pumpWidget(
+      _host(HtmlView(document: document, controller: controller)),
+    );
+    await dragUp(tester, const Offset(50, 80), const Offset(0, -10));
+    expect(controller.scrollY, 0);
+  });
 }

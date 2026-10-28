@@ -112,6 +112,8 @@ void main() {
         'mousedown',
         'mouseover',
         'mouseenter',
+        'mouseenter',
+        'mouseenter',
         'mousemove',
         'mouseup',
         'click',

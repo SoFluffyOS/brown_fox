@@ -31,6 +31,7 @@ import 'package:fluffy_js/src/dom/node_api.dart';
 import 'package:fluffy_js/src/dom/node_constants.dart';
 import 'package:fluffy_js/src/dom/observers.dart';
 import 'package:fluffy_js/src/dom/performance_api.dart';
+import 'package:fluffy_js/src/dom/pointer_api.dart';
 import 'package:fluffy_js/src/dom/range_api.dart';
 import 'package:fluffy_js/src/dom/shadow_api.dart';
 import 'package:fluffy_js/src/dom/sliced_dispatch.dart';
@@ -147,6 +148,7 @@ final class ScriptRuntime
     cssom.installRootAdopted(shadow.rootProto);
     ElementsApi(ctx, eventTargets, _dispatchSynthetic).install();
     topLayer = TopLayerApi(ctx, eventTargets, _dispatchSynthetic)..install();
+    pointerApi = PointerApi(ctx, events)..install();
     ctx.clickWithoutHost = ClickActivation(
       ctx,
       events,
@@ -317,6 +319,7 @@ final class ScriptRuntime
 
   /// Dialogs and popovers.
   late final TopLayerApi topLayer;
+  late final PointerApi pointerApi;
   late final ShadowApi shadow;
   late final AbortApi abort;
   late final CssomApi cssom;
@@ -1055,6 +1058,16 @@ final class ScriptRuntime
       'mouseout' ||
       'mouseenter' ||
       'mouseleave' => events.mouseProto,
+      'pointerdown' ||
+      'pointerup' ||
+      'pointermove' ||
+      'pointerover' ||
+      'pointerout' ||
+      'pointerenter' ||
+      'pointerleave' ||
+      'pointercancel' ||
+      'gotpointercapture' ||
+      'lostpointercapture' => events.pointerProto,
       'keydown' || 'keyup' || 'keypress' => events.keyboardProto,
       'beforeinput' || 'input' => events.inputProto,
       'compositionstart' ||
@@ -1085,7 +1098,8 @@ final class ScriptRuntime
       event.put('metaKey', source.meta);
     }
 
-    if (proto == events.mouseProto) {
+    final isMouse = proto == events.mouseProto || proto == events.pointerProto;
+    if (isMouse) {
       event.put('clientX', source.clientX);
       event.put('clientY', source.clientY);
       event.put('x', source.clientX);
@@ -1106,7 +1120,12 @@ final class ScriptRuntime
         },
         final count => count,
       });
+      event.put('relatedTarget', switch (source.relatedTarget) {
+        -1 => null,
+        final node => ctx.wrap(node),
+      });
       putModifiers();
+      if (source.pointer case final data?) pointerApi.fill(event, source, data);
     }
     if (proto == events.keyboardProto) {
       final code = switch (source.code.isEmpty) {
@@ -1491,6 +1510,9 @@ final class ScriptRuntime
       'pointerout',
       'pointerenter',
       'pointerleave',
+      'pointerrawupdate',
+      'gotpointercapture',
+      'lostpointercapture',
       'touchend',
       'touchmove',
       'touchcancel',

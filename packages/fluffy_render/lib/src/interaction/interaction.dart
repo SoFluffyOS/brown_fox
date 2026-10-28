@@ -6,6 +6,7 @@ export 'package:fluffy_render/src/interaction/form_submission.dart';
 export 'package:fluffy_render/src/interaction/hit_tester.dart';
 export 'package:fluffy_render/src/interaction/interaction_controller.dart';
 export 'package:fluffy_render/src/interaction/link_referrer_policy.dart';
+export 'package:fluffy_render/src/interaction/pointer_dispatcher.dart';
 export 'package:fluffy_render/src/interaction/select_request.dart';
 export 'package:fluffy_render/src/interaction/selection/selection.dart';
 export 'package:fluffy_render/src/interaction/source_map.dart';

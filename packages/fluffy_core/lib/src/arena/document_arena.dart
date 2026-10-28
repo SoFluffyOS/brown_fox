@@ -7,6 +7,7 @@ import 'package:fluffy_core/src/arena/shadow_tree.dart';
 import 'package:fluffy_core/src/arena/style_invalidation.dart';
 import 'package:fluffy_core/src/arena/top_layer.dart';
 import 'package:fluffy_core/src/atoms/atoms.dart';
+import 'package:fluffy_core/src/events/pointer_registry.dart';
 import 'package:fluffy_core/src/flags/flags.dart';
 import 'package:fluffy_core/src/source/source.dart';
 import 'package:fluffy_core/src/text/text.dart';
@@ -231,6 +232,7 @@ final class DocumentArena {
     eventListeners.clear();
     pseudoNodes.clear();
     topLayer.clear();
+    pointers.clear();
     _sparePseudos.clear();
     templateContents.clear();
     definedElements.clear();
@@ -845,6 +847,9 @@ final class DocumentArena {
   /// The elements drawn above the page: modal dialogs and showing popovers.
   final TopLayer topLayer = TopLayer();
 
+  /// The pointers scripts can see, and what holds their capture.
+  final PointerRegistry pointers = PointerRegistry();
+
   late final int _inertAtom = atoms.intern('inert');
   late final int _openAtom = atoms.intern('open');
 
@@ -1056,6 +1061,7 @@ final class DocumentArena {
 
   void addEventListener(int node, int eventAtom, int closureId) {
     final key = listenerKey(node, eventAtom);
+    if (!pointers.listened) pointers.noteListener(atoms.resolve(eventAtom));
     eventListeners.putIfAbsent(key, () => []).add(closureId);
     stateFlags[node] |= StateFlags.hasListener;
   }

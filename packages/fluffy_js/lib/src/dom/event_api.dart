@@ -173,6 +173,7 @@ final class ListenerRegistry {
     bool passive = false,
     bool handler = false,
   }) {
+    ctx.arena.pointers.noteListener(type);
     final list = _window.putIfAbsent(type, () => []);
     final known = list.any(
       (listener) =>
@@ -319,6 +320,7 @@ final class EventApi {
 
   late final JsObject eventProto;
   late final JsObject mouseProto;
+  late final JsObject pointerProto;
   late final JsObject keyboardProto;
   late final JsObject inputProto;
   late final JsObject compositionProto;
@@ -446,6 +448,7 @@ final class EventApi {
     'pointerleave',
     'pointerout',
     'pointerover',
+    'pointerrawupdate',
     'progress',
     'ratechange',
     'readystatechange',
@@ -485,7 +488,7 @@ final class EventApi {
       defaults: mouse,
       derive: _deriveMouse,
     );
-    final pointerProto = JsObject(mouseProto)..hidesFromEnumeration = true;
+    pointerProto = JsObject(mouseProto)..hidesFromEnumeration = true;
     _constructor(
       'PointerEvent',
       pointerProto,
@@ -503,12 +506,10 @@ final class EventApi {
         'azimuthAngle': 0,
         'pointerType': '',
         'isPrimary': false,
+        'persistentDeviceId': 0,
       },
-      derive: _deriveMouse,
+      derive: _derivePointer,
     );
-    for (final name in const ['getCoalescedEvents', 'getPredictedEvents']) {
-      vm.method(pointerProto, name, (_, _) => vm.newArray());
-    }
     _constructor(
       'KeyboardEvent',
       keyboardProto,
@@ -923,7 +924,16 @@ final class EventApi {
     };
     phases.forEach(constructor.put);
     phases.forEach(proto.put);
+    // `PointerEvent` inherits from `MouseEvent` as a class does.
+    if (proto.proto case final parent?) {
+      if (_constructorsOf[parent] case final inherited?) {
+        constructor.proto = inherited;
+      }
+    }
+    _constructorsOf[proto] = constructor;
   }
+
+  final Map<JsObject, JsObject> _constructorsOf = {};
 
   /// `document.createEvent(interface)`: an uninitialized event of that
   /// interface, for the `init*Event` methods to set up.
@@ -1054,6 +1064,26 @@ final class EventApi {
       event.put('which', vm.toInteger(event.getOwn('button')) + 1);
     }
   }
+
+  /// What a `PointerEvent` reports besides a mouse event's fields: the
+  /// events it says were folded into it or predicted after it.
+  void _derivePointer(JsEvent event, JsObject? init) {
+    _deriveMouse(event, init);
+    if (init == null) return;
+    for (final (key, hidden) in const [
+      ('coalescedEvents', coalescedListKey),
+      ('predictedEvents', predictedListKey),
+    ]) {
+      final given = vm.getProp(init, key);
+      if (given is! JsArray) continue;
+      event.put(hidden, vm.newArray(given.list.whereType<JsEvent>().toList()));
+      event.nonEnumerable = {...?event.nonEnumerable, hidden};
+    }
+  }
+
+  /// Where a constructed `PointerEvent` keeps the lists it was given.
+  static const coalescedListKey = '\u0000coalescedEvents';
+  static const predictedListKey = '\u0000predictedEvents';
 
   /// `which` of a key event: the key code, or the character for keypress.
   void _deriveKeyboard(JsEvent event, JsObject? init) {

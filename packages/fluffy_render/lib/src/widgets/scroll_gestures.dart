@@ -1,3 +1,4 @@
+import 'package:fluffy_render/src/interaction/interaction.dart';
 import 'package:fluffy_render/src/widgets/page_swipe.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -46,6 +47,8 @@ final class ScrollGestures {
   Offset _touchStart = Offset.zero;
   var _touching = false;
   var _dragging = false;
+  var _refused = false;
+  var _allowed = TouchAction.all;
   var _pinching = false;
   var _pinched = false;
   var _swipeVoid = false;
@@ -125,11 +128,14 @@ final class ScrollGestures {
     _fling(tracker.getVelocity().pixelsPerSecond);
   }
 
-  /// A finger touched the page.
-  void touchDown(PointerDownEvent event) {
+  /// A finger touched the page. [allowed] is what the page's `touch-action`
+  /// lets it scroll, as [TouchAction] bits.
+  void touchDown(PointerDownEvent event, {int allowed = TouchAction.all}) {
     stop();
+    _allowed = allowed;
     _touching = true;
     _dragging = false;
+    _refused = false;
     _touchStart = event.localPosition;
     _position = event.localPosition;
     _tracker = VelocityTracker.withKind(PointerDeviceKind.touch)
@@ -140,13 +146,39 @@ final class ScrollGestures {
   bool touchMove(PointerMoveEvent event) {
     if (!_touching) return false;
     _tracker?.addPosition(event.timeStamp, event.localPosition);
+    if (_refused) return false;
     final past = (event.localPosition - _touchStart).distance > kTouchSlop;
     if (!_dragging && !past) return false;
     // The first move past the slop scrolls by all it travelled.
-    final delta = switch (_dragging) {
+    final travelled = switch (_dragging) {
       true => event.localDelta,
       false => event.localPosition - _touchStart,
     };
+    final allowX = _allowed & TouchAction.panX != 0;
+    final allowY = _allowed & TouchAction.panY != 0;
+    if (!_dragging) {
+      // The direction the finger first takes decides whether the page may
+      // be scrolled by it; a page that forbids it keeps the touch.
+      final sideways = travelled.dx.abs() > travelled.dy.abs();
+      final permitted = switch (sideways) {
+        true => allowX,
+        false => allowY,
+      };
+      if (!permitted) {
+        _refused = true;
+        return false;
+      }
+    }
+    final delta = Offset(
+      switch (allowX) {
+        true => travelled.dx,
+        false => 0.0,
+      },
+      switch (allowY) {
+        true => travelled.dy,
+        false => 0.0,
+      },
+    );
     _dragging = true;
     _position = event.localPosition;
     scrollAt(_position, -delta);
