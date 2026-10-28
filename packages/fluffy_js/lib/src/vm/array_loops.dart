@@ -14,10 +14,14 @@ abstract final class LoopKind {
   static const int reduce = 8;
   static const int sort = 9;
 
+  /// `Array.from` with a mapping function, which runs over the items the
+  /// source gives.
+  static const int from = 10;
+
   /// `Function.prototype.call` and `apply`, which hand a script function a
   /// frame of its own instead of a nested interpreter loop.
-  static const int call = 10;
-  static const int apply = 11;
+  static const int call = 11;
+  static const int apply = 12;
 }
 
 /// What a frame does when it finishes.
@@ -116,6 +120,9 @@ extension ArrayLoops on Interpreter {
     int resultSp,
     int argBase,
   ) {
+    if (kind == LoopKind.from) {
+      return _beginFrom(thisValue, argc, stack, firstArg, resultSp, argBase);
+    }
     if (thisValue is! JsArray) return null;
     // A subclass of Array gets its own kind of array back from `map` and
     // `filter`, which the built-in makes.
@@ -159,6 +166,38 @@ extension ArrayLoops on Interpreter {
     return loop;
   }
 
+  /// Prepares `Array.from(source, mapper)` called on `Array` itself with a
+  /// mapper written in script: the source gives its items first, as the
+  /// built-in takes them, and the mapper runs over them as `map`'s callback
+  /// does, with an item and its index.
+  CallbackLoop? _beginFrom(
+    Object? thisValue,
+    int argc,
+    List<Object?> stack,
+    int firstArg,
+    int resultSp,
+    int argBase,
+  ) {
+    final items = arrayFromItems;
+    final plainArray = identical(thisValue, arrayConstructor);
+    if (argc < 2 || items == null || !plainArray) return null;
+    final mapper = stack[firstArg + 1];
+    if (mapper is! JsClosure || !mapper.template.runsInline) return null;
+    final thisArg = switch (argc >= 3) {
+      true => stack[firstArg + 2],
+      false => undefined,
+    };
+    final source = newArray(items(stack[firstArg]));
+    return ArrayLoop(
+      kind: LoopKind.from,
+      array: source,
+      callback: mapper,
+      thisArg: thisArg,
+      resultSp: resultSp,
+      argBase: argBase,
+    )..output = <Object?>[];
+  }
+
   /// Takes the value the callback of [loop] returned (nothing on the first
   /// step), then either starts the callback for the next element, leaving its
   /// frame on top of [fiber], or finishes the method and leaves its result
@@ -195,7 +234,7 @@ extension ArrayLoops on Interpreter {
       found = null;
     } else {
       switch (kind) {
-        case LoopKind.map:
+        case LoopKind.map || LoopKind.from:
           loop.output?.add(returned);
           found = null;
         case LoopKind.filter:
@@ -236,7 +275,7 @@ extension ArrayLoops on Interpreter {
             loop.output?.add(hole);
             loop.holes = true;
             continue;
-          case LoopKind.find || LoopKind.findIndex:
+          case LoopKind.find || LoopKind.findIndex || LoopKind.from:
             item = undefined;
           default:
             continue;
@@ -249,7 +288,7 @@ extension ArrayLoops on Interpreter {
     }
     final result = switch (kind) {
       LoopKind.map => _loopMapResult(loop),
-      LoopKind.filter => newArray(loop.output),
+      LoopKind.filter || LoopKind.from => newArray(loop.output),
       LoopKind.findIndex => -1,
       LoopKind.some => false,
       LoopKind.every => true,
@@ -304,6 +343,10 @@ extension ArrayLoops on Interpreter {
       stack[base + 2] = position;
       stack[base + 3] = loop.array;
       argc = 4;
+    } else if (loop.kind == LoopKind.from) {
+      stack[base] = item;
+      stack[base + 1] = position;
+      argc = 2;
     } else {
       stack[base] = item;
       stack[base + 1] = position;

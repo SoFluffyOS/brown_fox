@@ -240,6 +240,45 @@ void main() {
       expect(got, 199990011);
     });
 
+    test('Array.from runs its mapper where the slice can stop it, with an '
+        'item and its index', () {
+      final vm = Interpreter()..installBuiltins();
+      vm.runScript('''
+        function spin(limit) {
+          let n = 0;
+          for (let i = 0; i < limit; i++) n += i;
+          return n;
+        }
+        function all() {
+          const counted = Array.from({ length: 4 }, function (_, i) {
+            return spin(20000) + i + this.add + arguments.length;
+          }, { add: 100 });
+          const letters = Array.from('abc', (letter, i) => letter + i);
+          return counted.join() + ' ' + letters.join();
+        }
+      ''');
+      Object? got;
+      vm.sliceEnd = 0;
+      final before = vm.suspensions;
+      vm.callThen(
+        vm.globalObject.lookup('all'),
+        undefined,
+        const [],
+        (result) => got = result,
+      );
+      var resumes = 0;
+      while (vm.isSuspended && resumes < 100000) {
+        vm.resumeSuspended();
+        resumes++;
+      }
+      vm.sliceEnd = -1;
+      expect(vm.suspensions - before, greaterThan(5));
+      expect(
+        got,
+        '199990102,199990103,199990104,199990105 a0,b1,c2',
+      );
+    });
+
     test('a throw after a resume goes to its handler', () {
       final vm = Interpreter()..installBuiltins();
       vm.runScript('''

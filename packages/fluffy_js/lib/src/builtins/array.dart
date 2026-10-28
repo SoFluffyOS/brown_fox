@@ -31,19 +31,23 @@ extension ArrayBuiltins on Interpreter {
       (thisValue, args) =>
           _viaReceiver(thisValue, newArray(List<Object?>.of(args))),
     );
-    method(constructor, 'from', (thisValue, args) {
-      final source = argAt(args, 0);
-      final mapper = argAt(args, 1);
-      var items = <Object?>[];
+    List<Object?> itemsOf(Object? source) {
       if (source is JsArray ||
           source is String ||
           source is JsMap ||
           source is JsSet ||
           (source is JsObject && source.lookup('@@iterator') is JsFunction)) {
-        items = _spreadInto(source, <Object?>[]);
-      } else if (source is JsObject) {
-        items = List<Object?>.of(listFrom(source));
+        return _spreadInto(source, <Object?>[]);
       }
+      if (source is JsObject) return List<Object?>.of(listFrom(source));
+      return <Object?>[];
+    }
+
+    arrayConstructor = constructor;
+    arrayFromItems = itemsOf;
+    method(constructor, 'from', (thisValue, args) {
+      final mapper = argAt(args, 1);
+      var items = itemsOf(argAt(args, 0));
       if (mapper is JsFunction) {
         final thisArg = argAt(args, 2);
         items = [
@@ -53,6 +57,9 @@ extension ArrayBuiltins on Interpreter {
       }
       return _viaReceiver(thisValue, newArray(items));
     }, arity: 1);
+    if (constructor.lookup('from') case final NativeFunction from) {
+      from.loopKind = LoopKind.from;
+    }
 
     final proto = arrayProto;
     method(

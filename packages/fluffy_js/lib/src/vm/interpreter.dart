@@ -342,6 +342,12 @@ final class Interpreter {
   /// Where the DOM keeps reactions the interpreter runs as frames.
   ReactionQueue? reactionQueue;
 
+  /// The `Array` constructor and the items `Array.from` takes from a
+  /// source, which the array built-ins install, for `Array.from` with a
+  /// mapper run in the loop.
+  JsFunction? arrayConstructor;
+  List<Object?> Function(Object? source)? arrayFromItems;
+
   /// The frame depth, fiber and runs at the built-in call in progress from
   /// a place in the loop that looks for deferred reactions after it, or -1.
   int _nativeSite = -1;
