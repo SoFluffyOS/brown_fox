@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/text/combined_text.dart';
 import 'package:fluffy_render/src/text/font_char_widths.dart';
 import 'package:fluffy_render/src/text/font_resolver.dart';
 import 'package:fluffy_render/src/text/font_x_height.dart';
@@ -32,6 +33,9 @@ final class TextStyleBuilder {
 
   /// The styles and advances of glyphs set upright in vertical lines.
   late final UprightStyles upright = UprightStyles(this);
+
+  /// How text combined into the room of one upright glyph is set.
+  late final CombinedText combined = CombinedText(this);
 
   /// The inline boxes of lines, measured as Chrome measures them.
   late final InlineMetrics boxes = InlineMetrics(
@@ -216,6 +220,7 @@ final class TextStyleBuilder {
     _chars.clear();
     _spacing.clear();
     upright.clear();
+    combined.clear();
     boxes.clear();
   }
 

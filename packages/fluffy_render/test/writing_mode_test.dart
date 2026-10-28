@@ -145,6 +145,25 @@ void main() {
     expect(pixels.at(5, 25), 0xFFFFFFFF);
   });
 
+  test('the text of text-combine-upright reports the width its glyphs have '
+      'across, centred on the line, as Chrome does', () {
+    // Two Ahem squares are 20px wide, which no narrower form of the font
+    // lessens: the box is as thick as 1.1 em, 11px, not as the 10px line.
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl">a'
+      '<span id="s" style="text-combine-upright:all">12</span>'
+      '<span id="t" style="text-combine-upright:all">1</span></div>',
+      width: 100,
+      height: 100,
+    );
+    final rects = ClientRects(document.layout);
+    final arena = document.layout.arena;
+    final two = rects.textRects(arena.flatFirstChild(document.byId('s')), 0, 2);
+    _near(two.single, [-0.5, 10, 11, 10]);
+    final one = rects.textRects(arena.flatFirstChild(document.byId('t')), 0, 1);
+    _near(one.single, [0, 20, 10, 10]);
+  });
+
   test('an inline block in vertical lines centres on the central '
       'baseline', () {
     // Ahem stands 8px above its baseline and 2px below, its middle 3px up:

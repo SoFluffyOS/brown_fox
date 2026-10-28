@@ -341,7 +341,11 @@ final class ClientRects {
     );
     for (var index = 0; index < segments.length; index++) {
       final segment = segments[index];
-      final line = _onLine(paragraph, segment, area).translate(0, raised);
+      final line = _combinedBox(
+        paragraph,
+        segment,
+        _onLine(paragraph, segment, area).translate(0, raised),
+      );
       // Spaces that hang at the end of a line, with more of the text on
       // the next, are in no rect of it.
       final hangs =
@@ -884,6 +888,28 @@ final class ClientRects {
     if (start < to) {
       segments.add((start: start, end: to, left: left, right: right));
     }
+  }
+
+  /// [line], the box of [segment], as thick across the line as the text is
+  /// wide when [segment] is text of `text-combine-upright`, centred where it
+  /// was: Chrome sizes the box of combined text by the text it sets across,
+  /// not by the line it stands on.
+  ui.Rect _combinedBox(ui.Paragraph paragraph, _Segment segment, ui.Rect line) {
+    if (paragraph is! LaidParagraph) return line;
+    for (final stretch in paragraph.script.uprights) {
+      if (!stretch.combined || stretch.start != segment.start) continue;
+      final thickness = engine.text.combined
+          .fit(stretch.style, stretch.text)
+          .thickness;
+      final middle = (line.top + line.bottom) / 2;
+      return ui.Rect.fromLTRB(
+        line.left,
+        middle - thickness / 2,
+        line.right,
+        middle + thickness / 2,
+      );
+    }
+    return line;
   }
 
   /// The box of [segment] on its line: as wide as its glyphs, or a caret

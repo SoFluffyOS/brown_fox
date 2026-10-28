@@ -84,15 +84,22 @@ abstract final class UprightGlyphs {
     };
     final style = stretch.style;
     final font = script.styles.freshBoxes.font(style);
+    final fit = script.styles.combined.fit(style, stretch.text);
     final builder =
         ui.ParagraphBuilder(
             ui.ParagraphStyle(textDirection: ui.TextDirection.ltr),
           )
-          ..pushStyle(script.styles.textStyle(style, decorated: false))
+          ..pushStyle(
+            script.styles.textStyle(
+              style,
+              decorated: false,
+              fontFeatures: fit.features,
+            ),
+          )
           ..addText(stretch.text);
     final text = builder.build()
       ..layout(const ui.ParagraphConstraints(width: double.infinity));
-    final width = text.maxIntrinsicWidth;
+    final width = fit.width;
     final em = stretch.advance;
     final squeeze = switch (width > em && width > 0) {
       true => em / width,
