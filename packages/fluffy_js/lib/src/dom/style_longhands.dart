@@ -24,10 +24,33 @@ abstract final class StyleLonghands {
     'place-self': ['align-self', 'justify-self'],
   };
 
+  static const Map<String, List<String>> _texts = {
+    'font': [
+      'font-style',
+      'font-variant-caps',
+      'font-weight',
+      'font-stretch',
+      'font-size',
+      'line-height',
+      'font-family',
+    ],
+    'transition': [
+      'transition-property',
+      'transition-duration',
+      'transition-timing-function',
+      'transition-delay',
+      'transition-behavior',
+    ],
+  };
+
   /// The longhand names [property] stands for; itself when it is none of
   /// the shorthands handled here.
   static List<String> namesOf(String property) =>
-      _boxes[property] ?? _pairs[property] ?? _border(property) ?? [property];
+      _boxes[property] ??
+      _pairs[property] ??
+      _texts[property] ??
+      _border(property) ??
+      [property];
 
   static List<String>? _border(String property) {
     if (property == 'border') {
@@ -53,6 +76,8 @@ abstract final class StyleLonghands {
     final names = namesOf(property);
     final position = names.indexOf(longhand);
     if (position < 0 || names.length == 1) return null;
+    if (property == 'font') return _fontPart(value, longhand);
+    if (property == 'transition') return _transitionPart(value, longhand);
     final parts = _split(value);
     if (parts.isEmpty) return null;
     if (_boxes.containsKey(property)) {
@@ -74,6 +99,161 @@ abstract final class StyleLonghands {
       };
     }
     return _borderPart(parts, longhand);
+  }
+
+  static const _fontSizes = {
+    'xx-small',
+    'x-small',
+    'small',
+    'medium',
+    'large',
+    'x-large',
+    'xx-large',
+    'xxx-large',
+    'larger',
+    'smaller',
+  };
+
+  static const _stretches = {
+    'ultra-condensed',
+    'extra-condensed',
+    'condensed',
+    'semi-condensed',
+    'semi-expanded',
+    'expanded',
+    'extra-expanded',
+    'ultra-expanded',
+  };
+
+  /// What `font: ...` gives [longhand]: the words before the size are the
+  /// style, the small-caps variant, the weight and the stretch, in any order;
+  /// after it come the line height and the family.
+  static String? _fontPart(String value, String longhand) {
+    final parts = _split(value);
+    final sizeAt = parts.indexWhere(
+      (part) =>
+          _fontSizes.contains(part.toLowerCase()) ||
+          RegExp(r'^[+-]?[\d.]+[a-zA-Z%]+$').hasMatch(part),
+    );
+    if (sizeAt < 0) return null;
+    var style = 'normal';
+    var caps = 'normal';
+    var weight = 'normal';
+    var stretch = 'normal';
+    for (var index = 0; index < sizeAt; index++) {
+      final part = parts[index];
+      final lower = part.toLowerCase();
+      switch (lower) {
+        case 'normal':
+          break;
+        case 'italic' || 'oblique':
+          style = part;
+          final next = switch (index + 1 < sizeAt) {
+            true => parts[index + 1],
+            false => '',
+          };
+          if (lower == 'oblique' && RegExp(r'^[\d.]+deg$').hasMatch(next)) {
+            style = '$part $next';
+            index++;
+          }
+        case 'small-caps':
+          caps = part;
+        case 'bold' || 'bolder' || 'lighter':
+          weight = part;
+        default:
+          if (_stretches.contains(lower)) {
+            stretch = part;
+          } else if (RegExp(r'^[\d.]+$').hasMatch(part)) {
+            weight = part;
+          }
+      }
+    }
+    var lineHeight = 'normal';
+    var familyAt = sizeAt + 1;
+    if (familyAt + 1 < parts.length && parts[familyAt] == '/') {
+      lineHeight = parts[familyAt + 1];
+      familyAt += 2;
+    }
+    final family = parts.sublist(familyAt).join(' ');
+    return switch (longhand) {
+      'font-style' => style,
+      'font-variant-caps' => caps,
+      'font-weight' => weight,
+      'font-stretch' => stretch,
+      'font-size' => parts[sizeAt],
+      'line-height' => lineHeight,
+      'font-family' => family,
+      _ => null,
+    };
+  }
+
+  static final RegExp _time = RegExp(r'^[+-]?[\d.]+m?s$');
+
+  static const _easings = {
+    'ease',
+    'ease-in',
+    'ease-out',
+    'ease-in-out',
+    'linear',
+    'step-start',
+    'step-end',
+  };
+
+  /// What `transition: ...` gives [longhand]: one entry for each of the
+  /// comma-separated layers.
+  static String? _transitionPart(String value, String longhand) {
+    final layers = _splitCommas(value);
+    final out = <String>[];
+    for (final layer in layers) {
+      var property = 'all';
+      String? duration;
+      String? delay;
+      var easing = 'ease';
+      var behavior = 'normal';
+      for (final part in _split(layer)) {
+        final lower = part.toLowerCase();
+        if (_time.hasMatch(part)) {
+          if (duration == null) {
+            duration = part;
+          } else {
+            delay = part;
+          }
+        } else if (_easings.contains(lower) || part.contains('(')) {
+          easing = part;
+        } else if (lower == 'allow-discrete') {
+          behavior = lower;
+        } else {
+          property = part;
+        }
+      }
+      out.add(switch (longhand) {
+        'transition-property' => property,
+        'transition-duration' => duration ?? '0s',
+        'transition-timing-function' => easing,
+        'transition-delay' => delay ?? '0s',
+        'transition-behavior' => behavior,
+        _ => '',
+      });
+    }
+    return out.join(', ');
+  }
+
+  /// [value] split at top-level commas.
+  static List<String> _splitCommas(String value) {
+    final parts = <String>[];
+    var depth = 0;
+    var start = 0;
+    for (var index = 0; index < value.length; index++) {
+      final unit = value.codeUnitAt(index);
+      if (unit == 0x28) depth++;
+      if (unit == 0x29) depth--;
+      if (unit == 0x2C && depth == 0) {
+        parts.add(value.substring(start, index).trim());
+        start = index + 1;
+      }
+    }
+    parts.add(value.substring(start).trim());
+    return parts;
   }
 
   static const _styles = {

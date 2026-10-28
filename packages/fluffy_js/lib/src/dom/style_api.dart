@@ -114,6 +114,71 @@ const Set<String> _shorthands = {
 
 final Map<String, String> _cssKeys = {};
 
+/// Vendor spellings that name a property under its standard name.
+const Set<String> _webkitAliases = {
+  'transform',
+  'transform-origin',
+  'transform-style',
+  'transition',
+  'transition-property',
+  'transition-duration',
+  'transition-timing-function',
+  'transition-delay',
+  'animation',
+  'animation-name',
+  'animation-duration',
+  'animation-timing-function',
+  'animation-delay',
+  'animation-iteration-count',
+  'animation-direction',
+  'animation-fill-mode',
+  'animation-play-state',
+  'box-shadow',
+  'border-radius',
+  'border-top-left-radius',
+  'border-top-right-radius',
+  'border-bottom-left-radius',
+  'border-bottom-right-radius',
+  'box-sizing',
+  'filter',
+  'backdrop-filter',
+  'user-select',
+  'flex',
+  'flex-direction',
+  'flex-wrap',
+  'flex-flow',
+  'flex-grow',
+  'flex-shrink',
+  'flex-basis',
+  'align-items',
+  'align-self',
+  'align-content',
+  'justify-content',
+  'order',
+  'perspective',
+  'perspective-origin',
+  'backface-visibility',
+  'appearance',
+  'mask',
+  'mask-image',
+  'mask-position',
+  'mask-size',
+  'mask-repeat',
+  'column-count',
+  'column-gap',
+  'columns',
+};
+
+/// The standard name of [kebab] when it is a vendor spelling of it.
+String standardPropertyName(String kebab) {
+  if (!kebab.startsWith('-webkit-')) return kebab;
+  final rest = kebab.substring(8);
+  return switch (_webkitAliases.contains(rest)) {
+    true => rest,
+    false => kebab,
+  };
+}
+
 /// The CSS name behind the style object key [key] (`backgroundColor` gives
 /// `background-color`), or an empty string when [key] is no CSS property or
 /// is `cssText`. Scripts use a few dozen keys, so results are kept.
@@ -308,7 +373,8 @@ abstract base class JsStyleBase extends JsObject {
     return true;
   }
 
-  String property(String kebab) {
+  String property(String name) {
+    final kebab = standardPropertyName(name);
     final list = declarations();
     for (var index = list.length - 1; index >= 0; index--) {
       final (name, raw) = list[index];
@@ -327,7 +393,8 @@ abstract base class JsStyleBase extends JsObject {
     return '';
   }
 
-  String priority(String kebab) {
+  String priority(String name) {
+    final kebab = standardPropertyName(name);
     final list = declarations();
     for (var index = list.length - 1; index >= 0; index--) {
       final (name, value) = list[index];
@@ -348,26 +415,38 @@ abstract base class JsStyleBase extends JsObject {
     return end.length - marker.length;
   }
 
-  void setProperty(String kebab, String value, {String priority = ''}) {
+  void setProperty(String name, String value, {String priority = ''}) {
+    final kebab = standardPropertyName(name);
     final trimmed = value.trim();
     // A priority belongs in its own argument; inside the value it makes the
     // value invalid, and the declaration stays as it was.
     if (_importantAt(trimmed) >= 0) return;
+    // A value the property does not take leaves the declaration as it was.
+    final written = switch (trimmed.isEmpty) {
+      true => trimmed,
+      false => normalizeValue(kebab, trimmed),
+    };
+    if (written == null) return;
     final kept = declarations();
     _removeNamed(kept, kebab);
-    if (trimmed.isNotEmpty) {
+    if (written.isNotEmpty) {
       kept.add((
         kebab,
         switch (priority) {
-          'important' => '$trimmed !important',
-          _ => trimmed,
+          'important' => '$written !important',
+          _ => written,
         },
       ));
     }
     store(kept);
   }
 
-  String removeProperty(String kebab) {
+  /// The text [value] is kept as for [kebab], or `null` when it is no value
+  /// of that property. A rule's declarations keep what the sheet said.
+  String? normalizeValue(String kebab, String value) => value;
+
+  String removeProperty(String name) {
+    final kebab = standardPropertyName(name);
     final previous = property(kebab);
     final kept = declarations();
     _removeNamed(kept, kebab);
@@ -408,11 +487,45 @@ final class JsStyleObject extends JsStyleBase {
   List<(String, String)> declarations() {
     final text = appliedStyleText(ctx, node);
     if (text != _knownText) {
-      _known = parseDeclarations(text);
+      _known = _checked(parseDeclarations(text));
       _knownText = text;
     }
     return List.of(_known);
   }
+
+  /// [parsed] as a browser keeps the declarations of a `style` attribute:
+  /// the ones whose property or value is invalid dropped, the rest in their
+  /// written form, and a property that is set twice once, by its last value.
+  List<(String, String)> _checked(List<(String, String)> parsed) {
+    final kept = <(String, String)>[];
+    for (final (given, raw) in parsed) {
+      final custom = given.startsWith('--');
+      final name = switch (custom) {
+        true => given,
+        false => standardPropertyName(given.toLowerCase()),
+      };
+      final important = JsStyleBase._importantAt(raw);
+      final body = switch (important < 0) {
+        true => raw,
+        false => raw.substring(0, important).trimRight(),
+      };
+      final value = ctx.specifiedValue.normalize(name, body);
+      if (value == null) continue;
+      JsStyleBase._removeNamed(kept, name);
+      kept.add((
+        name,
+        switch (important < 0) {
+          true => value,
+          false => '$value !important',
+        },
+      ));
+    }
+    return kept;
+  }
+
+  @override
+  String? normalizeValue(String kebab, String value) =>
+      ctx.specifiedValue.normalize(kebab, value);
 
   @override
   void store(List<(String, String)> declarations) {
@@ -423,8 +536,13 @@ final class JsStyleObject extends JsStyleBase {
 
   @override
   set text(String value) {
-    _writeStyleText(ctx, node, value);
-    ctx.changed();
+    final checked = _checked(parseDeclarations(value));
+    if (checked.isEmpty) {
+      _writeStyleText(ctx, node, '');
+      ctx.changed();
+      return;
+    }
+    store(checked);
   }
 }
 

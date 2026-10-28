@@ -88,6 +88,19 @@ final class DeclarationParser {
     'inset-',
   ];
 
+  /// Whether [name] is a property this parser reads, a shorthand or a
+  /// vendor spelling of one included.
+  bool knows(String name) {
+    final property = name.trim().toLowerCase();
+    if (PropertyTable.idOf(property) >= 0) return true;
+    if (_logical.containsKey(property)) return true;
+    if (property == 'white-space' || property == 'text-wrap') return true;
+    if (property.startsWith('-webkit-') && property.length > 8) {
+      return knows(property.substring(8));
+    }
+    return _longhandsOf(property).isNotEmpty;
+  }
+
   /// The longhands for `name: raw`, or `null` when the property is unknown or
   /// the value is invalid, in which case the declaration is ignored.
   List<LonghandValue>? expand(String name, String raw) {

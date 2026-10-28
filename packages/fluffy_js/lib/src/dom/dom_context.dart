@@ -298,6 +298,9 @@ final class DomContext {
   final DomEnvironment environment;
   final StyleEngine? styles;
 
+  /// Checks and writes declaration values for `element.style`.
+  late final SpecifiedValue specifiedValue = SpecifiedValue(arena.atoms);
+
   /// Physical pixels per CSS pixel, for `window.devicePixelRatio`.
   double devicePixelRatio = 1;
   final HtmlParser parser;

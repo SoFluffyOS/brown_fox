@@ -20,7 +20,8 @@ void main() {
           el.style.left = '4px';
           result = [first, el.getAttribute('style'), el.style.top, el.style.color].join('|');''',
         ),
-        'margin: 0; height: 2px;|top: 3px; left: 4px;|3px|',
+        // A zero length is written with its unit, as Chrome writes it.
+        'margin: 0px; height: 2px;|top: 3px; left: 4px;|3px|',
       );
     });
 
