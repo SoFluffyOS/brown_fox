@@ -95,6 +95,19 @@ void main() {
     },
   );
 
+  test('a page that cancels pointerdown still dismisses a popover', () {
+    js(
+      "document.getElementById('out').addEventListener('pointerdown', "
+      'e => e.preventDefault())',
+    );
+    press('b');
+    js('log.length = 0');
+    pressAt(350, 315);
+    expect(js('p.matches(":popover-open")'), 'false');
+    // The cancelled press leaves out its mouse events, not the click.
+    expect(js('log.join()'), "'beforetoggle:p,click:out'");
+  });
+
   test('pressing inside a popover leaves it open', () {
     press('b');
     pressAt(250, 125);

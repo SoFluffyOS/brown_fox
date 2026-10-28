@@ -48,16 +48,16 @@ final class TopLayerApi implements TopLayerHost {
     return false;
   }
 
-  /// A mouse button changed at [target], after its listeners ran.
-  void pointer(String type, int target, {required bool primary}) {
+  @override
+  void pointerPressed(int target, {required bool primary}) {
     dialogs.noteActivation();
-    if (!primary) return;
-    switch (type) {
-      case 'mousedown':
-        popovers.pointerDown(target);
-      case 'mouseup':
-        popovers.pointerUp(target);
-    }
+    if (primary) popovers.pointerDown(target);
+  }
+
+  @override
+  void pointerReleased(int target, {required bool primary}) {
+    dialogs.noteActivation();
+    if (primary) popovers.pointerUp(target);
   }
 
   /// A key went down that is not Escape, so the page acted.

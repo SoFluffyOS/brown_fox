@@ -275,6 +275,12 @@ final class InteractionController {
   int focusDelegate(int root, {bool autofocusOnly = false}) =>
       _order.focusDelegate(root, autofocusOnly: autofocusOnly);
 
+  /// The page's dialogs and popovers, when it has scripts that make them.
+  TopLayerHost? get _lightDismiss => switch (document.scripts) {
+    final TopLayerHost host => host,
+    _ => null,
+  };
+
   /// Whether the page's dialogs and popovers took the Escape key.
   bool _closesTopLayer() {
     if (document.scripts case final TopLayerHost host) {
@@ -585,6 +591,7 @@ final class InteractionController {
       buttons: buttons,
       modifiers: modifiers,
     );
+    _lightDismiss?.pointerPressed(node, primary: button == 0);
     final down = DomEvent(
       _arena.atoms.intern('mousedown'),
       node,
@@ -794,6 +801,7 @@ final class InteractionController {
         ),
       );
     }
+    _lightDismiss?.pointerReleased(node, primary: button == 0);
     final released = pointers.endPress(input, x, y, modifiers: modifiers);
     _clickAfterUp(
       pressed,

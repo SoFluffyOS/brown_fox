@@ -1280,26 +1280,22 @@ final class ScriptRuntime
     _afterInput(event);
   }
 
-  late final int _mouseDown = arena.atoms.intern('mousedown');
-  late final int _mouseUp = arena.atoms.intern('mouseup');
   late final int _keyDown = arena.atoms.intern('keydown');
 
-  /// What the page's dialogs and popovers do with an input event once its
-  /// listeners have run: a press outside a popover dismisses it.
+  /// What the page's dialogs and popovers do with a key once its listeners
+  /// have run: any key but Escape counts as the page acting.
   void _afterInput(DomEvent event) {
-    final type = event.type;
-    if (type == _keyDown) {
-      if (event.key != 'Escape') topLayer.keyPressed();
-      return;
-    }
-    final isMouse = type == _mouseDown || type == _mouseUp;
-    if (!isMouse) return;
-    topLayer.pointer(
-      arena.atoms.resolve(type),
-      event.target,
-      primary: event.button == 0,
-    );
+    if (event.type != _keyDown || event.key == 'Escape') return;
+    topLayer.keyPressed();
   }
+
+  @override
+  void pointerPressed(int target, {required bool primary}) =>
+      topLayer.pointerPressed(target, primary: primary);
+
+  @override
+  void pointerReleased(int target, {required bool primary}) =>
+      topLayer.pointerReleased(target, primary: primary);
 
   @override
   bool get hasTopLayer => topLayer.hasTopLayer;

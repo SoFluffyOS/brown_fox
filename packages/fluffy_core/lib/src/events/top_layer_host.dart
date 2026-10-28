@@ -12,4 +12,13 @@ abstract interface class TopLayerHost {
   /// Hands the Escape key to the topmost modal dialog or popover that
   /// closes by it; returns whether one took it.
   bool closeRequest();
+
+  /// A pointer's button went down at [target], for light dismiss to note
+  /// what was pressed. Only the [primary] button takes part.
+  void pointerPressed(int target, {required bool primary});
+
+  /// The button came up at [target], after the page's listeners for the
+  /// release ran: a press that began and ended outside a popover or a
+  /// dialog that closes by it dismisses it.
+  void pointerReleased(int target, {required bool primary});
 }
