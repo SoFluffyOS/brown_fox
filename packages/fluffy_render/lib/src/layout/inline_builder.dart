@@ -1191,34 +1191,33 @@ final class InlineBuilder {
         engine.text.spaceAdvance(style) +
         style.letterSpacing +
         style.wordSpacing;
-    final stop = style.tabWidth(space);
-    final across = script.widthOfLastLine();
-    var width = 0.0;
-    if (stop > 0) {
-      width = stop - across % stop;
-      if (width < space / 2 || width < _tabSlack) width += stop;
-    }
+    final stops = TabStops(style.tabWidth(space), space);
+    final width = stops.reach(script.widthOfLastLine());
     // Where lines wrap a tab goes on a line as far as it does not fit: in
     // text that hangs its spaces it hangs too, as a space the text engine
-    // hangs, and in text that does not, which is `break-spaces`, a line may
-    // break after it.
+    // hangs, and in text that does not, which is `break-spaces`, it wraps
+    // with the word before it, as a space does there.
     final whiteSpace = style.whiteSpace;
-    final hangs = whiteSpace == Kw.preWrap && style.decorationLine == 0;
-    if (hangs && script.addRoom(style, width)) {
-      _length++;
-      return;
+    final wraps = whiteSpace == Kw.preWrap || whiteSpace == Kw.breakSpaces;
+    if (wraps && style.decorationLine == 0) {
+      // Spaces of `break-spaces` text are no-break spaces that a line may
+      // end after, which a zero-width space is written for.
+      final noBreak = whiteSpace == Kw.breakSpaces;
+      if (script.addRoom(style, width, glued: noBreak, tab: stops)) {
+        _length++;
+        if (!noBreak) return;
+        script.addText('\u200B');
+        _length++;
+        return;
+      }
     }
-    script.addTab(width);
+    script.addTab(width, stops);
     placeholders.add(-1);
     _length++;
     if (whiteSpace != Kw.breakSpaces) return;
     script.addText('\u200B');
     _length++;
   }
-
-  /// The width of a tab short of which it takes a whole stop more, so a tab
-  /// that starts at a stop does not take none.
-  static const double _tabSlack = 0.001;
 
   /// Writes [raw] to [out] with its white space collapsed, a word at a time:
   /// a run of white space becomes one pending space, written only before

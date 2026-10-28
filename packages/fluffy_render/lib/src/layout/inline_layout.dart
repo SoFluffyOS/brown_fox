@@ -89,9 +89,13 @@ final class InlineLayouter {
         head == null &&
         tailPlaceholder < 0 &&
         !placeholders.any((node) => node <= -2);
+    final settled = switch (script.hasTabs && !noWrap) {
+      true => _settleTabs(script, width),
+      false => null,
+    };
     var shaped = _shape(
       script,
-      measured?.paragraph,
+      settled ?? measured?.paragraph,
       width,
       noWrap,
       boxesKept: boxesKept(),
@@ -608,6 +612,33 @@ final class InlineLayouter {
     if (head != null) builder.addHead(head.height);
     return builder..addAll(rest);
   }
+
+  /// Sets the tabs of [script] to reach their stops from where they stand
+  /// when it wraps at [width], as a tab goes as far as the next stop from the
+  /// start of its own line, and returns the paragraph that laid out so, or
+  /// `null` when it is one line, which needs no tab set again, or the widths
+  /// did not settle in a few passes.
+  ui.Paragraph? _settleTabs(ParagraphScript script, double width) {
+    for (var pass = 0; pass < _tabPasses; pass++) {
+      final (:paragraph, layoutWidth: _) = _layOut(
+        script.build(),
+        width,
+        false,
+        script,
+      );
+      if (paragraph.numberOfLines < 2) {
+        paragraph.dispose();
+        return null;
+      }
+      if (!script.settleTabs(paragraph)) return paragraph;
+      paragraph.dispose();
+    }
+    return null;
+  }
+
+  /// How many times a paragraph is laid out to settle its tabs: a tab only
+  /// depends on those before it on its line.
+  static const int _tabPasses = 4;
 
   /// Lays [paragraph] out at [width]. A word wider than the line overflows
   /// it, as CSS has it, unless the style lets such a word break: the other

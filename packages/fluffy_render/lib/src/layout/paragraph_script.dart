@@ -348,8 +348,65 @@ final class ParagraphScript {
     return _lineX = width;
   }
 
-  /// A tab [width] across, which takes the room of one code unit.
-  void addTab(double width) => addSpacer(width);
+  /// A tab [width] across, which takes the room of one code unit, that
+  /// reaches the next of the stops [tab] says.
+  void addTab(double width, TabStops tab) {
+    _tabs.add(_Tab(_ops.length, _end, tab, width));
+    addSpacer(width, hash: _tabHash);
+  }
+
+  static const int _tabHash = 0x7AB;
+
+  /// The tabs written, which stand where the room to a stop was worked out
+  /// from the line unwrapped.
+  final List<_Tab> _tabs = [];
+
+  /// Whether a tab is in it.
+  bool get hasTabs => _tabs.isNotEmpty;
+
+  /// Sets the width of each tab to reach the next stop from where [laid], a
+  /// paragraph built from this script, put it on its line: the width was
+  /// worked out from the line as it is without wrapping. Returns whether any
+  /// changed, so the paragraph must be built again.
+  bool settleTabs(ui.Paragraph laid) {
+    var changed = false;
+    for (final tab in _tabs) {
+      final boxes = laid.getBoxesForRange(tab.at, tab.at + 1);
+      if (boxes.isEmpty) continue;
+      final line = laid.getLineNumberAt(tab.at);
+      final lineLeft = switch (line) {
+        final number? => laid.getLineMetricsAt(number)?.left ?? 0,
+        null => 0.0,
+      };
+      final width = tab.stops.reach(boxes.first.left - lineLeft);
+      if ((width - tab.width).abs() < _tabEpsilon) continue;
+      if (!_setTabWidth(tab, width)) continue;
+      changed = true;
+    }
+    return changed;
+  }
+
+  static const double _tabEpsilon = 0.01;
+
+  bool _setTabWidth(_Tab tab, double width) {
+    switch (_args[tab.op]) {
+      case _Room(:final style, :final glued):
+        if (_styles.cachedRoomStyle(style, width) == null) return false;
+        _args[tab.op] = _Room(style, width, glued);
+      case _Placeholder():
+        _args[tab.op] = _Placeholder(
+          width,
+          _spacerHeight,
+          0,
+          LineAlign.baseline,
+          spacer: true,
+        );
+      default:
+        return false;
+    }
+    tab.width = width;
+    return true;
+  }
 
   /// Whether a glyph size gives a room [width] across in [style].
   bool canRoom(ComputedStyle style, double width) =>
@@ -363,16 +420,22 @@ final class ParagraphScript {
   /// With [glued] the room is a no-break space instead, the edge of an inline
   /// box, which the line breaker never parts from the word beside it, as
   /// Chrome has no break between a box's edge and the text it touches.
-  bool addRoom(ComputedStyle style, double width, {bool glued = false}) {
+  bool addRoom(
+    ComputedStyle style,
+    double width, {
+    bool glued = false,
+    TabStops? tab,
+  }) {
     if (_styles.cachedRoomStyle(style, width) == null) return false;
+    if (tab != null) _tabs.add(_Tab(_ops.length, _end, tab, width));
     _record(
       _pushRoom,
       _Room(style, width, glued),
       _shapeOf(style) ^
-          width.hashCode ^
-          switch (glued) {
-            true => 0xED6E,
-            false => 0,
+          switch ((glued, tab)) {
+            (_, TabStops()) => _tabHash,
+            (true, _) => width.hashCode ^ 0xED6E,
+            (false, _) => width.hashCode,
           },
     );
     _record(
@@ -477,7 +540,7 @@ final class ParagraphScript {
 
   /// Room of [width] on the line that holds nothing, for the padding,
   /// border and margin of inline boxes and for `text-indent`.
-  void addSpacer(double width) {
+  void addSpacer(double width, {int? hash}) {
     hasPlaceholders = true;
     _lineKnown = _lineKnown && _tracking;
     if (_lineKnown) _lineX += width;
@@ -485,7 +548,7 @@ final class ParagraphScript {
     _record(
       _placeholder,
       _Placeholder(width, _spacerHeight, 0, LineAlign.baseline, spacer: true),
-      width.hashCode,
+      hash ?? width.hashCode,
     );
   }
 
@@ -1018,6 +1081,38 @@ final class UprightStretch {
   final ComputedStyle style;
   final double advance;
   final String text;
+}
+
+/// Where the tab stops are for a tab: [stop] apart, and a tab never takes
+/// less than half a [space].
+final class TabStops {
+  const TabStops(this.stop, this.space);
+
+  final double stop;
+  final double space;
+
+  /// The width of a tab that starts [across] its line: as far as the next
+  /// stop, but a whole stop more when that is less than half a space, as
+  /// Chrome has it.
+  double reach(double across) {
+    if (stop <= 0) return 0;
+    final width = stop - across % stop;
+    if (width < space / 2 || width < _slack) return width + stop;
+    return width;
+  }
+
+  /// The width a tab that starts at a stop does not take.
+  static const double _slack = 0.001;
+}
+
+final class _Tab {
+  _Tab(this.op, this.at, this.stops, this.width);
+
+  /// The operation that writes it, its offset in the text, and its stops.
+  final int op;
+  final int at;
+  final TabStops stops;
+  double width;
 }
 
 /// A tab's room written as a space of [style] that advances [width], or an
