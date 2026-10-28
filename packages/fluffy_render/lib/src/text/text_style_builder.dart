@@ -24,6 +24,8 @@ final class TextStyleBuilder {
       HashMap.identity();
   final Map<ComputedStyle, List<ui.TextStyle?>> _plainSeparators =
       HashMap.identity();
+  final Map<ComputedStyle, double> _spaces = HashMap.identity();
+  final Map<ComputedStyle, Map<String, double>> _widths = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _small = HashMap.identity();
   final Map<ComputedStyle, CharWidths> _chars = HashMap.identity();
   var _fontVersion = 0;
@@ -89,6 +91,35 @@ final class TextStyleBuilder {
     };
     final styles = kept[style] ??= List.filled(2, null);
     return styles[slot] ??= _separatorStyle(style, unit, decorated: decorated);
+  }
+
+  /// How wide [text] is set in [style] on one line, kept: the room a tab
+  /// measures its stop from.
+  double textWidth(ComputedStyle style, String text) {
+    _dropStaleStyles();
+    final known = _widths[style] ??= {};
+    if (known.length > _widthsLimit) known.clear();
+    return known[text] ??= _measuredWidth(style, text);
+  }
+
+  static const int _widthsLimit = 4096;
+
+  double _measuredWidth(ComputedStyle style, String text) {
+    final builder = ui.ParagraphBuilder(paragraphStyle(style, strut: false))
+      ..pushStyle(cachedTextStyle(style))
+      ..addText(text);
+    final paragraph = builder.build()
+      ..layout(const ui.ParagraphConstraints(width: 100000));
+    final width = paragraph.maxIntrinsicWidth;
+    paragraph.dispose();
+    return width;
+  }
+
+  /// How far a space advances in the font of [style]: what a tab stop of
+  /// `tab-size: 1` is, before the letter and word spacing.
+  double spaceAdvance(ComputedStyle style) {
+    _dropStaleStyles();
+    return _spaces[style] ??= _separatorAdvance(style, 0x20, 1);
   }
 
   ui.TextStyle _separatorStyle(
@@ -179,6 +210,8 @@ final class TextStyleBuilder {
     _plain.clear();
     _separators.clear();
     _plainSeparators.clear();
+    _spaces.clear();
+    _widths.clear();
     _small.clear();
     _chars.clear();
     _spacing.clear();

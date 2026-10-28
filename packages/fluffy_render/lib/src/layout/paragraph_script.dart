@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_css/fluffy_css.dart';
@@ -193,7 +194,83 @@ final class ParagraphScript {
   /// glyphs in one style that advance alike down the line.
   final List<UprightStretch> uprights = [];
 
-  void addText(String text) => _record(_text, text, text.hashCode);
+  void addText(String text) {
+    _record(_text, text, text.hashCode);
+    final lastBreak = text.lastIndexOf('\n');
+    if (lastBreak >= 0) {
+      _lineBreakAt = _end + lastBreak + 1;
+      _lineOpIndex = _ops.length - 1;
+      _lineOpStart = _end;
+      _lineStack = List.of(_openOps);
+      _lineX = 0;
+      _lineKnown = true;
+    }
+    final tail = text.substring(lastBreak + 1);
+    _end += text.length;
+    if (tail.isEmpty || !_lineKnown) return;
+    final width = switch (_tracking) {
+      true => _openWidthOf(tail),
+      false => null,
+    };
+    switch (width) {
+      case final known?:
+        _lineX += known;
+      case null:
+        _lineKnown = false;
+    }
+  }
+
+  /// The width of [text] in the innermost style open, or `null` when it is
+  /// not worked out that way: text set apart in its own styles, or with
+  /// word spacing, is shaped in pieces.
+  double? _openWidthOf(String text) {
+    final op = switch (_openOps.isEmpty) {
+      true => -1,
+      false => _openOps.last,
+    };
+    if (op < 0) return _styles.textWidth(blockStyle, text);
+    final style = _args[op];
+    final plain = _ops[op] == _push || _ops[op] == _pushPlain;
+    if (!plain || style is! ComputedStyle || style.wordSpacing != 0) {
+      return null;
+    }
+    return _styles.textWidth(style, text);
+  }
+
+  /// Where the text so far ends, in the paragraph's offsets.
+  var _end = 0;
+
+  /// The offset the last line starts at, the operation holding the line
+  /// break and the offset it starts at, and the operations of the styles
+  /// open there, so the last line is built without the lines before it.
+  var _lineBreakAt = 0;
+  var _lineOpIndex = 0;
+  var _lineOpStart = 0;
+  var _lineStack = const <int>[];
+  final List<int> _openOps = [];
+
+  /// Whether how far across the last line the script has gone, [_lineX], is
+  /// known, and whether it is kept up as text is added: it is from the first
+  /// time it is asked for, which is laid out for.
+  var _lineKnown = true;
+  var _tracking = false;
+  var _lineX = 0.0;
+
+  /// How far across the last line the script has gone: what it holds since
+  /// its last line break, laid out unwrapped.
+  double widthOfLastLine() {
+    if (_lineKnown) return _lineX;
+    final paragraph = build(lastLine: true)
+      ..layout(const ui.ParagraphConstraints(width: 100000));
+    final width = paragraph.maxIntrinsicWidth;
+    paragraph.dispose();
+    _tracking = true;
+    _lineKnown = true;
+    return _lineX = width;
+  }
+
+  /// A tab [width] across, which takes the room of one code unit.
+  void addTab(double width) => addSpacer(width);
 
   /// Whether some text in it is drawn by a font other than its style names
   /// that makes its inline box taller, as CJK text or emoji in a Latin font
@@ -267,6 +344,9 @@ final class ParagraphScript {
   }) {
     hasPlaceholders = true;
     hasBoxes = true;
+    _lineKnown = _lineKnown && _tracking;
+    if (_lineKnown) _lineX += width;
+    _end++;
     _record(
       _placeholder,
       _Placeholder(width, height, baselineOffset, align, spacer: false),
@@ -278,6 +358,9 @@ final class ParagraphScript {
   /// border and margin of inline boxes and for `text-indent`.
   void addSpacer(double width) {
     hasPlaceholders = true;
+    _lineKnown = _lineKnown && _tracking;
+    if (_lineKnown) _lineX += width;
+    _end++;
     _record(
       _placeholder,
       _Placeholder(width, _spacerHeight, 0, LineAlign.baseline, spacer: true),
@@ -331,6 +414,14 @@ final class ParagraphScript {
   static const Object _none = Object();
 
   void _record(int op, Object arg, int shapeHash) {
+    switch (op) {
+      case _push || _pushPlain || _pushUndecorated:
+        _openOps.add(_ops.length);
+      case _pushSmallCaps || _pushUpright:
+        _openOps.add(_ops.length);
+      case _pop:
+        if (_openOps.isNotEmpty) _openOps.removeLast();
+    }
     _ops.add(op);
     _args.add(arg);
     _shapeHash =
@@ -578,7 +669,9 @@ final class ParagraphScript {
   /// Builds the native paragraph the script describes. [rewritten] maps
   /// offsets in the paragraph's text to the code unit written there instead,
   /// for line breaks forced where a space stood, so offsets stay as they are.
-  ui.Paragraph build({Map<int, int>? rewritten}) {
+  /// With [lastLine], only what the script holds since its last line break
+  /// is built, in the styles that were open there.
+  ui.Paragraph build({Map<int, int>? rewritten, bool lastLine = false}) {
     final builder = ui.ParagraphBuilder(
       _styles.paragraphStyle(blockStyle, ellipsis: ellipsis, strut: strut),
     );
@@ -587,24 +680,25 @@ final class ParagraphScript {
     // pushes that take none of its own.
     final open = <(ComputedStyle, bool)?>[];
     var at = 0;
-    for (var index = 0; index < _ops.length; index++) {
+    var first = 0;
+    var from = 0;
+    if (lastLine) {
+      at = _lineOpStart;
+      first = _lineOpIndex;
+      from = _lineBreakAt;
+      for (final pushed in _lineStack) {
+        _open(builder, open, _ops[pushed], _args[pushed]);
+      }
+    }
+    for (var index = first; index < _ops.length; index++) {
       final arg = _args[index];
       switch (_ops[index]) {
-        case _push when arg is ComputedStyle:
-          open.add((arg, true));
-          builder.pushStyle(_styles.cachedTextStyle(arg));
-        case _pushSmallCaps when arg is ComputedStyle:
-          open.add(null);
-          builder.pushStyle(_styles.cachedSmallCapsStyle(arg));
-        case _pushPlain when arg is ComputedStyle:
-          open.add((arg, false));
-          builder.pushStyle(_styles.cachedTextStyle(arg, decorated: false));
-        case _pushUndecorated:
-          open.add(null);
-          builder.pushStyle(_undecorated);
-        case _pushUpright when arg is ComputedStyle:
-          open.add(null);
-          builder.pushStyle(_styles.upright.room(arg));
+        case _push ||
+            _pushSmallCaps ||
+            _pushPlain ||
+            _pushUndecorated ||
+            _pushUpright:
+          _open(builder, open, _ops[index], arg);
         case _pop:
           if (open.isNotEmpty) open.removeLast();
           builder.pop();
@@ -621,10 +715,13 @@ final class ParagraphScript {
             ),
             _ => arg,
           };
+          final skipped = math.min(math.max(from - at, 0), shown.length);
           at += arg.length;
-          _addText(builder, shown, inside);
+          if (skipped == shown.length && shown.isNotEmpty) break;
+          _addText(builder, shown.substring(skipped), inside);
         case _placeholder when arg is _Placeholder:
           at++;
+          if (at <= from) break;
           builder.addPlaceholder(
             arg.width,
             arg.height,
@@ -635,6 +732,33 @@ final class ParagraphScript {
       }
     }
     return builder.build();
+  }
+
+  /// Opens the style [op] with argument [arg] records, in [builder] and
+  /// [open].
+  void _open(
+    ui.ParagraphBuilder builder,
+    List<(ComputedStyle, bool)?> open,
+    int op,
+    Object arg,
+  ) {
+    switch (op) {
+      case _push when arg is ComputedStyle:
+        open.add((arg, true));
+        builder.pushStyle(_styles.cachedTextStyle(arg));
+      case _pushSmallCaps when arg is ComputedStyle:
+        open.add(null);
+        builder.pushStyle(_styles.cachedSmallCapsStyle(arg));
+      case _pushPlain when arg is ComputedStyle:
+        open.add((arg, false));
+        builder.pushStyle(_styles.cachedTextStyle(arg, decorated: false));
+      case _pushUndecorated:
+        open.add(null);
+        builder.pushStyle(_undecorated);
+      case _pushUpright when arg is ComputedStyle:
+        open.add(null);
+        builder.pushStyle(_styles.upright.room(arg));
+    }
   }
 
   /// [text], which starts at offset [from] of the paragraph, with the code

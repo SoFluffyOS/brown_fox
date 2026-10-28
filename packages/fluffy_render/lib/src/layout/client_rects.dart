@@ -324,10 +324,19 @@ final class ClientRects {
     final raised = _moved(parent, block);
     final rects = <ui.Rect>[];
     final area = _contentArea(parent);
+    final preserved = switch (engine.style(node).whiteSpace) {
+      Kw.pre || Kw.preWrap || Kw.breakSpaces => true,
+      _ => false,
+    };
     final segments = _withHangingSpaces(
       node,
       paragraph,
-      _lineSegments(paragraph, from, to),
+      _lineSegments(
+        paragraph,
+        from,
+        to,
+        splitTabs: preserved && _arena.textOf(node).contains('\t'),
+      ),
       to,
     );
     for (var index = 0; index < segments.length; index++) {
@@ -792,7 +801,12 @@ final class ClientRects {
   /// [from] to [to] cut where lines of [paragraph] break, each piece with
   /// the right edge of its line's content, so spaces a soft break left at
   /// the end of a line are not counted, as Chrome leaves them out.
-  List<_Segment> _lineSegments(ui.Paragraph paragraph, int from, int to) {
+  List<_Segment> _lineSegments(
+    ui.Paragraph paragraph,
+    int from,
+    int to, {
+    bool splitTabs = false,
+  }) {
     if (to <= from) return [_open(from, from)];
     final segments = <_Segment>[];
     var cursor = from;
@@ -821,10 +835,55 @@ final class ClientRects {
         ),
         _ => (double.negativeInfinity, double.infinity),
       };
-      segments.add((start: cursor, end: lineEnd, left: left, right: right));
+      switch (splitTabs) {
+        case true:
+          _splitAtTabs(paragraph, segments, cursor, lineEnd, left, right);
+        case false:
+          segments.add((start: cursor, end: lineEnd, left: left, right: right));
+      }
       cursor = lineEnd;
     }
     return segments;
+  }
+
+  /// Adds [from] to [to] to [segments], cut around the tabs in it, each run
+  /// of which is a fragment of its own, as Chrome lists them. A tab is the
+  /// room a paragraph keeps for one in the place of a character.
+  void _splitAtTabs(
+    ui.Paragraph paragraph,
+    List<_Segment> segments,
+    int from,
+    int to,
+    double left,
+    double right,
+  ) {
+    if (paragraph is! LaidParagraph) {
+      segments.add((start: from, end: to, left: left, right: right));
+      return;
+    }
+    final text = paragraph.text;
+    final last = math.min(to, text.length);
+    var start = from;
+    var index = from;
+    while (index < last) {
+      if (text.codeUnitAt(index) != 0xFFFC) {
+        index++;
+        continue;
+      }
+      if (index > start) {
+        segments.add((start: start, end: index, left: left, right: right));
+      }
+      var run = index + 1;
+      while (run < last && text.codeUnitAt(run) == 0xFFFC) {
+        run++;
+      }
+      segments.add((start: index, end: run, left: left, right: right));
+      start = run;
+      index = run;
+    }
+    if (start < to) {
+      segments.add((start: start, end: to, left: left, right: right));
+    }
   }
 
   /// The box of [segment] on its line: as wide as its glyphs, or a caret

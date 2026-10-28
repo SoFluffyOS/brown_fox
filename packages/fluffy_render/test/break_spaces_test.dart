@@ -72,10 +72,14 @@ void main() {
     ]);
   });
 
-  test('a tab is eight spaces that may break too', () {
-    final doc = layoutHtml(box('break-spaces', 'a\t'));
-    expect(doc.boxOf('d').height, 20);
-  });
+  test(
+    'a tab is a stop of eight spaces, past the line when nothing breaks',
+    () {
+      // The tab stops at 80px, past the 50px line, and nothing before it lets
+      // the line break.
+      expect(layoutHtml(box('break-spaces', 'a\t')).boxOf('d').height, 10);
+    },
+  );
 
   group('min-content', () {
     double minWidth(String text) => layoutHtml(

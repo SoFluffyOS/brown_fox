@@ -938,6 +938,12 @@ final class InlineBuilder {
       breaksOnlyInMinimum = true;
       measuresSpaces = true;
     }
+    final caps = style.fontVariantCaps;
+    final hasTabs = preserveSpaces && caps == Kw.normal && raw.contains('\t');
+    if (hasTabs && !_writesVertically) {
+      _addTabbed(node, style, raw, spaceChar, measuresPlain: measuresPlain);
+      return;
+    }
     final out = StringBuffer();
     switch (preserveBreaks) {
       case true:
@@ -957,7 +963,6 @@ final class InlineBuilder {
     var text = out.toString();
     if (text.isEmpty) return;
     text = _transform(text, style.textTransform);
-    final caps = style.fontVariantCaps;
     final begin = _length;
     switch (caps == Kw.normal) {
       case true:
@@ -978,6 +983,85 @@ final class InlineBuilder {
     spans.add(InlineSpan(node, begin, _length, text: shown));
     hasContent = true;
   }
+
+  /// Writes the preserved text [raw] of [node], whose tabs each stand for a
+  /// stop, as a spacer that takes the room to the next tab stop, which
+  /// depends on how far along its line the tab is. The text between tabs is
+  /// written as any text is.
+  void _addTabbed(
+    int node,
+    ComputedStyle style,
+    String raw,
+    String spaceChar, {
+    required bool measuresPlain,
+  }) {
+    final whiteSpace = style.whiteSpace;
+    final begin = _length;
+    final shown = StringBuffer();
+    var from = 0;
+    while (from <= raw.length) {
+      final tab = raw.indexOf('\t', from);
+      final end = switch (tab < 0) {
+        true => raw.length,
+        false => tab,
+      };
+      if (end > from) {
+        final out = StringBuffer();
+        _keepBreaksInto(
+          out,
+          raw.substring(from, end),
+          spaceChar,
+          switch (measuresPlain) {
+            true => spaceChar,
+            false => PreservedSpace.spaceFor(whiteSpace, spaceChar),
+          },
+          preserveSpaces: true,
+        );
+        final text = _withBreaks(
+          _transform(out.toString(), style.textTransform),
+          style,
+        );
+        script.addText(text);
+        _length += text.length;
+        shown.write(text);
+      }
+      if (tab < 0) break;
+      _addTab(style, spaceChar);
+      shown.write('\t');
+      from = tab + 1;
+    }
+    spans.add(InlineSpan(node, begin, _length, text: shown.toString()));
+    hasContent = true;
+  }
+
+  /// Writes a tab: room as far as the next multiple of the tab size from the
+  /// start of the line, as the line is so far, but at least half a space,
+  /// as Chrome has it.
+  void _addTab(ComputedStyle style, String spaceChar) {
+    final pending = StringBuffer();
+    _takePending(pending, spaceChar);
+    _emitRaw(pending.toString());
+    _atLineStart = false;
+    _afterSpace = false;
+    final space =
+        engine.text.spaceAdvance(style) +
+        style.letterSpacing +
+        style.wordSpacing;
+    final stop = style.tabWidth(space);
+    final across = script.widthOfLastLine();
+    var width = 0.0;
+    if (stop > 0) {
+      width = stop - across % stop;
+      if (width < space / 2 || width < _tabSlack) width += stop;
+    }
+    script.addTab(width);
+    placeholders.add(-1);
+    _length++;
+  }
+
+  /// The width of a tab short of which it takes a whole stop more, so a tab
+  /// that starts at a stop does not take none.
+  static const double _tabSlack = 0.001;
 
   /// Writes [raw] to [out] with its white space collapsed, a word at a time:
   /// a run of white space becomes one pending space, written only before
