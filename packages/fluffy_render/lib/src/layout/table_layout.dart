@@ -627,6 +627,8 @@ final class TableLayouter {
         _shareSpan(rows, index, last, cell.natural - total);
       }
     }
+    // A table that reads from the right puts its first column at the right.
+    final fromRight = engine.style(table).keywordOf(Prop.direction) == Kw.rtl;
     var cursor = top;
     for (var index = 0; index < rows.length; index++) {
       final row = rows[index];
@@ -638,6 +640,7 @@ final class TableLayouter {
         contentWidth,
         tableMetrics,
         cursor,
+        fromRight: fromRight,
       );
       cursor += row.height + spacing;
     }
@@ -678,8 +681,9 @@ final class TableLayouter {
     double spacing,
     double contentWidth,
     BoxMetrics tableMetrics,
-    double top,
-  ) {
+    double top, {
+    required bool fromRight,
+  }) {
     final row = rows[index];
     var reach = row.height;
     for (final cell in row.cells) {
@@ -716,6 +720,7 @@ final class TableLayouter {
       for (var column = 0; column < cell.column; column++) {
         left += widths[column] + spacing;
       }
+      if (fromRight) left = contentWidth - left - cell.width;
       switch (row.node == DocumentArena.noNode) {
         case true:
           // Cells without a row element sit straight in the table box.

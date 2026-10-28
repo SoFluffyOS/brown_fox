@@ -344,7 +344,10 @@ final class TextStyleBuilder {
     bool forceStrut = false,
   }) => ui.ParagraphStyle(
     textAlign: textAlign(style.textAlign),
-    textDirection: ui.TextDirection.ltr,
+    textDirection: switch (style.keywordOf(Prop.direction)) {
+      Kw.rtl => ui.TextDirection.rtl,
+      _ => ui.TextDirection.ltr,
+    },
     fontSize: switch (strut) {
       true => style.fontSize,
       false => 0.01,

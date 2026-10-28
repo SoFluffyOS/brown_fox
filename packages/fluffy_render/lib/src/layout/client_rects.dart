@@ -18,7 +18,15 @@ const _Spaces _noSpaces = (before: 0, after: 0);
 
 /// A piece of a paragraph range on one line, and the right edge of the
 /// line's content.
-typedef _Segment = ({int start, int end, double right});
+typedef _Segment = ({int start, int end, double left, double right});
+
+/// A segment of [start] to [end] with no edge of its line to clip at.
+_Segment _open(int start, int end) => (
+  start: start,
+  end: end,
+  left: double.negativeInfinity,
+  right: double.infinity,
+);
 
 /// The boxes script reads of an element or of a stretch of text, as
 /// `getClientRects()`, `getBoundingClientRect()` and the `offset*` metrics
@@ -270,8 +278,17 @@ final class ClientRects {
           line.width == 0 &&
           _isSpaces(paragraph, segment);
       if (hangs) continue;
-      final rect = _inDocument(block, run, line);
-      rects.add(_transformed(rect, parent));
+      // Text that reads both ways on a line is a box for each stretch of
+      // one direction, from left to right.
+      final runs = _directionRuns(paragraph, segment);
+      if (runs.isEmpty) {
+        rects.add(_transformed(_inDocument(block, run, line), parent));
+        continue;
+      }
+      for (final (left, right) in runs) {
+        final piece = ui.Rect.fromLTRB(left, line.top, right, line.bottom);
+        rects.add(_transformed(_inDocument(block, run, piece), parent));
+      }
     }
     return rects;
   }
@@ -292,8 +309,7 @@ final class ClientRects {
     // Spaces that wrap with their words take room, so none of them hangs.
     if (whiteSpace == Kw.breakSpaces) {
       return [
-        for (final segment in segments)
-          (start: segment.start, end: segment.end, right: double.infinity),
+        for (final segment in segments) _open(segment.start, segment.end),
       ];
     }
     if (whiteSpace != Kw.preWrap) return segments;
@@ -315,17 +331,18 @@ final class ClientRects {
       }
       final fits = spacesRight <= paragraph.width + _hangSlack;
       if (segment.end == to && fits) {
-        apart.add((
-          start: segment.start,
-          end: segment.end,
-          right: double.infinity,
-        ));
+        apart.add(_open(segment.start, segment.end));
         continue;
       }
       if (content > segment.start) {
-        apart.add((start: segment.start, end: content, right: segment.right));
+        apart.add((
+          start: segment.start,
+          end: content,
+          left: segment.left,
+          right: segment.right,
+        ));
       }
-      apart.add((start: content, end: segment.end, right: double.infinity));
+      apart.add(_open(content, segment.end));
     }
     return apart;
   }
@@ -694,7 +711,7 @@ final class ClientRects {
   /// the right edge of its line's content, so spaces a soft break left at
   /// the end of a line are not counted, as Chrome leaves them out.
   List<_Segment> _lineSegments(ui.Paragraph paragraph, int from, int to) {
-    if (to <= from) return [(start: from, end: from, right: double.infinity)];
+    if (to <= from) return [_open(from, from)];
     final segments = <_Segment>[];
     var cursor = from;
     while (cursor < to) {
@@ -702,7 +719,7 @@ final class ClientRects {
       // A forced break ends its line with an empty fragment, as Chrome
       // lists the `<br>`.
       if (line.end <= cursor) {
-        segments.add((start: cursor, end: cursor, right: double.infinity));
+        segments.add(_open(cursor, cursor));
         cursor++;
         continue;
       }
@@ -711,11 +728,14 @@ final class ClientRects {
         final number? => paragraph.getLineMetricsAt(number),
         null => null,
       };
-      final right = switch (metrics) {
-        final known? when !known.hardBreak => known.left + known.width,
-        _ => double.infinity,
+      final (left, right) = switch (metrics) {
+        final known? when !known.hardBreak => (
+          known.left,
+          known.left + known.width,
+        ),
+        _ => (double.negativeInfinity, double.infinity),
       };
-      segments.add((start: cursor, end: lineEnd, right: right));
+      segments.add((start: cursor, end: lineEnd, left: left, right: right));
       cursor = lineEnd;
     }
     return segments;
@@ -753,13 +773,76 @@ final class ClientRects {
   (double, double)? _extentOf(ui.Paragraph paragraph, _Segment segment) {
     double? left;
     double? right;
-    for (final box in paragraph.getBoxesForRange(segment.start, segment.end)) {
-      left = math.min(left ?? box.left, box.left);
+    // The spaces a soft break left at the end of the line are in no box of
+    // it, where the line reads from the right as well as where it reads from
+    // the left.
+    var end = segment.end;
+    final lastOffset = math.max(0, segment.end - 1);
+    final lineNumber = paragraph.getLineNumberAt(lastOffset) ?? 0;
+    final lineEnd = paragraph
+        .getLineBoundary(ui.TextPosition(offset: lastOffset))
+        .end;
+    final softBreak =
+        lineNumber < paragraph.numberOfLines - 1 && lineEnd == segment.end;
+    if (segment.right.isFinite && softBreak && paragraph is LaidParagraph) {
+      final text = paragraph.text;
+      var content = end;
+      while (content > segment.start &&
+          content <= text.length &&
+          text[content - 1] == ' ') {
+        content--;
+      }
+      if (content > segment.start) end = content;
+    }
+    for (final box in paragraph.getBoxesForRange(segment.start, end)) {
+      // Spaces a soft break left at the end of a line hang past the edge
+      // the content ends at, to the left of a line that reads from the right.
+      final held = math.max(box.left, segment.left);
+      left = math.min(left ?? held, held);
       final clipped = math.min(box.right, segment.right);
       right = math.max(right ?? clipped, clipped);
     }
     if (left == null || right == null) return null;
     return (left, math.max(left, right));
+  }
+
+  /// The left and right of each stretch of one direction in [segment], from
+  /// left to right, or none when the segment reads one way: Skia boxes the
+  /// text a run at a time, and runs of a direction that touch are one stretch.
+  List<(double, double)> _directionRuns(
+    ui.Paragraph paragraph,
+    _Segment segment,
+  ) {
+    final boxes = paragraph.getBoxesForRange(segment.start, segment.end);
+    if (boxes.length < 2) return const [];
+    final first = boxes.first.direction;
+    if (boxes.every((box) => box.direction == first)) return const [];
+    final held = [
+      for (final box in boxes)
+        (
+          left: math.max(box.left, segment.left),
+          right: math.min(box.right, segment.right),
+          direction: box.direction,
+        ),
+    ]..sort((a, b) => a.left.compareTo(b.left));
+    final runs = <(double, double, ui.TextDirection)>[];
+    for (final box in held) {
+      if (box.right < box.left) continue;
+      if (runs.isNotEmpty) {
+        final (left, right, direction) = runs.last;
+        final joins =
+            direction == box.direction && box.left <= right + _hangSlack;
+        if (joins) {
+          runs[runs.length - 1] = (left, math.max(right, box.right), direction);
+          continue;
+        }
+      }
+      runs.add((box.left, box.right, box.direction));
+    }
+    return switch (runs.length < 2) {
+      true => const [],
+      false => [for (final (left, right, _) in runs) (left, right)],
+    };
   }
 
   /// A caret before [offset]: its left edge, the line's top and height.

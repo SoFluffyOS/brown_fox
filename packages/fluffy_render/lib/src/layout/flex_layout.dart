@@ -152,6 +152,10 @@ final class FlexLayouter {
     final isRow = _isRow(style);
     final direction = style.keywordOf(Prop.flexDirection);
     final reverse = direction == Kw.rowReverse || direction == Kw.columnReverse;
+    // A row of a container that reads from the right starts at its right
+    // edge, as a reversed row of one that reads from the left does.
+    final mirrored =
+        reverse != (isRow && style.keywordOf(Prop.direction) == Kw.rtl);
     final wraps = style.keywordOf(Prop.flexWrap) != Kw.nowrap;
     final wrapReverse = style.keywordOf(Prop.flexWrap) == Kw.wrapReverse;
     final mainGap = style.lengthOf(
@@ -222,7 +226,7 @@ final class FlexLayouter {
         style,
         metrics,
         isRow,
-        reverse,
+        mirrored,
         containerMain,
         mainGap,
       );
@@ -1111,8 +1115,18 @@ final class FlexLayouter {
     if (distributes) {
       final justify = style.keywordOf(Prop.justifyContent);
       switch (justify) {
-        case Kw.flexEnd || Kw.end || Kw.right:
+        case Kw.flexEnd || Kw.end:
           offset = free;
+        case Kw.right:
+          offset = switch (reverse) {
+            true => 0.0,
+            false => free,
+          };
+        case Kw.left:
+          offset = switch (reverse) {
+            true => free,
+            false => 0.0,
+          };
         case Kw.center:
           offset = free / 2;
         case Kw.spaceBetween:
@@ -1127,10 +1141,16 @@ final class FlexLayouter {
     }
     var cursor = offset;
     for (final item in items) {
-      if (item.autoMainStart) cursor += autoShare;
-      item.mainPosition = cursor + item.mainMarginStart;
+      // A mirrored row starts at its right edge, so its items meet their
+      // right margins first.
+      final (autoBefore, autoAfter, before) = switch (reverse && isRow) {
+        true => (item.autoMainEnd, item.autoMainStart, item.mainMarginEnd),
+        false => (item.autoMainStart, item.autoMainEnd, item.mainMarginStart),
+      };
+      if (autoBefore) cursor += autoShare;
+      item.mainPosition = cursor + before;
       cursor += item.outerTarget + mainGap + spacing;
-      if (item.autoMainEnd) cursor += autoShare;
+      if (autoAfter) cursor += autoShare;
     }
     final mainEnd = switch (containerMain.isInfinite) {
       true => used,

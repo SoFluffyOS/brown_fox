@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/bidi_controls.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/broken_alt.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
@@ -426,10 +427,20 @@ final class InlineBuilder {
 
   void _addInline(int node, ComputedStyle style) {
     final metrics = BoxMetrics(style, width);
-    final leading =
-        metrics.marginLeft + metrics.borderLeft + metrics.paddingLeft;
-    final trailing =
+    final left = metrics.marginLeft + metrics.borderLeft + metrics.paddingLeft;
+    final right =
         metrics.marginRight + metrics.borderRight + metrics.paddingRight;
+    // The edge a line meets first is the one on the right where it reads
+    // from the right.
+    final reads = style.keywordOf(Prop.direction) == Kw.rtl;
+    final leading = switch (reads) {
+      true => right,
+      false => left,
+    };
+    final trailing = switch (reads) {
+      true => left,
+      false => right,
+    };
     // A collapsed space belongs to the text that produced it, not to the
     // inline box that follows, so it is neither underlined nor tinted by it.
     if (_pendingSpace && _pendingBreaks == 0) _flushPending();
@@ -438,13 +449,25 @@ final class InlineBuilder {
     _boxStyle = style;
     if (leading > 0) _spacer(leading);
     final start = _length;
+    final bidi = BidiControls.around(style);
+    if (bidi != null) _addControls(bidi.open);
     _addChildren(node);
+    if (bidi != null) _addControls(bidi.close);
     final end = _length;
     _boxStyle = outer;
     // An empty box keeps its place too, for script reading its rects.
     boxes.add(InlineBoxRange(node, start, end));
     if (trailing > 0) _spacer(trailing);
     script.pop();
+  }
+
+  /// Writes the formatting characters [controls], which take no room, so
+  /// the paragraph orders the text between them as the element's
+  /// `unicode-bidi` asks.
+  void _addControls(String controls) {
+    _flushPending();
+    script.addText(controls);
+    _length += controls.length;
   }
 
   void _spacer(double spacerWidth) {

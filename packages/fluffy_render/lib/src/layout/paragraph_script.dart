@@ -337,6 +337,7 @@ final class ParagraphScript {
     style.letterSpacing,
     style.whiteSpace,
     breaksLongWords(style),
+    style.keywordOf(Prop.direction),
     style.kindOf(Prop.lineHeight),
     _lineHeight(style),
     _middle(style),
@@ -372,6 +373,7 @@ final class ParagraphScript {
           a.letterSpacing == b.letterSpacing &&
           a.whiteSpace == b.whiteSpace &&
           breaksLongWords(a) == breaksLongWords(b) &&
+          a.keywordOf(Prop.direction) == b.keywordOf(Prop.direction) &&
           a.kindOf(Prop.lineHeight) == b.kindOf(Prop.lineHeight) &&
           _lineHeight(a) == _lineHeight(b) &&
           _middle(a) == _middle(b));

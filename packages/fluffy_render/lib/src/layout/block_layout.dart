@@ -1313,19 +1313,31 @@ final class BlockLayouter {
     var right = metrics.marginRight;
     final free = containingWidth - borderBoxWidth - left - right;
     final hasAuto = metrics.autoMarginLeft || metrics.autoMarginRight;
-    if (!skipAuto && !hasAuto && free > 0) {
+    final parent = engine.arena.flatParent(node);
+    // In a block that reads from the right the left margin gives way when
+    // the margins and the width are over-constrained, and the block's
+    // overflow is to the left.
+    final own = engine.style(node);
+    final inFlow =
+        !own.isFloat && own.position != Kw.absolute && own.position != Kw.fixed;
+    final fromRight =
+        inFlow &&
+        parent != DocumentArena.noNode &&
+        engine.style(parent).keywordOf(Prop.direction) == Kw.rtl;
+    if (!skipAuto && !hasAuto) {
       // `-webkit-center` and its kin, from `<center>` and `align`, move a
       // narrower block as auto margins would.
-      final parent = engine.arena.flatParent(node);
       final align = switch (parent == DocumentArena.noNode) {
         true => Kw.start,
         false => engine.style(parent).textAlign,
       };
       switch (align) {
-        case Kw.webkitCenter:
+        case Kw.webkitCenter when free > 0:
           left += free / 2;
           right += free / 2;
-        case Kw.webkitRight:
+        case Kw.webkitRight when free > 0:
+          left += free;
+        case _ when fromRight:
           left += free;
       }
     }

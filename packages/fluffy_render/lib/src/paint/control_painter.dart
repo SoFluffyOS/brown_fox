@@ -457,12 +457,16 @@ final class ControlPainter {
     if (content != null && content.isEmpty) return;
     final markerStyle = rule?.style ?? style;
     final type = ListMarker.typeOf(style);
+    // A list that reads from the right has its markers at the right.
+    final fromRight = style.keywordOf(Prop.direction) == Kw.rtl;
     if (content == null && ListMarker.isSymbol(type)) {
       final inside = ListMarker.isInside(style);
       final box = BoxMetrics(style, width);
-      final origin = switch (inside) {
-        true => x + box.borderLeft + box.paddingLeft,
-        false => x,
+      final origin = switch ((inside, fromRight)) {
+        (true, false) => x + box.borderLeft + box.paddingLeft,
+        (true, true) => x + width - box.borderRight - box.paddingRight,
+        (false, false) => x,
+        (false, true) => x + width,
       };
       _paintSymbol(
         canvas,
@@ -471,6 +475,7 @@ final class ControlPainter {
         origin,
         y + baseline,
         inside: inside,
+        fromRight: fromRight,
       );
       return;
     }
@@ -483,14 +488,21 @@ final class ControlPainter {
     final signature = (
       marker,
       rule?.styleId ?? engine.arena.styleId[node],
-      0.0,
+      switch (fromRight) {
+        true => 1.0,
+        false => 0.0,
+      },
     );
     var paragraph = engine.paragraphs[key];
     if (paragraph == null || _signatures[key] != signature) {
       final builder =
           ui.ParagraphBuilder(
               ui.ParagraphStyle(
-                textDirection: ui.TextDirection.ltr,
+                textDirection: switch (fromRight) {
+                  true => ui.TextDirection.rtl,
+                  false => ui.TextDirection.ltr,
+                },
+                textAlign: ui.TextAlign.left,
                 fontSize: markerStyle.fontSize,
               ),
             )
@@ -506,7 +518,10 @@ final class ControlPainter {
       true => 0.0,
       false => markerStyle.fontSize * 0.5,
     };
-    final left = x - paragraph.longestLine - gap;
+    final left = switch (fromRight) {
+      true => x + width + gap * 0.5,
+      false => x - paragraph.longestLine - gap,
+    };
     final top = y + baseline - paragraph.alphabeticBaseline;
     canvas.drawParagraph(paragraph, ui.Offset(left, top));
   }
@@ -521,21 +536,34 @@ final class ControlPainter {
     double x,
     double baseline, {
     required bool inside,
+    required bool fromRight,
   }) {
     if (ListMarker.isDisclosure(type)) {
-      final left = switch (inside) {
-        true => x,
-        false => x - ListMarker.outsideDisclosureAdvance(style),
+      final advance = ListMarker.outsideDisclosureAdvance(style);
+      final left = switch ((inside, fromRight)) {
+        (true, false) => x,
+        (true, true) => x - style.fontSize * 0.625,
+        (false, false) => x - advance,
+        (false, true) => x + advance - style.fontSize * 0.625,
       };
-      _paintDisclosure(canvas, type, style, left, baseline);
+      _paintDisclosure(
+        canvas,
+        type,
+        style,
+        left,
+        baseline,
+        mirrored: fromRight,
+      );
       return;
     }
     final ascent = (style.fontSize * 0.891).roundToDouble();
     final size = (((ascent * 2 ~/ 3) + 1) ~/ 2).toDouble();
     if (size <= 0) return;
-    final left = switch (inside) {
-      true => x,
-      false => x - style.fontSize,
+    final left = switch ((inside, fromRight)) {
+      (true, false) => x,
+      (true, true) => x - size,
+      (false, false) => x - style.fontSize,
+      (false, true) => x + style.fontSize - size,
     };
     final top = baseline - (ascent ~/ 2);
     final rect = ui.Rect.fromLTWH(left, top, size, size);
@@ -562,22 +590,28 @@ final class ControlPainter {
     int type,
     ComputedStyle style,
     double left,
-    double baseline,
-  ) {
+    double baseline, {
+    required bool mirrored,
+  }) {
     final size = style.fontSize;
     final top = baseline - size * 0.625;
     final path = ui.Path();
-    switch (type == Kw.disclosureOpen) {
-      case true:
+    switch ((type == Kw.disclosureOpen, mirrored)) {
+      case (true, _):
         path
           ..moveTo(left, top)
           ..lineTo(left + size * 0.625, top)
           ..lineTo(left + size * 0.3125, top + size * 0.56);
-      case false:
+      case (false, false):
         path
           ..moveTo(left, top)
           ..lineTo(left + size * 0.56, top + size * 0.3125)
           ..lineTo(left, top + size * 0.625);
+      case (false, true):
+        path
+          ..moveTo(left + size * 0.56, top)
+          ..lineTo(left, top + size * 0.3125)
+          ..lineTo(left + size * 0.56, top + size * 0.625);
     }
     path.close();
     canvas.drawPath(

@@ -380,7 +380,24 @@ final class AbsoluteLayouter {
     );
     final parent = arena.flatParent(node);
     final (parentX, parentY) = _origin(parent);
-    final staticX = parentX + store.staticX[node];
+    // Where the box would stand in its parent's flow: against the right edge
+    // of the content where lines read from the right.
+    final parentStyle = switch (parent == DocumentArena.noNode) {
+      true => null,
+      false => engine.style(parent),
+    };
+    final fromRight = parentStyle?.keywordOf(Prop.direction) == Kw.rtl;
+    final staticX = switch ((fromRight, parentStyle)) {
+      (true, final style?) =>
+        parentX +
+            engine.width(parent) -
+            BoxMetrics(style, engine.width(parent)).paddingRight -
+            BoxMetrics(style, engine.width(parent)).borderRight -
+            boxWidth -
+            metrics.marginRight -
+            marginLeft,
+      _ => parentX + store.staticX[node],
+    };
     final staticY = parentY + store.staticY[node];
 
     final absoluteX = switch ((alignX, left, right)) {

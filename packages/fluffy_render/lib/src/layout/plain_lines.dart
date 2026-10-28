@@ -167,8 +167,12 @@ final class PlainLines {
     return runs;
   }
 
+  /// Lines that read from the right order their punctuation and numbers by
+  /// the bidirectional rules, which a native paragraph follows.
   static bool _breaksAtSpaces(ComputedStyle style) =>
-      style.whiteSpace == Kw.normal && style.letterSpacing == 0;
+      style.whiteSpace == Kw.normal &&
+      style.letterSpacing == 0 &&
+      style.keywordOf(Prop.direction) != Kw.rtl;
 
   static bool _isPlainRun(StyledRun run) {
     final style = run.style;
