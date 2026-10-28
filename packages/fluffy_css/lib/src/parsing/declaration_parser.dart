@@ -423,6 +423,13 @@ final class DeclarationParser {
       case Grammar.letterSpacing:
         if (lower == 'normal') return const CssValue.px(0);
         return ValueParser.length(text);
+      case Grammar.tabSize:
+        final number = ValueParser.number(text);
+        if (number != null) {
+          if (number.number < 0) return null;
+          return number;
+        }
+        return _nonNegative(ValueParser.length(text));
       case Grammar.family:
         return _family(text);
       case Grammar.decorationLine:

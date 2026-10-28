@@ -18,6 +18,9 @@ enum Grammar {
   fontWeight,
   lineHeight,
   letterSpacing,
+
+  /// A non-negative number of space widths, or a non-negative length.
+  tabSize,
   family,
   decorationLine,
 
@@ -289,7 +292,10 @@ abstract final class Prop {
   /// font size.
   static const int wordSpacing = 178;
 
-  static const int count = 179;
+  /// The width of a tab stop, a number of space widths or a length.
+  static const int tabSize = 179;
+
+  static const int count = 180;
 }
 
 abstract final class PropertyTable {
@@ -1962,6 +1968,14 @@ abstract final class PropertyTable {
       inherited: true,
       affectsLayout: true,
       initial: CssValue.px(0),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'tab-size',
+      Grammar.tabSize,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.number(8),
       keywords: null,
     ),
   ];

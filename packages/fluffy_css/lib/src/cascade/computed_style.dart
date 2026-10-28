@@ -188,6 +188,13 @@ final class ComputedStyle {
   /// size.
   double get wordSpacing => lengthOf(Prop.wordSpacing, fontSize);
 
+  /// The width of a tab stop: `tab-size` as a number of [spaceWidth]s, or
+  /// as the length it is.
+  double tabWidth(double spaceWidth) => switch (_kinds[Prop.tabSize]) {
+    ValueKind.number => _first[Prop.tabSize] * spaceWidth,
+    _ => lengthOf(Prop.tabSize, fontSize),
+  };
+
   double get opacity => _first[Prop.opacity];
 
   bool get isVisible => keywordOf(Prop.visibility) == Kw.visible;
