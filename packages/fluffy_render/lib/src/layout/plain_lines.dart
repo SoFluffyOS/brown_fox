@@ -172,12 +172,13 @@ final class PlainLines {
   static bool _breaksAtSpaces(ComputedStyle style) =>
       style.whiteSpace == Kw.normal &&
       style.letterSpacing == 0 &&
+      style.wordSpacing == 0 &&
       style.keywordOf(Prop.direction) != Kw.rtl;
 
   static bool _isPlainRun(StyledRun run) {
     final style = run.style;
     if (style == null) return true;
-    if (style.letterSpacing != 0) return false;
+    if (style.letterSpacing != 0 || style.wordSpacing != 0) return false;
     final whiteSpace = style.whiteSpace;
     return whiteSpace == Kw.normal || whiteSpace == Kw.nowrap;
   }

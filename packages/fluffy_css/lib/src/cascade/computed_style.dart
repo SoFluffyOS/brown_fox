@@ -184,6 +184,10 @@ final class ComputedStyle {
 
   double get letterSpacing => _second[Prop.letterSpacing];
 
+  /// The room added to each word separator, a percentage taken of the font
+  /// size.
+  double get wordSpacing => lengthOf(Prop.wordSpacing, fontSize);
+
   double get opacity => _first[Prop.opacity];
 
   bool get isVisible => keywordOf(Prop.visibility) == Kw.visible;

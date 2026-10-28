@@ -20,6 +20,8 @@ final class TextStyleBuilder {
   final LineSpacing _spacing = LineSpacing();
   final Map<ComputedStyle, ui.TextStyle> _decorated = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _plain = HashMap.identity();
+  final Map<ComputedStyle, ui.TextStyle> _separators = HashMap.identity();
+  final Map<ComputedStyle, ui.TextStyle> _plainSeparators = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _small = HashMap.identity();
   final Map<ComputedStyle, CharWidths> _chars = HashMap.identity();
   var _fontVersion = 0;
@@ -54,6 +56,28 @@ final class TextStyleBuilder {
       style,
       decorated: decorated,
       inLine: true,
+      separatorsApart: true,
+    );
+  }
+
+  /// The text style of a word separator of [style]: its room as letter
+  /// spacing, which the text engine applies to every glyph, where it adds
+  /// word spacing to a space that ends neither a run nor a style and to no
+  /// no-break space, as Chrome adds it to both. Kept like [cachedTextStyle].
+  ui.TextStyle cachedSeparatorStyle(
+    ComputedStyle style, {
+    bool decorated = true,
+  }) {
+    _dropStaleStyles();
+    final kept = switch (decorated) {
+      true => _separators,
+      false => _plainSeparators,
+    };
+    return kept[style] ??= textStyle(
+      style,
+      decorated: decorated,
+      inLine: true,
+      asSeparator: true,
     );
   }
 
@@ -62,6 +86,8 @@ final class TextStyleBuilder {
     _fontVersion = fonts.version;
     _decorated.clear();
     _plain.clear();
+    _separators.clear();
+    _plainSeparators.clear();
     _small.clear();
     _chars.clear();
     _spacing.clear();
@@ -166,7 +192,10 @@ final class TextStyleBuilder {
   /// never move a line.
   ///
   /// [unseen] text takes its room undrawn, [extraSpacing] adds to its
-  /// letter spacing and [fontFeatures] turn on OpenType features.
+  /// letter spacing and [fontFeatures] turn on OpenType features. A
+  /// [asSeparator] style is for one word separator: its word spacing is
+  /// given as letter spacing. With [separatorsApart] the text engine adds no
+  /// word spacing, as the separators stand in styles of their own.
   ui.TextStyle textStyle(
     ComputedStyle style, {
     int? colorOverride,
@@ -175,6 +204,8 @@ final class TextStyleBuilder {
     bool inLine = false,
     bool unseen = false,
     double extraSpacing = 0,
+    bool asSeparator = false,
+    bool separatorsApart = false,
     List<ui.FontFeature>? fontFeatures,
   }) {
     final font = fonts.resolve(_familyList(style));
@@ -189,7 +220,14 @@ final class TextStyleBuilder {
     final fontSize = style.fontSize * scale;
     // Hidden text still takes its space, so it is drawn invisibly.
     final hidden = !style.isVisible || unseen;
-    final spacing = style.letterSpacing + extraSpacing;
+    final wordRoom = style.wordSpacing * scale;
+    final spacing =
+        style.letterSpacing +
+        extraSpacing +
+        switch (asSeparator) {
+          true => wordRoom,
+          false => 0,
+        };
     return ui.TextStyle(
       color: ui.Color(switch (hidden) {
         true => 0x00000000,
@@ -207,6 +245,12 @@ final class TextStyleBuilder {
       letterSpacing: switch (spacing == 0) {
         true => null,
         false => spacing,
+      },
+      // Always given, so a run with none does not take the room of the run
+      // around it.
+      wordSpacing: switch (asSeparator || separatorsApart) {
+        true => 0,
+        false => wordRoom,
       },
       fontFeatures: fontFeatures,
       height: lineHeight,

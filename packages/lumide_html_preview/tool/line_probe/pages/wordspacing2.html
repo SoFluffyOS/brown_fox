@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>wordspacing2</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.c { width: 360px; margin: 0 0 6px; }
+.i { display:inline-block; width:20px; height:10px; background:#ccc }
+</style></head><body>
+<div id="v1" class="c" data-t>a<span id="v1a" style="word-spacing:20px"> </span>b</div>
+<div id="v2" class="c" data-t>a<span id="v2a" style="word-spacing:20px"> x</span>b</div>
+<div id="v3" class="c" data-t>a<span id="v3a" style="word-spacing:20px">x </span>b</div>
+<div id="v4" class="c" data-t>a<span id="v4a" style="word-spacing:20px"> </span><span id="v4b" style="word-spacing:20px">b</span></div>
+<div id="v5" class="c" data-t style="word-spacing:8px">a <span id="v5a" style="word-spacing:0">b</span></div>
+<div id="v6" class="c" data-t style="word-spacing:8px">a<span id="v6a" style="word-spacing:0"> </span>b</div>
+<div id="v7" class="c" data-t style="word-spacing:8px">a <span id="v7a" style="word-spacing:0">b c</span> d</div>
+<div id="v8" class="c" data-t style="word-spacing:8px">a <b id="v8a">b</b> c</div>
+<div id="w2" class="c" data-t style="word-spacing:12px">x<span id="w2a" class="i"></span> b</div>
+<div id="w6" class="c" data-t style="word-spacing:12px"> b</div>
+<div id="w8" class="c" data-t style="word-spacing:12px;white-space:pre-wrap;width:60px">aaaaaaaaaa    b</div>
+</body></html>

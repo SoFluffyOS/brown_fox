@@ -285,7 +285,11 @@ abstract final class Prop {
   /// `isolate-override` or `plaintext`.
   static const int unicodeBidi = 177;
 
-  static const int count = 178;
+  /// The room added to each word separator, a length or a percentage of the
+  /// font size.
+  static const int wordSpacing = 178;
+
+  static const int count = 179;
 }
 
 abstract final class PropertyTable {
@@ -1951,6 +1955,14 @@ abstract final class PropertyTable {
         Kw.isolateOverride,
         Kw.plaintext,
       },
+    ),
+    PropertyInfo(
+      'word-spacing',
+      Grammar.letterSpacing,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.px(0),
+      keywords: null,
     ),
   ];
 

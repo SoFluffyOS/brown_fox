@@ -353,6 +353,14 @@ gcs.revertlayer.none | var s=document.createElement('style'); s.textContent='#ln
 gcs.revertlayer.later | var s=document.createElement('style'); s.textContent='@layer a,b; @layer b{#bold{color:rgb(10,20,30)}} @layer a{#bold{color:rgb(1,1,1);color:revert-layer}}'; document.head.appendChild(s); var r=[getComputedStyle($('#bold')).color]; s.remove(); return r
 gcs.revertlayer.all | var s=document.createElement('style'); s.textContent='@layer a{#bold{color:rgb(10,20,30);margin-top:4px}} @layer b{#bold{color:rgb(1,1,1);margin-top:8px;all:revert-layer}}'; document.head.appendChild(s); var r=[getComputedStyle($('#bold')).color,getComputedStyle($('#bold')).marginTop]; s.remove(); return r
 gcs.revertlayer.nested | var s=document.createElement('style'); s.textContent='@layer a{#bold{color:rgb(10,20,30)} @layer x{#bold{color:rgb(5,5,5);color:revert-layer}}}'; document.head.appendChild(s); var r=[getComputedStyle($('#bold')).color]; s.remove(); return r
+gcs.wordspacing.initial | return [getComputedStyle($('#box')).wordSpacing, getComputedStyle($('#p')).getPropertyValue('word-spacing')]
+gcs.wordspacing.length | var b=$('#box'); b.style.wordSpacing='10px'; var c=getComputedStyle($('#s1')); return [getComputedStyle(b).wordSpacing, c.wordSpacing, b.style.wordSpacing]
+gcs.wordspacing.negative | var b=$('#box'); b.style.setProperty('word-spacing','-3px'); return [getComputedStyle(b).wordSpacing, b.style.getPropertyValue('word-spacing')]
+gcs.wordspacing.normal | var b=$('#box'); b.style.wordSpacing='9px'; b.style.wordSpacing='normal'; return [getComputedStyle(b).wordSpacing, b.style.wordSpacing]
+gcs.wordspacing.em | var b=$('#box'); b.style.wordSpacing='2em'; b.style.fontSize='20px'; $('#s1').style.fontSize='40px'; return [getComputedStyle(b).wordSpacing, getComputedStyle($('#s1')).wordSpacing]
+gcs.wordspacing.percent | var b=$('#box'); b.style.wordSpacing='50%'; b.style.fontSize='20px'; $('#s1').style.fontSize='40px'; return [getComputedStyle(b).wordSpacing, getComputedStyle($('#s1')).wordSpacing]
+gcs.wordspacing.inherit | var b=$('#box'); b.style.wordSpacing='6px'; $('#s1').style.wordSpacing='inherit'; $('#s2').style.wordSpacing='initial'; return [getComputedStyle($('#s1')).wordSpacing, getComputedStyle($('#s2')).wordSpacing]
+gcs.wordspacing.all | var b=$('#box'); b.style.wordSpacing='6px'; $('#s1').style.cssText='all: initial'; $('#s2').style.cssText='all: inherit'; return [getComputedStyle($('#s1')).wordSpacing, getComputedStyle($('#s2')).wordSpacing]
 # ---- style / cssText
 style.cssText.get | var b=$('#box'); b.style.color='red'; b.style.marginTop='2px'; return b.style.cssText
 style.cssText.set | var b=$('#box'); b.style.cssText='color: blue; padding: 1px'; return [b.style.color, b.style.paddingTop, b.style.length, b.getAttribute('style')]

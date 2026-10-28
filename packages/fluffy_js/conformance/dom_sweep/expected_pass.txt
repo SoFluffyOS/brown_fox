@@ -330,6 +330,14 @@ gcs.revertlayer.none
 gcs.revertlayer.later
 gcs.revertlayer.all
 gcs.revertlayer.nested
+gcs.wordspacing.initial
+gcs.wordspacing.length
+gcs.wordspacing.negative
+gcs.wordspacing.normal
+gcs.wordspacing.em
+gcs.wordspacing.percent
+gcs.wordspacing.inherit
+gcs.wordspacing.all
 style.cssText.get
 style.cssText.clear
 style.setProperty.important

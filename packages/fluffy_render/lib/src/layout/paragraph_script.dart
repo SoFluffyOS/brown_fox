@@ -335,6 +335,7 @@ final class ParagraphScript {
     style.fontWeight,
     style.isItalic,
     style.letterSpacing,
+    style.wordSpacing,
     style.whiteSpace,
     breaksLongWords(style),
     style.keywordOf(Prop.direction),
@@ -371,6 +372,7 @@ final class ParagraphScript {
           a.fontWeight == b.fontWeight &&
           a.isItalic == b.isItalic &&
           a.letterSpacing == b.letterSpacing &&
+          a.wordSpacing == b.wordSpacing &&
           a.whiteSpace == b.whiteSpace &&
           breaksLongWords(a) == breaksLongWords(b) &&
           a.keywordOf(Prop.direction) == b.keywordOf(Prop.direction) &&
@@ -527,6 +529,7 @@ final class ParagraphScript {
           a.fontWeight == b.fontWeight &&
           a.isItalic == b.isItalic &&
           a.letterSpacing == b.letterSpacing &&
+          a.wordSpacing == b.wordSpacing &&
           a.kindOf(Prop.lineHeight) == b.kindOf(Prop.lineHeight) &&
           _lineHeight(a) == _lineHeight(b));
 
@@ -538,6 +541,7 @@ final class ParagraphScript {
     style.fontWeight,
     style.isItalic,
     style.letterSpacing,
+    style.wordSpacing,
     style.kindOf(Prop.lineHeight),
     _lineHeight(style),
   );
@@ -554,23 +558,37 @@ final class ParagraphScript {
     final builder = ui.ParagraphBuilder(
       _styles.paragraphStyle(blockStyle, ellipsis: ellipsis, strut: strut),
     );
+    // The styles the builder has open, to know the word spacing of the text
+    // being added: the style and whether it is decorated, null for the
+    // pushes that take none of its own.
+    final open = <(ComputedStyle, bool)?>[];
     for (var index = 0; index < _ops.length; index++) {
       final arg = _args[index];
       switch (_ops[index]) {
         case _push when arg is ComputedStyle:
+          open.add((arg, true));
           builder.pushStyle(_styles.cachedTextStyle(arg));
         case _pushSmallCaps when arg is ComputedStyle:
+          open.add(null);
           builder.pushStyle(_styles.cachedSmallCapsStyle(arg));
         case _pushPlain when arg is ComputedStyle:
+          open.add((arg, false));
           builder.pushStyle(_styles.cachedTextStyle(arg, decorated: false));
         case _pushUndecorated:
+          open.add(null);
           builder.pushStyle(_undecorated);
         case _pushUpright when arg is ComputedStyle:
+          open.add(null);
           builder.pushStyle(_styles.upright.room(arg));
         case _pop:
+          if (open.isNotEmpty) open.removeLast();
           builder.pop();
         case _text when arg is String:
-          builder.addText(arg);
+          final inside = switch (open.isEmpty) {
+            true => (blockStyle, true),
+            false => open.last,
+          };
+          _addText(builder, arg, inside);
         case _placeholder when arg is _Placeholder:
           builder.addPlaceholder(
             arg.width,
@@ -582,6 +600,43 @@ final class ParagraphScript {
       }
     }
     return builder.build();
+  }
+
+  /// Adds [text] to [builder] in the style [inside] names. Where that style
+  /// has word spacing, each space and no-break space stands in a style of
+  /// its own that carries the room as letter spacing: the text engine adds
+  /// word spacing to a space only after a letter, never to the first of a
+  /// line, one that ends its style or a no-break space, where Chrome adds
+  /// it to every one.
+  void _addText(
+    ui.ParagraphBuilder builder,
+    String text,
+    (ComputedStyle, bool)? inside,
+  ) {
+    final spaced = switch (inside) {
+      (final style, final decorated) when style.wordSpacing != 0 => (
+        style,
+        decorated,
+      ),
+      _ => null,
+    };
+    if (spaced == null) {
+      builder.addText(text);
+      return;
+    }
+    final (style, decorated) = spaced;
+    var from = 0;
+    for (var at = 0; at < text.length; at++) {
+      final unit = text.codeUnitAt(at);
+      if (unit != 0x20 && unit != 0xA0) continue;
+      if (at > from) builder.addText(text.substring(from, at));
+      builder
+        ..pushStyle(_styles.cachedSeparatorStyle(style, decorated: decorated))
+        ..addText(text[at])
+        ..pop();
+      from = at + 1;
+    }
+    if (from < text.length) builder.addText(text.substring(from));
   }
 }
 
