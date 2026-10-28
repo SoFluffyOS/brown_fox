@@ -234,8 +234,23 @@ void main() {
       same(document, page(middle: every));
     });
 
-    test('with more rules than the room between them builds the index '
-        'again', () {
+    test('of hundreds of rules is filed where it goes and restyles only '
+        'what it names', () {
+      final many = [
+        for (var index = 0; index < 500; index++) '.x$index { color: red }',
+        '#p3 { margin-left: 7px }',
+      ].join(' ');
+      final document = page();
+      final styled = document.styles.stats.nodesStyled;
+      insert(document, many);
+      document.reloadStyles();
+      document.pump(400, 600);
+      expect(document.styles.stats.nodesStyled - styled, lessThan(50));
+      same(document, page(middle: many));
+    });
+
+    test('with many rules, one of them for the cards, gives what a fresh '
+        'load gives', () {
       final many = [
         for (var index = 0; index < 200; index++) '.x$index { color: red }',
         '.card { padding: 3px }',

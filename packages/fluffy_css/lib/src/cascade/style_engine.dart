@@ -1166,10 +1166,11 @@ final class StyleEngine implements StyleInvalidation {
     return false;
   }
 
-  /// Where the author sheets' rules start in source order, and the room
-  /// the index leaves after each sheet for one put after it later.
+  /// Where the author sheets' rules start in source order, and the most
+  /// room the index leaves before the first sheet and after each for one
+  /// put there later.
   int get _firstAuthorOrder => _userAgent.rules.length + _quirks.rules.length;
-  static const _roomAfterSheet = 64;
+  static const _roomAfterSheet = 0x10000;
 
   /// Source order must fit the bits [IndexedRule] keeps of it.
   static const _maxOrder = 0x3FFFFF;
@@ -1508,14 +1509,20 @@ final class StyleEngine implements StyleInvalidation {
       0,
       (sum, scoped) => sum + scoped.sheet.rules.length,
     );
-    final room = switch (_firstAuthorOrder +
-            rules +
-            sheets.length * _roomAfterSheet <
-        _maxOrder) {
-      true => _roomAfterSheet,
+    // The order numbers left are shared out between the gaps around the
+    // sheets: github.com puts sheets of hundreds of rules among the others
+    // as its views render, and each that found no room built the index
+    // again, 13 to 50 ms, under a script's geometry read.
+    final free = _maxOrder - _firstAuthorOrder - rules;
+    final share = switch (free > 0) {
+      true => free ~/ (sheets.length + 2),
       false => 0,
     };
-    var base = _firstAuthorOrder;
+    final room = switch (share < _roomAfterSheet) {
+      true => share,
+      false => _roomAfterSheet,
+    };
+    var base = _firstAuthorOrder + room;
     for (final scoped in sheets) {
       build.bases.add(base);
       base += scoped.sheet.rules.length + room;
