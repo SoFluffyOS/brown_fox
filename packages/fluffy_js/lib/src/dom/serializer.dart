@@ -36,9 +36,10 @@ abstract final class HtmlSerializer {
   static int _contentHolder(DocumentArena arena, int node) =>
       arena.templateContents[node] ?? node;
 
+  /// Scripts run, so `noscript` is raw text as well.
   static bool _isRawText(DocumentArena arena, int node) {
     final tag = arena.tagAtom[node];
-    return tag == Atoms.script || tag == Atoms.style;
+    return tag == Atoms.script || tag == Atoms.style || tag == Atoms.noscript;
   }
 
   static void _write(

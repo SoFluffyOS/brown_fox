@@ -22,7 +22,7 @@ abstract final class TagRules {
 
   /// Content is raw text up to the matching end tag.
   static bool isRawText(int tag) => switch (tag) {
-    Atoms.script || Atoms.style => true,
+    Atoms.script || Atoms.style || Atoms.noscript => true,
     _ => false,
   };
 

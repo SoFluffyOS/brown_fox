@@ -227,6 +227,19 @@ void main() {
       );
     });
 
+    test('noscript is raw text, as scripts run: its style is no sheet', () {
+      final (arena, result) = parseHtml(
+        '<noscript><style>#a{display:none}</style><img src="x.png">'
+        '</noscript><div id="a">x</div>',
+      );
+      expect(
+        dump(arena, result.root),
+        '#document(html(head()body(noscript("<style>#a{display:none}</style>'
+        '<img src="x.png">")div#a("x"))))',
+      );
+      expect(result.styleNodes, isEmpty);
+    });
+
     test('comments are kept and doctype is recorded', () {
       expect(dumpBody('<div><!-- hi -->x</div>'), 'body(div(<!-- hi -->"x"))');
     });
