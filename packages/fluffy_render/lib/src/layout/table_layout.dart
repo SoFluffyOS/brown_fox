@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/collapsed_borders.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 
 final class _Cell {
@@ -215,8 +216,46 @@ final class TableLayouter {
     return style.pxOf(Prop.borderSpacing);
   }
 
+  /// Gives the boxes of the table [table] the borders they draw if its
+  /// borders collapse, and takes them back if they do not.
+  void prepareCollapse(int table) {
+    final written = engine.styles.styleOf(table);
+    final collapses = written.keywordOf(Prop.borderCollapse) == Kw.collapse;
+    if (!collapses) {
+      engine.collapsed.apply(
+        table,
+        const [],
+        const [],
+        0,
+        collapses: false,
+        rightToLeft: false,
+      );
+      return;
+    }
+    final rows = _rows(table, <int>[], <int>[]);
+    final cells = <CollapseCell>[];
+    var columns = 0;
+    for (var index = 0; index < rows.length; index++) {
+      for (final cell in rows[index].cells) {
+        cells.add(
+          CollapseCell(cell.node, index, cell.column, cell.span, cell.rowSpan),
+        );
+        columns = math.max(columns, cell.column + cell.span);
+      }
+    }
+    engine.collapsed.apply(
+      table,
+      [for (final row in rows) row.node],
+      cells,
+      columns,
+      collapses: true,
+      rightToLeft: written.keywordOf(Prop.direction) == Kw.rtl,
+    );
+  }
+
   /// Min-content and max-content widths of the table [node].
   (double, double) intrinsic(int node) {
+    if (!engine.collapsed.isCurrent(node)) prepareCollapse(node);
     final captions = <int>[];
     final others = <int>[];
     final rows = _rows(node, captions, others);
@@ -356,6 +395,7 @@ final class TableLayouter {
     double? definiteHeight,
     BoxMetrics metrics,
   ) {
+    if (!engine.collapsed.isCurrent(node)) prepareCollapse(node);
     final style = engine.style(node);
     final spacing = _spacing(style);
     final captions = <int>[];

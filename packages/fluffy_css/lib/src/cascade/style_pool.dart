@@ -84,6 +84,49 @@ final class StylePool {
     return _permuted[key] = intern(kinds, first, second);
   }
 
+  /// The id of the style [id] with its borders as [sides] say, in the order
+  /// top, right, bottom, left: each a width and the style and colour of the
+  /// border [from] has on side [fromSide] (0 to 3 in the same order), or
+  /// `null` for no border. For boxes that draw a border not their own, as a
+  /// cell of a table with collapsed borders draws half of one it shares.
+  int withBorders(int id, List<BorderSide?> sides) {
+    final kinds = Uint8List(Prop.count);
+    final first = Float64List(Prop.count);
+    final second = Float64List(Prop.count);
+    final base = _styles[id];
+    base.copyLanes(kinds, first, second, _identity);
+    final none = _styles[initialId];
+    for (var side = 0; side < 4; side++) {
+      final width = Prop.borderTopWidth + side;
+      final style = Prop.borderTopStyle + side;
+      final color = Prop.borderTopColor + side;
+      final border = sides[side];
+      if (border == null || border.width <= 0) {
+        first[width] = none.numberOf(width);
+        second[width] = 0;
+        kinds[style] = none.kindOf(style);
+        first[style] = none.numberOf(style);
+        second[style] = none.pxOf(style);
+        continue;
+      }
+      final from = border.from;
+      final fromStyle = Prop.borderTopStyle + border.fromSide;
+      final fromColor = Prop.borderTopColor + border.fromSide;
+      second[width] = border.width;
+      kinds[style] = from.kindOf(fromStyle);
+      first[style] = from.numberOf(fromStyle);
+      second[style] = from.pxOf(fromStyle);
+      kinds[color] = from.kindOf(fromColor);
+      first[color] = from.numberOf(fromColor);
+      second[color] = from.pxOf(fromColor);
+    }
+    return intern(kinds, first, second);
+  }
+
+  static final List<int> _identity = [
+    for (var prop = 0; prop < Prop.count; prop++) prop,
+  ];
+
   static bool _matches(
     ComputedStyle style,
     Uint8List kinds,
@@ -110,4 +153,14 @@ final class StylePool {
     }
     return lanes;
   }
+}
+
+/// One side of a box's border: [width] wide, in the style and colour that
+/// [from] has on its side [fromSide].
+final class BorderSide {
+  const BorderSide(this.width, this.from, this.fromSide);
+
+  final double width;
+  final ComputedStyle from;
+  final int fromSide;
 }

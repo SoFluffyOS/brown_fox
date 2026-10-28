@@ -11,6 +11,7 @@ import 'package:fluffy_render/src/layout/animated_paint.dart';
 import 'package:fluffy_render/src/layout/block_layout.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/broken_alt.dart';
+import 'package:fluffy_render/src/layout/collapsed_borders.dart';
 import 'package:fluffy_render/src/layout/control_metrics.dart';
 import 'package:fluffy_render/src/layout/flex_layout.dart';
 import 'package:fluffy_render/src/layout/flipped_lines.dart';
@@ -466,7 +467,11 @@ final class LayoutEngine {
   /// The style [node] is laid out and drawn with: as written, or turned
   /// inside an orthogonal flow (see [WritingModes]).
   ComputedStyle style(int node) {
-    final written = styles.styleOf(node);
+    var written = styles.styleOf(node);
+    if (arena.tagAtom[node] == Atoms.table && !collapsed.isCurrent(node)) {
+      table.prepareCollapse(node);
+    }
+    if (collapsed.inUse) written = collapsed.styleOf(node) ?? written;
     if (anchoredStyles.isNotEmpty) {
       if (anchoredStyles[node] case (
         final id,
@@ -486,6 +491,9 @@ final class LayoutEngine {
     if (!styles.usesVerticalWriting) return written;
     return writing.styleOf(node, written);
   }
+
+  /// The borders of tables whose borders collapse.
+  late final CollapsedBorders collapsed = CollapsedBorders(this);
 
   /// The styles anchored boxes are laid out with, by node, each with the
   /// id of the cascaded style it was made from, so it stops counting when

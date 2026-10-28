@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>collapsed borders</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.c { width: 360px; margin: 0 0 6px; }
+.rtl { direction: rtl; }
+</style></head><body>
+<div id="c1" class="c" data-t><table id="c1a" style="border-collapse:collapse"><tr><td id="c1b" style="border:1px solid #c33;border-right-width:6px;padding:2px">one</td><td id="c1c" style="border:3px solid #33c;border-left-width:8px;padding:2px">two</td></tr></table></div>
+<div id="c2" class="c rtl" data-t><table id="c2a" style="border-collapse:collapse"><tr><td id="c2b" style="border:1px solid #c33;border-right-width:6px;padding:2px">one</td><td id="c2c" style="border:3px solid #33c;border-left-width:8px;padding:2px">two</td></tr></table></div>
+<div id="c3" class="c" data-t><table id="c3a" style="border-collapse:collapse;border:10px solid #999"><tr><td id="c3b" style="border:2px solid #c33;padding:3px">one</td><td id="c3c" style="border:4px solid #33c;padding:3px">two</td><td id="c3d" style="border:1px solid #3c3;padding:3px">three</td></tr><tr><td id="c3e" style="border:1px solid #c33" colspan="2">spanning</td><td id="c3f">x</td></tr></table></div>
+<div id="c4" class="c rtl" data-t><table id="c4a" style="border-collapse:collapse;border:10px solid #999"><tr><td id="c4b" style="border:2px solid #c33;padding:3px">one</td><td id="c4c" style="border:4px solid #33c;padding:3px">two</td><td id="c4d" style="border:1px solid #3c3;padding:3px">three</td></tr><tr><td id="c4e" style="border:1px solid #c33" colspan="2">spanning</td><td id="c4f">x</td></tr></table></div>
+<div id="c5" class="c" data-t><table id="c5a" style="border-collapse:collapse;width:300px;border-left:6px solid #999;border-right:2px solid #999"><tr><td id="c5b" style="border-bottom:3px solid #c33">a</td><td id="c5c" style="border-left:5px solid #33c">b</td></tr></table></div>
+<div id="c6" class="c rtl" data-t><table id="c6a" style="border-collapse:collapse;width:300px;border-left:6px solid #999;border-right:2px solid #999"><tr><td id="c6b" style="border-bottom:3px solid #c33">a</td><td id="c6c" style="border-left:5px solid #33c">b</td></tr></table></div>
+<div id="c7" class="c" data-t><table id="c7a" style="border-collapse:collapse"><tr><td id="c7b" style="border:1px solid #333;padding:4px">one</td><td id="c7c" style="border:1px solid #333;padding:4px">two</td><td id="c7d" style="border:1px solid #333;padding:4px">three</td></tr><tr><td id="c7e" style="border:1px solid #333;padding:4px">four</td><td id="c7f" style="border:1px solid #333;padding:4px">five</td><td id="c7g" style="border:1px solid #333;padding:4px">six</td></tr></table></div>
+<div id="c8" class="c" data-t><table id="c8a" style="border-collapse:collapse;border:2px solid #333"><tr><td id="c8b" style="border:1px solid #999;padding:4px">one</td><td id="c8c" style="border:1px solid #999;padding:4px">two</td></tr></table></div>
+<div id="c9" class="c" data-t><table id="c9a" style="border-collapse:collapse"><tr id="c9r" style="border-bottom:3px solid #333"><td id="c9b" style="padding:4px">one</td><td id="c9c" style="padding:4px">two</td></tr><tr><td id="c9d" style="padding:4px;border-top:1px solid #c33">x</td><td id="c9e" style="padding:4px">y</td></tr></table></div>
+<div id="c10" class="c" data-t><table id="c10a" style="border-collapse:collapse"><tr><td id="c10b" style="border-bottom:1px solid #333;padding:4px">one</td><td id="c10c" style="border-bottom:1px solid #333;padding:4px">two</td></tr><tr><td id="c10d" style="padding:4px">three</td><td id="c10e" style="padding:4px">four</td></tr></table></div>
+</body></html>
