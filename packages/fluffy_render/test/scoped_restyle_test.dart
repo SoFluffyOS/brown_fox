@@ -151,6 +151,31 @@ void _cases() {
     expect(_height(doc, 'hidden'), 32);
   });
 
+  test('a computed style read restyles the element and its ancestors '
+      'alone', () {
+    final doc =
+        layoutHtml(
+            '<div id="before"><p id="deep">d</p></div>'
+            '<div id="outer"><p id="target">t</p></div>',
+            css: _css,
+          )
+          ..pump(400, 600)
+          ..markPainted()
+          ..restyleSlice = _slice;
+    final style = doc.arena.atoms.intern('style');
+    doc.arena
+      ..setAttribute(doc.byId('deep'), style, 'height:9px')
+      ..setAttribute(doc.byId('outer'), style, 'font-size:30px')
+      ..setAttribute(doc.byId('target'), style, 'height:12px');
+    doc.styleFor(doc.byId('target'));
+    expect(_height(doc, 'target'), 12);
+    expect(doc.styles.styleOf(doc.byId('target')).fontSize, 30);
+    expect(_height(doc, 'deep'), isNot(9));
+    doc.pump(400, 600);
+    expect(_height(doc, 'deep'), 9);
+    expect(doc.rect('deep'), [0, 0, 400, 9]);
+  });
+
   test('a computed style read restyles as far as the element and lays out '
       'nothing', () {
     final doc =

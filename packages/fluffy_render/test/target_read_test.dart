@@ -78,6 +78,31 @@ void main() {
     );
   });
 
+  test('a read of a box in a part of the page not shown restyles its '
+      'ancestors and lays out nothing', () {
+    final doc =
+        layoutHtml(
+            '${_paragraphs(0, 10)}<div id="closed" style="display:none">'
+            '<p id="inside">x</p></div>',
+            css: _css,
+          )
+          ..pump(400, 600, visibleBottom: 600)
+          ..markPainted()
+          ..restyleSlice = const Duration(milliseconds: 8);
+    final style = doc.arena.atoms.intern('style');
+    doc.arena
+      ..setAttribute(doc.byId('p0'), style, 'height:50px')
+      ..setAttribute(doc.byId('inside'), style, 'height:40px');
+    final passes = doc.layout.pass;
+    doc.layoutFor(doc.byId('inside'));
+    expect(doc.layout.pass, passes);
+    expect(doc.rect('inside'), [0, 0, 0, 0]);
+    // Shown again, it is laid out where it is.
+    doc.arena.setAttribute(doc.byId('closed'), style, 'display:block');
+    doc.layoutFor(doc.byId('inside'));
+    expect(doc.rect('inside'), [0, 230, 400, 40]);
+  });
+
   test('without a view the read lays out the view as a frame would', () {
     final doc = _grown();
     final before = doc.layout.blocksLaidOut;

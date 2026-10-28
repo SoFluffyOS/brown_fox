@@ -790,6 +790,31 @@ final class FluffyDocument extends ChangeNotifier {
     styles.restyleThrough(reach);
   }
 
+  /// Restyles [node] and its ancestors, or the whole page for
+  /// [DocumentArena.noNode]: a computed-style read needs no more.
+  void _restyleChain(int node) {
+    if (node == DocumentArena.noNode) {
+      styles.resolveDirty();
+      return;
+    }
+    styles.restyleThrough(node, chainOnly: true);
+  }
+
+  /// Whether [node], once it and its ancestors are restyled, is in no box
+  /// because it or an ancestor is not shown: its geometry reads as none
+  /// without a layout. github.com read the size of a box in a closed
+  /// dialog after each sheet that came, restyling and laying out the page
+  /// before it, 30 to 40 ms a read.
+  bool _notShown(int node) {
+    _restyleChain(node);
+    var cursor = node;
+    while (cursor > 0 && arena.isElement(cursor)) {
+      if (styles.styleOf(cursor).isDisplayNone) return true;
+      cursor = arena.flatParent(cursor);
+    }
+    return false;
+  }
+
   /// Brings the style of [node] up to date for a script's read, and no
   /// more: the restyle waiting goes as far as [node]'s subtree in
   /// document order, which holds everything its style depends on, and
@@ -797,8 +822,8 @@ final class FluffyDocument extends ChangeNotifier {
   void styleFor(int node) {
     _flushHeldBoxes();
     final clock = Stopwatch()..start();
-    _restyle(_styleTarget(node));
-    if (animations.afterStyle()) _restyle(_styleTarget(node));
+    _restyleChain(_styleTarget(node));
+    if (animations.afterStyle()) _restyleChain(_styleTarget(node));
     animations.styledAFrame = true;
     styleMicros += clock.elapsedMicroseconds;
   }
@@ -869,6 +894,7 @@ final class FluffyDocument extends ChangeNotifier {
 
   void _layoutTarget(int node, double width, double height) {
     _flushHeldBoxes();
+    if (_notShown(node)) return;
     final styleClock = Stopwatch()..start();
     final reach = _styleReach(node);
     _restyle(reach);

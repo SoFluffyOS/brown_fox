@@ -1381,7 +1381,13 @@ final class StyleEngine implements StyleInvalidation {
   /// Returns whether no restyle is left. A script's read of one element's
   /// style or geometry needs only what comes before it and around it, not
   /// the rest of a restyle the view would cut into frames.
-  bool restyleThrough(int last) {
+  ///
+  /// With [chainOnly] it restyles [last] and its flat-tree ancestors and
+  /// leaves everything else, flagged as it was, for a later pass: the style
+  /// of an element follows from its ancestors' alone, so a computed-style
+  /// read, or a geometry read of an element that turns out not shown,
+  /// needs no more.
+  bool restyleThrough(int last, {bool chainOnly = false}) {
     if (arena.pipelineDirtyMask & DirtyFlags.style == 0) return true;
     if (last <= 0 || last >= arena.length) {
       resolveDirty();
@@ -1393,11 +1399,13 @@ final class StyleEngine implements StyleInvalidation {
       cursor = arena.flatParent(cursor);
     }
     _stopAfter = last;
+    _chainOnly = chainOnly;
     try {
       return restyleSlice(_unlimited, sliceIndex: false);
     } finally {
       _stopChain.clear();
       _stopAfter = DocumentArena.noNode;
+      _chainOnly = false;
     }
   }
 
@@ -1409,6 +1417,10 @@ final class StyleEngine implements StyleInvalidation {
 
   /// The element a [restyleThrough] pass stops after.
   var _stopAfter = DocumentArena.noNode;
+
+  /// Whether the [restyleThrough] pass running restyles only the chain of
+  /// elements down to [_stopAfter].
+  var _chainOnly = false;
 
   /// The time a [resolveSlice] pass may take, or `-1` outside one.
   var _sliceMicros = -1;
@@ -1884,6 +1896,13 @@ final class StyleEngine implements StyleInvalidation {
   void _descend(int node, _Mode mode, int bloom, int styleId, int chain) {
     var child = arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
+      final offChain =
+          _chainOnly && arena.isElement(child) && !_stopChain.contains(child);
+      if (offChain) {
+        _leaveForLater(node, child, mode);
+        child = arena.flatNextSibling(child);
+        continue;
+      }
       _visit(child, mode, bloom, styleId, chain);
       if (_stopChain.isNotEmpty && _stopChain.contains(child)) {
         _sliceInterrupted = true;
@@ -1895,6 +1914,15 @@ final class StyleEngine implements StyleInvalidation {
         return;
       }
       child = arena.flatNextSibling(child);
+    }
+  }
+
+  /// Leaves [child] of [node] to a later pass, owing it what the pass
+  /// carried to it, with [node] flagged so that pass looks below it.
+  void _leaveForLater(int node, int child, _Mode mode) {
+    if (mode != _Mode.none) arena.dirtyFlags[child] |= DirtyFlags.style;
+    if (arena.dirtyFlags[child] & _styleBits != 0) {
+      arena.dirtyFlags[node] |= DirtyFlags.subtreeStyle;
     }
   }
 
