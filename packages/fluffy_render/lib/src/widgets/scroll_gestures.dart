@@ -48,6 +48,7 @@ final class ScrollGestures {
   var _touching = false;
   var _dragging = false;
   var _refused = false;
+  var _slopped = false;
   var _allowed = TouchAction.all;
   var _pinching = false;
   var _pinched = false;
@@ -136,6 +137,7 @@ final class ScrollGestures {
     _touching = true;
     _dragging = false;
     _refused = false;
+    _slopped = false;
     _touchStart = event.localPosition;
     _position = event.localPosition;
     _tracker = VelocityTracker.withKind(PointerDeviceKind.touch)
@@ -146,6 +148,9 @@ final class ScrollGestures {
   bool touchMove(PointerMoveEvent event) {
     if (!_touching) return false;
     _tracker?.addPosition(event.timeStamp, event.localPosition);
+    if ((event.localPosition - _touchStart).distance > kTouchSlop) {
+      _slopped = true;
+    }
     if (_refused) return false;
     final past = (event.localPosition - _touchStart).distance > kTouchSlop;
     if (!_dragging && !past) return false;
@@ -183,6 +188,16 @@ final class ScrollGestures {
     _position = event.localPosition;
     scrollAt(_position, -delta);
     return true;
+  }
+
+  /// Whether the finger of the touch in progress, or the last one, moved
+  /// farther than a tap allows.
+  bool get slopped => _slopped;
+
+  /// The page took the touch with a cancelled `touchstart` or `touchmove`:
+  /// it does not scroll.
+  void refuse() {
+    _refused = true;
   }
 
   /// The finger lifted; returns whether the touch was a scroll.

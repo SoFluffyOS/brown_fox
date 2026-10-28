@@ -11,6 +11,7 @@ import 'package:fluffy_render/src/interaction/link_referrer_policy.dart';
 import 'package:fluffy_render/src/interaction/pointer_dispatcher.dart';
 import 'package:fluffy_render/src/interaction/select_request.dart';
 import 'package:fluffy_render/src/interaction/selection/selection.dart';
+import 'package:fluffy_render/src/interaction/touch_dispatcher.dart';
 import 'package:fluffy_render/src/paint/paint.dart';
 
 /// Turns pointer and keyboard input into DOM events, interaction state for
@@ -140,6 +141,9 @@ final class InteractionController {
     _dispatch,
     _chain,
   );
+
+  /// Makes the touch events of the fingers on the page.
+  late final TouchDispatcher touches = TouchDispatcher(_arena, _dispatch);
 
   late final FocusOrder _order = FocusOrder(document.arena, document.styles);
 
@@ -909,10 +913,12 @@ final class InteractionController {
     return allowed;
   }
 
-  /// A finger touched the page at ([x], [y]). Its pointer events go out now;
-  /// the mouse events of a tap wait for [touchUp], as in a browser, so a
-  /// touch that turns into a scroll never presses anything.
-  void touchDown(
+  /// A finger touched the page at ([x], [y]). Its pointer events and its
+  /// `touchstart` go out now; the mouse events of a tap wait for
+  /// [touchUp], as in a browser, so a touch that turns into a scroll never
+  /// presses anything. Returns whether `touchstart` was cancelled, which
+  /// keeps the page from scrolling.
+  bool touchDown(
     PointerInput input,
     double x,
     double y,
@@ -922,36 +928,71 @@ final class InteractionController {
     final held = holdsInput(
       () => touchDown(input, x, y, scrollY, modifiers: modifiers),
     );
-    if (held) return;
+    if (held) return false;
     final node = hitTest(x, y, scrollY);
-    if (node == DocumentArena.noNode) return;
+    if (node == DocumentArena.noNode) return false;
     _pressed = node;
     _setActive(node, true);
     pointers.touchDown(input, node, x, y, modifiers: modifiers);
+    return touches.start(input, node, x, y, modifiers: modifiers);
   }
 
-  /// The finger moved while down.
-  void touchMove(
+  /// The finger moved while down. [cancelable] is `false` once the browser
+  /// scrolls with it. Returns whether `touchmove` was cancelled, which
+  /// keeps the browser from starting a scroll.
+  bool touchMove(
+    PointerInput input,
+    double x,
+    double y,
+    double scrollY, {
+    int modifiers = 0,
+    bool cancelable = true,
+  }) {
+    // A move after a held touch waits with it, so they arrive in order.
+    void replay() {
+      touchMove(
+        input,
+        x,
+        y,
+        scrollY,
+        modifiers: modifiers,
+        cancelable: cancelable,
+      );
+    }
+
+    if (_heldInput > 0 && holdsInput(replay)) return false;
+    if (_pressed == DocumentArena.noNode) return false;
+    final node = pointers.target(input, hitTest(x, y, scrollY));
+    if (node == DocumentArena.noNode) return false;
+    pointers.touchMove(input, node, x, y, modifiers: modifiers);
+    return touches.move(
+      input,
+      x,
+      y,
+      cancelable: cancelable,
+      modifiers: modifiers,
+    );
+  }
+
+  /// The finger moved after the browser took the touch for a scroll: the
+  /// page hears `touchmove` that cannot be cancelled and no pointer event.
+  void touchScrolled(
     PointerInput input,
     double x,
     double y,
     double scrollY, {
     int modifiers = 0,
   }) {
-    // A move after a held touch waits with it, so they arrive in order.
-    void replay() {
-      touchMove(input, x, y, scrollY, modifiers: modifiers);
-    }
-
-    if (_heldInput > 0 && holdsInput(replay)) return;
-    if (_pressed == DocumentArena.noNode) return;
-    final node = pointers.target(input, hitTest(x, y, scrollY));
-    if (node == DocumentArena.noNode) return;
-    pointers.touchMove(input, node, x, y, modifiers: modifiers);
+    final held = holdsInput(
+      () => touchScrolled(input, x, y, scrollY, modifiers: modifiers),
+    );
+    if (held) return;
+    touches.move(input, x, y, cancelable: false, modifiers: modifiers);
   }
 
   /// The finger lifted. A [tap] goes on to the mouse events and the click
-  /// that a tap stands for.
+  /// that a tap stands for. After a scroll, [scrolled] leaves out the
+  /// pointer events the browser already ended and the touch ends alone.
   void touchUp(
     PointerInput input,
     double x,
@@ -962,6 +1003,7 @@ final class InteractionController {
     int clickCount = 1,
     bool background = false,
     bool extend = false,
+    bool scrolled = false,
   }) {
     final held = holdsInput(
       () => touchUp(
@@ -974,24 +1016,38 @@ final class InteractionController {
         clickCount: clickCount,
         background: background,
         extend: extend,
+        scrolled: scrolled,
       ),
     );
     if (held) return;
+    if (scrolled) {
+      touches.end(input, x, y, cancelable: false, modifiers: modifiers);
+      cancelPress();
+      return;
+    }
     final pressed = _pressed;
     final node = pointers.target(input, hitTest(x, y, scrollY));
     final target = switch (node == DocumentArena.noNode) {
       true => pressed,
       false => node,
     };
-    final leftOut = switch (target == DocumentArena.noNode) {
+    final pointerLeftOut = switch (target == DocumentArena.noNode) {
       true => false,
       false => pointers.touchUp(input, target, x, y, modifiers: modifiers),
     };
-    if (!tap || pressed == DocumentArena.noNode) {
+    final tapLeftOut = touches.end(
+      input,
+      x,
+      y,
+      cancelable: true,
+      modifiers: modifiers,
+    );
+    // A cancelled touchstart or touchend means no mouse events and no click.
+    if (!tap || tapLeftOut || pressed == DocumentArena.noNode) {
       cancelPress();
       return;
     }
-    final compat = PointerInput.compatibility(leftOut: leftOut);
+    final compat = PointerInput.compatibility(leftOut: pointerLeftOut);
     pointerMove(x, y, scrollY, input: compat, modifiers: modifiers);
     pointerDown(
       x,
@@ -1014,17 +1070,27 @@ final class InteractionController {
     );
   }
 
-  /// The browser took the touch for itself, as when it starts a scroll:
-  /// the page hears `pointercancel` and no tap follows.
+  /// The browser took the touch for itself: the page hears
+  /// `pointercancel` and no tap follows. A [scroll] leaves the touch events
+  /// running, as the browser does; any other cancel ends them with
+  /// `touchcancel`.
   void touchCancel(
     PointerInput input,
     double x,
     double y,
     double scrollY, {
     int modifiers = 0,
+    bool scroll = false,
   }) {
     final held = holdsInput(
-      () => touchCancel(input, x, y, scrollY, modifiers: modifiers),
+      () => touchCancel(
+        input,
+        x,
+        y,
+        scrollY,
+        modifiers: modifiers,
+        scroll: scroll,
+      ),
     );
     if (held) return;
     final node = pointers.target(input, _pressed);
@@ -1032,6 +1098,7 @@ final class InteractionController {
     if (node != DocumentArena.noNode) {
       pointers.touchCancel(input, node, 0, 0, modifiers: modifiers);
     }
+    if (!scroll) touches.cancel(input, modifiers: modifiers);
     cancelPress();
   }
 

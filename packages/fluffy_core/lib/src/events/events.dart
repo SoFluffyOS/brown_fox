@@ -6,3 +6,4 @@ export 'package:fluffy_core/src/events/script_host.dart';
 export 'package:fluffy_core/src/events/selection_host.dart';
 export 'package:fluffy_core/src/events/task_host.dart';
 export 'package:fluffy_core/src/events/top_layer_host.dart';
+export 'package:fluffy_core/src/events/touch_data.dart';

@@ -11,10 +11,23 @@ final class PointerRegistry {
 
   /// Marks the page as listening when [type] is a pointer event.
   void noteListener(String type) {
+    if (type.startsWith('touch')) touchListened = true;
+    if (type == 'pointerrawupdate') rawListened = true;
     if (type.startsWith('pointer') || type.endsWith('pointercapture')) {
       listened = true;
     }
   }
+
+  /// Whether every kind of listener has been seen, so nothing more is learnt
+  /// from the next one.
+  bool get listenedToAll => listened && touchListened && rawListened;
+
+  /// Whether any script listens for a touch event.
+  bool touchListened = false;
+
+  /// Whether any script listens for `pointerrawupdate`, which a browser
+  /// makes only for a page that asks.
+  bool rawListened = false;
 
   /// The mouse is a pointer from the start: scripts can ask for its capture
   /// before it moves.

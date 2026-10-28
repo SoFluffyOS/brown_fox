@@ -1,4 +1,5 @@
 import 'package:fluffy_core/src/events/pointer_data.dart';
+import 'package:fluffy_core/src/events/touch_data.dart';
 
 /// An event travelling through the tree: a pointer, keyboard or form event.
 final class DomEvent {
@@ -21,6 +22,7 @@ final class DomEvent {
     this.cancelable = true,
     this.relatedTarget = -1,
     this.pointer,
+    this.touches,
   }) : currentTarget = target;
 
   /// [modifiers] bits.
@@ -80,6 +82,9 @@ final class DomEvent {
 
   /// The pointer data of a pointer event, `null` for any other.
   final PointerData? pointer;
+
+  /// The lists of a touch event, `null` for any other.
+  final TouchLists? touches;
 
   bool get shift => modifiers & shiftKey != 0;
   bool get ctrl => modifiers & ctrlKey != 0;

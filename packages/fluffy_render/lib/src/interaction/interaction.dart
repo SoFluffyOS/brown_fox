@@ -11,3 +11,4 @@ export 'package:fluffy_render/src/interaction/select_request.dart';
 export 'package:fluffy_render/src/interaction/selection/selection.dart';
 export 'package:fluffy_render/src/interaction/source_map.dart';
 export 'package:fluffy_render/src/interaction/text_finder.dart';
+export 'package:fluffy_render/src/interaction/touch_dispatcher.dart';

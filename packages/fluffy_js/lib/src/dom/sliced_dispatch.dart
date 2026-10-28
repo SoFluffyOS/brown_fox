@@ -118,7 +118,11 @@ final class SlicedDispatch {
       }
       final listener = listeners[_next++];
       if (listener.removed) continue;
-      event.inPassiveListener = listener.passive;
+      event.inPassiveListener = registry.isPassive(
+        listener,
+        event.type,
+        _node,
+      );
       var inline = true;
       var finishedInline = false;
       runThen(listener, _node, event, () {

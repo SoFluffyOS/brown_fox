@@ -38,8 +38,11 @@ final class EventDispatcher {
         targetRoot: targetRoot,
       );
     }
-    // An event that is not composed never leaves its shadow tree.
-    final stayedInside = !event.composed && path.last == targetRoot;
+    // An event that is not composed never leaves its shadow tree; one in the
+    // document's own tree always reaches the window.
+    final inShadowTree = targetRoot != 0;
+    final stayedInside =
+        !event.composed && path.last == targetRoot && inShadowTree;
     final reachesWindow = !stayedInside;
     event.dispatching = true;
     try {
@@ -139,7 +142,7 @@ final class EventDispatcher {
   ) {
     for (final listener in listeners) {
       if (listener.removed) continue;
-      event.inPassiveListener = listener.passive;
+      event.inPassiveListener = registry.isPassive(listener, event.type, node);
       runListener(listener, node, event);
       event.inPassiveListener = false;
       if (event.defaultPrevented) source.defaultPrevented = true;

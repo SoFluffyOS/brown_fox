@@ -39,4 +39,17 @@ void main() {
     pointers.releaseAll(2);
     expect(pointers.settle(2), (lost: 9, gained: -1));
   });
+
+  test('touch and raw update listeners are noted apart from pointer ones', () {
+    final pointers = PointerRegistry();
+    expect(pointers.touchListened, isFalse);
+    pointers.noteListener('touchmove');
+    expect(pointers.touchListened, isTrue);
+    expect(pointers.listened, isFalse);
+    expect(pointers.rawListened, isFalse);
+    pointers.noteListener('pointerrawupdate');
+    expect(pointers.rawListened, isTrue);
+    expect(pointers.listened, isTrue);
+    expect(pointers.listenedToAll, isTrue);
+  });
 }

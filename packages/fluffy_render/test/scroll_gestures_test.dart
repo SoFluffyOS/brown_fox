@@ -1,3 +1,4 @@
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
@@ -21,6 +22,43 @@ Widget _host(Widget child) => Directionality(
 );
 
 const _tall = '<div style="height:2000px"></div>';
+
+/// A script host that records the touch events and cancels the ones named
+/// in [cancels].
+final class _TouchPage implements ScriptHost {
+  _TouchPage(this.atoms, this.cancels);
+
+  final AtomTable atoms;
+  final Set<String> cancels;
+  final List<String> events = [];
+
+  @override
+  bool get needsFrame => false;
+
+  @override
+  void tick(Duration now) {}
+
+  @override
+  void dispose() {}
+
+  @override
+  void invokeWindowListeners(DomEvent event) {}
+
+  @override
+  void invokeListeners(DomEvent event) {
+    final name = atoms.resolve(event.type);
+    if (!name.startsWith('touch') || event.currentTarget != event.target) {
+      return;
+    }
+    events.add(
+      '$name${switch (event.cancelable) {
+        true => '',
+        false => ' (not cancelable)',
+      }}',
+    );
+    if (cancels.contains(name)) event.defaultPrevented = true;
+  }
+}
 
 /// A two-finger pan on the trackpad at [at], [steps] updates [stepTime]
 /// apart, moving the fingers by [step] each time.
@@ -559,5 +597,50 @@ void main() {
     );
     await dragUp(tester, const Offset(50, 80), const Offset(0, -10));
     expect(controller.scrollY, 0);
+  });
+
+  Future<(HtmlViewportController, _TouchPage)> touchPage(
+    WidgetTester tester,
+    Set<String> cancels,
+  ) async {
+    final document = _document('<div style="height:2000px"></div>');
+    final page = _TouchPage(document.arena.atoms, cancels);
+    document.scripts = page;
+    document.arena.pointers.noteListener('touchstart');
+    final arena = document.arena;
+    for (var node = 0; node < arena.length; node++) {
+      arena.stateFlags[node] |= StateFlags.hasListener;
+    }
+    final controller = HtmlViewportController();
+    await tester.pumpWidget(
+      _host(HtmlView(document: document, controller: controller)),
+    );
+    await dragUp(tester, const Offset(50, 80), const Offset(0, -10));
+    return (controller, page);
+  }
+
+  testWidgets('a drag scrolls and the page hears touchmove, then touchend', (
+    tester,
+  ) async {
+    final (controller, page) = await touchPage(tester, {});
+    expect(controller.scrollY, 60);
+    expect(page.events.first, 'touchstart');
+    expect(page.events, contains('touchmove'));
+    expect(page.events.last, 'touchend (not cancelable)');
+  });
+
+  testWidgets('a cancelled touchstart keeps the touch from scrolling', (
+    tester,
+  ) async {
+    final (controller, _) = await touchPage(tester, {'touchstart'});
+    expect(controller.scrollY, 0);
+  });
+
+  testWidgets('a cancelled touchmove keeps the touch from scrolling', (
+    tester,
+  ) async {
+    final (controller, page) = await touchPage(tester, {'touchmove'});
+    expect(controller.scrollY, 0);
+    expect(page.events.where((event) => event == 'touchmove'), hasLength(5));
   });
 }

@@ -1062,6 +1062,7 @@ final class ScriptRuntime
       'pointerdown' ||
       'pointerup' ||
       'pointermove' ||
+      'pointerrawupdate' ||
       'pointerover' ||
       'pointerout' ||
       'pointerenter' ||
@@ -1069,6 +1070,10 @@ final class ScriptRuntime
       'pointercancel' ||
       'gotpointercapture' ||
       'lostpointercapture' => events.pointerProto,
+      'touchstart' ||
+      'touchmove' ||
+      'touchend' ||
+      'touchcancel' => events.touchProto,
       'keydown' || 'keyup' || 'keypress' => events.keyboardProto,
       'beforeinput' || 'input' => events.inputProto,
       'compositionstart' ||
@@ -1127,6 +1132,19 @@ final class ScriptRuntime
       });
       putModifiers();
       if (source.pointer case final data?) pointerApi.fill(event, source, data);
+    }
+    if (proto == events.touchProto) {
+      if (source.touches case final lists?) {
+        final (touches, targetTouches, changedTouches) = events.touchApi.fill(
+          lists,
+          environment.scrollY,
+        );
+        event
+          ..touches = touches
+          ..targetTouches = targetTouches
+          ..changedTouches = changedTouches
+          ..touchModifiers = source.modifiers;
+      }
     }
     if (proto == events.keyboardProto) {
       final code = switch (source.code.isEmpty) {
@@ -1497,7 +1515,6 @@ final class ScriptRuntime
       'mousedown',
       'mouseup',
       'mousemove',
-      'touchstart',
       'pointerdown',
       'languagechange',
       'orientationchange',
@@ -1518,9 +1535,6 @@ final class ScriptRuntime
       'pointerrawupdate',
       'gotpointercapture',
       'lostpointercapture',
-      'touchend',
-      'touchmove',
-      'touchcancel',
       'focusin',
       'focusout',
       'select',
@@ -1557,7 +1571,12 @@ final class ScriptRuntime
           false => args.first,
         };
         if (current is JsFunction) {
-          registry.addWindow(name, current, handler: true);
+          registry.addWindow(
+            name,
+            current,
+            handler: true,
+            passive: registry.passiveByDefault(name, 0, true),
+          );
         }
         return undefined;
       });

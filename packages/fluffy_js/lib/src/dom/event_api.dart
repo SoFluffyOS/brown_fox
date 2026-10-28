@@ -1,6 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/touch_api.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -35,6 +36,12 @@ final class JsEvent extends JsObject {
 
   /// Whether the running listener is passive, so it cannot cancel.
   var inPassiveListener = false;
+
+  /// The lists and modifier keys of a touch event.
+  JsObject? touches;
+  JsObject? targetTouches;
+  JsObject? changedTouches;
+  int touchModifiers = 0;
   var defaultPrevented = false;
   var propagationStopped = false;
   var immediateStopped = false;
@@ -281,6 +288,30 @@ final class ListenerRegistry {
       ..insertAll(0, capturing);
   }
 
+  static const _scrollBlocking = {
+    'touchstart',
+    'touchmove',
+    'wheel',
+    'mousewheel',
+  };
+
+  /// Chrome treats wheel and touch listeners on the window, the document,
+  /// the root element and the body as passive unless they say otherwise.
+  bool passiveByDefault(String type, int node, bool isWindow) {
+    if (!_scrollBlocking.contains(type)) return false;
+    if (isWindow || node == 0) return true;
+    final root = ctx.documentElement();
+    return node == root || node == ctx.body();
+  }
+
+  /// Whether [listener] cannot cancel [type] at [node]: an attribute
+  /// handler follows the same default as a listener added by script.
+  bool isPassive(Listener listener, String type, int node) {
+    if (listener.passive) return true;
+    if (!listener.isInline) return false;
+    return passiveByDefault(type, node, false);
+  }
+
   /// Sets the `on<type>` handler property of [node].
   void setHandlerProperty(int node, String type, Object? callback) {
     final key = (node, type);
@@ -295,7 +326,13 @@ final class ListenerRegistry {
       if (old != null) _forget(old);
     }
     if (callback is! JsFunction) return;
-    final added = add(node, type, callback, handler: true);
+    final added = add(
+      node,
+      type,
+      callback,
+      handler: true,
+      passive: passiveByDefault(type, node, false),
+    );
     if (added != null) _handlerProperties[key] = added.id;
   }
 
@@ -321,6 +358,8 @@ final class EventApi {
   late final JsObject eventProto;
   late final JsObject mouseProto;
   late final JsObject pointerProto;
+  late final JsObject touchProto;
+  late final TouchApi touchApi;
   late final JsObject keyboardProto;
   late final JsObject inputProto;
   late final JsObject compositionProto;
@@ -398,9 +437,6 @@ final class EventApi {
     'resize',
     'contextmenu',
     'wheel',
-    'touchstart',
-    'touchend',
-    'touchmove',
     'dragstart',
     'drop',
     'pointerdown',
@@ -460,7 +496,6 @@ final class EventApi {
     'stalled',
     'suspend',
     'timeupdate',
-    'touchcancel',
     'transitioncancel',
     'transitionrun',
     'transitionstart',
@@ -667,28 +702,21 @@ final class EventApi {
       );
     }
     compositionProto = JsObject(uiProto)..hidesFromEnumeration = true;
-    for (final name in const ['CompositionEvent', 'TouchEvent']) {
-      _constructor(
-        name,
-        switch (name) {
-          'CompositionEvent' => compositionProto,
-          _ => JsObject(uiProto)..hidesFromEnumeration = true,
-        },
-        defaults: switch (name) {
-          'CompositionEvent' => const {...ui, 'data': ''},
-          _ => {
-            ...ui,
-            'ctrlKey': false,
-            'shiftKey': false,
-            'altKey': false,
-            'metaKey': false,
-            'touches': vm.newArray,
-            'targetTouches': vm.newArray,
-            'changedTouches': vm.newArray,
-          },
-        },
-      );
-    }
+    _constructor(
+      'CompositionEvent',
+      compositionProto,
+      defaults: const {...ui, 'data': ''},
+    );
+    touchProto = JsObject(uiProto)..hidesFromEnumeration = true;
+    touchApi = TouchApi(ctx)..install();
+    _constructor(
+      'TouchEvent',
+      touchProto,
+      defaults: ui,
+      derive: _deriveTouch,
+      skip: _touchInitKeys,
+    );
+    _touchMembers();
     for (final proto in [ctx.elementProto, ctx.documentProto]) {
       _targetMethods(proto);
     }
@@ -861,6 +889,7 @@ final class EventApi {
     Map<String, Object?> defaults = const {},
     void Function(JsEvent event, JsObject? init)? derive,
     Map<String, int> constants = const {},
+    Set<String> skip = const {},
   }) {
     JsEvent build(List<Object?> args, JsObject target) {
       if (args.isEmpty) {
@@ -902,6 +931,7 @@ final class EventApi {
           if (key == 'bubbles' || key == 'cancelable' || key == 'composed') {
             continue;
           }
+          if (skip.contains(key)) continue;
           event.put(key, vm.getProp(init, key));
         }
       }
@@ -952,7 +982,6 @@ final class EventApi {
       'focusevent' => 'FocusEvent',
       'compositionevent' => 'CompositionEvent',
       'messageevent' => 'MessageEvent',
-      'touchevent' => 'TouchEvent',
       'dragevent' => 'DragEvent',
       'hashchangeevent' => 'HashChangeEvent',
       'storageevent' => 'StorageEvent',
@@ -1099,6 +1128,91 @@ final class EventApi {
     );
   }
 
+  static const _touchInitKeys = {
+    'touches',
+    'targetTouches',
+    'changedTouches',
+    'ctrlKey',
+    'shiftKey',
+    'altKey',
+    'metaKey',
+  };
+
+  void _deriveTouch(JsEvent event, JsObject? init) {
+    event
+      ..touches = touchApi.list(const [])
+      ..targetTouches = touchApi.list(const [])
+      ..changedTouches = touchApi.list(const []);
+    if (init == null) return;
+    final view = vm.getProp(init, 'view');
+    if (view != undefined &&
+        view != null &&
+        !identical(view, vm.globalObject)) {
+      vm.throwError(
+        'TypeError',
+        "Failed to construct 'TouchEvent': Failed to read the 'view' "
+            "property from 'TouchEventInit': Failed to convert value to "
+            "'Window'.",
+      );
+    }
+    for (final (name, bit) in const [
+      ('ctrlKey', DomEvent.ctrlKey),
+      ('shiftKey', DomEvent.shiftKey),
+      ('altKey', DomEvent.altKey),
+      ('metaKey', DomEvent.metaKey),
+    ]) {
+      if (vm.toBoolean(vm.getProp(init, name))) event.touchModifiers |= bit;
+    }
+    for (final name in const ['touches', 'targetTouches', 'changedTouches']) {
+      final given = vm.getProp(init, name);
+      if (given == undefined) continue;
+      final list = touchApi.fromInit(given, name);
+      switch (name) {
+        case 'touches':
+          event.touches = list;
+        case 'targetTouches':
+          event.targetTouches = list;
+        default:
+          event.changedTouches = list;
+      }
+    }
+  }
+
+  void _touchMembers() {
+    JsEvent self(Object? value) {
+      if (value is JsEvent) return value;
+      vm.throwError('TypeError', 'Illegal invocation');
+    }
+
+    vm.accessor(
+      touchProto,
+      'touches',
+      (thisValue, _) => self(thisValue).touches,
+    );
+    vm.accessor(
+      touchProto,
+      'targetTouches',
+      (thisValue, _) => self(thisValue).targetTouches,
+    );
+    vm.accessor(
+      touchProto,
+      'changedTouches',
+      (thisValue, _) => self(thisValue).changedTouches,
+    );
+    for (final (name, bit) in const [
+      ('altKey', DomEvent.altKey),
+      ('metaKey', DomEvent.metaKey),
+      ('ctrlKey', DomEvent.ctrlKey),
+      ('shiftKey', DomEvent.shiftKey),
+    ]) {
+      vm.accessor(
+        touchProto,
+        name,
+        (thisValue, _) => self(thisValue).touchModifiers & bit != 0,
+      );
+    }
+  }
+
   /// Where a constructed `PointerEvent` keeps the lists it was given.
   static const coalescedListKey = '\u0000coalescedEvents';
   static const predictedListKey = '\u0000predictedEvents';
@@ -1131,7 +1245,7 @@ final class EventApi {
       final node = self(thisValue);
       final passive = switch (options.passive) {
         final bool given => given,
-        null => _passiveByDefault(type, node, isWindow),
+        null => registry.passiveByDefault(type, node, isWindow),
       };
       final listener = switch (isWindow) {
         true => registry.addWindow(
@@ -1215,14 +1329,6 @@ final class EventApi {
       return !event.defaultPrevented;
     }, arity: 1);
   }
-}
-
-/// Chrome treats wheel and touch listeners on the window, the document and
-/// the body as passive unless they say otherwise.
-bool _passiveByDefault(String type, int node, bool isWindow) {
-  const scrollBlocking = {'touchstart', 'touchmove', 'wheel', 'mousewheel'};
-  if (!scrollBlocking.contains(type)) return false;
-  return isWindow || node == 0;
 }
 
 /// The third argument of `addEventListener`: a boolean for capture, or a

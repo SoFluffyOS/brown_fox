@@ -1057,7 +1057,9 @@ final class DocumentArena {
 
   void addEventListener(int node, int eventAtom, int closureId) {
     final key = listenerKey(node, eventAtom);
-    if (!pointers.listened) pointers.noteListener(atoms.resolve(eventAtom));
+    if (!pointers.listenedToAll) {
+      pointers.noteListener(atoms.resolve(eventAtom));
+    }
     eventListeners.putIfAbsent(key, () => []).add(closureId);
     stateFlags[node] |= StateFlags.hasListener;
   }

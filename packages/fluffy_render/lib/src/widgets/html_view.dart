@@ -535,13 +535,14 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     // A touch with a button of its own, as a Ctrl press on a Mac is, goes
     // the way of a mouse press.
     if (event.kind == PointerDeviceKind.touch && _pressedButton == 0) {
-      _interaction.touchDown(
+      final cancelled = _interaction.touchDown(
         _inputs.landing(event, zoom),
         x,
         y,
         _controller.scrollY,
         modifiers: DomKeys.modifiers(),
       );
+      if (cancelled) _gestures.refuse();
       return;
     }
     _interaction.pointerDown(
@@ -684,10 +685,12 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     }
   }
 
-  /// A finger moved. The page hears `pointermove` until the finger starts
-  /// a scroll, which takes the touch from it with `pointercancel`.
+  /// A finger moved. The page hears `pointermove` and `touchmove` until the
+  /// finger starts a scroll, which takes the touch from the pointer events
+  /// with `pointercancel`; a page that cancels `touchmove` keeps the scroll
+  /// from starting. The touch events go on during the scroll.
   void _touchMoved(PointerMoveEvent event) {
-    if (_inspecting || _inputs.isCancelled(event)) {
+    if (_inspecting) {
       _gestures.touchMove(event);
       return;
     }
@@ -695,32 +698,36 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     final input = _inputs.touch(event);
     if (input == null) return;
     final at = event.localPosition;
-    if (_gestures.touchMove(event)) {
-      // The move that starts the scroll is still the page's before the
-      // touch is taken from it.
-      _interaction.touchMove(
+    final x = at.dx / zoom;
+    final y = at.dy / zoom;
+    if (_inputs.isCancelled(event)) {
+      _gestures.touchMove(event);
+      _interaction.touchScrolled(
         input,
-        at.dx / zoom,
-        at.dy / zoom,
-        _controller.scrollY,
-        modifiers: DomKeys.modifiers(),
-      );
-      _inputs.markCancelled(event);
-      _interaction.touchCancel(
-        input,
-        at.dx / zoom,
-        at.dy / zoom,
+        x,
+        y,
         _controller.scrollY,
         modifiers: DomKeys.modifiers(),
       );
       return;
     }
-    _interaction.touchMove(
+    final prevented = _interaction.touchMove(
       input,
-      at.dx / zoom,
-      at.dy / zoom,
+      x,
+      y,
       _controller.scrollY,
       modifiers: DomKeys.modifiers(),
+    );
+    if (prevented) _gestures.refuse();
+    if (!_gestures.touchMove(event)) return;
+    _inputs.markCancelled(event);
+    _interaction.touchCancel(
+      input,
+      x,
+      y,
+      _controller.scrollY,
+      modifiers: DomKeys.modifiers(),
+      scroll: true,
     );
   }
 
@@ -796,17 +803,25 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     _inputs.lifted(event);
     _pressedButton = 0;
     if (input == null || _inspecting) return;
+    final at = event.localPosition;
     if (scrolled || cancelled) {
-      _interaction.cancelPress();
+      _interaction.touchUp(
+        input,
+        at.dx / zoom,
+        at.dy / zoom,
+        _controller.scrollY,
+        tap: false,
+        scrolled: true,
+        modifiers: DomKeys.modifiers(),
+      );
       return;
     }
-    final at = event.localPosition;
     _interaction.touchUp(
       input,
       at.dx / zoom,
       at.dy / zoom,
       _controller.scrollY,
-      tap: true,
+      tap: !_gestures.slopped,
       modifiers: DomKeys.modifiers(),
       clickCount: _clickCount,
       background: !widget.modifierInspects && _modifierHeld,
@@ -832,7 +847,12 @@ class _HtmlViewState extends State<HtmlView> with TickerProviderStateMixin {
     final input = _inputs.touch(event);
     final told = _inputs.wasCancelled(event);
     _inputs.lifted(event);
-    if (input == null || told) {
+    if (input == null) {
+      _interaction.cancelPress();
+      return;
+    }
+    if (told) {
+      _interaction.touches.cancel(input, modifiers: DomKeys.modifiers());
       _interaction.cancelPress();
       return;
     }
