@@ -40,6 +40,9 @@ final class _Deferred {
   /// What the clipping boxes it was sent on from cut it to, for a box with a
   /// negative `z-index` painted under its stacking context's content.
   ui.Rect? clip;
+
+  /// How the boxes it stands in mirror it, when they mirror what they hold.
+  Reflection? mirror;
 }
 
 /// The boxes left for one stacking context's positioned layer, or for a
@@ -47,6 +50,9 @@ final class _Deferred {
 /// descendants under its own clip and scroll.
 final class _Context {
   final List<_Deferred> deferred = [];
+
+  /// The box whose layer this is.
+  var owner = DocumentArena.noNode;
 
   /// Where boxes with a negative `z-index` go instead, for a box that is
   /// not a stacking context: under its stacking context's content.
@@ -300,7 +306,7 @@ final class HtmlPainter {
     final moving = boxes?._boxes ?? _moving;
     if (moving.isEmpty) return;
     _scrollY = visible.top;
-    final context = _openContext(null);
+    final context = _openContext(null, _engine.rootElement());
     final savedAbsolute = _absoluteTarget;
     final savedFixed = _fixedTarget;
     _absoluteTarget = context;
@@ -352,7 +358,7 @@ final class HtmlPainter {
       );
     }
     _paintCanvasImages(canvas, root, visible);
-    final context = _openContext(null);
+    final context = _openContext(null, root);
     final savedAbsolute = _absoluteTarget;
     final savedFixed = _fixedTarget;
     _absoluteTarget = context;
@@ -390,12 +396,13 @@ final class HtmlPainter {
   /// Where a fixed box goes: the nearest stacking context's.
   _Context? _fixedTarget;
 
-  _Context _openContext(_Context? up) {
+  _Context _openContext(_Context? up, int owner) {
     final context = switch (_spareContexts.isEmpty) {
       true => _Context(),
       false => _spareContexts.removeLast(),
     };
     context
+      ..owner = owner
       ..up = up
       ..clip = null
       ..scroll = ui.Offset.zero;
@@ -644,7 +651,7 @@ final class HtmlPainter {
       true => _openContext(switch (stackingContext) {
         true => null,
         false => context,
-      }),
+      }, node),
       false => null,
     };
     if (inner != null && clips && !stackingContext) {
@@ -783,15 +790,12 @@ final class HtmlPainter {
       }
       target.restore();
     } else {
-      final mirrors =
-          engine.writing.inUse && engine.writing.mirrorsContent(node);
-      if (mirrors) {
-        final (top, bottom) = engine.contentSpan(node);
-        target
-          ..save()
-          ..translate(0, 2 * y + top + bottom)
-          ..scale(1, -1);
-      }
+      final sums = switch (engine.writing.inUse) {
+        true => engine.mirrorSums(node),
+        false => (block: null, lines: null),
+      };
+      final mirrors = sums.block != null || sums.lines != null;
+      if (mirrors) _mirror(target, sums.block, sums.lines, x, y);
       _paintChildren(target, node, x, y, contentArea, active);
       if (mirrors) target.restore();
     }
@@ -1077,6 +1081,40 @@ final class HtmlPainter {
     );
   }
 
+  /// Saves [canvas] and mirrors what follows across the lines whose edges
+  /// sum to [block] along the blocks and [lines] along the lines, for a box
+  /// whose origin is ([x], [y]).
+  void _mirror(
+    ui.Canvas canvas,
+    double? block,
+    double? lines,
+    double x,
+    double y,
+  ) {
+    canvas
+      ..save()
+      ..translate(
+        switch (lines) {
+          final sum? => 2 * x + sum,
+          null => 0,
+        },
+        switch (block) {
+          final sum? => 2 * y + sum,
+          null => 0,
+        },
+      )
+      ..scale(
+        switch (lines) {
+          null => 1,
+          _ => -1,
+        },
+        switch (block) {
+          null => 1,
+          _ => -1,
+        },
+      );
+  }
+
   /// Leaves the absolutely positioned and fixed children of [node] for the
   /// context of their containing block.
   void _deferOutOfFlow(int node, double x, double y, _Context active) {
@@ -1131,8 +1169,29 @@ final class HtmlPainter {
       ..z = z
       ..rank = 0
       ..clip = clip
-      ..order = target.deferred.length;
+      ..order = target.deferred.length
+      ..mirror = _mirrorOf(node, originX, originY, target.owner, moved);
     target.deferred.add(item);
+  }
+
+  /// How the boxes that mirror their content mirror [node], which is moved
+  /// by [moved] after, as sent up out of the scrollers it was laid out in.
+  Reflection? _mirrorOf(
+    int node,
+    double originX,
+    double originY,
+    int owner,
+    ui.Offset moved,
+  ) {
+    if (!_engine.writing.inUse) return null;
+    final mirror = _engine.placedMirrors.of(node, originX, originY, owner);
+    if (mirror == null || moved == ui.Offset.zero) return mirror;
+    return (
+      scaleX: mirror.scaleX,
+      shiftX: mirror.shiftX + moved.dx * (1 - mirror.scaleX),
+      scaleY: mirror.scaleY,
+      shiftY: mirror.shiftY + moved.dy * (1 - mirror.scaleY),
+    );
   }
 
   /// Back to front: by `z-index`, then in tree order.
@@ -1225,7 +1284,14 @@ final class HtmlPainter {
         ..save()
         ..clipRect(clip);
     }
+    if (item.mirror case final mirror?) {
+      canvas
+        ..save()
+        ..translate(mirror.shiftX, mirror.shiftY)
+        ..scale(mirror.scaleX, mirror.scaleY);
+    }
     _paintPlaced(canvas, item, visible, context);
+    if (item.mirror != null) canvas.restore();
     if (item.clip != null) canvas.restore();
   }
 

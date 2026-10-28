@@ -134,4 +134,81 @@ void main() {
     final px = await renderPixels(doc, width: 100, height: 100);
     expect(px.at(30, 30), 0xFF00FFFF);
   });
+
+  /// A red square at the left behind (negative z-index) and a cyan square
+  /// 30px right of it that multiplies; [extra] wraps them in a context.
+  Future<Pixels> negative(
+    String markup, {
+    String css = 'body { margin: 0 }',
+  }) {
+    final doc = layoutHtml(markup, css: css);
+    return renderPixels(doc, width: 100, height: 100);
+  }
+
+  const behind =
+      'position:absolute;z-index:-1;left:0;top:0;width:60px;height:60px;'
+      'background:#f00';
+  const blender =
+      'width:60px;height:60px;margin-left:30px;background:#0ff;'
+      'mix-blend-mode:multiply';
+
+  test(
+    'a box blends with the negative z-index boxes of the root context',
+    () async {
+      final px = await negative(
+        '<div style="$behind"></div><div style="$blender"></div>',
+        css: 'body { margin: 0; background: #fff }',
+      );
+      expect(px.at(40, 30), 0xFF000000);
+      expect(px.at(80, 30), 0xFF00FFFF);
+    },
+  );
+
+  test('over a page with no background the box blends with the negative '
+      'z-index boxes of the root context', () async {
+    final px = await negative(
+      '<div style="$behind"></div><div style="$blender"></div>',
+    );
+    expect(px.at(40, 30), 0xFF000000);
+    expect(px.at(80, 30), 0xFF00FFFF);
+  });
+
+  test('a box blends with the negative z-index boxes and the background of '
+      'its own stacking context', () async {
+    final px = await negative(
+      '<div style="position:relative;z-index:0;height:60px;background:#ff0">'
+      '<div style="$behind"></div><div style="$blender"></div></div>',
+    );
+    expect(px.at(10, 30), 0xFFFF0000);
+    expect(px.at(40, 30), 0xFF000000);
+    expect(px.at(80, 30), 0xFF00FF00);
+  });
+
+  test('a box deeper in a stacking context blends with its negative z-index '
+      'boxes', () async {
+    final px = await negative(
+      '<div style="isolation:isolate;height:60px"><div style="$behind"></div>'
+      '<div><div style="$blender"></div></div></div>',
+    );
+    expect(px.at(40, 30), 0xFF000000);
+  });
+
+  test('a positioned box blends with the negative z-index boxes of its '
+      'context', () async {
+    final px = await negative(
+      '<div style="isolation:isolate;height:60px"><div style="$behind"></div>'
+      '<div style="$blender;position:relative"></div></div>',
+    );
+    expect(px.at(40, 30), 0xFF000000);
+  });
+
+  test('a box blends with the negative z-index boxes inside a clipping '
+      'context', () async {
+    final px = await negative(
+      '<div style="position:relative;overflow:hidden;z-index:0;height:60px;'
+      'width:100px"><div style="$behind"></div><div style="$blender"></div>'
+      '</div>',
+    );
+    expect(px.at(40, 30), 0xFF000000);
+  });
 }

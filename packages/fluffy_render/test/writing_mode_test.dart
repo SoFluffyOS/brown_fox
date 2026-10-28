@@ -519,6 +519,154 @@ void main() {
     expect(hits.hitTest(15, 5), document.byId('b'));
   });
 
+  /// What lines of [mode] in the box of the same size look like, with the
+  /// same words: where `ab` and `de` fall, as pixels of the 20 by 20 box.
+  Map<String, List<(int, int, int)>> facing() => {
+    'vertical-rl': [(15, 5, red), (15, 15, red), (5, 5, blue), (5, 15, blue)],
+    'vertical-lr': [(5, 5, red), (5, 15, red), (15, 5, blue), (15, 15, blue)],
+    'sideways-lr': [(5, 15, red), (5, 5, red), (15, 15, blue), (15, 5, blue)],
+  };
+
+  test('a box of one of the vertical modes inside lines of another stacks '
+      'and runs its own lines as it does alone', () async {
+    final modes = facing();
+    for (final outer in modes.keys) {
+      for (final inner in modes.keys) {
+        if (outer == inner) continue;
+        final document = layoutHtml(
+          '<!DOCTYPE html><div style="writing-mode:$outer;height:20px">'
+          '<div id="c" style="writing-mode:$inner;height:20px">$twoWords'
+          '</div></div>',
+          width: 100,
+          height: 100,
+        );
+        final pixels = await renderPixels(document, width: 100, height: 100);
+        final expected = modes[inner] ?? <(int, int, int)>[];
+        for (final (x, y, color) in expected) {
+          expect(
+            pixels.at(x, y),
+            color,
+            reason: '$inner in $outer at $x, $y',
+          );
+        }
+        final hits = HitTester(document.layout);
+        for (final (x, y, color) in expected) {
+          final id = switch (color == red) {
+            true => 'r',
+            false => 'b',
+          };
+          expect(
+            hits.hitTest(x.toDouble(), y.toDouble()),
+            document.byId(id),
+            reason: '$inner in $outer hit at $x, $y',
+          );
+        }
+      }
+    }
+  });
+
+  test('a sideways-lr box inside vertical-rl lines starts its lines at the '
+      'bottom and stacks them from the left', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div style="writing-mode:vertical-rl;height:20px">'
+      '<div id="c" style="writing-mode:sideways-lr;height:20px">a bb cc'
+      '</div></div>',
+      width: 100,
+      height: 100,
+    );
+    final text = document.layout.arena.flatFirstChild(document.byId('c'));
+    final rects = ClientRects(document.layout).textRects(text, 0, 7);
+    expect([for (final rect in rects) rect.left], [0, 10, 20]);
+    expect([for (final rect in rects) rect.top], [10, 0, 0]);
+  });
+
+  const placed =
+      'writing-mode:vertical-lr;position:relative;height:100px;width:60px';
+  const mark = 'position:absolute;width:10px;height:10px;background:#f00';
+
+  /// A box at the right edge of a flow that stacks from the right, mirrored
+  /// as the `vertical-lr` box it holds is, with [inside] in it.
+  Future<(FluffyDocument, Pixels)> inMirrored(
+    String inside, {
+    String style = placed,
+    String outer = 'writing-mode:vertical-rl;height:100px',
+  }) async {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div style="$outer"><div id="n" style="$style">$inside'
+      '</div></div>',
+      width: 100,
+      height: 100,
+    );
+    return (document, await renderPixels(document, width: 100, height: 100));
+  }
+
+  test('a box placed against a box that mirrors what it holds stands where '
+      'its sides say, drawn, hit and measured', () async {
+    final (document, pixels) = await inMirrored(
+      '<div id="a" style="$mark;left:5px;top:5px"></div>',
+    );
+    _near(
+      ClientRects(document.layout).of(document.byId('a')).single,
+      [5, 5, 10, 10],
+    );
+    expect(pixels.at(10, 10), red);
+    expect(pixels.at(50, 10), 0xFFFFFFFF);
+    final hits = HitTester(document.layout);
+    expect(hits.hitTest(10, 10), document.byId('a'));
+    expect(hits.hitTest(50, 10), document.byId('n'));
+  });
+
+  test('a box placed by its right and bottom sides against a box that '
+      'mirrors what it holds', () async {
+    final (document, pixels) = await inMirrored(
+      '<div id="a" style="$mark;right:5px;bottom:5px"></div>',
+    );
+    _near(
+      ClientRects(document.layout).of(document.byId('a')).single,
+      [45, 85, 10, 10],
+    );
+    expect(pixels.at(50, 90), red);
+    expect(pixels.at(10, 90), 0xFFFFFFFF);
+  });
+
+  test('a box placed against the padding box of a box that mirrors what it '
+      'holds reaches the padding', () async {
+    final (document, pixels) = await inMirrored(
+      '<div id="a" style="$mark;left:0;top:0"></div>',
+      style: '$placed;padding-left:12px',
+    );
+    _near(
+      ClientRects(document.layout).of(document.byId('a')).single,
+      [0, 0, 10, 10],
+    );
+    expect(pixels.at(5, 5), red);
+  });
+
+  test('a box placed against a box outside the one that mirrors what it '
+      'holds is not mirrored with it', () async {
+    final (document, pixels) = await inMirrored(
+      '<div id="a" style="$mark;left:5px;top:5px"></div>',
+      style: 'writing-mode:vertical-lr;height:100px;width:60px',
+      outer: 'writing-mode:vertical-rl;height:100px;position:relative',
+    );
+    _near(
+      ClientRects(document.layout).of(document.byId('a')).single,
+      [5, 5, 10, 10],
+    );
+    expect(pixels.at(10, 10), red);
+    expect(pixels.at(50, 10), 0xFFFFFFFF);
+  });
+
+  test('a layered box in a box that mirrors what it holds is mirrored with '
+      'it', () async {
+    final (document, pixels) = await inMirrored(
+      '<div style="$mark;position:relative;z-index:1;background:#f00"></div>',
+      style: '$placed;position:static',
+    );
+    // The first block of a lr box lies at its left.
+    expect(pixels.at(5, 5), red);
+  });
+
   test('a vertical flex item is as wide as its line', () {
     final document = layoutHtml(
       '<!DOCTYPE html><div style="display:flex"><b id="v" '

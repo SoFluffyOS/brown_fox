@@ -59,6 +59,7 @@ final class _Deferred {
     this.order, [
     this.scrollX = 0,
     this.scrollY = 0,
+    this.mirror,
   ]);
 
   final int node;
@@ -72,12 +73,18 @@ final class _Deferred {
   final int z;
   final int order;
   var rank = 0;
+
+  /// How the boxes it stands in mirror it, when they mirror what they hold.
+  final Reflection? mirror;
 }
 
 /// The boxes left for one stacking context's positioned layer, or a
 /// clipping box's, as the painter keeps them.
 final class _Layer {
-  _Layer([this.up]);
+  _Layer(this.owner, [this.up]);
+
+  /// The box whose layer this is.
+  final int owner;
 
   final List<_Deferred> items = [];
 
@@ -110,7 +117,7 @@ final class HitTester {
     if (root == DocumentArena.noNode) return DocumentArena.noNode;
     final documentY = viewportY + scrollY;
     final candidates = <_Candidate>[];
-    final context = _Layer();
+    final context = _Layer(root);
     _absoluteTarget = context;
     _fixedTarget = context;
     _visit(root, 0, 0, viewportX, documentY, scrollY, 0, candidates, context);
@@ -141,7 +148,7 @@ final class HitTester {
     if (root == DocumentArena.noNode) return null;
     final documentY = viewportY + scrollY;
     final candidates = <_Candidate>[];
-    final context = _Layer();
+    final context = _Layer(root);
     _absoluteTarget = context;
     _fixedTarget = context;
     _visit(root, 0, 0, viewportX, documentY, scrollY, 0, candidates, context);
@@ -241,10 +248,13 @@ final class HitTester {
     final turns = engine.writing.inUse && engine.writing.isRoot(node);
     final flushesHere = stacking || clips || turns;
     final local = switch (flushesHere) {
-      true => _Layer(switch (stacking) {
-        true => null,
-        false => context,
-      }),
+      true => _Layer(
+        node,
+        switch (stacking) {
+          true => null,
+          false => context,
+        },
+      ),
       false => context,
     };
     if (!outside) {
@@ -355,9 +365,14 @@ final class HitTester {
       originX = 0;
       originY = 0;
     }
-    if (writing.inUse && writing.mirrorsContent(node)) {
-      final (top, bottom) = engine.contentSpan(node);
-      childPy = 2 * originY + top + bottom - childPy;
+    // The boxes left for this box's layer are painted outside what it
+    // mirrors, and see the pointer as it is before that.
+    final flushX = childPx;
+    final flushY = childPy;
+    if (writing.inUse) {
+      final (:block, :lines) = engine.mirrorSums(node);
+      if (lines case final sum?) childPx = 2 * originX + sum - childPx;
+      if (block case final sum?) childPy = 2 * originY + sum - childPy;
     }
     final items = store.paintItems[node];
     final runs = store.runs[node];
@@ -421,7 +436,7 @@ final class HitTester {
       }
     }
     _deferOutOfFlow(node, originX, originY, local, escapingOnly: false);
-    return (childPx, childPy);
+    return (flushX, flushY);
   }
 
   void _deferOutOfFlow(
@@ -483,7 +498,19 @@ final class HitTester {
       target = outer;
     }
     target.items.add(
-      _Deferred(node, x, y, z, target.items.length, scrollX, scrollY),
+      _Deferred(
+        node,
+        x,
+        y,
+        z,
+        target.items.length,
+        scrollX,
+        scrollY,
+        switch (engine.writing.inUse) {
+          true => engine.placedMirrors.of(node, x, y, target.owner),
+          false => null,
+        },
+      ),
     );
   }
 
@@ -562,12 +589,18 @@ final class HitTester {
   ) {
     final node = item.node;
     if (engine.style(node).position != Kw.fixed) {
+      var pointerX = px + item.scrollX;
+      var pointerY = py + item.scrollY;
+      if (item.mirror case final mirror?) {
+        pointerX = mirror.scaleX * (pointerX - mirror.shiftX);
+        pointerY = mirror.scaleY * (pointerY - mirror.shiftY);
+      }
       _visit(
         node,
         item.x,
         item.y,
-        px + item.scrollX,
-        py + item.scrollY,
+        pointerX,
+        pointerY,
         scrollY,
         0,
         candidates,

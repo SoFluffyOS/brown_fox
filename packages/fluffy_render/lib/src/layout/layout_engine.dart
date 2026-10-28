@@ -22,6 +22,7 @@ import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/measured_runs.dart';
 import 'package:fluffy_render/src/layout/paint_order.dart';
+import 'package:fluffy_render/src/layout/placed_mirror.dart';
 import 'package:fluffy_render/src/layout/plain_lines.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
@@ -506,6 +507,10 @@ final class LayoutEngine {
   /// The lines of `vertical-lr` flows, drawn flipped within their bands.
   late final FlippedLines flippedLines = FlippedLines(this);
 
+  /// How the boxes that mirror their content mirror those placed against
+  /// them.
+  late final PlacedMirrors placedMirrors = PlacedMirrors(this);
+
   /// Drops what layout kept of [node] and of the boxes holding it, after
   /// something inside changed that they were measured without, as the
   /// generated boxes of elements styled while layout ran.
@@ -583,6 +588,68 @@ final class LayoutEngine {
     );
   }
 
+  /// What the content of [node] is mirrored across, in its own frame, as the
+  /// sums of the two edges a point is reflected between: along the blocks
+  /// (top and bottom) when the box stacks its lines from the other side
+  /// than the flow it stands in, along the lines (left and right) when its
+  /// lines run the other way. A side the box does not mirror is `null`.
+  /// Boxes placed against it mirror across its padding box rather than its
+  /// content box.
+  ({double? block, double? lines}) mirrorSums(
+    int node, {
+    bool padding = false,
+  }) {
+    final blocks = writing.mirrorsContent(node);
+    final along = writing.reversesLines(node);
+    if (!blocks && !along) return (block: null, lines: null);
+    final metrics = BoxMetrics(style(node), width(node));
+    final inner = switch (padding) {
+      true => 0.0,
+      false => 1.0,
+    };
+    final block = switch (blocks) {
+      true =>
+        metrics.borderTop +
+            height(node) -
+            metrics.borderBottom +
+            inner * (metrics.paddingTop - metrics.paddingBottom),
+      false => null,
+    };
+    final lines = switch (along) {
+      true =>
+        metrics.borderLeft +
+            width(node) -
+            metrics.borderRight +
+            inner * (metrics.paddingLeft - metrics.paddingRight),
+      false => null,
+    };
+    return (block: block, lines: lines);
+  }
+
+  /// [rect], in the frame of the content of [node], mirrored as [node]
+  /// mirrors what it holds.
+  ui.Rect mirrored(int node, ui.Rect rect, {bool padding = false}) {
+    final (:block, :lines) = mirrorSums(node, padding: padding);
+    return ui.Rect.fromLTRB(
+      switch (lines) {
+        final sum? => sum - rect.right,
+        null => rect.left,
+      },
+      switch (block) {
+        final sum? => sum - rect.bottom,
+        null => rect.top,
+      },
+      switch (lines) {
+        final sum? => sum - rect.left,
+        null => rect.right,
+      },
+      switch (block) {
+        final sum? => sum - rect.top,
+        null => rect.bottom,
+      },
+    );
+  }
+
   /// The border box of [node] in document coordinates, including
   /// `position: relative` shifts along the way.
   ui.Rect borderBoxInDocument(int node) =>
@@ -613,6 +680,7 @@ final class LayoutEngine {
     var result = rect;
     var cursor = node;
     var turnsOwn = inContent;
+    var placedAgainst = DocumentArena.noNode;
     while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
       if (turnsOwn && writing.isRoot(cursor)) {
         result = writing.toPhysical(
@@ -622,14 +690,15 @@ final class LayoutEngine {
           height(cursor),
         );
       }
-      if (turnsOwn && writing.mirrorsContent(cursor)) {
-        final (top, bottom) = contentSpan(cursor);
-        result = ui.Rect.fromLTRB(
-          result.left,
-          top + bottom - result.bottom,
-          result.right,
-          top + bottom - result.top,
-        );
+      if (turnsOwn) {
+        // A box placed against a containing block is not mirrored with the
+        // boxes between them, only with the block it is placed against.
+        final passes = placedAgainst != DocumentArena.noNode;
+        final meets = placedAgainst == cursor;
+        if (!passes || meets) {
+          result = mirrored(cursor, result, padding: meets);
+        }
+        if (meets) placedAgainst = DocumentArena.noNode;
       }
       turnsOwn = true;
       result = result.translate(
@@ -638,6 +707,9 @@ final class LayoutEngine {
       );
       final parent = arena.flatParent(cursor);
       result = flippedLines.placeOnFlippedLine(cursor, parent, result);
+      if (style(cursor).position == Kw.absolute) {
+        placedAgainst = writing.containerOf(cursor);
+      }
       cursor = parent;
       // Content inside a scrolled box has moved the other way.
       if (cursor != DocumentArena.noNode && scrollOffsets.containsKey(cursor)) {

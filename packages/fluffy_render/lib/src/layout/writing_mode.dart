@@ -180,39 +180,80 @@ final class WritingModes {
     if (root == DocumentArena.noNode) return base;
     final frame = modeOf(root);
     if (!_vertical(frame)) return base;
-    return turned(node, frame, mirrored: _readsFromLeft(node));
+    return turnedBy(node, _tableOf(node));
   }
 
-  /// Whether the box [node] reads its sides as the blocks of a `vertical-lr`
-  /// box do: it stands in one, and not on one of its lines, which are drawn
-  /// flipped within their band.
-  bool _readsFromLeft(int node) {
-    if (isOnLine(node)) return false;
-    final parent = _arena.flatParent(node);
-    final mode = switch (isRoot(parent)) {
-      true => modeOf(parent),
-      false => _styles.styleOf(parent).writingMode,
+  /// The mode of the flow [node] stands in: its parent's, or for a box
+  /// positioned against a containing block, that block's.
+  int _flowModeOf(int node) {
+    final placed = _styles.styleOf(node).position == Kw.absolute;
+    final holder = switch (placed) {
+      true => containerOf(node),
+      false => _arena.flatParent(node),
     };
-    return mode == Kw.verticalLr;
+    if (holder == DocumentArena.noNode || !_arena.isElement(holder)) {
+      return Kw.horizontalTb;
+    }
+    return switch (isRoot(holder)) {
+      true => modeOf(holder),
+      false => _styles.styleOf(holder).writingMode,
+    };
   }
 
-  /// The style of [node] turned for the frame of writing [mode], with its
-  /// sides as the blocks of a `vertical-lr` box read them when [mirrored].
-  ComputedStyle turned(int node, int mode, {bool mirrored = false}) {
+  /// The containing block an absolutely positioned [node] is placed
+  /// against, the nearest positioned box above it, or none for the page.
+  int containerOf(int node) {
+    var holder = _arena.flatParent(node);
+    while (holder != DocumentArena.noNode &&
+        _arena.isElement(holder) &&
+        _arena.tagAtom[holder] != Atoms.html &&
+        _styles.styleOf(holder).position == Kw.staticPosition) {
+      holder = _arena.flatParent(holder);
+    }
+    return holder;
+  }
+
+  /// How the sides of the box [node] are read in the frame it is laid out
+  /// in, which is the frame of the flow it stands in: lines of a flow that
+  /// stacks from the left read as those of a turned frame mirrored, except
+  /// on a line, which is drawn flipped within its band.
+  List<int> _tableOf(int node) => switch (_flowModeOf(node)) {
+    Kw.sidewaysLr => counterclockwise,
+    Kw.verticalLr when !isOnLine(node) => transposed,
+    _ => clockwise,
+  };
+
+  /// Whether the blocks of a flow written [mode] stack from the left.
+  static bool _stacksFromLeft(int mode) =>
+      mode == Kw.verticalLr || mode == Kw.sidewaysLr;
+
+  /// Whether the blocks of the flow [node] stands in stack from the left, as
+  /// its own lines are drawn: lines of `vertical-lr` text are flipped within
+  /// their band, so a box on one is placed as in a flow stacking from the
+  /// right.
+  bool _flowStacksFromLeft(int node) => switch (_flowModeOf(node)) {
+    Kw.verticalLr => !isOnLine(node),
+    final mode => _stacksFromLeft(mode),
+  };
+
+  /// The style of [node] with its sides read through [table].
+  ComputedStyle turnedBy(int node, List<int> table) {
     final pool = _styles.pool;
-    final table = switch (mode) {
-      Kw.sidewaysLr => counterclockwise,
-      _ when mirrored => transposed,
-      _ => clockwise,
-    };
     return pool[pool.permuted(_arena.styleId[node], table)];
   }
+
+  /// The style of [node] turned for the frame of writing [mode].
+  ComputedStyle turned(int node, int mode) => turnedBy(node, switch (mode) {
+    Kw.sidewaysLr => counterclockwise,
+    Kw.verticalLr => transposed,
+    _ => clockwise,
+  });
 
   /// The style what the root [node] holds is laid out against: turned for
   /// a flow writing down, as written for one writing across inside it.
   ComputedStyle innerStyle(int node) {
     final mode = modeOf(node);
-    if (_vertical(mode)) return turned(node, mode, mirrored: mirrors(mode));
+    if (_vertical(mode)) return turned(node, mode);
     return _styles.styleOf(node);
   }
 
@@ -228,24 +269,37 @@ final class WritingModes {
     return laysOutTurned(node);
   }
 
-  /// Whether what the block [node] holds is mirrored across its content box
-  /// before its lines are flipped: it writes `vertical-lr` where its lines
-  /// would stack from the right, or `vertical-rl` where they would stack
-  /// from the left, as they do in the box it stands in unless it stands on
-  /// one of that box's lines, which stack as `vertical-rl` do.
-  bool mirrorsContent(int node) {
+  /// Whether [node] is a box that keeps lines of its own in a flow that
+  /// lays out turned, and so may write the other way round than that flow.
+  bool _holdsLines(int node) {
     if (!inUse || !_arena.isElement(node) || isRoot(node)) return false;
     if (!laysOutTurned(node)) return false;
-    final style = _styles.styleOf(node);
-    final display = style.display;
-    final holds =
-        display == Kw.block ||
+    final display = _styles.styleOf(node).display;
+    return display == Kw.block ||
         display == Kw.inlineBlock ||
         display == Kw.listItem ||
         display == Kw.flowRoot ||
         isOnLine(node) && display != Kw.inline;
-    if (!holds) return false;
-    return mirrors(style.writingMode) != _readsFromLeft(node);
+  }
+
+  /// Whether what the block [node] holds is mirrored across its content box
+  /// before its lines are flipped: its lines stack from the left where the
+  /// flow it stands in stacks from the right, or the other way round, as
+  /// `vertical-lr` and `sideways-lr` boxes do inside `vertical-rl` lines.
+  bool mirrorsContent(int node) {
+    if (!_holdsLines(node)) return false;
+    final own = _styles.styleOf(node).writingMode;
+    return _stacksFromLeft(own) != _flowStacksFromLeft(node);
+  }
+
+  /// Whether what the block [node] holds is mirrored along its lines too,
+  /// across its content box: its lines run up where those of the flow it
+  /// stands in run down, or the other way round, which only `sideways-lr`
+  /// does. With [mirrorsContent] that turns the content half a turn.
+  bool reversesLines(int node) {
+    if (!_holdsLines(node)) return false;
+    final own = _styles.styleOf(node).writingMode;
+    return (own == Kw.sidewaysLr) != (_flowModeOf(node) == Kw.sidewaysLr);
   }
 
   /// Whether the lines of [node] run down: it is laid out in the turned

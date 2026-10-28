@@ -96,8 +96,27 @@ final class AbsoluteLayouter {
   void _layout(int node, int container, int root) {
     final style = engine.cascadedStyle(node);
     final isViewport = container == root;
-    final containerStyle = engine.style(container);
+    // The content of the root of a turned flow is laid out turned: its
+    // containing block is as wide as the box is tall, and as tall as it is
+    // wide, with the sides it reads turned.
+    final turnedRoot =
+        !isViewport &&
+        engine.writing.inUse &&
+        engine.writing.isRoot(container) &&
+        engine.writing.laysOutTurned(container);
+    final containerStyle = switch (turnedRoot) {
+      true => engine.writing.innerStyle(container),
+      false => engine.style(container),
+    };
     final containerMetrics = BoxMetrics(containerStyle, 0);
+    final containerWidth = switch (turnedRoot) {
+      true => engine.height(container),
+      false => engine.width(container),
+    };
+    final containerHeight = switch (turnedRoot) {
+      true => engine.width(container),
+      false => engine.height(container),
+    };
     final (containerX, containerY) = switch (isViewport) {
       true => (0.0, 0.0),
       false => _origin(container),
@@ -113,14 +132,14 @@ final class AbsoluteLayouter {
     final blockWidth = switch (isViewport) {
       true => engine.viewportWidth,
       false =>
-        engine.width(container) -
+        containerWidth -
             containerMetrics.borderLeft -
             containerMetrics.borderRight,
     };
     final blockHeight = switch (isViewport) {
       true => engine.viewportHeight,
       false =>
-        engine.height(container) -
+        containerHeight -
             containerMetrics.borderTop -
             containerMetrics.borderBottom,
     };
