@@ -413,6 +413,46 @@ final class DocumentArena {
     return slot;
   }
 
+  /// Gives [copy] the attributes of [source], as cloning does: [copy] was
+  /// just made, holds no attribute and is in no tree, so nothing observes
+  /// it and nothing is reported. The values share [source]'s spans.
+  void copyAttributes(int source, int copy) {
+    var from = firstAttr[source];
+    while (from != noNode) {
+      if (_attrLength == _attrCapacity) _growAttrs();
+      final slot = _attrLength++;
+      attrName[slot] = attrName[from];
+      attrNext[slot] = noNode;
+      attrBuffer[slot] = attrBuffer[from];
+      attrStart[slot] = attrStart[from];
+      attrLength[slot] = attrLength[from];
+      if (attrOverrides[from] case final override?) {
+        attrOverrides[slot] = override;
+      }
+      _linkAttribute(copy, slot);
+      _indexCopied(copy, slot);
+      from = attrNext[from];
+    }
+    attributeVersion++;
+  }
+
+  /// Indexes the attribute at [slot] of a copy. The id stays with an
+  /// element of the document that carries it, which the copy, in no tree,
+  /// does not come before; one in no document, such as the template the
+  /// copy came from, gives it up to the copy, which is put in next.
+  void _indexCopied(int copy, int slot) {
+    if (attrName[slot] != Atoms.idAttr) {
+      _indexAttribute(copy, attrName[slot], slot);
+      return;
+    }
+    final value = atoms.intern(attributeAt(slot));
+    idAtom[copy] = value;
+    final holder = idIndex[value];
+    final held =
+        holder != null && idAtom[holder] == value && isInside(holder, 0);
+    if (!held) idIndex[value] = copy;
+  }
+
   /// The slot of [node]'s attribute [name], or [noNode].
   int findAttribute(int node, int name) {
     var slot = firstAttr[node];

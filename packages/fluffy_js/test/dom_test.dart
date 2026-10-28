@@ -186,6 +186,36 @@ void main() {
       );
     });
 
+    test('cloneNode copies attributes as parsed and as set by script, and '
+        'tells no observer about the copy', () {
+      final dom = DomHarness(
+        '<div id="src" class="a b" data-x="1" style="color: red">'
+        '<span title="t">s</span></div>',
+      );
+      expect(
+        dom.show('''
+          const seen = [];
+          new MutationObserver((list) => seen.push(list.length))
+            .observe(document.body, { attributes: true, subtree: true });
+          const source = document.getElementById('src');
+          source.setAttribute('data-y', 'set');
+          source.className = 'a c';
+          const copy = source.cloneNode(true);
+          document.body.append(copy);
+          copy.id = 'copy';
+          result = [
+            copy.getAttributeNames().join(' '),
+            copy.className, copy.classList.contains('c'),
+            copy.dataset.x + copy.dataset.y, copy.style.color,
+            copy.firstElementChild.title,
+            document.getElementById('copy') === copy,
+            document.getElementById('src') === source,
+          ].join();
+        '''),
+        "'id class data-x style data-y,a c,true,1set,red,t,true,true'",
+      );
+    });
+
     test('cloneNode, replaceWith, remove, append, prepend, before, after', () {
       final dom = DomHarness(page);
       expect(

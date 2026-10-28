@@ -407,12 +407,12 @@ final class NodeApi {
     }
     if (tag == Atoms.text) return arena.createTextNode(arena.textOf(node));
     final copy = arena.createElement(tag);
-    var slot = arena.firstAttr[node];
-    while (slot != DocumentArena.noNode) {
-      arena.setAttribute(copy, arena.attrName[slot], arena.attributeAt(slot));
-      slot = arena.attrNext[slot];
-    }
-    arena.controls.copy(node, copy);
+    // The copy is in no tree yet: nothing observes its attributes. Setting
+    // them one at a time asked every mutation observer about each, 12 to
+    // 25 ms for a template github.com clones.
+    arena
+      ..copyAttributes(node, copy)
+      ..controls.copy(node, copy);
     if (!deep) return copy;
     final contents = arena.templateContents[node];
     if (contents != null) {
