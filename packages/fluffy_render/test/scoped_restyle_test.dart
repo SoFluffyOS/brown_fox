@@ -128,6 +128,29 @@ void _cases() {
     );
   });
 
+  test('a read leaves what is below a hidden or out-of-flow box before it '
+      'to the next frame, and not what is below one that holds it', () {
+    final doc = _readAfter(
+      '<div style="position:absolute"><p id="menu">m</p></div>'
+          '<div style="display:none"><p id="hidden">h</p></div>'
+          '<div style="position:absolute"><div id="target">x</div>'
+          '<p id="inside">i</p></div><div id="after"></div>',
+      {
+        'menu': 'height:31px',
+        'hidden': 'height:32px',
+        'inside': 'height:33px',
+        'target': 'width:40px',
+      },
+      'target',
+    );
+    expect(_height(doc, 'menu'), isNot(31));
+    expect(_height(doc, 'hidden'), isNot(32));
+    expect(_height(doc, 'inside'), 33);
+    doc.pump(400, 600);
+    expect(_height(doc, 'menu'), 31);
+    expect(_height(doc, 'hidden'), 32);
+  });
+
   test('a computed style read restyles as far as the element and lays out '
       'nothing', () {
     final doc =

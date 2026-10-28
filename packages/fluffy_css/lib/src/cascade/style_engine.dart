@@ -1392,10 +1392,12 @@ final class StyleEngine implements StyleInvalidation {
       _stopChain.add(cursor);
       cursor = arena.flatParent(cursor);
     }
+    _stopAfter = last;
     try {
       return restyleSlice(_unlimited, sliceIndex: false);
     } finally {
       _stopChain.clear();
+      _stopAfter = DocumentArena.noNode;
     }
   }
 
@@ -1404,6 +1406,9 @@ final class StyleEngine implements StyleInvalidation {
   /// The flat-tree ancestors of the element a [restyleThrough] pass stops
   /// after, and that element: the pass is past it once it leaves one.
   final Set<int> _stopChain = {};
+
+  /// The element a [restyleThrough] pass stops after.
+  var _stopAfter = DocumentArena.noNode;
 
   /// The time a [resolveSlice] pass may take, or `-1` outside one.
   var _sliceMicros = -1;
@@ -1807,10 +1812,42 @@ final class StyleEngine implements StyleInvalidation {
       };
       if (explicit && _hasSiblingCombinators) _flagFollowingSiblings(node);
     }
+    if (_leavesBelow(node, styleId)) {
+      // What is below places and sizes nothing the read waits for: it
+      // stays flagged, with what this element passes on, for the next
+      // pass.
+      arena.dirtyFlags[node] =
+          (arena.dirtyFlags[node] & ~_styleBits) | DirtyFlags.subtreeStyle;
+      if (childMode != _Mode.none) _flagRest(arena.flatFirstChild(node));
+      return;
+    }
     arena.dirtyFlags[node] = arena.dirtyFlags[node] & ~_styleBits;
 
     final childBloom = _extendBloom(bloom, node);
     _descend(node, childMode, childBloom, styleId, _trie.descent(chain));
+  }
+
+  /// Whether a [restyleThrough] pass leaves the subtree of [node], styled
+  /// [styleId], for a later pass: [node] lies before the element the pass
+  /// stops after, outside it, and is not shown or is placed out of the
+  /// flow, so nothing below it moves or sizes that element, whose own style
+  /// follows only from its ancestors. github.com's reads restyled every
+  /// menu and dialog before the box they read.
+  bool _leavesBelow(int node, int styleId) {
+    if (_stopChain.isEmpty || _stopChain.contains(node)) return false;
+    if (_usesCounters || usesAnchors) return false;
+    final style = pool[styleId];
+    final hides = style.isDisplayNone || style.isOutOfFlow;
+    return hides && !_flatInside(node, _stopAfter);
+  }
+
+  bool _flatInside(int node, int ancestor) {
+    var cursor = node;
+    while (cursor != DocumentArena.noNode) {
+      if (cursor == ancestor) return true;
+      cursor = arena.flatParent(cursor);
+    }
+    return false;
   }
 
   bool _itemsChanged(int oldId, int styleId) {
