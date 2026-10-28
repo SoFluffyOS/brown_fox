@@ -611,7 +611,7 @@ final class ClientRects {
           keys.addAll([for (final _ in pieces) key]);
         }
         if (fragments.isNotEmpty) {
-          return _withBlocks(node, _withEdges(node, fragments), keys);
+          return _withBlocks(node, _withEdges(node, block, fragments), keys);
         }
       }
       block = _arena.flatParent(block);
@@ -776,7 +776,11 @@ final class ClientRects {
 
   /// Adds [node]'s padding and border: above and below every fragment, on
   /// the start of the first and the end of the last.
-  List<ui.Rect> _withEdges(int node, List<ui.Rect> fragments) {
+  List<ui.Rect> _withEdges(int node, int block, List<ui.Rect> fragments) {
+    final writing = engine.writing;
+    if (writing.inUse && writing.laysOutTurned(block)) {
+      return _withVerticalEdges(node, block, fragments);
+    }
     final metrics = BoxMetrics(engine.style(node), 0);
     final top = metrics.paddingTop + metrics.borderTop;
     final bottom = metrics.paddingBottom + metrics.borderBottom;
@@ -798,6 +802,55 @@ final class ClientRects {
                 false => 0.0,
               },
           fragments[index].bottom + bottom,
+        ),
+    ];
+  }
+
+  /// [_withEdges] for an inline element in lines that run down: the
+  /// fragments are in the page's frame, so the sides are those written,
+  /// left and right across the lines and top and bottom along them, and
+  /// the start of the lines is at the top unless the direction is
+  /// right to left or the lines are `sideways-lr`.
+  List<ui.Rect> _withVerticalEdges(
+    int node,
+    int block,
+    List<ui.Rect> fragments,
+  ) {
+    final metrics = BoxMetrics(engine.styles.styleOf(node), 0);
+    final rtl =
+        engine.styles.styleOf(block).keywordOf(Prop.direction) == Kw.rtl;
+    final upwards = switch (engine.writing.modeOf(block)) {
+      Kw.sidewaysLr => !rtl,
+      _ => rtl,
+    };
+    final top = metrics.paddingTop + metrics.borderTop;
+    final bottom = metrics.paddingBottom + metrics.borderBottom;
+    final start = switch (upwards) {
+      true => bottom,
+      false => top,
+    };
+    final end = switch (upwards) {
+      true => top,
+      false => bottom,
+    };
+    final last = fragments.length - 1;
+    return [
+      for (var index = 0; index <= last; index++)
+        ui.Rect.fromLTRB(
+          fragments[index].left - metrics.paddingLeft - metrics.borderLeft,
+          fragments[index].top -
+              switch ((upwards, index == last)) {
+                (true, true) => end,
+                (false, _) when index == 0 => start,
+                _ => 0.0,
+              },
+          fragments[index].right + metrics.paddingRight + metrics.borderRight,
+          fragments[index].bottom +
+              switch ((upwards, index == 0)) {
+                (true, true) => start,
+                (false, _) when index == last => end,
+                _ => 0.0,
+              },
         ),
     ];
   }

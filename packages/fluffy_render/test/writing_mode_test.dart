@@ -285,6 +285,44 @@ void main() {
     _near(span, [3, 25, 10, 10]);
   });
 
+  test('an inline box in vertical lines takes its padding and border on the '
+      'sides they are written for', () {
+    // Left and right are across the lines, top and bottom along them,
+    // whichever way the lines read.
+    for (final direction in ['ltr', 'rtl']) {
+      final document = layoutHtml(
+        '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl;'
+        'direction:$direction">ab<span id="s" style="padding:0 3px;'
+        'border:1px solid">cd</span>ef</div>',
+        width: 100,
+        height: 100,
+      );
+      final span = ClientRects(document.layout).of(document.byId('s')).single;
+      expect(span.width, closeTo(18, 0.01), reason: direction);
+      expect(span.height, closeTo(22, 0.01), reason: direction);
+      expect(span.left, closeTo(-4, 0.01), reason: direction);
+    }
+  });
+
+  test('the edges of an inline box that wraps sit on its first and last '
+      'fragments along the lines, the start at the top', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl;'
+      'height:30px">a<span id="s" style="padding:2px 0 5px">b cd ef</span>'
+      '</div>',
+      width: 100,
+      height: 100,
+    );
+    final rects = ClientRects(document.layout).of(document.byId('s'));
+    expect(rects.length, 3);
+    expect(rects.first.top, closeTo(10, 0.01));
+    expect(rects.first.bottom, closeTo(22, 0.01));
+    expect(rects[1].top, closeTo(0, 0.01));
+    expect(rects[1].bottom, closeTo(20, 0.01));
+    expect(rects.last.top, closeTo(0, 0.01));
+    expect(rects.last.bottom, closeTo(25, 0.01));
+  });
+
   test('a vertical flex item is as wide as its line', () {
     final document = layoutHtml(
       '<!DOCTYPE html><div style="display:flex"><b id="v" '
