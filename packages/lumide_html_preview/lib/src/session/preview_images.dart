@@ -436,5 +436,5 @@ Uint8List? decodeDataUri(String source) {
       return null;
     }
   }
-  return Uint8List.fromList(utf8.encode(Uri.decodeFull(payload)));
+  return percentDecodeBytes(payload);
 }

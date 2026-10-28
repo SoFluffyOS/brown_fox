@@ -81,9 +81,9 @@ final class PathResolver {
     if (cleaned.startsWith('file://')) {
       // A host in the address leaves no local path to convert, only the
       // path part, which is decoded below like any other reference.
-      cleaned = Uri.parse(cleaned).path;
+      cleaned = Uri.tryParse(cleaned)?.path ?? cleaned.substring(7);
     }
-    cleaned = Uri.decodeFull(cleaned);
+    cleaned = utf8.decode(percentDecodeBytes(cleaned), allowMalformed: true);
     if (p.isAbsolute(cleaned)) {
       if (cleaned.startsWith('/') && !File(cleaned).existsSync()) {
         return p.normalize(p.join(directory, cleaned.substring(1)));
@@ -96,4 +96,35 @@ final class PathResolver {
     };
     return p.normalize(p.join(base, cleaned));
   }
+}
+
+/// The UTF-8 bytes of [text] with each `%XX` escape replaced by its byte.
+///
+/// A `%` that starts no escape stays as it is, as in a browser's URL parser,
+/// instead of failing the whole address.
+Uint8List percentDecodeBytes(String text) {
+  final source = utf8.encode(text);
+  final bytes = BytesBuilder(copy: false);
+  var start = 0;
+  for (var i = 0; i + 2 < source.length; i++) {
+    if (source[i] != 0x25) continue;
+    final high = _hexValue(source[i + 1]);
+    final low = _hexValue(source[i + 2]);
+    if (high < 0 || low < 0) continue;
+    bytes
+      ..add(Uint8List.sublistView(source, start, i))
+      ..addByte(high * 16 + low);
+    start = i + 3;
+    i += 2;
+  }
+  if (start == 0) return source;
+  bytes.add(Uint8List.sublistView(source, start));
+  return bytes.takeBytes();
+}
+
+int _hexValue(int code) {
+  if (code >= 0x30 && code <= 0x39) return code - 0x30;
+  final lower = code | 0x20;
+  if (lower >= 0x61 && lower <= 0x66) return lower - 0x61 + 10;
+  return -1;
 }
