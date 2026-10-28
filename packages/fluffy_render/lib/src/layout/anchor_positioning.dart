@@ -193,9 +193,18 @@ final class AnchorPositioning {
     _collectAnchors();
     final rects = <String, ui.Rect?>{};
     final own = _plan(node, container, style, frame, TryOption.own, rects);
+    final options = _options(node, style);
+    // What the author wrote with `!important` is not changed by the
+    // declarations of a rule the box tries.
+    final important = switch (options.any(
+      (option) => option.declarations.isNotEmpty,
+    )) {
+      true => engine.styles.importantPropsOf(node),
+      false => const <int>{},
+    };
     final fallbacks = [
-      for (final option in _options(node, style))
-        _plan(node, container, style, frame, option, rects),
+      for (final option in options)
+        _plan(node, container, style, frame, option, rects, important),
     ];
     final order = _text(style, Prop.positionTryOrder)?.toLowerCase();
     final byWidth = switch (order) {
@@ -224,12 +233,14 @@ final class AnchorPositioning {
     ComputedStyle style,
     PlacementFrame frame,
     TryOption option,
-    Map<String, ui.Rect?> rects,
-  ) {
+    Map<String, ui.Rect?> rects, [
+    Set<int> important = const {},
+  ]) {
     final transform = TryTransform.of(option.tactics);
     final lanes = _Lanes.of(style);
     for (final MapEntry(key: prop, value: value)
         in option.declarations.entries) {
+      if (important.contains(prop)) continue;
       lanes.write(prop, value, style, engine);
     }
     final turned = switch (transform.isIdentity) {

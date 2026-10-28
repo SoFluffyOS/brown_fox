@@ -905,6 +905,36 @@ final class StyleEngine implements StyleInvalidation {
     return _expand(declaration, substituted);
   }
 
+  /// The properties an `!important` declaration of a rule [node] matches
+  /// or of its style attribute sets, as longhands on the sides the
+  /// element's writing mode gives flow-relative ones. Declarations that
+  /// are applied over the author's own, as those of `@position-try`, give
+  /// way to these.
+  Set<int> importantPropsOf(int node) {
+    _prepare();
+    if (_unstyledCount != 0 && _isUnstyled(node)) _styleOnDemand(node);
+    final saved = _bloomWords;
+    // Every ancestor test passes: the full match decides.
+    _bloomWords = Int32List(AncestorBloom.words * 2)
+      ..fillRange(0, AncestorBloom.words * 2, -1);
+    try {
+      _gather(node, 0, PathTrie.none);
+    } finally {
+      _bloomWords = saved;
+    }
+    final parentNode = arena.flatParent(node);
+    final parent = switch (arena.isElement(parentNode)) {
+      true => pool[arena.styleId[parentNode]],
+      false => pool[pool.initialId],
+    };
+    _collectAssignments(_customScopeOf(node), _inlineBlock(node), null);
+    _placeLogical(parent);
+    return {
+      for (var index = _importantFrom; index < _assignedProps.length; index++)
+        _assignedProps[index],
+    };
+  }
+
   Map<int, String> _customScopeOf(int node) {
     if (node < 0 || node >= _scopes.length) return _emptyScope;
     return _scopes[node] ?? _emptyScope;
@@ -3048,6 +3078,7 @@ final class StyleEngine implements StyleInvalidation {
     }
 
     for (final important in const [false, true]) {
+      if (important) _importantFrom = _assignedProps.length;
       for (var index = 0; index < _matchBlocks.length; index++) {
         visit(_matchBlocks[index], _rankOf(_matchKeys[index]), important);
       }
@@ -3057,6 +3088,10 @@ final class StyleEngine implements StyleInvalidation {
       }
     }
   }
+
+  /// Where the `!important` assignments start in the assignments of the
+  /// element last gathered: they come after all the others.
+  var _importantFrom = 0;
 
   /// Whether an assignment of the element being styled is `revert` or
   /// `revert-layer`.

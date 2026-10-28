@@ -430,6 +430,41 @@ void main() {
       );
       expect(_box(later, 't'), const ui.Rect.fromLTWH(100, 9, 10, 50));
     });
+
+    test('keep to what the author wrote with !important', () {
+      // The rule changes the top and the left; the left stays.
+      final rule = _document(
+        _page(
+          'left: 100px; top: 170px',
+          'top: anchor(bottom); width: 10px; height: 50px; '
+              'position-try-fallbacks: --y',
+        ),
+        '@position-try --y { top: 3px; left: 7px } '
+        '#t { left: anchor(left) !important }',
+      );
+      expect(_box(rule, 't'), const ui.Rect.fromLTWH(100, 3, 10, 50));
+      final inline = _document(
+        _page(
+          'left: 100px; top: 170px',
+          'top: anchor(bottom); width: 10px; height: 50px; '
+              'left: anchor(left) !important; position-try-fallbacks: --y',
+        ),
+        '@position-try --y { top: 3px; left: 7px }',
+      );
+      expect(_box(inline, 't'), const ui.Rect.fromLTWH(100, 3, 10, 50));
+      // A shorthand marked !important holds each of its sides.
+      final shorthand = _document(
+        _page(
+          'left: 100px; top: 170px',
+          'top: anchor(bottom); left: anchor(left); height: 50px; '
+              'position-try-fallbacks: --y',
+        ),
+        '@position-try --y { top: 3px; left: 7px; margin: 2px 3px; '
+        'width: 25px } '
+        '#t { margin: 1px !important; width: 12px !important }',
+      );
+      expect(_box(shorthand, 't'), const ui.Rect.fromLTWH(8, 4, 12, 50));
+    });
   });
 
   group('scrolling and position-visibility', () {
