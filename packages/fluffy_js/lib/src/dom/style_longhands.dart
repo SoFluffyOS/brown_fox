@@ -15,6 +15,13 @@ abstract final class StyleLonghands {
   static const Map<String, List<String>> _pairs = {
     'gap': ['row-gap', 'column-gap'],
     'overflow': ['overflow-x', 'overflow-y'],
+    'inset-block': ['inset-block-start', 'inset-block-end'],
+    'inset-inline': ['inset-inline-start', 'inset-inline-end'],
+    'margin-block': ['margin-block-start', 'margin-block-end'],
+    'margin-inline': ['margin-inline-start', 'margin-inline-end'],
+    'padding-block': ['padding-block-start', 'padding-block-end'],
+    'padding-inline': ['padding-inline-start', 'padding-inline-end'],
+    'place-self': ['align-self', 'justify-self'],
   };
 
   /// The longhand names [property] stands for; itself when it is none of

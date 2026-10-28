@@ -127,6 +127,121 @@ void main() {
     });
   });
 
+  group('@position-try', () {
+    DomHarness tryPage(String css) => DomHarness(
+      '<html><head><style id="s">$css</style></head><body></body></html>',
+    );
+
+    test('is a CSSPositionTryRule with a name and descriptors', () {
+      expect(
+        tryPage('@position-try --y { top: 3px; left: 7px }').show('''
+          const r = document.getElementById('s').sheet.cssRules[0];
+          result = [r.constructor.name, r.type, r.name, r.cssText,
+            r.style.constructor.name, r.style.cssText, r.style.length,
+            r.style.item(0), r.style.getPropertyValue('top'), r.style.top,
+            r.parentRule, r instanceof CSSRule,
+            Object.prototype.toString.call(r.style)].join('|');
+        '''),
+        "'CSSPositionTryRule|0|--y|@position-try --y { top: 3px; left: 7px; }"
+        '|CSSPositionTryDescriptors|top: 3px; left: 7px;|2|top|3px|3px||true'
+        "|[object CSSPositionTryDescriptors]'",
+      );
+    });
+
+    test('holds what the rule allows and nothing marked !important', () {
+      expect(
+        tryPage('''@position-try --y { top: 1px !important; display: block;
+          color: red; padding: 1px; position-try-fallbacks: flip-block;
+          anchor-name: --a; place-self: start end; inset-inline: 2px;
+          margin-block: 4px 5px; block-size: 6px; position-area: top;
+          left: 3px }''').show('''
+          const r = document.getElementById('s').sheet.cssRules[0];
+          result = [r.cssText, r.style.length].join('|');
+        '''),
+        "'@position-try --y { place-self: start end; inset-inline: 2px; "
+        'margin-block: 4px 5px; block-size: 6px; position-area: top; '
+        "left: 3px; }|9'",
+      );
+    });
+
+    test('reads position-area with the horizontal keyword first', () {
+      expect(
+        tryPage('''@position-try --a { position-area: TOP  right }
+          @position-try --b { position-area: top center }
+          @position-try --c { position-area: inline-end block-start }
+          @position-try --d { position-area: span-all top }
+          @position-try --e { position-area: center left }
+          @position-try --f { position-area: start end }''').show('''
+          result = Array.from(document.getElementById('s').sheet.cssRules)
+            .map((r) => r.style.positionArea).join('|');
+        '''),
+        "'right top|center top|block-start inline-end|top|left center"
+        "|start end'",
+      );
+    });
+
+    test('changes through style, insertRule and deleteRule, and not by name', () {
+      final dom = tryPage('@position-try --y { top: 3px; left: 7px }');
+      expect(
+        dom.show('''
+          const sheet = document.getElementById('s').sheet;
+          const r = sheet.cssRules[0];
+          r.style.top = '9px';
+          r.style.setProperty('width', '5px');
+          r.style.removeProperty('left');
+          r.style.color = 'red';
+          r.style.setProperty('padding', '1px');
+          r.name = '--z';
+          r.cssText = '@position-try --z { top: 1px }';
+          const a = [r.name, r.cssText];
+          r.style.cssText = 'left: 4px; color: red; top: 7px !important';
+          a.push(r.style.cssText);
+          sheet.insertRule('@position-try --n { top: 3px !important; left: 5px }', 1);
+          a.push(sheet.cssRules[1].cssText, sheet.cssRules.length);
+          sheet.deleteRule(0);
+          a.push(sheet.cssRules.length);
+          result = a.join('|');
+        '''),
+        "'--y|@position-try --y { top: 9px; width: 5px; }|left: 4px;"
+        "|@position-try --n { left: 5px; }|2|1'",
+      );
+      expect(
+        dom.show("result = document.getElementById('s').textContent"),
+        "'@position-try --n { left: 5px; }'",
+      );
+    });
+
+    test('a rule without a dashed name is not a rule', () {
+      expect(
+        tryPage('''@position-try y { top: 3px } @position-try --Y { top: 3px }
+          @position-try  --spaced   { top: 3px } @position-try --a,--b { top: 1px }
+          @position-try { top: 1px } @position-try --x''').show('''
+          const sheet = document.getElementById('s').sheet;
+          let thrown = '';
+          try { sheet.insertRule('@position-try q { top: 1px }', 0) }
+          catch (e) { thrown = e.name }
+          result = Array.from(sheet.cssRules).map((r) => r.cssText)
+            .concat(thrown).join('|');
+        '''),
+        "'@position-try --Y { top: 3px; }|@position-try --spaced { top: 3px; }"
+        "|SyntaxError'",
+      );
+    });
+
+    test('in a @media rule, it is a rule of that rule', () {
+      expect(
+        tryPage('@media screen { @position-try --y { top: 3px } }').show('''
+          const m = document.getElementById('s').sheet.cssRules[0];
+          const r = m.cssRules[0];
+          result = [m.constructor.name, r.constructor.name,
+            r.parentRule.constructor.name, r.cssText].join('|');
+        '''),
+        "'CSSMediaRule|CSSPositionTryRule|CSSMediaRule"
+        "|@position-try --y { top: 3px; }'",
+      );
+    });
+  });
+
   group('CSS', () {
     test('supports tests properties and conditions', () {
       expect(

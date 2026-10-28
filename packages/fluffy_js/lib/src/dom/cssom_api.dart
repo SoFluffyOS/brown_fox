@@ -4,6 +4,7 @@ import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/css_rules.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
+import 'package:fluffy_js/src/dom/position_try_descriptors.dart';
 import 'package:fluffy_js/src/dom/style_api.dart';
 import 'package:fluffy_js/src/dom/url_parts.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
@@ -21,6 +22,7 @@ enum CssRuleKind {
   keyframe(8),
   namespace(10),
   supports(12),
+  positionTry(0),
   layerBlock(0),
   container(0),
   grouping(0);
@@ -70,6 +72,7 @@ final class JsCssRule extends JsObject {
       CssRuleKind.style ||
       CssRuleKind.fontFace ||
       CssRuleKind.page ||
+      CssRuleKind.positionTry ||
       CssRuleKind.keyframe => switch (serializeDeclarations(
         parseDeclarations(body),
       )) {
@@ -178,6 +181,24 @@ final class JsRuleStyle extends JsStyleBase {
   }
 }
 
+/// The declarations of an `@position-try` rule, which take only the
+/// properties the rule allows.
+final class JsPositionTryStyle extends JsRuleStyle {
+  JsPositionTryStyle(super.proto, super.ctx, super.rule);
+
+  @override
+  String get className => 'CSSPositionTryDescriptors';
+
+  @override
+  void store(List<(String, String)> declarations) =>
+      super.store(PositionTryDescriptors.keep(declarations));
+
+  @override
+  set text(String value) => super.store(
+    PositionTryDescriptors.read(parseDeclarations(value)),
+  );
+}
+
 /// The CSS object model: `document.styleSheets`, `element.sheet`,
 /// `CSSStyleSheet`, `insertRule`, `adoptedStyleSheets` and `CSS`.
 final class CssomApi {
@@ -231,10 +252,13 @@ final class CssomApi {
     JsCssRule? parent,
     String text,
   ) => [
-    for (final rule in CssText.splitRules(text)) _makeRule(sheet, parent, rule),
+    for (final source in CssText.splitRules(text))
+      ?_makeRule(sheet, parent, source),
   ];
 
-  JsCssRule _makeRule(
+  /// The rule [text] holds, or `null` when it is not valid: an
+  /// `@position-try` rule without a dashed name.
+  JsCssRule? _makeRule(
     JsCssSheet sheet,
     JsCssRule? parent,
     String text, {
@@ -253,6 +277,19 @@ final class CssomApi {
       kind = CssRuleKind.fontFace;
     } else if (lower.startsWith('@page')) {
       kind = CssRuleKind.page;
+    } else if (lower.startsWith('@position-try')) {
+      final name = PositionTryDescriptors.nameOf(prelude);
+      if (name == null || body == null) return null;
+      return JsCssRule(
+        _kindProtos[CssRuleKind.positionTry] ?? ruleProto,
+        sheet,
+        parent,
+        CssRuleKind.positionTry,
+        '@position-try $name',
+        serializeDeclarations(
+          PositionTryDescriptors.read(parseDeclarations(body)),
+        ),
+      );
     } else if (lower.startsWith('@keyframes') ||
         lower.startsWith('@-webkit-keyframes')) {
       kind = CssRuleKind.keyframes;
@@ -291,7 +328,7 @@ final class CssomApi {
       case CssRuleKind.keyframes:
         rule.children = [
           for (final inner in CssText.splitRules(body ?? ''))
-            _makeRule(sheet, rule, inner, keyframe: true),
+            ?_makeRule(sheet, rule, inner, keyframe: true),
         ];
       default:
         break;
@@ -697,6 +734,14 @@ final class CssomApi {
       parsed.single,
       keyframe: parent?.kind == CssRuleKind.keyframes,
     );
+    if (rule == null) {
+      throw JsThrow(
+        exceptions.make(
+          'SyntaxError',
+          "Failed to execute 'insertRule' on 'CSSStyleSheet': Failed to parse the rule '$text'.",
+        ),
+      );
+    }
     rules.insert(index, rule);
     sheet.rules = switch (parent) {
       null => rules,
@@ -850,11 +895,20 @@ final class CssomApi {
     kindProto('CSSImportRule', CssRuleKind.import);
     kindProto('CSSFontFaceRule', CssRuleKind.fontFace);
     kindProto('CSSPageRule', CssRuleKind.page);
+    kindProto('CSSPositionTryRule', CssRuleKind.positionTry);
     kindProto('CSSKeyframesRule', CssRuleKind.keyframes);
     kindProto('CSSKeyframeRule', CssRuleKind.keyframe);
     kindProto('CSSNamespaceRule', CssRuleKind.namespace);
+    final descriptors = JsObject(styleApi.styleProto)
+      ..hidesFromEnumeration = true;
+    vm.defineConstructor(
+      'CSSPositionTryDescriptors',
+      descriptors,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
     vm.fillOnFirstUse(
-      [ruleProto, grouping, condition, ..._kindProtos.values],
+      [ruleProto, grouping, condition, descriptors, ..._kindProtos.values],
       () {
         vm.accessor(
           ruleProto,
@@ -901,6 +955,15 @@ final class CssomApi {
             return JsRuleStyle(styleApi.styleProto, ctx, rule);
           });
         }
+        final positionTry = _kindProtos[CssRuleKind.positionTry] ?? ruleProto;
+        vm.accessor(positionTry, 'style', (thisValue, _) {
+          final rule = _ruleSelf(thisValue);
+          return JsPositionTryStyle(descriptors, ctx, rule);
+        });
+        vm.accessor(positionTry, 'name', (thisValue, _) {
+          final prelude = _ruleSelf(thisValue).prelude;
+          return prelude.replaceFirst('@position-try ', '');
+        });
         vm.accessor(
           _kindProtos[CssRuleKind.keyframe] ?? ruleProto,
           'keyText',
