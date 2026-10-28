@@ -2542,6 +2542,9 @@ final class StyleEngine implements StyleInvalidation {
     _scopes[node] = scope;
     _collectAssignments(scope, inline, animated);
     _placeLogical(parent);
+    // A flow-relative declaration stands on its physical side before a
+    // rollback looks for what sets that side lower in the cascade.
+    if (_rollsBack) _resolveRollbacks();
 
     _kinds.setAll(0, _initialKinds);
     _first.setAll(0, _initialFirst);
@@ -3005,7 +3008,7 @@ final class StyleEngine implements StyleInvalidation {
     _assignedValues.clear();
     _assignedLogical.clear();
     _assignedRanks.clear();
-    var rollsBack = false;
+    _rollsBack = false;
     void visit(DeclarationBlock block, int rank, bool important) {
       void add(int prop, CssValue value, {required bool logical}) {
         if (logical) _assignedLogical.add(_assignedProps.length);
@@ -3014,7 +3017,7 @@ final class StyleEngine implements StyleInvalidation {
         _assignedRanks.add(rank);
         final kind = value.kind;
         if (kind == ValueKind.revert || kind == ValueKind.revertLayer) {
-          rollsBack = true;
+          _rollsBack = true;
         }
       }
 
@@ -3053,8 +3056,11 @@ final class StyleEngine implements StyleInvalidation {
         visit(animated, _authorTopRank, important);
       }
     }
-    if (rollsBack) _resolveRollbacks();
   }
+
+  /// Whether an assignment of the element being styled is `revert` or
+  /// `revert-layer`.
+  var _rollsBack = false;
 
   /// A rule's place in the cascade for `revert` and `revert-layer`: the
   /// origin group (user agent or author) above the layer, so a bigger rank
@@ -3115,7 +3121,10 @@ final class StyleEngine implements StyleInvalidation {
     for (var index = 0; index < _assignedProps.length; index++) {
       final prop = _assignedProps[index];
       if (prop != Prop.writingMode && prop != Prop.direction) continue;
-      final value = _assignedValues[index];
+      var value = _assignedValues[index];
+      final rolls =
+          value.kind == ValueKind.revert || value.kind == ValueKind.revertLayer;
+      if (rolls) value = _rolledBack(index);
       final keyword = switch (value.kind) {
         ValueKind.keyword => value.number.toInt(),
         ValueKind.initial => switch (prop) {

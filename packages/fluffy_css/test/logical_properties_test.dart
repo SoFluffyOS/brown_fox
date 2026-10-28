@@ -99,4 +99,21 @@ void main() {
     expect(doc.styleOfId('u').pxOf(Prop.paddingLeft), 0);
     expect(doc.styleOfId('q').pxOf(Prop.marginRight), 40);
   });
+
+  test('revert on a physical side takes the user agent value of the side '
+      'its logical declaration set in the writing mode', () {
+    final doc = StyledDocument(
+      '<div style="writing-mode:vertical-rl"><p id="r"></p><p id="t"></p>'
+      '<p id="l"></p><p id="s"></p></div>',
+      extraCss:
+          '#r { margin-right: revert } #t { margin-top: revert } '
+          '#l { margin-left: revert; margin-block-start: revert } '
+          '#s { writing-mode: vertical-lr; margin-left: revert }',
+    );
+    expect(doc.styleOfId('r').pxOf(Prop.marginRight), 16);
+    expect(doc.styleOfId('t').pxOf(Prop.marginTop), 0);
+    expect(doc.styleOfId('l').pxOf(Prop.marginLeft), 16);
+    expect(doc.styleOfId('l').pxOf(Prop.marginRight), 16);
+    expect(doc.styleOfId('s').pxOf(Prop.marginLeft), 16);
+  });
 }
