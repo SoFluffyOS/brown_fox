@@ -650,7 +650,10 @@ final class FluffyDocument extends ChangeNotifier {
     if (!needsLayout) return layout.documentHeight;
     // The first frame of a page lays out its view and a little past it;
     // the rest of the margin comes in idle time, so that frame is short.
-    final ahead = switch (_laidOut) {
+    // So does a frame of a page the user moves: after a script put in a
+    // large fragment, the margin of github.com's view took 60 ms of a
+    // frame.
+    final ahead = switch (_laidOut && !sliced) {
       true => aheadScreens,
       false => firstAheadScreens,
     };

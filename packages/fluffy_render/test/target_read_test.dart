@@ -56,6 +56,28 @@ void main() {
     expect(doc.rect('p250'), fresh.rect('p250'));
   });
 
+  test('a frame of a page the user moves lays out its view and a little '
+      'past it, and idle layout the rest of the margin', () {
+    final doc = _grown(slice: const Duration(milliseconds: 8));
+    doc.pump(400, 600, visibleBottom: 600, sliced: true);
+    final deferral = doc.layout.deferral;
+    expect(deferral.laidOutTo, 600 + 600 * FluffyDocument.firstAheadScreens);
+    for (var slice = 0; slice < 20 && doc.hasEstimates; slice++) {
+      doc.layoutAhead(300);
+    }
+    expect(
+      deferral.laidOutTo,
+      greaterThanOrEqualTo(600 + 600 * FluffyDocument.aheadScreens),
+    );
+    // A frame that stands still lays out the whole margin at once.
+    final still = _grown(slice: const Duration(milliseconds: 8))
+      ..pump(400, 600, visibleBottom: 600);
+    expect(
+      still.layout.deferral.laidOutTo,
+      600 + 600 * FluffyDocument.aheadScreens,
+    );
+  });
+
   test('without a view the read lays out the view as a frame would', () {
     final doc = _grown();
     final before = doc.layout.blocksLaidOut;
