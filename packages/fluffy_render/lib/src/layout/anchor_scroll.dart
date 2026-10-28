@@ -51,6 +51,24 @@ final class AnchorScrolls {
   /// Anchored boxes hidden now, which are neither painted nor hit.
   final Set<int> hidden = {};
 
+  /// Fixed boxes that scroll with the page and may take another position
+  /// when the view moves over it.
+  final Set<int> _pageFollowers = {};
+
+  /// Whether any box picks its position by where the page is scrolled to.
+  bool get followsPage => _pageFollowers.isNotEmpty;
+
+  /// Records that [node], just laid out, picks its position by the view.
+  void followPage(int node) => _pageFollowers.add(node);
+
+  /// Marks the boxes that pick their position by the view for layout, as
+  /// the page scrolled.
+  void pageMoved() {
+    for (final node in _pageFollowers) {
+      _engine.arena.markDirty(node, DirtyFlags.layout);
+    }
+  }
+
   /// Whether any box follows a scroll box.
   bool get isEmpty => _byScroller.isEmpty;
 
@@ -105,6 +123,7 @@ final class AnchorScrolls {
   /// Forgets what was recorded of [node].
   void forget(int node) {
     hidden.remove(node);
+    _pageFollowers.remove(node);
     final link = _links.remove(node);
     if (link == null) return;
     for (final scroller in link.scrollers) {

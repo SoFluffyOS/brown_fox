@@ -153,7 +153,10 @@ class RenderHtmlViewport extends RenderBox {
     // it laid out before; the rest comes when the task is done.
     final reaches =
         !_document.isTaskStopped && _document.needsLayoutFor(bottom);
-    final reflows = zoom != _laidOutZoom || reaches;
+    // Fixed boxes placed against anchors pick their positions by the view.
+    final engine = _document.layout..setPageScroll(_controller.scrollY);
+    final choosesByView = engine.anchorScrolls.followsPage;
+    final reflows = zoom != _laidOutZoom || reaches || choosesByView;
     switch (reflows) {
       case true:
         markNeedsLayout();

@@ -33,6 +33,7 @@ final class AnchorPlan {
     this.anchor,
     this.followsX = false,
     this.followsY = false,
+    this.scrollsWithPage = false,
   });
 
   final ComputedStyle style;
@@ -45,6 +46,14 @@ final class AnchorPlan {
   /// axis, so it follows the anchor when a box between them scrolls.
   final bool followsX;
   final bool followsY;
+
+  /// Whether the box is fixed, yet placed against an anchor in the page,
+  /// so it scrolls with the page and is placed in the view as it is now.
+  final bool scrollsWithPage;
+
+  /// Which of the positions the box tries this is: 0 for its own, then
+  /// the fallbacks in the order they are written.
+  var optionIndex = 0;
 
   /// Whether [frame] is a `position-area`, where auto insets are zero.
   final bool inArea;
@@ -111,6 +120,11 @@ final class AnchorPositioning {
   final LayoutEngine engine;
 
   var _pass = -1;
+
+  /// The position each box last took that fit, with the id of the style it
+  /// had then: it is tried first the next time, so a box that fits where it
+  /// is does not jump back to a position that fits again after a scroll.
+  final Map<int, (int, int)> lastFitting = {};
   final Map<String, List<int>> _anchors = {};
 
   /// Whether [style] places its box against an anchor in any way, or tries
@@ -206,6 +220,9 @@ final class AnchorPositioning {
       for (final option in options)
         _plan(node, container, style, frame, option, rects, important),
     ];
+    for (final (index, plan) in [own, ...fallbacks].indexed) {
+      plan.optionIndex = index;
+    }
     final order = _text(style, Prop.positionTryOrder)?.toLowerCase();
     final byWidth = switch (order) {
       'most-width' || 'most-inline-size' => true,
@@ -231,7 +248,7 @@ final class AnchorPositioning {
     int node,
     int container,
     ComputedStyle style,
-    PlacementFrame frame,
+    PlacementFrame viewFrame,
     TryOption option,
     Map<String, ui.Rect?> rects, [
     Set<int> important = const {},
@@ -248,16 +265,7 @@ final class AnchorPositioning {
       false => lanes.permuted(transform.from),
     };
     if (!transform.isIdentity) _flipAlignment(turned, transform);
-    final scope = _Scope(
-      this,
-      node,
-      container,
-      style,
-      frame,
-      rects,
-      transform,
-      _defaultName(turned),
-    );
+    final defaultName = _defaultName(turned);
     bool placesBy(int prop) =>
         turned.kinds[prop] == ValueKind.atom &&
         engine.arena.atoms
@@ -266,6 +274,52 @@ final class AnchorPositioning {
             .contains('anchor(');
     final insetsFollowX = placesBy(Prop.left) || placesBy(Prop.right);
     final insetsFollowY = placesBy(Prop.top) || placesBy(Prop.bottom);
+    bool centresOn(int prop) =>
+        turned.kinds[prop] == ValueKind.keyword &&
+        turned.first[prop].toInt() == Kw.anchorCenter;
+    final placedByArea =
+        option.area != null ||
+        switch (turned.kinds[Prop.positionArea] == ValueKind.atom) {
+          true => _text(turned.toStyle(style), Prop.positionArea) != null,
+          false => false,
+        };
+    final defaultAnchor = switch (defaultName) {
+      final name? => anchorOf(node, name),
+      null => null,
+    };
+    final follows =
+        insetsFollowX ||
+        insetsFollowY ||
+        placedByArea ||
+        centresOn(Prop.justifySelf) ||
+        centresOn(Prop.alignSelf);
+    // A fixed box placed against an anchor in the page scrolls with it,
+    // as a box placed against the initial containing block does, and is
+    // placed in the view as it is now.
+    final scrollsWithPage =
+        defaultAnchor != null &&
+        follows &&
+        style.position == Kw.fixed &&
+        !_insideFixed(defaultAnchor);
+    final frame = switch (scrollsWithPage) {
+      true => (
+        x: viewFrame.x,
+        y: viewFrame.y + engine.pageScrollY,
+        width: viewFrame.width,
+        height: viewFrame.height,
+      ),
+      false => viewFrame,
+    };
+    final scope = _Scope(
+      this,
+      node,
+      container,
+      style,
+      frame,
+      rects,
+      transform,
+      defaultName,
+    );
     for (final prop in _anchorProps) {
       if (turned.kinds[prop] != ValueKind.atom) continue;
       final source = transform.from[prop];
@@ -294,10 +348,6 @@ final class AnchorPositioning {
       (final area, _) => area,
     };
     final anchor = scope.rect(null);
-    final anchorNode = switch (scope.defaultAnchor) {
-      final name? => anchorOf(node, name),
-      null => null,
-    };
     final justify = resolved.keywordOf(Prop.justifySelf);
     final align = resolved.keywordOf(Prop.alignSelf);
     AnchorPlan finish(
@@ -308,14 +358,7 @@ final class AnchorPositioning {
     }) {
       final followsX = insetsFollowX || inArea || alignX is AlignCentreOn;
       final followsY = insetsFollowY || inArea || alignY is AlignCentreOn;
-      // A fixed box placed against an anchor in the page scrolls with it,
-      // as a box placed against the initial containing block does. The
-      // lanes are the style's own, so this is written into it.
-      final scrollsWithPage =
-          anchorNode != null &&
-          (followsX || followsY) &&
-          style.position == Kw.fixed &&
-          !_insideFixed(anchorNode);
+      // The lanes are the style's own, so this is written into it.
       if (scrollsWithPage) turned.first[Prop.position] = Kw.absolute * 1.0;
       return AnchorPlan(
         style: resolved,
@@ -323,9 +366,10 @@ final class AnchorPositioning {
         inArea: inArea,
         alignX: alignX,
         alignY: alignY,
-        anchor: anchorNode,
+        anchor: defaultAnchor,
         followsX: followsX,
         followsY: followsY,
+        scrollsWithPage: scrollsWithPage,
       );
     }
 
@@ -752,7 +796,7 @@ final class _Scope implements AnchorScope {
   /// Where the frame's padding box starts in document coordinates.
   ui.Offset _frameOrigin() {
     final root = _engine.rootElement();
-    if (container == root) return ui.Offset.zero;
+    if (container == root) return ui.Offset(frame.x, frame.y);
     final box = _engine.borderBoxInDocument(container);
     final metrics = BoxMetrics(_engine.style(container), 0);
     return box.topLeft.translate(metrics.borderLeft, metrics.borderTop);

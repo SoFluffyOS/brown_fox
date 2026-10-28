@@ -155,6 +155,7 @@ final class AbsoluteLayouter {
     }
     if (engine.anchoredStyles.isNotEmpty) {
       engine.anchoredStyles.remove(node);
+      engine.anchors.lastFitting.remove(node);
       engine.anchorScrolls.forget(node);
     }
 
@@ -195,7 +196,19 @@ final class AbsoluteLayouter {
       false => frame.y + frame.height,
     };
     final plans = engine.anchors.plans(node, container, style, frame);
-    for (final plan in plans) {
+    final styleId = engine.arena.styleId[node];
+    final lastFit = switch (engine.anchors.lastFitting[node]) {
+      (final id, final index) when id == styleId => index,
+      _ => -1,
+    };
+    final tried = switch (plans.length > 1) {
+      true => [
+        ...plans.where((plan) => plan.optionIndex == lastFit),
+        ...plans.where((plan) => plan.optionIndex != lastFit),
+      ],
+      false => plans,
+    };
+    for (final plan in tried) {
       final placed = _place(node, plan);
       final room = _room(plan, pageBottom);
       final fits =
@@ -204,11 +217,15 @@ final class AbsoluteLayouter {
           placed.right <= room.right + _slack &&
           placed.bottom <= room.bottom + _slack;
       if (fits || plans.length == 1) {
+        if (fits) {
+          engine.anchors.lastFitting[node] = (styleId, plan.optionIndex);
+        }
         _finish(node, style, BoxMetrics(plan.style, plan.frame.width));
         _follow(node, container, style, plan, plans, overflows: !fits);
         return;
       }
     }
+    engine.anchors.lastFitting.remove(node);
     final own = plans.first;
     _place(node, own);
     _finish(node, style, BoxMetrics(own.style, own.frame.width));
@@ -236,8 +253,13 @@ final class AbsoluteLayouter {
       final found? when follows => scrolls.scrollersBetween(found, container),
       _ => const <int>[],
     };
+    // A fixed box that scrolls with the page may need another position
+    // when the view has moved.
+    final choosesByView =
+        plan.scrollsWithPage && (plans.length > 1 || visibility.noOverflow);
     if (anchor == null || scrollers.isEmpty) {
       scrolls.record(node, null, hide: hide);
+      if (choosesByView) scrolls.followPage(node);
       return;
     }
     final scrolled = scrolls.scrolled(scrollers);
@@ -255,6 +277,7 @@ final class AbsoluteLayouter {
       ),
       hide: hide,
     );
+    if (choosesByView) scrolls.followPage(node);
   }
 
   /// The room [plan] leaves its box: its frame less the insets, reaching

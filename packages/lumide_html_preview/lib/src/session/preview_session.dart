@@ -158,6 +158,8 @@ class PreviewSession extends ChangeNotifier {
   final Stopwatch _sinceMove = Stopwatch();
 
   void _viewMoved() {
+    // Fixed boxes placed against anchors pick their positions by the view.
+    document.layout.setPageScroll(controller.scrollY);
     _sinceMove
       ..reset()
       ..start();

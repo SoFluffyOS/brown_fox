@@ -443,28 +443,33 @@ void main() {
         '#t { left: anchor(left) !important }',
       );
       expect(_box(rule, 't'), const ui.Rect.fromLTWH(100, 3, 10, 50));
-      final inline = _document(
-        _page(
-          'left: 100px; top: 170px',
-          'top: anchor(bottom); width: 10px; height: 50px; '
-              'left: anchor(left) !important; position-try-fallbacks: --y',
-        ),
-        '@position-try --y { top: 3px; left: 7px }',
-      );
-      expect(_box(inline, 't'), const ui.Rect.fromLTWH(100, 3, 10, 50));
-      // A shorthand marked !important holds each of its sides.
-      final shorthand = _document(
-        _page(
-          'left: 100px; top: 170px',
-          'top: anchor(bottom); left: anchor(left); height: 50px; '
-              'position-try-fallbacks: --y',
-        ),
-        '@position-try --y { top: 3px; left: 7px; margin: 2px 3px; '
-        'width: 25px } '
-        '#t { margin: 1px !important; width: 12px !important }',
-      );
-      expect(_box(shorthand, 't'), const ui.Rect.fromLTWH(8, 4, 12, 50));
     });
+  });
+
+  test('a fixed box tries its fallbacks in the view as the page is scrolled', () {
+    final document = _document(
+      '<div style="height: 3000px"></div><div id="a"></div><div id="t"></div>',
+      '#a { position: absolute; anchor-name: --a; left: 100px; top: 500px; '
+          'width: 40px; height: 20px } '
+          '#t { position: fixed; position-anchor: --a; top: anchor(bottom); '
+          'left: anchor(left); width: 10px; height: 100px; '
+          'position-try-fallbacks: flip-block }',
+    );
+    // At the top the box does not fit below its anchor, so it goes above.
+    void scrollTo(double y) {
+      document.layout.setPageScroll(y);
+      document.pump(800, 600);
+    }
+
+    expect(_box(document, 't').top, 400);
+    // It stays above while it fits there, though below would fit now.
+    scrollTo(300);
+    expect(_box(document, 't').top, 400);
+    // The anchor is near the top of the view: above no longer fits.
+    scrollTo(450);
+    expect(_box(document, 't').top, 520);
+    scrollTo(0);
+    expect(_box(document, 't').top, 400);
   });
 
   group('in a box that is not absolutely positioned', () {

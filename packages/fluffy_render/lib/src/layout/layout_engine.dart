@@ -361,6 +361,19 @@ final class LayoutEngine {
     );
   }
 
+  /// How far the page is scrolled down. Fixed boxes placed against an
+  /// anchor in the page choose among the positions they try in the view as
+  /// it is now.
+  double pageScrollY = 0;
+
+  /// Tells the layout the page is at [y], and marks the boxes that pick
+  /// their position by the view for layout when it moved.
+  void setPageScroll(double y) {
+    if (y == pageScrollY) return;
+    pageScrollY = y;
+    if (_anchorsInUse) anchorScrolls.pageMoved();
+  }
+
   /// Moves [node]'s scroll position; returns whether it changed.
   bool setScroll(int node, double x, double y) {
     final range = maxScroll(node);
