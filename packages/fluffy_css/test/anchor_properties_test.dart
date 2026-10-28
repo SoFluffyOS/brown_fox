@@ -29,9 +29,11 @@ void main() {
     final doc = StyledDocument(
       '<div id="t"></div><div id="v"></div>',
       extraCss:
-          '#t { top: anchor(--tip bottom); left: calc(anchor(center) - 4px); '
+          '#t { position: absolute; top: anchor(--tip bottom); '
+          'left: calc(anchor(center) - 4px); '
           'width: anchor-size(width); height: 10px } '
-          '#v { top: bogus(1px); width: anchor-size(--a height, 20px) }',
+          '#v { position: absolute; top: bogus(1px); '
+          'width: anchor-size(--a height, 20px) }',
     );
     final style = doc.styleOfId('t');
     expect(style.kindOf(Prop.top), ValueKind.atom);
@@ -100,10 +102,10 @@ void main() {
     final doc = StyledDocument(
       '<div id="t"></div><div id="u"></div>',
       extraCss:
-          '#t { min-width: anchor-size(width); max-height: '
-          'anchor-size(--a height, 30px); margin-left: '
+          '#t { position: absolute; min-width: anchor-size(width); '
+          'max-height: anchor-size(--a height, 30px); margin-left: '
           'calc(anchor-size(width) / 2) } '
-          '#u { margin: anchor-size(height) 4px; '
+          '#u { position: absolute; margin: anchor-size(height) 4px; '
           'inset: anchor(--a bottom) auto auto anchor(--a left) }',
     );
     final t = doc.styleOfId('t');
@@ -119,6 +121,27 @@ void main() {
     expect(doc.arena.atoms.resolve(u.rawAtom(Prop.top)), 'anchor(--a bottom)');
     expect(u.kindOf(Prop.right), ValueKind.auto);
     expect(doc.arena.atoms.resolve(u.rawAtom(Prop.left)), 'anchor(--a left)');
+  });
+
+  test('in a box that is not absolutely positioned they come to their '
+      'fallbacks', () {
+    final doc = StyledDocument(
+      '<div id="r"></div><div id="n"></div>',
+      extraCss:
+          '#r { position: relative; top: anchor(--a bottom, 3px); '
+          'width: calc(anchor-size(--a width, 12px) + 1px); '
+          'min-height: anchor-size(height, 5px) } '
+          '#n { width: anchor-size(--a width); '
+          'margin-left: anchor-size(--a width, 11px) }',
+    );
+    final r = doc.styleOfId('r');
+    expect(r.kindOf(Prop.top), ValueKind.length);
+    expect(r.pxOf(Prop.top), 3);
+    expect(r.pxOf(Prop.width), 13);
+    expect(r.pxOf(Prop.minHeight), 5);
+    final n = doc.styleOfId('n');
+    expect(n.kindOf(Prop.width), ValueKind.auto);
+    expect(n.pxOf(Prop.marginLeft), 11);
   });
 
   test('position-visibility is kept as written', () {

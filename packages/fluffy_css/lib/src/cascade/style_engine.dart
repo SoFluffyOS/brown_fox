@@ -2587,6 +2587,7 @@ final class StyleEngine implements StyleInvalidation {
     _styledNode = node;
     _usedContainerUnits = false;
     _tookFromParent = false;
+    _sawAnchorFunction = false;
     final rootFont = switch (isRoot) {
       true => 16.0,
       false => _rootFontSize,
@@ -2618,6 +2619,7 @@ final class StyleEngine implements StyleInvalidation {
         rootFont,
       );
     }
+    if (_sawAnchorFunction) _useAnchorFallbacks(parent, fontSize, rootFont);
     _finalize(parent);
     final readsParent = _tookFromParent;
     if (!plain && pseudoKind == PseudoElement.none) {
@@ -2891,10 +2893,46 @@ final class StyleEngine implements StyleInvalidation {
         _kinds[prop] = ValueKind.keyword;
         _first[prop] = value.number;
         _second[prop] = 0;
+      case ValueKind.atom:
+        if (AnchorFallbacks.isAnchorProp(prop)) _sawAnchorFunction = true;
+        _kinds[prop] = value.kind;
+        _first[prop] = value.number;
+        _second[prop] = 0;
       default:
         _kinds[prop] = value.kind;
         _first[prop] = value.number;
         _second[prop] = 0;
+    }
+  }
+
+  /// Whether a property that may hold `anchor()` or `anchor-size()` was
+  /// assigned one for the element being styled.
+  var _sawAnchorFunction = false;
+
+  /// Replaces the anchor functions of a box that is not absolutely
+  /// positioned by their fallbacks, as they name no anchor there; a value
+  /// with one that has none is not valid, so the property is unset.
+  void _useAnchorFallbacks(ComputedStyle parent, double fontSize, double root) {
+    final position = _first[Prop.position].toInt();
+    if (position == Kw.absolute || position == Kw.fixed) return;
+    for (final prop in AnchorFallbacks.props) {
+      if (_kinds[prop] != ValueKind.atom) continue;
+      final text = arena.atoms.resolve(_first[prop].toInt());
+      final substituted = AnchorFallbacks.substitute(text);
+      final values = switch (substituted) {
+        final value? => parser.expandResolved(
+          PropertyTable.infos[prop].name,
+          value,
+        ),
+        null => null,
+      };
+      if (values == null || values.isEmpty) {
+        _assign(prop, CssValue.initial, parent, fontSize, root);
+        continue;
+      }
+      for (final (:prop, :value) in values) {
+        _assign(prop, value, parent, fontSize, root);
+      }
     }
   }
 

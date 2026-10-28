@@ -466,8 +466,7 @@ final class DeclarationParser {
     Prop.marginLeft,
   };
 
-  static bool _holdsAnchor(String lower) =>
-      lower.contains('anchor(') || lower.contains('anchor-size(');
+  static bool _holdsAnchor(String lower) => AnchorFallbacks.holds(lower);
 
   /// A margin or inset of a shorthand: `auto`, a length, or one placed
   /// against an anchor, kept as written for layout.

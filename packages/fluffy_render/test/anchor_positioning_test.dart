@@ -467,6 +467,46 @@ void main() {
     });
   });
 
+  group('in a box that is not absolutely positioned', () {
+    test('anchor-size() and anchor() come to their fallbacks', () {
+      final document = _document(
+        '$_anchors<div id="r"></div><div id="m"></div><div id="n"></div>'
+            '<div id="c"></div><div id="s"></div><div id="p"></div>',
+        '$_anchorCss '
+            '#r { position: relative; position-anchor: --a; '
+            'width: anchor-size(width, 7px); '
+            'height: anchor-size(--a height, 9px); top: anchor-size(--a '
+            'height, 5px); left: anchor(--a left, 3px) } '
+            '#m { margin-left: anchor-size(--a width, 11px); width: 30px; '
+            'height: 10px } '
+            '#n { min-width: anchor-size(--a width, 11px); '
+            'max-height: anchor-size(--a height, 6px); width: 3px; '
+            'height: 50px } '
+            '#c { position: relative; '
+            'width: calc(anchor-size(--a width, 12px) + 1px); height: 10px } '
+            '#s { position: sticky; position-anchor: --a; top: 0; '
+            'width: anchor-size(width, 7px); height: 10px } '
+            '#p { position: fixed; position-anchor: --a; top: 400px; '
+            'left: 0; width: anchor-size(width, 7px); height: 10px }',
+      );
+      final root = document.layout.borderBoxInDocument(document.byId('r'));
+      expect(root.size, const ui.Size(7, 9));
+      expect(_box(document, 'm').left, 11);
+      expect(_box(document, 'n').size, const ui.Size(11, 6));
+      expect(_box(document, 'c').width, 13);
+      expect(_box(document, 's').width, 7);
+      expect(_box(document, 'p').width, 80);
+    });
+
+    test('one without a fallback is not valid, so the property is unset', () {
+      final document = _document(
+        '$_anchors<div id="u"></div>',
+        '$_anchorCss #u { height: anchor-size(--a height); width: 30px }',
+      );
+      expect(_box(document, 'u').size, const ui.Size(30, 0));
+    });
+  });
+
   group('scrolling and position-visibility', () {
     // The anchor sits in a scroll box 100 tall; the box outside it.
     const scroller =
