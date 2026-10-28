@@ -137,11 +137,11 @@ final class ParagraphScript {
 
   /// The inline box of text in [style] inside a box in [parent]: centred
   /// half the parent's x-height above the baseline for `vertical-align:
-  /// middle`, which moves the box though not its text, on the baseline
-  /// otherwise.
+  /// middle`, which moves the box though not its text, on the central
+  /// baseline of its parent in vertical lines, on the baseline otherwise.
   BoxExtent inlineBox(ComputedStyle style, ComputedStyle parent) {
     final box = _styles.boxes.box(style);
-    final shift = _styles.middleShift(style, parent);
+    final shift = _styles.dropOf(style, parent);
     return (ascent: box.ascent - shift, descent: box.descent + shift);
   }
 
@@ -157,7 +157,8 @@ final class ParagraphScript {
   void _noteBox(ComputedStyle style) {
     if (hasTallBoxes || identical(style, blockStyle)) return;
     final box = inlineBox(style, blockStyle);
-    if (style.keywordOf(Prop.verticalAlign) == Kw.middle) {
+    final off = _styles.dropOf(style, blockStyle) != 0;
+    if (off || style.keywordOf(Prop.verticalAlign) == Kw.middle) {
       hasTallBoxes = true;
       return;
     }

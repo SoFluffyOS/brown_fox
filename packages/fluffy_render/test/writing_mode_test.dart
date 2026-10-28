@@ -323,6 +323,55 @@ void main() {
     expect(rects.last.bottom, closeTo(25, 0.01));
   });
 
+  test('text of other sizes in vertical lines stands on the central baseline, '
+      'centred across the line with the rest', () {
+    // Ahem's middle is 3px above its baseline at 10px and 6px at 20px: on
+    // the alphabetic baseline the smaller text would stand 3px off the
+    // middle of the larger.
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl">a'
+      '<span id="s" style="font-size:20px">b</span>'
+      '<span id="t" style="font-size:6px">c</span></div>',
+      width: 100,
+      height: 100,
+    );
+    expect(document.rect('v')[2], 20);
+    final rects = ClientRects(document.layout);
+    final arena = document.layout.arena;
+    final first = arena.flatFirstChild(document.byId('v'));
+    _near(rects.textRects(first, 0, 1).single, [5, 0, 10, 10]);
+    _near(rects.of(document.byId('s')).single, [0, 10, 20, 20]);
+    _near(rects.of(document.byId('t')).single, [7, 30, 6, 6]);
+  });
+
+  test('raised text in vertical lines is raised from the central baseline '
+      'toward the side the lines start on', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl">a'
+      '<span id="s" style="vertical-align:super">b</span></div>',
+      width: 100,
+      height: 100,
+    );
+    // A third of the 10px font and a pixel: 4.328px, as Chrome truncates it.
+    expect(document.rect('v')[2], closeTo(14.328, 0.01));
+    final rects = ClientRects(document.layout);
+    _near(rects.of(document.byId('s')).single, [4.328, 10, 10, 10]);
+  });
+
+  test('an inline block inside text of another size is centred with the '
+      'block\'s own text', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl">a'
+      '<span style="font-size:20px">b<span id="i" style="display:inline-block;'
+      'width:10px;height:10px"></span></span></div>',
+      width: 100,
+      height: 100,
+    );
+    expect(document.rect('v')[2], 20);
+    final box = ClientRects(document.layout).of(document.byId('i')).single;
+    expect(box.left, closeTo(5, 0.01));
+  });
+
   test('a vertical flex item is as wide as its line', () {
     final document = layoutHtml(
       '<!DOCTYPE html><div style="display:flex"><b id="v" '

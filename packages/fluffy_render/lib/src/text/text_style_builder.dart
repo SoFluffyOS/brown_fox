@@ -10,6 +10,7 @@ import 'package:fluffy_render/src/text/font_x_height.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/line_spacing.dart';
 import 'package:fluffy_render/src/text/upright_styles.dart';
+import 'package:fluffy_render/src/text/upright_text.dart';
 
 /// Turns computed styles into the `dart:ui` text styles paragraphs need.
 final class TextStyleBuilder {
@@ -460,6 +461,29 @@ final class TextStyleBuilder {
     final centre = ((box.ascent - box.descent) * 64).round() ~/ 2 / 64;
     return centre - LayoutUnit.round(xHeight(parent) / 2);
   }
+
+  /// How far below the baseline of [parent] text in [style] stands in
+  /// vertical lines whose glyphs are not all turned with the line: every
+  /// inline box has its middle, halfway between its ascent and descent, on
+  /// the central baseline of its parent, as Chrome aligns text of mixed
+  /// sizes and fonts there. Boxes centred with `vertical-align: middle`
+  /// keep to their own alignment.
+  double centralShift(ComputedStyle style, ComputedStyle parent) {
+    if (!UprightText.inStyle(style)) return 0;
+    if (style.keywordOf(Prop.verticalAlign) == Kw.middle) return 0;
+    double middle(ComputedStyle of) {
+      final box = freshBoxes.box(of);
+      return ((box.ascent - box.descent) * 64).round() ~/ 2 / 64;
+    }
+
+    return middle(style) - middle(parent);
+  }
+
+  /// How far below its baseline the box of [style] inside one of [parent]
+  /// stands: where `vertical-align: middle` or the central baseline puts
+  /// it.
+  double dropOf(ComputedStyle style, ComputedStyle parent) =>
+      middleShift(style, parent) + centralShift(style, parent);
 
   /// The average and the widest character of the font of [style], in
   /// pixels, as a browser reads them to size a text control. A family it

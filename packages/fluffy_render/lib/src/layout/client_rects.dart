@@ -209,6 +209,25 @@ final class ClientRects {
     final box = engine.borderBoxInDocument(node);
     final area = _contentArea(node);
     final metrics = BoxMetrics(engine.style(node), box.width);
+    if (engine.writing.inUse && engine.writing.laysOutTurned(node)) {
+      // The box's content area, with the padding and border across the
+      // lines, centred on the line's middle, as along the line it is the
+      // box's own length.
+      final across =
+          area.ascent +
+          area.descent +
+          metrics.paddingTop +
+          metrics.borderTop +
+          metrics.paddingBottom +
+          metrics.borderBottom;
+      final middle = (box.left + box.right) / 2;
+      return ui.Rect.fromLTRB(
+        middle - across / 2,
+        box.top,
+        middle + across / 2,
+        box.bottom,
+      );
+    }
     return ui.Rect.fromLTRB(
       box.left,
       box.top + baseline - area.ascent - metrics.paddingTop - metrics.borderTop,
@@ -768,7 +787,7 @@ final class ClientRects {
       final parent = _arena.flatParent(cursor);
       if (parent == DocumentArena.noNode) break;
       final style = engine.style(cursor);
-      moved += engine.text.middleShift(style, engine.style(parent));
+      moved += engine.text.dropOf(style, engine.style(parent));
       cursor = parent;
     }
     return moved;

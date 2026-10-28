@@ -638,7 +638,7 @@ final class InlineBuilder {
       ),
       _ when _alignsCentrally => (
         LineAlign.baseline,
-        _central(node, style, boxHeight, topMargin, baseline),
+        shift + _central(node, style, boxHeight, topMargin, baseline),
       ),
       _ => (LineAlign.baseline, offset),
     };
@@ -662,9 +662,10 @@ final class InlineBuilder {
 
   /// How far above the alphabetic baseline the top of the atomic box
   /// [node], [height] tall with its margins, stands when its central
-  /// baseline meets its parent's, halfway between the ascent and descent of
-  /// each font: the middle of its margin box when it has no line, as for a
-  /// replaced box, or the central baseline of its line.
+  /// baseline meets the block's, halfway between the ascent and descent of
+  /// each font, as every box around it is centred there too: the middle of
+  /// its margin box when it has no line, as for a replaced box, or the
+  /// central baseline of its line.
   double _central(
     int node,
     ComputedStyle style,
@@ -672,8 +673,9 @@ final class InlineBuilder {
     double topMargin,
     double baseline,
   ) {
-    final parent = _parentFont(node);
-    final above = (parent.ascent - parent.descent) / 2;
+    // Boxes around it are centred on the block's central baseline too.
+    final root = engine.text.freshBoxes.font(engine.style(blockNode));
+    final above = (root.ascent - root.descent) / 2;
     if (baseline.isNaN) return height / 2 + above;
     final own = engine.text.freshBoxes.font(style);
     return topMargin + baseline - (own.ascent - own.descent) / 2 + above;
