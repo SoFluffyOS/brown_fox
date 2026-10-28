@@ -1364,7 +1364,9 @@ final class GridLayouter {
       style.keywordOf(Prop.alignContent),
     );
 
-    // Finally place every item in its area, stretching where asked.
+    // Finally place every item in its area, stretching where asked. Right
+    // to left, the columns run from the right edge of the content box.
+    final rightToLeft = style.keywordOf(Prop.direction) == Kw.rtl;
     final paint = <int>[];
     final runs = <InlineRun>[];
     for (final item in items) {
@@ -1381,14 +1383,19 @@ final class GridLayouter {
       if (restretch && !_resize(item, areaWidth, areaHeight, definiteHeight)) {
         _layoutItem(item, areaWidth, areaHeight, definiteHeight);
       }
+      final columnPosition = switch (rightToLeft) {
+        true => contentWidth - columnTracks[column].position - areaWidth,
+        false => columnTracks[column].position,
+      };
       _placeItem(
         item,
         style,
         metrics,
-        columnTracks[column].position,
+        columnPosition,
         rowTracks[row].position,
         areaWidth,
         areaHeight,
+        rightToLeft: rightToLeft,
       );
       switch (item.run) {
         case final run?:
@@ -1642,8 +1649,9 @@ final class GridLayouter {
     double columnPosition,
     double rowPosition,
     double areaWidth,
-    double areaHeight,
-  ) {
+    double areaHeight, {
+    bool rightToLeft = false,
+  }) {
     final store = engine.store;
     final node = item.node;
     final isText = item.textItems.isNotEmpty;
@@ -1669,9 +1677,16 @@ final class GridLayouter {
         };
       }
     } else if (!item.stretchesWidth) {
-      x = switch (_justify(item, container)) {
-        Kw.center => freeWidth / 2,
-        Kw.end || Kw.flexEnd || Kw.selfEnd || Kw.right => freeWidth,
+      x = switch ((_justify(item, container), rightToLeft)) {
+        (Kw.center, _) => freeWidth / 2,
+        (Kw.right, _) => freeWidth,
+        (Kw.left, _) => 0,
+        (Kw.end || Kw.flexEnd || Kw.selfEnd, final reversed) =>
+          switch (reversed) {
+            true => 0,
+            false => freeWidth,
+          },
+        (_, true) => freeWidth,
         _ => 0,
       };
     }

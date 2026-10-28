@@ -24,6 +24,25 @@ void main() {
     expect(box(doc, 'b').width, 500);
   });
 
+  test('a right-to-left grid lays its columns from the right', () {
+    final doc = page(
+      '<div class="g" dir="rtl"><div id="a">a</div><div id="b" class="m">b</div>'
+      '<div id="c" class="s">c</div></div>',
+      css:
+          '.g { display: grid; grid-template-columns: 100px 120px 50px; '
+          'width: 400px } .m { margin-left: 10px } '
+          '.s { justify-self: start; width: 20px }',
+      width: 400,
+    );
+    // Chrome: the first column at the right edge, the margin on the left
+    // of the second item, a start-aligned item at the right of its area.
+    expect(box(doc, 'a').left, 300);
+    expect(box(doc, 'a').width, 100);
+    expect(box(doc, 'b').left, 190);
+    expect(box(doc, 'b').width, 110);
+    expect(box(doc, 'c').left, 160);
+  });
+
   test('fixed and fr columns share the width', () {
     final doc = page(
       '<div class="g"><div id="a">a</div><div id="b">b</div><div id="c">c</div></div>',
