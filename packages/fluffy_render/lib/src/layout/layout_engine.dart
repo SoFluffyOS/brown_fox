@@ -123,6 +123,27 @@ final class LayoutEngine {
   /// Kept in lanes like intrinsic widths: a picture that arrives raises the
   /// layout flag of its box, or retires every cache at once.
   ReplacedBox? measureReplaced(int node, ComputedStyle style) {
+    final box = _measuredReplaced(node, style);
+    if (box == null || !standsUpright(node)) return box;
+    // A picture in a turned frame keeps its size as the page sees it, so
+    // the frame is given it turned.
+    return (width: box.height, height: box.width, ratio: box.ratio);
+  }
+
+  /// Whether the replaced box [node] is a picture in lines that run down,
+  /// which Chrome draws upright as the page sees it, not turned with the
+  /// lines as text is.
+  bool standsUpright(int node) {
+    if (!writing.inUse || !writing.laysOutTurned(node)) return false;
+    final tag = arena.tagAtom[node];
+    if (tag == Atoms.img) return !replaced.isBroken(node);
+    return switch (arena.atoms.resolve(tag)) {
+      'svg' || 'canvas' || 'video' || 'iframe' || 'embed' => true,
+      _ => false,
+    };
+  }
+
+  ReplacedBox? _measuredReplaced(int node, ComputedStyle style) {
     store.ensure(node + 1);
     final fresh = isMeasureFresh(
       node,

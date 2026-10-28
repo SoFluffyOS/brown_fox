@@ -361,6 +361,38 @@ final class WritingModes {
         _Turn.clockwise => ui.Offset(point.dy, width - point.dx),
       };
 
+  /// Undoes on [canvas] what turns and flips the box [rect] is drawn
+  /// through, about the middle of [rect], so a picture drawn there stands
+  /// as the page sees it: the rect to draw it in, as large across as the
+  /// page sees the box, or [rect] itself when nothing turned it. The caller
+  /// saves and restores the canvas.
+  ui.Rect standUp(ui.Canvas canvas, ui.Rect rect) {
+    final matrix = canvas.getTransform();
+    final a = matrix[0];
+    final b = matrix[1];
+    final c = matrix[4];
+    final d = matrix[5];
+    final det = a * d - b * c;
+    final turned = a.abs() < 0.5 || d.abs() < 0.5 || a < 0 || d < 0;
+    if (det == 0 || !turned) return rect;
+    final middle = rect.center;
+    final inverse = Float64List.fromList([
+      d / det, -b / det, 0, 0, //
+      -c / det, a / det, 0, 0, //
+      0, 0, 1, 0, //
+      0, 0, 0, 1, //
+    ]);
+    canvas
+      ..translate(middle.dx, middle.dy)
+      ..transform(inverse)
+      ..translate(-middle.dx, -middle.dy);
+    return ui.Rect.fromCenter(
+      center: middle,
+      width: a.abs() * rect.width + c.abs() * rect.height,
+      height: b.abs() * rect.width + d.abs() * rect.height,
+    );
+  }
+
   static final Float64List _diagonal = Float64List.fromList([
     0, 1, 0, 0, //
     1, 0, 0, 0, //

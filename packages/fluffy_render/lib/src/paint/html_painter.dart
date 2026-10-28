@@ -1805,12 +1805,20 @@ final class HtmlPainter {
       height - metrics.extraHeight,
     );
     final name = arena.atoms.resolve(arena.tagAtom[node]);
-    if (name == 'svg') {
-      _svg.paint(canvas, node, content);
-      return;
-    }
-    if (name == 'canvas') {
-      _paintCanvas(canvas, node, content);
+    if (name == 'svg' || name == 'canvas') {
+      final upright = _engine.standsUpright(node);
+      if (upright) canvas.save();
+      final target = switch (upright) {
+        true => _engine.writing.standUp(canvas, content),
+        false => content,
+      };
+      switch (name) {
+        case 'svg':
+          _svg.paint(canvas, node, target);
+        default:
+          _paintCanvas(canvas, node, target);
+      }
+      if (upright) canvas.restore();
       return;
     }
     final contentUrl = ContentImage.urlOf(arena, node, style);
@@ -1848,7 +1856,14 @@ final class HtmlPainter {
         ..save()
         ..clipRRect(rounded);
     }
-    _paintImage(canvas, node, style, content, url: contentUrl);
+    final upright = _engine.standsUpright(node);
+    if (upright) canvas.save();
+    final target = switch (upright) {
+      true => _engine.writing.standUp(canvas, content),
+      false => content,
+    };
+    _paintImage(canvas, node, style, target, url: contentUrl);
+    if (upright) canvas.restore();
     if (clipped) canvas.restore();
   }
 

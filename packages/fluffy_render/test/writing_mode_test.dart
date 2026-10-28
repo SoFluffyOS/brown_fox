@@ -4,6 +4,30 @@ import 'package:fluffy_render/fluffy_render.dart';
 import 'package:fluffy_render/testing/testing.dart';
 import 'package:flutter_test/flutter_test.dart' hide HitTester;
 
+final _ahem = FontResolver(
+  sansSerif: 'Ahem',
+  monospace: 'Ahem',
+  serif: 'Ahem',
+);
+
+/// Every picture is red on its left half and blue on its right.
+final class _Halves extends ReplacedSizes {
+  _Halves() : _svg = SvgImage.parse(_source, _ahem);
+
+  static const _source =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" '
+      'viewBox="0 0 100 100" preserveAspectRatio="none"><rect width="50" height="100" fill="#ff0000"/>'
+      '<rect x="50" width="50" height="100" fill="#0000ff"/></svg>';
+
+  final SvgImage? _svg;
+
+  @override
+  Size? imageSize(int node) => const Size(100, 100);
+
+  @override
+  SvgImage? svgImage(int node) => _svg;
+}
+
 /// Vertical writing modes in Ahem at 10px: a glyph is a 10px square on a
 /// 10px line.
 void main() {
@@ -371,6 +395,30 @@ void main() {
     final box = ClientRects(document.layout).of(document.byId('i')).single;
     expect(box.left, closeTo(5, 0.01));
   });
+
+  test(
+    'a picture in vertical lines keeps its size and stands upright',
+    () async {
+      for (final mode in ['vertical-rl', 'vertical-lr', 'sideways-lr']) {
+        final document = FluffyDocument(fonts: _ahem, replacedSizes: _Halves());
+        document.extraSheets.add('html { font-size: 10px } body { margin: 0 }');
+        document.loadString(
+          '<!DOCTYPE html><div style="writing-mode:$mode;height:60px">'
+          '<img id="i" src="a.svg" width="40" height="20"></div>',
+        );
+        document.pump(100, 100);
+        final box = ClientRects(document.layout).of(document.byId('i')).single;
+        expect(box.width, 40, reason: mode);
+        expect(box.height, 20, reason: mode);
+        final pixels = await renderPixels(document, width: 100, height: 100);
+        final left = box.left.round() + 5;
+        final right = box.right.round() - 5;
+        final middle = (box.top + box.height / 2).round();
+        expect(pixels.at(left, middle), red, reason: mode);
+        expect(pixels.at(right, middle), blue, reason: mode);
+      }
+    },
+  );
 
   test('a vertical flex item is as wide as its line', () {
     final document = layoutHtml(
