@@ -15,9 +15,16 @@ final class FocusOrder {
   /// Whether [node] can hold focus: a control, a link, or an element with a
   /// `tabindex`. A host that delegates focus never holds it itself.
   bool isFocusable(int node) {
+    if (!_canTakeFocus(node)) return false;
+    return !_arena.isInert(node);
+  }
+
+  bool _canTakeFocus(int node) {
     if (!_arena.isElement(node)) return false;
     if (_delegatesFocus(node)) return false;
     final tag = _arena.tagAtom[node];
+    // A modal dialog with nothing in it to focus holds focus itself.
+    if (tag == Atoms.dialog && _arena.topLayer.contains(node)) return true;
     final isControl =
         tag == Atoms.input ||
         tag == Atoms.textarea ||
@@ -44,6 +51,34 @@ final class FocusOrder {
       cursor = _arena.flatParent(cursor);
     }
     return DocumentArena.noNode;
+  }
+
+  late final int _autofocus = _arena.atoms.intern('autofocus');
+
+  /// The element inside [root] a dialog or popover that opens focuses: the
+  /// first that asks for it with `autofocus`, else, unless [autofocusOnly],
+  /// the first that can take focus.
+  int focusDelegate(int root, {bool autofocusOnly = false}) {
+    var first = DocumentArena.noNode;
+    int search(int node) {
+      var child = _arena.flatFirstChild(node);
+      while (child != DocumentArena.noNode) {
+        if (_isRendered(child)) {
+          if (isFocusable(child)) {
+            if (_arena.hasAttribute(child, _autofocus)) return child;
+            if (first == DocumentArena.noNode) first = child;
+          }
+          final found = search(child);
+          if (found != DocumentArena.noNode) return found;
+        }
+        child = _arena.flatNextSibling(child);
+      }
+      return DocumentArena.noNode;
+    }
+
+    final asked = search(root);
+    if (asked != DocumentArena.noNode || autofocusOnly) return asked;
+    return first;
   }
 
   /// The first element below [host] in rendered order that can take focus.
@@ -118,6 +153,8 @@ final class FocusOrder {
   /// without one.
   int _tabIndexOf(int node) {
     final text = _arena.attribute(node, _tabIndex);
+    // A dialog is focused by script and by a press, never by Tab.
+    if (text == null && _arena.tagAtom[node] == Atoms.dialog) return -1;
     if (text == null) return 0;
     return int.tryParse(text.trim()) ?? 0;
   }

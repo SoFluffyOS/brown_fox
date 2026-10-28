@@ -1409,6 +1409,9 @@ class PreviewSession extends ChangeNotifier {
       })
       ..onSubmitRequest = ((node) => _submitForm(node, DocumentArena.noNode))
       ..activeElement = (() => _interaction?.focused ?? DocumentArena.noNode)
+      ..focusDelegate = ((root, {autofocusOnly = false}) =>
+          _interaction?.focusDelegate(root, autofocusOnly: autofocusOnly) ??
+          DocumentArena.noNode)
       ..hitTest = ((x, y) =>
           _interaction?.hitTest(x, y, controller.scrollY) ??
           _hitWithoutView(document, x, y))

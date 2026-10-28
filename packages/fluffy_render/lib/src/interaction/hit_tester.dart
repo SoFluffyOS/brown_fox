@@ -120,17 +120,44 @@ final class HitTester {
     final context = _Layer(root);
     _absoluteTarget = context;
     _fixedTarget = context;
-    _visit(root, 0, 0, viewportX, documentY, scrollY, 0, candidates, context);
-    _flush(candidates, context, viewportX, documentY, scrollY, under: 0);
+    _visitPage(root, viewportX, documentY, scrollY, candidates, context);
     for (var index = candidates.length - 1; index >= 0; index--) {
       final candidate = candidates[index];
       final hit = _test(candidate, candidate.pointerX, candidate.pointerY);
       if (hit == DocumentArena.noNode) continue;
+      final owner = _owner(hit);
+      // What is inert is not there for a pointer, which goes on to what is
+      // under it.
+      if (engine.arena.isInert(owner)) continue;
       hitText = candidate.run != null && _onText;
-      return _owner(hit);
+      return owner;
     }
     return DocumentArena.noNode;
   }
+
+  /// Visits the page, then the top layer over it.
+  void _visitPage(
+    int root,
+    double viewportX,
+    double documentY,
+    double scrollY,
+    List<_Candidate> candidates,
+    _Layer context,
+  ) {
+    final top = switch (engine.arena.topLayer.isEmpty) {
+      true => null,
+      false => _Layer(root),
+    };
+    _topTarget = top;
+    _visit(root, 0, 0, viewportX, documentY, scrollY, 0, candidates, context);
+    _flush(candidates, context, viewportX, documentY, scrollY, under: 0);
+    if (top == null) return;
+    _flush(candidates, top, viewportX, documentY, scrollY);
+    _topTarget = null;
+  }
+
+  /// Where the elements of the top layer go, whatever surrounds them.
+  _Layer? _topTarget;
 
   /// Whether the last run tested was hit on a text node's glyphs.
   var _onText = false;
@@ -151,8 +178,7 @@ final class HitTester {
     final context = _Layer(root);
     _absoluteTarget = context;
     _fixedTarget = context;
-    _visit(root, 0, 0, viewportX, documentY, scrollY, 0, candidates, context);
-    _flush(candidates, context, viewportX, documentY, scrollY, under: 0);
+    _visitPage(root, viewportX, documentY, scrollY, candidates, context);
     for (var index = candidates.length - 1; index >= 0; index--) {
       final candidate = candidates[index];
       final px = candidate.pointerX;
@@ -448,7 +474,12 @@ final class HitTester {
   }) {
     final floating = engine.store.outOfFlow[node];
     if (floating == null) return;
+    final topLayer = engine.arena.topLayer;
     for (final child in floating) {
+      if (topLayer.isNotEmpty && topLayer.contains(child)) {
+        _defer(_topTarget ?? local, child, x, y);
+        continue;
+      }
       final target = switch (engine.style(child).position == Kw.fixed) {
         true => _fixedTarget,
         false => _absoluteTarget,
@@ -588,7 +619,10 @@ final class HitTester {
     _Layer context,
   ) {
     final node = item.node;
-    if (engine.style(node).position != Kw.fixed) {
+    final topLayer = engine.arena.topLayer;
+    final atTop = topLayer.isNotEmpty && topLayer.contains(node);
+    if (atTop) _addBackdrop(candidates, node, px, py, scrollY);
+    if (engine.style(node).position != Kw.fixed && !atTop) {
       var pointerX = px + item.scrollX;
       var pointerY = py + item.scrollY;
       if (item.mirror case final mirror?) {
@@ -611,16 +645,54 @@ final class HitTester {
     // A fixed box is laid out against the viewport but stored relative to
     // its parent, so it is placed from the parent's own origin.
     final (parentX, parentY) = _layoutOrigin(engine.arena.flatParent(node));
+    final isFixed = engine.style(node).position == Kw.fixed;
     _visit(
       node,
       parentX,
       parentY,
-      px - (engine.scrolledAcross - engine.acrossAtLayout),
-      py - scrollY,
+      switch (isFixed) {
+        true => px - (engine.scrolledAcross - engine.acrossAtLayout),
+        false => px,
+      },
+      switch (isFixed) {
+        true => py - scrollY,
+        false => py,
+      },
       scrollY,
-      scrollY,
+      switch (isFixed) {
+        true => scrollY,
+        false => 0,
+      },
       candidates,
       context,
+    );
+  }
+
+  /// The `::backdrop` of a top layer element covers the viewport, and a
+  /// press on it lands on the element it belongs to.
+  void _addBackdrop(
+    List<_Candidate> candidates,
+    int node,
+    double px,
+    double py,
+    double scrollY,
+  ) {
+    final backdrop = engine.styles.backdropOf(node);
+    if (backdrop == null) return;
+    final style = backdrop.style;
+    if (style.isDisplayNone) return;
+    if (style.keywordOf(Prop.pointerEvents) == Kw.none) return;
+    candidates.add(
+      _Candidate.box(
+        node,
+        0,
+        0,
+        engine.viewportWidth,
+        engine.viewportHeight,
+        scrollY,
+        px - (engine.scrolledAcross - engine.acrossAtLayout),
+        py - scrollY,
+      ),
     );
   }
 

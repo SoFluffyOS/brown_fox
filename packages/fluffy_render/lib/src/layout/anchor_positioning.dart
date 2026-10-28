@@ -265,7 +265,7 @@ final class AnchorPositioning {
       false => lanes.permuted(transform.from),
     };
     if (!transform.isIdentity) _flipAlignment(turned, transform);
-    final defaultName = _defaultName(turned);
+    var defaultName = _defaultName(turned);
     bool placesBy(int prop) =>
         turned.kinds[prop] == ValueKind.atom &&
         engine.arena.atoms
@@ -283,6 +283,11 @@ final class AnchorPositioning {
           true => _text(turned.toStyle(style), Prop.positionArea) != null,
           false => false,
         };
+    // A popover that names no anchor is placed by its area against the
+    // element that opened it.
+    if (defaultName == null && placedByArea && _invokerOf(node) != null) {
+      defaultName = _invokerName;
+    }
     final defaultAnchor = switch (defaultName) {
       final name? => anchorOf(node, name),
       null => null,
@@ -555,6 +560,7 @@ final class AnchorPositioning {
   /// The anchor named [name] that [node] is placed against: the last in
   /// tree order that is not [node] or inside it.
   int? anchorOf(int node, String name) {
+    if (name == _invokerName) return _invokerOf(node);
     final candidates = _anchors[name];
     if (candidates == null) return null;
     for (var index = candidates.length - 1; index >= 0; index--) {
@@ -562,6 +568,23 @@ final class AnchorPositioning {
       if (!_isInside(candidate, node)) return candidate;
     }
     return null;
+  }
+
+  /// The name the invoker of a popover goes by among the anchors: no
+  /// author name can be written like it.
+  static const String _invokerName = '::invoker';
+
+  /// The element that opened [node], when it is one that can be an anchor.
+  int? _invokerOf(int node) {
+    final layer = engine.arena.topLayer;
+    if (layer.isEmpty) return null;
+    final invoker = layer.invokerOf(node);
+    if (invoker == DocumentArena.noNode) return null;
+    if (!engine.arena.isConnected(invoker) || _isInside(invoker, node)) {
+      return null;
+    }
+    if (engine.style(invoker).isDisplayNone) return null;
+    return invoker;
   }
 
   bool _isInside(int candidate, int node) {

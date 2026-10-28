@@ -70,12 +70,21 @@ final class _Context {
 /// A box that moves with the scroll offset, left out of a recorded page and
 /// painted on top of it each frame: a fixed box, or a sticky one.
 final class _Moving {
-  const _Moving(this.node, this.parentX, this.parentY, this.fixed);
+  const _Moving(
+    this.node,
+    this.parentX,
+    this.parentY,
+    this.fixed, {
+    this.backdrop = false,
+  });
 
   final int node;
   final double parentX;
   final double parentY;
   final bool fixed;
+
+  /// Whether it is the `::backdrop` of [node], not the box itself.
+  final bool backdrop;
 }
 
 /// The fixed and sticky boxes a [HtmlPainter.paintPage] call left out, to
@@ -90,7 +99,7 @@ final class MovingBoxes {
     return MovingBoxes._([
       for (final part in parts)
         for (final box in part._boxes)
-          if (seen.add(box.node)) box,
+          if (seen.add(box.node * 2 + (box.backdrop ? 1 : 0))) box,
     ]);
   }
 
@@ -312,6 +321,13 @@ final class HtmlPainter {
     _absoluteTarget = context;
     _fixedTarget = context;
     for (final box in moving) {
+      if (box.backdrop) {
+        canvas.save();
+        canvas.translate(_acrossSinceLayout, _scrollY);
+        _paintBackdrop(canvas, box.node);
+        canvas.restore();
+        continue;
+      }
       if (!box.fixed) {
         _paintBox(canvas, box.node, box.parentX, box.parentY, visible, context);
         continue;
@@ -361,8 +377,14 @@ final class HtmlPainter {
     final context = _openContext(null, root);
     final savedAbsolute = _absoluteTarget;
     final savedFixed = _fixedTarget;
+    final savedTop = _topContext;
     _absoluteTarget = context;
     _fixedTarget = context;
+    final top = switch (_engine.arena.topLayer.isEmpty) {
+      true => null,
+      false => _openContext(null, root),
+    };
+    _topContext = top;
     switch (_engine.styles.usesNegativeZIndex) {
       case true:
         // Boxes with a negative z-index go under the content of the root
@@ -380,6 +402,13 @@ final class HtmlPainter {
         _paintBox(canvas, root, 0, 0, visible, context);
     }
     _flush(canvas, context, visible);
+    // The top layer is over everything the page draws, in the order its
+    // elements were added.
+    if (top != null) {
+      _flush(canvas, top, visible);
+      _closeContext(top);
+    }
+    _topContext = savedTop;
     _absoluteTarget = savedAbsolute;
     _fixedTarget = savedFixed;
     _closeContext(context);
@@ -395,6 +424,9 @@ final class HtmlPainter {
 
   /// Where a fixed box goes: the nearest stacking context's.
   _Context? _fixedTarget;
+
+  /// Where the elements of the top layer go, whatever surrounds them.
+  _Context? _topContext;
 
   _Context _openContext(_Context? up, int owner) {
     final context = switch (_spareContexts.isEmpty) {
@@ -1120,7 +1152,12 @@ final class HtmlPainter {
   void _deferOutOfFlow(int node, double x, double y, _Context active) {
     final floating = _engine.store.outOfFlow[node];
     if (floating == null) return;
+    final layer = _engine.arena.topLayer;
     for (final child in floating) {
+      if (layer.isNotEmpty && layer.contains(child)) {
+        _defer(_topContext ?? active, child, x, y);
+        continue;
+      }
       final target = switch (_engine.style(child).position == Kw.fixed) {
         true => _fixedTarget,
         false => _absoluteTarget,
@@ -1302,29 +1339,71 @@ final class HtmlPainter {
     _Context context,
   ) {
     final node = item.node;
-    if (_engine.style(node).position != Kw.fixed) {
+    final layer = _engine.arena.topLayer;
+    final atTop = layer.isNotEmpty && layer.contains(node);
+    final isFixed = _engine.style(node).position == Kw.fixed;
+    if (!isFixed && !atTop) {
       _paintBox(canvas, node, item.originX, item.originY, visible, context);
       return;
     }
     // A fixed box is laid out against the viewport but stored relative to
-    // its parent, so it is painted from the parent's own origin.
+    // its parent, so it is painted from the parent's own origin. So is an
+    // absolute one of the top layer, which stands in the page.
     final (parentX, parentY) = _layoutOrigin(_engine.arena.flatParent(node));
-    if (_splitsMoving && _wrapDepth == 0) {
+    if (isFixed && _splitsMoving && _wrapDepth == 0) {
+      if (atTop) {
+        _moving.add(_Moving(node, parentX, parentY, true, backdrop: true));
+      }
       _moving.add(_Moving(node, parentX, parentY, true));
       return;
     }
     if (_splitsMoving) _scrollBound = true;
     canvas.save();
     canvas.translate(_acrossSinceLayout, _scrollY);
+    if (atTop) _paintBackdrop(canvas, node);
+    if (!isFixed) canvas.translate(-_acrossSinceLayout, -_scrollY);
     _paintBox(
       canvas,
       node,
       parentX,
       parentY,
-      visible.shift(ui.Offset(-_acrossSinceLayout, -_scrollY)),
+      switch (isFixed) {
+        true => visible.shift(ui.Offset(-_acrossSinceLayout, -_scrollY)),
+        false => visible,
+      },
       context,
     );
     canvas.restore();
+  }
+
+  /// Draws the `::backdrop` of the top layer element [node]: the viewport,
+  /// from the page's own origin where the canvas has been moved to it.
+  void _paintBackdrop(ui.Canvas canvas, int node) {
+    final backdrop = _engine.styles.backdropOf(node);
+    if (backdrop == null) return;
+    final style = backdrop.style;
+    if (style.isDisplayNone || !style.isVisible) return;
+    final width = _engine.viewportWidth;
+    final height = _engine.viewportHeight;
+    final opacity = style.opacity;
+    final layered = opacity < 1;
+    if (layered) {
+      _layerPaint.color = ui.Color.fromRGBO(0, 0, 0, opacity);
+      canvas.saveLayer(ui.Rect.fromLTWH(0, 0, width, height), _layerPaint);
+    }
+    final rounded = _decoration.roundedBox(style, 0, 0, width, height);
+    _decoration.paintBackground(canvas, style, rounded);
+    if (_backgrounds.hasImages(style)) {
+      _backgrounds.paintImages(
+        canvas,
+        style,
+        rounded,
+        ui.Rect.fromLTWH(0, 0, width, height),
+        _lookupImage,
+        _lookupSvg,
+      );
+    }
+    if (layered) canvas.restore();
   }
 
   void _paintChildren(

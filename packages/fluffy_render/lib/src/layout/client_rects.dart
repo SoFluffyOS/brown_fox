@@ -64,10 +64,22 @@ final class ClientRects {
     if (!_arena.isElement(node) || !_rendered(node)) return const [];
     final style = engine.style(node);
     if (style.display == Kw.contents) return const [];
-    final shift = _stickyShift(node);
+    final shift = _stickyShift(node) + _fixedShift(node);
     final rects = _laidOut(node, style);
     if (shift == 0) return rects;
     return [for (final rect in rects) rect.translate(0, shift)];
+  }
+
+  /// How far a fixed box [node] is in has moved down the document since the
+  /// page was laid out: it stays where it is in the view, and a box
+  /// measured from the document moves with the scroll.
+  double _fixedShift(int node) {
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      if (engine.style(cursor).position == Kw.fixed) return scrollY;
+      cursor = _arena.flatParent(cursor);
+    }
+    return 0;
   }
 
   List<ui.Rect> _laidOut(int node, ComputedStyle style) {

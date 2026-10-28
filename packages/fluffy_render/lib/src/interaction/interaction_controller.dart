@@ -261,13 +261,37 @@ final class InteractionController {
     return hit;
   }
 
+  /// The element inside [root] a dialog or popover that opens gives focus
+  /// to, or [DocumentArena.noNode].
+  int focusDelegate(int root, {bool autofocusOnly = false}) =>
+      _order.focusDelegate(root, autofocusOnly: autofocusOnly);
+
+  /// Whether the page's dialogs and popovers took the Escape key.
+  bool _closesTopLayer() {
+    if (document.scripts case final TopLayerHost host) {
+      return host.hasTopLayer && host.closeRequest();
+    }
+    return false;
+  }
+
+  /// Whether pressing [node] invoked a popover.
+  bool _invokes(int node) {
+    if (document.scripts case final TopLayerHost host) {
+      return host.activateInvoker(node);
+    }
+    return false;
+  }
+
   /// Gives keyboard focus to [node], or clears it for [DocumentArena.noNode].
   void focusNode(int node) {
     if (node == DocumentArena.noNode) {
       _setFocus(DocumentArena.noNode);
       return;
     }
-    _setFocus(_focusableAncestor(node));
+    final target = _focusableAncestor(node);
+    // Nothing there can hold focus, so it stays where it was.
+    if (target == DocumentArena.noNode) return;
+    _setFocus(target);
   }
 
   var _autofocusDone = false;
@@ -855,6 +879,8 @@ final class InteractionController {
     final shift = modifiers & DomEvent.shiftKey != 0;
     final focused = _focused;
     switch (key) {
+      case 'Escape' when _closesTopLayer():
+        return true;
       case 'Tab':
         final next = _order.next(focused, backwards: shift);
         _setFocus(next, keyboard: true);
@@ -1362,6 +1388,9 @@ final class InteractionController {
             onNavigate?.call(href);
         }
       });
+      return;
+    }
+    if ((tag == Atoms.input || tag == Atoms.button) && _invokes(activation)) {
       return;
     }
     if (tag == Atoms.input) {

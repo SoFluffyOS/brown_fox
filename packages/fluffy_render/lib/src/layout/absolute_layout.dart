@@ -22,7 +22,11 @@ final class AbsoluteLayouter {
   /// them recorded their extents before.
   List<int> layoutAll(int root) {
     final queue = <(int, int)>[];
+    final layer = engine.arena.topLayer;
     _collect(root, root, queue);
+    // The top layer is the last thing the page lays out, so a box in it can
+    // be placed against any anchor that is not in it.
+    if (layer.isNotEmpty) _topLayerLast(queue, layer);
     final moved = <int>[];
     for (final (node, container) in queue) {
       final before = _extent(node);
@@ -30,6 +34,36 @@ final class AbsoluteLayouter {
       if (_extent(node) != before) moved.add(node);
     }
     return moved;
+  }
+
+  /// Moves the boxes of the top layer, and the boxes placed against them, to
+  /// the end of [queue], in the order the layer holds them.
+  void _topLayerLast(List<(int, int)> queue, TopLayer layer) {
+    final arena = engine.arena;
+    int owner(int node) {
+      var cursor = node;
+      while (cursor != DocumentArena.noNode) {
+        if (layer.contains(cursor)) return cursor;
+        cursor = arena.flatParent(cursor);
+      }
+      return DocumentArena.noNode;
+    }
+
+    final kept = <(int, int)>[];
+    final groups = <int, List<(int, int)>>{};
+    for (final entry in queue) {
+      final top = owner(entry.$1);
+      if (top == DocumentArena.noNode) {
+        kept.add(entry);
+        continue;
+      }
+      (groups[top] ??= []).add(entry);
+    }
+    queue.clear();
+    queue.addAll(kept);
+    for (var index = 0; index < layer.length; index++) {
+      if (groups[layer.nodeAt(index)] case final group?) queue.addAll(group);
+    }
   }
 
   (double, double, double, double) _extent(int node) {
@@ -68,7 +102,12 @@ final class AbsoluteLayouter {
     final position = style.position;
     final isOutOfFlow = position == Kw.absolute || position == Kw.fixed;
     if (isOutOfFlow) {
-      final home = switch (position == Kw.fixed) {
+      // An element of the top layer is placed against the viewport whatever
+      // is positioned around it.
+      final atTop =
+          engine.arena.topLayer.isNotEmpty &&
+          engine.arena.topLayer.contains(child);
+      final home = switch (position == Kw.fixed || atTop) {
         true => engine.rootElement(),
         false => container,
       };

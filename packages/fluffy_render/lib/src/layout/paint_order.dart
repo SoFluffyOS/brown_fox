@@ -18,6 +18,10 @@ final class PaintOrder {
 
   late final int _none = _arena.atoms.intern('none');
 
+  /// Where the ranks of the top layer begin, past the tree order of any
+  /// document: its elements are ordered by when they were added.
+  static const int topLayerRank = 1 << 30;
+
   Int32List _rank = Int32List(0);
   var _rankVersion = -1;
   var _rankLength = -1;
@@ -29,6 +33,10 @@ final class PaintOrder {
   /// node when the tree has changed since.
   int rank(int node) {
     final arena = _arena;
+    if (arena.topLayer.isNotEmpty) {
+      final index = arena.topLayer.indexOf(node);
+      if (index >= 0) return topLayerRank + index;
+    }
     // While nodes are in pre-order, their indices give the order at once,
     // and a generated box sits by its element.
     if (arena.isLinear && arena.shadow.isEmpty) {
@@ -164,6 +172,7 @@ final class PaintOrder {
   /// positioned box or a flex or grid item, and 0 otherwise.
   int zIndex(int node, ComputedStyle style) {
     if (style.kindOf(Prop.zIndex) != ValueKind.number) return 0;
+    if (_arena.topLayer.isNotEmpty && _arena.topLayer.contains(node)) return 0;
     if (!_zApplies(node)) return 0;
     return style.numberOf(Prop.zIndex).toInt();
   }

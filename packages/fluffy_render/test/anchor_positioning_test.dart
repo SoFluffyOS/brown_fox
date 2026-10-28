@@ -446,31 +446,34 @@ void main() {
     });
   });
 
-  test('a fixed box tries its fallbacks in the view as the page is scrolled', () {
-    final document = _document(
-      '<div style="height: 3000px"></div><div id="a"></div><div id="t"></div>',
-      '#a { position: absolute; anchor-name: --a; left: 100px; top: 500px; '
-          'width: 40px; height: 20px } '
-          '#t { position: fixed; position-anchor: --a; top: anchor(bottom); '
-          'left: anchor(left); width: 10px; height: 100px; '
-          'position-try-fallbacks: flip-block }',
-    );
-    // At the top the box does not fit below its anchor, so it goes above.
-    void scrollTo(double y) {
-      document.layout.setPageScroll(y);
-      document.pump(800, 600);
-    }
+  test(
+    'a fixed box tries its fallbacks in the view as the page is scrolled',
+    () {
+      final document = _document(
+        '<div style="height: 3000px"></div><div id="a"></div><div id="t"></div>',
+        '#a { position: absolute; anchor-name: --a; left: 100px; top: 500px; '
+            'width: 40px; height: 20px } '
+            '#t { position: fixed; position-anchor: --a; top: anchor(bottom); '
+            'left: anchor(left); width: 10px; height: 100px; '
+            'position-try-fallbacks: flip-block }',
+      );
+      // At the top the box does not fit below its anchor, so it goes above.
+      void scrollTo(double y) {
+        document.layout.setPageScroll(y);
+        document.pump(800, 600);
+      }
 
-    expect(_box(document, 't').top, 400);
-    // It stays above while it fits there, though below would fit now.
-    scrollTo(300);
-    expect(_box(document, 't').top, 400);
-    // The anchor is near the top of the view: above no longer fits.
-    scrollTo(450);
-    expect(_box(document, 't').top, 520);
-    scrollTo(0);
-    expect(_box(document, 't').top, 400);
-  });
+      expect(_box(document, 't').top, 400);
+      // It stays above while it fits there, though below would fit now.
+      scrollTo(300);
+      expect(_box(document, 't').top, 400);
+      // The anchor is near the top of the view: above no longer fits.
+      scrollTo(450);
+      expect(_box(document, 't').top, 520);
+      scrollTo(0);
+      expect(_box(document, 't').top, 400);
+    },
+  );
 
   group('in a box that is not absolutely positioned', () {
     test('anchor-size() and anchor() come to their fallbacks', () {

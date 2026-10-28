@@ -52,6 +52,8 @@ void main() {
       ),
     );
     session.document.pump(800, 600);
+    // Focus belongs to the interaction controller a view attaches.
+    session.attachInteraction(InteractionController(session.document));
     final page = _SessionPage(session);
     final outcomes = [
       for (final check in sweep.layoutChecks) sweep.runOne(page, check),
