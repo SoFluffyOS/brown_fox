@@ -420,6 +420,105 @@ void main() {
     },
   );
 
+  /// The left edges of the lines of the text node [id] holds.
+  List<double> lineLefts(FluffyDocument document, String id) {
+    final text = document.layout.arena.flatFirstChild(document.byId(id));
+    final length = document.layout.arena.textOf(text).length;
+    return [
+      for (final rect in ClientRects(
+        document.layout,
+      ).textRects(text, 0, length))
+        rect.left,
+    ];
+  }
+
+  test('a vertical-lr box inside vertical-rl lines stacks its own lines from '
+      'the left', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:vertical-rl;'
+      'height:20px"><div id="c" style="writing-mode:vertical-lr;height:20px">'
+      'aa bb cc</div></div>',
+      width: 100,
+      height: 100,
+    );
+    expect(lineLefts(document, 'c'), [0, 10, 20]);
+  });
+
+  test('a vertical-rl box inside vertical-lr lines stacks its own lines from '
+      'the right', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div id="v" style="writing-mode:vertical-lr;'
+      'height:20px"><div id="c" style="writing-mode:vertical-rl;height:20px">'
+      'aa bb cc</div></div>',
+      width: 100,
+      height: 100,
+    );
+    expect(lineLefts(document, 'c'), [20, 10, 0]);
+  });
+
+  test('a vertical-lr inline block stacks its lines from the left in '
+      'vertical-rl and in vertical-lr lines', () {
+    for (final outer in ['vertical-rl', 'vertical-lr']) {
+      final document = layoutHtml(
+        '<!DOCTYPE html><div style="writing-mode:$outer;height:60px">a'
+        '<span id="c" style="display:inline-block;writing-mode:vertical-lr;'
+        'height:20px">aa bb cc</span></div>',
+        width: 100,
+        height: 100,
+      );
+      final left = ClientRects(document.layout).of(document.byId('c')).single;
+      final lefts = lineLefts(document, 'c');
+      expect(lefts.length, 3, reason: outer);
+      expect(lefts[0], closeTo(left.left, 0.01), reason: outer);
+      expect(lefts[1], closeTo(left.left + 10, 0.01), reason: outer);
+      expect(lefts[2], closeTo(left.left + 20, 0.01), reason: outer);
+    }
+  });
+
+  test('the sides of the boxes inside a box of the other vertical mode stay '
+      'where they are written', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div style="writing-mode:vertical-rl;height:20px">'
+      '<div id="c" style="writing-mode:vertical-lr;height:20px;display:flow-root">'
+      '<div id="p" style="width:10px;margin:0 2px 0 4px"></div>'
+      '<div id="q" style="width:10px"></div></div></div>',
+      width: 100,
+      height: 100,
+    );
+    final rects = ClientRects(document.layout);
+    expect(rects.of(document.byId('c')).single.width, 26);
+    _near(rects.of(document.byId('p')).single, [
+      rects.of(document.byId('c')).single.left + 4,
+      0,
+      10,
+      20,
+    ]);
+    _near(rects.of(document.byId('q')).single, [
+      rects.of(document.byId('c')).single.left + 16,
+      0,
+      10,
+      20,
+    ]);
+  });
+
+  test('a vertical-lr box inside vertical-rl lines is drawn and hit from the '
+      'left', () async {
+    final document = layoutHtml(
+      '<!DOCTYPE html><div style="writing-mode:vertical-rl;height:10px">'
+      '<div id="c" style="writing-mode:vertical-lr;height:10px">'
+      '<span id="r" style="color:#f00">a</span> '
+      '<span id="b" style="color:#00f">b</span></div></div>',
+      width: 100,
+      height: 100,
+    );
+    final pixels = await renderPixels(document, width: 100, height: 100);
+    expect(pixels.at(5, 5), red);
+    expect(pixels.at(15, 5), blue);
+    final hits = HitTester(document.layout);
+    expect(hits.hitTest(5, 5), document.byId('r'));
+    expect(hits.hitTest(15, 5), document.byId('b'));
+  });
+
   test('a vertical flex item is as wide as its line', () {
     final document = layoutHtml(
       '<!DOCTYPE html><div style="display:flex"><b id="v" '

@@ -176,20 +176,33 @@ final class WritingModes {
         !base.writesVertically &&
         !_vertical(_styles.styleOf(parent).writingMode);
     if (across && _arena.tagAtom[parent] != Atoms.html) return base;
-    final (:root, :onLine) = _frameAbove(node);
+    final root = _frameAbove(node).root;
     if (root == DocumentArena.noNode) return base;
     final frame = modeOf(root);
     if (!_vertical(frame)) return base;
-    return turned(node, frame, onLine: onLine);
+    return turned(node, frame, mirrored: _readsFromLeft(node));
   }
 
-  /// The style of [node] turned for the frame of writing [mode], as a box
-  /// on a line reads it with [onLine].
-  ComputedStyle turned(int node, int mode, {bool onLine = false}) {
+  /// Whether the box [node] reads its sides as the blocks of a `vertical-lr`
+  /// box do: it stands in one, and not on one of its lines, which are drawn
+  /// flipped within their band.
+  bool _readsFromLeft(int node) {
+    if (isOnLine(node)) return false;
+    final parent = _arena.flatParent(node);
+    final mode = switch (isRoot(parent)) {
+      true => modeOf(parent),
+      false => _styles.styleOf(parent).writingMode,
+    };
+    return mode == Kw.verticalLr;
+  }
+
+  /// The style of [node] turned for the frame of writing [mode], with its
+  /// sides as the blocks of a `vertical-lr` box read them when [mirrored].
+  ComputedStyle turned(int node, int mode, {bool mirrored = false}) {
     final pool = _styles.pool;
     final table = switch (mode) {
       Kw.sidewaysLr => counterclockwise,
-      Kw.verticalLr when !onLine => transposed,
+      _ when mirrored => transposed,
       _ => clockwise,
     };
     return pool[pool.permuted(_arena.styleId[node], table)];
@@ -199,21 +212,40 @@ final class WritingModes {
   /// a flow writing down, as written for one writing across inside it.
   ComputedStyle innerStyle(int node) {
     final mode = modeOf(node);
-    if (_vertical(mode)) return turned(node, mode);
+    if (_vertical(mode)) return turned(node, mode, mirrored: mirrors(mode));
     return _styles.styleOf(node);
   }
 
   /// Whether the lines of the block [node] are each drawn flipped within
-  /// their band: a block of a `vertical-lr` flow not itself on a line.
+  /// their band: a block that writes `vertical-lr` inside a flow whose lines
+  /// run down, on a line or not, as the flow of such a block is drawn
+  /// mirrored.
   bool flipsLines(int node) {
     if (!inUse || !_arena.isElement(node)) return false;
-    // A block of a mirrored flow writes as the flow does; only the root
-    // element may write otherwise than the page.
-    final own = _styles.styleOf(node).writingMode;
-    if (!mirrors(own) && _arena.tagAtom[node] != Atoms.html) return false;
     if (isRoot(node)) return mirrors(modeOf(node));
-    final (:root, :onLine) = _frameAbove(node);
-    return root != DocumentArena.noNode && mirrors(modeOf(root)) && !onLine;
+    final own = _styles.styleOf(node).writingMode;
+    if (!mirrors(own)) return false;
+    return laysOutTurned(node);
+  }
+
+  /// Whether what the block [node] holds is mirrored across its content box
+  /// before its lines are flipped: it writes `vertical-lr` where its lines
+  /// would stack from the right, or `vertical-rl` where they would stack
+  /// from the left, as they do in the box it stands in unless it stands on
+  /// one of that box's lines, which stack as `vertical-rl` do.
+  bool mirrorsContent(int node) {
+    if (!inUse || !_arena.isElement(node) || isRoot(node)) return false;
+    if (!laysOutTurned(node)) return false;
+    final style = _styles.styleOf(node);
+    final display = style.display;
+    final holds =
+        display == Kw.block ||
+        display == Kw.inlineBlock ||
+        display == Kw.listItem ||
+        display == Kw.flowRoot ||
+        isOnLine(node) && display != Kw.inline;
+    if (!holds) return false;
+    return mirrors(style.writingMode) != _readsFromLeft(node);
   }
 
   /// Whether the lines of [node] run down: it is laid out in the turned

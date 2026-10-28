@@ -783,7 +783,17 @@ final class HtmlPainter {
       }
       target.restore();
     } else {
+      final mirrors =
+          engine.writing.inUse && engine.writing.mirrorsContent(node);
+      if (mirrors) {
+        final (top, bottom) = engine.contentSpan(node);
+        target
+          ..save()
+          ..translate(0, 2 * y + top + bottom)
+          ..scale(1, -1);
+      }
       _paintChildren(target, node, x, y, contentArea, active);
+      if (mirrors) target.restore();
     }
     if (textClip) {
       canvas

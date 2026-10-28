@@ -564,6 +564,17 @@ final class LayoutEngine {
     arena.layoutBoxes[node * 4 + 3] = height;
   }
 
+  /// The top and bottom of the content box of [node] in its own frame, which
+  /// what it holds is mirrored across when it writes the other way along
+  /// the page than the box it stands in.
+  (double, double) contentSpan(int node) {
+    final metrics = BoxMetrics(style(node), width(node));
+    return (
+      metrics.borderTop + metrics.paddingTop,
+      height(node) - metrics.borderBottom - metrics.paddingBottom,
+    );
+  }
+
   /// The border box of [node] in document coordinates, including
   /// `position: relative` shifts along the way.
   ui.Rect borderBoxInDocument(int node) =>
@@ -601,6 +612,15 @@ final class LayoutEngine {
           result,
           width(cursor),
           height(cursor),
+        );
+      }
+      if (turnsOwn && writing.mirrorsContent(cursor)) {
+        final (top, bottom) = contentSpan(cursor);
+        result = ui.Rect.fromLTRB(
+          result.left,
+          top + bottom - result.bottom,
+          result.right,
+          top + bottom - result.top,
         );
       }
       turnsOwn = true;

@@ -676,9 +676,31 @@ final class InlineBuilder {
     // Boxes around it are centred on the block's central baseline too.
     final root = engine.text.freshBoxes.font(engine.style(blockNode));
     final above = (root.ascent - root.descent) / 2;
-    if (baseline.isNaN) return height / 2 + above;
+    // A box whose lines stack the other way along the page than the lines
+    // it stands on has no baseline to meet theirs: its middle does.
+    final childMode = engine.styles.styleOf(node).writingMode;
+    final blockMode = engine.styles.styleOf(blockNode).writingMode;
+    final otherStacking =
+        childMode != Kw.horizontalTb &&
+        blockMode != Kw.horizontalTb &&
+        childMode != blockMode;
+    if (baseline.isNaN || otherStacking) return height / 2 + above;
     final own = engine.text.freshBoxes.font(style);
-    return topMargin + baseline - (own.ascent - own.descent) / 2 + above;
+    var line = baseline - (own.ascent - own.descent) / 2;
+    // What the box holds is mirrored across its content box when it writes
+    // `vertical-lr`, which puts its last line at the other end.
+    if (engine.writing.mirrorsContent(node)) {
+      final (top, bottom) = engine.contentSpan(node);
+      // Its glyphs are flipped within the band of that line as well, so the
+      // middle of the line's band, not its own, is what the box mirrors.
+      final run = engine.store.runs[node]?.last;
+      final band = switch (run) {
+        final held? => engine.flippedLines.bandsOf(held).last,
+        null => (line, line),
+      };
+      line = top + bottom - (band.$1 + band.$2) + line;
+    }
+    return topMargin + line + above;
   }
 
   /// Where the atomic box [node] stands on the line, from its border box

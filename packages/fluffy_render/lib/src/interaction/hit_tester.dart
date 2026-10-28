@@ -355,6 +355,10 @@ final class HitTester {
       originX = 0;
       originY = 0;
     }
+    if (writing.inUse && writing.mirrorsContent(node)) {
+      final (top, bottom) = engine.contentSpan(node);
+      childPy = 2 * originY + top + bottom - childPy;
+    }
     final items = store.paintItems[node];
     final runs = store.runs[node];
     // The lines of a `vertical-lr` flow are drawn flipped within their
