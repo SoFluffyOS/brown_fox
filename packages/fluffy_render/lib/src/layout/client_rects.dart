@@ -796,7 +796,11 @@ final class ClientRects {
       // A forced break ends its line with an empty fragment, as Chrome
       // lists the `<br>`.
       if (line.end <= cursor) {
-        segments.add(_open(cursor, cursor));
+        // A space written as a break to end its line is not one.
+        final forced =
+            paragraph is LaidParagraph &&
+            paragraph.script.isForcedBreak(cursor);
+        if (!forced) segments.add(_open(cursor, cursor));
         cursor++;
         continue;
       }

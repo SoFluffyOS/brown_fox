@@ -77,6 +77,28 @@ final class ParagraphScript {
   final List<Object> _args = [];
   var _shapeHash = 0;
 
+  /// The offsets, ascending, of the spaces a native paragraph built from the
+  /// script writes as line breaks to end their lines.
+  List<int> forcedBreaks = const [];
+
+  /// Whether the space at [offset] is written as a line break, as
+  /// [forcedBreaks] lists.
+  bool isForcedBreak(int offset) {
+    var low = 0;
+    var high = forcedBreaks.length;
+    while (low < high) {
+      final middle = (low + high) >> 1;
+      final at = forcedBreaks[middle];
+      if (at == offset) return true;
+      if (at < offset) {
+        low = middle + 1;
+        continue;
+      }
+      high = middle;
+    }
+    return false;
+  }
+
   /// Whether a placeholder is in it, a box or a spacer.
   var hasPlaceholders = false;
 
@@ -553,8 +575,10 @@ final class ParagraphScript {
   /// [shapeAlike].
   static int shapeHashOf(ComputedStyle style) => _shapeOf(style);
 
-  /// Builds the native paragraph the script describes.
-  ui.Paragraph build() {
+  /// Builds the native paragraph the script describes. [rewritten] maps
+  /// offsets in the paragraph's text to the code unit written there instead,
+  /// for line breaks forced where a space stood, so offsets stay as they are.
+  ui.Paragraph build({Map<int, int>? rewritten}) {
     final builder = ui.ParagraphBuilder(
       _styles.paragraphStyle(blockStyle, ellipsis: ellipsis, strut: strut),
     );
@@ -562,6 +586,7 @@ final class ParagraphScript {
     // being added: the style and whether it is decorated, null for the
     // pushes that take none of its own.
     final open = <(ComputedStyle, bool)?>[];
+    var at = 0;
     for (var index = 0; index < _ops.length; index++) {
       final arg = _args[index];
       switch (_ops[index]) {
@@ -588,8 +613,18 @@ final class ParagraphScript {
             true => (blockStyle, true),
             false => open.last,
           };
-          _addText(builder, arg, inside);
+          final shown = switch (rewritten) {
+            final changes? when changes.isNotEmpty => _rewrite(
+              arg,
+              at,
+              changes,
+            ),
+            _ => arg,
+          };
+          at += arg.length;
+          _addText(builder, shown, inside);
         case _placeholder when arg is _Placeholder:
+          at++;
           builder.addPlaceholder(
             arg.width,
             arg.height,
@@ -600,6 +635,19 @@ final class ParagraphScript {
       }
     }
     return builder.build();
+  }
+
+  /// [text], which starts at offset [from] of the paragraph, with the code
+  /// units [changes] names written over it.
+  static String _rewrite(String text, int from, Map<int, int> changes) {
+    StringBuffer? out;
+    for (var index = 0; index < text.length; index++) {
+      final unit = changes[from + index] ?? text.codeUnitAt(index);
+      if (unit == text.codeUnitAt(index) && out == null) continue;
+      out ??= StringBuffer(text.substring(0, index));
+      out.writeCharCode(unit);
+    }
+    return out?.toString() ?? text;
   }
 
   /// Adds [text] to [builder] in the style [inside] names. Where that style

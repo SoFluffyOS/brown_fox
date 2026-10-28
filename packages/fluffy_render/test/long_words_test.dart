@@ -1,3 +1,5 @@
+import 'dart:ui' show TextPosition;
+
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:fluffy_render/testing/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,6 +48,48 @@ void main() {
         css: 'p { margin: 0; width: 40px; font: 16px sans-serif }',
       );
       expect(linesOf(doc, 'p'), 3);
+    });
+
+    /// The text of each line of the paragraph of [id], trimmed.
+    List<String> linesText(FluffyDocument doc, String id) {
+      final run = doc.layout.store.runs[doc.byId(id)]!.first;
+      final paragraph = doc.layout.inline.paragraphFor(run) as LaidParagraph;
+      final text = paragraph.text;
+      final out = <String>[];
+      var at = 0;
+      while (at < text.length) {
+        final range = paragraph.getLineBoundary(TextPosition(offset: at));
+        if (range.end <= at) break;
+        out.add(text.substring(range.start, range.end));
+        at = range.end;
+        while (at < text.length && text[at] == ' ') {
+          at++;
+        }
+      }
+      return out;
+    }
+
+    test('wraps the other words at the line and overflows only its own', () {
+      final doc = layoutHtml(
+        '<p id="p">ab Extraordinarily x yz w abc</p>',
+        css: 'p { margin: 0; width: 100px; font: 16px sans-serif }',
+      );
+      expect(linesText(doc, 'p'), ['ab', 'Extraordinarily', 'x yz w', 'abc']);
+    });
+
+    test('overflows two long words, each on a line of its own', () {
+      final doc = layoutHtml(
+        '<p id="p">ab Extraordinarily x Extraordinarily yz w abc</p>',
+        css: 'p { margin: 0; width: 100px; font: 16px sans-serif }',
+      );
+      expect(linesText(doc, 'p'), [
+        'ab',
+        'Extraordinarily',
+        'x',
+        'Extraordinarily',
+        'yz w',
+        'abc',
+      ]);
     });
 
     for (final rule in [

@@ -350,7 +350,35 @@ final class LaidParagraph implements ui.Paragraph {
     int end, {
     ui.BoxHeightStyle boxHeightStyle = ui.BoxHeightStyle.tight,
     ui.BoxWidthStyle boxWidthStyle = ui.BoxWidthStyle.tight,
-  }) => [
+  }) {
+    final forced = script.forcedBreaks;
+    if (forced.isEmpty) {
+      return _boxesOf(start, end, boxHeightStyle, boxWidthStyle);
+    }
+    // A space written as a line break to end its line has a box of no width
+    // that Chrome does not list, so the ranges on either side are asked for.
+    final out = <ui.TextBox>[];
+    var from = start;
+    for (final at in forced) {
+      if (at < from) continue;
+      if (at >= end) break;
+      if (at > from) {
+        out.addAll(_boxesOf(from, at, boxHeightStyle, boxWidthStyle));
+      }
+      from = at + 1;
+    }
+    if (from < end) {
+      out.addAll(_boxesOf(from, end, boxHeightStyle, boxWidthStyle));
+    }
+    return out;
+  }
+
+  List<ui.TextBox> _boxesOf(
+    int start,
+    int end,
+    ui.BoxHeightStyle boxHeightStyle,
+    ui.BoxWidthStyle boxWidthStyle,
+  ) => [
     for (final box in native.getBoxesForRange(
       start,
       end,

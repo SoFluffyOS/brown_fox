@@ -12,6 +12,7 @@ import 'package:fluffy_render/src/layout/laid_paragraph.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/line_geometry.dart';
+import 'package:fluffy_render/src/layout/long_word_lines.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
@@ -527,8 +528,12 @@ final class InlineLayouter {
       }
     }
     if (measured == null) engine.shapedParagraphs++;
-    final native = measured ?? script.build();
-    final layoutWidth = _layoutWidth(native, width, noWrap, script);
+    final (paragraph: native, :layoutWidth) = _layOut(
+      measured ?? script.build(),
+      width,
+      noWrap,
+      script,
+    );
     final paragraph = laid(script, native);
     final baseline = paragraph.alphabeticBaseline;
     final lastBaseline = paragraph.lines.lastBaseline;
@@ -600,20 +605,23 @@ final class InlineLayouter {
   }
 
   /// Lays [paragraph] out at [width]. A word wider than the line overflows
-  /// it, as CSS has it, unless the style lets such a word break: the paragraph
-  /// is then laid out at the widest unbreakable word if that is wider, which
-  /// is read with the paragraph unwrapped, as a paragraph laid out narrower
-  /// reports the pieces of a word it cut.
-  double _layoutWidth(
+  /// it, as CSS has it, unless the style lets such a word break: the other
+  /// words then wrap at the line, and the paragraph is laid out at the widest
+  /// unbreakable word, which is read with the paragraph unwrapped, as a
+  /// paragraph laid out narrower reports the pieces of a word it cut. A word
+  /// that breaks moves to a line of its own first when it follows other words,
+  /// as the text engine would fill the line with its first letters.
+  ({ui.Paragraph paragraph, double layoutWidth}) _layOut(
     ui.Paragraph paragraph,
     double width,
     bool noWrap,
     ParagraphScript script,
   ) {
     final style = script.blockStyle;
+    final forces = !noWrap && LongWordLines.handles(style);
     if (!noWrap && ParagraphScript.breaksLongWords(style)) {
       paragraph.layout(ui.ParagraphConstraints(width: width));
-      return width;
+      return (paragraph: paragraph, layoutWidth: width);
     }
     paragraph.layout(
       const ui.ParagraphConstraints(width: IntrinsicSizer.unbounded),
@@ -624,8 +632,15 @@ final class InlineLayouter {
       (false, false) => LayoutUnit.ceil(paragraph.minIntrinsicWidth),
     };
     final target = math.max(width, widest);
+    if (forces && target > width) {
+      final forced = LongWordLines.overflowing(script, width, target);
+      if (forced != null) {
+        paragraph.dispose();
+        return (paragraph: forced, layoutWidth: target);
+      }
+    }
     paragraph.layout(ui.ParagraphConstraints(width: target));
-    return target;
+    return (paragraph: paragraph, layoutWidth: target);
   }
 
   /// The width of the widest stretch of [script]'s text, laid out in
@@ -773,14 +788,31 @@ final class InlineLayouter {
     if (run.headItems > 0) builder.addHead(run.headHeight);
     builder.addAll(rest);
     final script = builder.finish();
-    final native = script.build()
-      ..layout(ui.ParagraphConstraints(width: run.layoutWidth));
+    final native = _rebuilt(run, script, builder.blockNoWrap);
     final paragraph = laid(script, native);
     engine.paragraphs.put(run.id, paragraph);
     if (run.plainLines > 0 && !_drawsAsLaidOut(run, script, paragraph)) {
       _correct(run, script);
     }
     return paragraph;
+  }
+
+  /// The native paragraph of [script] for [run], laid out as it was, with the
+  /// lines forced around a word that does not fit.
+  ui.Paragraph _rebuilt(InlineRun run, ParagraphScript script, bool noWrap) {
+    final style = script.blockStyle;
+    final forces = !noWrap && !run.balanced && LongWordLines.handles(style);
+    final overflows = run.layoutWidth > run.width + 0.5;
+    if (forces && overflows) {
+      final forced = LongWordLines.overflowing(
+        script,
+        run.width,
+        run.layoutWidth,
+      );
+      if (forced != null) return forced;
+    }
+    return script.build()
+      ..layout(ui.ParagraphConstraints(width: run.layoutWidth));
   }
 
   /// Whether [paragraph] holds the lines, height and first baseline worked
