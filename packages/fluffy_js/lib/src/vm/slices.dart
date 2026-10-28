@@ -51,8 +51,14 @@ final Object _switching = Object();
 /// was for waits in its continuation. Nothing else may run script until it
 /// is resumed and done, which the host makes sure of.
 extension Slices on Interpreter {
-  /// Fuel the loop counts down between looks at the clock.
+  /// Fuel the loop counts down between looks at the clock, at most.
   static const int _chunk = 2000;
+
+  /// The least fuel of a chunk.
+  static const int _minChunk = 32;
+
+  /// How long a chunk should take: the most a slice runs past its end.
+  static const int _chunkMicros = 400;
 
   /// Whether a run waits to be resumed.
   bool get isSuspended => _suspendedRun != null;
@@ -240,9 +246,10 @@ extension Slices on Interpreter {
     while (true) {
       _slicedFiber = run.fiber;
       _sliceRunStart = Interpreter.sliceClock.elapsedMicroseconds;
-      if (fuel > _chunk) {
-        _fuelReserve = fuel - _chunk;
-        fuel = _chunk;
+      _chunkAt = _sliceRunStart;
+      if (fuel > _chunkFuel) {
+        _fuelReserve = fuel - _chunkFuel;
+        fuel = _chunkFuel;
       }
       _depth++;
       Object? result;
@@ -364,11 +371,11 @@ extension Slices on Interpreter {
   /// says whether the slice is over for this run.
   @pragma('vm:never-inline')
   bool _fuelOut(Fiber fiber) {
+    final now = Interpreter.sliceClock.elapsedMicroseconds;
+    _sizeChunk(now);
     _refuel();
     final over =
-        identical(fiber, _slicedFiber) &&
-        _runs == 1 &&
-        Interpreter.sliceClock.elapsedMicroseconds >= sliceEnd;
+        identical(fiber, _slicedFiber) && _runs == 1 && now >= sliceEnd;
     if (!over) return false;
     // The host may let the run go on while nothing waits for the turn.
     return !(sliceGoesOn?.call() ?? false);
@@ -395,15 +402,31 @@ extension Slices on Interpreter {
   /// How much of a slice must be left for a compile to start in it.
   static const int _compileMargin = 3000;
 
+  /// Sizes the next chunk by how long the one ending at [now] took, so
+  /// the clock is looked at about every [_chunkMicros] whatever the script
+  /// does between two backward jumps or calls.
+  void _sizeChunk(int now) {
+    final spent = now - _chunkAt;
+    _chunkAt = now;
+    if (spent > _chunkMicros) {
+      _chunkFuel = math.max(_minChunk, _chunkFuel * _chunkMicros ~/ spent);
+      return;
+    }
+    final quick = spent * 4 < _chunkMicros;
+    if (quick && _chunkFuel < _chunk) {
+      _chunkFuel = math.min(_chunk, _chunkFuel * 2);
+    }
+  }
+
   /// [fuel] fell below zero: takes the next chunk of the reserve, or throws
   /// [FuelExhausted] when the budget is spent.
   @pragma('vm:never-inline')
   void _refuel() {
     final reserve = _fuelReserve;
     if (reserve <= 0) throw const FuelExhausted();
-    final take = switch (reserve < _chunk) {
+    final take = switch (reserve < _chunkFuel) {
       true => reserve,
-      false => _chunk,
+      false => _chunkFuel,
     };
     _fuelReserve = reserve - take;
     fuel += take;

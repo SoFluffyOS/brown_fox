@@ -173,6 +173,43 @@ void main() {
       expect(got, whole.globalObject.lookup('result'));
     });
 
+    test('a loop whose turns each take long stops near the end of its '
+        'slice', () {
+      final vm = Interpreter()..installBuiltins();
+      vm.runScript('''
+        const big = [];
+        for (let i = 0; i < 20000; i++) big.push(i);
+        var turns = 0;
+        function heavy() {
+          for (let i = 0; i < 1500; i++) {
+            big.indexOf(-1);
+            turns++;
+          }
+          return turns;
+        }
+      ''');
+      Object? got;
+      vm.sliceEnd = Interpreter.sliceClock.elapsedMicroseconds + 2000;
+      vm.callThen(
+        vm.globalObject.lookup('heavy'),
+        undefined,
+        const [],
+        (result) => got = result,
+      );
+      // Each turn of the loop is one backward jump of fuel but a long
+      // built-in call: the clock is looked at by time, not by fuel alone.
+      expect(vm.isSuspended, isTrue);
+      expect(vm.globalObject.lookup('turns'), lessThan(1000));
+      var resumes = 0;
+      while (vm.isSuspended && resumes < 100000) {
+        vm.sliceEnd = Interpreter.sliceClock.elapsedMicroseconds + 2000;
+        vm.resumeSuspended();
+        resumes++;
+      }
+      vm.sliceEnd = -1;
+      expect(got, 1500);
+    });
+
     test('a throw after a resume goes to its handler', () {
       final vm = Interpreter()..installBuiltins();
       vm.runScript('''

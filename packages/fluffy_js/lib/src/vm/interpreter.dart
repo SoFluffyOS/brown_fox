@@ -327,6 +327,15 @@ final class Interpreter {
   /// a chunk at a time and looks at the clock between chunks.
   int _fuelReserve = 0;
 
+  /// The fuel of the next chunk of a sliced run, which shrinks when chunks
+  /// take long: a chunk of calls into the DOM, such as custom elements
+  /// building their shadow trees, took 2 to 3 ms where a loop's took tens
+  /// of microseconds, and a slice ran 20 ms past its end.
+  int _chunkFuel = 256;
+
+  /// When the chunk running now started, on [sliceClock].
+  int _chunkAt = 0;
+
   /// Runs of the interpreter loop on the Dart stack, of any fiber.
   int _runs = 0;
 
