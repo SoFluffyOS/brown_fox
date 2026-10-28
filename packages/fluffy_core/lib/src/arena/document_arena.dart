@@ -5,6 +5,7 @@ import 'package:fluffy_core/src/arena/control_state.dart';
 import 'package:fluffy_core/src/arena/descendant_walk.dart';
 import 'package:fluffy_core/src/arena/shadow_tree.dart';
 import 'package:fluffy_core/src/arena/style_invalidation.dart';
+import 'package:fluffy_core/src/arena/top_layer.dart';
 import 'package:fluffy_core/src/atoms/atoms.dart';
 import 'package:fluffy_core/src/flags/flags.dart';
 import 'package:fluffy_core/src/source/source.dart';
@@ -229,6 +230,7 @@ final class DocumentArena {
     attrOverrides.clear();
     eventListeners.clear();
     pseudoNodes.clear();
+    topLayer.clear();
     _sparePseudos.clear();
     templateContents.clear();
     definedElements.clear();
@@ -836,7 +838,27 @@ final class DocumentArena {
     isLinear = false;
     structureVersion++;
     markDirty(parent, DirtyFlags.all);
+    if (topLayer.isNotEmpty) _leaveTopLayer();
     _mutated(mutationChildRemoved, parent, node, 0);
+  }
+
+  /// The elements drawn above the page: modal dialogs and showing popovers.
+  final TopLayer topLayer = TopLayer();
+
+  /// Drops the top layer elements a removal took out of the document, as
+  /// the removing steps of a dialog or popover do, without events.
+  void _leaveTopLayer() {
+    final gone = topLayer.removeWhere((node) {
+      var cursor = node;
+      while (cursor != noNode) {
+        if (cursor == 0) return false;
+        cursor = flatParent(cursor);
+      }
+      return true;
+    });
+    for (final node in gone) {
+      stateFlags[node] &= ~StateFlags.topLayer;
+    }
   }
 
   /// Removes every child of [node].
@@ -855,6 +877,7 @@ final class DocumentArena {
     isLinear = false;
     structureVersion++;
     markDirty(node, DirtyFlags.all);
+    if (topLayer.isNotEmpty) _leaveTopLayer();
   }
 
   /// Number of children of [node].

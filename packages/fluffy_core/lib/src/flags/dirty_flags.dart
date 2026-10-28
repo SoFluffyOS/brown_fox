@@ -33,7 +33,8 @@ abstract final class DirtyFlags {
 }
 
 /// Interaction state bits per node, read by `:hover`, `:active`, `:focus`,
-/// `:focus-within`, `:focus-visible` and `:fullscreen`.
+/// `:focus-within`, `:focus-visible`, `:fullscreen`, `:modal` and
+/// `:popover-open`.
 abstract final class StateFlags {
   static const int none = 0x00;
   static const int hover = 0x01;
@@ -51,4 +52,7 @@ abstract final class StateFlags {
 
   /// The node is the element the page shows fullscreen.
   static const int fullscreen = 0x40;
+
+  /// The node is in the top layer: a modal dialog or a showing popover.
+  static const int topLayer = 0x80;
 }
