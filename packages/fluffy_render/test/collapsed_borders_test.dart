@@ -96,4 +96,109 @@ void main() {
     final written = doc.layout.styles.styleOf(doc.byId('a'));
     expect(written.pxOf(Prop.borderLeftWidth), 2);
   });
+
+  group('columns and row groups', () {
+    FluffyDocument grid(String body, {String attrs = ''}) => layoutHtml(
+      '<table id="t" style="border-collapse:collapse;font:10px/10px Ahem;'
+      '$attrs">$body</table>',
+      width: 400,
+      height: 200,
+    );
+
+    test('a column border is shared with the cells along it', () {
+      final doc = grid(
+        '<col style="border-left:4px solid">'
+        '<col style="border-right:6px solid">'
+        '<tr><td id="a" style="padding:0">aa</td>'
+        '<td id="b" style="padding:0">bb</td></tr>',
+      );
+      expect(width(doc, 'a'), 22);
+      expect(width(doc, 'b'), 23);
+      expect(width(doc, 't'), 50);
+    });
+
+    test('a column border on top and bottom closes the column', () {
+      final doc = grid(
+        '<col style="border-top:4px solid;border-bottom:6px solid">'
+        '<tr><td id="a" style="padding:0">aa</td></tr>',
+      );
+      expect(height(doc, 'a'), 15);
+      expect(height(doc, 't'), 20);
+    });
+
+    test('a column group covers the columns it spans', () {
+      final doc = grid(
+        '<colgroup span="2" style="border:4px solid"></colgroup>'
+        '<tr><td id="a" style="padding:0">aa</td>'
+        '<td id="b" style="padding:0">bb</td></tr>',
+      );
+      expect(width(doc, 'a'), 22);
+      expect(width(doc, 'b'), 22);
+      expect(height(doc, 'a'), 14);
+      expect(width(doc, 't'), 48);
+    });
+
+    test('a column that spans two has its borders between them too', () {
+      final doc = grid(
+        '<col span="2" style="border-left:4px solid">'
+        '<tr><td id="a" style="padding:0">aa</td>'
+        '<td id="b" style="padding:0">bb</td></tr>',
+      );
+      expect(width(doc, 'a'), 24);
+      expect(width(doc, 'b'), 22);
+      expect(width(doc, 't'), 48);
+    });
+
+    test('columns are counted from the right in a table that reads so', () {
+      final doc = grid(
+        '<col style="border-left:4px solid">'
+        '<col style="border-right:6px solid">'
+        '<tr><td id="a" style="padding:0">aa</td>'
+        '<td id="b" style="padding:0">bb</td></tr>',
+        attrs: 'direction:rtl',
+      );
+      expect(width(doc, 'a'), 23);
+      expect(width(doc, 'b'), 23);
+      expect(width(doc, 't'), 46);
+    });
+
+    test('a row group border closes the rows it holds', () {
+      final doc = grid(
+        '<thead style="border-bottom:4px solid"><tr>'
+        '<td id="a" style="padding:0">aa</td></tr></thead>'
+        '<tbody><tr><td id="b" style="padding:0">bb</td></tr></tbody>',
+      );
+      expect(height(doc, 'a'), 12);
+      expect(height(doc, 'b'), 12);
+      expect(height(doc, 't'), 24);
+    });
+
+    test('a row group border at the sides closes each of its rows', () {
+      final doc = grid(
+        '<tbody style="border-left:6px solid;border-right:2px solid"><tr>'
+        '<td id="a" style="padding:0">aa</td></tr></tbody>',
+      );
+      expect(width(doc, 'a'), 24);
+      expect(width(doc, 't'), 28);
+    });
+
+    test('the wider of a row group and a cell border is drawn', () {
+      final doc = grid(
+        '<tbody style="border-left:6px solid"><tr>'
+        '<td id="a" style="padding:0;border-left:2px solid">aa</td></tr>'
+        '</tbody>',
+      );
+      expect(width(doc, 'a'), 23);
+    });
+
+    test('a hidden column border takes the line from a cell', () {
+      final doc = grid(
+        '<col style="border-right:hidden"><col>'
+        '<tr><td id="a" style="padding:0;border-right:4px solid">aa</td>'
+        '<td id="b" style="padding:0">bb</td></tr>',
+      );
+      expect(width(doc, 'a'), 20);
+      expect(width(doc, 'b'), 20);
+    });
+  });
 }

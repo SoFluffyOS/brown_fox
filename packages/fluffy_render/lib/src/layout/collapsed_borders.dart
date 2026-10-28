@@ -14,6 +14,24 @@ final class CollapseCell {
   final int rowSpan;
 }
 
+/// A `col` or `colgroup` of a table whose borders collapse: the first column
+/// it covers, counted as the table reads them, and how many.
+final class CollapseColumn {
+  const CollapseColumn(
+    this.node,
+    this.column,
+    this.span, {
+    required this.group,
+  });
+
+  final int node;
+  final int column;
+  final int span;
+
+  /// Whether it is a `colgroup`, which loses a tie to a `col`.
+  final bool group;
+}
+
 /// A border that competes for a grid line.
 final class _Edge {
   const _Edge(this.width, this.style, this.source, this.side, this.rank);
@@ -23,7 +41,8 @@ final class _Edge {
   final ComputedStyle source;
   final int side;
 
-  /// What the border belongs to: 0 a cell, 1 a row, 2 the table.
+  /// What the border belongs to, in the order a tie goes: a cell, a row, a
+  /// row group, a column, a column group, the table.
   final int rank;
 
   bool get hidden => style == Kw.hidden;
@@ -32,7 +51,8 @@ final class _Edge {
 /// The borders of tables with `border-collapse: collapse`, as Chrome has
 /// them: the cells of a row share each border, the widest of those that meet
 /// on a line (a hidden one wins over all, then the wider, then the style
-/// that shows the most, then a cell's over a row's over the table's) and each
+/// that shows the most, then a cell's over a row's over a row group's over a
+/// column's over a column group's over the table's) and each
 /// side of it takes half the line, so a cell and the table draw the half
 /// of a border that is inside them.
 ///
@@ -74,11 +94,15 @@ final class CollapsedBorders {
   /// Gives the boxes of [table] the borders they draw, or takes the styles
   /// it gave away when its borders no longer collapse. [rows] holds the node
   /// of each row, which is a [DocumentArena.noNode] for cells that stand
-  /// straight in the table, and [columns] counts its columns.
+  /// straight in the table, [groups] the row group each is in (the same
+  /// when it has none), [columnBoxes] the `col` and `colgroup` elements, and
+  /// [columns] counts its columns.
   void apply(
     int table,
     List<int> rows,
+    List<int> groups,
     List<CollapseCell> cells,
+    List<CollapseColumn> columnBoxes,
     int columns, {
     required bool collapses,
     required bool rightToLeft,
@@ -95,7 +119,9 @@ final class CollapsedBorders {
       engine,
       table,
       rows,
+      groups,
       cells,
+      columnBoxes,
       columns,
       rightToLeft: rightToLeft,
     )..resolve();
@@ -125,7 +151,9 @@ final class _Grid {
     this.engine,
     this.table,
     this.rows,
+    this.groups,
     this.cells,
+    this.columnBoxes,
     this.columns, {
     required this.rightToLeft,
   });
@@ -133,9 +161,17 @@ final class _Grid {
   final LayoutEngine engine;
   final int table;
   final List<int> rows;
+  final List<int> groups;
   final List<CollapseCell> cells;
+  final List<CollapseColumn> columnBoxes;
   final int columns;
   final bool rightToLeft;
+
+  static const int _rowRank = 1;
+  static const int _groupRank = 2;
+  static const int _columnRank = 3;
+  static const int _columnGroupRank = 4;
+  static const int _tableRank = 5;
 
   int get _rowCount => rows.length;
 
@@ -175,26 +211,28 @@ final class _Grid {
         true => null,
         false => _written(node),
       };
-      _offerV(row, 0, tableStyle, 3, 2);
-      _offerV(row, columns, tableStyle, 1, 2);
+      _offerV(row, 0, tableStyle, 3, _tableRank);
+      _offerV(row, columns, tableStyle, 1, _tableRank);
       if (rowStyle != null) {
-        _offerV(row, 0, rowStyle, 3, 1);
-        _offerV(row, columns, rowStyle, 1, 1);
+        _offerV(row, 0, rowStyle, 3, _rowRank);
+        _offerV(row, columns, rowStyle, 1, _rowRank);
       }
     }
     for (var column = 0; column < columns; column++) {
-      _offerH(0, column, tableStyle, 0, 2);
-      _offerH(_rowCount, column, tableStyle, 2, 2);
+      _offerH(0, column, tableStyle, 0, _tableRank);
+      _offerH(_rowCount, column, tableStyle, 2, _tableRank);
     }
     for (var row = 0; row < _rowCount; row++) {
       final node = rows[row];
       if (node == DocumentArena.noNode) continue;
       final rowStyle = _written(node);
       for (var column = 0; column < columns; column++) {
-        _offerH(row, column, rowStyle, 0, 1);
-        _offerH(row + 1, column, rowStyle, 2, 1);
+        _offerH(row, column, rowStyle, 0, _rowRank);
+        _offerH(row + 1, column, rowStyle, 2, _rowRank);
       }
     }
+    _offerGroups();
+    _offerColumns();
     final ordered = [...cells]
       ..sort(
         (a, b) => switch (a.row != b.row) {
@@ -219,6 +257,56 @@ final class _Grid {
       for (var column = left; column < right; column++) {
         _offerH(cell.row, column, style, 0, 0);
         _offerH(last + 1, column, style, 2, 0);
+      }
+    }
+  }
+
+  /// The borders of row groups: left and right on each row of the group, top
+  /// above its first row and bottom below its last.
+  void _offerGroups() {
+    var first = 0;
+    while (first < _rowCount) {
+      final node = groups[first];
+      var last = first;
+      while (last + 1 < _rowCount && groups[last + 1] == node) {
+        last++;
+      }
+      if (node != DocumentArena.noNode && node != table) {
+        final style = _written(node);
+        for (var row = first; row <= last; row++) {
+          _offerV(row, 0, style, 3, _groupRank);
+          _offerV(row, columns, style, 1, _groupRank);
+        }
+        for (var column = 0; column < columns; column++) {
+          _offerH(first, column, style, 0, _groupRank);
+          _offerH(last + 1, column, style, 2, _groupRank);
+        }
+      }
+      first = last + 1;
+    }
+  }
+
+  /// The borders of `col` and `colgroup` boxes: left and right on each row
+  /// along the columns they cover, top and bottom at the ends of them.
+  void _offerColumns() {
+    for (final box in columnBoxes) {
+      final style = _written(box.node);
+      final rank = switch (box.group) {
+        true => _columnGroupRank,
+        false => _columnRank,
+      };
+      final left = switch (rightToLeft) {
+        true => columns - box.span - box.column,
+        false => box.column,
+      };
+      final right = left + box.span;
+      for (var row = 0; row < _rowCount; row++) {
+        _offerV(row, left, style, 3, rank);
+        _offerV(row, right, style, 1, rank);
+      }
+      for (var column = left; column < right; column++) {
+        _offerH(0, column, style, 0, rank);
+        _offerH(_rowCount, column, style, 2, rank);
       }
     }
   }

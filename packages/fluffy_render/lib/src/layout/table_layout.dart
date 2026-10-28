@@ -226,6 +226,8 @@ final class TableLayouter {
         table,
         const [],
         const [],
+        const [],
+        const [],
         0,
         collapses: false,
         rightToLeft: false,
@@ -246,11 +248,65 @@ final class TableLayouter {
     engine.collapsed.apply(
       table,
       [for (final row in rows) row.node],
+      [for (final row in rows) _groupOf(table, row.node)],
       cells,
+      _columnBoxes(table),
       columns,
       collapses: true,
       rightToLeft: written.keywordOf(Prop.direction) == Kw.rtl,
     );
+  }
+
+  /// The row group [row] stands in, or its table when it has none.
+  int _groupOf(int table, int row) {
+    if (row == DocumentArena.noNode) return table;
+    final parent = engine.arena.parentIdx[row];
+    return switch (engine.arena.tagAtom[parent]) {
+      Atoms.thead || Atoms.tbody || Atoms.tfoot => parent,
+      _ => table,
+    };
+  }
+
+  /// The `col` and `colgroup` elements of [table] with the columns each
+  /// covers: a `colgroup` with `col` children covers theirs, one without
+  /// covers its `span`.
+  List<CollapseColumn> _columnBoxes(int table) {
+    final boxes = <CollapseColumn>[];
+    var column = 0;
+    int spanOf(int node) {
+      final text = engine.arena.attribute(
+        node,
+        engine.arena.atoms.intern('span'),
+      );
+      return (int.tryParse(text ?? '') ?? 1).clamp(1, 1000);
+    }
+
+    // A `col` that spans several columns is one box for each, as Chrome has
+    // it, so its borders stand between them too.
+    int addColumns(int node, int first) {
+      final span = spanOf(node);
+      for (var index = 0; index < span; index++) {
+        boxes.add(CollapseColumn(node, first + index, 1, group: false));
+      }
+      return first + span;
+    }
+
+    for (final child in engine.flowChildren(table)) {
+      final tag = engine.arena.tagAtom[child];
+      if (tag == Atoms.col) {
+        column = addColumns(child, column);
+        continue;
+      }
+      if (tag != Atoms.colgroup) continue;
+      final start = column;
+      for (final inner in engine.flowChildren(child)) {
+        if (engine.arena.tagAtom[inner] != Atoms.col) continue;
+        column = addColumns(inner, column);
+      }
+      if (column == start) column += spanOf(child);
+      boxes.add(CollapseColumn(child, start, column - start, group: true));
+    }
+    return boxes;
   }
 
   /// Min-content and max-content widths of the table [node].

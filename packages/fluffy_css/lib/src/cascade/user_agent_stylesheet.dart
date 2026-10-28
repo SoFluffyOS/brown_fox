@@ -14,6 +14,7 @@ caption { display: block; }
 li { display: list-item; }
 table { display: table; border-spacing: 2px; border-collapse: separate; }
 thead, tbody, tfoot { display: contents; }
+col, colgroup { display: none; }
 slot { display: contents; }
 tr { display: table-row; }
 td, th { display: table-cell; padding: 1px; vertical-align: inherit; }
