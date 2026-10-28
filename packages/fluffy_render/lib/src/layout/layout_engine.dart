@@ -681,6 +681,7 @@ final class LayoutEngine {
     );
     pageTurned = turnsPage;
     _placeTurnedPage(root);
+    acrossAtLayout = scrolledAcross;
     store.offsetX[root] = 0;
     store.offsetY[root] = 0;
     deferral.beginOutOfFlow();
@@ -695,7 +696,13 @@ final class LayoutEngine {
       topMargin + height(root) + bottomMargin,
       topMargin + store.overflowBottom[root],
     );
-    if (width(root) > documentWidth) documentWidth = width(root);
+    // What overflows the root to the right is part of the page it scrolls
+    // across, as a table wider than the view is.
+    documentWidth = math.max(
+      math.max(documentWidth, width(root)),
+      store.marginLeft[root] + store.overflowRight[root],
+    );
+    _placeTurnedPage(root);
     return documentHeight;
   }
 
@@ -703,47 +710,51 @@ final class LayoutEngine {
   /// rather than down.
   bool pageTurned = false;
 
-  /// How far a page written down is scrolled across, as `scrollX` counts:
-  /// from 0 at its start, negative to the left for lines stacking from the
-  /// right, positive to the right otherwise.
+  /// How far the page is scrolled across, as `scrollX` counts: from 0 at its
+  /// start, negative to the left for lines stacking from the right,
+  /// positive to the right otherwise.
   double scrolledAcross = 0;
+
+  /// What [scrolledAcross] was when the boxes that stand against the view,
+  /// the fixed ones, were last placed.
+  double acrossAtLayout = 0;
 
   /// The least and most [scrolledAcross] reaches.
   (double, double) get acrossRange {
     final root = rootElement();
-    if (!pageTurned || root == DocumentArena.noNode) return (0, 0);
-    final beyond = math.max(0.0, width(root) - viewportWidth);
+    if (root == DocumentArena.noNode) return (0, 0);
+    final beyond = math.max(0.0, documentWidth - viewportWidth);
+    if (!pageTurned) return (0, beyond);
     return switch (writing.stacksFromRight(root)) {
       true => (-beyond, 0),
       false => (0, beyond),
     };
   }
 
-  /// Scrolls a page written down across by [delta] as `scrollX` counts,
-  /// moving its root; answers whether it moved.
-  bool scrollAcross(double delta) {
+  /// Scrolls the page across by [delta] as `scrollX` counts, moving its
+  /// root; answers whether it moved.
+  bool scrollAcross(double delta) => scrollAcrossTo(scrolledAcross + delta);
+
+  /// Scrolls the page across to [x] as `scrollX` counts, within what it
+  /// reaches; answers whether it moved.
+  bool scrollAcrossTo(double x) {
     final root = rootElement();
-    if (!pageTurned || root == DocumentArena.noNode) return false;
+    if (root == DocumentArena.noNode) return false;
     final (least, most) = acrossRange;
-    final next = (scrolledAcross + delta).clamp(least, most);
+    final next = x.clamp(least, most);
     if (next == scrolledAcross) return false;
     scrolledAcross = next;
     _placeTurnedPage(root);
     return true;
   }
 
-  /// Puts the root of a page written down where its scroll across shows
-  /// it: lines stacking from the right start the page at the right edge of
+  /// Puts the root of the page where its scroll across shows it: lines
+  /// stacking from the right start a page written down at the right edge of
   /// the view, what does not fit lying to the left of it.
   void _placeTurnedPage(int root) {
-    if (!pageTurned) {
-      scrolledAcross = 0;
-      setPosition(root, 0, 0);
-      return;
-    }
     final (least, most) = acrossRange;
     scrolledAcross = scrolledAcross.clamp(least, most);
-    final start = switch (writing.stacksFromRight(root)) {
+    final start = switch (pageTurned && writing.stacksFromRight(root)) {
       true => viewportWidth - width(root),
       false => 0.0,
     };

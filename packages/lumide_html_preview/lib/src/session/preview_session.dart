@@ -2919,6 +2919,12 @@ final class _SessionEnvironment implements DomEnvironment {
   }
 
   @override
+  void scrollAcrossTo(double x) {
+    session._flushSheetChanges();
+    _document.scrollAcrossTo(x);
+  }
+
+  @override
   void requestUpdate() => _document.notifyChanged();
 
   @override

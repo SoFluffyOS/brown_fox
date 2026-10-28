@@ -578,7 +578,7 @@ final class HitTester {
       node,
       parentX,
       parentY,
-      px,
+      px - (engine.scrolledAcross - engine.acrossAtLayout),
       py - scrollY,
       scrollY,
       scrollY,

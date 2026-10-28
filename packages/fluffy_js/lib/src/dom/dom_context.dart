@@ -67,6 +67,9 @@ abstract interface class DomEnvironment {
   /// page asked with `behavior` or `scroll-behavior`.
   void scrollTo(double y, {bool smooth = false});
 
+  /// Scrolls the viewport across to [x], as `scrollX` counts it.
+  void scrollAcrossTo(double x);
+
   /// The border boxes of [node] in document coordinates, transforms
   /// applied: one per line an inline element spans, one for another box,
   /// none when it makes no box.
@@ -225,6 +228,9 @@ final class HeadlessEnvironment implements DomEnvironment {
     scrollY = y;
     scrolls.add((node: -1, top: y, smooth: smooth));
   }
+
+  @override
+  void scrollAcrossTo(double x) => scrollX = x;
 
   @override
   void requestUpdate() {}

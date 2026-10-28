@@ -272,7 +272,34 @@ class RenderHtmlViewport extends RenderBox {
     }
   }
 
+  /// The bar along the bottom of a page wider than the view.
+  void _paintAcrossScrollbar(Canvas canvas, Offset offset) {
+    final engine = _document.layout;
+    final (least, most) = engine.acrossRange;
+    final reach = most - least;
+    if (reach <= 0) return;
+    final track = size.width;
+    final content = engine.documentWidth * _controller.zoom;
+    final thumbWidth = (track * track / content).clamp(24.0, track);
+    final travel = track - thumbWidth;
+    final left = travel * ((engine.scrolledAcross - least) / reach);
+    _thumb.color = const Color(0x66808080);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(
+          offset.dx + left + 2,
+          offset.dy + size.height - 8,
+          thumbWidth - 4,
+          6,
+        ),
+        const Radius.circular(3),
+      ),
+      _thumb,
+    );
+  }
+
   void _paintScrollbar(Canvas canvas, Offset offset) {
+    _paintAcrossScrollbar(canvas, offset);
     final maxScroll = _controller.maxScroll;
     if (maxScroll <= 0) return;
     final track = size.height;

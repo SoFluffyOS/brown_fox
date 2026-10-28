@@ -1482,17 +1482,23 @@ final class NodeApi {
     vm.accessor(
       proto,
       'scrollLeft',
-      (thisValue, _) =>
-          ctx.environment.elementScroll(_self(thisValue))?.left ?? 0,
+      (thisValue, _) {
+        final node = _self(thisValue);
+        if (isViewportNode(node)) return ctx.environment.scrollX;
+        return ctx.environment.elementScroll(node)?.left ?? 0;
+      },
       (thisValue, args) {
         final node = _self(thisValue);
-        if (!isViewportNode(node)) {
-          ctx.environment.scrollElementTo(
-            node,
-            left: vm.toNumber(argAt(args, 0)).toDouble(),
-            smooth: ctx.scrollsSmoothly(undefined, node),
-          );
+        final value = vm.toNumber(argAt(args, 0)).toDouble();
+        if (isViewportNode(node)) {
+          ctx.environment.scrollAcrossTo(value);
+          return undefined;
         }
+        ctx.environment.scrollElementTo(
+          node,
+          left: value,
+          smooth: ctx.scrollsSmoothly(undefined, node),
+        );
         return undefined;
       },
     );
@@ -1545,6 +1551,8 @@ final class NodeApi {
         _ => undefined,
       };
       if (isViewportNode(node)) {
+        final x = vm.toNumber(leftValue).toDouble();
+        if (!x.isNaN) ctx.environment.scrollAcrossTo(x);
         final y = vm.toNumber(top).toDouble();
         ctx.environment.scrollTo(
           switch (y.isNaN) {
@@ -1593,6 +1601,9 @@ final class NodeApi {
         false => dy.toDouble(),
       };
       if (isViewportNode(node)) {
+        if (deltaX != 0) {
+          ctx.environment.scrollAcrossTo(ctx.environment.scrollX + deltaX);
+        }
         ctx.environment.scrollTo(
           ctx.environment.scrollY + deltaY,
           smooth: ctx.scrollsSmoothly(behavior, -1),

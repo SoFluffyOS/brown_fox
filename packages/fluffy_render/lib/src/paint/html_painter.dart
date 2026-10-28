@@ -140,6 +140,11 @@ final class HtmlPainter {
 
   double _scrollY = 0;
 
+  /// How far the page was scrolled across since the fixed boxes were placed,
+  /// which stand against the view where the root moves under it.
+  double get _acrossSinceLayout =>
+      _engine.scrolledAcross - _engine.acrossAtLayout;
+
   /// Paints the document for the document-space rectangle [visible].
   void paint(ui.Canvas canvas, ui.Rect visible) {
     _splitsMoving = false;
@@ -306,13 +311,13 @@ final class HtmlPainter {
         continue;
       }
       canvas.save();
-      canvas.translate(0, _scrollY);
+      canvas.translate(_acrossSinceLayout, _scrollY);
       _paintBox(
         canvas,
         box.node,
         box.parentX,
         box.parentY,
-        visible.shift(ui.Offset(0, -_scrollY)),
+        visible.shift(ui.Offset(-_acrossSinceLayout, -_scrollY)),
         context,
       );
       canvas.restore();
@@ -1234,13 +1239,13 @@ final class HtmlPainter {
     }
     if (_splitsMoving) _scrollBound = true;
     canvas.save();
-    canvas.translate(0, _scrollY);
+    canvas.translate(_acrossSinceLayout, _scrollY);
     _paintBox(
       canvas,
       node,
       parentX,
       parentY,
-      visible.shift(ui.Offset(0, -_scrollY)),
+      visible.shift(ui.Offset(-_acrossSinceLayout, -_scrollY)),
       context,
     );
     canvas.restore();

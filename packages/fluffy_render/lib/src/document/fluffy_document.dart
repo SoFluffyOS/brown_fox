@@ -889,28 +889,37 @@ final class FluffyDocument extends ChangeNotifier {
     _laidOut = false;
   }
 
-  /// Scrolls a page written down from its root across, for a wheel or
-  /// trackpad step of [dx] and [dy] or an arrow key: a step across as it
-  /// is, a step down, when the page cannot scroll down, toward where its
-  /// lines stack. Answers whether the page moved; a page written across
-  /// never does.
+  /// Scrolls the page across, for a wheel or trackpad step of [dx] and [dy]
+  /// or an arrow key: a step across as it is and, for a page written down
+  /// from its root, a step down, when the page cannot scroll down, toward
+  /// where its lines stack. Answers whether the page moved.
   bool scrollAcross(double dx, double dy) {
     final engine = layout;
-    if (!engine.pageTurned) return false;
-    final scrollsDown = engine.documentHeight > engine.viewportHeight + 0.5;
-    if (dx == 0 && scrollsDown) return false;
-    final root = engine.rootElement();
-    final towardStart = engine.writing.stacksFromRight(root);
-    final delta = switch (dx != 0) {
-      true => dx,
-      false => switch (towardStart) {
-        true => -dy,
-        false => dy,
-      },
+    final delta = switch (engine.pageTurned) {
+      true => _turnedStep(dx, dy),
+      false => dx,
     };
-    if (!engine.scrollAcross(delta)) return false;
+    if (delta == 0 || !engine.scrollAcross(delta)) return false;
     notifyChanged();
     return true;
+  }
+
+  double _turnedStep(double dx, double dy) {
+    final engine = layout;
+    final scrollsDown = engine.documentHeight > engine.viewportHeight + 0.5;
+    if (dx == 0 && scrollsDown) return 0;
+    if (dx != 0) return dx;
+    final towardStart = engine.writing.stacksFromRight(engine.rootElement());
+    return switch (towardStart) {
+      true => -dy,
+      false => dy,
+    };
+  }
+
+  /// Scrolls the page across to [x] as `scrollX` counts, as script asks.
+  void scrollAcrossTo(double x) {
+    if (!layout.scrollAcrossTo(x)) return;
+    notifyChanged();
   }
 
   /// Tells listeners, such as the render object, that the document changed.

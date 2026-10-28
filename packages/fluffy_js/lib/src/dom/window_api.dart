@@ -187,27 +187,36 @@ final class WindowApi {
     getter('scrollX', () => env.scrollX);
     getter('pageXOffset', () => env.scrollX);
     getter('devicePixelRatio', () => ctx.devicePixelRatio);
-    // `scrollTo(x, y)` or `scrollTo({top, behavior})`; a missing top keeps
-    // the current one.
+    // `scrollTo(x, y)` or `scrollTo({left, top, behavior})`; a missing
+    // coordinate keeps the current one.
     void scrollViewport(List<Object?> args, {required bool relative}) {
       final first = _arg(args, 0);
-      final (top, behavior) = switch (first) {
+      final (left, top, behavior) = switch (first) {
         final JsObject options => (
+          vm.getProp(options, 'left'),
           vm.getProp(options, 'top'),
           vm.getProp(options, 'behavior'),
         ),
-        _ => (_arg(args, 1), undefined),
+        _ => (first, _arg(args, 1), undefined),
       };
-      final value = vm.toNumber(top).toDouble();
-      final base = switch (relative) {
-        true => env.scrollY,
-        false => 0.0,
-      };
-      final target = switch (value.isNaN) {
-        true => env.scrollY,
-        false => base + value,
-      };
-      env.scrollTo(target, smooth: ctx.scrollsSmoothly(behavior, -1));
+      double target(Object? value, double current) {
+        final number = vm.toNumber(value).toDouble();
+        final base = switch (relative) {
+          true => current,
+          false => 0.0,
+        };
+        return switch (number.isNaN) {
+          true => current,
+          false => base + number,
+        };
+      }
+
+      final across = target(left, env.scrollX);
+      if (across != env.scrollX) env.scrollAcrossTo(across);
+      env.scrollTo(
+        target(top, env.scrollY),
+        smooth: ctx.scrollsSmoothly(behavior, -1),
+      );
     }
 
     for (final name in const ['scrollTo', 'scroll']) {
