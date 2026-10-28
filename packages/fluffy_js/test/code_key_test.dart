@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:fluffy_js/fluffy_js.dart';
 import 'package:test/test.dart';
 
@@ -22,6 +25,37 @@ void main() {
     }
     expect(CodeKey.of('$source ', CodeMode.script, 96), isNot(key));
     expect(CodeKey.of(source, CodeMode.module, 96), isNot(key));
+  });
+
+  test('the key of the bytes of a script is the key of its text', () {
+    for (final source in [
+      '',
+      'a',
+      'var x = 1;',
+      'var answer = 42; // é ✓',
+      '\uFEFFvar bom = 1;',
+      'console.log("😀");',
+    ]) {
+      final bytes = Uint8List.fromList(utf8.encode(source));
+      // What runs is the text decoded as a script file is.
+      final decoded = utf8.decode(bytes, allowMalformed: true);
+      for (final mode in CodeMode.values) {
+        expect(
+          CodeKey.ofBytes(bytes, mode, 96),
+          CodeKey.of(decoded, mode, 96),
+          reason: source,
+        );
+      }
+    }
+    final malformed = Uint8List.fromList([0x61, 0xff, 0x62, 0x63, 0x64]);
+    expect(
+      CodeKey.ofBytes(malformed, CodeMode.script, 96),
+      CodeKey.of(
+        utf8.decode(malformed, allowMalformed: true),
+        CodeMode.script,
+        96,
+      ),
+    );
   });
 
   test('a page-sized script is keyed quickly', () {

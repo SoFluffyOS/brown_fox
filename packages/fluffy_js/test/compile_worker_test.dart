@@ -130,26 +130,6 @@ void main() {
     return waiting;
   });
 
-  test('code known where the script runs is not compiled again', () async {
-    final cache = MemoryCodeCache();
-    final first = await worker.compileBytes(
-      _bytes(_script),
-      known: cache.knows,
-    );
-    if (first == null) fail('the worker did not compile the script');
-    expect(first.script, isNotNull);
-    first.storeIn(cache);
-    final again = await worker.compileBytes(
-      _bytes(_script),
-      known: cache.knows,
-    );
-    if (again == null) fail('the worker did not answer');
-    expect(again.source, _script);
-    expect(again.script, isNull);
-    final harness = JsHarness()..vm.codeCache = cache;
-    expect(harness.run(_script), JsHarness().run(_script));
-  });
-
   /// Waits, a bounded number of turns, until [done] holds.
   Future<void> until(bool Function() done) async {
     for (var turn = 0; turn < 400 && !done(); turn++) {

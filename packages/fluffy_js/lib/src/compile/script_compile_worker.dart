@@ -32,13 +32,6 @@ final class CompiledScript {
   /// The compiled wrapper of [module].
   final FunctionTemplate? moduleWrapper;
 
-  /// A script the worker did not compile, since the code it would make is
-  /// known here already: running [source] finds it.
-  const CompiledScript._known({required this.source, required this.key})
-    : script = null,
-      module = null,
-      moduleWrapper = null;
-
   /// The template whose functions are the script's or module's top-level
   /// ones: the script's, or the module's function inside its wrapper.
   FunctionTemplate? get _outermost =>
@@ -69,9 +62,10 @@ final class CompiledScript {
 /// [takes] says: receiving their code costs the isolate that runs them a
 /// fifth of compiling them there, but one behind others waits for them.
 ///
-/// With `known`, the worker first sends back the script's text and key,
-/// and compiles it only when the code is not known where it runs already,
-/// as for a page loaded again or code a store kept from an earlier run.
+/// The worker never asks back before it compiles: whoever sends a script
+/// first checks it does not have the code already ([CodeKey.ofBytes]), so a
+/// compile does not wait for the isolate that runs scripts to be free, and
+/// that isolate takes the code at its first turn after it is done.
 ///
 /// The templates come back as copies made by the worker, which reach the
 /// receiving isolate without a copy there.
@@ -98,7 +92,6 @@ final class ScriptCompileWorker {
   final ReceivePort _port;
   late final StreamSubscription<Object?> _replies;
   final Map<int, Completer<CompiledScript?>> _pending = {};
-  final Map<int, bool Function(CodeKey key)> _knownChecks = {};
 
   /// Scripts sent back whose outermost functions the worker goes on
   /// compiling, by request.
@@ -135,10 +128,10 @@ final class ScriptCompileWorker {
   /// Compiles waiting for an answer.
   int get pendingCount => _pending.length;
 
-  /// Scripts whose code came back compiled, and those the worker left
-  /// since their code was known where they run, for tests and profiling.
+  /// Scripts sent to be compiled, and those whose code came back compiled,
+  /// for tests and profiling.
+  int requested = 0;
   int compiled = 0;
-  int skipped = 0;
 
   /// Function bodies compiled here after their script came back and taken
   /// before their first call, for tests and profiling.
@@ -153,31 +146,23 @@ final class ScriptCompileWorker {
   /// Completes with `null` when the script does not compile or the worker
   /// closed; the caller then compiles it where it runs, which reports the
   /// error as the page expects.
-  ///
-  /// With [known], the worker sends the text and key back first and the
-  /// script is compiled only when [known] says the code is not had here; a
-  /// known one completes with the text alone.
   Future<CompiledScript?> compileBytes(
     Uint8List bytes, {
     bool module = false,
     int lazyThreshold = defaultLazyBodyThreshold,
-    bool Function(CodeKey key)? known,
   }) {
     if (_closed) return Future.value();
     final id = _nextId++;
     final completer = Completer<CompiledScript?>();
     _pending[id] = completer;
-    if (known != null) _knownChecks[id] = known;
-    _requests.send(
-      _CompileRequest(id, bytes, module, lazyThreshold, asks: known != null),
-    );
+    requested++;
+    _requests.send(_CompileRequest(id, bytes, module, lazyThreshold));
     return completer.future;
   }
 
   void _answered(Object? message) {
     switch (message) {
       case _CompileReply(id: final id, compiled: final code, :final ahead):
-        _knownChecks.remove(id);
         if (code != null) compiled++;
         if (code?._outermost case final outermost? when ahead) {
           _aheadOf[id] = outermost;
@@ -193,14 +178,6 @@ final class ScriptCompileWorker {
           if (index >= functions.length) continue;
           if (functions[index].takeAhead(bodies[at])) bodiesAhead++;
         }
-      case _Decoded(:final id, :final source, :final key):
-        final known = _knownChecks.remove(id)?.call(key) ?? false;
-        _requests.send(_Decision(id, compile: !known));
-        if (!known) return;
-        skipped++;
-        _pending
-            .remove(id)
-            ?.complete(CompiledScript._known(source: source, key: key));
     }
   }
 
@@ -215,44 +192,17 @@ final class ScriptCompileWorker {
       waiting.complete();
     }
     _pending.clear();
-    _knownChecks.clear();
     _aheadOf.clear();
   }
 }
 
 final class _CompileRequest {
-  const _CompileRequest(
-    this.id,
-    this.bytes,
-    this.module,
-    this.lazyThreshold, {
-    required this.asks,
-  });
+  const _CompileRequest(this.id, this.bytes, this.module, this.lazyThreshold);
 
   final int id;
   final Uint8List bytes;
   final bool module;
   final int lazyThreshold;
-
-  /// Whether to send the text and key first and wait for a [_Decision].
-  final bool asks;
-}
-
-/// The text and key of a script whose request asks before it compiles.
-final class _Decoded {
-  const _Decoded(this.id, this.source, this.key);
-
-  final int id;
-  final String source;
-  final CodeKey key;
-}
-
-/// Whether to compile a script the worker sent [_Decoded] for.
-final class _Decision {
-  const _Decision(this.id, {required this.compile});
-
-  final int id;
-  final bool compile;
 }
 
 final class _CompileReply {
@@ -364,8 +314,6 @@ final class _CompileAhead {
 void _workerMain(SendPort replies) {
   final requests = ReceivePort('script compile requests');
   replies.send(requests.sendPort);
-  // Requests waiting for a decision, with their text.
-  final asked = <int, (_CompileRequest, String)>{};
   final ahead = _CompileAhead(replies);
   void reply(int id, CompiledScript? compiled) {
     final planned = switch (compiled?._outermost) {
@@ -376,26 +324,9 @@ void _workerMain(SendPort replies) {
   }
 
   requests.listen((message) {
-    switch (message) {
-      case _CompileRequest(:final id, :final asks) when asks:
-        final source = utf8.decode(message.bytes, allowMalformed: true);
-        final mode = switch (message.module) {
-          true => CodeMode.module,
-          false => CodeMode.script,
-        };
-        asked[id] = (message, source);
-        replies.send(
-          _Decoded(id, source, CodeKey.of(source, mode, message.lazyThreshold)),
-        );
-      case final _CompileRequest request:
-        final source = utf8.decode(request.bytes, allowMalformed: true);
-        reply(request.id, _compileOrNull(request, source));
-      case _Decision(:final id, :final compile):
-        final waiting = asked.remove(id);
-        if (waiting == null || !compile) return;
-        final (request, source) = waiting;
-        reply(id, _compileOrNull(request, source));
-    }
+    if (message is! _CompileRequest) return;
+    final source = utf8.decode(message.bytes, allowMalformed: true);
+    reply(message.id, _compileOrNull(message, source));
   });
 }
 

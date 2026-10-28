@@ -100,7 +100,7 @@ void main() {
   });
 
   test('a small script goes to the worker while it is idle, and one whose '
-      'code is had already is not compiled again', () async {
+      'code is had already is not sent to it', () async {
     final small = [
       for (var index = 0; index < 40; index++)
         'function s$index(x) { return x + $index; }',
@@ -120,8 +120,24 @@ void main() {
     session = open(files)..reload(html, entryPath: _page);
     await _until(() => host.consoleLines.length == 2);
     expect(host.consoleLines, ['small 4', 'small 4']);
+    expect(worker.requested, 1);
     expect(worker.compiled, 1);
-    expect(worker.skipped, 1);
+  });
+
+  test('a large script whose code is had here runs at once, without the '
+      'worker', () async {
+    final big = _large('again');
+    final files = {'https://site.example/again.js': big};
+    const html = '<script src="/again.js" defer></script>';
+    session = open(files)..reload(html, entryPath: _page);
+    await _until(() => host.consoleLines.isNotEmpty);
+    expect(worker.requested, 1);
+    session.dispose();
+    session = open(files)..reload(html, entryPath: _page);
+    await _until(() => host.consoleLines.length == 2);
+    expect(host.consoleLines, ['again 6', 'again 6']);
+    expect(worker.requested, 1);
+    expect(worker.pendingCount, 0);
   });
 
   test('a large module is compiled on the worker as a module', () async {

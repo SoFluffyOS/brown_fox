@@ -1501,24 +1501,39 @@ class PreviewSession extends ChangeNotifier {
     if (_compiling.containsKey(url)) return;
     final bytes = remote.bytesIfDone(url);
     if (bytes == null || !worker.takes(bytes.length)) return;
+    const threshold = defaultLazyBodyThreshold;
+    if (_knowsCode(bytes, module: module, lazyThreshold: threshold)) return;
     _compiling[url] = (
       module: module,
       code: worker.compileBytes(
         bytes,
         module: module,
-        lazyThreshold: defaultLazyBodyThreshold,
-        known: _knowsCode,
+        lazyThreshold: threshold,
       ),
     );
   }
 
   /// Whether the code of a script is had here already, in memory or in a
-  /// store that kept it, so the worker need not compile it.
-  bool _knowsCode(CodeKey key) =>
-      switch (_runtime?.vm.codeCache ?? MemoryCodeCache.shared) {
-        final MemoryCodeCache cache => cache.knows(key),
-        final ScriptCodeCache other => other.lookup(key) != null,
-      };
+  /// store that kept it, so the worker need not compile it. Told here
+  /// rather than by the worker: asking back would hold the compile, and
+  /// then the script, until this isolate is free to answer, which on
+  /// react.dev was after the first frame and a script's timers, 40 to
+  /// 60 ms later.
+  bool _knowsCode(
+    Uint8List bytes, {
+    required bool module,
+    required int lazyThreshold,
+  }) {
+    final mode = switch (module) {
+      true => CodeMode.module,
+      false => CodeMode.script,
+    };
+    final key = CodeKey.ofBytes(bytes, mode, lazyThreshold);
+    return switch (_runtime?.vm.codeCache ?? MemoryCodeCache.shared) {
+      final MemoryCodeCache cache => cache.knows(key),
+      final ScriptCodeCache other => other.lookup(key) != null,
+    };
+  }
 
   /// The text of a script the page names, when it is at hand and small
   /// enough to compile here; a large one goes through [_scriptLoader] so
@@ -1572,14 +1587,21 @@ class PreviewSession extends ChangeNotifier {
           if (!_created || _runtime != runtime) return;
           final worker = compileWorker;
           final early = _compiling[address];
+          final threshold = runtime.vm.lazyBodyThreshold;
           // A small script wanted now compiles here: the round trip to the
           // worker would hold the page's next script longer than the
-          // compile takes. One the worker began on arrival is taken.
+          // compile takes. One the worker began on arrival is taken, and
+          // one whose code is had here runs at once.
           final offThread =
               bytes != null &&
               worker != null &&
               (early != null ||
-                  ScriptCompileWorker.shouldCompile(bytes.length));
+                  (ScriptCompileWorker.shouldCompile(bytes.length) &&
+                      !_knowsCode(
+                        bytes,
+                        module: module,
+                        lazyThreshold: threshold,
+                      )));
           if (!offThread) {
             hand(done, switch (bytes) {
               final Uint8List loaded => utf8.decode(
@@ -1590,7 +1612,6 @@ class PreviewSession extends ChangeNotifier {
             });
             return;
           }
-          final threshold = runtime.vm.lazyBodyThreshold;
           final compiled = await switch (early) {
             (module: final kind, :final code)
                 when kind == module && threshold == defaultLazyBodyThreshold =>
@@ -1599,7 +1620,6 @@ class PreviewSession extends ChangeNotifier {
               bytes,
               module: module,
               lazyThreshold: threshold,
-              known: _knowsCode,
             ),
           };
           if (!_created || _runtime != runtime) return;

@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 /// What a cached entry was compiled as. A key carries it with the parser's
 /// lazy-body threshold, since both change the code.
 enum CodeMode { script, eagerScript, module }
@@ -29,6 +32,41 @@ final class CodeKey {
     while (index < length) {
       hash = (hash ^ source.codeUnitAt(index)) * 0x100000001b3;
       index++;
+    }
+    return CodeKey(hash, length, mode, lazyThreshold);
+  }
+
+  /// The key of the UTF-8 [bytes] of a script decoded with malformed
+  /// sequences allowed, worked out from the bytes when they are all ASCII,
+  /// as minified scripts mostly are, so no text is made for a script whose
+  /// code is then not had here.
+  factory CodeKey.ofBytes(Uint8List bytes, CodeMode mode, int lazyThreshold) {
+    var hash = 0xcbf29ce484222325;
+    final length = bytes.length;
+    final whole = length - length % 4;
+    var index = 0;
+    var high = 0;
+    while (index < whole) {
+      final b0 = bytes[index];
+      final b1 = bytes[index + 1];
+      final b2 = bytes[index + 2];
+      final b3 = bytes[index + 3];
+      high |= b0 | b1 | b2 | b3;
+      hash = (hash ^ (b0 | b1 << 16 | b2 << 32 | b3 << 48)) * 0x100000001b3;
+      index += 4;
+    }
+    while (index < length) {
+      high |= bytes[index];
+      hash = (hash ^ bytes[index]) * 0x100000001b3;
+      index++;
+    }
+    final isAscii = high < 0x80;
+    if (!isAscii) {
+      return CodeKey.of(
+        utf8.decode(bytes, allowMalformed: true),
+        mode,
+        lazyThreshold,
+      );
     }
     return CodeKey(hash, length, mode, lazyThreshold);
   }
