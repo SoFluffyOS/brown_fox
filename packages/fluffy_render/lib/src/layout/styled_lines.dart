@@ -115,6 +115,8 @@ final class StyledLines {
     for (var position = 0; position < units.length; position++) {
       final unit = units[position];
       if (LineBreakRules.mayBreakInside(unit.text)) return null;
+      final glued = position > 0 && _edgeGlued(units[position - 1], unit);
+      if (glued) continue;
       if (position > 0 && !_breakable(units[position - 1], unit)) return null;
     }
     if (!_lookUp(units)) {
@@ -123,9 +125,17 @@ final class StyledLines {
     }
     var widest = 0.0;
     var line = 0.0;
-    for (final unit in units) {
+    var group = 0.0;
+    for (var position = 0; position < units.length; position++) {
+      final unit = units[position];
       final body = unit.body;
-      if (body > widest) widest = body;
+      // A box's edge and the text it touches are one piece to break by.
+      final glued = position > 0 && _edgeGlued(units[position - 1], unit);
+      group = switch (glued) {
+        true => group + unit.lead + body,
+        false => body,
+      };
+      if (group > widest) widest = group;
       line += unit.lead + body;
     }
     final minimum = LayoutUnit.ceilSum(widest);
@@ -302,12 +312,18 @@ final class StyledLines {
   }
 
   /// Whether a native line may end between [left] and [right]: next to a
-  /// spacer always, between words at the space unless the line breaking
-  /// rules hold the two together.
+  /// spacer only at a space, as the edge of a box stays with the text it
+  /// touches, between words at the space unless the line breaking rules hold
+  /// the two together.
   static bool _breakable(_Unit left, _Unit right) {
-    if (left.isSpacer || right.isSpacer) return true;
+    if (left.isSpacer || right.isSpacer) return right.before != null;
     return !LineBreakRules.glued(left.text, right.text);
   }
+
+  /// Whether the edge of a box and the text it touches are [left] and
+  /// [right], with no space between them.
+  static bool _edgeGlued(_Unit left, _Unit right) =>
+      (left.isSpacer || right.isSpacer) && right.before == null;
 
   /// Where each line ends, as an index past its last unit, for the greedy
   /// breaks the native paragraph makes, or `null` when one is too close to
@@ -322,6 +338,7 @@ final class StyledLines {
       fitMargin = oneLineMargin;
     }
     final ends = <int>[];
+    var lineStart = 0;
     var line = firstWidth;
     var fitted = firstWidth;
     var overflowed = double.infinity;
@@ -340,15 +357,26 @@ final class StyledLines {
         if (next > fitted) fitted = next;
         continue;
       }
-      // The unit moves down whole only if nothing inside it may break, and
-      // only if the line may end before it.
-      if (LineBreakRules.mayBreakInside(unit.text)) return null;
-      if (!_breakable(units[position - 1], unit)) return null;
-      if (body > width || _tooClose(body, width)) return null;
+      // The unit moves down whole, with the units it is glued to, only if
+      // nothing inside them may break, and only if the line may end before
+      // them.
+      var first = position;
+      while (first > 0 && _edgeGlued(units[first - 1], units[first])) {
+        first--;
+      }
+      if (first <= lineStart) return null;
+      if (!_breakable(units[first - 1], units[first])) return null;
+      var moved = units[first].body;
+      for (var glued = first; glued <= position; glued++) {
+        if (LineBreakRules.mayBreakInside(units[glued].text)) return null;
+        if (glued > first) moved += units[glued].lead + units[glued].body;
+      }
+      if (moved > width || _tooClose(moved, width)) return null;
       if (next < overflowed) overflowed = next;
-      if (body > fitted) fitted = body;
-      ends.add(position);
-      line = body;
+      if (moved > fitted) fitted = moved;
+      ends.add(first);
+      lineStart = first;
+      line = moved;
     }
     ends.add(units.length);
     return (

@@ -9,6 +9,7 @@ import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/preserved_space.dart';
+import 'package:fluffy_render/src/layout/reading_direction.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/upright_text.dart';
 
@@ -435,21 +436,27 @@ final class InlineBuilder {
     final left = metrics.marginLeft + metrics.borderLeft + metrics.paddingLeft;
     final right =
         metrics.marginRight + metrics.borderRight + metrics.paddingRight;
-    // The spacers at the two ends of a box stand on the sides they name,
+    // The edges at the two ends of a box stand on the sides they name,
     // whichever way the box reads, as Chrome puts the edges of a box that
-    // stands on one line. A box of text that reads from the right that is
-    // longer than a line is split, and the text engine, which keeps a
-    // spacer where it is written and turns the text round it, then has the
-    // edge a line needs first: the box's start, on the right.
+    // stands on one line. An edge written as room in the text is placed as
+    // the text is, so the one written first stands on the right where the
+    // text there reads from the right. A spacer stays where it is written,
+    // and a box of text that reads from the right that is longer than a line
+    // is split, which then has the edge a line needs first: the box's
+    // start, on the right.
     final reads = style.keywordOf(Prop.direction) == Kw.rtl;
     final splits = reads && _splitsFromRight(node, left + right);
-    final leading = switch (splits) {
+    final glued =
+        BidiControls.around(style) == null &&
+        (left <= 0 || script.canRoom(style, left)) &&
+        (right <= 0 || script.canRoom(style, right));
+    final startsRight = switch (glued) {
+      true => _flowsFromRight(script.lastReading, _firstReading(node)),
+      false => splits,
+    };
+    final leading = switch (startsRight) {
       true => right,
       false => left,
-    };
-    final trailing = switch (splits) {
-      true => left,
-      false => right,
     };
     // A collapsed space belongs to the text that produced it, not to the
     // inline box that follows, so it is neither underlined nor tinted by it.
@@ -457,7 +464,7 @@ final class InlineBuilder {
     script.pushStyle(style);
     final outer = _boxStyle;
     _boxStyle = style;
-    if (leading > 0) _spacer(leading);
+    if (leading > 0) _edge(leading, style, glued: glued);
     final start = _length;
     final bidi = BidiControls.around(style);
     if (bidi != null) _addControls(bidi.open);
@@ -467,8 +474,82 @@ final class InlineBuilder {
     _boxStyle = outer;
     // An empty box keeps its place too, for script reading its rects.
     boxes.add(InlineBoxRange(node, start, end));
-    if (trailing > 0) _spacer(trailing);
+    final endsLeft = switch (glued) {
+      true => _flowsFromRight(script.lastReading, _readingAfter(node)),
+      false => splits,
+    };
+    final trailing = switch (endsLeft) {
+      true => left,
+      false => right,
+    };
+    if (trailing > 0) _edge(trailing, style, glued: glued);
     script.pop();
+  }
+
+  /// Whether a neutral character between letters that read [before] and
+  /// [after] (1 from the right, -1 from the left, 0 for none) is set from
+  /// right to left: between letters that read alike it takes their way, and
+  /// otherwise the block's.
+  bool _flowsFromRight(int before, int after) {
+    final blockStyle = engine.style(blockNode);
+    final blockReads = switch (blockStyle.keywordOf(Prop.direction)) {
+      Kw.rtl => 1,
+      _ => -1,
+    };
+    final first = switch (before) {
+      0 => blockReads,
+      _ => before,
+    };
+    final second = switch (after) {
+      0 => blockReads,
+      _ => after,
+    };
+    return switch (first == second) {
+      true => first > 0,
+      false => blockReads > 0,
+    };
+  }
+
+  /// How the first letter after the box [node] in its block reads, 0 when
+  /// there is none.
+  int _readingAfter(int node) {
+    var cursor = node;
+    while (cursor != blockNode && cursor != DocumentArena.noNode) {
+      var next = _arena.flatNextSibling(cursor);
+      while (next != DocumentArena.noNode) {
+        final reading = _readingIn(next);
+        if (reading != 0) return reading;
+        next = _arena.flatNextSibling(next);
+      }
+      cursor = _arena.flatParent(cursor);
+    }
+    return 0;
+  }
+
+  /// How the first letter in [node], a text or an element, reads.
+  int _readingIn(int node) {
+    if (_arena.isElement(node)) return _firstReading(node);
+    if (_arena.tagAtom[node] != Atoms.text) return 0;
+    final text = _arena.textOf(node);
+    final scanned = math.min(text.length, _directionScan);
+    for (var index = 0; index < scanned; index++) {
+      final reading = ReadingDirection.of(text.codeUnitAt(index));
+      if (reading != 0) return reading;
+    }
+    return 0;
+  }
+
+  /// The edge of an inline box [width] across, which Chrome keeps with the
+  /// text it touches: no line breaks between them unless a space does.
+  /// Written as a no-break space that advances as far as the edge is wide, or
+  /// as a spacer where no glyph size gives that.
+  void _edge(double edge, ComputedStyle style, {required bool glued}) {
+    _flushPending();
+    if (!glued || !script.addRoom(style, edge, glued: true)) {
+      _spacer(edge);
+      return;
+    }
+    _length++;
   }
 
   /// Whether the inline box [node], with [edges] of margin, border and
@@ -492,7 +573,7 @@ final class InlineBuilder {
         final text = _arena.textOf(child);
         final scanned = math.min(text.length, _directionScan);
         for (var index = 0; index < scanned && reading == 0; index++) {
-          reading = _readingOf(text.codeUnitAt(index));
+          reading = ReadingDirection.of(text.codeUnitAt(index));
         }
       } else if (_arena.isElement(child)) {
         reading = _firstReading(child);
@@ -504,25 +585,6 @@ final class InlineBuilder {
   }
 
   static const int _directionScan = 64;
-
-  /// 1 for a letter that reads from the right, -1 for one that reads from
-  /// the left, 0 for anything else.
-  static int _readingOf(int unit) {
-    final fromRight =
-        (unit >= 0x0590 && unit <= 0x08FF) ||
-        (unit >= 0xFB1D && unit <= 0xFDFF) ||
-        (unit >= 0xFE70 && unit <= 0xFEFF) ||
-        unit == 0x200F;
-    if (fromRight) return 1;
-    final fromLeft =
-        (unit >= 0x41 && unit <= 0x5A) ||
-        (unit >= 0x61 && unit <= 0x7A) ||
-        (unit >= 0xC0 && unit < 0x0590 && unit != 0xD7 && unit != 0xF7);
-    return switch (fromLeft) {
-      true => -1,
-      false => 0,
-    };
-  }
 
   /// Writes the formatting characters [controls], which take no room, so
   /// the paragraph orders the text between them as the element's

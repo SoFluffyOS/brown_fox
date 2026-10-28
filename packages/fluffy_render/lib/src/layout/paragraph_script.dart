@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/reading_direction.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/text_style_builder.dart';
 
@@ -212,8 +213,14 @@ final class ParagraphScript {
   /// glyphs in one style that advance alike down the line.
   final List<UprightStretch> uprights = [];
 
+  /// How the last letter written reads: 1 from the right, -1 from the left,
+  /// 0 while there is none.
+  int lastReading = 0;
+
   void addText(String text) {
     _record(_text, text, text.hashCode);
+    final reading = ReadingDirection.ofLast(text);
+    if (reading != 0) lastReading = reading;
     final start = _end;
     _end += text.length;
     // Where a line starts is only looked at once a tab asks how far along
@@ -344,14 +351,41 @@ final class ParagraphScript {
   /// A tab [width] across, which takes the room of one code unit.
   void addTab(double width) => addSpacer(width);
 
+  /// Whether a glyph size gives a room [width] across in [style].
+  bool canRoom(ComputedStyle style, double width) =>
+      _styles.cachedRoomStyle(style, width) != null;
+
   /// A tab [width] across in [style] written as a space that advances so
   /// far, which the text engine hangs at the end of a line as it does any
   /// space, or `false` when no glyph size gives the advance and a spacer
   /// must do.
-  bool addRoom(ComputedStyle style, double width) {
+  ///
+  /// With [glued] the room is a no-break space instead, the edge of an inline
+  /// box, which the line breaker never parts from the word beside it, as
+  /// Chrome has no break between a box's edge and the text it touches.
+  bool addRoom(ComputedStyle style, double width, {bool glued = false}) {
     if (_styles.cachedRoomStyle(style, width) == null) return false;
-    _record(_pushRoom, _Room(style, width), _shapeOf(style) ^ width.hashCode);
-    _record(_text, ' ', 0x20);
+    _record(
+      _pushRoom,
+      _Room(style, width, glued),
+      _shapeOf(style) ^
+          width.hashCode ^
+          switch (glued) {
+            true => 0xED6E,
+            false => 0,
+          },
+    );
+    _record(
+      _text,
+      switch (glued) {
+        true => '\u00A0',
+        false => ' ',
+      },
+      switch (glued) {
+        true => 0xA0,
+        false => 0x20,
+      },
+    );
     _record(_pop, _none, 0);
     _lineKnown = _lineKnown && _tracking;
     if (_lineKnown) _lineX += width;
@@ -463,11 +497,16 @@ final class ParagraphScript {
       final arg = _args[index];
       switch (_ops[index]) {
         case _text when arg is String:
-          // The space after a tab's room is the tab.
-          final isTab = index > 0 && _ops[index - 1] == _pushRoom;
-          out.write(switch (isTab) {
-            true => '\t',
-            false => arg,
+          // The space after a tab's room is the tab, the no-break space after
+          // an edge's room the edge.
+          final room = switch (index > 0 && _ops[index - 1] == _pushRoom) {
+            true => _args[index - 1],
+            false => null,
+          };
+          out.write(switch (room) {
+            _Room(glued: true) => '\uFFFC',
+            _Room() => '\t',
+            _ => arg,
           });
         case _placeholder:
           out.write('\uFFFC');
@@ -616,7 +655,8 @@ final class ParagraphScript {
           if (!mine.sameAs(theirs)) return false;
         case _Room() when theirs is _Room:
           if (!_sameShape(mine.style, theirs.style) ||
-              mine.width != theirs.width) {
+              mine.width != theirs.width ||
+              mine.glued != theirs.glued) {
             return false;
           }
         default:
@@ -693,6 +733,16 @@ final class ParagraphScript {
           runStyle = style;
           runReach = extent;
           runText = StringBuffer(arg);
+        case _pushRoom when arg is _Room && arg.glued && reach.isNotEmpty:
+          // The room, its no-break space and the pop that ends it.
+          close();
+          runs.add(
+            StyledRun.spacer(arg.width, switch (quirks) {
+              true => null,
+              false => reach.last,
+            }),
+          );
+          index += 2;
         case _placeholder when arg is _Placeholder && reach.isNotEmpty:
           close();
           runs.add(
@@ -970,12 +1020,14 @@ final class UprightStretch {
   final String text;
 }
 
-/// A tab's room written as a space of [style] that advances [width].
+/// A tab's room written as a space of [style] that advances [width], or an
+/// edge's, [glued] to the text beside it, written as a no-break space.
 final class _Room {
-  const _Room(this.style, this.width);
+  const _Room(this.style, this.width, this.glued);
 
   final ComputedStyle style;
   final double width;
+  final bool glued;
 }
 
 final class _Placeholder {
