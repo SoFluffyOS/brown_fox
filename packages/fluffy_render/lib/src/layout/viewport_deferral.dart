@@ -306,6 +306,7 @@ final class ViewportDeferral {
   /// Called when [node]'s cached layout is reused.
   void reused(int node) {
     _deferred[node] = 0;
+    _layoutPass[node] = engine.pass;
     // A box given exactly earlier in this pass and again now, as a grid
     // stretches what holds it to its row, keeps what it was, as [enter]
     // has it.
@@ -423,10 +424,11 @@ final class ViewportDeferral {
     double? forcedWidth, {
     double? likeHeight,
   }) {
-    // A box this pass laid out already, which a grid or flex box lays out
-    // again as it stretches it to its row, is laid out again too: its
-    // estimate would replace what places the boxes inside it, the box a
-    // targeted pass held for among them, and leave them inexact.
+    // A box this pass laid out already or took from the cache, which a
+    // grid or flex box lays out again as it stretches it to its row, or
+    // after measuring it, is laid out again too: its estimate would
+    // replace what places the boxes inside it, the box a targeted pass
+    // held for among them, and leave them inexact.
     if (_layoutPass[node] == engine.pass) return false;
     final metrics = BoxMetrics(style, containingWidth);
     _scan(node);

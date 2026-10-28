@@ -120,6 +120,35 @@ void main() {
     expect(doc.rect('box'), layoutHtml(page(300), css: _css).rect('box'));
   });
 
+  test('a read of a box in a column item measured from the cache, which '
+      'a grid lays out again as it stretches the item holding it, lays out '
+      'what places it, not the page', () {
+    String page(int main, {String more = ''}) =>
+        '<div class="grid"><div><div id="column" '
+        'style="display:flex;flex-direction:column"><p>first</p>'
+        '<div><div style="display:flex"><div id="box">x</div></div></div>'
+        '$more</div></div><div id="main">${_paragraphs(0, main)}</div></div>';
+    final doc = layoutHtml(page(10), css: _css)
+      ..pump(400, 600, visibleBottom: 600)
+      ..markPainted()
+      ..restyleSlice = const Duration(milliseconds: 8);
+    final arena = doc.arena;
+    final p = arena.atoms.intern('p');
+    arena.appendChild(doc.byId('column'), arena.createElement(p));
+    final main = doc.byId('main');
+    for (var index = 10; index < 300; index++) {
+      final paragraph = arena.createElement(p);
+      arena
+        ..appendChild(paragraph, arena.createTextNode('$index'))
+        ..appendChild(main, paragraph);
+    }
+    doc.styles.resolveDirty();
+    doc.layoutFor(doc.byId('box'));
+    expect(doc.fullReads, 0);
+    final fresh = layoutHtml(page(300, more: '<p></p>'), css: _css);
+    expect(doc.rect('box'), fresh.rect('box'));
+  });
+
   for (final container in ['grid', 'flex']) {
     test('a read of a float in a $container item the $container stretches '
         'to its row lays out what places it, not the page', () {
