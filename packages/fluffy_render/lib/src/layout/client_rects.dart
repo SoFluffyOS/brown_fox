@@ -1051,7 +1051,9 @@ final class ClientRects {
     ]..sort((a, b) => a.left.compareTo(b.left));
     final runs = <(double, double, ui.TextDirection)>[];
     for (final box in held) {
-      if (box.right < box.left) continue;
+      // A box that hangs outside the content, such as a space at the end of
+      // a line, is clipped to nothing and stands for no stretch.
+      if (box.right <= box.left) continue;
       if (runs.isNotEmpty) {
         final (left, right, direction) = runs.last;
         final joins =

@@ -57,6 +57,16 @@ void main() {
     expect(textRects(doc, 'd').length, greaterThan(1));
   });
 
+  test('the space that hangs at the end of a line that reads from the right '
+      'is no box of its own', () {
+    final doc = layoutHtml(
+      '<div id="d" dir="rtl" style="width:130px;font:10px/10px Ahem">'
+      'אבגד הוזח abc טיכל</div>',
+    );
+    // The Hebrew and the Latin of the first line, and the second line.
+    expect(textRects(doc, 'd').length, 3);
+  });
+
   test('dir="auto" reads from the right when the text starts that way', () {
     final doc = layoutHtml(
       '<div id="d" dir="auto" style="$box">אב aaaa</div>',
