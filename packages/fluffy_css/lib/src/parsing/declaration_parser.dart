@@ -1949,11 +1949,12 @@ final class DeclarationParser {
   /// content, or one that fills the container, which a flex item's `auto`
   /// stands for here.
   CssValue? _flexBasis(String lower) {
-    if (lower == 'auto' || lower == 'content' || _stretches.contains(lower)) {
-      return CssValue.auto;
-    }
+    if (lower == 'auto' || _stretches.contains(lower)) return CssValue.auto;
     return switch (lower) {
-      'min-content' || 'max-content' || 'fit-content' => CssValue.keyword(
+      'content' ||
+      'min-content' ||
+      'max-content' ||
+      'fit-content' => CssValue.keyword(
         Kw.byName[lower] ?? Kw.auto,
       ),
       _ => _basisLength(lower),

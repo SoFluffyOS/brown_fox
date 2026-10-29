@@ -210,6 +210,7 @@ abstract final class Kw {
   static const int tableRowGroup = 189;
   static const int tableHeaderGroup = 190;
   static const int tableFooterGroup = 191;
+  static const int content = 192;
 
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
@@ -361,6 +362,7 @@ abstract final class Kw {
     'min-content': minContent,
     'max-content': maxContent,
     'fit-content': fitContent,
+    'content': content,
     'flow-root': flowRoot,
     'grabbing': grabbing,
     'zoom-in': zoomIn,
