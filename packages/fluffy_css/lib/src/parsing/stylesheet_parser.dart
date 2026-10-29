@@ -16,6 +16,12 @@ final class StyleSheetParser {
   final DeclarationParser _declarations;
   final SelectorParser _selectors;
 
+  /// Rules one sheet may hold before the rest of it is left unread.
+  int maxRules = PageLimits.cssRulesPerSheet;
+
+  BudgetExceeded? _stopped;
+  var _depth = 0;
+
   late String _text;
   var _index = 0;
   var _order = 0;
@@ -112,6 +118,8 @@ final class StyleSheetParser {
     _containers = const [];
     _touchedLayers = {};
     _madeAnonymous = [];
+    _stopped = null;
+    _depth = 0;
     _rulesUntil(const [], endOfBlock: false);
     return StyleSheet(
       rules: _rules,
@@ -128,6 +136,7 @@ final class StyleSheetParser {
       propertyRules: _propertyRules,
       keyframes: _keyframes,
       positionTry: _positionTry,
+      stopped: _stopped,
     );
   }
 
@@ -136,20 +145,41 @@ final class StyleSheetParser {
       DeclarationBlock(_declarationList(text));
 
   void _rulesUntil(List<MediaCondition> media, {required bool endOfBlock}) {
-    while (true) {
-      _skipTrivia();
-      if (_index >= _text.length) return;
-      final char = _text[_index];
-      if (char == '}') {
-        _index++;
-        if (endOfBlock) return;
-        continue;
+    if (_depth >= PageLimits.cssNesting) {
+      _stopped ??= const BudgetExceeded(
+        'CSS rule nesting',
+        PageLimits.cssNesting,
+      );
+      if (endOfBlock) _skipBlock();
+      return;
+    }
+    _depth++;
+    try {
+      while (true) {
+        _skipTrivia();
+        if (_index >= _text.length) return;
+        if (_rules.length >= maxRules) {
+          _stopped ??= BudgetExceeded('CSS rules', maxRules);
+          _index = _text.length;
+          return;
+        }
+        // Every turn takes a character, whatever the rule held.
+        final turnStart = _index;
+        final char = _text[_index];
+        if (char == '}') {
+          _index++;
+          if (endOfBlock) return;
+          continue;
+        }
+        if (char == '@') {
+          _atRule(media);
+        } else {
+          _qualifiedRule(media);
+        }
+        if (_index <= turnStart) _index = turnStart + 1;
       }
-      if (char == '@') {
-        _atRule(media);
-        continue;
-      }
-      _qualifiedRule(media);
+    } finally {
+      _depth--;
     }
   }
 

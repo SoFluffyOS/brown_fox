@@ -1,3 +1,5 @@
+import 'package:fluffy_core/fluffy_core.dart';
+
 /// The kind of one component value of a declaration.
 enum TokenKind {
   ident,
@@ -51,8 +53,11 @@ abstract final class CssTokenizer {
   );
 
   /// The tokens of [source], or `null` when it holds an open string or an
-  /// unbalanced bracket.
-  static List<CssToken>? tokenize(String source) {
+  /// unbalanced bracket, or more than [maxTokens] tokens.
+  static List<CssToken>? tokenize(
+    String source, {
+    int maxTokens = PageLimits.cssTokensPerValue,
+  }) {
     final tokens = <CssToken>[];
     var index = 0;
     var last = -1;
@@ -60,7 +65,7 @@ abstract final class CssTokenizer {
     while (index < length) {
       // Every turn takes at least one character; a turn that took none would
       // add tokens for ever.
-      if (index <= last) return null;
+      if (index <= last || tokens.length >= maxTokens) return null;
       last = index;
       final unit = source.codeUnitAt(index);
       if (_isSpace(unit)) {

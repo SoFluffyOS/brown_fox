@@ -1,3 +1,4 @@
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/parsing/container_query.dart';
 import 'package:fluffy_css/src/parsing/media.dart';
 import 'package:fluffy_css/src/selectors/selectors.dart';
@@ -260,7 +261,12 @@ final class StyleSheet {
     this.propertyRules = const [],
     this.keyframes = const {},
     this.positionTry = const {},
+    this.stopped,
   });
+
+  /// What cut the sheet short, when a budget did: its rules past that point
+  /// were not read.
+  final BudgetExceeded? stopped;
 
   /// The `@keyframes` rules by name; a later rule replaces an earlier one.
   final Map<String, List<Keyframe>> keyframes;

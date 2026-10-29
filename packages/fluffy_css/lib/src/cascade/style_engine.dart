@@ -1000,6 +1000,7 @@ final class StyleEngine implements StyleInvalidation {
   /// elements of that shadow tree, its `:host` and what it slots.
   StyleSheet addAuthorSheet(String css, {int scope = 0}) {
     final sheet = parseSheet(css);
+    if (sheet.stopped case final stopped?) _stoppedBy(stopped);
     keyframes.addAll(sheet.keyframes);
     positionTry.addAll(sheet.positionTry);
     _authorSheets.add(_AuthorSheet(sheet, scope, _nextOrder));
@@ -1007,6 +1008,22 @@ final class StyleEngine implements StyleInvalidation {
     _indexStale = true;
     _sheetsVersion++;
     return sheet;
+  }
+
+  /// Budgets that cut work short here, each once, for a host that shows
+  /// them.
+  final List<BudgetExceeded> budgetStops = [];
+
+  /// Told as each of [budgetStops] is added.
+  BudgetReporter? onBudget;
+
+  void _stoppedBy(BudgetExceeded stopped) {
+    final known = budgetStops.any(
+      (earlier) => earlier.budget == stopped.budget,
+    );
+    if (known) return;
+    budgetStops.add(stopped);
+    onBudget?.call(stopped);
   }
 
   /// Parses [css] as [StyleSheetParser.parse] does, through the sheets of
@@ -3429,6 +3446,24 @@ final class StyleEngine implements StyleInvalidation {
     String? Function(int atom) lookup,
     int depth,
   ) {
+    final replaced = _replaceVars(text, lookup, depth);
+    if (replaced != null && replaced.length > PageLimits.cssSubstitutedChars) {
+      _stoppedBy(_substitutionStop);
+      return null;
+    }
+    return replaced;
+  }
+
+  static const _substitutionStop = BudgetExceeded(
+    'CSS substituted value',
+    PageLimits.cssSubstitutedChars,
+  );
+
+  String? _replaceVars(
+    String text,
+    String? Function(int atom) lookup,
+    int depth,
+  ) {
     if (depth > 8) return null;
     var start = text.indexOf('var(');
     if (start < 0) return text;
@@ -3458,6 +3493,11 @@ final class StyleEngine implements StyleInvalidation {
       };
       if (replacement == null) return null;
       output.write(replacement);
+      // Stops a value of many references from piling up before it is judged.
+      if (output.length > PageLimits.cssSubstitutedChars) {
+        _stoppedBy(_substitutionStop);
+        return null;
+      }
       cursor = close + 1;
       start = text.indexOf('var(', cursor);
     }
