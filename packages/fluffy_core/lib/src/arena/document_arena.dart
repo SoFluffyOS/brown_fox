@@ -7,6 +7,7 @@ import 'package:fluffy_core/src/arena/shadow_tree.dart';
 import 'package:fluffy_core/src/arena/style_invalidation.dart';
 import 'package:fluffy_core/src/arena/top_layer.dart';
 import 'package:fluffy_core/src/atoms/atoms.dart';
+import 'package:fluffy_core/src/budget/budget.dart';
 import 'package:fluffy_core/src/events/pointer_registry.dart';
 import 'package:fluffy_core/src/flags/flags.dart';
 import 'package:fluffy_core/src/source/source.dart';
@@ -32,6 +33,16 @@ final class DocumentArena {
 
   final AtomTable atoms;
   final List<SourceText> _sources = [];
+
+  /// A [nodeCeiling] that holds nothing back.
+  static const int noCeiling = 0x3FFFFFFFFFFFFFFF;
+
+  /// The most nodes the document may hold right now. A host lowers it while
+  /// script runs, to what the document held plus what one task may add, so a
+  /// loop that makes nodes without end throws [BudgetExceeded] instead of
+  /// growing the lanes until memory is gone. Parsing a page to its end is
+  /// bounded by its text, and runs with none.
+  int nodeCeiling = noCeiling;
 
   int _capacity;
   int _length = 0;
@@ -164,6 +175,7 @@ final class DocumentArena {
   /// Their lanes are the caller's to fill; the style, state and layout
   /// lanes start as [openNode] leaves them.
   int reserveNodes(int count) {
+    if (_length + count > nodeCeiling) _passedCeiling();
     while (_length + count > _capacity) {
       _growNodes();
     }
@@ -349,6 +361,7 @@ final class DocumentArena {
     int start = 0,
     int length = 0,
   }) {
+    if (_length >= nodeCeiling) _passedCeiling();
     if (_length == _capacity) _growNodes();
     final node = _length++;
     tagAtom[node] = tag;
@@ -696,6 +709,22 @@ final class DocumentArena {
 
   /// A new generated box for [element] holding [text].
   int createPseudo(int element, {required bool before, required String text}) {
+    // A restyle makes these, and a script that holds the page at its ceiling
+    // must not leave a restyle half done.
+    final ceiling = nodeCeiling;
+    nodeCeiling = noCeiling;
+    try {
+      return _createPseudo(element, before: before, text: text);
+    } finally {
+      nodeCeiling = ceiling;
+    }
+  }
+
+  int _createPseudo(
+    int element, {
+    required bool before,
+    required String text,
+  }) {
     final tag = before ? Atoms.pseudoBefore : Atoms.pseudoAfter;
     if (_sparePseudos.isNotEmpty) {
       final box = _sparePseudos.removeLast();
@@ -1264,6 +1293,8 @@ final class DocumentArena {
     layoutBoxes = Float32List(capacity * 4);
     scrollOffsets = Float32List(capacity * 2);
   }
+
+  Never _passedCeiling() => throw BudgetExceeded('DOM nodes', nodeCeiling);
 
   void _growNodes() {
     final next = _capacity * 2;
