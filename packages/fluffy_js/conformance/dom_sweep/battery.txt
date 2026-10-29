@@ -1241,3 +1241,371 @@ gcs2.shorthands | var b=$('#box'); var cases=[["border:2px dashed #123", ["borde
 gcs2.background | var b=$('#box'); var cases=[["background:linear-gradient(red,blue)", ["background-image"]], ["background-image:linear-gradient(to right, rgba(0,0,0,.5), #fff 50%, transparent)", ["background-image"]], ["background:red", ["background"]], ["background-color:rgba(1,2,3,.4)", ["background"]], ["", ["background"]]]; return cases.map(function(c){b.style.cssText=c[0]; var cs=getComputedStyle(b); return c[1].map(function(p){return cs.getPropertyValue(p)})})
 gcs2.logical | var b=$('#box'); var cases=[["margin:1px 2px 3px 4px", ["margin-block-start", "margin-block-end", "margin-inline-start", "margin-inline-end"]], ["padding:1px 2px 3px 4px", ["padding-block-start", "padding-block-end", "padding-inline-start", "padding-inline-end"]], ["border:1px solid red;border-left-width:5px", ["border-inline-start-width", "border-inline-end-width", "border-block-start-style", "border-inline-start-color"]], ["direction:rtl;margin:1px 2px 3px 4px", ["margin-inline-start", "margin-inline-end"]], ["writing-mode:vertical-rl;margin:1px 2px 3px 4px", ["margin-block-start", "margin-block-end", "margin-inline-start", "margin-inline-end"]], ["position:absolute;top:1px;left:2px;right:3px;bottom:4px", ["inset-block-start", "inset-block-end", "inset-inline-start", "inset-inline-end"]], ["width:100px;height:50px", ["inline-size", "block-size"]], ["min-width:10px;max-height:20px", ["min-inline-size", "max-block-size"]]]; return cases.map(function(c){b.style.cssText=c[0]; var cs=getComputedStyle(b); return c[1].map(function(p){return cs.getPropertyValue(p)})})
 gcs2.aspect | var b=$('#box'); var cases=[["aspect-ratio:16/9", ["aspect-ratio"]], ["aspect-ratio:1", ["aspect-ratio"]], ["aspect-ratio:auto 4 / 3", ["aspect-ratio"]]]; return cases.map(function(c){b.style.cssText=c[0]; var cs=getComputedStyle(b); return c[1].map(function(p){return cs.getPropertyValue(p)})})
+# ---- Number-typed math functions, flex basis, multi-word values, grammars of the text properties
+math.opacity.0 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("opacity","min(1, 0.5)"); return [CSS.supports("opacity","min(1, 0.5)"), b.style.getPropertyValue("opacity")]
+math.opacity.1 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("opacity","calc(50%)"); return [CSS.supports("opacity","calc(50%)"), b.style.getPropertyValue("opacity")]
+math.opacity.2 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("opacity","sin(90deg)"); return [CSS.supports("opacity","sin(90deg)"), b.style.getPropertyValue("opacity")]
+math.opacity.3 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("opacity","calc(1+2)"); return [CSS.supports("opacity","calc(1+2)"), b.style.getPropertyValue("opacity")]
+math.opacity.4 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("opacity","min(1, 2px)"); return [CSS.supports("opacity","min(1, 2px)"), b.style.getPropertyValue("opacity")]
+math.z-index.5 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("z-index","max(1, 2)"); return [CSS.supports("z-index","max(1, 2)"), b.style.getPropertyValue("z-index")]
+math.z-index.6 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("z-index","calc(1.5)"); return [CSS.supports("z-index","calc(1.5)"), b.style.getPropertyValue("z-index")]
+math.z-index.7 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("z-index","round(up, 1.2, 1)"); return [CSS.supports("z-index","round(up, 1.2, 1)"), b.style.getPropertyValue("z-index")]
+math.order.8 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("order","round(7.4)"); return [CSS.supports("order","round(7.4)"), b.style.getPropertyValue("order")]
+math.order.9 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("order","1.5"); return [CSS.supports("order","1.5"), b.style.getPropertyValue("order")]
+math.flex-grow.10 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("flex-grow","pow(2, 3)"); return [CSS.supports("flex-grow","pow(2, 3)"), b.style.getPropertyValue("flex-grow")]
+math.flex-grow.11 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("flex-grow","calc(-1)"); return [CSS.supports("flex-grow","calc(-1)"), b.style.getPropertyValue("flex-grow")]
+math.flex-shrink.12 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("flex-shrink","sqrt(4)"); return [CSS.supports("flex-shrink","sqrt(4)"), b.style.getPropertyValue("flex-shrink")]
+math.line-height.13 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("line-height","clamp(1, 1.5, 2)"); return [CSS.supports("line-height","clamp(1, 1.5, 2)"), b.style.getPropertyValue("line-height")]
+math.line-height.14 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("line-height","calc(1px + 1)"); return [CSS.supports("line-height","calc(1px + 1)"), b.style.getPropertyValue("line-height")]
+math.font-weight.15 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("font-weight","calc(100 * 3)"); return [CSS.supports("font-weight","calc(100 * 3)"), b.style.getPropertyValue("font-weight")]
+math.font-weight.16 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("font-weight","calc(5000)"); return [CSS.supports("font-weight","calc(5000)"), b.style.getPropertyValue("font-weight")]
+math.font-weight.17 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("font-weight","min(500, 900)"); return [CSS.supports("font-weight","min(500, 900)"), b.style.getPropertyValue("font-weight")]
+math.column-count.18 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("column-count","calc(1 + 2)"); return [CSS.supports("column-count","calc(1 + 2)"), b.style.getPropertyValue("column-count")]
+math.tab-size.19 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("tab-size","max(2, 8)"); return [CSS.supports("tab-size","max(2, 8)"), b.style.getPropertyValue("tab-size")]
+math.stroke-width.20 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("stroke-width","min(2, 3)"); return [CSS.supports("stroke-width","min(2, 3)"), b.style.getPropertyValue("stroke-width")]
+math.stroke-opacity.21 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("stroke-opacity","hypot(3, 4)"); return [CSS.supports("stroke-opacity","hypot(3, 4)"), b.style.getPropertyValue("stroke-opacity")]
+math.orphans.22 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("orphans","calc(2)"); return [CSS.supports("orphans","calc(2)"), b.style.getPropertyValue("orphans")]
+math.widows.23 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("widows","round(2.5)"); return [CSS.supports("widows","round(2.5)"), b.style.getPropertyValue("widows")]
+math.width.24 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("width","calc(hypot(3, 4) * 1px)"); return [CSS.supports("width","calc(hypot(3, 4) * 1px)"), b.style.getPropertyValue("width")]
+math.width.25 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("width","hypot(3px, 4px)"); return [CSS.supports("width","hypot(3px, 4px)"), b.style.getPropertyValue("width")]
+math.width.26 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("width","sqrt(4)"); return [CSS.supports("width","sqrt(4)"), b.style.getPropertyValue("width")]
+math.margin-left.27 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("margin-left","calc(sin(90deg) * 10px)"); return [CSS.supports("margin-left","calc(sin(90deg) * 10px)"), b.style.getPropertyValue("margin-left")]
+math.rotate.28 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("rotate","atan2(1, 1)"); return [CSS.supports("rotate","atan2(1, 1)"), b.style.getPropertyValue("rotate")]
+math.rotate.29 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("rotate","asin(1)"); return [CSS.supports("rotate","asin(1)"), b.style.getPropertyValue("rotate")]
+math.flex.30 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("flex","calc(2)"); return [CSS.supports("flex","calc(2)"), b.style.getPropertyValue("flex")]
+math.flex.31 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("flex","min(1, 3) 2"); return [CSS.supports("flex","min(1, 3) 2"), b.style.getPropertyValue("flex")]
+math.computed.0 | var b=$('#box'); b.style.cssText="opacity"+':'+"min(1, 0.5)"; return getComputedStyle(b).getPropertyValue("opacity")
+math.computed.1 | var b=$('#box'); b.style.cssText="opacity"+':'+"calc(50%)"; return getComputedStyle(b).getPropertyValue("opacity")
+math.computed.2 | var b=$('#box'); b.style.cssText="z-index"+':'+"max(1, 2)"; return getComputedStyle(b).getPropertyValue("z-index")
+math.computed.3 | var b=$('#box'); b.style.cssText="z-index"+':'+"calc(-2.5)"; return getComputedStyle(b).getPropertyValue("z-index")
+math.computed.4 | var b=$('#box'); b.style.cssText="order"+':'+"round(7.4)"; return getComputedStyle(b).getPropertyValue("order")
+math.computed.5 | var b=$('#box'); b.style.cssText="flex-grow"+':'+"pow(2, 3)"; return getComputedStyle(b).getPropertyValue("flex-grow")
+math.computed.6 | var b=$('#box'); b.style.cssText="flex-grow"+':'+"calc(-1)"; return getComputedStyle(b).getPropertyValue("flex-grow")
+math.computed.7 | var b=$('#box'); b.style.cssText="font-weight"+':'+"calc(5000)"; return getComputedStyle(b).getPropertyValue("font-weight")
+math.computed.8 | var b=$('#box'); b.style.cssText="font-weight"+':'+"min(500, 900)"; return getComputedStyle(b).getPropertyValue("font-weight")
+math.computed.9 | var b=$('#box'); b.style.cssText="column-count"+':'+"calc(1 + 2)"; return getComputedStyle(b).getPropertyValue("column-count")
+math.computed.10 | var b=$('#box'); b.style.cssText="tab-size"+':'+"max(2, 8)"; return getComputedStyle(b).getPropertyValue("tab-size")
+math.computed.11 | var b=$('#box'); b.style.cssText="width"+':'+"hypot(30px, 40px)"; return getComputedStyle(b).getPropertyValue("width")
+flexbasis.0 | var b=$('#box'); b.style.cssText="flex"+':'+"2"; var s=getComputedStyle(b); return [s.flexGrow,s.flexShrink,s.flexBasis]
+flexbasis.1 | var b=$('#box'); b.style.cssText="flex"+':'+"1 1 0%"; var s=getComputedStyle(b); return [s.flexGrow,s.flexShrink,s.flexBasis]
+flexbasis.2 | var b=$('#box'); b.style.cssText="flex"+':'+"1 1 0"; var s=getComputedStyle(b); return [s.flexGrow,s.flexShrink,s.flexBasis]
+flexbasis.3 | var b=$('#box'); b.style.cssText="flex"+':'+"1 2"; var s=getComputedStyle(b); return [s.flexGrow,s.flexShrink,s.flexBasis]
+flexbasis.4 | var b=$('#box'); b.style.cssText="flex"+':'+"2 3 10%"; var s=getComputedStyle(b); return [s.flexGrow,s.flexShrink,s.flexBasis]
+flexbasis.5 | var b=$('#box'); b.style.cssText="flex"+':'+"auto"; var s=getComputedStyle(b); return [s.flexGrow,s.flexShrink,s.flexBasis]
+flexbasis.6 | var b=$('#box'); b.style.cssText="flex-basis"+':'+"0%"; var s=getComputedStyle(b); return [s.flexGrow,s.flexShrink,s.flexBasis]
+flexbasis.7 | var b=$('#box'); b.style.cssText="flex-basis"+':'+"calc(10% + 5px)"; var s=getComputedStyle(b); return [s.flexGrow,s.flexShrink,s.flexBasis]
+display.words.0 | var b=$('#box'); b.style.cssText=''; b.style.display="inline math"; return [CSS.supports('display',"inline math"), b.style.display]
+display.words.1 | var b=$('#box'); b.style.cssText=''; b.style.display="block flow-root list-item"; return [CSS.supports('display',"block flow-root list-item"), b.style.display]
+display.words.2 | var b=$('#box'); b.style.cssText=''; b.style.display="math block"; return [CSS.supports('display',"math block"), b.style.display]
+display.words.3 | var b=$('#box'); b.style.cssText=''; b.style.display="inline flow"; return [CSS.supports('display',"inline flow"), b.style.display]
+display.words.4 | var b=$('#box'); b.style.cssText=''; b.style.display="flex inline"; return [CSS.supports('display',"flex inline"), b.style.display]
+display.words.5 | var b=$('#box'); b.style.cssText=''; b.style.display="block list-item flow"; return [CSS.supports('display',"block list-item flow"), b.style.display]
+display.words.6 | var b=$('#box'); b.style.cssText=''; b.style.display="list-item block"; return [CSS.supports('display',"list-item block"), b.style.display]
+display.words.7 | var b=$('#box'); b.style.cssText=''; b.style.display="inline flow list-item"; return [CSS.supports('display',"inline flow list-item"), b.style.display]
+display.words.8 | var b=$('#box'); b.style.cssText=''; b.style.display="list-item flow-root block"; return [CSS.supports('display',"list-item flow-root block"), b.style.display]
+display.words.9 | var b=$('#box'); b.style.cssText=''; b.style.display="block table"; return [CSS.supports('display',"block table"), b.style.display]
+display.words.10 | var b=$('#box'); b.style.cssText=''; b.style.display="list-item inline flow"; return [CSS.supports('display',"list-item inline flow"), b.style.display]
+display.words.11 | var b=$('#box'); b.style.cssText=''; b.style.display="block flow"; return [CSS.supports('display',"block flow"), b.style.display]
+display.words.12 | var b=$('#box'); b.style.cssText=''; b.style.display="list-item block flow-root"; return [CSS.supports('display',"list-item block flow-root"), b.style.display]
+display.words.13 | var b=$('#box'); b.style.cssText=''; b.style.display="flow block"; return [CSS.supports('display',"flow block"), b.style.display]
+display.words.14 | var b=$('#box'); b.style.cssText=''; b.style.display="math inline"; return [CSS.supports('display',"math inline"), b.style.display]
+display.words.15 | var b=$('#box'); b.style.cssText=''; b.style.display="inline list-item"; return [CSS.supports('display',"inline list-item"), b.style.display]
+display.words.16 | var b=$('#box'); b.style.cssText=''; b.style.display="inline table"; return [CSS.supports('display',"inline table"), b.style.display]
+display.words.17 | var b=$('#box'); b.style.cssText=''; b.style.display="flow list-item inline"; return [CSS.supports('display',"flow list-item inline"), b.style.display]
+display.words.18 | var b=$('#box'); b.style.cssText=''; b.style.display="flow-root ruby inline"; return [CSS.supports('display',"flow-root ruby inline"), b.style.display]
+display.words.19 | var b=$('#box'); b.style.cssText=''; b.style.display="list-item inline flex"; return [CSS.supports('display',"list-item inline flex"), b.style.display]
+display.words.20 | var b=$('#box'); b.style.cssText=''; b.style.display="flow inline table"; return [CSS.supports('display',"flow inline table"), b.style.display]
+display.words.21 | var b=$('#box'); b.style.cssText=''; b.style.display="block block grid"; return [CSS.supports('display',"block block grid"), b.style.display]
+display.words.22 | var b=$('#box'); b.style.cssText=''; b.style.display="grid list-item flow-root"; return [CSS.supports('display',"grid list-item flow-root"), b.style.display]
+display.words.23 | var b=$('#box'); b.style.cssText=''; b.style.display="none table-row-group"; return [CSS.supports('display',"none table-row-group"), b.style.display]
+display.words.24 | var b=$('#box'); b.style.cssText=''; b.style.display="table-cell inline-table"; return [CSS.supports('display',"table-cell inline-table"), b.style.display]
+display.words.25 | var b=$('#box'); b.style.cssText=''; b.style.display="grid flow-root list-item"; return [CSS.supports('display',"grid flow-root list-item"), b.style.display]
+display.words.26 | var b=$('#box'); b.style.cssText=''; b.style.display="none table-column-group"; return [CSS.supports('display',"none table-column-group"), b.style.display]
+display.words.27 | var b=$('#box'); b.style.cssText=''; b.style.display="flow-root flow-root ruby"; return [CSS.supports('display',"flow-root flow-root ruby"), b.style.display]
+display.words.28 | var b=$('#box'); b.style.cssText=''; b.style.display="ruby-base"; return [CSS.supports('display',"ruby-base"), b.style.display]
+display.words.29 | var b=$('#box'); b.style.cssText=''; b.style.display="run-in"; return [CSS.supports('display',"run-in"), b.style.display]
+values.0 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("font","menu"); return [CSS.supports("font","menu"), b.style.getPropertyValue("font")]
+values.1 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("font","caption"); return [CSS.supports("font","caption"), b.style.getPropertyValue("font")]
+values.2 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("font","status-bar"); return [CSS.supports("font","status-bar"), b.style.getPropertyValue("font")]
+values.3 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("font","-webkit-small-control"); return [CSS.supports("font","-webkit-small-control"), b.style.getPropertyValue("font")]
+values.4 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("font","bold caption"); return [CSS.supports("font","bold caption"), b.style.getPropertyValue("font")]
+values.5 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("columns","1 / auto"); return [CSS.supports("columns","1 / auto"), b.style.getPropertyValue("columns")]
+values.6 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("columns","10px/20px"); return [CSS.supports("columns","10px/20px"), b.style.getPropertyValue("columns")]
+values.7 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("columns","2 / 3px"); return [CSS.supports("columns","2 / 3px"), b.style.getPropertyValue("columns")]
+values.8 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("columns","auto / auto"); return [CSS.supports("columns","auto / auto"), b.style.getPropertyValue("columns")]
+values.9 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("color-scheme","auto auto"); return [CSS.supports("color-scheme","auto auto"), b.style.getPropertyValue("color-scheme")]
+values.10 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("color-scheme","center center"); return [CSS.supports("color-scheme","center center"), b.style.getPropertyValue("color-scheme")]
+values.11 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("color-scheme","light light"); return [CSS.supports("color-scheme","light light"), b.style.getPropertyValue("color-scheme")]
+values.12 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("color-scheme","inherit foo"); return [CSS.supports("color-scheme","inherit foo"), b.style.getPropertyValue("color-scheme")]
+values.13 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("color-scheme","default"); return [CSS.supports("color-scheme","default"), b.style.getPropertyValue("color-scheme")]
+values.14 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("container-type","scroll-state"); return [CSS.supports("container-type","scroll-state"), b.style.getPropertyValue("container-type")]
+values.15 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("container-type","size scroll-state"); return [CSS.supports("container-type","size scroll-state"), b.style.getPropertyValue("container-type")]
+values.16 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("container-type","scroll-state size"); return [CSS.supports("container-type","scroll-state size"), b.style.getPropertyValue("container-type")]
+values.17 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("font-size","math"); return [CSS.supports("font-size","math"), b.style.getPropertyValue("font-size")]
+values.18 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("font-variant-caps","petite-caps"); return [CSS.supports("font-variant-caps","petite-caps"), b.style.getPropertyValue("font-variant-caps")]
+values.19 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("font-variant-caps","all-petite-caps"); return [CSS.supports("font-variant-caps","all-petite-caps"), b.style.getPropertyValue("font-variant-caps")]
+values.20 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("font-variant-caps","unicase"); return [CSS.supports("font-variant-caps","unicase"), b.style.getPropertyValue("font-variant-caps")]
+values.21 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("font-variant-caps","titling-caps"); return [CSS.supports("font-variant-caps","titling-caps"), b.style.getPropertyValue("font-variant-caps")]
+values.22 | var b=$('#box'); b.style.cssText=''; b.style.setProperty("font-variant","small-caps petite-caps"); return [CSS.supports("font-variant","small-caps petite-caps"), b.style.getPropertyValue("font-variant")]
+grammar.grid-template-columns.0 | return CSS.supports("grid-template-columns","12.5% 1fr")
+grammar.grid-template-columns.1 | return CSS.supports("grid-template-columns","repeat(3, 1fr)")
+grammar.grid-template-columns.2 | return CSS.supports("grid-template-columns","200px 1fr 2fr")
+grammar.grid-template-columns.3 | return CSS.supports("grid-template-columns","subgrid [a] [b]")
+grammar.grid-template-rows.4 | return CSS.supports("grid-template-rows","1fr")
+grammar.grid-template-rows.5 | return CSS.supports("grid-template-rows","auto 1fr auto")
+grammar.grid-template-rows.6 | return CSS.supports("grid-template-rows","repeat(2, 50px)")
+grammar.grid-template-rows.7 | return CSS.supports("grid-template-rows","100px")
+grammar.grid-template-areas.8 | return CSS.supports("grid-template-areas","a")
+grammar.grid-template-areas.9 | return CSS.supports("grid-template-areas","\"a\" \"b\"")
+grammar.grid-template-areas.10 | return CSS.supports("grid-template-areas","\"\"")
+grammar.grid-template-areas.11 | return CSS.supports("grid-template-areas","\"a b\"\"c d\"")
+grammar.grid-template.12 | return CSS.supports("grid-template","\"a\" 1fr \"b\" 2fr")
+grammar.grid-template.13 | return CSS.supports("grid-template","none")
+grammar.grid-template.14 | return CSS.supports("grid-template","1fr / 1fr")
+grammar.grid-template.15 | return CSS.supports("grid-template","[a] \"x\" [b] / 1fr")
+grammar.grid.16 | return CSS.supports("grid","auto-flow 20px dense / 1fr")
+grammar.grid.17 | return CSS.supports("grid","repeat(3, 1fr) / auto-flow")
+grammar.grid.18 | return CSS.supports("grid","auto-flow dense / 100px")
+grammar.grid.19 | return CSS.supports("grid","auto-flow / 1fr 1fr")
+grammar.grid-auto-columns.20 | return CSS.supports("grid-auto-columns","100px")
+grammar.grid-auto-columns.21 | return CSS.supports("grid-auto-columns","minmax(100px, auto) 1fr")
+grammar.grid-auto-columns.22 | return CSS.supports("grid-auto-columns","1fr 2fr")
+grammar.grid-auto-columns.23 | return CSS.supports("grid-auto-columns","repeat(2, 1fr)")
+grammar.grid-auto-flow.24 | return CSS.supports("grid-auto-flow","row dense")
+grammar.grid-auto-flow.25 | return CSS.supports("grid-auto-flow","row column")
+grammar.grid-auto-flow.26 | return CSS.supports("grid-auto-flow","dense column")
+grammar.grid-auto-flow.27 | return CSS.supports("grid-auto-flow","dense dense")
+grammar.grid-column.28 | return CSS.supports("grid-column","span 2 / span 3")
+grammar.grid-column.29 | return CSS.supports("grid-column","a 1")
+grammar.grid-column.30 | return CSS.supports("grid-column","1 / 2 / 3")
+grammar.grid-column.31 | return CSS.supports("grid-column","-2 / -1")
+grammar.grid-area.32 | return CSS.supports("grid-area","span 2 / 3")
+grammar.grid-area.33 | return CSS.supports("grid-area","auto")
+grammar.grid-area.34 | return CSS.supports("grid-area","1 / 2")
+grammar.grid-area.35 | return CSS.supports("grid-area","a")
+grammar.box-shadow.36 | return CSS.supports("box-shadow","1px 1px 1px 1px 1px red")
+grammar.box-shadow.37 | return CSS.supports("box-shadow","0 0 1px 2px red, none")
+grammar.box-shadow.38 | return CSS.supports("box-shadow","0 0 0 1px rgba(0,0,0,.1)")
+grammar.box-shadow.39 | return CSS.supports("box-shadow","0 0 0 0 red")
+grammar.text-shadow.40 | return CSS.supports("text-shadow","0 0 1px red inset")
+grammar.text-shadow.41 | return CSS.supports("text-shadow","none")
+grammar.text-shadow.42 | return CSS.supports("text-shadow","1px 1px 1px 1px red")
+grammar.text-shadow.43 | return CSS.supports("text-shadow","red 1px 1px")
+grammar.background.44 | return CSS.supports("background","conic-gradient(from 0deg at 50% 50%, red, blue)")
+grammar.background.45 | return CSS.supports("background","red url(x.png)")
+grammar.background.46 | return CSS.supports("background","linear-gradient(to right in srgb, red, blue)")
+grammar.background.47 | return CSS.supports("background","linear-gradient(red 0%, 20%, blue)")
+grammar.background-position.48 | return CSS.supports("background-position","left")
+grammar.background-position.49 | return CSS.supports("background-position","0 0, 10px 10px")
+grammar.background-position.50 | return CSS.supports("background-position","left top 10px")
+grammar.background-position.51 | return CSS.supports("background-position","center top")
+grammar.background-size.52 | return CSS.supports("background-size","10px 20px")
+grammar.background-size.53 | return CSS.supports("background-size","contain")
+grammar.background-size.54 | return CSS.supports("background-size","10px 20px 30px")
+grammar.background-size.55 | return CSS.supports("background-size","10px")
+grammar.background-repeat.56 | return CSS.supports("background-repeat","space")
+grammar.background-repeat.57 | return CSS.supports("background-repeat","no-repeat repeat")
+grammar.background-repeat.58 | return CSS.supports("background-repeat","no-repeat")
+grammar.background-repeat.59 | return CSS.supports("background-repeat","round")
+grammar.background-clip.60 | return CSS.supports("background-clip","border-box")
+grammar.background-clip.61 | return CSS.supports("background-clip","border-area")
+grammar.background-clip.62 | return CSS.supports("background-clip","border-box border-box")
+grammar.background-clip.63 | return CSS.supports("background-clip","padding-box, content-box")
+grammar.background-image.64 | return CSS.supports("background-image","url(a.png) url(b.png)")
+grammar.background-image.65 | return CSS.supports("background-image","url(\"a b.png\")")
+grammar.background-image.66 | return CSS.supports("background-image","-webkit-image-set(url(a.png) 1x)")
+grammar.background-image.67 | return CSS.supports("background-image","image(url(a.png))")
+grammar.mask.68 | return CSS.supports("mask","linear-gradient(#000, transparent)")
+grammar.mask.69 | return CSS.supports("mask","url(a.svg) no-repeat center / contain")
+grammar.mask.70 | return CSS.supports("mask","alpha")
+grammar.mask.71 | return CSS.supports("mask","url(#m)")
+grammar.transform.72 | return CSS.supports("transform","rotate(45)")
+grammar.transform.73 | return CSS.supports("transform","rotateX(45deg)")
+grammar.transform.74 | return CSS.supports("transform","rotate()")
+grammar.transform.75 | return CSS.supports("transform","translateX(10%)")
+grammar.transform-origin.76 | return CSS.supports("transform-origin","bottom right")
+grammar.transform-origin.77 | return CSS.supports("transform-origin","50% 50% 10px")
+grammar.transform-origin.78 | return CSS.supports("transform-origin","20px center")
+grammar.transform-origin.79 | return CSS.supports("transform-origin","right 10px")
+grammar.translate.80 | return CSS.supports("translate","10px")
+grammar.translate.81 | return CSS.supports("translate","10px 20px 30px")
+grammar.translate.82 | return CSS.supports("translate","1 2")
+grammar.translate.83 | return CSS.supports("translate","1px 2px 3%")
+grammar.rotate.84 | return CSS.supports("rotate","z 10deg")
+grammar.rotate.85 | return CSS.supports("rotate","1 1 45deg")
+grammar.rotate.86 | return CSS.supports("rotate","x")
+grammar.rotate.87 | return CSS.supports("rotate","45deg")
+grammar.scale.88 | return CSS.supports("scale","50%")
+grammar.scale.89 | return CSS.supports("scale","1 2 3 4")
+grammar.scale.90 | return CSS.supports("scale","1 2 3")
+grammar.scale.91 | return CSS.supports("scale","none")
+grammar.filter.92 | return CSS.supports("filter","opacity(50%)")
+grammar.filter.93 | return CSS.supports("filter","drop-shadow(5px 5px 5px rgba(0,0,0,.5))")
+grammar.filter.94 | return CSS.supports("filter","hue-rotate(90)")
+grammar.filter.95 | return CSS.supports("filter","brightness(1.5)")
+grammar.clip-path.96 | return CSS.supports("clip-path","inset()")
+grammar.clip-path.97 | return CSS.supports("clip-path","polygon(0 0)")
+grammar.clip-path.98 | return CSS.supports("clip-path","circle(-1px)")
+grammar.clip-path.99 | return CSS.supports("clip-path","path(\"M0 0 L10 10\")")
+grammar.clip.100 | return CSS.supports("clip","rect()")
+grammar.clip.101 | return CSS.supports("clip","rect(0 0 0 0 0)")
+grammar.clip.102 | return CSS.supports("clip","rect(auto, auto, auto, auto)")
+grammar.clip.103 | return CSS.supports("clip","rect(0,0,0,0)")
+grammar.animation.104 | return CSS.supports("animation","foo 1s ease-in 0.5s 3 normal forwards running")
+grammar.animation.105 | return CSS.supports("animation","a 1s scroll(root block)")
+grammar.animation.106 | return CSS.supports("animation","1s")
+grammar.animation.107 | return CSS.supports("animation","a 1s linear 2.5")
+grammar.animation-name.108 | return CSS.supports("animation-name","1a")
+grammar.animation-name.109 | return CSS.supports("animation-name","--a")
+grammar.animation-name.110 | return CSS.supports("animation-name","initial2")
+grammar.animation-name.111 | return CSS.supports("animation-name","\"a\"")
+grammar.animation-duration.112 | return CSS.supports("animation-duration","-1s")
+grammar.animation-duration.113 | return CSS.supports("animation-duration","1s, 2s")
+grammar.animation-duration.114 | return CSS.supports("animation-duration","calc(1s + 1s)")
+grammar.animation-duration.115 | return CSS.supports("animation-duration",".5s")
+grammar.animation-delay.116 | return CSS.supports("animation-delay","1")
+grammar.animation-delay.117 | return CSS.supports("animation-delay","0")
+grammar.animation-delay.118 | return CSS.supports("animation-delay","1s")
+grammar.animation-delay.119 | return CSS.supports("animation-delay","-1s")
+grammar.animation-timing-function.120 | return CSS.supports("animation-timing-function","ease, linear")
+grammar.animation-timing-function.121 | return CSS.supports("animation-timing-function","ease")
+grammar.animation-timing-function.122 | return CSS.supports("animation-timing-function","steps(1, jump-none)")
+grammar.animation-timing-function.123 | return CSS.supports("animation-timing-function","step-start")
+grammar.animation-iteration-count.124 | return CSS.supports("animation-iteration-count","2.5")
+grammar.animation-iteration-count.125 | return CSS.supports("animation-iteration-count","infinite")
+grammar.animation-iteration-count.126 | return CSS.supports("animation-iteration-count","1, 2")
+grammar.animation-iteration-count.127 | return CSS.supports("animation-iteration-count","infinite, 1")
+grammar.animation-fill-mode.128 | return CSS.supports("animation-fill-mode","none")
+grammar.animation-fill-mode.129 | return CSS.supports("animation-fill-mode","forwards, backwards")
+grammar.animation-fill-mode.130 | return CSS.supports("animation-fill-mode","normal")
+grammar.animation-fill-mode.131 | return CSS.supports("animation-fill-mode","forwards backwards")
+grammar.animation-direction.132 | return CSS.supports("animation-direction","alternate")
+grammar.animation-direction.133 | return CSS.supports("animation-direction","alternate reverse")
+grammar.animation-direction.134 | return CSS.supports("animation-direction","forwards")
+grammar.animation-direction.135 | return CSS.supports("animation-direction","alternate-reverse")
+grammar.animation-play-state.136 | return CSS.supports("animation-play-state","paused paused")
+grammar.animation-play-state.137 | return CSS.supports("animation-play-state","running")
+grammar.animation-play-state.138 | return CSS.supports("animation-play-state","running, paused")
+grammar.animation-play-state.139 | return CSS.supports("animation-play-state","paused")
+grammar.transition.140 | return CSS.supports("transition","all 1s all")
+grammar.transition.141 | return CSS.supports("transition","opacity 1s,")
+grammar.transition.142 | return CSS.supports("transition","var(--a) 1s")
+grammar.transition.143 | return CSS.supports("transition","none, opacity 1s")
+grammar.transition-property.144 | return CSS.supports("transition-property","all, opacity")
+grammar.transition-property.145 | return CSS.supports("transition-property","1a")
+grammar.transition-property.146 | return CSS.supports("transition-property","a b")
+grammar.transition-property.147 | return CSS.supports("transition-property","opacity")
+grammar.transition-duration.148 | return CSS.supports("transition-duration",".5s")
+grammar.transition-duration.149 | return CSS.supports("transition-duration","0.3s, 1s")
+grammar.transition-duration.150 | return CSS.supports("transition-duration","-1s")
+grammar.transition-duration.151 | return CSS.supports("transition-duration","1s 2s")
+grammar.transition-delay.152 | return CSS.supports("transition-delay","0")
+grammar.transition-delay.153 | return CSS.supports("transition-delay","-1s")
+grammar.transition-delay.154 | return CSS.supports("transition-delay","1s, 2s")
+grammar.transition-delay.155 | return CSS.supports("transition-delay","1s")
+grammar.transition-timing-function.156 | return CSS.supports("transition-timing-function","ease, ease")
+grammar.transition-timing-function.157 | return CSS.supports("transition-timing-function","ease")
+grammar.transition-timing-function.158 | return CSS.supports("transition-timing-function","linear")
+grammar.transition-timing-function.159 | return CSS.supports("transition-timing-function","ease-in-out")
+grammar.content.160 | return CSS.supports("content","\"a\" counter(x)")
+grammar.content.161 | return CSS.supports("content","'a'")
+grammar.content.162 | return CSS.supports("content","normal")
+grammar.content.163 | return CSS.supports("content","counter(x, symbols(cyclic \"*\"))")
+grammar.counter-reset.164 | return CSS.supports("counter-reset","x none")
+grammar.counter-reset.165 | return CSS.supports("counter-reset","x y")
+grammar.counter-reset.166 | return CSS.supports("counter-reset","reversed(x)")
+grammar.counter-reset.167 | return CSS.supports("counter-reset","x 1 y 2")
+grammar.counter-increment.168 | return CSS.supports("counter-increment","x y 2")
+grammar.counter-increment.169 | return CSS.supports("counter-increment","none")
+grammar.counter-increment.170 | return CSS.supports("counter-increment","x")
+grammar.counter-increment.171 | return CSS.supports("counter-increment","list-item")
+grammar.counter-set.172 | return CSS.supports("counter-set","x")
+grammar.counter-set.173 | return CSS.supports("counter-set","none")
+grammar.counter-set.174 | return CSS.supports("counter-set","x 5")
+grammar.contain.175 | return CSS.supports("contain","style")
+grammar.contain.176 | return CSS.supports("contain","layout style paint size")
+grammar.contain.177 | return CSS.supports("contain","none layout")
+grammar.contain.178 | return CSS.supports("contain","size inline-size")
+grammar.will-change.179 | return CSS.supports("will-change","opacity, transform")
+grammar.will-change.180 | return CSS.supports("will-change","transform")
+grammar.will-change.181 | return CSS.supports("will-change","top, left")
+grammar.will-change.182 | return CSS.supports("will-change","\"a\"")
+grammar.isolation.183 | return CSS.supports("isolation","isolation")
+grammar.isolation.184 | return CSS.supports("isolation","auto")
+grammar.isolation.185 | return CSS.supports("isolation","isolate")
+grammar.aspect-ratio.186 | return CSS.supports("aspect-ratio","-1")
+grammar.aspect-ratio.187 | return CSS.supports("aspect-ratio","0")
+grammar.aspect-ratio.188 | return CSS.supports("aspect-ratio","auto")
+grammar.aspect-ratio.189 | return CSS.supports("aspect-ratio","16/9")
+grammar.object-position.190 | return CSS.supports("object-position","10px 20px")
+grammar.object-position.191 | return CSS.supports("object-position","left top")
+grammar.object-position.192 | return CSS.supports("object-position","right 10px bottom 5px")
+grammar.object-position.193 | return CSS.supports("object-position","50% 50%")
+grammar.stroke-dasharray.194 | return CSS.supports("stroke-dasharray","0")
+grammar.stroke-dasharray.195 | return CSS.supports("stroke-dasharray","1px,")
+grammar.stroke-dasharray.196 | return CSS.supports("stroke-dasharray","1 , 2")
+grammar.stroke-dasharray.197 | return CSS.supports("stroke-dasharray","calc(1px + 2px)")
+grammar.anchor-name.198 | return CSS.supports("anchor-name","--")
+grammar.anchor-name.199 | return CSS.supports("anchor-name","--a")
+grammar.anchor-name.200 | return CSS.supports("anchor-name","--a --b")
+grammar.anchor-name.201 | return CSS.supports("anchor-name","none")
+grammar.position-anchor.202 | return CSS.supports("position-anchor","auto")
+grammar.position-anchor.203 | return CSS.supports("position-anchor","none")
+grammar.position-anchor.204 | return CSS.supports("position-anchor","a")
+grammar.position-anchor.205 | return CSS.supports("position-anchor","--a")
+grammar.position-area.206 | return CSS.supports("position-area","top top")
+grammar.position-area.207 | return CSS.supports("position-area","x-start y-start")
+grammar.position-area.208 | return CSS.supports("position-area","left right")
+grammar.position-area.209 | return CSS.supports("position-area","none")
+grammar.position-try-fallbacks.210 | return CSS.supports("position-try-fallbacks","top")
+grammar.position-try-fallbacks.211 | return CSS.supports("position-try-fallbacks","none")
+grammar.position-try-fallbacks.212 | return CSS.supports("position-try-fallbacks","flip-block, flip-inline")
+grammar.position-try-fallbacks.213 | return CSS.supports("position-try-fallbacks","flip-block flip-block")
+grammar.position-try-order.214 | return CSS.supports("position-try-order","normal")
+grammar.position-try-order.215 | return CSS.supports("position-try-order","most-block-size")
+grammar.position-try-order.216 | return CSS.supports("position-try-order","most-width")
+grammar.position-try-order.217 | return CSS.supports("position-try-order","most")
+grammar.position-try.218 | return CSS.supports("position-try","flip-block")
+grammar.position-try.219 | return CSS.supports("position-try","--a, --b")
+grammar.position-try.220 | return CSS.supports("position-try","none")
+grammar.position-try.221 | return CSS.supports("position-try","most-width")
+grammar.position-visibility.222 | return CSS.supports("position-visibility","always no-overflow")
+grammar.position-visibility.223 | return CSS.supports("position-visibility","anchors-valid no-overflow")
+grammar.position-visibility.224 | return CSS.supports("position-visibility","anchors-valid anchors-valid")
+grammar.position-visibility.225 | return CSS.supports("position-visibility","anchors-valid")
+grammar.container-name.226 | return CSS.supports("container-name","sidebar")
+grammar.container-name.227 | return CSS.supports("container-name","\"a\"")
+grammar.container-name.228 | return CSS.supports("container-name","and")
+grammar.container-name.229 | return CSS.supports("container-name","initial2")
+grammar.text-decoration.230 | return CSS.supports("text-decoration","from-font")
+grammar.text-decoration.231 | return CSS.supports("text-decoration","underline underline")
+grammar.text-decoration.232 | return CSS.supports("text-decoration","underline dotted red")
+grammar.text-decoration.233 | return CSS.supports("text-decoration","grammar-error")
+grammar.text-decoration-line.234 | return CSS.supports("text-decoration-line","spelling-error")
+grammar.text-decoration-line.235 | return CSS.supports("text-decoration-line","none")
+grammar.text-decoration-line.236 | return CSS.supports("text-decoration-line","blink")
+grammar.text-decoration-line.237 | return CSS.supports("text-decoration-line","underline")
+grammar.list-style.238 | return CSS.supports("list-style","disc")
+grammar.list-style.239 | return CSS.supports("list-style","disc outside url(x) extra")
+grammar.list-style.240 | return CSS.supports("list-style","inside")
+grammar.list-style.241 | return CSS.supports("list-style","url(a.png)")
+grammar.font-variant.242 | return CSS.supports("font-variant","proportional-nums")
+grammar.font-variant.243 | return CSS.supports("font-variant","common-ligatures")
+grammar.font-variant.244 | return CSS.supports("font-variant","normal")
+grammar.font-variant.245 | return CSS.supports("font-variant","common-ligatures no-common-ligatures")
+grammar.orphans.246 | return CSS.supports("orphans","2")
+grammar.orphans.247 | return CSS.supports("orphans","3 3")
+grammar.orphans.248 | return CSS.supports("orphans","1.5")
+grammar.orphans.249 | return CSS.supports("orphans","0")
+grammar.widows.250 | return CSS.supports("widows","2")
+grammar.widows.251 | return CSS.supports("widows","5")
+grammar.widows.252 | return CSS.supports("widows","0")
+grammar.border-image.253 | return CSS.supports("border-image","linear-gradient(red, blue) 1")
+grammar.border-image.254 | return CSS.supports("border-image","none")
+grammar.border-image.255 | return CSS.supports("border-image","url(a.png) 30 // 5px")
+grammar.border-image.256 | return CSS.supports("border-image","url(a.png) 30 / 10px / 5px")
+grammar.fallback.transform | var st=document.createElement('style'); st.textContent='#box{transform:translateX(5px);transform:translateX(5px) bogus}'; S.appendChild(st); return getComputedStyle($('#box')).transform
+grammar.fallback.shadow | var st=document.createElement('style'); st.textContent='#box{box-shadow:0 0 1px red;box-shadow:1px}'; S.appendChild(st); return getComputedStyle($('#box')).boxShadow
+grammar.fallback.contain | var st=document.createElement('style'); st.textContent='#box{contain:layout;contain:size inline-size}'; S.appendChild(st); return getComputedStyle($('#box')).contain
+grammar.fallback.font | var st=document.createElement('style'); st.textContent='#box{font-family:serif;font-family:12px}'; S.appendChild(st); return getComputedStyle($('#box')).fontFamily
+grammar.fallback.will | var st=document.createElement('style'); st.textContent='#box{will-change:transform;will-change:none, transform}'; S.appendChild(st); return getComputedStyle($('#box')).willChange
