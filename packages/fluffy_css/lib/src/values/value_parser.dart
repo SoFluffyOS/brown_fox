@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fluffy_css/src/values/css_color.dart';
 import 'package:fluffy_css/src/values/css_value.dart';
 import 'package:fluffy_css/src/values/math_expr.dart';
+import 'package:fluffy_css/src/values/math_fold.dart';
 import 'package:fluffy_css/src/values/system_colors.dart';
 
 /// Parses single value tokens: lengths, numbers, colors and `calc()`.
@@ -81,16 +82,23 @@ abstract final class ValueParser {
   static CssValue? number(String token) {
     final text = token.trim();
     final lower = text.toLowerCase();
-    if (lower.startsWith('calc(') && lower.endsWith(')')) {
-      final result = _CalcParser(lower.substring(5, lower.length - 1)).parse();
-      if (result == null || !result.isScalar) return null;
-      return CssValue.number(result.scalar);
+    if (MathFold.startsMath(lower)) {
+      final result = MathFold.evaluate(lower);
+      if (result == null || result.unit.isNotEmpty) return null;
+      return CssValue.number(_finite(result.value));
     }
     final match = _dimension.firstMatch(text);
     if (match == null || (match.group(2) ?? '').isNotEmpty) return null;
     final value = double.tryParse(match.group(1) ?? '');
     if (value == null) return null;
     return CssValue.number(value);
+  }
+
+  /// A number out of a math function: `NaN` is no size, so it is 0, and
+  /// infinity is the largest number a style keeps.
+  static double _finite(double value) {
+    if (value.isNaN) return 0;
+    return value.clamp(-_largest, _largest);
   }
 
   /// A color, including `currentcolor`, or `null`.
@@ -197,14 +205,7 @@ abstract final class ValueParser {
   };
 
   static bool _isMathFunction(String text) =>
-      text.endsWith(')') &&
-      (text.startsWith('min(') ||
-          text.startsWith('max(') ||
-          text.startsWith('clamp(') ||
-          text.startsWith('abs(') ||
-          text.startsWith('round(') ||
-          text.startsWith('mod(') ||
-          text.startsWith('rem('));
+      text.endsWith(')') && MathFold.startsMath(text);
 
   /// The largest length browsers keep; `infinity` in a `calc()` clamps here.
   static const double _largest = 33554400;
@@ -346,6 +347,16 @@ final class _CalcParser {
       if (_index >= _text.length) return left;
       final operator = _text[_index];
       if (operator != '+' && operator != '-') return left;
+      // Only a sign set apart by spaces is an operator: `calc(1+2)` is not
+      // a value.
+      final spaced =
+          _text[_index - 1] == ' ' &&
+          _index + 1 < _text.length &&
+          _text[_index + 1] == ' ';
+      if (!spaced) {
+        _failed = true;
+        return left;
+      }
       _index++;
       final right = _product();
       if (left.isScalar != right.isScalar) {
@@ -420,6 +431,7 @@ final class _CalcParser {
       _index += 4;
       return _factor();
     }
+    if (_known() case final result?) return result;
     for (final name in const ['min', 'max', 'clamp']) {
       if (_text.startsWith('$name(', _index)) {
         _index += name.length;
@@ -436,6 +448,60 @@ final class _CalcParser {
       return _Linear(isScalar: true, scalar: value);
     }
     return _dimension();
+  }
+
+  static const Set<String> _worked = {
+    'sin',
+    'cos',
+    'tan',
+    'asin',
+    'acos',
+    'atan',
+    'atan2',
+    'pow',
+    'sqrt',
+    'hypot',
+    'log',
+    'exp',
+    'min',
+    'max',
+    'clamp',
+  };
+
+  /// A math function at the cursor whose arguments are all known now, such
+  /// as `pow(2, 3)`, `hypot(3px, 4px)` or `max(1, 2)`: its value as a number
+  /// or a length in pixels. A `min()` of lengths that wait for a layout is
+  /// left to [_function].
+  _Linear? _known() {
+    final start = _index;
+    var end = start;
+    while (end < _text.length) {
+      final unit = _text.codeUnitAt(end);
+      final isLetter = unit >= 0x61 && unit <= 0x7A;
+      final isDigit = unit >= 0x30 && unit <= 0x39;
+      if (!isLetter && !isDigit) break;
+      end++;
+    }
+    if (end >= _text.length || _text[end] != '(') return null;
+    if (!_worked.contains(_text.substring(start, end))) return null;
+    var depth = 0;
+    var close = end;
+    for (; close < _text.length; close++) {
+      if (_text[close] == '(') depth++;
+      if (_text[close] == ')') depth--;
+      if (depth == 0) break;
+    }
+    if (close >= _text.length) return null;
+    final result = MathFold.evaluate(_text.substring(start, close + 1));
+    if (result == null) return null;
+    final isLength = result.unit == 'px';
+    final isNumber = result.unit.isEmpty;
+    if (!isLength && !isNumber) return null;
+    _index = close + 1;
+    return switch (isNumber) {
+      true => _Linear(isScalar: true, scalar: result.value),
+      false => _Linear(px: ValueParser._clampPx(result.value)),
+    };
   }
 
   static const Map<String, double> _constants = {

@@ -260,14 +260,19 @@ final class SpecifiedValue {
   /// `flex` with the parts it leaves out filled in: `1` is `1 1 0%`.
   static String _flex(String text) {
     final words = text.split(' ');
-    bool isNumber(String word) => RegExp(r'^[+-]?[\d.]+$').hasMatch(word);
+    bool isNumber(String word) =>
+        RegExp(r'^[+-]?[\d.]+$').hasMatch(word) ||
+        (word.startsWith('calc(') &&
+            !RegExp(r'[\d.](?:[a-z]+|%)').hasMatch(word));
     if (words.length == 1) {
       return switch (words.single) {
         'none' => '0 0 auto',
         'auto' => '1 1 auto',
         final word when isNumber(word) => '$word 1 0%',
         final word
-            when RegExp(r'^[a-z%\d.+-]+$').hasMatch(word) && !_isGlobal(word) =>
+            when (RegExp(r'^[a-z%\d.+-]+$').hasMatch(word) ||
+                    word.startsWith('calc(')) &&
+                !_isGlobal(word) =>
           '1 1 $word',
         _ => text,
       };
@@ -303,7 +308,10 @@ final class SpecifiedValue {
   }
 
   static bool _isCount(String text) =>
-      text == 'auto' || _isGlobal(text) || RegExp(r'^[1-9]\d*$').hasMatch(text);
+      text == 'auto' ||
+      _isGlobal(text) ||
+      text.startsWith('calc(') ||
+      RegExp(r'^[1-9]\d*$').hasMatch(text);
 
   /// A transition layer leaves out `all` and `ease`, which it has anyway.
   static String? _transition(String text) {

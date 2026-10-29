@@ -11,6 +11,9 @@ enum Grammar {
   borderWidth,
   number,
   nonNegativeNumber,
+
+  /// A whole number.
+  integer,
   integerAuto,
   opacity,
   color,
@@ -1023,7 +1026,7 @@ abstract final class PropertyTable {
     ),
     PropertyInfo(
       'order',
-      Grammar.number,
+      Grammar.integer,
       inherited: false,
       affectsLayout: true,
       initial: CssValue.number(0),

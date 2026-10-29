@@ -16,6 +16,7 @@ abstract final class Interpolate {
       Grammar.lengthNone,
       Grammar.borderWidth,
       Grammar.number,
+      Grammar.integer,
       Grammar.nonNegativeNumber,
       Grammar.opacity,
       Grammar.fontSize,

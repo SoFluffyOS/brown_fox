@@ -490,13 +490,18 @@ final class DeclarationParser {
         return _firstOnly(text, (token) => ValueParser.number(token));
       case Grammar.nonNegativeNumber:
         final number = ValueParser.number(text);
-        if (number == null || number.number < 0) return null;
-        return number;
+        if (number == null) return null;
+        if (number.number >= 0) return number;
+        return _clampedMath(lower, number);
+      case Grammar.integer:
+        final number = ValueParser.number(text);
+        if (number == null) return null;
+        return _wholeNumber(lower, number);
       case Grammar.integerAuto:
         if (lower == 'auto') return CssValue.auto;
         final number = ValueParser.number(text);
         if (number == null) return null;
-        return CssValue.number(number.number.truncateToDouble());
+        return _wholeNumber(lower, number);
       case Grammar.opacity:
         return _opacity(text);
       case Grammar.color:
@@ -513,8 +518,8 @@ final class DeclarationParser {
       case Grammar.tabSize:
         final number = ValueParser.number(text);
         if (number != null) {
-          if (number.number < 0) return null;
-          return number;
+          if (number.number >= 0) return number;
+          return _clampedMath(text.toLowerCase(), number);
         }
         return _nonNegative(ValueParser.length(text));
       case Grammar.family:
@@ -736,6 +741,13 @@ final class DeclarationParser {
     final lower = text.toLowerCase();
     final bare = double.tryParse(lower);
     if (bare != null) return CssValue.px(bare);
+    // A number from a calculation is in user units, as a bare one is.
+    if (MathFold.startsMath(lower)) {
+      final result = MathFold.evaluate(lower);
+      if (result != null && result.unit.isEmpty) {
+        return CssValue.px(result.value.isNaN ? 0 : result.value);
+      }
+    }
     return _firstOnly(lower, (token) => ValueParser.length(token));
   }
 
@@ -805,11 +817,34 @@ final class DeclarationParser {
     _ => _nonNegative(ValueParser.length(lower)),
   };
 
+  /// [number] as the whole number a property takes. A calculation is
+  /// rounded to the nearest, halves up; a plain number must be whole.
+  static CssValue? _wholeNumber(String lower, CssValue number) {
+    final isWhole = number.number == number.number.truncateToDouble();
+    if (isWhole) return number;
+    if (!MathFold.startsMath(lower)) return null;
+    return CssValue.number((number.number + 0.5).floorToDouble());
+  }
+
+  /// A negative [number] from a calculation for a property that takes none:
+  /// it is valid and works as 0. A negative plain number is no value.
+  static CssValue? _clampedMath(String lower, CssValue number) {
+    if (!MathFold.startsMath(lower)) return null;
+    return const CssValue.number(0);
+  }
+
   CssValue? _opacity(String text) {
     if (text.endsWith('%')) {
       final percent = double.tryParse(text.substring(0, text.length - 1));
       if (percent == null) return null;
       return CssValue.number((percent / 100).clamp(0.0, 1.0));
+    }
+    if (MathFold.startsMath(text.toLowerCase())) {
+      final result = MathFold.evaluate(text.toLowerCase());
+      if (result != null && result.unit == '%') {
+        final share = result.value / 100;
+        return CssValue.number(share.isNaN ? 0 : share.clamp(0.0, 1.0));
+      }
     }
     final number = ValueParser.number(text);
     if (number == null) return null;
@@ -874,16 +909,18 @@ final class DeclarationParser {
     }
     final number = ValueParser.number(lower);
     if (number == null) return null;
-    if (number.number < 1 || number.number > 1000) return null;
-    return number;
+    if (number.number >= 1 && number.number <= 1000) return number;
+    if (!MathFold.startsMath(lower)) return null;
+    // Out of range, a calculation is clamped to it.
+    return CssValue.number(number.number.clamp(1.0, 1000.0));
   }
 
   CssValue? _lineHeight(String lower) {
     if (lower == 'normal') return CssValue.normal;
     final number = ValueParser.number(lower);
     if (number != null) {
-      if (number.number < 0) return null;
-      return number;
+      if (number.number >= 0) return number;
+      return _clampedMath(lower, number);
     }
     if (lower.endsWith('%')) {
       final percent = double.tryParse(lower.substring(0, lower.length - 1));
@@ -1792,8 +1829,14 @@ final class DeclarationParser {
     var numbers = 0;
     var hasBasis = false;
     for (final token in tokens) {
-      final number = ValueParser.number(token);
-      if (number != null && number.number >= 0 && numbers < 2) {
+      final number = switch (ValueParser.number(token)) {
+        final value? when value.number < 0 => _clampedMath(
+          token.toLowerCase(),
+          value,
+        ),
+        final value => value,
+      };
+      if (number != null && numbers < 2) {
         switch (numbers) {
           case 0:
             grow = number;

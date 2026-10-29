@@ -22,6 +22,13 @@ abstract final class MathFold {
     'pow',
     'exp',
     'log',
+    'sin',
+    'cos',
+    'tan',
+    'asin',
+    'acos',
+    'atan',
+    'atan2',
   };
 
   /// Whether [name] opens a math function this folds.
@@ -34,6 +41,33 @@ abstract final class MathFold {
     final value = parser.function(name.toLowerCase());
     if (value == null || !parser.atEnd) return null;
     return value.write(top: true);
+  }
+
+  /// The number and unit `call` works out to, such as `min(1, 2)` or
+  /// `sin(90deg)`, or `null` when it is no math function, holds a term that
+  /// waits for a layout, or mixes types. Lengths come out in `px`, angles in
+  /// `deg` and times in `s`; a plain number has no unit; a percentage keeps
+  /// `%`. This is how a property that takes a number checks a math function
+  /// as the type CSS Values 4 gives it.
+  static ({double value, String unit})? evaluate(String call) {
+    final text = call.trim();
+    final open = text.indexOf('(');
+    if (open <= 0 || !text.endsWith(')')) return null;
+    final name = text.substring(0, open).toLowerCase();
+    if (!folds(name)) return null;
+    final parser = _Parser(text.substring(open + 1, text.length - 1));
+    final sum = parser.function(name);
+    if (sum == null || !parser.atEnd) return null;
+    final unit = sum.single;
+    if (unit == null) return null;
+    return (value: sum.only, unit: unit);
+  }
+
+  /// Whether [text] starts with a math function this evaluates.
+  static bool startsMath(String text) {
+    final open = text.indexOf('(');
+    if (open <= 0) return false;
+    return folds(text.substring(0, open).trim());
   }
 }
 
@@ -333,7 +367,7 @@ final class _Parser {
       }
       return _Sum.unit(lower, value);
     }
-    final word = RegExp(r'[a-zA-Z][a-zA-Z0-9-]*').matchAsPrefix(text, _index);
+    final word = RegExp(r'-?[a-zA-Z][a-zA-Z0-9-]*').matchAsPrefix(text, _index);
     if (word == null) return null;
     _index = word.end;
     final name = (word.group(0) ?? '').toLowerCase();
@@ -352,6 +386,7 @@ final class _Parser {
       'pi' => _Sum.number(math.pi),
       'e' => _Sum.number(math.e),
       'infinity' => _Sum.number(double.infinity),
+      '-infinity' => _Sum.number(double.negativeInfinity),
       'nan' => _Sum.number(double.nan),
       _ => null,
     };
@@ -411,6 +446,28 @@ final class _Parser {
           'sqrt' => math.sqrt(value),
           _ => math.exp(value),
         });
+      case 'sin' || 'cos' || 'tan':
+        if (args.length != 1) return null;
+        final degrees = _degrees(args.single);
+        if (degrees == null) return null;
+        return _Sum.number(_trigonometry(name, degrees));
+      case 'asin' || 'acos' || 'atan':
+        if (args.length != 1 || !args.single.isNumber) return null;
+        final value = args.single.only;
+        final radians = switch (name) {
+          'asin' => math.asin(value),
+          'acos' => math.acos(value),
+          _ => math.atan(value),
+        };
+        return _Sum.unit('deg', radians * 180 / math.pi);
+      case 'atan2':
+        if (args.length != 2) return null;
+        final unit = args.first.single;
+        final sameUnit =
+            unit != null && args.every((arg) => arg.single == unit);
+        if (!sameUnit || !_comparable.contains(unit)) return null;
+        final radians = math.atan2(args[0].only, args[1].only);
+        return _Sum.unit('deg', radians * 180 / math.pi);
       case 'pow':
         if (args.length != 2 || !args.every((arg) => arg.isNumber)) return null;
         return _Sum.number(math.pow(args[0].only, args[1].only).toDouble());
@@ -422,6 +479,41 @@ final class _Parser {
         return _Sum.number(value / math.log(args[1].only));
     }
     return null;
+  }
+
+  /// A number of radians, or an angle, as degrees.
+  static double? _degrees(_Sum value) {
+    if (value.isNumber) return value.only * 180 / math.pi;
+    if (value.single == 'deg') return value.only;
+    return null;
+  }
+
+  /// Sine, cosine or tangent of an angle in degrees, exact at the quarter
+  /// turns where working in radians leaves a rounding error behind.
+  static double _trigonometry(String name, double degrees) {
+    if (degrees.isNaN || degrees.isInfinite) return double.nan;
+    final turn = degrees % 360;
+    final quarters = turn / 90;
+    final onQuarter = quarters == quarters.truncateToDouble();
+    if (onQuarter) {
+      final quarter = quarters.round() % 4;
+      const sines = [0.0, 1.0, 0.0, -1.0];
+      const cosines = [1.0, 0.0, -1.0, 0.0];
+      final sine = sines[quarter];
+      final cosine = cosines[quarter];
+      return switch (name) {
+        'sin' => sine,
+        'cos' => cosine,
+        _ when cosine == 0 => sine * double.infinity,
+        _ => 0.0,
+      };
+    }
+    final radians = degrees * math.pi / 180;
+    return switch (name) {
+      'sin' => math.sin(radians),
+      'cos' => math.cos(radians),
+      _ => math.tan(radians),
+    };
   }
 
   _Sum? _round(List<_Sum> args) {
@@ -444,7 +536,7 @@ final class _Parser {
     } else if (unit != '') {
       return null;
     }
-    if (step == 0) return null;
+    if (step == 0) return _Sum.unit(unit, double.nan);
     final ratio = value.only / step;
     final rounded = switch (strategy) {
       'up' => ratio.ceilToDouble(),
