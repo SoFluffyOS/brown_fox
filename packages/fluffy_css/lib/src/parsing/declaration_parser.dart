@@ -1,4 +1,5 @@
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/src/grammar/grammar.dart';
 import 'package:fluffy_css/src/values/values.dart';
 
 /// One longhand assignment produced by a declaration.
@@ -93,6 +94,7 @@ final class DeclarationParser {
   bool knows(String name) {
     final property = name.trim().toLowerCase();
     if (PropertyTable.idOf(property) >= 0) return true;
+    if (PropertyGrammar.checkedOnly.contains(property)) return true;
     if (_logical.containsKey(property)) return true;
     if (property == 'white-space' || property == 'text-wrap') return true;
     if (property.startsWith('-webkit-') && property.length > 8) {
@@ -105,6 +107,7 @@ final class DeclarationParser {
   /// the value is invalid, in which case the declaration is ignored.
   List<LonghandValue>? expand(String name, String raw) {
     var property = name.trim().toLowerCase();
+    final written = property;
     // Vendor-prefixed spellings of properties the engine knows.
     if (property.startsWith('-webkit-') &&
         (property.startsWith('-webkit-mask') ||
@@ -131,8 +134,16 @@ final class DeclarationParser {
     }
     final global = value.toLowerCase();
     if (_globals.contains(global)) {
+      if (PropertyGrammar.checkedOnly.contains(property)) return const [];
       return _global(property, global);
     }
+    final checked = switch (PropertyGrammar.covers(written)) {
+      true => written,
+      false => property,
+    };
+    if (!PropertyGrammar.accepts(checked, value)) return null;
+    // A property that is checked but drawn as nothing has no longhands.
+    if (PropertyGrammar.checkedOnly.contains(property)) return const [];
     if (property == 'white-space') return _whiteSpace(value);
     final direct = PropertyTable.idOf(property);
     if (direct >= 0) {
@@ -463,11 +474,12 @@ final class DeclarationParser {
           (token) => _nonNegative(ValueParser.length(token)),
         );
       case Grammar.lengthAuto:
-        if (lower == 'auto' || _stretches.contains(lower)) return CssValue.auto;
         final isSize =
             prop == Prop.width ||
             prop == Prop.height ||
             _intrinsicLimits.contains(prop);
+        final stretches = isSize && _stretches.contains(lower);
+        if (lower == 'auto' || stretches) return CssValue.auto;
         // A sum that comes out negative is clamped once resolved; only a
         // plain negative length is no size.
         final plain = !lower.contains('(');
@@ -611,7 +623,6 @@ final class DeclarationParser {
   static const Set<String> _stretches = {
     'stretch',
     '-webkit-fill-available',
-    '-moz-available',
   };
 
   static const Set<String> _gaps = {'column-gap', 'row-gap'};
@@ -810,9 +821,16 @@ final class DeclarationParser {
     return ValueParser.color(text);
   }
 
+  static final RegExp _bareNumber = RegExp(
+    r'^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$',
+  );
+
   CssValue? _svgLength(String text) {
     final lower = text.toLowerCase();
-    final bare = double.tryParse(lower);
+    final bare = switch (_bareNumber.hasMatch(lower)) {
+      true => double.tryParse(lower),
+      false => null,
+    };
     if (bare != null) return CssValue.px(bare);
     // A number from a calculation is in user units, as a bare one is.
     if (MathFold.startsMath(lower)) {

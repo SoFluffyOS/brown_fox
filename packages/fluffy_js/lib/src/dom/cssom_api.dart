@@ -1177,6 +1177,36 @@ final class CssomApi {
     return false;
   }
 
+  /// How many parentheses [text] opens that it does not close, leaving out
+  /// the ones a string holds.
+  static int _unclosed(String text) {
+    var depth = 0;
+    int? quote;
+    for (var index = 0; index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      if (unit == 0x5C) {
+        index++;
+        continue;
+      }
+      if (quote != null) {
+        if (unit == quote) quote = null;
+        continue;
+      }
+      switch (unit) {
+        case 0x22 || 0x27:
+          quote = unit;
+        case 0x28:
+          depth++;
+        case 0x29:
+          depth--;
+      }
+    }
+    return switch (depth < 0) {
+      true => 0,
+      false => depth,
+    };
+  }
+
   void _installCss() {
     final css = vm.newObject();
     vm.globalObject.put('CSS', css);
@@ -1201,9 +1231,8 @@ final class CssomApi {
         // A substitution is only known at computed-value time, so only the
         // property can be checked.
         if (deferred) return parser.expand(name, 'inherit') != null;
-        final open = '('.allMatches(trimmed).length;
-        final closed = ')'.allMatches(trimmed).length;
-        return parser.expand(name, trimmed + ')' * (open - closed)) != null;
+        final open = _unclosed(trimmed);
+        return parser.expand(name, trimmed + ')' * open) != null;
       }
 
       bool condition(String text) {

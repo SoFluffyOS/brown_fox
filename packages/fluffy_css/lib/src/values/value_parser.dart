@@ -9,7 +9,7 @@ import 'package:fluffy_css/src/values/system_colors.dart';
 /// Parses single value tokens: lengths, numbers, colors and `calc()`.
 abstract final class ValueParser {
   static final RegExp _dimension = RegExp(
-    r'^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)([a-zA-Z%]*)$',
+    r'^([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)([a-zA-Z%]*)$',
   );
 
   /// Splits [raw] on top-level whitespace and commas, keeping function calls
