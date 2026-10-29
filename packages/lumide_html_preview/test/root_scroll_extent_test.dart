@@ -147,6 +147,58 @@ void main() {
     );
   });
 
+  const far = 'position:absolute;top:2500px;height:100px;width:10px';
+
+  test('an absolute box placed against the viewport is not in the body', () {
+    expect(
+      read(
+        'height:100%',
+        '<body style="height:100%;margin:0"><div style="$far"></div></body>',
+      ).take(3),
+      [2600, 600, 2600],
+    );
+    expect(
+      read(
+        'height:100%',
+        '<body style="height:100%;margin:0"><div><div style="$far"></div>'
+            '</div><div style="overflow:hidden;height:20px"><div style="$far">'
+            '</div></div></body>',
+      ).take(3),
+      [2600, 600, 2600],
+    );
+  });
+
+  test('an absolute box is in the body when a box in it contains it', () {
+    expect(
+      read(
+        'height:100%',
+        '<body style="height:100%;margin:0;position:relative">'
+            '<div style="$far"></div></body>',
+      ).take(2),
+      [2600, 2600],
+    );
+    expect(
+      read(
+        'height:100%',
+        '<body style="height:100%;margin:0"><div style="position:relative;'
+            'height:10px"><div><div style="$far"></div></div></div></body>',
+      ).take(2),
+      [2600, 2600],
+    );
+  });
+
+  test('a fixed box is not in the body', () {
+    expect(
+      read(
+        'height:100%',
+        '<body style="height:100%;margin:0">'
+            '<div style="${far.replaceFirst('absolute', 'fixed')}"></div>'
+            '</body>',
+      ).take(2),
+      [600, 600],
+    );
+  });
+
   test('in quirks mode the body is the scrolling element', () {
     expect(
       read(

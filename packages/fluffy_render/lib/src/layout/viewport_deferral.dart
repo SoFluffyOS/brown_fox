@@ -521,6 +521,8 @@ final class ViewportDeferral {
     store.overflowBottom[node] = height;
     store.contentRight[node] = width;
     store.contentBottom[node] = height;
+    store.flowRight[node] = width;
+    store.flowBottom[node] = height;
     store.cacheFlags[node] = 0;
     _deferred[node] = 1;
     _partial[node] = 0;
@@ -537,6 +539,7 @@ final class ViewportDeferral {
     engine.setSize(node, engine.width(node), height);
     store.overflowBottom[node] = height;
     store.contentBottom[node] = height;
+    store.flowBottom[node] = height;
   }
 
   /// Records whether the flex, grid or table box [node] places its items in

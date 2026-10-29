@@ -3070,7 +3070,10 @@ final class _SessionEnvironment implements DomEnvironment {
     final metrics = BoxMetrics(engine.style(node), box.width);
     final clientWidth = box.width - metrics.borderLeft - metrics.borderRight;
     final clientHeight = box.height - metrics.borderTop - metrics.borderBottom;
-    final range = engine.maxScroll(node);
+    final range = switch (isBody) {
+      true => _bodyRange(engine, node, metrics, clientWidth, clientHeight),
+      false => engine.maxScroll(node),
+    };
     final scroll = engine.scrollOf(node);
     return (
       left: scroll.dx,
@@ -3079,6 +3082,22 @@ final class _SessionEnvironment implements DomEnvironment {
       height: clientHeight + range.dy,
       clientWidth: clientWidth,
       clientHeight: clientHeight,
+    );
+  }
+
+  /// How far the content of the `body` [node] reaches past its padding box,
+  /// without the boxes placed against a containing block outside it.
+  ui.Offset _bodyRange(
+    LayoutEngine engine,
+    int node,
+    BoxMetrics metrics,
+    double clientWidth,
+    double clientHeight,
+  ) {
+    final reach = ScrollReach(engine).of(node);
+    return ui.Offset(
+      math.max(0.0, reach.right - metrics.borderLeft - clientWidth),
+      math.max(0.0, reach.bottom - metrics.borderTop - clientHeight),
     );
   }
 

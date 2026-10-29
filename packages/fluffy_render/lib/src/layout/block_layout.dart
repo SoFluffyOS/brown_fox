@@ -875,6 +875,8 @@ final class BlockLayouter {
     final edges = BoxMetrics(engine.style(node), engine.width(node));
     var right = engine.width(node) - edges.borderRight;
     var bottom = engine.height(node) - edges.borderBottom;
+    var flowRight = right;
+    var flowBottom = bottom;
     var escapes = 0;
     // The painter stops at the first item below the view, which holds only
     // while items come in vertical order; grid areas, `order` and reversed
@@ -886,8 +888,25 @@ final class BlockLayouter {
       for (final item in items) {
         if (item >= 0) {
           if (!_isEmptyBox(item)) {
-            right = math.max(right, _extentRight(item));
-            bottom = math.max(bottom, _extentBottom(item));
+            final reachRight = _extentRight(item);
+            final reachBottom = _extentBottom(item);
+            right = math.max(right, reachRight);
+            bottom = math.max(bottom, reachBottom);
+            final holdsOutOfFlow = _holdsOutOfFlow(item);
+            flowRight = math.max(
+              flowRight,
+              switch (holdsOutOfFlow) {
+                true => _flowExtentRight(item),
+                false => reachRight,
+              },
+            );
+            flowBottom = math.max(
+              flowBottom,
+              switch (holdsOutOfFlow) {
+                true => _flowExtentBottom(item),
+                false => reachBottom,
+              },
+            );
           }
           escapes |= _escapes(item, inFlow: true);
           if (!engine.style(item).isFloat) {
@@ -903,9 +922,28 @@ final class BlockLayouter {
         lowestTop = math.max(lowestTop, run.y);
         right = math.max(right, run.x + run.layoutWidth);
         bottom = math.max(bottom, run.y + run.height);
+        flowRight = math.max(flowRight, run.x + run.layoutWidth);
+        flowBottom = math.max(flowBottom, run.y + run.height);
         for (final atomic in run.atomics) {
-          right = math.max(right, _extentRight(atomic));
-          bottom = math.max(bottom, _extentBottom(atomic));
+          final reachRight = _extentRight(atomic);
+          final reachBottom = _extentBottom(atomic);
+          right = math.max(right, reachRight);
+          bottom = math.max(bottom, reachBottom);
+          final holdsOutOfFlow = _holdsOutOfFlow(atomic);
+          flowRight = math.max(
+            flowRight,
+            switch (holdsOutOfFlow) {
+              true => _flowExtentRight(atomic),
+              false => reachRight,
+            },
+          );
+          flowBottom = math.max(
+            flowBottom,
+            switch (holdsOutOfFlow) {
+              true => _flowExtentBottom(atomic),
+              false => reachBottom,
+            },
+          );
           escapes |= _escapes(atomic, inFlow: true);
         }
       }
@@ -929,6 +967,8 @@ final class BlockLayouter {
     store.escapes[node] = escapes | unordered;
     store.contentRight[node] = right;
     store.contentBottom[node] = bottom;
+    store.flowRight[node] = flowRight;
+    store.flowBottom[node] = flowBottom;
     // A clipping box shows nothing past its own edge to the parent's culling.
     store.overflowRight[node] = switch (clips) {
       true => engine.width(node),
@@ -979,6 +1019,44 @@ final class BlockLayouter {
           engine.store.offsetX[child] +
           math.max(engine.width(child), engine.store.overflowRight[child]),
   };
+
+  /// Whether what [child] reaches differs from what it holds in flow, which
+  /// is so when out-of-flow boxes in it reach past it or it clips them.
+  bool _holdsOutOfFlow(int child) {
+    final store = engine.store;
+    return store.flowRight[child] != store.overflowRight[child] ||
+        store.flowBottom[child] != store.overflowBottom[child];
+  }
+
+  /// [_extentRight] of what [child] holds in flow: a box that clips shows
+  /// its own edge, and out-of-flow boxes inside it are not counted.
+  double _flowExtentRight(int child) => switch (_transformedExtent(child)) {
+    final reach? => reach.right,
+    null =>
+      engine.x(child) +
+          engine.store.offsetX[child] +
+          math.max(engine.width(child), _flowReachRight(child)),
+  };
+
+  double _flowExtentBottom(int child) => switch (_transformedExtent(child)) {
+    final reach? => reach.bottom,
+    null =>
+      engine.y(child) +
+          engine.store.offsetY[child] +
+          math.max(engine.height(child), _flowReachBottom(child)),
+  };
+
+  double _flowReachRight(int child) =>
+      switch (engine.style(child).clipsContent) {
+        true => engine.width(child),
+        false => engine.store.flowRight[child],
+      };
+
+  double _flowReachBottom(int child) =>
+      switch (engine.style(child).clipsContent) {
+        true => engine.height(child),
+        false => engine.store.flowBottom[child],
+      };
 
   double _extentBottom(int child) => switch (_transformedExtent(child)) {
     final reach? => reach.bottom,

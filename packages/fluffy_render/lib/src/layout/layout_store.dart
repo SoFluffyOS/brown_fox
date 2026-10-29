@@ -267,6 +267,12 @@ final class LayoutStore {
   late Float32List contentRight;
   late Float32List contentBottom;
 
+  /// The same reach counting only what is in flow: boxes placed out of flow
+  /// add to the scrollable overflow of their containing block alone, which a
+  /// box between the two does not show.
+  late Float32List flowRight;
+  late Float32List flowBottom;
+
   /// Positions of floating-free "static" placement for out-of-flow boxes.
   late Float32List staticX;
   late Float32List staticY;
@@ -329,6 +335,8 @@ final class LayoutStore {
     overflowBottom = _grow(overflowBottom, next, old);
     contentRight = _grow(contentRight, next, old);
     contentBottom = _grow(contentBottom, next, old);
+    flowRight = _grow(flowRight, next, old);
+    flowBottom = _grow(flowBottom, next, old);
     staticY = _grow(staticY, next, old);
     escapes = Uint8List(next)..setRange(0, old, escapes);
     cacheFlags = Uint8List(next)..setRange(0, old, cacheFlags);
@@ -360,6 +368,8 @@ final class LayoutStore {
     runs.clear();
     paintItems.clear();
     outOfFlow.clear();
+    autoMargins.clear();
+    gridTracks.clear();
     _allocate(_releasedCapacity);
     epoch++;
   }
@@ -368,8 +378,6 @@ final class LayoutStore {
 
   /// Marks every cached layout stale.
   void invalidateAll() {
-    autoMargins.clear();
-    gridTracks.clear();
     cacheFlags.fillRange(0, cacheFlags.length, 0);
     epoch++;
   }
@@ -411,6 +419,8 @@ final class LayoutStore {
     overflowBottom = Float32List(capacity);
     contentRight = Float32List(capacity);
     contentBottom = Float32List(capacity);
+    flowRight = Float32List(capacity);
+    flowBottom = Float32List(capacity);
     staticY = Float32List(capacity);
   }
 
