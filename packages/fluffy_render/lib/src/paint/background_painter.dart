@@ -15,7 +15,7 @@ typedef ImageLookup = ui.Image? Function(String url);
 typedef SvgLookup = SvgImage? Function(String url);
 
 /// One stop of a gradient: a color and where it sits, as a fraction of the
-/// gradient line or, when [fraction] is `null`, in pixels or unset.
+/// gradient line and pixels added to it, or unset when both are `null`.
 final class _Stop {
   _Stop(this.color);
 
@@ -190,6 +190,8 @@ final class BackgroundPainter {
               (double.tryParse(lower.substring(0, lower.length - 1)) ?? 0) /
               100;
         } else if (ValueParser.length(lower) case final value?) {
+          // A calc() of a percentage and pixels sits at their sum.
+          if (value.percent != 0) stop.fraction = value.percent / 100;
           stop.pixels = value.px;
         } else if (lower.endsWith('deg')) {
           stop.fraction =
@@ -947,6 +949,8 @@ final class BackgroundPainter {
     final positions = <double?>[
       for (final stop in stops)
         switch ((stop.fraction, stop.pixels)) {
+          (final fraction?, final pixels?) when length > 0 =>
+            fraction + pixels / length,
           (final fraction?, _) => fraction,
           (_, final pixels?) when length > 0 => pixels / length,
           _ => null,

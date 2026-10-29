@@ -168,6 +168,19 @@ void main() {
       expect(px.at(80, 10), 0xFF00FF00);
     });
 
+    test('a stop at a calc() of a percentage and pixels sits at their sum, '
+        'as grid line backgrounds put it', () async {
+      final px = await render(
+        '<div style="width:100px;height:20px;background-color:#ffffff;'
+        'background-image:linear-gradient(to right, transparent '
+        'calc(100% - 10px), #ff0000 0)">'
+        '</div>',
+      );
+      expect(px.at(50, 10), 0xFFFFFFFF);
+      expect(px.at(85, 10), 0xFFFFFFFF);
+      expect(px.at(95, 10), 0xFFFF0000);
+    });
+
     test('a vertical gradient defaults to top to bottom', () async {
       final px = await render(
         '<div style="width:40px;height:100px;background:linear-gradient(#000000, #ffffff)"></div>',
