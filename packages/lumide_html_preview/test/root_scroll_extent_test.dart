@@ -130,6 +130,16 @@ void main() {
     );
   });
 
+  test('an empty box after a margin adds no overflow', () {
+    expect(
+      read(
+        'height:100%',
+        '<body style="margin:0">$tall<p></p></body>',
+      ).take(3),
+      [3000, 3000, 3000],
+    );
+  });
+
   test('a short page reports the window', () {
     expect(
       read('height:100%', '<body style="height:100%;margin:0"></body>'),

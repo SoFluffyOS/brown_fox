@@ -879,8 +879,10 @@ final class BlockLayouter {
     if (items != null) {
       for (final item in items) {
         if (item >= 0) {
-          right = math.max(right, _extentRight(item));
-          bottom = math.max(bottom, _extentBottom(item));
+          if (!_isEmptyBox(item)) {
+            right = math.max(right, _extentRight(item));
+            bottom = math.max(bottom, _extentBottom(item));
+          }
           escapes |= _escapes(item, inFlow: true);
           if (!engine.style(item).isFloat) {
             final top = engine.y(item);
@@ -949,6 +951,19 @@ final class BlockLayouter {
       true => LayoutStore.escapesCull | LayoutStore.escapesSkip,
       false => LayoutStore.escapesCull,
     };
+  }
+
+  /// Whether [child] is a box with no area and nothing overflowing it, such
+  /// as an empty paragraph after a margin: it adds no scrollable overflow,
+  /// wherever its margins put it.
+  bool _isEmptyBox(int child) {
+    final store = engine.store;
+    final width = engine.width(child);
+    final height = engine.height(child);
+    final empty = width <= 0 || height <= 0;
+    return empty &&
+        store.overflowRight[child] <= width &&
+        store.overflowBottom[child] <= height;
   }
 
   double _extentRight(int child) => switch (_transformedExtent(child)) {
