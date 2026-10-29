@@ -32,6 +32,7 @@ abstract final class ShorthandOrder {
       'animation' => _animation(text),
       'display' => _display(text),
       'color-scheme' => _colorScheme(text),
+      'container-type' => _containerType(text),
       'transform-origin' ||
       'perspective-origin' ||
       'object-position' ||
@@ -410,9 +411,21 @@ abstract final class ShorthandOrder {
       ('inline', 'table') => 'inline-table',
       ('inline', 'ruby') => 'ruby',
       ('block', 'ruby') => 'block ruby',
-      (_, 'math') => '$outer math',
+      ('inline', 'math') => 'math',
+      ('block', 'math') => 'block math',
       _ => null,
     };
+  }
+
+  /// `container-type` with the size first and the state queries after it.
+  static String? _containerType(String text) {
+    final words = split(text);
+    if (words.length < 2) return text;
+    const sizes = {'size', 'inline-size'};
+    return [
+      ...words.where(sizes.contains),
+      ...words.where((word) => !sizes.contains(word)),
+    ].join(' ');
   }
 
   /// `color-scheme` with `only` last.
@@ -609,7 +622,19 @@ abstract final class ShorthandOrder {
 
   /// `columns` with the width first and what is `auto` left out.
   static String? _columns(String text) {
-    final tokens = split(text);
+    var tokens = split(text.replaceAll('/', ' / '));
+    // The column height after a slash is written when it is not `auto`.
+    String? height;
+    final slash = tokens.indexOf('/');
+    if (slash >= 0) {
+      if (slash == 0 || slash != tokens.length - 2) return null;
+      final written = tokens.last;
+      if (written != 'auto') {
+        if (!_isLength(written)) return null;
+        height = _length(written);
+      }
+      tokens = tokens.sublist(0, slash);
+    }
     if (tokens.isEmpty || tokens.length > 2) return null;
     String? width;
     String? count;
@@ -624,10 +649,12 @@ abstract final class ShorthandOrder {
       }
     }
     final parts = [?width, ?count];
-    return switch (parts.isEmpty) {
+    final written = switch (parts.isEmpty) {
       true => 'auto',
       false => parts.join(' '),
     };
+    if (height == null) return written;
+    return '$written / $height';
   }
 
   static String? _textDecoration(String text) {

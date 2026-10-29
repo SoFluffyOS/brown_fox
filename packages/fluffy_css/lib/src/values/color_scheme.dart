@@ -9,6 +9,15 @@ abstract final class ColorSchemeBits {
   /// [text] as `color-scheme` serializes: the schemes in the order written
   /// and `only` last, or `null` when it is not a value. `normal` stands
   /// alone.
+  static const Set<String> _reserved = {
+    'inherit',
+    'initial',
+    'unset',
+    'revert',
+    'revert-layer',
+    'default',
+  };
+
   static String? normalize(String text) {
     final words = text
         .toLowerCase()
@@ -27,7 +36,7 @@ abstract final class ColorSchemeBits {
         onlyCount++;
         continue;
       }
-      if (kept.contains(word)) return null;
+      if (_reserved.contains(word)) return null;
       kept.add(word);
     }
     if (kept.isEmpty || onlyCount > 1) return null;

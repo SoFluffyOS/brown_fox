@@ -631,6 +631,17 @@ final class DeclarationParser {
     switch (property) {
       case 'display':
         return _displayAlias(lower);
+      case 'font-variant-caps':
+        // Petite capitals are drawn as small ones, which is what a font
+        // without them gets; the other two are not synthesized.
+        return switch (lower) {
+          'petite-caps' => 'small-caps',
+          'all-petite-caps' => 'all-small-caps',
+          'unicase' || 'titling-caps' => 'normal',
+          _ => null,
+        };
+      case 'container-type':
+        return _containerType(lower);
       case 'float' || 'clear':
         return switch (lower) {
           'inline-start' => 'left',
@@ -687,11 +698,49 @@ final class DeclarationParser {
     };
   }
 
+  /// `normal | [ size | inline-size ] || scroll-state | anchored`: the
+  /// kind of size containment this engine draws, which the state queries
+  /// do not change. `null` when [lower] needs no change or is no value.
+  static String? _containerType(String lower) {
+    final words = lower.split(RegExp(r'\s+'));
+    if (words.length == 1 &&
+        const {'normal', 'size', 'inline-size'}.contains(lower)) {
+      return null;
+    }
+    var size = '';
+    var states = 0;
+    for (final word in words) {
+      switch (word) {
+        case 'size' || 'inline-size' when size.isEmpty:
+          size = word;
+        case 'scroll-state' || 'anchored' when states == 0:
+          states = 1;
+        case _:
+          return null;
+      }
+    }
+    return switch (size.isEmpty) {
+      true => 'normal',
+      false => size,
+    };
+  }
+
+  static const Set<String> _displayOutside = {'block', 'inline'};
+  static const Set<String> _displayInside = {
+    'flow',
+    'flow-root',
+    'flex',
+    'grid',
+    'table',
+    'ruby',
+    'math',
+  };
+
   /// The one-keyword `display` for the two-keyword forms and the display
   /// types laid out as one this engine knows.
   static String? _displayAlias(String lower) {
     final single = switch (lower) {
-      'ruby' || 'ruby-text' || 'ruby-base' || 'math' => 'inline',
+      'ruby' || 'ruby-text' || 'math' => 'inline',
       'table-caption' || 'flow' || '-webkit-box' => 'block',
       '-webkit-inline-box' => 'inline-block',
       '-webkit-flex' => 'flex',
@@ -704,17 +753,36 @@ final class DeclarationParser {
       _ => null,
     };
     if (single != null) return single;
-    final words = lower.split(RegExp(r'\s+')).toSet();
+    final words = lower.split(RegExp(r'\s+'));
     if (words.length < 2) return null;
-    if (words.remove('list-item')) {
-      words.removeAll(const {'block', 'flow'});
-      if (words.isEmpty) return 'list-item';
-      return null;
+    // An outside type, an inside type and `list-item`, each at most once and
+    // in any order; a list item has a flow inside.
+    String? outside;
+    String? inside;
+    var listItem = false;
+    for (final word in words) {
+      switch (word) {
+        case 'list-item' when !listItem:
+          listItem = true;
+        case _ when _displayOutside.contains(word) && outside == null:
+          outside = word;
+        case _ when _displayInside.contains(word) && inside == null:
+          inside = word;
+        case _:
+          return _refused;
+      }
     }
-    if (words.length != 2) return null;
-    final inline = words.remove('inline');
-    if (!inline && !words.remove('block')) return null;
-    return switch ((inline, words.single)) {
+    final inline = outside == 'inline';
+    if (listItem) {
+      return switch ((inline, inside)) {
+        (false, null || 'flow' || 'flow-root') => 'list-item',
+        (true, null || 'flow') => 'inline',
+        (true, 'flow-root') => 'inline-block',
+        _ => _refused,
+      };
+    }
+    if (outside == null || inside == null) return _refused;
+    return switch ((inline, inside)) {
       (false, 'flow') => 'block',
       (true, 'flow') => 'inline',
       (false, 'flow-root') => 'flow-root',
@@ -724,10 +792,15 @@ final class DeclarationParser {
       (false, 'grid') => 'grid',
       (true, 'grid') => 'inline-grid',
       (_, 'table') => 'table',
-      (true, 'ruby') => 'inline',
-      _ => null,
+      (true, 'ruby' || 'math') => 'inline',
+      (false, 'ruby' || 'math') => 'block',
+      _ => _refused,
     };
   }
+
+  /// What an alias gives for a value that is no value, which no keyword of
+  /// the property is.
+  static const String _refused = 'invalid';
 
   CssValue? _paint(String text) {
     final lower = text.toLowerCase();
@@ -852,6 +925,9 @@ final class DeclarationParser {
   }
 
   CssValue? _fontSize(String lower) {
+    // The size of a formula grows and shrinks by its depth in the formula,
+    // and at the top it is the size of the parent.
+    if (lower == 'math') return const CssValue(ValueKind.length, em: 1);
     // A keyword's size is kept with its index, which picks its size again
     // for a monospace family.
     switch (lower) {
@@ -1975,7 +2051,34 @@ final class DeclarationParser {
 
   /// `columns`: a column width, a column count, or both, in either order;
   /// what is left out is `auto`.
-  List<LonghandValue>? _columns(List<String> tokens) {
+  List<LonghandValue>? _systemFont(double size) {
+    final family = _family('Arial');
+    if (family == null) return null;
+    return [
+      (prop: Prop.fontStyle, value: const CssValue.keyword(Kw.normal)),
+      (prop: Prop.fontWeight, value: const CssValue.number(400)),
+      (prop: Prop.fontSize, value: CssValue.px(size)),
+      (prop: Prop.lineHeight, value: CssValue.normal),
+      (prop: Prop.fontFamily, value: family),
+      (
+        prop: Prop.fontVariantCaps,
+        value: const CssValue.keyword(Kw.normal),
+      ),
+    ];
+  }
+
+  List<LonghandValue>? _columns(List<String> parts) {
+    // `column-height` after a slash is not drawn, but it is a value.
+    var tokens = parts;
+    final slash = tokens.indexOf('/');
+    if (slash >= 0) {
+      if (slash != tokens.length - 2 || slash == 0) return null;
+      final height = tokens.last.toLowerCase();
+      final fits =
+          height == 'auto' || _nonNegative(ValueParser.length(height)) != null;
+      if (!fits) return null;
+      tokens = tokens.sublist(0, slash);
+    }
     if (tokens.isEmpty || tokens.length > 2) return null;
     CssValue? width;
     CssValue? count;
@@ -2040,7 +2143,25 @@ final class DeclarationParser {
     ];
   }
 
+  /// The size of the fonts named for a part of the desktop, as Chrome sizes
+  /// them where there is no desktop to ask.
+  static const Map<String, double> _systemFonts = {
+    'caption': 16,
+    'icon': 16,
+    'menu': 16,
+    'message-box': 16,
+    'small-caption': 16,
+    'status-bar': 16,
+    '-webkit-small-control': 13.3333,
+    '-webkit-mini-control': 13.3333,
+    '-webkit-control': 13.3333,
+  };
+
   List<LonghandValue>? _font(List<String> tokens) {
+    if (tokens.length == 1) {
+      final size = _systemFonts[tokens.single.toLowerCase()];
+      if (size != null) return _systemFont(size);
+    }
     var sizeIndex = -1;
     for (var index = 0; index < tokens.length; index++) {
       final token = tokens[index];
