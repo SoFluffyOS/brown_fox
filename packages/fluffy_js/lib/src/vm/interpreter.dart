@@ -1,6 +1,7 @@
 import 'dart:collection';
 import 'dart:math' as math;
 
+import 'package:fluffy_core/fluffy_core.dart' show BudgetExceeded, PageLimits;
 import 'package:fluffy_js/src/ast/ast.dart';
 import 'package:fluffy_js/src/builtins/bigint.dart';
 import 'package:fluffy_js/src/builtins/regexp.dart';
@@ -323,6 +324,44 @@ final class Interpreter {
   /// Instructions left before the script is stopped.
   int fuel = 5000000;
 
+  /// Units of allocation left to the task running now; the host sets it as
+  /// each task starts. An array slot, four characters of a string and eight
+  /// bytes of a buffer count one unit each. Fuel bounds what each
+  /// instruction allocates on its own; this bounds what one instruction can
+  /// make of the rest, as `Array(n)` or a string that doubles does.
+  int allocationLeft = PageLimits.scriptAllocationUnits;
+
+  /// The most characters a string may hold.
+  int maxStringLength = PageLimits.stringLength;
+
+  /// Spends [units] of the task's allocation, or stops the script once it
+  /// is spent. It stays spent for the rest of the task, so a script that
+  /// catches the error cannot go on allocating.
+  void charge(int units) {
+    allocationLeft -= units;
+    if (allocationLeft < 0) throw _outOfMemory;
+  }
+
+  static const ScriptLimit _outOfMemory = ScriptLimit(
+    'RangeError',
+    'Out of memory',
+  );
+
+  /// Refuses a string of [length] characters past [maxStringLength] and
+  /// charges the task for the [added] characters the join made new, so a loop
+  /// that appends a little at a time costs what it builds, not what it
+  /// copies.
+  void chargeString(int length, int added) {
+    if (length > maxStringLength) {
+      throw const ScriptLimit('RangeError', 'Invalid string length');
+    }
+    charge(added >> 2);
+  }
+
+  /// Strings shorter than this cost nothing to concatenate and are not
+  /// counted.
+  static const int shortString = 1024;
+
   /// Fuel a sliced run keeps back from [fuel], so the loop counts it down
   /// a chunk at a time and looks at the clock between chunks.
   int _fuelReserve = 0;
@@ -594,7 +633,14 @@ final class Interpreter {
 
   JsObject newObject() => JsObject(objectProto);
 
-  JsArray newArray([List<Object?>? items]) => JsArray(arrayProto, items);
+  JsArray newArray([List<Object?>? items]) {
+    if (items != null && items.length >= shortArray) charge(items.length);
+    return JsArray(arrayProto, items);
+  }
+
+  /// Arrays shorter than this are not counted: a loop of `slice` or `map`
+  /// over a few elements makes many and keeps few, and fuel bounds it.
+  static const int shortArray = 256;
 
   /// A built-in function. [call1] is an optional form for exactly one
   /// argument, which must give the same result as [call].

@@ -10,6 +10,7 @@ extension RopeOps on Interpreter {
     switch (left) {
       case final JsRope rope:
         final piece = _appendedText(right);
+        chargeString(rope.length + piece.length, piece.length);
         // Evaluating `right` appended to the same target: JavaScript added to
         // the older value, so those appends are dropped.
         if (rope.length != length) return rope.prefix(length) + piece;
@@ -18,6 +19,7 @@ extension RopeOps on Interpreter {
       case final String text:
         final piece = _appendedText(right);
         if (text.length + piece.length < JsRope.minLength) return text + piece;
+        chargeString(text.length + piece.length, piece.length);
         return JsRope(text, piece);
       default:
         return add(left, right);

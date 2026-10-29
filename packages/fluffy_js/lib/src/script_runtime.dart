@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
@@ -74,6 +76,8 @@ final class ScriptRuntime
     double Function()? clock,
     this.scriptBudget = 30000000,
     this.callbackBudget = 6000000,
+    this.allocationBudget = PageLimits.scriptAllocationUnits,
+    this.nodesPerTask = PageLimits.nodesPerTask,
     String baseUrl = 'about:blank',
   }) {
     final stopwatch = Stopwatch()..start();
@@ -302,6 +306,11 @@ final class ScriptRuntime
   /// Instruction budget for a script run, and for each callback.
   final int scriptBudget;
   final int callbackBudget;
+
+  /// Units of allocation each task may make (see [Interpreter.charge]), and
+  /// the nodes each may add to the document.
+  int allocationBudget;
+  int nodesPerTask;
 
   late final double Function() _clock;
   late final Interpreter vm;
@@ -1612,7 +1621,11 @@ final class ScriptRuntime
     final saved = vm.fuel;
     vm.fuel = budget;
     final outermost = _taskDepth == 0;
-    if (outermost) _gate.arm();
+    if (outermost) {
+      _gate.arm();
+      vm.allocationLeft = allocationBudget;
+      arena.nodeCeiling = _nodeCeiling();
+    }
     _taskDepth++;
     try {
       body();
@@ -1625,6 +1638,7 @@ final class ScriptRuntime
       _taskDepth--;
       vm.fuel = saved;
       if (outermost) {
+        arena.nodeCeiling = DocumentArena.noCeiling;
         _gate.disarm();
         if (_gate.isBusy) {
           _stoppedName = name;
@@ -1632,6 +1646,13 @@ final class ScriptRuntime
         }
       }
     }
+  }
+
+  /// The most nodes the document may hold while the task that starts now
+  /// runs: what it adds is limited, and so is the document as a whole.
+  int _nodeCeiling() {
+    final room = math.min(arena.length + nodesPerTask, PageLimits.nodes);
+    return math.max(room, arena.length);
   }
 
   /// The name of the task its slice stopped, for its reports.
@@ -1690,6 +1711,10 @@ final class ScriptRuntime
           'Script stopped: it ran too long without yielding ($name).',
           isError: true,
         );
+      case BudgetExceeded(:final message):
+        report('$message ($name).', isError: true);
+      case ScriptLimit(:final type, :final message):
+        report('Uncaught $type: $message ($name).', isError: true);
       case Error():
         // A bug in the engine must not take the page down with it.
         report('Internal engine error in $name: $error', isError: true);

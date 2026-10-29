@@ -234,8 +234,11 @@ extension TypedArrayBuiltins on Interpreter {
     final typedProto = JsObject(objectProto);
     final protos = <TypedKind, JsObject>{};
 
-    JsArrayBuffer newBuffer(int length, [JsObject? proto]) =>
-        JsArrayBuffer(proto ?? bufferProto, Uint8List(length));
+    JsArrayBuffer newBuffer(int length, [JsObject? proto]) {
+      // Charged before the bytes exist: eight bytes are one unit.
+      charge(length >> 3);
+      return JsArrayBuffer(proto ?? bufferProto, Uint8List(length));
+    }
 
     JsArrayBuffer asBuffer(Object? value) {
       if (value is JsArrayBuffer) return value;

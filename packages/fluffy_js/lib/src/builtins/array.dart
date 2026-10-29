@@ -112,7 +112,22 @@ extension ArrayBuiltins on Interpreter {
       return _derive(thisValue, removed);
     }, arity: 2);
     method(proto, 'concat', (thisValue, args) {
-      final result = List<Object?>.of(_list(thisValue));
+      final source = _list(thisValue);
+      // Sized before it is built: an array joined to itself in a loop doubles
+      // each turn, and the turn that goes too far must not get as far as
+      // allocating.
+      var projected = source.length;
+      for (final argument in args) {
+        projected += switch (argument) {
+          final JsArray array => array.list.length,
+          _ => 1,
+        };
+      }
+      if (projected > JsArray.maxLength) {
+        throwError('RangeError', 'Invalid array length');
+      }
+      if (projected >= Interpreter.shortArray) charge(projected);
+      final result = List<Object?>.of(source);
       var holes = thisValue is JsArray && thisValue.hasHoles;
       for (final argument in args) {
         final spreadable = switch (argument) {
@@ -135,7 +150,7 @@ extension ArrayBuiltins on Interpreter {
         }
         result.addAll(listFrom(argument));
       }
-      final array = newArray(result);
+      final array = JsArray(arrayProto, result);
       array.hasHoles = holes;
       return array;
     }, arity: 1);
@@ -156,6 +171,9 @@ extension ArrayBuiltins on Interpreter {
         final buffer = StringBuffer();
         for (var index = 0; index < count; index++) {
           if (index > 0) buffer.write(separator);
+          if (buffer.length > maxStringLength) {
+            throwError('RangeError', 'Invalid string length');
+          }
           switch (items[index]) {
             case final String text:
               buffer.write(text);
@@ -167,6 +185,7 @@ extension ArrayBuiltins on Interpreter {
               buffer.write(toStringValue(item));
           }
         }
+        chargeString(buffer.length, buffer.length);
         return buffer.toString();
       } finally {
         joining.removeLast();
@@ -477,9 +496,11 @@ extension ArrayBuiltins on Interpreter {
   JsArray _makeArray(List<Object?> args, JsObject proto) {
     if (args.length == 1 && args.first is num) {
       final length = args.first as num;
-      if (length < 0 || length != length.truncate()) {
+      final isInvalid = length < 0 || length != length.truncate();
+      if (isInvalid || length > JsArray.maxLength) {
         throwError('RangeError', 'Invalid array length');
       }
+      charge(length.toInt());
       return JsArray(
         proto,
         List<Object?>.filled(length.toInt(), hole, growable: true),

@@ -1,3 +1,4 @@
+import 'package:fluffy_core/fluffy_core.dart' show PageLimits;
 import 'package:fluffy_js/src/vm/function_template.dart';
 import 'package:fluffy_js/src/vm/rope.dart';
 import 'package:fluffy_js/src/vm/shape.dart';
@@ -814,6 +815,15 @@ final class JsArray extends JsObject {
 
   static final Type _wideList = <Object?>[].runtimeType;
 
+  /// The most elements an array holds; `new Array(n)` and a write past the
+  /// end fill every slot before it, so what goes past this is refused.
+  static int maxLength = PageLimits.arrayLength;
+
+  static const ScriptLimit _tooLong = ScriptLimit(
+    'RangeError',
+    'Invalid array length',
+  );
+
   final List<Object?> list;
 
   /// Whether [list] may contain [hole]s. Fast paths skip the checks when not.
@@ -889,6 +899,7 @@ final class JsArray extends JsObject {
       list[index] = value;
       return;
     }
+    if (index >= maxLength) throw _tooLong;
     if (list.length < index) hasHoles = true;
     while (list.length < index) {
       list.add(hole);
@@ -901,6 +912,7 @@ final class JsArray extends JsObject {
       list.removeRange(length, list.length);
       return;
     }
+    if (length > maxLength) throw _tooLong;
     if (length > list.length) hasHoles = true;
     while (list.length < length) {
       list.add(hole);
@@ -1125,6 +1137,19 @@ final class JsThrow implements Exception {
 
   @override
   String toString() => 'JsThrow($value)';
+}
+
+/// A built-in refused a size or spent the allocation a task may make; the
+/// interpreter hands the script the error of [type] with [message], as the
+/// engine does when a built-in throws a Dart `RangeError`.
+final class ScriptLimit implements Exception {
+  const ScriptLimit(this.type, this.message);
+
+  final String type;
+  final String message;
+
+  @override
+  String toString() => '$type: $message';
 }
 
 /// The script ran out of its instruction budget.

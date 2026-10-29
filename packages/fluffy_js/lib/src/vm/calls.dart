@@ -355,6 +355,16 @@ extension Calls on Interpreter {
       } on FuelExhausted {
         _discardFrames(fiber, stopDepth);
         rethrow;
+      } on BudgetExceeded {
+        // The document would outgrow its allowance: the task ends, as it
+        // does when it runs out of fuel, and no handler of the script runs.
+        _discardFrames(fiber, stopDepth);
+        rethrow;
+      } on ScriptLimit catch (limit) {
+        final wrapped = makeError(limit.type, limit.message);
+        if (_unwind(fiber, wrapped, stopDepth)) continue;
+        _discardFrames(fiber, stopDepth);
+        throw JsThrow(wrapped);
       } on RangeError catch (error) {
         final wrapped = makeError('RangeError', error.toString());
         if (_unwind(fiber, wrapped, stopDepth)) continue;

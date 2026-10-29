@@ -269,13 +269,21 @@ extension Conversions on Interpreter {
     return x < y;
   }
 
+  String _joined(String a, String b) {
+    final length = a.length + b.length;
+    if (length >= Interpreter.shortString) {
+      chargeString(length, math.min(a.length, b.length));
+    }
+    return a + b;
+  }
+
   Object? add(Object? a, Object? b) {
     if (a is num && b is num) return fitNumber(a + b);
-    if (a is String && b is String) return a + b;
+    if (a is String && b is String) return _joined(a, b);
     final left = toPrimitive(a, 'default');
     final right = toPrimitive(b, 'default');
     if (left is String || right is String) {
-      return toStringValue(left) + toStringValue(right);
+      return _joined(toStringValue(left), toStringValue(right));
     }
     if (left is BigInt || right is BigInt) {
       if (left is BigInt && right is BigInt) return left + right;

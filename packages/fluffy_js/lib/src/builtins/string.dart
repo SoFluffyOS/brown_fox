@@ -269,12 +269,25 @@ extension StringBuiltins on Interpreter {
     method1(proto, 'repeat', (thisValue, first) {
       final count = toInteger(first);
       if (count < 0) throwError('RangeError', 'Invalid count value');
-      return text(thisValue) * count;
+      final unit = text(thisValue);
+      if (unit.isEmpty) return '';
+      // Checked before the string is made, which is the whole point: a count
+      // of a billion would otherwise be allocated first.
+      if (count > maxStringLength ~/ unit.length) {
+        throwError('RangeError', 'Invalid string length');
+      }
+      final length = unit.length * count;
+      chargeString(length, length);
+      return unit * count;
     }, arity: 1);
     method(
       proto,
       'concat',
-      (thisValue, args) => text(thisValue) + args.map(toStringValue).join(),
+      (thisValue, args) {
+        final joined = text(thisValue) + args.map(toStringValue).join();
+        chargeString(joined.length, joined.length);
+        return joined;
+      },
       arity: 1,
     );
     method1(proto, 'localeCompare', (thisValue, first) {
@@ -493,6 +506,7 @@ extension StringBuiltins on Interpreter {
     };
     if (length <= value.length || filler.isEmpty) return value;
     final needed = length - value.length;
+    chargeString(length, needed);
     final repeated = filler * (needed ~/ filler.length + 1);
     final padding = repeated.substring(0, needed);
     return switch (atStart) {

@@ -1224,6 +1224,12 @@ extension Exec on Interpreter {
           } else if (a is num && b is num) {
             stack[sp - 1] = a + b;
           } else if (a is String && b is String) {
+            final length = a.length + b.length;
+            if (length >= Interpreter.shortString) {
+              frame.ip = ip;
+              fiber.sp = sp;
+              chargeString(length, math.min(a.length, b.length));
+            }
             stack[sp - 1] = a + b;
           } else {
             frame.ip = ip;
