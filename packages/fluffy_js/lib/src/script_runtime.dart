@@ -601,6 +601,7 @@ final class ScriptRuntime
         final name = arena.atoms.resolve(arena.attrName[slot]);
         if (name.startsWith('on') && name.length > 2) {
           _markInlineHandler(node, name.substring(2));
+          if (name == 'onload') _parsedLinkLoads(node);
         }
         slot = arena.attrNext[slot];
       }
@@ -783,6 +784,23 @@ final class ScriptRuntime
     }
     ctx.schedule?.call(() => fireEvent(node, 'load'), 0);
   }
+
+  /// A parsed `<link>` that loads a style sheet or preloads a file tells
+  /// its `onload` handler it loaded: pages load their sheets late by turning
+  /// a preload into a stylesheet there.
+  void _parsedLinkLoads(int node) {
+    if (arena.tagAtom[node] != Atoms.link ||
+        !arena.hasAttribute(node, Atoms.hrefAttr)) {
+      return;
+    }
+    final kinds = (arena.attribute(node, Atoms.relAttr) ?? '')
+        .toLowerCase()
+        .split(_spaces);
+    if (!kinds.contains('stylesheet') && !kinds.contains('preload')) return;
+    ctx.schedule?.call(() => fireEvent(node, 'load'), 0);
+  }
+
+  static final RegExp _spaces = RegExp(r'\s+');
 
   void _fireDocumentEvent(String type, {bool bubbles = false}) {
     if (_gate.hold(() => _fireDocumentEvent(type, bubbles: bubbles))) return;
@@ -1009,15 +1027,16 @@ final class ScriptRuntime
 
   // ───────────── events ─────────────
 
-  void _attachInlineHandlers() => _attachInlineHandlersUnder(0);
+  void _attachInlineHandlers() => _attachInlineHandlersUnder(0, parsed: true);
 
-  void _attachInlineHandlersUnder(int root) {
+  void _attachInlineHandlersUnder(int root, {bool parsed = false}) {
     void visit(int node) {
       var slot = arena.firstAttr[node];
       while (slot != DocumentArena.noNode) {
         final name = arena.atoms.resolve(arena.attrName[slot]);
         if (name.startsWith('on') && name.length > 2) {
           _markInlineHandler(node, name.substring(2));
+          if (parsed && name == 'onload') _parsedLinkLoads(node);
         }
         slot = arena.attrNext[slot];
       }

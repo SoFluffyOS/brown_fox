@@ -81,6 +81,24 @@ void main() {
       preview.dispose();
     });
 
+    test('a preloaded sheet its onload turns into a stylesheet applies, as '
+        'pages load their sheets late', () async {
+      write('late.css', 'p { color: #445566 }');
+      final preview = session();
+      load(
+        preview,
+        '<html><head><link rel="preload" as="style" href="late.css" '
+        'onload="this.onload=null;this.rel=\'stylesheet\'"></head>'
+        '<body><p id="p">x</p></body></html>',
+      );
+      preview.runtime?.tick(const Duration(milliseconds: 16));
+      // The sheets are read again in a microtask after the change.
+      await Future<void>.delayed(Duration.zero);
+      final document = preview.document..pump(400, 300);
+      expect(document.styles.styleOf(document.byId('p')).color, 0xFF445566);
+      preview.dispose();
+    });
+
     test('unsaved editor buffers win over the disk', () {
       write('app.css', 'p { color: red }');
       sources.buffers[inDirectory('app.css')] = 'p { color: blue }';
