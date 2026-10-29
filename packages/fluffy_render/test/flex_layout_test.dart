@@ -361,4 +361,38 @@ void main() {
     final runs = doc.layout.store.runs[doc.byId('f')] ?? const [];
     expect(runs.single.y, 23);
   });
+
+  group('keywords Chrome reads', () {
+    test('flex-basis: max-content is the width of the content', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;width:600px">'
+        '<div id="a" style="flex:0 0 max-content;height:10px">'
+        '<span style="display:inline-block;width:120px;height:10px"></span>'
+        '</div><div id="b" style="flex:1;height:10px"></div></div>',
+      );
+      expect(doc.boxOf('a').width, 120);
+      expect(doc.boxOf('b').width, 480);
+    });
+
+    test('flex with only a basis grows and shrinks', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;width:300px">'
+        '<div id="a" style="flex:50px;height:10px"></div>'
+        '<div id="b" style="flex:50px;height:10px"></div></div>',
+      );
+      expect(doc.boxOf('a').width, 150);
+      expect(doc.boxOf('b').width, 150);
+    });
+
+    test('align-items and align-content: normal stretch', () {
+      final doc = layoutHtml(
+        '<div style="display:flex;height:50px;align-items:normal">'
+        '<div id="a" style="width:10px"></div></div>'
+        '<div style="display:flex;flex-wrap:wrap;height:50px;'
+        'align-content:normal"><div id="b" style="width:10px"></div></div>',
+      );
+      expect(doc.boxOf('a').height, 50);
+      expect(doc.boxOf('b').height, 50);
+    });
+  });
 }

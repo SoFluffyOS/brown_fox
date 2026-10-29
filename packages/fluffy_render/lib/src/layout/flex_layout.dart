@@ -432,10 +432,24 @@ final class FlexLayouter {
     final hasSize =
         !isText &&
         !hasBasisLength &&
+        !(isRow && style.kindOf(Prop.flexBasis) == ValueKind.keyword) &&
         style.kindOf(sizeProp) == ValueKind.length &&
         (isRow || style.percentOf(sizeProp) == 0);
     if (hasBasisLength) {
       basis = toBorderBox(style.lengthOf(Prop.flexBasis, basisBasis));
+    }
+    final basisIsContent =
+        !isText && isRow && style.kindOf(Prop.flexBasis) == ValueKind.keyword;
+    if (basisIsContent) {
+      final (content, widest) = engine.intrinsic.contentWidths(item.node);
+      final minimum = content + extra;
+      final maximum = widest + extra;
+      final available = math.max(0.0, contentWidth - metrics.marginWidth);
+      basis = switch (style.keywordOf(Prop.flexBasis)) {
+        Kw.minContent => minimum,
+        Kw.maxContent => maximum,
+        _ => math.min(math.max(minimum, available), maximum),
+      };
     }
     if (hasSize) basis = toBorderBox(style.lengthOf(sizeProp, basisBasis));
     if (basis.isNaN) {
@@ -945,6 +959,7 @@ final class FlexLayouter {
     };
     // Away from an anchor, `anchor-center` centres.
     if (alignment == Kw.anchorCenter) return Kw.center;
+    if (alignment == Kw.normal) return Kw.stretch;
     return alignment;
   }
 
@@ -995,7 +1010,7 @@ final class FlexLayouter {
       final multi = lines.length > 1;
       if (multi || style.keywordOf(Prop.flexWrap) != Kw.nowrap) {
         switch (content) {
-          case Kw.stretch:
+          case Kw.stretch || Kw.normal:
             if (free > 0) {
               final extra = free / lines.length;
               for (final line in lines) {

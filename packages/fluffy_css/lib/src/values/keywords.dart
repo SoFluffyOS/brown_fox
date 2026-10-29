@@ -196,6 +196,14 @@ abstract final class Kw {
   static const int isolateOverride = 182;
   static const int plaintext = 183;
 
+  /// `pointer-events` for SVG shapes; the camel-case spellings are written by
+  /// [nameOf].
+  static const int visiblePainted = 184;
+  static const int visibleFill = 185;
+  static const int visibleStroke = 186;
+  static const int painted = 187;
+  static const int stroke = 188;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'ltr': ltr,
@@ -205,6 +213,11 @@ abstract final class Kw {
     'isolate': isolate,
     'isolate-override': isolateOverride,
     'plaintext': plaintext,
+    'visiblepainted': visiblePainted,
+    'visiblefill': visibleFill,
+    'visiblestroke': visibleStroke,
+    'painted': painted,
+    'stroke': stroke,
     'none': none,
     'block': block,
     'inline': inline,
@@ -385,8 +398,14 @@ abstract final class Kw {
 
   static String nameOf(int keyword) {
     for (final entry in byName.entries) {
-      if (entry.value == keyword) return entry.key;
+      if (entry.value == keyword) return _written[entry.key] ?? entry.key;
     }
     return '';
   }
+
+  static const Map<String, String> _written = {
+    'visiblepainted': 'visiblePainted',
+    'visiblefill': 'visibleFill',
+    'visiblestroke': 'visibleStroke',
+  };
 }

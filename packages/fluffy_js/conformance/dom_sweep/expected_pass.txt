@@ -1075,6 +1075,7 @@ stylev.p_letter_spacing
 stylev.p_vertical_align
 stylev.p_object_fit
 stylev.p_content_visibility
+stylev.p_gap
 stylev.p_inset
 stylev.p_will_change
 stylev.p_clip_path
@@ -1097,4 +1098,17 @@ stylev.p_text_transform
 stylev.p_text_overflow
 stylev.p_order
 stylev.p_flex_grow
+stylev.p_min_width
 stylev.p_max_width
+sup.sizing
+sup.gap
+sup.flex
+sup.align
+sup.place
+sup.whitespace
+sup.display
+sup.pointer
+sup.radius
+sup.misc
+sup.syscolors
+sup.substitution

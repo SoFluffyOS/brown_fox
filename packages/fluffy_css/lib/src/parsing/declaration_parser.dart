@@ -147,7 +147,7 @@ final class DeclarationParser {
   /// before or after it in the cascade is weighed against it.
   List<LonghandValue>? _whiteSpace(String value) {
     final parsed = _longhand(Prop.whiteSpace, value);
-    if (parsed == null) return null;
+    if (parsed == null) return _whiteSpaceParts(value);
     final keepsOneLine = switch (parsed.kind) {
       ValueKind.keyword => switch (parsed.number.toInt()) {
         Kw.nowrap || Kw.pre => true,
@@ -163,6 +163,44 @@ final class DeclarationParser {
           true => const CssValue.keyword(Kw.nowrap),
           false => const CssValue.keyword(Kw.wrap),
         },
+      ),
+    ];
+  }
+
+  /// `white-space` written as what it is a shorthand of: how spaces and
+  /// breaks are collapsed and whether lines wrap, either of them left out.
+  List<LonghandValue>? _whiteSpaceParts(String value) {
+    String? collapse;
+    String? wrap;
+    for (final token in ValueParser.tokens(value.toLowerCase())) {
+      switch (token) {
+        case 'collapse' || 'preserve' || 'preserve-breaks' || 'break-spaces'
+            when collapse == null:
+          collapse = token;
+        case 'wrap' || 'nowrap' when wrap == null:
+          wrap = token;
+        case _:
+          return null;
+      }
+    }
+    if (collapse == null && wrap == null) return null;
+    final oneLine = wrap == 'nowrap';
+    final keyword = switch (collapse) {
+      'preserve' when oneLine => Kw.pre,
+      'preserve' => Kw.preWrap,
+      'preserve-breaks' => Kw.preLine,
+      'break-spaces' => Kw.breakSpaces,
+      _ when oneLine => Kw.nowrap,
+      _ => Kw.normal,
+    };
+    return [
+      (prop: Prop.whiteSpace, value: CssValue.keyword(keyword)),
+      (
+        prop: Prop.textWrapMode,
+        value: CssValue.keyword(switch (oneLine) {
+          true => Kw.nowrap,
+          false => Kw.wrap,
+        }),
       ),
     ];
   }
@@ -364,17 +402,37 @@ final class DeclarationParser {
       return _fontVariationSettings(text);
     }
     if (prop == Prop.touchAction) return _touchAction(lower);
+    if (_cornerRadii.contains(prop)) return _cornerRadius(text);
     final individualTransform =
         prop == Prop.translate || prop == Prop.rotate || prop == Prop.scale;
     if (individualTransform && lower == 'none') return CssValue.none;
     final isStringMarker = prop == Prop.listStyleType && _isString(text);
     if (isStringMarker) return _stringValue(text);
+    final namesCounterStyle =
+        prop == Prop.listStyleType &&
+        _counterStyleName.hasMatch(lower) &&
+        lower != 'default' &&
+        !(info.keywords?.contains(Kw.byName[lower]) ?? false);
+    // A counter style the engine has no glyphs for is drawn as decimal, as
+    // Chrome draws one that is not defined.
+    if (namesCounterStyle) return const CssValue.keyword(Kw.decimal);
     // A height of these sizes to its content, as `auto` does, but is not
     // stretched between insets.
     if (prop == Prop.width || prop == Prop.height) {
       switch (lower) {
         case 'min-content' || 'max-content' || 'fit-content':
           return CssValue.keyword(Kw.byName[lower] ?? Kw.auto);
+      }
+    }
+    if (_intrinsicLimits.contains(prop)) {
+      switch (lower) {
+        case 'min-content' || 'max-content' || 'fit-content':
+          // Across, the box is limited to its content's width; along, a
+          // block's height is its content's, which no limit changes.
+          final across = prop == Prop.minWidth || prop == Prop.maxWidth;
+          if (across) return CssValue.keyword(Kw.byName[lower] ?? Kw.auto);
+          if (prop == Prop.minHeight) return CssValue.auto;
+          return CssValue.none;
       }
     }
     switch (info.grammar) {
@@ -406,9 +464,22 @@ final class DeclarationParser {
         );
       case Grammar.lengthAuto:
         if (lower == 'auto' || _stretches.contains(lower)) return CssValue.auto;
-        return _firstOnly(text, (token) => ValueParser.length(token));
+        final isSize =
+            prop == Prop.width ||
+            prop == Prop.height ||
+            _intrinsicLimits.contains(prop);
+        // A sum that comes out negative is clamped once resolved; only a
+        // plain negative length is no size.
+        final plain = !lower.contains('(');
+        return _firstOnly(
+          text,
+          (token) => switch (isSize && plain) {
+            true => _nonNegative(ValueParser.length(token)),
+            false => ValueParser.length(token),
+          },
+        );
       case Grammar.lengthNone:
-        if (lower == 'none') return CssValue.none;
+        if (lower == 'none' || _stretches.contains(lower)) return CssValue.none;
         return _firstOnly(
           text,
           (token) => _nonNegative(ValueParser.length(token)),
@@ -453,8 +524,7 @@ final class DeclarationParser {
       case Grammar.colorScheme:
         return _colorScheme(text);
       case Grammar.flexBasis:
-        if (lower == 'auto' || lower == 'content') return CssValue.auto;
-        return _nonNegative(ValueParser.length(text));
+        return _flexBasis(lower);
       case Grammar.raw:
         return _rawValue(text);
       case Grammar.paint:
@@ -463,6 +533,36 @@ final class DeclarationParser {
         return _svgLength(text);
     }
   }
+
+  static final RegExp _counterStyleName = RegExp(
+    r'^(?:--|-?[a-z_])[a-z0-9_-]*$',
+  );
+
+  static const Set<int> _cornerRadii = {
+    Prop.borderTopLeftRadius,
+    Prop.borderTopRightRadius,
+    Prop.borderBottomRightRadius,
+    Prop.borderBottomLeftRadius,
+  };
+
+  /// A corner's radius: one length, or two for an ellipse, of which the
+  /// horizontal one is drawn, as in the `border-radius` shorthand.
+  CssValue? _cornerRadius(String text) {
+    final tokens = ValueParser.tokens(text);
+    if (tokens.isEmpty || tokens.length > 2) return null;
+    final radii = [
+      for (final token in tokens) _nonNegative(ValueParser.length(token)),
+    ];
+    if (radii.any((radius) => radius == null)) return null;
+    return radii.first;
+  }
+
+  static const Set<int> _intrinsicLimits = {
+    Prop.minWidth,
+    Prop.minHeight,
+    Prop.maxWidth,
+    Prop.maxHeight,
+  };
 
   /// Properties that may hold `anchor()` or `anchor-size()`.
   static const Set<int> _anchorProps = {
@@ -537,6 +637,11 @@ final class DeclarationParser {
           'auto' => 'solid',
           _ => null,
         };
+      case 'flex-wrap':
+        return switch (lower) {
+          'balance' => 'wrap',
+          _ => null,
+        };
       case 'overflow-x' || 'overflow-y':
         return switch (lower) {
           'overlay' => 'auto',
@@ -564,11 +669,13 @@ final class DeclarationParser {
     }
     if (!_alignments.contains(property)) return null;
     final words = lower.split(RegExp(r'\s+'));
+    if (words.length == 1 && lower == 'legacy') return 'normal';
     if (words.length != 2) return null;
     final [first, second] = words;
     return switch ((first, second)) {
       ('safe' || 'unsafe', final position) => position,
-      ('first' || 'last', 'baseline') => 'baseline',
+      ('first', 'baseline') => 'baseline',
+      ('last', 'baseline') when !property.endsWith('content') => 'baseline',
       ('legacy', final position) => position,
       (final position, 'legacy') => position,
       _ => null,
@@ -580,7 +687,10 @@ final class DeclarationParser {
   static String? _displayAlias(String lower) {
     final single = switch (lower) {
       'ruby' || 'ruby-text' || 'ruby-base' || 'math' => 'inline',
-      'run-in' || 'table-caption' => 'block',
+      'run-in' || 'table-caption' || 'flow' || '-webkit-box' => 'block',
+      '-webkit-inline-box' => 'inline-block',
+      '-webkit-flex' => 'flex',
+      '-webkit-inline-flex' => 'inline-flex',
       'inline-table' => 'table',
       'table-row-group' ||
       'table-header-group' ||
@@ -731,9 +841,13 @@ final class DeclarationParser {
       case 'smaller':
         return const CssValue(ValueKind.length, em: 1 / 1.2);
     }
-    final value = ValueParser.length(lower);
+    final length = ValueParser.length(lower);
+    // A sum that comes out negative is clamped once resolved.
+    final value = switch (lower.contains('(')) {
+      true => length,
+      false => _nonNegative(length),
+    };
     if (value == null) return null;
-    if (value.px < 0 || value.percent < 0 || value.em < 0) return null;
     if (value.percent == 0) return value;
     return CssValue(
       ValueKind.length,
@@ -1608,14 +1722,33 @@ final class DeclarationParser {
   }
 
   List<LonghandValue>? _place(String property, List<String> tokens) {
-    if (tokens.isEmpty || tokens.length > 2) return null;
     final (alignName, justifyName) = switch (property) {
       'place-items' => ('align-items', 'justify-items'),
       'place-self' => ('align-self', 'justify-self'),
       _ => ('align-content', 'justify-content'),
     };
-    final align = _longhand(PropertyTable.idOf(alignName), tokens.first);
-    final justify = _longhand(PropertyTable.idOf(justifyName), tokens.last);
+    // `safe`, `unsafe`, `first` and `last` belong to the word after them.
+    final values = <String>[];
+    for (var index = 0; index < tokens.length; index++) {
+      final lower = tokens[index].toLowerCase();
+      final joins = const {'safe', 'unsafe', 'first', 'last'}.contains(lower);
+      if (joins && index + 1 < tokens.length) {
+        values.add('$lower ${tokens[++index]}');
+        continue;
+      }
+      values.add(tokens[index]);
+    }
+    if (values.isEmpty || values.length > 2) return null;
+    final align = _longhand(PropertyTable.idOf(alignName), values.first);
+    // Content cannot be aligned to a baseline along the main axis, where it
+    // falls back to the start.
+    final baselineContent =
+        property == 'place-content' &&
+        values.last.toLowerCase().endsWith('baseline');
+    final justify = switch (baselineContent) {
+      true => const CssValue.keyword(Kw.flexStart),
+      false => _longhand(PropertyTable.idOf(justifyName), values.last),
+    };
     if (align == null || justify == null) return null;
     return [
       (prop: PropertyTable.idOf(alignName), value: align),
@@ -1625,41 +1758,68 @@ final class DeclarationParser {
 
   List<LonghandValue>? _flex(List<String> tokens) {
     if (tokens.isEmpty || tokens.length > 3) return null;
-    CssValue grow = const CssValue.number(0);
-    CssValue shrink = const CssValue.number(1);
-    CssValue basis = CssValue.auto;
     if (tokens.length == 1) {
       switch (tokens.first.toLowerCase()) {
         case 'none':
-          return _flexValues(grow, const CssValue.number(0), basis);
+          return _flexValues(
+            const CssValue.number(0),
+            const CssValue.number(0),
+            CssValue.auto,
+          );
         case 'auto':
-          return _flexValues(const CssValue.number(1), shrink, basis);
+          return _flexValues(
+            const CssValue.number(1),
+            const CssValue.number(1),
+            CssValue.auto,
+          );
         case 'initial':
-          return _flexValues(grow, shrink, basis);
+          return _flexValues(
+            const CssValue.number(0),
+            const CssValue.number(1),
+            CssValue.auto,
+          );
       }
     }
+    // What the shorthand leaves out is 1, 1 and 0%, not the longhands'
+    // initial values.
+    CssValue grow = const CssValue.number(1);
+    CssValue shrink = const CssValue.number(1);
+    CssValue basis = const CssValue.percent(0);
     var numbers = 0;
+    var hasBasis = false;
     for (final token in tokens) {
       final number = ValueParser.number(token);
       if (number != null && number.number >= 0 && numbers < 2) {
         switch (numbers) {
           case 0:
             grow = number;
-            if (tokens.length < 3) basis = const CssValue.percent(0);
           case _:
             shrink = number;
         }
         numbers++;
         continue;
       }
-      final length = switch (token.toLowerCase()) {
-        'auto' || 'content' => CssValue.auto,
-        _ => _nonNegative(ValueParser.length(token)),
-      };
-      if (length == null) return null;
+      final length = _flexBasis(token.toLowerCase());
+      if (length == null || hasBasis) return null;
       basis = length;
+      hasBasis = true;
     }
     return _flexValues(grow, shrink, basis);
+  }
+
+  /// A flex basis: a length, `auto`, `content`, a size taken from the item's
+  /// content, or one that fills the container, which a flex item's `auto`
+  /// stands for here.
+  CssValue? _flexBasis(String lower) {
+    if (lower == 'auto' || lower == 'content' || _stretches.contains(lower)) {
+      return CssValue.auto;
+    }
+    return switch (lower) {
+      'min-content' || 'max-content' || 'fit-content' => CssValue.keyword(
+        Kw.byName[lower] ?? Kw.auto,
+      ),
+      _ => _nonNegative(ValueParser.length(lower)),
+    };
   }
 
   List<LonghandValue> _flexValues(
@@ -1676,7 +1836,10 @@ final class DeclarationParser {
     CssValue? direction;
     CssValue? wrap;
     for (final token in tokens) {
-      final keyword = Kw.byName[token.toLowerCase()];
+      final keyword = switch (token.toLowerCase()) {
+        'balance' => Kw.wrap,
+        final word => Kw.byName[word],
+      };
       if (keyword == null) return null;
       final isDirection =
           PropertyTable.infos[Prop.flexDirection].keywords?.contains(keyword) ??
@@ -1729,8 +1892,12 @@ final class DeclarationParser {
 
   List<LonghandValue>? _gap(List<String> tokens) {
     if (tokens.isEmpty || tokens.length > 2) return null;
-    final row = _nonNegative(ValueParser.length(tokens.first));
-    final column = _nonNegative(ValueParser.length(tokens.last));
+    CssValue? gapOf(String token) => switch (token.toLowerCase()) {
+      'normal' => CssValue.normal,
+      _ => _nonNegative(ValueParser.length(token)),
+    };
+    final row = gapOf(tokens.first);
+    final column = gapOf(tokens.last);
     if (row == null || column == null) return null;
     return [
       (prop: Prop.rowGap, value: row),
@@ -1766,7 +1933,10 @@ final class DeclarationParser {
     final allowed = PropertyTable.infos[Prop.overflowX].keywords;
     final parsed = <CssValue>[];
     for (final token in tokens) {
-      final keyword = Kw.byName[token.toLowerCase()];
+      final keyword = switch (token.toLowerCase()) {
+        'overlay' => Kw.auto,
+        final word => Kw.byName[word],
+      };
       if (keyword == null || allowed == null || !allowed.contains(keyword)) {
         return null;
       }

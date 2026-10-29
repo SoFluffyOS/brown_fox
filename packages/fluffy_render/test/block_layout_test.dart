@@ -87,6 +87,19 @@ void main() {
       expect(doc.rect('d')[2], 200);
     });
 
+    test('min-width and max-width take the same keywords', () {
+      final doc = layoutHtml(
+        '<div id="a" style="max-width:min-content">$inner</div>'
+        '<div id="b" style="width:100px;min-width:max-content">$inner</div>'
+        '<div id="c" style="width:400px;max-width:fit-content">$inner</div>'
+        '<div id="d" style="width:100px;max-width:stretch">$inner</div>',
+      );
+      expect(doc.rect('a')[2], 150);
+      expect(doc.rect('b')[2], 250);
+      expect(doc.rect('c')[2], 250);
+      expect(doc.rect('d')[2], 100);
+    });
+
     test('a positioned box with fit-content and auto margins is centred', () {
       final doc = layoutHtml(
         '<div style="position:relative;height:50px"><div id="a" '

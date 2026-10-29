@@ -139,7 +139,7 @@ final class SpecifiedValue {
   }
 
   static final RegExp _substitution = RegExp(
-    r'(var|env)\(',
+    r'(var|env|attr|if)\(',
     caseSensitive: false,
   );
 

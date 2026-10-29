@@ -923,6 +923,8 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.flexStart),
       keywords: {
+        Kw.normal,
+        Kw.stretch,
         Kw.flexStart,
         Kw.flexEnd,
         Kw.center,
@@ -942,6 +944,7 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.stretch),
       keywords: {
+        Kw.normal,
         Kw.stretch,
         Kw.flexStart,
         Kw.flexEnd,
@@ -961,6 +964,7 @@ abstract final class PropertyTable {
       initial: CssValue.keyword(Kw.auto),
       keywords: {
         Kw.auto,
+        Kw.normal,
         Kw.stretch,
         Kw.flexStart,
         Kw.flexEnd,
@@ -980,6 +984,8 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.stretch),
       keywords: {
+        Kw.normal,
+        Kw.baseline,
         Kw.stretch,
         Kw.flexStart,
         Kw.flexEnd,
@@ -1045,7 +1051,18 @@ abstract final class PropertyTable {
       inherited: true,
       affectsLayout: false,
       initial: CssValue.keyword(Kw.auto),
-      keywords: {Kw.auto, Kw.none},
+      keywords: {
+        Kw.auto,
+        Kw.none,
+        Kw.visiblePainted,
+        Kw.visibleFill,
+        Kw.visibleStroke,
+        Kw.visible,
+        Kw.painted,
+        Kw.fill,
+        Kw.stroke,
+        Kw.all,
+      },
     ),
     PropertyInfo(
       'text-overflow',

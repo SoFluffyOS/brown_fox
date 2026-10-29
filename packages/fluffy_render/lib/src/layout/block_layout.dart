@@ -201,10 +201,12 @@ final class BlockLayouter {
       definiteHeight,
     );
     borderBoxWidth = _clampWidth(
+      node,
       style,
       borderBoxWidth,
       containingWidth,
       extraWidth,
+      metrics.marginWidth,
       borderBox,
       forcedWidth == null,
     );
@@ -1280,11 +1282,37 @@ final class BlockLayouter {
       style.percentOf(Prop.paddingLeft) != 0 ||
       style.percentOf(Prop.paddingRight) != 0;
 
+  /// The border-box width a `min-content`, `max-content` or `fit-content`
+  /// limit of [prop] stands for, or `null` when it holds a length or none. It
+  /// is the width of the content, whatever width the box itself has.
+  double? _keywordLimit(
+    int node,
+    ComputedStyle style,
+    int prop,
+    double containingWidth,
+    double marginWidth,
+    double extra,
+  ) {
+    if (style.kindOf(prop) != ValueKind.keyword) return null;
+    final (content, widest) = engine.intrinsic.contentWidths(node);
+    final minimum = content + extra;
+    final maximum = widest + extra;
+    final available = math.max(0.0, containingWidth - marginWidth);
+    return switch (style.keywordOf(prop)) {
+      Kw.minContent => minimum,
+      Kw.maxContent => maximum,
+      Kw.fitContent => math.min(math.max(minimum, available), maximum),
+      _ => null,
+    };
+  }
+
   double _clampWidth(
+    int node,
     ComputedStyle style,
     double borderBoxWidth,
     double containingWidth,
     double extra,
+    double marginWidth,
     bool borderBox,
     bool applies,
   ) {
@@ -1298,6 +1326,17 @@ final class BlockLayouter {
       };
       result = math.min(result, asBorderBox);
     }
+    if (_keywordLimit(
+          node,
+          style,
+          Prop.maxWidth,
+          containingWidth,
+          marginWidth,
+          extra,
+        )
+        case final limit?) {
+      result = math.min(result, limit);
+    }
     if (style.kindOf(Prop.minWidth) == ValueKind.length) {
       final limit = style.lengthOf(Prop.minWidth, containingWidth);
       final asBorderBox = switch (borderBox) {
@@ -1305,6 +1344,17 @@ final class BlockLayouter {
         false => limit + extra,
       };
       result = math.max(result, asBorderBox);
+    }
+    if (_keywordLimit(
+          node,
+          style,
+          Prop.minWidth,
+          containingWidth,
+          marginWidth,
+          extra,
+        )
+        case final limit?) {
+      result = math.max(result, limit);
     }
     return result;
   }

@@ -1137,6 +1137,18 @@
   "stylev.p_order": "[\"1\",\"-1\",\"\",\"\"]",
   "stylev.p_flex_grow": "[\"1\",\"0.5\",\"\",\"\"]",
   "stylev.p_min_width": "[\"0px\",\"auto\",\"10px\",\"\",\"min-content\"]",
-  "stylev.p_max_width": "[\"none\",\"none\",\"10px\",\"\"]"
+  "stylev.p_max_width": "[\"none\",\"none\",\"10px\",\"\"]",
+  "sup.sizing": "[true,true,true,false,true,false,true,true,true,true,true,true,false,true,true,true,true,true,true,true,true,false,false]",
+  "sup.gap": "[true,true,true,true,true,false,false,true,true,true,true,true,false]",
+  "sup.flex": "[true,true,true,true,true,true,true,false,true,true,true,true,true,false,true,false,true,true,true,true,false]",
+  "sup.align": "[true,true,true,true,true,false,true,true,false,true,true,true,true,true,true,true,false,true,true]",
+  "sup.place": "[true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,false,false]",
+  "sup.whitespace": "[true,true,true,true,true,true,true,true,true,true,true,false,false,false]",
+  "sup.display": "[true,true,true,true,true,true,true,true,true,true,false,false]",
+  "sup.pointer": "[true,true,true,true,true,true,true,true,true,true,false]",
+  "sup.radius": "[true,true,true,true,true,false,false,false,true,false]",
+  "sup.misc": "[true,true,false,true,true,true,true,true,true,false,false,true,true,true,true]",
+  "sup.syscolors": "[true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,false]",
+  "sup.substitution": "[true,true,true,true,true,true,true,false,false,false,false,false,false,false,false,true,true,false]"
  }
 }

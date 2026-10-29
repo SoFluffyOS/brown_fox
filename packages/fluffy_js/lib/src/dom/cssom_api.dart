@@ -1152,6 +1152,31 @@ final class CssomApi {
 
   // ───────────── CSS, MediaQueryList helpers, fonts ─────────────
 
+  /// Whether [value] holds a `;` or a brace outside brackets and strings.
+  static bool _endsDeclaration(String value) {
+    var depth = 0;
+    String? quote;
+    for (var index = 0; index < value.length; index++) {
+      final char = value[index];
+      if (quote != null) {
+        if (char == quote) quote = null;
+        continue;
+      }
+      switch (char) {
+        case '"' || "'":
+          quote = char;
+        case '(' || '[':
+          depth++;
+        case ')' || ']':
+          depth--;
+          if (depth < 0) return true;
+        case ';' || '{' || '}' when depth <= 0:
+          return true;
+      }
+    }
+    return false;
+  }
+
   void _installCss() {
     final css = vm.newObject();
     vm.globalObject.put('CSS', css);
@@ -1160,12 +1185,25 @@ final class CssomApi {
       final parser = DeclarationParser(arena.atoms);
       bool supports(String property, String value) {
         final name = property.trim().toLowerCase();
+        // A value that is more than one value, as `!important` or a block
+        // makes it, is not a value to support. A bracket left open is closed
+        // at the end of the text; one closed twice is not.
+        final trimmed = value.trim();
+        final lower = trimmed.toLowerCase();
+        final extra =
+            _endsDeclaration(trimmed) ||
+            lower.contains(RegExp(r'!\s*important'));
+        if (extra) return false;
         if (name.startsWith('--')) return true;
-        final deferred = value.contains('var(') || value.contains('env(');
+        final deferred = const ['var(', 'env(', 'attr(', 'if('].any(
+          lower.contains,
+        );
         // A substitution is only known at computed-value time, so only the
         // property can be checked.
         if (deferred) return parser.expand(name, 'inherit') != null;
-        return parser.expand(name, value.trim()) != null;
+        final open = '('.allMatches(trimmed).length;
+        final closed = ')'.allMatches(trimmed).length;
+        return parser.expand(name, trimmed + ')' * (open - closed)) != null;
       }
 
       bool condition(String text) {
