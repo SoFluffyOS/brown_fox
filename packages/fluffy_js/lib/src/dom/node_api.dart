@@ -1530,16 +1530,21 @@ final class NodeApi {
       'offsetHeight',
       (thisValue, _) => offset(_self(thisValue), (box) => box.height),
     );
-    vm.accessor(
-      proto,
-      'offsetTop',
-      (thisValue, _) => offset(_self(thisValue), (box) => box.y),
-    );
-    vm.accessor(
-      proto,
-      'offsetLeft',
-      (thisValue, _) => offset(_self(thisValue), (box) => box.x),
-    );
+    // Where a box sits in its offset parent needs only what places it there.
+    vm.accessor(proto, 'offsetTop', (thisValue, _) {
+      final node = _self(thisValue);
+      if (ctx.environment.offsetPosition(node) case (left: _, :final top)) {
+        return top.round();
+      }
+      return offset(node, (box) => box.y);
+    });
+    vm.accessor(proto, 'offsetLeft', (thisValue, _) {
+      final node = _self(thisValue);
+      if (ctx.environment.offsetPosition(node) case (:final left, top: _)) {
+        return left.round();
+      }
+      return offset(node, (box) => box.x);
+    });
     vm.accessor(proto, 'offsetParent', (thisValue, _) {
       ctx.environment.ensureLayoutFor(_self(thisValue));
       final parent = ctx.environment.offsetGeometry(_self(thisValue))?.parent;

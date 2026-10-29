@@ -2815,6 +2815,24 @@ final class _SessionEnvironment implements DomEnvironment {
   }
 
   @override
+  ({double left, double top})? offsetPosition(int node) {
+    final arena = _document.arena;
+    if (node < 0 || node >= arena.length || !arena.isElement(node)) {
+      return null;
+    }
+    session._flushSheetChanges();
+    _document.commitAnimations();
+    if (!_document.layoutOffsetFor(node)) return null;
+    // Read off what the pass laid out: a geometry read would lay out more.
+    final box = ClientRects(
+      _document.layout,
+      scrollY: scrollY,
+    ).offsetBox(node);
+    if (box == null) return null;
+    return (left: box.left, top: box.top);
+  }
+
+  @override
   bool get layoutOwed =>
       session._viewMoving() &&
       _document.restyleSlice != null &&

@@ -52,6 +52,12 @@ abstract interface class DomEnvironment {
   /// read to [ensureLayoutFor].
   ({double offset, double client})? widths(int node);
 
+  /// Where the element [node]'s border box sits from the padding edge of
+  /// its offset parent, as `offsetLeft` and `offsetTop` read it, when the
+  /// host can work it out laying out no more than it needs; `null` leaves
+  /// the read to [ensureLayoutFor].
+  ({double left, double top})? offsetPosition(int node);
+
   /// Whether bringing layout up to date now would restyle or lay out what
   /// the view's next frames do anyway, cut to fit them, as while the page
   /// scrolls: work that may wait a frame, as observers' checks may, waits
@@ -168,6 +174,9 @@ final class HeadlessEnvironment implements DomEnvironment {
 
   @override
   ({double offset, double client})? widths(int node) => null;
+
+  @override
+  ({double left, double top})? offsetPosition(int node) => null;
 
   /// Whether the host's frames owe layout, as while the page scrolls; set by
   /// tests.

@@ -995,6 +995,106 @@ final class FluffyDocument extends ChangeNotifier {
   /// Width reads [layoutWidthFor] answered; for tests and profiling.
   int widthReads = 0;
 
+  /// Lays out what a read of where [node] sits in its offset parent needs,
+  /// as `offsetTop` and `offsetLeft` do, and answers whether that place is
+  /// now exact; `false` leaves the read to [layoutFor]. The offset parent
+  /// and the boxes holding it are laid out for their widths, and of what
+  /// the offset parent holds, what comes before [node]; the rest of the
+  /// page, which only moves the offset parent and [node] together, waits
+  /// under estimates. Before the first frame, which lays out the view in
+  /// any case, the read does not do that frame's work. developer.mozilla.org
+  /// reads the `offsetTop` of the current page's link in its sidebar, a
+  /// box that scrolls in a grid beside the article, before its first
+  /// frame, and the read laid out the article with the view, 40 ms.
+  bool layoutOffsetFor(int node) {
+    final width = layout.viewportWidth;
+    final height = layout.viewportHeight;
+    final painted = _viewLaysOutTheRest(width, height);
+    final firstFrameDue =
+        paintCount == 0 && !isLeaving && width > 0 && height > 0;
+    if (!painted && !firstFrameDue) return false;
+    _flushHeldBoxes();
+    if (_notShown(node)) return false;
+    final styleClock = Stopwatch()..start();
+    final reach = _styleReach(node);
+    _restyle(reach);
+    if (animations.afterStyle()) _restyle(reach);
+    animations.styledAFrame = true;
+    styleMicros += styleClock.elapsedMicroseconds;
+    final parent = ClientRects(layout).offsetParent(node);
+    if (!_placeFollowsFrom(node, parent)) return false;
+    final deferral = layout.deferral;
+    final waiting = arena.pipelineDirtyMask & DirtyFlags.layout != 0;
+    final exact = deferral.isExact(node) && deferral.isExact(parent);
+    if (!waiting && (exact || deferral.offsetSettled(node, parent))) {
+      return true;
+    }
+    final clock = Stopwatch()..start();
+    deferral
+      ..widthOnly = true
+      ..offsetWithin = parent;
+    try {
+      _layOut(width, height, until: 0, target: node);
+    } finally {
+      deferral
+        ..widthOnly = false
+        ..offsetWithin = DocumentArena.noNode;
+    }
+    final queried = styles.updateContainerQueries();
+    if (queried) styles.resolveDirty();
+    layoutMicros += clock.elapsedMicroseconds;
+    if (queried || !deferral.offsetSettled(node, parent)) return false;
+    // The next frame lays out what the pass estimated, as after a width
+    // read: the pass laid out nothing past the top of the page.
+    arena.pipelineDirtyMask &= ~DirtyFlags.layout;
+    offsetReads++;
+    return true;
+  }
+
+  /// Whether where [node] sits in [parent], its offset parent, follows
+  /// from [parent]'s width and what [parent] holds before [node]: [parent]
+  /// lays out its content on its own, as a box that clips or scrolls it or
+  /// one taken out of the flow does, so no float from outside reaches in,
+  /// its width follows from the boxes holding it, and each box from [node]
+  /// up to it sits in the flow of a block or a line, where nothing after a
+  /// box moves it, rather than in a flex, grid or table box.
+  bool _placeFollowsFrom(int node, int parent) {
+    if (parent <= 0 || !arena.isElement(parent)) return false;
+    if (!arena.isInside(node, parent)) return false;
+    if (!_widthFollowsFromAbove(parent)) return false;
+    final holder = layout.style(parent);
+    final ownsItsFlow =
+        holder.clipsContent ||
+        holder.position == Kw.absolute ||
+        holder.position == Kw.fixed;
+    if (!ownsItsFlow) return false;
+    var cursor = node;
+    while (cursor != parent) {
+      if (cursor == DocumentArena.noNode || !arena.isElement(cursor)) {
+        return false;
+      }
+      final position = layout.style(cursor).position;
+      if (position == Kw.absolute || position == Kw.fixed) return false;
+      final container = arena.flatParent(cursor);
+      if (container == DocumentArena.noNode) return false;
+      final inFlow = switch (layout.style(container).display) {
+        Kw.block ||
+        Kw.listItem ||
+        Kw.flowRoot ||
+        Kw.inline ||
+        Kw.inlineBlock => true,
+        _ => false,
+      };
+      if (!inFlow) return false;
+      cursor = container;
+    }
+    return true;
+  }
+
+  /// Reads of where a box sits [layoutOffsetFor] answered; for tests and
+  /// profiling.
+  int offsetReads = 0;
+
   /// The estimated box holding [node] when, without laying out more, it is
   /// certain that [node] starts below the document y [y], as an
   /// IntersectionObserver needs to know of a target far down the page;

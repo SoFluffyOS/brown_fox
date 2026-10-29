@@ -116,6 +116,8 @@ final class ViewportDeferral {
       false => double.infinity,
     };
     _chain.clear();
+    _before.clear();
+    _offsetRoot = DocumentArena.noNode;
     _widthUnsure = false;
     _widthPass = widthOnly && target != DocumentArena.noNode && limit.isFinite;
     if (_widthPass) {
@@ -123,6 +125,10 @@ final class ViewportDeferral {
       while (cursor != DocumentArena.noNode) {
         _chain.add(cursor);
         cursor = engine.arena.flatParent(cursor);
+      }
+      if (_chain.contains(offsetWithin) && offsetWithin != target) {
+        _offsetRoot = offsetWithin;
+        _collectBefore(target);
       }
     }
     if (target != DocumentArena.noNode && limit.isFinite && !_widthPass) {
@@ -146,9 +152,61 @@ final class ViewportDeferral {
   /// wider. [widthSettled] tells whether that held.
   bool widthOnly = false;
 
+  /// Set with [widthOnly] for a read of where the target sits in this
+  /// box, its offset parent, as `offsetTop` and `offsetLeft` read it: what
+  /// the box holds before the target is laid out too, since the heights
+  /// of what is above the target in it place it, and the rest may be
+  /// estimated as for a width. [offsetSettled] tells whether that held.
+  int offsetWithin = DocumentArena.noNode;
+
   var _widthPass = false;
   var _widthUnsure = false;
   final Set<int> _chain = {};
+
+  /// The boxes of [offsetWithin] before the target: for each box from the
+  /// target up to [offsetWithin], those before it among its parent's.
+  final Set<int> _before = {};
+  var _offsetRoot = DocumentArena.noNode;
+
+  void _collectBefore(int target) {
+    final arena = engine.arena;
+    var cursor = target;
+    while (cursor != _offsetRoot && cursor != DocumentArena.noNode) {
+      final parent = arena.flatParent(cursor);
+      if (parent == DocumentArena.noNode) return;
+      final before = arena.pseudoOf(parent, before: true);
+      if (before != DocumentArena.noNode && before != cursor) {
+        _before.add(before);
+      }
+      var sibling = arena.flatFirstChild(parent);
+      while (sibling != DocumentArena.noNode && sibling != cursor) {
+        _before.add(sibling);
+        sibling = arena.flatNextSibling(sibling);
+      }
+      cursor = parent;
+    }
+  }
+
+  /// Whether [node] is one of the boxes before the target in its offset
+  /// parent, or inside one.
+  bool _isBeforeTarget(int node) {
+    if (_offsetRoot == DocumentArena.noNode) return false;
+    final arena = engine.arena;
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && cursor != _offsetRoot) {
+      if (_before.contains(cursor)) return true;
+      cursor = arena.flatParent(cursor);
+    }
+    return false;
+  }
+
+  /// Whether the width pass just ended placed [node] in [parent], its
+  /// offset parent, as a full layout places it: its width is settled, and
+  /// every box before it there was laid out whole.
+  bool offsetSettled(int node, int parent) {
+    if (_offsetRoot != parent || !widthSettled(node)) return false;
+    return !_before.any((box) => isDeferred(box) || isPartial(box));
+  }
 
   /// Whether the width pass just ended gave [node] the width a full layout
   /// gives it: neither it nor an ancestor was estimated, and no float a
@@ -174,6 +232,7 @@ final class ViewportDeferral {
   bool _widthKeeps(int node) {
     if (!_widthPass) return false;
     if (_chain.contains(node)) return true;
+    if (_isBeforeTarget(node)) return true;
     if (_scanFloats[node] != 0) return true;
     final clean =
         engine.arena.dirtyFlags[node] & DirtyFlags.layout == 0 &&
