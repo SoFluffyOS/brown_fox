@@ -343,6 +343,26 @@ void main() {
     expect(session.document.byId('small'), isNot(DocumentArena.noNode));
   });
 
+  test('a large body that is all in within a frame is parsed here in one '
+      'go, without the worker', () async {
+    session = open({});
+    load();
+    send('<!doctype html><body><p id="top">top</p>${_filler('a', 3000)}');
+    send('<p id="end">end</p></body>');
+    await body.close();
+    await _until(() => session.document.byId('end') != DocumentArena.noNode);
+    expect(session.document.byId('top'), isNot(DocumentArena.noNode));
+    expect(worker.requests, 0);
+    session.reloadBytes(
+      Uint8List.fromList(utf8.encode('<p id="again">${_filler('b', 3000)}')),
+      _utf8Whole,
+    );
+    await _until(
+      () => session.document.byId('again') != DocumentArena.noNode,
+    );
+    expect(worker.requests, 0);
+  });
+
   test('a body that trickles in is parsed as it arrives', () async {
     session = open({});
     final blank = session.document;

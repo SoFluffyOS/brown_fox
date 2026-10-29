@@ -7,10 +7,11 @@ import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
 
-/// A page past the worker threshold: a styled list, a title and a script.
-String _bigPage(String marker) {
+/// A styled list, a title and a script, by default larger than a page that
+/// is parsed where it is shown.
+String _bigPage(String marker, {int count = 40000}) {
   final items = StringBuffer();
-  for (var index = 0; index < 3000; index++) {
+  for (var index = 0; index < count; index++) {
     items.write('<li class="item n$index">item $index of the list</li>');
   }
   return '<!doctype html><html><head><title>$marker</title>'
@@ -54,7 +55,7 @@ void main() {
     'a large page is parsed on the worker and shows as if parsed here',
     () async {
       final html = _bigPage('worker');
-      expect(HtmlParseWorker.shouldParse(html.length), isTrue);
+      expect(html.length, greaterThan(PreviewSession.wholeInPlaceBytes));
       final blank = session.document;
       LoadTrace? trace;
       session.onLoadTrace = (milestone, loadTrace) => trace = loadTrace;
@@ -66,7 +67,7 @@ void main() {
       final last = shown.byId('last');
       expect(last, isNot(DocumentArena.noNode));
       expect(shown.styles.styleOf(last).pxOf(Prop.width), 21);
-      expect(shown.arena.childCount(shown.byId('list')), 3001);
+      expect(shown.arena.childCount(shown.byId('list')), 40001);
       expect(session.title, 'worker ran');
       final parsedHere = trace?.parseHere ?? Duration.zero;
       expect(parsedHere, greaterThan(Duration.zero));
@@ -93,6 +94,17 @@ void main() {
   test('a small page is parsed at once, without the worker', () {
     session.reload('<p id="p">x</p>');
     expect(session.document.byId('p'), isNot(DocumentArena.noNode));
+  });
+
+  test('a page that parses within a frame is parsed at once, without the '
+      'worker', () {
+    final html = _bigPage('here', count: 3000);
+    expect(HtmlParseWorker.shouldParse(html.length), isTrue);
+    session.reload(html);
+    expect(session.document.byId('last'), isNot(DocumentArena.noNode));
+    session.reloadBytes(Uint8List.fromList(utf8.encode(html)), _decodeUtf8);
+    expect(session.document.byId('last'), isNot(DocumentArena.noNode));
+    expect(worker.requests, 0);
   });
 
   test('bytes of a large page are decoded and parsed on the worker', () async {

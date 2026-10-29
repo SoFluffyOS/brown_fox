@@ -92,9 +92,10 @@ class PreviewSession extends ChangeNotifier {
   /// before showing the page without them.
   final Duration blockingTimeout;
 
-  /// Where pages of [HtmlParseWorker.minimumLength] code units or more are
-  /// decoded and parsed, so this isolate stays free for input meanwhile;
-  /// without it every page is parsed here. The host owns and closes it.
+  /// Where a page is decoded and parsed when it is still arriving, or larger
+  /// than [wholeInPlaceBytes], so this isolate stays free for input
+  /// meanwhile; without it every page is parsed here. The host owns and
+  /// closes it.
   final HtmlParseWorker? parseWorker;
 
   /// Where script files of [ScriptCompileWorker.minimumLength] bytes or
@@ -145,6 +146,15 @@ class PreviewSession extends ChangeNotifier {
   /// How long a body that is still small may take before it is parsed as
   /// it arrives anyway, so a slow page shows its top early.
   static const Duration streamAfter = Duration(milliseconds: 16);
+
+  /// A body that is all here and no larger than this is parsed where it is
+  /// shown, without the worker: the parse takes 2 to 9 ms a megabyte, within
+  /// a frame, and costs the main isolate less than sending the bytes over
+  /// and taking the parsed pieces back (a 1 MB page of text took 13 ms to
+  /// put together from the worker's pieces against 2 ms to parse). Until a
+  /// body arriving reaches this size or [streamAfter] passes, it is waited
+  /// for whole.
+  static const int wholeInPlaceBytes = 1536 * 1024;
 
   /// A page still arriving is shown once nothing more came for this long,
   /// or [streamHoldLimit] after it was staged: a body that streams in fast
@@ -438,9 +448,7 @@ class PreviewSession extends ChangeNotifier {
     );
     final worker = parseWorker;
     final offThread =
-        worker != null &&
-        !worker.isClosed &&
-        HtmlParseWorker.shouldParse(html.length);
+        worker != null && !worker.isClosed && html.length > wholeInPlaceBytes;
     if (!offThread) {
       begin(null);
       return;
@@ -453,8 +461,8 @@ class PreviewSession extends ChangeNotifier {
   }
 
   /// Loads a page from its [bytes], which [decode] turns into text. With a
-  /// [parseWorker] and a large page both happen on the worker; otherwise as
-  /// [reload] does with the decoded text.
+  /// [parseWorker] and a page larger than [wholeInPlaceBytes] both happen on
+  /// the worker; otherwise as [reload] does with the decoded text.
   void reloadBytes(
     Uint8List bytes,
     HtmlDecoder decode, {
@@ -464,11 +472,8 @@ class PreviewSession extends ChangeNotifier {
     Object? pageKey,
   }) {
     final worker = parseWorker;
-    // UTF-8 markup decodes to at most as many code units as it has bytes.
     final offThread =
-        worker != null &&
-        !worker.isClosed &&
-        HtmlParseWorker.shouldParse(bytes.length);
+        worker != null && !worker.isClosed && bytes.length > wholeInPlaceBytes;
     if (!offThread) {
       reload(
         decode(bytes),
@@ -535,11 +540,8 @@ class PreviewSession extends ChangeNotifier {
       leavingIdle: leavingIdle,
     );
     final worker = parseWorker;
-    // UTF-8 markup decodes to at most as many code units as it has bytes.
     final offThread =
-        worker != null &&
-        !worker.isClosed &&
-        HtmlParseWorker.shouldParse(bytes.length);
+        worker != null && !worker.isClosed && bytes.length > wholeInPlaceBytes;
     if (!offThread) {
       begin(decode(bytes), null);
       return;
@@ -552,8 +554,8 @@ class PreviewSession extends ChangeNotifier {
     );
   }
 
-  /// Loads a page while its [body] downloads. Once the body is as large as
-  /// [HtmlParseWorker.minimumLength], or after [streamAfter], it is decoded
+  /// Loads a page while its [body] downloads. Once the body is larger than
+  /// [wholeInPlaceBytes], or after [streamAfter], it is decoded
   /// with what [decoder] makes and parsed on the [parseWorker] as it
   /// arrives: the files it names are asked for as soon as their elements
   /// are parsed, and the page is shown once its head is complete and what
@@ -616,9 +618,7 @@ class PreviewSession extends ChangeNotifier {
       parse.add(chunk);
       return;
     }
-    if (HtmlParseWorker.shouldParse(load.received.length)) {
-      _startStreaming(load);
-    }
+    if (load.received.length > wholeInPlaceBytes) _startStreaming(load);
   }
 
   /// Hands the body so far to the worker and the rest as it comes.

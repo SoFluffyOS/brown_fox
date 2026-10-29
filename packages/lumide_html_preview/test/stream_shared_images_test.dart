@@ -67,21 +67,30 @@ void main() {
       sharedImages: shared,
     )..onLoadTrace = (milestone, _) => milestones.add(milestone);
     final body = StreamController<List<int>>();
-    session.reloadStream(
-      body.stream,
-      decoder: Utf8ChunkDecoder.new,
-      decodeWhole: (bytes) => utf8.decode(bytes, allowMalformed: true),
-      entryPath: _page,
-      resetScroll: true,
+    // Its timers run on the real clock, as the page's network does.
+    await tester.runAsync(
+      () async => session.reloadStream(
+        body.stream,
+        decoder: Utf8ChunkDecoder.new,
+        decodeWhole: (bytes) => utf8.decode(bytes, allowMalformed: true),
+        entryPath: _page,
+        resetScroll: true,
+      ),
     );
-    // The whole body comes at once, so its pictures are in the pieces the
+    // The body so far goes to the worker in one piece once the session
+    // stops waiting for its end, so its pictures are in the piece the
     // worker sends back before the page is staged.
     body.add(
       utf8.encode(
         '<!doctype html><body><img id="logo" src="/logo.png">'
-        '${_filler(3000)}</body>',
+        '${_filler(3000)}',
       ),
     );
+    await tester.runAsync(
+      () => Future<void>.delayed(PreviewSession.streamAfter * 3),
+    );
+    expect(worker.requests, 1);
+    body.add(utf8.encode('</body>'));
     await tester.runAsync(body.close);
     for (var step = 0; step < 200; step++) {
       if (milestones.contains(LoadMilestone.settled)) break;

@@ -64,6 +64,9 @@ final class HtmlParseWorker {
   /// Whether [close] was called.
   bool get isClosed => _closed;
 
+  /// How many parses and streams were sent to the worker.
+  int get requests => _nextId;
+
   /// Parses [html] on the worker. Completes with `null` when the worker
   /// could not parse it, or was closed; the caller then parses it itself.
   Future<ParsedHtml?> parse(String html) => _send(html, null, null);
