@@ -1223,8 +1223,53 @@ final class FlexLayouter {
         }
       }
       item.crossPosition = line.crossPosition + crossOffset;
+      _recordAutoMargins(item, isRow, autoShare, slack);
       _place(item, node, metrics, isRow, start);
     }
+  }
+
+  /// Keeps what the automatic margins of [item] came to, for
+  /// `getComputedStyle`: the main axis shares its room among them, the cross
+  /// axis gives them what the item leaves in its line.
+  void _recordAutoMargins(
+    _Item item,
+    bool isRow,
+    double mainShare,
+    double lineSlack,
+  ) {
+    final store = engine.store;
+    final hasAuto =
+        item.autoMainStart ||
+        item.autoMainEnd ||
+        item.autoCrossStart ||
+        item.autoCrossEnd;
+    if (!hasAuto) {
+      if (store.autoMargins.isNotEmpty) store.autoMargins.remove(item.node);
+      return;
+    }
+    final slack = math.max(0.0, lineSlack);
+    final crossStart = switch ((item.autoCrossStart, item.autoCrossEnd)) {
+      (true, true) => slack / 2,
+      (true, false) => slack,
+      _ => 0.0,
+    };
+    final crossEnd = switch ((item.autoCrossStart, item.autoCrossEnd)) {
+      (true, true) => slack / 2,
+      (false, true) => slack,
+      _ => 0.0,
+    };
+    final mainStart = switch (item.autoMainStart) {
+      true => mainShare,
+      false => 0.0,
+    };
+    final mainEnd = switch (item.autoMainEnd) {
+      true => mainShare,
+      false => 0.0,
+    };
+    store.autoMargins[item.node] = switch (isRow) {
+      true => [crossStart, mainEnd, crossEnd, mainStart],
+      false => [mainStart, crossEnd, mainEnd, crossStart],
+    };
   }
 
   void _place(

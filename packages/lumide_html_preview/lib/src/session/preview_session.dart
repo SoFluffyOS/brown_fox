@@ -2850,6 +2850,50 @@ final class _SessionEnvironment implements DomEnvironment {
   }
 
   @override
+  bool makesBox(int node) {
+    final arena = _document.arena;
+    if (node < 0 || node >= arena.length || !arena.isElement(node)) {
+      return false;
+    }
+    return UsedStyle(_document.layout).makesBox(node);
+  }
+
+  @override
+  double? usedLength(int node, int prop) {
+    final arena = _document.arena;
+    if (node < 0 || node >= arena.length || !arena.isElement(node)) {
+      return null;
+    }
+    session._flushSheetChanges();
+    _document.layoutFor(node);
+    final used = UsedStyle(_document.layout);
+    // A vertical offset resolves against the height of the box it is placed
+    // in, which only its own layout settles.
+    final isVertical = prop == Prop.top || prop == Prop.bottom;
+    final container = used.containerOf(node);
+    if (isVertical && container != DocumentArena.noNode) {
+      _document.layoutFor(container);
+    }
+    return used.length(node, prop);
+  }
+
+  @override
+  ({DomTracks columns, DomTracks rows})? gridTracks(int node) {
+    final arena = _document.arena;
+    if (node < 0 || node >= arena.length || !arena.isElement(node)) {
+      return null;
+    }
+    session._flushSheetChanges();
+    _document.layoutFor(node);
+    final tracks = _document.layout.store.gridTracks[node];
+    if (tracks == null) return null;
+    return (
+      columns: (sizes: tracks.columns, names: tracks.columnNames),
+      rows: (sizes: tracks.rows, names: tracks.rowNames),
+    );
+  }
+
+  @override
   bool get layoutOwed =>
       session._viewMoving() &&
       _document.restyleSlice != null &&

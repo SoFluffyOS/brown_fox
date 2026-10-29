@@ -1417,6 +1417,24 @@ final class GridLayouter {
       case false:
         engine.store.runs[node] = runs;
     }
+    engine.store.gridTracks[node] = GridTracks(
+      columns: [
+        for (final track in columnTracks)
+          switch (track.collapsed) {
+            true => 0.0,
+            false => track.size,
+          },
+      ],
+      rows: [
+        for (final track in rowTracks)
+          switch (track.collapsed) {
+            true => 0.0,
+            false => track.size,
+          },
+      ],
+      columnNames: columns.names,
+      rowNames: rows.names,
+    );
     engine.store.baseline[node] = double.nan;
     return definiteHeight ?? rowsUsed;
   }

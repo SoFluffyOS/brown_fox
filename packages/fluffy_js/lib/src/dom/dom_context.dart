@@ -24,6 +24,12 @@ base class JsDomNode extends JsObject {
 /// A box in document coordinates.
 typedef DomBox = ({double x, double y, double width, double height});
 
+/// The sizes of the tracks of a grid container along one axis, and the names
+/// of the lines between them: one list of names per line, which may be
+/// shorter than the tracks are many when the lines past the template have
+/// none.
+typedef DomTracks = ({List<double> sizes, List<List<String>> names});
+
 /// What the script engine needs to know about the page it runs in.
 abstract interface class DomEnvironment {
   double get viewportWidth;
@@ -57,6 +63,22 @@ abstract interface class DomEnvironment {
   /// host can work it out laying out no more than it needs; `null` leaves
   /// the read to [ensureLayoutFor].
   ({double left, double top})? offsetPosition(int node);
+
+  /// Whether the element [node] is laid out as a box, as a block, an
+  /// inline block or a replaced element is, rather than as an inline that
+  /// wraps what it holds, or not at all: `width` and `height` of an inline
+  /// read as `auto`.
+  bool makesBox(int node);
+
+  /// The used value in pixels of the margin, padding or offset [prop] of
+  /// the element [node], for a computed value that layout resolves (`auto`
+  /// or a percentage), and `null` when [node] is not a box that has one.
+  /// The host lays out what the read needs, and no more.
+  double? usedLength(int node, int prop);
+
+  /// The tracks the grid container [node] laid out, or `null` when it is
+  /// not one that is laid out.
+  ({DomTracks columns, DomTracks rows})? gridTracks(int node);
 
   /// Whether bringing layout up to date now would restyle or lay out what
   /// the view's next frames do anyway, cut to fit them, as while the page
@@ -174,6 +196,15 @@ final class HeadlessEnvironment implements DomEnvironment {
 
   @override
   ({double offset, double client})? widths(int node) => null;
+
+  @override
+  bool makesBox(int node) => boxes.containsKey(node);
+
+  @override
+  double? usedLength(int node, int prop) => null;
+
+  @override
+  ({DomTracks columns, DomTracks rows})? gridTracks(int node) => null;
 
   @override
   ({double left, double top})? offsetPosition(int node) => null;

@@ -128,6 +128,27 @@ final class InlineBoxRange {
   final int end;
 }
 
+/// The tracks of a grid container as laid out: their sizes in pixels, in
+/// both directions, and the names of the lines between them, which
+/// `getComputedStyle` writes as the resolved value of
+/// `grid-template-columns` and `grid-template-rows`.
+final class GridTracks {
+  const GridTracks({
+    required this.columns,
+    required this.rows,
+    required this.columnNames,
+    required this.rowNames,
+  });
+
+  final List<double> columns;
+  final List<double> rows;
+
+  /// For each line, the names it has: one more entry than there are tracks,
+  /// or fewer when the lines past the template have none.
+  final List<List<String>> columnNames;
+  final List<List<String>> rowNames;
+}
+
 /// Per-node layout state that lives beside the arena's geometry lanes.
 final class LayoutStore {
   LayoutStore([int capacity = 1024]) {
@@ -220,6 +241,14 @@ final class LayoutStore {
 
   /// Absolutely positioned and fixed children, in tree order.
   final Map<int, List<int>> outOfFlow = {};
+
+  /// The used top, right, bottom and left margins of a flex item that has an
+  /// automatic one, which a flex layout shares out among them; the rest of
+  /// the boxes read theirs from the lanes above.
+  final Map<int, List<double>> autoMargins = {};
+
+  /// The track sizes a grid container used on its last layout.
+  final Map<int, GridTracks> gridTracks = {};
 
   /// How far a box's own content reaches past its border box, relative to
   /// its top-left, for culling. Equal to the size when nothing overflows.
@@ -339,6 +368,8 @@ final class LayoutStore {
 
   /// Marks every cached layout stale.
   void invalidateAll() {
+    autoMargins.clear();
+    gridTracks.clear();
     cacheFlags.fillRange(0, cacheFlags.length, 0);
     epoch++;
   }

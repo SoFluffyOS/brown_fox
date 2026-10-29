@@ -206,7 +206,12 @@ final class ComputedText {
       first = 'center';
       second = tokens.first;
     }
-    return '${axis(first, width, true)} ${axis(second, height, false)}';
+    final plane = '${axis(first, width, true)} ${axis(second, height, false)}';
+    // A third value is the depth, which has no box to be a share of.
+    if (tokens.length != 3) return plane;
+    final depth = double.tryParse(tokens[2].replaceFirst(RegExp('px\$'), ''));
+    if (depth == null) return plane;
+    return '$plane ${JsComputedStyle.trim(depth)}px';
   }
 
   int get _currentColor => style.numberOf(Prop.color).toInt();

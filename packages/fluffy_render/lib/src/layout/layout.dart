@@ -17,3 +17,4 @@ export 'package:fluffy_render/src/layout/replaced.dart';
 export 'package:fluffy_render/src/layout/script_cache.dart';
 export 'package:fluffy_render/src/layout/transform_list.dart';
 export 'package:fluffy_render/src/layout/viewport_deferral.dart';
+export 'package:fluffy_render/src/layout/used_style.dart';

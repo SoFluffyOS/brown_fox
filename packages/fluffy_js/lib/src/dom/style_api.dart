@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
@@ -815,14 +817,18 @@ final class JsComputedStyle extends JsObject {
       ctx.environment.ensureLayoutFor(node);
       final box = ctx.environment.boundingBox(node);
       if (box != null && !computed.isDisplayNone) {
-        final size = switch (kebab) {
-          'width' => box.width,
-          _ => box.height,
-        };
-        return '${_trim(size)}px';
+        // An inline box has no size of its own to resolve to.
+        final isBox = pseudo.isNotEmpty || ctx.environment.makesBox(node);
+        if (isBox) {
+          return '${_trim(_contentSize(node, computed, box, kebab == 'width'))}px';
+        }
       }
     }
     final id = PropertyTable.idOf(kebab);
+    if (id >= 0 && !computed.isDisplayNone) {
+      if (_usedValue(styled, computed, id) case final used?) return used;
+      if (_gridTracks(styled, computed, id) case final tracks?) return tracks;
+    }
     final parent = ctx.arena.flatParent(styled);
     final text = ComputedText(
       atoms: ctx.arena.atoms,
@@ -850,22 +856,119 @@ final class JsComputedStyle extends JsObject {
     if (id >= 0) return text.longhand(id, kebab);
     if (text.shorthand(kebab) case final written?) return written;
     if (text.physical(kebab) case final side?) return value(side);
-    final shorthand = _shorthand(computed, kebab);
+    final shorthand = _shorthand(computed, kebab, styled);
     if (shorthand.isNotEmpty) return shorthand;
     return text.unmodeled(kebab);
   }
 
-  String _shorthand(ComputedStyle style, String name) {
+  /// The size `width` or `height` resolves to: that of the border box where
+  /// it sizes that, else of the content box inside the padding and borders.
+  double _contentSize(int node, ComputedStyle computed, DomBox box, bool wide) {
+    if (pseudo.isNotEmpty) {
+      return switch (wide) {
+        true => box.width,
+        false => box.height,
+      };
+    }
+    final (outer, first, second, firstBorder, secondBorder) = switch (wide) {
+      true => (
+        box.width,
+        Prop.paddingLeft,
+        Prop.paddingRight,
+        Prop.borderLeftWidth,
+        Prop.borderRightWidth,
+      ),
+      false => (
+        box.height,
+        Prop.paddingTop,
+        Prop.paddingBottom,
+        Prop.borderTopWidth,
+        Prop.borderBottomWidth,
+      ),
+    };
+    if (computed.sizesBorderBox) return outer;
+    final padding =
+        (ctx.environment.usedLength(node, first) ?? 0) +
+        (ctx.environment.usedLength(node, second) ?? 0);
+    final borders = computed.pxOf(firstBorder) + computed.pxOf(secondBorder);
+    return math.max(0.0, outer - padding - borders);
+  }
+
+  /// Whether the computed value of [prop] is one layout still has to
+  /// resolve: `auto` or a percentage of a margin, a percentage of a padding,
+  /// `auto` or a percentage of the offset of a positioned box.
+  static bool _needsLayout(ComputedStyle style, int prop) {
+    final isAuto = style.isAuto(prop);
+    final isPercent =
+        style.kindOf(prop) == ValueKind.length && style.percentOf(prop) != 0;
+    switch (prop) {
+      case Prop.marginTop ||
+          Prop.marginRight ||
+          Prop.marginBottom ||
+          Prop.marginLeft:
+        return isAuto || isPercent;
+      case Prop.paddingTop ||
+          Prop.paddingRight ||
+          Prop.paddingBottom ||
+          Prop.paddingLeft:
+        return isPercent;
+      case Prop.top || Prop.right || Prop.bottom || Prop.left:
+        return switch (style.position) {
+          Kw.relative || Kw.absolute || Kw.fixed => isAuto || isPercent,
+          Kw.sticky => isPercent,
+          _ => false,
+        };
+    }
+    return false;
+  }
+
+  /// The used value of a margin, padding or offset that is not a plain
+  /// length, as a box that is laid out has it, or `null` to read the
+  /// computed one.
+  String? _usedValue(int styled, ComputedStyle computed, int prop) {
+    if (!_needsLayout(computed, prop)) return null;
+    ctx.environment.ensureLayoutFor(styled);
+    final px = ctx.environment.usedLength(styled, prop);
+    if (px == null) return null;
+    return '${_trim(px)}px';
+  }
+
+  /// The tracks of a grid container written as the sizes they came to, with
+  /// the names of the lines between them, or `null` for anything else.
+  String? _gridTracks(int styled, ComputedStyle computed, int prop) {
+    final isColumns = prop == Prop.gridTemplateColumns;
+    if (!isColumns && prop != Prop.gridTemplateRows) return null;
+    final display = computed.display;
+    if (display != Kw.grid && display != Kw.inlineGrid) return null;
+    ctx.environment.ensureLayoutFor(styled);
+    final tracks = ctx.environment.gridTracks(styled);
+    if (tracks == null) return null;
+    final axis = switch (isColumns) {
+      true => tracks.columns,
+      false => tracks.rows,
+    };
+    if (axis.sizes.isEmpty) return 'none';
+    final parts = <String>[];
+    for (var line = 0; line <= axis.sizes.length; line++) {
+      if (line < axis.names.length && axis.names[line].isNotEmpty) {
+        parts.add('[${axis.names[line].join(' ')}]');
+      }
+      if (line < axis.sizes.length) parts.add('${_trim(axis.sizes[line])}px');
+    }
+    return parts.join(' ');
+  }
+
+  String _shorthand(ComputedStyle style, String name, int styled) {
     String sides(String prefix, String suffix) {
       final values = [
         for (final side in const ['top', 'right', 'bottom', 'left'])
-          serialize(
-            ctx.arena.atoms,
+          _sideValue(
             style,
             PropertyTable.idOf(switch (prefix.isEmpty) {
               true => side,
               false => '$prefix-$side$suffix',
             }),
+            styled,
           ),
       ];
       // Written the shortest way, as browsers serialize a box shorthand.
@@ -891,6 +994,14 @@ final class JsComputedStyle extends JsObject {
         return serialize(ctx.arena.atoms, style, Prop.backgroundColor);
     }
     return '';
+  }
+
+  /// One side of a box shorthand, resolved where the box has it.
+  String _sideValue(ComputedStyle style, int prop, int styled) {
+    if (!style.isDisplayNone) {
+      if (_usedValue(styled, style, prop) case final used?) return used;
+    }
+    return serialize(ctx.arena.atoms, style, prop);
   }
 
   static String serialize(AtomTable atoms, ComputedStyle style, int prop) {
@@ -984,13 +1095,39 @@ final class JsComputedStyle extends JsObject {
     return _trim(alpha / 255);
   }
 
+  /// [value] to six significant digits, as Chrome writes a number: a value
+  /// exactly between two of them goes to the even one, as `printf` does.
+  static String _sixDigits(num value) {
+    final rounded = value.toStringAsPrecision(6);
+    final exact = value.toStringAsPrecision(21);
+    var kept = 0;
+    for (var index = 0; index < exact.length; index++) {
+      final unit = exact.codeUnitAt(index);
+      final isDigit = unit >= 0x30 && unit <= 0x39;
+      if (!isDigit) continue;
+      if (kept == 0 && unit == 0x30) continue;
+      kept++;
+      if (kept < 6) continue;
+      final rest = exact.substring(index + 1);
+      final isTie =
+          rest.isNotEmpty &&
+          rest.startsWith('5') &&
+          rest.substring(1).replaceAll('0', '').isEmpty;
+      final isEven = (unit - 0x30).isEven;
+      if (isTie && isEven) return exact.substring(0, index + 1);
+      return rounded;
+    }
+    return rounded;
+  }
+
   /// [value] with no more than four decimals and none that are zero.
   static String trim(num value) => _trim(value);
 
   static String _trim(num value) {
     if (value == value.truncate()) return value.truncate().toString();
-    return value
-        .toStringAsFixed(4)
+    final digits = _sixDigits(value);
+    if (digits.contains('e')) return '0';
+    return digits
         .replaceFirst(RegExp(r'0+$'), '')
         .replaceFirst(RegExp(r'\.$'), '');
   }
