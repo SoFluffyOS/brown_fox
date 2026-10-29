@@ -1,13 +1,16 @@
 // Runs the DOM conformance sweep in conformance/dom_sweep against Chrome's
 // recorded answers.
 //
-//   dart run tool/dom_sweep.dart              per-check results and a summary
-//   dart run tool/dom_sweep.dart --failures   only the failing checks
-//   dart run tool/dom_sweep.dart --update     also rewrite expected_pass.txt
-//                                             and summary.json
-//   dart run tool/dom_sweep.dart --chrome-tests FILE
-//                                             write window.__tests for the
-//                                             Chrome page (dom_sweep_chrome.sh)
+//   tool/dom_sweep.sh                 per-check results and a summary
+//   tool/dom_sweep.sh --failures      only the failing checks
+//   tool/dom_sweep.sh --update        also rewrite expected_pass.txt and
+//                                     summary.json
+//   tool/dom_sweep.sh --chrome-tests FILE
+//                                     write window.__tests for the Chrome
+//                                     page (dom_sweep_chrome.sh)
+//
+// Run it through tool/dom_sweep.sh, which holds the memory cap
+// (tool/mem_cap.sh), never as a bare `dart run`.
 //
 // Exits 1 when a check listed in expected_pass.txt no longer passes.
 import 'dart:convert';
@@ -106,7 +109,7 @@ void main(List<String> args) {
     ];
     expectedFile.writeAsStringSync(
       '# Checks of battery.txt that pass in the engine, in battery order.\n'
-      '# Regenerate with `dart run tool/dom_sweep.dart --update`; the\n'
+      '# Regenerate with `tool/dom_sweep.sh --update`; the\n'
       '# `layout.*` checks are recorded by lumide_html_preview\'s\n'
       '# test/dom_sweep_layout_test.dart (SWEEP_UPDATE=1).\n'
       '${ordered.join('\n')}\n',

@@ -1,5 +1,5 @@
 # Checks of battery.txt that pass in the engine, in battery order.
-# Regenerate with `dart run tool/dom_sweep.dart --update`; the
+# Regenerate with `tool/dom_sweep.sh --update`; the
 # `layout.*` checks are recorded by lumide_html_preview's
 # test/dom_sweep_layout_test.dart (SWEEP_UPDATE=1).
 ins.beforebegin

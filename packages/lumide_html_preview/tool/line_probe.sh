@@ -9,7 +9,8 @@
 # and in all, how many values lie within half a pixel and within one pixel of
 # Chrome's. PROBE_SHOW=1 lists every vertical value further off than half a
 # pixel, PROBE_SHOW=all the horizontal ones too, PROBE_OUT=DIR writes the
-# engine's answers there.
+# engine's answers there. The engine side runs in a memory-capped scope
+# (tool/mem_cap.sh, BENCH_MEMORY_MAX, default 6G) and exits 137 when killed.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 probe="$here/tool/line_probe"
@@ -63,5 +64,10 @@ PY
   for pid in $(pgrep -f "[u]ser-data-dir=$work/profile" || true); do kill "$pid" 2>/dev/null || true; done
 fi
 cd "$here"
+log=$(mktemp "${TMPDIR:-/tmp}/line_probe.XXXXXX")
+trap 'rm -f "$log"' EXIT
+probe_status=0
 PROBE_DIR="$probe" PROBE_PAGES="$(IFS=,; echo "${pages[*]}")" \
-  flutter test tool/line_probe_test.dart 2>&1 | grep -E "^(Shell: )?(PROBE|OFF)|Error|Exception" | sed 's/^Shell: //' || true
+  "$here/../../tool/mem_cap.sh" flutter test tool/line_probe_test.dart >"$log" 2>&1 || probe_status=$?
+grep -E "^(Shell: )?(PROBE|OFF)|^!! killed|Error|Exception" "$log" | sed 's/^Shell: //' || true
+[ "$probe_status" -ne 137 ] || exit 137

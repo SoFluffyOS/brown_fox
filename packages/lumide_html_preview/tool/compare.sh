@@ -6,9 +6,12 @@
 # from one run to the next. SHOT_HTTP=1 serves the folder to Chrome from a
 # server on loopback instead of file://, where Chrome refuses module scripts
 # and fetches the engine runs.
-# It runs under the machine-wide bench lock (tool/bench_lock.sh), alone.
+# It runs under the machine-wide bench lock (tool/bench_lock.sh), alone, and
+# the engine side in a memory-capped scope (tool/mem_cap.sh, BENCH_MEMORY_MAX,
+# default 6G): a page that runs away is killed at the cap and the run exits 137.
 set -euo pipefail
 source "$(cd "$(dirname "$0")/../../.." && pwd)/tool/bench_lock.sh"
+mem_cap="$(cd "$(dirname "$0")/../../.." && pwd)/tool/mem_cap.sh"
 bench_lock_exclusive_exec "$BASH" "$0" "$@"
 dir=$(realpath "$1")
 width=${2:-1280}
@@ -58,7 +61,12 @@ shoot --virtual-time-budget=4000
 stop_server
 server=""
 cd "$here"
+log=$(mktemp "${TMPDIR:-/tmp}/compare.XXXXXX")
+trap 'stop_server; rm -f "$log"' EXIT
+shot_status=0
 SHOT_HTML="$page" SHOT_OUT="$dir/fluffy.png" SHOT_W="$width" SHOT_H="$height" \
   SHOT_FULL="$([ "$full" = full ] && echo 1 || echo 0)" \
-  flutter test tool/shot_test.dart 2>&1 | grep -E "^(Shell: )?(SHOT|BOX|CONSOLE|REPORT)|Error|Exception" || true
+  "$mem_cap" flutter test tool/shot_test.dart >"$log" 2>&1 || shot_status=$?
+grep -E "^(Shell: )?(SHOT|BOX|CONSOLE|REPORT)|^!! killed|Error|Exception" "$log" || true
+[ "$shot_status" -ne 137 ] || exit 137
 python3 "$here/tool/side_by_side.py" "$dir"

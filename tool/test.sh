@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Runs package test suites one at a time, each in a memory-capped scope, so a
-# runaway test is killed instead of taking the machine down.
+# Runs package test suites one at a time, each in a memory-capped scope
+# (tool/mem_cap.sh), so a runaway test is killed instead of taking the machine
+# down; a kill prints "killed by the memory cap" and the package fails.
 # Usage: tool/test.sh [package ...]   (default: every package)
 # TEST_ARGS passes paths or flags to the runner (one package then, such as
 # TEST_ARGS=test/plain_lines_test.dart tool/test.sh fluffy_render) and
@@ -28,7 +29,7 @@ acquire_slot
 # beside a bench and a bench never starts beside it.
 source tool/bench_lock.sh
 run_suite() {
-  (cd "$1" && systemd-run --user --scope -q -p MemoryMax="$cap" -p MemorySwapMax=0 \
+  (cd "$1" && ../../tool/mem_cap.sh --cap "$cap" \
     timeout 1800 $2 --concurrency=2 -r "${TEST_REPORTER:-failures-only}" ${TEST_ARGS:-})
 }
 packages=("$@")

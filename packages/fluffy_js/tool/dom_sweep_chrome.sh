@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Records headless Chrome's answers for the DOM conformance sweep into
 # conformance/dom_sweep/chrome.json. Run it after changing battery.txt or
-# runner.js, then `dart run tool/dom_sweep.dart --update`.
+# runner.js, then `tool/dom_sweep.sh --update`.
 #
 # Chrome runs headless (never on the user's display), holding the
 # machine-wide bench lock shared as a test suite does (tool/bench_lock.sh) and
 # also the lock BENCH_LOCK names, if any; only the processes it started are
-# stopped afterwards.
+# stopped afterwards. The engine side (dart run) is memory-capped through
+# tool/mem_cap.sh (BENCH_MEMORY_MAX, default 6G).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source ../../tool/bench_lock.sh
@@ -15,7 +16,7 @@ chrome="${CHROME:-google-chrome}"
 work=$(mktemp -d "${TMPDIR:-/tmp}/dom_sweep.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-dart run tool/dom_sweep.dart --chrome-tests "$work/tests.js"
+tool/dom_sweep.sh --chrome-tests "$work/tests.js"
 cp "$dir/runner.js" "$work/runner.js"
 cat > "$work/page.html" <<'EOF'
 <!DOCTYPE html>

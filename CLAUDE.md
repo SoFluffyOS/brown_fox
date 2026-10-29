@@ -15,10 +15,11 @@ dart pub get                                   # from the repo root (workspace)
 dart analyze                                   # whole workspace
 dart fix --apply && dart format .
 tool/test.sh fluffy_js                           # one package, memory-capped, --concurrency=2
+tool/mem_cap.sh flutter test tool/x_test.dart    # any other run over page content, memory-capped
 cd packages/fluffy_core && dart test           # one pure-Dart package
 cd packages/fluffy_render && flutter test      # Flutter packages
 cd packages/fluffy_html && dart test test/parse_benchmark_test.dart   # milestone benchmarks
-cd packages/fluffy_js && dart run tool/dom_sweep.dart [--failures] [--update]  # DOM conformance sweep against Chrome's answers
+cd packages/fluffy_js && tool/dom_sweep.sh [--failures] [--update]  # DOM conformance sweep against Chrome's answers
 cd packages/fluffy_js && tool/dom_sweep_chrome.sh   # re-record Chrome's answers (holds the bench lock shared, as a suite)
 packages/lumide_html_preview/tool/compare.sh SITE_DIR [W] [H]   # one page against Chrome's screenshot (holds the bench lock)
 packages/lumide_html_preview/tool/line_probe.sh [--chrome] [page ...]   # line and box geometry of the probe pages against Chrome's, value by value (--chrome re-records Chrome)
@@ -100,6 +101,7 @@ Run expensive work (parse, cascade, layout) synchronously only within a frame bu
 - Prefer tests on real behavior (parse, cascade, run, lay out) over mocks.
 - Run suites one package at a time with `tool/test.sh [package]`: each run is memory-capped (`TEST_MEMORY_MAX`, default 6G), uses `--concurrency=2` and a timeout, and waits for one of two machine-wide test slots (`TEST_SLOTS`). Never run several packages' suites in parallel. Each package's `dart_test.yaml` sets the same concurrency and a per-test timeout.
 - Benches and suites never overlap. `tool/bench_lock.sh` keeps one machine-wide lock, `${XDG_RUNTIME_DIR:-/tmp}/brownfox-bench.lock` (beside the `brownfox-test-slots` directory): `compare.sh` and the other benches hold it exclusively, and the test runner holds it shared around each suite, so a suite waits while a bench runs and a bench waits for the suites already running (and stops new ones from starting). Time things only through those tools; a timing you run by hand belongs under `flock -o ${XDG_RUNTIME_DIR:-/tmp}/brownfox-bench.lock <command>`. An older outer `flock` around a bench still works beside it.
+- Every tool that runs page content is memory-capped, not only the test runners: `compare.sh`, `line_probe.sh`, `dom_sweep.sh` and `dom_sweep_chrome.sh` start their Dart VM or `flutter_tester` through `tool/mem_cap.sh` (`systemd-run --user --scope -p MemoryMax=$BENCH_MEMORY_MAX -p MemorySwapMax=0`, default 6G, beside `TEST_MEMORY_MAX`; the test runners use `TEST_MEMORY_MAX` through the same helper). When the cap kills something the run prints `!! killed by the memory cap at 6G` and exits 137: do not retry it blindly, find what grew. Without a user systemd it falls back to `ulimit -v` with a warning, never to uncapped. Never run `flutter_tester`, `dart run` on page content or `flutter test` outside a capped wrapper: an ad-hoc tool test or script is `tool/mem_cap.sh flutter test tool/x_test.dart` (a 28 GB `flutter_tester` from an uncapped `compare.sh` once triggered a global out-of-memory kill).
 - A script test must be bounded: every loop in test JavaScript terminates on its own, and a test that raises the harness fuel raises it only as far as the work needs. A runaway loop that also grows an array is how a test reached 20 GB and was killed by the kernel.
 
 ## Commits

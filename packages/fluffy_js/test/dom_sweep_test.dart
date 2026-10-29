@@ -5,7 +5,7 @@ import 'package:test/test.dart';
 
 /// Every check in conformance/dom_sweep/expected_pass.txt must keep matching
 /// Chrome. A check that starts passing is fine; record it with
-/// `dart run tool/dom_sweep.dart --update`.
+/// `tool/dom_sweep.sh --update`.
 void main() {
   test('the DOM conformance sweep keeps every check that passed', () {
     const dir = 'conformance/dom_sweep';
