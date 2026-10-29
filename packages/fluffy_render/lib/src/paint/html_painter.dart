@@ -613,7 +613,7 @@ final class HtmlPainter {
     }
     final opacity = switch (flat) {
       true => 1.0,
-      false => animated?.opacity ?? style.opacity,
+      false => (animated?.opacity ?? style.opacity) * _inlineFade(node),
     };
     final layered = opacity < 1;
     // A box that blends is drawn apart and laid over what is behind it as
@@ -1745,8 +1745,16 @@ final class HtmlPainter {
             style.pxOf(Prop.borderLeftWidth) >
         0;
     if (!hasBackground && !hasBorder && !hasImages) return const [];
+    final fade = style.opacity * _inlineFade(box.node);
+    if (fade <= 0) return const [];
     final boxes = paragraph.getBoxesForRange(box.start, box.end);
     if (boxes.isEmpty) return const [];
+    if (fade < 1) {
+      canvas.saveLayer(
+        null,
+        _layerPaint..color = ui.Color.fromRGBO(0, 0, 0, fade),
+      );
+    }
     final textClip = _clipsToText(style);
     final taken = <ui.Rect>[];
     final metrics = BoxMetrics(style, 0);
@@ -1802,7 +1810,24 @@ final class HtmlPainter {
       }
       _paintBorders(canvas, style, rounded);
     }
+    if (fade < 1) canvas.restore();
     return taken;
+  }
+
+  /// The opacity the inline boxes around [node] give it. An inline box is
+  /// no layer of its own, so what it holds takes its opacity: its text fades
+  /// as its paragraph is built, its boxes here.
+  double _inlineFade(int node) {
+    final arena = _engine.arena;
+    var fade = 1.0;
+    var parent = arena.flatParent(node);
+    while (parent != DocumentArena.noNode) {
+      final style = _engine.style(parent);
+      if (style.display != Kw.inline) return fade;
+      fade *= style.opacity;
+      parent = arena.flatParent(parent);
+    }
+    return fade;
   }
 
   void _paintInlineImages(

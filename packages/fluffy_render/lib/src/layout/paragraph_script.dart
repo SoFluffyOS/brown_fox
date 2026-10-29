@@ -102,6 +102,10 @@ final class ParagraphScript {
     return false;
   }
 
+  /// Whether text in it stands in an inline box with `opacity`, whose
+  /// glyphs [build] fades.
+  var _fades = false;
+
   /// Whether a placeholder is in it, a box or a spacer.
   var hasPlaceholders = false;
 
@@ -644,6 +648,12 @@ final class ParagraphScript {
   static const Object _none = Object();
 
   void _record(int op, Object arg, int shapeHash) {
+    if (arg is ComputedStyle &&
+        (op == _push || op == _pushPlain) &&
+        arg.opacity < 1 &&
+        arg.display == Kw.inline) {
+      _fades = true;
+    }
     if (_tracking) {
       switch (op) {
         case _push || _pushPlain || _pushUndecorated:
@@ -927,6 +937,10 @@ final class ParagraphScript {
     // being added: the style and whether it is decorated, null for the
     // pushes that take none of its own.
     final open = <(ComputedStyle, bool)?>[];
+    final fader = switch (_fades) {
+      true => _TextFader(_styles),
+      false => null,
+    };
     var at = 0;
     var first = 0;
     var from = 0;
@@ -936,6 +950,7 @@ final class ParagraphScript {
       from = _lineBreakAt;
       for (final pushed in _lineStack) {
         _open(builder, open, _ops[pushed], _args[pushed]);
+        fader?.opened(builder, _ops[pushed], _args[pushed]);
       }
     }
     for (var index = first; index < _ops.length; index++) {
@@ -948,8 +963,10 @@ final class ParagraphScript {
             _pushUpright ||
             _pushRoom:
           _open(builder, open, _ops[index], arg);
+          fader?.opened(builder, _ops[index], arg);
         case _pop:
           if (open.isNotEmpty) open.removeLast();
+          fader?.closing(builder);
           builder.pop();
         case _text when arg is String:
           final inside = switch (open.isEmpty) {
@@ -1212,4 +1229,54 @@ final class _Placeholder {
       height == other.height &&
       align == other.align &&
       baselineOffset == other.baselineOffset;
+}
+
+/// Fades the text of inline boxes with `opacity` while a paragraph is
+/// built: each style opened in one is followed by a style that draws its
+/// colors at the product of the opacities around it.
+final class _TextFader {
+  _TextFader(this._styles);
+
+  final TextStyleBuilder _styles;
+  final List<double> _alphas = [];
+  final List<ComputedStyle?> _colors = [];
+  final List<bool> _overlaid = [];
+
+  void opened(ui.ParagraphBuilder builder, int op, Object arg) {
+    final outer = switch (_alphas.isEmpty) {
+      true => 1.0,
+      false => _alphas.last,
+    };
+    final style = switch (arg) {
+      final ComputedStyle own => own,
+      final _Room room => room.style,
+      _ => null,
+    };
+    final colors = switch ((style, _colors.isEmpty)) {
+      (final ComputedStyle own, _) => own,
+      (null, true) => null,
+      (null, false) => _colors.last,
+    };
+    final boxOpens =
+        op == ParagraphScript._push || op == ParagraphScript._pushPlain;
+    final own = switch (style) {
+      final ComputedStyle box
+          when boxOpens && box.opacity < 1 && box.display == Kw.inline =>
+        box.opacity,
+      _ => 1.0,
+    };
+    final alpha = outer * own;
+    final overlaid = alpha < 1 && colors != null;
+    if (overlaid) builder.pushStyle(_styles.fadedStyle(colors, alpha));
+    _alphas.add(alpha);
+    _colors.add(colors);
+    _overlaid.add(overlaid);
+  }
+
+  void closing(ui.ParagraphBuilder builder) {
+    if (_alphas.isEmpty) return;
+    _alphas.removeLast();
+    _colors.removeLast();
+    if (_overlaid.removeLast()) builder.pop();
+  }
 }

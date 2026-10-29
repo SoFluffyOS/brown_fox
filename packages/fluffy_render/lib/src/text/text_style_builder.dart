@@ -364,6 +364,41 @@ final class TextStyleBuilder {
     return parts;
   }
 
+  /// A style that draws the text of [style] at [alpha] of its colors, laid
+  /// over the text style [style] gives, for text in an inline box with
+  /// `opacity`: the box is no layer of its own, so its glyphs fade instead.
+  ui.TextStyle fadedStyle(ComputedStyle style, double alpha) {
+    final hidden = !style.isVisible;
+    final color = switch (hidden) {
+      true => 0,
+      false => _glyphColor(style),
+    };
+    final decorationColor = switch (style.kindOf(Prop.textDecorationColor)) {
+      ValueKind.color => style.numberOf(Prop.textDecorationColor).toInt(),
+      _ => style.color,
+    };
+    return ui.TextStyle(
+      color: ui.Color(_faded(color, alpha)),
+      decorationColor: ui.Color(_faded(decorationColor, alpha)),
+      shadows: switch (alpha > 0 && !hidden) {
+        true => [
+          for (final shadow in _shadowsOf(style) ?? const <ui.Shadow>[])
+            ui.Shadow(
+              color: shadow.color.withValues(alpha: shadow.color.a * alpha),
+              offset: shadow.offset,
+              blurRadius: shadow.blurRadius,
+            ),
+        ],
+        false => const [],
+      },
+    );
+  }
+
+  static int _faded(int argb, double alpha) {
+    final faded = (((argb >> 24) & 0xFF) * alpha.clamp(0.0, 1.0)).round();
+    return (faded << 24) | (argb & 0xFFFFFF);
+  }
+
   /// Text that only serves as a mask for `background-clip: text` is painted
   /// opaque so its shapes can cut the background out.
   int _glyphColor(ComputedStyle style) {

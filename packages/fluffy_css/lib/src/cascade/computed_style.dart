@@ -126,6 +126,11 @@ final class ComputedStyle {
         return false;
       }
     }
+    // The text of an inline box fades with its opacity.
+    final fadesText =
+        opacity != other.opacity &&
+        (display == Kw.inline || other.display == Kw.inline);
+    if (fadesText) return false;
     return sameTextLayout(other);
   }
 
