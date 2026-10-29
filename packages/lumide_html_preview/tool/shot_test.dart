@@ -10,6 +10,8 @@
 //                   scrolled to the bottom as a tab does (`_bottom.png`), and
 //                   the whole page painted from the layout that left behind
 //                   (`_full.png`, at most SHOT_FULL_CAP px, default 16000)
+//   SHOT_MAX_RSS_MB resident memory the run may hold (default 4096); past
+//                   it the run prints `SHOT MEMORY` and exits with code 3
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -23,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
 
 import 'shot_fonts.dart';
+import 'shot_memory_guard.dart';
 
 /// ` run=x,y` of the first text run a block lays out itself, if any.
 String _firstRun(FluffyDocument document, int node) {
@@ -106,6 +109,14 @@ void main() {
   final env = Platform.environment;
   final html = env['SHOT_HTML'];
   final out = env['SHOT_OUT'];
+  ShotMemoryGuard? guard;
+  setUpAll(() async {
+    guard = await ShotMemoryGuard.start(
+      limitMb: int.parse(env['SHOT_MAX_RSS_MB'] ?? '4096'),
+      page: html ?? '',
+    );
+  });
+  tearDownAll(() => guard?.stop());
 
   testWidgets('render the page', (tester) async {
     if (html == null || out == null) {
@@ -244,7 +255,8 @@ void main() {
         'settle=${layoutMs}ms paint=${paintMs}ms '
         'docHeight=${document.layout.documentHeight.round()} '
         'boxes=${painter.boxesPainted} '
-        'paragraphs=${document.layout.paragraphs.length}',
+        'paragraphs=${document.layout.paragraphs.length} '
+        'maxRss=${ShotMemoryGuard.peakMb}MB',
       );
       for (final line in host.consoleLines.take(40)) {
         stdout.writeln('CONSOLE $line');
