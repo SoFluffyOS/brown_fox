@@ -39,6 +39,18 @@ const _fontFiles = {
     '/usr/share/fonts/truetype/noto/NotoSansDisplay-Italic.ttf',
     '/usr/share/fonts/truetype/noto/NotoSansDisplay-BoldItalic.ttf',
   ],
+  // Installed here, so a page that names Ubuntu in a font stack gets it, as in
+  // Chrome, which draws the stack's other names in it only when it is missing.
+  'Ubuntu': [
+    '/usr/share/fonts/truetype/ubuntu/Ubuntu[wdth,wght].ttf',
+    '/usr/share/fonts/truetype/ubuntu/Ubuntu-Italic[wdth,wght].ttf',
+  ],
+  'UbuntuMono': [
+    '/usr/share/fonts/truetype/ubuntu/UbuntuMono-R.ttf',
+    '/usr/share/fonts/truetype/ubuntu/UbuntuMono-B.ttf',
+    '/usr/share/fonts/truetype/ubuntu/UbuntuMono-RI.ttf',
+    '/usr/share/fonts/truetype/ubuntu/UbuntuMono-BI.ttf',
+  ],
   // Chrome's fallback for Chinese, Japanese and Korean text.
   'NotoSansCJK': ['/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'],
   // Chrome's fallback for each script that has a Noto font here; Arabic
@@ -176,6 +188,8 @@ FontResolver shotFontResolver() => FontResolver(
     'noto sans cjk sc': 'NotoSansCJK',
     'noto sans cjk tc': 'NotoSansCJK',
     'noto sans cjk kr': 'NotoSansCJK',
+    'ubuntu': 'Ubuntu',
+    'ubuntu mono': 'UbuntuMono',
     'noto sans arabic': 'NotoSansArabic',
     'noto naskh arabic': 'NotoNaskhArabic',
     'noto sans thai': 'NotoSansThai',
@@ -208,6 +222,8 @@ FontResolver shotFontResolver() => FontResolver(
     'notosansdisplay',
     'dejavusans',
     'notosanscjk',
+    'ubuntu',
+    'ubuntumono',
     'notosansarabic',
     'notonaskharabic',
     'notosansthai',
