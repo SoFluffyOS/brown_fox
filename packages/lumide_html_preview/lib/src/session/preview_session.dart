@@ -1012,6 +1012,7 @@ class PreviewSession extends ChangeNotifier {
     // the page being staged does over tasks.
     document
       ..restyleSlice = styleSlice
+      ..onBudget = ((exceeded) => host.report(exceeded.message, isError: true))
       ..styleAttributeJudge = _styleAttributeJudge();
     document.resolveStyleSheet = (href) =>
         _readText(href, from: baseUrl, destination: 'style');
@@ -2502,6 +2503,14 @@ class PreviewSession extends ChangeNotifier {
 
   /// Whether the pages of this session are shown, as [setPageVisible] said.
   bool get isPageVisible => _pageVisible;
+
+  /// Whether the session is bringing a page in, or the page on screen has
+  /// script that will run again: timers it set. A host that watches memory
+  /// looks closer at a session that is.
+  bool get isWorking =>
+      _staged != null ||
+      _loading != null ||
+      (_runtime?.hasBackgroundWork ?? false);
 
   /// Lets go of what the page on screen can build again, shaped text,
   /// layout and decoded pictures, for a tab in the background. The page

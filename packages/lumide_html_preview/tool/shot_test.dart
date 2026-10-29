@@ -264,6 +264,12 @@ void main() {
       for (final line in host.reports.take(40)) {
         stdout.writeln('REPORT $line');
       }
+      // A budget that stopped some work of the page: no real page may.
+      for (final line in host.reports) {
+        if (line.startsWith('Stopped:') || line.contains('Out of memory')) {
+          stdout.writeln('BUDGET $line');
+        }
+      }
       if (scrollOut == null) {
         session.dispose();
         return;
