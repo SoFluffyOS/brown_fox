@@ -743,12 +743,20 @@ class PreviewSession extends ChangeNotifier {
   /// Starts the downloads of what [chunk]'s nodes name, before the parser
   /// or script reaches them. What the head names is waited for before the
   /// first paint, as a browser does.
-  void _requestScanned(StreamedLoad load, ParsedChunk chunk, String baseUrl) {
+  void _requestScanned(
+    StreamedLoad load,
+    ParsedChunk chunk,
+    String baseUrl, {
+    PreviewImages? images,
+  }) {
     final remote = _remote;
-    final images = load.staged?.images;
+    // The pictures of the pieces that came before the page was staged go
+    // through the page's images too, which take a picture another page
+    // decoded rather than fetch it again.
+    final pictures = images ?? load.staged?.images;
     for (final resource in chunk.resources) {
-      if (resource.kind == ResourceKind.image && images != null) {
-        images.preload(resource.reference);
+      if (resource.kind == ResourceKind.image && pictures != null) {
+        pictures.preload(resource.reference);
         continue;
       }
       final address = _remoteUrl(resource.reference, baseUrl);
@@ -1014,7 +1022,7 @@ class PreviewSession extends ChangeNotifier {
       case (null, final StreamedLoad streamedLoad):
         final early = streamedLoad.early;
         for (final chunk in early) {
-          _requestScanned(streamedLoad, chunk, baseUrl);
+          _requestScanned(streamedLoad, chunk, baseUrl, images: images);
         }
         final streamed = document.beginStream(
           quirksMode: early.last.quirksMode ?? true,
