@@ -53,6 +53,17 @@ void main() {
     expect(font.fontSize, 24);
   });
 
+  test('a table sets the -webkit- alignment it inherits back to start, as '
+      'Blink does', () {
+    final doc = StyledDocument(
+      '<center><table id="t"><tr><td id="c">x</td></tr></table>'
+      '<div id="d">y</div></center>',
+    );
+    expect(doc.styleOfId('d').textAlign, Kw.webkitCenter);
+    expect(doc.styleOfId('t').textAlign, Kw.start);
+    expect(doc.styleOfId('c').textAlign, Kw.start);
+  });
+
   test('align on a div sets text-align', () {
     final doc = StyledDocument('<div id="d" align="center">x</div>');
     expect(doc.styleOfId('d').textAlign, Kw.webkitCenter);

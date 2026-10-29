@@ -2819,6 +2819,16 @@ final class StyleEngine implements StyleInvalidation {
         };
       }
     }
+    // A table sets the `-webkit-` alignments that `<center>` and `align`
+    // hand down back to the start, as Blink does.
+    if (arena.tagAtom[_styledNode] == Atoms.table) {
+      final align = _first[Prop.textAlign].toInt();
+      if (align == Kw.webkitCenter ||
+          align == Kw.webkitLeft ||
+          align == Kw.webkitRight) {
+        _first[Prop.textAlign] = Kw.start * 1.0;
+      }
+    }
     var position = _first[Prop.position].toInt();
     // An element of the top layer is never laid out in the flow around it.
     final atTop =
