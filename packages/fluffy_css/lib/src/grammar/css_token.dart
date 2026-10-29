@@ -55,8 +55,13 @@ abstract final class CssTokenizer {
   static List<CssToken>? tokenize(String source) {
     final tokens = <CssToken>[];
     var index = 0;
+    var last = -1;
     final length = source.length;
     while (index < length) {
+      // Every turn takes at least one character; a turn that took none would
+      // add tokens for ever.
+      if (index <= last) return null;
+      last = index;
       final unit = source.codeUnitAt(index);
       if (_isSpace(unit)) {
         index++;
@@ -117,10 +122,7 @@ abstract final class CssTokenizer {
         continue;
       }
       if (unit == 0x23) {
-        var end = index + 1;
-        while (end < length && _isIdentPart(source.codeUnitAt(end))) {
-          end++;
-        }
+        final (:end, name: _) = _identSequence(source, index + 1);
         tokens.add(CssToken(TokenKind.hash, source.substring(index, end)));
         index = end;
         continue;
@@ -148,9 +150,8 @@ abstract final class CssTokenizer {
       return end + 1;
     }
     final unitStart = end;
-    while (end < source.length && _isIdentPart(source.codeUnitAt(end))) {
-      end++;
-    }
+    final (end: unitEnd, name: unit) = _identSequence(source, unitStart);
+    end = unitEnd;
     if (end == unitStart) {
       tokens.add(
         CssToken(TokenKind.number, text, value: value, isInteger: isInteger),
@@ -161,7 +162,7 @@ abstract final class CssTokenizer {
       CssToken(
         TokenKind.dimension,
         source.substring(match.start, end),
-        name: source.substring(unitStart, end).toLowerCase(),
+        name: unit.toLowerCase(),
         value: value,
       ),
     );
@@ -169,11 +170,8 @@ abstract final class CssTokenizer {
   }
 
   static int _word(String source, int start, List<CssToken> tokens) {
-    var end = start;
-    while (end < source.length && _isIdentPart(source.codeUnitAt(end))) {
-      end++;
-    }
-    final name = source.substring(start, end).toLowerCase();
+    final (:end, name: written) = _identSequence(source, start);
+    final name = written.toLowerCase();
     if (end < source.length && source[end] == '(') {
       final close = _closing(source, end);
       if (close < 0) return -1;
@@ -231,13 +229,77 @@ abstract final class CssTokenizer {
 
   static bool _isIdentStart(String source, int index) {
     final unit = source.codeUnitAt(index);
-    if (_isLetter(unit) || unit == 0x5F || unit >= 0x80 || unit == 0x5C) {
-      return true;
-    }
+    if (_isLetter(unit) || unit == 0x5F || unit >= 0x80) return true;
+    if (unit == 0x5C) return _escapeLength(source, index) > 0;
     if (unit != 0x2D || index + 1 >= source.length) return false;
     final next = source.codeUnitAt(index + 1);
+    if (next == 0x5C) return _escapeLength(source, index + 1) > 0;
     return _isLetter(next) || next == 0x2D || next == 0x5F || next >= 0x80;
   }
+
+  /// The end of the name that starts at [start] and the name with its
+  /// escapes read: `\75 nderline` is `underline`.
+  static ({int end, String name}) _identSequence(String source, int start) {
+    var end = start;
+    StringBuffer? unescaped;
+    while (end < source.length) {
+      final unit = source.codeUnitAt(end);
+      if (_isIdentPart(unit)) {
+        unescaped?.writeCharCode(unit);
+        end++;
+        continue;
+      }
+      final escape = switch (unit) {
+        0x5C => _escapeLength(source, end),
+        _ => 0,
+      };
+      if (escape == 0) break;
+      (unescaped ??= StringBuffer(source.substring(start, end))).writeCharCode(
+        _escaped(source, end, escape),
+      );
+      end += escape;
+    }
+    final name = switch (unescaped) {
+      final StringBuffer buffer => buffer.toString(),
+      null => source.substring(start, end),
+    };
+    return (end: end, name: name);
+  }
+
+  /// How many characters the escape at [index] (a backslash) takes: up to
+  /// six hex digits and one space after them, or one other character. Zero
+  /// when the backslash escapes nothing, before a newline or at the end.
+  static int _escapeLength(String source, int index) {
+    if (index + 1 >= source.length) return 0;
+    final next = source.codeUnitAt(index + 1);
+    if (next == 0x0A || next == 0x0C || next == 0x0D) return 0;
+    if (!_isHex(next)) return 2;
+    var end = index + 1;
+    while (end < source.length &&
+        end - index <= 6 &&
+        _isHex(source.codeUnitAt(end))) {
+      end++;
+    }
+    if (end < source.length && _isSpace(source.codeUnitAt(end))) end++;
+    return end - index;
+  }
+
+  /// The character the escape of [length] at [index] stands for; a code
+  /// point of zero, a surrogate or one past Unicode is U+FFFD.
+  static int _escaped(String source, int index, int length) {
+    final next = source.codeUnitAt(index + 1);
+    if (!_isHex(next)) return next;
+    final digits = source.substring(index + 1, index + length).trim();
+    final code = int.tryParse(digits, radix: 16) ?? 0;
+    final isSurrogate = code >= 0xD800 && code <= 0xDFFF;
+    if (code == 0 || isSurrogate || code > 0x10FFFF) return 0xFFFD;
+    return code;
+  }
+
+  static bool _isHex(int unit) =>
+      (unit >= 0x30 && unit <= 0x39) ||
+      (unit >= 0x41 && unit <= 0x46) ||
+      (unit >= 0x61 && unit <= 0x66);
 
   static bool _isLetter(int unit) =>
       (unit >= 0x41 && unit <= 0x5A) || (unit >= 0x61 && unit <= 0x7A);
