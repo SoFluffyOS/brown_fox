@@ -41,6 +41,68 @@ const _fontFiles = {
   ],
   // Chrome's fallback for Chinese, Japanese and Korean text.
   'NotoSansCJK': ['/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'],
+  // Chrome's fallback for each script that has a Noto font here; Arabic
+  // text is drawn in Noto Sans Arabic, not DejaVu Sans, which also covers it.
+  'NotoSansArabic': [
+    '/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf',
+  ],
+  // A page that names it, as Wikipedia's Arabic pages do.
+  'NotoNaskhArabic': [
+    '/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf',
+  ],
+  'NotoSansThai': ['/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf'],
+  'NotoSansDevanagari': [
+    '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf',
+  ],
+  'NotoSansBengali': [
+    '/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf',
+  ],
+  'NotoSansTamil': ['/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf'],
+  'NotoSansTelugu': [
+    '/usr/share/fonts/truetype/noto/NotoSansTelugu-Regular.ttf',
+  ],
+  'NotoSansGujarati': [
+    '/usr/share/fonts/truetype/noto/NotoSansGujarati-Regular.ttf',
+  ],
+  'NotoSansKannada': [
+    '/usr/share/fonts/truetype/noto/NotoSansKannada-Regular.ttf',
+  ],
+  'NotoSansMalayalam': [
+    '/usr/share/fonts/truetype/noto/NotoSansMalayalam-Regular.ttf',
+  ],
+  'NotoSansKhmer': ['/usr/share/fonts/truetype/noto/NotoSansKhmer-Regular.ttf'],
+  'NotoSansLao': ['/usr/share/fonts/truetype/noto/NotoSansLao-Regular.ttf'],
+  'NotoSansMyanmar': [
+    '/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf',
+  ],
+  'NotoSansSinhala': [
+    '/usr/share/fonts/truetype/noto/NotoSansSinhala-Regular.ttf',
+  ],
+  'NotoSansEthiopic': [
+    '/usr/share/fonts/truetype/noto/NotoSansEthiopic-Regular.ttf',
+  ],
+  'NotoSerifTibetan': [
+    '/usr/share/fonts/truetype/noto/NotoSerifTibetan-Regular.ttf',
+  ],
+  'NotoSansMongolian': [
+    '/usr/share/fonts/truetype/noto/NotoSansMongolian-Regular.ttf',
+  ],
+  'NotoSansGeorgian': [
+    '/usr/share/fonts/truetype/noto/NotoSansGeorgian-Regular.ttf',
+  ],
+  'NotoSansArmenian': [
+    '/usr/share/fonts/truetype/noto/NotoSansArmenian-Regular.ttf',
+  ],
+  'NotoSansGurmukhi': [
+    '/usr/share/fonts/truetype/noto/NotoSansGurmukhi-Regular.ttf',
+  ],
+  'NotoSansOriya': ['/usr/share/fonts/truetype/noto/NotoSansOriya-Regular.ttf'],
+  'NotoSansSyriac': [
+    '/usr/share/fonts/truetype/noto/NotoSansSyriac-Regular.ttf',
+  ],
+  'NotoSansThaana': [
+    '/usr/share/fonts/truetype/noto/NotoSansThaana-Regular.ttf',
+  ],
   // Chrome's fallback for symbols the other fonts lack, such as arrows.
   'DejaVuSans': [
     '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
@@ -71,6 +133,28 @@ FontResolver shotFontResolver() => FontResolver(
   fallbacks: const [
     'NotoSans',
     'NotoEmoji',
+    'NotoSansArabic',
+    'NotoSansThai',
+    'NotoSansDevanagari',
+    'NotoSansBengali',
+    'NotoSansTamil',
+    'NotoSansTelugu',
+    'NotoSansGujarati',
+    'NotoSansKannada',
+    'NotoSansMalayalam',
+    'NotoSansKhmer',
+    'NotoSansLao',
+    'NotoSansMyanmar',
+    'NotoSansSinhala',
+    'NotoSansEthiopic',
+    'NotoSerifTibetan',
+    'NotoSansMongolian',
+    'NotoSansGeorgian',
+    'NotoSansArmenian',
+    'NotoSansGurmukhi',
+    'NotoSansOriya',
+    'NotoSansSyriac',
+    'NotoSansThaana',
     'DejaVuSans',
     'NotoSansCJK',
   ],
@@ -92,6 +176,29 @@ FontResolver shotFontResolver() => FontResolver(
     'noto sans cjk sc': 'NotoSansCJK',
     'noto sans cjk tc': 'NotoSansCJK',
     'noto sans cjk kr': 'NotoSansCJK',
+    'noto sans arabic': 'NotoSansArabic',
+    'noto naskh arabic': 'NotoNaskhArabic',
+    'noto sans thai': 'NotoSansThai',
+    'noto sans devanagari': 'NotoSansDevanagari',
+    'noto sans bengali': 'NotoSansBengali',
+    'noto sans tamil': 'NotoSansTamil',
+    'noto sans telugu': 'NotoSansTelugu',
+    'noto sans gujarati': 'NotoSansGujarati',
+    'noto sans kannada': 'NotoSansKannada',
+    'noto sans malayalam': 'NotoSansMalayalam',
+    'noto sans khmer': 'NotoSansKhmer',
+    'noto sans lao': 'NotoSansLao',
+    'noto sans myanmar': 'NotoSansMyanmar',
+    'noto sans sinhala': 'NotoSansSinhala',
+    'noto sans ethiopic': 'NotoSansEthiopic',
+    'noto serif tibetan': 'NotoSerifTibetan',
+    'noto sans mongolian': 'NotoSansMongolian',
+    'noto sans georgian': 'NotoSansGeorgian',
+    'noto sans armenian': 'NotoSansArmenian',
+    'noto sans gurmukhi': 'NotoSansGurmukhi',
+    'noto sans oriya': 'NotoSansOriya',
+    'noto sans syriac': 'NotoSansSyriac',
+    'noto sans thaana': 'NotoSansThaana',
   },
   installed: const {
     'notosans',
@@ -101,5 +208,28 @@ FontResolver shotFontResolver() => FontResolver(
     'notosansdisplay',
     'dejavusans',
     'notosanscjk',
+    'notosansarabic',
+    'notonaskharabic',
+    'notosansthai',
+    'notosansdevanagari',
+    'notosansbengali',
+    'notosanstamil',
+    'notosanstelugu',
+    'notosansgujarati',
+    'notosanskannada',
+    'notosansmalayalam',
+    'notosanskhmer',
+    'notosanslao',
+    'notosansmyanmar',
+    'notosanssinhala',
+    'notosansethiopic',
+    'notoseriftibetan',
+    'notosansmongolian',
+    'notosansgeorgian',
+    'notosansarmenian',
+    'notosansgurmukhi',
+    'notosansoriya',
+    'notosanssyriac',
+    'notosansthaana',
   },
 );
