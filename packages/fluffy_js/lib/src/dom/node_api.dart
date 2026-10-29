@@ -1360,6 +1360,13 @@ final class NodeApi {
     bool isViewportNode(int node) =>
         node == ctx.documentElement() || node == ctx.body();
 
+    // The element whose scroll position is the page's: the root, or the body
+    // of a document in quirks mode.
+    bool scrollsViewport(int node) => switch (ctx.quirks) {
+      true => node == ctx.body(),
+      false => node == ctx.documentElement(),
+    };
+
     num scrollMetric(
       int node,
       double Function(
@@ -1377,10 +1384,14 @@ final class NodeApi {
       double Function(({double x, double y, double width, double height}) box)
       fallback,
     ) {
-      ctx.environment.ensureLayoutFor(node);
-      final scroll = ctx.environment.elementScroll(node);
+      final target = switch (ctx.quirks && node == ctx.body()) {
+        true => ctx.documentElement(),
+        false => node,
+      };
+      ctx.environment.ensureLayoutFor(target);
+      final scroll = ctx.environment.elementScroll(target);
       if (scroll != null) return pick(scroll).round();
-      return read(node, fallback);
+      return read(target, fallback);
     }
 
     num client(int node, double Function(DomBox box) pick) {
@@ -1467,13 +1478,13 @@ final class NodeApi {
       'scrollTop',
       (thisValue, _) {
         final node = _self(thisValue);
-        if (isViewportNode(node)) return ctx.environment.scrollY;
+        if (scrollsViewport(node)) return ctx.environment.scrollY;
         return ctx.environment.elementScroll(node)?.top ?? 0;
       },
       (thisValue, args) {
         final node = _self(thisValue);
         final value = vm.toNumber(argAt(args, 0)).toDouble();
-        if (isViewportNode(node)) {
+        if (scrollsViewport(node)) {
           ctx.environment.scrollTo(
             value,
             smooth: ctx.scrollsSmoothly(undefined, -1),
@@ -1493,13 +1504,13 @@ final class NodeApi {
       'scrollLeft',
       (thisValue, _) {
         final node = _self(thisValue);
-        if (isViewportNode(node)) return ctx.environment.scrollX;
+        if (scrollsViewport(node)) return ctx.environment.scrollX;
         return ctx.environment.elementScroll(node)?.left ?? 0;
       },
       (thisValue, args) {
         final node = _self(thisValue);
         final value = vm.toNumber(argAt(args, 0)).toDouble();
-        if (isViewportNode(node)) {
+        if (scrollsViewport(node)) {
           ctx.environment.scrollAcrossTo(value);
           return undefined;
         }
@@ -1566,7 +1577,7 @@ final class NodeApi {
         final JsObject options => vm.getProp(options, 'behavior'),
         _ => undefined,
       };
-      if (isViewportNode(node)) {
+      if (scrollsViewport(node)) {
         final x = vm.toNumber(leftValue).toDouble();
         if (!x.isNaN) ctx.environment.scrollAcrossTo(x);
         final y = vm.toNumber(top).toDouble();
@@ -1616,7 +1627,7 @@ final class NodeApi {
         true => 0.0,
         false => dy.toDouble(),
       };
-      if (isViewportNode(node)) {
+      if (scrollsViewport(node)) {
         if (deltaX != 0) {
           ctx.environment.scrollAcrossTo(ctx.environment.scrollX + deltaX);
         }
@@ -1766,7 +1777,10 @@ final class NodeApi {
     vm.accessor(
       proto,
       'scrollingElement',
-      (_, _) => ctx.wrap(ctx.documentElement()),
+      (_, _) => switch (ctx.quirks) {
+        true => ctx.wrap(ctx.body()),
+        false => ctx.wrap(ctx.documentElement()),
+      },
     );
     vm.accessor(proto, 'defaultView', (_, _) => vm.globalObject);
     vm.method(proto, 'hasFocus', (_, _) => true);

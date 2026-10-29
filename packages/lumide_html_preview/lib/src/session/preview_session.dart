@@ -3006,7 +3006,12 @@ final class _SessionEnvironment implements DomEnvironment {
     final engine = _document.layout;
     if (!_document.arena.isElement(node)) return null;
     session._flushSheetChanges();
-    if (!engine.style(node).clipsContent) return null;
+    if (node == engine.rootElement()) return _rootScroll(engine);
+    final arena = _document.arena;
+    final isBody =
+        arena.tagAtom[node] == Atoms.body &&
+        arena.parentIdx[node] == engine.rootElement();
+    if (!engine.style(node).clipsContent && !isBody) return null;
     _document.layoutFor(node);
     final box = engine.borderBoxInDocument(node);
     final metrics = BoxMetrics(engine.style(node), box.width);
@@ -3019,6 +3024,32 @@ final class _SessionEnvironment implements DomEnvironment {
       top: scroll.dy,
       width: clientWidth + range.dx,
       height: clientHeight + range.dy,
+      clientWidth: clientWidth,
+      clientHeight: clientHeight,
+    );
+  }
+
+  /// The scrollable overflow of the root: what the page scrolls over, which
+  /// reaches past the root's own box when its content overflows it, as a body
+  /// taller than a `height: 100%` html does. The page's own scroll position
+  /// is [scrollX] and [scrollY]; the root element itself scrolls nowhere.
+  ({
+    double left,
+    double top,
+    double width,
+    double height,
+    double clientWidth,
+    double clientHeight,
+  })
+  _rootScroll(LayoutEngine engine) {
+    ensureLayout();
+    final clientWidth = engine.viewportWidth;
+    final clientHeight = engine.viewportHeight;
+    return (
+      left: 0,
+      top: 0,
+      width: math.max(clientWidth, engine.documentWidth),
+      height: math.max(clientHeight, engine.documentHeight),
       clientWidth: clientWidth,
       clientHeight: clientHeight,
     );

@@ -951,15 +951,54 @@ final class BlockLayouter {
     };
   }
 
-  double _extentRight(int child) =>
+  double _extentRight(int child) => switch (_transformedExtent(child)) {
+    final reach? => reach.right,
+    null =>
       engine.x(child) +
-      engine.store.offsetX[child] +
-      math.max(engine.width(child), engine.store.overflowRight[child]);
+          engine.store.offsetX[child] +
+          math.max(engine.width(child), engine.store.overflowRight[child]),
+  };
 
-  double _extentBottom(int child) =>
+  double _extentBottom(int child) => switch (_transformedExtent(child)) {
+    final reach? => reach.bottom,
+    null =>
       engine.y(child) +
-      engine.store.offsetY[child] +
-      math.max(engine.height(child), engine.store.overflowBottom[child]);
+          engine.store.offsetY[child] +
+          math.max(engine.height(child), engine.store.overflowBottom[child]),
+  };
+
+  /// Where the box [child] and what overflows it end up once its transform
+  /// moves them, in the coordinates of the box that holds it, or `null` when
+  /// it has no transform. A transformed box adds the place it is drawn at to
+  /// the scrollable overflow, not the place it was laid out at.
+  ({double right, double bottom})? _transformedExtent(int child) {
+    final style = engine.style(child);
+    if (!style.hasTransform) return null;
+    final store = engine.store;
+    final width = math.max(engine.width(child), store.overflowRight[child]);
+    final height = math.max(engine.height(child), store.overflowBottom[child]);
+    final left = engine.x(child) + store.offsetX[child];
+    final top = engine.y(child) + store.offsetY[child];
+    final matrix = style.boxTransform(
+      engine.arena.atoms,
+      left: left,
+      top: top,
+      width: engine.width(child),
+      height: engine.height(child),
+      rootFontSize: engine.rootFontSize,
+    );
+    if (matrix == null) return null;
+    final corners = [
+      matrix.apply(left, top),
+      matrix.apply(left + width, top),
+      matrix.apply(left, top + height),
+      matrix.apply(left + width, top + height),
+    ];
+    return (
+      right: corners.map((corner) => corner.$1).reduce(math.max),
+      bottom: corners.map((corner) => corner.$2).reduce(math.max),
+    );
+  }
 
   /// Takes the runs [node] had away before its layout now. With [keep],
   /// for block flow, they wait in [LayoutStore.lastRuns] with their
