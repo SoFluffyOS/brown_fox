@@ -27,7 +27,8 @@ void main() {
   test('an unknown value does nothing', () {
     final style = styleOf('<div id="t" dir="sideways"></div>');
     expect(directionOf(style), Kw.ltr);
-    expect(bidiOf(style), Kw.normal);
+    // A div isolates by itself, as Chrome's user-agent sheet has it.
+    expect(bidiOf(style), Kw.isolate);
   });
 
   test('a rule in the page wins over the attribute', () {
@@ -74,7 +75,7 @@ void main() {
     final latin = styleOf('<p dir="rtl"><bdi id="t">abc</bdi></p>');
     expect(directionOf(latin), Kw.ltr);
     final bdo = styleOf('<p><bdo id="t">abc</bdo></p>');
-    expect(bidiOf(bdo), Kw.bidiOverride);
+    expect(bidiOf(bdo), Kw.isolateOverride);
     final named = styleOf('<p><bdo id="t" dir="rtl">abc</bdo></p>');
     expect(directionOf(named), Kw.rtl);
     expect(bidiOf(named), Kw.isolateOverride);

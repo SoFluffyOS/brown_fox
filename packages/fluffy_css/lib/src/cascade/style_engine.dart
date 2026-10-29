@@ -2837,9 +2837,14 @@ final class StyleEngine implements StyleInvalidation {
       position = Kw.absolute;
       _first[Prop.position] = position * 1.0;
     }
-    if (atTop && _first[Prop.display].toInt() == Kw.contents) {
-      _first[Prop.display] = Kw.block * 1.0;
-    }
+    final isContents = switch (_first[Prop.display].toInt()) {
+      Kw.contents ||
+      Kw.tableRowGroup ||
+      Kw.tableHeaderGroup ||
+      Kw.tableFooterGroup => true,
+      _ => false,
+    };
+    if (atTop && isContents) _first[Prop.display] = Kw.block * 1.0;
     final outOfFlow = position == Kw.absolute || position == Kw.fixed;
     final hasNegativeZ =
         _kinds[Prop.zIndex] == ValueKind.number &&
@@ -2863,6 +2868,9 @@ final class StyleEngine implements StyleInvalidation {
       Kw.inline || Kw.inlineBlock => Kw.block,
       Kw.inlineFlex => Kw.flex,
       Kw.inlineGrid => Kw.grid,
+      Kw.tableRowGroup ||
+      Kw.tableHeaderGroup ||
+      Kw.tableFooterGroup => Kw.block,
       final other => other,
     };
     _first[Prop.display] = blockified * 1.0;

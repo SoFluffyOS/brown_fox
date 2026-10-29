@@ -757,9 +757,6 @@ final class DeclarationParser {
       '-webkit-flex' => 'flex',
       '-webkit-inline-flex' => 'inline-flex',
       'inline-table' => 'table',
-      'table-row-group' ||
-      'table-header-group' ||
-      'table-footer-group' => 'contents',
       'table-column' || 'table-column-group' => 'none',
       _ => null,
     };

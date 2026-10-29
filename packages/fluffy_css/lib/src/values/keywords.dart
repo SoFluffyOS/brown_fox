@@ -204,6 +204,13 @@ abstract final class Kw {
   static const int painted = 187;
   static const int stroke = 188;
 
+  /// The table row groups. Layout treats a group as `contents`
+  /// ([ComputedStyle.display] answers that); `getComputedStyle` still
+  /// reports the group as written.
+  static const int tableRowGroup = 189;
+  static const int tableHeaderGroup = 190;
+  static const int tableFooterGroup = 191;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'ltr': ltr,
@@ -227,6 +234,9 @@ abstract final class Kw {
     'list-item': listItem,
     'table': table,
     'table-row': tableRow,
+    'table-row-group': tableRowGroup,
+    'table-header-group': tableHeaderGroup,
+    'table-footer-group': tableFooterGroup,
     'table-cell': tableCell,
     'grid': grid,
     'inline-grid': inlineGrid,

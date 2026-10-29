@@ -365,13 +365,17 @@ final class SpecifiedValue {
     return [
       for (final name in names)
         switch (name.contains(' ') && !name.startsWith('"')) {
-          true => '"$name"',
+          // A name of several words is one string, its runs of space one
+          // space.
+          true => '"${name.replaceAll(_whitespace, ' ')}"',
           false => _unquoted(name),
         },
     ].join(', ');
   }
 
   static final RegExp _identifier = RegExp(r'^-?[A-Za-z_][\w-]*$');
+
+  static final RegExp _whitespace = RegExp(r'\s+');
 
   /// A family named in quotes with one plain word is written without them,
   /// unless the word is a generic family or a keyword, which the quotes tell

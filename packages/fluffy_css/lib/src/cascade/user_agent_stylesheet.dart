@@ -10,10 +10,16 @@ body { display: block; margin: 8px; }
 address, article, aside, blockquote, center, details, dialog, dir, div, dd, dl,
 dt, fieldset, figcaption, figure, footer, form, header, hgroup, main, menu, nav,
 ol, p, pre, section, summary, ul, h1, h2, h3, h4, h5, h6, hr, legend,
-caption { display: block; }
+caption, search { display: block; }
+address, article, aside, blockquote, caption, center, dd, dir, div, dl, dt,
+figcaption, figure, footer, form, h1, h2, h3, h4, h5, h6, header, hgroup, hr,
+legend, li, main, menu, nav, ol, p, pre, search, section, summary, ul, table,
+thead, tbody, tfoot, tr, td, th { unicode-bidi: isolate; }
 li { display: list-item; }
-table { display: table; border-spacing: 2px; border-collapse: separate; }
-thead, tbody, tfoot { display: contents; }
+table { display: table; box-sizing: border-box; border-spacing: 2px; border-collapse: separate; }
+thead { display: table-header-group; }
+tbody { display: table-row-group; }
+tfoot { display: table-footer-group; }
 col, colgroup { display: none; }
 slot { display: contents; }
 tr { display: table-row; }
@@ -42,7 +48,7 @@ pre { font-family: Monaspace, monospace; white-space: pre; margin: 1em 0; }
 code, kbd, samp, tt { font-family: Monaspace, monospace; }
 a:link { color: linktext; text-decoration-line: underline; cursor: pointer; }
 bdi, output { unicode-bidi: isolate; }
-bdo { unicode-bidi: bidi-override; }
+bdo { unicode-bidi: isolate-override; }
 b, strong { font-weight: bold; }
 i, em, cite, dfn, var, address { font-style: italic; }
 u, ins { text-decoration-line: underline; }

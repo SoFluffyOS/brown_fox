@@ -67,7 +67,17 @@ final class ComputedStyle {
     return _first[prop] * basis / 100 + second;
   }
 
-  int get display => keywordOf(Prop.display);
+  /// The display layout lays the box out by: a table row group is laid out
+  /// as `contents`, its rows sit in the table.
+  int get display => switch (keywordOf(Prop.display)) {
+    Kw.tableRowGroup ||
+    Kw.tableHeaderGroup ||
+    Kw.tableFooterGroup => Kw.contents,
+    final other => other,
+  };
+
+  /// The display as written, row groups included.
+  int get specifiedDisplay => keywordOf(Prop.display);
 
   bool get isDisplayNone => display == Kw.none;
 
