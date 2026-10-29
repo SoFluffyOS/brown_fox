@@ -428,6 +428,44 @@ final class LayoutEngine {
   /// Blocks laid out, rather than reused, since the engine was made.
   int blocksLaidOut = 0;
 
+  /// The most blocks one pass lays out; zero for the limit every page gets,
+  /// a floor and a share for each node of the document, which no pass of a
+  /// real page comes near (a block is laid out again a few times at most).
+  /// A pass that passes it lays out nothing more, and [onBudget] hears.
+  int blockAllowance = 0;
+
+  /// Told when a pass is stopped, once for each pass.
+  BudgetReporter? onBudget;
+
+  /// Whether the pass that ran last was stopped by its allowance.
+  bool passStopped = false;
+
+  var _passFirstBlock = 0;
+  var _passBlockLimit = 0;
+
+  void _beginBudget() {
+    passStopped = false;
+    _passFirstBlock = blocksLaidOut;
+    _passBlockLimit = switch (blockAllowance > 0) {
+      true => blockAllowance,
+      false => math.max(
+        PageLimits.layoutBlocksFloor,
+        PageLimits.layoutBlocksPerNode * arena.length,
+      ),
+    };
+  }
+
+  /// Whether the pass has laid out all it may. The first box that finds it
+  /// so reports it.
+  bool get blocksSpent {
+    if (blocksLaidOut - _passFirstBlock < _passBlockLimit) return false;
+    if (!passStopped) {
+      passStopped = true;
+      onBudget?.call(BudgetExceeded('layout boxes', _passBlockLimit));
+    }
+    return true;
+  }
+
   /// Raised by every box that sizes itself by a percentage of a height, and
   /// again for each ancestor it passes through; a box compares it before and
   /// after its content to learn whether anything inside reads its height.
@@ -790,6 +828,7 @@ final class LayoutEngine {
     this.viewportHeight = viewportHeight;
     store.ensure(arena.length);
     pass++;
+    _beginBudget();
     documentHeight = 0;
     documentWidth = viewportWidth;
     final root = rootElement();

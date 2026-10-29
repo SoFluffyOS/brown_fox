@@ -87,9 +87,16 @@ final class FluffyDocument extends ChangeNotifier {
   /// CSS transitions and animations of the loaded page.
   late AnimationEngine animations;
 
+  /// Told when a budget stops work of the page: a style sheet cut short, a
+  /// value that grew past its limit, a layout pass that laid out too much.
+  BudgetReporter? onBudget;
+
+  void _reportBudget(BudgetExceeded exceeded) => onBudget?.call(exceeded);
+
   void _create() {
     styles = StyleEngine(arena, environment: _environment)
       ..styleOnDemand = styleOnDemand
+      ..onBudget = _reportBudget
       ..styleAttributes.judge = _styleAttributeJudge;
     animations = AnimationEngine(this);
     // A geometry read before the first frame lays out at the size the page
@@ -104,6 +111,7 @@ final class FluffyDocument extends ChangeNotifier {
           )
           ..viewportWidth = _environment.width
           ..viewportHeight = _environment.height
+          ..onBudget = _reportBudget
           // Drawing may find a line count worked out in Dart wrong; the
           // view lays out again once the frame is done.
           ..onLayoutStale = () => scheduleMicrotask(notifyChanged);

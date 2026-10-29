@@ -156,6 +156,12 @@ final class BlockLayouter {
         deferral.tryDefer(node, style, containingWidth, forcedWidth)) {
       return;
     }
+    if (engine.blocksSpent) {
+      deferral.reused(node);
+      engine.setSize(node, 0, 0);
+      store.cacheFlags[node] &= ~LayoutStore.cacheValid;
+      return;
+    }
     final countAtEntry = deferral.enter(node);
     engine.blocksLaidOut++;
     final percentBefore = engine.percentReads;
