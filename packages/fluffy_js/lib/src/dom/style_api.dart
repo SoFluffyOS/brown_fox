@@ -733,6 +733,7 @@ final class JsComputedStyle extends JsObject {
         id >= 0 ||
         _shorthands.contains(kebab) ||
         ComputedText.knowsInitial(kebab) ||
+        kebab == 'perspective-origin' ||
         ComputedText.isLogical(kebab);
     if (!named) return _indexed(key);
     return value(kebab);
@@ -841,6 +842,9 @@ final class JsComputedStyle extends JsObject {
         true => ctx.arena.atoms.resolve(computed.numberOf(prop).toInt()),
         false => '50% 50%',
       };
+      // A box that is not rendered has no size to resolve the origin
+      // against.
+      if (computed.isDisplayNone) return text.origin(raw, null, null);
       return text.origin(raw, box?.width, box?.height);
     }
     if (id >= 0) return text.longhand(id, kebab);
