@@ -429,6 +429,20 @@ abstract base class JsStyleBase extends JsObject {
     if (written == null) return;
     final kept = declarations();
     _removeNamed(kept, kebab);
+    // A shorthand whose parts are all initial has no text of its own and is
+    // kept as its parts.
+    final initial = switch (trimmed.isNotEmpty && written.isEmpty) {
+      true => SpecifiedValue.initialLonghands(kebab),
+      false => null,
+    };
+    if (initial != null) {
+      for (final (longhand, _) in initial) {
+        _removeNamed(kept, longhand);
+      }
+      for (final (longhand, text) in initial) {
+        kept.add((longhand, text));
+      }
+    }
     if (written.isNotEmpty) {
       kept.add((
         kebab,
@@ -512,6 +526,17 @@ final class JsStyleObject extends JsStyleBase {
       final value = ctx.specifiedValue.normalize(name, body);
       if (value == null) continue;
       JsStyleBase._removeNamed(kept, name);
+      final initial = switch (value.isEmpty) {
+        true => SpecifiedValue.initialLonghands(name),
+        false => null,
+      };
+      if (initial != null) {
+        for (final (longhand, text) in initial) {
+          JsStyleBase._removeNamed(kept, longhand);
+          kept.add((longhand, text));
+        }
+        continue;
+      }
       kept.add((
         name,
         switch (important < 0) {

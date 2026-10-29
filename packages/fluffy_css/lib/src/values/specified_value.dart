@@ -3,7 +3,9 @@ import 'package:fluffy_css/src/parsing/declaration_parser.dart';
 import 'package:fluffy_css/src/values/css_color.dart';
 import 'package:fluffy_css/src/values/css_value.dart';
 import 'package:fluffy_css/src/values/keywords.dart';
+import 'package:fluffy_css/src/values/math_fold.dart';
 import 'package:fluffy_css/src/values/named_colors.dart';
+import 'package:fluffy_css/src/values/shorthand_order.dart';
 import 'package:fluffy_css/src/values/value_parser.dart';
 
 /// A declaration value as `element.style` reads it back: checked with the
@@ -70,7 +72,14 @@ final class SpecifiedValue {
   };
 
   /// Properties that take two words and write one when they are the same.
-  static const Set<String> _pairs = {'overflow', 'overscroll-behavior'};
+  static const Set<String> _pairs = {
+    'overflow',
+    'overscroll-behavior',
+    'border-top-left-radius',
+    'border-top-right-radius',
+    'border-bottom-right-radius',
+    'border-bottom-left-radius',
+  };
 
   static const Map<String, String> _functionNames = {
     'translatex': 'translateX',
@@ -98,6 +107,31 @@ final class SpecifiedValue {
     r'^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?',
   );
 
+  /// The longhands a border shorthand is kept as when every part has its
+  /// initial value, for which there is no text to write the shorthand as, or
+  /// `null` for any other property.
+  static List<(String, String)>? initialLonghands(String property) {
+    const sides = ['top', 'right', 'bottom', 'left'];
+    if (property == 'border') {
+      return [
+        ('border-width', 'medium'),
+        ('border-style', 'none'),
+        ('border-color', 'currentcolor'),
+        ('border-image', 'none'),
+      ];
+    }
+    for (final side in sides) {
+      if (property == 'border-$side') {
+        return [
+          ('border-$side-width', 'medium'),
+          ('border-$side-style', 'none'),
+          ('border-$side-color', 'currentcolor'),
+        ];
+      }
+    }
+    return null;
+  }
+
   /// The text [raw] becomes as the value of [property], or `null` when the
   /// property is unknown or the value is not valid for it.
   String? normalize(String property, String raw) {
@@ -111,7 +145,8 @@ final class SpecifiedValue {
     // words in lower case, but not checked.
     if (!_parser.knows(name)) {
       if (deferred) return value;
-      return _write(name, value, false, lowerAll: true);
+      final written = _write(name, value, false, lowerAll: true);
+      return ShorthandOrder.apply(name, written);
     }
     if (deferred) {
       if (_parser.expand(name, 'inherit') == null) return null;
@@ -122,20 +157,29 @@ final class SpecifiedValue {
     if (longhands == null) return null;
     final lengthsOnly =
         longhands.isNotEmpty &&
-        longhands.every((entry) => entry.value.kind == ValueKind.length);
+        longhands.every(
+          (entry) =>
+              entry.value.kind == ValueKind.length ||
+              entry.value.kind == ValueKind.auto,
+        );
     _failed = false;
     final text = _write(name, value, lengthsOnly);
     if (_failed) return null;
-    return switch (name) {
+    final adjusted = switch (name) {
       'font-family' => _families(text),
+      'font' => ShorthandOrder.font(text, _families),
       'opacity' => _opacity(text),
       'flex' => _flex(text),
       'aspect-ratio' => _ratio(text),
       'transition' => _transition(text),
+      'column-count' when !_isCount(text) => null,
+      'border-radius' when !text.contains('/') => _collapse(text, _boxSides),
       _ when _boxes.contains(name) => _collapse(text, _boxSides),
       _ when _pairs.contains(name) => _collapse(text, _pairSides),
       _ => text,
     };
+    if (adjusted == null) return null;
+    return ShorthandOrder.apply(name, adjusted);
   }
 
   static final RegExp _substitution = RegExp(
@@ -187,6 +231,7 @@ final class SpecifiedValue {
       }
     }
     if (_integers.contains(property) &&
+        !lower.contains('(') &&
         lower != 'auto' &&
         !_isGlobal(lower) &&
         !_wholeNumber.hasMatch(lower)) {
@@ -227,32 +272,65 @@ final class SpecifiedValue {
         _ => text,
       };
     }
+    if (words.length == 3 && words[2] == '0') {
+      return '${words[0]} ${words[1]} 0px';
+    }
     if (words.length == 2 && words.every(isNumber)) return '$text 0%';
+    if (words.length == 2 && isNumber(words.last) && !isNumber(words.first)) {
+      return '${words.last} 1 ${words.first}';
+    }
     if (words.length == 2 && isNumber(words.first)) {
       return '${words.first} 1 ${words.last}';
     }
     return text;
   }
 
-  static String _ratio(String text) {
-    if (text.contains('/') || text == 'auto' || _isGlobal(text)) return text;
+  static final RegExp _ratioForm = RegExp(
+    r'^(?:auto\s+)?[\d.]+(?: / [\d.]+)?(?:\s+auto)?$|^auto$',
+  );
+
+  static String? _ratio(String text) {
+    if (_isGlobal(text)) return text;
+    if (!_ratioForm.hasMatch(text)) return null;
+    if (text.contains('/') || text == 'auto') return text;
+    final parts = text.split(' ');
+    final hasAuto = parts.contains('auto');
+    if (hasAuto) {
+      final number = parts.firstWhere((part) => part != 'auto');
+      return '${parts.first == 'auto' ? 'auto ' : ''}$number / 1${parts.first == 'auto' ? '' : ' auto'}';
+    }
     return '$text / 1';
   }
 
+  static bool _isCount(String text) =>
+      text == 'auto' || _isGlobal(text) || RegExp(r'^[1-9]\d*$').hasMatch(text);
+
   /// A transition layer leaves out `all` and `ease`, which it has anyway.
-  static String _transition(String text) {
+  static String? _transition(String text) {
     final layers = text.split(', ');
+    if (layers.length > 1 && layers.contains('none')) return null;
     return [
       for (final layer in layers) _lighter(layer.split(' ')),
     ].join(', ');
   }
 
+  static final RegExp _timeWord = RegExp(r'^[+-]?[\d.]+m?s$');
+
   static String _lighter(List<String> words) {
-    final kept = [
-      for (final word in words)
-        if (word != 'all' && word != 'ease') word,
-    ];
-    if (kept.isEmpty) return words.first;
+    final times = words.where(_timeWord.hasMatch).length;
+    var seen = 0;
+    final kept = <String>[];
+    for (final word in words) {
+      if (word == 'all' || word == 'ease') continue;
+      if (_timeWord.hasMatch(word)) {
+        seen++;
+        final isDelay = seen == 2;
+        final isLoneDuration = seen == 1 && times == 1;
+        if (word == '0s' && (isDelay || isLoneDuration)) continue;
+      }
+      kept.add(word);
+    }
+    if (kept.isEmpty) return 'all';
     return kept.join(' ');
   }
 
@@ -280,9 +358,31 @@ final class SpecifiedValue {
       for (final name in names)
         switch (name.contains(' ') && !name.startsWith('"')) {
           true => '"$name"',
-          false => name,
+          false => _unquoted(name),
         },
     ].join(', ');
+  }
+
+  static final RegExp _identifier = RegExp(r'^-?[A-Za-z_][\w-]*$');
+
+  /// A family named in quotes with one plain word is written without them,
+  /// unless the word is a generic family or a keyword, which the quotes tell
+  /// from the name.
+  static String _unquoted(String name) {
+    if (name.length < 3 || !name.startsWith('"') || !name.endsWith('"')) {
+      return name;
+    }
+    final inner = name.substring(1, name.length - 1);
+    final lower = inner.toLowerCase();
+    final plain =
+        _identifier.hasMatch(inner) &&
+        !_generic.contains(lower) &&
+        !_isGlobal(lower) &&
+        lower != 'default';
+    return switch (plain) {
+      true => inner,
+      false => name,
+    };
   }
 
   static String _opacity(String text) {
@@ -344,7 +444,10 @@ final class SpecifiedValue {
     var afterSeparator = true;
     var pastSize = false;
     void put(String text) {
-      if (spaceBefore && !afterSeparator) out.write(' ');
+      // Two strings side by side are still two words.
+      final joined =
+          text.startsWith('"') && out.toString().endsWith('"') && !spaceBefore;
+      if (spaceBefore && !afterSeparator || joined) out.write(' ');
       spaceBefore = false;
       afterSeparator = false;
       out.write(text);
@@ -453,6 +556,39 @@ final class SpecifiedValue {
       if (argb == null) return null;
       return (text: _color(argb), end: close + 1);
     }
+    if (lower == 'drop-shadow') {
+      final shadow = ShorthandOrder.dropShadow(_write('filter', inner, false));
+      if (shadow == null) {
+        _failed = true;
+        return (text: '', end: close + 1);
+      }
+      return (text: 'drop-shadow($shadow)', end: close + 1);
+    }
+    if (lower == 'lab' || lower == 'lch') {
+      // The lightness is a number of the same size as its percentage.
+      final trimmed = inner.trimLeft();
+      final lightness = RegExp(r'^([+-]?[\d.]+)%').firstMatch(trimmed);
+      if (lightness != null) {
+        final rest = trimmed.substring(lightness.end);
+        final written = _write('', '${lightness.group(1)}$rest', false);
+        return (text: '$lower($written)', end: close + 1);
+      }
+    }
+    if (lower == 'steps') {
+      final arguments = inner.split(',').map((part) => part.trim()).toList();
+      final steps = _write('', arguments.first, false);
+      if (arguments.length == 2) {
+        final jump = arguments.last.toLowerCase();
+        if (jump == 'end' || jump == 'jump-end') {
+          return (text: 'steps($steps)', end: close + 1);
+        }
+      }
+    }
+    if (MathFold.folds(lower)) {
+      if (MathFold.fold(lower, inner) case final folded?) {
+        return (text: folded, end: close + 1);
+      }
+    }
     if (lower == 'calc') return _calc(value, open, close);
     return null;
   }
@@ -535,6 +671,27 @@ final class SpecifiedValue {
     return lower;
   }
 
+  static const Set<String> _lengthFunctions = {
+    'translate',
+    'translatex',
+    'translatey',
+    'translatez',
+    'translate3d',
+    'perspective',
+    'blur',
+  };
+
+  static const Set<String> _angleFunctions = {
+    'rotate',
+    'rotatex',
+    'rotatey',
+    'rotatez',
+    'skew',
+    'skewx',
+    'skewy',
+    'hue-rotate',
+  };
+
   String _dimension(
     String text,
     String unit,
@@ -544,6 +701,18 @@ final class SpecifiedValue {
     final number = double.tryParse(text);
     if (number == null) return '$text$unit';
     final written = _shortest(number);
+    final inside = switch (functions.isEmpty) {
+      true => '',
+      false => functions.last,
+    };
+    // A zero with no unit stands for a length or an angle where the function
+    // takes one, and is written with it.
+    if (unit.isEmpty && number == 0 && _lengthFunctions.contains(inside)) {
+      return '0px';
+    }
+    if (unit.isEmpty && number == 0 && _angleFunctions.contains(inside)) {
+      return '0deg';
+    }
     final bareZero = unit.isEmpty && number == 0 && lengthsOnly;
     final insideMath = functions.any(
       (name) => name == 'calc' || name == 'min' || name == 'max',

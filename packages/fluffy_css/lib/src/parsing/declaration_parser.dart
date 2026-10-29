@@ -687,7 +687,7 @@ final class DeclarationParser {
   static String? _displayAlias(String lower) {
     final single = switch (lower) {
       'ruby' || 'ruby-text' || 'ruby-base' || 'math' => 'inline',
-      'run-in' || 'table-caption' || 'flow' || '-webkit-box' => 'block',
+      'table-caption' || 'flow' || '-webkit-box' => 'block',
       '-webkit-inline-box' => 'inline-block',
       '-webkit-flex' => 'flex',
       '-webkit-inline-flex' => 'inline-flex',
@@ -1370,6 +1370,10 @@ final class DeclarationParser {
         final lower = token.toLowerCase();
         if (_timeToken.hasMatch(lower)) {
           times.add(lower);
+        } else if (lower == 'auto' && times.isEmpty) {
+          // A duration of `auto` is no time at all, and holds the place the
+          // delay is counted from.
+          times.add('0s');
         } else if (_isTiming(lower)) {
           timing = lower;
         } else if (lower == 'infinite' || double.tryParse(lower) != null) {
