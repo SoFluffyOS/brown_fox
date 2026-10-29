@@ -147,9 +147,16 @@ final class FlexLayouter {
     BoxMetrics metrics, {
     double? minHeight,
     double? maxHeight,
+    bool heightIsClamped = false,
   }) {
     final style = engine.style(node);
     final isRow = _isRow(style);
+    // A percentage of the height of a column that sets none is no length:
+    // a min-height that stretches the column does not make it one.
+    final percentHeight = switch (heightIsClamped) {
+      true => null,
+      false => definiteHeight,
+    };
     final direction = style.keywordOf(Prop.flexDirection);
     final reverse = direction == Kw.rowReverse || direction == Kw.columnReverse;
     // A row of a container that reads from the right starts at its right
@@ -181,7 +188,7 @@ final class FlexLayouter {
       false => contentWidth,
     };
 
-    final items = _collect(node, style, contentWidth, isRow);
+    final items = _collect(node, style, contentWidth, isRow, percentHeight);
     // Flexing down a column of known height needs each item's content
     // height before any item is placed.
     if (!isRow && containerMain.isFinite) {
@@ -261,7 +268,15 @@ final class FlexLayouter {
       // A container held to a min-height or max-height flexes its items
       // within that height, as if it were set.
       final resized = (clamped - natural).abs() > 0.01;
-      if (resized) return layout(node, contentWidth, clamped, metrics);
+      if (resized) {
+        return layout(
+          node,
+          contentWidth,
+          clamped,
+          metrics,
+          heightIsClamped: true,
+        );
+      }
     }
     // A taller column of items that keep their size at its start places
     // them as before; anything else moves with the container's height.
@@ -299,6 +314,7 @@ final class FlexLayouter {
     ComputedStyle containerStyle,
     double contentWidth,
     bool isRow,
+    double? percentHeight,
   ) {
     final arena = engine.arena;
     final items = <_Item>[];
@@ -366,7 +382,7 @@ final class FlexLayouter {
       items.add(item);
     }
     for (final item in items) {
-      _sizeMain(item, contentWidth, isRow, containerStyle);
+      _sizeMain(item, contentWidth, isRow, containerStyle, percentHeight);
     }
     switch (floating.isEmpty) {
       case true:
@@ -395,6 +411,7 @@ final class FlexLayouter {
     double contentWidth,
     bool isRow,
     ComputedStyle containerStyle,
+    double? percentHeight,
   ) {
     final style = item.style;
     final metrics = item.metrics;
@@ -417,8 +434,14 @@ final class FlexLayouter {
     };
     final basisBasis = switch (isRow) {
       true => contentWidth,
-      false => 0.0,
+      false => percentHeight ?? 0.0,
     };
+    // A basis that is a percentage of a column's unset height is the item's
+    // content, which its own height does not change either.
+    final basisIsPercent =
+        style.kindOf(Prop.flexBasis) == ValueKind.length &&
+        style.percentOf(Prop.flexBasis) != 0;
+    final percentIsContent = !isRow && percentHeight == null && basisIsPercent;
 
     double toBorderBox(double value) => switch (borderBox) {
       true => value,
@@ -428,10 +451,13 @@ final class FlexLayouter {
     var basis = double.nan;
     final isText = item.textItems.isNotEmpty;
     final hasBasisLength =
-        !isText && style.kindOf(Prop.flexBasis) == ValueKind.length;
+        !isText &&
+        !percentIsContent &&
+        style.kindOf(Prop.flexBasis) == ValueKind.length;
     final hasSize =
         !isText &&
         !hasBasisLength &&
+        !percentIsContent &&
         !(isRow && style.kindOf(Prop.flexBasis) == ValueKind.keyword) &&
         style.kindOf(sizeProp) == ValueKind.length &&
         (isRow || style.percentOf(sizeProp) == 0);

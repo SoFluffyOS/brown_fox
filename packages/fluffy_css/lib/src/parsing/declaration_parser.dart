@@ -1825,7 +1825,7 @@ final class DeclarationParser {
     // initial values.
     CssValue grow = const CssValue.number(1);
     CssValue shrink = const CssValue.number(1);
-    CssValue basis = const CssValue.percent(0);
+    CssValue basis = _zeroPercent;
     var numbers = 0;
     var hasBasis = false;
     for (final token in tokens) {
@@ -1865,8 +1865,29 @@ final class DeclarationParser {
       'min-content' || 'max-content' || 'fit-content' => CssValue.keyword(
         Kw.byName[lower] ?? Kw.auto,
       ),
-      _ => _nonNegative(ValueParser.length(lower)),
+      _ => _basisLength(lower),
     };
+  }
+
+  /// A basis of `0%` is not a basis of `0px`: it is read back as a
+  /// percentage, and in a column of no set height it is the item's content.
+  /// The percent of zero is the same number as zero pixels, so it is stored
+  /// as a share too small to move anything.
+  static const CssValue _zeroPercent = CssValue(
+    ValueKind.length,
+    percent: 1e-9,
+  );
+
+  static CssValue? _basisLength(String lower) {
+    final length = _nonNegative(ValueParser.length(lower));
+    if (length == null) return null;
+    final isZeroPercent =
+        lower.endsWith('%') &&
+        length.percent == 0 &&
+        length.px == 0 &&
+        length.math == null;
+    if (isZeroPercent) return _zeroPercent;
+    return length;
   }
 
   List<LonghandValue> _flexValues(

@@ -147,7 +147,7 @@ void main() {
       var values = expand('flex', '1');
       expect(values[Prop.flexGrow]?.number, 1);
       expect(values[Prop.flexShrink]?.number, 1);
-      expect(values[Prop.flexBasis]?.percent, 0);
+      expect(values[Prop.flexBasis]?.percent, closeTo(0, 1e-6));
       values = expand('flex', 'none');
       expect(values[Prop.flexGrow]?.number, 0);
       expect(values[Prop.flexShrink]?.number, 0);

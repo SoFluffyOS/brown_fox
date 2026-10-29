@@ -950,6 +950,7 @@ final class JsComputedStyle extends JsObject {
     'right',
     'bottom',
     'left',
+    'flex-basis',
   };
 
   /// Whether the length of [prop] may be a percentage with a length added,
