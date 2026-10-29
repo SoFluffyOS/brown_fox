@@ -316,6 +316,9 @@ final class _Cursor {
       case 'backdrop' when doubled:
         _index = end;
         return PseudoElement.backdrop;
+      case 'placeholder' || '-webkit-input-placeholder' when doubled:
+        _index = end;
+        return PseudoElement.placeholder;
       case 'slotted':
         if (end >= _text.length || _text[end] != '(') return -1;
         final close = _matchingParen(end);

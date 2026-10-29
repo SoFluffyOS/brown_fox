@@ -619,6 +619,8 @@ final class DomContext {
     };
     try {
       for (final selector in list) {
+        // A pseudo-element is no element a query can find.
+        if (_namesGeneratedBox(selector)) continue;
         if (matcher.matches(selector, node)) return true;
       }
       return false;
@@ -626,6 +628,16 @@ final class DomContext {
       matcher.scope = saved;
     }
   }
+
+  static bool _namesGeneratedBox(ComplexSelector selector) =>
+      switch (selector.pseudoElement) {
+        PseudoElement.before ||
+        PseudoElement.after ||
+        PseudoElement.marker ||
+        PseudoElement.backdrop ||
+        PseudoElement.placeholder => true,
+        _ => false,
+      };
 
   /// Marks the document changed and tells the host.
   void changed() {

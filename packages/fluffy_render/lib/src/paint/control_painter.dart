@@ -296,16 +296,23 @@ final class ControlPainter {
         arena.attribute(node, arena.atoms.intern('placeholder')) ?? '';
     final showsPlaceholder = value.isEmpty && placeholder.isNotEmpty;
     if (showsPlaceholder) {
+      // `::placeholder` rules colour and style the hint; without any the
+      // user-agent grey shows.
+      final hint = engine.styles.placeholderOf(node);
       _text(
         canvas,
         node,
-        style,
+        hint?.style ?? style,
         placeholder,
         x + box.left,
         y + box.top,
         box.width,
         ui.TextAlign.left,
-        colorOverride: 0xFF757575,
+        colorOverride: switch (hint) {
+          null => 0xFF757575,
+          final rule => _faded(rule.style.color, rule.style.opacity),
+        },
+        styleKey: hint?.styleId,
         wrap: multiline,
         centerVertically: switch (multiline) {
           true => null,
@@ -386,13 +393,14 @@ final class ControlPainter {
     double width,
     ui.TextAlign align, {
     int? colorOverride,
+    int? styleKey,
     bool wrap = false,
     double? centerVertically,
     double? baselineY,
   }) {
     if (text.isEmpty) return 0;
     final key = _controlKeyBase + node;
-    final signature = (text, engine.arena.styleId[node], width);
+    final signature = (text, styleKey ?? engine.arena.styleId[node], width);
     var paragraph = engine.paragraphs[key];
     if (paragraph == null || _signatures[key] != signature) {
       final builder =
@@ -437,6 +445,12 @@ final class ControlPainter {
     canvas.drawParagraph(paragraph, ui.Offset(left, top + offset));
     canvas.restore();
     return paragraph.longestLine;
+  }
+
+  /// The ARGB [color] with its alpha scaled by [opacity].
+  static int _faded(int color, double opacity) {
+    final alpha = ((color >> 24) & 0xFF) * opacity.clamp(0.0, 1.0);
+    return (alpha.round() << 24) | (color & 0x00FFFFFF);
   }
 
   /// Draws a list marker for [node], whose border box starts at `(x, y)`.

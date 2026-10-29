@@ -510,4 +510,7 @@ abstract final class PseudoElement {
 
   /// `::backdrop`: the box drawn under an element of the top layer.
   static const int backdrop = 6;
+
+  /// `::placeholder`: the hint a text field shows while it is empty.
+  static const int placeholder = 7;
 }

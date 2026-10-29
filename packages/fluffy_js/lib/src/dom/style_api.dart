@@ -706,6 +706,12 @@ final class JsComputedStyle extends JsObject {
       ctx.styles?.styleOf(node);
       return ctx.styles?.backdropBoxOf(node) ?? DocumentArena.noNode;
     }
+    final isPlaceholder =
+        pseudo == '::placeholder' || pseudo == '::-webkit-input-placeholder';
+    if (isPlaceholder) {
+      ctx.styles?.styleOf(node);
+      return ctx.styles?.placeholderBoxOf(node) ?? DocumentArena.noNode;
+    }
     final before = switch (pseudo) {
       '::before' || ':before' => true,
       '::after' || ':after' => false,
@@ -784,7 +790,9 @@ final class JsComputedStyle extends JsObject {
       return styles.customPropertyOf(_styledNode, kebab) ?? '';
     }
     final target = _target;
-    if (pseudo.isNotEmpty && kebab == 'content') {
+    final isPlaceholder =
+        pseudo == '::placeholder' || pseudo == '::-webkit-input-placeholder';
+    if (pseudo.isNotEmpty && !isPlaceholder && kebab == 'content') {
       if (target == DocumentArena.noNode) return 'none';
       final text = ctx.arena.textContent(target);
       return '"${text.replaceAll(r'\\', r'\\\\').replaceAll('"', r'\"')}"';

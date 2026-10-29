@@ -103,6 +103,8 @@ void _expectBruteForce(StyledDocument doc, List<ComplexSelector> parsed) {
     if (!arena.isElement(node) || arena.tagAtom[node] == Atoms.document) {
       continue;
     }
+    // The boxes pseudo-element styles live on are no part of the page.
+    if (arena.atoms.resolve(arena.tagAtom[node]).startsWith('::')) continue;
     for (var index = 0; index < parsed.length; index++) {
       final expected = switch (doc.engine.matcher.matches(
         parsed[index],

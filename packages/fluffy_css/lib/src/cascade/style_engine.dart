@@ -231,6 +231,12 @@ final class StyleEngine implements StyleInvalidation {
   var _backdropIndex = RuleSet();
   final Map<int, int> _backdrops = {};
   late final int _backdropAtom = arena.atoms.intern('::backdrop');
+
+  /// The `::placeholder` rules, and the box each text field keeps its
+  /// placeholder style on.
+  var _placeholderIndex = RuleSet();
+  final Map<int, int> _placeholders = {};
+  late final int _placeholderAtom = arena.atoms.intern('::placeholder');
   late final int _optgroupAtom = arena.atoms.intern('optgroup');
   late final ElementSignals _signals = ElementSignals(arena, matcher);
   late final PathTrie _trie = PathTrie(arena, _signals);
@@ -649,6 +655,7 @@ final class StyleEngine implements StyleInvalidation {
     }
     if (_markerIndex.length > 0) _syncMarker(node, styleId, 0, chain);
     if (_hasBackdrops) _syncBackdrop(node, styleId, 0, chain);
+    if (_placeholderIndex.length > 0) _syncPlaceholder(node, styleId, 0, chain);
     if (!_contexts.isEmpty) _contexts.update(node, _bloomWords, 0);
     if (!_hasElementChild(node)) return;
     final childBloom = _extendBloom(0, node);
@@ -1112,6 +1119,7 @@ final class StyleEngine implements StyleInvalidation {
           PseudoElement.after => (_afterIndex, _afterContent, _afterBoxes),
           PseudoElement.marker => (_markerIndex, null, null),
           PseudoElement.backdrop => (_backdropIndex, null, null),
+          PseudoElement.placeholder => (_placeholderIndex, null, null),
           _ => (_index, null, null),
         };
         set.addVolatile(rule, origin, scoped.scope, scoped.base, _environment);
@@ -1546,6 +1554,7 @@ final class StyleEngine implements StyleInvalidation {
             RuleSet(optgroupTag: _optgroupAtom),
             RuleSet(optgroupTag: _optgroupAtom),
             RuleSet(optgroupTag: _optgroupAtom),
+            RuleSet(optgroupTag: _optgroupAtom),
           )
           ..siblings = _userAgent.hasSiblingCombinators
           ..relational = _userAgent.hasRelational
@@ -1639,6 +1648,7 @@ final class StyleEngine implements StyleInvalidation {
     final afterContent = build.afterContent;
     final markerIndex = build.markerIndex;
     final backdropIndex = build.backdropIndex;
+    final placeholderIndex = build.placeholderIndex;
     final contexts = build.contexts;
     final hasBases = build.hasBases;
     final siblingBases = build.siblingBases;
@@ -1658,6 +1668,7 @@ final class StyleEngine implements StyleInvalidation {
     beforeContent.applyEnvironment(_environment);
     afterContent.applyEnvironment(_environment);
     backdropIndex.applyEnvironment(_environment);
+    placeholderIndex.applyEnvironment(_environment);
     _registered.clear();
     _nonInheriting.clear();
     _syntaxes.clear();
@@ -1678,6 +1689,7 @@ final class StyleEngine implements StyleInvalidation {
       afterContent,
       markerIndex,
       backdropIndex,
+      placeholderIndex,
     ]) {
       for (final entry in set.stable.entries) {
         footprint.add(entry.rule.selector);
@@ -1695,6 +1707,7 @@ final class StyleEngine implements StyleInvalidation {
     _afterContent = afterContent;
     _markerIndex = markerIndex;
     _backdropIndex = backdropIndex;
+    _placeholderIndex = placeholderIndex;
     _hasSiblingCombinators = siblings;
     _contexts.reset(contexts);
     _hasCandidates.reset(hasBases);
@@ -1744,6 +1757,7 @@ final class StyleEngine implements StyleInvalidation {
       _beforeContent,
       _afterContent,
       _backdropIndex,
+      _placeholderIndex,
     ]) {
       set.forgetChains();
     }
@@ -1855,6 +1869,9 @@ final class StyleEngine implements StyleInvalidation {
       }
       if (_markerIndex.length > 0) _syncMarker(node, styleId, bloom, chain);
       if (_hasBackdrops) _syncBackdrop(node, styleId, bloom, chain);
+      if (_placeholderIndex.length > 0) {
+        _syncPlaceholder(node, styleId, bloom, chain);
+      }
       final contextChanged =
           !_contexts.isEmpty && _contexts.update(node, _bloomWords, bloom);
       final reachesDown =
@@ -2462,6 +2479,62 @@ final class StyleEngine implements StyleInvalidation {
       bloom,
       chain,
       pseudoKind: PseudoElement.backdrop,
+      gathered: true,
+    );
+    arena.parentIdx[box] = DocumentArena.noNode;
+    arena.styleId[box] = newId;
+    if (oldId != newId || known == null) {
+      arena.markDirty(element, DirtyFlags.paint);
+    }
+  }
+
+  /// The style of the placeholder of the text field [element], or `null`
+  /// when it is not one.
+  ({ComputedStyle style, int styleId})? placeholderOf(int element) {
+    if (_placeholders.isEmpty) return null;
+    if (_unstyledCount != 0 && _isUnstyled(element)) _styleOnDemand(element);
+    final box = _placeholders[element];
+    if (box == null) return null;
+    final styleId = arena.styleId[box];
+    return (style: pool[styleId], styleId: styleId);
+  }
+
+  /// The box [element]'s placeholder style lives on, or `-1` when it has
+  /// none.
+  int placeholderBoxOf(int element) =>
+      _placeholders[element] ?? DocumentArena.noNode;
+
+  /// Keeps the placeholder style of the text field [element] in step with
+  /// the rules that match it now, on a detached box as a marker's is.
+  void _syncPlaceholder(int element, int styleId, int bloom, int chain) {
+    final tag = arena.tagAtom[element];
+    // A field has a placeholder to style only while it names one.
+    final isField =
+        (tag == Atoms.input || tag == Atoms.textarea) &&
+        arena.hasAttribute(element, Atoms.placeholder);
+    if (isField) {
+      _gather(element, bloom, chain, pseudoKind: PseudoElement.placeholder);
+    }
+    if (!isField || _matchBlocks.isEmpty) {
+      if (_placeholders.remove(element) != null) {
+        arena.markDirty(element, DirtyFlags.paint);
+      }
+      return;
+    }
+    final known = _placeholders[element];
+    final box = known ?? arena.createElement(_placeholderAtom);
+    _placeholders[element] = box;
+    final oldId = switch (known == null) {
+      true => pool.initialId,
+      false => arena.styleId[box],
+    };
+    arena.parentIdx[box] = element;
+    final newId = _compute(
+      box,
+      styleId,
+      bloom,
+      chain,
+      pseudoKind: PseudoElement.placeholder,
       gathered: true,
     );
     arena.parentIdx[box] = DocumentArena.noNode;
@@ -3438,6 +3511,7 @@ final class StyleEngine implements StyleInvalidation {
       (PseudoElement.after, false) => _afterIndex,
       (PseudoElement.marker, _) => _markerIndex,
       (PseudoElement.backdrop, _) => _backdropIndex,
+      (PseudoElement.placeholder, _) => _placeholderIndex,
       _ => _index,
     };
     final scope = switch (arena.shadow.isEmpty) {
@@ -3708,6 +3782,7 @@ final class _IndexBuild {
     this.afterContent,
     this.markerIndex,
     this.backdropIndex,
+    this.placeholderIndex,
   );
 
   final int version;
@@ -3719,6 +3794,7 @@ final class _IndexBuild {
   final RuleSet afterContent;
   final RuleSet markerIndex;
   final RuleSet backdropIndex;
+  final RuleSet placeholderIndex;
 
   /// Where each sheet's rules start in source order, given to the sheets
   /// once the index is done.
@@ -3752,6 +3828,8 @@ final class _IndexBuild {
         markerIndex.add(rule, origin, scope, base);
       case PseudoElement.backdrop:
         backdropIndex.add(rule, origin, scope, base);
+      case PseudoElement.placeholder:
+        placeholderIndex.add(rule, origin, scope, base);
       default:
         index.add(rule, origin, scope, base);
     }

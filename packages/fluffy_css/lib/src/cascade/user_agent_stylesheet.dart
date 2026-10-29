@@ -69,6 +69,7 @@ dialog:modal { position: fixed; overflow: auto; inset-block: 0; max-width: calc(
 [popover]:not(:popover-open):not(dialog[open]) { display: none; }
 ::backdrop { position: fixed; inset: 0; }
 dialog::backdrop { background: rgba(0, 0, 0, 0.1); }
+input::placeholder, textarea::placeholder { color: #757575; pointer-events: none !important; }
 :popover-open::backdrop { pointer-events: none !important; background-color: transparent; }
 img, svg, canvas, video, audio, iframe { display: inline-block; }
 button, input, select, textarea {
