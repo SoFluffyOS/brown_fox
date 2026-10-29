@@ -1,0 +1,501 @@
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_js/src/dom/style_api.dart';
+
+/// What `getComputedStyle` reads for the properties whose computed value is
+/// written differently from the way the cascade keeps it: initial values the
+/// engine holds as `none`, colors and lengths resolved, a transform as its
+/// matrix, and the shorthands made of several longhands.
+final class ComputedText {
+  ComputedText({
+    required this.atoms,
+    required this.style,
+    required this.parent,
+    required this.baseUrl,
+  });
+
+  final AtomTable atoms;
+  final ComputedStyle style;
+
+  /// The style of the parent element, or `null` at the root.
+  final ComputedStyle? parent;
+
+  final Uri? baseUrl;
+
+  /// The initial values Chrome writes for properties the engine keeps as
+  /// `none` until a page sets them.
+  static const Map<String, String> _initials = {
+    'animation-delay': '0s',
+    'animation-direction': 'normal',
+    'animation-duration': '0s',
+    'animation-fill-mode': 'none',
+    'animation-iteration-count': '1',
+    'animation-play-state': 'running',
+    'animation-timing-function': 'ease',
+    'aspect-ratio': 'auto',
+    'background-clip': 'border-box',
+    'background-position': '0% 0%',
+    'background-repeat': 'repeat',
+    'background-size': 'auto',
+    'content': 'normal',
+    'grid-auto-columns': 'auto',
+    'grid-auto-flow': 'row',
+    'grid-auto-rows': 'auto',
+    'grid-column-end': 'auto',
+    'grid-column-start': 'auto',
+    'grid-row-end': 'auto',
+    'grid-row-start': 'auto',
+    'object-position': '50% 50%',
+    'transition-delay': '0s',
+    'transition-duration': '0s',
+    'transition-property': 'all',
+    'transition-timing-function': 'ease',
+  };
+
+  /// The initial values of properties the engine does not model at all.
+  static const Map<String, String> _unmodeled = {
+    'accent-color': 'auto',
+    'appearance': 'none',
+    'backface-visibility': 'visible',
+    'background-attachment': 'scroll',
+    'background-origin': 'padding-box',
+    'border-image-slice': '100%',
+    'border-image-source': 'none',
+    'caption-side': 'top',
+    'empty-cells': 'show',
+    'font-kerning': 'auto',
+    'font-stretch': '100%',
+    'hyphens': 'manual',
+    'image-rendering': 'auto',
+    'list-style-image': 'none',
+    'orphans': '2',
+    'perspective': 'none',
+    'overflow-anchor': 'auto',
+    'quotes': 'auto',
+    'resize': 'none',
+    'table-layout': 'auto',
+    'text-align-last': 'auto',
+    'text-decoration-style': 'solid',
+    'text-rendering': 'auto',
+    'text-underline-offset': 'auto',
+    'transform-style': 'flat',
+    'widows': '2',
+    'zoom': '1',
+  };
+
+  /// Whether [name] is a property with an initial value written here.
+  static bool knowsInitial(String name) =>
+      _unmodeled.containsKey(name) ||
+      name == 'caret-color' ||
+      name == 'column-rule-color';
+
+  static final RegExp _logical = RegExp(
+    r'^(?:(?:min-|max-)?(?:block|inline)-size|(?:margin|padding|inset)-'
+    r'(?:block|inline)-(?:start|end)|border-(?:block|inline)-(?:start|end)-'
+    r'(?:width|style|color))$',
+  );
+
+  /// Whether [name] is a logical longhand that stands for a physical one.
+  static bool isLogical(String name) => _logical.hasMatch(name);
+
+  /// What the property [name] the engine does not model reads as.
+  String unmodeled(String name) => switch (name) {
+    'caret-color' || 'column-rule-color' => ComputedValue.color(_currentColor),
+    _ => _unmodeled[name] ?? '',
+  };
+
+  /// The physical property a logical one stands for, in the writing mode and
+  /// direction of [style], or `null` when [name] is not a logical property.
+  String? physical(String name) {
+    final vertical = switch (style.keywordOf(Prop.writingMode)) {
+      Kw.horizontalTb => false,
+      _ => true,
+    };
+    final rightToLeft = style.keywordOf(Prop.direction) == Kw.rtl;
+    final rightFirst = style.keywordOf(Prop.writingMode) == Kw.verticalRl;
+    // The sides each logical side stands for: the block axis, then the
+    // inline axis.
+    final (String blockStart, String blockEnd) = switch ((
+      vertical,
+      rightFirst,
+    )) {
+      (false, _) => ('top', 'bottom'),
+      (true, true) => ('right', 'left'),
+      (true, false) => ('left', 'right'),
+    };
+    final (String inlineStart, String inlineEnd) = switch ((
+      vertical,
+      rightToLeft,
+    )) {
+      (false, false) => ('left', 'right'),
+      (false, true) => ('right', 'left'),
+      (true, false) => ('top', 'bottom'),
+      (true, true) => ('bottom', 'top'),
+    };
+    String? side(String logical) => switch (logical) {
+      'block-start' => blockStart,
+      'block-end' => blockEnd,
+      'inline-start' => inlineStart,
+      'inline-end' => inlineEnd,
+      _ => null,
+    };
+    final sizes = {
+      'block-size': vertical ? 'width' : 'height',
+      'inline-size': vertical ? 'height' : 'width',
+      'min-block-size': vertical ? 'min-width' : 'min-height',
+      'min-inline-size': vertical ? 'min-height' : 'min-width',
+      'max-block-size': vertical ? 'max-width' : 'max-height',
+      'max-inline-size': vertical ? 'max-height' : 'max-width',
+    };
+    if (sizes[name] case final size?) return size;
+    for (final prefix in const ['margin', 'padding', 'inset']) {
+      final lead = '$prefix-';
+      if (!name.startsWith(lead)) continue;
+      final physical = side(name.substring(lead.length));
+      if (physical == null) continue;
+      return switch (prefix) {
+        'inset' => physical,
+        _ => '$prefix-$physical',
+      };
+    }
+    final border = RegExp(
+      r'^border-((?:block|inline)-(?:start|end))-(width|style|color)$',
+    ).firstMatch(name);
+    if (border != null) {
+      final physical = side(border.group(1) ?? '');
+      if (physical != null) return 'border-$physical-${border.group(2)}';
+    }
+    return null;
+  }
+
+  /// `transform-origin` or `perspective-origin` as [value] gives it, in
+  /// pixels of a box [width] by [height] when there is one, in percentages
+  /// when there is not.
+  String origin(String value, double? width, double? height) {
+    final tokens = value.split(RegExp(r'\s+'));
+    String axis(String token, double? size, bool horizontal) {
+      final lower = token.toLowerCase();
+      final percent = switch (lower) {
+        'left' || 'top' => 0.0,
+        'right' || 'bottom' => 100.0,
+        'center' => 50.0,
+        _ when lower.endsWith('%') => double.tryParse(
+          lower.substring(0, lower.length - 1),
+        ),
+        _ => null,
+      };
+      if (percent != null) {
+        if (size == null) return '${JsComputedStyle.trim(percent)}%';
+        return '${JsComputedStyle.trim(size * percent / 100)}px';
+      }
+      return lower;
+    }
+
+    var first = tokens.first;
+    var second = switch (tokens.length > 1) {
+      true => tokens[1],
+      false => 'center',
+    };
+    // A vertical keyword written first, or a horizontal one second, swaps.
+    if (const {'top', 'bottom'}.contains(first.toLowerCase()) ||
+        const {'left', 'right'}.contains(second.toLowerCase())) {
+      (first, second) = (second, first);
+    }
+    if (tokens.length == 1 &&
+        const {'top', 'bottom'}.contains(tokens.first.toLowerCase())) {
+      first = 'center';
+      second = tokens.first;
+    }
+    return '${axis(first, width, true)} ${axis(second, height, false)}';
+  }
+
+  int get _currentColor => style.numberOf(Prop.color).toInt();
+
+  double get _fontSize => style.pxOf(Prop.fontSize);
+
+  /// The value of the longhand [prop] named [name].
+  String longhand(int prop, String name) {
+    final kind = style.kindOf(prop);
+    switch (kind) {
+      case ValueKind.currentColor:
+        return ComputedValue.color(_currentColor);
+      case ValueKind.none when _initials.containsKey(name):
+        return _initials[name] ?? '';
+      case ValueKind.atom:
+        return _atom(prop, name);
+      case ValueKind.normal when name == 'font-family':
+        return '"Times New Roman"';
+      case ValueKind.number when name == 'line-height':
+        final px = style.numberOf(prop) * _fontSize;
+        return '${JsComputedStyle.trim(px)}px';
+      case ValueKind.auto when name == 'min-width' || name == 'min-height':
+        return switch (_inFlexOrGrid) {
+          true => 'auto',
+          false => '0px',
+        };
+    }
+    final written = JsComputedStyle.serialize(atoms, style, prop);
+    if (written.isEmpty && name == 'caret-color') {
+      return ComputedValue.color(_currentColor);
+    }
+    if (written.isEmpty) return _unmodeled[name] ?? '';
+    return written;
+  }
+
+  bool get _inFlexOrGrid {
+    final box = parent;
+    if (box == null) return false;
+    return switch (box.display) {
+      Kw.flex || Kw.inlineFlex || Kw.grid || Kw.inlineGrid => true,
+      _ => false,
+    };
+  }
+
+  String _atom(int prop, String name) {
+    final text = atoms.resolve(style.numberOf(prop).toInt());
+    switch (name) {
+      case 'aspect-ratio':
+        return text.replaceAll(RegExp(r'\s*/\s*'), ' / ');
+      case 'font-family':
+        return ComputedValue.families(text);
+      case 'box-shadow' || 'text-shadow':
+        return ComputedValue.shadows(
+          text,
+          currentColor: _currentColor,
+          fontSize: _fontSize,
+          text: name == 'text-shadow',
+        );
+      case 'transform':
+        return ComputedValue.transform(text, fontSize: _fontSize) ?? text;
+      case 'background-image' || 'list-style-image' || 'mask-image':
+        return ComputedValue.colors(
+          ComputedValue.urls(text, baseUrl),
+          currentColor: _currentColor,
+        );
+    }
+    return JsComputedStyle.serialize(atoms, style, prop);
+  }
+
+  String _named(String name) {
+    final id = PropertyTable.idOf(name);
+    if (id < 0) return _unmodeled[name] ?? '';
+    return longhand(id, name);
+  }
+
+  /// A box of four sides written the shortest way.
+  static String sides(List<String> values) {
+    final [top, right, bottom, left] = values;
+    if (left != right) return values.join(' ');
+    if (bottom != top) return '$top $right $bottom';
+    if (right != top) return '$top $right';
+    return top;
+  }
+
+  /// Two values written once when they are the same.
+  static String pair(String first, String second) {
+    if (first == second) return first;
+    return '$first $second';
+  }
+
+  static const _sides = ['top', 'right', 'bottom', 'left'];
+
+  /// The shorthand [name], or `null` when it is none this writes.
+  String? shorthand(String name) {
+    switch (name) {
+      case 'border-color' || 'border-style':
+        final part = name.substring(7);
+        return sides([for (final side in _sides) _named('border-$side-$part')]);
+      case 'border-radius':
+        return sides([
+          _named('border-top-left-radius'),
+          _named('border-top-right-radius'),
+          _named('border-bottom-right-radius'),
+          _named('border-bottom-left-radius'),
+        ]);
+      case 'border-top' || 'border-right' || 'border-bottom' || 'border-left':
+        final side = name.substring(7);
+        return [
+          _named('border-$side-width'),
+          _named('border-$side-style'),
+          _named('border-$side-color'),
+        ].join(' ');
+      case 'border':
+        final all = [
+          for (final side in _sides) shorthand('border-$side') ?? '',
+        ];
+        if (all.any((side) => side != all.first)) return '';
+        return all.first;
+      case 'outline':
+        return [
+          _named('outline-color'),
+          _named('outline-style'),
+          _named('outline-width'),
+        ].join(' ');
+      case 'flex':
+        return [
+          _named('flex-grow'),
+          _named('flex-shrink'),
+          _named('flex-basis'),
+        ].join(' ');
+      case 'flex-flow':
+        return '${_named('flex-direction')} ${_named('flex-wrap')}';
+      case 'gap':
+        return pair(_named('row-gap'), _named('column-gap'));
+      case 'place-content':
+        return pair(_named('align-content'), _named('justify-content'));
+      case 'place-items':
+        return pair(_named('align-items'), _named('justify-items'));
+      case 'place-self':
+        return pair(_named('align-self'), _named('justify-self'));
+      case 'list-style':
+        return [
+          _named('list-style-position'),
+          _named('list-style-image'),
+          _named('list-style-type'),
+        ].join(' ');
+      case 'font-variant':
+        return _named('font-variant-caps');
+      case 'grid-area':
+        final parts = [
+          _named('grid-row-start'),
+          _named('grid-column-start'),
+          _named('grid-row-end'),
+          _named('grid-column-end'),
+        ];
+        if (parts.every((part) => part == parts.first)) return parts.first;
+        return parts.join(' / ');
+      case 'text-decoration':
+        final line = _named('text-decoration-line');
+        if (line == 'none') return line;
+        // The style and the color are left out when they are the initial ones:
+        // solid, and the text's own color.
+        final color = _named('text-decoration-color');
+        return [
+          line,
+          if (_named('text-decoration-style') != 'solid')
+            _named('text-decoration-style'),
+          if (color != ComputedValue.color(_currentColor)) color,
+        ].join(' ');
+      case 'transition':
+        return _transition();
+      case 'animation':
+        return _animation();
+      case 'font':
+        return _font();
+      case 'background':
+        return _background();
+    }
+    return null;
+  }
+
+  List<String> _list(String name) {
+    final text = _named(name);
+    return ShorthandListSplit.commas(text);
+  }
+
+  String _transition() {
+    final properties = _list('transition-property');
+    final durations = _list('transition-duration');
+    final timings = _list('transition-timing-function');
+    final delays = _list('transition-delay');
+    final layers = <String>[];
+    for (var index = 0; index < properties.length; index++) {
+      String at(List<String> from, String fallback) =>
+          from.isEmpty ? fallback : from[index % from.length];
+      final duration = at(durations, '0s');
+      final timing = at(timings, 'ease');
+      final delay = at(delays, '0s');
+      final property = properties[index];
+      final parts = [
+        if (property != 'all') property,
+        if (duration != '0s' || delay != '0s') duration,
+        if (timing != 'ease') timing,
+        if (delay != '0s') delay,
+      ];
+      layers.add(parts.isEmpty ? 'all' : parts.join(' '));
+    }
+    return layers.join(', ');
+  }
+
+  String _animation() {
+    final names = _list('animation-name');
+    final durations = _list('animation-duration');
+    final timings = _list('animation-timing-function');
+    final delays = _list('animation-delay');
+    final counts = _list('animation-iteration-count');
+    final directions = _list('animation-direction');
+    final fills = _list('animation-fill-mode');
+    final states = _list('animation-play-state');
+    final layers = <String>[];
+    for (var index = 0; index < names.length; index++) {
+      String at(List<String> from, String fallback) =>
+          from.isEmpty ? fallback : from[index % from.length];
+      final parts = <String>[
+        if (at(durations, '0s') != '0s') at(durations, '0s'),
+        if (at(timings, 'ease') != 'ease') at(timings, 'ease'),
+        if (at(delays, '0s') != '0s') at(delays, '0s'),
+        if (at(counts, '1') != '1') at(counts, '1'),
+        if (at(directions, 'normal') != 'normal') at(directions, 'normal'),
+        if (at(fills, 'none') != 'none') at(fills, 'none'),
+        if (at(states, 'running') != 'running') at(states, 'running'),
+        if (names[index] != 'none') names[index],
+      ];
+      layers.add(parts.isEmpty ? 'none' : parts.join(' '));
+    }
+    return layers.join(', ');
+  }
+
+  String _font() {
+    final italic = _named('font-style');
+    final caps = _named('font-variant-caps');
+    final weight = _named('font-weight');
+    final size = _named('font-size');
+    final height = _named('line-height');
+    final family = _named('font-family');
+    final sized = switch (height == 'normal') {
+      true => size,
+      false => '$size / $height',
+    };
+    return [
+      if (italic != 'normal') italic,
+      if (caps != 'normal') caps,
+      if (weight != '400') weight,
+      sized,
+      family,
+    ].join(' ');
+  }
+
+  String _background() {
+    return [
+      _named('background-color'),
+      _named('background-image'),
+      _named('background-repeat'),
+      _named('background-attachment'),
+      '${_named('background-position')} / ${_named('background-size')}',
+      _named('background-origin'),
+      _named('background-clip'),
+    ].join(' ');
+  }
+}
+
+/// Splits a computed list on its top-level commas.
+abstract final class ShorthandListSplit {
+  static List<String> commas(String text) {
+    final parts = <String>[];
+    var depth = 0;
+    var start = 0;
+    for (var index = 0; index < text.length; index++) {
+      switch (text[index]) {
+        case '(':
+          depth++;
+        case ')':
+          depth--;
+        case ',' when depth == 0:
+          parts.add(text.substring(start, index).trim());
+          start = index + 1;
+      }
+    }
+    parts.add(text.substring(start).trim());
+    return parts;
+  }
+}

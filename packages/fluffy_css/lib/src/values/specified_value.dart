@@ -166,8 +166,8 @@ final class SpecifiedValue {
     final text = _write(name, value, lengthsOnly);
     if (_failed) return null;
     final adjusted = switch (name) {
-      'font-family' => _families(text),
-      'font' => ShorthandOrder.font(text, _families),
+      'font-family' => families(text),
+      'font' => ShorthandOrder.font(text, families),
       'opacity' => _opacity(text),
       'flex' => _flex(text),
       'aspect-ratio' => _ratio(text),
@@ -352,7 +352,7 @@ final class SpecifiedValue {
   }
 
   /// A family name of several words is written in quotes.
-  static String _families(String text) {
+  static String families(String text) {
     final names = text.split(', ');
     return [
       for (final name in names)

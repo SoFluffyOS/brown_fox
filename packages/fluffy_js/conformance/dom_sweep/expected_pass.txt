@@ -278,6 +278,7 @@ gcs.visibility
 gcs.position
 gcs.lineHeight
 gcs.boxSizing
+gcs.transform
 gcs.bg
 gcs.colorscheme.initial
 gcs.colorscheme.parse
@@ -1177,3 +1178,14 @@ stylev2.border_spacing
 stylev2.overscroll_behavior
 stylev2.scroll_snap_type
 stylev2.border_none_css
+gcs2.initials
+gcs2.currentcolor
+gcs2.alignment
+gcs2.minsize
+gcs2.shadows
+gcs2.transform
+gcs2.fonts
+gcs2.shorthands
+gcs2.background
+gcs2.logical
+gcs2.aspect

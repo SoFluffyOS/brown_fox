@@ -921,7 +921,7 @@ abstract final class PropertyTable {
       Grammar.keyword,
       inherited: false,
       affectsLayout: true,
-      initial: CssValue.keyword(Kw.flexStart),
+      initial: CssValue.keyword(Kw.normal),
       keywords: {
         Kw.normal,
         Kw.stretch,
@@ -942,7 +942,7 @@ abstract final class PropertyTable {
       Grammar.keyword,
       inherited: false,
       affectsLayout: true,
-      initial: CssValue.keyword(Kw.stretch),
+      initial: CssValue.keyword(Kw.normal),
       keywords: {
         Kw.normal,
         Kw.stretch,
@@ -982,7 +982,7 @@ abstract final class PropertyTable {
       Grammar.keyword,
       inherited: false,
       affectsLayout: true,
-      initial: CssValue.keyword(Kw.stretch),
+      initial: CssValue.keyword(Kw.normal),
       keywords: {
         Kw.normal,
         Kw.baseline,

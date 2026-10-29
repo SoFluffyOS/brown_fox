@@ -1,6 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/dom/computed_text.dart';
 import 'package:fluffy_js/src/dom/css_property_names.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/style_longhands.dart';
@@ -722,7 +723,12 @@ final class JsComputedStyle extends JsObject {
     if (!identical(own, missing)) return own;
     final kebab = kebabCase(key);
     final id = PropertyTable.idOf(kebab);
-    if (id < 0 && !_shorthands.contains(kebab)) return _indexed(key);
+    final named =
+        id >= 0 ||
+        _shorthands.contains(kebab) ||
+        ComputedText.knowsInitial(kebab) ||
+        ComputedText.isLogical(kebab);
+    if (!named) return _indexed(key);
     return value(kebab);
   }
 
@@ -808,8 +814,33 @@ final class JsComputedStyle extends JsObject {
       }
     }
     final id = PropertyTable.idOf(kebab);
-    if (id < 0) return _shorthand(computed, kebab);
-    return serialize(ctx.arena.atoms, computed, id);
+    final parent = ctx.arena.flatParent(styled);
+    final text = ComputedText(
+      atoms: ctx.arena.atoms,
+      style: computed,
+      parent: switch (parent > 0 && ctx.arena.isElement(parent)) {
+        true => styles.styleOf(parent),
+        false => null,
+      },
+      baseUrl: Uri.tryParse(ctx.baseUrl),
+    );
+    if (kebab == 'transform-origin' || kebab == 'perspective-origin') {
+      ctx.environment.ensureLayoutFor(node);
+      final box = ctx.environment.boundingBox(node);
+      final prop = PropertyTable.idOf(kebab);
+      final raw = switch (prop >= 0 &&
+          computed.kindOf(prop) == ValueKind.atom) {
+        true => ctx.arena.atoms.resolve(computed.numberOf(prop).toInt()),
+        false => '50% 50%',
+      };
+      return text.origin(raw, box?.width, box?.height);
+    }
+    if (id >= 0) return text.longhand(id, kebab);
+    if (text.shorthand(kebab) case final written?) return written;
+    if (text.physical(kebab) case final side?) return value(side);
+    final shorthand = _shorthand(computed, kebab);
+    if (shorthand.isNotEmpty) return shorthand;
+    return text.unmodeled(kebab);
   }
 
   String _shorthand(ComputedStyle style, String name) {
@@ -939,6 +970,9 @@ final class JsComputedStyle extends JsObject {
     }
     return _trim(alpha / 255);
   }
+
+  /// [value] with no more than four decimals and none that are zero.
+  static String trim(num value) => _trim(value);
 
   static String _trim(num value) {
     if (value == value.truncate()) return value.truncate().toString();

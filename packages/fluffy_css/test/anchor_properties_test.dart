@@ -95,7 +95,7 @@ void main() {
     expect(t.keywordOf(Prop.alignSelf), Kw.anchorCenter);
     // As in Chrome, which keeps the items' alignment as it was.
     expect(g.keywordOf(Prop.justifyItems), Kw.normal);
-    expect(g.keywordOf(Prop.alignItems), Kw.stretch);
+    expect(g.keywordOf(Prop.alignItems), Kw.normal);
   });
 
   test('margins, min and max sizes and shorthands may hold anchor-size()', () {
