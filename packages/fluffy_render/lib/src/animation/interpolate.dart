@@ -47,6 +47,10 @@ abstract final class Interpolate {
         return CssValue.number(style.numberOf(prop));
       case ValueKind.color:
         return CssValue.color(style.numberOf(prop).toInt());
+      // `normal` spacing blends as no spacing at all.
+      case ValueKind.keyword
+          when prop == Prop.letterSpacing || prop == Prop.wordSpacing:
+        return const CssValue.px(0);
       case ValueKind.atom when prop == Prop.transform:
         return CssValue(ValueKind.atom, number: style.numberOf(prop));
       case ValueKind.none when prop == Prop.transform:
@@ -74,6 +78,16 @@ abstract final class Interpolate {
     double t,
     AtomTable atoms,
   ) {
+    final spacing = prop == Prop.letterSpacing || prop == Prop.wordSpacing;
+    if (spacing &&
+        (from.kind == ValueKind.keyword || to.kind == ValueKind.keyword)) {
+      // `normal` blends as no spacing at all.
+      CssValue asLength(CssValue value) => switch (value.kind) {
+        ValueKind.keyword => const CssValue.px(0),
+        _ => value,
+      };
+      return lerp(prop, asLength(from), asLength(to), t, atoms);
+    }
     if (from.kind == ValueKind.length &&
         to.kind == ValueKind.length &&
         from.math == null &&

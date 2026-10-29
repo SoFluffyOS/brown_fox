@@ -35,6 +35,38 @@ void main() {
       expect(doc.animations.active, isTrue);
     });
 
+    test('letter spacing blends from normal as from no spacing', () {
+      final doc = layoutHtml(
+        '<div id="a">x</div>',
+        css:
+            '@keyframes grow { from { letter-spacing: 0 } to { letter-spacing: 10px } }'
+            '#a { animation: grow 1s linear }',
+      );
+      step(doc, 0);
+      step(doc, 500);
+      doc.commitAnimations();
+      expect(
+        doc.styles.styleOf(doc.byId('a')).letterSpacing,
+        closeTo(5, 0.1),
+      );
+    });
+
+    test('letter spacing blends from a keyframe that says normal', () {
+      final doc = layoutHtml(
+        '<div id="a">x</div>',
+        css:
+            '@keyframes grow { from { letter-spacing: normal } to { letter-spacing: 10px } }'
+            '#a { animation: grow 1s linear }',
+      );
+      step(doc, 0);
+      step(doc, 500);
+      doc.commitAnimations();
+      expect(
+        doc.styles.styleOf(doc.byId('a')).letterSpacing,
+        closeTo(5, 0.1),
+      );
+    });
+
     test('without a fill mode the end returns to the style', () {
       final doc = layoutHtml(
         '<div id="a" style="opacity:0.8">x</div>',

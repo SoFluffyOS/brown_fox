@@ -525,7 +525,7 @@ final class DeclarationParser {
       case Grammar.lineHeight:
         return _lineHeight(lower);
       case Grammar.letterSpacing:
-        if (lower == 'normal') return const CssValue.px(0);
+        if (lower == 'normal') return const CssValue.keyword(Kw.normal);
         return ValueParser.length(text);
       case Grammar.tabSize:
         final number = ValueParser.number(text);

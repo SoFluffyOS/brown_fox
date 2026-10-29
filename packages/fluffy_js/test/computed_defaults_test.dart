@@ -75,4 +75,20 @@ void main() {
       'isolate/table-row-group/content-box isolate/table/border-box',
     );
   });
+
+  test('letter spacing is normal until a rule gives it a length', () {
+    final dom = DomHarness(
+      '<div id=a>x</div><div id=b style="letter-spacing:0">x</div>'
+      '<div id=c style="letter-spacing:normal;word-spacing:normal">x</div>'
+      '<div id=d style="letter-spacing:2px;word-spacing:3px"><i id=e>y</i></div>',
+    );
+    final shown = dom.run(r'''
+      const f = (id) => {
+        const s = getComputedStyle(document.getElementById(id));
+        return s.letterSpacing + ' ' + s.wordSpacing;
+      };
+      var result = ['a', 'b', 'c', 'd', 'e'].map(f).join('|');
+    ''');
+    expect(shown, 'normal 0px|0px 0px|normal 0px|2px 3px|2px 3px');
+  });
 }

@@ -514,7 +514,7 @@ abstract final class PropertyTable {
       Grammar.letterSpacing,
       inherited: true,
       affectsLayout: true,
-      initial: CssValue.px(0),
+      initial: CssValue.keyword(Kw.normal),
       keywords: null,
     ),
     PropertyInfo(

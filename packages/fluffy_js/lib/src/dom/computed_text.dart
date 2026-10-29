@@ -223,6 +223,10 @@ final class ComputedText {
         return _initials[name] ?? '';
       case ValueKind.atom:
         return _atom(prop, name);
+      // Word spacing written `normal` is no extra space, which is how it
+      // is reported.
+      case ValueKind.keyword when name == 'word-spacing':
+        return '0px';
       case ValueKind.normal when name == 'font-family':
         return '"Times New Roman"';
       case ValueKind.number when name == 'line-height':
