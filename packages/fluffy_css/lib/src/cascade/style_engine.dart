@@ -577,8 +577,32 @@ final class StyleEngine implements StyleInvalidation {
     false => arena.flatParent(node),
   };
 
+  /// Time spent styling elements as something read their style, in
+  /// microseconds, since the engine was made: the cascade that layout,
+  /// script or idle time ran as they reached elements the first pass left.
+  int onDemandMicros = 0;
+
+  final Stopwatch _demandClock = Stopwatch();
+  var _demandDepth = 0;
+
   /// Styles [node] and the ancestors that wait with it, top down.
   void _styleOnDemand(int node) {
+    final outermost = _demandDepth == 0;
+    if (outermost) {
+      _demandClock
+        ..reset()
+        ..start();
+    }
+    _demandDepth++;
+    try {
+      _styleWaiting(node);
+    } finally {
+      _demandDepth--;
+      if (outermost) onDemandMicros += _demandClock.elapsedMicroseconds;
+    }
+  }
+
+  void _styleWaiting(int node) {
     _prepare();
     final path = <int>[];
     var cursor = node;
@@ -614,7 +638,6 @@ final class StyleEngine implements StyleInvalidation {
   /// Styles [node], whose parent is styled, as a pass reaching it would.
   void _styleOne(int node) {
     _unmark(node);
-    _styledOnDemand = true;
     // A generated box is styled with its element, which came first.
     if (arena.isPseudo(node)) return;
     final parent = _styleParent(node);
@@ -657,6 +680,9 @@ final class StyleEngine implements StyleInvalidation {
     if (_markerIndex.length > 0) _syncMarker(node, styleId, 0, chain);
     if (_hasBackdrops) _syncBackdrop(node, styleId, 0, chain);
     if (_placeholderIndex.length > 0) _syncPlaceholder(node, styleId, 0, chain);
+    if (_usesCounters && !_countsOnDemand) {
+      _countsOnDemand = _counts(pool[styleId]) || _countedPseudo(node);
+    }
     if (!_contexts.isEmpty) _contexts.update(node, _bloomWords, 0);
     if (!_hasElementChild(node)) return;
     final childBloom = _extendBloom(0, node);
@@ -770,14 +796,38 @@ final class StyleEngine implements StyleInvalidation {
     } finally {
       _bloomWords = saved;
     }
-    final count = _usesCounters && (_styledOnDemand || changed.isNotEmpty);
-    _styledOnDemand = false;
+    final count = _usesCounters && (_countsOnDemand || changed.isNotEmpty);
+    _countsOnDemand = false;
     if (count && _counterPass.run()) changed.addAll(_counterPass.changedBoxes);
     return changed;
   }
 
-  /// Whether an element was styled on demand since counters last ran.
-  var _styledOnDemand = false;
+  /// Whether an element styled on demand since counters last ran sets or
+  /// shows a counter. One that does neither leaves every counter as it was,
+  /// so the walk over the whole document that counters take is not run
+  /// again for it: w3.org's specifications ran it after each idle slice of
+  /// their load, a sixth of the slice.
+  var _countsOnDemand = false;
+
+  static bool _counts(ComputedStyle style) =>
+      style.rawAtom(Prop.counterReset) >= 0 ||
+      style.rawAtom(Prop.counterSet) >= 0 ||
+      style.rawAtom(Prop.counterIncrement) >= 0;
+
+  /// Whether a generated box of [element] sets or shows a counter.
+  bool _countedPseudo(int element) {
+    for (final before in const [true, false]) {
+      final box = arena.pseudoOf(element, before: before);
+      if (box == DocumentArena.noNode) continue;
+      final style = pool[arena.styleId[box]];
+      if (_counts(style)) return true;
+      final content = style.rawAtom(Prop.content);
+      if (content >= 0 && arena.atoms.resolve(content).contains('counter')) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// Marks [root] and what is below it in the flat tree as waiting. With
   /// [makeBoxes], an element a `::before` or `::after` rule with `content`
@@ -1548,6 +1598,10 @@ final class StyleEngine implements StyleInvalidation {
 
   /// Moves on every change to what the index is built from.
   var _sheetsVersion = 0;
+
+  /// Moves on every change to the sheets in use, so a cache of what their
+  /// rules styled can tell it is out of date.
+  int get sheetsVersion => _sheetsVersion;
 
   /// Builds the rule index from the sheets in use, for at most
   /// [budgetMicros] when that is not negative, and returns whether it is

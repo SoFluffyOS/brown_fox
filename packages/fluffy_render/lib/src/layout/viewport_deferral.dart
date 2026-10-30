@@ -32,7 +32,7 @@ final class ViewportDeferral {
   Int32List _exactPass = Int32List(0);
   Int32List _layoutPass = Int32List(0);
   Float32List _lastHeight = Float32List(0);
-  Int32List _scanPass = Int32List(0);
+  Int32List _scanStamp = Int32List(0);
   Uint8List _scanOutOfFlow = Uint8List(0);
   Int32List _scanChars = Int32List(0);
   Int32List _scanBlocks = Int32List(0);
@@ -40,6 +40,10 @@ final class ViewportDeferral {
   Int32List _staticPass = Int32List(0);
   Uint8List _scanRises = Uint8List(0);
   Uint8List _scanFloats = Uint8List(0);
+  Uint8List _scanHolds = Uint8List(0);
+  Float64List _ownView = Float64List(0);
+  Float64List _ownViewScroll = Float64List(0);
+  Int32List _inner = Int32List(0);
 
   /// Document y below which a block box may be estimated.
   double limit = double.infinity;
@@ -88,7 +92,7 @@ final class ViewportDeferral {
     _layoutPass = Int32List(next)..setRange(0, used, _layoutPass);
     _lastHeight = (Float32List(next)..setRange(0, used, _lastHeight))
       ..fillRange(used, next, double.nan);
-    _scanPass = Int32List(next)..setRange(0, used, _scanPass);
+    _scanStamp = Int32List(next)..setRange(0, used, _scanStamp);
     _scanOutOfFlow = Uint8List(next)..setRange(0, used, _scanOutOfFlow);
     _scanChars = Int32List(next)..setRange(0, used, _scanChars);
     _scanBlocks = Int32List(next)..setRange(0, used, _scanBlocks);
@@ -96,6 +100,11 @@ final class ViewportDeferral {
     _staticPass = Int32List(next)..setRange(0, used, _staticPass);
     _scanRises = Uint8List(next)..setRange(0, used, _scanRises);
     _scanFloats = Uint8List(next)..setRange(0, used, _scanFloats);
+    _scanHolds = Uint8List(next)..setRange(0, used, _scanHolds);
+    _ownView = (Float64List(next)..setRange(0, used, _ownView))
+      ..fillRange(used, next, double.nan);
+    _ownViewScroll = Float64List(next)..setRange(0, used, _ownViewScroll);
+    _inner = Int32List(next)..setRange(0, used, _inner);
     _capacity = next;
   }
 
@@ -104,6 +113,7 @@ final class ViewportDeferral {
   /// target's geometry are laid out.
   void beginPass({required double until, int target = DocumentArena.noNode}) {
     ensure(engine.arena.length);
+    _checkScans();
     count = 0;
     candidate = false;
     flowY = 0;
@@ -142,8 +152,15 @@ final class ViewportDeferral {
       _wholeOutOfFlow = viaOutOfFlow;
     }
     _passDefers = limit.isFinite;
+    _keepsOwnViews =
+        _passDefers && target == DocumentArena.noNode && !_widthPass;
     active = _passDefers;
   }
+
+  /// Whether the pass may keep a box that scrolls as laid out though it
+  /// holds estimates past its own view: the pass estimates, and does not
+  /// lay out for a box a script reads.
+  var _keepsOwnViews = false;
 
   /// Set before a pass that targets a box only for its width, as a
   /// `clientWidth` or `offsetWidth` read needs: the pass lays out the
@@ -352,6 +369,7 @@ final class ViewportDeferral {
   /// Called as [node]'s layout ends, with what [enter] returned.
   void exit(int node, int countAtEntry) {
     final deferredInside = count != countAtEntry;
+    _inner[node] = count - countAtEntry;
     _partial[node] = switch (deferredInside) {
       true => 1,
       false => 0,
@@ -393,6 +411,7 @@ final class ViewportDeferral {
     required double? contentHeight,
   }) {
     final saved = (active: active, limit: limit, flowY: flowY);
+    _ownView[node] = double.nan;
     final wholeContent =
         !_passDefers ||
         replaced ||
@@ -419,7 +438,40 @@ final class ViewportDeferral {
     limit = math.min(ownView, pageView);
     flowY = 0;
     active = limit.isFinite;
+    if (ownView.isFinite && ownView <= pageView) {
+      _ownView[node] = ownView;
+      _ownViewScroll[node] = scroll;
+    }
     return saved;
+  }
+
+  /// Whether [node], which holds estimates, may be kept as laid out for
+  /// inputs that did not change: it scrolls, and what it estimates lies past
+  /// its own view, which its height and scroll offset set and the page's
+  /// view does not reach into, so laying it out again gives the same
+  /// result. w3.org's specifications keep their table of contents in a box
+  /// fixed beside the page that scrolls on its own; each idle slice of the
+  /// load laid out the part of it in view again, 140 boxes.
+  bool keepsOwnView(int node, ComputedStyle style) {
+    if (!_keepsOwnViews || node >= _capacity) return false;
+    final ownView = _ownView[node];
+    if (ownView.isNaN) return false;
+    final scroll = engine.scrollOffsets[node]?.dy ?? 0;
+    if (scroll != _ownViewScroll[node]) return false;
+    if (!_isScrollFrame(node, style)) return false;
+    final pageView = switch (active) {
+      true => limit - flowY + scroll,
+      false => double.infinity,
+    };
+    return ownView <= pageView;
+  }
+
+  /// Called when [node], kept by [keepsOwnView], is reused: the estimates it
+  /// holds count for the pass as they would have, laid out again.
+  void keptOwnView(int node) {
+    reused(node);
+    _exactPass[node] = -1;
+    count += _inner[node];
   }
 
   /// Restores what [enterBox] changed.
@@ -604,18 +656,61 @@ final class ViewportDeferral {
   static const int _escapingAbsolute = 1;
   static const int _escapingFixed = 2;
 
-  /// Counts what is below [node] once per pass: whether an out-of-flow box
+  /// What [_scan] found holds while nothing in the tree, its attributes,
+  /// its styles or the sheets changed: a pass that lays out further down a
+  /// page than the last one finds what is below the part it reaches as it
+  /// was, so it does not walk every box of the rest of the page again to
+  /// estimate it. Each idle slice of a long page did, and that walk was
+  /// most of the slice.
+  var _scanEpoch = 1;
+  var _scanInputs = (-1, -1, -1, -1, -1);
+
+  void _checkScans() {
+    final arena = engine.arena;
+    final inputs = (
+      arena.structureVersion,
+      arena.attributeVersion,
+      arena.styleFlagVersion,
+      engine.store.epoch,
+      engine.styles.sheetsVersion,
+    );
+    final dirty =
+        arena.pipelineDirtyMask & (DirtyFlags.style | DirtyFlags.layout) != 0;
+    if (!dirty && inputs == _scanInputs) return;
+    _scanInputs = inputs;
+    _scanEpoch++;
+  }
+
+  /// Whether [node] or a box below it is absolutely positioned or fixed,
+  /// so the walk that lays those boxes out after the flow must go in.
+  bool holdsOutOfFlow(int node) {
+    if (node >= _capacity) return true;
+    _scan(node);
+    return _scanHolds[node] != 0;
+  }
+
+  /// Moves on whenever what [_scan] found may no longer hold: the tree,
+  /// its attributes, its styles or the sheets changed. Caches of what the
+  /// styled tree gives can hold while it stays.
+  int get scanEpoch => _scanEpoch;
+
+  /// Forgets what [_scan] found, as when generated boxes were given to
+  /// elements styled during a pass.
+  void forgetScans() => _scanEpoch++;
+
+  /// Counts what is below [node] once while it stays as it was: whether an out-of-flow box
   /// is placed against something outside it, its characters of text and its
   /// block boxes.
   void _scan(int node) {
-    if (_scanPass[node] == engine.pass) return;
-    _scanPass[node] = engine.pass;
+    if (_scanStamp[node] == _scanEpoch) return;
+    _scanStamp[node] = _scanEpoch;
     final arena = engine.arena;
     var outOfFlow = 0;
     var chars = 0;
     var blocks = 0;
     var rises = 0;
     var floats = 0;
+    var holds = 0;
     if (arena.tagAtom[node] == Atoms.text) {
       chars = switch (arena.textOverrides[node]) {
         final String text => text.length,
@@ -633,6 +728,7 @@ final class ViewportDeferral {
         outOfFlow |= _scanOutOfFlow[child];
         rises |= _scanRises[child];
         floats |= _scanFloats[child];
+        holds |= _scanHolds[child];
         chars += _scanChars[child];
         blocks += _scanBlocks[child];
         child = arena.flatNextSibling(child);
@@ -647,6 +743,7 @@ final class ViewportDeferral {
           outOfFlow |= _scanOutOfFlow[child];
           rises |= _scanRises[child];
           floats |= _scanFloats[child];
+          holds |= _scanHolds[child];
           chars += _scanChars[child];
           blocks += _scanBlocks[child];
         }
@@ -672,6 +769,7 @@ final class ViewportDeferral {
         if (position != Kw.staticPosition) outOfFlow &= ~_escapingAbsolute;
         if (position == Kw.absolute) outOfFlow |= _escapingAbsolute;
         if (position == Kw.fixed) outOfFlow |= _escapingFixed;
+        if (position == Kw.absolute || position == Kw.fixed) holds = 1;
         if (_rises(style)) rises = 1;
         // Floats inside a box that starts a formatting context of its own
         // stay in it; others reach the lines and boxes after it.
@@ -680,6 +778,7 @@ final class ViewportDeferral {
       }
     }
     _scanFloats[node] = floats;
+    _scanHolds[node] = holds;
     _scanRises[node] = rises;
     _scanOutOfFlow[node] = outOfFlow;
     _scanChars[node] = chars;

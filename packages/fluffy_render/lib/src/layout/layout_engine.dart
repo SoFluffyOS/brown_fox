@@ -431,6 +431,9 @@ final class LayoutEngine {
   /// Blocks laid out, rather than reused, since the engine was made.
   int blocksLaidOut = 0;
 
+  /// Blocks found clean and kept as laid out, since the engine was made.
+  int blocksReused = 0;
+
   /// The most blocks one pass lays out; zero for the limit every page gets,
   /// a floor and a share for each node of the document, which no pass of a
   /// real page comes near (a block is laid out again a few times at most).

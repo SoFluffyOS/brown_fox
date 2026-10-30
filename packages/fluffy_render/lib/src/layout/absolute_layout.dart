@@ -113,6 +113,9 @@ final class AbsoluteLayouter {
       };
       queue.add((child, home));
     }
+    // What holds no out-of-flow box is not walked: the walk went over every
+    // box laid out, every idle slice of a load.
+    if (!engine.deferral.holdsOutOfFlow(child)) return;
     final isContainer = position != Kw.staticPosition;
     _collect(child, switch (isContainer) {
       true => child,

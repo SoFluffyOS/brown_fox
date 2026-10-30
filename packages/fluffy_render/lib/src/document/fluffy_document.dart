@@ -5,6 +5,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_render/src/animation/animation_engine.dart';
+import 'package:fluffy_render/src/document/layout_tally.dart';
 import 'package:fluffy_render/src/document/sheet_texts.dart';
 import 'package:fluffy_render/src/document/style_reach.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
@@ -77,6 +78,39 @@ final class FluffyDocument extends ChangeNotifier {
   /// in microseconds, for load traces.
   int styleMicros = 0;
   int layoutMicros = 0;
+
+  /// The layout passes counted in [layoutMicros], by what asked for them.
+  final LayoutTally layoutTally = LayoutTally();
+
+  /// What asks for the pump running now, when not the view.
+  LayoutTrigger? _pumpTrigger;
+
+  ({int laidOut, int reused, int styled}) get _layoutMark => (
+    laidOut: layout.blocksLaidOut,
+    reused: layout.blocksReused,
+    styled: styles.onDemandMicros,
+  );
+
+  /// Adds the layout [clock] timed since [mark] to [layoutMicros] and
+  /// [layoutTally]. Elements layout styled as it reached them are style
+  /// work, as Chrome counts a style recalc forced by layout as style: that
+  /// time goes to [styleMicros].
+  void _countLayout(
+    LayoutTrigger trigger,
+    Stopwatch clock,
+    ({int laidOut, int reused, int styled}) mark,
+  ) {
+    final styled = styles.onDemandMicros - mark.styled;
+    styleMicros += styled;
+    final micros = clock.elapsedMicroseconds - styled;
+    layoutMicros += micros;
+    layoutTally.record(
+      trigger,
+      micros: micros,
+      laidOut: layout.blocksLaidOut - mark.laidOut,
+      reused: layout.blocksReused - mark.reused,
+    );
+  }
 
   /// How many times the page was painted.
   int paintCount = 0;
@@ -159,6 +193,7 @@ final class FluffyDocument extends ChangeNotifier {
     _laidOut = false;
     styleMicros = 0;
     layoutMicros = 0;
+    layoutTally.reset();
     paintCount = 0;
   }
 
@@ -670,9 +705,16 @@ final class FluffyDocument extends ChangeNotifier {
       final bottom => bottom + height * ahead,
     };
     if (visibleBottom != null) _visibleBottom = visibleBottom;
+    final mark = _layoutMark;
     final result = _layoutPass(width, height, until);
     _laidOut = true;
-    layoutMicros += layoutClock.elapsedMicroseconds;
+    final trigger =
+        _pumpTrigger ??
+        switch (visibleBottom) {
+          null => LayoutTrigger.whole,
+          _ => LayoutTrigger.frame,
+        };
+    _countLayout(trigger, layoutClock, mark);
     return result;
   }
 
@@ -727,6 +769,7 @@ final class FluffyDocument extends ChangeNotifier {
     final changed = styles.flushHeldBoxes();
     if (changed.isEmpty) return false;
     changed.forEach(layout.forgetUp);
+    layout.deferral.forgetScans();
     return true;
   }
 
@@ -749,12 +792,13 @@ final class FluffyDocument extends ChangeNotifier {
         arena.pipelineDirtyMask & (DirtyFlags.style | DirtyFlags.layout) != 0;
     if (waiting) return null;
     final clock = Stopwatch()..start();
+    final mark = _layoutMark;
     final result = _layoutPass(
       layout.viewportWidth,
       layout.viewportHeight,
       layout.deferral.laidOutTo + distance,
     );
-    layoutMicros += clock.elapsedMicroseconds;
+    _countLayout(LayoutTrigger.ahead, clock, mark);
     return result;
   }
 
@@ -870,21 +914,27 @@ final class FluffyDocument extends ChangeNotifier {
       _layoutTarget(node, width, height);
       return;
     }
-    pump(
-      width,
-      height,
-      visibleBottom: _visibleBottom ?? height,
-      styleReach: _styleReach(node),
-    );
+    _pumpTrigger = LayoutTrigger.read;
+    try {
+      pump(
+        width,
+        height,
+        visibleBottom: _visibleBottom ?? height,
+        styleReach: _styleReach(node),
+      );
+    } finally {
+      _pumpTrigger = null;
+    }
     if (layout.deferral.isExact(node)) return;
     final clock = Stopwatch()..start();
+    final mark = _layoutMark;
     _layOut(width, height, until: layout.deferral.limit, target: node);
     // What the pass held for did not settle the box, so lay out the rest.
     if (!layout.deferral.isExact(node)) {
       fullReads++;
       _layOut(width, height);
     }
-    layoutMicros += clock.elapsedMicroseconds;
+    _countLayout(LayoutTrigger.read, clock, mark);
   }
 
   /// Whether a geometry read may lay out only what places and sizes its
@@ -912,6 +962,7 @@ final class FluffyDocument extends ChangeNotifier {
     final waiting = arena.pipelineDirtyMask & DirtyFlags.layout != 0;
     if (!waiting && layout.deferral.isExact(node)) return;
     final clock = Stopwatch()..start();
+    final mark = _layoutMark;
     // Below the box, what changed is estimated until a frame reaches it.
     _layOut(width, height, until: 0, target: node);
     for (var pass = 0; pass < 3 && styles.updateContainerQueries(); pass++) {
@@ -927,7 +978,7 @@ final class FluffyDocument extends ChangeNotifier {
     // lays out as far as it, instead of passing over the page again, 3 ms
     // a read on github.com.
     arena.pipelineDirtyMask &= ~DirtyFlags.layout;
-    layoutMicros += clock.elapsedMicroseconds;
+    _countLayout(LayoutTrigger.read, clock, mark);
   }
 
   /// Lays out what a read of [node]'s width needs, as `clientWidth` and
@@ -957,6 +1008,7 @@ final class FluffyDocument extends ChangeNotifier {
     if (!waiting && settled) return true;
     if (!_widthFollowsFromAbove(node)) return false;
     final clock = Stopwatch()..start();
+    final mark = _layoutMark;
     deferral.widthOnly = true;
     try {
       _layOut(width, height, until: 0, target: node);
@@ -965,7 +1017,7 @@ final class FluffyDocument extends ChangeNotifier {
     }
     final queried = styles.updateContainerQueries();
     if (queried) styles.resolveDirty();
-    layoutMicros += clock.elapsedMicroseconds;
+    _countLayout(LayoutTrigger.read, clock, mark);
     if (queried || !deferral.widthSettled(node)) return false;
     // What the pass estimated waits for the view's next frame, and a read
     // of where a box is lays out as far as that box, as after [layoutFor].
@@ -1038,6 +1090,7 @@ final class FluffyDocument extends ChangeNotifier {
       return true;
     }
     final clock = Stopwatch()..start();
+    final mark = _layoutMark;
     deferral
       ..widthOnly = true
       ..offsetWithin = parent;
@@ -1050,7 +1103,7 @@ final class FluffyDocument extends ChangeNotifier {
     }
     final queried = styles.updateContainerQueries();
     if (queried) styles.resolveDirty();
-    layoutMicros += clock.elapsedMicroseconds;
+    _countLayout(LayoutTrigger.read, clock, mark);
     if (queried || !deferral.offsetSettled(node, parent)) return false;
     // The next frame lays out what the pass estimated, as after a width
     // read: the pass laid out nothing past the top of the page.

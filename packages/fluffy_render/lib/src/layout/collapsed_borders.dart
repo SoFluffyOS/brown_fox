@@ -71,7 +71,10 @@ final class CollapsedBorders {
   /// The boxes each table gave a style to.
   final Map<int, List<int>> _members = {};
 
-  /// The layout pass a table was last worked out in.
+  /// When a table was last worked out, as [ViewportDeferral.scanEpoch]
+  /// counts: its borders hold while nothing in the tree, its attributes or
+  /// its styles changed. Worked out again in every pass, the tables of
+  /// w3.org's specifications took a tenth of each idle slice of their load.
   final Map<int, int> _passes = {};
 
   /// Whether some box has a style of its own.
@@ -88,8 +91,8 @@ final class CollapsedBorders {
     return null;
   }
 
-  /// Whether [table] was worked out in this layout pass already.
-  bool isCurrent(int table) => _passes[table] == engine.pass;
+  /// Whether [table] was worked out since anything changed.
+  bool isCurrent(int table) => _passes[table] == engine.deferral.scanEpoch;
 
   /// Gives the boxes of [table] the borders they draw, or takes the styles
   /// it gave away when its borders no longer collapse. [rows] holds the node
@@ -107,7 +110,7 @@ final class CollapsedBorders {
     required bool collapses,
     required bool rightToLeft,
   }) {
-    _passes[table] = engine.pass;
+    _passes[table] = engine.deferral.scanEpoch;
     final before = _members.remove(table);
     if (before != null) {
       for (final node in before) {

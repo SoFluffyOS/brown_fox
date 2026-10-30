@@ -223,6 +223,12 @@ final class InlineBuilder {
     script.pushUndecorated();
     _addLine(height);
     script.pop();
+    // What follows packs from below the lines left out, so the boxes far
+    // past the part of the page being laid out are estimated and left to
+    // the tail where they are, not as far again below the head: a slice
+    // that went on with a page of 1,400 inline blocks built a paragraph of
+    // every box from where the head ended to as far below it again.
+    _packY += height;
     placeholders.add(-1);
     _length++;
     _markContent();

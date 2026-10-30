@@ -461,7 +461,12 @@ final class InlineLayouter {
     if (previous == null || indent > 0 || !previous.plainAtomics) return null;
     final deferral = engine.deferral;
     if (!deferral.limit.isFinite || deferral.holdsForTarget) return null;
-    final cut = deferral.limit - 3 * engine.viewportHeight - deferral.flowY;
+    var cut = deferral.limit - 3 * engine.viewportHeight - deferral.flowY;
+    // A pass that goes on below the last one keeps every line that one laid
+    // out: an idle slice of a page of 1,400 inline blocks built the three
+    // screens above where it went on again, 200 boxes a slice.
+    final before = deferral.laidOutTo;
+    if (before < deferral.limit) cut = math.max(cut, before - deferral.flowY);
     final lines = previous.lineTops;
     var line = -1;
     for (var index = lines.length - 1; index > 0; index--) {

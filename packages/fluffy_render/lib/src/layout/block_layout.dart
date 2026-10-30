@@ -133,6 +133,8 @@ final class BlockLayouter {
         !outer.isEmpty &&
         outer.bottom > engine.floatY - _floatReachSlack;
     final floatsBefore = outer?.length ?? 0;
+    final entryX = engine.floatX;
+    final entryY = engine.floatY;
     final reusable = switch (floatsOn && !isBfc) {
       true =>
         !reachesFloats &&
@@ -149,7 +151,20 @@ final class BlockLayouter {
           shrinkToFit,
         )) {
       if (store.heightFlags[node] & _percentBits != 0) engine.percentReads++;
-      deferral.reused(node);
+      engine.blocksReused++;
+      // The floats it holds are in its formatting context again, where the
+      // boxes after it look for them.
+      if (floatsOn && !isBfc && outer != null) {
+        if (store.heldFloats[node] case final held?) {
+          outer.addAll(held, dx: entryX, dy: entryY);
+        }
+      }
+      switch (deferral.isPartial(node)) {
+        case true:
+          deferral.keptOwnView(node);
+        case false:
+          deferral.reused(node);
+      }
       return;
     }
     if (isCandidate &&
@@ -485,8 +500,25 @@ final class BlockLayouter {
     };
     _applyRelativeOffset(node, style, containingWidth, containingHeight);
     _recordOverflow(node, style.clipsContent);
+    // A block whose own floats no float before it reached is laid out the
+    // same wherever it sits: it is kept with them, and they go into the
+    // context again when it is. Laid out again every pass instead, the
+    // table of contents of w3.org's specifications, whose section numbers
+    // float, was most of each idle slice of their load.
+    final heldFloats = (outer?.length ?? 0) - floatsBefore;
+    final keepsFloats = floatsOn && !isBfc && !reachesFloats && heldFloats > 0;
+    switch ((keepsFloats, outer)) {
+      case (true, final context?):
+        store.heldFloats[node] = context.copyFrom(
+          floatsBefore,
+          dx: -entryX,
+          dy: -entryY,
+        );
+      case _:
+        store.heldFloats.remove(node);
+    }
     final floatFree = switch (floatsOn && !isBfc) {
-      true => !reachesFloats && (outer?.length ?? 0) == floatsBefore,
+      true => !reachesFloats,
       false => true,
     };
     final percentBelow = engine.percentReads != percentBefore;
@@ -610,6 +642,7 @@ final class BlockLayouter {
     if (store.heightFlags[node] & _percentBits != 0) engine.percentReads++;
     // What the box holds stays as laid out, which a pass that targets a
     // box inside it must know of to find that box exact.
+    engine.blocksReused++;
     engine.deferral.reused(node);
     return true;
   }
@@ -1241,8 +1274,13 @@ final class BlockLayouter {
   ) {
     final store = engine.store;
     if (engine.arena.dirtyFlags[node] & DirtyFlags.layout != 0) return false;
-    // Something below was estimated, so the box is laid out again.
-    if (engine.deferral.isPartial(node)) return false;
+    // Something below was estimated, so the box is laid out again, unless
+    // that lies past a view of its own.
+    final deferral = engine.deferral;
+    final partial = deferral.isPartial(node);
+    if (partial && !deferral.keepsOwnView(node, engine.style(node))) {
+      return false;
+    }
     final flags = store.cacheFlags[node];
     if (flags & LayoutStore.cacheValid == 0) return false;
     final wasShrink = flags & LayoutStore.cacheShrink != 0;

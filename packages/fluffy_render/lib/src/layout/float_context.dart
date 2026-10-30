@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:fluffy_css/fluffy_css.dart';
 
@@ -43,6 +44,38 @@ final class FloatContext {
         _leftBottom = math.max(_leftBottom, bottom);
       case false:
         _rightBottom = math.max(_rightBottom, bottom);
+    }
+  }
+
+  /// The floats from the [from]th on, moved by ([dx], [dy]), five numbers
+  /// each: left, top, right, bottom and 1 for a left float.
+  Float64List copyFrom(int from, {double dx = 0, double dy = 0}) {
+    final count = math.max(0, length - from);
+    final out = Float64List(count * 5);
+    for (var index = 0; index < count; index++) {
+      final at = from + index;
+      out[index * 5] = _left[at] + dx;
+      out[index * 5 + 1] = _top[at] + dy;
+      out[index * 5 + 2] = _right[at] + dx;
+      out[index * 5 + 3] = _bottom[at] + dy;
+      out[index * 5 + 4] = switch (_isLeft[at]) {
+        true => 1,
+        false => 0,
+      };
+    }
+    return out;
+  }
+
+  /// Adds the floats [copyFrom] gave, moved by ([dx], [dy]).
+  void addAll(Float64List floats, {double dx = 0, double dy = 0}) {
+    for (var at = 0; at + 4 < floats.length; at += 5) {
+      add(
+        left: floats[at] + dx,
+        top: floats[at + 1] + dy,
+        right: floats[at + 2] + dx,
+        bottom: floats[at + 3] + dy,
+        isLeft: floats[at + 4] != 0,
+      );
     }
   }
 
