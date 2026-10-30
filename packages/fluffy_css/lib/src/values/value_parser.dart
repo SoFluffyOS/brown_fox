@@ -42,6 +42,17 @@ abstract final class ValueParser {
         case ')':
           depth--;
           current.write(char);
+          // Minified sheets write `calc(1px)calc(2px)` with no space; a
+          // function that closes straight into the next value is a token.
+          final next = switch (index + 1 < raw.length) {
+            true => raw.codeUnitAt(index + 1),
+            false => 0x20,
+          };
+          final startsValue =
+              next == 0x28 ||
+              (next >= 0x61 && next <= 0x7A) ||
+              (next >= 0x41 && next <= 0x5A);
+          if (depth == 0 && startsValue) flush();
         case ' ' || '\t' || '\n' || '\r' || '\f':
           if (depth > 0) {
             current.write(' ');
