@@ -394,9 +394,18 @@ final class ScriptRuntime
 
   /// Time spent running the page's script tasks so far, compile included,
   /// with every turn of a task its slice stopped: what a browser reports as
-  /// its script duration.
+  /// its script duration. Style and layout a script forced, which
+  /// [hostWorkMicros] counts, are left out, as a browser counts them as
+  /// style and layout.
   int get scriptMicros => _scriptMicros;
   var _scriptMicros = 0;
+
+  /// The host's own count of time spent in style and layout, in
+  /// microseconds; what grows of it while a task runs is the work the
+  /// task's reads of styles and geometry forced, not script.
+  int Function()? hostWorkMicros;
+
+  int get _hostWork => hostWorkMicros?.call() ?? 0;
 
   /// Whether a task was stopped by its slice and waits to carry on; until
   /// it is done the page runs nothing else, and the host holds what would
@@ -1660,6 +1669,10 @@ final class ScriptRuntime
       arena.nodeCeiling = _nodeCeiling();
     }
     final startedAt = Interpreter.sliceClock.elapsedMicroseconds;
+    final hostAt = switch (outermost) {
+      true => _hostWork,
+      false => 0,
+    };
     _taskDepth++;
     try {
       body();
@@ -1672,7 +1685,10 @@ final class ScriptRuntime
       _taskDepth--;
       vm.fuel = saved;
       if (outermost) {
-        _scriptMicros += Interpreter.sliceClock.elapsedMicroseconds - startedAt;
+        _scriptMicros +=
+            Interpreter.sliceClock.elapsedMicroseconds -
+            startedAt -
+            (_hostWork - hostAt);
         arena.nodeCeiling = DocumentArena.noCeiling;
         _gate.disarm();
         if (_gate.isBusy) {
@@ -1707,6 +1723,7 @@ final class ScriptRuntime
     if (_gate.isBusy) {
       final saved = vm.fuel;
       final startedAt = Interpreter.sliceClock.elapsedMicroseconds;
+      final hostAt = _hostWork;
       _gate.arm();
       _taskDepth++;
       try {
@@ -1717,7 +1734,10 @@ final class ScriptRuntime
       } finally {
         _taskDepth--;
         vm.fuel = saved;
-        _scriptMicros += Interpreter.sliceClock.elapsedMicroseconds - startedAt;
+        _scriptMicros +=
+            Interpreter.sliceClock.elapsedMicroseconds -
+            startedAt -
+            (_hostWork - hostAt);
         _gate.disarm();
       }
       onChanged?.call();

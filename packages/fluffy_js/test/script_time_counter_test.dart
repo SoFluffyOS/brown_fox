@@ -34,5 +34,22 @@ void main() {
       expect(firstTurn, lessThan(15000));
       expect(total, greaterThanOrEqualTo(25000));
     });
+
+    test('leaves out the style and layout a task forced, which the host '
+        'counts as its own', () {
+      final dom = DomHarness('<body></body>');
+      // The host's count moves on by 18 ms while the task runs, as a
+      // layout a geometry read forced moves it.
+      var reads = 0;
+      dom.runtime.hostWorkMicros = () => switch (reads++) {
+        0 => 0,
+        _ => 18000,
+      };
+      final before = dom.runtime.scriptMicros;
+      dom.runtime.runScript(busy(20));
+      final spent = dom.runtime.scriptMicros - before;
+      expect(spent, lessThan(6000));
+      expect(spent, greaterThan(0));
+    });
   });
 }

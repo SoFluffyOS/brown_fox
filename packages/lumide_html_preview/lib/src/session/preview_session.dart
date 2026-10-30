@@ -1414,6 +1414,7 @@ class PreviewSession extends ChangeNotifier {
       ..onReport = ((message, {required isError}) =>
           host.report(message, isError: isError))
       ..onChanged = document.notifyChanged
+      ..hostWorkMicros = (() => document.styleMicros + document.layoutMicros)
       ..onHiddenTimerSet = _backgroundTimers.poke
       ..scriptSlice = scriptSlice
       ..taskSlice = taskSlice
