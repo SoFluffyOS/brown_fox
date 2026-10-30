@@ -171,8 +171,16 @@ final class ComputedText {
   /// `transform-origin` or `perspective-origin` as [value] gives it, in
   /// pixels of a box [width] by [height] when there is one, in percentages
   /// when there is not.
-  String origin(String value, double? width, double? height) {
+  String origin(
+    String value,
+    double? width,
+    double? height, {
+    bool edgeOffsets = false,
+  }) {
     final tokens = value.split(RegExp(r'\s+'));
+    if (edgeOffsets && tokens.length > 2) {
+      if (_offsetPlane(tokens, width, height) case final plane?) return plane;
+    }
     String axis(String token, double? size, bool horizontal) {
       final lower = token.toLowerCase();
       final percent = switch (lower) {
@@ -212,6 +220,60 @@ final class ComputedText {
     final depth = double.tryParse(tokens[2].replaceFirst(RegExp('px\$'), ''));
     if (depth == null) return plane;
     return '$plane ${JsComputedStyle.trim(depth)}px';
+  }
+
+  /// A position of three or four words, where a side keyword takes an offset
+  /// from that side (`right 10px bottom 5px`), in pixels of a box [width] by
+  /// [height], or `null` when it is not one or there is no box.
+  String? _offsetPlane(List<String> tokens, double? width, double? height) {
+    if (width == null || height == null) return null;
+    final words = [for (final token in tokens) token.toLowerCase()];
+    const sides = {'left', 'right', 'top', 'bottom'};
+    final hasAcross = words.any((word) => word == 'left' || word == 'right');
+    final hasDown = words.any((word) => word == 'top' || word == 'bottom');
+    double? across;
+    double? down;
+    var index = 0;
+    while (index < words.length) {
+      final word = words[index];
+      final isSide = sides.contains(word);
+      if (!isSide && word != 'center') return null;
+      // A `center` stands on the axis the other word leaves free.
+      final horizontal = switch (word) {
+        'left' || 'right' => true,
+        'center' => hasDown && !hasAcross,
+        _ => false,
+      };
+      final size = switch (horizontal) {
+        true => width,
+        false => height,
+      };
+      var offset = 0.0;
+      var step = 1;
+      if (isSide && index + 1 < words.length) {
+        final next = ValueParser.length(words[index + 1]);
+        if (next != null && next.math == null) {
+          offset = next.percent * size / 100 + next.px + next.em * _fontSize;
+          step = 2;
+        }
+      }
+      final from = switch (word) {
+        'left' || 'top' => offset,
+        'right' || 'bottom' => size - offset,
+        _ => size / 2,
+      };
+      switch (horizontal) {
+        case true when across == null:
+          across = from;
+        case false when down == null:
+          down = from;
+        default:
+          return null;
+      }
+      index += step;
+    }
+    return '${JsComputedStyle.trim(across ?? width / 2)}px '
+        '${JsComputedStyle.trim(down ?? height / 2)}px';
   }
 
   int get _currentColor => style.numberOf(Prop.color).toInt();

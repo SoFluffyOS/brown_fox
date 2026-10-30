@@ -302,7 +302,11 @@ abstract final class Prop {
   /// `manipulation`, or `pan-x`, `pan-y` and `pinch-zoom`, kept as text.
   static const int touchAction = 180;
 
-  static const int count = 181;
+  /// The point the children's perspective is seen from, kept as text like
+  /// `transform-origin`.
+  static const int perspectiveOrigin = 181;
+
+  static const int count = 182;
 }
 
 abstract final class PropertyTable {
@@ -2011,6 +2015,14 @@ abstract final class PropertyTable {
       inherited: false,
       affectsLayout: false,
       initial: CssValue.auto,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'perspective-origin',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
       keywords: null,
     ),
   ];

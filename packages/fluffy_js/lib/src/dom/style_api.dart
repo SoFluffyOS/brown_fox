@@ -851,7 +851,12 @@ final class JsComputedStyle extends JsObject {
       // A box that is not rendered has no size to resolve the origin
       // against.
       if (computed.isDisplayNone) return text.origin(raw, null, null);
-      return text.origin(raw, box?.width, box?.height);
+      return text.origin(
+        raw,
+        box?.width,
+        box?.height,
+        edgeOffsets: kebab == 'perspective-origin',
+      );
     }
     if (id >= 0) return text.longhand(id, kebab);
     if (text.shorthand(kebab) case final written?) return written;

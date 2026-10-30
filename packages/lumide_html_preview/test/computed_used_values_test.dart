@@ -188,6 +188,41 @@ void main() {
     );
   });
 
+  test('a perspective-origin that is written is read back as transform-origin '
+      'is, resolved against the box', () {
+    const box = 'width:100px;height:40px';
+    expect(
+      read(
+        '<style>.p{$box;perspective-origin:center bottom}</style>'
+            '<div style="width:200px">'
+            '<div id=a style="$box;perspective-origin:left top"></div>'
+            '<div id=b style="$box;perspective-origin:25% 10px"></div>'
+            '<div id=c style="$box;perspective-origin:right"></div>'
+            '<div id=d style="$box;perspective-origin:bottom"></div>'
+            '<div id=e style="$box;perspective-origin:top 10px"></div>'
+            '<div id=f style="display:none;perspective-origin:25% 10px"></div>'
+            '<div id=g class=p></div>'
+            '<div id=h style="$box;perspective-origin:5px 5px 5px"></div>'
+            '<div id=i style="$box;perspective-origin:right 10px bottom 5px">'
+            '</div><div id=j style="$box;perspective-origin:10px"></div></div>',
+        '["a","b","c","d","e","f","g","h","i","j"].map(function(i){'
+            'return s(i).perspectiveOrigin})',
+      ),
+      [
+        '0px 0px',
+        '25px 10px',
+        '100px 20px',
+        '50px 40px',
+        '50px 20px',
+        '25% 10px',
+        '50px 40px',
+        '50px 20px',
+        '90px 35px',
+        '10px 20px',
+      ],
+    );
+  });
+
   test(
     'a read of a length that is not resolved by layout lays nothing out',
     () {

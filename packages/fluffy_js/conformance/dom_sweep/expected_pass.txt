@@ -1611,6 +1611,7 @@ layout.computed.inset.pctHeight
 layout.computed.inset.shorthand
 layout.computed.size.box
 layout.computed.origin.three
+layout.computed.origin.perspective
 layout.scroll.body.abs
 layout.scroll.body.absNested
 layout.scroll.body.absContained

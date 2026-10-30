@@ -1635,6 +1635,7 @@
   "layout.computed.inset.shorthand": "[\"30px 40px\",\"40px\",\"30px\"]",
   "layout.computed.size.box": "[[\"100px\",\"50px\",\"100px\"],[\"100px\",\"50px\",\"100px\"],[\"176px\",\"0px\",\"176px\"]]",
   "layout.computed.origin.three": "[[\"0px 0px\",\"50px 20px\"],[\"25px 10px 5px\",\"50px 20px\"],[\"25% 10px\",\"50% 50%\"]]",
+  "layout.computed.origin.perspective": "[\"0px 0px\",\"25px 10px\",\"100px 20px\",\"50px 40px\",\"50px 20px\",\"25% 10px\",\"50px 40px\",\"50px 20px\",\"90px 35px\",\"10px 20px\"]",
   "layout.scroll.body.abs": "[2600,0]",
   "layout.scroll.body.absNested": "[2600,0]",
   "layout.scroll.body.absContained": "[2600]",
