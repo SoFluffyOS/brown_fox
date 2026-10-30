@@ -1,0 +1,175 @@
+import 'dart:typed_data';
+
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fontconfig_fixture.dart';
+
+/// A resolver over the fixture whose faces load without touching the text
+/// engine, with what was loaded in [loaded].
+(FontResolver, List<String>) _resolver({String? lang}) {
+  final loaded = <String>[];
+  final fonts = PlatformFonts(
+    FontconfigCatalog(fixtureSnapshot()),
+    SystemFontLoader(
+      read: (path) => Uint8List(16),
+      register: (bytes, family) => loaded.add(family),
+    ),
+  );
+  final resolver = FontResolver()..usePlatformFonts(fonts);
+  if (lang != null) resolver.documentLang = lang;
+  return (resolver, loaded);
+}
+
+void main() {
+  group('names', () {
+    test('an installed family is loaded and used by its own name', () {
+      final (resolver, loaded) = _resolver();
+      final font = resolver.resolve('Ubuntu, sans-serif');
+      expect(font.family, 'Ubuntu');
+      expect(font.fallbacks, ['LiberationSans']);
+      expect(loaded, ['Ubuntu', 'LiberationSans', 'LiberationSans']);
+    });
+
+    test('missing names are skipped, metric equivalents taken', () {
+      final (resolver, _) = _resolver();
+      expect(resolver.resolve('Verdana, Arial').family, 'LiberationSans');
+      expect(resolver.resolve('"Segoe UI", Roboto').family, 'LiberationSerif');
+      // Blink tries Arial for a missing Helvetica.
+      expect(resolver.resolve('Helvetica, serif').family, 'LiberationSans');
+    });
+
+    test('a page without a font is in the standard font', () {
+      final (resolver, _) = _resolver();
+      expect(resolver.resolve(null).family, 'LiberationSerif');
+      expect(resolver.resolve('cursive').family, 'LiberationSerif');
+      expect(
+        resolver.resolve('-apple-system, BlinkMacSystemFont').family,
+        'LiberationSerif',
+      );
+    });
+
+    test('generic families resolve as Chrome resolves them on Linux', () {
+      final (resolver, _) = _resolver();
+      expect(resolver.resolve('monospace').family, 'DejaVuSansMono');
+      expect(resolver.resolve('system-ui').family, 'NotoSans');
+      expect(resolver.resolve('emoji').family, 'NotoColorEmoji');
+    });
+
+    test('a page font comes before an installed one of the same name', () {
+      final (resolver, _) = _resolver();
+      resolver.alias('Ubuntu', 'fx_Ubuntu');
+      expect(resolver.resolve('Ubuntu').family, 'fx_Ubuntu');
+    });
+
+    test('Japanese pages get the CJK fonts for generic families', () {
+      final (resolver, _) = _resolver(lang: 'ja');
+      expect(resolver.resolve('sans-serif').family, 'NotoSansCJKJP');
+      expect(resolver.resolve('serif').family, 'NotoSerifCJKJP');
+      expect(resolver.resolve(null).family, 'NotoSansCJKJP');
+    });
+  });
+
+  group('characters no font of the text has', () {
+    test('load the face Chrome falls back to, after the text fonts', () {
+      final (resolver, loaded) = _resolver();
+      final before = resolver.fallbackVersion;
+      final measured = resolver.version;
+      resolver.prepareText('قهوة ქართული', 'Liberation Sans');
+      expect(resolver.fallbackVersion, greaterThan(before));
+      expect(resolver.version, measured);
+      expect(resolver.resolve('Liberation Sans').fallbacks, [
+        'NotoSansArabic',
+        'NotoSansGeorgian',
+      ]);
+      expect(loaded, containsAll(['NotoSansArabic', 'NotoSansGeorgian']));
+    });
+
+    test('symbols the text font has stay in it', () {
+      final (resolver, _) = _resolver();
+      resolver.prepareText('✓✗☀♠', 'Liberation Sans');
+      expect(resolver.resolve('Liberation Sans').fallbacks, ['DejaVuSans']);
+      resolver.prepareText('♠ → ', 'Liberation Sans');
+      expect(resolver.resolve('Liberation Sans').fallbacks, ['DejaVuSans']);
+    });
+
+    test(
+      'a fallback face named elsewhere does not stand for the text fonts',
+      () {
+        final (resolver, _) = _resolver();
+        resolver
+          ..resolve('DejaVu Sans')
+          ..prepareText('✓', 'Liberation Sans')
+          ..prepareText('ქართული', 'Liberation Sans');
+        expect(resolver.resolve('Liberation Sans').fallbacks, [
+          'NotoSansGeorgian',
+          'DejaVuSans',
+        ]);
+      },
+    );
+
+    test("follow the document's language", () {
+      final (resolver, _) = _resolver(lang: 'ar');
+      resolver.prepareText('ქართული', 'Liberation Sans');
+      expect(resolver.resolve('Liberation Sans').fallbacks, ['DejaVuSans']);
+    });
+
+    test('emoji go to the color emoji font', () {
+      final (resolver, _) = _resolver();
+      resolver.prepareText('ok 😀', 'Liberation Sans');
+      expect(resolver.resolve('Liberation Sans').fallbacks, ['NotoColorEmoji']);
+    });
+
+    test('emoji put their font ahead of the fallbacks of other text', () {
+      final (resolver, _) = _resolver();
+      expect(resolver.resolveEmoji('Liberation Sans'), isNull);
+      resolver.prepareText('✓ 😀', 'Liberation Sans');
+      expect(resolver.resolve('Liberation Sans').fallbacks, [
+        'DejaVuSans',
+        'NotoColorEmoji',
+      ]);
+      expect(resolver.resolveEmoji('Liberation Sans')?.fallbacks, [
+        'NotoColorEmoji',
+        'DejaVuSans',
+      ]);
+      expect(resolver.resolveEmoji('Ubuntu, Liberation Sans')?.fallbacks, [
+        'LiberationSans',
+        'NotoColorEmoji',
+        'DejaVuSans',
+      ]);
+    });
+
+    test('Latin text in a font without Latin letters falls back too', () {
+      final (resolver, _) = _resolver();
+      resolver.prepareText('abc', 'Noto Sans Arabic');
+      expect(resolver.resolve('Noto Sans Arabic').fallbacks, ['NotoSans']);
+    });
+
+    test('plain Latin text loads nothing and changes nothing', () {
+      final (resolver, loaded) = _resolver();
+      resolver.resolve('Liberation Sans');
+      final before = resolver.fallbackVersion;
+      final count = loaded.length;
+      resolver.prepareText('Hello, world', 'Liberation Sans');
+      expect(resolver.fallbackVersion, before);
+      expect(loaded, hasLength(count));
+    });
+
+    test('every face is loaded once for the process', () {
+      final loaded = <String>[];
+      final fonts = PlatformFonts(
+        FontconfigCatalog(fixtureSnapshot()),
+        SystemFontLoader(
+          read: (path) => Uint8List(16),
+          register: (bytes, family) => loaded.add(family),
+        ),
+      );
+      for (var page = 0; page < 3; page++) {
+        (FontResolver()..usePlatformFonts(fonts))
+          ..resolve('Ubuntu')
+          ..prepareText('ქართული', 'Ubuntu');
+      }
+      expect(loaded, ['Ubuntu', 'NotoSansGeorgian']);
+    });
+  });
+}

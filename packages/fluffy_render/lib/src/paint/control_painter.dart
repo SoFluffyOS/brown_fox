@@ -403,6 +403,7 @@ final class ControlPainter {
     final signature = (text, styleKey ?? engine.arena.styleId[node], width);
     var paragraph = engine.paragraphs[key];
     if (paragraph == null || _signatures[key] != signature) {
+      engine.text.prepareText(text, style);
       final builder =
           ui.ParagraphBuilder(
               ui.ParagraphStyle(
@@ -509,6 +510,7 @@ final class ControlPainter {
     );
     var paragraph = engine.paragraphs[key];
     if (paragraph == null || _signatures[key] != signature) {
+      engine.text.prepareText(marker, markerStyle);
       final builder =
           ui.ParagraphBuilder(
               ui.ParagraphStyle(

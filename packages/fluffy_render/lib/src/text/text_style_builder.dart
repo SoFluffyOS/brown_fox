@@ -32,7 +32,9 @@ final class TextStyleBuilder {
   final Map<ComputedStyle, Map<int, ui.TextStyle?>> _rooms = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _unspaced = HashMap.identity();
   final Map<ComputedStyle, CharWidths> _chars = HashMap.identity();
+  final Map<ComputedStyle, ui.TextStyle?> _emoji = HashMap.identity();
   var _fontVersion = 0;
+  var _fallbackVersion = 0;
 
   /// The styles and advances of glyphs set upright in vertical lines.
   late final UprightStyles upright = UprightStyles(this);
@@ -69,6 +71,29 @@ final class TextStyleBuilder {
       inLine: true,
       separatorsApart: true,
     );
+  }
+
+  /// Loads the faces Chrome draws the characters of [text] in that the
+  /// fonts of [style] lack, before a text style for it is made.
+  void prepareText(String text, ComputedStyle style) {
+    if (fonts.platform == null) return;
+    fonts.prepareText(text, _familyList(style));
+  }
+
+  /// The style emoji in [style] are pushed in, over the style of their
+  /// text: only the font list changes, the color emoji font moved ahead of
+  /// the fonts other text falls back to. `null` while no emoji fell back.
+  ui.TextStyle? cachedEmojiStyle(ComputedStyle style) {
+    _dropStaleStyles();
+    if (_emoji.containsKey(style)) return _emoji[style];
+    final font = fonts.resolveEmoji(_familyList(style));
+    return _emoji[style] = switch (font) {
+      null => null,
+      final emoji => ui.TextStyle(
+        fontFamily: emoji.family,
+        fontFamilyFallback: emoji.fallbacks,
+      ),
+    };
   }
 
   /// The text style of [style] without its letter spacing, for the
@@ -268,6 +293,7 @@ final class TextStyleBuilder {
   }
 
   void _dropStaleStyles() {
+    if (_fallbackVersion != fonts.fallbackVersion) _dropFontLists();
     if (_fontVersion == fonts.version) return;
     _fontVersion = fonts.version;
     _decorated.clear();
@@ -280,10 +306,25 @@ final class TextStyleBuilder {
     _widths.clear();
     _small.clear();
     _chars.clear();
+    _emoji.clear();
     _spacing.clear();
     upright.clear();
     combined.clear();
     boxes.clear();
+  }
+
+  /// Drops the text styles, which name the fonts characters fall back to,
+  /// and keeps what was measured.
+  void _dropFontLists() {
+    _fallbackVersion = fonts.fallbackVersion;
+    _decorated.clear();
+    _plain.clear();
+    _rooms.clear();
+    _unspaced.clear();
+    _separators.clear();
+    _plainSeparators.clear();
+    _small.clear();
+    _emoji.clear();
   }
 
   /// Small capitals: no font here carries them, so the capital letters are

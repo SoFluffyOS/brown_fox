@@ -306,6 +306,7 @@ final class LayoutEngine {
   double _labelWidth(String label, int node, ComputedStyle style) {
     final key = (label, arena.styleId[node]);
     if (_labelWidths[key] case final known?) return known;
+    text.prepareText(label, style);
     final paragraph =
         (ui.ParagraphBuilder(
                 ui.ParagraphStyle(textDirection: ui.TextDirection.ltr),

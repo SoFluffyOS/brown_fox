@@ -1,0 +1,190 @@
+import 'package:fluffy_render/src/text/system_fonts/emoji_presentation.dart';
+import 'package:fluffy_render/src/text/system_fonts/fontconfig_catalog.dart';
+import 'package:fluffy_render/src/text/system_fonts/platform_fonts.dart';
+import 'package:fluffy_render/src/text/system_fonts/seen_characters.dart';
+import 'package:fluffy_render/src/text/system_fonts/system_font_face.dart';
+
+/// What one page took from the system's fonts: the families its names and
+/// generic families resolved to, and the faces its characters fell back to
+/// in each language, each loaded the first time it was needed.
+final class PlatformFontChoices {
+  PlatformFontChoices(this.fonts);
+
+  final PlatformFonts fonts;
+
+  final Map<String, String> _used = {};
+
+  /// The upright faces loaded for each family a name resolved to, by engine
+  /// name: what tells whether a text's own fonts draw a character.
+  final Map<String, List<SystemFontFace>> _usedFaces = {};
+
+  final Map<String, List<SystemFontFace>> _fallbackFaces = {};
+  final Map<String, SeenCharacters> _seen = {};
+
+  /// The engine names of the faces emoji fell back to.
+  final Set<String> _emojiFamilies = {};
+
+  /// Forgets every choice, for when the platform's answers changed; the
+  /// faces stay loaded.
+  void clear() {
+    _lastSeen = null;
+    _used.clear();
+    _usedFaces.clear();
+    _fallbackFaces.clear();
+    _seen.clear();
+    _emojiFamilies.clear();
+  }
+
+  /// Forgets which characters were looked at, for when the language
+  /// changed.
+  void forgetCharacters() {
+    _lastSeen = null;
+    _seen.clear();
+  }
+
+  /// The engine name of the system [family], its faces loaded, or the empty
+  /// name when none of them loads.
+  String use(String family) {
+    if (!fonts.catalog.loadsFiles) return family;
+    if (_used[family] case final known?) return known;
+    var loaded = false;
+    final upright = <SystemFontFace>[];
+    for (final face in fonts.catalog.facesOf(family)) {
+      // A collection holds big CJK faces; its bold one is drawn emboldened,
+      // as Chrome draws the bold of a fallback face, rather than loaded too.
+      final inCollection =
+          face.path.endsWith('.ttc') || face.path.endsWith('.otc');
+      if (inCollection && (face.bold || face.italic)) continue;
+      if (!fonts.loader.load(face)) continue;
+      loaded = true;
+      if (!face.bold && !face.italic) upright.add(face);
+    }
+    final engineName = SystemFontFace.engineFamilyOf(family);
+    _usedFaces[engineName] = upright;
+    return _used[family] = switch (loaded) {
+      true => engineName,
+      false => '',
+    };
+  }
+
+  /// The engine names of the faces characters of text in [lang] fell back
+  /// to, in the order of the language.
+  List<String> fallbacksFor(String lang) {
+    final faces = _fallbackFaces[lang];
+    if (faces == null || faces.isEmpty) return const [];
+    return [for (final face in faces) face.engineFamily];
+  }
+
+  String? _lastKey;
+  String? _lastLang;
+  SeenCharacters? _lastSeen;
+
+  /// What was seen of text in the font list [key] in [lang]; the last asked
+  /// is kept at hand, as runs of text in one style come one after another.
+  SeenCharacters _seenFor(String key, String lang) {
+    final last = _lastSeen;
+    if (last != null && identical(key, _lastKey) && lang == _lastLang) {
+      return last;
+    }
+    _lastKey = key;
+    _lastLang = lang;
+    return _lastSeen = _seen.putIfAbsent('$key|$lang', SeenCharacters.new);
+  }
+
+  /// Code units below this are Latin letters nearly every text font draws.
+  static const int _plainEnd = 0x0300;
+
+  /// Loads the faces that draw the characters of [text] in [lang] none of
+  /// [ownFamilies], the engine names of the families its font list names,
+  /// has; [key] names the list. Whether a face was added, which changes
+  /// the fallbacks of [lang].
+  bool prepare(
+    String text, {
+    required String key,
+    required Iterable<String> ownFamilies,
+    required String lang,
+  }) {
+    if (!fonts.catalog.loadsFiles) return false;
+    final seen = _seenFor(key, lang);
+    var index = 0;
+    while (index < text.length && text.codeUnitAt(index) < _plainEnd) {
+      index++;
+    }
+    List<SystemFontFace>? own;
+    List<SystemFontFace> ownFaces() =>
+        own ??= [for (final family in ownFamilies) ...?_usedFaces[family]];
+    final plainCovered = seen.plainCovered ??= _drawsPlain(ownFaces());
+    if (plainCovered && index == text.length) return false;
+    if (!plainCovered) index = 0;
+    var added = false;
+    for (; index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      if (plainCovered && unit < _plainEnd) continue;
+      var codePoint = unit;
+      if (unit & 0xFC00 == 0xD800 && index + 1 < text.length) {
+        final low = text.codeUnitAt(index + 1);
+        if (low & 0xFC00 == 0xDC00) {
+          codePoint = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00);
+          index++;
+        }
+      }
+      final selected =
+          index + 1 < text.length &&
+          text.codeUnitAt(index + 1) == EmojiPresentation.selector;
+      final emoji = EmojiPresentation.of(codePoint) || selected;
+      if (!seen.add(codePoint, emoji: emoji)) continue;
+      if (_covers(ownFaces(), codePoint)) continue;
+      final face = fonts.catalog.fallbackFor(
+        codePoint,
+        switch (emoji) {
+          true => FontconfigCatalog.emojiLang,
+          false => lang,
+        },
+      );
+      if (face == null) continue;
+      if (_addFallback(face, lang)) added = true;
+      if (emoji) _emojiFamilies.add(face.engineFamily);
+    }
+    return added;
+  }
+
+  /// [fallbacks], the fallbacks of text in [lang], with the faces emoji
+  /// fell back to ahead of the others, or `null` when no emoji fell back.
+  List<String>? emojiFirst(List<String> fallbacks) {
+    if (_emojiFamilies.isEmpty) return null;
+    return [
+      for (final family in fallbacks)
+        if (_emojiFamilies.contains(family)) family,
+      for (final family in fallbacks)
+        if (!_emojiFamilies.contains(family)) family,
+    ];
+  }
+
+  /// Whether [faces] draw plain Latin letters, as nearly every text font
+  /// does; a list of no known faces, a page's own fonts, is taken to.
+  static bool _drawsPlain(List<SystemFontFace> faces) =>
+      faces.isEmpty || (_covers(faces, 0x61) && _covers(faces, 0x41));
+
+  static bool _covers(List<SystemFontFace> faces, int codePoint) {
+    for (final face in faces) {
+      if (face.coverage.contains(codePoint)) return true;
+    }
+    return false;
+  }
+
+  bool _addFallback(SystemFontFace face, String lang) {
+    final faces = _fallbackFaces.putIfAbsent(lang, () => []);
+    if (faces.any((known) => known.engineFamily == face.engineFamily)) {
+      return false;
+    }
+    if (!fonts.loader.load(face)) return false;
+    final catalog = fonts.catalog;
+    final rank = catalog.rankOf(face, lang);
+    var at = 0;
+    while (at < faces.length && catalog.rankOf(faces[at], lang) <= rank) {
+      at++;
+    }
+    faces.insert(at, face);
+    return true;
+  }
+}

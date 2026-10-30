@@ -125,6 +125,7 @@ final class FieldGeometry {
     final kept = engine.paragraphs[key];
     if (kept != null && _signatures[key] == signature) return kept;
     final style = engine.style(node);
+    engine.text.prepareText(text, style);
     final builder =
         ui.ParagraphBuilder(
             ui.ParagraphStyle(

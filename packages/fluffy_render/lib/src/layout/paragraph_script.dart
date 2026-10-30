@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/reading_direction.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
+import 'package:fluffy_render/src/text/system_fonts/system_fonts.dart';
 import 'package:fluffy_render/src/text/text_style_builder.dart';
 
 /// Where a placeholder stands in its line: on the baseline, raised by its
@@ -257,7 +258,22 @@ final class ParagraphScript {
   /// 0 while there is none.
   int lastReading = 0;
 
+  /// The styles open where text is added, innermost last, whose fonts draw
+  /// it.
+  final List<ComputedStyle> _fontStyles = [];
+
+  ComputedStyle get _fontStyle => switch (_fontStyles) {
+    [..., final last] => last,
+    _ => blockStyle,
+  };
+
   void addText(String text) {
+    // Characters none of the style's fonts has are drawn by the faces
+    // Chrome falls back to, loaded before the paragraph is built.
+    final fonts = _styles.fonts;
+    if (fonts.platform != null) {
+      fonts.prepareText(text, _styles.familyList(_fontStyle));
+    }
     _record(_text, text, text.hashCode);
     final reading = ReadingDirection.ofLast(text);
     if (reading != 0) lastReading = reading;
@@ -653,6 +669,17 @@ final class ParagraphScript {
         arg.opacity < 1 &&
         arg.display == Kw.inline) {
       _fades = true;
+    }
+    switch (op) {
+      case _push || _pushPlain || _pushSmallCaps || _pushUpright
+          when arg is ComputedStyle:
+        _fontStyles.add(arg);
+      case _pushRoom when arg is _Room:
+        _fontStyles.add(arg.style);
+      case _pushUndecorated:
+        _fontStyles.add(_fontStyle);
+      case _pop:
+        if (_fontStyles.isNotEmpty) _fontStyles.removeLast();
     }
     if (_tracking) {
       switch (op) {
@@ -1050,6 +1077,37 @@ final class ParagraphScript {
   /// text has a space, takes none of the letter spacing, as Chrome has no
   /// character there, so it is set in a style of its own.
   void _addText(
+    ui.ParagraphBuilder builder,
+    String text,
+    (ComputedStyle, bool)? inside,
+  ) {
+    final emoji = switch (_styles.fonts.platform) {
+      null => null,
+      _ => EmojiPresentation.runsIn(text),
+    };
+    final emojiStyle = switch (emoji) {
+      null => null,
+      _ => _styles.cachedEmojiStyle(inside?.$1 ?? blockStyle),
+    };
+    if (emoji == null || emojiStyle == null) {
+      _addSegment(builder, text, inside);
+      return;
+    }
+    var from = 0;
+    for (final (start, end) in emoji) {
+      if (start > from) {
+        _addSegment(builder, text.substring(from, start), inside);
+      }
+      builder.pushStyle(emojiStyle);
+      _addSegment(builder, text.substring(start, end), inside);
+      builder.pop();
+      from = end;
+    }
+    if (from < text.length) _addSegment(builder, text.substring(from), inside);
+  }
+
+  /// Adds [text], whose font is settled, to [builder].
+  void _addSegment(
     ui.ParagraphBuilder builder,
     String text,
     (ComputedStyle, bool)? inside,

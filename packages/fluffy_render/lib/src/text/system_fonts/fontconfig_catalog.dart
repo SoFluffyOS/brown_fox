@@ -1,0 +1,284 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:fluffy_render/src/text/system_fonts/codepoint_coverage.dart';
+import 'package:fluffy_render/src/text/system_fonts/font_catalog.dart';
+import 'package:fluffy_render/src/text/system_fonts/font_name_rules.dart';
+import 'package:fluffy_render/src/text/system_fonts/fontconfig_snapshot.dart';
+import 'package:fluffy_render/src/text/system_fonts/system_font_face.dart';
+
+/// Learns what fontconfig says about text in a language: the fallback order
+/// and the patterns Chrome matches generic families with for it.
+typedef FontconfigLearner =
+    Future<FontconfigSnapshot?> Function(String lang, List<String> patterns);
+
+/// The fonts of a Linux system as Chrome finds them through fontconfig.
+///
+/// A name matches an installed family by any of its names, or a missing font
+/// by one of its metric class (Arial by Liberation Sans). Generic families
+/// resolve through the fonts Chrome's settings name (Times New Roman, Arial,
+/// Monospace) and, for Chinese, Japanese and Korean text, through the font
+/// fontconfig picks for an ideograph. A character no font of the text has
+/// is drawn by the first face in fontconfig's sorted list for the text's
+/// language that has it, emoji by the first in the list for emoji.
+final class FontconfigCatalog implements FontCatalog {
+  FontconfigCatalog(
+    FontconfigSnapshot snapshot, {
+    this.defaultLang = 'en-us',
+    FontconfigLearner? learn,
+  }) : _snapshot = snapshot,
+       _learn = learn {
+    _readFaces(snapshot.faces);
+  }
+
+  /// The language of text that names none, the browser's own.
+  final String defaultLang;
+
+  /// The language fontconfig sorts color emoji first for.
+  static const String emojiLang = 'und-zsye';
+
+  final FontconfigSnapshot _snapshot;
+  final FontconfigLearner? _learn;
+  final List<SystemFontFace> _faces = [];
+  final Map<String, int> _byKey = {};
+  final Map<String, List<int>> _byName = {};
+  final Map<String, Int32List> _orders = {};
+  final Map<String, Int32List> _ranks = {};
+  final Map<String, Map<int, int>> _fallbacks = {};
+  final Map<String, String?> _matched = {};
+  final Set<String> _learning = {};
+  final List<void Function()> _listeners = [];
+
+  @override
+  bool get loadsFiles => true;
+
+  /// Every face, in the order fontconfig listed them.
+  List<SystemFontFace> get faces => _faces;
+
+  void _readFaces(String text) {
+    for (final line in text.split('\n')) {
+      final fields = line.split('\t');
+      if (fields.length < 6) continue;
+      final index = int.tryParse(fields[1]);
+      if (index == null) continue;
+      // Named instances of a variable font are the same face at other axis
+      // values; the text engine sets those values itself.
+      if (index >= 0x10000) continue;
+      final key = _keyOf(fields[0], index);
+      if (_byKey.containsKey(key)) continue;
+      final families = [
+        for (final name in fields[2].split(','))
+          if (name.trim().isNotEmpty) name.trim(),
+      ];
+      if (families.isEmpty) continue;
+      final weight = int.tryParse(fields[3]) ?? _regularWeight;
+      final face = SystemFontFace(
+        path: fields[0],
+        index: index,
+        families: families,
+        coverage: CodepointCoverage(fields[5]),
+        bold: weight >= _semiBoldWeight,
+        italic: (int.tryParse(fields[4]) ?? 0) > 0,
+      );
+      final id = _faces.length;
+      _faces.add(face);
+      _byKey[key] = id;
+      for (final name in families) {
+        _byName.putIfAbsent(name.toLowerCase(), () => []).add(id);
+      }
+    }
+  }
+
+  static const int _regularWeight = 80;
+  static const int _semiBoldWeight = 180;
+
+  static String _keyOf(String path, int index) => '$path#${index & 0xFFFF}';
+
+  @override
+  String? familyFor(String name) {
+    final lower = name.toLowerCase();
+    if (_byName[lower] case final ids?) return _faces[ids.first].family;
+    final equivalence = FontNameRules.equivalenceOf(lower);
+    if (equivalence == null) return null;
+    for (final other in FontNameRules.namesOf(equivalence)) {
+      if (_byName[other] case final ids?) return _faces[ids.first].family;
+    }
+    return null;
+  }
+
+  @override
+  String? genericFamily(String generic, String lang) {
+    final example = _ideographOf(lang);
+    String? byIdeograph(String family) => switch (example) {
+      null => null,
+      final ideograph => _match(
+        '$family:lang=$lang:charset=${ideograph.toRadixString(16)}',
+        lang,
+      ),
+    };
+    return switch (generic) {
+      'serif' => byIdeograph('serif') ?? familyFor('times new roman'),
+      'sans-serif' => byIdeograph('sans-serif') ?? familyFor('arial'),
+      'standard' =>
+        byIdeograph('') ?? familyFor('times new roman') ?? _match('sans', lang),
+      'monospace' => _match('monospace', lang),
+      'system-ui' => _match('sans', lang),
+      'emoji' => _match('emoji', lang),
+      'cursive' => familyFor('comic sans ms'),
+      'fantasy' => familyFor('impact'),
+      _ => null,
+    };
+  }
+
+  /// The character Chrome asks fontconfig about to find the font for the
+  /// generic families of Chinese, Japanese or Korean text.
+  static int? _ideographOf(String lang) {
+    final language = lang.split('-').first;
+    return switch (language) {
+      'ja' || 'zh' => 0x4E00,
+      'ko' => 0xAC00,
+      _ => null,
+    };
+  }
+
+  /// The patterns [genericFamily] matches for text in [lang].
+  static List<String> patternsFor(String lang) => [
+    if (_ideographOf(lang) case final ideograph?)
+      for (final family in const ['serif', 'sans-serif', ''])
+        '$family:lang=$lang:charset=${ideograph.toRadixString(16)}',
+  ];
+
+  /// The patterns every language matches.
+  static const List<String> commonPatterns = ['monospace', 'sans', 'emoji'];
+
+  String? _match(String pattern, String lang) {
+    if (_matched.containsKey(pattern)) return _matched[pattern];
+    final answer = _snapshot.matches[pattern];
+    if (answer == null) {
+      prepare(lang);
+      return null;
+    }
+    final id = _firstFace(answer);
+    final family = switch (id) {
+      null => null,
+      _ => _faces[id].family,
+    };
+    return _matched[pattern] = family;
+  }
+
+  int? _firstFace(String answer) {
+    for (final line in answer.split('\n')) {
+      if (_faceOfLine(line) case final id?) return id;
+    }
+    return null;
+  }
+
+  int? _faceOfLine(String line) {
+    final tab = line.indexOf('\t');
+    if (tab < 0) return null;
+    final index = int.tryParse(line.substring(tab + 1).trim());
+    if (index == null) return null;
+    return _byKey[_keyOf(line.substring(0, tab), index)];
+  }
+
+  @override
+  List<SystemFontFace> facesOf(String family) => [
+    for (final id in _byName[family.toLowerCase()] ?? const <int>[])
+      if (_faces[id].family.toLowerCase() == family.toLowerCase()) _faces[id],
+  ];
+
+  @override
+  SystemFontFace? fallbackFor(int codePoint, String lang) {
+    final order = _orderFor(lang);
+    if (order == null) return null;
+    final known = _fallbacks.putIfAbsent(order.$1, () => {});
+    final cached = known[codePoint];
+    if (cached != null) {
+      return switch (cached) {
+        < 0 => null,
+        _ => _faces[cached],
+      };
+    }
+    var found = -1;
+    for (final id in order.$2) {
+      if (!_faces[id].coverage.contains(codePoint)) continue;
+      found = id;
+      break;
+    }
+    known[codePoint] = found;
+    return switch (found) {
+      < 0 => null,
+      _ => _faces[found],
+    };
+  }
+
+  @override
+  int rankOf(SystemFontFace face, String lang) {
+    final order = _orderFor(lang);
+    final id = _byKey[_keyOf(face.path, face.index)];
+    if (order == null || id == null) return _faces.length;
+    final ranks = _ranks.putIfAbsent(order.$1, () {
+      final ranks = Int32List(_faces.length)..fillRange(0, _faces.length, -1);
+      for (var at = 0; at < order.$2.length; at++) {
+        if (ranks[order.$2[at]] < 0) ranks[order.$2[at]] = at;
+      }
+      for (var id = 0; id < ranks.length; id++) {
+        if (ranks[id] < 0) ranks[id] = order.$2.length + id;
+      }
+      return ranks;
+    });
+    return ranks[id];
+  }
+
+  /// The language whose order text in [lang] follows, with the order: its
+  /// own once known, the default language's until then.
+  (String, Int32List)? _orderFor(String lang) {
+    if (_orders[lang] case final order?) return (lang, order);
+    if (_snapshot.sorts[lang] case final text?) {
+      return (lang, _orders[lang] = _readOrder(text));
+    }
+    prepare(lang);
+    if (lang == defaultLang) return null;
+    return _orderFor(defaultLang);
+  }
+
+  Int32List _readOrder(String text) {
+    final seen = <int>{};
+    final order = <int>[];
+    for (final line in text.split('\n')) {
+      final id = _faceOfLine(line);
+      if (id == null || !seen.add(id)) continue;
+      order.add(id);
+    }
+    return Int32List.fromList(order);
+  }
+
+  @override
+  void prepare(String lang) {
+    final learn = _learn;
+    if (learn == null) return;
+    final patterns = [
+      for (final pattern in patternsFor(lang))
+        if (!_snapshot.matches.containsKey(pattern)) pattern,
+    ];
+    final knowsOrder = _snapshot.sorts.containsKey(lang);
+    if (knowsOrder && patterns.isEmpty) return;
+    if (!_learning.add(lang)) return;
+    unawaited(
+      learn(lang, patterns).then((learned) {
+        if (learned == null) return;
+        _snapshot.addAll(learned);
+        _matched.clear();
+        for (final listener in List.of(_listeners)) {
+          listener();
+        }
+      }),
+    );
+  }
+
+  @override
+  void addListener(void Function() listener) => _listeners.add(listener);
+
+  @override
+  void removeListener(void Function() listener) => _listeners.remove(listener);
+}

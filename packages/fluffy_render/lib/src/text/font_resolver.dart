@@ -1,5 +1,6 @@
 import 'package:fluffy_render/src/text/font_char_widths.dart';
 import 'package:fluffy_render/src/text/font_x_height.dart';
+import 'package:fluffy_render/src/text/system_fonts/system_fonts.dart';
 
 /// A resolved CSS `font-family` list for Flutter: a primary family and the
 /// rest as fallbacks.
@@ -67,7 +68,10 @@ final class FontResolver {
   /// common font, or [FontXHeight.fallback].
   double xHeightOf(String family) {
     final key = FontXHeight.keyOf(family);
-    return _xHeights[key] ?? FontXHeight.known[key] ?? FontXHeight.fallback;
+    return _xHeights[key] ??
+        platform?.loader.xHeightOf(family) ??
+        FontXHeight.known[key] ??
+        FontXHeight.fallback;
   }
 
   final Map<String, CharWidths> _charWidths = {};
@@ -83,6 +87,7 @@ final class FontResolver {
   CharWidths charWidthsOf(String family) {
     final key = FontCharWidths.keyOf(family);
     return _charWidths[key] ??
+        platform?.loader.charWidthsOf(family) ??
         FontCharWidths.known[key] ??
         FontCharWidths.fallback;
   }
@@ -107,10 +112,7 @@ final class FontResolver {
   /// Resolves a raw family list like `"Helvetica Neue", Arial, sans-serif`.
   ResolvedFont resolve(String? cssList) {
     if (cssList == null || cssList.isEmpty) {
-      return _cache.putIfAbsent(
-        '',
-        () => ResolvedFont(_map('serif'), fallbacks),
-      );
+      return _cache.putIfAbsent('', () => _build(''));
     }
     return _cache.putIfAbsent(cssList, () => _build(cssList));
   }
@@ -127,11 +129,151 @@ final class FontResolver {
       for (final name in names)
         if (name.isNotEmpty) name,
     ];
-    if (real.isEmpty) return ResolvedFont(_map('serif'), fallbacks);
-    return ResolvedFont(real.first, [...real.skip(1), ...fallbacks]);
+    final platformFallbacks = _platformFallbacks();
+    if (real.isEmpty) {
+      return ResolvedFont(_standard(), [...fallbacks, ...platformFallbacks]);
+    }
+    return ResolvedFont(real.first, [
+      ...real.skip(1),
+      ...fallbacks,
+      ...platformFallbacks,
+    ]);
+  }
+
+  /// The family of a list none of whose names the system has: the
+  /// browser's standard font.
+  String _standard() {
+    final choices = _choices;
+    if (choices == null) return _map('serif');
+    final family = choices.fonts.catalog.genericFamily('standard', lang);
+    if (family == null) return _map('serif');
+    return choices.use(family);
+  }
+
+  PlatformFontChoices? _choices;
+
+  /// The fonts of the system pages are drawn with, once given.
+  PlatformFonts? get platform => _choices?.fonts;
+
+  /// Called when the fonts of a family list may have changed because the
+  /// platform answered something late, so the page is laid out again.
+  void Function()? onChange;
+
+  /// Resolves names, generic families and characters no font of a text has
+  /// as Chrome does with the fonts of [fonts]: from here on, family names
+  /// are the families of the system's font files, loaded when first used.
+  void usePlatformFonts(PlatformFonts fonts) {
+    if (identical(platform, fonts)) return;
+    platform?.catalog.removeListener(_platformChanged);
+    _choices = PlatformFontChoices(fonts);
+    fonts.catalog
+      ..addListener(_platformChanged)
+      ..prepare(lang);
+    _changed();
+  }
+
+  /// Stops listening to the platform's late answers.
+  void dispose() {
+    platform?.catalog.removeListener(_platformChanged);
+  }
+
+  void _platformChanged() {
+    _choices?.clear();
+    _changed();
+    onChange?.call();
+  }
+
+  void _changed() {
+    version++;
+    _cache.clear();
+  }
+
+  /// The language of the document, which picks the fonts generic families
+  /// and characters no font of a text has fall back to; the browser's own
+  /// when the document names none.
+  String get lang => _lang ?? _platformLang;
+  String? _lang;
+
+  String get _platformLang => switch (platform?.catalog) {
+    final FontconfigCatalog fontconfig => fontconfig.defaultLang,
+    _ => 'en-us',
+  };
+
+  /// The language the document names, if any.
+  String? get documentLang => _lang;
+
+  set documentLang(String? value) {
+    final normalized = switch (value?.trim().toLowerCase()) {
+      null || '' => null,
+      final tag => tag.replaceAll('_', '-'),
+    };
+    if (normalized == _lang) return;
+    _lang = normalized;
+    final choices = _choices;
+    if (choices == null) return;
+    choices.fonts.catalog.prepare(lang);
+    choices.forgetCharacters();
+    _changed();
+  }
+
+  List<String> _platformFallbacks() => _choices?.fallbacksFor(lang) ?? const [];
+
+  /// Loads the faces that draw the characters of [text] none of the fonts of
+  /// [cssList] has, as Chrome falls back for them, so paragraphs built
+  /// after it draw them as Chrome does. Cheap for text that needs none.
+  void prepareText(String text, String? cssList) {
+    final choices = _choices;
+    if (choices == null) return;
+    final added = choices.prepare(
+      text,
+      key: cssList ?? '',
+      ownFamilies: _namedFamilies(cssList),
+      lang: lang,
+    );
+    if (!added) return;
+    // A face added for characters never draws one already laid out: each
+    // character keeps the first face of the order that has it. So what was
+    // measured stands, and only the font lists of text styles go stale.
+    fallbackVersion++;
+    _cache.clear();
+  }
+
+  /// Raised when characters fell back to a face no text used before, which
+  /// the font lists of text styles made from now on name.
+  int fallbackVersion = 0;
+
+  /// The engine names of the families [cssList] resolves to, without the
+  /// faces characters fell back to.
+  Iterable<String> _namedFamilies(String? cssList) sync* {
+    final font = resolve(cssList);
+    if (font.family case final family?) yield family;
+    final named = font.fallbacks.length - _platformFallbacks().length;
+    yield* font.fallbacks.take(named);
+  }
+
+  /// What [cssList] resolves to for emoji: the families it names, then the
+  /// faces emoji fell back to ahead of the other fallbacks, as Chrome looks
+  /// for an emoji in the color emoji font before the fonts of other text.
+  /// `null` when no emoji fell back.
+  ResolvedFont? resolveEmoji(String? cssList) {
+    final choices = _choices;
+    if (choices == null) return null;
+    final platformFallbacks = _platformFallbacks();
+    final reordered = choices.emojiFirst(platformFallbacks);
+    if (reordered == null) return null;
+    final font = resolve(cssList);
+    final named = (font.fallbacks.length - platformFallbacks.length).clamp(
+      0,
+      font.fallbacks.length,
+    );
+    return ResolvedFont(font.family, [
+      ...font.fallbacks.take(named),
+      ...reordered,
+    ]);
   }
 
   String _map(String name) {
+    if (_choices case final choices?) return _mapPlatform(choices, name);
     final lower = name.toLowerCase();
     final mapped = _generic(name);
     // Platform UI font names exist only where the host says they do.
@@ -147,6 +289,37 @@ final class FontResolver {
     if (available == null || available.contains(lower)) return mapped;
     return '';
   }
+
+  String _mapPlatform(PlatformFontChoices choices, String name) {
+    final catalog = choices.fonts.catalog;
+    final lower = name.toLowerCase();
+    if (_cssGenerics.contains(lower)) {
+      return switch (catalog.genericFamily(lower, lang)) {
+        null => '',
+        final family => choices.use(family),
+      };
+    }
+    if (aliases[lower] case final alias?) return alias;
+    final family =
+        catalog.familyFor(name) ??
+        switch (FontNameRules.alternateOf(lower)) {
+          null => null,
+          final alternate => catalog.familyFor(alternate),
+        };
+    if (family == null) return '';
+    return choices.use(family);
+  }
+
+  /// The generic family keywords of CSS the platform resolves itself.
+  static const _cssGenerics = {
+    'serif',
+    'sans-serif',
+    'monospace',
+    'cursive',
+    'fantasy',
+    'system-ui',
+    'emoji',
+  };
 
   static const _genericNames = {
     'monospace',
