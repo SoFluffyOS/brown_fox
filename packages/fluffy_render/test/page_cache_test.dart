@@ -113,6 +113,32 @@ void main() {
       tiles.dispose();
     });
 
+    test('a sticky box is painted, not recorded, while the page changes '
+        'from frame to frame, and recorded once it stays', () async {
+      final doc = layoutHtml(_page, css: 'body { margin: 0 }', height: 100);
+      doc.pump(100, 100);
+      final painter = HtmlPainter(doc, showScrollbars: false);
+      const visible = ui.Rect.fromLTWH(0, 30, 100, 100);
+      void frame(Object state) {
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder);
+        painter
+          ..paintLayers(visible).dispose()
+          ..paintMoving(canvas, visible, recordingsFor: state);
+        recorder.endRecording().dispose();
+      }
+
+      for (var state = 0; state < 6; state++) {
+        frame(state);
+      }
+      expect(painter.movingReplays, 0);
+      for (var repeat = 0; repeat < 6; repeat++) {
+        frame('still');
+      }
+      expect(painter.movingReplays, 6 - HtmlPainter.framesBeforeRecording);
+      painter.dispose();
+    });
+
     test('nothing past what layout reached is kept', () async {
       final doc = FluffyDocument(
         fonts: FontResolver(

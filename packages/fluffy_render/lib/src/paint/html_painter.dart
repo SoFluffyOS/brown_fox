@@ -168,6 +168,16 @@ final class HtmlPainter {
   /// What the recordings of [_movingPictures] were made for.
   Object? _movingKey;
 
+  /// Frames [paintMoving] painted for [_movingKey].
+  var _movingKeyFrames = 0;
+
+  /// Frames a state of the page is painted in before its sticky boxes are
+  /// recorded. A recording draws the whole box, where a frame draws what
+  /// shows of it, so it pays only for a state the page stays in: while
+  /// developer.mozilla.org loads, a recording of its two sidebars for each
+  /// state doubled its frames, 21 ms to 43, as the page was scrolled.
+  static const int framesBeforeRecording = 3;
+
   /// The sticky box [paintMoving] records at its place in the flow.
   var _unstuck = DocumentArena.noNode;
 
@@ -359,7 +369,9 @@ final class HtmlPainter {
     if (recordingsFor != _movingKey) {
       _forgetMovingPictures();
       _movingKey = recordingsFor;
+      _movingKeyFrames = 0;
     }
+    _movingKeyFrames++;
     _scrollY = visible.top;
     final context = _openContext(null, _engine.rootElement());
     final savedAbsolute = _absoluteTarget;
@@ -1143,6 +1155,9 @@ final class HtmlPainter {
   /// moved to where it sticks; false when it must be painted.
   bool _replayMoving(ui.Canvas canvas, _Moving box) {
     final node = box.node;
+    final recorded = _movingPictures.containsKey(node);
+    final settled = _movingKeyFrames > framesBeforeRecording;
+    if (!recorded && !settled) return false;
     final picture = _movingPictures.putIfAbsent(node, () => _recordMoving(box));
     if (picture == null) return false;
     final engine = _engine;
