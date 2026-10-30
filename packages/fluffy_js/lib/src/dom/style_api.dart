@@ -858,12 +858,34 @@ final class JsComputedStyle extends JsObject {
         edgeOffsets: kebab == 'perspective-origin',
       );
     }
+    if (id == Prop.transform && computed.kindOf(id) == ValueKind.atom) {
+      if (_boxTransform(node, computed) case final matrix?) return matrix;
+    }
     if (id >= 0) return text.longhand(id, kebab);
     if (text.shorthand(kebab) case final written?) return written;
     if (text.physical(kebab) case final side?) return value(side);
     final shorthand = _shorthand(computed, kebab, styled);
     if (shorthand.isNotEmpty) return shorthand;
     return text.unmodeled(kebab);
+  }
+
+  /// The matrix of a transform with translations in percentages, which
+  /// are of the border box, so layout gives them; `null` for one that
+  /// needs no box.
+  String? _boxTransform(int node, ComputedStyle computed) {
+    final raw = ctx.arena.atoms.resolve(
+      computed.numberOf(Prop.transform).toInt(),
+    );
+    if (!raw.contains('%')) return null;
+    ctx.environment.ensureLayoutFor(node);
+    final box = ctx.environment.boundingBox(node);
+    if (box == null) return null;
+    return ComputedValue.transform(
+      raw,
+      fontSize: computed.fontSize,
+      width: box.width,
+      height: box.height,
+    );
   }
 
   /// The size `width` or `height` resolves to: that of the border box where

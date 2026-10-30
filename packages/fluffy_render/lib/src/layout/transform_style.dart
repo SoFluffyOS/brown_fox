@@ -1,7 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/transform_list.dart';
-import 'package:fluffy_render/src/svg/svg_transform.dart';
+import 'package:fluffy_render/src/layout/transform_matrix.dart';
 
 /// A box's transform as CSS composes it: `translate`, `rotate` and `scale`,
 /// in that order, then `transform`.
@@ -14,7 +14,7 @@ extension TransformStyle on ComputedStyle {
   /// The matrix of the box's transform before its origin is applied, or
   /// `null` without one. An [animated] `transform`, as a running animation
   /// paints it, takes the place of the computed one.
-  Affine? transformMatrix(
+  TransformMatrix? transformMatrix(
     AtomTable atoms, {
     required double width,
     required double height,
@@ -23,24 +23,25 @@ extension TransformStyle on ComputedStyle {
   }) {
     final text = transformList(atoms, withTransform: animated == null);
     final own = switch (text) {
-      final String value when value.toLowerCase() != 'none' => Affine.parse(
-        value,
-        width: width,
-        height: height,
-        fontSize: fontSize,
-        rootFontSize: rootFontSize,
-      ),
+      final String value when value.toLowerCase() != 'none' =>
+        TransformMatrix.parse(
+          value,
+          width: width,
+          height: height,
+          fontSize: fontSize,
+          rootFontSize: rootFontSize,
+        ),
       _ => null,
     };
     if (animated == null) return own;
-    final moved = animated.toAffine(
+    final moved = animated.toMatrix(
       width: width,
       height: height,
       fontSize: fontSize,
       rootFontSize: rootFontSize,
     );
     return switch (own) {
-      final Affine before => before.multiply(moved),
+      final TransformMatrix before => before.multiply(moved),
       null => moved,
     };
   }
@@ -48,7 +49,7 @@ extension TransformStyle on ComputedStyle {
   /// The transform of a border box at ([left], [top]) of [width] by
   /// [height], about its `transform-origin`, in the coordinates the box is
   /// placed in, or `null` when it has none.
-  Affine? boxTransform(
+  TransformMatrix? boxTransform(
     AtomTable atoms, {
     required double left,
     required double top,
@@ -65,32 +66,102 @@ extension TransformStyle on ComputedStyle {
       animated: animated,
     );
     if (matrix == null || matrix.isIdentity) return null;
-    var originX = width / 2;
-    var originY = height / 2;
-    final originAtom = rawAtom(Prop.transformOrigin);
-    if (originAtom >= 0) {
-      final words = atoms
-          .resolve(originAtom)
-          .toLowerCase()
-          .split(RegExp(r'\s+'))
-          .where((word) => word.isNotEmpty)
-          .toList();
-      double axis(String word, double size) => switch (word) {
-        'left' || 'top' => 0,
-        'right' || 'bottom' => size,
-        'center' => size / 2,
-        _ => switch (ValueParser.length(word)) {
-          final value? => value.percent * size / 100 + value.px,
-          null => size / 2,
-        },
-      };
-      if (words.isNotEmpty) originX = axis(words[0], width);
-      if (words.length > 1) originY = axis(words[1], height);
-    }
-    return Affine.translate(left + originX, top + originY)
-        .multiply(matrix)
-        .multiply(Affine.translate(-(left + originX), -(top + originY)));
+    final (originX, originY, originZ) = transformOrigin(atoms, width, height);
+    return aboutPoint(matrix, left + originX, top + originY, originZ);
   }
+
+  /// [matrix] applied about the point ([x], [y], [z]) instead of the
+  /// origin.
+  static TransformMatrix aboutPoint(
+    TransformMatrix matrix,
+    double x,
+    double y, [
+    double z = 0,
+  ]) => TransformMatrix.translation(
+    x,
+    y,
+    z,
+  ).multiply(matrix).multiply(TransformMatrix.translation(-x, -y, -z));
+
+  /// The `transform-origin` of a border box [width] by [height], from its
+  /// top left corner, with its depth.
+  (double, double, double) transformOrigin(
+    AtomTable atoms,
+    double width,
+    double height,
+  ) => _position(atoms, rawAtom(Prop.transformOrigin), width, height);
+
+  /// The `perspective-origin` of a border box [width] by [height], from its
+  /// top left corner.
+  (double, double) perspectiveOrigin(
+    AtomTable atoms,
+    double width,
+    double height,
+  ) {
+    final (x, y, _) = _position(
+      atoms,
+      rawAtom(Prop.perspectiveOrigin),
+      width,
+      height,
+    );
+    return (x, y);
+  }
+
+  /// A position written as `transform-origin` writes it: one to three
+  /// words, keywords in either order, the third a depth.
+  (double, double, double) _position(
+    AtomTable atoms,
+    int atom,
+    double width,
+    double height,
+  ) {
+    if (atom < 0) return (width / 2, height / 2, 0);
+    final words = atoms
+        .resolve(atom)
+        .toLowerCase()
+        .split(_spaces)
+        .where((word) => word.isNotEmpty)
+        .toList();
+    double axis(String word, double size) => switch (word) {
+      'left' || 'top' => 0,
+      'right' || 'bottom' => size,
+      'center' => size / 2,
+      _ => switch (ValueParser.length(word)) {
+        final value? => value.percent * size / 100 + value.px,
+        null => size / 2,
+      },
+    };
+    var xWord = 'center';
+    var yWord = 'center';
+    switch (words.length) {
+      case 0:
+        break;
+      case 1:
+        switch (words.first) {
+          case 'top' || 'bottom':
+            yWord = words.first;
+          default:
+            xWord = words.first;
+        }
+      default:
+        final swapped =
+            words[0] == 'top' ||
+            words[0] == 'bottom' ||
+            words[1] == 'left' ||
+            words[1] == 'right';
+        (xWord, yWord) = switch (swapped) {
+          true => (words[1], words[0]),
+          false => (words[0], words[1]),
+        };
+    }
+    final depth = switch (words.length > 2) {
+      true => ValueParser.length(words[2])?.px ?? 0.0,
+      false => 0.0,
+    };
+    return (axis(xWord, width), axis(yWord, height), depth);
+  }
+
+  static final RegExp _spaces = RegExp(r'\s+');
 
   /// Whether `translate`, `rotate` or `scale` is set.
   bool get hasIndividualTransform =>
@@ -127,26 +198,37 @@ extension TransformStyle on ComputedStyle {
       true => parts[1],
       false => '0',
     };
+    if (parts.length > 2) return 'translate3d(${parts[0]}, $y, ${parts[2]})';
     return 'translate(${parts[0]}, $y)';
   }
 
-  /// A turn about the z axis; turns about x or y are 3D and left out.
+  /// A turn about the z axis, the x or y axis, or any axis given as three
+  /// numbers; the angle may come first or last.
   static String _rotate(String value) {
     final parts = _words(value);
-    final angle = switch (parts.length) {
-      1 => parts[0],
-      2 when parts[0].toLowerCase() == 'z' => parts[1],
-      4 when _isZAxis(parts) => parts[3],
-      _ => null,
+    if (parts.length == 1) return 'rotate(${parts[0]})';
+    final angleFirst =
+        double.tryParse(parts[0]) == null &&
+        !const {'x', 'y', 'z'}.contains(parts[0].toLowerCase());
+    final angle = switch (angleFirst) {
+      true => parts.first,
+      false => parts.last,
     };
-    if (angle == null) return '';
-    return 'rotate($angle)';
+    final axis = switch (angleFirst) {
+      true => parts.sublist(1),
+      false => parts.sublist(0, parts.length - 1),
+    };
+    return switch (axis.length) {
+      1 => switch (axis[0].toLowerCase()) {
+        'x' => 'rotateX($angle)',
+        'y' => 'rotateY($angle)',
+        'z' => 'rotate($angle)',
+        _ => '',
+      },
+      3 => 'rotate3d(${axis[0]}, ${axis[1]}, ${axis[2]}, $angle)',
+      _ => '',
+    };
   }
-
-  static bool _isZAxis(List<String> parts) =>
-      double.tryParse(parts[0]) == 0 &&
-      double.tryParse(parts[1]) == 0 &&
-      (double.tryParse(parts[2]) ?? 0) > 0;
 
   static String _scale(String value) {
     final parts = _words(value).map(_factor).toList();
@@ -155,6 +237,7 @@ extension TransformStyle on ComputedStyle {
       true => parts[1],
       false => parts[0],
     };
+    if (parts.length > 2) return 'scale3d(${parts[0]}, $y, ${parts[2]})';
     return 'scale(${parts[0]}, $y)';
   }
 

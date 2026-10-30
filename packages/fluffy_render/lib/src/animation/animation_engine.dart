@@ -479,12 +479,7 @@ final class AnimationEngine {
           _apply(node);
           return;
         }
-        transform =
-            TransformList.lerp(start, end, t) ??
-            switch (t < 0.5) {
-              true => start,
-              false => end,
-            };
+        transform = TransformList.lerp(start, end, t);
       }
     }
     final moved =
@@ -506,20 +501,8 @@ final class AnimationEngine {
   }
 
   static bool _sameList(TransformList? a, TransformList? b) {
-    if (identical(a, b)) return true;
-    if (a == null || b == null) return false;
-    if (a.functions.length != b.functions.length) return false;
-    for (var index = 0; index < a.functions.length; index++) {
-      final left = a.functions[index];
-      final right = b.functions[index];
-      if (left.name != right.name) return false;
-      if (left.values.length != right.values.length) return false;
-      for (var at = 0; at < left.values.length; at++) {
-        if (left.values[at] != right.values[at]) return false;
-        if (left.units[at] != right.units[at]) return false;
-      }
-    }
-    return true;
+    if (a == null) return b == null;
+    return a.sameAs(b);
   }
 
   /// Keeps [AnimatedPaint] in step with the values [_apply] wrote into the

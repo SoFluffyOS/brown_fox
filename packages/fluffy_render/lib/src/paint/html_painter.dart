@@ -21,7 +21,6 @@ import 'package:fluffy_render/src/paint/page_layers.dart';
 import 'package:fluffy_render/src/paint/segment_canvas.dart';
 import 'package:fluffy_render/src/svg/svg_image.dart';
 import 'package:fluffy_render/src/svg/svg_renderer.dart';
-import 'package:fluffy_render/src/svg/svg_transform.dart';
 
 /// Which of a context's deferred boxes a flush paints: a negative `z-index`
 /// goes under the content, found only once the rest is painted.
@@ -252,7 +251,7 @@ final class HtmlPainter {
       box.width,
       box.height,
     );
-    if (transform != null) canvas.transform(transform.toMatrix4());
+    if (transform != null) canvas.transform(transform.storage);
     final opacity = animated?.opacity ?? style.opacity;
     final blend = _blends.modeOf(style);
     if (opacity < 1 || blend != null) {
@@ -605,7 +604,7 @@ final class HtmlPainter {
     if (clipPath != null && clipPath.getBounds().isEmpty) return;
     if (transform != null) {
       canvas.save();
-      canvas.transform(transform.toMatrix4());
+      canvas.transform(transform.storage);
     }
     if (clipPath != null) {
       canvas.save();
@@ -942,8 +941,9 @@ final class HtmlPainter {
   }
 
   /// The transform of a box about its `transform-origin`, in document space,
-  /// or `null` when it has none.
-  Affine? _transformOf(
+  /// or `null` when it has none. A 3D one is flattened: where nothing shares
+  /// its 3D space, a box is drawn into its parent's plane.
+  TransformMatrix? _transformOf(
     ComputedStyle style,
     AnimatedValues? animated,
     double x,
@@ -951,59 +951,17 @@ final class HtmlPainter {
     double width,
     double height,
   ) {
-    final matrix = style.transformMatrix(
+    final matrix = style.boxTransform(
       _engine.arena.atoms,
+      left: x,
+      top: y,
       width: width,
       height: height,
       rootFontSize: _engine.rootFontSize,
       animated: animated?.transform,
     );
-    if (matrix == null || matrix.isIdentity) return null;
-    final (originX, originY) = _originOf(style, width, height);
-    return Affine.translate(x + originX, y + originY)
-        .multiply(matrix)
-        .multiply(Affine.translate(-(x + originX), -(y + originY)));
-  }
-
-  (double, double) _originOf(ComputedStyle style, double width, double height) {
-    final atom = style.rawAtom(Prop.transformOrigin);
-    if (atom < 0) return (width / 2, height / 2);
-    final words = _engine.arena.atoms
-        .resolve(atom)
-        .toLowerCase()
-        .split(RegExp(r'\s+'))
-        .where((word) => word.isNotEmpty)
-        .toList();
-    double axis(String word, double size) => switch (word) {
-      'left' || 'top' => 0,
-      'right' || 'bottom' => size,
-      'center' => size / 2,
-      _ => switch (ValueParser.length(word)) {
-        final value? => value.percent * size / 100 + value.px,
-        null => size / 2,
-      },
-    };
-    var xWord = 'center';
-    var yWord = 'center';
-    if (words.length == 1) {
-      switch (words.first) {
-        case 'top' || 'bottom':
-          yWord = words.first;
-        default:
-          xWord = words.first;
-      }
-    } else if (words.length >= 2) {
-      final verticalFirst = words[0] == 'top' || words[0] == 'bottom';
-      xWord = switch (verticalFirst) {
-        true => words[1],
-        false => words[0],
-      };
-      yWord = switch (verticalFirst) {
-        true => words[0],
-        false => words[1],
-      };
-    }
-    return (axis(xWord, width), axis(yWord, height));
+    if (matrix == null || matrix.is2D) return matrix;
+    return matrix.flattened();
   }
 
   /// The root and the body hand their `overflow` to the viewport, which the

@@ -168,8 +168,15 @@ abstract final class ComputedValue {
   }
 
   /// The matrix of the transform list [specified], as `matrix()` or
-  /// `matrix3d()`, or `null` when it needs the box to work out.
-  static String? transform(String specified, {required double fontSize}) {
+  /// `matrix3d()`, or `null` when it needs the box to work out and there is
+  /// none: translations in percentages are of the border box [width] by
+  /// [height].
+  static String? transform(
+    String specified, {
+    required double fontSize,
+    double? width,
+    double? height,
+  }) {
     if (specified == 'none') return specified;
     var matrix = _identity();
     var threeD = false;
@@ -180,14 +187,24 @@ abstract final class ComputedValue {
       final args = ShorthandOrder.split(
         call.substring(open + 1, call.length - 1).replaceAll(',', ' '),
       );
-      double? length(int index) {
+      double? length(int index, [double? basis]) {
         if (index >= args.length) return 0;
-        return _lengthPx(args[index].toLowerCase(), fontSize);
+        final token = args[index].toLowerCase();
+        if (basis != null && token.endsWith('%')) {
+          final percent = double.tryParse(token.substring(0, token.length - 1));
+          if (percent == null) return null;
+          return percent * basis / 100;
+        }
+        return _lengthPx(token, fontSize);
       }
 
       double? number(int index, double fallback) {
         if (index >= args.length) return fallback;
-        return double.tryParse(args[index]);
+        final token = args[index];
+        if (!token.endsWith('%')) return double.tryParse(token);
+        final percent = double.tryParse(token.substring(0, token.length - 1));
+        if (percent == null) return null;
+        return percent / 100;
       }
 
       double? angle(int index) {
@@ -198,16 +215,16 @@ abstract final class ComputedValue {
       List<double>? step;
       switch (name) {
         case 'translate':
-          final x = length(0);
-          final y = length(1);
+          final x = length(0, width);
+          final y = length(1, height);
           if (x == null || y == null) return null;
           step = _translate(x, y, 0);
         case 'translatex':
-          final x = length(0);
+          final x = length(0, width);
           if (x == null) return null;
           step = _translate(x, 0, 0);
         case 'translatey':
-          final y = length(0);
+          final y = length(0, height);
           if (y == null) return null;
           step = _translate(0, y, 0);
         case 'translatez':
@@ -216,8 +233,8 @@ abstract final class ComputedValue {
           threeD = true;
           step = _translate(0, 0, z);
         case 'translate3d':
-          final x = length(0);
-          final y = length(1);
+          final x = length(0, width);
+          final y = length(1, height);
           final z = length(2);
           if (x == null || y == null || z == null) return null;
           threeD = true;

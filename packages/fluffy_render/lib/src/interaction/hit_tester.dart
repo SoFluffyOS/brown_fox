@@ -5,7 +5,6 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
-import 'package:fluffy_render/src/svg/svg_transform.dart';
 
 final class _Candidate {
   const _Candidate.box(
@@ -266,9 +265,9 @@ final class HitTester {
       height,
     );
     if (inverse != null) {
-      final (localX, localY) = inverse.apply(px, py);
-      px = localX;
-      py = localY;
+      // A box turned edge on is met nowhere.
+      (px, py) =
+          inverse.projectPoint(px, py) ?? (double.infinity, double.infinity);
     }
     final outside = px < x || py < y || px > x + right || py > y + bottom;
     if (outside && store.escapes[node] & LayoutStore.escapesCull == 0) return;
@@ -496,7 +495,7 @@ final class HitTester {
     }
   }
 
-  Affine? _inverseTransform(
+  TransformMatrix? _inverseTransform(
     ComputedStyle style,
     TransformList? animated,
     double x,

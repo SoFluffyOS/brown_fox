@@ -91,6 +91,34 @@ final class Affine {
     double rootFontSize = 16,
   }) {
     var result = identity;
+    visitFunctions(
+      text,
+      fontSize: fontSize,
+      rootFontSize: rootFontSize,
+      (name, value, length) {
+        result = result.multiply(step(name, value, length, width, height));
+      },
+    );
+    return result;
+  }
+
+  /// Calls [visit] with each function of the transform list [text], in
+  /// order: its name in lower case, its arguments as numbers through
+  /// `value`, with a fallback for one left out, and as lengths through
+  /// `length`, percentages of a basis and em of [fontSize]. Translations
+  /// take `calc()`, `min()`, `max()` and `clamp()` of lengths and
+  /// percentages, as CSS writes them; `none` is an infinite length.
+  static void visitFunctions(
+    String text,
+    void Function(
+      String name,
+      double Function(int index, double fallback) value,
+      double Function(int index, double basis) length,
+    )
+    visit, {
+    double fontSize = 16,
+    double rootFontSize = 16,
+  }) {
     for (final (name, inner) in _functions(text)) {
       final arguments = _arguments(inner);
       double value(int index, double fallback) {
@@ -119,12 +147,12 @@ final class Affine {
           return (double.tryParse(token.substring(0, token.length - 2)) ?? 0) *
               fontSize;
         }
+        if (token.toLowerCase() == 'none') return double.infinity;
         return _number(token);
       }
 
-      result = result.multiply(step(name, value, length, width, height));
+      visit(name, value, length);
     }
-    return result;
   }
 
   /// One transform function [name] (lower case), reading its arguments
@@ -229,6 +257,7 @@ final class Affine {
       for (final match in _numberToken.allMatches(part)) {
         out.add(match.group(0) ?? '');
       }
+      if (part.trim().toLowerCase() == 'none') out.add('none');
     }
 
     while (index < inner.length) {
@@ -285,6 +314,7 @@ final class Affine {
     'rad' => number * 180 / math.pi,
     'turn' => number * 360,
     'grad' => number * 0.9,
+    '%' => number / 100,
     _ => number,
   };
 }

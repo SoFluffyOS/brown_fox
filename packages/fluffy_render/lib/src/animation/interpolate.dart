@@ -1,5 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/layout.dart';
 
 /// Blending of CSS values for transitions and animations.
 abstract final class Interpolate {
@@ -145,68 +146,12 @@ abstract final class Interpolate {
         false => 'none',
       };
 
-  static final RegExp _function = RegExp(r'([a-zA-Z0-9]+)\(([^)]*)\)');
-  static final RegExp _argument = RegExp(
-    r'([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)([a-z%]*)',
-  );
-
-  static List<(String, List<(double, String)>)> _functions(String text) {
-    if (text.trim().toLowerCase() == 'none') return const [];
-    return [
-      for (final match in _function.allMatches(text))
-        (
-          (match.group(1) ?? '').toLowerCase(),
-          [
-            for (final arg in _argument.allMatches(match.group(2) ?? ''))
-              (double.tryParse(arg.group(1) ?? '') ?? 0, arg.group(2) ?? ''),
-          ],
-        ),
-    ];
-  }
-
-  static double _identity(String name) => switch (name) {
-    'scale' || 'scalex' || 'scaley' || 'scale3d' => 1,
-    _ => 0,
-  };
-
-  /// Blends two transform lists function by function when they line up,
-  /// treating `none` as the identity; `null` when they do not.
+  /// Blends two transform lists as CSS Transforms 2 does, `none` as the
+  /// identity; `null` when the blend needs the box to be written out.
   static String? _transform(String a, String b, double t) {
-    var left = _functions(a);
-    var right = _functions(b);
-    if (left.isEmpty && right.isNotEmpty) {
-      left = [
-        for (final (name, args) in right)
-          (name, [for (final (_, unit) in args) (_identity(name), unit)]),
-      ];
-    }
-    if (right.isEmpty && left.isNotEmpty) {
-      right = [
-        for (final (name, args) in left)
-          (name, [for (final (_, unit) in args) (_identity(name), unit)]),
-      ];
-    }
-    if (left.length != right.length || left.isEmpty) return null;
-    final parts = <String>[];
-    for (var index = 0; index < left.length; index++) {
-      final (name, first) = left[index];
-      final (otherName, second) = right[index];
-      if (name != otherName || first.length != second.length) return null;
-      final values = <String>[];
-      for (var at = 0; at < first.length; at++) {
-        final (x, unitA) = first[at];
-        final (y, unitB) = second[at];
-        final unit = switch (unitA.isEmpty) {
-          true => unitB,
-          false => unitA,
-        };
-        if (unitA.isNotEmpty && unitB.isNotEmpty && unitA != unitB) {
-          return null;
-        }
-        values.add('${(x + (y - x) * t).toStringAsFixed(4)}$unit');
-      }
-      parts.add('$name(${values.join(', ')})');
-    }
-    return parts.join(' ');
+    final from = TransformList.parse(a);
+    final to = TransformList.parse(b);
+    if (from == null || to == null) return null;
+    return TransformList.lerp(from, to, t).toCss();
   }
 }
