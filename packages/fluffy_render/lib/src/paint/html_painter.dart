@@ -549,7 +549,8 @@ final class HtmlPainter {
     final height = engine.height(node);
     final nominalY = parentY + engine.y(node) + store.offsetY[node];
     final sticky = style.position == Kw.sticky;
-    if (sticky && _splitsMoving) {
+    // One that sticks in a box of its own stays put as the page scrolls.
+    if (sticky && _splitsMoving && _engine.stickyPort(node) == null) {
       if (_wrapDepth == 0) {
         _moving.add(_Moving(node, parentX, parentY, false));
         return;
@@ -1106,13 +1107,18 @@ final class HtmlPainter {
       true => double.infinity,
       false => _engine.height(parent),
     };
+    final port = _engine.stickyPort(node);
     return _engine.stickyShift(
       node,
       top: top,
       height: height,
       parentTop: parentTop,
       parentBottom: parentTop + parentHeight,
-      scrollY: _scrollY,
+      scrollY: switch (port) {
+        final view? => view.top + view.scroll,
+        null => _scrollY,
+      },
+      viewHeight: port?.height,
     );
   }
 

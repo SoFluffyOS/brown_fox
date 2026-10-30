@@ -257,13 +257,18 @@ final class HitTester {
         true => double.infinity,
         false => engine.height(parent),
       };
+      final port = engine.stickyPort(node);
       y += engine.stickyShift(
         node,
         top: y,
         height: height,
         parentTop: parentY,
         parentBottom: parentY + parentHeight,
-        scrollY: scrollY + shift,
+        scrollY: switch (port) {
+          final view? => view.top + view.scroll,
+          null => scrollY + shift,
+        },
+        viewHeight: port?.height,
       );
     }
     final right = math.max(width, store.overflowRight[node]);

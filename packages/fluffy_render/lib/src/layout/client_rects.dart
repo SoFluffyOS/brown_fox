@@ -166,18 +166,38 @@ final class ClientRects {
           _arena.isElement(parent)) {
         final box = engine.borderBoxInDocument(cursor);
         final around = engine.borderBoxInDocument(parent);
+        final port = engine.stickyPort(cursor);
         shift += engine.stickyShift(
           cursor,
           top: box.top,
           height: box.height,
           parentTop: around.top,
           parentBottom: around.bottom,
-          scrollY: scrollY,
+          // Boxes here are where their scrolled boxes moved them, so the
+          // view of a box that scrolls starts where that box is.
+          scrollY: switch (port) {
+            final view? => view.top + view.scroll - _scrolledAbove(cursor),
+            null => scrollY,
+          },
+          viewHeight: port?.height,
         );
       }
       cursor = parent;
     }
     return shift;
+  }
+
+  /// How far the boxes above [node] that scroll moved it up, together.
+  double _scrolledAbove(int node) {
+    var total = 0.0;
+    var cursor = _arena.flatParent(node);
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      if (engine.scrollOffsets.containsKey(cursor)) {
+        total += engine.scrollOf(cursor).dy;
+      }
+      cursor = _arena.flatParent(cursor);
+    }
+    return total;
   }
 
   late final int _svgAtom = _arena.atoms.intern('svg');

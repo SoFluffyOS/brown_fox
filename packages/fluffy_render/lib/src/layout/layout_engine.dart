@@ -409,21 +409,68 @@ final class LayoutEngine {
     required double parentTop,
     required double parentBottom,
     required double scrollY,
+    double? viewHeight,
   }) {
     final style = this.style(node);
     if (style.position != Kw.sticky) return 0;
+    final view = viewHeight ?? viewportHeight;
     var shift = 0.0;
     if (style.kindOf(Prop.top) == ValueKind.length) {
-      final inset = style.lengthOf(Prop.top, viewportHeight);
+      final inset = style.lengthOf(Prop.top, view);
       shift = math.max(0.0, scrollY + inset - top);
     } else if (style.kindOf(Prop.bottom) == ValueKind.length) {
-      final inset = style.lengthOf(Prop.bottom, viewportHeight);
-      shift = math.min(0.0, scrollY + viewportHeight - inset - (top + height));
+      final inset = style.lengthOf(Prop.bottom, view);
+      shift = math.min(0.0, scrollY + view - inset - (top + height));
     }
-    final below = math.max(0.0, parentBottom - (top + height));
+    // In the box that scrolls it, a sticky box may go as far down as that
+    // box's content reaches, not only its view.
+    final parent = arena.flatParent(node);
+    final inScroller =
+        viewHeight != null &&
+        parent != DocumentArena.noNode &&
+        arena.isElement(parent) &&
+        (_scrollsContent(this.style(parent).overflowX) ||
+            _scrollsContent(this.style(parent).overflowY));
+    final reach = switch (inScroller) {
+      true => maxScroll(parent).dy,
+      false => 0.0,
+    };
+    final below = math.max(0.0, parentBottom + reach - (top + height));
     final above = math.min(0.0, parentTop - top);
     return shift.clamp(above, below);
   }
+
+  /// The view a `position: sticky` box [node] sticks in when that is not
+  /// the page's: the nearest box above it that scrolls its content, as the
+  /// document y of its view's top with no box scrolled, how far it is
+  /// scrolled and how tall its view is. `null` for the page's view. A box
+  /// that sticks in a box of its own does not move as the page scrolls:
+  /// developer.mozilla.org's sidebar header, which stuck to the page, made
+  /// every frame of a scroll paint the whole view again.
+  ({double top, double scroll, double height})? stickyPort(int node) {
+    var cursor = arena.flatParent(node);
+    while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
+      final tag = arena.tagAtom[cursor];
+      if (tag == Atoms.html || tag == Atoms.body) return null;
+      final style = this.style(cursor);
+      if (_scrollsContent(style.overflowX) ||
+          _scrollsContent(style.overflowY)) {
+        final borderTop = style.pxOf(Prop.borderTopWidth);
+        final borderBottom = style.pxOf(Prop.borderBottomWidth);
+        final (_, originTop) = layoutOrigin(cursor);
+        return (
+          top: originTop + borderTop,
+          scroll: scrollOf(cursor).dy,
+          height: math.max(0.0, height(cursor) - borderTop - borderBottom),
+        );
+      }
+      cursor = arena.flatParent(cursor);
+    }
+    return null;
+  }
+
+  static bool _scrollsContent(int overflow) =>
+      overflow == Kw.hidden || overflow == Kw.auto || overflow == Kw.scroll;
 
   double viewportWidth = 800;
   double viewportHeight = 600;
