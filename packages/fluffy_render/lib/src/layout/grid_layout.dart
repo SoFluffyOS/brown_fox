@@ -1060,12 +1060,29 @@ final class GridLayouter {
   };
 
   double _autoMinimumOf(_GridItem item) {
+    // A set min-width is the item's least size, whatever it holds.
+    if (_setMinimumOf(item) case final minimum?) return minimum;
     final scrolls =
         item.textItems.isEmpty && engine.style(item.node).clipsContent;
     return switch (scrolls) {
       true => item.metrics.marginWidth,
       false => _minContentOf(item) + item.metrics.marginWidth,
     };
+  }
+
+  /// The outer width [item]'s `min-width` gives it, a percentage counted
+  /// as nothing; `null` when the item has none set.
+  double? _setMinimumOf(_GridItem item) {
+    if (item.textItems.isNotEmpty) return null;
+    final style = engine.style(item.node);
+    if (style.kindOf(Prop.minWidth) != ValueKind.length) return null;
+    final minimum = style.lengthOf(Prop.minWidth, 0);
+    final extra = item.metrics.extraWidth;
+    final border = switch (style.sizesBorderBox) {
+      true => math.max(minimum, extra),
+      false => minimum + extra,
+    };
+    return border + item.metrics.marginWidth;
   }
 
   double _maxContentOf(_GridItem item) => switch (item.textItems.isEmpty) {
