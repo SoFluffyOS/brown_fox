@@ -238,6 +238,7 @@ final class StyleEngine implements StyleInvalidation {
   final Map<int, int> _placeholders = {};
   late final int _placeholderAtom = arena.atoms.intern('::placeholder');
   late final int _optgroupAtom = arena.atoms.intern('optgroup');
+  late final int _openAtom = arena.atoms.intern('open');
   late final ElementSignals _signals = ElementSignals(arena, matcher);
   late final PathTrie _trie = PathTrie(arena, _signals);
   var _ownAtomMask = Uint8List(0);
@@ -2924,6 +2925,10 @@ final class StyleEngine implements StyleInvalidation {
         _first[Prop.textAlign] = Kw.start * 1.0;
       }
     }
+    if (_hiddenByClosedDetails(_styledNode)) {
+      _first[Prop.display] = Kw.none * 1.0;
+      return;
+    }
     var position = _first[Prop.position].toInt();
     // An element of the top layer is never laid out in the flow around it.
     final atTop =
@@ -2974,6 +2979,26 @@ final class StyleEngine implements StyleInvalidation {
       final other => other,
     };
     _first[Prop.display] = blockified * 1.0;
+  }
+
+  /// Whether [node] is what a closed `details` holds besides its summary.
+  /// Chrome keeps that in a slot it does not render, so no author `display`
+  /// brings it back as it would past the user-agent rule alone.
+  bool _hiddenByClosedDetails(int node) {
+    if (arena.isPseudo(node)) return false;
+    final details = arena.flatParent(node);
+    if (details == DocumentArena.noNode ||
+        arena.tagAtom[details] != Atoms.details) {
+      return false;
+    }
+    if (arena.hasAttribute(details, _openAtom)) return false;
+    if (arena.tagAtom[node] != Atoms.summary) return true;
+    var sibling = arena.flatFirstChild(details);
+    while (sibling != node) {
+      if (arena.tagAtom[sibling] == Atoms.summary) return true;
+      sibling = arena.flatNextSibling(sibling);
+    }
+    return false;
   }
 
   /// A `min()`, `max()` or `clamp()` length: pixels when no percentage is in

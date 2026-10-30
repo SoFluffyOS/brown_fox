@@ -83,6 +83,8 @@ final class LayoutEngine {
   /// testing both read them.
   late final PaintOrder paintOrder = PaintOrder(this);
 
+  late final int _openAtom = arena.atoms.intern('open');
+
   late final BlockLayouter block;
   late final InlineLayouter inline;
   late final FlexLayouter flex;
@@ -993,9 +995,13 @@ final class LayoutEngine {
       false => arena.pseudoOf(node, before: true),
     };
     if (before != DocumentArena.noNode) into.add(before);
+    // Text a closed details holds is hidden with the rest of its content.
+    final hidesText =
+        arena.tagAtom[node] == Atoms.details &&
+        !arena.hasAttribute(node, _openAtom);
     var child = arena.flatFirstChild(node);
     while (child != DocumentArena.noNode) {
-      final isText = arena.tagAtom[child] == Atoms.text;
+      final isText = arena.tagAtom[child] == Atoms.text && !hidesText;
       final isElement = arena.isElement(child);
       final isContents = isElement && style(child).display == Kw.contents;
       final splits = split && !isContents && splitsAroundBlock(child);
