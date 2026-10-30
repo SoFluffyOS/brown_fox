@@ -3624,6 +3624,19 @@ final class StyleEngine implements StyleInvalidation {
       };
       if (replacement == null) return null;
       output.write(replacement);
+      // The tokens of a reference and of what follows it stay apart, as
+      // `var(--c)0` in a gradient stop is a colour and a position.
+      final following = switch (close + 1 < text.length) {
+        true => text.codeUnitAt(close + 1),
+        false => 0x20,
+      };
+      final startsValue =
+          (following >= 0x30 && following <= 0x39) ||
+          (following >= 0x61 && following <= 0x7A) ||
+          (following >= 0x41 && following <= 0x5A) ||
+          following == 0x2E ||
+          following == 0x23;
+      if (startsValue && replacement.isNotEmpty) output.write(' ');
       // Stops a value of many references from piling up before it is judged.
       if (output.length > PageLimits.cssSubstitutedChars) {
         _stoppedBy(_substitutionStop);
