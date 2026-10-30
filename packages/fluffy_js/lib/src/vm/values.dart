@@ -1015,12 +1015,17 @@ typedef NativeCall = Object? Function(Object? thisValue, List<Object?> args);
 typedef NativeCall1 = Object? Function(Object? thisValue, Object? first);
 
 /// A built-in called with two arguments; skips building the argument list.
-typedef NativeCall2 =
-    Object? Function(Object? thisValue, Object? first, Object? second);
+typedef NativeCall2 = Object? Function(
+  Object? thisValue,
+  Object? first,
+  Object? second,
+);
 
 /// Signature of a built-in constructor, which also receives `new.target`.
-typedef NativeConstruct =
-    Object? Function(List<Object?> args, JsObject newTarget);
+typedef NativeConstruct = Object? Function(
+  List<Object?> args,
+  JsObject newTarget,
+);
 
 class NativeFunction extends JsFunction {
   NativeFunction(
@@ -1054,6 +1059,29 @@ class NativeFunction extends JsFunction {
 
   @override
   bool get isConstructor => construct != null;
+}
+
+/// The getter or setter of a built-in accessor. Its name, `get x` or
+/// `set x`, is made when something reads it, which is seldom, rather than
+/// for each of the hundreds of accessors a page's first touch of an
+/// interface defines.
+final class AccessorNative extends NativeFunction {
+  AccessorNative(
+    JsObject? proto,
+    this.prefix,
+    this.property,
+    NativeCall call, {
+    super.arity,
+  }) : super(proto, '', call);
+
+  /// `get ` or `set `.
+  final String prefix;
+
+  /// The property the accessor is for.
+  final String property;
+
+  @override
+  String get name => '$prefix$property';
 }
 
 final class BoundFunction extends JsFunction {
