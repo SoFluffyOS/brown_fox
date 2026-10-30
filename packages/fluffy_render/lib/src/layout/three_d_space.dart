@@ -74,15 +74,19 @@ final class ThreeDSpace {
     required double parentTop,
     TransformList? animated,
   }) {
-    final own = style.boxTransform(
-      engine.arena.atoms,
-      left: left,
-      top: top,
-      width: width,
-      height: height,
-      rootFontSize: engine.rootFontSize,
-      animated: animated,
-    );
+    final transformed = style.hasTransform || animated != null;
+    final own = switch (transformed) {
+      true => style.boxTransform(
+        engine.arena.atoms,
+        left: left,
+        top: top,
+        width: width,
+        height: height,
+        rootFontSize: engine.rootFontSize,
+        animated: animated,
+      ),
+      false => null,
+    };
     final perspective = perspectiveOver(node, parentLeft, parentTop);
     if (perspective == null) return own;
     return switch (own) {

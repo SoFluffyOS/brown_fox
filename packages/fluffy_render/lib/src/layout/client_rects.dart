@@ -8,6 +8,9 @@ import 'package:fluffy_render/src/layout/laid_paragraph.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/preserved_space.dart';
+import 'package:fluffy_render/src/layout/three_d_space.dart';
+import 'package:fluffy_render/src/layout/transform_list.dart';
+import 'package:fluffy_render/src/layout/transform_matrix.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
 import 'package:fluffy_render/src/svg/svg_renderer.dart';
 
@@ -1294,45 +1297,113 @@ final class ClientRects {
       engine.text.freshBoxes.contentArea(engine.style(node));
 
   /// [rect] of [node] mapped through the transforms of [node] and of every
-  /// flat ancestor, as the bounds of the quad they make of it.
+  /// ancestor, as the bounds of the quad they make of it: through the
+  /// perspective each parent gives, flattened into each plane that does not
+  /// share its 3D space, and seen flat at the end.
   ui.Rect _transformed(ui.Rect rect, int node) {
-    var result = rect;
+    final threeD = _space.inUse;
+    var corners = [
+      (rect.left, rect.top, 0.0, 1.0),
+      (rect.right, rect.top, 0.0, 1.0),
+      (rect.left, rect.bottom, 0.0, 1.0),
+      (rect.right, rect.bottom, 0.0, 1.0),
+    ];
+    var moved = false;
     var cursor = node;
     while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
       final style = engine.style(cursor);
       final animated = engine.animated.of(cursor)?.transform;
-      if (style.hasTransform || animated != null) {
-        final box = engine.borderBoxInDocument(cursor);
-        final matrix = style.boxTransform(
-          _arena.atoms,
-          left: box.left,
-          top: box.top,
-          width: box.width,
-          height: box.height,
-          rootFontSize: engine.rootFontSize,
-          animated: animated,
-        );
-        if (matrix != null) {
-          final corners = [
-            matrix.apply(result.left, result.top),
-            matrix.apply(result.right, result.top),
-            matrix.apply(result.left, result.bottom),
-            matrix.apply(result.right, result.bottom),
-          ];
-          result = ui.Rect.fromLTRB(
-            corners.map((corner) => corner.$1).reduce(math.min),
-            corners.map((corner) => corner.$2).reduce(math.min),
-            corners.map((corner) => corner.$1).reduce(math.max),
-            corners.map((corner) => corner.$2).reduce(math.max),
-          );
-        }
+      final parent = _arena.flatParent(cursor);
+      final matrix = switch (threeD) {
+        true => _placed(cursor, style, parent, animated),
+        false => switch (style.hasTransform || animated != null) {
+          true => _ownTransform(cursor, style, animated),
+          false => null,
+        },
+      };
+      if (matrix != null) {
+        moved = true;
+        corners = [
+          for (final (x, y, z, w) in corners) matrix.map(x, y, z, w),
+        ];
       }
+      // Depth carries on only into a parent that shares its 3D space.
+      final keepsDepth = threeD && _space.sharesParentSpace(cursor);
+      if (!keepsDepth && matrix != null) corners = corners.map(_flat).toList();
       // An element of the top layer is not moved by what it sits in.
       final atTop =
           _arena.topLayer.isNotEmpty && _arena.topLayer.contains(cursor);
       if (atTop) break;
-      cursor = _arena.flatParent(cursor);
+      cursor = parent;
     }
-    return result;
+    if (!moved) return rect;
+    final flat = corners.map(_flat).toList();
+    return ui.Rect.fromLTRB(
+      flat.map((corner) => corner.$1).reduce(math.min),
+      flat.map((corner) => corner.$2).reduce(math.min),
+      flat.map((corner) => corner.$1).reduce(math.max),
+      flat.map((corner) => corner.$2).reduce(math.max),
+    );
+  }
+
+  late final ThreeDSpace _space = ThreeDSpace(engine);
+
+  /// A point seen flat: divided by its depth weight, which behind the eye
+  /// counts as just in front of it.
+  static (double, double, double, double) _flat(
+    (double, double, double, double) point,
+  ) {
+    final (x, y, _, w) = point;
+    final weight = switch (w > 1e-6) {
+      true => w,
+      false => 1e-6,
+    };
+    return (x / weight, y / weight, 0, 1);
+  }
+
+  TransformMatrix? _ownTransform(
+    int node,
+    ComputedStyle style,
+    TransformList? animated,
+  ) {
+    final box = engine.borderBoxInDocument(node);
+    return style.boxTransform(
+      _arena.atoms,
+      left: box.left,
+      top: box.top,
+      width: box.width,
+      height: box.height,
+      rootFontSize: engine.rootFontSize,
+      animated: animated,
+    );
+  }
+
+  /// The transform of [node] with the perspective its [parent] gives it.
+  TransformMatrix? _placed(
+    int node,
+    ComputedStyle style,
+    int parent,
+    TransformList? animated,
+  ) {
+    final parentIsElement =
+        parent != DocumentArena.noNode && _arena.isElement(parent);
+    final seen = parentIsElement && engine.style(parent).hasPerspective;
+    if (!seen && !style.hasTransform && animated == null) return null;
+    final box = engine.borderBoxInDocument(node);
+    final parentBox = switch (parentIsElement) {
+      true => engine.borderBoxInDocument(parent),
+      false => ui.Rect.zero,
+    };
+    return _space.boxMatrix(
+      node,
+      style,
+      left: box.left,
+      top: box.top,
+      width: box.width,
+      height: box.height,
+      parentLeft: parentBox.left,
+      parentTop: parentBox.top,
+      animated: animated,
+    );
   }
 }
