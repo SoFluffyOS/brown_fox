@@ -134,7 +134,8 @@ final class StyleEngine implements StyleInvalidation {
        parser = StyleSheetParser(arena.atoms),
        matcher = SelectorMatcher(arena) {
     final shared = SharedUserAgent.instance;
-    if (shared.fits(arena.atoms)) {
+    _sharesUserAgent = shared.fits(arena.atoms);
+    if (_sharesUserAgent) {
       _userAgent = shared.userAgent;
       _quirks = shared.quirks;
     } else {
@@ -162,6 +163,61 @@ final class StyleEngine implements StyleInvalidation {
 
   late final StyleSheet _userAgent;
   late final StyleSheet _quirks;
+
+  /// Whether the user-agent sheets are the process's shared ones, so their
+  /// index can be too.
+  var _sharesUserAgent = false;
+
+  /// The user-agent rules filed, with and without the quirks sheet, by the
+  /// atom of `optgroup`: built once for the process and copied into each
+  /// index a document builds, in place of filing a few hundred rules again
+  /// for each document and each time its sheets change.
+  static final Map<(bool, int), _IndexBuild> _sharedUserAgentIndex = {};
+
+  /// This engine's own, for user-agent sheets parsed against its atoms.
+  final Map<(bool, int), _IndexBuild> _ownUserAgentIndex = {};
+
+  /// This engine's copies of the shared user-agent entries that change as
+  /// they are matched; see [IndexedRule.changesInUse].
+  final Map<IndexedRule, IndexedRule> _ownEntries = Map.identity();
+
+  _IndexBuild _userAgentIndex() {
+    final cache = switch (_sharesUserAgent) {
+      true => _sharedUserAgentIndex,
+      false => _ownUserAgentIndex,
+    };
+    return cache.putIfAbsent((_quirksMode, _optgroupAtom), () {
+      // It names no sheet of this document, which it would keep alive.
+      final build = _emptyBuild(sheets: []);
+      for (final rule in _userAgent.rules) {
+        build.add(rule, 0);
+      }
+      if (_quirksMode) {
+        for (final rule in _quirks.rules) {
+          build.add(rule, 0);
+        }
+      }
+      return build;
+    });
+  }
+
+  IndexedRule _ownEntry(IndexedRule entry) {
+    if (!_sharesUserAgent || !entry.changesInUse) return entry;
+    return _ownEntries.putIfAbsent(entry, () => IndexedRule.copyOf(entry));
+  }
+
+  _IndexBuild _emptyBuild({List<_AuthorSheet>? sheets}) => _IndexBuild(
+    _sheetsVersion,
+    sheets ?? List.of(_authorSheets),
+    RuleSet(optgroupTag: _optgroupAtom),
+    RuleSet(optgroupTag: _optgroupAtom),
+    RuleSet(optgroupTag: _optgroupAtom),
+    RuleSet(optgroupTag: _optgroupAtom),
+    RuleSet(optgroupTag: _optgroupAtom),
+    RuleSet(optgroupTag: _optgroupAtom),
+    RuleSet(optgroupTag: _optgroupAtom),
+    RuleSet(optgroupTag: _optgroupAtom),
+  );
   late final ContainerQueries _containers = ContainerQueries(
     arena,
     styleOf,
@@ -1620,34 +1676,15 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   _IndexBuild _startIndex() {
-    final build =
-        _IndexBuild(
-            _sheetsVersion,
-            List.of(_authorSheets),
-            RuleSet(optgroupTag: _optgroupAtom),
-            RuleSet(optgroupTag: _optgroupAtom),
-            RuleSet(optgroupTag: _optgroupAtom),
-            RuleSet(optgroupTag: _optgroupAtom),
-            RuleSet(optgroupTag: _optgroupAtom),
-            RuleSet(optgroupTag: _optgroupAtom),
-            RuleSet(optgroupTag: _optgroupAtom),
-            RuleSet(optgroupTag: _optgroupAtom),
-          )
-          ..siblings = _userAgent.hasSiblingCombinators
-          ..relational = _userAgent.hasRelational
-          ..relationalSiblings = _userAgent.relationalLooksAtSiblings
-          ..states = _userAgent.stateMask;
+    final build = _emptyBuild()
+      ..siblings = _userAgent.hasSiblingCombinators
+      ..relational = _userAgent.hasRelational
+      ..relationalSiblings = _userAgent.relationalLooksAtSiblings
+      ..states = _userAgent.stateMask;
     build.contexts.addAll(_userAgent.contexts);
     build.hasBases.addAll(_userAgent.hasBases);
     build.siblingBases.addAll(_userAgent.siblingBases);
-    for (final rule in _userAgent.rules) {
-      build.add(rule, 0);
-    }
-    if (_quirksMode) {
-      for (final rule in _quirks.rules) {
-        build.add(rule, 0);
-      }
-    }
+    build.seedFrom(_userAgentIndex(), _ownEntry);
     final sheets = build.sheets;
     final rules = sheets.fold<int>(
       0,
@@ -3945,6 +3982,19 @@ final class _IndexBuild {
   var sheet = 0;
   var rule = 0;
   final Stopwatch clock = Stopwatch();
+
+  /// Starts every set as a copy of [other]'s, each entry as [own] gives
+  /// it.
+  void seedFrom(_IndexBuild other, IndexedRule Function(IndexedRule) own) {
+    index.seedFrom(other.index, own);
+    beforeIndex.seedFrom(other.beforeIndex, own);
+    afterIndex.seedFrom(other.afterIndex, own);
+    beforeContent.seedFrom(other.beforeContent, own);
+    afterContent.seedFrom(other.afterContent, own);
+    markerIndex.seedFrom(other.markerIndex, own);
+    backdropIndex.seedFrom(other.backdropIndex, own);
+    placeholderIndex.seedFrom(other.placeholderIndex, own);
+  }
 
   void add(StyleRule rule, int origin, [int scope = 0, int base = 0]) {
     switch (rule.selector.pseudoElement) {

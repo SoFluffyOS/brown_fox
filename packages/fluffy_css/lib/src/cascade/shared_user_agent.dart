@@ -18,6 +18,9 @@ final class SharedUserAgent {
     final parser = StyleSheetParser(AtomTable.shared);
     final userAgent = parser.parse(userAgentCss);
     final quirks = parser.parse(quirksCss, firstOrder: userAgent.rules.length);
+    // The index of the user-agent rules files `:disabled` under this tag,
+    // so every document names it alike and shares one index.
+    AtomTable.shared.intern('optgroup');
     return SharedUserAgent._(userAgent, quirks, AtomTable.shared.length);
   }
 

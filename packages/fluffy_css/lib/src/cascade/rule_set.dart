@@ -30,6 +30,14 @@ final class RuleSet {
   /// Rules in the set.
   int get length => stable.length + volatile.length;
 
+  /// Starts this set, still empty, as a copy of [other], each entry as
+  /// [own] gives it; see [RuleIndex.seedFrom].
+  void seedFrom(RuleSet other, IndexedRule Function(IndexedRule) own) {
+    stable.seedFrom(other.stable, own);
+    volatile.seedFrom(other.volatile, own);
+    everything.seedFrom(other.everything, own);
+  }
+
   /// Files [rule] of [origin] and tree [scope], its sheet's rules starting
   /// at [base] in source order.
   void add(StyleRule rule, int origin, [int scope = 0, int base = 0]) {

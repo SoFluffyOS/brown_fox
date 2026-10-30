@@ -64,4 +64,61 @@ void main() {
     // Parsing it each time costs over a millisecond.
     expect(watch.elapsedMicroseconds / 200, lessThan(900));
   });
+
+  test('a document files only its own rules: the user-agent ones come from '
+      'an index built once for every document', () {
+    StyleEngine document(String css) {
+      final arena = DocumentArena(documentAtoms());
+      HtmlParser(arena).parse(
+        const StringSourceText(
+          '<p id="p">x</p><button id="b" disabled>b</button>',
+        ),
+      );
+      return StyleEngine(arena)
+        ..addAuthorSheet(css)
+        ..resolveAll();
+    }
+
+    document('p { color: red }');
+    final before = IndexedRule.made;
+    final engine = document('p { color: blue } b { margin: 1px }');
+    // Filing the user-agent sheet again made a few hundred.
+    expect(IndexedRule.made - before, lessThan(10));
+    final arena = engine.arena;
+    final p = engine.styleOf(arena.elementById(arena.atoms.intern('p')));
+    expect(p.color, 0xff0000ff);
+    expect(p.pxOf(Prop.marginTop), 16);
+  });
+
+  test('documents sharing the user-agent index match its rules filed under '
+      'several tags each on their own', () {
+    const html =
+        '<button id="b" disabled>b</button><input id="i" disabled>'
+        '<select id="s" disabled></select>';
+    (StyleEngine, DocumentArena) open() {
+      final arena = DocumentArena(documentAtoms());
+      HtmlParser(arena).parse(const StringSourceText(html));
+      return (StyleEngine(arena), arena);
+    }
+
+    List<int> colors(StyleEngine engine, DocumentArena arena) => [
+      for (final id in ['b', 'i', 's'])
+        engine.styleOf(arena.elementById(arena.atoms.intern(id))).color,
+    ];
+
+    final (first, firstArena) = open();
+    final (second, secondArena) = open();
+    // Turn about, so each match of one runs between the other's.
+    first.resolveAll();
+    second.resolveAll();
+    first
+      ..addAuthorSheet('p { color: red }')
+      ..resolveAll();
+    second.resolveAll();
+    final ownArena = DocumentArena(AtomTable());
+    HtmlParser(ownArena).parse(const StringSourceText(html));
+    final own = StyleEngine(ownArena)..resolveAll();
+    expect(colors(first, firstArena), colors(own, ownArena));
+    expect(colors(second, secondArena), colors(own, ownArena));
+  });
 }

@@ -14,7 +14,31 @@ final class IndexedRule {
       subjectHigh = _subjectBloom(
         rule.selector.subject.namesOnly,
         Bloom.high,
-      );
+      ) {
+    made++;
+  }
+
+  /// Entries made by filing a rule since the process started, copies left
+  /// out; for tests and profiling.
+  static int made = 0;
+
+  /// A copy of [other] whose own state, [active], [multiBucket] and
+  /// [lastGather], starts as [other]'s and then goes its own way.
+  IndexedRule.copyOf(IndexedRule other)
+    : rule = other.rule,
+      origin = other.origin,
+      scope = other.scope,
+      key = other.key,
+      subjectLow = other.subjectLow,
+      subjectHigh = other.subjectHigh,
+      active = other.active,
+      multiBucket = other.multiBucket;
+
+  /// Whether an engine changes this entry as it matches: one filed in more
+  /// than one bucket marks the gather that met it, and one under media
+  /// conditions switches with the environment. Others can be shared by
+  /// every engine.
+  bool get changesInUse => multiBucket || rule.media.isNotEmpty;
 
   /// The Bloom bits an element must carry to be the subject: its tag, id and
   /// classes are all required, so a missing bit rules the rule out.
@@ -63,6 +87,16 @@ final class IndexedRule {
 /// Where a rule is filed: under a name or state the subject must carry.
 typedef _Key = ({int kind, int atom});
 
+void _copyBuckets(
+  Map<int, List<IndexedRule>> from,
+  Map<int, List<IndexedRule>> into,
+  IndexedRule Function(IndexedRule) own,
+) {
+  for (final MapEntry(:key, :value) in from.entries) {
+    into[key] = [for (final entry in value) own(entry)];
+  }
+}
+
 const int _id = 0;
 const int _class = 1;
 const int _tag = 2;
@@ -92,6 +126,17 @@ final class ParentBuckets {
 
   /// Whether any rule is filed here.
   bool isEmpty = true;
+
+  /// Starts these buckets as copies of [other]'s, each entry as [own]
+  /// gives it.
+  void seedFrom(ParentBuckets other, IndexedRule Function(IndexedRule) own) {
+    _copyBuckets(other.byId, byId, own);
+    _copyBuckets(other.byClass, byClass, own);
+    _copyBuckets(other.byTag, byTag, own);
+    _copyBuckets(other.byAttribute, byAttribute, own);
+    attributeMask = other.attributeMask;
+    isEmpty = other.isEmpty;
+  }
 
   void _file(_Key key, IndexedRule entry) {
     isEmpty = false;
@@ -166,6 +211,25 @@ final class RuleIndex {
 
   void add(StyleRule rule, int origin, [int scope = 0, int base = 0]) =>
       addEntry(IndexedRule(rule, origin, scope, base));
+
+  /// Starts this index, still empty, as a copy of [other], each entry as
+  /// [own] gives it: the user-agent rules every document files first come
+  /// from one index built once instead of being filed again for each.
+  void seedFrom(RuleIndex other, IndexedRule Function(IndexedRule) own) {
+    _copyBuckets(other.byId, byId, own);
+    _copyBuckets(other.byClass, byClass, own);
+    _copyBuckets(other.byTag, byTag, own);
+    _copyBuckets(other.byAttribute, byAttribute, own);
+    attributeMask = other.attributeMask;
+    _copyBuckets(other.byState, byState, own);
+    stateMask = other.stateMask;
+    byParent.seedFrom(other.byParent, own);
+    universal.addAll(other.universal.map(own));
+    _all.addAll(other._all.map(own));
+    _copyBuckets(other.hostRules, hostRules, own);
+    slottedRules.addAll(other.slottedRules.map(own));
+    partRules.addAll(other.partRules.map(own));
+  }
 
   /// Files [entry], which another index may hold too.
   void addEntry(IndexedRule entry) {
