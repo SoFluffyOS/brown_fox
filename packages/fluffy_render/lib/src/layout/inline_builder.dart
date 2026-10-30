@@ -1581,6 +1581,51 @@ final class InlineBuilder {
     return text.replaceAll(_slashBeforeWord, '/\u2060');
   }
 
+  /// For `word-break: keep-all`: a word joiner between two letters or
+  /// digits when either is Chinese, Japanese or Korean, where the Unicode
+  /// rules the text engine follows would let a line break, so lines end only
+  /// at spaces and punctuation.
+  static String _keepWords(String text) {
+    var joins = false;
+    for (var index = 1; index < text.length && !joins; index++) {
+      joins = _joinsIdeographs(
+        text.codeUnitAt(index - 1),
+        text.codeUnitAt(index),
+      );
+    }
+    if (!joins) return text;
+    final out = StringBuffer()..writeCharCode(text.codeUnitAt(0));
+    for (var index = 1; index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      if (_joinsIdeographs(text.codeUnitAt(index - 1), unit)) {
+        out.write('\u2060');
+      }
+      out.writeCharCode(unit);
+    }
+    return out.toString();
+  }
+
+  static bool _joinsIdeographs(int before, int after) {
+    final ideographic = _isIdeographic(before) || _isIdeographic(after);
+    return ideographic && _isWordUnit(before) && _isWordUnit(after);
+  }
+
+  /// Hangul, kana and CJK ideographs, which break anywhere unless kept.
+  static bool _isIdeographic(int unit) =>
+      (unit >= 0xAC00 && unit <= 0xD7A3) ||
+      (unit >= 0x1100 && unit <= 0x11FF) ||
+      (unit >= 0x3130 && unit <= 0x318F) ||
+      (unit >= 0x3040 && unit <= 0x30FF) ||
+      (unit >= 0x3400 && unit <= 0x4DBF) ||
+      (unit >= 0x4E00 && unit <= 0x9FFF) ||
+      (unit >= 0xF900 && unit <= 0xFAFF);
+
+  static bool _isWordUnit(int unit) =>
+      _isIdeographic(unit) ||
+      (unit >= 0x30 && unit <= 0x39) ||
+      (unit >= 0x41 && unit <= 0x5A) ||
+      (unit >= 0x61 && unit <= 0x7A);
+
   /// Adds break opportunities inside words for `word-break: break-all` and,
   /// when the paragraph is measured for the narrowest its lines can be, for
   /// the styles that let a word break anywhere (`overflow-wrap: anywhere`,
@@ -1593,8 +1638,14 @@ final class InlineBuilder {
         measuring &&
         (style.keywordOf(Prop.overflowWrap) == Kw.anywhere ||
             style.keywordOf(Prop.wordBreak) == Kw.breakWord);
-    final breakAll = style.keywordOf(Prop.wordBreak) == Kw.breakAll;
-    if (!breakAll && !leastBreaks) return _joinSlashes(text);
+    final wordBreak = style.keywordOf(Prop.wordBreak);
+    final breakAll = wordBreak == Kw.breakAll;
+    if (!breakAll && !leastBreaks) {
+      return switch (wordBreak == Kw.keepAll) {
+        true => _keepWords(_joinSlashes(text)),
+        false => _joinSlashes(text),
+      };
+    }
     breaksInsideWords = true;
     if (leastBreaks && !breakAll) breaksOnlyInMinimum = true;
     final out = StringBuffer();
