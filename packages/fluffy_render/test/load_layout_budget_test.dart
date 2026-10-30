@@ -109,4 +109,29 @@ void main() {
     // What came into the sidebar's view is laid out.
     expect(layout.blocksLaidOut - scrolledFrom, greaterThan(20));
   });
+
+  test('a paragraph of many inline blocks goes on from the lines the slice '
+      'before laid out, slice after slice', () {
+    final cards = [
+      for (var index = 0; index < 1200; index++)
+        '<span class="card"><b>Card $index</b> ${'text ' * (index % 5)}</span> ',
+    ].join();
+    final document = FluffyDocument(
+      fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+    );
+    document.extraSheets.add(
+      'html { font-size: 10px } body { margin: 0 }'
+      '.card { display: inline-block; width: 280px; height: 60px; margin: 2px }',
+    );
+    document.loadString('<div>$cards</div>');
+    document.pump(_width, _height, visibleBottom: _height);
+    var slices = 0;
+    while (slices < 5000 && document.layoutAhead(_height / 2) != null) {
+      slices++;
+    }
+    expect(slices, greaterThan(20));
+    // Every other slice built the paragraph from its first box again,
+    // taking each box laid out before from the cache: tens of thousands.
+    expect(document.layout.blocksReused, lessThan(1200));
+  });
 }

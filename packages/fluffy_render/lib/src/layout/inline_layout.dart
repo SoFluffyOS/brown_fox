@@ -198,7 +198,11 @@ final class InlineLayouter {
         _keepAtomicLines(run, paragraph);
       }
 
-      if (placeholders.length >= _linesKeptFrom && plain) {
+      // The boxes left in the head count too: a run that went on from one
+      // kept no line tops, so the slice after it found no head and built
+      // the paragraph from its first box again, every other slice.
+      final boxCount = placeholders.length + (head?.atomics ?? 0);
+      if (boxCount >= _linesKeptFrom && plain) {
         var top = 0.0;
         run.lineTops = [
           for (final line in paragraph.computeLineMetrics())
