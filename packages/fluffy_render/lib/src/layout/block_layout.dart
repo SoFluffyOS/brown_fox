@@ -194,6 +194,7 @@ final class BlockLayouter {
       extraHeight,
       borderBox,
     );
+    store.contentHeight[node] = definiteHeight ?? double.nan;
 
     var borderBoxWidth = _borderBoxWidth(
       node,
@@ -1612,6 +1613,21 @@ final class BlockLayouter {
     }
 
     return (resolve(Prop.minHeight), resolve(Prop.maxHeight));
+  }
+
+  /// The height an atomic inline of [style] in [block] takes its percentage
+  /// height from: the block's content height when that does not depend on
+  /// what it holds, `null` otherwise or when no percentage asks for it, so a
+  /// box without one keeps its layout from one pass to the next.
+  double? atomicContainingHeight(int block, ComputedStyle style) {
+    final asks =
+        _isPercentage(style, Prop.height) ||
+        _isPercentage(style, Prop.minHeight) ||
+        _isPercentage(style, Prop.maxHeight);
+    if (!asks) return null;
+    final height = engine.store.contentHeight[block];
+    if (height.isNaN) return null;
+    return height;
   }
 
   /// Whether a relatively positioned box is moved by a share of its

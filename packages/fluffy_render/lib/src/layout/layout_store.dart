@@ -193,6 +193,11 @@ final class LayoutStore {
   late Float32List cacheContainingHeight;
   late Uint8List cacheFlags;
 
+  /// The height a block's content takes whatever it holds, as its last
+  /// layout found it, or NaN when its height depends on its content: what
+  /// a percentage height of an atomic inline in it resolves against.
+  late Float32List contentHeight;
+
   /// What a box's layout reads from its own forced height: [heightUnsafe]
   /// when changing it would reflow the content, [heightGrowsOnly] when only
   /// shrinking it would, [heightPercent] when the box itself sizes by a
@@ -333,6 +338,7 @@ final class LayoutStore {
     cacheForcedWidth = _grow(cacheForcedWidth, next, old);
     cacheForcedHeight = _grow(cacheForcedHeight, next, old);
     cacheContainingHeight = _grow(cacheContainingHeight, next, old);
+    contentHeight = _grow(contentHeight, next, old);
     minContent = _grow(minContent, next, old);
     maxContent = _grow(maxContent, next, old);
     staticX = _grow(staticX, next, old);
@@ -403,6 +409,7 @@ final class LayoutStore {
     cacheForcedWidth = Float32List(capacity);
     cacheForcedHeight = Float32List(capacity);
     cacheContainingHeight = Float32List(capacity);
+    contentHeight = Float32List(capacity)..fillRange(0, capacity, double.nan);
     escapes = Uint8List(capacity);
     cacheFlags = Uint8List(capacity);
     collapsesThrough = Uint8List(capacity);

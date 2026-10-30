@@ -272,7 +272,7 @@ final class InlineLayouter {
       if (!_untouched(item, boxes, resized: resized)) return null;
     }
     for (final node in atomics) {
-      if (!_sameAtomic(node, width)) return null;
+      if (!_sameAtomic(node, width, block)) return null;
     }
     // A run resized keeps lines as wide as the width; one at its own width
     // keeps the width it was laid out at, wider for a word that overflows.
@@ -348,7 +348,7 @@ final class InlineLayouter {
 
   /// Lays the atomic box [node] out [width] wide as the builder does, and
   /// tells whether it takes the room on its line it took before.
-  bool _sameAtomic(int node, double width) {
+  bool _sameAtomic(int node, double width, int block) {
     final store = engine.store;
     final outerWidth =
         engine.width(node) + store.marginLeft[node] + store.marginRight[node];
@@ -357,7 +357,16 @@ final class InlineLayouter {
     final baseline = store.baseline[node];
     final left = store.marginLeft[node];
     final top = store.marginTop[node];
-    engine.block.layout(node, width, shrinkToFit: true, bfcRoot: true);
+    engine.block.layout(
+      node,
+      width,
+      shrinkToFit: true,
+      bfcRoot: true,
+      containingHeight: engine.block.atomicContainingHeight(
+        block,
+        engine.style(node),
+      ),
+    );
     final sameBaseline =
         (baseline.isNaN && store.baseline[node].isNaN) ||
         baseline == store.baseline[node];

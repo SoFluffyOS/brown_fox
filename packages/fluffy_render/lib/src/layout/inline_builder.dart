@@ -800,7 +800,16 @@ final class InlineBuilder {
     switch (mode) {
       case AtomicMode.layout:
         if (!_estimateAtomic(node, style)) {
-          engine.block.layout(node, width, shrinkToFit: true, bfcRoot: true);
+          engine.block.layout(
+            node,
+            width,
+            shrinkToFit: true,
+            bfcRoot: true,
+            containingHeight: engine.block.atomicContainingHeight(
+              blockNode,
+              style,
+            ),
+          );
           if (inlineBox) _keepToLineHeight(node);
           _sizeByStyle[engine.arena.styleId[node]] = (
             engine.width(node),
@@ -1034,7 +1043,13 @@ final class InlineBuilder {
   /// it into the lines the placeholder for the tail stands for.
   void _tailBox(int node, ComputedStyle style) {
     if (mode == AtomicMode.layout && !_estimateAtomic(node, style)) {
-      engine.block.layout(node, width, shrinkToFit: true, bfcRoot: true);
+      engine.block.layout(
+        node,
+        width,
+        shrinkToFit: true,
+        bfcRoot: true,
+        containingHeight: engine.block.atomicContainingHeight(blockNode, style),
+      );
     }
     final store = engine.store;
     _pack(
