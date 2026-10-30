@@ -157,6 +157,29 @@ final class HtmlPainter {
   void dispose() {
     _backgrounds.shaders.clear();
     disposeBrokenImageIcon();
+    _forgetMovingPictures();
+  }
+
+  /// Sticky boxes [paintMoving] recorded once and replays each frame at
+  /// where they stick, by node; `null` for one that must be painted each
+  /// frame, as one holding a box placed against the page's view is.
+  final Map<int, ui.Picture?> _movingPictures = {};
+
+  /// What the recordings of [_movingPictures] were made for.
+  Object? _movingKey;
+
+  /// The sticky box [paintMoving] records at its place in the flow.
+  var _unstuck = DocumentArena.noNode;
+
+  /// Sticky boxes [paintMoving] replayed from a recording, for tests and
+  /// profiling.
+  int movingReplays = 0;
+
+  void _forgetMovingPictures() {
+    for (final picture in _movingPictures.values) {
+      picture?.dispose();
+    }
+    _movingPictures.clear();
   }
 
   /// Boxes painted in the last frame, for tests and profiling.
@@ -320,9 +343,23 @@ final class HtmlPainter {
 
   /// Paints the boxes [paintPage] left out, for the viewport [visible]: the
   /// last call's, or [boxes].
-  void paintMoving(ui.Canvas canvas, ui.Rect visible, {MovingBoxes? boxes}) {
+  ///
+  /// With [recordingsFor], sticky boxes are recorded once for that state of
+  /// the page, which the caller names, and replayed where they stick each
+  /// frame: developer.mozilla.org's two sticky sidebars, painted whole for
+  /// every frame of a scroll, were most of it.
+  void paintMoving(
+    ui.Canvas canvas,
+    ui.Rect visible, {
+    MovingBoxes? boxes,
+    Object? recordingsFor,
+  }) {
     final moving = boxes?._boxes ?? _moving;
     if (moving.isEmpty) return;
+    if (recordingsFor != _movingKey) {
+      _forgetMovingPictures();
+      _movingKey = recordingsFor;
+    }
     _scrollY = visible.top;
     final context = _openContext(null, _engine.rootElement());
     final savedAbsolute = _absoluteTarget;
@@ -338,6 +375,7 @@ final class HtmlPainter {
         continue;
       }
       if (!box.fixed) {
+        if (recordingsFor != null && _replayMoving(canvas, box)) continue;
         _paintBox(canvas, box.node, box.parentX, box.parentY, visible, context);
         continue;
       }
@@ -1101,7 +1139,96 @@ final class HtmlPainter {
     canvas.restore();
   }
 
+  /// Draws the sticky [box] from its recording, made now if there is none,
+  /// moved to where it sticks; false when it must be painted.
+  bool _replayMoving(ui.Canvas canvas, _Moving box) {
+    final node = box.node;
+    final picture = _movingPictures.putIfAbsent(node, () => _recordMoving(box));
+    if (picture == null) return false;
+    final engine = _engine;
+    final nominalY = box.parentY + engine.y(node) + engine.store.offsetY[node];
+    final shift = _stickyShift(
+      node,
+      nominalY,
+      engine.height(node),
+      box.parentY,
+    );
+    canvas
+      ..save()
+      ..translate(0, shift)
+      ..drawPicture(picture)
+      ..restore();
+    movingReplays++;
+    return true;
+  }
+
+  ui.Picture? _recordMoving(_Moving box) {
+    if (!_standsAlone(box.node)) return null;
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    final context = _openContext(null, _engine.rootElement());
+    final savedAbsolute = _absoluteTarget;
+    final savedFixed = _fixedTarget;
+    _absoluteTarget = context;
+    _fixedTarget = context;
+    _unstuck = box.node;
+    try {
+      _paintBox(
+        canvas,
+        box.node,
+        box.parentX,
+        box.parentY,
+        _everywhere,
+        context,
+      );
+      _flush(canvas, context, _everywhere);
+    } finally {
+      _unstuck = DocumentArena.noNode;
+      _absoluteTarget = savedAbsolute;
+      _fixedTarget = savedFixed;
+      _closeContext(context);
+    }
+    return recorder.endRecording();
+  }
+
+  /// Whether nothing under the sticky box [node] moves with the page on its
+  /// own: no fixed box, no sticky box that sticks to the page's view and no
+  /// animation, so one recording of it holds at every scroll offset.
+  bool _standsAlone(int node) {
+    final engine = _engine;
+    final arena = engine.arena;
+    final end = node;
+    var cursor = arena.flatFirstChild(node);
+    while (cursor != DocumentArena.noNode) {
+      if (arena.isElement(cursor)) {
+        final style = engine.style(cursor);
+        final position = style.position;
+        if (position == Kw.fixed) return false;
+        if (position == Kw.sticky && engine.stickyPort(cursor) == null) {
+          return false;
+        }
+        if (engine.animated.of(cursor) != null) return false;
+      }
+      cursor = _nextInside(cursor, end);
+    }
+    return engine.animated.of(node) == null;
+  }
+
+  int _nextInside(int node, int root) {
+    final arena = _engine.arena;
+    final child = arena.flatFirstChild(node);
+    if (child != DocumentArena.noNode) return child;
+    var cursor = node;
+    while (cursor != root && cursor != DocumentArena.noNode) {
+      final next = arena.flatNextSibling(cursor);
+      if (next != DocumentArena.noNode) return next;
+      cursor = arena.flatParent(cursor);
+    }
+    return DocumentArena.noNode;
+  }
+
   double _stickyShift(int node, double top, double height, double parentTop) {
+    if (node == _unstuck) return 0;
     final parent = _engine.arena.flatParent(node);
     final parentHeight = switch (parent == DocumentArena.noNode) {
       true => double.infinity,

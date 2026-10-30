@@ -93,7 +93,12 @@ final class PageTiles {
     }
     if (_view case final view? when _viewRect == visible) {
       painter.replay(canvas, view);
-      painter.paintMoving(canvas, visible, boxes: view.moving);
+      painter.paintMoving(
+        canvas,
+        visible,
+        boxes: view.moving,
+        recordingsFor: _recordingsKey,
+      );
       return;
     }
     final covered =
@@ -119,6 +124,7 @@ final class PageTiles {
       canvas,
       visible,
       boxes: MovingBoxes.merge(shown.map((strip) => strip.moving)),
+      recordingsFor: _recordingsKey,
     );
     _forgetView();
     _trim(visible);
@@ -190,6 +196,9 @@ final class PageTiles {
     _view?.dispose();
     _view = null;
   }
+
+  /// The state of the page recordings were made for.
+  Object get _recordingsKey => (_changes, _repaints, _zoom, _width);
 
   void _sync(ui.Rect visible, int changes, int repaints, double zoom) {
     final sameContent =
@@ -271,7 +280,12 @@ final class PageTiles {
     recordedHeight += visible.height;
     final layers = painter.paintLayers(visible);
     painter.replay(canvas, layers);
-    painter.paintMoving(canvas, visible, boxes: layers.moving);
+    painter.paintMoving(
+      canvas,
+      visible,
+      boxes: layers.moving,
+      recordingsFor: _recordingsKey,
+    );
     if (!painter.pageIsScrollFree) {
       layers.dispose();
       _scrollBound = true;

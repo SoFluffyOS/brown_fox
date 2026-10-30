@@ -108,6 +108,8 @@ void main() {
         expect(replayed, direct, reason: 'scroll $scrollY');
       }
       expect(tiles.stripCount, greaterThan(1));
+      // The sticky box was recorded once and moved to where it sticks.
+      expect(painter.movingReplays, greaterThan(3));
       tiles.dispose();
     });
 
