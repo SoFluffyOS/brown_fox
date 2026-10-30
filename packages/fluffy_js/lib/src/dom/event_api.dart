@@ -638,6 +638,7 @@ final class EventApi {
       },
       'CommandEvent': {'command': '', 'source': null},
       'ProgressEvent': {'lengthComputable': false, 'loaded': 0, 'total': 0},
+      'FontFaceSetLoadEvent': {'fontfaces': vm.newArray},
       'MessageEvent': {
         'data': null,
         'origin': '',

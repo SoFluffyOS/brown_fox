@@ -217,7 +217,6 @@ final class CssomApi {
   final List<JsCssSheet> _dirty = [];
   JsArray? _adopted;
   final Map<int, JsArray> _adoptedByRoot = {};
-  late final JsObject _fontSetProto;
 
   Interpreter get vm => ctx.vm;
   DocumentArena get arena => ctx.arena;
@@ -460,7 +459,6 @@ final class CssomApi {
     _installMediaList();
     _installDocument();
     _installCss();
-    _installFonts();
     vm.accessor(
       ctx.documentProto,
       'adoptedStyleSheets',
@@ -1342,116 +1340,4 @@ final class CssomApi {
       css.put('@@toStringTag', 'CSS');
     });
   }
-
-  void _installFonts() {
-    _fontSetProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
-    final fontFaceProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
-    vm.defineConstructor(
-      'FontFace',
-      fontFaceProto,
-      (_, _) => vm.throwError(
-        'TypeError',
-        "Failed to construct 'FontFace': Please use the 'new' operator.",
-      ),
-      (args, target) {
-        final face = JsObject(vm.prototypeFor(target, fontFaceProto));
-        final descriptors = argAt(args, 2);
-        face
-          ..put('family', vm.toStringValue(argAt(args, 0)))
-          ..put('\u0000source', argAt(args, 1))
-          ..put('style', 'normal')
-          ..put('weight', 'normal')
-          ..put('stretch', 'normal')
-          ..put('unicodeRange', 'U+0-10FFFF')
-          ..put('display', 'auto')
-          ..put('status', 'unloaded');
-        face.nonEnumerable = {'\u0000source'};
-        if (descriptors is JsObject) {
-          for (final key in descriptors.ownKeys()) {
-            face.put(key, vm.getProp(descriptors, key));
-          }
-        }
-        return face;
-      },
-      arity: 2,
-    );
-    vm.method(fontFaceProto, 'load', (thisValue, _) {
-      if (thisValue is JsObject) thisValue.put('status', 'loaded');
-      return vm.promiseResolveValue(thisValue);
-    });
-    vm.accessor(
-      fontFaceProto,
-      'loaded',
-      (thisValue, _) => vm.promiseResolveValue(thisValue),
-    );
-    final faces = <Object?>[];
-    final fonts = JsObject(_fontSetProto);
-    vm.defineConstructor(
-      'FontFaceSet',
-      _fontSetProto,
-      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
-      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
-    );
-    vm.accessor(_fontSetProto, 'status', (_, _) => 'loaded');
-    vm.accessor(_fontSetProto, 'size', (_, _) => faces.length);
-    vm.accessor(
-      _fontSetProto,
-      'ready',
-      (thisValue, _) => vm.promiseResolveValue(thisValue),
-    );
-    vm.method(_fontSetProto, 'check', (_, _) => true);
-    vm.method(
-      _fontSetProto,
-      'load',
-      (_, _) => vm.promiseResolveValue(vm.newArray([...faces])),
-    );
-    vm.method(_fontSetProto, 'add', (thisValue, args) {
-      final face = argAt(args, 0);
-      if (!faces.contains(face)) faces.add(face);
-      return thisValue;
-    }, arity: 1);
-    vm.method(
-      _fontSetProto,
-      'delete',
-      (_, args) => faces.remove(argAt(args, 0)),
-      arity: 1,
-    );
-    vm.method(
-      _fontSetProto,
-      'has',
-      (_, args) => faces.contains(argAt(args, 0)),
-      arity: 1,
-    );
-    vm.method(_fontSetProto, 'clear', (_, _) {
-      faces.clear();
-      return undefined;
-    });
-    vm.method(_fontSetProto, 'forEach', (thisValue, args) {
-      final callback = argAt(args, 0);
-      if (callback is JsFunction) {
-        for (final face in List.of(faces)) {
-          vm.call3(callback, argAt(args, 1), face, face, thisValue);
-        }
-      }
-      return undefined;
-    }, arity: 1);
-    vm.method(
-      _fontSetProto,
-      'values',
-      (_, _) => vm.listIterator(List.of(faces)),
-    );
-    vm.method(
-      _fontSetProto,
-      '@@iterator',
-      (_, _) => vm.listIterator(List.of(faces)),
-    );
-    for (final name in const ['addEventListener', 'removeEventListener']) {
-      vm.method(_fontSetProto, name, (_, _) => undefined);
-    }
-    vm.accessor(ctx.documentProto, 'fonts', (_, _) => fonts);
-    fontFaces = faces;
-  }
-
-  /// `FontFace` objects scripts added to `document.fonts`.
-  List<Object?> fontFaces = const [];
 }

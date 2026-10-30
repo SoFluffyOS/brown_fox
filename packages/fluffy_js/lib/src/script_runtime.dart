@@ -20,6 +20,7 @@ import 'package:fluffy_js/src/dom/elements/elements.dart';
 import 'package:fluffy_js/src/dom/event_api.dart';
 import 'package:fluffy_js/src/dom/event_dispatcher.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
+import 'package:fluffy_js/src/dom/fonts_api.dart';
 import 'package:fluffy_js/src/dom/fullscreen_api.dart';
 import 'package:fluffy_js/src/dom/geometry_api.dart';
 import 'package:fluffy_js/src/dom/history_api.dart';
@@ -149,6 +150,7 @@ final class ScriptRuntime
     cssom = CssomApi(ctx, exceptions, styleApi)
       ..readSheet = ((href) => resolveScript?.call(href))
       ..install();
+    fonts = FontsApi(ctx, eventTargets, exceptions, _runLater)..install();
     shadow = ShadowApi(ctx, exceptions, events)..install();
     cssom.installRootAdopted(shadow.rootProto);
     ElementsApi(ctx, eventTargets, _dispatchSynthetic).install();
@@ -335,6 +337,9 @@ final class ScriptRuntime
   late final ShadowApi shadow;
   late final AbortApi abort;
   late final CssomApi cssom;
+
+  /// `document.fonts` and `FontFace`; the host gives it the page's fonts.
+  late final FontsApi fonts;
   late final RangeApi ranges;
   late final TimerQueue timers;
   late final WindowApi window;
@@ -1999,6 +2004,7 @@ final class ScriptRuntime
     _page?.cancel();
     arena.onMutation = null;
     timers.clearAll();
+    fonts.dispose();
   }
 
   /// Loads persisted `localStorage` contents.

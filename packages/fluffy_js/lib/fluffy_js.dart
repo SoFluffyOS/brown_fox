@@ -10,6 +10,7 @@ export 'package:fluffy_js/src/compile/script_compile_worker.dart';
 export 'package:fluffy_js/src/dom/clipboard_access.dart';
 export 'package:fluffy_js/src/dom/dom_context.dart'
     show DomBox, DomEnvironment, DomTracks, HeadlessEnvironment, JsDomNode;
+export 'package:fluffy_js/src/dom/fonts_api.dart' show FontFacesHost;
 export 'package:fluffy_js/src/dom/geometry_api.dart' show JsDomMatrix;
 export 'package:fluffy_js/src/dom/image_bitmap_api.dart'
     show

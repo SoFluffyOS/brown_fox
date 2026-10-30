@@ -267,7 +267,7 @@ void main() {
           result = [document.fonts.size, document.fonts.check('12px X'), f.family, f.weight,
             document.fonts.status, document.fonts.has(f)].join();
         '''),
-        "'1,true,X,700,loaded,true'",
+        "'1,false,X,700,loaded,true'",
       );
     });
   });
