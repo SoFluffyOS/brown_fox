@@ -5,10 +5,15 @@ import 'package:fluffy_render/src/text/system_fonts/system_fonts.dart';
 /// A resolved CSS `font-family` list for Flutter: a primary family and the
 /// rest as fallbacks.
 final class ResolvedFont {
-  const ResolvedFont(this.family, this.fallbacks);
+  const ResolvedFont(this.family, this.fallbacks, {this.blocked = false});
 
   final String? family;
   final List<String> fallbacks;
+
+  /// Whether the first family of the list that is in use is a web font still
+  /// in its block period: the text takes the fallback's room but is not
+  /// drawn.
+  final bool blocked;
 }
 
 /// Maps CSS font-family lists to Flutter font families. The host decides what
@@ -49,6 +54,22 @@ final class FontResolver {
     version++;
     _cache.clear();
   }
+
+  final Set<String> _blocked = {};
+
+  /// Marks the web font family [name] as in its block period, or out of it
+  /// with [blocked] off: text set in it is not drawn meanwhile.
+  void setBlocked(String name, {required bool blocked}) {
+    final lower = name.toLowerCase();
+    final changed = switch (blocked) {
+      true => _blocked.add(lower),
+      false => _blocked.remove(lower),
+    };
+    if (changed) _changed();
+  }
+
+  /// Whether any web font is in its block period.
+  bool get hasBlocked => _blocked.isNotEmpty;
 
   /// Raised whenever a family list may resolve differently than before, so
   /// what was worked out from fonts can be told stale.
@@ -119,11 +140,21 @@ final class FontResolver {
 
   ResolvedFont _build(String cssList) {
     final names = <String>[];
+    var blocked = false;
+    var decided = false;
     for (final raw in cssList.split(',')) {
       final name = raw.trim().replaceAll('"', '').replaceAll("'", '');
       if (name.isEmpty) continue;
-      names.add(_map(name));
-      if (_extras[name.toLowerCase()] case final extras?) names.addAll(extras);
+      final mapped = _map(name);
+      names.add(mapped);
+      final lower = name.toLowerCase();
+      if (!decided) {
+        final isWaiting =
+            _blocked.contains(lower) && !aliases.containsKey(lower);
+        blocked = isWaiting;
+        decided = isWaiting || mapped.isNotEmpty;
+      }
+      if (_extras[lower] case final extras?) names.addAll(extras);
     }
     final real = [
       for (final name in names)
@@ -131,13 +162,16 @@ final class FontResolver {
     ];
     final platformFallbacks = _platformFallbacks();
     if (real.isEmpty) {
-      return ResolvedFont(_standard(), [...fallbacks, ...platformFallbacks]);
+      return ResolvedFont(_standard(), [
+        ...fallbacks,
+        ...platformFallbacks,
+      ], blocked: blocked);
     }
     return ResolvedFont(real.first, [
       ...real.skip(1),
       ...fallbacks,
       ...platformFallbacks,
-    ]);
+    ], blocked: blocked);
   }
 
   /// The family of a list none of whose names the system has: the
@@ -269,7 +303,7 @@ final class FontResolver {
     return ResolvedFont(font.family, [
       ...font.fallbacks.take(named),
       ...reordered,
-    ]);
+    ], blocked: font.blocked);
   }
 
   String _map(String name) {

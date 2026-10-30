@@ -11,7 +11,9 @@ import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/foundation.dart';
 import 'package:lumide_html_preview/src/canvas/canvas2d.dart';
-import 'package:lumide_html_preview/src/fonts/woff2.dart';
+import 'package:lumide_html_preview/src/fonts/font_clock.dart';
+import 'package:lumide_html_preview/src/fonts/page_fonts.dart';
+import 'package:lumide_html_preview/src/fonts/page_fonts_host.dart';
 import 'package:lumide_html_preview/src/session/background_timers.dart';
 import 'package:lumide_html_preview/src/session/cookie_access.dart';
 import 'package:lumide_html_preview/src/session/frozen_page.dart';
@@ -57,7 +59,11 @@ class PreviewSession extends ChangeNotifier {
     this.taskSlice,
     this.styleSlice,
     this.openWebSocket,
+    FontClock? fontClock,
+    Future<void> Function(String path)? fontLatency,
   }) : _entryPath = entryPath,
+       _fontClock = fontClock ?? WallFontClock(),
+       _fontLatency = fontLatency,
        _sharedImages = sharedImages,
        _fonts = fonts ?? FontResolver(),
        _storage = localStorage ?? {},
@@ -82,6 +88,13 @@ class PreviewSession extends ChangeNotifier {
   }
 
   var _disposed = false;
+
+  /// The time web fonts are held to.
+  final FontClock _fontClock;
+
+  /// How long a font file on disk takes to arrive, when a host wants it to
+  /// stand for the network.
+  final Future<void> Function(String path)? _fontLatency;
 
   /// The platform answered late about the fonts of the page's language.
   void _fontsChanged() => _imageLoaded();
@@ -778,6 +791,9 @@ class PreviewSession extends ChangeNotifier {
         continue;
       }
       final address = _remoteUrl(resource.reference, baseUrl);
+      if (resource.destination == 'font') {
+        _pageFonts.preload(resource.reference);
+      }
       if (remote == null || address == null) continue;
       if (resource.destination == 'script') {
         _scriptModes[address] = resource.module;
@@ -1000,6 +1016,7 @@ class PreviewSession extends ChangeNotifier {
     bool leavingIdle = false,
     StreamedLoad? load,
   }) {
+    _pageFonts.beginLoad();
     final here = Stopwatch()..start();
     final trace = LoadTrace(_entryPath);
     _trace = trace;
@@ -1069,6 +1086,7 @@ class PreviewSession extends ChangeNotifier {
     if (_remote != null && result != null && load == null) {
       blocking.addAll(_requestFiles(document, result, images, baseUrl));
     }
+    if (_remote == null && result != null) _preloadFonts(document, result);
     faviconUrl = _iconOf(document, baseUrl);
     final pageTitle = _titleOf(document);
     title = pageTitle ?? _fallbackTitle();
@@ -1117,6 +1135,7 @@ class PreviewSession extends ChangeNotifier {
     for (final (:reference, :destination) in scanned.preloads) {
       final address = _remoteUrl(reference, baseUrl);
       if (address != null) remote.request(address, destination: destination);
+      if (destination == 'font') _pageFonts.preload(reference);
     }
     for (final src in scanned.scripts) {
       final address = _remoteUrl(src, baseUrl);
@@ -1131,6 +1150,17 @@ class PreviewSession extends ChangeNotifier {
       for (final src in scanned.blockingScripts)
         if (_remoteUrl(src, baseUrl) case final String address) address,
     ];
+  }
+
+  /// Starts the fonts the markup of a page read from disk preloads, so their
+  /// time counts from the start of the page.
+  void _preloadFonts(FluffyDocument document, HtmlParseResult result) {
+    for (final (:reference, :destination) in scanPage(
+      document.arena,
+      result,
+    ).preloads) {
+      if (destination == 'font') _pageFonts.preload(reference);
+    }
   }
 
   /// Whether what a staged page waits for has arrived: its render-blocking
@@ -1344,7 +1374,7 @@ class PreviewSession extends ChangeNotifier {
     final pathResolver = resolver;
     if (!identical(_styled, staged)) document.applyStyles();
     _styled = null;
-    _queueFontFaces(document.fontFaces);
+    _queueFontFaces(document.fontFaces, newPage: true);
     if (_pageNeedsScripts(document)) _startScripts(staged.trace);
     // The sheets were applied when the document loaded; only a script that
     // changed one needs them read again.
@@ -1449,6 +1479,7 @@ class PreviewSession extends ChangeNotifier {
       ..loadModuleAsync = _scriptLoader(trace, runtime, module: true)
       ..cookieReader = _readCookies
       ..cookieWriter = _writeCookie;
+    runtime.fonts.host = PageFontsHost(_pageFonts, () => _document.fontFaces);
     runtime.window
       ..fetchHandler = _fetch
       ..fetchSyncHandler = ((url, method, body, headers) => _fetchLocal(url))
@@ -2097,8 +2128,14 @@ class PreviewSession extends ChangeNotifier {
     final remote = _remote;
     final filesPending =
         remote != null && remote.requestedCount != remote.arrivedCount;
-    return !filesPending && _fetchesInFlight == 0 && !_stylesDirty;
+    return !filesPending &&
+        _fetchesInFlight == 0 &&
+        !_stylesDirty &&
+        !_pageFonts.hasPending;
   }
+
+  /// Whether a web font the page uses is still on its way.
+  bool get isLoadingFonts => _pageFonts.hasPending;
 
   /// Whether every file the page asked for is in and no sheet change waits:
   /// what a page needs to be frozen whole. Script fetches may still be on
@@ -2275,10 +2312,6 @@ class PreviewSession extends ChangeNotifier {
     _document.notifyChanged();
   }
 
-  /// Fonts already handed to the engine, by namespaced family and address.
-  /// The engine cannot forget a font, so each is registered once.
-  static final Set<String> _registeredFonts = {};
-
   /// `@font-face` rules whose family no element has used yet. A font is
   /// fetched only once something is styled with it, as in a browser, so a
   /// page that declares twenty weights pays for the two it shows.
@@ -2287,7 +2320,10 @@ class PreviewSession extends ChangeNotifier {
   final Set<String> _familiesUsed = {};
   var _stylesSeen = 0;
 
-  void _queueFontFaces(List<FontFaceRule> faces) {
+  /// Takes the page's `@font-face` rules. A [newPage] drops what the page
+  /// before was loading; sheets that arrive later add to the same page.
+  void _queueFontFaces(List<FontFaceRule> faces, {bool newPage = false}) {
+    if (newPage) _pageFonts.beginPage();
     _waitingFaces = [...faces];
     _familyListsSeen.clear();
     _familiesUsed.clear();
@@ -2316,119 +2352,37 @@ class PreviewSession extends ChangeNotifier {
     ];
     if (due.isEmpty) return;
     _waitingFaces.removeWhere(due.contains);
-    _loadFontFaces(due);
+    _pageFonts.start(due);
   }
 
-  /// Registers the page's `@font-face` fonts under names of its own, so a
-  /// page can never replace a family the IDE itself uses, and maps the names
-  /// the page's CSS uses onto them once the files have loaded.
-  void _loadFontFaces(List<FontFaceRule> faces) {
-    if (faces.isEmpty) return;
-    final namespace = 'fx${_entryPath.hashCode.toRadixString(16)}_';
-    // A family split into `unicode-range` subsets shares one style set in the
-    // engine, which would pick a single subset for all text. The subset with
-    // the Latin letters takes the family name; the others become fallbacks.
-    final groups = <String, List<FontFaceRule>>{};
-    for (final face in faces) {
-      final key = '${face.family.toLowerCase()}|${face.italic}|${face.weight}';
-      groups.putIfAbsent(key, () => []).add(face);
-    }
-    for (final group in groups.values) {
-      final sorted = [
-        ...group.where((face) => face.coversBasicLatin),
-        ...group.where((face) => !face.coversBasicLatin),
-      ];
-      for (var index = 0; index < sorted.length; index++) {
-        final face = sorted[index];
-        final family = '$namespace${face.family}';
-        final isMain = index == 0 || face.coversBasicLatin;
-        switch (isMain) {
-          case true:
-            unawaited(_registerFont(face, family));
-          case false:
-            final subset = '$family~${face.italic}${face.weight}~$index';
-            unawaited(_registerFont(face, subset, fallbackFor: face.family));
-        }
-      }
-    }
-  }
+  late final PageFonts _pageFonts = PageFonts(
+    resolver: _fonts,
+    clock: _fontClock,
+    namespace: () => 'fx${_entryPath.hashCode.toRadixString(16)}_',
+    addressOf: _fontAddress,
+    fetch: _fontBytes,
+    changed: _imageLoaded,
+    onScratchFreed: () => onScratchFreed?.call(),
+  );
 
-  Future<void> _registerFont(
-    FontFaceRule face,
-    String family, {
-    String? fallbackFor,
-  }) async {
-    final candidates = [...face.sources]
-      ..sort((a, b) => _fontRank(a).compareTo(_fontRank(b)));
-    for (final source in candidates) {
-      final key = '$family|${source.url}';
-      if (_registeredFonts.contains(key)) {
-        _announceFont(face, family, fallbackFor);
-        return;
-      }
-      var bytes = await _fontBytes(source.url);
-      if (bytes == null || bytes.isEmpty || !_created) continue;
-      // The engine reads TrueType and OpenType; WOFF2 is unpacked first.
-      if (isWoff2(bytes)) {
-        final unpacked = woff2ToSfnt(bytes);
-        if (unpacked == null) continue;
-        bytes = unpacked;
-      }
-      try {
-        await ui.loadFontFromList(bytes, fontFamily: family);
-      } on Exception {
-        continue;
-      }
-      // `vertical-align: middle` centres boxes on the font's x-height.
-      if (FontXHeight.ofSfnt(bytes) case final ems?) {
-        _fonts.setXHeight(family, ems);
-      }
-      // Text fields are as wide as that many of the font's average
-      // characters.
-      if (FontCharWidths.ofSfnt(bytes) case final widths?) {
-        _fonts.setCharWidths(family, widths);
-      }
-      _registeredFonts.add(key);
-      _announceFont(face, family, fallbackFor);
-      _imageLoaded();
-      onScratchFreed?.call();
-      return;
-    }
-  }
-
-  void _announceFont(FontFaceRule face, String family, String? fallbackFor) {
-    switch (fallbackFor) {
-      case final name?:
-        _fonts.addFallback(name, family);
-      case null:
-        _fonts.alias(face.family, family);
-    }
-  }
-
-  /// True font files first: the engine reads TrueType and OpenType.
-  int _fontRank(FontSource source) {
-    final lower = source.url.toLowerCase().split(RegExp(r'[?#]')).first;
-    final isSfnt =
-        source.format == 'truetype' ||
-        source.format == 'opentype' ||
-        lower.endsWith('.ttf') ||
-        lower.endsWith('.otf');
-    return switch (isSfnt) {
-      true => 0,
-      false => 1,
-    };
-  }
-
-  Future<Uint8List?> _fontBytes(String reference) async {
-    if (reference.startsWith('data:')) return decodeDataUri(reference);
+  /// Where the font file [reference] names is: a `data:` URL as it is, a web
+  /// address, or the path of a file the page may read.
+  String? _fontAddress(String reference) {
+    if (reference.startsWith('data:')) return reference;
     final remoteUrl = _remoteUrl(reference, null);
-    if (remoteUrl != null) {
-      return _remote?.fetch(remoteUrl, destination: 'font');
-    }
+    if (remoteUrl != null) return remoteUrl;
     if (isRemoteDocument || !resolver.isLocal(reference)) return null;
-    final path = resolver.resolve(reference);
-    dependencies.add(path);
-    return sources.readBytes(path);
+    return resolver.resolve(reference);
+  }
+
+  Future<Uint8List?> _fontBytes(String address) async {
+    if (address.startsWith('data:')) return decodeDataUri(address);
+    final isRemoteAddress =
+        address.startsWith('http://') || address.startsWith('https://');
+    if (isRemoteAddress) return _remote?.fetch(address, destination: 'font');
+    await _fontLatency?.call(address);
+    dependencies.add(address);
+    return sources.readBytes(address);
   }
 
   /// Hands the page on screen to [onPageFrozen] when a page of another key
@@ -2509,7 +2463,7 @@ class PreviewSession extends ChangeNotifier {
     dependencies.clear();
     loadProgress.value = 1;
     find.refresh();
-    _queueFontFaces(page.document.fontFaces);
+    _queueFontFaces(page.document.fontFaces, newPage: true);
     controller
       ..updateExtent(
         page.document.layout.documentHeight,
@@ -2832,6 +2786,7 @@ class PreviewSession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _pageFonts.dispose();
     if (_fonts.onChange == _fontsChanged) {
       _fonts
         ..onChange = null

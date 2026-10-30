@@ -1,0 +1,420 @@
+{
+ "chrome": "Chrome/155.0.8059.84",
+ "grid": [
+  25,
+  150,
+  1000,
+  2500,
+  3300,
+  4200
+ ],
+ "delays": [
+  0,
+  60,
+  300,
+  2000,
+  3500
+ ],
+ "cases": {
+  "auto/plain/0": [
+   "font",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "auto/plain/60": [
+   "unknown",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "auto/plain/300": [
+   "invisible",
+   "invisible",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "auto/plain/2000": [
+   "invisible",
+   "invisible",
+   "invisible",
+   "font",
+   "font",
+   "font"
+  ],
+  "auto/plain/3500": [
+   "invisible",
+   "invisible",
+   "invisible",
+   "fallback",
+   "fallback",
+   "font"
+  ],
+  "auto/preload/0": [
+   "font",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "auto/preload/60": [
+   "unknown",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "auto/preload/300": [
+   "invisible",
+   "invisible",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "auto/preload/2000": [
+   "invisible",
+   "invisible",
+   "invisible",
+   "font",
+   "font",
+   "font"
+  ],
+  "auto/preload/3500": [
+   "invisible",
+   "invisible",
+   "invisible",
+   "fallback",
+   "fallback",
+   "font"
+  ],
+  "block/plain/0": [
+   "font",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "block/plain/60": [
+   "unknown",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "block/plain/300": [
+   "invisible",
+   "invisible",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "block/plain/2000": [
+   "invisible",
+   "invisible",
+   "invisible",
+   "font",
+   "font",
+   "font"
+  ],
+  "block/plain/3500": [
+   "invisible",
+   "invisible",
+   "invisible",
+   "invisible",
+   "fallback",
+   "font"
+  ],
+  "block/preload/0": [
+   "font",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "block/preload/60": [
+   "unknown",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "block/preload/300": [
+   "invisible",
+   "invisible",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "block/preload/2000": [
+   "invisible",
+   "invisible",
+   "invisible",
+   "font",
+   "font",
+   "font"
+  ],
+  "block/preload/3500": [
+   "invisible",
+   "invisible",
+   "invisible",
+   "invisible",
+   "fallback",
+   "font"
+  ],
+  "swap/plain/0": [
+   "font",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "swap/plain/60": [
+   "unknown",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "swap/plain/300": [
+   "fallback",
+   "fallback",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "swap/plain/2000": [
+   "fallback",
+   "fallback",
+   "fallback",
+   "font",
+   "font",
+   "font"
+  ],
+  "swap/plain/3500": [
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "font"
+  ],
+  "swap/preload/0": [
+   "font",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "swap/preload/60": [
+   "unknown",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "swap/preload/300": [
+   "fallback",
+   "fallback",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "swap/preload/2000": [
+   "fallback",
+   "fallback",
+   "fallback",
+   "font",
+   "font",
+   "font"
+  ],
+  "swap/preload/3500": [
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "font"
+  ],
+  "fallback/plain/0": [
+   "font",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "fallback/plain/60": [
+   "unknown",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "fallback/plain/300": [
+   "invisible",
+   "fallback",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "fallback/plain/2000": [
+   "invisible",
+   "fallback",
+   "fallback",
+   "font",
+   "font",
+   "font"
+  ],
+  "fallback/plain/3500": [
+   "invisible",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback"
+  ],
+  "fallback/preload/0": [
+   "font",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "fallback/preload/60": [
+   "unknown",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "fallback/preload/300": [
+   "fallback",
+   "fallback",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "fallback/preload/2000": [
+   "fallback",
+   "fallback",
+   "fallback",
+   "font",
+   "font",
+   "font"
+  ],
+  "fallback/preload/3500": [
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback"
+  ],
+  "optional/plain/0": [
+   "unknown",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback"
+  ],
+  "optional/plain/60": [
+   "unknown",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback"
+  ],
+  "optional/plain/300": [
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback"
+  ],
+  "optional/plain/2000": [
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback"
+  ],
+  "optional/plain/3500": [
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback"
+  ],
+  "optional/preload/0": [
+   "font",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "optional/preload/60": [
+   "unknown",
+   "font",
+   "font",
+   "font",
+   "font",
+   "font"
+  ],
+  "optional/preload/300": [
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback"
+  ],
+  "optional/preload/2000": [
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback"
+  ],
+  "optional/preload/3500": [
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback",
+   "fallback"
+  ]
+ }
+}

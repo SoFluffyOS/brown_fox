@@ -75,10 +75,16 @@ shoot --virtual-time-budget=4000
 stop_server
 server=""
 cd "$here"
+# The engine reads the page from disk, so the delay the server puts on font
+# files for Chrome is put on them here too, as the font-display periods of a
+# page depend on when its fonts arrive.
+font_delay=0
+[ "${SHOT_HTTP:-0}" != 1 ] || font_delay=${SHOT_FONT_DELAY_MS:-300}
 log=$(mktemp "${TMPDIR:-/tmp}/compare.XXXXXX")
 trap 'stop_server; rm -f "$log"' EXIT
 shot_status=0
 SHOT_HTML="$page" SHOT_OUT="$dir/fluffy.png" SHOT_W="$width" SHOT_H="$height" \
+  SHOT_FONT_DELAY_MS="$font_delay" \
   SHOT_FULL="$([ "$full" = full ] && echo 1 || echo 0)" \
   "$mem_cap" flutter test tool/shot_test.dart >"$log" 2>&1 || shot_status=$?
 grep -E "^(Shell: )?(SHOT|BOX|CONSOLE|REPORT)|^!! killed|Error|Exception" "$log" || true

@@ -409,7 +409,8 @@ final class TextStyleBuilder {
   /// over the text style [style] gives, for text in an inline box with
   /// `opacity`: the box is no layer of its own, so its glyphs fade instead.
   ui.TextStyle fadedStyle(ComputedStyle style, double alpha) {
-    final hidden = !style.isVisible;
+    final waiting = fonts.resolve(_familyList(style)).blocked;
+    final hidden = !style.isVisible || waiting;
     final color = switch (hidden) {
       true => 0,
       false => _glyphColor(style),
@@ -488,8 +489,9 @@ final class TextStyleBuilder {
       _ => null,
     };
     final fontSize = style.fontSize * scale;
-    // Hidden text still takes its space, so it is drawn invisibly.
-    final hidden = !style.isVisible || unseen;
+    // Hidden text still takes its space, so it is drawn invisibly; so is
+    // text waiting for a web font, which stands in the fallback's room.
+    final hidden = !style.isVisible || unseen || font.blocked;
     final wordRoom = style.wordSpacing * scale;
     final spacing =
         style.letterSpacing +

@@ -2,6 +2,8 @@
 // regular browser. Run through `tool/compare.sh`, which sets the variables:
 //   SHOT_HTML  path of the page      SHOT_OUT  PNG to write
 //   SHOT_W     viewport width        SHOT_H    viewport height
+//   SHOT_FONT_DELAY_MS  how long a font file on disk takes to arrive, as the
+//                   server of SHOT_HTTP holds them for Chrome (default 0)
 //   SHOT_FULL  1 to render the whole page height (capped at 8000)
 //   SHOT_SETTLE_MS  page time to run timers for at most (default 10000)
 //   SHOT_WALL_MS    real time to wait for the page at most (default 5000,
@@ -74,7 +76,10 @@ Future<({int frames, int clockMs, int wallMs})> _settle(
     final next = timers?.nextDue;
     final framesWaiting = timers?.hasFrames ?? false;
     final animating = session.document.animations.active;
+    // Chrome's virtual time stands still while a font is fetched, so the
+    // page's clock waits for the fonts here too.
     final target = switch ((framesWaiting, next)) {
+      _ when session.isLoadingFonts => now,
       (true, _) => now + frameMs,
       (false, final int due) when animating && due > now => math.min(
         due,
@@ -150,6 +155,10 @@ void main() {
           false => null,
         },
         fonts: shotFontResolver(),
+        fontLatency: switch (int.parse(env['SHOT_FONT_DELAY_MS'] ?? '0')) {
+          0 => null,
+          final ms => (_) => Future<void>.delayed(Duration(milliseconds: ms)),
+        },
       );
       final stopwatch = Stopwatch()..start();
       // The page is styled at the size it is shown at from the start, as
