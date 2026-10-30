@@ -469,6 +469,20 @@ final class AbsoluteLayouter {
       false => engine.style(parent),
     };
     final fromRight = parentStyle?.keywordOf(Prop.direction) == Kw.rtl;
+    final flexStatic = switch ((fromRight, parentStyle)) {
+      (false, final style?) => _flexStatic(
+        parent,
+        style,
+        engine.style(node),
+        boxWidth + marginLeft + metrics.marginRight,
+        boxHeight + marginTop + metrics.marginBottom,
+      ),
+      _ => null,
+    };
+    if (flexStatic case (final flexX, final flexY)) {
+      store.staticX[node] = flexX;
+      store.staticY[node] = flexY;
+    }
     final staticX = switch ((fromRight, parentStyle)) {
       (true, final style?) =>
         parentX +
@@ -516,6 +530,64 @@ final class AbsoluteLayouter {
     store.offsetX[node] = 0;
     store.offsetY[node] = 0;
     return (absoluteX, absoluteY);
+  }
+
+  /// Where the margin box of an absolutely positioned child of the flex
+  /// container [parent] stands without insets, from the parent's border box:
+  /// aligned in the content box as the container's only item would be, by
+  /// `justify-content` and `align-self`, its outer size [outerWidth] by
+  /// [outerHeight]; `null` when [parent] is not a flex container.
+  (double, double)? _flexStatic(
+    int parent,
+    ComputedStyle parentStyle,
+    ComputedStyle style,
+    double outerWidth,
+    double outerHeight,
+  ) {
+    final display = parentStyle.display;
+    if (display != Kw.flex && display != Kw.inlineFlex) return null;
+    final direction = parentStyle.keywordOf(Prop.flexDirection);
+    final isRow = direction != Kw.column && direction != Kw.columnReverse;
+    final reversed =
+        direction == Kw.rowReverse || direction == Kw.columnReverse;
+    final justify = parentStyle.keywordOf(Prop.justifyContent);
+    final mainShare = switch (justify) {
+      Kw.center || Kw.spaceAround || Kw.spaceEvenly => 0.5,
+      Kw.end => 1.0,
+      Kw.start => 0.0,
+      Kw.flexEnd => switch (reversed) {
+        true => 0.0,
+        false => 1.0,
+      },
+      _ => switch (reversed) {
+        true => 1.0,
+        false => 0.0,
+      },
+    };
+    final ownAlign = style.keywordOf(Prop.alignSelf);
+    final align = switch (ownAlign) {
+      Kw.auto || Kw.normal => parentStyle.keywordOf(Prop.alignItems),
+      _ => ownAlign,
+    };
+    final crossShare = switch (align) {
+      Kw.center => 0.5,
+      Kw.flexEnd || Kw.end || Kw.selfEnd => 1.0,
+      _ => 0.0,
+    };
+    final width = engine.width(parent);
+    final box = BoxMetrics(parentStyle, width);
+    final contentWidth = width - box.extraWidth;
+    final contentHeight = engine.height(parent) - box.extraHeight;
+    final left = box.borderLeft + box.paddingLeft;
+    final top = box.borderTop + box.paddingTop;
+    final (shareX, shareY) = switch (isRow) {
+      true => (mainShare, crossShare),
+      false => (crossShare, mainShare),
+    };
+    return (
+      left + (contentWidth - outerWidth) * shareX,
+      top + (contentHeight - outerHeight) * shareY,
+    );
   }
 
   /// Where a box [size] long starts in the room from [start] to [end] of
