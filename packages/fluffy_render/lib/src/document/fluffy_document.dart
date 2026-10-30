@@ -44,6 +44,12 @@ final class FluffyDocument extends ChangeNotifier {
   /// The script engine, if the host attached one.
   ScriptHost? scripts;
 
+  /// Attaches [scripts] for an event about to be dispatched on a page that
+  /// starts without them, and returns them, or `null` when the event
+  /// reaches no inline handler: a page whose only script is an input
+  /// handler builds its engine on the first event that needs it.
+  ScriptHost? Function(DomEvent event)? scriptsForEvent;
+
   /// Extra author stylesheets added after the document's own, such as linked
   /// files the host resolved.
   final List<String> extraSheets = [];

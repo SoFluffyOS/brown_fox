@@ -394,11 +394,31 @@ void main() {
       expect(host.consoleLines, ['late P']);
     });
 
-    test('a script element or an inline handler brings it at once', () {
+    test('a script element or a handler that more than input runs brings '
+        'it at once', () {
       session = open({})..reload('<script>console.log(1)</script>');
       expect(session.document.scripts, isNotNull);
-      session.reload('<button onclick="x()">b</button>');
+      session.reload('<body onload="x()"><p>b</p></body>');
       expect(session.document.scripts, isNotNull);
+    });
+
+    test('input handlers alone build it on the first event that meets one, '
+        'which runs the handler', () {
+      session = open({})
+        ..reload(
+          '<p id="p">text</p>'
+          '<button id="b" onclick="console.log(\'clicked \' + this.id)">'
+          '<span id="s">b</span></button>',
+        );
+      session.document.pump(400, 300);
+      expect(session.document.scripts, isNull);
+      final interaction = InteractionController(session.document);
+      session.attachInteraction(interaction);
+      interaction.clickNode(session.document.byId('p'));
+      expect(session.document.scripts, isNull);
+      interaction.clickNode(session.document.byId('s'));
+      expect(session.document.scripts, isNotNull);
+      expect(host.consoleLines, ['clicked b']);
     });
   });
 

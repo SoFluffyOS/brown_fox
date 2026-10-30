@@ -1567,7 +1567,7 @@ final class InteractionController {
 
   /// Delivers [event] to the script engine along its path.
   void _dispatch(DomEvent event) {
-    final host = document.scripts;
+    final host = document.scripts ?? document.scriptsForEvent?.call(event);
     if (host == null) return;
     if (host case final EventPathHost pathHost) {
       pathHost.dispatchEvent(event);

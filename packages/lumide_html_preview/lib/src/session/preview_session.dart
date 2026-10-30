@@ -18,6 +18,7 @@ import 'package:lumide_html_preview/src/session/background_timers.dart';
 import 'package:lumide_html_preview/src/session/cookie_access.dart';
 import 'package:lumide_html_preview/src/session/frozen_page.dart';
 import 'package:lumide_html_preview/src/session/host_socket.dart';
+import 'package:lumide_html_preview/src/session/input_handlers.dart';
 import 'package:lumide_html_preview/src/session/load_trace.dart';
 import 'package:lumide_html_preview/src/session/navigation_host.dart';
 import 'package:lumide_html_preview/src/session/page_find.dart';
@@ -1375,6 +1376,7 @@ class PreviewSession extends ChangeNotifier {
     if (!identical(_styled, staged)) document.applyStyles();
     _styled = null;
     _queueFontFaces(document.fontFaces, newPage: true);
+    document.scriptsForEvent = _scriptsForEvent;
     if (_pageNeedsScripts(document)) _startScripts(staged.trace);
     // The sheets were applied when the document loaded; only a script that
     // changed one needs them read again.
@@ -1389,9 +1391,6 @@ class PreviewSession extends ChangeNotifier {
       ..add(_entryPath);
   }
 
-  /// Whether the page can do anything with a script engine: it has a script
-  /// element, or an attribute named like an inline handler. An atom that only
-  /// looks like one costs an engine that was not needed.
   /// The element under a viewport point of a page no view shows, for
   /// `document.elementFromPoint`: laid out as far as the point first.
   int _hitWithoutView(FluffyDocument document, double x, double y) {
@@ -1406,14 +1405,30 @@ class PreviewSession extends ChangeNotifier {
     return HitTester(layout).hitTest(x, y, scrollY: scrollY);
   }
 
+  /// Whether the page needs a script engine from the start: it has a script
+  /// element, or an attribute named like an inline handler that more than
+  /// input runs. An atom that only looks like one costs an engine that was
+  /// not needed; input handlers alone build it on the first event that
+  /// meets one, see [_scriptsForEvent].
   bool _pageNeedsScripts(FluffyDocument document) {
     if (document.parsed?.scriptNodes.isNotEmpty ?? false) return true;
     final atoms = document.arena.atoms;
     for (var atom = 0; atom < atoms.length; atom++) {
       final name = atoms.resolve(atom);
-      if (name.length > 2 && name.startsWith('on')) return true;
+      final isHandler = name.length > 2 && name.startsWith('on');
+      if (isHandler && !InputHandlers.waitsForInput(name)) return true;
     }
     return false;
+  }
+
+  /// The script engine for an event on a page that has none yet, built now
+  /// when the event reaches an inline handler: gnu.org built one for a
+  /// single `onfocus` on every load.
+  ScriptHost? _scriptsForEvent(DomEvent event) {
+    if (!_created || _runtime != null) return _runtime;
+    if (!InputHandlers.reached(_document.arena, event)) return null;
+    _startScripts(_traceOrNew());
+    return _runtime;
   }
 
   /// Builds the script engine and the canvas backend for the page and runs
