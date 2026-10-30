@@ -317,7 +317,20 @@ abstract final class Prop {
   /// Whether the box shows when turned away from the viewer.
   static const int backfaceVisibility = 184;
 
-  static const int count = 185;
+  /// Scroll-driven animations: the timeline each animation follows and the
+  /// part of it the animation runs over, the scroll and view timelines an
+  /// element names, and the names an element makes visible to its subtree.
+  static const int animationTimeline = 185;
+  static const int animationRangeStart = 186;
+  static const int animationRangeEnd = 187;
+  static const int scrollTimelineName = 188;
+  static const int scrollTimelineAxis = 189;
+  static const int viewTimelineName = 190;
+  static const int viewTimelineAxis = 191;
+  static const int viewTimelineInset = 192;
+  static const int timelineScope = 193;
+
+  static const int count = 194;
 }
 
 abstract final class PropertyTable {
@@ -2059,6 +2072,78 @@ abstract final class PropertyTable {
       affectsLayout: false,
       initial: CssValue.keyword(Kw.visible),
       keywords: {Kw.visible, Kw.hidden},
+    ),
+    PropertyInfo(
+      'animation-timeline',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'animation-range-start',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'animation-range-end',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'scroll-timeline-name',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'scroll-timeline-axis',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'view-timeline-name',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'view-timeline-axis',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'view-timeline-inset',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'timeline-scope',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
     ),
   ];
 

@@ -1,3 +1,5 @@
+import 'package:fluffy_css/fluffy_css.dart';
+
 /// The longhands of the box-like shorthands, which `element.style` lists and
 /// answers one by one after a script set the shorthand.
 abstract final class StyleLonghands {
@@ -49,6 +51,7 @@ abstract final class StyleLonghands {
       _boxes[property] ??
       _pairs[property] ??
       _texts[property] ??
+      TimelineValues.longhands[property] ??
       _border(property) ??
       [property];
 
@@ -78,6 +81,9 @@ abstract final class StyleLonghands {
     if (position < 0 || names.length == 1) return null;
     if (property == 'font') return _fontPart(value, longhand);
     if (property == 'transition') return _transitionPart(value, longhand);
+    if (TimelineValues.longhands.containsKey(property)) {
+      return TimelineValues.longhandOf(property, value, longhand);
+    }
     final parts = _split(value);
     if (parts.isEmpty) return null;
     if (_boxes.containsKey(property)) {

@@ -32,6 +32,9 @@ final class ComputedText {
     'animation-iteration-count': '1',
     'animation-play-state': 'running',
     'animation-timing-function': 'ease',
+    'animation-timeline': 'auto',
+    'animation-range-start': 'normal',
+    'animation-range-end': 'normal',
     'aspect-ratio': 'auto',
     'background-clip': 'border-box',
     'background-position': '0% 0%',
@@ -46,6 +49,12 @@ final class ComputedText {
     'grid-row-end': 'auto',
     'grid-row-start': 'auto',
     'object-position': '50% 50%',
+    'scroll-timeline-name': 'none',
+    'scroll-timeline-axis': 'block',
+    'timeline-scope': 'none',
+    'view-timeline-name': 'none',
+    'view-timeline-axis': 'block',
+    'view-timeline-inset': 'auto',
     'transition-delay': '0s',
     'transition-duration': '0s',
     'transition-property': 'all',
@@ -310,6 +319,24 @@ final class ComputedText {
     return written;
   }
 
+  static final RegExp _emLength = RegExp(
+    r'(?<![\w.-])([+-]?(?:\d+\.?\d*|\.\d+))(r?em)\b',
+  );
+
+  /// [text] with its `em` and `rem` lengths in pixels, as a computed value
+  /// is written.
+  String _fontRelative(String text) {
+    if (!text.contains('em')) return text;
+    return text.replaceAllMapped(_emLength, (match) {
+      final number = double.tryParse(match.group(1) ?? '') ?? 0;
+      final size = switch (match.group(2)) {
+        'rem' => 16.0,
+        _ => _fontSize,
+      };
+      return '${JsComputedStyle.trim(number * size)}px';
+    });
+  }
+
   bool get _inFlexOrGrid {
     final box = parent;
     if (box == null) return false;
@@ -322,6 +349,10 @@ final class ComputedText {
   String _atom(int prop, String name) {
     final text = atoms.resolve(style.numberOf(prop).toInt());
     switch (name) {
+      case 'animation-range-start' ||
+          'animation-range-end' ||
+          'view-timeline-inset':
+        return _fontRelative(text);
       case 'aspect-ratio':
         return text.replaceAll(RegExp(r'\s*/\s*'), ' / ');
       case 'font-family':
@@ -448,6 +479,22 @@ final class ComputedText {
         return _transition();
       case 'animation':
         return _animation();
+      case 'animation-range':
+        return TimelineValues.joinRange(
+          _named('animation-range-start'),
+          _named('animation-range-end'),
+        );
+      case 'scroll-timeline':
+        return TimelineValues.joinScrollTimeline(
+          _named('scroll-timeline-name'),
+          _named('scroll-timeline-axis'),
+        );
+      case 'view-timeline':
+        return TimelineValues.joinViewTimeline(
+          _named('view-timeline-name'),
+          _named('view-timeline-axis'),
+          _named('view-timeline-inset'),
+        );
       case 'font':
         return _font();
       case 'background':

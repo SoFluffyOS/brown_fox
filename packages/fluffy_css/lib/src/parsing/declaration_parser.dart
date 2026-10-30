@@ -344,7 +344,13 @@ final class DeclarationParser {
         'animation-direction',
         'animation-fill-mode',
         'animation-play-state',
+        'animation-timeline',
+        'animation-range-start',
+        'animation-range-end',
       ]),
+      'animation-range' ||
+      'scroll-timeline' ||
+      'view-timeline' => ids(TimelineValues.longhands[shorthand] ?? const []),
       'transition' => ids([
         'transition-property',
         'transition-duration',
@@ -542,6 +548,11 @@ final class DeclarationParser {
         return _colorScheme(text);
       case Grammar.flexBasis:
         return _flexBasis(lower);
+      case Grammar.raw when _timelineProps.contains(prop):
+        return switch (TimelineValues.canonical(info.name, source)) {
+          final written? => _rawValue(written),
+          null => null,
+        };
       case Grammar.raw:
         return _rawValue(text);
       case Grammar.paint:
@@ -550,6 +561,20 @@ final class DeclarationParser {
         return _svgLength(text);
     }
   }
+
+  /// The properties of scroll-driven animations, whose names keep their
+  /// case and whose values are kept as Chrome writes them.
+  static const Set<int> _timelineProps = {
+    Prop.animationTimeline,
+    Prop.animationRangeStart,
+    Prop.animationRangeEnd,
+    Prop.scrollTimelineName,
+    Prop.scrollTimelineAxis,
+    Prop.viewTimelineName,
+    Prop.viewTimelineAxis,
+    Prop.viewTimelineInset,
+    Prop.timelineScope,
+  };
 
   static final RegExp _counterStyleName = RegExp(
     r'^(?:--|-?[a-z_])[a-z0-9_-]*$',
@@ -1139,6 +1164,8 @@ final class DeclarationParser {
         return _mask(tokens);
       case 'animation':
         return _animation(tokens);
+      case 'animation-range' || 'scroll-timeline' || 'view-timeline':
+        return _timelineShorthand(property, value);
       case 'transition':
         return _transition(tokens);
       case 'flex':
@@ -1537,7 +1564,24 @@ final class DeclarationParser {
       (prop: Prop.animationDirection, value: _rawValue(dirs.join(', '))),
       (prop: Prop.animationFillMode, value: _rawValue(fillModes.join(', '))),
       (prop: Prop.animationPlayState, value: _rawValue(playStates.join(', '))),
+      // The shorthand cannot set these, but resets them.
+      (prop: Prop.animationTimeline, value: CssValue.none),
+      (prop: Prop.animationRangeStart, value: CssValue.none),
+      (prop: Prop.animationRangeEnd, value: CssValue.none),
     ];
+  }
+
+  /// `animation-range`, `scroll-timeline` or `view-timeline` as their
+  /// longhands.
+  List<LonghandValue>? _timelineShorthand(String property, String value) {
+    final names = TimelineValues.longhands[property] ?? const <String>[];
+    final out = <LonghandValue>[];
+    for (final name in names) {
+      final part = TimelineValues.longhandOf(property, value, name);
+      if (part == null) return null;
+      out.add((prop: PropertyTable.idOf(name), value: _rawValue(part)));
+    }
+    return out;
   }
 
   /// `transition`: one layer per comma, each longhand a comma list.

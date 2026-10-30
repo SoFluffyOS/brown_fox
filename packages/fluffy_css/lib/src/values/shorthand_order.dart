@@ -1,5 +1,6 @@
 import 'package:fluffy_css/src/values/named_colors.dart';
 import 'package:fluffy_css/src/values/system_colors.dart';
+import 'package:fluffy_css/src/values/timeline_values.dart';
 
 /// The words of a specified value in the order Chrome writes them, with what
 /// a shorthand leaves out written as the browser does, for the properties
@@ -30,6 +31,18 @@ abstract final class ShorthandOrder {
       'border-inline-end' => _border(text),
       'list-style' => _listStyle(text),
       'animation' => _animation(text),
+      'animation-timeline' ||
+      'animation-range' ||
+      'animation-range-start' ||
+      'animation-range-end' ||
+      'scroll-timeline' ||
+      'scroll-timeline-name' ||
+      'scroll-timeline-axis' ||
+      'view-timeline' ||
+      'view-timeline-name' ||
+      'view-timeline-axis' ||
+      'view-timeline-inset' ||
+      'timeline-scope' => TimelineValues.canonical(property, text),
       'display' => _display(text),
       'color-scheme' => _colorScheme(text),
       'container-type' => _containerType(text),
