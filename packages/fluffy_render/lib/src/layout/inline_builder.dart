@@ -41,6 +41,7 @@ final class InlineBuilder {
     required this.mode,
     this.indent = 0,
     this.collapseFrom = DocumentArena.noNode,
+    this.isolatedEdges = const {},
     List<int> items = const [],
   }) {
     final blockStyle = engine.style(blockNode);
@@ -104,6 +105,13 @@ final class InlineBuilder {
   /// For a paragraph built again, the first atomic box its layout left out
   /// of it, so it is left out the same way.
   final int collapseFrom;
+
+  /// Inline boxes split over lines whose edges are set by the way the box
+  /// reads, not by the text around it: the box's start edge is written
+  /// first, so lines break as Chrome breaks them, and what the box holds is
+  /// isolated in its own direction, which puts that edge on the side the box
+  /// starts on whichever way its text reads.
+  final Set<int> isolatedEdges;
 
   /// Whether the text carries break points inside words, which a paragraph's
   /// own min-content width does not see: the narrowest its lines can be is
@@ -450,9 +458,14 @@ final class InlineBuilder {
         BidiControls.around(style) == null &&
         (left <= 0 || script.canRoom(style, left)) &&
         (right <= 0 || script.canRoom(style, right));
-    final startsRight = switch (glued) {
-      true => _flowsFromRight(script.lastReading, _firstReading(node)),
-      false => splits,
+    final isolated = glued && isolatedEdges.contains(node);
+    final startsRight = switch ((glued, isolated)) {
+      (true, true) => reads,
+      (true, false) => _flowsFromRight(
+        script.lastReading,
+        _firstReading(node),
+      ),
+      (false, _) => splits,
     };
     final leading = switch (startsRight) {
       true => right,
@@ -464,6 +477,13 @@ final class InlineBuilder {
     script.pushStyle(style);
     final outer = _boxStyle;
     _boxStyle = style;
+    if (isolated) {
+      _addControls(switch (reads) {
+        true => _rightToLeftIsolate,
+        false => _leftToRightIsolate,
+      });
+    }
+    final first = _length;
     if (leading > 0) _edge(leading, style, glued: glued);
     final start = _length;
     final bidi = BidiControls.around(style);
@@ -474,17 +494,44 @@ final class InlineBuilder {
     _boxStyle = outer;
     // An empty box keeps its place too, for script reading its rects.
     boxes.add(InlineBoxRange(node, start, end));
-    final endsLeft = switch (glued) {
-      true => _flowsFromRight(script.lastReading, _readingAfter(node)),
-      false => splits,
+    final endsLeft = switch ((glued, isolated)) {
+      (true, true) => reads,
+      (true, false) => _flowsFromRight(
+        script.lastReading,
+        _readingAfter(node),
+      ),
+      (false, _) => splits,
     };
     final trailing = switch (endsLeft) {
       true => left,
       false => right,
     };
-    if (trailing > 0) _edge(trailing, style, glued: glued);
+    if (trailing > 0) _edge(trailing, style, glued: glued, closes: node);
+    if (isolated) _addControls(_popIsolate);
+    // Chrome counts the start edge of a box first, the left one where the
+    // box reads from the left: edges written the other way round, for the
+    // text around them, break a box split over lines elsewhere.
+    final (startEdge, endEdge) = switch (reads) {
+      true => (right, left),
+      false => (left, right),
+    };
+    final turned =
+        glued &&
+        !isolated &&
+        left != right &&
+        (leading != startEdge || trailing != endEdge);
+    if (turned && _length > first) {
+      script.edgeSuspects
+        ..add(node)
+        ..add(first)
+        ..add(_length - 1);
+    }
     script.pop();
   }
+
+  static const String _leftToRightIsolate = '\u2066';
+  static const String _rightToLeftIsolate = '\u2067';
+  static const String _popIsolate = '\u2069';
 
   /// Whether a neutral character between letters that read [before] and
   /// [after] (1 from the right, -1 from the left, 0 for none) is set from
@@ -542,15 +589,69 @@ final class InlineBuilder {
   /// The edge of an inline box [width] across, which Chrome keeps with the
   /// text it touches: no line breaks between them unless a space does.
   /// Written as a no-break space that advances as far as the edge is wide, or
-  /// as a spacer where no glyph size gives that.
-  void _edge(double edge, ComputedStyle style, {required bool glued}) {
-    _flushPending();
-    if (!glued || !script.addRoom(style, edge, glued: true)) {
+  /// as a spacer where no glyph size gives that. The end of the box [closes]
+  /// right after a space that a line may end at stays on that line, as
+  /// Chrome keeps it, past the end of the line if need be: it hangs there
+  /// with the space, written as one. At the end of the block the space is
+  /// dropped and the end goes with the text before it.
+  void _edge(
+    double edge,
+    ComputedStyle style, {
+    required bool glued,
+    int closes = DocumentArena.noNode,
+  }) {
+    final afterSpace =
+        (_pendingSpace &&
+            _pendingBreaks == 0 &&
+            !_atLineStart &&
+            !_needsNbsp(_blockStyle.whiteSpace)) ||
+        script.endsInHangingEdge;
+    final closesAfterSpace =
+        glued && afterSpace && closes != DocumentArena.noNode;
+    final followed = closesAfterSpace && _followedByContent(closes);
+    final endsBlock = closesAfterSpace && !followed;
+    final hangs = followed && _blockStyle.textAlign != Kw.justify;
+    if (!endsBlock) _flushPending();
+    if (!glued || !script.addRoom(style, edge, glued: !hangs, edge: true)) {
+      _flushPending();
       _spacer(edge);
       return;
     }
     _length++;
   }
+
+  /// Whether something that takes room in the line follows the inline box
+  /// [node] in its block, before a block or a line break that ends the
+  /// line.
+  bool _followedByContent(int node) {
+    var cursor = node;
+    while (cursor != blockNode && cursor != DocumentArena.noNode) {
+      var next = _arena.flatNextSibling(cursor);
+      while (next != DocumentArena.noNode) {
+        if (_arena.isElement(next)) {
+          // A line ends at a break, which drops the space before it.
+          if (_arena.tagAtom[next] == Atoms.br) return false;
+          final style = engine.style(next);
+          final skipped =
+              style.isDisplayNone || style.isOutOfFlow || style.isFloat;
+          if (!skipped) return _flowsInLine(style.display);
+        } else if (_arena.tagAtom[next] == Atoms.text &&
+            _arena.textOf(next).trim().isNotEmpty) {
+          return true;
+        }
+        next = _arena.flatNextSibling(next);
+      }
+      cursor = _arena.flatParent(cursor);
+    }
+    return false;
+  }
+
+  static bool _flowsInLine(int display) =>
+      display == Kw.inline ||
+      display == Kw.inlineBlock ||
+      display == Kw.inlineFlex ||
+      display == Kw.inlineGrid ||
+      display == Kw.contents;
 
   /// Whether the inline box [node], with [edges] of margin, border and
   /// padding, holds text that reads from the right and is longer than the

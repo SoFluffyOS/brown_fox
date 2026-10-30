@@ -169,15 +169,27 @@ final class StyledLines {
     _Unit? word;
     WordFace? pendingSpace;
     BoxExtent? pendingReach;
+    // The ends of boxes hanging after the pending space, which the space
+    // before the next unit takes in.
+    var pendingEdges = 0.0;
     var atStart = true;
     ({ComputedStyle style, WordFace face})? previous;
     for (final run in runs) {
       final style = run.style;
+      if (run.spacer case final spacer? when run.hangs) {
+        if (pendingSpace == null) return null;
+        pendingEdges += spacer;
+        continue;
+      }
       if (run.spacer case final spacer?) {
-        units.add(_Unit.spacer(pendingSpace, pendingReach, spacer, run.reach));
+        units.add(
+          _Unit.spacer(pendingSpace, pendingReach, spacer, run.reach)
+            ..edges = pendingEdges,
+        );
         word = null;
         pendingSpace = null;
         pendingReach = null;
+        pendingEdges = 0;
         previous = null;
         atStart = false;
         continue;
@@ -198,10 +210,11 @@ final class StyledLines {
         if (!atEnd && text.codeUnitAt(index) != 0x20) continue;
         if (index > start) {
           if (word == null) {
-            word = _Unit.word(pendingSpace, pendingReach);
+            word = _Unit.word(pendingSpace, pendingReach)..edges = pendingEdges;
             units.add(word);
             pendingSpace = null;
             pendingReach = null;
+            pendingEdges = 0;
           }
           word.add(face, text.substring(start, index), run.reach);
           atStart = false;
@@ -437,6 +450,10 @@ final class _Unit {
   final WordFace? before;
   final BoxExtent? beforeReach;
 
+  /// How wide the ends of boxes are that hang after the space before the
+  /// unit, which the space takes in.
+  double edges = 0;
+
   /// The font of the space after it, `null` when none is, and its reach.
   WordFace? after;
   BoxExtent? afterReach;
@@ -497,9 +514,10 @@ final class _Unit {
   double get lead {
     final space = before;
     if (space == null) return 0;
-    if (!isSpacer && identical(space, faces.first)) {
+    // An edge between the space and the word stops them kerning.
+    if (!isSpacer && edges == 0 && identical(space, faces.first)) {
       return space.lead[indices.first];
     }
-    return space.spaceAdvance;
+    return space.spaceAdvance + edges;
   }
 }

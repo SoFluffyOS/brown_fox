@@ -154,7 +154,14 @@ final class ParagraphScript {
 
   /// Whether the paragraph depends on nothing but its script and width
   /// and holds no box, whose place a layout reads back from it.
-  bool get isRepeatable => !hasBoxes;
+  bool get isRepeatable => !hasBoxes && edgeSuspects.isEmpty;
+
+  /// Inline boxes whose edges the text may have put on the wrong sides of
+  /// their lines, three numbers each: the box, and the first and the last
+  /// offset its edges and what they hold cover. Their edges were written in
+  /// the order the text around them reads, which is right for a box on one
+  /// line but counts the wrong edge first in a box split over lines.
+  final List<int> edgeSuspects = [];
 
   void pushStyle(ComputedStyle style) {
     _noteBox(style);
@@ -475,23 +482,28 @@ final class ParagraphScript {
   ///
   /// With [glued] the room is a no-break space instead, the edge of an inline
   /// box, which the line breaker never parts from the word beside it, as
-  /// Chrome has no break between a box's edge and the text it touches.
+  /// Chrome has no break between a box's edge and the text it touches. An
+  /// [edge] that is not glued is the end of a box after a space, which
+  /// hangs with that space at the end of a line, as Chrome keeps the end of
+  /// a box on the line of the space before it.
   bool addRoom(
     ComputedStyle style,
     double width, {
     bool glued = false,
+    bool edge = false,
     TabStops? tab,
   }) {
     if (_styles.cachedRoomStyle(style, width) == null) return false;
     if (tab != null) _tabs.add(_Tab(_ops.length, _end, tab, width));
     _record(
       _pushRoom,
-      _Room(style, width, glued),
+      _Room(style, width, glued, edge: edge),
       _shapeOf(style) ^
-          switch ((glued, tab)) {
-            (_, TabStops()) => _tabHash,
-            (true, _) => width.hashCode ^ 0xED6E,
-            (false, _) => width.hashCode,
+          switch ((glued, edge, tab)) {
+            (_, _, TabStops()) => _tabHash,
+            (true, _, _) => width.hashCode ^ 0xED6E,
+            (false, true, _) => width.hashCode ^ 0xED6F,
+            (false, false, _) => width.hashCode,
           },
     );
     _record(
@@ -506,9 +518,36 @@ final class ParagraphScript {
       },
     );
     _record(_pop, _none, 0);
+    if (edge && !glued) endsInHangingEdge = true;
     _lineKnown = _lineKnown && _tracking;
     if (_lineKnown) _lineX += width;
     _end++;
+    return true;
+  }
+
+  /// Whether the last thing written that takes room or shows is the end of
+  /// a box hanging after a space, which the end of a box around it then
+  /// hangs after too.
+  bool endsInHangingEdge = false;
+
+  /// Whether [op] with [arg] writes something that takes room or shows.
+  static bool _shows(int op, Object arg) => switch (arg) {
+    final String text => op == _text && !_controlsOnly(text),
+    _ => op == _placeholder,
+  };
+
+  /// Whether [text] is only marks and controls that order bidirectional
+  /// text, which take no room.
+  static bool _controlsOnly(String text) {
+    for (var index = 0; index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      final control =
+          unit == 0x200E ||
+          unit == 0x200F ||
+          (unit >= 0x202A && unit <= 0x202E) ||
+          (unit >= 0x2066 && unit <= 0x2069);
+      if (!control) return false;
+    }
     return true;
   }
 
@@ -623,7 +662,7 @@ final class ParagraphScript {
             false => null,
           };
           out.write(switch (room) {
-            _Room(glued: true) => '\uFFFC',
+            _Room(glued: true) || _Room(edge: true) => '\uFFFC',
             _Room() => '\t',
             _ => arg,
           });
@@ -664,6 +703,7 @@ final class ParagraphScript {
   static const Object _none = Object();
 
   void _record(int op, Object arg, int shapeHash) {
+    if (endsInHangingEdge && _shows(op, arg)) endsInHangingEdge = false;
     if (arg is ComputedStyle &&
         (op == _push || op == _pushPlain) &&
         arg.opacity < 1 &&
@@ -792,7 +832,8 @@ final class ParagraphScript {
         case _Room() when theirs is _Room:
           if (!_sameShape(mine.style, theirs.style) ||
               mine.width != theirs.width ||
-              mine.glued != theirs.glued) {
+              mine.glued != theirs.glued ||
+              mine.edge != theirs.edge) {
             return false;
           }
         default:
@@ -869,14 +910,19 @@ final class ParagraphScript {
           runStyle = style;
           runReach = extent;
           runText = StringBuffer(arg);
-        case _pushRoom when arg is _Room && arg.glued && reach.isNotEmpty:
-          // The room, its no-break space and the pop that ends it.
+        case _pushRoom
+            when arg is _Room && (arg.glued || arg.edge) && reach.isNotEmpty:
+          // The room, its space and the pop that ends it.
           close();
           runs.add(
-            StyledRun.spacer(arg.width, switch (quirks) {
-              true => null,
-              false => reach.last,
-            }),
+            StyledRun.spacer(
+              arg.width,
+              switch (quirks) {
+                true => null,
+                false => reach.last,
+              },
+              hangs: !arg.glued,
+            ),
           );
           index += 2;
         case _placeholder when arg is _Placeholder && reach.isNotEmpty:
@@ -1183,9 +1229,10 @@ final class ParagraphScript {
 /// shapes in one go, or a spacer of a fixed width.
 final class StyledRun {
   const StyledRun.text(ComputedStyle this.style, this.text, this.reach)
-    : spacer = null;
+    : spacer = null,
+      hangs = false;
 
-  const StyledRun.spacer(double this.spacer, this.reach)
+  const StyledRun.spacer(double this.spacer, this.reach, {this.hangs = false})
     : style = null,
       text = '';
 
@@ -1195,6 +1242,10 @@ final class StyledRun {
 
   /// The width of a spacer, `null` for text.
   final double? spacer;
+
+  /// Whether the spacer is the end of a box after a space, which a line may
+  /// end after and which hangs with the space at the end of a line.
+  final bool hangs;
 
   /// How far the inline boxes the run is in reach above and below the
   /// baseline, the root box's included: what the run gives its line. In
@@ -1258,13 +1309,15 @@ final class _Tab {
 }
 
 /// A tab's room written as a space of [style] that advances [width], or an
-/// edge's, [glued] to the text beside it, written as a no-break space.
+/// [edge]'s, [glued] to the text beside it as a no-break space or hanging
+/// after a space as one.
 final class _Room {
-  const _Room(this.style, this.width, this.glued);
+  const _Room(this.style, this.width, this.glued, {this.edge = false});
 
   final ComputedStyle style;
   final double width;
   final bool glued;
+  final bool edge;
 }
 
 final class _Placeholder {

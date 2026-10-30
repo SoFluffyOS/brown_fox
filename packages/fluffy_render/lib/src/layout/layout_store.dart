@@ -52,6 +52,11 @@ final class InlineRun {
   /// Inline elements with the range their content covers.
   final List<InlineBoxRange> boxes = [];
 
+  /// Inline boxes split over lines whose edges the paragraph sets by the way
+  /// the box reads, as the builder's isolated edges, so a paragraph built
+  /// again to draw the run says the same.
+  Set<int> isolatedEdges = const {};
+
   /// Atomic inline boxes (inline-block, replaced) in placeholder order.
   final List<int> atomics = [];
 

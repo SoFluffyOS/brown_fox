@@ -6,6 +6,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 
 import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/edge_sides.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/laid_paragraph.dart';
@@ -64,8 +65,16 @@ final class InlineLayouter {
     var plain = false;
     var noWrap = measured?.noWrap ?? false;
     var script = measured?.script;
+    var isolated = const <int>{};
     InlineBuilder build() {
-      final builder = _build(block, items, width, indent, head: head);
+      final builder = _build(
+        block,
+        items,
+        width,
+        indent,
+        head: head,
+        isolated: isolated,
+      );
       spans = builder.spans;
       boxes = builder.boxes;
       placeholders = builder.placeholders;
@@ -121,6 +130,22 @@ final class InlineLayouter {
         shaped = _shape(script, null, width, noWrap, boxesKept: false);
       }
     }
+    // A box whose edges were written for the text around it and that is
+    // split over lines is written again with its edges where it reads.
+    var edged = script;
+    for (var pass = 0; pass < _edgePasses; pass++) {
+      final split = switch (shaped.paragraph) {
+        final built? => EdgeSides.split(edged, built),
+        null => const <int>{},
+      };
+      if (split.isEmpty) break;
+      shaped.paragraph?.dispose();
+      isolated = {...isolated, ...split};
+      edged = build().finish();
+      shaped = _shape(edged, null, width, noWrap, boxesKept: false);
+    }
+    script = edged;
+    run.isolatedEdges = isolated;
     run.width = width;
     run.keepsAbove = shaped.keepsAbove;
     run.keepsBelow = shaped.keepsBelow;
@@ -404,6 +429,11 @@ final class InlineLayouter {
     }
   }
 
+  /// How many times a paragraph is built again for boxes split over lines
+  /// whose edges it set for the text around them: a box set again may move
+  /// the lines of another.
+  static const int _edgePasses = 2;
+
   /// Runs of at least this many atomic boxes keep their line tops.
   static const int _linesKeptFrom = 64;
 
@@ -484,7 +514,11 @@ final class InlineLayouter {
     bool noWrap, {
     required bool boxesKept,
   }) {
-    final cached = script.isRepeatable || (script.hasBoxes && boxesKept);
+    // Edges set for the text around them are checked against the lines of a
+    // paragraph, which numbers kept or worked out in Dart do not have.
+    final checked = script.edgeSuspects.isNotEmpty;
+    final cached =
+        !checked && (script.isRepeatable || (script.hasBoxes && boxesKept));
     if (measured == null && cached) {
       final known = engine.scripts.run(script, width);
       final complete = !script.hasBoxes || known?.boxes != null;
@@ -503,7 +537,7 @@ final class InlineLayouter {
         );
       }
     }
-    if (measured == null && !noWrap) {
+    if (measured == null && !noWrap && !checked) {
       // Plain text breaks into lines in Dart; its paragraph is built when
       // something draws it.
       if (engine.plainLines.layout(script, width) case final plain?) {
@@ -596,6 +630,7 @@ final class InlineLayouter {
     double width,
     double indent, {
     ({int count, int atomics, double height})? head,
+    Set<int> isolated = const {},
   }) {
     final rest = switch (head) {
       (:final count, atomics: _, height: _) => items.sublist(count),
@@ -607,6 +642,7 @@ final class InlineLayouter {
       width: width,
       mode: AtomicMode.layout,
       indent: indent,
+      isolatedEdges: isolated,
       items: rest,
     );
     if (head != null) builder.addHead(head.height);
@@ -803,6 +839,7 @@ final class InlineLayouter {
         true => DocumentArena.noNode,
         false => run.tailNodes.first,
       },
+      isolatedEdges: run.isolatedEdges,
       items: rest,
     );
     if (run.headItems > 0) builder.addHead(run.headHeight);

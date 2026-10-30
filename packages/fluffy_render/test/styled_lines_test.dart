@@ -190,6 +190,27 @@ void main() {
     expect(dart.layout.plainLines.mismatches, 0);
   }, skip: !_available);
 
+  test('the end of a padded box after a space hangs with the space at the '
+      'end of a line, in Dart as in a native paragraph', () {
+    final html = StringBuffer();
+    for (var width = 0; width < 40; width++) {
+      html.write(
+        '<p style="width:${90 + width * 5}px">some words and '
+        '<code class="pad">a code span </code>then <a class="pill" '
+        'href="#">a link\n</a>\n<a class="pill" href="#">another one </a>'
+        'and the rest of it</p>',
+      );
+    }
+    for (final css in _styles) {
+      final dart = _document('$html', dart: true, css: css)..pump(500, 600);
+      final native = _document('$html', dart: false, css: css)..pump(500, 600);
+      expect(_boxes(dart), _boxes(native), reason: css);
+      final lines = dart.layout.plainLines;
+      expect(lines.mismatches, 0, reason: css);
+      expect(lines.answeredStyled, greaterThan(20), reason: css);
+    }
+  }, skip: !_available);
+
   test('a line holding only smaller text stands as tall as the strut', () {
     const html =
         '<p id="p">words <small>and then a long stretch of small text that '
