@@ -1614,6 +1614,15 @@ final class BlockLayouter {
     return (resolve(Prop.minHeight), resolve(Prop.maxHeight));
   }
 
+  /// Whether a relatively positioned box is moved by a share of its
+  /// containing block's height.
+  static bool _offsetByHeight(ComputedStyle style) =>
+      style.position == Kw.relative &&
+      (_isPercentage(style, Prop.top) || _isPercentage(style, Prop.bottom));
+
+  static bool _isPercentage(ComputedStyle style, int prop) =>
+      style.kindOf(prop) == ValueKind.length && style.percentOf(prop) != 0;
+
   void _applyRelativeOffset(
     int node,
     ComputedStyle style,
@@ -1629,10 +1638,16 @@ final class BlockLayouter {
       return style.lengthOf(prop, basis);
     }
 
+    // Against a height that depends on content a percentage is auto.
+    double? vertical(int prop) {
+      if (containingHeight == null && _isPercentage(style, prop)) return null;
+      return edge(prop, containingHeight ?? 0);
+    }
+
     final left = edge(Prop.left, containingWidth);
     final right = edge(Prop.right, containingWidth);
-    final top = edge(Prop.top, containingHeight ?? 0);
-    final bottom = edge(Prop.bottom, containingHeight ?? 0);
+    final top = vertical(Prop.top);
+    final bottom = vertical(Prop.bottom);
     store.offsetX[node] = left ?? -(right ?? 0);
     store.offsetY[node] = top ?? -(bottom ?? 0);
   }
@@ -1950,7 +1965,8 @@ final class BlockLayouter {
 
       final style = engine.style(child);
       final childMetricsNeedHeight =
-          style.kindOf(Prop.height) == ValueKind.length;
+          style.kindOf(Prop.height) == ValueKind.length ||
+          _offsetByHeight(style);
       var childContaining = contentWidth;
       var shiftX = 0.0;
       var clearTo = double.negativeInfinity;
