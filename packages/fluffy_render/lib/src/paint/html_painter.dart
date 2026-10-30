@@ -36,6 +36,10 @@ final class _Deferred {
   var rank = 0;
   var order = 0;
 
+  /// How near the viewer it stands in its context's shared 3D space, 0
+  /// outside one.
+  var depth = 0.0;
+
   /// What the clipping boxes it was sent on from cut it to, for a box with a
   /// negative `z-index` painted under its stacking context's content.
   ui.Rect? clip;
@@ -1204,6 +1208,7 @@ final class HtmlPainter {
       ..originY = originY + moved.dy
       ..z = z
       ..rank = 0
+      ..depth = 0
       ..clip = clip
       ..order = target.deferred.length
       ..mirror = _mirrorOf(node, originX, originY, target.owner, moved);
@@ -1234,9 +1239,22 @@ final class HtmlPainter {
   static int _paintsBefore(_Deferred a, _Deferred b) {
     final byZ = a.z.compareTo(b.z);
     if (byZ != 0) return byZ;
+    final byDepth = a.depth.compareTo(b.depth);
+    if (byDepth != 0) return byDepth;
     final byRank = a.rank.compareTo(b.rank);
     if (byRank != 0) return byRank;
     return a.order.compareTo(b.order);
+  }
+
+  /// Gives the boxes of [list] that share [owner]'s 3D space their depth
+  /// in it, so they are drawn far to near, as Chrome sorts planes that do
+  /// not cross.
+  void _measureDepths(List<_Deferred> list, int owner, TransformMatrix space) {
+    final arena = _engine.arena;
+    for (final item in list) {
+      if (arena.flatParent(item.node) != owner) continue;
+      item.depth = _space.depthIn(space, item.node, item.originX, item.originY);
+    }
   }
 
   /// Ranks the items of [list] from [start] on and sorts them into place
@@ -1272,6 +1290,9 @@ final class HtmlPainter {
   }) {
     final list = context.deferred;
     if (list.isEmpty) return;
+    if (_accumulated[context.owner] case final space?) {
+      _measureDepths(list, context.owner, space);
+    }
     _sortFrom(list, 0, 0);
     var kept = 0;
     for (var index = 0; index < list.length; index++) {

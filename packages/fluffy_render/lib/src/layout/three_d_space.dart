@@ -102,6 +102,40 @@ final class ThreeDSpace {
     return parentStyle.keeps3D || parentStyle.hasPerspective;
   }
 
+  /// How near the viewer the center of [node] stands in a shared 3D space
+  /// whose matrix up to the box's parent is [space], with the parent's
+  /// border box at ([parentLeft], [parentTop]): larger is nearer. Boxes of
+  /// one 3D space are drawn far to near.
+  double depthIn(
+    TransformMatrix space,
+    int node,
+    double parentLeft,
+    double parentTop,
+  ) {
+    final style = engine.style(node);
+    final store = engine.store;
+    final left = parentLeft + engine.x(node) + store.offsetX[node];
+    final top = parentTop + engine.y(node) + store.offsetY[node];
+    final width = engine.width(node);
+    final height = engine.height(node);
+    final placed = boxMatrix(
+      node,
+      style,
+      left: left,
+      top: top,
+      width: width,
+      height: height,
+      parentLeft: parentLeft,
+      parentTop: parentTop,
+      animated: engine.animated.of(node)?.transform,
+    );
+    final matrix = switch (placed) {
+      final TransformMatrix own => space.multiply(own),
+      null => space,
+    };
+    return depthOf(matrix, left + width / 2, top + height / 2);
+  }
+
   /// How near the viewer the point ([x], [y]) of a plane drawn through
   /// [matrix] stands: larger is nearer.
   static double depthOf(TransformMatrix matrix, double x, double y) {

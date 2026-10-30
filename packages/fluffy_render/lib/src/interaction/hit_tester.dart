@@ -73,6 +73,10 @@ final class _Deferred {
   final int order;
   var rank = 0;
 
+  /// How near the viewer it stands in its layer's shared 3D space, 0
+  /// outside one.
+  var depth = 0.0;
+
   /// How the boxes it stands in mirror it, when they mirror what they hold.
   final Reflection? mirror;
 }
@@ -104,6 +108,14 @@ final class HitTester {
 
   final LayoutEngine engine;
 
+  late final ThreeDSpace _space = ThreeDSpace(engine);
+
+  /// Per box that shares its 3D space with its children, while they are
+  /// visited: its matrix from the plane the space is flattened into, and
+  /// the pointer on that plane.
+  final Map<int, ({TransformMatrix matrix, double x, double y})> _spaces = {};
+  static final TransformMatrix _identity = TransformMatrix.identity();
+
   /// Whether the last [hitTest] landed on text rather than on a box, which
   /// shows the text cursor where CSS leaves the cursor `auto`.
   var hitText = false;
@@ -112,6 +124,7 @@ final class HitTester {
   /// [scrollY], or [DocumentArena.noNode].
   int hitTest(double viewportX, double viewportY, {double scrollY = 0}) {
     hitText = false;
+    _spaces.clear();
     final root = engine.rootElement();
     if (root == DocumentArena.noNode) return DocumentArena.noNode;
     final documentY = viewportY + scrollY;
@@ -176,6 +189,7 @@ final class HitTester {
     double viewportY, {
     double scrollY = 0,
   }) {
+    _spaces.clear();
     final root = engine.rootElement();
     if (root == DocumentArena.noNode) return null;
     final documentY = viewportY + scrollY;
@@ -256,18 +270,60 @@ final class HitTester {
     final bottom = math.max(height, store.overflowBottom[node]);
     // A transformed box tests the pointer in its own untransformed space.
     final animated = engine.animated.of(node);
-    final inverse = _inverseTransform(
-      style,
-      animated?.transform,
-      x,
-      y,
-      width,
-      height,
-    );
+    final threeD = _space.inUse && _space.touches(node, style);
+    final inverse = switch (threeD) {
+      true => null,
+      false => _inverseTransform(
+        style,
+        animated?.transform,
+        x,
+        y,
+        width,
+        height,
+      ),
+    };
     if (inverse != null) {
       // A box turned edge on is met nowhere.
       (px, py) =
           inverse.projectPoint(px, py) ?? (double.infinity, double.infinity);
+    }
+    if (threeD) {
+      final placed = _space.boxMatrix(
+        node,
+        style,
+        left: x,
+        top: y,
+        width: width,
+        height: height,
+        parentLeft: parentX,
+        parentTop: parentY,
+        animated: animated?.transform,
+      );
+      // Inside a shared 3D space the pointer is met on the box's plane from
+      // where it stands on the plane the space is flattened into.
+      final outer = switch (_space.sharesParentSpace(node)) {
+        true => _spaces[engine.arena.flatParent(node)],
+        false => null,
+      };
+      final accumulated = switch ((outer, placed)) {
+        (final shared?, final own?) => shared.matrix.multiply(own),
+        (final shared?, null) => shared.matrix,
+        (null, final own?) => own,
+        (null, null) => _identity,
+      };
+      final (rootX, rootY) = switch (outer) {
+        final shared? => (shared.x, shared.y),
+        null => (px, py),
+      };
+      if (style.hidesBackface && accumulated.showsBack) return;
+      if (style.keeps3D) {
+        _spaces[node] = (matrix: accumulated, x: rootX, y: rootY);
+      }
+      if (outer != null || placed != null) {
+        (px, py) =
+            accumulated.inverse()?.projectPoint(rootX, rootY) ??
+            (double.infinity, double.infinity);
+      }
     }
     final outside = px < x || py < y || px > x + right || py > y + bottom;
     if (outside && store.escapes[node] & LayoutStore.escapesCull == 0) return;
@@ -553,6 +609,8 @@ final class HitTester {
   static int _paintsBefore(_Deferred a, _Deferred b) {
     final byZ = a.z.compareTo(b.z);
     if (byZ != 0) return byZ;
+    final byDepth = a.depth.compareTo(b.depth);
+    if (byDepth != 0) return byDepth;
     final byRank = a.rank.compareTo(b.rank);
     if (byRank != 0) return byRank;
     return a.order.compareTo(b.order);
@@ -591,6 +649,14 @@ final class HitTester {
   }) {
     final list = context.items;
     if (list.isEmpty) return;
+    // The boxes of a shared 3D space are met far to near, as painted.
+    if (_spaces[context.owner] case final space?) {
+      final arena = engine.arena;
+      for (final item in list) {
+        if (arena.flatParent(item.node) != context.owner) continue;
+        item.depth = _space.depthIn(space.matrix, item.node, item.x, item.y);
+      }
+    }
     _sortFrom(list, 0, 0);
     // Those with a negative `z-index` are found while the rest is visited,
     // and go [under] it.
