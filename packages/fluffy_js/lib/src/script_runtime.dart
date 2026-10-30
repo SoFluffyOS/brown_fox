@@ -412,6 +412,13 @@ final class ScriptRuntime
   /// task's reads of styles and geometry forced, not script.
   int Function()? hostWorkMicros;
 
+  /// The clock script time is counted on, in microseconds; the slice clock
+  /// unless a test supplies its own, so what is counted can be checked
+  /// without depending on how long the machine took.
+  int Function() scriptClockMicros = _sliceClockMicros;
+
+  static int _sliceClockMicros() => Interpreter.sliceClock.elapsedMicroseconds;
+
   int get _hostWork => hostWorkMicros?.call() ?? 0;
 
   /// Whether a task was stopped by its slice and waits to carry on; until
@@ -1675,7 +1682,7 @@ final class ScriptRuntime
       vm.allocationLeft = allocationBudget;
       arena.nodeCeiling = _nodeCeiling();
     }
-    final startedAt = Interpreter.sliceClock.elapsedMicroseconds;
+    final startedAt = scriptClockMicros();
     final hostAt = switch (outermost) {
       true => _hostWork,
       false => 0,
@@ -1692,10 +1699,7 @@ final class ScriptRuntime
       _taskDepth--;
       vm.fuel = saved;
       if (outermost) {
-        _scriptMicros +=
-            Interpreter.sliceClock.elapsedMicroseconds -
-            startedAt -
-            (_hostWork - hostAt);
+        _scriptMicros += scriptClockMicros() - startedAt - (_hostWork - hostAt);
         arena.nodeCeiling = DocumentArena.noCeiling;
         _gate.disarm();
         if (_gate.isBusy) {
@@ -1729,7 +1733,7 @@ final class ScriptRuntime
     if (_disposed || _frozen) return;
     if (_gate.isBusy) {
       final saved = vm.fuel;
-      final startedAt = Interpreter.sliceClock.elapsedMicroseconds;
+      final startedAt = scriptClockMicros();
       final hostAt = _hostWork;
       _gate.arm();
       _taskDepth++;
@@ -1741,10 +1745,7 @@ final class ScriptRuntime
       } finally {
         _taskDepth--;
         vm.fuel = saved;
-        _scriptMicros +=
-            Interpreter.sliceClock.elapsedMicroseconds -
-            startedAt -
-            (_hostWork - hostAt);
+        _scriptMicros += scriptClockMicros() - startedAt - (_hostWork - hostAt);
         _gate.disarm();
       }
       onChanged?.call();
