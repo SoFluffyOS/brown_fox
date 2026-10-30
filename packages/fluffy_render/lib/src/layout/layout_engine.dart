@@ -1135,24 +1135,12 @@ final class LayoutEngine {
   /// Whether [node] is a text node holding only collapsible whitespace.
   bool isCollapsibleBlank(int node) {
     if (arena.tagAtom[node] != Atoms.text) return false;
-    final computed = style(node);
-    final keepsSpace = switch (computed.whiteSpace) {
+    if (!arena.isBlankText(node)) return false;
+    final keepsSpace = switch (style(node).whiteSpace) {
       Kw.pre || Kw.preWrap || Kw.breakSpaces => true,
       _ => false,
     };
-    if (keepsSpace) return false;
-    final text = arena.textOf(node);
-    for (var index = 0; index < text.length; index++) {
-      final unit = text.codeUnitAt(index);
-      final isSpace =
-          unit == 0x20 ||
-          unit == 0x09 ||
-          unit == 0x0A ||
-          unit == 0x0D ||
-          unit == 0x0C;
-      if (!isSpace) return false;
-    }
-    return true;
+    return !keepsSpace;
   }
 
   /// Releases native resources.

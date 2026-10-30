@@ -661,6 +661,38 @@ final class DocumentArena {
     return source.slice(start, start + sourceLength[node]);
   }
 
+  /// Whether the text node [node] holds only spaces, tabs, line feeds,
+  /// carriage returns and form feeds, read from its source in place: a
+  /// layout asks it of every text node between blocks.
+  bool isBlankText(int node) {
+    if (textOverrides[node] case final override?) return _blank(override);
+    final source = sourceOf(bufferId[node]);
+    if (source == null) return true;
+    final start = sourceStart[node];
+    final end = start + sourceLength[node];
+    for (var index = start; index < end; index++) {
+      final unit = source.codeUnitAt(index);
+      // A character reference may stand for a space: decode and look again.
+      if (unit == 0x26) return _blank(textOf(node));
+      if (!_isBlankUnit(unit)) return false;
+    }
+    return true;
+  }
+
+  static bool _blank(String text) {
+    for (var index = 0; index < text.length; index++) {
+      if (!_isBlankUnit(text.codeUnitAt(index))) return false;
+    }
+    return true;
+  }
+
+  static bool _isBlankUnit(int unit) =>
+      unit == 0x20 ||
+      unit == 0x09 ||
+      unit == 0x0A ||
+      unit == 0x0D ||
+      unit == 0x0C;
+
   /// The decoded text of a text node, honouring script edits.
   String textOf(int node) {
     if (textOverrides[node] case final override?) return override;
