@@ -6,6 +6,7 @@ import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/position_try_descriptors.dart';
 import 'package:fluffy_js/src/dom/style_api.dart';
+import 'package:fluffy_js/src/dom/typed_om.dart';
 import 'package:fluffy_js/src/dom/url_parts.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
@@ -202,7 +203,10 @@ final class JsPositionTryStyle extends JsRuleStyle {
 /// The CSS object model: `document.styleSheets`, `element.sheet`,
 /// `CSSStyleSheet`, `insertRule`, `adoptedStyleSheets` and `CSS`.
 final class CssomApi {
-  CssomApi(this.ctx, this.exceptions, this.styleApi);
+  CssomApi(this.ctx, this.exceptions, this.styleApi, this.typedOm);
+
+  /// Makes the numbers `CSS.px()` and the like return.
+  final TypedOm typedOm;
 
   final DomContext ctx;
   final DomExceptionApi exceptions;
@@ -1308,33 +1312,10 @@ final class CssomApi {
         return out.toString();
       }, arity: 1);
       vm.method(css, 'registerProperty', (_, _) => undefined, arity: 1);
-      for (final unit in const [
-        'px',
-        'em',
-        'rem',
-        'percent',
-        'vw',
-        'vh',
-        's',
-        'ms',
-        'deg',
-        'number',
-      ]) {
+      for (final unit in TypedOm.units) {
         vm.method(css, unit, (_, args) {
-          final value = vm.toNumber(argAt(args, 0));
-          final object = vm.newObject()
-            ..put('value', value)
-            ..put('unit', unit);
-          vm.method(
-            object,
-            'toString',
-            (_, _) => switch (unit) {
-              'number' => '$value',
-              'percent' => '$value%',
-              _ => '$value$unit',
-            },
-          );
-          return object;
+          final value = vm.toNumber(argAt(args, 0)).toDouble();
+          return typedOm.make(value, unit);
         }, arity: 1);
       }
       css.put('@@toStringTag', 'CSS');

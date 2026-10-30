@@ -149,6 +149,15 @@ final class FluffyDocument extends ChangeNotifier {
           // Drawing may find a line count worked out in Dart wrong; the
           // view lays out again once the frame is done.
           ..onLayoutStale = () => scheduleMicrotask(notifyChanged);
+    layout.onScrolled = _timelinesScrolled;
+  }
+
+  /// A scroll moved what animations on scroll timelines show: values only
+  /// painting shows repaint; others restyle at the next pump, which lays
+  /// nothing out unless they change what layout reads.
+  void _timelinesScrolled() {
+    if (!animations.hasScrollDriven) return;
+    if (animations.scrolled()) notifyChanged();
   }
 
   /// Replaces the document with [source] without styling it, so a host can
@@ -706,8 +715,15 @@ final class FluffyDocument extends ChangeNotifier {
     };
     if (visibleBottom != null) _visibleBottom = visibleBottom;
     final mark = _layoutMark;
-    final result = _layoutPass(width, height, until);
+    var result = _layoutPass(width, height, until);
     _laidOut = true;
+    // Boxes scroll and view timelines measure may have moved.
+    if (animations.hasScrollDriven && animations.afterLayout()) {
+      _restyle(styleReach);
+      if (arena.pipelineDirtyMask & DirtyFlags.layout != 0) {
+        result = _layoutPass(width, height, until);
+      }
+    }
     final trigger =
         _pumpTrigger ??
         switch (visibleBottom) {

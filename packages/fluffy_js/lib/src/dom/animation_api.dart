@@ -1,10 +1,14 @@
+import 'dart:math' as math;
+
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/cssom_api.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
 import 'package:fluffy_js/src/dom/style_api.dart';
+import 'package:fluffy_js/src/dom/typed_om.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -18,6 +22,7 @@ final class AnimationTiming {
     this.direction = 'normal',
     this.fill = 'none',
     this.easing = 'linear',
+    this.autoDuration = false,
   });
 
   double duration;
@@ -28,6 +33,10 @@ final class AnimationTiming {
   String fill;
   String easing;
 
+  /// Whether no duration was given: an animation on a scroll timeline then
+  /// fills its range.
+  bool autoDuration;
+
   /// Milliseconds from start to the end of the active phase and end delay,
   /// or infinity.
   double get total => switch (iterations.isInfinite) {
@@ -36,13 +45,71 @@ final class AnimationTiming {
   };
 }
 
-/// An `Animation` made by `element.animate`.
+/// What a timeline follows: the clock, a scroll container's scroll, or a
+/// subject's progress through its scroll container's view.
+enum TimelineKind { document, scroll, view }
+
+/// A `DocumentTimeline`, `ScrollTimeline` or `ViewTimeline`.
+final class JsTimeline extends JsObject {
+  JsTimeline(
+    super.proto,
+    this.kind, {
+    this.source = DocumentArena.noNode,
+    this.subject = DocumentArena.noNode,
+    this.axis = 'block',
+    this.inset = 'auto',
+  });
+
+  final TimelineKind kind;
+
+  /// The scroll container of a scroll timeline, `-1` for none.
+  final int source;
+
+  /// The subject of a view timeline, `-1` for none.
+  final int subject;
+  final String axis;
+
+  /// The view timeline's inset as `view-timeline-inset` writes it.
+  final String inset;
+
+  /// The name animations on it give it in `animation-timeline`, once one
+  /// does.
+  String? name;
+
+  bool get vertical => axis == 'block' || axis == 'y';
+
+  @override
+  String get className => switch (kind) {
+    TimelineKind.document => 'DocumentTimeline',
+    TimelineKind.scroll => 'ScrollTimeline',
+    TimelineKind.view => 'ViewTimeline',
+  };
+}
+
+/// An `Animation` made by `element.animate`, or a `CSSAnimation` a style
+/// sheet runs.
 final class JsAnimation extends JsEventTarget {
   JsAnimation(super.proto, this.node, this.keyframeName, this.timing);
 
   final int node;
   final String keyframeName;
   final AnimationTiming timing;
+
+  /// The scroll or view timeline it follows; `null` for the document's.
+  JsTimeline? timeline;
+
+  /// Where on its timeline it starts and ends, as `animation-range-start`
+  /// and `-end` write it.
+  String rangeStart = 'normal';
+  String rangeEnd = 'normal';
+
+  /// For a `CSSAnimation`: its place in the `animation-name` list; `-1`
+  /// for an animation script made.
+  int cssIndex = -1;
+
+  bool get isCss => cssIndex >= 0;
+
+  bool get followsScroll => timeline != null;
   final List<Map<String, String>> frames = [];
   String id = '';
   var state = 'idle';
@@ -64,15 +131,33 @@ final class JsAnimation extends JsEventTarget {
 /// an `@keyframes` rule and the element gets `animation-*` properties, so
 /// the same renderer draws both.
 final class AnimationApi {
-  AnimationApi(this.ctx, this.targets, this.exceptions, this.cssom);
+  AnimationApi(
+    this.ctx,
+    this.targets,
+    this.exceptions,
+    this.cssom,
+    this.typedOm,
+  );
 
   final DomContext ctx;
   final EventTargets targets;
   final DomExceptionApi exceptions;
   final CssomApi cssom;
+  final TypedOm typedOm;
 
   late final JsObject animationProto;
+  late final JsObject cssAnimationProto;
   late final JsObject effectProto;
+  late final JsObject timelineProto;
+  late final JsObject documentTimelineProto;
+  late final JsObject scrollTimelineProto;
+  late final JsObject viewTimelineProto;
+  late final JsTimeline documentTimeline;
+
+  /// The `CSSAnimation` of each scroll-driven CSS animation, by element,
+  /// keyframes and place, so every read gives the same object.
+  final Map<(int, String, int), JsAnimation> _cssAnimations = {};
+  var _timelineCounter = 0;
   final Map<int, List<JsAnimation>> _byNode = {};
   var _counter = 0;
 
@@ -90,6 +175,9 @@ final class AnimationApi {
     'animation-fill-mode',
     'animation-timing-function',
     'animation-play-state',
+    'animation-timeline',
+    'animation-range-start',
+    'animation-range-end',
     'animation',
   };
 
@@ -245,12 +333,52 @@ final class AnimationApi {
     if (options is JsObject) {
       final id = vm.getProp(options, 'id');
       if (!identical(id, undefined)) animation.id = vm.toStringValue(id);
+      final timeline = vm.getProp(options, 'timeline');
+      if (timeline is JsTimeline && timeline.kind != TimelineKind.document) {
+        animation.timeline = timeline;
+      }
+      animation
+        ..rangeStart = _range(vm.getProp(options, 'rangeStart'), start: true)
+        ..rangeEnd = _range(vm.getProp(options, 'rangeEnd'), start: false);
     }
-    cssom.internalRules.add(_keyframesCss(name, frames));
+    timing.autoDuration = switch (options) {
+      final num _ => false,
+      final JsObject object => !_hasNumber(object, 'duration'),
+      _ => true,
+    };
+    final keyframesCss = _keyframesCss(name, frames);
+    cssom.internalRules.add(keyframesCss);
+    // The keyframes take effect at once, without the page's sheets being
+    // read again; the rule keeps them across later reads.
+    if (ctx.styles case final styles?) {
+      styles.keyframes.addAll(styles.parseSheet(keyframesCss).keyframes);
+    }
     _newFinished(animation);
     _byNode.putIfAbsent(node, () => []).add(animation);
     _play(animation);
     return animation;
+  }
+
+  bool _hasNumber(JsObject object, String key) =>
+      vm.getProp(object, key) is num;
+
+  /// A `rangeStart` or `rangeEnd` option as `animation-range-start` or
+  /// `-end` writes it: a string, or `{rangeName, offset}`.
+  String _range(Object? value, {required bool start}) {
+    final text = switch (value) {
+      final JsObject object when value is! JsUnitValue => [
+        if (vm.getProp(object, 'rangeName') case final String name) name,
+        switch (vm.getProp(object, 'offset')) {
+          final JsUnitValue offset => offset.css,
+          _ => '',
+        },
+      ].where((part) => part.isNotEmpty).join(' '),
+      final JsUnitValue unit => unit.css,
+      null => 'normal',
+      _ when identical(value, undefined) => 'normal',
+      _ => vm.toStringValue(value),
+    };
+    return TimelineValues.rangeEdges(text, start: start) ?? 'normal';
   }
 
   void _newFinished(JsAnimation animation) {
@@ -300,6 +428,8 @@ final class AnimationApi {
   void _schedule(JsAnimation animation) {
     final generation = ++animation.generation;
     final total = animation.timing.total;
+    // An animation on a scroll timeline moves with scrolling, not time.
+    if (animation.followsScroll) return;
     if (total.isInfinite || animation.state != 'running') return;
     final remaining =
         switch (animation.rate >= 0) {
@@ -360,11 +490,13 @@ final class AnimationApi {
   void _refresh(int node) {
     final active = [
       for (final item in _byNode[node] ?? const <JsAnimation>[])
-        if (item.state == 'running' ||
-            item.state == 'paused' ||
-            (item.state == 'finished' &&
-                (item.timing.fill == 'forwards' || item.timing.fill == 'both')))
-          item,
+        if (!item.isCss)
+          if (item.state == 'running' ||
+              item.state == 'paused' ||
+              (item.state == 'finished' &&
+                  (item.timing.fill == 'forwards' ||
+                      item.timing.fill == 'both')))
+            item,
     ];
     final kept = readInlineStyle(ctx, node)
         .where(
@@ -400,10 +532,168 @@ final class AnimationApi {
             },
           ),
         ),
+        if (active.any((item) => item.followsScroll)) ...[
+          (
+            'animation-timeline',
+            list(
+              (item) => switch (item.timeline) {
+                final timeline? => _timelineName(timeline),
+                null => 'auto',
+              },
+            ),
+          ),
+          ('animation-range-start', list((item) => item.rangeStart)),
+          ('animation-range-end', list((item) => item.rangeEnd)),
+        ],
       ]);
     }
     writeInlineStyle(ctx, node, kept);
   }
+
+  /// The name [timeline] goes by in `animation-timeline`, made known to the
+  /// page's animations the first time.
+  String _timelineName(JsTimeline timeline) {
+    if (timeline.name case final name?) return name;
+    final name = '--fluffy-timeline-${++_timelineCounter}';
+    timeline.name = name;
+    ctx.environment.defineTimeline(
+      name,
+      source: timeline.source,
+      subject: timeline.subject,
+      vertical: timeline.vertical,
+      inset: timeline.inset,
+    );
+    return name;
+  }
+
+  /// Where [animation], on a scroll or view timeline, stands now: the
+  /// timeline's progress and where the animation's range starts, as shares
+  /// of the timeline; `null` while the timeline is inactive.
+  ({double progress, double rangeStart, double rangeEnd})? _scrollState(
+    JsAnimation animation,
+  ) {
+    for (final state in ctx.environment.scrollAnimations(animation.node)) {
+      if (state.name != animation.keyframeName) continue;
+      if (animation.isCss && state.index != animation.cssIndex) continue;
+      final progress = state.progress;
+      if (progress == null) return null;
+      return (
+        progress: progress,
+        rangeStart: state.rangeStart ?? 0,
+        rangeEnd: state.rangeEnd ?? 1,
+      );
+    }
+    return null;
+  }
+
+  Object? _scrollCurrentTime(JsAnimation animation) {
+    if (animation.state == 'idle') return null;
+    final state = _scrollState(animation);
+    if (state == null) return null;
+    // Past its end the animation is finished and holds its time there.
+    final progress = math.min(state.progress, state.rangeEnd);
+    return typedOm.percent((progress - state.rangeStart) * 100);
+  }
+
+  Object? _scrollStartTime(JsAnimation animation) {
+    final state = _scrollState(animation);
+    if (state == null) return null;
+    return typedOm.percent(state.rangeStart * 100);
+  }
+
+  // ───────────── CSS animations on scroll timelines ─────────────
+
+  /// The `CSSAnimation`s of [node] that follow scroll or view timelines.
+  List<JsAnimation> _cssOf(int node) {
+    final states = ctx.environment.scrollAnimations(node);
+    if (states.isEmpty) return const [];
+    return [
+      for (final state in states)
+        if (state.timeline case final boxes?)
+          _cssAnimations.putIfAbsent(
+            (node, state.name, state.index),
+            () => _cssAnimation(node, state.name, state.index, boxes),
+          ),
+    ];
+  }
+
+  JsAnimation _cssAnimation(
+    int node,
+    String name,
+    int index,
+    DomTimelineBoxes boxes,
+  ) {
+    final style = ctx.styles?.styleOf(node);
+    String at(int prop, String fallback) {
+      if (style == null || style.kindOf(prop) != ValueKind.atom) {
+        return fallback;
+      }
+      final parts = arena.atoms
+          .resolve(style.numberOf(prop).toInt())
+          .split(',')
+          .map((part) => part.trim())
+          .toList();
+      return parts[index % parts.length];
+    }
+
+    double ms(String text) {
+      final lower = text.toLowerCase();
+      if (lower.endsWith('ms')) {
+        return double.tryParse(lower.substring(0, lower.length - 2)) ?? 0;
+      }
+      if (lower.endsWith('s')) {
+        return (double.tryParse(lower.substring(0, lower.length - 1)) ?? 0) *
+            1000;
+      }
+      return 0;
+    }
+
+    final duration = ms(at(Prop.animationDuration, '0s'));
+    final count = at(Prop.animationIterationCount, '1');
+    final timing = AnimationTiming(
+      duration: duration,
+      delay: ms(at(Prop.animationDelay, '0s')),
+      iterations: switch (count) {
+        'infinite' => double.infinity,
+        _ => double.tryParse(count) ?? 1,
+      },
+      direction: at(Prop.animationDirection, 'normal'),
+      fill: at(Prop.animationFillMode, 'none'),
+      easing: at(Prop.animationTimingFunction, 'ease'),
+      autoDuration: duration == 0,
+    );
+    final kind = switch (boxes.subject >= 0) {
+      true => TimelineKind.view,
+      false => TimelineKind.scroll,
+    };
+    final axis = switch (boxes.vertical) {
+      true => 'block',
+      false => 'inline',
+    };
+    final animation = JsAnimation(cssAnimationProto, node, name, timing)
+      ..cssIndex = index
+      ..state = 'running'
+      ..timeline = JsTimeline(
+        switch (kind) {
+          TimelineKind.view => viewTimelineProto,
+          _ => scrollTimelineProto,
+        },
+        kind,
+        source: _sourceNode(boxes.source),
+        subject: boxes.subject,
+        axis: axis,
+      )
+      ..rangeStart = at(Prop.animationRangeStart, 'normal')
+      ..rangeEnd = at(Prop.animationRangeEnd, 'normal');
+    return animation;
+  }
+
+  /// The element a timeline source stands for: the root element for the
+  /// page's own scroll.
+  int _sourceNode(int source) => switch (source) {
+    DomTimelineSource.page => ctx.documentElement(),
+    _ => source,
+  };
 
   /// Applies the final keyframe of [animation] to the element's inline style.
   void _commit(JsAnimation animation) {
@@ -436,9 +726,23 @@ final class AnimationApi {
         "Failed to construct 'Animation': Illegal constructor",
       ),
     );
-    final timeline = vm.newObject();
-    vm.accessor(timeline, 'currentTime', (_, _) => _now);
-    vm.accessor(ctx.documentProto, 'timeline', (_, _) => timeline);
+    _installTimelines();
+    cssAnimationProto = JsObject(animationProto)..hidesFromEnumeration = true;
+    vm.defineConstructor(
+      'CSSAnimation',
+      cssAnimationProto,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
+    vm.fillOnFirstUse([cssAnimationProto], () {
+      vm.accessor(
+        cssAnimationProto,
+        'animationName',
+        (thisValue, _) => _self(thisValue).keyframeName,
+      );
+      cssAnimationProto.put('@@toStringTag', 'CSSAnimation');
+    });
+    vm.accessor(ctx.documentProto, 'timeline', (_, _) => documentTimeline);
     vm.method(ctx.elementProto, 'animate', (thisValue, args) {
       final node = ctx.unwrap(thisValue);
       if (node == DocumentArena.noNode) {
@@ -452,10 +756,17 @@ final class AnimationApi {
     ];
     vm.method(ctx.elementProto, 'getAnimations', (thisValue, _) {
       final node = ctx.unwrap(thisValue);
-      return vm.newArray(active(_byNode[node] ?? const <JsAnimation>[]));
+      return vm.newArray([
+        ..._cssOf(node),
+        ...active(_byNode[node] ?? const <JsAnimation>[]),
+      ]);
     });
     vm.method(ctx.documentProto, 'getAnimations', (_, _) {
-      return vm.newArray(active(_byNode.values.expand((list) => list)));
+      return vm.newArray([
+        for (final node in ctx.environment.scrollAnimatedNodes())
+          ..._cssOf(node),
+        ...active(_byNode.values.expand((list) => list)),
+      ]);
     });
     vm.fillOnFirstUse([animationProto], () {
       vm.accessor(animationProto, 'id', (thisValue, _) => _self(thisValue).id, (
@@ -472,9 +783,34 @@ final class AnimationApi {
       );
       vm.accessor(animationProto, 'replaceState', (_, _) => 'active');
       vm.accessor(animationProto, 'pending', (_, _) => false);
-      vm.accessor(animationProto, 'timeline', (_, _) => timeline);
+      vm.accessor(
+        animationProto,
+        'timeline',
+        (thisValue, _) => _self(thisValue).timeline ?? documentTimeline,
+        (thisValue, args) {
+          final animation = _self(thisValue);
+          if (animation.isCss) return undefined;
+          final value = argAt(args, 0);
+          animation.timeline = switch (value) {
+            final JsTimeline timeline
+                when timeline.kind != TimelineKind.document =>
+              timeline,
+            _ => null,
+          };
+          _schedule(animation);
+          _refresh(animation.node);
+          return undefined;
+        },
+      );
+      vm.accessor(animationProto, 'rangeStart', (thisValue, _) {
+        return _rangeObject(_self(thisValue).rangeStart, start: true);
+      });
+      vm.accessor(animationProto, 'rangeEnd', (thisValue, _) {
+        return _rangeObject(_self(thisValue).rangeEnd, start: false);
+      });
       vm.accessor(animationProto, 'startTime', (thisValue, _) {
         final animation = _self(thisValue);
+        if (animation.followsScroll) return _scrollStartTime(animation);
         return switch (animation.state) {
           'running' =>
             animation.startedAt - animation.baseTime / animation.rate,
@@ -498,11 +834,13 @@ final class AnimationApi {
         'currentTime',
         (thisValue, _) {
           final animation = _self(thisValue);
+          if (animation.followsScroll) return _scrollCurrentTime(animation);
           if (animation.state == 'idle') return null;
           return _currentTime(animation);
         },
         (thisValue, args) {
           final animation = _self(thisValue);
+          if (animation.isCss || animation.followsScroll) return undefined;
           animation.baseTime = vm.toNumber(argAt(args, 0)).toDouble();
           animation.startedAt = _now;
           _schedule(animation);
@@ -527,6 +865,7 @@ final class AnimationApi {
         return _effect(animation);
       });
       vm.method(animationProto, 'play', (thisValue, _) {
+        if (_self(thisValue).isCss) return undefined;
         final animation = _self(thisValue);
         if (animation.state == 'paused') {
           animation
@@ -541,6 +880,7 @@ final class AnimationApi {
         return undefined;
       });
       vm.method(animationProto, 'pause', (thisValue, _) {
+        if (_self(thisValue).isCss) return undefined;
         final animation = _self(thisValue);
         if (animation.state != 'running') return undefined;
         animation
@@ -551,6 +891,7 @@ final class AnimationApi {
         return undefined;
       });
       vm.method(animationProto, 'finish', (thisValue, _) {
+        if (_self(thisValue).isCss) return undefined;
         final animation = _self(thisValue);
         if (animation.timing.total.isInfinite) {
           vm.throwError(
@@ -562,10 +903,12 @@ final class AnimationApi {
         return undefined;
       });
       vm.method(animationProto, 'cancel', (thisValue, _) {
+        if (_self(thisValue).isCss) return undefined;
         _cancel(_self(thisValue));
         return undefined;
       });
       vm.method(animationProto, 'reverse', (thisValue, _) {
+        if (_self(thisValue).isCss) return undefined;
         final animation = _self(thisValue);
         animation
           ..baseTime = _currentTime(animation)
@@ -593,11 +936,264 @@ final class AnimationApi {
       }, arity: 1);
       vm.method(animationProto, 'persist', (_, _) => undefined);
       vm.method(animationProto, 'commitStyles', (thisValue, _) {
+        if (_self(thisValue).isCss) return undefined;
         _commit(_self(thisValue));
         return undefined;
       });
       animationProto.put('@@toStringTag', 'Animation');
     });
+  }
+
+  /// `rangeStart` or `rangeEnd`: `normal`, an offset, or the range name
+  /// with its offset.
+  Object? _rangeObject(String text, {required bool start}) {
+    final words = text.split(' ');
+    if (text == 'normal') return 'normal';
+    final named = TimelineValues.rangeNames.contains(words.first);
+    final offsetText = switch ((named, words.length)) {
+      (true, 1) => switch (start) {
+        true => '0%',
+        false => '100%',
+      },
+      (true, _) => words.sublist(1).join(' '),
+      (false, _) => text,
+    };
+    final offset = _unitOf(offsetText);
+    if (!named) return offset ?? text;
+    return vm.newObject()
+      ..put('offset', offset ?? offsetText)
+      ..put('rangeName', words.first);
+  }
+
+  JsUnitValue? _unitOf(String text) {
+    final match = RegExp(
+      r'^([+-]?(?:\d+\.?\d*|\.\d+))(%|[a-z]+)$',
+    ).firstMatch(text);
+    if (match == null) return null;
+    final value = double.tryParse(match.group(1) ?? '') ?? 0;
+    return typedOm.make(value, switch (match.group(2)) {
+      '%' => 'percent',
+      final unit => unit ?? 'number',
+    });
+  }
+
+  // ───────────── timelines ─────────────
+
+  JsTimeline _timelineSelf(Object? value) {
+    if (value is JsTimeline) return value;
+    vm.throwError('TypeError', 'Illegal invocation');
+  }
+
+  void _installTimelines() {
+    timelineProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
+    documentTimelineProto = JsObject(timelineProto)
+      ..hidesFromEnumeration = true;
+    scrollTimelineProto = JsObject(timelineProto)..hidesFromEnumeration = true;
+    viewTimelineProto = JsObject(scrollTimelineProto)
+      ..hidesFromEnumeration = true;
+    documentTimeline = JsTimeline(documentTimelineProto, TimelineKind.document);
+    Never notNew(String name) => vm.throwError(
+      'TypeError',
+      "Failed to construct '$name': Please use the 'new' operator, this DOM "
+          'object constructor cannot be called as a function.',
+    );
+    vm.defineConstructor(
+      'AnimationTimeline',
+      timelineProto,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
+    vm.defineConstructor(
+      'DocumentTimeline',
+      documentTimelineProto,
+      (_, _) => notNew('DocumentTimeline'),
+      (_, target) => JsTimeline(
+        vm.prototypeFor(target, documentTimelineProto),
+        TimelineKind.document,
+      ),
+    );
+    vm.defineConstructor(
+      'ScrollTimeline',
+      scrollTimelineProto,
+      (_, _) => notNew('ScrollTimeline'),
+      (args, target) => _scrollTimeline(argAt(args, 0), target),
+    );
+    vm.defineConstructor(
+      'ViewTimeline',
+      viewTimelineProto,
+      (_, _) => notNew('ViewTimeline'),
+      (args, target) => _viewTimeline(argAt(args, 0), target),
+    );
+    vm.fillOnFirstUse(
+      [
+        timelineProto,
+        documentTimelineProto,
+        scrollTimelineProto,
+        viewTimelineProto,
+      ],
+      () {
+        vm.accessor(
+          timelineProto,
+          'currentTime',
+          (thisValue, _) => _timelineTime(_timelineSelf(thisValue)),
+        );
+        vm.accessor(
+          timelineProto,
+          'duration',
+          (thisValue, _) => switch (_timelineSelf(thisValue).kind) {
+            TimelineKind.document => null,
+            _ => typedOm.percent(100),
+          },
+        );
+        vm.accessor(scrollTimelineProto, 'source', (thisValue, _) {
+          final timeline = _timelineSelf(thisValue);
+          final source = switch (timeline.kind) {
+            TimelineKind.view when timeline.subject >= 0 => _sourceNode(
+              ctx.environment.timelineSource(timeline.subject),
+            ),
+            _ => timeline.source,
+          };
+          if (source < 0) return null;
+          return ctx.wrap(source);
+        });
+        vm.accessor(
+          scrollTimelineProto,
+          'axis',
+          (thisValue, _) => _timelineSelf(thisValue).axis,
+        );
+        vm.accessor(viewTimelineProto, 'subject', (thisValue, _) {
+          final subject = _timelineSelf(thisValue).subject;
+          if (subject < 0) return null;
+          return ctx.wrap(subject);
+        });
+        for (final (name, start) in const [
+          ('startOffset', true),
+          ('endOffset', false),
+        ]) {
+          vm.accessor(viewTimelineProto, name, (thisValue, _) {
+            final state = _timelineState(_timelineSelf(thisValue));
+            final offset = switch (state) {
+              final found? when start => found.start,
+              final found? => found.end,
+              null => 0.0,
+            };
+            return typedOm.make(offset, 'px');
+          });
+        }
+        timelineProto.put('@@toStringTag', 'AnimationTimeline');
+        documentTimelineProto.put('@@toStringTag', 'DocumentTimeline');
+        scrollTimelineProto.put('@@toStringTag', 'ScrollTimeline');
+        viewTimelineProto.put('@@toStringTag', 'ViewTimeline');
+      },
+    );
+  }
+
+  String _axisOption(JsObject? options, String constructor) {
+    if (options == null) return 'block';
+    final value = vm.getProp(options, 'axis');
+    if (identical(value, undefined)) return 'block';
+    final axis = vm.toStringValue(value);
+    if (const {'block', 'inline', 'x', 'y'}.contains(axis)) return axis;
+    vm.throwError(
+      'TypeError',
+      "Failed to construct '$constructor': Failed to read the 'axis' "
+          "property from '${constructor}Options': The provided value '$axis' "
+          'is not a valid enum value of type ScrollAxis.',
+    );
+  }
+
+  JsTimeline _scrollTimeline(Object? options, JsObject target) {
+    final object = switch (options) {
+      final JsObject value => value,
+      _ => null,
+    };
+    final axis = _axisOption(object, 'ScrollTimeline');
+    final sourceValue = switch (object) {
+      final value? => vm.getProp(value, 'source'),
+      null => undefined,
+    };
+    final source = switch (sourceValue) {
+      _ when identical(sourceValue, undefined) => ctx.documentElement(),
+      null => DocumentArena.noNode,
+      _ => ctx.unwrap(sourceValue),
+    };
+    return JsTimeline(
+      vm.prototypeFor(target, scrollTimelineProto),
+      TimelineKind.scroll,
+      source: source,
+      axis: axis,
+    );
+  }
+
+  JsTimeline _viewTimeline(Object? options, JsObject target) {
+    final object = switch (options) {
+      final JsObject value => value,
+      _ => null,
+    };
+    final axis = _axisOption(object, 'ViewTimeline');
+    final subjectValue = switch (object) {
+      final value? => vm.getProp(value, 'subject'),
+      null => undefined,
+    };
+    final subject = switch (subjectValue) {
+      final JsObject element => ctx.unwrap(element),
+      _ => DocumentArena.noNode,
+    };
+    final insetValue = switch (object) {
+      final value? => vm.getProp(value, 'inset'),
+      null => undefined,
+    };
+    final insetText = switch (insetValue) {
+      final JsArray parts => [
+        for (final part in parts.list)
+          switch (part) {
+            final JsUnitValue unit => unit.css,
+            _ => vm.toStringValue(part),
+          },
+      ].join(' '),
+      final JsUnitValue unit => unit.css,
+      _ when identical(insetValue, undefined) => 'auto',
+      _ => vm.toStringValue(insetValue),
+    };
+    final inset = TimelineValues.insets(insetText);
+    if (inset == null) {
+      vm.throwError(
+        'TypeError',
+        "Failed to construct 'ViewTimeline': Invalid inset",
+      );
+    }
+    return JsTimeline(
+      vm.prototypeFor(target, viewTimelineProto),
+      TimelineKind.view,
+      subject: subject,
+      axis: axis,
+      inset: inset,
+    );
+  }
+
+  DomTimeline? _timelineState(JsTimeline timeline) {
+    final hasBoxes = switch (timeline.kind) {
+      TimelineKind.document => false,
+      TimelineKind.scroll => timeline.source >= 0,
+      TimelineKind.view => timeline.subject >= 0,
+    };
+    if (!hasBoxes) return null;
+    return ctx.environment.timelineState(
+      source: timeline.source,
+      subject: switch (timeline.kind) {
+        TimelineKind.view => timeline.subject,
+        _ => DocumentArena.noNode,
+      },
+      vertical: timeline.vertical,
+      inset: timeline.inset,
+    );
+  }
+
+  Object? _timelineTime(JsTimeline timeline) {
+    if (timeline.kind == TimelineKind.document) return _now;
+    final progress = _timelineState(timeline)?.progress;
+    if (progress == null) return null;
+    return typedOm.percent(progress * 100);
   }
 
   JsObject _effect(JsAnimation animation) {
@@ -636,18 +1232,38 @@ final class AnimationApi {
 
   JsObject _timingObject(JsAnimation animation) {
     final timing = animation.timing;
+    final timeline = animation.timeline;
+    if (timeline == null) {
+      return vm.newObject()
+        ..put('delay', timing.delay)
+        ..put('endDelay', timing.endDelay)
+        ..put('fill', switch (timing.fill) {
+          'none' => 'none',
+          final value => value,
+        })
+        ..put('iterationStart', 0)
+        ..put('iterations', timing.iterations)
+        ..put('duration', timing.duration)
+        ..put('direction', timing.direction)
+        ..put('easing', timing.easing);
+    }
+    // On a scroll timeline the members are written in Chrome's order, and
+    // a duration not given is `auto`.
     return vm.newObject()
       ..put('delay', timing.delay)
+      ..put('direction', timing.direction)
+      ..put('duration', switch (timing.autoDuration) {
+        true => 'auto',
+        false => timing.duration,
+      })
+      ..put('easing', timing.easing)
       ..put('endDelay', timing.endDelay)
-      ..put('fill', switch (timing.fill) {
-        'none' => 'none',
-        final value => value,
+      ..put('fill', switch ((animation.isCss, timing.fill)) {
+        (false, 'none') => 'auto',
+        (_, final value) => value,
       })
       ..put('iterationStart', 0)
-      ..put('iterations', timing.iterations)
-      ..put('duration', timing.duration)
-      ..put('direction', timing.direction)
-      ..put('easing', timing.easing);
+      ..put('iterations', timing.iterations);
   }
 }
 

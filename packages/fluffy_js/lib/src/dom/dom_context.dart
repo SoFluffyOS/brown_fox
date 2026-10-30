@@ -30,6 +30,34 @@ typedef DomBox = ({double x, double y, double width, double height});
 /// none.
 typedef DomTracks = ({List<double> sizes, List<List<String>> names});
 
+/// A scroll or view timeline as it stands now: its progress, as a share of
+/// its whole range (`null` while it is inactive), and the scroll offsets
+/// that range starts and ends at.
+typedef DomTimeline = ({double? progress, double start, double end});
+
+/// The boxes a scroll or view timeline follows: its scroll container
+/// ([DomTimelineSource.page] for the page's own scroll), the subject of a
+/// view timeline (`-1` for a scroll timeline) and its axis.
+typedef DomTimelineBoxes = ({int source, int subject, bool vertical});
+
+/// A CSS animation on a scroll or view timeline: the keyframes it runs,
+/// the timeline it follows (`null` when it finds none), that timeline's
+/// progress and where the animation's range starts and ends, as shares of
+/// the timeline's whole range (`null` while it is inactive).
+typedef DomScrollAnimation = ({
+  String name,
+  int index,
+  DomTimelineBoxes? timeline,
+  double? progress,
+  double? rangeStart,
+  double? rangeEnd,
+});
+
+/// The source of a timeline that follows the page's own scroll.
+abstract final class DomTimelineSource {
+  static const int page = -2;
+}
+
 /// What the script engine needs to know about the page it runs in.
 abstract interface class DomEnvironment {
   double get viewportWidth;
@@ -142,6 +170,38 @@ abstract interface class DomEnvironment {
 
   /// Asks the host to repaint soon.
   void requestUpdate();
+
+  /// Where the scroll timeline of [source] (an element, or
+  /// [DomTimelineSource.page]), or the view timeline of [subject] when it
+  /// is not `-1`, stands now, its view [inset] as `view-timeline-inset`
+  /// writes it; `null` when the host lays nothing out.
+  DomTimeline? timelineState({
+    required int source,
+    required int subject,
+    required bool vertical,
+    String inset = 'auto',
+  });
+
+  /// The scroll container a view timeline of [subject] follows, or
+  /// [DomTimelineSource.page].
+  int timelineSource(int subject);
+
+  /// The CSS animations of [node] on scroll and view timelines.
+  List<DomScrollAnimation> scrollAnimations(int node);
+
+  /// The elements with CSS animations on scroll and view timelines, in
+  /// document order.
+  List<int> scrollAnimatedNodes();
+
+  /// Makes the timeline script built known to the page's animations by
+  /// [name], which an `animation-timeline` names it by.
+  void defineTimeline(
+    String name, {
+    required int source,
+    required int subject,
+    required bool vertical,
+    String inset = 'auto',
+  });
 
   /// Blocking dialogs: `alert`, `confirm`, `prompt`.
   void alert(String message);
@@ -283,6 +343,32 @@ final class HeadlessEnvironment implements DomEnvironment {
 
   @override
   void requestUpdate() {}
+
+  @override
+  DomTimeline? timelineState({
+    required int source,
+    required int subject,
+    required bool vertical,
+    String inset = 'auto',
+  }) => null;
+
+  @override
+  int timelineSource(int subject) => DomTimelineSource.page;
+
+  @override
+  List<DomScrollAnimation> scrollAnimations(int node) => const [];
+
+  @override
+  List<int> scrollAnimatedNodes() => const [];
+
+  @override
+  void defineTimeline(
+    String name, {
+    required int source,
+    required int subject,
+    required bool vertical,
+    String inset = 'auto',
+  }) {}
 
   @override
   void alert(String message) => alerts.add(message);

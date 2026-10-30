@@ -3054,6 +3054,125 @@ final class _SessionEnvironment implements DomEnvironment {
   @override
   void requestUpdate() => _document.notifyChanged();
 
+  static TimelineInset _insetOf(String inset) => TimelineInset.parse(
+    inset
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .toList(),
+  );
+
+  ResolvedTimeline _timelineOf({
+    required int source,
+    required int subject,
+    required bool vertical,
+    required String inset,
+  }) {
+    final timelines = _document.animations.timelines;
+    if (subject >= 0) {
+      return timelines.viewTimelineOf(
+        subject,
+        vertical: vertical,
+        inset: _insetOf(inset),
+      );
+    }
+    return timelines.scrollTimelineOf(switch (source) {
+      DomTimelineSource.page => ScrollTimelines.viewport,
+      _ => source,
+    }, vertical: vertical);
+  }
+
+  @override
+  DomTimeline? timelineState({
+    required int source,
+    required int subject,
+    required bool vertical,
+    String inset = 'auto',
+  }) {
+    ensureLayout();
+    final timelines = _document.animations.timelines;
+    final timeline = _timelineOf(
+      source: source,
+      subject: subject,
+      vertical: vertical,
+      inset: inset,
+    );
+    final geometry = timelines.geometry(timeline);
+    if (geometry == null) return (progress: null, start: 0, end: 0);
+    return (
+      progress: ScrollTimelines.fraction(
+        timeline,
+        geometry,
+        timelines.offset(timeline),
+      ),
+      start: geometry.coverStart,
+      end: geometry.coverEnd,
+    );
+  }
+
+  @override
+  int timelineSource(int subject) {
+    final source = _document.animations.timelines.nearestScroller(subject);
+    return switch (source) {
+      ScrollTimelines.viewport => DomTimelineSource.page,
+      _ => source,
+    };
+  }
+
+  @override
+  List<DomScrollAnimation> scrollAnimations(int node) {
+    ensureStyleFor(node);
+    if (!_document.animations.hasScrollDriven) return const [];
+    ensureLayout();
+    return [
+      for (final state in _document.animations.scrollDrivenOf(node))
+        (
+          name: state.name,
+          index: state.index,
+          timeline: switch (state.timeline) {
+            final found? => (
+              source: switch (found.source) {
+                ScrollTimelines.viewport => DomTimelineSource.page,
+                final element => element,
+              },
+              subject: found.subject,
+              vertical: found.vertical,
+            ),
+            null => null,
+          },
+          progress: state.progress,
+          rangeStart: state.rangeStart,
+          rangeEnd: state.rangeEnd,
+        ),
+    ];
+  }
+
+  @override
+  List<int> scrollAnimatedNodes() {
+    if (!_document.animations.hasScrollDriven) return const [];
+    ensureLayout();
+    return [..._document.animations.scrollDrivenNodes]..sort();
+  }
+
+  @override
+  void defineTimeline(
+    String name, {
+    required int source,
+    required int subject,
+    required bool vertical,
+    String inset = 'auto',
+  }) {
+    _document.animations.timelines.scripted[name] = (
+      source: switch (source) {
+        DomTimelineSource.page => ScrollTimelines.viewport,
+        _ => source,
+      },
+      subject: subject,
+      vertical: vertical,
+      inset: _insetOf(inset),
+    );
+  }
+
   @override
   ({
     double left,
@@ -3146,6 +3265,10 @@ final class _SessionEnvironment implements DomEnvironment {
     bool smooth = false,
   }) {
     _elementScrolls.remove(node)?.cancel();
+    // How far the box can scroll is known once it is laid out: a scroll a
+    // script asks for before the first frame is kept, as in Chrome, not
+    // clamped to nothing.
+    ensureLayoutFor(node);
     final document = _document;
     final from = document.layout.scrollOf(node);
     final toLeft = left ?? from.dx;

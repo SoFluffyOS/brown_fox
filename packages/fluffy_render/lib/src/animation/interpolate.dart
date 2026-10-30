@@ -1,5 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/animation/text_blend.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 
 /// Blending of CSS values for transitions and animations.
@@ -52,13 +53,22 @@ abstract final class Interpolate {
       case ValueKind.keyword
           when prop == Prop.letterSpacing || prop == Prop.wordSpacing:
         return const CssValue.px(0);
-      case ValueKind.atom when prop == Prop.transform:
+      case ValueKind.atom when prop == Prop.transform || _texts.contains(prop):
         return CssValue(ValueKind.atom, number: style.numberOf(prop));
-      case ValueKind.none when prop == Prop.transform:
+      case ValueKind.none when prop == Prop.transform || _texts.contains(prop):
         return CssValue.none;
     }
     return null;
   }
+
+  /// Properties kept as text that blend number by number when both ends
+  /// are written the same way: the individual transforms and `clip-path`.
+  static const Set<int> _texts = {
+    Prop.translate,
+    Prop.rotate,
+    Prop.scale,
+    Prop.clipPath,
+  };
 
   static bool same(CssValue a, CssValue b) =>
       a.kind == b.kind &&
@@ -110,6 +120,17 @@ abstract final class Interpolate {
     if (from.kind == ValueKind.color && to.kind == ValueKind.color) {
       return CssValue.color(_color(from.number.toInt(), to.number.toInt(), t));
     }
+    if (_texts.contains(prop)) {
+      final blended = TextBlend.blend(
+        prop,
+        _textOrNull(from, atoms),
+        _textOrNull(to, atoms),
+        t,
+      );
+      if (blended != null) {
+        return CssValue(ValueKind.atom, number: atoms.intern(blended) * 1.0);
+      }
+    }
     if (prop == Prop.transform) {
       final a = _text(from, atoms);
       final b = _text(to, atoms);
@@ -139,6 +160,12 @@ abstract final class Interpolate {
         (channel(8) << 8) |
         channel(0);
   }
+
+  static String? _textOrNull(CssValue value, AtomTable atoms) =>
+      switch (value.kind == ValueKind.atom) {
+        true => atoms.resolve(value.number.toInt()),
+        false => null,
+      };
 
   static String _text(CssValue value, AtomTable atoms) =>
       switch (value.kind == ValueKind.atom) {

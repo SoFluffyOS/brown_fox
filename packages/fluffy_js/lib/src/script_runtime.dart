@@ -44,6 +44,7 @@ import 'package:fluffy_js/src/dom/task_wake.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
 import 'package:fluffy_js/src/dom/top_layer_api.dart';
 import 'package:fluffy_js/src/dom/traversal_api.dart';
+import 'package:fluffy_js/src/dom/typed_om.dart';
 import 'package:fluffy_js/src/dom/url_api.dart';
 import 'package:fluffy_js/src/dom/url_pattern_api.dart';
 import 'package:fluffy_js/src/dom/websocket_api.dart';
@@ -147,7 +148,8 @@ final class ScriptRuntime
     TraversalApi(ctx).install();
     XPathApi(ctx, exceptions).install();
     ranges = RangeApi(ctx, exceptions)..install();
-    cssom = CssomApi(ctx, exceptions, styleApi)
+    final typedOm = TypedOm(vm)..install();
+    cssom = CssomApi(ctx, exceptions, styleApi, typedOm)
       ..readSheet = ((href) => resolveScript?.call(href))
       ..install();
     fonts = FontsApi(ctx, eventTargets, exceptions, _runLater)..install();
@@ -238,7 +240,7 @@ final class ScriptRuntime
     MessagingApi(ctx, eventTargets, dispatchWindowEvent).install();
     IdbApi(ctx, eventTargets, exceptions).install();
     sockets = WebSocketApi(ctx, window, eventTargets, network.data)..install();
-    AnimationApi(ctx, eventTargets, exceptions, cssom).install();
+    AnimationApi(ctx, eventTargets, exceptions, cssom, typedOm).install();
     _windowHandlers();
     observers = ObserverHub(ctx, _clock)
       ..runTask = ((body) => _task(callbackBudget, body, name: 'observer'))

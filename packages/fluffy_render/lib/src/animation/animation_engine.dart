@@ -4,6 +4,8 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/animation/easing.dart';
 import 'package:fluffy_render/src/animation/interpolate.dart';
+import 'package:fluffy_render/src/animation/scroll_timelines.dart';
+import 'package:fluffy_render/src/animation/timeline_spec.dart';
 import 'package:fluffy_render/src/document/fluffy_document.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 
@@ -34,7 +36,8 @@ final class _Item {
        },
        count = 1,
        direction = 'normal',
-       fill = 'none';
+       fill = 'none',
+       driven = null;
 
   _Item.animation({
     required this.key,
@@ -46,6 +49,7 @@ final class _Item {
     required this.count,
     required this.direction,
     required this.fill,
+    this.driven,
   }) : isTransition = false,
        paintOnly = tracks.keys.every(_isPaintOnly),
        prop = -1;
@@ -69,6 +73,10 @@ final class _Item {
   final double count;
   final String direction;
   final String fill;
+
+  /// What drives an animation that follows a scroll or view timeline
+  /// rather than the clock; `null` for one on the clock.
+  final ScrollDriven? driven;
   bool paused = false;
   double _pausedAt = 0;
 
@@ -86,6 +94,35 @@ final class _Item {
     }
     paused = value;
   }
+}
+
+/// The timeline a scroll-driven animation follows and the part of it the
+/// animation runs over.
+final class ScrollDriven {
+  ScrollDriven(
+    this.node,
+    this.name,
+    this.index,
+    this.spec,
+    this.start,
+    this.end,
+  );
+
+  /// The element the animation runs on.
+  final int node;
+
+  /// The `@keyframes` it runs.
+  final String name;
+
+  /// Its place in the element's `animation-name` list.
+  final int index;
+  final TimelineSpec spec;
+  final RangeEdge start;
+  final RangeEdge end;
+
+  /// The timeline [spec] names, found again when styles changed.
+  ResolvedTimeline? resolved;
+  var resolvedAt = -1;
 }
 
 /// CSS transitions and keyframe animations. They run as overrides the style
@@ -134,13 +171,33 @@ final class AnimationEngine {
   /// animation that ended holding its last keyframe asks for no frames.
   bool get active {
     for (final MapEntry(key: node, value: items) in _items.entries) {
-      if (!_settled.contains(node)) return true;
       for (final item in items) {
-        if (!_holdsEnd(item)) return true;
+        // A scroll moves an animation on a scroll timeline, not a tick.
+        if (item.driven != null) continue;
+        if (!_settled.contains(node) || !_holdsEnd(item)) return true;
       }
     }
     return false;
   }
+
+  /// Finds scroll and view timelines and reads their progress.
+  late final ScrollTimelines timelines = ScrollTimelines(
+    document.arena,
+    document.layout,
+  );
+
+  /// Nodes with an animation on a scroll or view timeline.
+  final Set<int> _drivenNodes = {};
+
+  /// Bumped when a style changed while scroll-driven animations run, so
+  /// the timelines they name are found again.
+  var _styleEpoch = 0;
+
+  /// Whether any animation follows a scroll or view timeline.
+  bool get hasScrollDriven => _drivenNodes.isNotEmpty;
+
+  /// The elements with animations on scroll or view timelines.
+  Iterable<int> get scrollDrivenNodes => _drivenNodes;
 
   void dispose() {
     _styles.onStyleChanged = null;
@@ -151,11 +208,15 @@ final class AnimationEngine {
     _settled.clear();
     _applied.clear();
     _baseOf.clear();
+    _drivenNodes.clear();
   }
 
   // ───────────── noticing style changes ─────────────
 
   void _record(int node, int oldId, int newId, bool isFirst) {
+    if (_drivenNodes.isNotEmpty && _movesTimelines(oldId, newId, isFirst)) {
+      _styleEpoch++;
+    }
     final newBase = _styles.baseStyleId[node] ?? newId;
     final oldBase = _baseOf[node] ?? oldId;
     switch (_styles.baseStyleId.containsKey(node)) {
@@ -175,6 +236,120 @@ final class AnimationEngine {
     if (!interesting) return;
     _changes.add(_Change(node, oldBase, newBase, isFirst));
   }
+
+  /// The properties that decide which timeline an animation names finds.
+  static const List<int> _timelineProps = [
+    Prop.scrollTimelineName,
+    Prop.scrollTimelineAxis,
+    Prop.viewTimelineName,
+    Prop.viewTimelineAxis,
+    Prop.viewTimelineInset,
+    Prop.timelineScope,
+    Prop.overflowX,
+    Prop.overflowY,
+    Prop.display,
+  ];
+
+  /// Whether a style change from [oldId] to [newId] can change the
+  /// timelines animations find: an element added, or one that names a
+  /// timeline, scrolls or shows differently.
+  bool _movesTimelines(int oldId, int newId, bool isFirst) {
+    if (isFirst) return true;
+    final next = _styles.pool[newId];
+    final old = _styles.pool[oldId];
+    for (final prop in _timelineProps) {
+      if (next.kindOf(prop) != old.kindOf(prop) ||
+          next.numberOf(prop) != old.numberOf(prop)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Moves the animations on scroll and view timelines to where their
+  /// scroll containers are scrolled now: those of transform and opacity
+  /// only repaint, the rest are handed to the style engine. Returns whether
+  /// it marked nodes for restyling.
+  bool scrolled() {
+    if (_drivenNodes.isEmpty) return false;
+    var marked = false;
+    for (final node in _drivenNodes.toList()) {
+      if (!document.arena.isElement(node)) continue;
+      if (_paintsOnly(node) && _paint.of(node) != null) {
+        _applyPaint(node);
+        continue;
+      }
+      if (_apply(node)) marked = true;
+    }
+    return marked;
+  }
+
+  /// The animations of [node] that follow scroll or view timelines, in
+  /// order: the keyframes each runs, the timeline it follows (`null` while
+  /// none is found), the timeline's progress, and where the animation's
+  /// range starts and ends, all as shares of the timeline's whole range
+  /// (`null` while it is inactive).
+  List<
+    ({
+      String name,
+      int index,
+      ResolvedTimeline? timeline,
+      double? progress,
+      double? rangeStart,
+      double? rangeEnd,
+    })
+  >
+  scrollDrivenOf(int node) => [
+    for (final item in _items[node] ?? const <_Item>[])
+      if (item.driven case final driven?) _stateOf(driven),
+  ];
+
+  ({
+    String name,
+    int index,
+    ResolvedTimeline? timeline,
+    double? progress,
+    double? rangeStart,
+    double? rangeEnd,
+  })
+  _stateOf(ScrollDriven driven) {
+    final timeline = _resolved(driven);
+    final geometry = switch (timeline) {
+      final found? => timelines.geometry(found),
+      null => null,
+    };
+    if (timeline == null || geometry == null) {
+      return (
+        name: driven.name,
+        index: driven.index,
+        timeline: timeline,
+        progress: null,
+        rangeStart: null,
+        rangeEnd: null,
+      );
+    }
+    final (start, end) = timelines.range(
+      timeline,
+      geometry,
+      driven.start,
+      driven.end,
+    );
+    double? share(double offset) =>
+        ScrollTimelines.fraction(timeline, geometry, offset);
+    return (
+      name: driven.name,
+      index: driven.index,
+      timeline: timeline,
+      progress: share(timelines.offset(timeline)),
+      rangeStart: share(start),
+      rangeEnd: share(end),
+    );
+  }
+
+  /// After a layout pass, which may have moved the boxes scroll and view
+  /// timelines measure: brings their animations up to date. Returns
+  /// whether it marked nodes for restyling.
+  bool afterLayout() => scrolled();
 
   /// Starts what the last style pass asked for. Returns whether nodes were
   /// marked for another pass.
@@ -240,6 +415,9 @@ final class AnimationEngine {
     final directions = _list(next, Prop.animationDirection);
     final fills = _list(next, Prop.animationFillMode);
     final states = _list(next, Prop.animationPlayState);
+    final timelineTexts = _list(next, Prop.animationTimeline);
+    final rangeStarts = _list(next, Prop.animationRangeStart);
+    final rangeEnds = _list(next, Prop.animationRangeEnd);
     final items = _items.putIfAbsent(node, () => []);
     final wanted = <String>{};
     for (var index = 0; index < names.length; index++) {
@@ -248,6 +426,23 @@ final class AnimationEngine {
       final frames = _styles.keyframes[name];
       if (frames == null) continue;
       final key = 'animation:$name:$index';
+      final timelineText = _at(timelineTexts, index, 'auto');
+      final spec = TimelineSpec.parse(timelineText);
+      // An animation on no timeline has no effect.
+      if (spec is NoTimeline) continue;
+      final rangeStart = _at(rangeStarts, index, 'normal');
+      final rangeEnd = _at(rangeEnds, index, 'normal');
+      final driven = switch (spec) {
+        DocumentTimelineSpec() => null,
+        _ => ScrollDriven(
+          node,
+          name,
+          index,
+          spec,
+          RangeEdge.parse(rangeStart),
+          RangeEdge.parse(rangeEnd),
+        ),
+      };
       wanted.add(key);
       final duration = _seconds(_at(durations, index, '0s'));
       final delay = _seconds(_at(delays, index, '0s'));
@@ -260,6 +455,9 @@ final class AnimationEngine {
         countText,
         _at(directions, index, 'normal'),
         _at(fills, index, 'none'),
+        timelineText,
+        rangeStart,
+        rangeEnd,
       ].join('|');
       final paused = _at(states, index, 'running') == 'paused';
       final existing = items.where((item) => item.key == key).firstOrNull;
@@ -268,7 +466,8 @@ final class AnimationEngine {
         continue;
       }
       items.removeWhere((item) => item.key == key);
-      if (duration <= 0 && delay <= 0 && _at(fills, index, 'none') == 'none') {
+      final noTime = duration <= 0 && delay <= 0;
+      if (driven == null && noTime && _at(fills, index, 'none') == 'none') {
         continue;
       }
       final tracks = _tracks(frames, next);
@@ -286,6 +485,7 @@ final class AnimationEngine {
         },
         direction: _at(directions, index, 'normal'),
         fill: _at(fills, index, 'none'),
+        driven: driven,
       )..signature = signature;
       created.setPaused(paused, _now);
       items.add(created);
@@ -293,9 +493,21 @@ final class AnimationEngine {
     items.removeWhere(
       (item) => !item.isTransition && !wanted.contains(item.key),
     );
+    _noteDriven(node);
     if (items.isEmpty) {
       _items.remove(node);
       _clear(node);
+    }
+  }
+
+  void _noteDriven(int node) {
+    final items = _items[node];
+    final drives = items != null && items.any((item) => item.driven != null);
+    switch (drives) {
+      case true:
+        _drivenNodes.add(node);
+      case false:
+        _drivenNodes.remove(node);
     }
   }
 
@@ -543,12 +755,13 @@ final class AnimationEngine {
       case false:
         _items[node] = survivors;
     }
-    switch (survivors.isNotEmpty && survivors.every(_holdsEnd)) {
+    switch (survivors.isNotEmpty && _timedHoldEnd(survivors)) {
       case true:
         _settled.add(node);
       case false:
         _settled.remove(node);
     }
+    if (survivors.isEmpty) _drivenNodes.remove(node);
     if (values.isEmpty) return _clear(node);
     _syncPaint(node, values);
     final previous = _applied[node];
@@ -594,13 +807,23 @@ final class AnimationEngine {
   bool _isSettled(int node) {
     if (!_settled.contains(node)) return false;
     final items = _items[node];
-    return items != null && items.every(_holdsEnd);
+    return items != null && _timedHoldEnd(items);
+  }
+
+  /// Whether every animation of [items] on the clock holds its end, so a
+  /// tick changes nothing: one on a scroll timeline moves with scrolling.
+  bool _timedHoldEnd(List<_Item> items) {
+    for (final item in items) {
+      if (item.driven != null) continue;
+      if (!_holdsEnd(item)) return false;
+    }
+    return true;
   }
 
   /// Whether [item] is an animation past its end that holds its last
   /// keyframe, which no later tick changes.
   bool _holdsEnd(_Item item) {
-    if (item.isTransition || item.paused) return false;
+    if (item.isTransition || item.paused || item.driven != null) return false;
     if (item.fill != 'forwards' && item.fill != 'both') return false;
     final total = item.duration * item.count;
     return total.isFinite && _now - item.start - item.delay >= total;
@@ -609,6 +832,9 @@ final class AnimationEngine {
   /// Whether [item] still has an effect, and its progress through its
   /// keyframes now, `null` while it shows nothing.
   (bool, double?) _progressOf(_Item item) {
+    if (item.driven case final driven?) {
+      return (true, _drivenProgress(item, driven));
+    }
     final time = switch (item.paused) {
       true => item._pausedAt,
       false => _now,
@@ -641,6 +867,78 @@ final class AnimationEngine {
     final iteration = (elapsed / item.duration).floor();
     final local = (elapsed - iteration * item.duration) / item.duration;
     return (true, _directed(item, iteration, local));
+  }
+
+  /// The progress through its keyframes of [item], which follows a scroll
+  /// or view timeline, from where that timeline's source is scrolled;
+  /// `null` while the timeline is inactive or the animation is outside its
+  /// range and does not fill there.
+  double? _drivenProgress(_Item item, ScrollDriven driven) {
+    final timeline = _resolved(driven);
+    if (timeline == null) return null;
+    final geometry = timelines.geometry(timeline);
+    if (geometry == null) return null;
+    final position = timelines.offset(timeline);
+    final whole = ScrollTimelines.fraction(timeline, geometry, position);
+    if (whole == null) return null;
+    final (rangeStart, rangeEnd) = timelines.range(
+      timeline,
+      geometry,
+      driven.start,
+      driven.end,
+    );
+    final span = rangeEnd - rangeStart;
+    final along = switch (span > 0) {
+      true => (position - rangeStart) / span,
+      false => switch (position < rangeStart) {
+        true => double.negativeInfinity,
+        false => double.infinity,
+      },
+    };
+    // Times written for the clock become shares of the range.
+    final count = switch (item.count.isFinite && item.count > 0) {
+      true => item.count,
+      false => 1.0,
+    };
+    final timed = item.duration > 0.001 && item.duration.isFinite;
+    final total = item.delay + item.duration * count;
+    final (delayShare, iterationShare) = switch (timed && total > 0) {
+      true => (item.delay / total, item.duration / total),
+      false => (0.0, 1 / count),
+    };
+    final activeEnd = delayShare + iterationShare * count;
+    if (along < delayShare) {
+      final fillsBack = item.fill == 'backwards' || item.fill == 'both';
+      if (!fillsBack) return null;
+      return _directed(item, 0, 0);
+    }
+    // The end of the range is in it when the timeline is at its own end.
+    final atTimelineEnd = whole >= 1 - 1e-9;
+    final past =
+        along > activeEnd + 1e-9 ||
+        (along >= activeEnd - 1e-9 && !atTimelineEnd);
+    if (past) {
+      final fillsForward = item.fill == 'forwards' || item.fill == 'both';
+      if (!fillsForward) return null;
+      final fraction = count - count.floor();
+      final endProgress = switch (fraction == 0) {
+        true => 1.0,
+        false => fraction,
+      };
+      return _directed(item, math.max(0, count.ceil() - 1), endProgress);
+    }
+    final local = ((along - delayShare) / iterationShare).clamp(0.0, count);
+    final iteration = math.min(local.floor(), math.max(0, count.ceil() - 1));
+    final progress = (local - iteration).clamp(0.0, 1.0);
+    return _directed(item, iteration, progress);
+  }
+
+  ResolvedTimeline? _resolved(ScrollDriven driven) {
+    if (driven.resolvedAt == _styleEpoch) return driven.resolved;
+    driven
+      ..resolvedAt = _styleEpoch
+      ..resolved = timelines.resolve(driven.node, driven.spec);
+    return driven.resolved;
   }
 
   double _directed(_Item item, int iteration, double progress) {

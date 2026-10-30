@@ -3,6 +3,8 @@
 library;
 
 export 'package:fluffy_render/src/animation/animation_engine.dart';
+export 'package:fluffy_render/src/animation/scroll_timelines.dart';
+export 'package:fluffy_render/src/animation/timeline_spec.dart';
 export 'package:fluffy_render/src/document/document.dart';
 export 'package:fluffy_render/src/interaction/interaction.dart';
 export 'package:fluffy_render/src/layout/layout.dart';

@@ -375,7 +375,12 @@ final class LayoutEngine {
     if (y == pageScrollY) return;
     pageScrollY = y;
     if (_anchorsInUse) anchorScrolls.pageMoved();
+    onScrolled?.call();
   }
+
+  /// Told when the page or a box scrolled, for what follows scrolling,
+  /// such as animations on scroll timelines.
+  void Function()? onScrolled;
 
   /// Moves [node]'s scroll position; returns whether it changed.
   bool setScroll(int node, double x, double y) {
@@ -395,6 +400,7 @@ final class LayoutEngine {
     if (_anchorsInUse && !anchorScrolls.isEmpty) {
       anchorScrolls.scrollerMoved(node);
     }
+    onScrolled?.call();
     return true;
   }
 

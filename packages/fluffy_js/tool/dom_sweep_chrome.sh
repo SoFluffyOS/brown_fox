@@ -3,6 +3,11 @@
 # conformance/dom_sweep/chrome.json. Run it after changing battery.txt or
 # runner.js, then `tool/dom_sweep.sh --update`.
 #
+# `--dump-dom` draws no frames, so the checks named `layout.frames.*`, which
+# read scroll and view timelines that only become active once frames are
+# drawn, are answered by a second headless Chrome driven over the DevTools
+# protocol (tool/dom_sweep_frames.py), which draws them.
+#
 # Chrome runs headless (never on the user's display), holding the
 # machine-wide bench lock shared as a test suite does (tool/bench_lock.sh) and
 # also the lock BENCH_LOCK names, if any; only the processes it started are
@@ -32,6 +37,8 @@ run_chrome() {
   env -u DISPLAY timeout 90 "$chrome" --headless=new --no-sandbox --disable-gpu \
     --user-data-dir="$work/profile" --virtual-time-budget=60000 \
     --dump-dom "file://$work/page.html" 2>/dev/null > "$work/dump.html" || true
+  timeout 300 python3 -I tool/dom_sweep_frames.py "$chrome" "$work" layout.frames. \
+    "$work/frames.json" || true
 }
 if [ -n "${BENCH_LOCK:-}" ]; then
   exec {lock_fd}>"$BENCH_LOCK"
@@ -45,14 +52,16 @@ fi
 for pid in $(pgrep -f "[u]ser-data-dir=$work/profile" || true); do kill "$pid" 2>/dev/null || true; done
 
 version=$("$chrome" --version 2>/dev/null | tr -d "\n" | sed "s/ *$//")
-python3 -I - "$work/dump.html" "$dir/chrome.json" "$version" <<'PY'
-import datetime, html, json, re, sys
-dump, out, version = sys.argv[1], sys.argv[2], sys.argv[3]
+python3 -I - "$work/dump.html" "$dir/chrome.json" "$version" "$work/frames.json" <<'PY'
+import datetime, html, json, os, re, sys
+dump, out, version, frames = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 text = open(dump, encoding='utf-8').read()
 match = re.search(r'<pre id="__out">(.*?)</pre>', text, re.S)
 if not match or not match.group(1).strip():
     sys.exit('Chrome produced no results; see ' + dump)
 results = json.loads(html.unescape(match.group(1)))
+if os.path.exists(frames):
+    results.update(json.load(open(frames, encoding='utf-8')))
 data = {
     'chrome': version,
     'captured': datetime.date.today().isoformat(),

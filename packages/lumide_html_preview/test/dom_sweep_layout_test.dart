@@ -22,8 +22,17 @@ final class _SessionPage implements SweepPage {
     null => throw StateError('the sweep page runs no script'),
   };
 
+  /// The page's clock, which only [advance] moves.
+  var _clock = 0.0;
+
+  /// A frame [milliseconds] after the last: styles and layout brought up
+  /// to date as a view's frame does, then timers and animation frames run.
   @override
-  void advance(double milliseconds) {}
+  void advance(double milliseconds) {
+    _clock += milliseconds;
+    session.document.pump(800, 600);
+    runtime.tick(Duration(microseconds: (_clock * 1000).round()));
+  }
 }
 
 /// The checks of the DOM conformance sweep that read layout (`layout.*` in
