@@ -697,6 +697,58 @@ void main() {
     expect(_inkOf(pixels, red), [30, 5, 50, 17]);
   });
 
+  test('an inline block of another vertical mode on a sideways line stands '
+      'on the baseline by its margin edge, as a line of upright text '
+      'centres it (Chrome 155, Ahem 10px)', () {
+    String line(String id, String mode, String inner) =>
+        '<div style="width:360px"><div id="$id" style="writing-mode:$mode;'
+        'height:150px">Down <span id="${id}b" style="display:inline-block;'
+        'writing-mode:$inner;height:40px;padding:3px">one two three four'
+        '</span> text</div></div>';
+    final document = layoutHtml(
+      '<!DOCTYPE html><body style="margin:0;font:10px Ahem">'
+      '${line('a1', 'sideways-lr', 'vertical-rl')}'
+      '${line('a2', 'sideways-lr', 'vertical-lr')}'
+      '${line('a3', 'sideways-rl', 'vertical-lr')}'
+      '${line('a4', 'vertical-rl', 'sideways-lr')}'
+      '${line('a5', 'sideways-lr', 'sideways-rl')}'
+      '${line('a6', 'vertical-rl', 'vertical-lr')}',
+      width: 800,
+      height: 600,
+    );
+    List<double> across(String id) {
+      final rect = ClientRects(document.layout).of(document.byId(id)).single;
+      return [rect.left, rect.width];
+    }
+
+    expect(
+      [
+        for (final id in ['a1', 'a2', 'a3', 'a4', 'a5', 'a6']) across(id),
+      ],
+      [
+        [0, 48],
+        [0, 48],
+        [0, 48],
+        [0, 46],
+        [0, 48],
+        [0, 46],
+      ],
+    );
+    expect(
+      [
+        for (final id in ['a1b', 'a2b', 'a3b', 'a4b', 'a5b', 'a6b']) across(id),
+      ],
+      [
+        [0, 46],
+        [0, 46],
+        [2, 46],
+        [0, 46],
+        [0, 46],
+        [0, 46],
+      ],
+    );
+  });
+
   test('a vertical flex item is as wide as its line', () {
     final document = layoutHtml(
       '<!DOCTYPE html><div style="display:flex"><b id="v" '

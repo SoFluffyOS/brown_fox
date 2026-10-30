@@ -802,15 +802,7 @@ final class InlineBuilder {
     // Boxes around it are centred on the block's central baseline too.
     final root = engine.text.freshBoxes.font(engine.style(blockNode));
     final above = (root.ascent - root.descent) / 2;
-    // A box whose lines stack the other way along the page than the lines
-    // it stands on has no baseline to meet theirs: its middle does.
-    final childMode = engine.styles.styleOf(node).writingMode;
-    final blockMode = engine.styles.styleOf(blockNode).writingMode;
-    final otherStacking =
-        childMode != Kw.horizontalTb &&
-        blockMode != Kw.horizontalTb &&
-        childMode != blockMode;
-    if (baseline.isNaN || otherStacking) return height / 2 + above;
+    if (baseline.isNaN) return height / 2 + above;
     final own = engine.text.freshBoxes.font(style);
     var line = baseline - (own.ascent - own.descent) / 2;
     // What the box holds is mirrored across its content box when it writes
@@ -835,9 +827,23 @@ final class InlineBuilder {
   /// first.
   double _baselineOf(int node, ComputedStyle style) {
     final store = engine.store;
+    if (_writesOtherMode(node)) return double.nan;
     if (style.display != Kw.inlineBlock) return store.baseline[node];
     if (style.clipsContent) return double.nan;
     return store.lastBaseline[node];
+  }
+
+  /// Whether the box [node] writes in another vertical mode than the block it
+  /// stands in. Its lines are not those of the line it stands on, so it has
+  /// no baseline to meet theirs: its middle meets the central baseline of an
+  /// upright line, and its margin edge below stands on the baseline of a
+  /// sideways one.
+  bool _writesOtherMode(int node) {
+    final childMode = engine.styles.styleOf(node).writingMode;
+    final blockMode = engine.styles.styleOf(blockNode).writingMode;
+    return childMode != Kw.horizontalTb &&
+        blockMode != Kw.horizontalTb &&
+        childMode != blockMode;
   }
 
   /// The style of the box [node] sits in.
