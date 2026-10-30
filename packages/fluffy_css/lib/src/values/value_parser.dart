@@ -50,6 +50,8 @@ abstract final class ValueParser {
           };
           final startsValue =
               next == 0x28 ||
+              (next >= 0x30 && next <= 0x39) ||
+              next == 0x2E ||
               (next >= 0x61 && next <= 0x7A) ||
               (next >= 0x41 && next <= 0x5A);
           if (depth == 0 && startsValue) flush();

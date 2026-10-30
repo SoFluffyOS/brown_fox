@@ -15,4 +15,13 @@ void main() {
     expect(doc.boxOf('a').width, 160);
     expect(doc.boxOf('b').width, 120);
   });
+
+  test('a number right after a closing calc() is the next value', () {
+    final doc = layoutHtml(
+      '<div id="p" style="overflow: hidden"><div id="c">x</div></div>',
+      css: 'body { margin: 0 } #c { margin: calc(2 * 10px)0 calc(3 * 5px) }',
+    );
+    expect(doc.boxOf('c').y, 20);
+    expect(doc.boxOf('c').x, 0);
+  });
 }
