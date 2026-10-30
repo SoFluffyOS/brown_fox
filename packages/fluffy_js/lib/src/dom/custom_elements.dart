@@ -223,10 +223,8 @@ final class CustomElementsApi implements ReactionQueue {
     _byTag[definition.tag] = definition;
     _byConstructor[constructor] = definition;
     // Elements already in the page become instances.
-    for (final node in ctx.elementsUnder(0)) {
-      if (arena.tagAtom[node] == definition.tag) {
-        _queue.add(_Reaction(_Kind.upgrade, node));
-      }
+    for (final node in _inDocumentNamed(definition.tag)) {
+      _queue.add(_Reaction(_Kind.upgrade, node));
     }
     final waiting = _waiting.remove(name);
     if (waiting != null) {
@@ -235,6 +233,53 @@ final class CustomElementsApi implements ReactionQueue {
       }
     }
     drain();
+  }
+
+  /// The elements of the document's own tree named [tag], in document
+  /// order. The tag lane is read straight through and only its matches
+  /// climb to the document, so a definition costs one pass over typed data
+  /// rather than a walk of the page's tree: developer.mozilla.org defines
+  /// its components one after another over a page of thousands of nodes.
+  List<int> _inDocumentNamed(int tag) {
+    final tags = arena.tagAtom;
+    final found = <int>[];
+    for (var node = 1; node < arena.length; node++) {
+      if (tags[node] == tag && arena.isInside(node, 0)) found.add(node);
+    }
+    // Nodes script linked in sit out of index order.
+    if (found.length > 1 && !arena.isLinear) found.sort(_treeOrder);
+    return found;
+  }
+
+  /// Orders two nodes of the same tree as a walk of that tree meets them.
+  int _treeOrder(int a, int b) {
+    final pathA = _ancestry(a);
+    final pathB = _ancestry(b);
+    var depth = 0;
+    while (depth < pathA.length &&
+        depth < pathB.length &&
+        pathA[depth] == pathB[depth]) {
+      depth++;
+    }
+    if (depth == pathA.length) return -1;
+    if (depth == pathB.length) return 1;
+    var cursor = arena.nextSiblingIdx[pathA[depth]];
+    while (cursor != DocumentArena.noNode) {
+      if (cursor == pathB[depth]) return -1;
+      cursor = arena.nextSiblingIdx[cursor];
+    }
+    return 1;
+  }
+
+  /// [node] and its ancestors, the top of its tree first.
+  List<int> _ancestry(int node) {
+    final path = <int>[];
+    var cursor = node;
+    while (cursor != DocumentArena.noNode) {
+      path.add(cursor);
+      cursor = arena.parentIdx[cursor];
+    }
+    return path.reversed.toList();
   }
 
   // ───────────── construction ─────────────

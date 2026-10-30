@@ -50,6 +50,30 @@ void main() {
       );
     });
 
+    test('define upgrades the page\'s elements in document order, '
+        'not in the order they were made', () {
+      expect(
+        eval(
+          '''
+          const late = document.createElement('x-a');
+          late.id = 'late';
+          document.body.insertBefore(late, document.body.firstChild);
+          const host = document.getElementById('host').attachShadow({mode: 'open'});
+          host.innerHTML = '<x-a id="shadow"></x-a>';
+          const order = [];
+          class A extends HTMLElement { constructor() { super(); order.push(this.id) } }
+          customElements.define('x-a', A);
+          result = order.join();
+          ''',
+          html:
+              '<html><body><p><x-a id="one"></x-a></p><div id="host"></div>'
+              '<x-a id="two"></x-a><template><x-a id="t"></x-a></template>'
+              '</body></html>',
+        ),
+        "'late,one,two'",
+      );
+    });
+
     test('elements already in the page are upgraded on define', () {
       expect(
         eval(
