@@ -123,6 +123,43 @@ void main() {
       },
     );
 
+    testWidgets('a picture in a box of a set size is only painted again, '
+        'not laid out with the line it sits in', (tester) async {
+      fetcher = _Fetcher({
+        'https://site.example/a.png': _png(40, 20),
+        'https://site.example/b.png': _png(10, 10),
+      });
+      final gate = fetcher.gates['https://site.example/a.png'] = Completer();
+      session =
+          PreviewSession(
+            sources: FileSystemSources(),
+            host: RecordingPreviewHost(),
+            entryPath: 'https://site.example/',
+            fonts: FontResolver(
+              sansSerif: 'Ahem',
+              monospace: 'Ahem',
+              serif: 'Ahem',
+            ),
+            remote: fetcher,
+            sharedImages: SharedImages(),
+          )..reload(
+            '<p>${'<img src="b.png" width="10" height="10"> ' * 50}'
+            '<img id="pic" src="a.png" width="40" height="20"></p>',
+          );
+      final document = session.document..pump(400, 300);
+      // The other pictures come first.
+      await _wait(tester);
+      document.pump(400, 300);
+      final laidOut = document.layout.blocksLaidOut;
+      gate.complete();
+      await _wait(tester);
+      expect(document.arena.pipelineDirtyMask & DirtyFlags.layout, 0);
+      expect(document.arena.pipelineDirtyMask & DirtyFlags.paint, isNot(0));
+      document.pump(400, 300);
+      expect(document.layout.blocksLaidOut, laidOut);
+      expect(document.layout.width(document.byId('pic')), 40);
+    });
+
     testWidgets('a picture that fails puts its alt text in place', (
       tester,
     ) async {

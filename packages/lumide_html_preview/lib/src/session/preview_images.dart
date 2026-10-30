@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:lumide_html_preview/src/session/preview_sources.dart';
 import 'package:lumide_html_preview/src/session/remote_resources.dart';
@@ -277,12 +278,38 @@ final class PreviewImages extends ReplacedSizes {
     }
     if (nodes != null) {
       final arena = shown.arena;
+      final drawn = !_failed.contains(source);
       for (final node in nodes) {
         if (node >= arena.length || !arena.isElement(node)) continue;
-        arena.markDirty(node, DirtyFlags.layout | DirtyFlags.paint);
+        // A picture in a box of a set size only needs painting: on a page
+        // of 2,000 pictures each arrival laid out the line of all of them.
+        final keepsSize = drawn && _keepsSize(shown, node);
+        arena.markDirty(node, switch (keepsSize) {
+          true => DirtyFlags.paint,
+          false => DirtyFlags.layout | DirtyFlags.paint,
+        });
       }
     }
     shown.notifyChanged();
+  }
+
+  /// Whether the picture element [node] is as big whatever it shows: its
+  /// width and height are set, by its style, neither as a percentage, or
+  /// by its `width` and `height` attributes where its style leaves them.
+  static bool _keepsSize(FluffyDocument document, int node) {
+    final arena = document.arena;
+    if (arena.tagAtom[node] != Atoms.img) return false;
+    final style = document.layout.style(node);
+    bool set(int prop, int attribute) {
+      if (style.kindOf(prop) == ValueKind.length) {
+        return style.percentOf(prop) == 0;
+      }
+      if (!style.isAuto(prop)) return false;
+      final value = arena.attribute(node, attribute)?.trim() ?? '';
+      return double.tryParse(value) != null;
+    }
+
+    return set(Prop.width, Atoms.width) && set(Prop.height, Atoms.height);
   }
 
   /// Starts loading [source] now, before layout asks for it, so the file
