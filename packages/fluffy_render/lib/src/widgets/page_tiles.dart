@@ -44,6 +44,9 @@ final class PageTiles {
   var _viewRect = ui.Rect.zero;
   var _lastTop = double.nan;
 
+  /// Whether the view last moved down the page, where [recordAhead] goes.
+  var _movingDown = true;
+
   /// Whether a fixed or sticky box inside a clip or layer ties what was
   /// recorded to its scroll offset, so this state of the document is painted
   /// directly.
@@ -78,6 +81,7 @@ final class PageTiles {
       false => visible.top - _lastTop,
     };
     _lastTop = visible.top;
+    if (step != 0) _movingDown = step > 0;
     _sync(visible, changes, repaints, zoom);
     if (_scrollBound) {
       painter.paint(canvas, visible);
@@ -118,6 +122,52 @@ final class PageTiles {
     );
     _forgetView();
     _trim(visible);
+  }
+
+  /// Records, between frames, up to [step] more of the page past the edge
+  /// the view last moved towards, while what is recorded ahead of [visible]
+  /// is shorter than [distance], so the next frames of a scroll replay
+  /// recordings instead of making them. Only a page that is scrolling has
+  /// strips to extend; whether anything was recorded.
+  bool recordAhead(
+    ui.Rect visible, {
+    required HtmlPainter painter,
+    required int changes,
+    required int repaints,
+    required double zoom,
+    required double distance,
+    required double step,
+    double laidOutTo = double.infinity,
+  }) {
+    final current =
+        changes == _changes &&
+        repaints == _repaints &&
+        zoom == _zoom &&
+        visible.width == _width;
+    if (!current || _scrollBound || _strips.isEmpty) return false;
+    if (_bytes >= maxBytes) return false;
+    final first = _strips.first;
+    final last = _strips.last;
+    final showsRecorded =
+        first.top <= visible.top && last.bottom >= visible.bottom;
+    if (!showsRecorded) return false;
+    if (_movingDown) {
+      final edge = last.bottom;
+      final end = math.min(
+        laidOutTo,
+        math.min(visible.bottom + distance, edge + step),
+      );
+      if (end <= edge) return false;
+      final made = _record(edge, end, visible, painter, atEnd: true);
+      _trim(visible);
+      return made;
+    }
+    final edge = first.top;
+    final start = math.max(0.0, math.max(visible.top - distance, edge - step));
+    if (start >= edge) return false;
+    final made = _record(start, edge, visible, painter, atEnd: false);
+    _trim(visible);
+    return made;
   }
 
   /// Drops every recording.

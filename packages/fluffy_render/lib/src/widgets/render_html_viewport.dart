@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/paint/box_overlay.dart';
 import 'package:fluffy_render/src/paint/html_painter.dart';
@@ -112,6 +114,7 @@ class RenderHtmlViewport extends RenderBox {
   @override
   void detach() {
     idleLayout.cancel();
+    _cancelRecordAhead();
     _document.removeListener(_documentChanged);
     _document.repaints.removeListener(markNeedsPaint);
     _controller.removeListener(_controllerChanged);
@@ -122,6 +125,7 @@ class RenderHtmlViewport extends RenderBox {
   @override
   void dispose() {
     idleLayout.cancel();
+    _cancelRecordAhead();
     _tiles.dispose();
     _painter.dispose();
     super.dispose();
@@ -231,6 +235,51 @@ class RenderHtmlViewport extends RenderBox {
     _paintScrollbar(canvas, offset);
     _document.markPainted();
     idleLayout.framePainted(_document);
+    _scheduleRecordAhead();
+  }
+
+  /// Records the page past the edge a scroll moves towards between frames,
+  /// a band at a time, so a frame of the scroll replays recordings.
+  Timer? _recordAhead;
+
+  /// How far past the view a scroll finds the page recorded, in views.
+  static const _recordedAheadViews = 1.0;
+
+  /// The most one band recorded between frames covers, in views.
+  static const _bandViews = 0.5;
+
+  void _scheduleRecordAhead() {
+    _recordAhead?.cancel();
+    _recordAhead = Timer(Duration.zero, _recordAheadBand);
+  }
+
+  void _cancelRecordAhead() {
+    _recordAhead?.cancel();
+    _recordAhead = null;
+  }
+
+  void _recordAheadBand() {
+    _recordAhead = null;
+    if (!attached || !hasSize || _document.isDisposed) return;
+    final zoom = _controller.zoom;
+    final view = size.height / zoom;
+    final visible = Rect.fromLTWH(
+      0,
+      _controller.scrollY,
+      size.width / zoom,
+      view,
+    );
+    final recorded = _tiles.recordAhead(
+      visible,
+      painter: _painter,
+      changes: _document.changeCount,
+      repaints: _document.repaintCount,
+      zoom: zoom,
+      distance: view * _recordedAheadViews,
+      step: view * _bandViews,
+      laidOutTo: _document.layout.deferral.laidOutTo,
+    );
+    if (recorded) _recordAhead = Timer(Duration.zero, _recordAheadBand);
   }
 
   /// Lays out the page below the view between frames.

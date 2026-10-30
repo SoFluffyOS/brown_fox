@@ -313,6 +313,42 @@ void main() {
       expect(view.recordedHeight - before, 100);
     });
 
+    testWidgets('time between frames records the page the scroll moves to', (
+      tester,
+    ) async {
+      final doc = make();
+      final controller = HtmlViewportController();
+      final view = await mount(tester, doc, controller);
+      controller.scrollTo(30);
+      await tester.pump();
+      // Between frames: up to one view past the edge it moves towards.
+      await tester.pump(Duration.zero);
+      await tester.pump(Duration.zero);
+      await tester.pump(Duration.zero);
+      final before = view.pagesRecorded;
+      final height = view.recordedHeight;
+      expect(height, lessThanOrEqualTo(100 + 130 + 100));
+      for (final y in [60.0, 90.0]) {
+        controller.scrollTo(y);
+        await tester.pump();
+      }
+      // The frames of the scroll replayed what was recorded before them.
+      expect(view.pagesRecorded, before);
+      expect(view.recordedHeight, height);
+    });
+
+    testWidgets('a page standing still records nothing ahead', (
+      tester,
+    ) async {
+      final doc = make();
+      final controller = HtmlViewportController();
+      final view = await mount(tester, doc, controller);
+      await tester.pump(Duration.zero);
+      await tester.pump(Duration.zero);
+      expect(view.pagesRecorded, 1);
+      expect(view.recordedHeight, 100);
+    });
+
     testWidgets('a change to the document records the page again', (
       tester,
     ) async {
