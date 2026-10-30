@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
@@ -1048,8 +1049,9 @@ final class ScriptRuntime
     void visit(int node) {
       var slot = arena.firstAttr[node];
       while (slot != DocumentArena.noNode) {
-        final name = arena.atoms.resolve(arena.attrName[slot]);
-        if (name.startsWith('on') && name.length > 2) {
+        final atom = arena.attrName[slot];
+        if (_namesHandler(atom)) {
+          final name = arena.atoms.resolve(atom);
           _markInlineHandler(node, name.substring(2));
           if (parsed && name == 'onload') _parsedLinkLoads(node);
         }
@@ -1058,9 +1060,34 @@ final class ScriptRuntime
     }
 
     if (arena.isElement(root)) visit(root);
-    for (final node in ctx.elementsUnderLive(root)) {
+    // Marking a handler runs no script and moves no node, so the walk need
+    // not read the links afresh at each step: on a page of 10,000 elements
+    // the nested walk that does took a millisecond, most of the page's
+    // script time.
+    for (final node in ctx.elementsUnder(root)) {
       visit(node);
     }
+  }
+
+  /// Per attribute-name atom: 0 not yet asked, 1 an event handler (`on`
+  /// and a name), 2 anything else.
+  var _handlerAtoms = Uint8List(0);
+
+  bool _namesHandler(int atom) {
+    if (atom >= _handlerAtoms.length) {
+      final grown = Uint8List(math.max(atom + 1, arena.atoms.length));
+      grown.setRange(0, _handlerAtoms.length, _handlerAtoms);
+      _handlerAtoms = grown;
+    }
+    final known = _handlerAtoms[atom];
+    if (known != 0) return known == 1;
+    final name = arena.atoms.resolve(atom);
+    final handler = name.length > 2 && name.startsWith('on');
+    _handlerAtoms[atom] = switch (handler) {
+      true => 1,
+      false => 2,
+    };
+    return handler;
   }
 
   void _markInlineHandler(int node, String eventName) {
