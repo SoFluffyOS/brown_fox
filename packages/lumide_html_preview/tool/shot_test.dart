@@ -43,8 +43,9 @@ String _firstRun(FluffyDocument document, int node) {
 /// alone 100 ms, as a tab's view ticks them; with none waiting the clock
 /// jumps to the next timer. [virtualCapMs] bounds the page's clock and
 /// [wallCapMs] the real time spent, so a page that animates forever still
-/// gets its shot.
-Future<void> _settle(
+/// gets its shot. Returns how many animation frames ran, the page's clock
+/// and the real time spent, for the SHOT line.
+Future<({int frames, int clockMs, int wallMs})> _settle(
   PreviewSession session,
   double width,
   double height, {
@@ -58,6 +59,7 @@ Future<void> _settle(
   var now = 0;
   var quiet = 0;
   var lastShape = '';
+  var frames = 0;
   // Real time lets files arrive and pictures decode between rounds.
   final pause = Duration(
     milliseconds: switch (network) {
@@ -84,6 +86,7 @@ Future<void> _settle(
       (false, null) => now,
     };
     now = target.clamp(0, virtualCapMs);
+    if (framesWaiting) frames++;
     runtime?.tick(Duration(milliseconds: now));
     session.document.animations.tick(now.toDouble());
     final document = session.document..pump(width, height);
@@ -100,8 +103,9 @@ Future<void> _settle(
     final timersIdle = !framesWaiting && next == null && !animating;
     final clockSpent = now >= virtualCapMs;
     final idle = (timersIdle || clockSpent) && session.isNetworkIdle;
-    if (idle && quiet >= 3) return;
+    if (idle && quiet >= 3) break;
   }
+  return (frames: frames, clockMs: now, wallMs: wall.elapsedMilliseconds);
 }
 
 void main() {
@@ -154,7 +158,7 @@ void main() {
       session.document.pump(width, height);
       session.reload(File(html).readAsStringSync());
       final parseMs = stopwatch.elapsedMilliseconds;
-      await _settle(
+      final settled = await _settle(
         session,
         width,
         height,
@@ -252,6 +256,8 @@ void main() {
       stdout.writeln(
         'SHOT nodes=${document.arena.length} parse+script=${parseMs}ms '
         'settle=${layoutMs}ms paint=${paintMs}ms '
+        'frames=${settled.frames} clock=${settled.clockMs}ms '
+        'wall=${settled.wallMs}ms '
         'docHeight=${document.layout.documentHeight.round()} '
         'boxes=${painter.boxesPainted} '
         'paragraphs=${document.layout.paragraphs.length} '

@@ -5,7 +5,8 @@
 # SHOT_NET=0 keeps both browsers offline, so a saved page renders the same
 # from one run to the next. SHOT_HTTP=1 serves the folder to Chrome from a
 # server on loopback instead of file://, where Chrome refuses module scripts
-# and fetches the engine runs.
+# and fetches the engine runs; it holds font files back (SHOT_FONT_DELAY_MS)
+# so they arrive after the page's scripts have run.
 # It runs under the machine-wide bench lock (tool/bench_lock.sh), alone, and
 # the engine side in a memory-capped scope (tool/mem_cap.sh, BENCH_MEMORY_MAX,
 # default 6G): a page that runs away is killed at the cap and the run exits 137.
@@ -27,14 +28,27 @@ trap stop_server EXIT
 if [ "${SHOT_HTTP:-0}" = 1 ]; then
   port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
   # Pages are served as UTF-8, which Chrome assumes for a file:// page
-  # without a charset and the engine reads them as.
+  # without a charset and the engine reads them as. Font files are held
+  # SHOT_FONT_DELAY_MS (default 300) before they are sent: on loopback a
+  # page's web fonts raced its scripts, so a script that measured text, as
+  # a Chart.js chart measures its labels, measured it in the page's font in
+  # some runs and in the fallback in others (bsadmin 0.30% or 0.68%). Held,
+  # they arrive after the scripts have run, as on a first visit over a real
+  # network and as in the engine; Chrome's virtual time stands still while
+  # they are fetched, so the page's clock does not move meanwhile.
   python3 -I -c '
-import functools, http.server, sys
-handler = http.server.SimpleHTTPRequestHandler
-handler.extensions_map = {**handler.extensions_map, ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8"}
-server = http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), functools.partial(handler, directory=sys.argv[2]))
+import functools, http.server, sys, time
+fonts = (".woff2", ".woff", ".ttf", ".otf", ".eot")
+font_delay = int(sys.argv[3]) / 1000
+class Handler(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8"}
+    def do_GET(self):
+        if self.path.split("?")[0].lower().endswith(fonts):
+            time.sleep(font_delay)
+        return super().do_GET()
+server = http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), functools.partial(Handler, directory=sys.argv[2]))
 server.serve_forever()
-' "$port" "$dir" >/dev/null 2>&1 &
+' "$port" "$dir" "${SHOT_FONT_DELAY_MS:-300}" >/dev/null 2>&1 &
   server=$!
   for _ in $(seq 50); do
     curl -s -o /dev/null "http://127.0.0.1:$port/" && break
