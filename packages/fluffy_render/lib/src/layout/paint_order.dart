@@ -158,6 +158,8 @@ final class PaintOrder {
         _set(style, Prop.scale)) {
       return true;
     }
+    if (style.kindOf(Prop.perspective) == ValueKind.length) return true;
+    if (style.keywordOf(Prop.transformStyle) == Kw.preserve3d) return true;
     if (_set(style, Prop.filter) || _set(style, Prop.backdropFilter)) {
       return true;
     }

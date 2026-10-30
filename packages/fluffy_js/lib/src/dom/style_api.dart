@@ -729,7 +729,9 @@ final class JsComputedStyle extends JsObject {
   Object? lookup(String key) {
     final own = super.lookup(key);
     if (!identical(own, missing)) return own;
-    final kebab = kebabCase(key);
+    // A vendor spelling such as `webkitTransformStyle` reads its standard
+    // property.
+    final kebab = standardPropertyName(kebabCase(key));
     final id = PropertyTable.idOf(kebab);
     final named =
         id >= 0 ||

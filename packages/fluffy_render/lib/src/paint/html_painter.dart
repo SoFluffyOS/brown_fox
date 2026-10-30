@@ -140,6 +140,12 @@ final class HtmlPainter {
   final ui.Paint _selectionPaint = ui.Paint();
   late final PageSelection _selection = PageSelection.of(document);
   final ui.Paint _caretPaint = ui.Paint();
+  late final ThreeDSpace _space = ThreeDSpace(document.layout);
+
+  /// Per box that shares its 3D space with its children, while they are
+  /// painted: its matrix from the plane its 3D space is flattened into.
+  final Map<int, TransformMatrix> _accumulated = {};
+  static final TransformMatrix _identity = TransformMatrix.identity();
 
   LayoutEngine get _engine => document.layout;
 
@@ -351,6 +357,7 @@ final class HtmlPainter {
 
   void _paintDocument(ui.Canvas canvas, ui.Rect visible) {
     boxesPainted = 0;
+    _accumulated.clear();
     _scrollY = visible.top;
     final root = _engine.rootElement();
     if (root == DocumentArena.noNode) return;
@@ -553,6 +560,9 @@ final class HtmlPainter {
     final extentBottom = math.max(height, store.overflowBottom[node]);
     final animated = engine.animated.of(node);
     final flat = node == _flattening;
+    // A box that 3D reaches is drawn whole each frame: how it looks follows
+    // its ancestors' turns, which a recording of it alone would not.
+    final threeD = _space.inUse && _space.touches(node, style);
     if (animated != null && !flat) {
       final layers = _layers;
       final segments = _segments;
@@ -561,7 +571,8 @@ final class HtmlPainter {
           segments != null &&
           identical(canvas, segments) &&
           !segments.insideLayer &&
-          !sticky;
+          !sticky &&
+          !threeD;
       if (splits) {
         _composite(
           segments,
@@ -577,10 +588,40 @@ final class HtmlPainter {
       // Frozen in a segment, so a replay would not move it.
       layers?.replayable = false;
     }
-    final transform = switch (flat) {
-      true => null,
-      false => _transformOf(style, animated, x, y, width, height),
+    var transform = switch ((flat, threeD)) {
+      (true, _) => null,
+      (false, false) => _transformOf(style, animated, x, y, width, height),
+      (false, true) => _space.boxMatrix(
+        node,
+        style,
+        left: x,
+        top: y,
+        width: width,
+        height: height,
+        parentLeft: parentX,
+        parentTop: parentY,
+        animated: animated?.transform,
+      ),
     };
+    if (threeD) {
+      final shared = _space.sharesParentSpace(node);
+      final placed = transform ?? _identity;
+      final accumulated = switch (shared) {
+        true => switch (_accumulated[engine.arena.flatParent(node)]) {
+          final TransformMatrix parent => parent.multiply(placed),
+          null => placed,
+        },
+        false => placed,
+      };
+      if (style.hidesBackface && accumulated.showsBack) return;
+      final keeps = style.keeps3D;
+      if (keeps) _accumulated[node] = accumulated;
+      // Outside a shared 3D space the box is drawn flat into its parent's
+      // plane; inside one, or starting one, depth carries on to its
+      // children and is dropped where the picture meets the page.
+      final flattens = !shared && !keeps;
+      if (flattens && transform != null) transform = transform.flattened();
+    }
     // Inside a transformed box the visible rectangle no longer applies, nor
     // inside one an animation moves.
     final area = switch (transform == null && !sticky && !flat) {

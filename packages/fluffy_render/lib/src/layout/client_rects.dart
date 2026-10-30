@@ -270,7 +270,8 @@ final class ClientRects {
       final ancestor = engine.style(cursor);
       final ancestorTag = arena.tagAtom[cursor];
       final placesPositioned =
-          ancestor.position != Kw.staticPosition || ancestor.hasTransform;
+          ancestor.position != Kw.staticPosition ||
+          ancestor.containsByTransform;
       final isCell = switch (ancestorTag) {
         Atoms.td || Atoms.th || Atoms.table => !positioned,
         _ => false,

@@ -1288,6 +1288,11 @@ final class StyleEngine implements StyleInvalidation {
   /// must keep such boxes behind the content of their stacking context.
   bool usesNegativeZIndex = false;
 
+  /// Whether any element sets `perspective`, `transform-style: preserve-3d`
+  /// or `backface-visibility: hidden`, so painting must follow 3D rendering
+  /// contexts; a page without them paints each transform on its own.
+  bool uses3D = false;
+
   /// Whether any resolved length used `vw` or `vh`, so a viewport resize
   /// changes computed values.
   var _usesViewportUnits = false;
@@ -2941,6 +2946,11 @@ final class StyleEngine implements StyleInvalidation {
         _first[Prop.zIndex] < 0 &&
         position != Kw.staticPosition;
     if (hasNegativeZ) usesNegativeZIndex = true;
+    final threeD =
+        _kinds[Prop.perspective] == ValueKind.length ||
+        _first[Prop.transformStyle].toInt() == Kw.preserve3d ||
+        _first[Prop.backfaceVisibility].toInt() == Kw.hidden;
+    if (threeD) uses3D = true;
     if (_first[Prop.writingMode].toInt() != Kw.horizontalTb) {
       usesVerticalWriting = true;
     }

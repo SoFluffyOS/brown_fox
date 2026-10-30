@@ -212,8 +212,14 @@ abstract final class Kw {
   static const int tableFooterGroup = 191;
   static const int content = 192;
 
+  /// `transform-style` values.
+  static const int flat = 193;
+  static const int preserve3d = 194;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
+    'flat': flat,
+    'preserve-3d': preserve3d,
     'ltr': ltr,
     'rtl': rtl,
     'embed': embed,

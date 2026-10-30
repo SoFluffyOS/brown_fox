@@ -45,6 +45,7 @@ const Map<String, String> propertySyntaxes = {
   'transform': 'none | <transform-function>+',
   'transform-origin': '<position-3d>',
   'perspective-origin': '<position>',
+  'perspective': 'none | <length [0,inf]>',
   'translate': 'none | <length-percentage> [ <length-percentage> <length>? ]?',
   'rotate': 'none | <angle> | [ x | y | z | <number>{3} ] && <angle>',
   'scale': 'none | [ <number> | <percentage> ]{1,3}',

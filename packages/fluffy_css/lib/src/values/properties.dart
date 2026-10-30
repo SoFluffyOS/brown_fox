@@ -306,7 +306,18 @@ abstract final class Prop {
   /// `transform-origin`.
   static const int perspectiveOrigin = 181;
 
-  static const int count = 182;
+  /// How far the viewer stands from the plane of the children: a length,
+  /// or `none`.
+  static const int perspective = 182;
+
+  /// Whether the children share the box's 3D space (`preserve-3d`) or are
+  /// drawn flat into its plane (`flat`).
+  static const int transformStyle = 183;
+
+  /// Whether the box shows when turned away from the viewer.
+  static const int backfaceVisibility = 184;
+
+  static const int count = 185;
 }
 
 abstract final class PropertyTable {
@@ -2024,6 +2035,30 @@ abstract final class PropertyTable {
       affectsLayout: false,
       initial: CssValue.none,
       keywords: null,
+    ),
+    PropertyInfo(
+      'perspective',
+      Grammar.lengthNone,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'transform-style',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.flat),
+      keywords: {Kw.flat, Kw.preserve3d},
+    ),
+    PropertyInfo(
+      'backface-visibility',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.keyword(Kw.visible),
+      keywords: {Kw.visible, Kw.hidden},
     ),
   ];
 

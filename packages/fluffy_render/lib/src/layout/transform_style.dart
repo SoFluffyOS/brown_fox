@@ -163,6 +163,34 @@ extension TransformStyle on ComputedStyle {
 
   static final RegExp _spaces = RegExp(r'\s+');
 
+  /// Whether `perspective` is set: the children are seen from a distance.
+  bool get hasPerspective => kindOf(Prop.perspective) == ValueKind.length;
+
+  /// Whether the box is not drawn when its back faces the viewer.
+  bool get hidesBackface => keywordOf(Prop.backfaceVisibility) == Kw.hidden;
+
+  /// Whether the children share the box's 3D space: `preserve-3d`, unless
+  /// the box groups what it holds into one picture first (it clips, fades,
+  /// filters or masks it), which flattens it.
+  bool get keeps3D {
+    if (keywordOf(Prop.transformStyle) != Kw.preserve3d) return false;
+    final groups =
+        clipsContent ||
+        opacity < 1 ||
+        rawAtom(Prop.filter) >= 0 ||
+        rawAtom(Prop.clipPath) >= 0 ||
+        rawAtom(Prop.maskImage) >= 0;
+    return !groups;
+  }
+
+  /// Whether the box is a containing block for the positioned boxes inside
+  /// it because of how it is transformed: a transform, a perspective for
+  /// its children, or a 3D space it shares with them.
+  bool get containsByTransform =>
+      hasTransform ||
+      hasPerspective ||
+      keywordOf(Prop.transformStyle) == Kw.preserve3d;
+
   /// Whether `translate`, `rotate` or `scale` is set.
   bool get hasIndividualTransform =>
       rawAtom(Prop.translate) >= 0 ||

@@ -60,7 +60,8 @@ final class UsedStyle {
     var cursor = _arena.flatParent(node);
     while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
       final ancestor = engine.style(cursor);
-      if (ancestor.position != Kw.staticPosition || ancestor.hasTransform) {
+      if (ancestor.position != Kw.staticPosition ||
+          ancestor.containsByTransform) {
         return cursor;
       }
       cursor = _arena.flatParent(cursor);
@@ -120,7 +121,8 @@ final class UsedStyle {
       while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
         final ancestor = engine.style(cursor);
         final places =
-            ancestor.position != Kw.staticPosition || ancestor.hasTransform;
+            ancestor.position != Kw.staticPosition ||
+            ancestor.containsByTransform;
         if (places) return _paddingBox(cursor, ancestor);
         cursor = _arena.flatParent(cursor);
       }

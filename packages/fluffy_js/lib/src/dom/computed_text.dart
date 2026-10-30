@@ -56,7 +56,6 @@ final class ComputedText {
   static const Map<String, String> _unmodeled = {
     'accent-color': 'auto',
     'appearance': 'none',
-    'backface-visibility': 'visible',
     'background-attachment': 'scroll',
     'background-origin': 'padding-box',
     'border-image-slice': '100%',
@@ -69,7 +68,6 @@ final class ComputedText {
     'image-rendering': 'auto',
     'list-style-image': 'none',
     'orphans': '2',
-    'perspective': 'none',
     'overflow-anchor': 'auto',
     'quotes': 'auto',
     'resize': 'none',
@@ -78,7 +76,6 @@ final class ComputedText {
     'text-decoration-style': 'solid',
     'text-rendering': 'auto',
     'text-underline-offset': 'auto',
-    'transform-style': 'flat',
     'widows': '2',
     'zoom': '1',
   };
