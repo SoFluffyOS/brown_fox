@@ -12,6 +12,7 @@ export 'package:fluffy_html/fluffy_html.dart'
         Utf8ChunkDecoder;
 export 'package:fluffy_js/fluffy_js.dart'
     show ClipboardAccess, ScriptCompileWorker;
+export 'package:lumide_html_preview/src/fonts/system_fonts.dart';
 export 'package:lumide_html_preview/src/session/background_timers.dart';
 export 'package:lumide_html_preview/src/session/cookie_access.dart';
 export 'package:lumide_html_preview/src/session/frozen_page.dart';

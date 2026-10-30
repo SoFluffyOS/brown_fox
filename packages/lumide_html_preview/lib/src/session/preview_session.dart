@@ -43,6 +43,7 @@ class PreviewSession extends ChangeNotifier {
     required this.host,
     required String entryPath,
     FontResolver? fonts,
+    Future<PlatformFonts?>? platformFonts,
     Map<String, String>? localStorage,
     RemoteFetcher? remote,
     this.cookies,
@@ -66,7 +67,24 @@ class PreviewSession extends ChangeNotifier {
     if (remote != null) {
       _remote = RemoteResources(fetcher: remote, onArrived: _resourceArrived);
     }
+    if (platformFonts != null) unawaited(_usePlatformFonts(platformFonts));
   }
+
+  /// Draws pages in the system's fonts as Chrome picks them once they are
+  /// read, laying the page on screen out again in them.
+  Future<void> _usePlatformFonts(Future<PlatformFonts?> platformFonts) async {
+    final fonts = await platformFonts;
+    if (fonts == null || _disposed) return;
+    _fonts
+      ..onChange = _fontsChanged
+      ..usePlatformFonts(fonts);
+    _fontsChanged();
+  }
+
+  var _disposed = false;
+
+  /// The platform answered late about the fonts of the page's language.
+  void _fontsChanged() => _imageLoaded();
 
   final PreviewSources sources;
   final PreviewHost host;
@@ -988,6 +1006,7 @@ class PreviewSession extends ChangeNotifier {
     _loadClock = clock;
     _settledReported = false;
     final baseUrl = _documentBase(html);
+    _fonts.documentLang = _documentLang(html);
     _announcePolicies(html);
     _announceHints(html, baseUrl);
     late final PreviewImages images;
@@ -1964,6 +1983,28 @@ class PreviewSession extends ChangeNotifier {
     return html;
   }
 
+  /// The language the root element of [html] names, which picks the fonts
+  /// Chrome falls back to for the page's text.
+  String? _documentLang(String html) {
+    final head = html.substring(0, html.length.clamp(0, _langWindow));
+    final tagStart = head.toLowerCase().indexOf(_htmlTagStart);
+    if (tagStart < 0) return null;
+    final tagEnd = html.indexOf('>', tagStart);
+    if (tagEnd < 0) return null;
+    final match = _langAttribute.firstMatch(html.substring(tagStart, tagEnd));
+    if (match == null) return null;
+    return match.group(1) ?? match.group(2) ?? match.group(3);
+  }
+
+  static const String _htmlTagStart = '<html';
+
+  /// How far into a page its root element is looked for.
+  static const int _langWindow = 8192;
+  static final RegExp _langAttribute = RegExp(
+    r'''\slang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))''',
+    caseSensitive: false,
+  );
+
   String _documentBase(String html) {
     if (!isRemoteDocument) return _entryPath;
     final match = _baseTag.firstMatch(_headOf(html));
@@ -2784,6 +2825,12 @@ class PreviewSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    if (_fonts.onChange == _fontsChanged) {
+      _fonts
+        ..onChange = null
+        ..dispose();
+    }
     controller.removeListener(_viewMoved);
     _stopObserving();
     _backgroundTimers.show();

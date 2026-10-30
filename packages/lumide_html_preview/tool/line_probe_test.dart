@@ -52,7 +52,6 @@ void main() {
       return;
     }
     await tester.runAsync(() async {
-      await loadShotFonts();
       final reader = File('$dir/probe.js').readAsStringSync();
       final pages = (env['PROBE_PAGES'] ?? '').split(',');
       final showAll = env['PROBE_SHOW'] == 'all';

@@ -128,7 +128,6 @@ void main() {
     final scrollOut = env['SHOT_SCROLL_OUT'];
     PreviewSession? scrolled;
     await tester.runAsync(() async {
-      await loadShotFonts();
       final host = RecordingPreviewHost();
       final network = env['SHOT_NET'] != '0';
       if (network) HttpOverrides.global = null;

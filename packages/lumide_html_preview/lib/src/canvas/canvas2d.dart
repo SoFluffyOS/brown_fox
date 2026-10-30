@@ -1428,6 +1428,7 @@ final class Canvas2dBackend implements OffscreenHost {
 
   ui.Paragraph _paragraph(String text, CanvasState state, ui.Paint? paint) {
     final font = _parseFont(state.font);
+    fonts.prepareText(text, font.family);
     final resolved = fonts.resolve(font.family);
     final builder =
         ui.ParagraphBuilder(
