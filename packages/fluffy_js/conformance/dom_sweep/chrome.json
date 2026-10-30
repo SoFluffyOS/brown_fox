@@ -1642,6 +1642,27 @@
   "layout.scroll.body.absViaBlock": "[2600]",
   "layout.scroll.body.fixed": "[0]",
   "layout.scroll.body.absRight": "[3010,0]",
-  "layout.scroll.body.absClipped": "[0]"
+  "layout.scroll.body.absClipped": "[0]",
+  "gcs3d.transform": "[\"matrix3d(-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1)\",\"matrix3d(0.728028, 0.608789, -0.315202, 0, -0.525105, 0.790791, 0.314508, 0, 0.440727, -0.0634566, 0.895395, 0, 0, 0, 0, 1)\",\"matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, 0, 0, 0, 10, 1)\",\"matrix3d(1, 0, 0, 0, 0, 0.866025, 0.5, -0.001, 0, -0.5, 0.866025, -0.00173205, 0, 0, 0, 1)\",\"matrix3d(0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1)\",\"matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -0.002, 10, 20, 30, 1)\",\"matrix3d(2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 4, 0, 2, 6, 12, 1)\",\"matrix3d(0.954189, 0.5, 0, 0, -0.347296, 0.866025, 0, 0, 0, 0, 1, 0, 0, 0, 10, 1)\"]",
+  "gcs3d.props": "[[\"none\",\"flat\",\"visible\"],[\"100px\",\"preserve-3d\",\"hidden\"],[\"20px\"],[\"none\"],[\"0px\"],[\"flat\"]]",
+  "gcs3d.webkit": "[\"50px\",\"preserve-3d\",\"hidden\",\"50px\",\"preserve-3d\"]",
+  "gcs3d.supports": "[true,false,false,true,true,true]",
+  "layout.anim3d.axes": "[0.667,0,-0.667,0,0,0.667,0.667,0,0.667,-0.667,0,0,0,0,0,1]",
+  "layout.anim3d.padded": "[-0.707,0.707,-0.707,-0.707,0,0]",
+  "layout.anim3d.matrix": "[1.061,1.061,-1.061,1.061,0,0]",
+  "layout.anim3d.perspective": "[0.866,0,-0.5,0.001,0,1,0,0,0.5,0,0.866,-0.005,0,0,0,1]",
+  "layout.computed.transform.percent": "[\"matrix(1, 0, 0, 1, 50, 4)\",\"matrix3d(0.866025, 0, -0.5, 0, 0, 1, 0, 0, 0.5, 0, 0.866025, 0, 100, 5, 5, 1)\"]",
+  "layout.rect3d.rotateY": "[75,0,50,60]",
+  "layout.rect3d.perspective": "[57,-6,73,73]",
+  "layout.rect3d.origin": "[68,0,55,73]",
+  "layout.rect3d.preserve": "[76,-9,96,78]",
+  "layout.rect3d.flat": "[53,-3,87,65]",
+  "layout.rect3d.matrix3d": "[57,-6,73,73]",
+  "layout.rect3d.clientRects": "[1,-6,4,89,13]",
+  "layout.hit3d.rotateY": "[\"a\",\"sandbox\",\"a\",\"sandbox\"]",
+  "layout.hit3d.perspective": "[\"a\",\"\",\"a\",\"\"]",
+  "layout.hit3d.card": "[\"b\",\"f\"]",
+  "layout.hit3d.ring": "\"n\"",
+  "layout.hit3d.click": "[\"a\",\"\",\"a\"]"
  }
 }
