@@ -707,6 +707,21 @@ final class LayoutEngine {
   ui.Rect borderBoxInDocument(int node) =>
       rectInDocument(node, ui.Rect.fromLTWH(0, 0, width(node), height(node)));
 
+  /// Where [node] sits in the document from the positions layout stored
+  /// alone, as the boxes it stands in lay it out, without the turning and
+  /// mirroring they do to what they hold, or the scroll of any of them.
+  (double, double) layoutOrigin(int node) {
+    var left = 0.0;
+    var top = 0.0;
+    var cursor = node;
+    while (cursor != DocumentArena.noNode && arena.isElement(cursor)) {
+      left += x(cursor) + store.offsetX[cursor];
+      top += y(cursor) + store.offsetY[cursor];
+      cursor = arena.flatParent(cursor);
+    }
+    return (left, top);
+  }
+
   /// [rect], in the frame of [node]'s border box, in the document: or in
   /// the frame its content is laid out in, with [inContent], which differs
   /// for the root of an orthogonal flow, whose content is laid out turned.
@@ -758,6 +773,14 @@ final class LayoutEngine {
         y(cursor) + store.offsetY[cursor],
       );
       final parent = arena.flatParent(cursor);
+      if (style(cursor).position == Kw.fixed) {
+        // A fixed box is placed against the viewport, and stored as far from
+        // the layout origin of its parent as that is from the viewport, so
+        // the boxes around it, which turn and mirror what they hold, have
+        // nothing to say about where it stands.
+        final (originX, originY) = layoutOrigin(parent);
+        return result.translate(originX, originY);
+      }
       result = flippedLines.placeOnFlippedLine(cursor, parent, result);
       if (style(cursor).position == Kw.absolute) {
         placedAgainst = writing.containerOf(cursor);

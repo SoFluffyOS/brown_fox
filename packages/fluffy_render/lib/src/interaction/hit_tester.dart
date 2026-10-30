@@ -650,7 +650,9 @@ final class HitTester {
     }
     // A fixed box is laid out against the viewport but stored relative to
     // its parent, so it is placed from the parent's own origin.
-    final (parentX, parentY) = _layoutOrigin(engine.arena.flatParent(node));
+    final (parentX, parentY) = engine.layoutOrigin(
+      engine.arena.flatParent(node),
+    );
     final isFixed = engine.style(node).position == Kw.fixed;
     _visit(
       node,
@@ -700,20 +702,6 @@ final class HitTester {
         py - scrollY,
       ),
     );
-  }
-
-  /// Where [node] sits in the document from layout positions alone, ignoring
-  /// the scroll of any container, as the painter places fixed boxes.
-  (double, double) _layoutOrigin(int node) {
-    var x = 0.0;
-    var y = 0.0;
-    var cursor = node;
-    while (cursor != DocumentArena.noNode && engine.arena.isElement(cursor)) {
-      x += engine.x(cursor) + engine.store.offsetX[cursor];
-      y += engine.y(cursor) + engine.store.offsetY[cursor];
-      cursor = engine.arena.flatParent(cursor);
-    }
-    return (x, y);
   }
 
   int _test(_Candidate candidate, double px, double py) {

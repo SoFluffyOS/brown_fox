@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:fluffy_render/fluffy_render.dart';
@@ -660,6 +661,42 @@ void main() {
     expect(pixels.at(50, 10), 0xFFFFFFFF);
   });
 
+  test('a fixed box inside a box that mirrors what it holds is placed against '
+      'the viewport, not mirrored with the boxes around it', () async {
+    final (document, pixels) = await inMirrored(
+      '<div id="a" style="position:fixed;width:20px;height:12px;'
+      'background:#f00;left:30px;top:5px"></div>',
+    );
+    _near(
+      ClientRects(document.layout).of(document.byId('a')).single,
+      [30, 5, 20, 12],
+    );
+    expect(_inkOf(pixels, red), [30, 5, 50, 17]);
+    final hits = HitTester(document.layout);
+    expect(hits.hitTest(35, 8), document.byId('a'));
+    expect(hits.hitTest(10, 8), isNot(document.byId('a')));
+  });
+
+  test('a fixed box in a page with padding and a wrapper, inside nested '
+      'vertical boxes, is where the viewport puts it', () async {
+    final document = layoutHtml(
+      '<!DOCTYPE html><body style="margin:0;padding:8px;width:384px">'
+      '<div style="width:360px"><div style="writing-mode:vertical-rl;'
+      'height:150px"><div id="n" style="writing-mode:vertical-lr;'
+      'position:relative;height:100px;width:90px"><div id="a" '
+      'style="position:fixed;left:30px;top:5px;width:20px;height:12px;'
+      'background:#f00"></div></div></div></div>',
+      width: 400,
+      height: 300,
+    );
+    final pixels = await renderPixels(document, width: 400, height: 300);
+    _near(
+      ClientRects(document.layout).of(document.byId('a')).single,
+      [30, 5, 20, 12],
+    );
+    expect(_inkOf(pixels, red), [30, 5, 50, 17]);
+  });
+
   test('a vertical flex item is as wide as its line', () {
     final document = layoutHtml(
       '<!DOCTYPE html><div style="display:flex"><b id="v" '
@@ -675,4 +712,22 @@ void _near(Rect rect, List<double> expected) {
   for (var index = 0; index < 4; index++) {
     expect(actual[index], closeTo(expected[index], 0.01));
   }
+}
+
+/// The box ([left], [top], [right], [bottom]) around the pixels of [color].
+List<int> _inkOf(Pixels pixels, int color) {
+  var left = pixels.width;
+  var top = pixels.height;
+  var right = -1;
+  var bottom = -1;
+  for (var y = 0; y < pixels.height; y++) {
+    for (var x = 0; x < pixels.width; x++) {
+      if (pixels.at(x, y) != color) continue;
+      left = math.min(left, x);
+      top = math.min(top, y);
+      right = math.max(right, x + 1);
+      bottom = math.max(bottom, y + 1);
+    }
+  }
+  return [left, top, right, bottom];
 }

@@ -1263,20 +1263,6 @@ final class HtmlPainter {
     }
   }
 
-  /// Where [node] sits in the document from layout positions alone, ignoring
-  /// the scroll of any container.
-  (double, double) _layoutOrigin(int node) {
-    var x = 0.0;
-    var y = 0.0;
-    var cursor = node;
-    while (cursor != DocumentArena.noNode && _engine.arena.isElement(cursor)) {
-      x += _engine.x(cursor) + _engine.store.offsetX[cursor];
-      y += _engine.y(cursor) + _engine.store.offsetY[cursor];
-      cursor = _engine.arena.flatParent(cursor);
-    }
-    return (x, y);
-  }
-
   /// Paints the deferred boxes of [context] by z-index and tree order, those
   /// [layers] names; the others stay for later.
   void _flush(
@@ -1349,7 +1335,9 @@ final class HtmlPainter {
     // A fixed box is laid out against the viewport but stored relative to
     // its parent, so it is painted from the parent's own origin. So is an
     // absolute one of the top layer, which stands in the page.
-    final (parentX, parentY) = _layoutOrigin(_engine.arena.flatParent(node));
+    final (parentX, parentY) = _engine.layoutOrigin(
+      _engine.arena.flatParent(node),
+    );
     if (isFixed && _splitsMoving && _wrapDepth == 0) {
       if (atTop) {
         _moving.add(_Moving(node, parentX, parentY, true, backdrop: true));

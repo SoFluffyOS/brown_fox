@@ -180,7 +180,22 @@ final class WritingModes {
     if (root == DocumentArena.noNode) return base;
     final frame = modeOf(root);
     if (!_vertical(frame)) return base;
+    if (placedByViewport(node)) return base;
     return turnedBy(node, _tableOf(node));
+  }
+
+  /// Whether the offsets of [node] are read against the viewport of a page
+  /// that writes across: a fixed box, whatever the boxes it stands in do to
+  /// what they hold, takes its sides as the page has them.
+  bool placedByViewport(int node) {
+    if (_styles.styleOf(node).position != Kw.fixed) return false;
+    var top = node;
+    var parent = _arena.flatParent(top);
+    while (parent != DocumentArena.noNode && _arena.isElement(parent)) {
+      top = parent;
+      parent = _arena.flatParent(top);
+    }
+    return !_vertical(modeOf(top));
   }
 
   /// The mode of the flow [node] stands in: its parent's, or for a box
