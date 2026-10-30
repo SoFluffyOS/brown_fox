@@ -3481,7 +3481,12 @@ final class StyleEngine implements StyleInvalidation {
     String? Function(int atom) lookup,
     int depth,
   ) {
-    final replaced = _replaceVars(text, lookup, depth);
+    final withVars = _replaceVars(text, lookup, depth);
+    final replaced = switch (withVars) {
+      final found? when EnvironmentVariables.usedIn(found) =>
+        EnvironmentVariables.substitute(found),
+      _ => withVars,
+    };
     if (replaced != null && replaced.length > PageLimits.cssSubstitutedChars) {
       _stoppedBy(_substitutionStop);
       return null;

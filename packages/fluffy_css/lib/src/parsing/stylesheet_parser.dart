@@ -4,6 +4,7 @@ import 'package:fluffy_css/src/parsing/declaration_parser.dart';
 import 'package:fluffy_css/src/parsing/media.dart';
 import 'package:fluffy_css/src/parsing/stylesheet.dart';
 import 'package:fluffy_css/src/selectors/selectors.dart';
+import 'package:fluffy_css/src/values/values.dart';
 
 /// Parses CSS text. Invalid rules and declarations are skipped, as a
 /// browser does, so one typo never loses the rest of a sheet.
@@ -710,7 +711,8 @@ final class StyleSheetParser {
         continue;
       }
       if (value.isEmpty) continue;
-      if (value.contains('var(')) {
+      // `var()` and `env()` take their values where the element is styled.
+      if (value.contains('var(') || EnvironmentVariables.usedIn(value)) {
         result.add(
           Declaration.deferred(
             name.toLowerCase(),

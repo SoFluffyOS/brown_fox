@@ -3,6 +3,7 @@ export 'package:fluffy_css/src/values/color_scheme.dart';
 export 'package:fluffy_css/src/values/computed_value.dart';
 export 'package:fluffy_css/src/values/css_color.dart';
 export 'package:fluffy_css/src/values/css_value.dart';
+export 'package:fluffy_css/src/values/environment_variables.dart';
 export 'package:fluffy_css/src/values/keywords.dart';
 export 'package:fluffy_css/src/values/math_expr.dart';
 export 'package:fluffy_css/src/values/math_fold.dart';
