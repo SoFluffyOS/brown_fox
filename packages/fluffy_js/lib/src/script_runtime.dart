@@ -391,6 +391,12 @@ final class ScriptRuntime
 
   set turnWanted(bool Function()? value) => _gate.turnWanted = value;
 
+  /// Time spent running the page's script tasks so far, compile included,
+  /// with every turn of a task its slice stopped: what a browser reports as
+  /// its script duration.
+  int get scriptMicros => _scriptMicros;
+  var _scriptMicros = 0;
+
   /// Whether a task was stopped by its slice and waits to carry on; until
   /// it is done the page runs nothing else, and the host holds what would
   /// run script or change the document under it, such as the parser.
@@ -1626,6 +1632,7 @@ final class ScriptRuntime
       vm.allocationLeft = allocationBudget;
       arena.nodeCeiling = _nodeCeiling();
     }
+    final startedAt = Interpreter.sliceClock.elapsedMicroseconds;
     _taskDepth++;
     try {
       body();
@@ -1638,6 +1645,7 @@ final class ScriptRuntime
       _taskDepth--;
       vm.fuel = saved;
       if (outermost) {
+        _scriptMicros += Interpreter.sliceClock.elapsedMicroseconds - startedAt;
         arena.nodeCeiling = DocumentArena.noCeiling;
         _gate.disarm();
         if (_gate.isBusy) {
@@ -1671,6 +1679,7 @@ final class ScriptRuntime
     if (_disposed || _frozen) return;
     if (_gate.isBusy) {
       final saved = vm.fuel;
+      final startedAt = Interpreter.sliceClock.elapsedMicroseconds;
       _gate.arm();
       _taskDepth++;
       try {
@@ -1681,6 +1690,7 @@ final class ScriptRuntime
       } finally {
         _taskDepth--;
         vm.fuel = saved;
+        _scriptMicros += Interpreter.sliceClock.elapsedMicroseconds - startedAt;
         _gate.disarm();
       }
       onChanged?.call();
