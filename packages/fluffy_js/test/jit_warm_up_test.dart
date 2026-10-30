@@ -14,4 +14,27 @@ void main() {
     // is loose; it must still finish well inside a page load.
     expect(first.elapsedMilliseconds, lessThan(2000));
   });
+
+  test('the document warm-up runs every DOM call it makes without an error, '
+      'so each class it means to show the loop reaches it', () {
+    expect(JitWarmUp.runDocument(), isEmpty);
+  });
+
+  test('the document warm-up script reaches nodes, collections, events, '
+      'observers and timers', () {
+    for (final call in [
+      'querySelectorAll',
+      'getBoundingClientRect',
+      'MutationObserver',
+      'IntersectionObserver',
+      'ResizeObserver',
+      'CustomEvent',
+      'setTimeout',
+      'requestAnimationFrame',
+      'FormData',
+      'createElementNS',
+    ]) {
+      expect(JitWarmUp.domScript, contains(call));
+    }
+  });
 }
