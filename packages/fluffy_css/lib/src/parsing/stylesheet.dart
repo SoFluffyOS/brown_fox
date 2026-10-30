@@ -1,5 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/parsing/container_query.dart';
+import 'package:fluffy_css/src/parsing/font_display.dart';
 import 'package:fluffy_css/src/parsing/media.dart';
 import 'package:fluffy_css/src/selectors/selectors.dart';
 import 'package:fluffy_css/src/values/values.dart';
@@ -173,6 +174,20 @@ final class FontSource {
 
   /// The lower-case `format()` hint, or an empty string.
   final String format;
+
+  static final RegExp _entry = RegExp(
+    r'''url\(\s*["']?([^"')]+)["']?\s*\)(?:\s*format\(\s*["']?([^"')]+)["']?\s*\))?''',
+    caseSensitive: false,
+  );
+
+  /// The `url()` entries of a `src` descriptor, in order.
+  static List<FontSource> parseList(String value) => [
+    for (final match in _entry.allMatches(value))
+      FontSource(
+        (match.group(1) ?? '').trim(),
+        (match.group(2) ?? '').trim().toLowerCase(),
+      ),
+  ];
 }
 
 /// An `@font-face` rule: a family name a page defines from font files.
@@ -183,6 +198,7 @@ final class FontFaceRule {
     this.weight = 400,
     this.italic = false,
     this.unicodeRange = '',
+    this.display = FontDisplay.auto,
   });
 
   final String family;
@@ -190,8 +206,16 @@ final class FontFaceRule {
   final double weight;
   final bool italic;
 
+  /// What tells one rule from the page's others.
+  String get key =>
+      '${family.toLowerCase()}|$italic|$weight|$unicodeRange|'
+      '${sources.first.url}';
+
   /// The raw `unicode-range` descriptor, empty when the face covers everything.
   final String unicodeRange;
+
+  /// The `font-display` descriptor.
+  final FontDisplay display;
 
   /// Whether the face holds the basic Latin letters, so it can stand as the
   /// main face of a family that is split into subsets.

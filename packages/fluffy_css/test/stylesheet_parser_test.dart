@@ -216,6 +216,47 @@ void main() {
     });
   });
 
+  group('font-display', () {
+    test('the descriptor is read, auto when missing or unknown', () {
+      final sheet = parser.parse('''
+        @font-face { font-family: A; src: url(a.woff2); font-display: swap }
+        @font-face { font-family: B; src: url(b.woff2); font-display: OPTIONAL }
+        @font-face { font-family: C; src: url(c.woff2); font-display: fallback !important }
+        @font-face { font-family: D; src: url(d.woff2); font-display: block }
+        @font-face { font-family: E; src: url(e.woff2); font-display: soon }
+        @font-face { font-family: F; src: url(f.woff2) }
+      ''');
+      expect(sheet.fontFaces.map((face) => face.display), [
+        FontDisplay.swap,
+        FontDisplay.optional,
+        FontDisplay.fallback,
+        FontDisplay.block,
+        FontDisplay.auto,
+        FontDisplay.auto,
+      ]);
+    });
+
+    test('periods follow Chrome: auto 2 s, block 3 s, swap none, 100 ms', () {
+      expect(FontDisplay.auto.periodAt(1999), FontPeriod.block);
+      expect(FontDisplay.auto.periodAt(2000), FontPeriod.swap);
+      expect(FontDisplay.block.periodAt(2999), FontPeriod.block);
+      expect(FontDisplay.block.periodAt(3000), FontPeriod.swap);
+      expect(FontDisplay.swap.periodAt(0), FontPeriod.swap);
+      expect(FontDisplay.fallback.periodAt(99), FontPeriod.block);
+      expect(FontDisplay.fallback.periodAt(100), FontPeriod.swap);
+      expect(FontDisplay.fallback.periodAt(2999), FontPeriod.swap);
+      expect(FontDisplay.fallback.periodAt(3000), FontPeriod.failure);
+      expect(FontDisplay.optional.periodAt(99), FontPeriod.block);
+      expect(FontDisplay.optional.periodAt(100), FontPeriod.failure);
+      expect(FontDisplay.optional.nextChangeMs(0), 100);
+      expect(FontDisplay.optional.nextChangeMs(100), isNull);
+      expect(FontDisplay.fallback.nextChangeMs(100), 3000);
+      expect(FontDisplay.swap.nextChangeMs(0), isNull);
+      expect(FontDisplay.auto.nextChangeMs(10), 2000);
+      expect(FontDisplay.block.nextChangeMs(10), 3000);
+    });
+  });
+
   group('font subsets', () {
     test('unicode-range tells the Latin subset from the others', () {
       final sheet = parser.parse('''

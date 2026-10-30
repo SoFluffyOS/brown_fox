@@ -1,6 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/parsing/container_query.dart';
 import 'package:fluffy_css/src/parsing/declaration_parser.dart';
+import 'package:fluffy_css/src/parsing/font_display.dart';
 import 'package:fluffy_css/src/parsing/media.dart';
 import 'package:fluffy_css/src/parsing/stylesheet.dart';
 import 'package:fluffy_css/src/selectors/selectors.dart';
@@ -360,6 +361,7 @@ final class StyleSheetParser {
     var weight = 400.0;
     var italic = false;
     var unicodeRange = '';
+    var display = FontDisplay.auto;
     final sources = <FontSource>[];
     for (final part in _splitDeclarations(body)) {
       final colon = part.indexOf(':');
@@ -378,22 +380,14 @@ final class StyleSheetParser {
           };
         case 'unicode-range':
           unicodeRange = value;
+        case 'font-display':
+          display = FontDisplay.parse(value.replaceAll('!important', ''));
         case 'font-style':
           italic =
               value.toLowerCase().startsWith('italic') ||
               value.toLowerCase().startsWith('oblique');
         case 'src':
-          for (final match in RegExp(
-            r'''url\(\s*["']?([^"')]+)["']?\s*\)(?:\s*format\(\s*["']?([^"')]+)["']?\s*\))?''',
-            caseSensitive: false,
-          ).allMatches(value)) {
-            sources.add(
-              FontSource(
-                (match.group(1) ?? '').trim(),
-                (match.group(2) ?? '').trim().toLowerCase(),
-              ),
-            );
-          }
+          sources.addAll(FontSource.parseList(value));
       }
     }
     final name = family;
@@ -405,6 +399,7 @@ final class StyleSheetParser {
         weight: weight,
         italic: italic,
         unicodeRange: unicodeRange,
+        display: display,
       ),
     );
   }
