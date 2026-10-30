@@ -2073,6 +2073,11 @@ class PreviewSession extends ChangeNotifier {
     String? from,
     String destination = 'empty',
   }) {
+    if (reference.startsWith('blob:')) {
+      final blob = _runtime?.network.data.blobUrls[reference];
+      if (blob == null) return null;
+      return utf8.decode(blob.bytes, allowMalformed: true);
+    }
     final remoteUrl = _remoteUrl(reference, from);
     if (remoteUrl != null) return _remoteText(remoteUrl, destination);
     if (isRemoteDocument || !resolver.isLocal(reference)) return null;
