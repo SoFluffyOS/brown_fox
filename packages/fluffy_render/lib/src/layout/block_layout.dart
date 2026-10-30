@@ -135,11 +135,21 @@ final class BlockLayouter {
     final floatsBefore = outer?.length ?? 0;
     final entryX = engine.floatX;
     final entryY = engine.floatY;
-    final reusable = switch (floatsOn && !isBfc) {
-      true =>
-        !reachesFloats &&
-            engine.store.cacheFlags[node] & LayoutStore.cacheFloatFree != 0,
-      false => true,
+    // A block beside floats is kept when the floats it meets are the ones
+    // it was laid out beside, where they stood then: each idle slice of
+    // w3.org's specifications laid out again every paragraph beside the
+    // figures floated before it.
+    final reusable = switch ((floatsOn && !isBfc, outer)) {
+      (true, final context?) when reachesFloats => _meetsSameFloats(
+        node,
+        context,
+        floatsBefore,
+        entryX,
+        entryY,
+      ),
+      (true, _) =>
+        engine.store.cacheFlags[node] & LayoutStore.cacheFloatFree != 0,
+      (false, _) => true,
     };
     if (reusable &&
         _isCached(
@@ -500,13 +510,14 @@ final class BlockLayouter {
     };
     _applyRelativeOffset(node, style, containingWidth, containingHeight);
     _recordOverflow(node, style.clipsContent);
-    // A block whose own floats no float before it reached is laid out the
-    // same wherever it sits: it is kept with them, and they go into the
-    // context again when it is. Laid out again every pass instead, the
+    // A block is kept with the floats it put in its context, which go into
+    // the context again when it is: one no float before it reached lays
+    // out the same wherever it sits, one beside floats where it meets the
+    // same floats again. Laid out again every pass instead, the
     // table of contents of w3.org's specifications, whose section numbers
     // float, was most of each idle slice of their load.
     final heldFloats = (outer?.length ?? 0) - floatsBefore;
-    final keepsFloats = floatsOn && !isBfc && !reachesFloats && heldFloats > 0;
+    final keepsFloats = floatsOn && !isBfc && heldFloats > 0;
     switch ((keepsFloats, outer)) {
       case (true, final context?):
         store.heldFloats[node] = context.copyFrom(
@@ -516,6 +527,17 @@ final class BlockLayouter {
         );
       case _:
         store.heldFloats.remove(node);
+    }
+    switch ((floatsOn && !isBfc && reachesFloats, outer)) {
+      case (true, final context?):
+        store.reachedFloats[node] = context.reachingFrom(
+          entryY - _floatReachSlack,
+          floatsBefore,
+          dx: -entryX,
+          dy: -entryY,
+        );
+      case _:
+        store.reachedFloats.remove(node);
     }
     final floatFree = switch (floatsOn && !isBfc) {
       true => !reachesFloats,
@@ -600,6 +622,26 @@ final class BlockLayouter {
   bool _hasPercent(ComputedStyle style) =>
       style.kindOf(Prop.height) == ValueKind.length &&
       style.percentOf(Prop.height) != 0;
+
+  /// Whether [node] was laid out beside the floats of [context] it meets
+  /// now, at the same place against it.
+  bool _meetsSameFloats(
+    int node,
+    FloatContext context,
+    int floatsBefore,
+    double entryX,
+    double entryY,
+  ) {
+    final seen = engine.store.reachedFloats[node];
+    if (seen == null) return false;
+    final now = context.reachingFrom(
+      entryY - _floatReachSlack,
+      floatsBefore,
+      dx: -entryX,
+      dy: -entryY,
+    );
+    return FloatContext.sameReach(seen, now);
+  }
 
   /// Gives [node] the border-box height [forcedHeight] without laying its
   /// content out again, when the last layout used the other inputs given and

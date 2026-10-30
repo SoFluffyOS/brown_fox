@@ -67,6 +67,44 @@ final class FloatContext {
   }
 
   /// Adds the floats [copyFrom] gave, moved by ([dx], [dy]).
+  /// The floats among the first [count] whose bottom is below [top], from
+  /// the point ([dx], [dy]) away, and last the lowest top of those [count]
+  /// floats, below which a float added after them is placed: what a block
+  /// entering the context at [top] sees of it.
+  Float64List reachingFrom(
+    double top,
+    int count, {
+    required double dx,
+    required double dy,
+  }) {
+    final out = <double>[];
+    var lastTop = 0.0;
+    for (var at = 0; at < count; at++) {
+      lastTop = math.max(lastTop, _top[at]);
+      if (_bottom[at] <= top || _bottom[at] <= _top[at]) continue;
+      out
+        ..add(_left[at] + dx)
+        ..add(_top[at] + dy)
+        ..add(_right[at] + dx)
+        ..add(_bottom[at] + dy)
+        ..add(switch (_isLeft[at]) {
+          true => 1,
+          false => 0,
+        });
+    }
+    out.add(lastTop + dy);
+    return Float64List.fromList(out);
+  }
+
+  /// Whether two answers of [reachingFrom] are the same floats.
+  static bool sameReach(Float64List a, Float64List b) {
+    if (a.length != b.length) return false;
+    for (var index = 0; index < a.length; index++) {
+      if (a[index] != b[index]) return false;
+    }
+    return true;
+  }
+
   void addAll(Float64List floats, {double dx = 0, double dy = 0}) {
     for (var at = 0; at + 4 < floats.length; at += 5) {
       add(

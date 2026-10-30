@@ -71,6 +71,41 @@ void main() {
     expect(_boxes(loaded), _boxes(whole));
   });
 
+  test('blocks beside a float are kept between slices while the floats they '
+      'meet stay where they were', () {
+    final paragraphs = [
+      for (var index = 0; index < 600; index++)
+        '<p>Paragraph $index ${'word ' * (index % 7)}</p>',
+    ].join();
+    final page =
+        '<style>figure { float: right; width: 120px; height: 2400px; '
+        'margin: 0 } p { margin: 4px 0 }</style>'
+        '<main><figure></figure>$paragraphs</main>';
+    FluffyDocument make() {
+      final document = FluffyDocument(
+        fonts: FontResolver(
+          sansSerif: 'Ahem',
+          monospace: 'Ahem',
+          serif: 'Ahem',
+        ),
+      );
+      document.extraSheets.add('html { font-size: 10px } body { margin: 0 }');
+      document.loadString(page);
+      return document;
+    }
+
+    final whole = make()..pump(_width, _height);
+    final once = whole.layout.blocksLaidOut;
+
+    final loaded = make();
+    _load(loaded);
+    expect(loaded.layoutTally.passes(LayoutTrigger.ahead), greaterThan(20));
+    // Laid out again every slice, the paragraphs beside the figure came to
+    // more than a hundred blocks a slice.
+    expect(loaded.layout.blocksLaidOut, lessThan(once * 1.5));
+    expect(_boxes(loaded), _boxes(whole));
+  });
+
   test('the tally counts passes by what asked for them', () {
     final document = _document()..pump(_width, _height, visibleBottom: _height);
     final tally = document.layoutTally;

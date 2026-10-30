@@ -246,6 +246,12 @@ final class LayoutStore {
   /// that takes the block from the cache puts them in again.
   final Map<int, Float64List> heldFloats = {};
 
+  /// The floats of its formatting context a block that shares it was laid
+  /// out beside, from its own top left corner (see
+  /// [FloatContext.reachingFrom]): the block is kept when it meets the same
+  /// ones again.
+  final Map<int, Float64List> reachedFloats = {};
+
   /// The runs a block had before the layout of it now, whose paragraphs are
   /// gone but whose lines and boxes a new run may start from.
   final Map<int, List<InlineRun>> lastRuns = {};
@@ -383,6 +389,7 @@ final class LayoutStore {
   void release() {
     runs.clear();
     heldFloats.clear();
+    reachedFloats.clear();
     paintItems.clear();
     outOfFlow.clear();
     autoMargins.clear();
