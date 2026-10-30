@@ -1032,9 +1032,14 @@ final class BackgroundPainter {
       tileW,
       tileH,
     );
-    final repeats =
-        !repeat.toLowerCase().contains('no-repeat') &&
-        (tileW < origin.width - 0.5 || tileH < origin.height - 0.5);
+    // A tile wider than the box still repeats when its position leaves part
+    // of the box bare, as an animated `background-position` does.
+    final coversBox =
+        tile.left <= clip.left + 0.5 &&
+        tile.top <= clip.top + 0.5 &&
+        tile.right >= clip.right - 0.5 &&
+        tile.bottom >= clip.bottom - 0.5;
+    final repeats = !repeat.toLowerCase().contains('no-repeat') && !coversBox;
     // Built at the origin and moved by the canvas, so it survives scrolling
     // and serves every tile of a repeating background.
     final shader = shaders.lookup(
