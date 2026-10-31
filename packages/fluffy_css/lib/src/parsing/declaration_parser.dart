@@ -89,10 +89,14 @@ final class DeclarationParser {
     'inset-',
   ];
 
+  /// Longhands the engine keeps for itself, which no page may write.
+  static const String _internal = '-internal-';
+
   /// Whether [name] is a property this parser reads, a shorthand or a
   /// vendor spelling of one included.
   bool knows(String name) {
     final property = name.trim().toLowerCase();
+    if (property.startsWith(_internal)) return false;
     if (PropertyTable.idOf(property) >= 0) return true;
     if (PropertyGrammar.checkedOnly.contains(property)) return true;
     if (_logical.containsKey(property)) return true;
@@ -107,6 +111,7 @@ final class DeclarationParser {
   /// the value is invalid, in which case the declaration is ignored.
   List<LonghandValue>? expand(String name, String raw) {
     var property = name.trim().toLowerCase();
+    if (property.startsWith(_internal)) return null;
     final written = property;
     // Vendor-prefixed spellings of properties the engine knows.
     if (property.startsWith('-webkit-') &&
@@ -145,6 +150,7 @@ final class DeclarationParser {
     // A property that is checked but drawn as nothing has no longhands.
     if (PropertyGrammar.checkedOnly.contains(property)) return const [];
     if (property == 'white-space') return _whiteSpace(value);
+    if (property == 'text-indent') return _textIndent(value);
     final direct = PropertyTable.idOf(property);
     if (direct >= 0) {
       final parsed = _longhand(direct, value);
@@ -152,6 +158,19 @@ final class DeclarationParser {
       return [(prop: direct, value: parsed)];
     }
     return _shorthand(property, value);
+  }
+
+  /// `text-indent`: its length, and its `hanging` and `each-line` keywords
+  /// in a longhand of their own.
+  List<LonghandValue>? _textIndent(String value) {
+    final (length, bits) = TextIndentMode.split(value) ?? (value, -1);
+    if (bits < 0) return null;
+    final parsed = _longhand(Prop.textIndent, length);
+    if (parsed == null) return null;
+    return [
+      (prop: Prop.textIndent, value: parsed),
+      (prop: Prop.textIndentMode, value: CssValue.flags(bits)),
+    ];
   }
 
   /// `white-space`, which also sets whether lines wrap, so a `text-wrap`
@@ -253,6 +272,12 @@ final class DeclarationParser {
       return [
         (prop: Prop.whiteSpace, value: value),
         (prop: Prop.textWrapMode, value: value),
+      ];
+    }
+    if (property == 'text-indent') {
+      return [
+        (prop: Prop.textIndent, value: value),
+        (prop: Prop.textIndentMode, value: value),
       ];
     }
     final direct = PropertyTable.idOf(property);
@@ -702,14 +727,6 @@ final class DeclarationParser {
       case 'font-style':
         if (lower.startsWith('oblique ')) return 'oblique';
         return null;
-      case 'text-indent':
-        final words = lower.split(RegExp(r'\s+'));
-        final kept = [
-          for (final word in words)
-            if (word != 'hanging' && word != 'each-line') word,
-        ];
-        if (kept.length == words.length || kept.isEmpty) return null;
-        return kept.join(' ');
       case 'cursor':
         final comma = lower.lastIndexOf(',');
         if (comma < 0) return null;

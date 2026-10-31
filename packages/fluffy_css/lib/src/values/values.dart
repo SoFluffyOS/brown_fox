@@ -11,5 +11,6 @@ export 'package:fluffy_css/src/values/properties.dart';
 export 'package:fluffy_css/src/values/registered_value.dart';
 export 'package:fluffy_css/src/values/specified_value.dart';
 export 'package:fluffy_css/src/values/system_colors.dart';
+export 'package:fluffy_css/src/values/text_indent_mode.dart';
 export 'package:fluffy_css/src/values/timeline_values.dart';
 export 'package:fluffy_css/src/values/value_parser.dart';

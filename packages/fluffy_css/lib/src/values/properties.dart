@@ -1,5 +1,6 @@
 import 'package:fluffy_css/src/values/css_value.dart';
 import 'package:fluffy_css/src/values/keywords.dart';
+import 'package:fluffy_css/src/values/text_indent_mode.dart';
 
 /// How a property's value is written.
 enum Grammar {
@@ -330,7 +331,11 @@ abstract final class Prop {
   static const int viewTimelineInset = 192;
   static const int timelineScope = 193;
 
-  static const int count = 194;
+  /// The `hanging` and `each-line` keywords of `text-indent`, as
+  /// [TextIndentMode] bits: a longhand of its own that pages cannot name.
+  static const int textIndentMode = 194;
+
+  static const int count = 195;
 }
 
 abstract final class PropertyTable {
@@ -2143,6 +2148,14 @@ abstract final class PropertyTable {
       inherited: false,
       affectsLayout: false,
       initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      TextIndentMode.property,
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.flags(0),
       keywords: null,
     ),
   ];

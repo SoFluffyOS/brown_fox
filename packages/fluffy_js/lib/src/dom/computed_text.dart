@@ -312,6 +312,10 @@ final class ComputedText {
         };
     }
     final written = JsComputedStyle.serialize(atoms, style, prop);
+    if (prop == Prop.textIndent) {
+      final bits = style.numberOf(Prop.textIndentMode).toInt();
+      return TextIndentMode.write(written, bits);
+    }
     if (written.isEmpty && name == 'caret-color') {
       return ComputedValue.color(_currentColor);
     }
