@@ -517,6 +517,14 @@ final class DomContext {
   /// controls' defaults unless it was cancelled.
   void Function(int form)? resetForm;
 
+  /// The `<script>` elements script made with `createElement`, whose `async`
+  /// reads true until script sets it, as the platform's force-async flag has
+  /// it.
+  final Set<int> forcedAsyncScripts = {};
+
+  /// A form reset reached the form-associated custom element [node].
+  void Function(int node)? onCustomControlReset;
+
   /// Submits [form] the way `form.requestSubmit(submitter)` does: the
   /// controls are checked, then a `submit` event, then the host submits.
   void Function(int form, int submitter)? requestSubmit;

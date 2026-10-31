@@ -3,6 +3,11 @@ import 'package:fluffy_css/src/selectors/selector.dart';
 
 /// Parses selector lists. Selectors using unsupported features, such as
 /// pseudo-elements or `:has()`, are dropped; the rest of the list is kept.
+/// A CSS identifier, which names a custom state.
+final RegExp _identifier = RegExp(
+  r'^(?:--|-?[a-zA-Z_\u0080-\uffff])[a-zA-Z0-9_\u0080-\uffff-]*$',
+);
+
 final class SelectorParser {
   SelectorParser(this.atoms);
 
@@ -455,6 +460,10 @@ final class _Cursor {
         final value = argument?.trim().toLowerCase();
         if (value == null || (value != 'ltr' && value != 'rtl')) return null;
         return PseudoSelector(PseudoKind.dir, languages: [value]);
+      case 'state':
+        final value = argument?.trim();
+        if (value == null || !_identifier.hasMatch(value)) return null;
+        return PseudoSelector(PseudoKind.state, name: value);
       case 'host' || 'host-context':
         final kind = switch (name) {
           'host' => PseudoKind.host,

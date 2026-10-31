@@ -70,6 +70,9 @@ final class ValidityApi extends ElementApiBase {
           'rangeOverflow' => failures.rangeOverflow,
           'stepMismatch' => failures.stepMismatch,
           'customError' => failures.customError,
+          'tooLong' => failures.tooLong,
+          'tooShort' => failures.tooShort,
+          'badInput' => failures.badInput,
           'valid' => _passes(failures),
           _ => false,
         };
@@ -98,12 +101,15 @@ final class ValidityApi extends ElementApiBase {
     }
   }
 
+  /// The `ValidityState` of [node], one object for as long as it lives.
+  JsObject validityOf(int node) =>
+      _validities[node] ??= _JsValidity(_validityProto, node);
+
   bool _passes(ValidityFailures failures) => FormValidity.passes(failures);
 
   void _members(JsObject proto) {
     vm.accessor(proto, 'validity', (thisValue, _) {
-      final node = self(thisValue);
-      return _validities[node] ??= _JsValidity(_validityProto, node);
+      return validityOf(self(thisValue));
     });
     vm.accessor(proto, 'willValidate', (thisValue, _) {
       return willValidate(self(thisValue));
@@ -137,8 +143,11 @@ final class ValidityApi extends ElementApiBase {
     if (tag == Atoms.fieldset) {
       var valid = true;
       for (final inner in ctx.elementsUnder(node)) {
+        // Chrome's fieldset does not ask the custom elements it holds.
         final control =
-            state.isListed(inner) && arena.tagAtom[inner] != Atoms.fieldset;
+            state.isListed(inner) &&
+            arena.tagAtom[inner] != Atoms.fieldset &&
+            !arena.internals.isFormAssociated(inner);
         if (control && !checkValidity(inner)) valid = false;
       }
       return valid;
@@ -164,6 +173,9 @@ final class ValidityApi extends ElementApiBase {
 
   /// The message Chrome shows for the first constraint [node] fails.
   String message(int node) {
+    if (arena.internals.isFormAssociated(node)) {
+      return arena.internals.validityMessage(node);
+    }
     if (state.controls.customValidity(node) case final custom?) return custom;
     final failures = check(node);
     final tag = arena.tagAtom[node];

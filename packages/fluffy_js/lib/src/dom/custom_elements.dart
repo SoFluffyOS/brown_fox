@@ -1,5 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/dom/custom_form_callbacks.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
@@ -16,6 +17,12 @@ final class _Definition {
     this.disconnected,
     this.attributeChanged,
     this.adopted,
+    this.formAssociated = false,
+    this.disabledFeatures = const {},
+    this.formAssociatedCallback,
+    this.formDisabledCallback,
+    this.formResetCallback,
+    this.formStateRestoreCallback,
   });
 
   final String name;
@@ -26,18 +33,47 @@ final class _Definition {
   final JsFunction? disconnected;
   final JsFunction? attributeChanged;
   final JsFunction? adopted;
+
+  /// `static formAssociated`, read when the element was defined.
+  final bool formAssociated;
+
+  /// `static disabledFeatures`: `internals` and `shadow`.
+  final Set<String> disabledFeatures;
+  final JsFunction? formAssociatedCallback;
+  final JsFunction? formDisabledCallback;
+  final JsFunction? formResetCallback;
+  final JsFunction? formStateRestoreCallback;
 }
 
-enum _Kind { upgrade, connected, disconnected, attribute }
+enum _Kind {
+  upgrade,
+  connected,
+  disconnected,
+  attribute,
+  formAssociated,
+  formDisabled,
+  formReset,
+}
 
 final class _Reaction {
-  _Reaction(this.kind, this.node, [this.name = '', this.oldValue, this.value]);
+  _Reaction(
+    this.kind,
+    this.node, [
+    this.name = '',
+    this.oldValue,
+    this.value,
+    this.extra,
+  ]);
 
   final _Kind kind;
   final int node;
   final String name;
   final String? oldValue;
   final String? value;
+
+  /// The form of a `formAssociatedCallback` or the state of a
+  /// `formDisabledCallback`.
+  final Object? extra;
 }
 
 /// `customElements`: the registry, element upgrades and the lifecycle
@@ -78,6 +114,23 @@ final class CustomElementsApi implements ReactionQueue {
   /// innermost last, with the observed attributes each element had.
   final List<(int, List<(String, String?)>)> _framedUpgrades = [];
   var _draining = false;
+
+  late final CustomFormCallbacks _forms = CustomFormCallbacks(
+    arena,
+    (node, kind, value) => _queue.add(
+      _Reaction(
+        switch (kind) {
+          FormCallback.associated => _Kind.formAssociated,
+          FormCallback.disabled => _Kind.formDisabled,
+        },
+        node,
+        '',
+        null,
+        null,
+        value,
+      ),
+    ),
+  );
 
   static final RegExp _validName = RegExp(
     r'^[a-z][a-z0-9._·-]*-[a-z0-9._·-]*$',
@@ -202,6 +255,16 @@ final class CustomElementsApi implements ReactionQueue {
       return null;
     }
 
+    final disabled = <String>{};
+    final disabledList = vm.getProp(constructor, 'disabledFeatures');
+    if (disabledList is JsObject) {
+      for (final item in vm.listFrom(disabledList)) {
+        disabled.add(vm.toStringValue(item));
+      }
+    }
+    final formAssociated = vm.toBoolean(
+      vm.getProp(constructor, 'formAssociated'),
+    );
     final observed = <String>{};
     final listed = vm.getProp(constructor, 'observedAttributes');
     if (listed is JsObject) {
@@ -218,6 +281,18 @@ final class CustomElementsApi implements ReactionQueue {
       disconnected: callback('disconnectedCallback'),
       attributeChanged: callback('attributeChangedCallback'),
       adopted: callback('adoptedCallback'),
+      formAssociated: formAssociated,
+      disabledFeatures: disabled,
+      formAssociatedCallback: formAssociated
+          ? callback('formAssociatedCallback')
+          : null,
+      formDisabledCallback: formAssociated
+          ? callback('formDisabledCallback')
+          : null,
+      formResetCallback: formAssociated ? callback('formResetCallback') : null,
+      formStateRestoreCallback: formAssociated
+          ? callback('formStateRestoreCallback')
+          : null,
     );
     _byName[name] = definition;
     _byTag[definition.tag] = definition;
@@ -291,6 +366,7 @@ final class CustomElementsApi implements ReactionQueue {
       vm.throwError('TypeError', 'Illegal constructor');
     }
     var node = _upgrading;
+    final upgrading = node != DocumentArena.noNode;
     _upgrading = DocumentArena.noNode;
     if (node == DocumentArena.noNode) {
       node = arena.createElement(definition.tag);
@@ -300,6 +376,10 @@ final class CustomElementsApi implements ReactionQueue {
       wrapper.proto = vm.prototypeFor(target, ctx.htmlElementProto);
     }
     _custom[node] = definition;
+    if (definition.formAssociated && !arena.internals.isFormAssociated(node)) {
+      arena.internals.markFormAssociated(node);
+      if (!upgrading) _forms.track(node);
+    }
     if (arena.definedElements.add(node)) {
       arena.markDirty(node, DirtyFlags.all);
     }
@@ -324,6 +404,7 @@ final class CustomElementsApi implements ReactionQueue {
     String? oldValue,
   ) {
     if (_byTag.isEmpty) return;
+    _forms.changed(kind, name);
     switch (kind) {
       case DocumentArena.mutationChildAdded:
         if (ctx.isConnected(related)) _enqueueTree(related, added: true);
@@ -450,7 +531,9 @@ final class CustomElementsApi implements ReactionQueue {
   }
 
   bool get _hasReactions =>
-      _cursor < _queue.length || _followCursor < _followUps.length;
+      _cursor < _queue.length ||
+      _followCursor < _followUps.length ||
+      _forms.isDirty;
 
   void _clear() {
     _queue.clear();
@@ -468,6 +551,7 @@ final class CustomElementsApi implements ReactionQueue {
       } else {
         _followUps.clear();
         _followCursor = 0;
+        if (_cursor >= _queue.length) _forms.sync();
         if (_cursor >= _queue.length) {
           _clear();
           _draining = false;
@@ -527,6 +611,20 @@ final class CustomElementsApi implements ReactionQueue {
       case _Kind.attribute:
         callback = definition?.attributeChanged;
         arguments = [reaction.name, reaction.oldValue, reaction.value];
+      case _Kind.formAssociated:
+        callback = definition?.formAssociatedCallback;
+        arguments = [
+          switch (reaction.extra) {
+            final int form when form != DocumentArena.noNode => ctx.wrap(form),
+            _ => null,
+          },
+        ];
+      case _Kind.formDisabled:
+        callback = definition?.formDisabledCallback;
+        arguments = [reaction.extra == true];
+      case _Kind.formReset:
+        callback = definition?.formResetCallback;
+        arguments = const [];
     }
     if (callback == null) return null;
     return (
@@ -595,6 +693,37 @@ final class CustomElementsApi implements ReactionQueue {
       _followUps.add(_Reaction(_Kind.attribute, node, attribute, null, value));
     }
     if (ctx.isConnected(node)) _followUps.add(_Reaction(_Kind.connected, node));
+    if (arena.internals.isFormAssociated(node)) _formUpgraded(node);
+  }
+
+  /// The callbacks of a form-associated element's upgrade: its form, then
+  /// whether it is disabled, after the ones above.
+  void _formUpgraded(int node) {
+    final before = _queue.length;
+    _forms.upgraded(node);
+    _followUps.addAll(_queue.sublist(before));
+    _queue.length = before;
+  }
+
+  /// Queues `formResetCallback` for [node] when it is form-associated.
+  void formReset(int node) {
+    if (_custom[node] case final definition? when definition.formAssociated) {
+      _queue.add(_Reaction(_Kind.formReset, node));
+    }
+  }
+
+  /// What `attachInternals()` needs to know about [node]: `null` when it is
+  /// no autonomous custom element, else whether its definition is
+  /// form-associated and whether it turned `internals` off.
+  ({bool formAssociated, bool internalsDisabled})? internalsInfo(int node) {
+    final definition = _custom[node];
+    if (definition == null || definition.tag != arena.tagAtom[node]) {
+      return null;
+    }
+    return (
+      formAssociated: definition.formAssociated,
+      internalsDisabled: definition.disabledFeatures.contains('internals'),
+    );
   }
 
   void _guarded(void Function() body) {

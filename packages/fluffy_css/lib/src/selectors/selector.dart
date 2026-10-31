@@ -112,6 +112,10 @@ enum PseudoKind {
   /// `:defined`: built-in elements, and custom elements script has defined.
   defined,
 
+  /// `:state(name)`: a custom state a custom element set through its
+  /// `ElementInternals`.
+  state,
+
   /// Matches every element.
   always,
 
@@ -126,12 +130,16 @@ final class PseudoSelector {
     this.offsetB = 0,
     this.arguments = const [],
     this.languages = const [],
+    this.name = '',
   });
 
   final PseudoKind kind;
 
   /// The lowercase language ranges of `:lang()`.
   final List<String> languages;
+
+  /// The custom state `:state()` names.
+  final String name;
 
   /// `an+b` of the `nth-*` pseudo-classes.
   final int stepA;

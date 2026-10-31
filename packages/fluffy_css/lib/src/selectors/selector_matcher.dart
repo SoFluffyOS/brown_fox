@@ -264,6 +264,8 @@ final class SelectorMatcher {
         return _directionOf(node) == pseudo.languages.first;
       case PseudoKind.defined:
         return _isDefined(node);
+      case PseudoKind.state:
+        return arena.internals.hasState(node, pseudo.name);
       case PseudoKind.always:
         return true;
       case PseudoKind.never:
@@ -315,7 +317,9 @@ final class SelectorMatcher {
     Atoms.textarea ||
     Atoms.option ||
     Atoms.fieldset => true,
-    _ => arena.tagAtom[node] == _forms.optgroupAtom,
+    _ =>
+      arena.tagAtom[node] == _forms.optgroupAtom ||
+          arena.internals.isFormAssociated(node),
   };
 
   bool _isDisabled(int node) {

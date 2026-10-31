@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/binary.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
@@ -659,9 +660,36 @@ final class NetworkData {
     out.entries.add((name, vm.toStringValue(vm.getProp(submitter, 'value'))));
   }
 
+  /// The entries a form-associated custom element submits: the value it
+  /// set, under its name, or the entries of the `FormData` it set.
+  void _addCustomControl(
+    JsFormData out,
+    FormControls forms,
+    int node,
+    int form,
+  ) {
+    final arena = ctx.arena;
+    if (forms.isDisabled(node) || forms.formOwner(node) != form) return;
+    switch (arena.internals.formValue(node)) {
+      case final List<(String, Object)> pairs:
+        out.entries.addAll(pairs);
+      case final Object value:
+        final name = arena.attribute(node, forms.nameAtom) ?? '';
+        if (name.isEmpty) return;
+        out.entries.add((name, value));
+      case null:
+        return;
+    }
+  }
+
   void collectForm(JsFormData out, int form) {
     final arena = ctx.arena;
+    final forms = FormControls(arena);
     for (final node in ctx.elementsUnder(form)) {
+      if (arena.internals.isFormAssociated(node)) {
+        _addCustomControl(out, forms, node, form);
+        continue;
+      }
       final tag = arena.atoms.resolve(arena.tagAtom[node]);
       if (tag != 'input' && tag != 'select' && tag != 'textarea') continue;
       final wrapper = ctx.wrap(node);

@@ -1,4 +1,5 @@
 export 'package:fluffy_js/src/dom/elements/element_api_base.dart';
+export 'package:fluffy_js/src/dom/elements/element_internals_api.dart';
 export 'package:fluffy_js/src/dom/elements/elements_api.dart';
 export 'package:fluffy_js/src/dom/elements/form_element_api.dart';
 export 'package:fluffy_js/src/dom/elements/form_state.dart';

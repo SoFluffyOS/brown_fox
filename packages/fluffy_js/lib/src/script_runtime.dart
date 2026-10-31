@@ -155,7 +155,13 @@ final class ScriptRuntime
     fonts = FontsApi(ctx, eventTargets, exceptions, _runLater)..install();
     shadow = ShadowApi(ctx, exceptions, events)..install();
     cssom.installRootAdopted(shadow.rootProto);
-    ElementsApi(ctx, eventTargets, _dispatchSynthetic).install();
+    ElementsApi(
+      ctx,
+      eventTargets,
+      _dispatchSynthetic,
+      exceptions,
+      customElements,
+    ).install();
     topLayer = TopLayerApi(ctx, eventTargets, _dispatchSynthetic)..install();
     pointerApi = PointerApi(ctx, events)..install();
     arena.pointers.isSecure = () => isSecureContext(ctx.baseUrl);

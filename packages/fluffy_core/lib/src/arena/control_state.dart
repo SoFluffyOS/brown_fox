@@ -175,6 +175,10 @@ final class ControlState {
     _selections.clear();
   }
 
+  /// Restyles [node] and the forms around it after state kept elsewhere
+  /// changed.
+  void touch(int node) => _changed(node);
+
   void _changed(int node) {
     _arena.markDirty(node, DirtyFlags.all);
     if (!restylesAncestors) return;

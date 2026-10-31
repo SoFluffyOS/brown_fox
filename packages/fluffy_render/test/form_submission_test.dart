@@ -86,4 +86,34 @@ void main() {
     expect(form.action, '');
     expect(form.isPost, isFalse);
   });
+
+  test('a form-associated custom element submits the value it was given, '
+      'under its name, unless it is disabled', () {
+    final doc = layoutHtml(
+      '<form id="f"><input name="a" value="1">'
+      '<x-face id="one" name="one"></x-face>'
+      '<x-face id="pairs" name="ignored"></x-face>'
+      '<x-face id="off" name="off" disabled></x-face>'
+      '<x-face id="none" name="none"></x-face>'
+      '<fieldset disabled><x-face id="boxed" name="boxed"></x-face></fieldset>'
+      '<input name="z" value="2"></form>',
+    );
+    final internals = doc.arena.internals;
+    for (final id in const ['one', 'pairs', 'off', 'none', 'boxed']) {
+      internals.markFormAssociated(doc.byId(id));
+    }
+    internals
+      ..setFormValue(doc.byId('one'), 'x y')
+      ..setFormValue(doc.byId('pairs'), [('k', 'v1'), ('k', 'v2')])
+      ..setFormValue(doc.byId('off'), 'no')
+      ..setFormValue(doc.byId('boxed'), 'no');
+    final form = FormSubmission.collect(doc.arena, doc.byId('f'));
+    expect(form.fields, [
+      ('a', '1'),
+      ('one', 'x y'),
+      ('k', 'v1'),
+      ('k', 'v2'),
+      ('z', '2'),
+    ]);
+  });
 }

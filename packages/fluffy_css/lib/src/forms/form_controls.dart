@@ -126,7 +126,10 @@ final class FormControls {
     Atoms.textarea ||
     Atoms.button ||
     Atoms.fieldset => true,
-    final tag => tag == _outputAtom || tag == _objectAtom,
+    final tag =>
+      tag == _outputAtom ||
+          tag == _objectAtom ||
+          arena.internals.isFormAssociated(node),
   };
 
   /// The form that owns [node]: the one its `form` attribute names, else

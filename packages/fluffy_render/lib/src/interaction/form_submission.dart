@@ -1,4 +1,5 @@
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
 
 /// What submitting a `<form>` sends: where, how and the successful controls
 /// in document order.
@@ -61,8 +62,26 @@ final class FormSubmission {
     }
 
     final fields = <(String, String)>[];
+    final forms = FormControls(arena);
     for (final control in arena.descendants(form)) {
       if (!arena.isElement(control)) continue;
+      if (arena.internals.isFormAssociated(control)) {
+        if (forms.isDisabled(control) || forms.formOwner(control) != form) {
+          continue;
+        }
+        switch (arena.internals.formValue(control)) {
+          case final List<(String, Object)> pairs:
+            for (final (key, value) in pairs) {
+              if (value is String) fields.add((key, value));
+            }
+          case final String value:
+            final own = arena.attribute(control, nameAtom) ?? '';
+            if (own.isNotEmpty) fields.add((own, value));
+          case _:
+            break;
+        }
+        continue;
+      }
       final name = arena.attribute(control, nameAtom) ?? '';
       if (name.isEmpty || arena.hasAttribute(control, Atoms.disabled)) continue;
       final tag = arena.tagAtom[control];

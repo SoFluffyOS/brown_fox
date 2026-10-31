@@ -1282,7 +1282,6 @@ final class NodeApi {
       'max': 'max',
       'step': 'step',
       'pattern': 'pattern',
-      'role': 'role',
       'accept': 'accept',
       'autocomplete': 'autocomplete',
       'content': 'content',

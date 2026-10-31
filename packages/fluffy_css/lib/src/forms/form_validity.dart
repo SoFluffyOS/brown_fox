@@ -11,6 +11,9 @@ typedef ValidityFailures = ({
   bool rangeOverflow,
   bool stepMismatch,
   bool customError,
+  bool tooLong,
+  bool tooShort,
+  bool badInput,
 });
 
 /// Constraint validation of form controls, for `:valid`, `:invalid`,
@@ -40,23 +43,29 @@ final class FormValidity {
     rangeOverflow: false,
     stepMismatch: false,
     customError: false,
+    tooLong: false,
+    tooShort: false,
+    badInput: false,
   );
 
   /// Whether [node] takes part in constraint validation.
   bool willValidate(int node) {
     final tag = arena.tagAtom[node];
-    final candidate = switch (tag) {
-      Atoms.input => switch (controls.inputType(node)) {
-        'hidden' || 'reset' || 'button' => false,
-        _ => true,
-      },
-      Atoms.button => controls.buttonType(node) == 'submit',
-      Atoms.select || Atoms.textarea => true,
-      _ => false,
-    };
+    final custom = arena.internals.isFormAssociated(node);
+    final candidate =
+        custom ||
+        switch (tag) {
+          Atoms.input => switch (controls.inputType(node)) {
+            'hidden' || 'reset' || 'button' => false,
+            _ => true,
+          },
+          Atoms.button => controls.buttonType(node) == 'submit',
+          Atoms.select || Atoms.textarea => true,
+          _ => false,
+        };
     if (!candidate || controls.isDisabled(node)) return false;
     final readOnly =
-        (tag == Atoms.input || tag == Atoms.textarea) &&
+        (custom || tag == Atoms.input || tag == Atoms.textarea) &&
         arena.hasAttribute(node, controls.readonlyAtom);
     if (readOnly) return false;
     var cursor = arena.parentIdx[node];
@@ -75,7 +84,10 @@ final class FormValidity {
       !failures.rangeUnderflow &&
       !failures.rangeOverflow &&
       !failures.stepMismatch &&
-      !failures.customError;
+      !failures.customError &&
+      !failures.tooLong &&
+      !failures.tooShort &&
+      !failures.badInput;
 
   /// Whether [node] takes part in validation and satisfies it.
   bool isValid(int node) => willValidate(node) && passes(check(node));
@@ -142,6 +154,9 @@ final class FormValidity {
     bool rangeOverflow = false,
     bool stepMismatch = false,
     bool customError = false,
+    bool tooLong = false,
+    bool tooShort = false,
+    bool badInput = false,
   }) => (
     valueMissing: valueMissing,
     typeMismatch: typeMismatch,
@@ -150,10 +165,14 @@ final class FormValidity {
     rangeOverflow: rangeOverflow,
     stepMismatch: stepMismatch,
     customError: customError,
+    tooLong: tooLong,
+    tooShort: tooShort,
+    badInput: badInput,
   );
 
   /// The constraints [node] fails right now.
   ValidityFailures check(int node) {
+    if (arena.internals.isFormAssociated(node)) return _internals(node);
     final custom = arena.controls.customValidity(node) != null;
     final tag = arena.tagAtom[node];
     final required = arena.hasAttribute(node, controls.requiredAtom);
@@ -224,6 +243,24 @@ final class FormValidity {
       rangeOverflow: overflow,
       stepMismatch: stepMismatch,
       customError: custom,
+    );
+  }
+
+  /// The constraints a form-associated custom element set for itself.
+  ValidityFailures _internals(int node) {
+    final flags = arena.internals.validityFlags(node);
+    bool has(int flag) => flags & flag != 0;
+    return _failures(
+      valueMissing: has(ValidityFlag.valueMissing),
+      typeMismatch: has(ValidityFlag.typeMismatch),
+      patternMismatch: has(ValidityFlag.patternMismatch),
+      rangeUnderflow: has(ValidityFlag.rangeUnderflow),
+      rangeOverflow: has(ValidityFlag.rangeOverflow),
+      stepMismatch: has(ValidityFlag.stepMismatch),
+      customError: has(ValidityFlag.customError),
+      tooLong: has(ValidityFlag.tooLong),
+      tooShort: has(ValidityFlag.tooShort),
+      badInput: has(ValidityFlag.badInput),
     );
   }
 

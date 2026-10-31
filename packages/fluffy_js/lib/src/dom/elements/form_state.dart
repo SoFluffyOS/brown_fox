@@ -76,6 +76,7 @@ final class FormState {
   /// Elements a `<label>` can name.
   bool isLabelable(int node) {
     final element = tag(node);
+    if (arena.internals.isFormAssociated(node)) return true;
     if (element == Atoms.input) return inputType(node) != 'hidden';
     return element == Atoms.select ||
         element == Atoms.textarea ||
@@ -267,6 +268,10 @@ final class FormState {
 
   void resetControl(int node) {
     final element = tag(node);
+    if (arena.internals.isFormAssociated(node)) {
+      ctx.onCustomControlReset?.call(node);
+      return;
+    }
     if (element == Atoms.select) {
       options(node).forEach(controls.reset);
       return;
