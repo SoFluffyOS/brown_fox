@@ -36,6 +36,36 @@ bool isHiddenKey(String key) {
   return first == 0x40 && key.length > 1 && key.codeUnitAt(1) == 0x40;
 }
 
+/// [keys] as `ownKeys` lists them: index keys first in numeric order, then
+/// the other string keys in insertion order, hidden keys left out.
+List<String> orderedKeys(Iterable<String> keys) {
+  var hasIndex = false;
+  for (final key in keys) {
+    if (isIndexKey(key)) {
+      hasIndex = true;
+      break;
+    }
+  }
+  if (!hasIndex) {
+    return [
+      for (final key in keys)
+        if (!isHiddenKey(key)) key,
+    ];
+  }
+  final indices = <int>[];
+  final names = <String>[];
+  for (final key in keys) {
+    if (isHiddenKey(key)) continue;
+    if (isIndexKey(key)) {
+      indices.add(int.parse(key));
+    } else {
+      names.add(key);
+    }
+  }
+  indices.sort();
+  return [for (final index in indices) '$index', ...names];
+}
+
 /// The keys of a chain of shapes in the order they were added. A shape that
 /// extends the newest end of the list shares it with its parent; one that
 /// branches off earlier copies the part it needs.
@@ -185,6 +215,16 @@ class Shape {
 
   /// The keys in order, copied.
   List<String> keyList() => table.keys.sublist(0, count);
+
+  List<String>? _enumerationKeys;
+
+  /// The string keys of an object of this shape as `ownKeys` lists them,
+  /// worked out once per shape. Shared, so it cannot be changed.
+  List<String> get enumerationKeys =>
+      _enumerationKeys ??= List<String>.unmodifiable(switch (needsFilter) {
+        true => orderedKeys(table.keys.take(count)),
+        false => table.keys.take(count),
+      });
 
   /// The shape after adding [name], or `null` when this one should turn into
   /// a hash map instead: too many keys, or too many different successors.

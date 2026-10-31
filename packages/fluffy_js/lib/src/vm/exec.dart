@@ -11,10 +11,15 @@ int _toInt32(int value) => ((value & 0xFFFFFFFF) ^ 0x80000000) - 0x80000000;
 
 /// Iterates the keys of `for...in`.
 final class _KeyIterator {
-  _KeyIterator(this.target, this.keys);
+  _KeyIterator(this.target, this.keys, this.removals);
 
   final Object? target;
   final List<String> keys;
+
+  /// [JsObject.removals] when the keys were listed from an ordinary object's
+  /// own properties: while it stays the same, every key is still there. -1
+  /// when each key must be looked up again before it is visited.
+  final int removals;
   var index = 0;
 }
 
@@ -1377,11 +1382,16 @@ extension Exec on Interpreter {
           final exit = code[ip++];
           final iterator = stack[sp - 1] as _KeyIterator;
           var found = false;
-          while (iterator.index < iterator.keys.length) {
-            final key = iterator.keys[iterator.index++];
+          final keys = iterator.keys;
+          while (iterator.index < keys.length) {
+            final key = keys[iterator.index++];
             final target = iterator.target;
+            final mayHaveGone = iterator.removals != JsObject.removals;
             final present = switch (target) {
-              final JsObject object => !identical(object.lookup(key), missing),
+              final JsObject object when mayHaveGone => !identical(
+                object.lookup(key),
+                missing,
+              ),
               _ => true,
             };
             if (!present) continue;
@@ -1862,7 +1872,18 @@ extension Exec on Interpreter {
         frame.ip = ip;
         fiber.sp = sp;
         final target = stack[sp - 1];
-        stack[sp - 1] = _KeyIterator(target, _forInKeys(target));
+        final ownKeysOnly =
+            target is JsObject &&
+            target.runtimeType == JsObject &&
+            _protosAddNoKeys(target);
+        stack[sp - 1] = _KeyIterator(
+          target,
+          _forInKeys(target),
+          switch (ownKeysOnly) {
+            true => JsObject.removals,
+            false => -1,
+          },
+        );
       case Op.bitNot:
         final a = stack[sp - 1];
         if (a is BigInt) {

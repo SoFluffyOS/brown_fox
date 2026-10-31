@@ -91,6 +91,10 @@ final class ObjectExtras {
   /// The properties of an object that outgrew its shape, in insertion order.
   Map<String, Object?>? dictionary;
 
+  /// The string keys of [dictionary] as `ownKeys` lists them, kept until a
+  /// key is added or removed. Shared, so it cannot be changed.
+  List<String>? enumerationKeys;
+
   /// What fills in the properties of an object whose shape is pending.
   PendingFill? pending;
 
@@ -519,7 +523,9 @@ class JsObject {
     for (var index = 0; index < current.count; index++) {
       map[keys[index]] = list[index];
     }
-    (_extras ??= ObjectExtras()).dictionary = map;
+    final extras = _extras ??= ObjectExtras();
+    extras.dictionary = map;
+    extras.enumerationKeys = null;
     propShape = Shape.dictionary(current.kind);
     slots = _noSlots;
     _changed();
@@ -561,7 +567,9 @@ class JsObject {
           (value is Accessor || !map.containsKey(key))) {
         Shape.epoch++;
       }
+      final before = map.length;
       map[key] = value;
+      if (map.length != before) _extras?.enumerationKeys = null;
       return;
     }
     final index = current.indexOf(key);
@@ -582,6 +590,7 @@ class JsObject {
     if (next == null) {
       useDictionary();
       _dictionary?[key] = value;
+      _extras?.enumerationKeys = null;
       return;
     }
     appendSlot(next, value);
@@ -639,13 +648,20 @@ class JsObject {
     return true;
   }
 
+  /// How many times a property of any object was removed. A `for...in`
+  /// loop that saw no removal since it listed its keys knows each one is
+  /// still there.
+  static int removals = 0;
+
   /// Removes the own property [key] and returns what it held.
   Object? rawRemove(String key) {
+    removals++;
     final current = propShape;
     if (current.isDictionary) {
       final map = _dictionary;
       if (map == null) return _pendingRemove(key);
       _changed();
+      _extras?.enumerationKeys = null;
       return map.remove(key);
     }
     final index = current.indexOf(key);
@@ -661,6 +677,7 @@ class JsObject {
       return held;
     }
     useDictionary();
+    _extras?.enumerationKeys = null;
     return _dictionary?.remove(key);
   }
 
@@ -741,19 +758,20 @@ class JsObject {
   }
 
   /// Own enumerable string keys in insertion order, integer keys first.
+  /// The list may be shared and cannot be changed.
   List<String> ownKeys() {
     final current = propShape;
     final List<String> ordered;
     if (current.isDictionary) {
-      final map = _dictionary;
-      if (map == null) return _pendingOwnKeys();
-      ordered = _orderedKeys(map.keys);
+      final extras = _extras;
+      final map = extras?.dictionary;
+      if (extras == null || map == null) return _pendingOwnKeys();
+      ordered = extras.enumerationKeys ??= List<String>.unmodifiable(
+        orderedKeys(map.keys),
+      );
     } else {
       if (current.count == 0) return const [];
-      ordered = switch (current.needsFilter) {
-        true => _orderedKeys(current.table.keys.take(current.count)),
-        false => current.keyList(),
-      };
+      ordered = current.enumerationKeys;
     }
     final hidden = nonEnumerable;
     if (hidden == null) return ordered;
@@ -761,31 +779,6 @@ class JsObject {
       for (final key in ordered)
         if (!hidden.contains(key)) key,
     ];
-  }
-
-  List<String> _orderedKeys(Iterable<String> keys) {
-    var hasIndex = false;
-    for (final key in keys) {
-      if (isIndexKey(key)) {
-        hasIndex = true;
-        break;
-      }
-    }
-    if (!hasIndex) {
-      return keys.where((key) => !isHiddenKey(key)).toList();
-    }
-    final indices = <int>[];
-    final names = <String>[];
-    for (final key in keys) {
-      if (isHiddenKey(key)) continue;
-      if (isIndexKey(key)) {
-        indices.add(int.parse(key));
-      } else {
-        names.add(key);
-      }
-    }
-    indices.sort();
-    return [for (final index in indices) '$index', ...names];
   }
 }
 
