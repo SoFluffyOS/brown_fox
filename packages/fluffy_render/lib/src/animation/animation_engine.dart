@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
-import 'package:fluffy_render/src/animation/easing.dart';
 import 'package:fluffy_render/src/animation/interpolate.dart';
 import 'package:fluffy_render/src/animation/scroll_timelines.dart';
 import 'package:fluffy_render/src/animation/timeline_spec.dart';
