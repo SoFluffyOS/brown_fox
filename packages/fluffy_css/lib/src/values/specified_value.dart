@@ -6,6 +6,7 @@ import 'package:fluffy_css/src/values/keywords.dart';
 import 'package:fluffy_css/src/values/math_fold.dart';
 import 'package:fluffy_css/src/values/named_colors.dart';
 import 'package:fluffy_css/src/values/shorthand_order.dart';
+import 'package:fluffy_css/src/values/text_indent_mode.dart';
 import 'package:fluffy_css/src/values/value_parser.dart';
 
 /// A declaration value as `element.style` reads it back: checked with the
@@ -178,6 +179,7 @@ final class SpecifiedValue {
       'flex' => _flex(text),
       'aspect-ratio' => _ratio(text),
       'transition' => _transition(text),
+      'text-indent' => _textIndent(text),
       'column-count' when !_isCount(text) => null,
       'border-radius' when !text.contains('/') => _collapse(text, _boxSides),
       _ when _boxes.contains(name) => _collapse(text, _boxSides),
@@ -187,6 +189,14 @@ final class SpecifiedValue {
     if (adjusted == null) return null;
     return ShorthandOrder.apply(name, adjusted);
   }
+
+  /// `text-indent` with its length first and then its keywords, in the
+  /// order Chrome writes them, whatever order they were given in.
+  static String _textIndent(String text) =>
+      switch (TextIndentMode.split(text)) {
+        (final length, final bits) => TextIndentMode.write(length, bits),
+        null => text,
+      };
 
   static final RegExp _substitution = RegExp(
     r'(var|env|attr|if)\(',
