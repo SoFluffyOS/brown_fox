@@ -97,6 +97,9 @@ final class AbsoluteLayouter {
     if (!engine.arena.isElement(child)) return;
     // An estimated box holds only out-of-flow boxes placed against it.
     if (engine.deferral.isDeferred(child)) return;
+    // What neither is nor holds an out-of-flow box is passed by before its
+    // style is looked up: most of the children along the walk.
+    if (!engine.deferral.holdsOutOfFlow(child)) return;
     final style = engine.style(child);
     if (style.isDisplayNone) return;
     final position = style.position;
@@ -113,9 +116,6 @@ final class AbsoluteLayouter {
       };
       queue.add((child, home));
     }
-    // What holds no out-of-flow box is not walked: the walk went over every
-    // box laid out, every idle slice of a load.
-    if (!engine.deferral.holdsOutOfFlow(child)) return;
     final isContainer = position != Kw.staticPosition;
     _collect(child, switch (isContainer) {
       true => child,

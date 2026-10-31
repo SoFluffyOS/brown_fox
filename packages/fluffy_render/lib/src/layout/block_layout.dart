@@ -510,7 +510,11 @@ final class BlockLayouter {
       _ => double.nan,
     };
     _applyRelativeOffset(node, style, containingWidth, containingHeight);
-    _recordOverflow(node, style.clipsContent);
+    // The overflow of a turned box is measured as the page sees it.
+    _recordOverflow(node, switch (turnedStyle) {
+      null => style,
+      _ => engine.style(node),
+    });
     // A block is kept with the floats it put in its context, which go into
     // the context again when it is: one no float before it reached lays
     // out the same wherever it sits, one beside floats where it meets the
@@ -680,7 +684,7 @@ final class BlockLayouter {
       engine.width(node),
       math.max(forcedHeight, extra),
     );
-    _recordOverflow(node, engine.style(node).clipsContent);
+    _recordOverflow(node, engine.style(node));
     store.cacheForcedHeight[node] = forcedHeight;
     if (store.heightFlags[node] & _percentBits != 0) engine.percentReads++;
     // What the box holds stays as laid out, which a pass that targets a
@@ -940,16 +944,17 @@ final class BlockLayouter {
     final boxes = depths.keys.toList()
       ..sort((a, b) => (depths[b] ?? 0).compareTo(depths[a] ?? 0));
     for (final box in boxes) {
-      _recordOverflow(box, engine.style(box).clipsContent);
+      _recordOverflow(box, engine.style(box));
     }
   }
 
   /// Records how far the content of [node] reaches past its border box.
-  void _recordOverflow(int node, bool clips) {
+  void _recordOverflow(int node, ComputedStyle style) {
     final store = engine.store;
+    final clips = style.clipsContent;
     // Content is measured against the padding box, so a border alone never
     // makes a box scrollable.
-    final edges = BoxMetrics(engine.style(node), engine.width(node));
+    final edges = BoxMetrics(style, engine.width(node));
     var right = engine.width(node) - edges.borderRight;
     var bottom = engine.height(node) - edges.borderBottom;
     var flowRight = right;
@@ -964,29 +969,31 @@ final class BlockLayouter {
     if (items != null) {
       for (final item in items) {
         if (item >= 0) {
+          // Looked up once: each of the reaches below asked for it.
+          final itemStyle = engine.style(item);
           if (!_isEmptyBox(item)) {
-            final reachRight = _extentRight(item);
-            final reachBottom = _extentBottom(item);
+            final reachRight = _extentRight(item, itemStyle);
+            final reachBottom = _extentBottom(item, itemStyle);
             right = math.max(right, reachRight);
             bottom = math.max(bottom, reachBottom);
             final holdsOutOfFlow = _holdsOutOfFlow(item);
             flowRight = math.max(
               flowRight,
               switch (holdsOutOfFlow) {
-                true => _flowExtentRight(item),
+                true => _flowExtentRight(item, itemStyle),
                 false => reachRight,
               },
             );
             flowBottom = math.max(
               flowBottom,
               switch (holdsOutOfFlow) {
-                true => _flowExtentBottom(item),
+                true => _flowExtentBottom(item, itemStyle),
                 false => reachBottom,
               },
             );
           }
-          escapes |= _escapes(item, inFlow: true);
-          if (!engine.style(item).isFloat) {
+          escapes |= _escapes(item, itemStyle, inFlow: true);
+          if (!itemStyle.isFloat) {
             final top = engine.y(item);
             if (top < lowestTop - 0.5) outOfOrder = true;
             lowestTop = math.max(lowestTop, top);
@@ -1002,42 +1009,43 @@ final class BlockLayouter {
         flowRight = math.max(flowRight, run.x + run.layoutWidth);
         flowBottom = math.max(flowBottom, run.y + run.height);
         for (final atomic in run.atomics) {
-          final reachRight = _extentRight(atomic);
-          final reachBottom = _extentBottom(atomic);
+          final atomicStyle = engine.style(atomic);
+          final reachRight = _extentRight(atomic, atomicStyle);
+          final reachBottom = _extentBottom(atomic, atomicStyle);
           right = math.max(right, reachRight);
           bottom = math.max(bottom, reachBottom);
           final holdsOutOfFlow = _holdsOutOfFlow(atomic);
           flowRight = math.max(
             flowRight,
             switch (holdsOutOfFlow) {
-              true => _flowExtentRight(atomic),
+              true => _flowExtentRight(atomic, atomicStyle),
               false => reachRight,
             },
           );
           flowBottom = math.max(
             flowBottom,
             switch (holdsOutOfFlow) {
-              true => _flowExtentBottom(atomic),
+              true => _flowExtentBottom(atomic, atomicStyle),
               false => reachBottom,
             },
           );
-          escapes |= _escapes(atomic, inFlow: true);
+          escapes |= _escapes(atomic, atomicStyle, inFlow: true);
         }
       }
     }
     final floating = store.outOfFlow[node];
     if (floating != null) {
       for (final child in floating) {
-        escapes |= _escapes(child, inFlow: false);
-        if (engine.style(child).position == Kw.fixed) continue;
-        right = math.max(right, _extentRight(child));
-        bottom = math.max(bottom, _extentBottom(child));
+        final childStyle = engine.style(child);
+        escapes |= _escapes(child, childStyle, inFlow: false);
+        if (childStyle.position == Kw.fixed) continue;
+        right = math.max(right, _extentRight(child, childStyle));
+        bottom = math.max(bottom, _extentBottom(child, childStyle));
       }
     }
     // Columns put children side by side, out of the vertical order the
     // painter's early exit relies on; only this box's own list is affected.
-    final unordered = switch (outOfOrder ||
-        _isMultiColumn(engine.style(node))) {
+    final unordered = switch (outOfOrder || _isMultiColumn(style)) {
       true => LayoutStore.escapesUnordered,
       false => 0,
     };
@@ -1060,10 +1068,9 @@ final class BlockLayouter {
   /// The escape bits [child] adds to the box that holds it, when it or
   /// something below it can sit outside that box in a way the overflow
   /// extents do not describe.
-  int _escapes(int child, {required bool inFlow}) {
+  int _escapes(int child, ComputedStyle style, {required bool inFlow}) {
     final store = engine.store;
     final below = store.escapes[child] & ~LayoutStore.escapesUnordered;
-    final style = engine.style(child);
     final tiny = engine.width(child) <= 1 && engine.height(child) <= 1;
     final moves =
         style.position == Kw.fixed ||
@@ -1089,13 +1096,14 @@ final class BlockLayouter {
         store.overflowBottom[child] <= height;
   }
 
-  double _extentRight(int child) => switch (_transformedExtent(child)) {
-    final reach? => reach.right,
-    null =>
-      engine.x(child) +
-          engine.store.offsetX[child] +
-          math.max(engine.width(child), engine.store.overflowRight[child]),
-  };
+  double _extentRight(int child, ComputedStyle style) =>
+      switch (_transformedExtent(child, style)) {
+        final reach? => reach.right,
+        null =>
+          engine.x(child) +
+              engine.store.offsetX[child] +
+              math.max(engine.width(child), engine.store.overflowRight[child]),
+      };
 
   /// Whether what [child] reaches differs from what it holds in flow, which
   /// is so when out-of-flow boxes in it reach past it or it clips them.
@@ -1107,48 +1115,56 @@ final class BlockLayouter {
 
   /// [_extentRight] of what [child] holds in flow: a box that clips shows
   /// its own edge, and out-of-flow boxes inside it are not counted.
-  double _flowExtentRight(int child) => switch (_transformedExtent(child)) {
-    final reach? => reach.right,
-    null =>
-      engine.x(child) +
-          engine.store.offsetX[child] +
-          math.max(engine.width(child), _flowReachRight(child)),
-  };
+  double _flowExtentRight(int child, ComputedStyle style) =>
+      switch (_transformedExtent(child, style)) {
+        final reach? => reach.right,
+        null =>
+          engine.x(child) +
+              engine.store.offsetX[child] +
+              math.max(engine.width(child), _flowReachRight(child, style)),
+      };
 
-  double _flowExtentBottom(int child) => switch (_transformedExtent(child)) {
-    final reach? => reach.bottom,
-    null =>
-      engine.y(child) +
-          engine.store.offsetY[child] +
-          math.max(engine.height(child), _flowReachBottom(child)),
-  };
+  double _flowExtentBottom(int child, ComputedStyle style) =>
+      switch (_transformedExtent(child, style)) {
+        final reach? => reach.bottom,
+        null =>
+          engine.y(child) +
+              engine.store.offsetY[child] +
+              math.max(engine.height(child), _flowReachBottom(child, style)),
+      };
 
-  double _flowReachRight(int child) =>
-      switch (engine.style(child).clipsContent) {
+  double _flowReachRight(int child, ComputedStyle style) =>
+      switch (style.clipsContent) {
         true => engine.width(child),
         false => engine.store.flowRight[child],
       };
 
-  double _flowReachBottom(int child) =>
-      switch (engine.style(child).clipsContent) {
+  double _flowReachBottom(int child, ComputedStyle style) =>
+      switch (style.clipsContent) {
         true => engine.height(child),
         false => engine.store.flowBottom[child],
       };
 
-  double _extentBottom(int child) => switch (_transformedExtent(child)) {
-    final reach? => reach.bottom,
-    null =>
-      engine.y(child) +
-          engine.store.offsetY[child] +
-          math.max(engine.height(child), engine.store.overflowBottom[child]),
-  };
+  double _extentBottom(int child, ComputedStyle style) =>
+      switch (_transformedExtent(child, style)) {
+        final reach? => reach.bottom,
+        null =>
+          engine.y(child) +
+              engine.store.offsetY[child] +
+              math.max(
+                engine.height(child),
+                engine.store.overflowBottom[child],
+              ),
+      };
 
   /// Where the box [child] and what overflows it end up once its transform
   /// moves them, in the coordinates of the box that holds it, or `null` when
   /// it has no transform. A transformed box adds the place it is drawn at to
   /// the scrollable overflow, not the place it was laid out at.
-  ({double right, double bottom})? _transformedExtent(int child) {
-    final style = engine.style(child);
+  ({double right, double bottom})? _transformedExtent(
+    int child,
+    ComputedStyle style,
+  ) {
     if (!style.hasTransform) return null;
     final store = engine.store;
     final width = math.max(engine.width(child), store.overflowRight[child]);
