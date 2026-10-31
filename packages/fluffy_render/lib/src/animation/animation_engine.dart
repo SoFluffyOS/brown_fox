@@ -533,12 +533,31 @@ final class AnimationEngine {
   List<String> _list(ComputedStyle style, int prop) {
     final atom = style.rawAtom(prop);
     if (atom < 0) return const [];
-    return _atoms
-        .resolve(atom)
-        .split(',')
-        .map((part) => part.trim())
-        .where((part) => part.isNotEmpty)
-        .toList();
+    return _splitList(_atoms.resolve(atom));
+  }
+
+  /// The comma separated entries of a list value, whose own commas inside
+  /// parentheses (`cubic-bezier(0.1, 0.2, 0.3, 0.4)`) stay in the entry.
+  static List<String> _splitList(String text) {
+    final parts = <String>[];
+    var depth = 0;
+    var start = 0;
+    for (var index = 0; index < text.length; index++) {
+      switch (text[index]) {
+        case '(':
+          depth++;
+        case ')':
+          depth--;
+        case ',' when depth == 0:
+          parts.add(text.substring(start, index));
+          start = index + 1;
+      }
+    }
+    parts.add(text.substring(start));
+    return [
+      for (final part in parts)
+        if (part.trim().isNotEmpty) part.trim(),
+    ];
   }
 
   double _seconds(String text) {
@@ -719,50 +738,59 @@ final class AnimationEngine {
     final delays = _list(next, Prop.transitionDelay);
     final timings = _list(next, Prop.transitionTimingFunction);
     final items = _items.putIfAbsent(node, () => []);
+    // A shorthand transitions as its longhands, and where several entries
+    // name one property the last decides.
+    final decidedBy = <int, int>{};
     for (var index = 0; index < properties.length; index++) {
       final name = properties[index].toLowerCase();
       if (name == 'none') continue;
-      final duration = _seconds(_at(durations, index, '0s'));
-      final delay = _seconds(_at(delays, index, '0s'));
-      if (duration <= 0 && delay <= 0) continue;
-      final easing = Easing.parse(_at(timings, index, 'ease'));
       final targets = switch (name == 'all') {
         true => Interpolate.animatable,
         false => switch (PropertyTable.idOf(name)) {
           final id when id >= 0 => [id],
-          _ => const <int>[],
+          _ => [
+            for (final id in DeclarationParser.longhandsOf(name))
+              if (id >= 0) id,
+          ],
         },
       };
       for (final prop in targets) {
-        final to = Interpolate.of(next, prop);
-        var from = _applied[node]?[prop] ?? Interpolate.of(old, prop);
-        if (to == null || from == null) continue;
-        final running = items
-            .where((item) => item.isTransition && item.prop == prop)
-            .firstOrNull;
-        if (running != null) {
-          // Reversing a transition in flight starts where it is now.
-          from = _applied[node]?[prop] ?? from;
-          if (Interpolate.same(from, to)) {
-            items.remove(running);
-            continue;
-          }
-        }
-        if (Interpolate.same(from, to)) continue;
-        items.removeWhere((item) => item.isTransition && item.prop == prop);
-        items.add(
-          _Item.transition(
-            prop: prop,
-            from: from,
-            to: to,
-            start: _now,
-            duration: math.max(duration, 0.001),
-            delay: delay,
-            easing: easing,
-            easingText: _at(timings, index, 'ease'),
-          ),
-        );
+        decidedBy[prop] = index;
       }
+    }
+    for (final MapEntry(key: prop, value: index) in decidedBy.entries) {
+      final duration = _seconds(_at(durations, index, '0s'));
+      final delay = _seconds(_at(delays, index, '0s'));
+      if (duration <= 0 && delay <= 0) continue;
+      final easing = Easing.parse(_at(timings, index, 'ease'));
+      final to = Interpolate.of(next, prop);
+      var from = _applied[node]?[prop] ?? Interpolate.of(old, prop);
+      if (to == null || from == null) continue;
+      final running = items
+          .where((item) => item.isTransition && item.prop == prop)
+          .firstOrNull;
+      if (running != null) {
+        // Reversing a transition in flight starts where it is now.
+        from = _applied[node]?[prop] ?? from;
+        if (Interpolate.same(from, to)) {
+          items.remove(running);
+          continue;
+        }
+      }
+      if (Interpolate.same(from, to)) continue;
+      items.removeWhere((item) => item.isTransition && item.prop == prop);
+      items.add(
+        _Item.transition(
+          prop: prop,
+          from: from,
+          to: to,
+          start: _now,
+          duration: math.max(duration, 0.001),
+          delay: delay,
+          easing: easing,
+          easingText: _at(timings, index, 'ease'),
+        ),
+      );
     }
     if (items.isEmpty) _items.remove(node);
   }

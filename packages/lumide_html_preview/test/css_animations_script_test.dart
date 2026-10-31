@@ -266,6 +266,154 @@ void main() {
     });
   });
 
+  group('transitions of shorthand properties', () {
+    String started(String initial, String transition, String change) {
+      final preview = _open(
+        '<style>#a { $initial; transition: $transition }</style>'
+        '<div id="a"></div>',
+      );
+      addTearDown(preview.dispose);
+      return _eval(
+        preview,
+        '(function () { var a = document.getElementById("a");'
+        ' getComputedStyle(a).marginTop; a.getAnimations(); $change;'
+        ' return a.getAnimations().map(function (x) {'
+        ' return x.constructor.name + ":" + x.transitionProperty + ":"'
+        ' + x.effect.getTiming().duration + ":"'
+        ' + x.effect.getTiming().easing }).join() })()',
+      );
+    }
+
+    String sides(String prefix, {String duration = '10000:ease'}) => [
+      for (final side in const ['bottom', 'left', 'right', 'top'])
+        'CSSTransition:$prefix-$side:$duration',
+    ].join(',');
+
+    test('margin runs a transition for each side', () {
+      expect(
+        started('margin: 0', 'margin 10s', 'a.style.margin = "10px"'),
+        sides('margin'),
+      );
+    });
+
+    test('only the longhands that changed start', () {
+      expect(
+        started('margin: 0', 'margin 10s', 'a.style.marginLeft = "10px"'),
+        'CSSTransition:margin-left:10000:ease',
+      );
+    });
+
+    test('padding, border-width and border-radius expand', () {
+      expect(
+        started('padding: 0', 'padding 10s', 'a.style.padding = "5px 6px"'),
+        sides('padding'),
+      );
+      expect(
+        started(
+          'border: 1px solid red',
+          'border-width 10s',
+          'a.style.borderWidth = "3px"',
+        ),
+        [
+          for (final side in const ['bottom', 'left', 'right', 'top'])
+            'CSSTransition:border-$side-width:10000:ease',
+        ].join(','),
+      );
+      expect(
+        started(
+          'border-radius: 0',
+          'border-radius 10s',
+          'a.style.borderRadius = "8px"',
+        ),
+        [
+          for (final corner in const [
+            'bottom-left',
+            'bottom-right',
+            'top-left',
+            'top-right',
+          ])
+            'CSSTransition:border-$corner-radius:10000:ease',
+        ].join(','),
+      );
+    });
+
+    test('border takes the widths and colors, not the styles', () {
+      expect(
+        started(
+          'border: 1px solid red',
+          'border 10s',
+          'a.style.border = "3px solid blue"',
+        ),
+        [
+          for (final side in const ['bottom', 'left', 'right', 'top']) ...[
+            'CSSTransition:border-$side-color:10000:ease',
+            'CSSTransition:border-$side-width:10000:ease',
+          ],
+        ].join(','),
+      );
+    });
+
+    test('inset, gap and flex expand to what they set', () {
+      expect(
+        started(
+          'position: absolute; top: 0; right: 0; bottom: 0; left: 0',
+          'inset 10s',
+          'a.style.inset = "5px"',
+        ),
+        [
+          for (final side in const ['bottom', 'left', 'right', 'top'])
+            'CSSTransition:$side:10000:ease',
+        ].join(','),
+      );
+      expect(
+        started('display: flex; gap: 0', 'gap 10s', 'a.style.gap = "5px"'),
+        'CSSTransition:column-gap:10000:ease,CSSTransition:row-gap:10000:ease',
+      );
+      expect(
+        started(
+          'display: flex; flex: 0 1 auto',
+          'flex 10s',
+          'a.style.flex = "2 2 10px"',
+        ),
+        'CSSTransition:flex-grow:10000:ease,'
+        'CSSTransition:flex-shrink:10000:ease',
+      );
+    });
+
+    test('the last entry that names a longhand decides its timing', () {
+      expect(
+        started(
+          'margin: 0',
+          'margin 10s, margin-left 5s linear',
+          'a.style.margin = "5px"',
+        ),
+        'CSSTransition:margin-bottom:10000:ease,'
+        'CSSTransition:margin-left:5000:linear,'
+        'CSSTransition:margin-right:10000:ease,'
+        'CSSTransition:margin-top:10000:ease',
+      );
+      expect(
+        started(
+          'margin: 0',
+          'margin-left 5s linear, margin 10s',
+          'a.style.margin = "5px"',
+        ),
+        sides('margin'),
+      );
+    });
+
+    test('a list of shorthands moves each with its own timing', () {
+      expect(
+        started(
+          'margin: 0; padding: 0',
+          'margin 10s, padding 5s',
+          'a.style.margin = "5px"; a.style.padding = "5px"',
+        ),
+        '${sides('margin')},${sides('padding', duration: '5000:ease')}',
+      );
+    });
+  });
+
   test('getAnimations({subtree: true}) reaches the elements below', () {
     final preview = _open(
       '<style>@keyframes k { from { opacity: 0 } to { opacity: 1 } }'

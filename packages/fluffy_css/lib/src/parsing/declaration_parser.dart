@@ -289,7 +289,12 @@ final class DeclarationParser {
     return [for (final id in longhands) (prop: id, value: value)];
   }
 
-  List<int> _longhandsOf(String shorthand) {
+  /// The longhands the shorthand [name] sets, in property ids; empty for a
+  /// longhand or an unknown name.
+  static List<int> longhandsOf(String name) =>
+      _longhandsOf(name.trim().toLowerCase());
+
+  static List<int> _longhandsOf(String shorthand) {
     List<int> ids(List<String> names) => [
       for (final name in names) PropertyTable.idOf(name),
     ];
