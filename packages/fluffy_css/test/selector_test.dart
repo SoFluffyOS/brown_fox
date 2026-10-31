@@ -138,6 +138,9 @@ void main() {
       expect(matches(page, 'b', '[title~="World"]'), isTrue);
       expect(matches(page, 'b', '[title="hello world" i]'), isTrue);
       expect(matches(page, 'b', '[title="x"]'), isFalse);
+      expect(matches(page, 'a', '[data-k]'), isFalse);
+      expect(matches(page, 'p', '[id]'), isTrue);
+      expect(matches(page, 'btn', '[disabled]'), isTrue);
     });
 
     test('combinators', () {

@@ -123,6 +123,9 @@ final class SelectorMatcher {
   }
 
   bool _attributeMatches(AttributeSelector selector, int node) {
+    if (selector.operator == AttributeOperator.exists) {
+      return arena.hasAttribute(node, selector.name);
+    }
     final raw = arena.attribute(node, selector.name);
     if (raw == null) return false;
     return attributeValueMatches(selector, raw);
