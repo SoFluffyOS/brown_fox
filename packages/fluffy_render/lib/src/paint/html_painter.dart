@@ -179,6 +179,17 @@ final class HtmlPainter {
   /// profiling.
   int movingReplays = 0;
 
+  /// Whether everything that changed since the last frame drawn with
+  /// [paintMoving] lies inside the fixed and sticky [boxes] a recording of
+  /// the page left out, which leaves that recording right: the table of
+  /// contents of developer.mozilla.org marking the section in view had the
+  /// whole view recorded again.
+  bool changeStaysIn(Iterable<MovingBoxes> boxes) =>
+      _movingRecordings.changeStaysIn({
+        for (final part in boxes)
+          for (final box in part._boxes) box.node,
+      });
+
   /// Sticky boxes [paintMoving] recorded, for tests and profiling.
   int get movingRecordings => _movingRecordings.recordings;
 

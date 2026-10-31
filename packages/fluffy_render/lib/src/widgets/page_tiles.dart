@@ -82,7 +82,7 @@ final class PageTiles {
     };
     _lastTop = visible.top;
     if (step != 0) _movingDown = step > 0;
-    _sync(visible, changes, repaints, zoom);
+    _sync(visible, changes, repaints, zoom, painter);
     if (_scrollBound) {
       painter.paint(canvas, visible);
       return;
@@ -176,6 +176,13 @@ final class PageTiles {
     return made;
   }
 
+  /// Told that the page was laid out again: what is recorded goes at the
+  /// next frame, unless all that changed lies inside the fixed and sticky
+  /// boxes the recordings leave out.
+  void relaidOut() => _relaidOut = true;
+
+  var _relaidOut = false;
+
   /// Drops every recording.
   void forget() {
     _forgetStrips();
@@ -202,10 +209,35 @@ final class PageTiles {
   /// nothing in which changed.
   Object get _recordingsKey => (_repaints, _zoom, _width);
 
-  void _sync(ui.Rect visible, int changes, int repaints, double zoom) {
-    final sameContent =
-        changes == _changes && zoom == _zoom && visible.width == _width;
-    if (sameContent && repaints == _repaints) return;
+  void _sync(
+    ui.Rect visible,
+    int changes,
+    int repaints,
+    double zoom,
+    HtmlPainter painter,
+  ) {
+    final relaidOut = _relaidOut;
+    _relaidOut = false;
+    final sameView = zoom == _zoom && visible.width == _width;
+    final sameContent = changes == _changes && sameView;
+    if (sameContent && repaints == _repaints && !relaidOut) return;
+    final keeps =
+        changes != _changes &&
+        sameView &&
+        repaints == _repaints &&
+        !_scrollBound &&
+        painter.changeStaysIn([
+          for (final strip in _strips) strip.moving,
+          ?_view?.moving,
+        ]);
+    if (keeps) {
+      _changes = changes;
+      return;
+    }
+    if (sameContent && repaints == _repaints) {
+      forget();
+      return;
+    }
     _repaints = repaints;
     // Only animated values moved: the view replays with them.
     if (sameContent && (_view?.replayable ?? false)) {

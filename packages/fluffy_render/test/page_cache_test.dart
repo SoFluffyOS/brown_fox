@@ -214,6 +214,74 @@ void main() {
       painter.dispose();
     });
 
+    test('a change inside a sticky box keeps the recording of the rest of '
+        'the view, and a change outside it does not', () async {
+      final doc = layoutHtml(
+        '<div id="side" style="position:sticky;top:0;height:40px;z-index:1">'
+        '<a id="in" style="display:block;height:20px">in</a></div>'
+        '<div id="out" style="height:900px">out</div>',
+        css: 'body { margin: 0 } .on { background: #0a0 }',
+        height: 100,
+      );
+      doc.pump(100, 100);
+      final tiles = PageTiles();
+      final painter = HtmlPainter(doc, showScrollbars: false);
+      const visible = ui.Rect.fromLTWH(0, 50, 100, 100);
+      Future<Uint8List> frame(HtmlPainter by, {bool direct = false}) => _bytes(
+        (canvas) {
+          canvas.translate(0, -visible.top);
+          if (direct) {
+            by.paint(canvas, visible);
+            return;
+          }
+          tiles.paint(
+            canvas,
+            visible,
+            painter: by,
+            changes: doc.changeCount,
+            zoom: 1,
+          );
+        },
+        100,
+        100,
+      );
+
+      void toggle(String id, bool on) {
+        doc.arena.setAttribute(doc.byId(id), Atoms.classAttr, switch (on) {
+          true => 'on',
+          false => '',
+        });
+        doc.pump(100, 100);
+        tiles.relaidOut();
+        doc.notifyChanged();
+      }
+
+      for (var settle = 0; settle < 5; settle++) {
+        await frame(painter);
+      }
+      final recorded = tiles.recorded;
+      for (var change = 0; change < 4; change++) {
+        toggle('in', change.isEven);
+        final replayed = await frame(painter);
+        final direct = await frame(
+          HtmlPainter(doc, showScrollbars: false),
+          direct: true,
+        );
+        expect(replayed, direct, reason: 'change $change');
+      }
+      expect(tiles.recorded, recorded);
+      toggle('out', true);
+      final replayed = await frame(painter);
+      final direct = await frame(
+        HtmlPainter(doc, showScrollbars: false),
+        direct: true,
+      );
+      expect(replayed, direct);
+      expect(tiles.recorded, recorded + 1);
+      tiles.dispose();
+      painter.dispose();
+    });
+
     test('nothing past what layout reached is kept', () async {
       final doc = FluffyDocument(
         fonts: FontResolver(

@@ -206,7 +206,8 @@ class RenderHtmlViewport extends RenderBox {
       });
     }
     // A new size can move anything, whether or not the document said so.
-    if (resized || !restyling) _forgetPage();
+    if (resized) _forgetPage();
+    if (!resized && !restyling) _tiles.relaidOut();
     _controller.updateExtent(height, size.height / zoom);
     _findHighlights?.layoutChanged((size.width / zoom, zoom));
     markNeedsPaint();

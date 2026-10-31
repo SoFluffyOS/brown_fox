@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
 
 /// Where a sticky box was recorded: the origin of the box holding it, its
@@ -58,6 +59,10 @@ final class MovingRecordings {
 
   Object? _key;
 
+  /// What the page held at the last frame that the dirty nodes cannot tell:
+  /// see [_pageKey].
+  Object? _pageAtFrame;
+
   /// Recordings made, for tests and profiling.
   int recordings = 0;
 
@@ -72,11 +77,76 @@ final class MovingRecordings {
     _dirtied.add(node);
   }
 
+  /// What changes a page's look without flagging the nodes it changes:
+  /// nodes the parser adds, every cached layout dropped, fonts arriving, a
+  /// canvas drawn on, scrolling inside boxes or across the page, and the
+  /// sheets changing.
+  Object _pageKey() {
+    final engine = document.layout;
+    var scrolls = 0;
+    for (final MapEntry(key: scroller, value: offset)
+        in engine.scrollOffsets.entries) {
+      scrolls = Object.hash(scrolls, scroller, offset);
+    }
+    return (
+      document.arena.length,
+      engine.store.epoch,
+      engine.text.fonts.version,
+      switch (document.liveContent) {
+        true => document.changeCount,
+        false => 0,
+      },
+      scrolls,
+      engine.scrolledAcross,
+      engine.styles.sheetsVersion,
+    );
+  }
+
+  /// Whether everything that changed since the last frame lies inside
+  /// [boxes], the fixed and sticky boxes a recording of the rest of the
+  /// page left out, and the sticky ones among them stand where they stood:
+  /// that recording then still holds. A change nothing flagged counts as
+  /// one that may lie anywhere.
+  bool changeStaysIn(Set<int> boxes) {
+    if (_overflowed || _dirtied.isEmpty || boxes.isEmpty) return false;
+    if (!identical(document.arena.onDirty, _listener)) return false;
+    if (_pageKey() != _pageAtFrame) return false;
+    final arena = document.arena;
+    final engine = document.layout;
+    final store = engine.store;
+    final touched = <int>{};
+    for (final node in _dirtied) {
+      var cursor = node;
+      while (cursor != DocumentArena.noNode && !boxes.contains(cursor)) {
+        cursor = arena.flatParent(cursor);
+      }
+      if (cursor == DocumentArena.noNode) return false;
+      touched.add(cursor);
+    }
+    for (final box in touched) {
+      if (engine.style(box).position != Kw.sticky) continue;
+      final place = _states[box]?.place;
+      if (place == null) return false;
+      final stays =
+          place.x == engine.x(box) &&
+          place.y == engine.y(box) &&
+          place.width == engine.width(box) &&
+          place.height == engine.height(box) &&
+          place.offsetX == store.offsetX[box] &&
+          place.offsetY == store.offsetY[box];
+      if (!stays) return false;
+    }
+    return true;
+  }
+
   /// Starts a frame whose caller names its state [callerKey]: drops what
   /// changed since the last one.
   void beginFrame(Object? callerKey) {
     final arena = document.arena;
     final engine = document.layout;
+    _pageAtFrame = _pageKey();
+    // Scrolling inside a box drops only the recordings of the boxes it is
+    // in, by their places.
     final key = (
       callerKey,
       arena.length,
