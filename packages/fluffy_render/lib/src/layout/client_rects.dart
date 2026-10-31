@@ -426,8 +426,13 @@ final class ClientRects {
     final paragraph = engine.inline.paragraphFor(run);
     final text = _spaces(node, span, paragraph);
     final marked = run.wrapMarks;
-    final from = span.start + _shown(node, span, start, text, marked: marked);
-    final to = span.start + _shown(node, span, end, text, marked: marked);
+    final indented = run.breakIndent != 0;
+    final from =
+        span.start +
+        _shown(node, span, start, text, marked: marked, indented: indented);
+    final to =
+        span.start +
+        _shown(node, span, end, text, marked: marked, indented: indented);
     final raised = _moved(parent, block);
     final rects = <ui.Rect>[];
     final area = _contentArea(parent);
@@ -441,11 +446,15 @@ final class ClientRects {
       _withLeadingSpaces(
         node,
         paragraph,
-        _lineSegments(
+        _withoutIndents(
           paragraph,
-          from,
-          to,
-          splitTabs: preserved && _arena.textOf(node).contains('\t'),
+          _lineSegments(
+            paragraph,
+            from,
+            to,
+            splitTabs: preserved && _arena.textOf(node).contains('\t'),
+          ),
+          indented: indented && preserved,
         ),
       ),
       to,
@@ -530,6 +539,33 @@ final class ClientRects {
     if (engine.style(node).whiteSpace != Kw.preWrap) return null;
     if (!plan.breaks.contains(segment.end)) return null;
     return engine.text.spaceAdvance(engine.style(node));
+  }
+
+  /// [segments] without the indent of `each-line` a line starts with after
+  /// a newline, which is in no rect of the text.
+  List<_Segment> _withoutIndents(
+    ui.Paragraph paragraph,
+    List<_Segment> segments, {
+    required bool indented,
+  }) {
+    if (!indented || paragraph is! LaidParagraph) return segments;
+    final text = paragraph.text;
+    return [
+      for (final segment in segments)
+        switch (segment.start > 0 &&
+            segment.start < segment.end &&
+            segment.end <= text.length &&
+            text.codeUnitAt(segment.start) == 0xFFFC &&
+            text.codeUnitAt(segment.start - 1) == 0x0A) {
+          true => (
+            start: segment.start + 1,
+            end: segment.end,
+            left: segment.left,
+            right: segment.right,
+          ),
+          false => segment,
+        },
+    ];
   }
 
   /// [segments] of the text of [node] with the spaces a line of `pre-wrap` or
@@ -712,6 +748,7 @@ final class ClientRects {
     int offset,
     _Spaces spaces, {
     bool marked = false,
+    bool indented = false,
   }) {
     final raw = _arena.textOf(node);
     final length = span.end - span.start - spaces.before;
@@ -719,7 +756,9 @@ final class ClientRects {
       Kw.pre || Kw.preWrap || Kw.breakSpaces => true,
       _ => false,
     };
-    if (preserves) return _preservedOffset(node, offset, length);
+    if (preserves) {
+      return _preservedOffset(node, offset, length, indented: indented);
+    }
     // `word-break: break-all` follows each character with a break point.
     final wordBreak = engine.style(node).keywordOf(Prop.wordBreak);
     final breaksAll = wordBreak == Kw.breakAll;
@@ -756,8 +795,25 @@ final class ClientRects {
   /// The offset into the text the paragraph shows for [node] of the preserved
   /// text before data offset [offset]: one unit for each character, but
   /// where a space is written as several, or a tab as eight spaces.
-  int _preservedOffset(int node, int offset, int length) {
+  int _preservedOffset(
+    int node,
+    int offset,
+    int length, {
+    bool indented = false,
+  }) {
     final whiteSpace = engine.style(node).whiteSpace;
+    if (whiteSpace != Kw.breakSpaces && indented) {
+      // Each line a newline starts in the node has the indent of
+      // `each-line` before it.
+      final raw = _arena.textOf(node);
+      final end = math.min(offset, raw.length);
+      var indents = 0;
+      for (var index = 0; index < end; index++) {
+        final starts = raw.codeUnitAt(index) == 0x0A && index + 1 < raw.length;
+        if (starts) indents++;
+      }
+      return (offset + indents).clamp(0, length);
+    }
     if (whiteSpace != Kw.breakSpaces) return offset.clamp(0, length);
     final raw = _arena.textOf(node);
     final end = offset.clamp(0, raw.length);

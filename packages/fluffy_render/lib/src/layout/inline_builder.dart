@@ -1300,8 +1300,15 @@ final class InlineBuilder {
             !_writesVertically &&
             style.keywordOf(Prop.wordBreak) == Kw.normal;
         if (marksWraps) text = WrapMarks.marked(text);
+        final indentsLines =
+            breakIndent != 0 &&
+            preserveSpaces &&
+            whiteSpace != Kw.breakSpaces &&
+            text.contains('\n');
         if (_writesVertically && UprightText.inStyle(style)) {
           _addVertical(text, style);
+        } else if (indentsLines) {
+          text = _addIndentedLines(text);
         } else {
           script.addText(text);
           _length += text.length;
@@ -1315,6 +1322,33 @@ final class InlineBuilder {
     };
     spans.add(InlineSpan(node, begin, _length, text: shown));
     hasContent = true;
+  }
+
+  /// Writes preserved [text] with the `text-indent` of `each-line` before
+  /// each line a newline in it starts, as a `<br>` has it, and returns the
+  /// text as the paragraph holds it, a replacement character for each
+  /// indent.
+  String _addIndentedLines(String text) {
+    final shown = StringBuffer();
+    var from = 0;
+    while (from < text.length) {
+      final at = text.indexOf('\n', from);
+      final end = switch (at < 0) {
+        true => text.length,
+        false => at + 1,
+      };
+      final line = text.substring(from, end);
+      script.addText(line);
+      _length += line.length;
+      shown.write(line);
+      from = end;
+      if (at < 0 || from >= text.length) break;
+      script.addIndent(breakIndent);
+      placeholders.add(-1);
+      _length++;
+      shown.write('\uFFFC');
+    }
+    return shown.toString();
   }
 
   /// Writes the preserved text [raw] of [node], whose tabs each stand for a
