@@ -14,6 +14,7 @@ const String fixtureFaces =
     '/f/NotoSansGeorgian-Regular.ttf\t0\tNoto Sans Georgian\t80\t0\t20 10a0-10ff\n'
     '/f/NotoSansArmenian-Regular.ttf\t0\tNoto Sans Armenian\t80\t0\t20 531-58f\n'
     '/f/NotoColorEmoji.ttf\t0\tNoto Color Emoji\t80\t0\t20 2600-2604 1f600-1f64f\n'
+    '/f/NotoSansMongolian-Regular.ttf\t0\tNoto Sans Mongolian\t80\t0\t20 1800-18aa 3001-3002 300a-300f\n'
     '/f/NotoSansCJK-Regular.ttc\t0\tNoto Sans CJK JP,Noto Sans CJK\t80\t0\t20-7e 2713 3000-30ff 4e00-9fff\n'
     '/f/NotoSansCJK-Regular.ttc\t2\tNoto Sans CJK SC\t80\t0\t20-7e 2713 3000-30ff 4e00-9fff\n'
     '/f/NotoSerifCJK-Regular.ttc\t0\tNoto Serif CJK JP\t80\t0\t20-7e 4e00-9fff\n'
@@ -34,6 +35,7 @@ final Map<String, String> fixtureSorts = {
     'NotoSansArmenian-Regular.ttf',
     'NotoSansGeorgian-Regular.ttf',
     'DejaVuSans.ttf',
+    'NotoSansMongolian-Regular.ttf',
     'NotoSansCJK-Regular.ttc',
     'NotoColorEmoji.ttf',
     'LiberationSans-Regular.ttf',

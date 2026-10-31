@@ -199,18 +199,67 @@ final class FontconfigCatalog implements FontCatalog {
         _ => _faces[cached],
       };
     }
+    // Fontconfig matches a character of Chinese or Japanese text, as Chrome
+    // asks it for one, with a face that draws ideographs before the faces
+    // of other scripts that carry its punctuation, as narrow as theirs.
+    final ideographic = _isIdeographic(codePoint);
     var found = -1;
+    var other = -1;
     for (final id in order.$2) {
-      if (!_faces[id].coverage.contains(codePoint)) continue;
+      final coverage = _faces[id].coverage;
+      if (!coverage.contains(codePoint)) continue;
+      if (ideographic && !coverage.contains(_ideograph)) {
+        if (other < 0) other = id;
+        continue;
+      }
       found = id;
       break;
     }
+    if (found < 0) found = other;
     known[codePoint] = found;
     return switch (found) {
       < 0 => null,
       _ => _faces[found],
     };
   }
+
+  /// [ranks] made twice as far apart, with each face that carries the
+  /// punctuation of Chinese and Japanese text but no ideograph moved just
+  /// after the first face that draws ideographs: the text engine takes a
+  /// character's face from the fallbacks in this order, and Chrome draws
+  /// such punctuation in the face of the text around it.
+  Int32List _punctuationAfterIdeographs(Int32List ranks) {
+    var first = -1;
+    for (var id = 0; id < ranks.length; id++) {
+      final draws = _faces[id].coverage.contains(_ideograph);
+      if (draws && (first < 0 || ranks[id] < ranks[first])) first = id;
+    }
+    for (var id = 0; id < ranks.length; id++) {
+      ranks[id] *= 2;
+    }
+    if (first < 0) return ranks;
+    final after = ranks[first] + 1;
+    for (var id = 0; id < ranks.length; id++) {
+      final coverage = _faces[id].coverage;
+      final punctuationOnly =
+          coverage.contains(_fullStop) && !coverage.contains(_ideograph);
+      if (punctuationOnly && ranks[id] < after) ranks[id] = after;
+    }
+    return ranks;
+  }
+
+  static const int _fullStop = 0x3002;
+
+  /// The ideograph a face that draws Chinese and Japanese text has.
+  static const int _ideograph = 0x4E00;
+
+  /// Whether [codePoint] is a character of Chinese or Japanese text: CJK
+  /// punctuation and symbols, kana, ideographs and the fullwidth forms.
+  static bool _isIdeographic(int codePoint) =>
+      (codePoint >= 0x2E80 && codePoint < 0xA000) ||
+      (codePoint >= 0xF900 && codePoint < 0xFB00) ||
+      (codePoint >= 0xFF00 && codePoint < 0xFFF0) ||
+      (codePoint >= 0x20000 && codePoint < 0x40000);
 
   @override
   int rankOf(SystemFontFace face, String lang) {
@@ -225,7 +274,7 @@ final class FontconfigCatalog implements FontCatalog {
       for (var id = 0; id < ranks.length; id++) {
         if (ranks[id] < 0) ranks[id] = order.$2.length + id;
       }
-      return ranks;
+      return _punctuationAfterIdeographs(ranks);
     });
     return ranks[id];
   }

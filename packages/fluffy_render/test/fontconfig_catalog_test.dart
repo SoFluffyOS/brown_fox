@@ -67,6 +67,32 @@ void main() {
       expect(catalog.fallbackFor(0xE000, 'en-us'), isNull);
     });
 
+    test('Chinese and Japanese punctuation goes to a face with ideographs, '
+        'as fontconfig matches it', () {
+      final catalog = FontconfigCatalog(fixtureSnapshot());
+      expect(catalog.fallbackFor(0x3002, 'en-us')?.family, 'Noto Sans CJK JP');
+      expect(catalog.fallbackFor(0x300C, 'en-us')?.family, 'Noto Sans CJK JP');
+      expect(
+        catalog.fallbackFor(0x1820, 'en-us')?.family,
+        'Noto Sans Mongolian',
+      );
+    });
+
+    test('a face of another script with CJK punctuation ranks after the '
+        'face that draws ideographs', () {
+      final catalog = FontconfigCatalog(fixtureSnapshot());
+      SystemFontFace face(String family) =>
+          catalog.facesOf(family).firstWhere((face) => !face.bold);
+      expect(
+        catalog.rankOf(face('Noto Sans Mongolian'), 'en-us'),
+        greaterThan(catalog.rankOf(face('Noto Sans CJK JP'), 'en-us')),
+      );
+      expect(
+        catalog.rankOf(face('DejaVu Sans'), 'en-us'),
+        lessThan(catalog.rankOf(face('Noto Sans CJK JP'), 'en-us')),
+      );
+    });
+
     test("the text's language reorders the faces", () {
       final catalog = FontconfigCatalog(fixtureSnapshot());
       // Arabic text puts DejaVu Sans, which also has Arabic, ahead of the
