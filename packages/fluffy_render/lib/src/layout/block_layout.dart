@@ -8,6 +8,7 @@ import 'package:fluffy_render/src/layout/broken_alt.dart';
 import 'package:fluffy_render/src/layout/float_context.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
+import 'package:fluffy_render/src/layout/line_indents.dart';
 import 'package:fluffy_render/src/layout/list_marker.dart';
 import 'package:fluffy_render/src/layout/margin_escape.dart';
 import 'package:fluffy_render/src/layout/multi_column.dart';
@@ -1218,6 +1219,7 @@ final class BlockLayouter {
     InlineRun run,
     double width,
     double indent,
+    double breakIndent,
   ) {
     if (run.balanced || run.width != width) return run;
     if (run.blockStyle?.textAlign == Kw.justify) return run;
@@ -1236,6 +1238,7 @@ final class BlockLayouter {
         items,
         middle,
         indent: indent,
+        breakIndent: breakIndent,
       );
       if (trial == null) break;
       final fits =
@@ -1278,6 +1281,7 @@ final class BlockLayouter {
     List<int> items,
     double width,
     double indent,
+    double breakIndent,
   ) {
     final old = engine.store.lastRuns[node];
     if (old == null || items.isEmpty) return null;
@@ -1285,7 +1289,14 @@ final class BlockLayouter {
       final candidate =
           run.items.length == items.length && run.items.first == items.first;
       if (!candidate) continue;
-      return engine.inline.reuse(run, node, items, width, indent);
+      return engine.inline.reuse(
+        run,
+        node,
+        items,
+        width,
+        indent,
+        breakIndent,
+      );
     }
     return null;
   }
@@ -1946,51 +1957,33 @@ final class BlockLayouter {
           true => ListMarker.insideAdvance(blockStyle),
           false => 0.0,
         };
-        final firstIndent = switch (isFirstRun) {
-          true =>
-            blockStyle.lengthOf(Prop.textIndent, contentWidth) + markerRoom,
-          false => 0.0,
-        };
+        final indents = LineIndents.of(
+          blockStyle,
+          contentWidth,
+          firstRun: isFirstRun,
+          markerRoom: markerRoom,
+        );
+        final indent = indents.first;
+        final breakIndent = indents.afterBreak;
+        final lineWidth = contentWidth - indents.shift;
         // Atomic boxes of the run far below the view may be estimated.
         deferral.flowY = ownTop + metrics.contentTop + cursor;
         final clearOfFloats = floats == null || floats.isEmpty;
-        // A negative indent starts the first line left of the content box
-        // and gives it that much more room; a run that keeps to that one
-        // line is laid out as wide and moved back, as the text of an image
-        // replaced with `text-indent: -9999px` is.
-        final hangs =
-            firstIndent < 0 && clearOfFloats && !blockStyle.balancesLines;
-        final indent = switch (hangs) {
-          true => 0.0,
-          false => firstIndent,
-        };
-        final runWidth = switch (hangs) {
-          true => contentWidth - firstIndent,
-          false => contentWidth,
-        };
         var run = switch (clearOfFloats) {
-          true => _keptRun(node, items, runWidth, indent),
+          true => _keptRun(node, items, lineWidth, indent, breakIndent),
           false => null,
         };
         run ??= engine.inline.layoutRun(
           node,
           items,
-          runWidth,
+          lineWidth,
           indent: indent,
+          breakIndent: breakIndent,
           previous: switch (clearOfFloats) {
-            true => _previousRun(node, items, runWidth),
+            true => _previousRun(node, items, lineWidth),
             false => null,
           },
         );
-        var hang = 0.0;
-        if (hangs && run != null) {
-          final oneLine = run.baseline == run.lastBaseline;
-          if (oneLine) hang = firstIndent;
-          if (!oneLine) {
-            engine.inline.forget(run);
-            run = engine.inline.layoutRun(node, items, contentWidth);
-          }
-        }
         deferral.flowY = ownTop;
         var runOffset = 0.0;
         var shift = 0.0;
@@ -2017,8 +2010,9 @@ final class BlockLayouter {
                 run = engine.inline.layoutRun(
                   node,
                   items,
-                  contentWidth,
+                  lineWidth,
                   indent: indent,
+                  breakIndent: breakIndent,
                 );
               }
               break;
@@ -2027,12 +2021,14 @@ final class BlockLayouter {
             run = engine.inline.layoutRun(
               node,
               items,
-              math.max(available, 0),
+              math.max(available - indents.shift, 0),
               indent: indent,
+              breakIndent: breakIndent,
             );
             final narrow = run;
             if (narrow == null) break;
-            final overflows = narrow.layoutWidth > available + 0.5;
+            final overflows =
+                narrow.layoutWidth > available - indents.shift + 0.5;
             final next = switch (overflows) {
               true => context.nextBottomBelow(top),
               false => null,
@@ -2050,12 +2046,16 @@ final class BlockLayouter {
           continue;
         }
         if (clearOfFloats && blockStyle.balancesLines) {
-          run = _balanced(node, items, run, contentWidth, indent);
-          runOffset = _balancedOffset(run, blockStyle, contentWidth);
+          run = _balanced(node, items, run, lineWidth, indent, breakIndent);
+          runOffset = _balancedOffset(run, blockStyle, lineWidth);
         }
         advanceBeforeContent();
         cursor += shift;
-        run.x = metrics.contentLeft + runOffset + hang - run.glyphShift;
+        run.x =
+            metrics.contentLeft +
+            runOffset +
+            indents.leftOf(blockStyle) -
+            run.glyphShift;
         run.y = metrics.contentTop + cursor;
         engine.inline.placeRun(run);
         if (baseline.isNaN) baseline = cursor + run.baseline;

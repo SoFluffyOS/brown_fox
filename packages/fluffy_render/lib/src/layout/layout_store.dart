@@ -29,6 +29,9 @@ final class InlineRun {
   /// and whether words that do not fit were broken, so the paragraph can be
   /// built the same way again after the pool dropped it.
   double indent = 0;
+
+  /// Room after each forced break, for `text-indent: each-line`.
+  double breakIndent = 0;
   bool breaksLongWords = false;
 
   /// The width the paragraph was laid out at: the run's width, or the widest

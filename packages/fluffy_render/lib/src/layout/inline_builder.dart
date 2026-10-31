@@ -40,6 +40,7 @@ final class InlineBuilder {
     required this.width,
     required this.mode,
     this.indent = 0,
+    this.breakIndent = 0,
     this.collapseFrom = DocumentArena.noNode,
     this.isolatedEdges = const {},
     List<int> items = const [],
@@ -59,7 +60,7 @@ final class InlineBuilder {
       strut: strut,
       quirks: engine.styles.quirksMode,
     );
-    if (indent > 0) _spacer(indent);
+    if (indent != 0) _indentBy(indent);
   }
 
   /// Whether [nodes] hold atomic boxes and blank text but no words or breaks.
@@ -101,6 +102,9 @@ final class InlineBuilder {
 
   /// The `text-indent` of the first line, as leading space.
   final double indent;
+
+  /// The `text-indent` of each line after a forced break, for `each-line`.
+  final double breakIndent;
 
   /// For a paragraph built again, the first atomic box its layout left out
   /// of it, so it is left out the same way.
@@ -702,6 +706,13 @@ final class InlineBuilder {
     _length += controls.length;
   }
 
+  void _indentBy(double room) {
+    _flushPending();
+    script.addIndent(room);
+    placeholders.add(-1);
+    _length++;
+  }
+
   void _spacer(double spacerWidth) {
     _flushPending();
     script.addSpacer(spacerWidth);
@@ -1102,6 +1113,7 @@ final class InlineBuilder {
       _afterSpace = false;
       _capitalizeNext = true;
       _pendingSpace = false;
+      if (breakIndent != 0) _indentBy(breakIndent);
       return;
     }
     if (!_pendingSpace) return;
@@ -1187,6 +1199,10 @@ final class InlineBuilder {
     final raw = _arena.textOf(node);
     if (raw.isEmpty) return;
     _textNode = node;
+    // The room after a forced break stands before the text, outside it.
+    final indentsAfterBreak =
+        breakIndent != 0 && _pendingBreaks > 0 && _holdsWords(raw);
+    if (indentsAfterBreak) _flushPending();
     final whiteSpace = style.whiteSpace;
     final preserveSpaces =
         whiteSpace == Kw.pre ||
@@ -1457,6 +1473,17 @@ final class InlineBuilder {
       });
     }
     if (trailing && !_afterSpace) _startPending();
+  }
+
+  /// Whether [raw] holds anything but white space that may collapse.
+  static bool _holdsWords(String raw) {
+    for (var index = 0; index < raw.length; index++) {
+      if (!_isCollapsible(raw.codeUnitAt(index)) &&
+          raw.codeUnitAt(index) != 0x0D) {
+        return true;
+      }
+    }
+    return false;
   }
 
   static bool _isCollapsible(int unit) =>

@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:fluffy_css/fluffy_css.dart';
+
 import 'package:fluffy_render/src/layout/line_geometry.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/upright_glyphs.dart';
@@ -470,17 +472,36 @@ final class LaidParagraph implements ui.Paragraph {
   ui.LineMetrics _laidLine(ui.LineMetrics line) {
     final number = line.lineNumber;
     if (number < 0 || number >= lines.count) return line;
+    // A spacer of negative width starts the line before where the text
+    // engine says it starts: left of it, or past its right end from the
+    // right.
+    final pulled = _pullbackOf(number);
+    final readsLeft = script.blockStyle.keywordOf(Prop.direction) != Kw.rtl;
     return ui.LineMetrics(
       hardBreak: line.hardBreak,
       ascent: lines.ascentOf(number),
       descent: lines.descentOf(number),
       unscaledAscent: lines.ascentOf(number),
       height: lines.heightOf(number),
-      width: line.width,
-      left: line.left,
+      width: line.width - pulled,
+      left: switch (readsLeft) {
+        true => line.left + pulled,
+        false => line.left,
+      },
       baseline: lines.baselineOf(number),
       lineNumber: number,
     );
+  }
+
+  /// How far back of the text engine's start line [line] starts, as the
+  /// negative width of the indent that starts it, or 0.
+  double _pullbackOf(int line) {
+    final pullbacks = script.pullbacks;
+    if (pullbacks.isEmpty) return 0;
+    for (final MapEntry(key: offset, value: width) in pullbacks.entries) {
+      if (native.getLineNumberAt(offset) == line) return width;
+    }
+    return 0;
   }
 
   @override

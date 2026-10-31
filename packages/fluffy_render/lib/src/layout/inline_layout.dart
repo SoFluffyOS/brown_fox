@@ -34,15 +34,19 @@ final class InlineLayouter {
     List<int> items,
     double width, {
     double indent = 0,
+    double breakIndent = 0,
     InlineRun? previous,
   }) {
     engine.runsLaidOut++;
-    final run = InlineRun(
-      id: engine.store.nextRunId(),
-      items: items,
-      block: block,
-    )..indent = indent;
-    final found = _headOf(previous, items, indent);
+    final run =
+        InlineRun(id: engine.store.nextRunId(), items: items, block: block)
+          ..indent = indent
+          ..breakIndent = breakIndent;
+    final indented = indent != 0 || breakIndent != 0;
+    final found = switch (indented) {
+      true => null,
+      false => _headOf(previous, items),
+    };
     var slack = previous?.headSlack ?? 0;
     var head = switch (found) {
       (:final count, :final atomics, :final height) => (
@@ -53,7 +57,7 @@ final class InlineLayouter {
       null => null,
     };
     // Measuring a stretch of plain text shaped its paragraph already.
-    final measured = switch (indent > 0 || head != null) {
+    final measured = switch (indented || head != null) {
       true => null,
       false => engine.measured.take(engine.pass, block, items),
     };
@@ -72,6 +76,7 @@ final class InlineLayouter {
         items,
         width,
         indent,
+        breakIndent,
         head: head,
         isolated: isolated,
       );
@@ -242,6 +247,7 @@ final class InlineLayouter {
     List<int> items,
     double width,
     double indent,
+    double breakIndent,
   ) {
     final style = engine.style(block);
     final previousStyle = previous.blockStyle;
@@ -250,6 +256,7 @@ final class InlineLayouter {
         previous.epoch == engine.store.epoch &&
         previous.fontVersion == engine.text.fonts.version &&
         previous.indent == indent &&
+        previous.breakIndent == breakIndent &&
         previous.headItems == 0 &&
         previous.tailNodes.isEmpty &&
         previous.brokenImages.isEmpty &&
@@ -460,9 +467,8 @@ final class InlineLayouter {
   ({int count, int atomics, double height})? _headOf(
     InlineRun? previous,
     List<int> items,
-    double indent,
   ) {
-    if (previous == null || indent > 0 || !previous.plainAtomics) return null;
+    if (previous == null || !previous.plainAtomics) return null;
     final deferral = engine.deferral;
     if (!deferral.limit.isFinite || deferral.holdsForTarget) return null;
     var cut = deferral.limit - 3 * engine.viewportHeight - deferral.flowY;
@@ -646,7 +652,8 @@ final class InlineLayouter {
     int block,
     List<int> items,
     double width,
-    double indent, {
+    double indent,
+    double breakIndent, {
     ({int count, int atomics, double height})? head,
     Set<int> isolated = const {},
   }) {
@@ -660,6 +667,7 @@ final class InlineLayouter {
       width: width,
       mode: AtomicMode.layout,
       indent: indent,
+      breakIndent: breakIndent,
       isolatedEdges: isolated,
       items: rest,
     );
@@ -853,6 +861,7 @@ final class InlineLayouter {
       width: run.width,
       mode: AtomicMode.reuse,
       indent: run.indent,
+      breakIndent: run.breakIndent,
       collapseFrom: switch (run.tailNodes.isEmpty) {
         true => DocumentArena.noNode,
         false => run.tailNodes.first,

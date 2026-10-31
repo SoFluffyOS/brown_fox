@@ -3,8 +3,10 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/indented_widths.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
+import 'package:fluffy_render/src/layout/line_indents.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
@@ -314,6 +316,7 @@ final class IntrinsicSizer {
   }
 
   (double, double) _flowContent(int node) {
+    var firstRun = true;
     var minimum = 0.0;
     var maximum = 0.0;
     var floatRun = 0.0;
@@ -327,6 +330,7 @@ final class IntrinsicSizer {
         continue;
       }
       if (kind == FlowKind.block || kind == FlowKind.floated) {
+        if (kind == FlowKind.block) firstRun = false;
         final metrics = BoxMetrics(engine.style(child), 0);
         minimum = math.max(minimum, minContent(child) + metrics.marginWidth);
         final width = maxContent(child) + metrics.marginWidth;
@@ -357,11 +361,35 @@ final class IntrinsicSizer {
       // White space between floats does not break their row.
       if (!hasContent) continue;
       floatRun = 0;
-      final (runMin, runMax) = runIntrinsic(node, items);
+      final (runMin, runMax) = _indented(
+        node,
+        items,
+        runIntrinsic(node, items),
+        firstRun: firstRun,
+      );
+      firstRun = false;
       minimum = math.max(minimum, runMin);
       maximum = math.max(maximum, runMax);
     }
     return (minimum, maximum);
+  }
+
+  /// [plain], the widths of [items] in [block], with the lines moved as
+  /// the block's `text-indent` moves them; its percentage counts as nothing
+  /// while the width is not known.
+  (double, double) _indented(
+    int block,
+    List<int> items,
+    (double, double) plain, {
+    required bool firstRun,
+  }) {
+    final style = engine.style(block);
+    if (style.lengthOf(Prop.textIndent, 0) == 0) return plain;
+    final indents = LineIndents.of(style, 0, firstRun: firstRun);
+    final moves =
+        indents.first != 0 || indents.afterBreak != 0 || indents.shift != 0;
+    if (!moves) return plain;
+    return IndentedWidths.of(engine, block, items, indents, plain);
   }
 
   /// Min-content and max-content widths of a stretch of inline nodes in

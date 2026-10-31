@@ -633,6 +633,19 @@ final class ParagraphScript {
     );
   }
 
+  /// The spacers of a negative `text-indent` by their offsets, with their
+  /// widths: the line each starts reaches that much further back than the
+  /// text engine's line metrics say.
+  final Map<int, double> pullbacks = {};
+
+  /// Room of [width] before the text of a line for `text-indent`; negative,
+  /// the line starts that far before the content's start edge with as much
+  /// more room, as a spacer of negative width gives it.
+  void addIndent(double width) {
+    if (width < 0) pullbacks[_end] = width;
+    addSpacer(width);
+  }
+
   /// Room of [width] on the line that holds nothing, for the padding,
   /// border and margin of inline boxes and for `text-indent`.
   void addSpacer(double width, {int? hash}) {

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>text-indent</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.c { width: 180px; margin: 0 0 6px 60px; }
+.rtl { direction: rtl; }
+.f { float: left; width: 50px; height: 30px; background: #8ad; }
+.fr { float: right; width: 50px; height: 30px; background: #8ad; }
+.e { padding: 0 3px; border: solid #333; border-width: 0 2px; background: #ccc; }
+.ib { display: inline-block; width: 30px; height: 12px; background: #8ad; }
+</style></head><body>
+<div id="i1" class="c" data-t style="text-indent:-40px">one two three four five six seven eight nine ten</div>
+<div id="i2" class="c" data-t style="text-indent:-40px;text-align:right">one two three four five six seven eight nine ten</div>
+<div id="i3" class="c" data-t style="text-indent:-40px;text-align:center">one two three four five six seven eight nine ten</div>
+<div id="i4" class="c" data-t style="text-indent:-40px;text-align:justify">one two three four five six seven eight nine ten</div>
+<div id="i5" class="c rtl" data-t style="text-indent:-40px">one two three four five six seven eight nine ten</div>
+<div id="i6" class="c rtl" data-t style="text-indent:-40px">שלום עולם יפה שלום עולם יפה שלום עולם יפה שלום</div>
+<div id="i7" class="c rtl" data-t style="text-indent:-40px;text-align:left">שלום עולם יפה שלום עולם יפה שלום עולם יפה שלום</div>
+<div id="i8" class="c" data-t style="text-indent:-10%">one two three four five six seven eight nine ten</div>
+<div id="i9" class="c" data-t style="padding-left:2em;text-indent:-2em">one two three four five six seven eight nine ten</div>
+<div id="i10" class="c" data-t style="text-indent:-40px">one <b id="i10a" class="e">two three four five six seven</b> eight nine ten</div>
+<div id="i11" class="c" data-t style="text-indent:-40px"><span id="i11a" class="ib"></span> one two three four five six seven <span id="i11b" class="ib"></span> eight</div>
+<div id="i12" class="c" data-t style="text-indent:-40px">onetwothreefourfivesix seven eight nine ten</div>
+<div id="i13" class="c" data-t style="text-indent:-40px;white-space:pre-wrap">one two three
+four five six seven eight nine</div>
+<div id="i14" class="c" data-t style="text-indent:-40px">one two three<br>four five six seven eight nine ten</div>
+<div id="i15" class="c" data-t style="text-indent:-200px">one two three four five six seven eight nine ten</div>
+<div id="i16" class="c" data-t style="text-indent:40px hanging">one two three four five six seven eight nine ten</div>
+<div id="i17" class="c" data-t style="text-indent:-40px hanging">one two three four five six seven eight nine ten</div>
+<div id="i18" class="c" data-t style="text-indent:30px each-line">one two three<br>four five six seven eight nine ten<br>eleven</div>
+<div id="i19" class="c" data-t style="text-indent:-30px each-line">one two three<br>four five six seven eight nine ten<br>eleven</div>
+<div id="i20" class="c" data-t style="text-indent:30px hanging each-line">one two three<br>four five six seven eight nine ten<br>eleven</div>
+<div id="i21" class="c" data-t style="text-indent:30px each-line;white-space:pre-wrap">one two
+four five six seven eight nine ten
+eleven</div>
+<div id="i22" class="c rtl" data-t style="text-indent:40px hanging">שלום עולם יפה שלום עולם יפה שלום עולם יפה שלום</div>
+<div id="i23" class="c" data-t style="text-indent:40px hanging;text-align:right">one two three four five six seven eight nine ten</div>
+<div id="i24" class="c" data-t><span id="i24a" class="f"></span><span id="i24b" style="display:block;text-indent:-40px">one two three four five six seven eight nine ten eleven twelve</span></div>
+<div id="i25" class="c" data-t style="text-indent:-40px"><span id="i25a" class="f"></span>one two three four five six seven eight nine ten eleven twelve</div>
+<div id="i26" class="c rtl" data-t style="text-indent:-40px"><span id="i26a" class="fr"></span>one two three four five six seven eight nine ten eleven twelve</div>
+<div id="i27" class="c" data-t style="text-indent:40px hanging"><span id="i27a" class="f"></span>one two three four five six seven eight nine ten eleven twelve</div>
+<div id="i28" class="c" data-t style="text-indent:-40px;text-align:center"><span id="i28a" class="f"></span>one two three four five six seven eight nine ten eleven twelve</div>
+<div id="i29" class="c" data-t style="width:auto;display:inline-block;text-indent:-40px">one two three</div>
+<div id="i30" class="c" data-t style="width:min-content;text-indent:-40px">one two three</div>
+<div id="i31" class="c" data-t style="width:max-content;text-indent:40px hanging">one two</div>
+<ul style="margin:0 0 6px 60px;padding:0;width:180px"><li id="i32" data-t style="list-style-position:inside;text-indent:-40px">one two three four five six seven eight nine</li></ul>
+<div id="i33" class="c" data-t style="text-indent:-40px;letter-spacing:1px;word-spacing:3px">one two three four five six seven eight nine ten</div>
+<div id="i34" class="c" data-t style="text-indent:-40px;text-wrap:balance">one two three four five six seven eight nine ten</div>
+<div id="i35" class="c" data-t style="text-indent:-40px"><code id="i35a">one two</code> three <i id="i35b">four five</i> six seven eight nine ten</div>
+</body></html>
