@@ -78,6 +78,23 @@ void main() {
     });
   });
 
+  group('links resolved against the page base', () {
+    test('each page resolves against its own base', () {
+      final first = page();
+      final second = DomHarness(
+        '<html><body></body></html>',
+        baseUrl: 'https://other.test/docs/page.html',
+      );
+      String href(DomHarness dom) => eval(
+        dom,
+        "(() => { const a = document.createElement('a'); a.href = 'x.html#top'; return a.href; })()",
+      );
+      expect(href(first), 'https://site.test/app/x.html#top');
+      expect(href(second), 'https://other.test/docs/x.html#top');
+      expect(href(first), 'https://site.test/app/x.html#top');
+    });
+  });
+
   group('URLSearchParams', () {
     test('size, sort and has/delete with a value', () {
       final dom = page();

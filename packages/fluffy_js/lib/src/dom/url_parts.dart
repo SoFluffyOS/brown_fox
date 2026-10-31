@@ -76,12 +76,25 @@ abstract final class UrlParts {
       if (!isSpecial(target)) return raw;
       return href(target);
     }
-    final baseUri = Uri.tryParse(base);
+    final baseUri = _parsedBase(base);
     if (baseUri == null || !baseUri.hasScheme || baseUri.scheme == 'about') {
       return raw;
     }
     if (baseUri.scheme == 'data' || baseUri.scheme == 'blob') return raw;
     return href(baseUri.resolveUri(target));
+  }
+
+  static String? _lastBase;
+  static Uri? _lastBaseUri;
+
+  /// [base] parsed, kept for the next call: a page resolves every link
+  /// against the same base.
+  static Uri? _parsedBase(String base) {
+    if (identical(base, _lastBase) || base == _lastBase) return _lastBaseUri;
+    final parsed = Uri.tryParse(base);
+    _lastBase = base;
+    _lastBaseUri = parsed;
+    return parsed;
   }
 
   /// [uri] with one part replaced, or `null` when the value is unusable.
