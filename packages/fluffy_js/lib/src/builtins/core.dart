@@ -9,7 +9,6 @@ import 'package:fluffy_js/src/builtins/structured_clone.dart';
 import 'package:fluffy_js/src/builtins/typed_arrays.dart';
 import 'package:fluffy_js/src/lexer/token.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
-import 'package:fluffy_js/src/vm/rope.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
 extension CoreBuiltins on Interpreter {
@@ -223,8 +222,8 @@ extension CoreBuiltins on Interpreter {
           !isStringIndex &&
           !(isBuiltinLength && target is JsHostObject);
       switch (raw) {
-        case final RopeProperty held:
-          descriptor.put('value', held.rope.flatten());
+        case Accessor(rope: final rope?):
+          descriptor.put('value', rope.flatten());
           descriptor.put('writable', writable);
         case final Accessor accessor:
           descriptor.put('get', accessor.getter ?? undefined);
@@ -400,7 +399,7 @@ extension CoreBuiltins on Interpreter {
         final key = toPropertyKey(first);
         final current = target.rawOwn(key);
         final base = switch (current) {
-          final Accessor existing when existing is! RopeProperty => existing,
+          final Accessor existing when existing.isPair => existing,
           _ => Accessor(),
         };
         switch (isGetter) {
@@ -417,7 +416,7 @@ extension CoreBuiltins on Interpreter {
         JsObject? cursor = toObject(thisValue);
         while (cursor != null) {
           final raw = cursor.rawOwn(key);
-          if (raw is Accessor && raw is! RopeProperty) {
+          if (raw is Accessor && raw.isPair) {
             final found = switch (isGetter) {
               true => raw.getter,
               false => raw.setter,
@@ -475,7 +474,7 @@ extension CoreBuiltins on Interpreter {
       }
     }
     final current = target.rawOwn(key);
-    final currentIsAccessor = current is Accessor && current is! RopeProperty;
+    final currentIsAccessor = current is Accessor && current.isPair;
     final isLocked =
         existed &&
         (target.frozen ||

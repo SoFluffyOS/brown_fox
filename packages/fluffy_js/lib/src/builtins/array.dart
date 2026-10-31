@@ -21,7 +21,7 @@ extension ArrayBuiltins on Interpreter {
       'isArray',
       (_, first) {
         final target = unwrapProxy(first);
-        return target is JsArray && target is! JsArguments;
+        return target is JsArray && !target.isArguments;
       },
       arity: 1,
     );
@@ -136,7 +136,7 @@ extension ArrayBuiltins on Interpreter {
         };
         final spreads = switch (spreadable) {
           final Object? flag when identical(flag, undefined) =>
-            argument is JsArray && argument is! JsArguments,
+            argument is JsArray && !argument.isArguments,
           final flag => toBoolean(flag),
         };
         if (!spreads) {

@@ -51,11 +51,29 @@ final class Cell {
 }
 
 /// A getter/setter pair stored as a property value.
-class Accessor {
-  Accessor({this.getter, this.setter});
+///
+/// No class extends it: a JIT tests a value against a class without
+/// subclasses with one comparison, while a class with subclasses costs a
+/// cache lookup for every value that is not one, and the interpreter loop
+/// asks this of every property it reads.
+final class Accessor {
+  Accessor({this.getter, this.setter}) : rope = null;
+
+  /// A [JsRope] stored as the value of an own property of a plain object,
+  /// for `object.name += text` loops. It reads as an accessor, so every
+  /// reader that already honours getters sees the flattened text through
+  /// [getter] and the property read path stays free of rope checks. Only the
+  /// append opcodes look inside; writes and redefinitions replace it.
+  Accessor.rope(JsRope this.rope, JsFunction this.getter) : setter = null;
 
   JsFunction? getter;
   JsFunction? setter;
+
+  /// The text a rope property holds, or `null` for a getter/setter pair.
+  final JsRope? rope;
+
+  /// Whether this is a getter/setter pair, not a rope property.
+  bool get isPair => rope == null;
 }
 
 /// Rarely used per-object state, kept out of line so a plain object stays
@@ -806,12 +824,27 @@ final class JsArray extends JsObject {
         _ when items.length > 64 && items.runtimeType == _wideList => items,
         _ => List<Object?>.of(items),
       },
+      isArguments = false,
       super(proto, Shape.array);
 
   /// An array over [list], which must be a `List<Object?>` the caller
   /// builds itself, so the narrowing check of the default constructor is
   /// skipped.
-  JsArray.wide(JsObject? proto, this.list) : super(proto, Shape.array);
+  JsArray.wide(JsObject? proto, this.list)
+    : isArguments = false,
+      super(proto, Shape.array);
+
+  /// The `arguments` object over [list], which the caller built and gives
+  /// up: array-like and iterable, but not an Array. It is a flag rather than
+  /// a subclass, so a JIT tests a value for an array with one comparison.
+  JsArray.arguments(JsObject? proto, this.list)
+    : isArguments = true,
+      super(proto, Shape.array);
+
+  /// Whether this is a function's `arguments` object.
+  final bool isArguments;
+
+  static const Set<String> _calleeOnly = {'callee'};
 
   static final Type _wideList = <Object?>[].runtimeType;
 
@@ -839,7 +872,19 @@ final class JsArray extends JsObject {
   }
 
   @override
-  String get className => 'Array';
+  String get className => switch (isArguments) {
+    true => 'Arguments',
+    false => 'Array',
+  };
+
+  /// `callee` of an `arguments` object is hidden from enumeration without a
+  /// set of its own per object; one that changes its attributes keeps its
+  /// own.
+  @override
+  Set<String>? get nonEnumerable => switch (isArguments) {
+    true => super.nonEnumerable ?? _calleeOnly,
+    false => super.nonEnumerable,
+  };
 
   @override
   Object? lookup(String key) {
@@ -941,24 +986,6 @@ final class JsArray extends JsObject {
   ];
 }
 
-/// The `arguments` object: array-like, iterable, and not an Array.
-final class JsArguments extends JsArray {
-  JsArguments(super.proto, super.items);
-
-  /// Over [list], which the caller built and gives up.
-  JsArguments.wide(super.proto, super.list) : super.wide();
-
-  static const Set<String> _calleeOnly = {'callee'};
-
-  /// `callee` is hidden from enumeration without a set of its own per
-  /// object; one that changes its attributes keeps its own.
-  @override
-  Set<String>? get nonEnumerable => super.nonEnumerable ?? _calleeOnly;
-
-  @override
-  String get className => 'Arguments';
-}
-
 /// Anything callable.
 abstract class JsFunction extends JsObject {
   JsFunction(JsObject? proto) : super(proto, Shape.function);
@@ -1015,17 +1042,19 @@ typedef NativeCall = Object? Function(Object? thisValue, List<Object?> args);
 typedef NativeCall1 = Object? Function(Object? thisValue, Object? first);
 
 /// A built-in called with two arguments; skips building the argument list.
-typedef NativeCall2 = Object? Function(
-  Object? thisValue,
-  Object? first,
-  Object? second,
-);
+typedef NativeCall2 =
+    Object? Function(
+      Object? thisValue,
+      Object? first,
+      Object? second,
+    );
 
 /// Signature of a built-in constructor, which also receives `new.target`.
-typedef NativeConstruct = Object? Function(
-  List<Object?> args,
-  JsObject newTarget,
-);
+typedef NativeConstruct =
+    Object? Function(
+      List<Object?> args,
+      JsObject newTarget,
+    );
 
 class NativeFunction extends JsFunction {
   NativeFunction(

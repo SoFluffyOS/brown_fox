@@ -495,7 +495,7 @@ extension Calls on Interpreter {
     if (flags & (MethodFlags.getter | MethodFlags.setter) != 0) {
       final existing = target.rawGet(key);
       final accessor = switch (existing) {
-        final Accessor current when current is! RopeProperty => current,
+        final Accessor current when current.isPair => current,
         _ => Accessor(),
       };
       if (function is JsFunction) {

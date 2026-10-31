@@ -1,4 +1,3 @@
-import 'package:fluffy_js/src/vm/rope.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
 /// What one property access in bytecode remembered about the objects it
@@ -195,8 +194,7 @@ final class PropertyCache {
         stored = owner.slots[entry.slot];
       }
       return switch (stored) {
-        final RopeProperty _ => null,
-        final Accessor accessor => accessor,
+        final Accessor accessor when accessor.isPair => accessor,
         _ => null,
       };
     }

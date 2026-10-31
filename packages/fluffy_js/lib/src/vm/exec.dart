@@ -366,12 +366,12 @@ extension Exec on Interpreter {
         final slot = base + code[ip++];
         final held = stack[slot];
         stack[sp++] = switch (held) {
-          final JsArguments made => made,
+          final JsArray made when made.isArguments => made,
           _ => stack[slot] = _makeArguments(frame),
         };
       case MiscOp.argumentsLength:
         final held = stack[base + code[ip++]];
-        if (held is JsArguments) {
+        if (held is JsArray && held.isArguments) {
           frame.ip = ip;
           fiber.sp = sp;
           final length = getProp(held, 'length');
@@ -386,7 +386,7 @@ extension Exec on Interpreter {
         final held = stack[slot];
         final list = frame.arguments;
         final inRange =
-            held is! JsArguments &&
+            !(held is JsArray && held.isArguments) &&
             key is int &&
             list != null &&
             key >= 0 &&
@@ -397,7 +397,7 @@ extension Exec on Interpreter {
           // Anything else reads the object, as a key past the end may
           // find a property of a prototype.
           final made = switch (held) {
-            final JsArguments existing => existing,
+            final JsArray existing when existing.isArguments => existing,
             _ => stack[slot] = _makeArguments(frame),
           };
           frame.ip = ip;
@@ -2138,9 +2138,9 @@ extension Exec on Interpreter {
   }
 
   /// The `arguments` object of [frame], over the list of its arguments.
-  JsArguments _makeArguments(Frame frame) {
+  JsArray _makeArguments(Frame frame) {
     argumentsObjects++;
-    final arguments = JsArguments.wide(
+    final arguments = JsArray.arguments(
       objectProto,
       frame.arguments ?? <Object?>[],
     );
@@ -2213,7 +2213,7 @@ extension Exec on Interpreter {
   ) {
     final existing = target.rawGet(key);
     final accessor = switch (existing) {
-      final Accessor current when current is! RopeProperty => current,
+      final Accessor current when current.isPair => current,
       _ => Accessor(),
     };
     if (function is JsClosure) function.home = target;
@@ -2247,7 +2247,7 @@ extension Exec on Interpreter {
     JsObject? cursor = frame.closure.home?.proto;
     while (cursor != null) {
       final raw = cursor.rawGet(key);
-      if (raw is Accessor && raw is! RopeProperty) {
+      if (raw is Accessor && raw.isPair) {
         final setter = raw.setter;
         if (setter != null) call1(setter, frame.thisValue, value);
         return;

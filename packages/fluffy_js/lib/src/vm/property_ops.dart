@@ -199,7 +199,7 @@ extension PropertyOps on Interpreter {
     while (cursor != null) {
       if (!cursor.hasNoRawProperties) {
         final found = cursor.rawOwn(key);
-        if (found is Accessor && found is! RopeProperty) return found;
+        if (found is Accessor && found.isPair) return found;
         if (found != null || cursor.rawHas(key)) {
           final readOnly = cursor.readOnly;
           final locked =

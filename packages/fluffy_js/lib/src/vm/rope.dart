@@ -1,5 +1,3 @@
-import 'package:fluffy_js/src/vm/values.dart';
-
 /// A string being built by repeated `+=`. Only the variable or global
 /// property being appended to ever holds one; every read that is not another
 /// append turns it into a plain [String] first, so scripts never see it.
@@ -38,17 +36,4 @@ final class JsRope {
 
   /// The first [count] units, for a read that started before later appends.
   String prefix(int count) => flatten().substring(0, count);
-}
-
-/// A [JsRope] stored as the value of an own property of a plain object, for
-/// `object.name += text` loops.
-///
-/// It is an [Accessor] so every reader that already honours getters sees the
-/// flattened text through [getter], and the property read path stays free of
-/// rope checks. Only the append opcodes look inside; writes and
-/// redefinitions replace it.
-final class RopeProperty extends Accessor {
-  RopeProperty(this.rope, NativeFunction getter) : super(getter: getter);
-
-  final JsRope rope;
 }

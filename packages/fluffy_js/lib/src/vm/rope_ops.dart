@@ -45,7 +45,7 @@ const int _noRope = -2;
 
 extension PropertyRopes on Interpreter {
   /// [target] when it stores its properties in a plain map no subclass
-  /// intercepts, so a [RopeProperty] can sit in it.
+  /// intercepts, so a rope property ([Accessor.rope]) can sit in it.
   JsObject? _ropeHolder(Object? target) => switch (target) {
     JsObject(frozen: false) when identical(target.runtimeType, JsObject) =>
       target,
@@ -89,9 +89,9 @@ extension PropertyRopes on Interpreter {
   void _pushHeld(Fiber fiber, int slot, Object? target, String key) {
     if (_ropeHolder(target) case final holder?) {
       switch (holder.rawGet(key)) {
-        case final RopeProperty held:
-          fiber.stack[slot] = held.rope;
-          fiber.stack[slot + 1] = held.rope.length;
+        case Accessor(rope: final rope?):
+          fiber.stack[slot] = rope;
+          fiber.stack[slot + 1] = rope.length;
           return;
         case final String text:
           fiber.stack[slot] = text;
@@ -137,9 +137,9 @@ extension PropertyRopes on Interpreter {
     final holder = _ropeHolder(target);
     if (joined is JsRope && holder != null) {
       switch (holder.rawGet(key)) {
-        case final RopeProperty held when identical(held.rope, joined):
+        case Accessor(rope: final rope?) when identical(rope, joined):
           return;
-        case RopeProperty() || String():
+        case Accessor(rope: _?) || String():
           holder.put(key, _ropeProperty(joined));
           return;
       }
@@ -147,7 +147,7 @@ extension PropertyRopes on Interpreter {
     setProp(target, key, flat(joined));
   }
 
-  RopeProperty _ropeProperty(JsRope rope) => RopeProperty(
+  Accessor _ropeProperty(JsRope rope) => Accessor.rope(
     rope,
     makeNative('get', (_, _) => rope.flatten()),
   );
