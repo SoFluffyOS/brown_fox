@@ -1018,8 +1018,14 @@ final class DocumentArena {
     return false;
   }
 
+  /// Told of each node [markDirty] or [markDirtyUp] flags, while set: a
+  /// painter that keeps recordings of parts of the page learns which parts
+  /// changed.
+  void Function(int node)? onDirty;
+
   /// Raises [flag] on [node] and on the pipeline.
   void markDirty(int node, int flag) {
+    onDirty?.call(node);
     dirtyFlags[node] |= flag;
     pipelineDirtyMask |= flag;
     if (flag & _restyleBits != 0) styleFlagVersion++;
@@ -1096,6 +1102,7 @@ final class DocumentArena {
   /// Raises [flag] on [node] and every ancestor, for work that must reach
   /// the root such as a layout change.
   void markDirtyUp(int node, int flag) {
+    onDirty?.call(node);
     if (flag & _restyleBits != 0) styleFlagVersion++;
     var cursor = node;
     while (cursor != noNode) {

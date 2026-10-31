@@ -197,8 +197,10 @@ final class PageTiles {
     _view = null;
   }
 
-  /// The state of the page recordings were made for.
-  Object get _recordingsKey => (_changes, _repaints, _zoom, _width);
+  /// The state of the page sticky boxes are recorded for. A change to the
+  /// document is left out: the painter keeps the recording of each box
+  /// nothing in which changed.
+  Object get _recordingsKey => (_repaints, _zoom, _width);
 
   void _sync(ui.Rect visible, int changes, int repaints, double zoom) {
     final sameContent =

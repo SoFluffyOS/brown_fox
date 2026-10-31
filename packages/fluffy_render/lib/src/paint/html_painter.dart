@@ -17,6 +17,7 @@ import 'package:fluffy_render/src/paint/clip_shape.dart';
 import 'package:fluffy_render/src/paint/control_painter.dart';
 import 'package:fluffy_render/src/paint/field_geometry.dart';
 import 'package:fluffy_render/src/paint/filter_effect.dart';
+import 'package:fluffy_render/src/paint/moving_recordings.dart';
 import 'package:fluffy_render/src/paint/page_layers.dart';
 import 'package:fluffy_render/src/paint/segment_canvas.dart';
 import 'package:fluffy_render/src/svg/svg_image.dart';
@@ -157,25 +158,18 @@ final class HtmlPainter {
   void dispose() {
     _backgrounds.shaders.clear();
     disposeBrokenImageIcon();
-    _forgetMovingPictures();
+    _movingRecordings.dispose();
   }
 
   /// Sticky boxes [paintMoving] recorded once and replays each frame at
-  /// where they stick, by node; `null` for one that must be painted each
-  /// frame, as one holding a box placed against the page's view is.
-  final Map<int, ui.Picture?> _movingPictures = {};
+  /// where they stick, each kept while nothing it depends on changed.
+  late final MovingRecordings _movingRecordings = MovingRecordings(document);
 
-  /// What the recordings of [_movingPictures] were made for.
-  Object? _movingKey;
-
-  /// Frames [paintMoving] painted for [_movingKey].
-  var _movingKeyFrames = 0;
-
-  /// Frames a state of the page is painted in before its sticky boxes are
-  /// recorded. A recording draws the whole box, where a frame draws what
-  /// shows of it, so it pays only for a state the page stays in: while
+  /// Frames a sticky box is painted in, with nothing in it changing, before
+  /// it is recorded. A recording draws the whole box, where a frame draws
+  /// what shows of it, so it pays only for a box that stays as it is: while
   /// developer.mozilla.org loads, a recording of its two sidebars for each
-  /// state doubled its frames, 21 ms to 43, as the page was scrolled.
+  /// state of the page doubled its frames, 21 ms to 43, as it was scrolled.
   static const int framesBeforeRecording = 3;
 
   /// The sticky box [paintMoving] records at its place in the flow.
@@ -185,12 +179,8 @@ final class HtmlPainter {
   /// profiling.
   int movingReplays = 0;
 
-  void _forgetMovingPictures() {
-    for (final picture in _movingPictures.values) {
-      picture?.dispose();
-    }
-    _movingPictures.clear();
-  }
+  /// Sticky boxes [paintMoving] recorded, for tests and profiling.
+  int get movingRecordings => _movingRecordings.recordings;
 
   /// Boxes painted in the last frame, for tests and profiling.
   int boxesPainted = 0;
@@ -354,10 +344,10 @@ final class HtmlPainter {
   /// Paints the boxes [paintPage] left out, for the viewport [visible]: the
   /// last call's, or [boxes].
   ///
-  /// With [recordingsFor], sticky boxes are recorded once for that state of
-  /// the page, which the caller names, and replayed where they stick each
-  /// frame: developer.mozilla.org's two sticky sidebars, painted whole for
-  /// every frame of a scroll, were most of it.
+  /// With [recordingsFor], sticky boxes are recorded once and replayed where
+  /// they stick each frame, while that state the caller names holds and
+  /// nothing in them changed: developer.mozilla.org's two sticky sidebars,
+  /// painted whole for every frame of a scroll, were most of it.
   void paintMoving(
     ui.Canvas canvas,
     ui.Rect visible, {
@@ -366,12 +356,7 @@ final class HtmlPainter {
   }) {
     final moving = boxes?._boxes ?? _moving;
     if (moving.isEmpty) return;
-    if (recordingsFor != _movingKey) {
-      _forgetMovingPictures();
-      _movingKey = recordingsFor;
-      _movingKeyFrames = 0;
-    }
-    _movingKeyFrames++;
+    if (recordingsFor != null) _movingRecordings.beginFrame(recordingsFor);
     _scrollY = visible.top;
     final context = _openContext(null, _engine.rootElement());
     final savedAbsolute = _absoluteTarget;
@@ -1155,19 +1140,28 @@ final class HtmlPainter {
   /// moved to where it sticks; false when it must be painted.
   bool _replayMoving(ui.Canvas canvas, _Moving box) {
     final node = box.node;
-    final recorded = _movingPictures.containsKey(node);
-    final settled = _movingKeyFrames > framesBeforeRecording;
-    if (!recorded && !settled) return false;
-    final picture = _movingPictures.putIfAbsent(node, () => _recordMoving(box));
-    if (picture == null) return false;
     final engine = _engine;
-    final nominalY = box.parentY + engine.y(node) + engine.store.offsetY[node];
-    final shift = _stickyShift(
-      node,
-      nominalY,
-      engine.height(node),
-      box.parentY,
+    final store = engine.store;
+    final place = (
+      parentX: box.parentX,
+      parentY: box.parentY,
+      x: engine.x(node),
+      y: engine.y(node),
+      width: engine.width(node),
+      height: engine.height(node),
+      offsetX: store.offsetX[node],
+      offsetY: store.offsetY[node],
+      scrolls: _movingRecordings.scrollsInside(node),
     );
+    final picture = _movingRecordings.recordingOf(
+      node,
+      place,
+      settleFrames: framesBeforeRecording,
+      record: () => _recordMoving(box),
+    );
+    if (picture == null) return false;
+    final nominalY = box.parentY + place.y + place.offsetY;
+    final shift = _stickyShift(node, nominalY, place.height, box.parentY);
     canvas
       ..save()
       ..translate(0, shift)
@@ -1215,7 +1209,13 @@ final class HtmlPainter {
     final end = node;
     var cursor = arena.flatFirstChild(node);
     while (cursor != DocumentArena.noNode) {
-      if (arena.isElement(cursor)) {
+      // What layout left estimated is not painted, and styling it here
+      // would flag it, and so the box, as changed.
+      final skipsInside =
+          !arena.isElement(cursor) ||
+          engine.deferral.isDeferred(cursor) ||
+          !engine.styles.hasStyle(cursor);
+      if (!skipsInside) {
         final style = engine.style(cursor);
         final position = style.position;
         if (position == Kw.fixed) return false;
@@ -1224,15 +1224,16 @@ final class HtmlPainter {
         }
         if (engine.animated.of(cursor) != null) return false;
       }
-      cursor = _nextInside(cursor, end);
+      cursor = switch (skipsInside) {
+        true => _nextAfter(cursor, end),
+        false => _nextInside(cursor, end),
+      };
     }
     return engine.animated.of(node) == null;
   }
 
-  int _nextInside(int node, int root) {
+  int _nextAfter(int node, int root) {
     final arena = _engine.arena;
-    final child = arena.flatFirstChild(node);
-    if (child != DocumentArena.noNode) return child;
     var cursor = node;
     while (cursor != root && cursor != DocumentArena.noNode) {
       final next = arena.flatNextSibling(cursor);
@@ -1240,6 +1241,12 @@ final class HtmlPainter {
       cursor = arena.flatParent(cursor);
     }
     return DocumentArena.noNode;
+  }
+
+  int _nextInside(int node, int root) {
+    final child = _engine.arena.flatFirstChild(node);
+    if (child != DocumentArena.noNode) return child;
+    return _nextAfter(node, root);
   }
 
   double _stickyShift(int node, double top, double height, double parentTop) {

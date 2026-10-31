@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:fluffy_render/testing/testing.dart';
 import 'package:flutter/widgets.dart';
@@ -136,6 +137,80 @@ void main() {
         frame('still');
       }
       expect(painter.movingReplays, 6 - HtmlPainter.framesBeforeRecording);
+      painter.dispose();
+    });
+
+    test('a sticky box keeps its recording while the page changes outside '
+        'it, and is recorded again once it changes inside', () async {
+      final doc = layoutHtml(
+        '<div id="side" style="position:sticky;top:0;height:40px;z-index:1">'
+        '<a id="in" style="display:block;height:20px">in</a></div>'
+        '<div id="out" style="height:900px">out</div>',
+        css: 'body { margin: 0 } .on { background: #0a0 }',
+        height: 100,
+      );
+      doc.pump(100, 100);
+      final tiles = PageTiles();
+      final painter = HtmlPainter(doc, showScrollbars: false);
+      var scrollY = 0.0;
+      Future<Uint8List> frame(HtmlPainter by, {bool direct = false}) {
+        scrollY += 10;
+        final visible = ui.Rect.fromLTWH(0, scrollY, 100, 100);
+        return _bytes(
+          (canvas) {
+            canvas.translate(0, -scrollY);
+            if (direct) {
+              by.paint(canvas, visible);
+              return;
+            }
+            tiles.paint(
+              canvas,
+              visible,
+              painter: by,
+              changes: doc.changeCount,
+              zoom: 1,
+            );
+          },
+          100,
+          100,
+        );
+      }
+
+      void toggle(String id, bool on) {
+        doc.arena.setAttribute(doc.byId(id), Atoms.classAttr, switch (on) {
+          true => 'on',
+          false => '',
+        });
+        doc.pump(100, 100);
+        doc.notifyChanged();
+      }
+
+      for (var settle = 0; settle < 5; settle++) {
+        await frame(painter);
+      }
+      expect(painter.movingRecordings, 1);
+      final replaysBefore = painter.movingReplays;
+      for (var change = 0; change < 6; change++) {
+        toggle('out', change.isEven);
+        await frame(painter);
+      }
+      // Changes outside the sticky box keep its recording.
+      expect(painter.movingReplays - replaysBefore, 6);
+      expect(painter.movingRecordings, 1);
+      toggle('in', true);
+      for (var settle = 0; settle < 5; settle++) {
+        await frame(painter);
+      }
+      expect(painter.movingRecordings, 2);
+      scrollY -= 10;
+      final replayed = await frame(painter);
+      scrollY -= 10;
+      final direct = await frame(
+        HtmlPainter(doc, showScrollbars: false),
+        direct: true,
+      );
+      expect(replayed, direct);
+      tiles.dispose();
       painter.dispose();
     });
 
