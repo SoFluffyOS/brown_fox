@@ -521,6 +521,8 @@ final class ClientRects {
     }
     if (whiteSpace != Kw.preWrap) return segments;
     final text = paragraph.text;
+    final readsRight =
+        paragraph.script.blockStyle.keywordOf(Prop.direction) == Kw.rtl;
     final apart = <_Segment>[];
     for (final segment in segments) {
       final wraps = segment.right.isFinite && segment.end <= text.length;
@@ -543,6 +545,9 @@ final class ClientRects {
         apart.add(_open(segment.start, segment.end));
         continue;
       }
+      // The spaces hang past the end of the line, on its left where it
+      // reads from the right, and its boxes are listed from the left.
+      if (readsRight) apart.add(_open(content, segment.end));
       if (content > segment.start) {
         apart.add((
           start: segment.start,
@@ -551,7 +556,7 @@ final class ClientRects {
           right: segment.right,
         ));
       }
-      apart.add(_open(content, segment.end));
+      if (!readsRight) apart.add(_open(content, segment.end));
     }
     return apart;
   }
