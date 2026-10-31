@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/line_plan.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 
@@ -16,7 +17,7 @@ final class LineGeometry {
   LineGeometry.uniform(int count, double ascent, double descent)
     : _ascents = Float64List(count)..fillRange(0, count, ascent),
       _descents = Float64List(count)..fillRange(0, count, descent),
-      uniform = true,
+      _uniform = true,
       placeholderTops = Float64List(0),
       placeholderLines = Int32List(0),
       textShifts = _noShifts,
@@ -35,7 +36,7 @@ final class LineGeometry {
     Uint8List? ink,
   }) : _ascents = Float64List.fromList(ascents),
        _descents = Float64List.fromList(descents),
-       uniform = false,
+       _uniform = false,
        placeholderTops = placeholderTops ?? Float64List(0),
        placeholderLines = placeholderLines ?? Int32List(0),
        textShifts = textShifts ?? _noShifts,
@@ -47,10 +48,29 @@ final class LineGeometry {
 
   final Float64List _ascents;
   final Float64List _descents;
-  late final Float64List _tops;
+  Float64List _tops = _noShifts;
 
-  /// Whether every line is the root box alone.
-  final bool uniform;
+  final bool _uniform;
+
+  /// Whether every line is the root box alone, one pitch below the last.
+  bool get uniform => _uniform && !_gapped;
+
+  /// How far right of where the text engine put it each line stands, or
+  /// `null` when none moves across.
+  Float64List? _lefts;
+
+  /// Whether a line moved down from under the line before it.
+  var _gapped = false;
+
+  /// Whether some line stands right or left of where the text engine put
+  /// it, beside a float.
+  bool get movesAcross => _lefts != null;
+
+  /// How far right of where the text engine put it line [line] stands.
+  double leftOf(int line) => switch (_lefts) {
+    null => 0,
+    final lefts => lefts[line],
+  };
 
   /// The top of each placeholder's box and its line, in placeholder order.
   final Float64List placeholderTops;
@@ -89,6 +109,71 @@ final class LineGeometry {
       _tops[line + 1] = _tops[line] + _ascents[line] + _descents[line];
     }
   }
+
+  /// Moves the lines across and down as [plan] has them in [paragraph].
+  void _placeBeside(LinePlan plan, ui.Paragraph paragraph) {
+    final perLine = plan.perLine(paragraph, count);
+    _undoBreakGlyphs(plan, paragraph, perLine);
+    var across = false;
+    var drop = 0.0;
+    final drops = Float64List(count);
+    for (var line = 0; line < count; line++) {
+      across = across || perLine[line * 2] != 0;
+      drop += perLine[line * 2 + 1];
+      drops[line] = drop;
+      _tops[line] += drop;
+    }
+    _tops[count] += drop;
+    _gapped = drop != 0;
+    if (across) {
+      final lefts = Float64List(count);
+      for (var line = 0; line < count; line++) {
+        lefts[line] = perLine[line * 2];
+      }
+      _lefts = lefts;
+    }
+    for (var index = 0; index < placeholderTops.length; index++) {
+      final line = placeholderLines[index];
+      if (line < 0 || line >= count) continue;
+      placeholderTops[index] += drops[line];
+    }
+  }
+
+  /// Moves back the lines [plan] ends in text read from the right: the
+  /// text engine shapes the break that ends such a line in the text's font,
+  /// whose missing glyph stands at the line's left and moves its glyphs right
+  /// of where the line's metrics put them.
+  static void _undoBreakGlyphs(
+    LinePlan plan,
+    ui.Paragraph paragraph,
+    Float64List perLine,
+  ) {
+    for (final at in plan.breaks) {
+      if (at <= 0) continue;
+      final before = paragraph.getBoxesForRange(at - 1, at);
+      if (before.isEmpty || before.last.direction != ui.TextDirection.rtl) {
+        continue;
+      }
+      final line = paragraph.getLineNumberAt(at - 1);
+      if (line == null || line * 2 >= perLine.length) continue;
+      final metrics = paragraph.getLineMetricsAt(line);
+      if (metrics == null) continue;
+      final start = paragraph
+          .getLineBoundary(ui.TextPosition(offset: at - 1))
+          .start;
+      var leftmost = double.infinity;
+      for (final box in paragraph.getBoxesForRange(start, at)) {
+        leftmost = math.min(leftmost, box.left);
+      }
+      final moved = leftmost - metrics.left;
+      if (moved > _breakGlyphSlack && moved.isFinite) {
+        perLine[line * 2] -= moved;
+      }
+    }
+  }
+
+  /// How far right of its metrics a line's glyphs must stand to be moved.
+  static const double _breakGlyphSlack = 0.5;
 
   int get count => _ascents.length;
 
@@ -134,6 +219,9 @@ final class LineGeometry {
     for (var line = 0; line <= count; line++) {
       if ((other._tops[line] - _tops[line]).abs() > 0.001) return false;
     }
+    for (var line = 0; line < count; line++) {
+      if (other.leftOf(line) != leftOf(line)) return false;
+    }
     if (other.textShifts.length != textShifts.length) return false;
     for (var index = 0; index < textShifts.length; index++) {
       if (other.textShifts[index] != textShifts[index]) return false;
@@ -145,12 +233,14 @@ final class LineGeometry {
   static LineGeometry measure(ParagraphScript script, ui.Paragraph paragraph) {
     final count = paragraph.numberOfLines;
     final root = script.root;
-    if (script.linesAreUniform) {
-      return LineGeometry.uniform(count, root.ascent, root.descent);
+    final geometry = switch (script.linesAreUniform) {
+      true => LineGeometry.uniform(count, root.ascent, root.descent),
+      false => (_LineWalk(script, paragraph, count)..walk()).finish(),
+    };
+    if (script.floatPlan case final plan?) {
+      geometry._placeBeside(plan, paragraph);
     }
-    final walk = _LineWalk(script, paragraph, count);
-    script.visit(walk);
-    return walk.finish();
+    return geometry;
   }
 }
 
@@ -198,6 +288,8 @@ final class _LineWalk implements ScriptVisitor {
   final List<double> _shifts = [];
 
   var _offset = 0;
+
+  void walk() => script.visit(this);
 
   /// Placeholders in order: their line, alignment, height and offset.
   final List<int> _lines = [];

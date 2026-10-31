@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/line_plan.dart';
 
 /// One paragraph of inline content inside a block: consecutive inline-level
 /// children laid out as lines. A block with only block children has none; a
@@ -59,6 +60,12 @@ final class InlineRun {
   /// the box reads, as the builder's isolated edges, so a paragraph built
   /// again to draw the run says the same.
   Set<int> isolatedEdges = const {};
+
+  /// Where its lines stand beside floats, so the paragraph is built the
+  /// same way again; `null` for a run clear of floats, and for one whose
+  /// lines beside floats could not be planned, laid out narrower as a
+  /// whole.
+  LinePlan? floatPlan;
 
   /// Atomic inline boxes (inline-block, replaced) in placeholder order.
   final List<int> atomics = [];

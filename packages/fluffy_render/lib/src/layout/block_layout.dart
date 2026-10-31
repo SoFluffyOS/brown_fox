@@ -6,6 +6,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/broken_alt.dart';
 import 'package:fluffy_render/src/layout/float_context.dart';
+import 'package:fluffy_render/src/layout/float_lines.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/line_indents.dart';
@@ -723,14 +724,29 @@ final class BlockLayouter {
     arena.dirtyFlags[inline] &= ~DirtyFlags.layout;
   }
 
+  /// How far a run's lines may reach past its room and still fit it.
+  static const double _overflowSlack = 0.5;
+
+  /// Whether a `<br>` among [items] clears floats, which only lines planned
+  /// one by one stand below.
+  bool _clearsInside(List<int> items) {
+    final arena = engine.arena;
+    for (final item in items) {
+      if (arena.tagAtom[item] != Atoms.br) continue;
+      if (engine.style(item).clearSide != Kw.none) return true;
+    }
+    return false;
+  }
+
   /// Places the floats that come after the text of [run]: on its last line
   /// while that line has room left for them, below the run after that.
   void _placeTrailing(
     InlineRun run,
     List<int> trailing,
     double originY,
-    void Function(int child, {double? at}) placeFloat,
-  ) {
+    void Function(int child, {double? at}) placeFloat, {
+    FloatRoom? beside,
+  }) {
     final lines = engine.inline.paragraphFor(run).computeLineMetrics();
     final runTop = originY + run.y;
     var lineTop = runTop + run.height;
@@ -738,7 +754,18 @@ final class BlockLayouter {
     if (lines.isNotEmpty) {
       final last = lines.last;
       lineTop = runTop + last.baseline - last.ascent;
-      room = run.width - last.width;
+      // A last line beside floats has the room they leave it.
+      final across = switch ((beside, run.floatPlan)) {
+        (final known?, _?) => known.spanAt(
+          lineTop - known.top,
+          last.height,
+        ),
+        _ => null,
+      };
+      room = switch (across) {
+        (final left, final right) => right - left - last.width,
+        null => run.width - last.width,
+      };
     }
     final below = runTop + run.height;
     for (final child in trailing) {
@@ -1894,6 +1921,17 @@ final class BlockLayouter {
       floatItems.add(child);
     }
 
+    // The width of the margin box of the float [child], laid out as
+    // [placeFloat] lays it out.
+    double floatOuterWidth(int child) {
+      layout(child, contentWidth, shrinkToFit: true, bfcRoot: true);
+      engine.floatX = originX;
+      engine.floatY = originY;
+      return engine.width(child) +
+          store.marginLeft[child] +
+          store.marginRight[child];
+    }
+
     var index = 0;
     while (index < children.length) {
       final child = children[index];
@@ -1925,6 +1963,9 @@ final class BlockLayouter {
         // A `<br>` with `clear` that ends the stretch moves what follows it
         // below the floats.
         var clearAfter = Kw.none;
+        // Floats between the items after the first text, each with the item
+        // it stands before: they are placed with the line they stand on.
+        final anchored = <(int, int)>[];
         while (index < children.length) {
           final next = children[index];
           final nextKind = engine.classify(next);
@@ -1956,9 +1997,10 @@ final class BlockLayouter {
                 true => engine.style(next).clearSide,
                 false => Kw.none,
               };
-              // Text follows them, so they stay where they were met.
+              // Text follows them, so they stand on the line they were met
+              // on.
               for (final waiting in trailing) {
-                placeFloat(waiting);
+                anchored.add((waiting, items.length - 1));
               }
               trailing.clear();
             }
@@ -1984,11 +2026,70 @@ final class BlockLayouter {
         final lineWidth = contentWidth - indents.shift;
         // Atomic boxes of the run far below the view may be estimated.
         deferral.flowY = ownTop + metrics.contentTop + cursor;
-        final clearOfFloats = floats == null || floats.isEmpty;
+        if (floats == null) {
+          for (final (waiting, _) in anchored) {
+            placeFloat(waiting);
+          }
+          anchored.clear();
+        }
+        final clearOfFloats =
+            (floats == null || floats.isEmpty) && anchored.isEmpty;
+        // Floats that reach below the run's top stand beside some of its
+        // lines, each laid out in the room they leave at its height.
+        final beside = switch (floats) {
+          final context?
+              when context.bottom > startTop || anchored.isNotEmpty =>
+            FloatRoom(
+              floats: context,
+              top: startTop,
+              minX: minX,
+              width: contentWidth,
+              indentShift: indents.shift,
+              lineHeight: engine.fontHeight(blockStyle),
+              anchored: anchored,
+              place: (child, at) => placeFloat(child, at: at),
+              outerWidth: floatOuterWidth,
+            ),
+          _ => null,
+        };
         var run = switch (clearOfFloats) {
           true => _keptRun(node, items, lineWidth, indent, breakIndent),
           false => null,
         };
+        // A run whose lines all have the room its first has is laid out that
+        // narrow, as text clear of floats is, without its lines planned one
+        // by one: a paragraph beside a tall figure.
+        var uniformOffset = double.nan;
+        if (beside != null && anchored.isEmpty && !_clearsInside(items)) {
+          final height = beside.lineHeight;
+          final (left, right) = beside.floats.span(
+            startTop,
+            height,
+            minX,
+            maxX,
+          );
+          final room = math.max(right - left - indents.shift, 0.0);
+          final narrow = engine.inline.layoutRun(
+            node,
+            items,
+            room,
+            indent: indent,
+            breakIndent: breakIndent,
+          );
+          if (narrow != null) {
+            final same =
+                beside.floats.steadyBetween(
+                  startTop,
+                  startTop + math.max(narrow.height, height),
+                ) &&
+                narrow.layoutWidth <= room + _overflowSlack;
+            if (same) {
+              run = narrow;
+              uniformOffset = left - minX;
+            }
+            if (!same) engine.inline.forget(narrow);
+          }
+        }
         run ??= engine.inline.layoutRun(
           node,
           items,
@@ -1999,14 +2100,29 @@ final class BlockLayouter {
             true => _previousRun(node, items, lineWidth),
             false => null,
           },
+          beside: switch (uniformOffset.isNaN) {
+            true => beside,
+            false => null,
+          },
         );
         deferral.flowY = ownTop;
-        var runOffset = 0.0;
+        // Floats on lines the plan did not reach stand where they were met.
+        for (final (waiting, _) in anchored) {
+          if (beside?.placed.contains(waiting) ?? false) continue;
+          placeFloat(waiting);
+        }
+        var runOffset = switch (uniformOffset.isNaN) {
+          true => 0.0,
+          false => uniformOffset,
+        };
         var shift = 0.0;
         final context = floats;
-        if (run != null && context != null && !context.isEmpty) {
-          // Lines beside a float are shortened; a line with no room for even
-          // one word moves below the float.
+        final unplanned =
+            beside != null && uniformOffset.isNaN && run?.floatPlan == null;
+        if (run != null && context != null && unplanned) {
+          // Lines that could not be planned one by one are all as short as
+          // the first; a line with no room for even one word moves below
+          // the float.
           var top = startTop;
           var guard = 0;
           while (true) {
@@ -2089,7 +2205,13 @@ final class BlockLayouter {
           placeFloat(waiting);
         }
         if (trailing.isNotEmpty && !empty) {
-          _placeTrailing(run, trailing, originY, placeFloat);
+          _placeTrailing(
+            run,
+            trailing,
+            originY,
+            placeFloat,
+            beside: beside,
+          );
         }
         if (floats case final context? when clearAfter != Kw.none) {
           final below = context.clearBottom(clearAfter) - originY;

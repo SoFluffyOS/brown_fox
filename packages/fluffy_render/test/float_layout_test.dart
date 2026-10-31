@@ -9,6 +9,16 @@ import 'package:flutter_test/flutter_test.dart';
 Rect box(FluffyDocument doc, String id) =>
     doc.layout.borderBoxInDocument(doc.byId(id));
 
+/// Where the first line of the text of [id] starts, each line standing in
+/// the room the floats beside it leave.
+double lineStart(FluffyDocument doc, String id) {
+  final runs = doc.layout.store.runs[doc.byId(id)] ?? const [];
+  if (runs.isEmpty) return double.nan;
+  final run = runs.first;
+  final lines = doc.layout.inline.paragraphFor(run).computeLineMetrics();
+  return run.x + lines.first.left;
+}
+
 void main() {
   _floatEditTests();
   const css = '.l { float: left } .r { float: right } p { margin: 0 }';
@@ -33,8 +43,7 @@ void main() {
         css: css,
       );
       expect(box(doc, 'f').top, 60);
-      final run = doc.layout.store.runs[doc.byId('n')]!.first;
-      expect(run.x, 50);
+      expect(lineStart(doc, 'n'), 50);
     },
   );
 
@@ -72,9 +81,8 @@ void main() {
       css: css,
       width: 300,
     );
-    final first = doc.layout.store.runs[doc.byId('p')]!.first;
-    expect(first.x, 100);
-    expect(first.y, 0);
+    expect(lineStart(doc, 'p'), 100);
+    expect(doc.layout.store.runs[doc.byId('p')]?.first.y, 0);
   });
 
   test('a block that wraps around a float keeps its own box', () {
@@ -216,7 +224,7 @@ void _floatEditTests() {
 
   test('a block a float reaches is laid out again when the float grows', () {
     final doc = layoutHtml(_longPage(20), css: css, width: 400);
-    expect(doc.layout.store.runs[doc.byId('p0')]!.first.x, 100);
+    expect(lineStart(doc, 'p0'), 100);
     final floatNode = doc.arena.firstChildIdx[doc.byTag('body')];
     doc.arena.setAttribute(
       floatNode,
@@ -224,11 +232,10 @@ void _floatEditTests() {
       'width:100px;height:200px',
     );
     doc.pump(400, 600);
-    final p5 = doc.layout.store.runs[doc.byId('p5')]!.first;
-    expect(p5.x, 100);
+    expect(lineStart(doc, 'p5'), 100);
     doc.arena.setAttribute(floatNode, Atoms.style, 'width:100px;height:10px');
     doc.pump(400, 600);
-    expect(doc.layout.store.runs[doc.byId('p5')]!.first.x, 0);
+    expect(lineStart(doc, 'p5'), 0);
   });
 
   test('a float after the text of a line sits on that line when it fits', () {

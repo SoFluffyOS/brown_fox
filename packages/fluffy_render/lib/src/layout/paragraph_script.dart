@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/line_plan.dart';
 import 'package:fluffy_render/src/layout/reading_direction.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/system_fonts/system_fonts.dart';
@@ -84,6 +85,27 @@ final class ParagraphScript {
   /// The offsets, ascending, of the spaces a native paragraph built from the
   /// script writes as line breaks to end their lines.
   List<int> forcedBreaks = const [];
+
+  /// The `clear` keyword of each `<br>` that clears floats, by the offset
+  /// of the line break it is written as: the line after it starts below
+  /// those floats.
+  final Map<int, int> clearBreaks = {};
+
+  /// The `clear` keyword of the `<br>`s whose line break is the next one
+  /// added.
+  int clearNextBreak = Kw.none;
+
+  /// Where the lines beside floats stand, `null` for a paragraph whose
+  /// lines all stand at the start of its width. The spaces it ends lines at
+  /// are among [forcedBreaks] too.
+  LinePlan? floatPlan;
+
+  /// The code unit the space at [offset], one of [forcedBreaks], is written
+  /// as: a line separator where it ends a line beside a float.
+  int breakUnitAt(int offset) => switch (floatPlan) {
+    final plan? when plan.breaks.contains(offset) => LinePlan.separator,
+    _ => 0x0A,
+  };
 
   /// Whether the space at [offset] is written as a line break, as
   /// [forcedBreaks] lists.
@@ -282,6 +304,13 @@ final class ParagraphScript {
       fonts.prepareText(text, _styles.familyList(_fontStyle));
     }
     _record(_text, text, text.hashCode);
+    if (clearNextBreak != Kw.none) {
+      final at = text.indexOf('\n');
+      if (at >= 0) {
+        clearBreaks[_end + at] = clearNextBreak;
+        clearNextBreak = Kw.none;
+      }
+    }
     final reading = ReadingDirection.ofLast(text);
     if (reading != 0) lastReading = reading;
     final start = _end;
@@ -1016,6 +1045,13 @@ final class ParagraphScript {
   /// With [lastLine], only what the script holds since its last line break
   /// is built, in the styles that were open there.
   ui.Paragraph build({Map<int, int>? rewritten, bool lastLine = false}) {
+    final changes = switch (floatPlan) {
+      final plan? when plan.breaks.isNotEmpty => {
+        for (final offset in plan.breaks) offset: LinePlan.separator,
+        ...?rewritten,
+      },
+      _ => rewritten,
+    };
     final builder = ui.ParagraphBuilder(
       _styles.paragraphStyle(blockStyle, ellipsis: ellipsis, strut: strut),
     );
@@ -1059,7 +1095,7 @@ final class ParagraphScript {
             true => (blockStyle, true),
             false => open.last,
           };
-          final shown = switch (rewritten) {
+          final shown = switch (changes) {
             final changes? when changes.isNotEmpty => _rewrite(
               arg,
               at,

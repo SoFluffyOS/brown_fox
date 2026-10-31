@@ -59,7 +59,7 @@ final class LongWordLines {
     }
     if (identical(current, first)) return current;
     first.dispose();
-    script.forcedBreaks = _sorted(changes);
+    script.forcedBreaks = _sorted(script, changes);
     return current;
   }
 
@@ -110,13 +110,17 @@ final class LongWordLines {
       }
     }
     if (!settled) return null;
-    script.forcedBreaks = _sorted(breaks);
+    script.forcedBreaks = _sorted(script, breaks);
     return script.build(rewritten: breaks)
       ..layout(ui.ParagraphConstraints(width: layoutWidth));
   }
 
-  static List<int> _sorted(Map<int, int> changes) =>
-      changes.keys.toList()..sort();
+  /// The breaks [changes] forces, with those [script] ends lines beside
+  /// floats at.
+  static List<int> _sorted(ParagraphScript script, Map<int, int> changes) => {
+    ...?script.floatPlan?.breaks,
+    ...changes.keys,
+  }.toList()..sort();
 
   /// Adds to [breaks] a new line for each space [paragraph] ends a line at.
   static void _forceLineEnds(

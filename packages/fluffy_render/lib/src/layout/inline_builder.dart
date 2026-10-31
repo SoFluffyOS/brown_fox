@@ -184,8 +184,12 @@ final class InlineBuilder {
 
   DocumentArena get _arena => engine.arena;
 
+  /// Where in the paragraph each node [addAll] was given starts.
+  final List<int> itemStarts = [];
+
   void addAll(List<int> nodes) {
     for (final node in nodes) {
+      itemStarts.add(_length);
       final split = _splitAncestors(node);
       if (split.isEmpty) {
         add(node);
@@ -274,6 +278,10 @@ final class InlineBuilder {
       _laidOut(node);
       _pendingSpace = false;
       _pendingBreaks++;
+      script.clearNextBreak = _bothClears(
+        script.clearNextBreak,
+        style.clearSide,
+      );
       return;
     }
     if (tag == Atoms.img && _isBrokenWithAlt(node, style)) {
@@ -1171,6 +1179,14 @@ final class InlineBuilder {
   /// [count] line breaks where every empty line in between holds a zero-width
   /// space, so it is as tall as a line of text and not as tall as the image
   /// above it.
+  /// The side two `clear` keywords clear together.
+  static int _bothClears(int a, int b) => switch ((a, b)) {
+    (Kw.none, _) => b,
+    (_, Kw.none) => a,
+    _ when a == b => a,
+    _ => Kw.both,
+  };
+
   static String _lineBreaks(int count) {
     final out = StringBuffer('\n');
     for (var index = 1; index < count; index++) {

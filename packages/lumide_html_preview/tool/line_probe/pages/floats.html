@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>floats</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.c { display: flow-root; width: 220px; margin: 0 0 6px 40px; }
+.rtl { direction: rtl; }
+.f { float: left; width: 60px; height: 40px; background: #8ad; }
+.fr { float: right; width: 60px; height: 40px; background: #8ad; }
+.ft { float: left; width: 60px; height: 70px; background: #8ad; }
+.fw { float: left; width: 150px; height: 30px; background: #8ad; }
+.e { padding: 0 3px; border: solid #333; border-width: 0 2px; background: #ccc; }
+.ib { display: inline-block; width: 30px; height: 12px; background: #8ad; }
+</style></head><body>
+<div id="f1" class="c" data-t><div id="f1a" class="f"></div>one two three four five six seven eight nine ten eleven twelve thirteen fourteen</div>
+<div id="f2" class="c" data-t><div id="f2a" class="fr"></div>one two three four five six seven eight nine ten eleven twelve thirteen fourteen</div>
+<div id="f3" class="c" data-t><div id="f3a" class="f"></div><div id="f3b" class="fr" style="height:70px"></div>one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen</div>
+<div id="f4" class="c" data-t style="text-align:right"><div id="f4a" class="f"></div>one two three four five six seven eight nine ten eleven twelve thirteen</div>
+<div id="f5" class="c" data-t style="text-align:center"><div id="f5a" class="f"></div>one two three four five six seven eight nine ten eleven twelve thirteen</div>
+<div id="f6" class="c" data-t style="text-align:justify"><div id="f6a" class="f"></div>one two three four five six seven eight nine ten eleven twelve thirteen</div>
+<div id="f7" class="c rtl" data-t><div id="f7a" class="f"></div>one two three four five six seven eight nine ten eleven twelve thirteen</div>
+<div id="f8" class="c rtl" data-t><div id="f8a" class="fr"></div>one two three four five six seven eight nine ten eleven twelve thirteen</div>
+<div id="f9" class="c rtl" data-t><div id="f9a" class="fr"></div>שלום עולם יפה שלום עולם יפה שלום עולם יפה שלום עולם יפה שלום</div>
+<div id="f10" class="c" data-t><div id="f10a" class="fw"></div>extraordinarily one two three four five six seven</div>
+<div id="f11" class="c" data-t><div id="f11a" class="ft"></div>one two three four five six internationalization seven eight nine ten</div>
+<div id="f12" class="c" data-t>one two three four <span id="f12a" class="f"></span>five six seven eight nine ten eleven twelve thirteen</div>
+<div id="f13" class="c" data-t>one two three four five six seven eight nine ten <span id="f13a" class="fr"></span>eleven twelve thirteen fourteen fifteen</div>
+<div id="f14" class="c" data-t><div id="f14a" class="ft"></div>one two three<br id="f14b" clear="left">four five six seven eight</div>
+<div id="f15" class="c" data-t><div id="f15a" class="f" style="height:20px"></div><div id="f15b" class="f" style="clear:left;width:100px;height:30px"></div>one two three four five six seven eight nine ten eleven twelve thirteen fourteen</div>
+<div id="f16" class="c" data-t><div id="f16a" class="f" style="margin:0 12px 6px 0"></div>one two three four five six seven eight nine ten eleven twelve thirteen</div>
+<div id="f17" class="c" data-t><div id="f17a" class="f"></div>one <span id="f17b" class="ib"></span> two three <span id="f17c" class="ib"></span> four five six <span id="f17d" class="ib"></span> seven eight</div>
+<div id="f18" class="c" data-t style="line-height:28px"><div id="f18a" class="f"></div>one two three four five six seven eight nine ten eleven twelve</div>
+<div id="f19" class="c" data-t><div id="f19a" class="ft"></div><p id="f19b" style="margin:0">one two three four</p><p id="f19c" style="margin:0">five six seven eight nine ten eleven twelve</p></div>
+<div id="f20" class="c" data-t><div id="f20a" class="f"></div>one <b id="f20b" class="e">two three four five six seven eight</b> nine ten eleven</div>
+<div id="f21" class="c" data-t style="text-indent:20px"><div id="f21a" class="f"></div>one two three four five six seven eight nine ten eleven twelve</div>
+<div id="f22" class="c" data-t><div id="f22a" class="f"></div>日本語の文章を書きます。これは長い文章です。浮動要素の横に並びます。</div>
+<div id="f23" class="c" data-t><div id="f23a" class="f" style="height:30px"></div>one two three four five six seven eight nine ten eleven twelve</div>
+<div id="f24" class="c" data-t style="white-space:pre-wrap"><div id="f24a" class="f"></div>one two three four five six seven eight nine ten eleven</div>
+<div id="f25" class="c" data-t style="text-align:right"><div id="f25a" class="fr"></div>one two three four five six seven eight nine ten eleven twelve</div>
+<div id="f26" class="c" data-t><div id="f26a" class="ft"></div><p id="f26b" style="margin:0 0 4px">one two three</p><p id="f26c" style="margin:0">four five six seven eight nine ten eleven twelve</p></div>
+<div id="f27" class="c" data-t><div id="f27a" class="f"></div>one two <span id="f27b" style="font-size:24px">three four</span> five six seven eight nine ten eleven twelve</div>
+<div id="f28" class="c" data-t><div id="f28a" class="f"></div>a well-known self-contained easy-going up-to-date state-of-the-art word</div>
+<div id="f29" class="c" data-t><div id="f29a" class="f"></div>one two three<br>four five six seven eight nine ten eleven</div>
+<div id="f30" class="c rtl" data-t style="text-align:left"><div id="f30a" class="fr"></div>שלום עולם יפה שלום עולם יפה שלום עולם יפה שלום</div>
+<div id="f31" class="c rtl" data-t><div id="f31a" class="f"></div><div id="f31b" class="fr" style="height:60px"></div>שלום עולם יפה שלום עולם יפה שלום עולם יפה שלום עולם יפה</div>
+<div id="f32" class="c" data-t><div id="f32a" class="f" style="width:200px;height:20px"></div>one two three four five six seven eight</div>
+<div id="f33" class="c" data-t>one two three four five six seven <img id="f33a" class="fr" alt=""> eight nine ten eleven twelve thirteen fourteen</div>
+<div id="f34" class="c" data-t style="text-align:center"><div id="f34a" class="fr"></div><div id="f34b" class="f" style="height:20px"></div>one two three four five six seven eight nine ten eleven twelve</div>
+</body></html>

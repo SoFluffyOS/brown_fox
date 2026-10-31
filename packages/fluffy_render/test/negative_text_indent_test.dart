@@ -9,9 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  double? lineX(FluffyDocument doc, String id) =>
-      doc.layout.store.runs[doc.byId(id)]?.first.x;
-
   /// The left and right of each line of the first text node of [id], to
   /// the nearest pixel.
   List<(int, int)> lines(FluffyDocument doc, String id) {
@@ -86,8 +83,15 @@ void main() {
     );
     final text = doc.arena.lastChildIdx[doc.byId('d')];
     final rects = ClientRects(doc.layout).textRects(text, 0, 15);
-    expect(rects.first.left, closeTo(10, 0.01));
-    expect(lineX(doc, 'd'), 30);
+    // The first line has 110px for "aaa bbb ccc", the second starts at the
+    // float.
+    expect(
+      [for (final rect in rects) rect.left],
+      [
+        closeTo(10, 0.01),
+        closeTo(30, 0.01),
+      ],
+    );
   });
 
   test('a box sized to its content counts the indent', () {

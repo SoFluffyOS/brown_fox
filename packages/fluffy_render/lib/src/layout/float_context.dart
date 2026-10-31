@@ -137,6 +137,18 @@ final class FloatContext {
     return (left, right);
   }
 
+  /// Whether no float starts or ends between [top] and [bottom], so the room
+  /// the floats leave is the same all the way down.
+  bool steadyBetween(double top, double bottom) {
+    for (var index = 0; index < _top.length; index++) {
+      if (_bottom[index] <= _top[index]) continue;
+      final starts = _top[index] > top && _top[index] < bottom;
+      final ends = _bottom[index] > top && _bottom[index] < bottom;
+      if (starts || ends) return false;
+    }
+    return true;
+  }
+
   /// The y below the floats a `clear` of [side] must get past, or negative
   /// infinity when it clears nothing.
   double clearBottom(int side) {

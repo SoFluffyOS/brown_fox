@@ -53,7 +53,8 @@ abstract final class MixedLineEnds {
     // paragraph for the bidirectional rules, so an isolate the line is in
     // goes on past it.
     final rewritten = {
-      for (final offset in script.forcedBreaks) offset: _newLine,
+      for (final offset in script.forcedBreaks)
+        offset: script.breakUnitAt(offset),
       for (final offset in breaks) offset: _lineSeparator,
     };
     final rebuilt = script.build(rewritten: rewritten)
@@ -64,7 +65,6 @@ abstract final class MixedLineEnds {
   }
 
   static const int _space = 0x20;
-  static const int _newLine = 0x0A;
   static const int _lineSeparator = 0x2028;
 
   /// Whether [text] from [start] to [end] holds a letter that reads the

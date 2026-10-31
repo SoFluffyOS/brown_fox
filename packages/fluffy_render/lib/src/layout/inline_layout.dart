@@ -7,6 +7,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/edge_sides.dart';
+import 'package:fluffy_render/src/layout/float_lines.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/laid_paragraph.dart';
@@ -29,7 +30,8 @@ final class InlineLayouter {
   /// Builds and lays out the paragraph for [items] inside the block [block],
   /// [width] wide, or returns `null` when nothing in it takes space. A
   /// [previous] run of the same items may let the new one start from one of
-  /// its lines far above the part of the page being laid out.
+  /// its lines far above the part of the page being laid out. With room
+  /// [beside] floats, each line stands in the room left at its height.
   InlineRun? layoutRun(
     int block,
     List<int> items,
@@ -37,6 +39,7 @@ final class InlineLayouter {
     double indent = 0,
     double breakIndent = 0,
     InlineRun? previous,
+    FloatRoom? beside,
   }) {
     engine.runsLaidOut++;
     final run =
@@ -58,7 +61,7 @@ final class InlineLayouter {
       null => null,
     };
     // Measuring a stretch of plain text shaped its paragraph already.
-    final measured = switch (indented || head != null) {
+    final measured = switch (indented || head != null || beside != null) {
       true => null,
       false => engine.measured.take(engine.pass, block, items),
     };
@@ -87,6 +90,16 @@ final class InlineLayouter {
       tail = builder.tailNodes;
       tailPlaceholder = builder.tailPlaceholder;
       plain = builder.plainAtomics;
+      if (beside != null) {
+        final starts = builder.itemStarts;
+        beside.anchorOffsets = [
+          for (final (_, item) in beside.anchored)
+            switch (item < starts.length) {
+              true => starts[item],
+              false => builder.length,
+            },
+        ];
+      }
       noWrap = builder.blockNoWrap;
       return builder;
     }
@@ -104,7 +117,7 @@ final class InlineLayouter {
         head == null &&
         tailPlaceholder < 0 &&
         !placeholders.any((node) => node <= -2);
-    final settled = switch (script.hasTabs && !noWrap) {
+    final settled = switch (script.hasTabs && !noWrap && beside == null) {
       true => _settleTabs(script, width),
       false => null,
     };
@@ -114,6 +127,7 @@ final class InlineLayouter {
       width,
       noWrap,
       boxesKept: boxesKept(),
+      beside: beside,
     );
     // The head's line is its placeholder and the text's leading: once that
     // is known, the placeholder is sized so the line is the one it replaces.
@@ -133,7 +147,14 @@ final class InlineLayouter {
           height: height - slack,
         );
         script = build().finish();
-        shaped = _shape(script, null, width, noWrap, boxesKept: false);
+        shaped = _shape(
+          script,
+          null,
+          width,
+          noWrap,
+          boxesKept: false,
+          beside: beside,
+        );
       }
     }
     // A box whose edges were written for the text around it and that is
@@ -148,10 +169,18 @@ final class InlineLayouter {
       shaped.paragraph?.dispose();
       isolated = {...isolated, ...split};
       edged = build().finish();
-      shaped = _shape(edged, null, width, noWrap, boxesKept: false);
+      shaped = _shape(
+        edged,
+        null,
+        width,
+        noWrap,
+        boxesKept: false,
+        beside: beside,
+      );
     }
     script = edged;
     run.isolatedEdges = isolated;
+    run.floatPlan = script.floatPlan;
     run.width = width;
     run.keepsAbove = shaped.keepsAbove;
     run.keepsBelow = shaped.keepsBelow;
@@ -215,7 +244,7 @@ final class InlineLayouter {
             (top, top += line.height).$1,
         ];
       }
-      if (script.hasBoxes && landed != null && boxesKept()) {
+      if (script.hasBoxes && landed != null && boxesKept() && beside == null) {
         engine.scripts.storeRun(
           script,
           width,
@@ -257,6 +286,7 @@ final class InlineLayouter {
         previous.epoch == engine.store.epoch &&
         previous.fontVersion == engine.text.fonts.version &&
         previous.indent == indent &&
+        previous.floatPlan == null &&
         previous.breakIndent == breakIndent &&
         previous.headItems == 0 &&
         previous.tailNodes.isEmpty &&
@@ -538,10 +568,20 @@ final class InlineLayouter {
     double width,
     bool noWrap, {
     required bool boxesKept,
+    FloatRoom? beside,
   }) {
+    // Lines beside floats are planned on native paragraphs, and their
+    // numbers are not kept for the same script clear of floats.
+    if (beside != null) {
+      final plan = FloatLines.plan(script, beside);
+      script
+        ..floatPlan = plan
+        ..forcedBreaks = plan?.breaks ?? const [];
+    }
+    final free = beside == null;
     // Edges set for the text around them are checked against the lines of a
     // paragraph, which numbers kept or worked out in Dart do not have.
-    final checked = script.edgeSuspects.isNotEmpty;
+    final checked = script.edgeSuspects.isNotEmpty || !free;
     final cached =
         !checked && (script.isRepeatable || (script.hasBoxes && boxesKept));
     if (measured == null && cached) {
@@ -621,7 +661,7 @@ final class InlineLayouter {
       null => double.negativeInfinity,
       _ => double.infinity,
     };
-    if (script.isRepeatable) {
+    if (script.isRepeatable && free) {
       engine.scripts.storeRun(
         script,
         width,
@@ -874,6 +914,11 @@ final class InlineLayouter {
     if (run.headItems > 0) builder.addHead(run.headHeight);
     builder.addAll(rest);
     final script = builder.finish();
+    if (run.floatPlan case final plan?) {
+      script
+        ..floatPlan = plan
+        ..forcedBreaks = plan.breaks;
+    }
     final native = MixedLineEnds.hung(
       script,
       _rebuilt(run, script, builder.blockNoWrap),

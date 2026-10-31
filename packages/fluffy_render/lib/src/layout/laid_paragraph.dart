@@ -134,13 +134,28 @@ final class LaidParagraph implements ui.Paragraph {
     return shiftOf(_engineLineAt((top + bottom) / 2));
   }
 
-  ui.TextBox _moved(ui.TextBox box, double shift) => ui.TextBox.fromLTRBD(
-    box.left,
-    box.top + shift,
-    box.right,
-    box.bottom + shift,
-    box.direction,
-  );
+  ui.TextBox _moved(ui.TextBox box, double shift, [double across = 0]) =>
+      ui.TextBox.fromLTRBD(
+        box.left + across,
+        box.top + shift,
+        box.right + across,
+        box.bottom + shift,
+        box.direction,
+      );
+
+  /// [box] of the text engine's paragraph, moved to where its line stands.
+  ui.TextBox _laidBox(ui.TextBox box) {
+    final shift = _shiftAt(box.top, box.bottom);
+    if (!lines.movesAcross) return _moved(box, shift);
+    final line = _engineLineAt((box.top + box.bottom) / 2);
+    return _moved(box, shift, _acrossOf(line));
+  }
+
+  /// How far right of where the text engine put it line [line] stands.
+  double _acrossOf(int line) => switch (line >= 0 && line < lines.count) {
+    true => lines.leftOf(line),
+    false => 0,
+  };
 
   /// Draws the paragraph with its top left at [left], [top]. Each line's
   /// baseline lands on a whole pixel, as browsers draw text; lines the text
@@ -190,11 +205,12 @@ final class LaidParagraph implements ui.Paragraph {
         final line = _engineLineAt((box.top + box.bottom) / 2);
         if (line >= lines.count) continue;
         final lineTop = top + lines.topOf(line);
+        final across = lines.leftOf(line);
         cuts.add((
           ui.Rect.fromLTRB(
-            left + box.left,
+            left + across + box.left,
             lineTop,
-            left + box.right,
+            left + across + box.right,
             lineTop + lines.heightOf(line),
           ),
           drop,
@@ -212,9 +228,10 @@ final class LaidParagraph implements ui.Paragraph {
       return;
     }
     if (!lines.anyInk) return;
+    final across = lines.movesAcross;
     // With every line moved alike and whole pixels between baselines, one
     // rounding serves them all.
-    if (_shared case final shift?) {
+    if (_shared case final shift? when !across) {
       final pitchWhole = switch (lines.uniform) {
         true => _isWhole(lines.heightOf(0)),
         false => _wholeApart(),
@@ -232,7 +249,7 @@ final class LaidParagraph implements ui.Paragraph {
     double drop(int line) =>
         (top + lines.baselineOf(line)).roundToDouble() - _baselines[line];
     final first = drop(0);
-    var together = true;
+    var together = !across;
     for (var line = 1; line < count && together; line++) {
       together = (drop(line) - first).abs() < 0.001;
     }
@@ -253,10 +270,12 @@ final class LaidParagraph implements ui.Paragraph {
         continue;
       }
       final y = drop(line);
+      final x = lines.leftOf(line);
       var last = line;
       while (last + 1 < count &&
           lines.inked(last + 1) &&
-          (drop(last + 1) - y).abs() < 0.001) {
+          (drop(last + 1) - y).abs() < 0.001 &&
+          lines.leftOf(last + 1) == x) {
         last++;
       }
       final from = switch (line) {
@@ -273,7 +292,7 @@ final class LaidParagraph implements ui.Paragraph {
       canvas
         ..save()
         ..clipRect(ui.Rect.fromLTRB(-1e9, from, 1e9, to))
-        ..drawParagraph(native, ui.Offset(left, y))
+        ..drawParagraph(native, ui.Offset(left + x, y))
         ..restore();
       draws++;
     }
@@ -387,7 +406,7 @@ final class LaidParagraph implements ui.Paragraph {
       boxHeightStyle: boxHeightStyle,
       boxWidthStyle: boxWidthStyle,
     ))
-      _moved(box, _shiftAt(box.top, box.bottom)),
+      _laidBox(box),
   ];
 
   @override
@@ -399,29 +418,34 @@ final class LaidParagraph implements ui.Paragraph {
       for (var index = 0; index < boxes.length; index++)
         switch (placed && lines.placeholderLines[index] >= 0) {
           true => ui.TextBox.fromLTRBD(
-            boxes[index].left,
+            boxes[index].left + lines.leftOf(lines.placeholderLines[index]),
             tops[index],
-            boxes[index].right,
+            boxes[index].right + lines.leftOf(lines.placeholderLines[index]),
             tops[index] + boxes[index].bottom - boxes[index].top,
             boxes[index].direction,
           ),
-          false => _moved(
-            boxes[index],
-            _shiftAt(boxes[index].top, boxes[index].bottom),
-          ),
+          false => _laidBox(boxes[index]),
         },
     ];
   }
 
   @override
   ui.TextPosition getPositionForOffset(ui.Offset offset) =>
-      native.getPositionForOffset(ui.Offset(offset.dx, _engineY(offset.dy)));
+      native.getPositionForOffset(_engineOffset(offset));
+
+  /// [offset] in the lines as laid, moved back to the text engine's
+  /// paragraph.
+  ui.Offset _engineOffset(ui.Offset offset) {
+    final across = switch (lines.movesAcross && lines.count > 0) {
+      true => lines.leftOf(lines.lineAt(offset.dy)),
+      false => 0.0,
+    };
+    return ui.Offset(offset.dx - across, _engineY(offset.dy));
+  }
 
   @override
   ui.GlyphInfo? getClosestGlyphInfoForOffset(ui.Offset offset) {
-    final found = native.getClosestGlyphInfoForOffset(
-      ui.Offset(offset.dx, _engineY(offset.dy)),
-    );
+    final found = native.getClosestGlyphInfoForOffset(_engineOffset(offset));
     if (found == null) return null;
     return _movedGlyph(found);
   }
@@ -435,15 +459,18 @@ final class LaidParagraph implements ui.Paragraph {
 
   ui.GlyphInfo _movedGlyph(ui.GlyphInfo glyph) {
     final bounds = glyph.graphemeClusterLayoutBounds;
-    final shift = switch (_shared) {
-      final shared? => shared,
-      null => shiftOf(
+    final line = switch (_shared == null || lines.movesAcross) {
+      true =>
         native.getLineNumberAt(glyph.graphemeClusterCodeUnitRange.start) ??
             _engineLineAt(bounds.center.dy),
-      ),
+      false => 0,
+    };
+    final shift = switch (_shared) {
+      final shared? => shared,
+      null => shiftOf(line),
     };
     return ui.GlyphInfo(
-      bounds.shift(ui.Offset(0, shift)),
+      bounds.shift(ui.Offset(_acrossOf(line), shift)),
       glyph.graphemeClusterCodeUnitRange,
       glyph.writingDirection,
     );
@@ -484,10 +511,12 @@ final class LaidParagraph implements ui.Paragraph {
       unscaledAscent: lines.ascentOf(number),
       height: lines.heightOf(number),
       width: line.width - pulled,
-      left: switch (readsLeft) {
-        true => line.left + pulled,
-        false => line.left,
-      },
+      left:
+          lines.leftOf(number) +
+          switch (readsLeft) {
+            true => line.left + pulled,
+            false => line.left,
+          },
       baseline: lines.baselineOf(number),
       lineNumber: number,
     );
