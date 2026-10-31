@@ -6,7 +6,15 @@
 /// script type; a style sheet under nosniff as anything but `text/css`.
 /// A refused file fails as a network error does, so the element that asked
 /// for it hears `error`, and the page runs only the code Chrome runs.
+///
+/// A module script is held to more: it must be sent with a script type,
+/// nosniff or not, and one sent with none is refused too.
 abstract final class ResponseTypeCheck {
+  /// Whether a response with [headers] (lowercase names) says it is
+  /// JavaScript, which a module script needs.
+  static bool isJavaScript(Map<String, String> headers) =>
+      _isScript(_essence(headers['content-type']));
+
   /// Whether a response with [headers] (lowercase names) is refused for
   /// [destination], the `Sec-Fetch-Dest` it was asked for with.
   static bool refuses(String destination, Map<String, String> headers) {

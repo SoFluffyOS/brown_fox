@@ -54,6 +54,11 @@ final class _DelayedFetcher implements RemoteFetcher {
         _ => Uint8List(0),
       },
       url: address,
+      // A module is refused unless it is sent as JavaScript, as in Chrome.
+      headers: switch (address.endsWith('.js')) {
+        true => const {'content-type': 'text/javascript'},
+        false => const {},
+      },
     );
   }
 }

@@ -33,6 +33,11 @@ final class _Files implements RemoteFetcher {
       },
       bytes: Uint8List.fromList(utf8.encode(text ?? '')),
       url: address,
+      // A module is refused unless it is sent as JavaScript, as in Chrome.
+      headers: switch (address.endsWith('.js')) {
+        true => const {'content-type': 'text/javascript'},
+        false => const {},
+      },
     );
   }
 }

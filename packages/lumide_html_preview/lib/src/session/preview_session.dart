@@ -1498,6 +1498,7 @@ class PreviewSession extends ChangeNotifier {
           _interaction?.hitTest(x, y, controller.scrollY) ??
           _hitWithoutView(document, x, y))
       ..resolveScript = _readScript
+      ..resolveModule = _readModule
       ..loadScriptAsync = _scriptLoader(trace, runtime, module: false)
       ..loadModuleAsync = _scriptLoader(trace, runtime, module: true)
       ..cookieReader = _readCookies
@@ -1636,6 +1637,19 @@ class PreviewSession extends ChangeNotifier {
     return _readText(src, from: _baseUrl, destination: 'script');
   }
 
+  /// The text of a module file at hand, which a module script may use only
+  /// when it was sent as JavaScript.
+  String? _readModule(String src) {
+    final address = _remoteUrl(src, _baseUrl);
+    final remote = _remote;
+    if (remote != null &&
+        address != null &&
+        remote.isRefusedAsModule(address)) {
+      return null;
+    }
+    return _readScript(src);
+  }
+
   bool _compilesElsewhere(RemoteResources remote, String address) {
     final worker = compileWorker;
     if (worker == null || worker.isClosed) return false;
@@ -1669,8 +1683,12 @@ class PreviewSession extends ChangeNotifier {
         done(null);
         return;
       }
+      final destination = switch (module) {
+        true => 'module',
+        false => 'script',
+      };
       unawaited(
-        remote.fetch(address, destination: 'script').then((bytes) async {
+        remote.fetch(address, destination: destination).then((bytes) async {
           if (!_created || _runtime != runtime) return;
           final worker = compileWorker;
           final early = _compiling[address];

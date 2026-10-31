@@ -278,7 +278,7 @@ final class ScriptRuntime
     modules = ModuleLoader(
       vm,
       () => ctx.baseUrl,
-      (url) => resolveScript?.call(url),
+      (url) => (resolveModule ?? resolveScript)?.call(url),
     )..runTask = ((action) => _runLater(action));
     modules.fetch = (url, done) {
       final loader = loadModuleAsync ?? loadScriptAsync;
@@ -485,6 +485,10 @@ final class ScriptRuntime
 
   /// Fetches a script or module file that [resolveScript] could not supply;
   /// calls back with its text, or `null` when it failed. Without it a file
+  /// The same for a module file, which a host may hold to a stricter check
+  /// than a classic script; [resolveScript] answers when it is not set.
+  String? Function(String src)? resolveModule;
+
   /// that is not at hand is an error.
   void Function(String src, void Function(String? text) done)? loadScriptAsync;
 

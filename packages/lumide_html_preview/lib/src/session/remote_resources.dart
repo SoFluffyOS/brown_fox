@@ -102,6 +102,7 @@ final class RemoteResources {
     _asked.clear();
     _settled.clear();
     _failed.clear();
+    _notJavaScript.clear();
     _kept.clear();
     _pinned.clear();
     _texts.clear();
@@ -120,6 +121,13 @@ final class RemoteResources {
 
   /// Files that were answered without a download of this page: seeds.
   var _settledWithoutDownload = 0;
+
+  /// Files that arrived with a type that is not JavaScript: a classic
+  /// script may use them, a module script may not.
+  final Set<String> _notJavaScript = {};
+
+  /// Whether [url] arrived with a type a module script may not use.
+  bool isRefusedAsModule(String url) => _notJavaScript.contains(url);
 
   /// Whether [url] was asked for already.
   bool wasRequested(String url) => _asked.contains(url);
@@ -140,7 +148,20 @@ final class RemoteResources {
   /// The bytes of [url], from what is kept or the network. [destination] is
   /// sent as `Sec-Fetch-Dest`, so the network layer can queue a stylesheet
   /// before a picture and apply the rules that fit each kind of file.
+  ///
+  /// A `module` destination is a script that is refused unless it was sent
+  /// as JavaScript, as Chrome refuses a module script of any other type.
   Future<Uint8List?> fetch(String url, {String destination = 'empty'}) {
+    if (destination != 'module') return _fetch(url, destination);
+    return _fetch(url, 'script').then(
+      (bytes) => switch (_notJavaScript.contains(url)) {
+        true => null,
+        false => bytes,
+      },
+    );
+  }
+
+  Future<Uint8List?> _fetch(String url, String destination) {
     final kept = bytesIfDone(url);
     if (kept != null) return Future.value(kept);
     if (_failed.contains(url)) return Future.value();
@@ -192,6 +213,9 @@ final class RemoteResources {
       response = null;
     }
     final isCurrent = generation == _generation;
+    if (response case final RemoteResponse ok when ok.isOk && isCurrent) {
+      if (!ResponseTypeCheck.isJavaScript(ok.headers)) _notJavaScript.add(url);
+    }
     if (destination == 'image' && isCurrent) _pictureSlots.release();
     final bytes = switch (response) {
       final RemoteResponse ok
