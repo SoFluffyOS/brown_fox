@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>hanging ends, aligned</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.c { width: 130px; margin: 0 0 6px; }
+.rtl { direction: rtl; }
+.r { text-align: right; }
+.m { text-align: center; }
+.e { margin: 0 4px 0 9px; padding: 0 3px 0 6px; border: solid #333; border-width: 0 2px 0 5px; background: #ccc; }
+.w { white-space: pre-wrap; }
+</style></head><body>
+<div id="h1" class="c r" data-t>abc <b id="h1a" class="e">def ghi jkl mno pqr stu vwx</b> yz</div>
+<div id="h2" class="c m" data-t>abc <b id="h2a" class="e">def ghi jkl mno pqr stu vwx</b> yz</div>
+<div id="h3" class="c rtl" data-t>abc <b id="h3a" class="e">def ghi jkl mno pqr stu vwx</b> yz</div>
+<div id="h4" class="c rtl m" data-t>abc <b id="h4a" class="e">def ghi jkl mno pqr stu vwx</b> yz</div>
+<div id="h5" class="c rtl" data-t>שלום <b id="h5a" class="e">עולם יפה שלום עולם יפה שלום עולם</b> שלום</div>
+<div id="h6" class="c rtl m" data-t>שלום <b id="h6a" class="e">עולם יפה שלום עולם יפה שלום עולם</b> שלום</div>
+<div id="h7" class="c rtl" data-t>שלום <b id="h7a" class="e" style="direction:ltr">abc def ghi jkl mno pqr stu</b> שלום</div>
+<div id="h8" class="c rtl m" data-t>שלום <b id="h8a" class="e" style="direction:ltr">abc def ghi jkl mno pqr stu</b> שלום</div>
+<div id="h9" class="c r" data-t>abc <b id="h9a" class="e" style="direction:rtl">def ghi jkl mno pqr stu vwx</b> yz</div>
+<div id="h10" class="c r" data-t><b id="h10a" class="e">abc def </b>ghi jkl mno pqr</div>
+<div id="h11" class="c m" data-t><b id="h11a" class="e">abc def </b>ghi jkl mno pqr</div>
+<div id="h12" class="c r" data-t>abc def <b id="h12a" class="e">ghi </b>jkl mno pqr</div>
+<div id="h13" class="c rtl" data-t>שלום עולם <b id="h13a" class="e">יפה </b>שלום עולם יפה</div>
+<div id="h14" class="c r w" data-t>abcd efgh   ijkl mnop  qrst</div>
+<div id="h15" class="c m w" data-t>abcd efgh   ijkl mnop  qrst</div>
+<div id="h16" class="c rtl w" data-t>שלום עולם   יפה שלום  עולם</div>
+<div id="h17" class="c rtl m w" data-t>שלום עולם   יפה שלום  עולם</div>
+<div id="h18" class="c r w" data-t>abcd <b id="h18a" class="e">efgh   </b>ijkl mnop</div>
+<div id="h19" class="c r" data-t style="width:auto">abc def</div>
+<div id="h20" class="c" data-t style="text-align:end">abc def ghi jkl mno pqr stu vwx yz</div>
+<div id="h21" class="c rtl" data-t style="text-align:end">abc def ghi jkl mno pqr stu vwx yz</div>
+</body></html>

@@ -14,6 +14,7 @@ import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/line_geometry.dart';
 import 'package:fluffy_render/src/layout/long_word_lines.dart';
+import 'package:fluffy_render/src/layout/mixed_line_ends.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
@@ -595,12 +596,13 @@ final class InlineLayouter {
       }
     }
     if (measured == null) engine.shapedParagraphs++;
-    final (paragraph: native, :layoutWidth) = _layOut(
+    final (paragraph: broken, :layoutWidth) = _layOut(
       measured ?? script.build(),
       width,
       noWrap,
       script,
     );
+    final native = MixedLineEnds.hung(script, broken, layoutWidth);
     final paragraph = laid(script, native);
     final baseline = paragraph.alphabeticBaseline;
     final lastBaseline = paragraph.lines.lastBaseline;
@@ -872,7 +874,11 @@ final class InlineLayouter {
     if (run.headItems > 0) builder.addHead(run.headHeight);
     builder.addAll(rest);
     final script = builder.finish();
-    final native = _rebuilt(run, script, builder.blockNoWrap);
+    final native = MixedLineEnds.hung(
+      script,
+      _rebuilt(run, script, builder.blockNoWrap),
+      run.layoutWidth,
+    );
     final paragraph = laid(script, native);
     engine.paragraphs.put(run.id, paragraph);
     if (run.plainLines > 0 && !_drawsAsLaidOut(run, script, paragraph)) {
