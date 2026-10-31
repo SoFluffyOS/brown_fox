@@ -1,12 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/binary.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/builtins/typed_arrays.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
+import 'package:fluffy_js/src/dom/font_descriptors.dart';
+import 'package:fluffy_js/src/dom/font_shorthand.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -40,20 +44,24 @@ final class JsFontFace extends JsObject {
   /// status the loader keeps.
   final bool isCss;
 
+  /// As the script wrote it, or as the constructor quoted it.
   String family;
-  String style = 'normal';
-  String weight = 'normal';
-  String stretch = 'normal';
-  String unicodeRange = 'U+0-10FFFF';
-  String variant = 'normal';
-  String featureSettings = 'normal';
-  String display = 'auto';
-  String ascentOverride = 'normal';
-  String descentOverride = 'normal';
-  String lineGapOverride = 'normal';
+
+  /// What each descriptor reads, written as Chrome writes it.
+  final Map<String, String> descriptors = {...fontDescriptorDefaults};
+
+  String get style => descriptors['style'] ?? 'normal';
+  String get weight => descriptors['weight'] ?? 'normal';
+  String get display => descriptors['display'] ?? 'auto';
+  String get unicodeRange => descriptors['unicodeRange'] ?? '';
 
   /// The status of a face a script made.
   String ownStatus = 'unloaded';
+
+  /// Why the face is in error when its descriptors or source were bad, as a
+  /// `DOMException` name and message; a face that failed to load has none and
+  /// rejects with a network error.
+  ({String name, String message})? failure;
 
   /// `loaded`: pending until the face is loaded, rejected when it fails.
   JsPromise? settled;
@@ -89,6 +97,10 @@ final class FontsApi {
   var _status = 'loaded';
   late JsPromise _ready;
   final List<JsFontFace> _batch = [];
+  final Map<String, JsFunction?> _handlers = {};
+  final Set<String> _handlerListeners = {};
+  var _completionQueued = false;
+  var _atCompletion = false;
 
   Interpreter get vm => ctx.vm;
 
@@ -116,17 +128,22 @@ final class FontsApi {
 
   JsFontFace _cssFace(FontFaceRule rule) {
     return _cssFaces.putIfAbsent(rule.key, () {
-      final face = JsFontFace(_faceProto, rule.family, rule: rule, isCss: true)
-        ..style = switch (rule.italic) {
+      final face = JsFontFace(_faceProto, rule.family, rule: rule, isCss: true);
+      face.descriptors
+        ..['style'] = switch (rule.italic) {
           true => 'italic',
           false => 'normal',
         }
-        ..weight = switch (rule.weight) {
+        ..['weight'] = switch (rule.weight) {
           400 => 'normal',
-          final number => '${number.round()}',
+          final number => formatCssNumber(number),
         }
-        ..display = rule.display.name;
-      if (rule.unicodeRange.isNotEmpty) face.unicodeRange = rule.unicodeRange;
+        ..['display'] = rule.display.name;
+      if (rule.unicodeRange.isNotEmpty) {
+        face.descriptors['unicodeRange'] =
+            normalizeFontDescriptor('unicodeRange', rule.unicodeRange) ??
+            rule.unicodeRange;
+      }
       return face;
     });
   }
@@ -160,9 +177,16 @@ final class FontsApi {
         vm.resolvePromise(_promiseOf(face), face);
       case 'error':
         face.isSettled = true;
+        final failure = face.failure;
         vm.rejectPromise(
           _promiseOf(face),
-          exceptions.make('NetworkError', 'A network error occurred.'),
+          switch (failure) {
+            final why? => exceptions.make(why.name, why.message),
+            null => exceptions.make(
+              'NetworkError',
+              'A network error occurred.',
+            ),
+          },
         );
     }
   }
@@ -214,6 +238,8 @@ final class FontsApi {
       true => 'loaded',
       false => 'error',
     };
+    // A face outside the set is not looked at when the set is.
+    _settle(face);
     _refresh();
   }
 
@@ -242,6 +268,19 @@ final class FontsApi {
       false => 'loaded',
     };
     if (next == _status) return;
+    // The set finishes in a task of its own after the last face settled, so
+    // script that reacts to a face still sees the set loading.
+    if (next == 'loaded' && !_atCompletion) {
+      if (_completionQueued) return;
+      _completionQueued = true;
+      _later(() {
+        _completionQueued = false;
+        _atCompletion = true;
+        _refresh();
+        _atCompletion = false;
+      });
+      return;
+    }
     _status = next;
     if (next == 'loading') {
       _ready = vm.newPromise();
@@ -260,10 +299,13 @@ final class FontsApi {
         if (_statusOf(face) == 'error') face,
     ];
     _later(() {
-      if (done.isNotEmpty || failed.isEmpty) _fire('loadingdone', done);
+      _fire('loadingdone', done);
       if (failed.isNotEmpty) _fire('loadingerror', failed);
     });
   }
+
+  JsObject _iterator(List<Object?> items) =>
+      vm.listIterator(items)..put('@@toStringTag', 'FontFaceSet Iterator');
 
   /// Runs [action] in a task of its own, as events of the page are.
   void _later(void Function() action) {
@@ -289,7 +331,7 @@ final class FontsApi {
   /// A face of the set matching [font] for each family it names: the one
   /// whose weight and style are nearest.
   List<JsFontFace> _matching(String font) {
-    final parsed = _FontQuery.parse(font);
+    final parsed = FontQuery.parse(font);
     if (parsed == null) {
       _domError('SyntaxError', "Could not resolve '$font' as a font.");
     }
@@ -299,13 +341,14 @@ final class FontsApi {
       JsFontFace? best;
       var bestDistance = 0.0;
       for (final face in faces) {
-        if (face.family.toLowerCase() != family) continue;
+        if (fontFamilyKey(face.family) != family) continue;
         final faceWeight = switch (face.weight) {
           'normal' => 400.0,
           'bold' => 700.0,
           final text => double.tryParse(text.split(' ').first) ?? 400.0,
         };
-        final styleOff = switch ((face.style == 'normal') == !parsed.italic) {
+        final isItalic = face.style != 'normal';
+        final styleOff = switch (isItalic == parsed.italic) {
           true => 0.0,
           false => 1000.0,
         };
@@ -348,89 +391,80 @@ final class FontsApi {
         "Failed to construct 'FontFace': Please use the 'new' operator.",
       ),
       (args, target) {
+        if (args.length < 2) {
+          vm.throwError(
+            'TypeError',
+            "Failed to construct 'FontFace': 2 arguments required, but only "
+                '${args.length} present.',
+          );
+        }
         final family = vm.toStringValue(argAt(args, 0));
-        final face = JsFontFace(vm.prototypeFor(target, _faceProto), family);
+        final face = JsFontFace(
+          vm.prototypeFor(target, _faceProto),
+          fontFamilyText(family),
+        );
         final descriptors = argAt(args, 2);
         if (descriptors is JsObject) {
-          String? text(String key) {
-            final value = vm.getProp(descriptors, key);
-            if (isNullish(value)) return null;
-            return vm.toStringValue(value);
+          for (final name in fontDescriptorNames) {
+            final value = vm.getProp(descriptors, name);
+            if (identical(value, undefined)) continue;
+            final text = vm.toStringValue(value);
+            final normal = normalizeFontDescriptor(name, text);
+            if (normal != null) {
+              face.descriptors[name] = normal;
+              continue;
+            }
+            face.failure ??= (
+              name: 'SyntaxError',
+              message: "Failed to set '$text' as a property value.",
+            );
           }
-
-          face
-            ..style = text('style') ?? face.style
-            ..weight = text('weight') ?? face.weight
-            ..stretch = text('stretch') ?? face.stretch
-            ..unicodeRange = text('unicodeRange') ?? face.unicodeRange
-            ..variant = text('variant') ?? face.variant
-            ..featureSettings = text('featureSettings') ?? face.featureSettings
-            ..display = text('display') ?? face.display
-            ..ascentOverride = text('ascentOverride') ?? face.ascentOverride
-            ..descentOverride = text('descentOverride') ?? face.descentOverride
-            ..lineGapOverride = text('lineGapOverride') ?? face.lineGapOverride;
-        }
-        const displays = {'auto', 'block', 'swap', 'fallback', 'optional'};
-        if (!displays.contains(face.display)) {
-          _domError(
-            'SyntaxError',
-            "Failed to construct 'FontFace': Failed to set '${face.display}' "
-                "as display: The provided value '${face.display}' is not a "
-                'valid enum value.',
+        } else if (!isNullish(descriptors)) {
+          vm.throwError(
+            'TypeError',
+            "Failed to construct 'FontFace': The provided value is not of "
+                "type 'FontFaceDescriptors'.",
           );
         }
         _readSource(face, argAt(args, 1));
+        if (face.failure != null) face.ownStatus = 'error';
         return face;
       },
       arity: 2,
     );
-    void descriptor(
-      String name,
-      String Function(JsFontFace) get,
-      void Function(JsFontFace, String) set,
-    ) {
+    vm.accessor(
+      _faceProto,
+      'family',
+      (thisValue, _) => _face(thisValue).family,
+      (thisValue, args) {
+        _face(thisValue).family = vm.toStringValue(argAt(args, 0));
+        return undefined;
+      },
+    );
+    for (final name in fontDescriptorNames) {
       vm.accessor(
         _faceProto,
         name,
-        (thisValue, _) => get(_face(thisValue)),
+        (thisValue, _) =>
+            _face(thisValue).descriptors[name] ??
+            fontDescriptorDefaults[name] ??
+            '',
         (thisValue, args) {
-          set(_face(thisValue), vm.toStringValue(argAt(args, 0)));
+          final face = _face(thisValue);
+          final text = vm.toStringValue(argAt(args, 0));
+          final normal = normalizeFontDescriptor(name, text);
+          if (normal == null) {
+            _domError(
+              'SyntaxError',
+              "Failed to set the '$name' property on 'FontFace': Failed to "
+                  "set '$text' as a property value.",
+            );
+          }
+          face.descriptors[name] = normal;
           return undefined;
         },
       );
     }
-
-    descriptor('family', (f) => f.family, (f, v) => f.family = v);
-    descriptor('style', (f) => f.style, (f, v) => f.style = v);
-    descriptor('weight', (f) => f.weight, (f, v) => f.weight = v);
-    descriptor('stretch', (f) => f.stretch, (f, v) => f.stretch = v);
-    descriptor(
-      'unicodeRange',
-      (f) => f.unicodeRange,
-      (f, v) => f.unicodeRange = v,
-    );
-    descriptor('variant', (f) => f.variant, (f, v) => f.variant = v);
-    descriptor(
-      'featureSettings',
-      (f) => f.featureSettings,
-      (f, v) => f.featureSettings = v,
-    );
-    descriptor('display', (f) => f.display, (f, v) => f.display = v);
-    descriptor(
-      'ascentOverride',
-      (f) => f.ascentOverride,
-      (f, v) => f.ascentOverride = v,
-    );
-    descriptor(
-      'descentOverride',
-      (f) => f.descentOverride,
-      (f, v) => f.descentOverride = v,
-    );
-    descriptor(
-      'lineGapOverride',
-      (f) => f.lineGapOverride,
-      (f, v) => f.lineGapOverride = v,
-    );
     vm.accessor(_faceProto, 'status', (thisValue, _) {
       return _statusOf(_face(thisValue));
     });
@@ -446,44 +480,45 @@ final class FontsApi {
   }
 
   /// Reads the `source` argument of the constructor: a CSS `src` value, or
-  /// the bytes of a font.
+  /// the bytes of a font. A source that is neither leaves the face in error.
   void _readSource(JsFontFace face, Object? source) {
-    final FontFaceRule? rule;
-    if (source is String) {
-      final sources = FontSource.parseList(source);
-      rule = switch (sources.isEmpty) {
-        true => null,
-        false => _ruleOf(face, sources),
-      };
-      if (rule == null) {
-        face.ownStatus = 'error';
-        face.isSettled = true;
-        vm.rejectPromise(
-          _promiseOf(face),
-          exceptions.make(
-            'SyntaxError',
-            "The source provided ('$source') could not be parsed as a value "
-                'list.',
-          ),
-        );
-        return;
-      }
-      face.rule = rule;
+    final bytes = vm.bytesOfBinary(source);
+    if (bytes != null) {
+      _readBytes(face, bytes, source is JsArrayBuffer);
       return;
     }
-    final bytes = vm.bytesOfBinary(source);
-    if (bytes == null || bytes.isEmpty) {
-      face.ownStatus = 'error';
-      face.isSettled = true;
-      vm.rejectPromise(
-        _promiseOf(face),
-        exceptions.make(
-          'SyntaxError',
-          'The source provided could not be read.',
-        ),
+    final text = vm.toStringValue(source);
+    final entries = parseFontSourceList(text);
+    if (entries == null) {
+      face.failure ??= (
+        name: 'SyntaxError',
+        message:
+            "The source provided ('$text') could not be parsed as a value "
+            'list.',
       );
       return;
     }
+    face.rule = _ruleOf(face, [
+      for (final entry in entries)
+        switch (entry.isLocal) {
+          true => FontSource('local:${entry.value}', ''),
+          false => FontSource(entry.value, entry.format),
+        },
+    ]);
+  }
+
+  void _readBytes(JsFontFace face, Uint8List bytes, bool isBuffer) {
+    if (!_isFontFile(bytes)) {
+      face.failure ??= (
+        name: 'SyntaxError',
+        message: switch (isBuffer) {
+          true => 'Invalid font data in ArrayBuffer.',
+          false => 'Invalid font data in ArrayBufferView.',
+        },
+      );
+      return;
+    }
+    if (face.failure != null) return;
     face.rule = _ruleOf(face, [
       FontSource('data:font/ttf;base64,${base64.encode(bytes)}', ''),
     ]);
@@ -505,17 +540,41 @@ final class FontsApi {
     });
   }
 
+  /// Whether [bytes] hold a font a browser would take: an OpenType or
+  /// TrueType file whose tables lie inside it, or a WOFF or WOFF2 one.
+  bool _isFontFile(Uint8List bytes) {
+    if (bytes.length < 12) return false;
+    final data = ByteData.sublistView(bytes);
+    final tag = data.getUint32(0);
+    switch (tag) {
+      case 0x774F4646:
+        return bytes.length >= 44 && data.getUint32(8) == bytes.length;
+      case 0x774F4632:
+        return bytes.length >= 48 && data.getUint32(8) == bytes.length;
+      case 0x00010000 || 0x4F54544F || 0x74727565:
+        final count = data.getUint16(4);
+        if (count == 0 || 12 + 16 * count > bytes.length) return false;
+        for (var entry = 0; entry < count; entry++) {
+          final at = 12 + 16 * entry;
+          final end = data.getUint32(at + 8) + data.getUint32(at + 12);
+          if (end > bytes.length) return false;
+        }
+        return true;
+    }
+    return false;
+  }
+
   FontFaceRule _ruleOf(JsFontFace face, List<FontSource> sources) {
-    final weight = switch (face.weight.toLowerCase()) {
+    final weight = switch (face.weight) {
       'bold' => 700.0,
       'normal' => 400.0,
-      final text => double.tryParse(text.split(RegExp(r'\s+')).first) ?? 400.0,
+      final text => double.tryParse(text.split(' ').first) ?? 400.0,
     };
     return FontFaceRule(
-      family: face.family.replaceAll('"', '').replaceAll("'", '').trim(),
+      family: fontFamilyName(face.family),
       sources: sources,
       weight: weight,
-      italic: face.style.startsWith('italic') || face.style.startsWith('obl'),
+      italic: face.style != 'normal',
       unicodeRange: switch (face.unicodeRange == 'U+0-10FFFF') {
         true => '',
         false => face.unicodeRange,
@@ -550,22 +609,47 @@ final class FontsApi {
       return _ready;
     });
     for (final name in const ['onloading', 'onloadingdone', 'onloadingerror']) {
-      // Once set, the handler is a property of the set itself, which is where
-      // events look for it.
+      // The first time a handler is set it takes its place among the
+      // listeners, as it does in a browser, and a later one replaces what it
+      // runs without moving it.
       vm.accessor(
         proto,
         name,
-        (thisValue, _) => null,
+        (thisValue, _) => _handlers[name],
         (thisValue, args) {
           final set = _self(thisValue);
-          set.put(name, argAt(args, 0));
-          set.nonEnumerable = {...?set.nonEnumerable, name};
+          final handler = argAt(args, 0);
+          _handlers[name] = switch (handler) {
+            final JsFunction function => function,
+            _ => null,
+          };
+          if (_handlerListeners.add(name)) {
+            set.listeners
+                .putIfAbsent(name.substring(2), () => [])
+                .add(
+                  EventListenerEntry(
+                    vm.makeNative('', (_, eventArgs) {
+                      if (_handlers[name] case final function?) {
+                        vm.callFunction(function, set, eventArgs);
+                      }
+                      return undefined;
+                    }),
+                  ),
+                );
+          }
           return undefined;
         },
       );
     }
     vm.method(proto, 'check', (thisValue, args) {
       _self(thisValue);
+      if (args.isEmpty) {
+        vm.throwError(
+          'TypeError',
+          "Failed to execute 'check' on 'FontFaceSet': 1 argument required, "
+              'but only 0 present.',
+        );
+      }
       for (final face in _matching(vm.toStringValue(argAt(args, 0)))) {
         if (_statusOf(face) != 'loaded') return false;
       }
@@ -608,26 +692,19 @@ final class FontsApi {
     vm.method(proto, 'add', (thisValue, args) {
       _self(thisValue);
       final face = _face(argAt(args, 0));
-      if (face.ownStatus == 'error' && !face.isCss) {
-        _domError(
-          'InvalidStateError',
-          "Failed to execute 'add' on 'FontFaceSet': Cannot add a FontFace "
-              "with a status of 'error'.",
-        );
-      }
       if (!face.isCss && !_added.contains(face)) _added.add(face);
       _refresh();
       return thisValue;
     }, arity: 1);
     vm.method(proto, 'delete', (thisValue, args) {
       _self(thisValue);
-      final removed = _added.remove(argAt(args, 0));
+      final removed = _added.remove(_face(argAt(args, 0)));
       _refresh();
       return removed;
     }, arity: 1);
     vm.method(proto, 'has', (thisValue, args) {
       _self(thisValue);
-      return _faces.contains(argAt(args, 0));
+      return _faces.contains(_face(argAt(args, 0)));
     }, arity: 1);
     vm.method(proto, 'clear', (thisValue, _) {
       _self(thisValue);
@@ -644,15 +721,16 @@ final class FontsApi {
       }
       return undefined;
     }, arity: 1);
-    for (final name in const ['values', 'keys', '@@iterator']) {
+    for (final name in const ['values', 'keys']) {
       vm.method(proto, name, (thisValue, _) {
         _self(thisValue);
-        return vm.listIterator(_faces);
+        return _iterator(_faces);
       });
     }
+    vm.alias(proto, '@@iterator', 'values');
     vm.method(proto, 'entries', (thisValue, _) {
       _self(thisValue);
-      return vm.listIterator([
+      return _iterator([
         for (final face in _faces) vm.newArray([face, face]),
       ]);
     });
@@ -661,54 +739,4 @@ final class FontsApi {
 
   /// The `FontFace` objects scripts added to `document.fonts`.
   List<Object?> get added => List.of(_added);
-}
-
-/// A CSS `font` shorthand as `check` and `load` read it: what they need of
-/// it is the weight, the style and the families.
-final class _FontQuery {
-  const _FontQuery(this.families, this.weight, this.italic);
-
-  final List<String> families;
-  final double weight;
-  final bool italic;
-
-  static final RegExp _size = RegExp(
-    r'^(?:\d+(?:\.\d+)?|\.\d+)(?:px|pt|pc|em|rem|ex|ch|vw|vh|vmin|vmax|%|cm|mm|in|q)?(?:/\S+)?$',
-    caseSensitive: false,
-  );
-
-  static _FontQuery? parse(String text) {
-    final tokens = text.trim().split(RegExp(r'\s+'));
-    var weight = 400.0;
-    var italic = false;
-    for (var index = 0; index < tokens.length; index++) {
-      final token = tokens[index].toLowerCase();
-      if (_size.hasMatch(token) && token.contains(RegExp('[a-z%]'))) {
-        final list = tokens.sublist(index + 1).join(' ');
-        final families = [
-          for (final raw in list.split(','))
-            raw.trim().replaceAll('"', '').replaceAll("'", '').toLowerCase(),
-        ]..removeWhere((name) => name.isEmpty);
-        if (families.isEmpty) return null;
-        return _FontQuery(families, weight, italic);
-      }
-      switch (token) {
-        case 'italic' || 'oblique':
-          italic = true;
-        case 'bold':
-          weight = 700;
-        case 'bolder':
-          weight = 700;
-        case 'lighter':
-          weight = 300;
-        case 'normal' || 'small-caps' || 'ultra-condensed' || 'condensed':
-          break;
-        default:
-          final number = double.tryParse(token);
-          if (number == null) return null;
-          weight = number;
-      }
-    }
-    return null;
-  }
 }

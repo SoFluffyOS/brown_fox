@@ -23,6 +23,10 @@ abstract interface class SweepPage {
 
   /// Moves the page's clock forward and runs what is due.
   void advance(double milliseconds);
+
+  /// Lets work the page waits on outside script (a file read, a font
+  /// decode) make progress; only [DomSweep.runOneAsync] calls it.
+  Future<void> settle();
 }
 
 final class _HarnessPage implements SweepPage {
@@ -35,6 +39,9 @@ final class _HarnessPage implements SweepPage {
 
   @override
   void advance(double milliseconds) => harness.advance(milliseconds);
+
+  @override
+  Future<void> settle() async {}
 }
 
 /// The DOM conformance sweep in `conformance/dom_sweep/`: checks of widely
@@ -154,11 +161,7 @@ final class DomSweep {
   /// Chrome.
   SweepOutcome runOne(SweepPage harness, SweepCheck check) {
     final watch = Stopwatch()..start();
-    final name = jsonEncode(check.name);
-    harness.runtime.runScript(
-      'window.__runOne($name, ${jsonEncode(check.code)})',
-      name: 'sweep ${check.name}',
-    );
+    _start(harness, check);
     final steps = virtualBudget.inMilliseconds ~/ 10;
     var answer = _answer(harness, check.name);
     for (var step = 0; step < steps && answer == null; step++) {
@@ -166,6 +169,35 @@ final class DomSweep {
       harness.advance(10);
       answer = _answer(harness, check.name);
     }
+    return _outcome(check, answer, watch);
+  }
+
+  /// [runOne] for a page whose checks wait on work outside script: between
+  /// frames it lets that work run, so a check that reads a file that is
+  /// not there settles as it does in a browser.
+  Future<SweepOutcome> runOneAsync(SweepPage harness, SweepCheck check) async {
+    final watch = Stopwatch()..start();
+    _start(harness, check);
+    final steps = virtualBudget.inMilliseconds ~/ 10;
+    var answer = _answer(harness, check.name);
+    for (var step = 0; step < steps && answer == null; step++) {
+      if (watch.elapsed > wallBudget) break;
+      await harness.settle();
+      harness.advance(10);
+      answer = _answer(harness, check.name);
+    }
+    return _outcome(check, answer, watch);
+  }
+
+  void _start(SweepPage harness, SweepCheck check) {
+    final name = jsonEncode(check.name);
+    harness.runtime.runScript(
+      'window.__runOne($name, ${jsonEncode(check.code)})',
+      name: 'sweep ${check.name}',
+    );
+  }
+
+  SweepOutcome _outcome(SweepCheck check, String? answer, Stopwatch watch) {
     watch.stop();
     final overran = watch.elapsed > wallBudget;
     final engine = switch ((answer, overran)) {

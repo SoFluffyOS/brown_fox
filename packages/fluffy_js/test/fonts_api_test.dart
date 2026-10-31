@@ -110,10 +110,12 @@ void main() {
       dom.advance(1);
       expect(dom.show('result = log.join()'), "'sync:loading:loading,loading'");
       await loader.arrive('CssA');
-      dom.advance(1);
+      for (var turn = 0; turn < 3; turn++) {
+        dom.advance(1);
+      }
       expect(
         dom.show('result = log.join()'),
-        "'sync:loading:loading,loading,loaded:true:loaded,loaded-promise,ready:loaded,on-done,done:CssA'",
+        "'sync:loading:loading,loading,loaded:true:loaded,loaded-promise,ready:loaded,done:CssA,on-done'",
       );
       expect(dom.show('result = document.fonts.check("20px CssA")'), 'true');
     });
@@ -126,8 +128,11 @@ void main() {
         const b = [...document.fonts][1];
         b.load().catch(e => log.push('rejected:' + e.name + ':' + b.status));
       ''');
-      await loader.arrive('CssB', ok: false);
       dom.advance(1);
+      await loader.arrive('CssB', ok: false);
+      for (var turn = 0; turn < 3; turn++) {
+        dom.advance(1);
+      }
       expect(
         dom.show('result = log.sort().join()'),
         "'error:CssB,rejected:NetworkError:error'",
@@ -148,12 +153,14 @@ void main() {
       expect(dom.show('result = log.join()'), "'none:0,CssB:loaded'");
     });
 
-    test('a face from bad source is an error, from bytes it loads', () {
+    test('a face from bad source is an error, from font bytes it loads', () {
       final (dom, _) = _page();
       expect(
         dom.show('''
           const bad = new FontFace('Syn', 'garbage');
-          const bytes = new FontFace('Buf', new Uint8Array([1, 2, 3]));
+          const header = [0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+            0x68, 0x65, 0x61, 0x64, 0, 0, 0, 0, 0, 0, 0, 28, 0, 0, 0, 0];
+          const bytes = new FontFace('Buf', new Uint8Array(header));
           globalThis.log = [];
           bad.loaded.catch(e => log.push(e.name));
           result = [bad.status, bytes.status].join();
@@ -182,5 +189,164 @@ void main() {
       dom.advance(1);
       expect(dom.show('result = log.join()'), "'loaded:true'");
     });
+
+    test('bytes that are not a font are an error at once', () {
+      final (dom, _) = _page();
+      expect(
+        dom.show('''
+          const f = new FontFace('Buf', new Uint8Array([1, 2, 3, 4]).buffer);
+          globalThis.log = [];
+          f.loaded.catch(e => log.push(e.name + ':' + e.message));
+          result = f.status;
+        '''),
+        "'error'",
+      );
+      dom.advance(1);
+      expect(
+        dom.show('result = log.join()'),
+        "'SyntaxError:Invalid font data in ArrayBuffer.'",
+      );
+    });
+  });
+
+  group('FontFace descriptors', () {
+    test('a bad one in the constructor gives an error face', () {
+      final (dom, _) = _page();
+      expect(
+        dom.show('''
+          const f = new FontFace('X', 'url(x.ttf)', { weight: 'garbage', style: 'bad' });
+          globalThis.log = [];
+          f.loaded.catch(e => log.push(e.name + ':' + e.message));
+          result = [f.status, f.weight, f.style].join();
+        '''),
+        "'error,normal,normal'",
+      );
+      dom.advance(1);
+      expect(
+        dom.show('result = log.join()'),
+        '"SyntaxError:Failed to set \'bad\' as a property value."',
+      );
+    });
+
+    test('setters throw a SyntaxError and keep the value', () {
+      final (dom, _) = _page();
+      expect(
+        dom.show('''
+          const f = new FontFace('X', 'url(x.ttf)');
+          const r = [];
+          f.weight = '700';
+          try { f.weight = 'x'; } catch (e) { r.push(e.name, e instanceof DOMException); }
+          try { f.sizeAdjust = '-1%'; } catch (e) { r.push(e.name); }
+          f.sizeAdjust = '110%';
+          f.variationSettings = '"wght" 400';
+          r.push(f.weight, f.sizeAdjust, f.variationSettings, f.status);
+          result = r.join();
+        '''),
+        "'SyntaxError,true,SyntaxError,700,110%,\"wght\" 400,unloaded'",
+      );
+    });
+
+    test('values read back as Chrome writes them', () {
+      final (dom, _) = _page();
+      expect(
+        dom.show('''
+          const f = new FontFace('Fx Y', 'url(x.ttf)', {
+            unicodeRange: 'u+0041-005a, U+4??',
+            featureSettings: "'liga' on, \\"kern\\" off",
+            weight: '+7e2', style: 'OBLIQUE 10DEG',
+            ascentOverride: '.5%', sizeAdjust: '1000000%',
+          });
+          result = [f.family, f.unicodeRange, f.featureSettings, f.weight,
+            f.style, f.ascentOverride, f.sizeAdjust].join('|');
+        '''),
+        "'\"Fx Y\"|U+41-5A, U+400-4FF|\"liga\", \"kern\" 0|700|oblique 10deg|0.5%|1e+06%'",
+      );
+    });
+
+    test('a family is quoted unless it is one identifier', () {
+      final (dom, _) = _page();
+      expect(
+        dom.show('''
+          result = ['Fx', 'a b', 'serif', '1x', ''].map(n => new FontFace(n, 'url(x.ttf)').family).join('|');
+        '''),
+        r"""'Fx|"a b"|"serif"|"1x"|""'""",
+      );
+    });
+  });
+
+  group('document.fonts', () {
+    test('check reads a font as the font shorthand', () {
+      final (dom, _) = _page();
+      expect(
+        dom.show('''
+          const r = [];
+          for (const t of ['20px 123', 'bold 20px CssA', '20px "CssA", Nope', 'inherit 20px a',
+            '20px a,', 'caption', '20px', 'italic italic 20px a', '1001 20px a']) {
+            try { r.push(document.fonts.check(t)); } catch (e) { r.push(e.name); }
+          }
+          try { document.fonts.check(); } catch (e) { r.push(e.name); }
+          result = r.join();
+        '''),
+        "'SyntaxError,false,false,SyntaxError,SyntaxError,true,SyntaxError,SyntaxError,SyntaxError,TypeError'",
+      );
+    });
+
+    test('has, delete and add take only faces; error faces can be added', () {
+      final (dom, _) = _page();
+      expect(
+        dom.show('''
+          const r = [];
+          for (const m of ['add', 'delete', 'has']) {
+            for (const v of [{}, 1, 'x', null]) {
+              try { document.fonts[m](v); r.push('ok'); } catch (e) { r.push(e.name); }
+            }
+          }
+          const bad = new FontFace('B', 'garbage');
+          document.fonts.add(bad);
+          r.push(document.fonts.has(bad), document.fonts.size);
+          document.fonts.delete(bad);
+          result = r.join();
+        '''),
+        "'${List.filled(12, 'TypeError').join(',')},true,3'",
+      );
+    });
+
+    test('its iterators are FontFaceSet iterators, values is the default', () {
+      final (dom, _) = _page();
+      expect(
+        dom.show('''
+          const s = document.fonts;
+          result = [Object.prototype.toString.call(s.values()),
+            Object.prototype.toString.call(s.entries()),
+            s[Symbol.iterator] === s.values, s.keys === s.values].join();
+        '''),
+        "'[object FontFaceSet Iterator],[object FontFaceSet Iterator],true,false'",
+      );
+    });
+
+    test(
+      'the set finishes loading after the face settled, and says done',
+      () async {
+        final (dom, loader) = _page();
+        dom.run('''
+        globalThis.log = [];
+        for (const t of ['loading', 'loadingdone', 'loadingerror']) {
+          document.fonts.addEventListener(t, (e) => log.push(t + ':' + e.fontfaces.length));
+        }
+        const b = [...document.fonts][1];
+        b.load().catch(() => log.push('rejected:' + document.fonts.status));
+      ''');
+        dom.advance(1);
+        await loader.arrive('CssB', ok: false);
+        for (var turn = 0; turn < 3; turn++) {
+          dom.advance(1);
+        }
+        expect(
+          dom.show('result = log.join()'),
+          "'loading:0,rejected:loading,loadingdone:0,loadingerror:1'",
+        );
+        expect(dom.show('result = document.fonts.status'), "'loaded'");
+      },
+    );
   });
 }

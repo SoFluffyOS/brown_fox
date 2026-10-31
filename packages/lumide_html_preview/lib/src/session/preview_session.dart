@@ -1502,7 +1502,11 @@ class PreviewSession extends ChangeNotifier {
       ..loadModuleAsync = _scriptLoader(trace, runtime, module: true)
       ..cookieReader = _readCookies
       ..cookieWriter = _writeCookie;
-    runtime.fonts.host = PageFontsHost(_pageFonts, () => _document.fontFaces);
+    runtime.fonts.host = PageFontsHost(_pageFonts, () {
+      // A style a script just added counts, as it does in a browser.
+      _flushSheetChanges();
+      return _document.fontFaces;
+    });
     runtime.window
       ..fetchHandler = _fetch
       ..fetchSyncHandler = ((url, method, body, headers) => _fetchLocal(url))

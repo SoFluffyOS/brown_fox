@@ -25,6 +25,11 @@ final class _SessionPage implements SweepPage {
   /// The page's clock, which only [advance] moves.
   var _clock = 0.0;
 
+  /// A real moment between frames, in which a file read ends.
+  @override
+  Future<void> settle() =>
+      Future<void>.delayed(const Duration(milliseconds: 4));
+
   /// A frame [milliseconds] after the last: styles and layout brought up
   /// to date as a view's frame does, then timers and animation frames run.
   @override
@@ -41,7 +46,7 @@ final class _SessionPage implements SweepPage {
 /// expected_pass.txt must keep passing; SWEEP_UPDATE=1 records the layout
 /// checks that pass now in expected_pass.txt and summary.json.
 void main() {
-  test('the layout checks of the DOM conformance sweep keep passing', () {
+  test('the layout checks of the DOM conformance sweep keep passing', () async {
     final sweep = DomSweep.load(_dir);
     final expectedFile = File('$_dir/expected_pass.txt');
     final expected = DomSweep.readPassList(expectedFile.readAsStringSync());
@@ -65,7 +70,8 @@ void main() {
     session.attachInteraction(InteractionController(session.document));
     final page = _SessionPage(session);
     final outcomes = [
-      for (final check in sweep.layoutChecks) sweep.runOne(page, check),
+      for (final check in sweep.layoutChecks)
+        await sweep.runOneAsync(page, check),
     ];
     final failures = [
       for (final outcome in outcomes)
