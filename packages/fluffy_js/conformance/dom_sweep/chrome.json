@@ -1986,7 +1986,21 @@
   "aria.el.svg": "[\"a\",\"img\",\"a\"]",
   "aria.el.elements": "[\"\",true,\"\",2,true,2,true,false]",
   "aria.el.elements.scope": "[null,\"\"]",
+  "script.nomodule": "[false,false,true,\"\",false,true]",
+  "script.nomodule.run": "[undefined]",
+  "layout.script.nomodule.run.module": "1",
+  "script.nomodule.parsed": "[undefined,true]",
+  "script.supports": "[true,true,true,true,true,false,false,false,false,false,false,false,false,false,false]",
+  "script.supports.shape": "[\"function\",1,true,true,true,[\"TypeError\",\"Failed to execute 'supports' on 'HTMLScriptElement': 1 argument required, but only 0 present.\"],undefined,true]",
   "int.fa.assoc.cb.order": "[\"connected\",\"assoc:f\",\"disconnected\",\"assoc:null\"]",
-  "int.fa.disabled.cb.order": "[\"connected\",\"assoc\",\"disabled:true\"]"
+  "int.fa.disabled.cb.order": "[\"connected\",\"assoc\",\"disabled:true\"]",
+  "script.props": "[[\"async\",\"charset\",\"crossOrigin\",\"defer\",\"event\",\"fetchPriority\",\"htmlFor\",\"integrity\",\"noModule\",\"referrerPolicy\",\"src\",\"text\"],\"\",true,false,\"\",null,\"\",\"\",\"\",\"\",\"\",\"\",\"auto\"]",
+  "script.text": "[\"\",\"x=1\",\"x=1\",1,3,\"y\",\"<b>z</b>\"]",
+  "script.async": "[true,false,false,false,true,\"\",false,false,false,true]",
+  "script.defer": "[false,true,\"\",false]",
+  "script.reflect": "[null,\"use-credentials\",\"use-credentials\",\"anonymous\",\"x\",null,false,\"utf-8\",\"sha256-x\",\"no-referrer\",\"high\",\"f\",\"e\",\"utf-8\",\"sha256-x\",\"no-referrer\",\"high\",\"f\",\"e\",\"auto\"]",
+  "script.text.run": "[7]",
+  "script.src.reflect": "[\"\",\"a.js\",\"a.js\"]",
+  "script.text.globaleval": "[\"object\",null]"
  }
 }

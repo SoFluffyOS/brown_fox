@@ -1960,3 +1960,17 @@ aria.el.elements
 aria.el.elements.scope
 int.fa.assoc.cb.order
 int.fa.disabled.cb.order
+script.nomodule
+script.nomodule.run
+layout.script.nomodule.run.module
+script.nomodule.parsed
+script.supports
+script.supports.shape
+script.props
+script.text
+script.async
+script.defer
+script.reflect
+script.text.run
+script.src.reflect
+script.text.globaleval

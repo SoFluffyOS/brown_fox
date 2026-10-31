@@ -171,6 +171,7 @@ final class ElementClasses {
       _resolved(arena.atoms.intern(tag), 'src');
     }
     _template();
+    _script();
     ctx
       ..adoptTemplates = adoptTemplates
       ..templateContent = contentOf;
@@ -306,6 +307,177 @@ final class ElementClasses {
       final raw = arena.attribute(_self(thisValue), hrefAtom) ?? '';
       return UrlParts.resolve(ctx.baseUrl, raw);
     });
+  }
+
+  /// `script.noModule`, `text`, `async`, `defer` and the other reflected
+  /// members of `HTMLScriptElement`, and `HTMLScriptElement.supports()`.
+  void _script() {
+    final proto = ctx.tagProtos[arena.atoms.intern('script')];
+    if (proto == null) return;
+    _scriptReflected(proto);
+    final noModule = arena.atoms.intern('nomodule');
+    vm.accessor(
+      proto,
+      'noModule',
+      (thisValue, _) => arena.hasAttribute(_self(thisValue), noModule),
+      (thisValue, args) {
+        final node = _self(thisValue);
+        switch (vm.toBoolean(argAt(args, 0))) {
+          case true:
+            if (!arena.hasAttribute(node, noModule)) {
+              arena.setAttribute(node, noModule, '');
+            }
+          case false:
+            arena.removeAttribute(node, noModule);
+        }
+        ctx.changed();
+        return undefined;
+      },
+    );
+    if (vm.globalObject.lookup('HTMLScriptElement')
+        case final JsObject script) {
+      const supported = {
+        'classic',
+        'module',
+        'importmap',
+        'speculationrules',
+        'webbundle',
+      };
+      vm.method(script, 'supports', (_, args) {
+        if (args.isEmpty) {
+          vm.throwError(
+            'TypeError',
+            "Failed to execute 'supports' on 'HTMLScriptElement': "
+                '1 argument required, but only 0 present.',
+          );
+        }
+        return supported.contains(vm.toStringValue(args.first));
+      }, arity: 1);
+    }
+  }
+
+  void _scriptReflected(JsObject proto) {
+    vm.accessor(
+      proto,
+      'text',
+      (thisValue, _) => arena.textContent(_self(thisValue)),
+      (thisValue, args) {
+        ctx.setText(_self(thisValue), vm.toStringValue(argAt(args, 0)));
+        return undefined;
+      },
+    );
+    void flag(String property, String attribute) {
+      final atom = arena.atoms.intern(attribute);
+      vm.accessor(
+        proto,
+        property,
+        (thisValue, _) {
+          final node = _self(thisValue);
+          final forced =
+              property == 'async' && ctx.forcedAsyncScripts.contains(node);
+          return forced || arena.hasAttribute(node, atom);
+        },
+        (thisValue, args) {
+          final node = _self(thisValue);
+          if (property == 'async') ctx.forcedAsyncScripts.remove(node);
+          switch (vm.toBoolean(argAt(args, 0))) {
+            case true:
+              if (!arena.hasAttribute(node, atom)) {
+                arena.setAttribute(node, atom, '');
+              }
+            case false:
+              arena.removeAttribute(node, atom);
+          }
+          ctx.changed();
+          return undefined;
+        },
+      );
+    }
+
+    flag('async', 'async');
+    flag('defer', 'defer');
+    // [allowed] makes the property an enumerated one, which reads as
+    // [missing] while the attribute holds anything else.
+    void string(
+      String property,
+      String attribute, {
+      String missing = '',
+      Set<String>? allowed,
+    }) {
+      final atom = arena.atoms.intern(attribute);
+      vm.accessor(
+        proto,
+        property,
+        (thisValue, _) {
+          final value = arena.attribute(_self(thisValue), atom);
+          if (value == null) return missing;
+          if (allowed == null) return value;
+          final known = value.toLowerCase();
+          return switch (allowed.contains(known)) {
+            true => known,
+            false => missing,
+          };
+        },
+        (thisValue, args) {
+          arena.setAttribute(
+            _self(thisValue),
+            atom,
+            vm.toStringValue(argAt(args, 0)),
+          );
+          ctx.changed();
+          return undefined;
+        },
+      );
+    }
+
+    string('charset', 'charset');
+    string('integrity', 'integrity');
+    string(
+      'referrerPolicy',
+      'referrerpolicy',
+      allowed: const {
+        'no-referrer',
+        'no-referrer-when-downgrade',
+        'same-origin',
+        'origin',
+        'strict-origin',
+        'origin-when-cross-origin',
+        'strict-origin-when-cross-origin',
+        'unsafe-url',
+      },
+    );
+    string('event', 'event');
+    string('htmlFor', 'for');
+    string(
+      'fetchPriority',
+      'fetchpriority',
+      missing: 'auto',
+      allowed: const {'high', 'low', 'auto'},
+    );
+    final crossOrigin = arena.atoms.intern('crossorigin');
+    vm.accessor(
+      proto,
+      'crossOrigin',
+      (thisValue, _) {
+        final value = arena.attribute(_self(thisValue), crossOrigin);
+        return switch (value?.toLowerCase()) {
+          null => null,
+          'use-credentials' => 'use-credentials',
+          _ => 'anonymous',
+        };
+      },
+      (thisValue, args) {
+        final node = _self(thisValue);
+        switch (argAt(args, 0)) {
+          case null:
+            arena.removeAttribute(node, crossOrigin);
+          case final value:
+            arena.setAttribute(node, crossOrigin, vm.toStringValue(value));
+        }
+        ctx.changed();
+        return undefined;
+      },
+    );
   }
 
   /// `template.content`: the template's children, moved into a fragment the

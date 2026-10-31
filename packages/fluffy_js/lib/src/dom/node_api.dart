@@ -383,6 +383,13 @@ final class NodeApi {
   }
 
   void _setInnerHtml(int node, String html) {
+    // A script or a style holds raw text, which the fragment algorithm reads
+    // in the tokenizer state of its context: its `<` starts no tag.
+    final tag = arena.tagAtom[node];
+    if (tag == Atoms.script || tag == Atoms.style) {
+      _setText(node, html);
+      return;
+    }
     final hadStyle = _affectsStyleSheets(node);
     ctx.batchChildren(node, () {
       arena.clearChildren(node);
@@ -1808,7 +1815,10 @@ final class NodeApi {
         );
       }
       final tag = arena.atoms.intern(name);
-      return ctx.createCustom(tag) ?? ctx.wrap(ctx.createDetachedElement(tag));
+      if (ctx.createCustom(tag) case final custom?) return custom;
+      final node = ctx.createDetachedElement(tag);
+      if (tag == Atoms.script) ctx.forcedAsyncScripts.add(node);
+      return ctx.wrap(node);
     }, arity: 1);
     vm.method(proto, 'createElementNS', (_, args) {
       final name = _string(args, 1).toLowerCase();
