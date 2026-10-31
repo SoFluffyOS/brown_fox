@@ -12,6 +12,7 @@ import 'package:fluffy_render/src/layout/three_d_space.dart';
 import 'package:fluffy_render/src/layout/transform_list.dart';
 import 'package:fluffy_render/src/layout/transform_matrix.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
+import 'package:fluffy_render/src/layout/wrap_marks.dart';
 import 'package:fluffy_render/src/svg/svg_renderer.dart';
 
 /// How many spaces of a text node's slice of its paragraph are not its own,
@@ -424,8 +425,9 @@ final class ClientRects {
     final (block, run, span) = located;
     final paragraph = engine.inline.paragraphFor(run);
     final text = _spaces(node, span, paragraph);
-    final from = span.start + _shown(node, span, start, text);
-    final to = span.start + _shown(node, span, end, text);
+    final marked = run.wrapMarks;
+    final from = span.start + _shown(node, span, start, text, marked: marked);
+    final to = span.start + _shown(node, span, end, text, marked: marked);
     final raised = _moved(parent, block);
     final rects = <ui.Rect>[];
     final area = _contentArea(parent);
@@ -448,6 +450,10 @@ final class ClientRects {
       ),
       to,
     );
+    final readsRight = switch (paragraph) {
+      LaidParagraph(:final script) => script.readsRight,
+      _ => false,
+    };
     for (var index = 0; index < segments.length; index++) {
       final segment = segments[index];
       final spanned = _combinedBox(
@@ -471,19 +477,59 @@ final class ClientRects {
           line.width == 0 &&
           _isSpaces(paragraph, segment);
       if (hangs) continue;
+      // A preserved space a line beside a float was ended at, written as a
+      // separator, hangs past the line's end in a rect of its own.
+      final hanging = switch (_endedBeside(paragraph, segment, to, node)) {
+        null => null,
+        final room when readsRight => ui.Rect.fromLTRB(
+          line.left - room,
+          line.top,
+          line.left,
+          line.bottom,
+        ),
+        final room => ui.Rect.fromLTRB(
+          line.right,
+          line.top,
+          line.right + room,
+          line.bottom,
+        ),
+      };
+      final hangsLeft = hanging != null && readsRight;
+      if (hanging != null && hangsLeft) {
+        rects.add(_transformed(_inDocument(block, run, hanging), parent));
+      }
       // Text that reads both ways on a line is a box for each stretch of
       // one direction, from left to right.
       final runs = _directionRuns(paragraph, segment);
       if (runs.isEmpty) {
         rects.add(_transformed(_inDocument(block, run, line), parent));
-        continue;
       }
       for (final (left, right) in runs) {
         final piece = ui.Rect.fromLTRB(left, line.top, right, line.bottom);
         rects.add(_transformed(_inDocument(block, run, piece), parent));
       }
+      if (hanging != null && !hangsLeft) {
+        rects.add(_transformed(_inDocument(block, run, hanging), parent));
+      }
     }
     return rects;
+  }
+
+  /// How wide the preserved space is that ends [segment] of the text of
+  /// [node], which reaches to [to], where a line beside a float was ended
+  /// by writing it as a separator; `null` for any other end.
+  double? _endedBeside(
+    ui.Paragraph paragraph,
+    _Segment segment,
+    int to,
+    int node,
+  ) {
+    if (paragraph is! LaidParagraph) return null;
+    final plan = paragraph.script.floatPlan;
+    if (plan == null || segment.end >= to) return null;
+    if (engine.style(node).whiteSpace != Kw.preWrap) return null;
+    if (!plan.breaks.contains(segment.end)) return null;
+    return engine.text.spaceAdvance(engine.style(node));
   }
 
   /// [segments] of the text of [node] with the spaces a line of `pre-wrap` or
@@ -660,7 +706,13 @@ final class ClientRects {
 
   /// The offset into the text the paragraph shows for [node] that its data
   /// offset [offset] stands for, whitespace collapsed as layout did.
-  int _shown(int node, InlineSpan span, int offset, _Spaces spaces) {
+  int _shown(
+    int node,
+    InlineSpan span,
+    int offset,
+    _Spaces spaces, {
+    bool marked = false,
+  }) {
     final raw = _arena.textOf(node);
     final length = span.end - span.start - spaces.before;
     final preserves = switch (engine.style(node).whiteSpace) {
@@ -669,8 +721,10 @@ final class ClientRects {
     };
     if (preserves) return _preservedOffset(node, offset, length);
     // `word-break: break-all` follows each character with a break point.
-    final breaksAll =
-        engine.style(node).keywordOf(Prop.wordBreak) == Kw.breakAll;
+    final wordBreak = engine.style(node).keywordOf(Prop.wordBreak);
+    final breaksAll = wordBreak == Kw.breakAll;
+    // Text beside floats has a mark where it may wrap without a space.
+    final marksWraps = marked && wordBreak == Kw.normal;
     var shown = 0;
     var afterSpace = false;
     final end = offset.clamp(0, raw.length);
@@ -685,6 +739,7 @@ final class ClientRects {
         true => 2,
         false => 1,
       };
+      if (marksWraps && WrapMarks.follows(raw, index)) shown++;
     }
     // A leading space the line or the text before already ended in is not
     // in the paragraph.

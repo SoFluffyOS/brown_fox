@@ -83,6 +83,7 @@ final class InlineLayouter {
         breakIndent,
         head: head,
         isolated: isolated,
+        beside: beside != null,
       );
       spans = builder.spans;
       boxes = builder.boxes;
@@ -181,6 +182,7 @@ final class InlineLayouter {
     script = edged;
     run.isolatedEdges = isolated;
     run.floatPlan = script.floatPlan;
+    run.wrapMarks = beside != null;
     run.width = width;
     run.keepsAbove = shaped.keepsAbove;
     run.keepsBelow = shaped.keepsBelow;
@@ -573,6 +575,10 @@ final class InlineLayouter {
     // Lines beside floats are planned on native paragraphs, and their
     // numbers are not kept for the same script clear of floats.
     if (beside != null) {
+      // A plan from an earlier pass would end the trial lines where it did.
+      script
+        ..floatPlan = null
+        ..forcedBreaks = const [];
       final plan = FloatLines.plan(script, beside);
       script
         ..floatPlan = plan
@@ -698,6 +704,7 @@ final class InlineLayouter {
     double breakIndent, {
     ({int count, int atomics, double height})? head,
     Set<int> isolated = const {},
+    bool beside = false,
   }) {
     final rest = switch (head) {
       (:final count, atomics: _, height: _) => items.sublist(count),
@@ -711,6 +718,7 @@ final class InlineLayouter {
       indent: indent,
       breakIndent: breakIndent,
       isolatedEdges: isolated,
+      wrapMarks: beside,
       items: rest,
     );
     if (head != null) builder.addHead(head.height);
@@ -909,6 +917,7 @@ final class InlineLayouter {
         false => run.tailNodes.first,
       },
       isolatedEdges: run.isolatedEdges,
+      wrapMarks: run.wrapMarks,
       items: rest,
     );
     if (run.headItems > 0) builder.addHead(run.headHeight);

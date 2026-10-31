@@ -10,6 +10,7 @@ import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/preserved_space.dart';
 import 'package:fluffy_render/src/layout/reading_direction.dart';
+import 'package:fluffy_render/src/layout/wrap_marks.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/upright_text.dart';
 
@@ -43,6 +44,7 @@ final class InlineBuilder {
     this.breakIndent = 0,
     this.collapseFrom = DocumentArena.noNode,
     this.isolatedEdges = const {},
+    this.wrapMarks = false,
     List<int> items = const [],
   }) {
     final blockStyle = engine.style(blockNode);
@@ -102,6 +104,10 @@ final class InlineBuilder {
 
   /// The `text-indent` of the first line, as leading space.
   final double indent;
+
+  /// Whether the places text may wrap without a space are marked, so lines
+  /// beside floats can end there (see [WrapMarks]).
+  final bool wrapMarks;
 
   /// The `text-indent` of each line after a forced break, for `each-line`.
   final double breakIndent;
@@ -1288,6 +1294,12 @@ final class InlineBuilder {
     switch (caps == Kw.normal) {
       case true:
         text = _withBreaks(text, style);
+        final marksWraps =
+            wrapMarks &&
+            !preserveSpaces &&
+            !_writesVertically &&
+            style.keywordOf(Prop.wordBreak) == Kw.normal;
+        if (marksWraps) text = WrapMarks.marked(text);
         if (_writesVertically && UprightText.inStyle(style)) {
           _addVertical(text, style);
         } else {

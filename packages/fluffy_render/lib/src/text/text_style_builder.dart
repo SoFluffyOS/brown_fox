@@ -139,6 +139,20 @@ final class TextStyleBuilder {
     return styles[slot] ??= _separatorStyle(style, unit, decorated: decorated);
   }
 
+  /// The text style of a space of [style] that stands [extra] wider than
+  /// it would, word spacing included, as on a justified line.
+  ui.TextStyle stretchedSpaceStyle(
+    ComputedStyle style,
+    double extra, {
+    bool decorated = true,
+  }) => textStyle(
+    style,
+    decorated: decorated,
+    inLine: true,
+    asSeparator: true,
+    extraSpacing: extra,
+  );
+
   /// The text style of a space of [style] that advances [width], letter
   /// spacing included, as a tab does, or `null` when no size of the glyph
   /// comes near. The text engine hangs a space at the end of a line whatever
@@ -681,8 +695,12 @@ final class TextStyleBuilder {
     bool ellipsis = false,
     bool strut = true,
     bool forceStrut = false,
+    bool justify = true,
   }) => ui.ParagraphStyle(
-    textAlign: textAlign(style.textAlign),
+    textAlign: switch (textAlign(style.textAlign)) {
+      ui.TextAlign.justify when !justify => ui.TextAlign.start,
+      final align => align,
+    },
     textDirection: switch (style.keywordOf(Prop.direction)) {
       Kw.rtl => ui.TextDirection.rtl,
       _ => ui.TextDirection.ltr,

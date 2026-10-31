@@ -141,12 +141,68 @@ void main() {
     expect([for (final rect in rest) (rect.left, rect.top)], [(0, 30)]);
   });
 
-  test('a line beside a float that wraps after a hyphen ends at a space', () {
+  test('a line beside a float wraps after a hyphen', () {
     final doc = layoutHtml(
       '<div id="d" style="width:100px"><span class="l" '
       'style="width:40px;height:10px"></span>aa bb-cc dd ee ff</div>',
       css: css,
     );
-    expect(lines(doc, 'd'), [(40, 60, 0), (0, 80, 10), (0, 50, 20)]);
+    expect(lines(doc, 'd'), [(40, 100, 0), (0, 80, 10), (0, 20, 20)]);
+  });
+
+  test('Japanese beside a float wraps between characters, each line in '
+      'its room', () {
+    final doc = layoutHtml(
+      '<div id="d" style="width:100px"><span class="l" '
+      'style="width:40px;height:20px"></span>日本語の文章を書きます'
+      '日本語の文章を書きます</div>',
+      css: css,
+    );
+    expect(lines(doc, 'd'), [(40, 100, 0), (40, 100, 10), (0, 100, 20)]);
+  });
+
+  test('justified lines beside a float fill the room it leaves', () {
+    final doc = layoutHtml(
+      '<div id="d" style="width:100px;text-align:justify"><span class="l" '
+      'style="width:40px;height:20px"></span>aa bb cc dd ee ff gg hh</div>',
+      css: css,
+    );
+    expect(lines(doc, 'd'), [
+      (40, 100, 0),
+      (40, 100, 10),
+      (0, 100, 20),
+      (0, 20, 30),
+    ]);
+  });
+
+  test('a justified line beside a float ended by <br> is not stretched', () {
+    final doc = layoutHtml(
+      '<div id="d" style="width:100px;text-align:justify"><span class="r" '
+      'style="width:40px;height:20px"></span>aa b<br>cc dd ee</div>',
+      css: css,
+    );
+    final float = doc.arena.firstChildIdx[doc.byId('d')];
+    final text = doc.arena.nextSiblingIdx[float];
+    final after = doc.arena.nextSiblingIdx[doc.arena.nextSiblingIdx[text]];
+    final rects = ClientRects(doc.layout).textRects(after, 0, 8);
+    expect(lines(doc, 'd'), [(0, 40, 0)]);
+    expect([for (final rect in rects) rect.right.round()], [60, 20]);
+  });
+
+  test('a preserved space a line beside a float ends at hangs in a rect '
+      'of its own', () {
+    final doc = layoutHtml(
+      '<div id="d" style="width:100px;white-space:pre-wrap"><span '
+      'class="l" style="width:40px;height:20px"></span>aa bb cc dd ee ff'
+      '</div>',
+      css: css,
+    );
+    expect(lines(doc, 'd'), [
+      (40, 90, 0),
+      (90, 100, 0),
+      (40, 90, 10),
+      (90, 100, 10),
+      (0, 50, 20),
+    ]);
   });
 }

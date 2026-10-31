@@ -13,6 +13,7 @@ final class LinePlan {
     required this.shifts,
     required this.gaps,
     required this.breaks,
+    this.stretches = const {},
   });
 
   /// The offset each planned line starts at, ascending. A line not listed
@@ -28,6 +29,11 @@ final class LinePlan {
 
   /// The offsets of the spaces written as line separators, ascending.
   final List<int> breaks;
+
+  /// How much wider than its glyph each space of a justified line ended
+  /// beside a float stands, by its offset: the text engine justifies no
+  /// line ended by a separator, where Chrome justifies every line it wraps.
+  final Map<int, double> stretches;
 
   /// The line separator a space ending a line beside a float is written as,
   /// which keeps the text one paragraph for the bidirectional rules.

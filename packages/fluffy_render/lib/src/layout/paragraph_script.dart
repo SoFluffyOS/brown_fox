@@ -283,6 +283,9 @@ final class ParagraphScript {
   /// glyphs in one style that advance alike down the line.
   final List<UprightStretch> uprights = [];
 
+  /// Whether the paragraph's lines read from the right.
+  bool get readsRight => blockStyle.keywordOf(Prop.direction) == Kw.rtl;
+
   /// How the last letter written reads: 1 from the right, -1 from the left,
   /// 0 while there is none.
   int lastReading = 0;
@@ -1071,7 +1074,12 @@ final class ParagraphScript {
   /// for line breaks forced where a space stood, so offsets stay as they are.
   /// With [lastLine], only what the script holds since its last line break
   /// is built, in the styles that were open there.
-  ui.Paragraph build({Map<int, int>? rewritten, bool lastLine = false}) {
+  ui.Paragraph build({
+    Map<int, int>? rewritten,
+    bool lastLine = false,
+    bool justify = true,
+  }) {
+    final stretches = floatPlan?.stretches ?? const <int, double>{};
     final changes = switch (floatPlan) {
       final plan? when plan.breaks.isNotEmpty => {
         for (final offset in plan.breaks) offset: LinePlan.separator,
@@ -1080,7 +1088,12 @@ final class ParagraphScript {
       _ => rewritten,
     };
     final builder = ui.ParagraphBuilder(
-      _styles.paragraphStyle(blockStyle, ellipsis: ellipsis, strut: strut),
+      _styles.paragraphStyle(
+        blockStyle,
+        ellipsis: ellipsis,
+        strut: strut,
+        justify: justify,
+      ),
     );
     // The styles the builder has open, to know the word spacing of the text
     // being added: the style and whether it is decorated, null for the
@@ -1131,9 +1144,15 @@ final class ParagraphScript {
             _ => arg,
           };
           final skipped = math.min(math.max(from - at, 0), shown.length);
+          final start = at + skipped;
           at += arg.length;
           if (skipped == shown.length && shown.isNotEmpty) break;
-          _addText(builder, shown.substring(skipped), inside);
+          final added = shown.substring(skipped);
+          if (stretches.isEmpty) {
+            _addText(builder, added, inside);
+            break;
+          }
+          _addStretched(builder, added, start, inside, stretches);
         case _placeholder when arg is _Placeholder:
           at++;
           if (at <= from) break;
@@ -1193,6 +1212,36 @@ final class ParagraphScript {
       out.writeCharCode(unit);
     }
     return out?.toString() ?? text;
+  }
+
+  /// Adds [text], which starts at offset [from], with the spaces
+  /// [stretches] names standing as much wider.
+  void _addStretched(
+    ui.ParagraphBuilder builder,
+    String text,
+    int from,
+    (ComputedStyle, bool)? inside,
+    Map<int, double> stretches,
+  ) {
+    if (inside == null) {
+      _addText(builder, text, inside);
+      return;
+    }
+    final (style, decorated) = inside;
+    var done = 0;
+    for (var index = 0; index < text.length; index++) {
+      final extra = stretches[from + index];
+      if (extra == null) continue;
+      if (index > done) _addText(builder, text.substring(done, index), inside);
+      builder
+        ..pushStyle(
+          _styles.stretchedSpaceStyle(style, extra, decorated: decorated),
+        )
+        ..addText(text[index])
+        ..pop();
+      done = index + 1;
+    }
+    if (done < text.length) _addText(builder, text.substring(done), inside);
   }
 
   /// Adds [text]. A zero-width space, which lets a line end where `break-spaces`

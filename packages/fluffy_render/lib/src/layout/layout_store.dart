@@ -67,6 +67,11 @@ final class InlineRun {
   /// whole.
   LinePlan? floatPlan;
 
+  /// Whether the run was built beside floats, with the places its text may
+  /// wrap without a space marked (see `WrapMarks`), so it is built the same
+  /// way again.
+  bool wrapMarks = false;
+
   /// Atomic inline boxes (inline-block, replaced) in placeholder order.
   final List<int> atomics = [];
 

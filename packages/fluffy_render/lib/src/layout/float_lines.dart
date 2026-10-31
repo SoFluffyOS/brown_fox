@@ -7,6 +7,7 @@ import 'package:fluffy_render/src/layout/float_context.dart';
 import 'package:fluffy_render/src/layout/line_geometry.dart';
 import 'package:fluffy_render/src/layout/line_plan.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
+import 'package:fluffy_render/src/layout/wrap_marks.dart';
 import 'package:fluffy_render/src/text/text_style_builder.dart';
 
 /// The room the floats of a block formatting context leave the lines of
@@ -100,6 +101,10 @@ abstract final class FloatLines {
     final text = script.plainText;
     final length = text.length;
     final edge = _edgeOf(script.blockStyle);
+    final justified =
+        TextStyleBuilder.textAlign(script.blockStyle.textAlign) ==
+        ui.TextAlign.justify;
+    final stretches = <int, double>{};
     final starts = <int>[];
     final shifts = <double>[];
     final gaps = <double>[];
@@ -118,8 +123,11 @@ abstract final class FloatLines {
       final known = trial;
       if (known != null && trialWidth == width) return known;
       known?.dispose();
+      // A justified trial stands its lines as wide as they are, which is
+      // what a line ended beside a float is stretched from.
       final built = script.build(
         rewritten: {for (final at in breaks) at: LinePlan.separator},
+        justify: false,
       )..layout(ui.ParagraphConstraints(width: width));
       trial = built;
       trialWidth = width;
@@ -180,10 +188,10 @@ abstract final class FloatLines {
         }
       }
       if (!shortened && !lastLine && lineEnd < length) {
-        // Only a space can be written as a break, so a line that wraps
-        // elsewhere, as after a hyphen, ends at its last space instead.
+        // Only a space or a mark can be written as a break, so a line that
+        // wraps elsewhere, as after a slash, ends at its last space instead.
         final ender = text.codeUnitAt(_nextStart(text, lineEnd) - 1);
-        if (ender != _space && !_isBreak(ender)) {
+        if (!_endsLine(ender) && !_isBreak(ender)) {
           final space = text.lastIndexOf(' ', lineEnd - 1);
           if (space <= start) {
             planned = false;
@@ -257,9 +265,12 @@ abstract final class FloatLines {
         start = next;
         continue;
       }
-      if (ender != _space) {
+      if (!_endsLine(ender)) {
         planned = false;
         break;
+      }
+      if (justified) {
+        _stretch(text, paragraph, start, lineEnd, available, stretches);
       }
       breaks.add(next - 1);
       start = next;
@@ -271,8 +282,38 @@ abstract final class FloatLines {
       shifts: Float64List.fromList(shifts),
       gaps: Float64List.fromList(gaps),
       breaks: breaks,
+      stretches: stretches,
     );
   }
+
+  /// Notes in [stretches] how much wider each space of the line from
+  /// [start] to [lineEnd] of [paragraph] stands to fill [available], as a
+  /// justified line Chrome wraps beside a float does.
+  static void _stretch(
+    String text,
+    ui.Paragraph paragraph,
+    int start,
+    int lineEnd,
+    double available,
+    Map<int, double> stretches,
+  ) {
+    var end = lineEnd;
+    while (end > start && _isSpace(text.codeUnitAt(end - 1))) {
+      end--;
+    }
+    final spaces = [
+      for (var at = start; at < end; at++)
+        if (_isSpace(text.codeUnitAt(at))) at,
+    ];
+    if (spaces.isEmpty) return;
+    final extra = (available - _extent(paragraph, start, end)) / spaces.length;
+    if (extra <= _slack) return;
+    for (final at in spaces) {
+      stretches[at] = extra;
+    }
+  }
+
+  static bool _isSpace(int unit) => unit == _space || unit == 0xA0;
 
   /// How many lines are planned before the rest is left at the full width.
   static const int _steps = 4096;
@@ -290,10 +331,23 @@ abstract final class FloatLines {
     while (at < text.length && text.codeUnitAt(at) == _space) {
       at++;
     }
+    // A line wrapped between two characters ends after the mark between
+    // them.
+    if (at == lineEnd &&
+        at < text.length &&
+        text.codeUnitAt(at) == WrapMarks.zeroWidth) {
+      at++;
+    }
     final broke = at > 0 && _isBreak(text.codeUnitAt(at - 1));
     if (!broke && at < text.length && _isBreak(text.codeUnitAt(at))) at++;
     return at;
   }
+
+  /// Whether a line may be ended at [unit] by writing it as a separator:
+  /// a space it wrapped at, or the mark between two characters it wrapped
+  /// between.
+  static bool _endsLine(int unit) =>
+      unit == _space || unit == WrapMarks.zeroWidth;
 
   static bool _isBreak(int unit) =>
       unit == _newLine || unit == LinePlan.separator;
