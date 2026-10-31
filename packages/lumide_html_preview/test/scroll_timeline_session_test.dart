@@ -81,4 +81,51 @@ void main() {
       '75%,0.75,ScrollTimeline',
     );
   });
+
+  group('getComputedTiming() on a scroll timeline', () {
+    // Expectations recorded from Chrome 155: times are percentages of the
+    // timeline, the range being the whole of it unless a style says so.
+    String timing(PreviewSession preview, int top) => _eval(
+      preview,
+      '(function () { document.getElementById("s").scrollTop = $top;'
+      ' var c = document.getElementById("a").getAnimations()[0].effect'
+      '.getComputedTiming(); return [c.progress === null ? null :'
+      ' Math.round(c.progress * 1e6) / 1e6, c.currentIteration,'
+      ' c.activeDuration, c.endTime, c.localTime, c.duration, c.delay]'
+      '.map(String).join("/") })()',
+    );
+
+    test('shows progress, iteration and the times of an animation', () {
+      final preview = _open(_scroller);
+      addTearDown(preview.dispose);
+      expect(timing(preview, 50), '0.25/0/100%/100%/25%/100%/0');
+      expect(timing(preview, 200), '1/0/100%/100%/100%/100%/0');
+    });
+
+    test('is empty before a range starts and after it ends', () {
+      final preview = _open(
+        _scroller.replaceFirst(
+          'animation-timeline: scroll()',
+          'animation-timeline: scroll(); animation-range: 10% 50%',
+        ),
+      );
+      addTearDown(preview.dispose);
+      expect(timing(preview, 10), 'null/null/40%/40%/-5%/40%/0');
+      expect(timing(preview, 60), '0.5/0/40%/40%/20%/40%/0');
+      expect(timing(preview, 100), 'null/null/40%/40%/40%/40%/0');
+    });
+
+    test('turns the times written for the clock into shares of the range', () {
+      final preview = _open(
+        _scroller.replaceFirst(
+          'animation: f linear',
+          'animation: f 1s 2s 3 alternate both linear',
+        ),
+      );
+      addTearDown(preview.dispose);
+      expect(timing(preview, 30), '0/0/60%/100%/15%/20%/2000');
+      expect(timing(preview, 150), '0.25/1/60%/100%/75%/20%/2000');
+      expect(timing(preview, 200), '1/2/60%/100%/100%/20%/2000');
+    });
+  });
 }

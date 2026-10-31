@@ -26,6 +26,7 @@ abstract final class AnimationTimingMath {
     required String fill,
     required String easing,
     required double? localTime,
+    bool endInclusive = false,
   }) {
     final activeDuration = switch (duration == 0 || iterations == 0) {
       true => 0.0,
@@ -43,7 +44,13 @@ abstract final class AnimationTimingMath {
     final fillsBack = fill == 'backwards' || fill == 'both';
     final fillsForward = fill == 'forwards' || fill == 'both';
     final before = localTime < math.min(delay, endTime);
-    final after = localTime >= math.min(delay + activeDuration, endTime);
+    final activeEnd = math.min(delay + activeDuration, endTime);
+    // The end of a scroll timeline's range belongs to it when the timeline
+    // itself ends there.
+    final after = switch (endInclusive) {
+      true => localTime > activeEnd,
+      false => localTime >= activeEnd,
+    };
     final double? activeTime = switch ((before, after)) {
       (true, _) => switch (fillsBack) {
         true => 0.0,

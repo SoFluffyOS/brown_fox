@@ -1392,6 +1392,65 @@ final class AnimationApi {
     return typedOm.percent(progress * 100);
   }
 
+  /// `getComputedTiming()` of an animation on a scroll or view timeline,
+  /// in percentages of the timeline as Chrome reports them: times written
+  /// for the clock become shares of the animation's range, and an animation
+  /// with no duration fills the range.
+  JsObject _scrollComputedTiming(JsAnimation animation, JsObject timing) {
+    final state = _scrollState(animation);
+    final source = animation.timing;
+    final span = switch (state) {
+      final found? => math.max(found.rangeEnd - found.rangeStart, 0.0),
+      null => 1.0,
+    };
+    final iterations = switch (source.iterations.isFinite) {
+      true => math.max(source.iterations, 1.0),
+      false => 1.0,
+    };
+    final total = source.delay + source.duration * iterations;
+    final timed = !source.autoDuration && source.duration > 0 && total > 0;
+    final delayShare = switch (timed) {
+      true => source.delay / total * span,
+      false => 0.0,
+    };
+    final durationShare = switch (timed) {
+      true => source.duration / total * span,
+      false => span / iterations,
+    };
+    final progress = state?.progress;
+    final local = switch ((state, animation.state)) {
+      (_, 'idle') => null,
+      (final found?, _) when progress != null =>
+        (math.min(progress, found.rangeEnd) - found.rangeStart) * 100,
+      _ => null,
+    };
+    final atTimelineEnd = progress != null && progress >= 1 - 1e-9;
+    final computed = AnimationTimingMath.compute(
+      delay: delayShare * 100,
+      duration: durationShare * 100,
+      iterations: source.iterations,
+      endDelay: 0,
+      direction: source.direction,
+      fill: switch ((animation.isCss, source.fill)) {
+        (false, 'auto') => 'none',
+        (_, final value) => value,
+      },
+      easing: source.easing,
+      localTime: local,
+      endInclusive: atTimelineEnd,
+    );
+    return timing
+      ..put('duration', typedOm.percent(durationShare * 100))
+      ..put('activeDuration', typedOm.percent(computed.activeDuration))
+      ..put('currentIteration', computed.currentIteration)
+      ..put('endTime', typedOm.percent(computed.endTime))
+      ..put('localTime', switch (local) {
+        final time? => typedOm.percent(time),
+        null => null,
+      })
+      ..put('progress', computed.progress);
+  }
+
   JsObject _effect(JsAnimation animation) {
     final effect = JsObject(effectProto);
     vm.method(effect, 'getTiming', (_, _) => _timingObject(animation));
@@ -1418,6 +1477,9 @@ final class AnimationApi {
           ..put('endTime', computed.endTime)
           ..put('localTime', local)
           ..put('progress', computed.progress);
+      }
+      if (animation.followsScroll) {
+        return _scrollComputedTiming(animation, timing);
       }
       timing
         ..put('endTime', animation.timing.total)

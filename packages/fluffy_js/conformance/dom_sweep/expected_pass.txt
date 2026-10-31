@@ -1747,3 +1747,9 @@ layout.anim.transition.cancel
 layout.anim.transition.finish
 layout.anim.transition.currentTime
 layout.anim.css.running.pause
+layout.frames.ctiming.scroll
+layout.frames.ctiming.range
+layout.frames.ctiming.view
+layout.frames.ctiming.iterations
+layout.frames.ctiming.waapi
+layout.frames.ctiming.inactive

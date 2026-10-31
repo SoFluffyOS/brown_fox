@@ -1770,6 +1770,12 @@
   "layout.anim.transition.cancel": "[\"idle\",0,\"1\"]",
   "layout.anim.transition.finish": "[\"finished\",0,\"1\",\"15000\"]",
   "layout.anim.transition.currentTime": "[\"0\",\"0\",\"0.5\",\"1\"]",
-  "layout.anim.css.running.pause": "[\"paused\",\"5000\",\"0.5\",\"running\"]"
+  "layout.anim.css.running.pause": "[\"paused\",\"5000\",\"0.5\",\"running\"]",
+  "layout.frames.ctiming.scroll": "[\"delay,direction,duration,easing,endDelay,fill,iterationStart,iterations,activeDuration,currentIteration,endTime,localTime,progress\",\"0/0/100%/100%/0%/100%/0/0/none/1/normal/linear\",\"delay,direction,duration,easing,endDelay,fill,iterationStart,iterations,activeDuration,currentIteration,endTime,localTime,progress\",\"0.25/0/100%/100%/25%/100%/0/0/none/1/normal/linear\",\"delay,direction,duration,easing,endDelay,fill,iterationStart,iterations,activeDuration,currentIteration,endTime,localTime,progress\",\"1/0/100%/100%/100%/100%/0/0/none/1/normal/linear\"]",
+  "layout.frames.ctiming.range": "[\"//40%/40%/-5%\",\"0.5/0/40%/40%/20%\",\"//40%/40%/40%\",\"//40%/40%/40%\"]",
+  "layout.frames.ctiming.view": "[\"0.166667/0/42.8571%/42.8571%/7.14286%\",\"0.666667/0/42.8571%/42.8571%/28.5714%\",\"1/0/42.8571%/42.8571%/42.8571%\"]",
+  "layout.frames.ctiming.iterations": "[\"0/0/60%/100%/0%/20%/2000\",\"0/0/60%/100%/15%/20%/2000\",\"0.5/0/60%/100%/50%/20%/2000\",\"0.25/1/60%/100%/75%/20%/2000\",\"1/2/60%/100%/100%/20%/2000\"]",
+  "layout.frames.ctiming.waapi": "[\"delay,direction,duration,easing,endDelay,fill,iterationStart,iterations,activeDuration,currentIteration,endTime,localTime,progress\",0.5,0,\"100%\",\"100%\",\"50%\",\"100%\",\"0\"]",
+  "layout.frames.ctiming.inactive": "[null,null,\"100%\",\"100%\",\"null\"]"
  }
 }
