@@ -53,6 +53,27 @@ typedef DomScrollAnimation = ({
   double? rangeEnd,
 });
 
+/// A transition or an animation on the clock as script sees it: its key,
+/// whether it is a transition, the keyframes it runs or the property it
+/// moves, its place in the `animation-name` list, where it stands in
+/// milliseconds, its play state (`running`, `paused` or `finished`) and its
+/// timing.
+typedef DomTimedAnimation = ({
+  int id,
+  String key,
+  bool isTransition,
+  String name,
+  int index,
+  double currentTime,
+  String playState,
+  double delay,
+  double duration,
+  double iterations,
+  String direction,
+  String fill,
+  String easing,
+});
+
 /// The source of a timeline that follows the page's own scroll.
 abstract final class DomTimelineSource {
   static const int page = -2;
@@ -192,6 +213,27 @@ abstract interface class DomEnvironment {
   /// The elements with CSS animations on scroll and view timelines, in
   /// document order.
   List<int> scrollAnimatedNodes();
+
+  /// The transitions and animations on the clock of [node], transitions
+  /// first, in the order Chrome keeps them.
+  List<DomTimedAnimation> timedAnimations(int node);
+
+  /// The elements with transitions or animations on the clock, in document
+  /// order.
+  List<int> timedAnimatedNodes();
+
+  /// How the run [id] of a transition or animation that is gone ended:
+  /// `finished` or `idle`; `null` when it is not known.
+  String? timedEnded(int id);
+
+  /// Pauses, plays, cancels or finishes the animation [key] of [node] (the
+  /// [action]), or moves it to [time] milliseconds (`seek`).
+  void controlTimedAnimation(
+    int node,
+    String key,
+    String action, {
+    double time = 0,
+  });
 
   /// Makes the timeline script built known to the page's animations by
   /// [name], which an `animation-timeline` names it by.
@@ -360,6 +402,23 @@ final class HeadlessEnvironment implements DomEnvironment {
 
   @override
   List<int> scrollAnimatedNodes() => const [];
+
+  @override
+  List<DomTimedAnimation> timedAnimations(int node) => const [];
+
+  @override
+  List<int> timedAnimatedNodes() => const [];
+
+  @override
+  String? timedEnded(int id) => null;
+
+  @override
+  void controlTimedAnimation(
+    int node,
+    String key,
+    String action, {
+    double time = 0,
+  }) {}
 
   @override
   void defineTimeline(

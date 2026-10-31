@@ -17,6 +17,26 @@ final class _Change {
   final bool isFirst;
 }
 
+/// What script does to a running animation or transition.
+enum TimedAction { pause, play, cancel, finish, seek }
+
+/// A transition or animation on the clock as script sees it.
+typedef TimedAnimationState = ({
+  int id,
+  String key,
+  bool isTransition,
+  String name,
+  int index,
+  double currentTime,
+  String playState,
+  double delay,
+  double duration,
+  double iterations,
+  String direction,
+  String fill,
+  String easing,
+});
+
 /// One running transition or keyframe animation on a node.
 final class _Item {
   _Item.transition({
@@ -27,7 +47,10 @@ final class _Item {
     required this.duration,
     required this.delay,
     required this.easing,
+    required this.easingText,
   }) : key = 'transition:$prop',
+       name = PropertyTable.infos[prop].name,
+       index = 0,
        isTransition = true,
        paintOnly = _isPaintOnly(prop),
        tracks = {
@@ -40,11 +63,14 @@ final class _Item {
 
   _Item.animation({
     required this.key,
+    required this.name,
+    required this.index,
     required this.tracks,
     required this.start,
     required this.duration,
     required this.delay,
     required this.easing,
+    required this.easingText,
     required this.count,
     required this.direction,
     required this.fill,
@@ -56,6 +82,20 @@ final class _Item {
   final String key;
   final bool isTransition;
   final int prop;
+
+  /// Tells this run of an animation from an earlier one of the same key.
+  final int id = ++_ids;
+  static var _ids = 0;
+
+  /// The `@keyframes` an animation runs, or the property a transition
+  /// moves.
+  final String name;
+
+  /// An animation's place in the `animation-name` list.
+  final int index;
+
+  /// The timing function as written, for script.
+  final String easingText;
 
   /// Whether every property it animates is one only painting shows.
   final bool paintOnly;
@@ -152,6 +192,24 @@ final class AnimationEngine {
   final Map<int, Map<int, CssValue>> _applied = {};
   final Map<int, int> _baseOf = {};
 
+  /// The animations script cancelled, by node and key, with the settings
+  /// they ran by: they stay cancelled until their settings change.
+  final Map<int, Map<String, String>> _cancelled = {};
+
+  /// How the animations that are gone ended, by run: `finished` when they
+  /// ran to their end, `idle` when script cancelled them or their style
+  /// stopped asking for them. Only the latest are kept.
+  final Map<int, String> _ended = {};
+
+  void _end(_Item item, String how) {
+    if (_ended.length > 512) _ended.remove(_ended.keys.first);
+    _ended[item.id] = how;
+  }
+
+  /// How the run [id] of an animation ended, or `null` while it runs or
+  /// when it is not remembered.
+  String? endedAs(int id) => _ended[id];
+
   /// Called after a pass started something, so a host that stopped ticking
   /// can start again.
   void Function()? onActive;
@@ -207,6 +265,8 @@ final class AnimationEngine {
     _settled.clear();
     _applied.clear();
     _baseOf.clear();
+    _cancelled.clear();
+    _ended.clear();
     _drivenNodes.clear();
   }
 
@@ -345,6 +405,102 @@ final class AnimationEngine {
     );
   }
 
+  // ───────────── animations for script ─────────────
+
+  /// The elements with transitions and animations on the clock, in
+  /// document order.
+  List<int> get timedNodes => [
+    for (final MapEntry(key: node, value: items) in _items.entries)
+      if (items.any((item) => item.driven == null)) node,
+  ]..sort();
+
+  /// The transitions and animations on the clock of [node], transitions
+  /// first, each group in the order Chrome keeps them: what each is, how it
+  /// is timed and where it stands, in milliseconds.
+  List<TimedAnimationState> timedOf(int node) {
+    final items = [
+      for (final item in _items[node] ?? const <_Item>[])
+        if (item.driven == null) item,
+    ];
+    final transitions = [
+      for (final item in items)
+        if (item.isTransition) item,
+    ]..sort((a, b) => a.name.compareTo(b.name));
+    return [
+      for (final item in [
+        ...transitions,
+        for (final item in items)
+          if (!item.isTransition) item,
+      ])
+        _timedState(item),
+    ];
+  }
+
+  TimedAnimationState _timedState(_Item item) {
+    final time = switch (item.paused) {
+      true => item._pausedAt,
+      false => _now,
+    };
+    final currentTime = time - item.start;
+    final total = item.duration * item.count;
+    final finished = total.isFinite && currentTime - item.delay >= total;
+    return (
+      id: item.id,
+      key: item.key,
+      isTransition: item.isTransition,
+      name: item.name,
+      index: item.index,
+      currentTime: currentTime,
+      playState: switch ((item.paused, finished)) {
+        (true, _) => 'paused',
+        (_, true) => 'finished',
+        _ => 'running',
+      },
+      delay: item.delay,
+      duration: item.duration,
+      iterations: item.count,
+      direction: item.direction,
+      fill: item.fill,
+      easing: item.easingText,
+    );
+  }
+
+  /// What script does to the animation [key] of [node]: pauses, plays,
+  /// cancels or finishes it, or moves it to [time] milliseconds.
+  void control(int node, String key, TimedAction action, {double time = 0}) {
+    final items = _items[node];
+    final item = items?.where((entry) => entry.key == key).firstOrNull;
+    if (items == null || item == null) return;
+    final reference = switch (item.paused) {
+      true => item._pausedAt,
+      false => _now,
+    };
+    switch (action) {
+      case TimedAction.pause:
+        item.setPaused(true, _now);
+      case TimedAction.play:
+        final elapsed = reference - item.start - item.delay;
+        final total = item.duration * item.count;
+        if (total.isFinite && elapsed >= total) item.start = reference;
+        item.setPaused(false, _now);
+      case TimedAction.cancel:
+        items.remove(item);
+        _end(item, 'idle');
+        if (!item.isTransition) {
+          _cancelled.putIfAbsent(node, () => {})[key] = item.signature;
+        }
+      case TimedAction.finish:
+        item.setPaused(false, _now);
+        item.start = _now - item.delay - item.duration * item.count;
+      case TimedAction.seek:
+        item.start = reference - time;
+    }
+    _settled.remove(node);
+    _noteDriven(node);
+    _apply(node);
+    if (active) onActive?.call();
+  }
+
   /// After a layout pass, which may have moved the boxes scroll and view
   /// timelines measure: brings their animations up to date. Returns
   /// whether it marked nodes for restyling.
@@ -459,10 +615,15 @@ final class AnimationEngine {
         rangeEnd,
       ].join('|');
       final paused = _at(states, index, 'running') == 'paused';
+      if (_cancelled[node]?[key] == signature) continue;
+      _cancelled[node]?.remove(key);
       final existing = items.where((item) => item.key == key).firstOrNull;
       if (existing != null && existing.signature == signature) {
         existing.setPaused(paused, _now);
         continue;
+      }
+      for (final replaced in items.where((item) => item.key == key)) {
+        _end(replaced, 'idle');
       }
       items.removeWhere((item) => item.key == key);
       final noTime = duration <= 0 && delay <= 0;
@@ -473,11 +634,14 @@ final class AnimationEngine {
       if (tracks.isEmpty) continue;
       final created = _Item.animation(
         key: key,
+        name: name,
+        index: index,
         tracks: tracks,
         start: _now,
         duration: math.max(duration, 0.001),
         delay: delay,
         easing: Easing.parse(_at(timings, index, 'ease')),
+        easingText: _at(timings, index, 'ease'),
         count: switch (countText) {
           'infinite' => double.infinity,
           _ => double.tryParse(countText) ?? 1,
@@ -489,9 +653,12 @@ final class AnimationEngine {
       created.setPaused(paused, _now);
       items.add(created);
     }
-    items.removeWhere(
-      (item) => !item.isTransition && !wanted.contains(item.key),
-    );
+    items.removeWhere((item) {
+      final dropped = !item.isTransition && !wanted.contains(item.key);
+      if (dropped) _end(item, 'idle');
+      return dropped;
+    });
+    _cancelled[node]?.removeWhere((key, _) => !wanted.contains(key));
     _noteDriven(node);
     if (items.isEmpty) {
       _items.remove(node);
@@ -592,6 +759,7 @@ final class AnimationEngine {
             duration: math.max(duration, 0.001),
             delay: delay,
             easing: easing,
+            easingText: _at(timings, index, 'ease'),
           ),
         );
       }
@@ -746,7 +914,11 @@ final class AnimationEngine {
     final survivors = <_Item>[];
     for (final item in items) {
       final keep = _evaluate(item, values);
-      if (keep) survivors.add(item);
+      if (keep) {
+        survivors.add(item);
+      } else {
+        _end(item, 'finished');
+      }
     }
     switch (survivors.isEmpty) {
       case true:

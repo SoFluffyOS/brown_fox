@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/dom/animation_timing.dart';
 import 'package:fluffy_js/src/dom/cssom_api.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
@@ -109,6 +110,18 @@ final class JsAnimation extends JsEventTarget {
 
   bool get isCss => cssIndex >= 0;
 
+  /// For a transition or an animation on the clock that a style sheet runs:
+  /// the key and run the page's animations know it by.
+  String? timedKey;
+  int serial = 0;
+  bool isTransition = false;
+
+  /// Where a timed animation stands once the page's animations no longer
+  /// run it: it finished, or script cancelled it.
+  String endedAs = 'finished';
+
+  bool get isTimed => timedKey != null;
+
   bool get followsScroll => timeline != null;
   final List<Map<String, String>> frames = [];
   String id = '';
@@ -147,6 +160,7 @@ final class AnimationApi {
 
   late final JsObject animationProto;
   late final JsObject cssAnimationProto;
+  late final JsObject cssTransitionProto;
   late final JsObject effectProto;
   late final JsObject timelineProto;
   late final JsObject documentTimelineProto;
@@ -157,6 +171,10 @@ final class AnimationApi {
   /// The `CSSAnimation` of each scroll-driven CSS animation, by element,
   /// keyframes and place, so every read gives the same object.
   final Map<(int, String, int), JsAnimation> _cssAnimations = {};
+
+  /// The `CSSAnimation` and `CSSTransition` of each animation on the clock
+  /// a style sheet runs, by element and key.
+  final Map<(int, String), JsAnimation> _timedAnimations = {};
   var _timelineCounter = 0;
   final Map<int, List<JsAnimation>> _byNode = {};
   var _counter = 0;
@@ -695,6 +713,107 @@ final class AnimationApi {
     _ => source,
   };
 
+  // ───────────── CSS animations and transitions on the clock ─────────────
+
+  /// What the page's animations run of [node] on the clock, without the
+  /// animations script made, which they run through inline styles.
+  List<DomTimedAnimation> _timedStates(int node) => [
+    for (final state in ctx.environment.timedAnimations(node))
+      if (!state.name.startsWith('fluffy-anim-')) state,
+  ];
+
+  /// The `CSSTransition`s and `CSSAnimation`s of [node] on the clock, a
+  /// transition first.
+  List<JsAnimation> _timedOf(int node) => [
+    for (final state in _timedStates(node)) _timedObject(node, state),
+  ];
+
+  JsAnimation _timedObject(int node, DomTimedAnimation state) {
+    final known = _timedAnimations[(node, state.key)];
+    if (known != null && known.serial == state.id) return known;
+    final timing = AnimationTiming(
+      duration: state.duration,
+      delay: state.delay,
+      iterations: state.iterations,
+      direction: state.direction,
+      fill: switch (state.isTransition) {
+        true => 'backwards',
+        false => state.fill,
+      },
+      // The timing function of an animation belongs to its keyframes.
+      easing: switch (state.isTransition) {
+        true => state.easing,
+        false => 'linear',
+      },
+    );
+    final animation =
+        JsAnimation(
+            switch (state.isTransition) {
+              true => cssTransitionProto,
+              false => cssAnimationProto,
+            },
+            node,
+            state.name,
+            timing,
+          )
+          ..cssIndex = state.index
+          ..timedKey = state.key
+          ..serial = state.id
+          ..isTransition = state.isTransition
+          ..state = state.playState;
+    _newFinished(animation);
+    return _timedAnimations[(node, state.key)] = animation;
+  }
+
+  /// Where the page's animations have [animation], or `null` once they no
+  /// longer run it.
+  DomTimedAnimation? _liveState(JsAnimation animation) {
+    for (final state in _timedStates(animation.node)) {
+      if (state.key == animation.timedKey && state.id == animation.serial) {
+        return state;
+      }
+    }
+    return null;
+  }
+
+  /// The play state script reads of [animation].
+  String _timedPlayState(JsAnimation animation) =>
+      _liveState(animation)?.playState ?? _endedAs(animation);
+
+  /// How [animation], which the page's animations no longer run, ended:
+  /// as script left it, or as they ended it.
+  String _endedAs(JsAnimation animation) =>
+      ctx.environment.timedEnded(animation.serial) ?? animation.endedAs;
+
+  Object? _timedCurrentTime(JsAnimation animation) {
+    if (_liveState(animation) case final state?) return state.currentTime;
+    return switch (_endedAs(animation)) {
+      'idle' => null,
+      _ => animation.timing.total,
+    };
+  }
+
+  /// Pauses, plays, cancels or finishes [animation]: what script asked,
+  /// done to the animation the page's animations run.
+  void _timedControl(JsAnimation animation, String action, {double time = 0}) {
+    final key = animation.timedKey;
+    if (key == null) return;
+    final live = _liveState(animation) != null;
+    if (!live && action != 'cancel') return;
+    ctx.environment.controlTimedAnimation(
+      animation.node,
+      key,
+      action,
+      time: time,
+    );
+    if (_liveState(animation) != null) return;
+    animation.endedAs = switch (action) {
+      'cancel' => 'idle',
+      _ => 'finished',
+    };
+    if (action != 'cancel') animation.resolveFinished?.call(animation);
+  }
+
   /// Applies the final keyframe of [animation] to the element's inline style.
   void _commit(JsAnimation animation) {
     if (animation.frames.isEmpty) return;
@@ -742,6 +861,21 @@ final class AnimationApi {
       );
       cssAnimationProto.put('@@toStringTag', 'CSSAnimation');
     });
+    cssTransitionProto = JsObject(animationProto)..hidesFromEnumeration = true;
+    vm.defineConstructor(
+      'CSSTransition',
+      cssTransitionProto,
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+      (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
+    );
+    vm.fillOnFirstUse([cssTransitionProto], () {
+      vm.accessor(
+        cssTransitionProto,
+        'transitionProperty',
+        (thisValue, _) => _self(thisValue).keyframeName,
+      );
+      cssTransitionProto.put('@@toStringTag', 'CSSTransition');
+    });
     vm.accessor(ctx.documentProto, 'timeline', (_, _) => documentTimeline);
     vm.method(ctx.elementProto, 'animate', (thisValue, args) {
       final node = ctx.unwrap(thisValue);
@@ -754,19 +888,50 @@ final class AnimationApi {
       for (final item in source)
         if (item.state == 'running' || item.state == 'paused') item,
     ];
-    vm.method(ctx.elementProto, 'getAnimations', (thisValue, _) {
+    // Transitions come first, then animations of style sheets, then the
+    // ones script made, each in document order, as Chrome orders them.
+    List<JsAnimation> cssOf(int node) => [
+      ..._timedOf(node).where((item) => !item.isTransition),
+      ..._cssOf(node),
+    ]..sort((a, b) => a.cssIndex.compareTo(b.cssIndex));
+
+    List<JsAnimation> everything() {
+      final root = ctx.documentElement();
+      final nodes = <int>{
+        ...ctx.environment.timedAnimatedNodes(),
+        ...ctx.environment.scrollAnimatedNodes(),
+      }.where((node) => arena.isInside(node, root)).toList()..sort();
+      return [
+        for (final node in nodes)
+          ..._timedOf(node).where((item) => item.isTransition),
+        for (final node in nodes) ...cssOf(node),
+        ...active(
+          _byNode.values.expand((list) => list),
+        ).cast<JsAnimation>().where((item) => arena.isInside(item.node, root)),
+      ];
+    }
+
+    vm.method(ctx.elementProto, 'getAnimations', (thisValue, args) {
       final node = ctx.unwrap(thisValue);
+      final options = argAt(args, 0);
+      final subtree = switch (options) {
+        final JsObject object => vm.toBoolean(vm.getProp(object, 'subtree')),
+        _ => false,
+      };
+      if (subtree) {
+        return vm.newArray([
+          for (final item in everything())
+            if (arena.isInside(item.node, node)) item,
+        ]);
+      }
       return vm.newArray([
-        ..._cssOf(node),
+        ..._timedOf(node).where((item) => item.isTransition),
+        ...cssOf(node),
         ...active(_byNode[node] ?? const <JsAnimation>[]),
       ]);
     });
     vm.method(ctx.documentProto, 'getAnimations', (_, _) {
-      return vm.newArray([
-        for (final node in ctx.environment.scrollAnimatedNodes())
-          ..._cssOf(node),
-        ...active(_byNode.values.expand((list) => list)),
-      ]);
+      return vm.newArray(everything());
     });
     vm.fillOnFirstUse([animationProto], () {
       vm.accessor(animationProto, 'id', (thisValue, _) => _self(thisValue).id, (
@@ -776,11 +941,11 @@ final class AnimationApi {
         _self(thisValue).id = vm.toStringValue(argAt(args, 0));
         return undefined;
       });
-      vm.accessor(
-        animationProto,
-        'playState',
-        (thisValue, _) => _self(thisValue).state,
-      );
+      vm.accessor(animationProto, 'playState', (thisValue, _) {
+        final animation = _self(thisValue);
+        if (animation.isTimed) return _timedPlayState(animation);
+        return animation.state;
+      });
       vm.accessor(animationProto, 'replaceState', (_, _) => 'active');
       vm.accessor(animationProto, 'pending', (_, _) => false);
       vm.accessor(
@@ -834,12 +999,21 @@ final class AnimationApi {
         'currentTime',
         (thisValue, _) {
           final animation = _self(thisValue);
+          if (animation.isTimed) return _timedCurrentTime(animation);
           if (animation.followsScroll) return _scrollCurrentTime(animation);
           if (animation.state == 'idle') return null;
           return _currentTime(animation);
         },
         (thisValue, args) {
           final animation = _self(thisValue);
+          if (animation.isTimed) {
+            _timedControl(
+              animation,
+              'seek',
+              time: vm.toNumber(argAt(args, 0)).toDouble(),
+            );
+            return undefined;
+          }
           if (animation.isCss || animation.followsScroll) return undefined;
           animation.baseTime = vm.toNumber(argAt(args, 0)).toDouble();
           animation.startedAt = _now;
@@ -865,6 +1039,10 @@ final class AnimationApi {
         return _effect(animation);
       });
       vm.method(animationProto, 'play', (thisValue, _) {
+        if (_self(thisValue).isTimed) {
+          _timedControl(_self(thisValue), 'play');
+          return undefined;
+        }
         if (_self(thisValue).isCss) return undefined;
         final animation = _self(thisValue);
         if (animation.state == 'paused') {
@@ -880,6 +1058,10 @@ final class AnimationApi {
         return undefined;
       });
       vm.method(animationProto, 'pause', (thisValue, _) {
+        if (_self(thisValue).isTimed) {
+          _timedControl(_self(thisValue), 'pause');
+          return undefined;
+        }
         if (_self(thisValue).isCss) return undefined;
         final animation = _self(thisValue);
         if (animation.state != 'running') return undefined;
@@ -891,8 +1073,18 @@ final class AnimationApi {
         return undefined;
       });
       vm.method(animationProto, 'finish', (thisValue, _) {
-        if (_self(thisValue).isCss) return undefined;
         final animation = _self(thisValue);
+        if (animation.isTimed) {
+          if (animation.timing.total.isInfinite) {
+            vm.throwError(
+              'InvalidStateError',
+              "Failed to execute 'finish' on 'Animation': Cannot finish an animation with an infinite target effect end.",
+            );
+          }
+          _timedControl(animation, 'finish');
+          return undefined;
+        }
+        if (animation.isCss) return undefined;
         if (animation.timing.total.isInfinite) {
           vm.throwError(
             'InvalidStateError',
@@ -903,6 +1095,10 @@ final class AnimationApi {
         return undefined;
       });
       vm.method(animationProto, 'cancel', (thisValue, _) {
+        if (_self(thisValue).isTimed) {
+          _timedControl(_self(thisValue), 'cancel');
+          return undefined;
+        }
         if (_self(thisValue).isCss) return undefined;
         _cancel(_self(thisValue));
         return undefined;
@@ -1201,6 +1397,28 @@ final class AnimationApi {
     vm.method(effect, 'getTiming', (_, _) => _timingObject(animation));
     vm.method(effect, 'getComputedTiming', (_, _) {
       final timing = _timingObject(animation);
+      if (animation.isTimed) {
+        final local = switch (_timedCurrentTime(animation)) {
+          final num time => time.toDouble(),
+          _ => null,
+        };
+        final computed = AnimationTimingMath.compute(
+          delay: animation.timing.delay,
+          duration: animation.timing.duration,
+          iterations: animation.timing.iterations,
+          endDelay: animation.timing.endDelay,
+          direction: animation.timing.direction,
+          fill: animation.timing.fill,
+          easing: animation.timing.easing,
+          localTime: local,
+        );
+        return timing
+          ..put('activeDuration', computed.activeDuration)
+          ..put('currentIteration', computed.currentIteration)
+          ..put('endTime', computed.endTime)
+          ..put('localTime', local)
+          ..put('progress', computed.progress);
+      }
       timing
         ..put('endTime', animation.timing.total)
         ..put(
@@ -1233,7 +1451,7 @@ final class AnimationApi {
   JsObject _timingObject(JsAnimation animation) {
     final timing = animation.timing;
     final timeline = animation.timeline;
-    if (timeline == null) {
+    if (timeline == null && !animation.isTimed) {
       return vm.newObject()
         ..put('delay', timing.delay)
         ..put('endDelay', timing.endDelay)

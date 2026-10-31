@@ -3163,6 +3163,34 @@ final class _SessionEnvironment implements DomEnvironment {
   }
 
   @override
+  List<DomTimedAnimation> timedAnimations(int node) {
+    ensureStyleFor(node);
+    return _document.animations.timedOf(node);
+  }
+
+  @override
+  List<int> timedAnimatedNodes() {
+    ensureStyleFor(_document.layout.rootElement());
+    return _document.animations.timedNodes;
+  }
+
+  @override
+  String? timedEnded(int id) => _document.animations.endedAs(id);
+
+  @override
+  void controlTimedAnimation(
+    int node,
+    String key,
+    String action, {
+    double time = 0,
+  }) {
+    final chosen = TimedAction.values.where((each) => each.name == action);
+    if (chosen.isEmpty) return;
+    _document.animations.control(node, key, chosen.first, time: time);
+    requestUpdate();
+  }
+
+  @override
   List<int> scrollAnimatedNodes() {
     if (!_document.animations.hasScrollDriven) return const [];
     ensureLayout();

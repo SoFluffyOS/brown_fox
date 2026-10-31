@@ -1,0 +1,286 @@
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lumide_html_preview/lumide_html_preview.dart';
+
+// Expectations recorded from Chrome 155.
+PreviewSession _open(String html) {
+  final preview = PreviewSession(
+    sources: FileSystemSources(),
+    host: RecordingPreviewHost(),
+    entryPath: '/tmp/css_animations/index.html',
+    fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+  )..reload(html);
+  preview.document.pump(800, 600);
+  return preview;
+}
+
+String _eval(PreviewSession preview, String expression) {
+  final runtime = preview.runtime;
+  if (runtime == null) return 'no script';
+  runtime.runScript('window.__out = String($expression)');
+  return '${runtime.vm.globalObject.lookup('__out')}';
+}
+
+const _paused =
+    '<style>body { margin: 0 }'
+    '@keyframes k { from { opacity: 0.2 } to { opacity: 0.8 } }'
+    '#a { animation: k 10s 2s linear paused both }'
+    '</style><div id="a"></div>';
+
+const _fade =
+    '<style>body { margin: 0 } #a { opacity: 0;'
+    ' transition: opacity 10s 5s linear }</style><div id="a"></div>';
+
+/// Starts the transition of [_fade] and returns it as `an`.
+const _startFade =
+    'var a = document.getElementById("a"); getComputedStyle(a).opacity;'
+    ' a.style.opacity = "1"; window.an = a.getAnimations()[0]';
+
+void main() {
+  group('getAnimations() of CSS animations', () {
+    test('lists a running CSS animation as a CSSAnimation', () {
+      final preview = _open(_paused);
+      addTearDown(preview.dispose);
+      expect(
+        _eval(
+          preview,
+          '[document.getElementById("a").getAnimations().length,'
+          ' document.getAnimations().length,'
+          ' document.getAnimations()[0].constructor.name,'
+          ' document.getAnimations()[0].animationName,'
+          ' document.getAnimations()[0].playState,'
+          ' document.getAnimations()[0].currentTime,'
+          ' document.getAnimations()[0] instanceof CSSAnimation]',
+        ),
+        '1,1,CSSAnimation,k,paused,0,true',
+      );
+    });
+
+    test('shows the timing a style sheet gave it', () {
+      final preview = _open(_paused);
+      addTearDown(preview.dispose);
+      expect(
+        _eval(
+          preview,
+          'JSON.stringify(document.getAnimations()[0].effect.getTiming())',
+        ),
+        '{"delay":2000,"direction":"normal","duration":10000,"easing":'
+        '"linear","endDelay":0,"fill":"both","iterationStart":0,"iterations"'
+        ':1}',
+      );
+    });
+
+    test('moves with currentTime, and keeps its play state', () {
+      final preview = _open(_paused);
+      addTearDown(preview.dispose);
+      expect(
+        _eval(
+          preview,
+          '(function () { var an = document.getAnimations()[0], r = [];'
+          ' [0, 7000, 12000, 20000].forEach(function (t) {'
+          ' an.currentTime = t; r.push(an.currentTime,'
+          ' getComputedStyle(document.getElementById("a")).opacity,'
+          ' an.playState) }); return r.join(" ") })()',
+        ),
+        '0 0.2 paused 7000 0.5 paused 12000 0.8 paused 20000 0.8 paused',
+      );
+    });
+
+    test('is finished, cancelled and played again by script', () {
+      final preview = _open(_paused);
+      addTearDown(preview.dispose);
+      expect(
+        _eval(
+          preview,
+          '(function () { var a = document.getElementById("a"),'
+          ' an = a.getAnimations()[0], r = []; an.finish();'
+          ' r.push(an.playState, an.currentTime,'
+          ' getComputedStyle(a).opacity, a.getAnimations().length);'
+          ' an.play(); r.push(an.playState, an.currentTime,'
+          ' getComputedStyle(a).opacity); an.cancel();'
+          ' r.push(an.playState, String(an.currentTime),'
+          ' a.getAnimations().length);'
+          ' return r.join(" ") })()',
+        ),
+        'finished 12000 0.8 1 running 0 0.2 idle null 0',
+      );
+    });
+
+    test('plays a paused one and pauses it again', () {
+      final preview = _open(_paused);
+      addTearDown(preview.dispose);
+      expect(
+        _eval(
+          preview,
+          '(function () { var an = document.getAnimations()[0], r = [];'
+          ' r.push(an.playState); an.play(); r.push(an.playState);'
+          ' an.pause(); r.push(an.playState); return r.join() })()',
+        ),
+        'paused,running,paused',
+      );
+    });
+
+    test('a finished one that fills nothing is no longer listed', () {
+      final preview = _open(
+        '<style>@keyframes k { from { opacity: 0.2 } to { opacity: 0.8 } }'
+        ' #a { animation: k 10s paused }</style><div id="a"></div>',
+      );
+      addTearDown(preview.dispose);
+      expect(
+        _eval(
+          preview,
+          '(function () { var a = document.getElementById("a"),'
+          ' an = a.getAnimations()[0]; an.finish();'
+          ' return [an.playState, an.currentTime,'
+          ' getComputedStyle(a).opacity, a.getAnimations().length].join() })()',
+        ),
+        'finished,10000,1,0',
+      );
+    });
+
+    test('reports where it stands in getComputedTiming()', () {
+      final preview = _open(
+        '<style>@keyframes k { from { opacity: 0.2 } to { opacity: 0.8 } }'
+        ' #a { animation: k 10s 2s 2 linear paused both }</style>'
+        '<div id="a"></div>',
+      );
+      addTearDown(preview.dispose);
+      expect(
+        _eval(
+          preview,
+          '(function () { var an = document.getAnimations()[0], r = [];'
+          ' [0, 7000, 12000, 22000, 30000].forEach(function (t) {'
+          ' an.currentTime = t; var c = an.effect.getComputedTiming();'
+          ' r.push([c.progress, c.currentIteration, c.localTime,'
+          ' c.activeDuration, c.endTime].join("/")) }); return r.join(" ") })()',
+        ),
+        '0/0/0/20000/22000 0.5/0/7000/20000/22000 0/1/12000/20000/22000'
+        ' 1/1/22000/20000/22000 1/1/30000/20000/22000',
+      );
+    });
+  });
+
+  group('getAnimations() of transitions', () {
+    test('lists a running transition as a CSSTransition', () {
+      final preview = _open(_fade);
+      addTearDown(preview.dispose);
+      expect(
+        _eval(
+          preview,
+          '(function () { $_startFade; var t = an.effect.getTiming();'
+          ' return [a.getAnimations().length, an.constructor.name,'
+          ' an.transitionProperty, an.playState, t.delay, t.duration,'
+          ' t.easing, t.fill, an instanceof CSSTransition].join() })()',
+        ),
+        '1,CSSTransition,opacity,running,5000,10000,linear,backwards,true',
+      );
+    });
+
+    test('is paused and moved by script, and finished or cancelled', () {
+      final preview = _open(_fade);
+      addTearDown(preview.dispose);
+      expect(
+        _eval(
+          preview,
+          '(function () { $_startFade; an.pause(); var r = [an.playState];'
+          ' [0, 5000, 10000, 15000].forEach(function (t) {'
+          ' an.currentTime = t; r.push(getComputedStyle(a).opacity) });'
+          ' return r.join() })()',
+        ),
+        'paused,0,0,0.5,1',
+      );
+    });
+
+    test('is cancelled by script and leaves the end value', () {
+      final preview = _open(_fade);
+      addTearDown(preview.dispose);
+      expect(
+        _eval(
+          preview,
+          '(function () { $_startFade; an.cancel();'
+          ' return [an.playState, a.getAnimations().length,'
+          ' getComputedStyle(a).opacity].join() })()',
+        ),
+        'idle,0,1',
+      );
+    });
+
+    test('finishing one leaves the end value and the end time', () {
+      final preview = _open(_fade);
+      addTearDown(preview.dispose);
+      expect(
+        _eval(
+          preview,
+          '(function () { $_startFade; an.finish();'
+          ' return [an.playState, a.getAnimations().length,'
+          ' getComputedStyle(a).opacity, an.currentTime].join() })()',
+        ),
+        'finished,0,1,15000',
+      );
+    });
+
+    test('comes before animations, and each kind in document order', () {
+      final preview = _open(
+        '<style>@keyframes k { from { opacity: 0 } to { opacity: 1 } }'
+        ' .x { width: 10px; animation: k 10s paused;'
+        ' transition: width 5s 100s }</style>'
+        '<div class="x" id="a"></div><div class="x" id="b"></div>',
+      );
+      addTearDown(preview.dispose);
+      expect(
+        _eval(
+          preview,
+          '(function () { var a = document.getElementById("a"),'
+          ' b = document.getElementById("b"); getComputedStyle(a).width;'
+          ' var sc = document.createElement("div"); document.body.append(sc);'
+          ' sc.animate({height: [1, 2]}, {duration: 100000}).pause();'
+          ' b.style.width = "20px"; a.style.width = "20px";'
+          ' return document.getAnimations().map(function (x) {'
+          ' return x.constructor.name + ":" + (x.effect.target.id || "sc") +'
+          ' ":" + (x.animationName || x.transitionProperty || "script") })'
+          '.join() })()',
+        ),
+        'CSSTransition:a:width,CSSTransition:b:width,CSSAnimation:a:k,'
+        'CSSAnimation:b:k,Animation:sc:script',
+      );
+    });
+
+    test('lists several of an element by property name', () {
+      final preview = _open(
+        '<style>#a { width: 10px; height: 10px; opacity: 0;'
+        ' transition: width 10s, opacity 10s, height 10s }</style>'
+        '<div id="a"></div>',
+      );
+      addTearDown(preview.dispose);
+      expect(
+        _eval(
+          preview,
+          '(function () { var a = document.getElementById("a");'
+          ' getComputedStyle(a).width; a.style.height = "20px";'
+          ' a.style.width = "20px"; a.style.opacity = "1";'
+          ' return a.getAnimations().map(function (x) {'
+          ' return x.transitionProperty }).join() })()',
+        ),
+        'height,opacity,width',
+      );
+    });
+  });
+
+  test('getAnimations({subtree: true}) reaches the elements below', () {
+    final preview = _open(
+      '<style>@keyframes k { from { opacity: 0 } to { opacity: 1 } }'
+      ' .x { animation: k 10s paused }</style>'
+      '<div id="p"><div class="x"></div></div>',
+    );
+    addTearDown(preview.dispose);
+    expect(
+      _eval(
+        preview,
+        '[document.getElementById("p").getAnimations().length,'
+        ' document.getElementById("p").getAnimations({subtree: true})'
+        '.length]',
+      ),
+      '0,1',
+    );
+  });
+}

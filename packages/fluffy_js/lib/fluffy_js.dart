@@ -13,6 +13,7 @@ export 'package:fluffy_js/src/dom/dom_context.dart'
         DomBox,
         DomEnvironment,
         DomScrollAnimation,
+        DomTimedAnimation,
         DomTimeline,
         DomTimelineBoxes,
         DomTimelineSource,
