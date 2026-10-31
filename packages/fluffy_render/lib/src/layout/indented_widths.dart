@@ -36,7 +36,14 @@ abstract final class IndentedWidths {
     final paragraph = script.build()
       ..layout(const ui.ParagraphConstraints(width: _unbounded));
     try {
-      final longest = LayoutUnit.ceil(paragraph.maxIntrinsicWidth);
+      // The text engine raises a paragraph's widest line to its widest
+      // word, which a line pulled back by a negative indent is narrower
+      // than; Chrome does not.
+      final pulled = indents.first < 0 || indents.afterBreak < 0;
+      final longest = LayoutUnit.ceil(switch (pulled) {
+        true => paragraph.longestLine,
+        false => paragraph.maxIntrinsicWidth,
+      });
       final (first, rest) = _words(paragraph, script.plainText);
       final (least, _) = plain;
       // The widest word, unless that is the first.

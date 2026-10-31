@@ -113,4 +113,15 @@ void main() {
     expect(doc.boxOf('d').width, closeTo(70, 0.01));
     expect(doc.boxOf('e').width, closeTo(60, 0.01));
   });
+
+  test('a hanging box sized to its widest line is not raised to its '
+      'narrowest', () {
+    // The text engine gives a paragraph at least its widest word as its
+    // widest line; the line with its first word pulled back is narrower.
+    final doc = layoutHtml(
+      '<div id="d" style="width: max-content; text-indent: 30px hanging">'
+      'a bbb</div>',
+    );
+    expect(doc.boxOf('d').width, closeTo(50, 0.01));
+  });
 }
