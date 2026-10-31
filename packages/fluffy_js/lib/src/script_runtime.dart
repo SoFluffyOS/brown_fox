@@ -47,6 +47,7 @@ import 'package:fluffy_js/src/dom/traversal_api.dart';
 import 'package:fluffy_js/src/dom/typed_om.dart';
 import 'package:fluffy_js/src/dom/url_api.dart';
 import 'package:fluffy_js/src/dom/url_pattern_api.dart';
+import 'package:fluffy_js/src/dom/view_transition_api.dart';
 import 'package:fluffy_js/src/dom/websocket_api.dart';
 import 'package:fluffy_js/src/dom/window_api.dart';
 import 'package:fluffy_js/src/dom/window_extras.dart';
@@ -214,6 +215,7 @@ final class ScriptRuntime
             height: environment.viewportHeight,
           ))
       ..install();
+    ViewTransitionApi(ctx, exceptions, timers).install();
     UrlApi(ctx).install();
     UrlPatternApi(ctx).install();
     network = NetworkApi(ctx, window, eventTargets, abort, exceptions)
