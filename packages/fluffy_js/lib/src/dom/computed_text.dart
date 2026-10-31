@@ -537,6 +537,13 @@ final class ComputedText {
   }
 
   String _animation() {
+    // The shorthand resets the timeline and the range, so it writes
+    // nothing for an animation that has either.
+    final plain =
+        _named('animation-timeline') == 'auto' &&
+        _named('animation-range-start') == 'normal' &&
+        _named('animation-range-end') == 'normal';
+    if (!plain) return '';
     final names = _list('animation-name');
     final durations = _list('animation-duration');
     final timings = _list('animation-timing-function');

@@ -6,6 +6,7 @@ import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/computed_text.dart';
 import 'package:fluffy_js/src/dom/css_property_names.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/style_animation.dart';
 import 'package:fluffy_js/src/dom/style_longhands.dart';
 import 'package:fluffy_js/src/dom/token_list.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
@@ -265,14 +266,18 @@ List<(String, String)> parseDeclarations(String text) {
 }
 
 /// A declaration block written as text.
-String serializeDeclarations(List<(String, String)> declarations) {
-  final count = declarations.length;
+String serializeDeclarations(List<(String, String)> written) {
+  final count = written.length;
   if (count == 0) return '';
+  final declarations = switch (StyleAnimations.involves(written)) {
+    true => StyleAnimations.group(written),
+    false => written,
+  };
   // Joining by hand beats a buffer for the few declarations an element has.
-  if (count > 12) return _serializeMany(declarations);
+  if (declarations.length > 12) return _serializeMany(declarations);
   final (firstName, firstValue) = declarations[0];
   var text = '$firstName: $firstValue';
-  for (var index = 1; index < count; index++) {
+  for (var index = 1; index < declarations.length; index++) {
     final (name, value) = declarations[index];
     text = '$text; $name: $value';
   }
@@ -396,7 +401,7 @@ abstract base class JsStyleBase extends JsObject {
       final part = StyleLonghands.valueOf(lower, value, kebab);
       if (part != null) return part;
     }
-    return '';
+    return StyleAnimations.shorthandValue(list, kebab) ?? '';
   }
 
   String priority(String name) {
@@ -410,7 +415,10 @@ abstract base class JsStyleBase extends JsObject {
         false => '',
       };
     }
-    return '';
+    return switch (StyleAnimations.isImportant(list, kebab)) {
+      true => 'important',
+      false => '',
+    };
   }
 
   /// Where a trailing `!important` starts in [value], or -1.
@@ -434,7 +442,28 @@ abstract base class JsStyleBase extends JsObject {
     };
     if (written == null) return;
     final kept = declarations();
-    _removeNamed(kept, kebab);
+    final longhands = switch (expandsShorthands && written.isNotEmpty) {
+      true => StyleAnimations.expand(kebab, written),
+      false => null,
+    };
+    // The animation shorthands are kept as their longhands, each set where
+    // it stands, or at the end when it is new.
+    if (longhands != null) {
+      for (final (longhand, text) in longhands) {
+        _setInPlace(kept, longhand, text, priority);
+      }
+      store(kept);
+      return;
+    }
+    if (expandsShorthands &&
+        written.isNotEmpty &&
+        StyleAnimations.isLonghand(kebab)) {
+      _setInPlace(kept, kebab, written, priority);
+      store(kept);
+      return;
+    }
+    final place = kept.indexWhere((declared) => declared.$1 == kebab);
+    _removeFamily(kept, kebab);
     // A shorthand whose parts are all initial has no text of its own and is
     // kept as its parts.
     final initial = switch (trimmed.isNotEmpty && written.isEmpty) {
@@ -450,13 +479,19 @@ abstract base class JsStyleBase extends JsObject {
       }
     }
     if (written.isNotEmpty) {
-      kept.add((
+      final entry = (
         kebab,
         switch (priority) {
           'important' => '$written !important',
           _ => written,
         },
-      ));
+      );
+      // A property that is set again keeps its place in the block.
+      if (place >= 0 && initial == null) {
+        kept.insert(place, entry);
+      } else {
+        kept.add(entry);
+      }
     }
     store(kept);
   }
@@ -465,11 +500,43 @@ abstract base class JsStyleBase extends JsObject {
   /// of that property. A rule's declarations keep what the sheet said.
   String? normalizeValue(String kebab, String value) => value;
 
+  /// Whether the animation shorthands are kept as their longhands, which
+  /// needs their values written in full, as [normalizeValue] writes them.
+  bool get expandsShorthands => false;
+
+  /// Sets [name] in [list] where it already is, or at the end.
+  static void _setInPlace(
+    List<(String, String)> list,
+    String name,
+    String value,
+    String priority,
+  ) {
+    final entry = (
+      name,
+      StyleAnimations.withPriority(value, important: priority == 'important'),
+    );
+    final at = list.indexWhere((declared) => declared.$1 == name);
+    if (at < 0) {
+      list.add(entry);
+      return;
+    }
+    list[at] = entry;
+  }
+
+  /// Drops [kebab] from [list], and every longhand a shorthand of the
+  /// animation family stands for.
+  static void _removeFamily(List<(String, String)> list, String kebab) {
+    _removeNamed(list, kebab);
+    for (final longhand in StyleAnimations.longhands[kebab] ?? const []) {
+      _removeNamed(list, longhand);
+    }
+  }
+
   String removeProperty(String name) {
     final kebab = standardPropertyName(name);
     final previous = property(kebab);
     final kept = declarations();
-    _removeNamed(kept, kebab);
+    _removeFamily(kept, kebab);
     store(kept);
     return previous;
   }
@@ -518,6 +585,7 @@ final class JsStyleObject extends JsStyleBase {
   /// written form, and a property that is set twice once, by its last value.
   List<(String, String)> _checked(List<(String, String)> parsed) {
     final kept = <(String, String)>[];
+    var anyImportant = false;
     for (final (given, raw) in parsed) {
       final custom = given.startsWith('--');
       final name = switch (custom) {
@@ -531,32 +599,62 @@ final class JsStyleObject extends JsStyleBase {
       };
       final value = ctx.specifiedValue.normalize(name, body);
       if (value == null) continue;
-      JsStyleBase._removeNamed(kept, name);
+      final flagged = important >= 0;
+      anyImportant = anyImportant || flagged;
       final initial = switch (value.isEmpty) {
         true => SpecifiedValue.initialLonghands(name),
         false => null,
       };
       if (initial != null) {
+        JsStyleBase._removeNamed(kept, name);
         for (final (longhand, text) in initial) {
           JsStyleBase._removeNamed(kept, longhand);
           kept.add((longhand, text));
         }
         continue;
       }
-      kept.add((
-        name,
-        switch (important < 0) {
-          true => value,
-          false => '$value !important',
-        },
-      ));
+      final parts = StyleAnimations.expand(name, value) ?? [(name, value)];
+      for (final (part, text) in parts) {
+        _keepLast(kept, part, text, important: flagged);
+      }
     }
-    return kept;
+    if (!anyImportant) return kept;
+    // As a browser keeps a block: the properties set without a priority
+    // first, then the important ones.
+    return [
+      for (final declared in kept)
+        if (!_isImportant(declared)) declared,
+      for (final declared in kept)
+        if (_isImportant(declared)) declared,
+    ];
+  }
+
+  static bool _isImportant((String, String) declared) =>
+      JsStyleBase._importantAt(declared.$2) >= 0;
+
+  /// Adds [name] to [kept] as the last word on it: it replaces an earlier
+  /// declaration, but a declaration without a priority does not replace an
+  /// important one.
+  static void _keepLast(
+    List<(String, String)> kept,
+    String name,
+    String value, {
+    required bool important,
+  }) {
+    final earlier = kept.indexWhere((declared) => declared.$1 == name);
+    if (earlier >= 0) {
+      if (!important && _isImportant(kept[earlier])) return;
+      kept.removeAt(earlier);
+    }
+    kept.add((name, StyleAnimations.withPriority(value, important: important)));
   }
 
   @override
   String? normalizeValue(String kebab, String value) =>
       ctx.specifiedValue.normalize(kebab, value);
+
+  @override
+  bool get expandsShorthands => true;
 
   @override
   void store(List<(String, String)> declarations) {

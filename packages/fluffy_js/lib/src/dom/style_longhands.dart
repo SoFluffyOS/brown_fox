@@ -84,7 +84,7 @@ abstract final class StyleLonghands {
     if (TimelineValues.longhands.containsKey(property)) {
       return TimelineValues.longhandOf(property, value, longhand);
     }
-    final parts = _split(value);
+    final parts = splitWords(value);
     if (parts.isEmpty) return null;
     if (_boxes.containsKey(property)) {
       return switch ((parts.length, position)) {
@@ -135,7 +135,7 @@ abstract final class StyleLonghands {
   /// style, the small-caps variant, the weight and the stretch, in any order;
   /// after it come the line height and the family.
   static String? _fontPart(String value, String longhand) {
-    final parts = _split(value);
+    final parts = splitWords(value);
     final sizeAt = parts.indexWhere(
       (part) =>
           _fontSizes.contains(part.toLowerCase()) ||
@@ -208,7 +208,7 @@ abstract final class StyleLonghands {
   /// What `transition: ...` gives [longhand]: one entry for each of the
   /// comma-separated layers.
   static String? _transitionPart(String value, String longhand) {
-    final layers = _splitCommas(value);
+    final layers = splitCommas(value);
     final out = <String>[];
     for (final layer in layers) {
       var property = 'all';
@@ -216,7 +216,7 @@ abstract final class StyleLonghands {
       String? delay;
       var easing = 'ease';
       var behavior = 'normal';
-      for (final part in _split(layer)) {
+      for (final part in splitWords(layer)) {
         final lower = part.toLowerCase();
         if (_time.hasMatch(part)) {
           if (duration == null) {
@@ -245,7 +245,7 @@ abstract final class StyleLonghands {
   }
 
   /// [value] split at top-level commas.
-  static List<String> _splitCommas(String value) {
+  static List<String> splitCommas(String value) {
     final parts = <String>[];
     var depth = 0;
     var start = 0;
@@ -302,7 +302,7 @@ abstract final class StyleLonghands {
   }
 
   /// [value] split at top-level spaces.
-  static List<String> _split(String value) {
+  static List<String> splitWords(String value) {
     final parts = <String>[];
     var depth = 0;
     var start = 0;
