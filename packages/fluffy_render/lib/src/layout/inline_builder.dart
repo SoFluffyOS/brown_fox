@@ -1764,9 +1764,9 @@ final class InlineBuilder {
     _pendingSpace = false;
     if (_atLineStart) return;
     final owner = _pendingOwner;
-    final ownedHere =
-        owner == DocumentArena.noNode ||
-        identical(engine.style(owner), engine.style(_textNode));
+    // A space another text node ended in is its own, as Chrome counts it,
+    // and stays out of this node's slice.
+    final ownedHere = owner == DocumentArena.noNode || owner == _textNode;
     if (ownedHere) {
       _pendingOwner = DocumentArena.noNode;
       out.write(spaceChar);
