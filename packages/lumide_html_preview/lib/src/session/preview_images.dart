@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -98,14 +99,48 @@ final class PreviewImages extends ReplacedSizes {
 
   @override
   ui.Size? imageSize(int node) {
-    final vector = svgImage(node);
-    if (vector != null) return ui.Size(vector.width, vector.height);
     final source = _sourceOf(node);
     if (source == null) return null;
-    // Asking starts the load, and remembers the box so it alone is laid out
-    // again when the picture arrives.
+    if (_isSvg(source)) {
+      final vector = svgImage(node);
+      if (vector == null) return null;
+      return ui.Size(vector.width, vector.height);
+    }
+    // A picture loading or loaded is only read: layout of a page of 2,000
+    // pictures went through the load of each one every pass.
+    if (_sizes[source] case final known?) return known;
+    // Asking starts a load the parser did not, and remembers the box so it
+    // alone is laid out again when the picture arrives.
     image(node);
     return _sizes[source];
+  }
+
+  /// The attribute version of the arena, plus one, when layout last reached
+  /// each picture element, by node: a picture reached again with nothing
+  /// changed is not looked up again.
+  Int32List _reachedAt = Int32List(0);
+
+  @override
+  void reached(int node) {
+    final current = document;
+    if (current == null) return;
+    final version = current.arena.attributeVersion + 1;
+    if (node < _reachedAt.length && _reachedAt[node] == version) return;
+    if (node >= _reachedAt.length) {
+      final grown = Int32List(math.max(node + 1, _reachedAt.length * 2));
+      grown.setAll(0, _reachedAt);
+      _reachedAt = grown;
+    }
+    _reachedAt[node] = version;
+    final source = _sourceOf(node);
+    if (source == null) return;
+    // Starts a picture the parser left, as one loaded lazily, near the view.
+    switch (_isSvg(source)) {
+      case true:
+        svgImage(node);
+      case false:
+        image(node);
+    }
   }
 
   /// Decoded pixels held now, for tests and profiling.
@@ -154,14 +189,29 @@ final class PreviewImages extends ReplacedSizes {
   }
 
   static bool _isSvg(String source) {
-    final lower = source.toLowerCase();
-    if (lower.startsWith('data:image/svg')) return true;
-    final cut = lower.indexOf(RegExp(r'[?#]'));
-    final path = switch (cut < 0) {
-      true => lower,
-      false => lower.substring(0, cut),
-    };
-    return path.endsWith('.svg');
+    if (_startsWithIgnoringCase(source, 'data:image/svg')) return true;
+    var end = source.length;
+    final query = source.indexOf('?');
+    if (query >= 0) end = query;
+    final fragment = source.indexOf('#');
+    if (fragment >= 0 && fragment < end) end = fragment;
+    if (end < 4) return false;
+    return _startsWithIgnoringCase(source.substring(end - 4, end), '.svg');
+  }
+
+  /// Whether [text] starts with the lower-case ASCII [prefix], whatever the
+  /// case of its letters.
+  static bool _startsWithIgnoringCase(String text, String prefix) {
+    if (text.length < prefix.length) return false;
+    for (var index = 0; index < prefix.length; index++) {
+      final unit = text.codeUnitAt(index);
+      final lower = switch (unit >= 0x41 && unit <= 0x5A) {
+        true => unit + 0x20,
+        false => unit,
+      };
+      if (lower != prefix.codeUnitAt(index)) return false;
+    }
+    return true;
   }
 
   @override
@@ -313,14 +363,22 @@ final class PreviewImages extends ReplacedSizes {
   }
 
   /// Starts loading [source] now, before layout asks for it, so the file
-  /// downloads while the stylesheets do.
+  /// downloads while the stylesheets do and layout only reads its size, as
+  /// a browser's preload scanner starts the pictures of the markup. A file
+  /// on disk is read after the current work, not inside the parse.
   void preload(String source) {
     if (source.isEmpty) return;
     // A picture another page decoded is taken when its box asks for it: a
     // page of thousands then copies only those it lays out.
     final url = _urlOf(source);
     if (url != null && !_isSvg(source) && _shared.contains(url)) return;
-    unawaited(_ensureLoaded(source));
+    final readsFile = url == null && !source.startsWith('data:');
+    if (!readsFile || _isSvg(source)) {
+      unawaited(_ensureLoaded(source));
+      return;
+    }
+    if (_decoded.containsKey(source)) return;
+    _loads.putIfAbsent(source, () => Future(() => _loadOrFail(source)));
   }
 
   /// Completes when [source] has loaded: `true` if it can be drawn.

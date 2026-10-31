@@ -36,6 +36,11 @@ class ReplacedSizes {
   /// The decoded image behind [node], once loaded, for painting.
   ui.Image? image(int node) => null;
 
+  /// Told that layout reached the picture element [node], whose size its
+  /// attributes give: a host starts loading a picture the parser did not,
+  /// as one loaded only once it nears the view.
+  void reached(int node) {}
+
   /// Whether loading the image behind [node] failed, so a browser shows its
   /// `alt` text instead.
   bool isBroken(int node) => false;
@@ -119,6 +124,11 @@ class ReplacedSizes {
     double? attributeWidth,
     double? attributeHeight,
   ) {
+    // Both sizes given: the picture's own size does not matter.
+    if ((attributeWidth, attributeHeight) case (final width?, final height?)) {
+      reached(node);
+      return (width: width, height: height, ratio: true);
+    }
     final natural = imageSize(node);
     final naturalWidth = natural?.width;
     final naturalHeight = natural?.height;
@@ -128,8 +138,6 @@ class ReplacedSizes {
         naturalWidth > 0 &&
         naturalHeight > 0;
     switch ((attributeWidth, attributeHeight)) {
-      case (final width?, final height?):
-        return (width: width, height: height, ratio: true);
       case (final width?, null):
         final ratio = switch (known) {
           true => (naturalHeight ?? 0) / (naturalWidth ?? 1),

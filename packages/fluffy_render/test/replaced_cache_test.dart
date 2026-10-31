@@ -43,6 +43,25 @@ FluffyDocument _page(_Pictures pictures, int count) {
 }
 
 void main() {
+  test('a picture given both its sizes is laid out without asking for its '
+      'own', () {
+    final pictures = _Pictures();
+    final document = FluffyDocument(
+      fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+      replacedSizes: pictures,
+    );
+    document.loadString(
+      '<p><img id="sized" src="a.png" width="32" height="20">'
+      '<img id="free" src="b.png" width="32"></p>',
+    );
+    document.pump(800, 600);
+    expect(document.boxOf('sized').width, 32);
+    expect(document.boxOf('sized').height, 20);
+    // Only the picture whose height follows its own ratio was asked for.
+    expect(document.boxOf('free').height, 24);
+    expect(pictures.asked, 1);
+  });
+
   test('pictures laid out again at a new width are not measured again', () {
     final pictures = _Pictures();
     final doc = _page(pictures, 200);

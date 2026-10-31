@@ -1087,7 +1087,9 @@ class PreviewSession extends ChangeNotifier {
     if (_remote != null && result != null && load == null) {
       blocking.addAll(_requestFiles(document, result, images, baseUrl));
     }
-    if (_remote == null && result != null) _preloadFonts(document, result);
+    if (_remote == null && result != null) {
+      _preloadLocal(document, result, images);
+    }
     faviconUrl = _iconOf(document, baseUrl);
     final pageTitle = _titleOf(document);
     title = pageTitle ?? _fallbackTitle();
@@ -1154,13 +1156,19 @@ class PreviewSession extends ChangeNotifier {
   }
 
   /// Starts the fonts the markup of a page read from disk preloads, so their
-  /// time counts from the start of the page.
-  void _preloadFonts(FluffyDocument document, HtmlParseResult result) {
-    for (final (:reference, :destination) in scanPage(
-      document.arena,
-      result,
-    ).preloads) {
+  /// time counts from the start of the page, and its pictures, so layout
+  /// only reads their sizes.
+  void _preloadLocal(
+    FluffyDocument document,
+    HtmlParseResult result,
+    PreviewImages images,
+  ) {
+    final scanned = scanPage(document.arena, result);
+    for (final (:reference, :destination) in scanned.preloads) {
       if (destination == 'font') _pageFonts.preload(reference);
+    }
+    for (final src in scanned.images) {
+      images.preload(src);
     }
   }
 
