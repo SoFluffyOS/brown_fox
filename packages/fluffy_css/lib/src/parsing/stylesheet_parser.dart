@@ -302,9 +302,13 @@ final class StyleSheetParser {
         close++;
       }
       final selectors = body.substring(cursor, open).trim().toLowerCase();
-      final declarations = _declarationList(
-        body.substring(open + 1, close - 1),
-      );
+      // A declaration marked important is no part of a keyframe.
+      final declarations = [
+        for (final declaration in _declarationList(
+          body.substring(open + 1, close - 1),
+        ))
+          if (!declaration.important) declaration,
+      ];
       for (final part in selectors.split(',')) {
         final stop = part.trim();
         final offset = switch (stop) {

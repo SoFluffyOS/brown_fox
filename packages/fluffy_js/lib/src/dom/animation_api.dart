@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
+import 'package:fluffy_js/src/dom/animation_keyframes.dart';
 import 'package:fluffy_js/src/dom/animation_timing.dart';
 import 'package:fluffy_js/src/dom/cssom_api.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
@@ -1498,16 +1499,42 @@ final class AnimationApi {
       _refresh(animation.node);
       return undefined;
     });
-    vm.method(
-      effect,
-      'getKeyframes',
-      (_, _) => vm.newArray([
+    vm.method(effect, 'getKeyframes', (_, _) {
+      if (animation.isTimed && !animation.isTransition) {
+        if (_cssKeyframes(animation) case final frames?) return frames;
+      }
+      return vm.newArray([
         for (final frame in animation.frames)
           vm.newObject()..let((object) => frame.forEach(object.put)),
-      ]),
-    );
+      ]);
+    });
     vm.accessor(effect, 'target', (_, _) => ctx.wrap(animation.node));
     return effect;
+  }
+
+  /// The frames of the `@keyframes` rule a CSS animation runs, as Chrome's
+  /// `getKeyframes()` writes them; `null` when the rule is gone.
+  JsArray? _cssKeyframes(JsAnimation animation) {
+    final state = _liveState(animation);
+    final frames = KeyframeReader(ctx).read(
+      animation.node,
+      animation.keyframeName,
+      state?.easing ?? 'ease',
+    );
+    if (frames == null) return null;
+    return vm.newArray([
+      for (final frame in frames)
+        vm.newObject()
+          ..put('offset', frame.offset)
+          ..put('easing', frame.easing)
+          ..put('composite', frame.composite)
+          ..let((object) {
+            for (final (name, value) in frame.values) {
+              object.put(name, value);
+            }
+          })
+          ..put('computedOffset', frame.offset),
+    ]);
   }
 
   JsObject _timingObject(JsAnimation animation) {

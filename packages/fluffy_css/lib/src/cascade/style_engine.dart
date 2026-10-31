@@ -475,6 +475,32 @@ final class StyleEngine implements StyleInvalidation {
     return pool[arena.styleId[node]];
   }
 
+  /// The style [base], an element's own, would have with [declarations]
+  /// set on it, resolved the way the cascade resolves them against [parent]:
+  /// what a keyframe's values come to for that element. Nothing is
+  /// restyled; inherited effects of the declarations on other properties
+  /// are not followed.
+  ComputedStyle styleWith(
+    ComputedStyle base,
+    ComputedStyle parent,
+    Iterable<Declaration> declarations,
+  ) {
+    for (var prop = 0; prop < Prop.count; prop++) {
+      _kinds[prop] = base.kindOf(prop);
+      _first[prop] = base.numberOf(prop);
+      _second[prop] = base.pxOf(prop);
+    }
+    final rootFont = _rootFontSize;
+    for (final declaration in declarations) {
+      final value = declaration.value;
+      if (declaration.kind != DeclarationKind.longhand || value == null) {
+        continue;
+      }
+      _assign(declaration.prop, value, parent, base.fontSize, rootFont);
+    }
+    return pool[pool.intern(_kinds, _first, _second)];
+  }
+
   /// Whether the first pass styles only the top of the document, about
   /// [onDemandBudget] elements in document order, and leaves the rest to
   /// be styled when something reads their style: layout as it reaches

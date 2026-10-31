@@ -414,6 +414,140 @@ void main() {
     });
   });
 
+  group('getKeyframes() of CSS animations', () {
+    // Chrome lists the properties of a frame in the order of a hash set; the
+    // frames are read with their keys sorted.
+    String keyframes(String page) {
+      final preview = _open(page);
+      addTearDown(preview.dispose);
+      return _eval(
+        preview,
+        '(function () { var frames = document.getElementById("a")'
+        '.getAnimations()[0].effect.getKeyframes();'
+        ' return JSON.stringify(frames.map(function (frame) {'
+        ' var sorted = {}; Object.keys(frame).sort().forEach(function (key) {'
+        ' sorted[key] = frame[key] }); return sorted })) })()',
+      );
+    }
+
+    test('lists the frames of a rule with their offsets', () {
+      expect(
+        keyframes(
+          r'''<style>@keyframes k{from{opacity:0}to{opacity:1}} #a{animation:k 10s paused}</style><div id=a></div>''',
+        ),
+        r'''[{"composite":"auto","computedOffset":0,"easing":"ease","offset":0,"opacity":"0"},{"composite":"auto","computedOffset":1,"easing":"ease","offset":1,"opacity":"1"}]''',
+      );
+    });
+
+    test('keeps each frame to the properties it sets', () {
+      expect(
+        keyframes(
+          r'''<style>@keyframes k{0%{opacity:0;width:10px}50%{opacity:.5}100%{opacity:1;width:50px}} #a{animation:k 10s paused}</style><div id=a></div>''',
+        ),
+        r'''[{"composite":"auto","computedOffset":0,"easing":"ease","offset":0,"opacity":"0","width":"10px"},{"composite":"auto","computedOffset":0.5,"easing":"ease","offset":0.5,"opacity":"0.5"},{"composite":"auto","computedOffset":1,"easing":"ease","offset":1,"opacity":"1","width":"50px"}]''',
+      );
+    });
+
+    test('takes the easing of a frame from the frame, else from the animation', () {
+      expect(
+        keyframes(
+          r'''<style>@keyframes k{from{opacity:0;animation-timing-function:linear}50%{opacity:.5;animation-timing-function:ease-in}to{opacity:1}} #a{animation:k 10s paused}</style><div id=a></div>''',
+        ),
+        r'''[{"composite":"auto","computedOffset":0,"easing":"linear","offset":0,"opacity":"0"},{"composite":"auto","computedOffset":0.5,"easing":"ease-in","offset":0.5,"opacity":"0.5"},{"composite":"auto","computedOffset":1,"easing":"ease","offset":1,"opacity":"1"}]''',
+      );
+    });
+
+    test('writes a timing function the way Chrome does', () {
+      expect(
+        keyframes(
+          r'''<style>@keyframes k{from{opacity:0}to{opacity:1}} #a{animation:k 10s cubic-bezier(0.1,0.2,0.3,0.4) paused}</style><div id=a></div>''',
+        ),
+        r'''[{"composite":"auto","computedOffset":0,"easing":"cubic-bezier(0.1, 0.2, 0.3, 0.4)","offset":0,"opacity":"0"},{"composite":"auto","computedOffset":1,"easing":"cubic-bezier(0.1, 0.2, 0.3, 0.4)","offset":1,"opacity":"1"}]''',
+      );
+    });
+
+    test('writes colors as computed values', () {
+      expect(
+        keyframes(
+          r'''<style>@keyframes k{from{color:red;background-color:#00f}to{color:rgb(0 128 0 / 50%);background-color:hsl(120 100% 50%)}} #a{animation:k 10s paused}</style><div id=a></div>''',
+        ),
+        r'''[{"backgroundColor":"rgb(0, 0, 255)","color":"rgb(255, 0, 0)","composite":"auto","computedOffset":0,"easing":"ease","offset":0},{"backgroundColor":"rgb(0, 255, 0)","color":"rgba(0, 128, 0, 0.5)","composite":"auto","computedOffset":1,"easing":"ease","offset":1}]''',
+      );
+    });
+
+    test('writes lengths as computed values', () {
+      expect(
+        keyframes(
+          r'''<style>@keyframes k{from{width:2em;height:10%;margin-left:calc(1px + 2px)}to{width:50px;height:30%;margin-left:1rem}} #a{font-size:10px;animation:k 10s paused}</style><div id=a></div>''',
+        ),
+        r'''[{"composite":"auto","computedOffset":0,"easing":"ease","height":"10%","marginLeft":"3px","offset":0,"width":"20px"},{"composite":"auto","computedOffset":1,"easing":"ease","height":"30%","marginLeft":"16px","offset":1,"width":"50px"}]''',
+      );
+    });
+
+    test('fills the offsets a rule leaves out from the element, as replace', () {
+      expect(
+        keyframes(
+          r'''<style>@keyframes k{50%{opacity:.5}} #a{animation:k 10s paused}</style><div id=a></div>''',
+        ),
+        r'''[{"composite":"replace","computedOffset":0,"easing":"ease","offset":0,"opacity":"1"},{"composite":"auto","computedOffset":0.5,"easing":"ease","offset":0.5,"opacity":"0.5"},{"composite":"replace","computedOffset":1,"easing":"ease","offset":1,"opacity":"1"}]''',
+      );
+    });
+
+    test('fills the end of a rule with only a from', () {
+      expect(
+        keyframes(
+          r'''<style>@keyframes k{from{opacity:0.3}} #a{animation:k 10s paused}</style><div id=a></div>''',
+        ),
+        r'''[{"composite":"auto","computedOffset":0,"easing":"ease","offset":0,"opacity":"0.3"},{"composite":"replace","computedOffset":1,"easing":"ease","offset":1,"opacity":"1"}]''',
+      );
+    });
+
+    test('fills the property a frame lacks at its ends', () {
+      expect(
+        keyframes(
+          r'''<style>@keyframes k{from{opacity:abc;width:1px}to{opacity:1}} #a{animation:k 10s paused}</style><div id=a></div>''',
+        ),
+        r'''[{"composite":"auto","computedOffset":0,"easing":"ease","offset":0,"opacity":"1","width":"1px"},{"composite":"auto","computedOffset":1,"easing":"ease","offset":1,"opacity":"1","width":"auto"}]''',
+      );
+    });
+
+    test('sorts frames by offset and merges those at one offset', () {
+      expect(
+        keyframes(
+          r'''<style>@keyframes k{0%,100%{opacity:1}50%{opacity:0}} #a{animation:k 10s paused}</style><div id=a></div>''',
+        ),
+        r'''[{"composite":"auto","computedOffset":0,"easing":"ease","offset":0,"opacity":"1"},{"composite":"auto","computedOffset":0.5,"easing":"ease","offset":0.5,"opacity":"0"},{"composite":"auto","computedOffset":1,"easing":"ease","offset":1,"opacity":"1"}]''',
+      );
+    });
+
+    test('merges frames written at one offset', () {
+      expect(
+        keyframes(
+          r'''<style>@keyframes k{from{opacity:0}from{width:5px}to{opacity:1}} #a{animation:k 10s paused}</style><div id=a></div>''',
+        ),
+        r'''[{"composite":"auto","computedOffset":0,"easing":"ease","offset":0,"opacity":"0","width":"5px"},{"composite":"auto","computedOffset":1,"easing":"ease","offset":1,"opacity":"1","width":"auto"}]''',
+      );
+    });
+
+    test('expands shorthands into their longhands', () {
+      expect(
+        keyframes(
+          r'''<style>@keyframes k{from{margin:1px 2px}to{margin:5px}} #a{animation:k 10s paused}</style><div id=a></div>''',
+        ),
+        r'''[{"composite":"auto","computedOffset":0,"easing":"ease","marginBottom":"1px","marginLeft":"2px","marginRight":"2px","marginTop":"1px","offset":0},{"composite":"auto","computedOffset":1,"easing":"ease","marginBottom":"5px","marginLeft":"5px","marginRight":"5px","marginTop":"5px","offset":1}]''',
+      );
+    });
+
+    test('ignores a declaration marked important', () {
+      expect(
+        keyframes(
+          r'''<style>@keyframes k{from{opacity:0 !important}to{opacity:1}} #a{animation:k 10s paused}</style><div id=a></div>''',
+        ),
+        r'''[{"composite":"auto","computedOffset":0,"easing":"ease","offset":0,"opacity":"1"},{"composite":"auto","computedOffset":1,"easing":"ease","offset":1,"opacity":"1"}]''',
+      );
+    });
+  });
+
   test('getAnimations({subtree: true}) reaches the elements below', () {
     final preview = _open(
       '<style>@keyframes k { from { opacity: 0 } to { opacity: 1 } }'
