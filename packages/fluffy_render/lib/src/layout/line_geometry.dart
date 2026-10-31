@@ -66,6 +66,17 @@ final class LineGeometry {
   /// it, beside a float.
   bool get movesAcross => _lefts != null;
 
+  /// How wide the missing glyph is of the break each line ends in, that
+  /// the line was moved back by, or `null` when no line was.
+  Float64List? _breakGlyphs;
+
+  /// How far right of the rest of line [line] the break ending it stands:
+  /// the text engine puts it where the glyphs it moved start.
+  double breakGlyphOf(int line) => switch (_breakGlyphs) {
+    final glyphs? when line >= 0 && line < glyphs.length => glyphs[line],
+    _ => 0,
+  };
+
   /// How far right of where the text engine put it line [line] stands.
   double leftOf(int line) => switch (_lefts) {
     null => 0,
@@ -110,10 +121,9 @@ final class LineGeometry {
     }
   }
 
-  /// Moves the lines across and down as [plan] has them in [paragraph].
-  void _placeBeside(LinePlan plan, ui.Paragraph paragraph) {
-    final perLine = plan.perLine(paragraph, count);
-    _undoBreakGlyphs(plan, paragraph, perLine);
+  /// Moves the lines across and down as [perLine] has them, two numbers a
+  /// line (see [LinePlan.perLine]).
+  void _place(Float64List perLine) {
     var across = false;
     var drop = 0.0;
     final drops = Float64List(count);
@@ -139,20 +149,26 @@ final class LineGeometry {
     }
   }
 
-  /// Moves back the lines [plan] ends in text read from the right: the
-  /// text engine shapes the break that ends such a line in the text's font,
-  /// whose missing glyph stands at the line's left and moves its glyphs right
-  /// of where the line's metrics put them.
+  /// Moves back the lines ended by the breaks at [breaks] in text read from
+  /// the right: the text engine shapes the break that ends such a line in
+  /// the text's font, whose missing glyph stands at the line's left and
+  /// moves its glyphs right of where the line's metrics put them. With
+  /// [readsRight] only a break after a box that reads from the right is
+  /// looked at.
   static void _undoBreakGlyphs(
-    LinePlan plan,
+    Iterable<int> breaks,
     ui.Paragraph paragraph,
-    Float64List perLine,
-  ) {
-    for (final at in plan.breaks) {
+    Float64List perLine, {
+    bool readsRight = true,
+    Float64List? undone,
+  }) {
+    for (final at in breaks) {
       if (at <= 0) continue;
-      final before = paragraph.getBoxesForRange(at - 1, at);
-      if (before.isEmpty || before.last.direction != ui.TextDirection.rtl) {
-        continue;
+      if (readsRight) {
+        final before = paragraph.getBoxesForRange(at - 1, at);
+        if (before.isEmpty || before.last.direction != ui.TextDirection.rtl) {
+          continue;
+        }
       }
       final line = paragraph.getLineNumberAt(at - 1);
       if (line == null || line * 2 >= perLine.length) continue;
@@ -168,6 +184,7 @@ final class LineGeometry {
       final moved = leftmost - metrics.left;
       if (moved > _breakGlyphSlack && moved.isFinite) {
         perLine[line * 2] -= moved;
+        undone?[line] = moved;
       }
     }
   }
@@ -237,9 +254,27 @@ final class LineGeometry {
       true => LineGeometry.uniform(count, root.ascent, root.descent),
       false => (_LineWalk(script, paragraph, count)..walk()).finish(),
     };
-    if (script.floatPlan case final plan?) {
-      geometry._placeBeside(plan, paragraph);
+    final plan = script.floatPlan;
+    final rtlBreaks = script.rtlBreaks;
+    if (plan == null && rtlBreaks.isEmpty) return geometry;
+    final perLine = switch (plan) {
+      null => Float64List(count * 2),
+      final planned => planned.perLine(paragraph, count),
+    };
+    final undone = Float64List(count);
+    if (plan != null) {
+      _undoBreakGlyphs(plan.breaks, paragraph, perLine, undone: undone);
     }
+    _undoBreakGlyphs(
+      rtlBreaks,
+      paragraph,
+      perLine,
+      readsRight: false,
+      undone: undone,
+    );
+    geometry
+      .._place(perLine)
+      .._breakGlyphs = undone;
     return geometry;
   }
 }

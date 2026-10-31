@@ -277,6 +277,10 @@ final class InlineBuilder {
     if (tag == Atoms.br) {
       _laidOut(node);
       _pendingSpace = false;
+      // Each break after the first in a row is written after a zero-width
+      // space (see _lineBreaks).
+      script.breakElements.add(node);
+      script.breakElementOffsets.add(_length + 2 * _pendingBreaks);
       _pendingBreaks++;
       script.clearNextBreak = _bothClears(
         script.clearNextBreak,
@@ -503,13 +507,19 @@ final class InlineBuilder {
     }
     final first = _length;
     if (leading > 0) _edge(leading, style, glued: glued);
-    final start = _length;
+    var start = _length;
+    final breaksBefore = _pendingBreaks;
     final bidi = BidiControls.around(style);
     if (bidi != null) _addControls(bidi.open);
     _addChildren(node);
     if (bidi != null) _addControls(bidi.close);
     final end = _length;
     _boxStyle = outer;
+    // The line breaks of a <br> before the box, written with its first
+    // text, end the line before it and are none of its own.
+    if (breaksBefore > 0 && _breaksAt == start) {
+      start = math.min(start + _breaksLength, end);
+    }
     // An empty box keeps its place too, for script reading its rects.
     boxes.add(InlineBoxRange(node, start, end));
     final endsLeft = switch ((glued, isolated)) {
@@ -1113,8 +1123,15 @@ final class InlineBuilder {
   bool get blockNoWrap =>
       _blockStyle.whiteSpace == Kw.pre || _blockStyle.whiteSpace == Kw.nowrap;
 
+  /// Where the pending line breaks were last written, and how many code
+  /// units they took.
+  var _breaksAt = -1;
+  var _breaksLength = 0;
+
   void _flushPending() {
     if (_pendingBreaks > 0) {
+      _breaksAt = _length;
+      _breaksLength = _pendingBreaks * 2 - 1;
       _emitRaw(_lineBreaks(_pendingBreaks));
       _pendingBreaks = 0;
       _atLineStart = true;
@@ -1733,6 +1750,8 @@ final class InlineBuilder {
 
   void _takePending(StringBuffer out, String spaceChar) {
     if (_pendingBreaks > 0) {
+      _breaksAt = _length + out.length;
+      _breaksLength = _pendingBreaks * 2 - 1;
       out.write(_lineBreaks(_pendingBreaks));
       _pendingBreaks = 0;
       _atLineStart = true;

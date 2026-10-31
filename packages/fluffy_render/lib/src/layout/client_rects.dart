@@ -86,6 +86,9 @@ final class ClientRects {
   }
 
   List<ui.Rect> _laidOut(int node, ComputedStyle style) {
+    if (_arena.tagAtom[node] == Atoms.br) {
+      if (_breakBox(node) case final rect?) return [rect];
+    }
     if (style.display == Kw.inline) {
       if (_inlineFragments(node) case final fragments?) return fragments;
       if (_alignedInline(node) case final rect?) return [rect];
@@ -93,6 +96,53 @@ final class ClientRects {
     }
     return [engine.borderBoxInDocument(node)];
   }
+
+  /// The box of the `<br>` [node]: no wider than a caret, where its line
+  /// ends before the break, as tall as the text of the box it is in.
+  ui.Rect? _breakBox(int node) {
+    final parent = _arena.flatParent(node);
+    var item = node;
+    var block = parent;
+    while (block != DocumentArena.noNode) {
+      for (final run in engine.store.runs[block] ?? const <InlineRun>[]) {
+        if (!run.items.contains(item)) continue;
+        final paragraph = engine.inline.paragraphFor(run);
+        if (paragraph is! LaidParagraph) continue;
+        final script = paragraph.script;
+        final index = script.breakElements.indexOf(node);
+        if (index < 0) continue;
+        final text = paragraph.text;
+        final noted = script.breakElementOffsets[index];
+        // The break is written after any edge of an inline box opened
+        // before it.
+        var at = noted;
+        while (at < text.length &&
+            at < noted + _breakSearch &&
+            text.codeUnitAt(at) != 0x0A) {
+          at++;
+        }
+        if (at >= text.length || text.codeUnitAt(at) != 0x0A) {
+          at = math.min(noted, text.length);
+        }
+        final line = _onLine(
+          paragraph,
+          _open(at, at),
+          _contentArea(parent),
+        ).translate(0, _moved(parent, block));
+        return _inDocument(
+          block,
+          run,
+          ui.Rect.fromLTWH(line.left, line.top, 0, line.height),
+        );
+      }
+      item = block;
+      block = _arena.flatParent(block);
+    }
+    return null;
+  }
+
+  /// How far past where it was noted a break is looked for.
+  static const int _breakSearch = 4;
 
   /// The box of an inline element that holds nothing in a block with no
   /// line: a point where an empty line of the block would start, at the
@@ -702,6 +752,16 @@ final class ClientRects {
         own++;
       }
       before = math.max(0, index - span.start - own);
+    } else if (raw.codeUnitAt(0) != 0x0A) {
+      // A node that starts with a space it collapses at the start of a
+      // line still has the line breaks of a <br> before it in its slice.
+      var index = span.start;
+      while (index < span.end - 1) {
+        final unit = text.codeUnitAt(index);
+        if (unit != 0x0A && unit != 0x200B) break;
+        index++;
+      }
+      before = index - span.start;
     }
     final after = switch (_isSpace(raw.codeUnitAt(raw.length - 1)) &&
         isSpaceAt(span.end)) {

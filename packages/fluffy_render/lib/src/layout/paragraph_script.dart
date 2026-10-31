@@ -287,6 +287,17 @@ final class ParagraphScript {
   /// 0 while there is none.
   int lastReading = 0;
 
+  /// The `<br>` elements of the paragraph, in order, and the offset of the
+  /// line break each is written as, or of the end of the text for one that
+  /// ends it and writes none.
+  final List<int> breakElements = [];
+  final List<int> breakElementOffsets = [];
+
+  /// The offsets, ascending, of the line breaks written right after a
+  /// letter that reads from the right, whose lines the text engine may draw
+  /// off where their metrics stand (see `LineGeometry`).
+  final List<int> rtlBreaks = [];
+
   /// The styles open where text is added, innermost last, whose fonts draw
   /// it.
   final List<ComputedStyle> _fontStyles = [];
@@ -311,6 +322,7 @@ final class ParagraphScript {
         clearNextBreak = Kw.none;
       }
     }
+    if (text.contains('\n')) _noteRtlBreaks(text);
     final reading = ReadingDirection.ofLast(text);
     if (reading != 0) lastReading = reading;
     final start = _end;
@@ -319,6 +331,21 @@ final class ParagraphScript {
     // its line it is; from then on it is kept up as text is added.
     if (!_tracking) return;
     _noteLines(text, start);
+  }
+
+  /// Notes the line breaks of [text], about to be added, that follow a
+  /// letter reading from the right.
+  void _noteRtlBreaks(String text) {
+    var reading = lastReading;
+    for (var index = 0; index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      if (unit == 0x0A) {
+        if (reading == 1) rtlBreaks.add(_end + index);
+        continue;
+      }
+      final letter = ReadingDirection.of(unit);
+      if (letter != 0) reading = letter;
+    }
   }
 
   /// Keeps the last line up for [text], the operation just recorded, which

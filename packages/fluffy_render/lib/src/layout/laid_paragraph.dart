@@ -148,7 +148,13 @@ final class LaidParagraph implements ui.Paragraph {
     final shift = _shiftAt(box.top, box.bottom);
     if (!lines.movesAcross) return _moved(box, shift);
     final line = _engineLineAt((box.top + box.bottom) / 2);
-    return _moved(box, shift, _acrossOf(line));
+    // A line moved back past the missing glyph of its break leaves the
+    // break, which has no width, where the glyphs it moved start.
+    final across = switch (box.right == box.left) {
+      true => _acrossOf(line) + lines.breakGlyphOf(line),
+      false => _acrossOf(line),
+    };
+    return _moved(box, shift, across);
   }
 
   /// How far right of where the text engine put it line [line] stands.
@@ -469,8 +475,12 @@ final class LaidParagraph implements ui.Paragraph {
       final shared? => shared,
       null => shiftOf(line),
     };
+    final across = switch (bounds.width == 0) {
+      true => _acrossOf(line) + lines.breakGlyphOf(line),
+      false => _acrossOf(line),
+    };
     return ui.GlyphInfo(
-      bounds.shift(ui.Offset(_acrossOf(line), shift)),
+      bounds.shift(ui.Offset(across, shift)),
       glyph.graphemeClusterCodeUnitRange,
       glyph.writingDirection,
     );

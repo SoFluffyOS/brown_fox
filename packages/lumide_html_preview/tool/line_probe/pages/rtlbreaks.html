@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>right to left breaks</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.c { width: 360px; margin: 0 0 6px; }
+.rtl { direction: rtl; }
+.ib { display: inline-block; background: #8ad; }
+</style></head><body>
+<div id="b1" class="c rtl" data-t>שלום עולם<br>מה שלומך היום</div>
+<div id="b2" class="c rtl" data-t>שלום עולם <br>מה שלומך</div>
+<div id="b3" class="c rtl" data-t>שלום<br> עולם</div>
+<div id="b4" class="c rtl" data-t>Hello world<br>again here</div>
+<div id="b5" class="c rtl" data-t>שלום world<br>abc שלום</div>
+<div id="b6" class="c rtl" data-t>שלום עולם<br>מה<br>שלומך</div>
+<div id="b7" class="c rtl" data-t>שלום עולם<br><br>מה שלומך</div>
+<div id="b8" class="c rtl" data-t>שלום עולם<br></div>
+<div id="b9" class="c rtl" data-t><span id="b9a">שלום עולם<br>מה שלומך</span> היום</div>
+<div id="b10" class="c rtl" data-t style="text-align:left">שלום עולם<br>מה שלומך</div>
+<div id="b11" class="c rtl" data-t style="text-align:center">שלום עולם<br>מה שלומך</div>
+<div id="b12" class="c rtl" data-t style="text-align:justify">שלום עולם יפה<br>מה שלומך</div>
+<div id="b13" class="c rtl" data-t style="width:120px">שלום עולם יפה מאוד היום<br>וגם מחר ועוד</div>
+<div id="b14" class="c rtl" data-t style="white-space:pre-line">שלום עולם
+מה שלומך</div>
+<div id="b15" class="c rtl" data-t style="white-space:pre">שלום עולם
+מה שלומך</div>
+<div id="b16" class="c" data-t>שלום עולם<br>מה שלומך</div>
+<div id="b17" class="c rtl" data-t>שלום<br><span id="b17a" class="ib" style="width:30px;height:10px"></span> עולם</div>
+<div id="b18" class="c rtl" data-t style="text-indent:20px">שלום עולם<br>מה שלומך</div>
+<div id="b19" class="c rtl" data-t><b id="b19a">שלום</b> עולם<br><i id="b19b">מה</i> שלומך</div>
+<div id="b20" class="c rtl" data-t>abc<br>שלום</div>
+<p id="b21" class="c" dir="rtl" data-t>שלום עולם, מה שלומך?<br>הכל בסדר.</p>
+<div id="b22" class="c" data-t>one two<br id="b22a">three</div>
+<div id="b23" class="c rtl" data-t>שלום עולם<br id="b23a">מה שלומך</div>
+<div id="b24" class="c" data-t style="text-align:center">one <span id="b24a">two<br id="b24b">three</span></div>
+</body></html>
