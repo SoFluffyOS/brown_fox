@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:lumide_html_preview/src/session/fetch_slots.dart';
 import 'package:lumide_html_preview/src/session/remote_fetcher.dart';
+import 'package:lumide_html_preview/src/session/response_type_check.dart';
 
 /// A page's remote files, fetched once each. Files that finish tell the
 /// session, which applies them to the page without loading it again.
@@ -193,7 +194,9 @@ final class RemoteResources {
     final isCurrent = generation == _generation;
     if (destination == 'image' && isCurrent) _pictureSlots.release();
     final bytes = switch (response) {
-      final RemoteResponse ok when ok.isOk => ok.bytes,
+      final RemoteResponse ok
+          when ok.isOk && !ResponseTypeCheck.refuses(destination, ok.headers) =>
+        ok.bytes,
       _ => null,
     };
     if (!isCurrent || _disposed) return bytes;
