@@ -3245,13 +3245,29 @@ final class StyleEngine implements StyleInvalidation {
       case ValueKind.atom:
         if (AnchorFallbacks.isAnchorProp(prop)) _sawAnchorFunction = true;
         _kinds[prop] = value.kind;
-        _first[prop] = value.number;
+        _first[prop] = switch (prop == Prop.backgroundPosition ||
+            prop == Prop.maskPosition) {
+          true => _mergedPosition(prop, value.number),
+          false => value.number,
+        };
         _second[prop] = 0;
       default:
         _kinds[prop] = value.kind;
         _first[prop] = value.number;
         _second[prop] = 0;
     }
+  }
+
+  /// The position [atom] stands for, which a `background-position-x` or
+  /// `-y` declaration makes of one axis, laid over what [prop] holds now.
+  double _mergedPosition(int prop, double atom) {
+    final text = arena.atoms.resolve(atom.toInt());
+    if (!PositionValue.isPartial(text)) return atom;
+    final current = switch (_kinds[prop] == ValueKind.atom) {
+      true => arena.atoms.resolve(_first[prop].toInt()),
+      false => null,
+    };
+    return arena.atoms.intern(PositionValue.merge(current, text)) * 1.0;
   }
 
   /// Whether a property that may hold `anchor()` or `anchor-size()` was

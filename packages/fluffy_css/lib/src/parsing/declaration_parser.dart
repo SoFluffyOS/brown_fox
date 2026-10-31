@@ -101,11 +101,21 @@ final class DeclarationParser {
     if (PropertyGrammar.checkedOnly.contains(property)) return true;
     if (_logical.containsKey(property)) return true;
     if (property == 'white-space' || property == 'text-wrap') return true;
+    if (_positionAxes.containsKey(property)) return true;
     if (property.startsWith('-webkit-') && property.length > 8) {
       return knows(property.substring(8));
     }
     return _longhandsOf(property).isNotEmpty;
   }
+
+  /// The properties that set one axis of a position, which the engine keeps
+  /// whole, and the axis each sets.
+  static const Map<String, (int, String)> _positionAxes = {
+    'background-position-x': (Prop.backgroundPosition, 'x'),
+    'background-position-y': (Prop.backgroundPosition, 'y'),
+    'mask-position-x': (Prop.maskPosition, 'x'),
+    'mask-position-y': (Prop.maskPosition, 'y'),
+  };
 
   /// The longhands for `name: raw`, or `null` when the property is unknown or
   /// the value is invalid, in which case the declaration is ignored.
@@ -141,6 +151,11 @@ final class DeclarationParser {
     if (_globals.contains(global)) {
       if (PropertyGrammar.checkedOnly.contains(property)) return const [];
       return _global(property, global);
+    }
+    if (_positionAxes[property] case (final prop, final axis)?) {
+      final marked = PositionValue.partial(axis, value);
+      if (marked == null) return null;
+      return [(prop: prop, value: _rawValue(marked))];
     }
     final checked = switch (PropertyGrammar.covers(written)) {
       true => written,

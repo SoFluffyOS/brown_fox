@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/animation/interpolate.dart';
+import 'package:fluffy_render/src/animation/position_blend.dart';
 import 'package:fluffy_render/src/animation/scroll_timelines.dart';
 import 'package:fluffy_render/src/animation/timeline_spec.dart';
 import 'package:fluffy_render/src/document/fluffy_document.dart';
@@ -48,8 +49,15 @@ final class _Item {
     required this.delay,
     required this.easing,
     required this.easingText,
-  }) : key = 'transition:$prop',
-       name = PropertyTable.infos[prop].name,
+    this.axis = '',
+  }) : key = switch (axis) {
+         '' => 'transition:$prop',
+         _ => 'transition:$prop:$axis',
+       },
+       name = switch (axis) {
+         '' => PropertyTable.infos[prop].name,
+         _ => Interpolate.axisName(prop, axis),
+       },
        index = 0,
        isTransition = true,
        paintOnly = _isPaintOnly(prop),
@@ -77,11 +85,16 @@ final class _Item {
     this.driven,
   }) : isTransition = false,
        paintOnly = tracks.keys.every(_isPaintOnly),
+       axis = '',
        prop = -1;
 
   final String key;
   final bool isTransition;
   final int prop;
+
+  /// The axis (`x` or `y`) of a position that a transition moves, which
+  /// Chrome runs apart from the other; empty for any other transition.
+  final String axis;
 
   /// Tells this run of an animation from an earlier one of the same key.
   final int id = ++_ids;
@@ -740,10 +753,16 @@ final class AnimationEngine {
     final items = _items.putIfAbsent(node, () => []);
     // A shorthand transitions as its longhands, and where several entries
     // name one property the last decides.
+    // A position moves as its two axes, each by an entry of its own, whose
+    // keys carry the axis in their low bits: 1 for x and 2 for y.
     final decidedBy = <int, int>{};
     for (var index = 0; index < properties.length; index++) {
       final name = properties[index].toLowerCase();
       if (name == 'none') continue;
+      if (Interpolate.axisOf(name) case (final prop, final axis)?) {
+        decidedBy[prop * 4 + _axisBit(axis)] = index;
+        continue;
+      }
       final targets = switch (name == 'all') {
         true => Interpolate.animatable,
         false => switch (PropertyTable.idOf(name)) {
@@ -755,10 +774,17 @@ final class AnimationEngine {
         },
       };
       for (final prop in targets) {
-        decidedBy[prop] = index;
+        if (Interpolate.positions.contains(prop)) {
+          decidedBy[prop * 4 + 1] = index;
+          decidedBy[prop * 4 + 2] = index;
+          continue;
+        }
+        decidedBy[prop * 4] = index;
       }
     }
-    for (final MapEntry(key: prop, value: index) in decidedBy.entries) {
+    for (final MapEntry(key: place, value: index) in decidedBy.entries) {
+      final prop = place ~/ 4;
+      final axis = const ['', 'x', 'y'][place % 4];
       final duration = _seconds(_at(durations, index, '0s'));
       final delay = _seconds(_at(delays, index, '0s'));
       if (duration <= 0 && delay <= 0) continue;
@@ -766,22 +792,30 @@ final class AnimationEngine {
       final to = Interpolate.of(next, prop);
       var from = _applied[node]?[prop] ?? Interpolate.of(old, prop);
       if (to == null || from == null) continue;
-      final running = items
-          .where((item) => item.isTransition && item.prop == prop)
-          .firstOrNull;
+      bool unchanged(CssValue before) => switch (axis) {
+        '' => Interpolate.same(before, to),
+        _ => !PositionBlend.differing(
+          _positionText(before),
+          _positionText(to),
+        ).contains(axis),
+      };
+      bool runs(_Item item) =>
+          item.isTransition && item.prop == prop && item.axis == axis;
+      final running = items.where(runs).firstOrNull;
       if (running != null) {
         // Reversing a transition in flight starts where it is now.
         from = _applied[node]?[prop] ?? from;
-        if (Interpolate.same(from, to)) {
+        if (unchanged(from)) {
           items.remove(running);
           continue;
         }
       }
-      if (Interpolate.same(from, to)) continue;
-      items.removeWhere((item) => item.isTransition && item.prop == prop);
+      if (unchanged(from)) continue;
+      items.removeWhere(runs);
       items.add(
         _Item.transition(
           prop: prop,
+          axis: axis,
           from: from,
           to: to,
           start: _now,
@@ -794,6 +828,17 @@ final class AnimationEngine {
     }
     if (items.isEmpty) _items.remove(node);
   }
+
+  int _axisBit(String axis) => switch (axis) {
+    'x' => 1,
+    _ => 2,
+  };
+
+  /// The position [value] is written as, `null` while none is.
+  String? _positionText(CssValue value) => switch (value.kind) {
+    ValueKind.atom => _atoms.resolve(value.number.toInt()),
+    _ => null,
+  };
 
   // ───────────── running ─────────────
 
@@ -1156,7 +1201,29 @@ final class AnimationEngine {
   void _sample(_Item item, double progress, Map<int, CssValue> out) {
     for (final MapEntry(key: prop, value: points) in item.tracks.entries) {
       final (from, to, t) = _segment(item, points, progress);
-      out[prop] = Interpolate.lerp(prop, from, to, t, _atoms);
+      if (item.axis.isEmpty) {
+        out[prop] = Interpolate.lerp(prop, from, to, t, _atoms);
+        continue;
+      }
+      // The other axis is whatever the transition of that axis shows, else
+      // where this one's end puts it.
+      final blended = PositionBlend.blendAxis(
+        _positionText(from),
+        _positionText(to),
+        t,
+        item.axis,
+        _positionText(out[prop] ?? to),
+      );
+      out[prop] = switch (blended) {
+        final text? => CssValue(
+          ValueKind.atom,
+          number: _atoms.intern(text) * 1.0,
+        ),
+        null => switch (t < 0.5) {
+          true => from,
+          false => to,
+        },
+      };
     }
   }
 

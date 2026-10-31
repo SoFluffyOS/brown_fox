@@ -92,8 +92,16 @@ final class ComputedText {
   /// Whether [name] is a property with an initial value written here.
   static bool knowsInitial(String name) =>
       _unmodeled.containsKey(name) ||
+      _positionAxes.contains(name) ||
       name == 'caret-color' ||
       name == 'column-rule-color';
+
+  static const _positionAxes = {
+    'background-position-x',
+    'background-position-y',
+    'mask-position-x',
+    'mask-position-y',
+  };
 
   static final RegExp _logical = RegExp(
     r'^(?:(?:min-|max-)?(?:block|inline)-size|(?:margin|padding|inset)-'
@@ -370,6 +378,8 @@ final class ComputedText {
         );
       case 'transform':
         return ComputedValue.transform(text, fontSize: _fontSize) ?? text;
+      case 'background-position' || 'mask-position':
+        return PositionValue.computed(text);
       case 'background-image' || 'list-style-image' || 'mask-image':
         return ComputedValue.colors(
           ComputedValue.urls(text, baseUrl),
@@ -405,6 +415,19 @@ final class ComputedText {
   /// The shorthand [name], or `null` when it is none this writes.
   String? shorthand(String name) {
     switch (name) {
+      case 'background-position-x' ||
+          'background-position-y' ||
+          'mask-position-x' ||
+          'mask-position-y':
+        final whole = _named(name.substring(0, name.length - 2));
+        final axis = name.substring(name.length - 1);
+        return PositionValue.axisText(
+          switch (whole.isEmpty) {
+            true => '0% 0%',
+            false => whole,
+          },
+          axis,
+        );
       case 'border-color' || 'border-style':
         final part = name.substring(7);
         return sides([for (final side in _sides) _named('border-$side-$part')]);

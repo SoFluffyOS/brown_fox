@@ -1,5 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/animation/position_blend.dart';
 import 'package:fluffy_render/src/animation/text_blend.dart';
 import 'package:fluffy_render/src/layout/layout.dart';
 
@@ -29,7 +30,8 @@ abstract final class Interpolate {
     return [
       for (var prop = 0; prop < PropertyTable.infos.length; prop++)
         if (grammars.contains(PropertyTable.infos[prop].grammar) ||
-            prop == Prop.transform)
+            prop == Prop.transform ||
+            positions.contains(prop))
           prop,
     ];
   }
@@ -53,6 +55,10 @@ abstract final class Interpolate {
       case ValueKind.keyword
           when prop == Prop.letterSpacing || prop == Prop.wordSpacing:
         return const CssValue.px(0);
+      // An unwritten position is the start of the box, which is how the
+      // blend reads `none`.
+      case ValueKind.unset when positions.contains(prop):
+        return CssValue.none;
       case ValueKind.atom when prop == Prop.transform || _texts.contains(prop):
         return CssValue(ValueKind.atom, number: style.numberOf(prop));
       case ValueKind.none when prop == Prop.transform || _texts.contains(prop):
@@ -68,6 +74,31 @@ abstract final class Interpolate {
     Prop.rotate,
     Prop.scale,
     Prop.clipPath,
+    Prop.backgroundPosition,
+    Prop.maskPosition,
+  };
+
+  /// The position and axis a longhand of one axis names, such as
+  /// `background-position-x`, or `null` for any other name.
+  static (int, String)? axisOf(String name) => switch (name) {
+    'background-position-x' => (Prop.backgroundPosition, 'x'),
+    'background-position-y' => (Prop.backgroundPosition, 'y'),
+    '-webkit-mask-position-x' => (Prop.maskPosition, 'x'),
+    '-webkit-mask-position-y' => (Prop.maskPosition, 'y'),
+    _ => null,
+  };
+
+  /// The name of the longhand of [axis] of the position [prop].
+  static String axisName(int prop, String axis) => switch (prop) {
+    Prop.maskPosition => '-webkit-mask-position-$axis',
+    _ => 'background-position-$axis',
+  };
+
+  /// The properties kept as a position, which Chrome transitions as an x
+  /// and a y longhand each.
+  static const Set<int> positions = {
+    Prop.backgroundPosition,
+    Prop.maskPosition,
   };
 
   static bool same(CssValue a, CssValue b) =>
@@ -120,7 +151,16 @@ abstract final class Interpolate {
     if (from.kind == ValueKind.color && to.kind == ValueKind.color) {
       return CssValue.color(_color(from.number.toInt(), to.number.toInt(), t));
     }
-    if (_texts.contains(prop)) {
+    if (positions.contains(prop)) {
+      final blended = PositionBlend.blend(
+        _textOrNull(from, atoms),
+        _textOrNull(to, atoms),
+        t,
+      );
+      if (blended != null) {
+        return CssValue(ValueKind.atom, number: atoms.intern(blended) * 1.0);
+      }
+    } else if (_texts.contains(prop)) {
       final blended = TextBlend.blend(
         prop,
         _textOrNull(from, atoms),

@@ -414,6 +414,160 @@ void main() {
     });
   });
 
+  group('transitions of positions', () {
+    String run(String style, String change) {
+      final preview = _open('<style>$style</style><div id="a"></div>');
+      addTearDown(preview.dispose);
+      return _eval(
+        preview,
+        '(function () { var a = document.getElementById("a");'
+        ' getComputedStyle(a).marginTop; a.getAnimations(); $change;'
+        ' return a.getAnimations().map(function (x) {'
+        ' return x.transitionProperty + ":" + x.effect.getTiming().duration'
+        ' }).join() })()',
+      );
+    }
+
+    String midway(String style, String change, {double at = 5000}) {
+      final preview = _open('<style>$style</style><div id="a"></div>');
+      addTearDown(preview.dispose);
+      return _eval(
+        preview,
+        '(function () { var a = document.getElementById("a");'
+        ' getComputedStyle(a).marginTop; a.getAnimations(); $change;'
+        ' a.getAnimations().forEach(function (x) { x.pause();'
+        ' x.currentTime = $at });'
+        ' return getComputedStyle(a).backgroundPosition })()',
+      );
+    }
+
+    const base =
+        '#a { background-position: 0px 0px; '
+        'transition: background-position 10s linear }';
+
+    test('background-position runs a transition for each axis', () {
+      expect(
+        run(base, 'a.style.backgroundPosition = "10px 20px"'),
+        'background-position-x:10000,background-position-y:10000',
+      );
+    });
+
+    test('only the axes that moved start', () {
+      expect(
+        run(base, 'a.style.backgroundPosition = "10px 0px"'),
+        'background-position-x:10000',
+      );
+      expect(
+        run(base, 'a.style.backgroundPositionY = "5px"'),
+        'background-position-y:10000',
+      );
+    });
+
+    test('mask-position is the webkit longhands', () {
+      expect(
+        run(
+          '#a { mask-position: 0px 0px; transition: mask-position 10s }',
+          'a.style.maskPosition = "10px 10px"',
+        ),
+        '-webkit-mask-position-x:10000,-webkit-mask-position-y:10000',
+      );
+    });
+
+    test('the axes take a timing of their own', () {
+      expect(
+        run(
+          '#a { background-position: 0px 0px; transition: '
+              'background-position-x 10s, background-position-y 4s }',
+          'a.style.backgroundPosition = "10px 20px"',
+        ),
+        'background-position-x:10000,background-position-y:4000',
+      );
+      expect(
+        run(
+          '#a { background-position: 0px 0px;'
+              ' transition: background-position-y 4s }',
+          'a.style.backgroundPosition = "10px 20px"',
+        ),
+        'background-position-y:4000',
+      );
+    });
+
+    test('transition: all moves it as well', () {
+      expect(
+        run(
+          '#a { background-position: 0px 0px; transition: all 10s }',
+          'a.style.backgroundPosition = "10px 20px"',
+        ),
+        'background-position-x:10000,background-position-y:10000',
+      );
+    });
+
+    test('a position that reads the same does not start one', () {
+      expect(
+        run(
+          '#a { background-position: 0% 0%; transition: background-position'
+              ' 10s }',
+          'a.style.backgroundPosition = "left top"',
+        ),
+        '',
+      );
+    });
+
+    test('shows the blend half way, in the way Chrome writes it', () {
+      expect(
+        midway(base, 'a.style.backgroundPosition = "10px 20px"'),
+        '5px 10px',
+      );
+      expect(
+        midway(
+          '#a { background-position: 0% 0%; transition: background-position '
+              '10s linear }',
+          'a.style.backgroundPosition = "10px 20px"',
+        ),
+        'calc(0% + 5px) calc(0% + 10px)',
+      );
+      expect(
+        midway(
+          '#a { background-position: left top; transition: '
+              'background-position 10s linear }',
+          'a.style.backgroundPosition = "right bottom"',
+          at: 2500,
+        ),
+        '25% 25%',
+      );
+    });
+
+    test('moves from a position the style never set', () {
+      expect(
+        midway(
+          '#a { transition: background-position 10s linear }',
+          'a.style.backgroundPosition = "40px 20%"',
+        ),
+        'calc(0% + 20px) 10%',
+      );
+    });
+
+    test('an animation of it blends too', () {
+      final preview = _open(
+        '<style>@keyframes k { from { background-position: 0px 0px }'
+        ' to { background-position: 100px 40px } }'
+        '#a { animation: k 10s linear }</style><div id="a"></div>',
+      );
+      addTearDown(preview.dispose);
+      expect(
+        _eval(
+          preview,
+          '(function () { var a = document.getElementById("a");'
+          ' getComputedStyle(a).marginTop;'
+          ' a.getAnimations().forEach(function (x) { x.pause();'
+          ' x.currentTime = 2500 });'
+          ' return getComputedStyle(a).backgroundPosition })()',
+        ),
+        '25px 10px',
+      );
+    });
+  });
+
   group('getKeyframes() of CSS animations', () {
     // Chrome lists the properties of a frame in the order of a hash set; the
     // frames are read with their keys sorted.
