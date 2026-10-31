@@ -1753,3 +1753,12 @@ layout.frames.ctiming.view
 layout.frames.ctiming.iterations
 layout.frames.ctiming.waapi
 layout.frames.ctiming.inactive
+fonts.set.basic
+fonts.face.badSource
+fonts.add.delete
+layout.fonts.check.basic
+fonts.load.nothing
+fonts.load.badfont
+fonts.ready
+fonts.ready.same
+fonts.event.ctor
