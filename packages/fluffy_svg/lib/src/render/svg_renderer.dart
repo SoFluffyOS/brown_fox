@@ -272,6 +272,14 @@ final class SvgRenderer
           element,
           (target) => _children(target, svg),
         );
+      case _FilterFunctions(:final functions):
+        final applied = _filters.applyFunctions(
+          canvas,
+          svg,
+          functions,
+          (target) => _children(target, svg),
+        );
+        if (!applied) _children(canvas, svg);
     }
     if (clip case final SvgLayerClip layer) {
       _masking.applyLayerClip(canvas, layer);
@@ -665,6 +673,15 @@ final class SvgRenderer
           element,
           (target) => _content(target, node, name, style, copy),
         );
+      case _FilterFunctions(:final functions):
+        final applied = _filters.applyFunctions(
+          canvas,
+          node,
+          functions,
+          (target) => _content(target, node, name, style, copy),
+        );
+        // An invalid function leaves the element unfiltered.
+        if (!applied) _content(canvas, node, name, style, copy);
     }
     if (clip case final SvgLayerClip layer) {
       _masking.applyLayerClip(canvas, layer);
@@ -684,7 +701,19 @@ final class SvgRenderer
     final match = RegExp(
       r'''^url\(\s*["']?#([^"')\s]+)["']?\s*\)$''',
     ).firstMatch(text);
-    if (match == null) return const _NoFilter();
+    if (match == null) {
+      final functions = [
+        for (final call in RegExp(
+          r'([a-z-]+)\(((?:[^()]|\([^()]*\))*)\)',
+        ).allMatches(text.toLowerCase()))
+          (call.group(1) ?? '', call.group(2) ?? ''),
+      ];
+      final known =
+          functions.isNotEmpty &&
+          functions.every((function) => function.$1 != 'url');
+      if (!known) return const _NoFilter();
+      return _FilterFunctions(functions);
+    }
     final target = arena.elementById(_atoms.intern(match.group(1) ?? ''));
     final isFilter =
         target != DocumentArena.noNode &&
@@ -1573,6 +1602,13 @@ final class _NoFilter extends _Filter {
 /// A filter that hides the element: one without primitives.
 final class _BrokenFilter extends _Filter {
   const _BrokenFilter();
+}
+
+/// CSS filter functions: `blur()`, `drop-shadow()` and the color ones.
+final class _FilterFunctions extends _Filter {
+  const _FilterFunctions(this.functions);
+
+  final List<(String, String)> functions;
 }
 
 final class _FilterElement extends _Filter {

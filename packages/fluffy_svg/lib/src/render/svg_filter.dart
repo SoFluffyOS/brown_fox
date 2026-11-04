@@ -116,6 +116,27 @@ final class SvgFilterEffect {
     if (!userUnits && (bounds == null || bounds.isEmpty)) return;
     final region = _region(filter, bounds, userUnits: userUnits);
     if (region.isEmpty) return;
+    final space = _space(
+      canvas,
+      region,
+      bounds ?? region,
+      boxUnits:
+          (_attribute(filter, _primitiveUnits) ?? '').trim() ==
+          'objectBoundingBox',
+    );
+    if (space == null) return;
+    final source = _source(space, draw);
+    final result = _run(_referenced(filter), space, source);
+    _show(canvas, space, result);
+  }
+
+  /// The pixels [region] covers on [canvas], at most [maxPixels].
+  _FilterSpace? _space(
+    ui.Canvas canvas,
+    ui.Rect region,
+    ui.Rect bounds, {
+    required bool boxUnits,
+  }) {
     final transform = canvas.getTransform();
     var scaleX = math.sqrt(
       transform[0] * transform[0] + transform[1] * transform[1],
@@ -123,42 +144,240 @@ final class SvgFilterEffect {
     var scaleY = math.sqrt(
       transform[4] * transform[4] + transform[5] * transform[5],
     );
-    if (scaleX <= 0 || scaleY <= 0) return;
+    if (scaleX <= 0 || scaleY <= 0) return null;
     var width = (region.width * scaleX).ceil();
     var height = (region.height * scaleY).ceil();
-    if (width <= 0 || height <= 0) return;
+    if (width <= 0 || height <= 0) return null;
     if (width * height > maxPixels) {
       final shrink = math.sqrt(maxPixels / (width * height));
       width = math.max(1, (width * shrink).floor());
       height = math.max(1, (height * shrink).floor());
     }
-    scaleX = width / region.width;
-    scaleY = height / region.height;
-    final space = _FilterSpace(
+    return _FilterSpace(
       region: region,
       width: width,
       height: height,
-      scaleX: scaleX,
-      scaleY: scaleY,
-      bounds: bounds ?? region,
-      boxUnits:
-          (_attribute(filter, _primitiveUnits) ?? '').trim() ==
-          'objectBoundingBox',
+      scaleX: width / region.width,
+      scaleY: height / region.height,
+      bounds: bounds,
+      boxUnits: boxUnits,
     );
-    final source = _record(space, (target) {
-      target
-        ..scale(scaleX, scaleY)
-        ..translate(-region.left, -region.top);
-      draw(target);
-    });
-    final result = _run(_referenced(filter), space, source);
+  }
+
+  ui.Image _source(_FilterSpace space, void Function(ui.Canvas) draw) =>
+      _record(space, (target) {
+        target
+          ..scale(space.scaleX, space.scaleY)
+          ..translate(-space.region.left, -space.region.top);
+        draw(target);
+      });
+
+  void _show(ui.Canvas canvas, _FilterSpace space, _Result result) {
     final shown = _inSpace(result, linear: false, space: space);
     canvas.drawImageRect(
       shown,
-      ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-      region,
+      ui.Rect.fromLTWH(0, 0, space.width.toDouble(), space.height.toDouble()),
+      space.region,
       ui.Paint()..filterQuality = ui.FilterQuality.low,
     );
+  }
+
+  /// Draws what [draw] paints for [node] through the CSS filter functions
+  /// [functions] (`blur`, `drop-shadow` and the color functions), in sRGB,
+  /// one after the other. `false` when one is invalid, so the filter does
+  /// not apply.
+  bool applyFunctions(
+    ui.Canvas canvas,
+    int node,
+    List<(String, String)> functions,
+    void Function(ui.Canvas canvas) draw,
+  ) {
+    final steps = <_Step>[];
+    var margin = 0.0;
+    for (final (name, arguments) in functions) {
+      final step = _step(name, arguments.trim(), host.styleOf(node));
+      if (step == null) return false;
+      steps.add(step);
+      margin += step.reach;
+    }
+    final bounds = host.localBounds(node);
+    if (bounds == null || bounds.isEmpty) return true;
+    final region = bounds.inflate(margin + 1);
+    final space = _space(canvas, region, bounds, boxUnits: false);
+    if (space == null) return true;
+    var image = _source(space, draw);
+    for (final step in steps) {
+      final before = image;
+      image = _record(space, (target) => step.paint(target, before, space));
+    }
+    _show(canvas, space, (
+      image: image,
+      linear: false,
+      region: space.pixelRegion,
+    ));
+    return true;
+  }
+
+  _Step? _step(String name, String arguments, ComputedStyle style) {
+    double? amount(double fallback, {bool clampOne = true}) {
+      if (arguments.isEmpty) return fallback;
+      final percent = arguments.endsWith('%');
+      final value = double.tryParse(
+        switch (percent) {
+          true => arguments.substring(0, arguments.length - 1),
+          false => arguments,
+        },
+      );
+      if (value == null || value < 0) return null;
+      final scaled = switch (percent) {
+        true => value / 100,
+        false => value,
+      };
+      return switch (clampOne) {
+        true => math.min(scaled, 1.0),
+        false => scaled,
+      };
+    }
+
+    List<double>? matrix(List<double>? Function() build) => build();
+    switch (name) {
+      case 'blur':
+        if (arguments.endsWith('%')) return null;
+        final radius = switch (arguments.isEmpty) {
+          true => 0.0,
+          false => host.parseLength(arguments, 0),
+        };
+        if (radius < 0 || arguments.contains(RegExp(r'[\s,]'))) return null;
+        return _Step(radius * 3, (canvas, image, space) {
+          _blurred(canvas, image, radius * space.scaleX, radius * space.scaleY);
+        });
+      case 'drop-shadow':
+        return _shadow(arguments, style);
+      case 'hue-rotate':
+        final angle = _angle(arguments);
+        if (angle == null) return null;
+        return _colorStep(SvgColorMatrix.hueRotate(angle));
+      default:
+        final values = switch (name) {
+          'grayscale' => matrix(
+            () => switch (amount(1)) {
+              final a? => SvgColorMatrix.grayscale(a),
+              null => null,
+            },
+          ),
+          'sepia' => matrix(
+            () => switch (amount(1)) {
+              final a? => SvgColorMatrix.sepia(a),
+              null => null,
+            },
+          ),
+          'invert' => matrix(
+            () => switch (amount(1)) {
+              final a? => SvgColorMatrix.invert(a),
+              null => null,
+            },
+          ),
+          'opacity' => matrix(
+            () => switch (amount(1)) {
+              final a? => SvgColorMatrix.opacity(a),
+              null => null,
+            },
+          ),
+          'saturate' => matrix(
+            () => switch (amount(1, clampOne: false)) {
+              final a? => SvgColorMatrix.saturate(a),
+              null => null,
+            },
+          ),
+          'brightness' => matrix(
+            () => switch (amount(1, clampOne: false)) {
+              final a? => SvgColorMatrix.brightness(a),
+              null => null,
+            },
+          ),
+          'contrast' => matrix(
+            () => switch (amount(1, clampOne: false)) {
+              final a? => SvgColorMatrix.contrast(a),
+              null => null,
+            },
+          ),
+          _ => null,
+        };
+        if (values == null) return null;
+        return _colorStep(values);
+    }
+  }
+
+  _Step _colorStep(List<double> values) => _Step(0, (canvas, image, _) {
+    canvas.drawImage(
+      image,
+      ui.Offset.zero,
+      ui.Paint()..colorFilter = ui.ColorFilter.matrix(values),
+    );
+  });
+
+  double? _angle(String raw) {
+    if (raw.isEmpty) return 0;
+    final match = RegExp(r'^([+-]?[\d.]+)([a-z]*)$').firstMatch(raw);
+    if (match == null) return null;
+    final value = double.tryParse(match.group(1) ?? '');
+    if (value == null) return null;
+    return switch (match.group(2)) {
+      '' || 'deg' => value,
+      'rad' => value * 180 / math.pi,
+      'grad' => value * 0.9,
+      'turn' => value * 360,
+      _ => null,
+    };
+  }
+
+  _Step? _shadow(String arguments, ComputedStyle style) {
+    final tokens = RegExp(
+      r'[a-z]+\([^)]*\)|#[0-9a-fA-F]+|[^\s,]+',
+    ).allMatches(arguments).map((match) => match.group(0) ?? '').toList();
+    int? color;
+    final lengths = <double>[];
+    for (final token in tokens) {
+      final asNumber = RegExp(r'^[+-]?[\d.]').hasMatch(token);
+      if (asNumber) {
+        if (token.endsWith('%')) return null;
+        lengths.add(host.parseLength(token, 0));
+        continue;
+      }
+      if (color != null) return null;
+      color = switch (token.toLowerCase()) {
+        'currentcolor' => style.color,
+        final named => CssColor.parse(named),
+      };
+      if (color == null) return null;
+    }
+    if (lengths.length < 2 || lengths.length > 3) {
+      if (lengths.isNotEmpty || tokens.isNotEmpty) return null;
+    }
+    double at(int index) => switch (index < lengths.length) {
+      true => lengths[index],
+      false => 0.0,
+    };
+    final dx = at(0);
+    final dy = at(1);
+    final radius = at(2);
+    if (radius < 0) return null;
+    final argb = color ?? style.color;
+    return _Step(dx.abs() + dy.abs() + radius * 3, (canvas, image, space) {
+      canvas.saveLayer(
+        null,
+        ui.Paint()
+          ..colorFilter = ui.ColorFilter.mode(
+            ui.Color(argb),
+            ui.BlendMode.srcIn,
+          ),
+      );
+      canvas.translate(dx * space.scaleX, dy * space.scaleY);
+      _blurred(canvas, image, radius * space.scaleX, radius * space.scaleY);
+      canvas
+        ..restore()
+        ..drawImage(image, ui.Offset.zero, ui.Paint());
+    });
   }
 
   ui.Rect _region(int filter, ui.Rect? bounds, {required bool userUnits}) {
@@ -789,6 +1008,16 @@ final class SvgFilterEffect {
 
 /// The pixels a filter works in: its region at the resolution it is shown
 /// at.
+/// One CSS filter function: how far it reaches past what it is given, in
+/// user units, and how it paints its result from its input.
+final class _Step {
+  _Step(this.reach, this.paint);
+
+  final double reach;
+  final void Function(ui.Canvas canvas, ui.Image image, _FilterSpace space)
+  paint;
+}
+
 final class _FilterSpace {
   _FilterSpace({
     required this.region,

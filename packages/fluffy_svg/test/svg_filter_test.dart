@@ -64,4 +64,29 @@ void main() {
       expect(px.at(75, 50), 0xFFFFFFFF);
     });
   });
+
+  group('css filter functions', () {
+    test('grayscale and blur apply in order', () async {
+      final px = await renderSvg(
+        svg(
+          '<rect x="10" y="10" width="30" height="80" fill="#ff0000" '
+          'filter="grayscale(1)"/>'
+          '<rect x="60" y="30" width="30" height="40" fill="#000000" '
+          'filter="blur(3)"/>',
+        ),
+      );
+      final grey = px.at(25, 50);
+      expect((grey >> 16) & 0xFF, (grey >> 8) & 0xFF);
+      expect(px.at(75, 27) & 0xFF, inInclusiveRange(40, 240));
+    });
+
+    test('an invalid function leaves the element unfiltered', () async {
+      final px = await renderSvg(
+        svg(
+          '<rect width="100" height="100" fill="#ff0000" filter="blur(5%)"/>',
+        ),
+      );
+      expect(px.at(50, 50), 0xFFFF0000);
+    });
+  });
 }
