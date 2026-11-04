@@ -68,8 +68,17 @@ abstract final class PunctuationTrim {
     var wrapped = false;
     while (lineStart < text.length) {
       final kept = mode == Kw.trimStart || wrapped;
-      if (kept && _kindOf(text.codeUnitAt(lineStart)) == _open) {
-        starts.add(lineStart);
+      // The ends of boxes a line before wrapped after take no room here.
+      var first = lineStart;
+      while (first < text.length &&
+          text.codeUnitAt(first) == _object &&
+          _takesNoRoom(paragraph, first)) {
+        first++;
+      }
+      if (kept &&
+          first < text.length &&
+          _kindOf(text.codeUnitAt(first)) == _open) {
+        starts.add(first);
       }
       final lineEnd = paragraph
           .getLineBoundary(ui.TextPosition(offset: lineStart))
@@ -96,10 +105,15 @@ abstract final class PunctuationTrim {
     return rebuilt;
   }
 
+  static bool _takesNoRoom(ui.Paragraph paragraph, int offset) => paragraph
+      .getBoxesForRange(offset, offset + 1)
+      .every((box) => box.right - box.left < 0.01);
+
   static bool _endsLine(int unit) =>
       unit == _newLine || unit == 0x20 || unit == _zeroWidth || unit == 0x2028;
 
   static const int _newLine = 0x0A;
+  static const int _object = 0xFFFC;
   static const int _zeroWidth = 0x200B;
 
   static const int _other = 0;

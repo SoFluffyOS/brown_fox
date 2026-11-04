@@ -57,6 +57,9 @@ abstract final class MixedLineEnds {
         offset: script.breakUnitAt(offset),
       for (final offset in breaks) offset: _lineSeparator,
     };
+    for (final offset in breaks) {
+      script.rewrites[offset] = _lineSeparator;
+    }
     final rebuilt = script.build(rewritten: rewritten)
       ..layout(ui.ParagraphConstraints(width: width));
     paragraph.dispose();

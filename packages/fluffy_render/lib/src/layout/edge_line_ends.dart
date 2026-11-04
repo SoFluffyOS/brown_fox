@@ -88,7 +88,9 @@ abstract final class EdgeLineEnds {
         offset: script.breakUnitAt(offset),
       ...rewritten,
     };
-    final rebuilt = script.build(rewritten: changes, emptied: emptied)
+    script.rewrites.addAll(rewritten);
+    script.emptied.addAll(emptied);
+    final rebuilt = script.build(rewritten: changes)
       ..layout(ui.ParagraphConstraints(width: width));
     paragraph.dispose();
     script

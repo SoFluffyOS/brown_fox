@@ -85,4 +85,19 @@ void main() {
     expect(_widths(doc, 'c'), [96, 88]);
     expect(_widths(doc, 'd'), [96, 96]);
   });
+
+  test('a line trimmed at its start keeps the ends of boxes before it', () {
+    if (!_available) return markTestSkipped('the font is not installed');
+    final doc = _layout(
+      '<div id="a" style="width:40px;text-spacing-trim:trim-start">あ '
+      '<b style="padding-right:10px">い </b>「う」</div>',
+    );
+    final node = doc.arena.lastChildIdx[doc.byId('a')];
+    final rects = ClientRects(
+      doc.layout,
+    ).textRects(node, 0, doc.arena.textOf(node).length);
+    expect(rects.first.left, closeTo(0, 0.5));
+    expect(rects.first.top, closeTo(24, 0.5));
+    expect(rects.first.width, closeTo(40, 0.5));
+  });
 }

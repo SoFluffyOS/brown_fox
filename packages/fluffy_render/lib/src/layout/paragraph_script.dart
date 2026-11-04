@@ -103,10 +103,17 @@ final class ParagraphScript {
 
   /// The code unit the space at [offset], one of [forcedBreaks], is written
   /// as: a line separator where it ends a line beside a float.
-  int breakUnitAt(int offset) => switch (floatPlan) {
-    final plan? when plan.breaks.contains(offset) => LinePlan.separator,
+  int breakUnitAt(int offset) => switch ((rewrites[offset], floatPlan)) {
+    (final unit?, _) => unit,
+    (null, final plan?) when plan.breaks.contains(offset) => LinePlan.separator,
     _ => 0x0A,
   };
+
+  /// The code units written in place of the text's by passes over laid out
+  /// lines, and the placeholders written with no room, so a paragraph built
+  /// again from the script says the same.
+  final Map<int, int> rewrites = {};
+  final Set<int> emptied = {};
 
   /// Whether the space at [offset] is written as a line break, as
   /// [forcedBreaks] lists.
@@ -1146,9 +1153,15 @@ final class ParagraphScript {
     final changes = switch (floatPlan) {
       final plan? when plan.breaks.isNotEmpty => {
         for (final offset in plan.breaks) offset: LinePlan.separator,
+        ...rewrites,
         ...?rewritten,
       },
+      _ when rewrites.isNotEmpty => {...rewrites, ...?rewritten},
       _ => rewritten,
+    };
+    final empty = switch (this.emptied.isEmpty) {
+      true => emptied,
+      false => {...this.emptied, ...emptied},
     };
     final builder = ui.ParagraphBuilder(
       _styles.paragraphStyle(
@@ -1224,7 +1237,7 @@ final class ParagraphScript {
           at++;
           if (at <= from) break;
           builder.addPlaceholder(
-            switch (emptied.contains(at - 1)) {
+            switch (empty.contains(at - 1)) {
               true => 0,
               false => arg.width,
             },
