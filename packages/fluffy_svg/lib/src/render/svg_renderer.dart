@@ -93,7 +93,7 @@ final class SvgRenderer
       default:
         return;
     }
-    _markers.draw(canvas, style, sink.vertices, style.pxOf(Prop.strokeWidth));
+    _markers.draw(canvas, style, sink.vertices, _strokeWidthOf(style));
   }
 
   /// The canvas shapes are being drawn on, whose transform sets the
@@ -1325,7 +1325,7 @@ final class SvgRenderer
       };
       canvas.drawPath(path, fill);
     }
-    final width = style.pxOf(Prop.strokeWidth);
+    final width = _strokeWidthOf(style);
     if (width <= 0) return;
     final stroke = _paintFor(
       style,
@@ -1351,12 +1351,26 @@ final class SvgRenderer
     final dashes = _dashes(style);
     canvas.drawPath(
       switch (dashes) {
-        final list? => _dashed(path, list, style.pxOf(Prop.strokeDashoffset)),
+        final list? => _dashed(
+          path,
+          list,
+          style.lengthOf(Prop.strokeDashoffset, _diagonal),
+          caps: stroke.strokeCap != ui.StrokeCap.butt,
+        ),
         null => path,
       },
       stroke,
     );
   }
+
+  /// The length percentages of a stroke are taken of: the viewport's
+  /// diagonal over the square root of two.
+  double get _diagonal => math.sqrt(
+    (_viewportWidth * _viewportWidth + _viewportHeight * _viewportHeight) / 2,
+  );
+
+  double _strokeWidthOf(ComputedStyle style) =>
+      style.lengthOf(Prop.strokeWidth, _diagonal);
 
   List<double>? _dashes(ComputedStyle style) {
     final atom = style.rawAtom(Prop.strokeDasharray);
@@ -1365,7 +1379,7 @@ final class SvgRenderer
     if (text.isEmpty || text.toLowerCase() == 'none') return null;
     final values = [
       for (final part in text.split(RegExp(r'[\s,]+')))
-        if (part.isNotEmpty) _parseLength(part, _viewportWidth),
+        if (part.isNotEmpty) _parseLength(part, _diagonal),
     ];
     if (values.isEmpty || values.any((value) => value < 0)) return null;
     if (values.every((value) => value == 0)) return null;
@@ -1375,7 +1389,15 @@ final class SvgRenderer
     };
   }
 
-  ui.Path _dashed(ui.Path source, List<double> pattern, double offset) {
+  /// [source] cut into the dashes of [pattern]; with [caps], a dash of no
+  /// length is kept as a stub along the path, which a round or square cap
+  /// draws as a dot, as Chrome draws it.
+  ui.Path _dashed(
+    ui.Path source,
+    List<double> pattern,
+    double offset, {
+    bool caps = false,
+  }) {
     final result = ui.Path();
     final total = pattern.fold(0.0, (sum, value) => sum + value);
     if (total <= 0) return source;
@@ -1391,6 +1413,15 @@ final class SvgRenderer
           if (end > start) {
             final piece = metric.extractPath(start, end);
             result.addPath(piece, ui.Offset.zero);
+          } else if (caps && length == 0 && distance >= 0) {
+            final tangent = metric.getTangentForOffset(start);
+            if (tangent != null) {
+              final at = tangent.position;
+              final along = tangent.vector * 1e-3;
+              result
+                ..moveTo(at.dx, at.dy)
+                ..lineTo(at.dx + along.dx, at.dy + along.dy);
+            }
           }
         }
         distance += length;
