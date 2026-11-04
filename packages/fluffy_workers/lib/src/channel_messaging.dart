@@ -1,9 +1,4 @@
-import 'package:fluffy_js/src/builtins/helpers.dart';
-import 'package:fluffy_js/src/dom/dom_context.dart';
-import 'package:fluffy_js/src/dom/event_api.dart';
-import 'package:fluffy_js/src/dom/event_target.dart';
-import 'package:fluffy_js/src/vm/interpreter.dart';
-import 'package:fluffy_js/src/vm/values.dart';
+import 'package:fluffy_js/fluffy_js.dart';
 
 /// One end of a `MessageChannel`.
 final class JsMessagePort extends JsEventTarget {
@@ -27,14 +22,13 @@ final class JsBroadcastChannel extends JsEventTarget {
   String get className => 'BroadcastChannel';
 }
 
-/// `window.postMessage`, `MessageChannel` and `BroadcastChannel`: messages
+/// `MessageChannel`, `MessagePort` and `BroadcastChannel`: messages
 /// between parts of one page.
-final class MessagingApi {
-  MessagingApi(this.ctx, this.targets, this.dispatchWindow);
+final class ChannelMessaging {
+  ChannelMessaging(this.ctx, this.targets);
 
   final DomContext ctx;
   final EventTargets targets;
-  final void Function(JsEvent event) dispatchWindow;
 
   late final JsObject portProto;
   late final JsObject channelProto;
@@ -56,34 +50,8 @@ final class MessagingApi {
   }
 
   void install() {
-    _installWindow();
     _installPorts();
     _installBroadcast();
-  }
-
-  void _installWindow() {
-    vm.method(vm.globalObject, 'postMessage', (_, args) {
-      final data = _clone(argAt(args, 0));
-      ctx.schedule?.call(() {
-        final event = targets.make(
-          'message',
-          eventClass: 'MessageEvent',
-          properties: {
-            'data': data,
-            'origin': _origin(),
-            'lastEventId': '',
-            'source': vm.globalObject,
-            'ports': vm.newArray(),
-          },
-        );
-        dispatchWindow(event);
-      }, 0);
-      return undefined;
-    }, arity: 1);
-    vm.globalObject.nonEnumerable = {
-      ...?vm.globalObject.nonEnumerable,
-      'postMessage',
-    };
   }
 
   void _installPorts() {

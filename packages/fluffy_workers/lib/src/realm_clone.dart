@@ -1,9 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:fluffy_js/src/builtins/binary.dart';
-import 'package:fluffy_js/src/builtins/typed_arrays.dart';
-import 'package:fluffy_js/src/vm/interpreter.dart';
-import 'package:fluffy_js/src/vm/values.dart';
+import 'package:fluffy_js/fluffy_js.dart';
 
 /// Copies script values from one interpreter into another, as the
 /// structured clone algorithm does for a message between a page and a

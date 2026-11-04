@@ -13,7 +13,6 @@ import 'package:fluffy_js/src/dom/network_streams.dart';
 import 'package:fluffy_js/src/dom/network_xhr.dart';
 import 'package:fluffy_js/src/dom/stream_writers.dart';
 import 'package:fluffy_js/src/dom/window_api.dart';
-import 'package:fluffy_js/src/dom/worker_api.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -51,7 +50,6 @@ final class NetworkApi {
     );
     fetch = FetchApi(ctx, window, data, streams, abort, exceptions)..install();
     xhr = XhrApi(ctx, window, targets, data, fetch, exceptions)..install();
-    WorkerApi(ctx, targets, fetch, data).install();
     final vm = ctx.vm;
     final urlConstructor = vm.globalObject.lookup('URL');
     if (urlConstructor is JsObject) {

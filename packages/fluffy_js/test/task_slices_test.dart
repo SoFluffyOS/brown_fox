@@ -511,35 +511,6 @@ void main() {
       );
     });
 
-    test('a message listener is sliced, and the next listener and later '
-        'messages wait for it', () async {
-      final dom = slicedPage('<p></p>');
-      dom.runtime.runScript('''
-        var log = [];
-        const channel = new MessageChannel();
-        channel.port1.onmessage = (event) => {
-          let n = 0;
-          for (let i = 0; i < 30000; i++) n += i;
-          log.push('first ' + event.data + ' ' + n);
-          Promise.resolve().then(() => log.push('micro ' + event.data));
-        };
-        channel.port1.addEventListener('message', (event) => {
-          log.push('second ' + event.data + ' ' +
-            (event.currentTarget === channel.port1));
-        });
-        channel.port2.postMessage('a');
-        channel.port2.postMessage('b');
-      ''');
-      final stops = dom.vm.suspensions;
-      await settle(dom);
-      expect(dom.vm.suspensions - stops, greaterThan(5));
-      expect(
-        read(dom, 'log.join()'),
-        "'first a 449985000,second a true,micro a,"
-        "first b 449985000,second b true,micro b'",
-      );
-    });
-
     test('DOMContentLoaded and load listeners are sliced, keep their order, '
         'and see the document as it was when their event fired', () async {
       final dom = slicedPage('''

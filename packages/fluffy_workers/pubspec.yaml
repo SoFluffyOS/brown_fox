@@ -1,0 +1,12 @@
+name: fluffy_workers
+description: Optional messaging web APIs for fluffy pages - Worker, MessageChannel, MessagePort and BroadcastChannel.
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.10.0
+dependencies:
+  fluffy_js:
+    path: ../fluffy_js
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

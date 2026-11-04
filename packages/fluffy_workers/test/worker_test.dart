@@ -1,8 +1,12 @@
 import 'package:fluffy_js/testing/dom_harness.dart';
+import 'package:fluffy_workers/fluffy_workers.dart';
 import 'package:test/test.dart';
 
-DomHarness page({Map<String, String> scripts = const {}}) =>
-    DomHarness('<html><body></body></html>', scripts: scripts);
+DomHarness page({Map<String, String> scripts = const {}}) => DomHarness(
+  '<html><body></body></html>',
+  scripts: scripts,
+  extensions: const [WorkersExtension()],
+);
 
 String run(DomHarness dom, String source, {int steps = 40}) {
   dom.run('globalThis.log = [];\n$source');

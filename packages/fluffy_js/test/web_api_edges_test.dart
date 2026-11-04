@@ -44,11 +44,9 @@ void main() {
     expect(eval(dom, 'out.join() + err'), 'sync,micro,timerTypeError');
   });
 
-  test('matchMedia lists and ports have empty handler properties', () {
+  test('matchMedia lists have empty handler properties', () {
     final dom = page();
     expect(eval(dom, 'matchMedia("(min-width: 1px)").onchange'), 'null');
-    expect(eval(dom, 'new MessageChannel().port1.onmessage'), 'null');
-    expect(eval(dom, 'new BroadcastChannel("c").onmessage'), 'null');
   });
 
   group('IntersectionObserver', () {

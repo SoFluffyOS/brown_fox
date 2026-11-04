@@ -19,6 +19,8 @@ dependencies:
     path: ../fluffy_net
   fluffy_storage:
     path: ../fluffy_storage
+  fluffy_workers:
+    path: ../fluffy_workers
   fluffy_render:
     path: ../fluffy_render
   path: ^1.9.1

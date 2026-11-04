@@ -24,11 +24,16 @@ import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_js/testing/dom_sweep.dart';
 import 'package:fluffy_net/fluffy_net.dart';
 import 'package:fluffy_storage/fluffy_storage.dart';
+import 'package:fluffy_workers/fluffy_workers.dart';
 
 const _dir = 'conformance/dom_sweep';
 
 /// Chrome has every optional API group, so the sweep does too.
-const _extensions = <ScriptExtension>[NetExtension(), StorageExtension()];
+const _extensions = <ScriptExtension>[
+  NetExtension(),
+  StorageExtension(),
+  WorkersExtension(),
+];
 
 void main(List<String> args) {
   final root = File.fromUri(Platform.script).parent.parent.path;

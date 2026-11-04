@@ -40,32 +40,6 @@ void main() {
       dom.advance(10);
       expect(dom.show('result = got'), "'hi'");
     });
-
-    test('MessageChannel ports talk to each other', () {
-      final dom = page();
-      dom.run('''
-        globalThis.log = [];
-        const { port1, port2 } = new MessageChannel();
-        port1.onmessage = e => log.push('1 got ' + e.data);
-        port2.onmessage = e => { log.push('2 got ' + e.data); port2.postMessage('pong'); };
-        port1.postMessage('ping');
-      ''');
-      dom.advance(10);
-      dom.advance(10);
-      expect(dom.show("result = log.join('|')"), "'2 got ping|1 got pong'");
-    });
-
-    test('BroadcastChannel reaches other channels of the same name only', () {
-      final dom = page();
-      dom.run('''
-        globalThis.log = [];
-        const a = new BroadcastChannel('x'), b = new BroadcastChannel('x'), c = new BroadcastChannel('y');
-        a.onmessage = () => log.push('a'); b.onmessage = e => log.push('b:' + e.data); c.onmessage = () => log.push('c');
-        a.postMessage('hello');
-      ''');
-      dom.advance(10);
-      expect(dom.show('result = log.join()'), "'b:hello'");
-    });
   });
 
   group('Animation', () {

@@ -36,14 +36,13 @@ void main() {
       expect(value(dom, 'steps.join("")'), "'abc'");
     });
 
-    test('messages and their channel run between frames', () async {
+    test('messages run between frames', () async {
       final dom = page();
       dom.run('''
         var got = [];
-        var channel = new MessageChannel();
-        channel.port1.onmessage = (event) => got.push(event.data);
-        channel.port2.postMessage('one');
-        channel.port2.postMessage('two');
+        addEventListener('message', (event) => got.push(event.data));
+        postMessage('one');
+        postMessage('two');
       ''');
       await idle();
       expect(value(dom, 'got.join(",")'), "'one,two'");

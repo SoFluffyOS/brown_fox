@@ -1,10 +1,15 @@
 import 'package:fluffy_js/testing/dom_harness.dart';
+import 'package:fluffy_workers/fluffy_workers.dart';
 import 'package:test/test.dart';
 
 const _directive = "script-src 'self'";
 
 DomHarness _page(Map<String, String> scripts) {
-  final harness = DomHarness('<html><body></body></html>', scripts: scripts);
+  final harness = DomHarness(
+    '<html><body></body></html>',
+    scripts: scripts,
+    extensions: const [WorkersExtension()],
+  );
   harness.runtime.evalDirective = () => _directive;
   return harness..load();
 }
@@ -64,6 +69,7 @@ void main() {
   test('a worker under no policy compiles strings, string timers included', () {
     final dom = DomHarness(
       '<html><body></body></html>',
+      extensions: const [WorkersExtension()],
       scripts: {
         'w.js': '''
           globalThis.ran = false;

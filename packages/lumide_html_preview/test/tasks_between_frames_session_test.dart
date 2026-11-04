@@ -17,9 +17,8 @@ void main() {
       'setTimeout(() => {'
       '  console.log("timeout");'
       '  setImmediate(() => console.log("immediate"));'
-      '  const channel = new MessageChannel();'
-      '  channel.port1.onmessage = () => console.log("message");'
-      '  channel.port2.postMessage(1);'
+      '  addEventListener("message", () => console.log("message"));'
+      '  postMessage(1);'
       '}, 0);'
       '</script>',
     );

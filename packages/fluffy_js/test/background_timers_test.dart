@@ -34,9 +34,8 @@ void main() {
       final dom = hiddenPage();
       dom.run('''
         var got = [];
-        var channel = new MessageChannel();
-        channel.port1.onmessage = (event) => got.push(event.data);
-        channel.port2.postMessage('one');
+        addEventListener('message', (event) => got.push(event.data));
+        postMessage('one');
         setImmediate(() => got.push('two'));
       ''');
       await idle();

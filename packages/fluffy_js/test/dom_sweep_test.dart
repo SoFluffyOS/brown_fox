@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:fluffy_js/testing/dom_sweep.dart';
 import 'package:fluffy_net/fluffy_net.dart';
 import 'package:fluffy_storage/fluffy_storage.dart';
+import 'package:fluffy_workers/fluffy_workers.dart';
 import 'package:test/test.dart';
 
 /// Every check in conformance/dom_sweep/expected_pass.txt must keep matching
@@ -14,7 +15,11 @@ void main() {
     // Chrome has every optional API group, so the sweep does too.
     final sweep = DomSweep.load(
       dir,
-      extensions: const [NetExtension(), StorageExtension()],
+      extensions: const [
+        NetExtension(),
+        StorageExtension(),
+        WorkersExtension(),
+      ],
     );
     final expected = DomSweep.readPassList(
       File('$dir/expected_pass.txt').readAsStringSync(),

@@ -27,7 +27,6 @@ import 'package:fluffy_js/src/dom/history_api.dart';
 import 'package:fluffy_js/src/dom/image_bitmap_api.dart';
 import 'package:fluffy_js/src/dom/image_data_api.dart';
 import 'package:fluffy_js/src/dom/interface_tags.dart';
-import 'package:fluffy_js/src/dom/messaging_api.dart';
 import 'package:fluffy_js/src/dom/navigator_api.dart';
 import 'package:fluffy_js/src/dom/network_api.dart';
 import 'package:fluffy_js/src/dom/node_api.dart';
@@ -49,6 +48,7 @@ import 'package:fluffy_js/src/dom/url_pattern_api.dart';
 import 'package:fluffy_js/src/dom/view_transition_api.dart';
 import 'package:fluffy_js/src/dom/window_api.dart';
 import 'package:fluffy_js/src/dom/window_extras.dart';
+import 'package:fluffy_js/src/dom/window_messaging.dart';
 import 'package:fluffy_js/src/dom/xml_serializer.dart';
 import 'package:fluffy_js/src/dom/xpath_api.dart';
 import 'package:fluffy_js/src/extension/extension.dart';
@@ -243,7 +243,7 @@ final class ScriptRuntime
       return undefined;
     }, arity: 1);
     PerformanceApi(ctx, eventTargets, exceptions, clock: _clock).install();
-    MessagingApi(ctx, eventTargets, dispatchWindowEvent).install();
+    WindowMessaging(ctx, eventTargets, dispatchWindowEvent).install();
     AnimationApi(ctx, eventTargets, exceptions, cssom, typedOm).install();
     _windowHandlers();
     observers = ObserverHub(ctx, _clock)
