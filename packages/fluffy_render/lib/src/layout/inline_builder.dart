@@ -299,6 +299,7 @@ final class InlineBuilder {
       // space (see _lineBreaks).
       script.breakElements.add(node);
       script.breakElementOffsets.add(_length + 2 * _pendingBreaks);
+      if (_pendingBreaks == 0) _breaksStyle = style;
       _pendingBreaks++;
       script.clearNextBreak = _bothClears(
         script.clearNextBreak,
@@ -1156,13 +1157,29 @@ final class InlineBuilder {
 
   /// The text node the first of the pending breaks was kept from.
   var _breaksOwner = DocumentArena.noNode;
+
+  /// The style of the box the first of the pending breaks stands in.
+  ComputedStyle? _breaksStyle;
+
+  /// Writes the pending breaks [text] in the style of the box they stand
+  /// in, which may have closed before the text that flushes them: a `<br>`
+  /// before a `<font>` ends its line in the font of the box around it, as
+  /// Chrome measures the empty line it leaves.
+  void _emitBreaks(String text) {
+    final own = _breaksStyle;
+    final elsewhere = own != null && !identical(own, _boxStyle);
+    if (elsewhere) script.pushStyle(own);
+    _emitRaw(text);
+    if (elsewhere) script.pop();
+  }
+
   var _breaksLength = 0;
 
   void _flushPending() {
     if (_pendingBreaks > 0) {
       _breaksAt = _length;
       _breaksLength = _pendingBreaks * 2 - 1;
-      _emitRaw(_lineBreaks(_pendingBreaks));
+      _emitBreaks(_lineBreaks(_pendingBreaks));
       _pendingBreaks = 0;
       _atLineStart = true;
       _afterSpace = false;
@@ -1518,7 +1535,10 @@ final class InlineBuilder {
       if (unit == 0x0D) continue;
       if (unit == 0x0A) {
         _pendingSpace = false;
-        if (_pendingBreaks == 0) _breaksOwner = _textNode;
+        if (_pendingBreaks == 0) {
+          _breaksOwner = _textNode;
+          _breaksStyle = engine.style(_textNode);
+        }
         _pendingBreaks++;
         continue;
       }
@@ -1829,7 +1849,7 @@ final class InlineBuilder {
       final endsTextBefore = out.isEmpty && _breaksOwner != _textNode;
       switch (endsTextBefore) {
         case true:
-          _emitRaw(_lineBreaks(_pendingBreaks));
+          _emitBreaks(_lineBreaks(_pendingBreaks));
         case false:
           out.write(_lineBreaks(_pendingBreaks));
       }
@@ -1898,7 +1918,7 @@ final class InlineBuilder {
         hasContent = true;
       }
       final extra = _pendingBreaks - 1;
-      if (extra > 0) _emitRaw(_emptyLines(extra));
+      if (extra > 0) _emitBreaks(_emptyLines(extra));
       _pendingBreaks = 0;
     }
     return script;

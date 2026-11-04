@@ -26,6 +26,17 @@ void main() {
     expect(doc.rect('b')[3], 55);
   });
 
+  test('quirks mode: the empty line a break leaves is in the font of the '
+      'box the break is in, not of the text after it', () {
+    // The image line is 18px, the empty line the 10px of the div's font,
+    // the line of the 5px text 5px.
+    final doc = layoutHtml(
+      '<div id="a" style="font:10px Ahem"><img width="1" height="18">'
+      '<br><br><span style="font:5px Ahem">x</span></div>',
+    );
+    expect(doc.rect('a')[3], 33);
+  });
+
   test('standards mode: the strut keeps the line at least one text line', () {
     final doc = layoutHtml('<!DOCTYPE html>$spacer');
     expect(doc.rect('a')[3], greaterThan(5));
