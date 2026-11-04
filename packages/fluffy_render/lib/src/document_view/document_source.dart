@@ -16,12 +16,17 @@ final class DocumentSource extends ChangeNotifier {
     required this.fonts,
     required this.atoms,
     required this.stylePool,
+    this.textStyles,
   }) : _sheets = sheets;
 
   final String html;
   final FontResolver fonts;
   final AtomTable atoms;
   final StylePool stylePool;
+
+  /// Text styles shared with the other pages over [atoms], [stylePool] and
+  /// [fonts], whose computed styles are the same objects.
+  final TextStyleBuilder? textStyles;
 
   /// Sizes the elements widgets stand in for; it outlives each document.
   final SlotSizes slotSizes = SlotSizes();
@@ -49,19 +54,19 @@ final class DocumentSource extends ChangeNotifier {
 
   FluffyDocument _make() {
     generation++;
-    final document =
-        FluffyDocument(
-            fonts: fonts,
-            replacedSizes: slotSizes,
-            styleOnDemand: false,
-            capacity: (html.length ~/ 12).clamp(64, 1024),
-            atoms: atoms,
-            stylePool: stylePool,
-          )
-          ..extraSheets.addAll(_sheets)
-          ..parse(StringSourceText(_standards(html)))
-          ..applyStyles();
+    final document = FluffyDocument(
+      fonts: fonts,
+      replacedSizes: slotSizes,
+      styleOnDemand: false,
+      capacity: (html.length ~/ 12).clamp(64, 1024),
+      atoms: atoms,
+      stylePool: stylePool,
+      textStyles: textStyles,
+    );
+    document.extraSheets.addAll(_sheets);
     document
+      ..parse(StringSourceText(_standards(html)))
+      ..applyStyles()
       ..addListener(notifyListeners)
       ..repaints.addListener(_repainted);
     return document;

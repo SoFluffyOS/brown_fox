@@ -24,7 +24,10 @@ final class FluffyDocument extends ChangeNotifier {
     int capacity = 1024,
     AtomTable? atoms,
     StylePool? stylePool,
-  }) : arena = DocumentArena(atoms ?? documentAtoms(), capacity: capacity),
+    TextStyleBuilder? textStyles,
+  }) : _textStyles = textStyles,
+       _sharedAtoms = atoms != null,
+       arena = DocumentArena(atoms ?? documentAtoms(), capacity: capacity),
        _stylePool = stylePool,
        fonts = fonts ?? FontResolver(),
        _replacedSizes = replacedSizes,
@@ -43,6 +46,14 @@ final class FluffyDocument extends ChangeNotifier {
   /// The computed styles this document shares with others made over the
   /// same atom table, or `null` for a pool of its own.
   final StylePool? _stylePool;
+
+  /// Whether the atom table was given, and so may be other documents' too.
+  final bool _sharedAtoms;
+
+  /// The text styles this document shares with others over the same atoms,
+  /// style pool and fonts, whose computed styles are the same objects, or
+  /// `null` for its own.
+  final TextStyleBuilder? _textStyles;
   MediaEnvironment _environment;
 
   /// The nodes of the document; [FluffyDocument.new]'s `capacity` is how
@@ -145,10 +156,16 @@ final class FluffyDocument extends ChangeNotifier {
   void _reportBudget(BudgetExceeded exceeded) => onBudget?.call(exceeded);
 
   void _create() {
-    styles = StyleEngine(arena, environment: _environment, pool: _stylePool)
-      ..styleOnDemand = styleOnDemand
-      ..onBudget = _reportBudget
-      ..styleAttributes.judge = _styleAttributeJudge;
+    styles =
+        StyleEngine(
+            arena,
+            environment: _environment,
+            pool: _stylePool,
+            sharedAtoms: _sharedAtoms,
+          )
+          ..styleOnDemand = styleOnDemand
+          ..onBudget = _reportBudget
+          ..styleAttributes.judge = _styleAttributeJudge;
     animations = AnimationEngine(this);
     // A geometry read before the first frame lays out at the size the page
     // will be shown at: at the engine's default size it restyled the whole
@@ -159,6 +176,7 @@ final class FluffyDocument extends ChangeNotifier {
             styles: styles,
             fonts: fonts,
             replacedSizes: _replacedSizes,
+            text: _textStyles,
           )
           ..viewportWidth = _environment.width
           ..viewportHeight = _environment.height

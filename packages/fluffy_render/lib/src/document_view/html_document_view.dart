@@ -59,6 +59,13 @@ class HtmlDocumentView extends StatefulWidget {
   static final AtomTable sharedAtoms = documentAtoms();
   static final StylePool sharedStyles = StylePool();
 
+  /// The text styles of views over [sharedAtoms] and [sharedStyles], for
+  /// each font resolver.
+  static final Expando<TextStyleBuilder> _sharedTextStyles = Expando();
+
+  static TextStyleBuilder textStylesFor(FontResolver fonts) =>
+      _sharedTextStyles[fonts] ??= TextStyleBuilder(sharedAtoms, fonts);
+
   @override
   State<HtmlDocumentView> createState() => _HtmlDocumentViewState();
 }
@@ -99,6 +106,7 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
       fonts: _fonts,
       atoms: HtmlDocumentView.sharedAtoms,
       stylePool: HtmlDocumentView.sharedStyles,
+      textStyles: HtmlDocumentView.textStylesFor(_fonts),
     );
     _slots = const [];
     _collectSlots(source);

@@ -131,6 +131,7 @@ final class StyleEngine implements StyleInvalidation {
     this.arena, {
     MediaEnvironment environment = const MediaEnvironment(),
     StylePool? pool,
+    this.sharedAtoms = false,
   }) : pool = pool ?? StylePool(),
        _environment = environment,
        parser = StyleSheetParser(arena.atoms),
@@ -155,6 +156,10 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   final DocumentArena arena;
+
+  /// Whether the arena's atom table is shared with other documents, whose
+  /// engines then share what they work out of the same sheets.
+  final bool sharedAtoms;
 
   /// The computed styles elements point at. Documents whose arenas share
   /// an atom table may share one, so pages that look alike, as the
@@ -1781,6 +1786,40 @@ final class StyleEngine implements StyleInvalidation {
     return true;
   }
 
+  /// Footprints of the shared user-agent sheets and the same parsed author
+  /// sheets over the same atoms, which come out alike: a chat's messages,
+  /// each a document styled by one sheet, worked each out again.
+  static final Map<_FootprintKey, ChainFootprint> _footprints = {};
+  static const _keptFootprints = 16;
+
+  ChainFootprint _footprintOf(List<RuleSet> sets, List<_AuthorSheet> sheets) {
+    final key = switch (_sharesUserAgent && sharedAtoms) {
+      true => _FootprintKey(
+        arena.atoms,
+        arena.atoms.length,
+        _quirksMode,
+        _optgroupAtom,
+        [for (final scoped in sheets) (scoped.sheet, scoped.scope)],
+      ),
+      false => null,
+    };
+    if (key != null) {
+      if (_footprints[key] case final known?) return known;
+    }
+    final footprint = ChainFootprint(arena.atoms.length);
+    for (final set in sets) {
+      for (final entry in set.stable.entries) {
+        footprint.add(entry.rule.selector);
+      }
+    }
+    footprint.predicates.freeze(arena.atoms.length);
+    if (key == null) return footprint;
+    if (_footprints.length >= _keptFootprints) {
+      _footprints.remove(_footprints.keys.first);
+    }
+    return _footprints[key] = footprint;
+  }
+
   void _finishIndex(_IndexBuild build) {
     final sheets = build.sheets;
     for (var at = 0; at < sheets.length; at++) {
@@ -1826,8 +1865,7 @@ final class StyleEngine implements StyleInvalidation {
         if (rule.syntax != '*') _syntaxes[atom] = rule.syntax;
       }
     }
-    final footprint = ChainFootprint(arena.atoms.length);
-    for (final set in [
+    final footprint = _footprintOf([
       index,
       beforeIndex,
       afterIndex,
@@ -1836,12 +1874,7 @@ final class StyleEngine implements StyleInvalidation {
       markerIndex,
       backdropIndex,
       placeholderIndex,
-    ]) {
-      for (final entry in set.stable.entries) {
-        footprint.add(entry.rule.selector);
-      }
-    }
-    footprint.predicates.freeze(arena.atoms.length);
+    ], sheets);
     _signals.reset(footprint.predicates);
     _ownAtomMask = footprint.ownAtoms;
     _ancestorAtomMask = footprint.ancestorAtoms;
@@ -4063,6 +4096,55 @@ final class StyleEngine implements StyleInvalidation {
 }
 
 /// The state of a rule index built a slice at a time.
+/// What a footprint is worked out from: the atoms and how many they were,
+/// the mode, and the author sheets by identity, the user-agent ones being
+/// the process's.
+final class _FootprintKey {
+  _FootprintKey(
+    this.atoms,
+    this.atomCount,
+    this.quirks,
+    this.optgroup,
+    this.sheets,
+  );
+
+  final AtomTable atoms;
+  final int atomCount;
+  final bool quirks;
+  final int optgroup;
+  final List<(StyleSheet, int)> sheets;
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! _FootprintKey) return false;
+    if (!identical(atoms, other.atoms) ||
+        atomCount != other.atomCount ||
+        quirks != other.quirks ||
+        optgroup != other.optgroup ||
+        sheets.length != other.sheets.length) {
+      return false;
+    }
+    for (var index = 0; index < sheets.length; index++) {
+      final (sheet, scope) = sheets[index];
+      final (otherSheet, otherScope) = other.sheets[index];
+      if (!identical(sheet, otherSheet) || scope != otherScope) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    identityHashCode(atoms),
+    atomCount,
+    quirks,
+    optgroup,
+    Object.hashAll([
+      for (final (sheet, scope) in sheets)
+        Object.hash(identityHashCode(sheet), scope),
+    ]),
+  );
+}
+
 final class _IndexBuild {
   _IndexBuild(
     this.version,

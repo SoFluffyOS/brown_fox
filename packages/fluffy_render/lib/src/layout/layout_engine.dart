@@ -45,7 +45,8 @@ final class LayoutEngine {
     required FontResolver fonts,
     ParagraphPool? paragraphs,
     ReplacedSizes? replacedSizes,
-  }) : text = TextStyleBuilder(arena.atoms, fonts),
+    TextStyleBuilder? text,
+  }) : text = text ?? TextStyleBuilder(arena.atoms, fonts),
        paragraphs = paragraphs ?? ParagraphPool(),
        replaced = replacedSizes ?? const ReplacedSizes() {
     block = BlockLayouter(this);

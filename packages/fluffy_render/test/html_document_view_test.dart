@@ -111,6 +111,10 @@ void main() {
       identical(first.document.styles.pool, second.document.styles.pool),
       isTrue,
     );
+    expect(
+      identical(first.document.layout.text, second.document.layout.text),
+      isTrue,
+    );
     // 20px at line-height 2; then 4px and the default 20px line.
     expect(first.size.height, 40);
     expect(second.size.height, 24);
