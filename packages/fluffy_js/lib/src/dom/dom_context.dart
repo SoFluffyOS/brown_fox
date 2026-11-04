@@ -887,11 +887,17 @@ final class DomContext {
         identical(proto?.proto?.proto, svgElementProto);
   }
 
-  /// `tagName` as script sees it: upper case for HTML, as written for SVG.
-  String displayName(int node) => switch (isSvg(node)) {
-    true => tagName(node),
-    false => tagName(node).toUpperCase(),
-  };
+  /// Elements of XML documents `DOMParser` built, whose names keep their
+  /// case.
+  final Set<int> xmlElements = {};
+
+  /// `tagName` as script sees it: upper case for HTML, as written for SVG
+  /// and XML.
+  String displayName(int node) =>
+      switch (isSvg(node) || xmlElements.contains(node)) {
+        true => tagName(node),
+        false => tagName(node).toUpperCase(),
+      };
 
   JsArray arrayOfNodes(Iterable<int> nodes) =>
       vm.newArray([for (final node in nodes) wrap(node)]);

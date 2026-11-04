@@ -154,6 +154,7 @@ doc.execCommand
 doc.queryCommandSupported
 doc.implementation.html
 doc.domparser
+doc.domparser.xml
 doc.styleSheets
 doc.getElementsByTagNameNS
 range.selectNode

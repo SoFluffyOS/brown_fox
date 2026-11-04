@@ -6,6 +6,7 @@ import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/element_classes.dart';
 import 'package:fluffy_js/src/dom/scroll_behavior.dart';
 import 'package:fluffy_js/src/dom/serializer.dart';
+import 'package:fluffy_js/src/dom/xml_parser.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -87,6 +88,17 @@ final class NodeApi {
   }
 
   int _atom(String name) => arena.atoms.internLower(name);
+
+  /// An attribute name as script gave it for [node]: lower case for an HTML
+  /// element, as written for one of an XML document.
+  String _attributeName(int node, Object? name) {
+    final written = vm.toStringValue(name);
+    if (ctx.xmlElements.contains(node)) return written;
+    return written.toLowerCase();
+  }
+
+  int _attributeAtom(int node, Object? name) =>
+      arena.atoms.intern(_attributeName(node, name));
 
   /// What `createElement` accepts as a name.
   static final _validName = RegExp(r'^[a-zA-Z:_][^\s/>\x00]*$');
@@ -830,16 +842,13 @@ final class NodeApi {
       return undefined;
     }, arity: 1);
 
-    vm.method1(
-      proto,
-      'getAttribute',
-      (thisValue, first) =>
-          arena.attribute(_self(thisValue), _atom(vm.toStringValue(first))),
-      arity: 1,
-    );
+    vm.method1(proto, 'getAttribute', (thisValue, first) {
+      final node = _self(thisValue);
+      return arena.attribute(node, _attributeAtom(node, first));
+    }, arity: 1);
     vm.method2(proto, 'setAttribute', (thisValue, first, second) {
       final node = _self(thisValue);
-      final name = vm.toStringValue(first).toLowerCase();
+      final name = _attributeName(node, first);
       final value = vm.toStringValue(second);
       arena.setAttribute(node, arena.atoms.intern(name), value);
       _afterAttribute(node, name);
@@ -847,7 +856,7 @@ final class NodeApi {
     }, arity: 2);
     vm.method1(proto, 'removeAttribute', (thisValue, first) {
       final node = _self(thisValue);
-      final name = vm.toStringValue(first).toLowerCase();
+      final name = _attributeName(node, first);
       arena.removeAttribute(node, arena.atoms.intern(name));
       _afterAttribute(node, name);
       return undefined;
@@ -855,8 +864,10 @@ final class NodeApi {
     vm.method1(
       proto,
       'hasAttribute',
-      (thisValue, first) =>
-          arena.hasAttribute(_self(thisValue), _atom(vm.toStringValue(first))),
+      (thisValue, first) {
+        final node = _self(thisValue);
+        return arena.hasAttribute(node, _attributeAtom(node, first));
+      },
       arity: 1,
     );
     vm.method(
@@ -928,14 +939,23 @@ final class NodeApi {
       return null;
     }, arity: 1);
     vm.method1(proto, 'getElementsByTagName', (thisValue, first) {
-      final name = vm.toStringValue(first).toLowerCase();
-      final all = name == '*';
-      final atom = arena.atoms.lookup(name);
+      final written = vm.toStringValue(first);
+      final all = written == '*';
+      final atom = arena.atoms.lookup(written.toLowerCase());
+      // An element of an XML document matches its name as written.
+      final xmlAtom = arena.atoms.lookup(written);
+      final xml = ctx.xmlElements;
       final scope = _self(thisValue);
       return ctx.htmlCollection(
         () => [
           for (final node in ctx.elementsUnder(scope))
-            if (all || arena.tagAtom[node] == atom) node,
+            if (all ||
+                arena.tagAtom[node] ==
+                    switch (xml.isNotEmpty && xml.contains(node)) {
+                      true => xmlAtom,
+                      false => atom,
+                    })
+              node,
         ],
       );
     }, arity: 1);
@@ -1931,6 +1951,15 @@ final class NodeApi {
             arena.appendChild(root, child);
           }
           arena.detach(html);
+        case 'application/xml' || 'text/xml':
+          arena.clearChildren(root);
+          if (!XmlTreeBuilder(ctx, text).buildInto(root)) {
+            arena.clearChildren(root);
+            arena.appendChild(
+              root,
+              arena.createElement(arena.atoms.intern('parsererror')),
+            );
+          }
         default:
           final element = arena.createElement(
             arena.atoms.intern('parsererror'),

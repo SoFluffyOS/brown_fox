@@ -190,6 +190,24 @@ void main() {
       );
     });
 
+    test('DOMParser keeps the case of XML names', () {
+      final harness = dom();
+      expect(
+        harness.run('''
+          const d = new DOMParser().parseFromString(
+            '<?xml version="1.0"?><Root><b X="1"/><c:d xmlns:c="u">&lt;t&#33;</c:d></Root>',
+            'application/xml');
+          const r = d.documentElement;
+          result = [r.nodeName, r.tagName, r.firstChild.nodeName,
+            r.firstChild.getAttribute('X'), r.firstChild.getAttribute('x'),
+            r.firstChild.attributes[0].name, r.lastChild.nodeName,
+            r.lastChild.textContent, d.querySelector('b') === r.firstChild,
+            d.getElementsByTagName('Root').length].join();
+        '''),
+        'Root,Root,b,1,,X,c:d,<t!,true,1',
+      );
+    });
+
     test('createComment makes a comment, not text', () {
       final harness = dom();
       expect(
