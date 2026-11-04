@@ -110,15 +110,18 @@ final class ControlMetrics {
   ReplacedBox select(double widestOption, ComputedStyle style) {
     final metrics = _metrics();
     final font = metrics.font(style);
-    // Drawn by the page with `appearance: none`, its text stands on the
-    // line height the page gives it.
-    final height = switch (style.keywordOf(Prop.appearance) == Kw.none) {
-      true => metrics.lineHeight(style),
-      false => font.ascent + font.descent + _selectTextInset,
-    };
+    // Drawn by the page with `appearance: none`, it is its text alone: no
+    // room for an arrow, on the line height the page gives it.
+    if (style.keywordOf(Prop.appearance) == Kw.none) {
+      return (
+        width: widestOption.ceilToDouble(),
+        height: metrics.lineHeight(style),
+        ratio: false,
+      );
+    }
     return (
       width: widestOption.ceilToDouble() + selectArrowRoom,
-      height: height,
+      height: font.ascent + font.descent + _selectTextInset,
       ratio: false,
     );
   }

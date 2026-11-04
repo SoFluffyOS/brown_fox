@@ -19,6 +19,17 @@ void main() {
     expect(document.boxOf('a').height, closeTo(32, 0.01));
   });
 
+  test('a select drawn with appearance none is its widest option wide, '
+      'with no room for an arrow', () {
+    final document = layoutHtml(
+      '<select id="a" style="appearance:none"><option>ab</option>'
+      '<option>abcd</option></select>',
+      css: font,
+    );
+    // 80 for the option and its 1px border.
+    expect(document.boxOf('a').width, closeTo(82, 0.01));
+  });
+
   test('a drop-down select is its font tall, a pixel above and below, and '
       'its widest option wide with room for the arrow', () {
     final document = layoutHtml(

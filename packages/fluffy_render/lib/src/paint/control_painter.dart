@@ -226,19 +226,28 @@ final class ControlPainter {
     double? baselineY,
   ) {
     final label = _selectedLabel(node);
-    const start = ControlMetrics.selectTextStart;
+    // A select the page draws itself with `appearance: none` shows its text
+    // from its content edge and no arrow.
+    final plain = style.keywordOf(Prop.appearance) == Kw.none;
     _text(
       canvas,
       node,
       style,
       label,
-      left + start,
+      switch (plain) {
+        true => left,
+        false => left + ControlMetrics.selectTextStart,
+      },
       top,
-      width - ControlMetrics.selectArrowRoom,
+      switch (plain) {
+        true => width,
+        false => width - ControlMetrics.selectArrowRoom,
+      },
       ui.TextAlign.left,
       centerVertically: height,
       baselineY: baselineY,
     );
+    if (plain) return;
     _stroke
       ..color = ui.Color(style.color)
       ..strokeWidth = 1.5;
