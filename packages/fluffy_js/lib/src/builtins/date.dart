@@ -122,12 +122,18 @@ extension DateBuiltins on Interpreter {
     method(
       proto,
       'getYear',
-      (thisValue, _) => wall(self(thisValue)).year - 1900,
+      (thisValue, _) => switch (self(thisValue)) {
+        final date when date.millis.isNaN => double.nan,
+        final date => wall(date).year - 1900,
+      },
     );
     method(
       proto,
       'getTimezoneOffset',
-      (thisValue, _) => -zone.offsetAt(self(thisValue).millis.toInt()) ~/ 60000,
+      (thisValue, _) => switch (self(thisValue).millis) {
+        final millis when millis.isNaN => double.nan,
+        final millis => -zone.offsetAt(millis.toInt()) ~/ 60000,
+      },
     );
 
     void setter(

@@ -128,4 +128,19 @@ void main() {
       );
     });
   });
+
+  test('an invalid date answers NaN from every getter', () {
+    expect(
+      eval('''
+        const d = new Date(NaN);
+        const names = Object.getOwnPropertyNames(Date.prototype)
+          .filter((n) => /^get/.test(n));
+        const strings = ['toLocaleString', 'toLocaleDateString',
+          'toLocaleTimeString', 'toString', 'toUTCString'].map((n) => d[n]());
+        result = names.filter((n) => !Number.isNaN(d[n]()))
+          .concat(strings.filter((s) => s !== 'Invalid Date')).join();
+      '''),
+      "''",
+    );
+  });
 }
