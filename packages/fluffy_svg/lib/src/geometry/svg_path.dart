@@ -1,11 +1,70 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+/// Where parsed path data goes: lines, curves and closes, in absolute
+/// coordinates, arcs as cubic curves.
+abstract interface class SvgPathSink {
+  /// A new command of the path data starts; the segments until the next
+  /// one belong to it (an arc gives several curves).
+  void command();
+  void moveTo(double x, double y);
+  void lineTo(double x, double y);
+  void cubicTo(
+    double x1,
+    double y1,
+    double x2,
+    double y2,
+    double x3,
+    double y3,
+  );
+  void quadraticBezierTo(double x1, double y1, double x2, double y2);
+  void close();
+}
+
+final class _UiPathSink implements SvgPathSink {
+  _UiPathSink(this.path);
+
+  final ui.Path path;
+
+  @override
+  void command() {}
+
+  @override
+  void moveTo(double x, double y) => path.moveTo(x, y);
+
+  @override
+  void lineTo(double x, double y) => path.lineTo(x, y);
+
+  @override
+  void cubicTo(
+    double x1,
+    double y1,
+    double x2,
+    double y2,
+    double x3,
+    double y3,
+  ) => path.cubicTo(x1, y1, x2, y2, x3, y3);
+
+  @override
+  void quadraticBezierTo(double x1, double y1, double x2, double y2) =>
+      path.quadraticBezierTo(x1, y1, x2, y2);
+
+  @override
+  void close() => path.close();
+}
+
 /// Turns SVG path data (`M10 10 L20 20 C... A... Z`) into a `ui.Path`.
 /// Malformed data keeps what parsed before the error, as browsers do.
 abstract final class SvgPathParser {
   static ui.Path parse(String data) {
     final path = ui.Path();
+    parseInto(data, _UiPathSink(path));
+    return path;
+  }
+
+  /// Parses [data] into [sink].
+  static void parseInto(String data, SvgPathSink sink) {
+    final path = sink;
     final reader = _Reader(data);
     var x = 0.0;
     var y = 0.0;
@@ -31,13 +90,14 @@ abstract final class SvgPathParser {
       } else if (command == 'Z' || command == 'z') {
         break;
       }
+      sink.command();
       final relative = command.toLowerCase() == command;
       final upper = command.toUpperCase();
       switch (upper) {
         case 'M':
           final nx = reader.number();
           final ny = reader.number();
-          if (nx == null || ny == null) return path;
+          if (nx == null || ny == null) return;
           x = switch (relative) {
             true => x + nx,
             false => nx,
@@ -52,7 +112,7 @@ abstract final class SvgPathParser {
         case 'L':
           final nx = reader.number();
           final ny = reader.number();
-          if (nx == null || ny == null) return path;
+          if (nx == null || ny == null) return;
           x = switch (relative) {
             true => x + nx,
             false => nx,
@@ -64,7 +124,7 @@ abstract final class SvgPathParser {
           path.lineTo(x, y);
         case 'H':
           final nx = reader.number();
-          if (nx == null) return path;
+          if (nx == null) return;
           x = switch (relative) {
             true => x + nx,
             false => nx,
@@ -72,7 +132,7 @@ abstract final class SvgPathParser {
           path.lineTo(x, y);
         case 'V':
           final ny = reader.number();
-          if (ny == null) return path;
+          if (ny == null) return;
           y = switch (relative) {
             true => y + ny,
             false => ny,
@@ -80,7 +140,7 @@ abstract final class SvgPathParser {
           path.lineTo(x, y);
         case 'C':
           final v = reader.numbers(6);
-          if (v == null) return path;
+          if (v == null) return;
           final dx = switch (relative) {
             true => x,
             false => 0.0,
@@ -103,7 +163,7 @@ abstract final class SvgPathParser {
           y = v[5] + dy;
         case 'S':
           final v = reader.numbers(4);
-          if (v == null) return path;
+          if (v == null) return;
           final dx = switch (relative) {
             true => x,
             false => 0.0,
@@ -128,7 +188,7 @@ abstract final class SvgPathParser {
           y = v[3] + dy;
         case 'Q':
           final v = reader.numbers(4);
-          if (v == null) return path;
+          if (v == null) return;
           final dx = switch (relative) {
             true => x,
             false => 0.0,
@@ -144,7 +204,7 @@ abstract final class SvgPathParser {
           y = v[3] + dy;
         case 'T':
           final v = reader.numbers(2);
-          if (v == null) return path;
+          if (v == null) return;
           final dx = switch (relative) {
             true => x,
             false => 0.0,
@@ -182,7 +242,7 @@ abstract final class SvgPathParser {
               sweep == null ||
               nx == null ||
               ny == null) {
-            return path;
+            return;
           }
           final ex = switch (relative) {
             true => x + nx,
@@ -200,17 +260,17 @@ abstract final class SvgPathParser {
           x = startX;
           y = startY;
         default:
-          return path;
+          return;
       }
       previous = upper;
     }
-    return path;
+    return;
   }
 
   /// Adds an elliptical arc as cubic curves, following the SVG
   /// endpoint-to-center conversion.
   static void _arc(
-    ui.Path path,
+    SvgPathSink path,
     double x1,
     double y1,
     double radiusX,

@@ -59,4 +59,14 @@ void main() {
       expect(px.at(50, 50) & 0xFF, inInclusiveRange(120, 136));
     });
   });
+
+  test('a flat path fills nothing under its stroke', () async {
+    final px = await renderSvg(
+      svg(
+        '<path d="M10 50 L90 50" stroke="#000000" stroke-width="10" '
+        'stroke-opacity="0"/>',
+      ),
+    );
+    expect(px.at(50, 50), 0xFFFFFFFF);
+  });
 }

@@ -7,6 +7,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
 import 'package:fluffy_svg/src/render/svg_embedded.dart';
 import 'package:fluffy_svg/src/render/svg_filter.dart';
+import 'package:fluffy_svg/src/render/svg_markers.dart';
 import 'package:fluffy_svg/src/render/svg_masking.dart';
 import 'package:fluffy_svg/src/render/svg_patterns.dart';
 import 'package:fluffy_svg/src/render/svg_text_layout.dart';
@@ -17,7 +18,12 @@ import 'package:fluffy_svg/src/text/text.dart';
 /// gradients, `use` and `symbol`, and plain text. Colors and strokes come
 /// from the cascade, so classes, `<style>` and inheritance all apply.
 final class SvgRenderer
-    implements SvgTextHost, SvgFilterHost, SvgMaskingHost, SvgPatternHost {
+    implements
+        SvgTextHost,
+        SvgFilterHost,
+        SvgMaskingHost,
+        SvgPatternHost,
+        SvgMarkerHost {
   SvgRenderer({
     required this.arena,
     required this.styles,
@@ -38,6 +44,48 @@ final class SvgRenderer
   late final SvgFilterEffect _filters = SvgFilterEffect(this);
   late final SvgMasking _masking = SvgMasking(this);
   late final SvgPatterns _patterns = SvgPatterns(this);
+  late final SvgMarkers _markers = SvgMarkers(this);
+
+  /// Draws the markers of the shape [node], when its style asks for them.
+  void _drawMarkers(ui.Canvas canvas, int node, ComputedStyle style) {
+    if (!_markers.hasMarkers(style)) return;
+    final sink = SvgVertexSink();
+    switch (_atoms.resolve(arena.tagAtom[node])) {
+      case 'path':
+        SvgPathParser.parseInto(arena.attribute(node, _d) ?? '', sink);
+      case 'line':
+        sink
+          ..command()
+          ..moveTo(
+            _length(node, _x1, _viewportWidth),
+            _length(node, _y1, _viewportHeight),
+          )
+          ..command()
+          ..lineTo(
+            _length(node, _x2, _viewportWidth),
+            _length(node, _y2, _viewportHeight),
+          );
+      case 'polyline' || 'polygon':
+        final numbers = _pointsOf(node);
+        for (var index = 0; index + 1 < numbers.length; index += 2) {
+          sink.command();
+          switch (index == 0) {
+            case true:
+              sink.moveTo(numbers[0], numbers[1]);
+            case false:
+              sink.lineTo(numbers[index], numbers[index + 1]);
+          }
+        }
+        if (_atoms.resolve(arena.tagAtom[node]) == 'polygon') {
+          sink
+            ..command()
+            ..close();
+        }
+      default:
+        return;
+    }
+    _markers.draw(canvas, style, sink.vertices, style.pxOf(Prop.strokeWidth));
+  }
 
   /// The canvas shapes are being drawn on, whose transform sets the
   /// resolution patterns are drawn at.
@@ -617,6 +665,7 @@ final class SvgRenderer
         _use(canvas, node, copy);
       case 'path':
         if (visible) _drawShape(canvas, node, style, _pathOf(node));
+        _drawMarkers(canvas, node, style);
       case 'rect':
         if (visible) _drawShape(canvas, node, style, _rect(node));
       case 'circle':
@@ -625,10 +674,13 @@ final class SvgRenderer
         if (visible) _drawShape(canvas, node, style, _ellipse(node));
       case 'line':
         if (visible) _drawShape(canvas, node, style, _line(node));
+        _drawMarkers(canvas, node, style);
       case 'polyline':
         if (visible) _drawShape(canvas, node, style, _poly(node, close: false));
+        _drawMarkers(canvas, node, style);
       case 'polygon':
         if (visible) _drawShape(canvas, node, style, _poly(node, close: true));
+        _drawMarkers(canvas, node, style);
       case 'text':
         if (visible) _drawText(canvas, node, style);
       case 'image':
@@ -899,12 +951,15 @@ final class SvgRenderer
       _length(node, _y2, _viewportHeight),
     );
 
+  List<double> _pointsOf(int node) =>
+      RegExp(r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?')
+          .allMatches(arena.attribute(node, _points) ?? '')
+          .map((m) => double.tryParse(m.group(0) ?? '') ?? 0)
+          .toList();
+
   ui.Path _poly(int node, {required bool close}) {
     final path = ui.Path();
-    final numbers = RegExp(r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?')
-        .allMatches(arena.attribute(node, _points) ?? '')
-        .map((m) => double.tryParse(m.group(0) ?? '') ?? 0)
-        .toList();
+    final numbers = _pointsOf(node);
     for (var index = 0; index + 1 < numbers.length; index += 2) {
       switch (index == 0) {
         case true:
@@ -931,7 +986,13 @@ final class SvgRenderer
       style.numberOf(Prop.fillOpacity),
       bounds,
     );
-    if (fill != null) {
+    // A shape without area fills nothing; the rasterizer would still cover
+    // the pixels a flat path runs along.
+    final hasArea =
+        bounds.width > 0 &&
+        bounds.height > 0 &&
+        _atoms.resolve(arena.tagAtom[node]) != 'line';
+    if (fill != null && hasArea) {
       path.fillType = switch (style.keywordOf(Prop.fillRule) == Kw.evenodd) {
         true => ui.PathFillType.evenOdd,
         false => ui.PathFillType.nonZero,
