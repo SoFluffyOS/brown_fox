@@ -11,6 +11,16 @@ FluffyDocument page(String html, {String css = '', double width = 400}) =>
     layoutHtml(html, css: css, width: width);
 
 void main() {
+  test('a track bigger than the grid overflows both ways when the tracks '
+      'are centred', () {
+    final doc = page(
+      '<!DOCTYPE html><body style="margin:0"><div id="g" style="display:grid;'
+      'height:40px;align-content:center"><div id="i" style="height:60px">'
+      '</div></div>',
+    );
+    expect(box(doc, 'i').top - box(doc, 'g').top, -10);
+  });
+
   test('a scroll container does not widen an auto track', () {
     final doc = page(
       '<div class="g"><div id="a" class="s"><div class="w"></div></div></div>'

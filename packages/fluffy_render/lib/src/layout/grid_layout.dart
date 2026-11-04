@@ -1032,6 +1032,16 @@ final class GridLayouter {
             offset = spacing;
         }
       }
+      // Tracks bigger than the room overflow both ways when centred and
+      // before the start when aligned to the end, as Chrome aligns them
+      // with no safe keyword; the space-* values fall back safely.
+      if (free < 0) {
+        offset = switch (content) {
+          Kw.center => free / 2,
+          Kw.flexEnd || Kw.end || Kw.right => free,
+          _ => 0.0,
+        };
+      }
     }
     var cursor = offset;
     for (final track in tracks) {
