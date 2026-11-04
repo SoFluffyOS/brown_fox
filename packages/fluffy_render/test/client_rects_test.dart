@@ -400,4 +400,16 @@ void main() {
       [100, 30],
     ]);
   });
+
+  test('a row group spans its rows', () {
+    final doc = layoutHtml(
+      '<!DOCTYPE html><body style="margin:0"><table style="border-spacing:0">'
+      '<tbody id="g"><tr id="a"><td style="$box;height:20px">x</td></tr>'
+      '<tr id="b"><td style="$box;height:30px">y</td></tr></tbody></table>',
+    );
+    final rects = ClientRects(doc.layout);
+    expect(_all(rects.of(doc.byId('g'))), [
+      [0, 0, 102, 54],
+    ]);
+  });
 }

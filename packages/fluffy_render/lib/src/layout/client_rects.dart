@@ -68,7 +68,12 @@ final class ClientRects {
   List<ui.Rect> untransformed(int node) {
     if (!_arena.isElement(node) || !_rendered(node)) return const [];
     final style = engine.style(node);
-    if (style.display == Kw.contents) return const [];
+    if (style.display == Kw.contents) {
+      return switch (_rowGroupBox(node, style)) {
+        final rect? => [rect],
+        null => const [],
+      };
+    }
     final shift = _stickyShift(node) + _fixedShift(node);
     final rects = _laidOut(node, style);
     if (shift == 0) return rects;
@@ -98,6 +103,31 @@ final class ClientRects {
       if (_emptyInline(node) case final rect?) return [rect];
     }
     return [engine.borderBoxInDocument(node)];
+  }
+
+  /// The box of a row group, which table layout lays out as `contents`:
+  /// from its first row to its last, as Chrome gives it.
+  ui.Rect? _rowGroupBox(int node, ComputedStyle style) {
+    final isGroup = switch (style.specifiedDisplay) {
+      Kw.tableRowGroup || Kw.tableHeaderGroup || Kw.tableFooterGroup => true,
+      _ => false,
+    };
+    if (!isGroup) return null;
+    ui.Rect? box;
+    var child = _arena.flatFirstChild(node);
+    while (child != DocumentArena.noNode) {
+      final isRow =
+          _arena.isElement(child) && engine.style(child).display == Kw.tableRow;
+      if (isRow) {
+        final row = engine.borderBoxInDocument(child);
+        box = switch (box) {
+          null => row,
+          final union => union.expandToInclude(row),
+        };
+      }
+      child = _arena.flatNextSibling(child);
+    }
+    return box;
   }
 
   /// The box of the `<br>` [node]: no wider than a caret, where its line
