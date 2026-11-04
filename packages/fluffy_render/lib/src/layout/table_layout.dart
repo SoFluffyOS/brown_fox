@@ -329,7 +329,7 @@ final class TableLayouter {
     final captions = <int>[];
     final others = <int>[];
     final rows = _rows(node, captions, others);
-    final spacing = _spacing(engine.style(node));
+    final spacing = _spacingOf(engine.style(node), rows);
     final columns = _measureColumns(
       rows,
       spacing,
@@ -396,6 +396,14 @@ final class TableLayouter {
       }
     }
     return columns;
+  }
+
+  /// The border spacing of a table with [rows]: none when no row has a
+  /// cell, as Chrome lays out a table without columns.
+  double _spacingOf(ComputedStyle style, List<_Row> rows) {
+    final hasCells = rows.any((row) => row.cells.isNotEmpty);
+    if (!hasCells) return 0;
+    return _spacing(style);
   }
 
   /// Whether [table] is laid out with `table-layout: fixed`, which holds
@@ -559,10 +567,10 @@ final class TableLayouter {
   ) {
     if (!engine.collapsed.isCurrent(node)) prepareCollapse(node);
     final style = engine.style(node);
-    final spacing = _spacing(style);
     final captions = <int>[];
     final others = <int>[];
     final rows = _rows(node, captions, others);
+    final spacing = _spacingOf(style, rows);
     final columns = _measureColumns(
       rows,
       spacing,
