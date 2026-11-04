@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/edge_line_ends.dart';
 import 'package:fluffy_render/src/layout/line_plan.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
@@ -256,7 +257,10 @@ final class LineGeometry {
     };
     final plan = script.floatPlan;
     final rtlBreaks = script.rtlBreaks;
-    if (plan == null && rtlBreaks.isEmpty) return geometry;
+    final edgeEnds = script.edgeEnds;
+    if (plan == null && rtlBreaks.isEmpty && edgeEnds.isEmpty) {
+      return geometry;
+    }
     final perLine = switch (plan) {
       null => Float64List(count * 2),
       final planned => planned.perLine(paragraph, count),
@@ -272,6 +276,10 @@ final class LineGeometry {
       readsRight: false,
       undone: undone,
     );
+    if (edgeEnds.isNotEmpty) {
+      _undoBreakGlyphs(edgeEnds.keys, paragraph, perLine, undone: undone);
+      EdgeLineEnds.shift(script, paragraph, perLine);
+    }
     geometry
       .._place(perLine)
       .._breakGlyphs = undone;

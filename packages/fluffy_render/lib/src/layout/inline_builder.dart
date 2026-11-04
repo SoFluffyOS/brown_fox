@@ -657,6 +657,7 @@ final class InlineBuilder {
     final endsBlock = closesAfterSpace && !followed;
     final hangs = followed && _blockStyle.textAlign != Kw.justify;
     if (!endsBlock) _flushPending();
+    if (glued && hangs) script.hangingEdges.add(_length);
     if (!glued || !script.addRoom(style, edge, glued: !hangs, edge: true)) {
       _flushPending();
       _spacer(edge);

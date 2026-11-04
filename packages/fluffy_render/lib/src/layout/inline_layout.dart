@@ -6,6 +6,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 
 import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/edge_line_ends.dart';
 import 'package:fluffy_render/src/layout/edge_sides.dart';
 import 'package:fluffy_render/src/layout/float_lines.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
@@ -660,7 +661,11 @@ final class InlineLayouter {
       noWrap,
       script,
     );
-    final native = MixedLineEnds.hung(script, broken, layoutWidth);
+    final native = EdgeLineEnds.hung(
+      script,
+      MixedLineEnds.hung(script, broken, layoutWidth),
+      layoutWidth,
+    );
     final paragraph = laid(script, native);
     final baseline = paragraph.alphabeticBaseline;
     final lastBaseline = paragraph.lines.lastBaseline;
@@ -947,9 +952,13 @@ final class InlineLayouter {
         ..floatPlan = plan
         ..forcedBreaks = plan.breaks;
     }
-    final native = MixedLineEnds.hung(
+    final native = EdgeLineEnds.hung(
       script,
-      _rebuilt(run, script, builder.blockNoWrap),
+      MixedLineEnds.hung(
+        script,
+        _rebuilt(run, script, builder.blockNoWrap),
+        run.layoutWidth,
+      ),
       run.layoutWidth,
     );
     final paragraph = laid(script, native);

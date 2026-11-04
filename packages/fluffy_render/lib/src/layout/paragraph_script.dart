@@ -296,6 +296,16 @@ final class ParagraphScript {
   final List<int> breakElements = [];
   final List<int> breakElementOffsets = [];
 
+  /// The offsets, ascending, of the ends of inline boxes written after a
+  /// space, which hang with it at the end of a line (see `InlineBuilder`).
+  final List<int> hangingEdges = [];
+
+  /// The line breaks written where a space stood before the ends of boxes
+  /// that close a line, each with how wide those ends are: the space is
+  /// taken out of the line and the ends take room on it, which the line is
+  /// moved by for its alignment (see `EdgeLineEnds`).
+  Map<int, double> edgeEnds = const {};
+
   /// The out-of-flow boxes met in the text, in order, each with three
   /// numbers in [outOfFlowNotes]: the length of the text written before it,
   /// the line breaks waiting to be written there and 1 when a collapsible
@@ -1078,11 +1088,13 @@ final class ParagraphScript {
 
   /// Builds the native paragraph the script describes. [rewritten] maps
   /// offsets in the paragraph's text to the code unit written there instead,
-  /// for line breaks forced where a space stood, so offsets stay as they are.
+  /// for line breaks forced where a space stood, so offsets stay as they are;
+  /// the placeholders at the offsets [emptied] holds take no room.
   /// With [lastLine], only what the script holds since its last line break
   /// is built, in the styles that were open there.
   ui.Paragraph build({
     Map<int, int>? rewritten,
+    Set<int> emptied = const {},
     bool lastLine = false,
     bool justify = true,
   }) {
@@ -1164,7 +1176,10 @@ final class ParagraphScript {
           at++;
           if (at <= from) break;
           builder.addPlaceholder(
-            arg.width,
+            switch (emptied.contains(at - 1)) {
+              true => 0,
+              false => arg.width,
+            },
             arg.height,
             ui.PlaceholderAlignment.baseline,
             baseline: ui.TextBaseline.alphabetic,
