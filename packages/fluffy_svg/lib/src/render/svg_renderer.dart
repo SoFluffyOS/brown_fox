@@ -1705,6 +1705,9 @@ final class SvgRenderer
     if (!_overflows(node)) {
       canvas.clipRect(ui.Rect.fromLTWH(0, 0, width, height));
     }
+    // Percentages inside are of this viewport: its viewBox, or its size.
+    _viewportWidth = width;
+    _viewportHeight = height;
     if (box != null) {
       _fit(canvas, node, box, width, height);
       _viewportWidth = box.$3;

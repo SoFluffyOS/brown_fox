@@ -166,5 +166,19 @@ void main() {
         expect(px.at(75, 50), 0xFF008000);
       },
     );
+
+    test(
+      'percentages in an inner svg without viewBox are of its size',
+      () async {
+        final px = await renderSvg(
+          svg(
+            '<svg x="50" y="50" width="50" height="50">'
+            '<rect width="50%" height="100%" fill="#008000"/></svg>',
+          ),
+        );
+        expect(px.at(60, 60), 0xFF008000);
+        expect(px.at(85, 60), 0xFFFFFFFF);
+      },
+    );
   });
 }
