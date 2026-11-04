@@ -2089,3 +2089,26 @@ layout.trans.pos.mid.center | S.innerHTML='<style>#a{background-position:center;
 layout.trans.pos.mid.layerskw | S.innerHTML='<style>#a{background-image:linear-gradient(red,blue),linear-gradient(red,blue);background-position:left top, 10px 10px;transition:background-position 10s linear}</style><div id=a></div>'; var a=$('#a'); getComputedStyle(a).marginTop; a.getAnimations(); a.style.backgroundPosition='right bottom, 30px 10px'; var t=a.getAnimations(); t.forEach(function(x){x.pause(); x.currentTime=5000}); return [getComputedStyle(a).backgroundPosition, t.map(function(x){return x.transitionProperty})]
 layout.trans.pos.layercount | S.innerHTML='<style>#a{background-image:linear-gradient(red,blue),linear-gradient(red,blue);background-position:0px 0px;transition:background-position 10s linear}</style><div id=a></div>'; var a=$('#a'); getComputedStyle(a).marginTop; a.getAnimations(); a.style.backgroundPosition='20px 0px, 10px 30px'; var t=a.getAnimations(); t.forEach(function(x){x.pause(); x.currentTime=5000}); return [getComputedStyle(a).backgroundPosition, t.map(function(x){return x.transitionProperty})]
 layout.trans.pos.mid.ease | S.innerHTML='<style>#a{background-position:0px 0px;transition:background-position 10s ease-in}</style><div id=a></div>'; var a=$('#a'); getComputedStyle(a).marginTop; a.getAnimations(); a.style.backgroundPosition='100px 100px'; var t=a.getAnimations(); t.forEach(function(x){x.pause(); x.currentTime=5000}); return getComputedStyle(a).backgroundPosition
+# ---- Named access on the Window object: elements by id, and embed, form, img and object by name
+named.id | S.innerHTML='<div id=nmA></div>'; return [window.nmA===$('#nmA'), typeof nmA, nmA.id, 'nmA' in window, window.hasOwnProperty('nmA'), self.nmA===$('#nmA')]
+named.missing | return [typeof window.nmNope, 'nmNope' in window, (function(){ try { nmNope; return 'found' } catch (e) { return e.name } })()]
+named.bare | S.innerHTML='<p id=nmP>x</p>'; return (new Function('return nmP.nodeName + nmP.textContent'))()
+named.many | S.innerHTML='<i id=nmB></i><b id=nmB></b>'; var c=window.nmB; return [Object.prototype.toString.call(c), c.length, c[0].nodeName, c[1].nodeName]
+named.many.live | S.innerHTML='<i id=nmC></i><b id=nmC></b>'; var c=window.nmC; S.lastChild.remove(); return [c.length, window.nmC.nodeName]
+named.name | S.innerHTML='<form name=nmF></form><img name=nmI><embed name=nmE><object name=nmO></object><div name=nmD></div><input name=nmIn><a name=nmAn></a><iframe name=nmFr></iframe>'; return [window.nmF.nodeName, window.nmI.nodeName, window.nmE.nodeName, window.nmO.nodeName, typeof window.nmD, typeof window.nmIn, typeof window.nmAn]
+named.name.and.id | S.innerHTML='<div id=nmM></div><form name=nmM></form><img name=nmM id=nmM>'; var c=window.nmM; return [c.length, c[0].nodeName, c[1].nodeName, c[2].nodeName]
+named.empty | S.innerHTML='<div id=""></div><form name=""></form>'; return ['' in window, typeof window['']]
+named.live | S.innerHTML='<div id=nmL></div>'; var a=typeof window.nmL; S.innerHTML=''; var b=typeof window.nmL; S.innerHTML='<span id=nmL></span>'; return [a, b, window.nmL.nodeName]
+named.attribute.change | S.innerHTML='<div id=nmQ></div>'; var d=S.firstChild; d.id='nmQ2'; return [typeof window.nmQ, window.nmQ2===d]
+named.detached | var d=document.createElement('div'); d.id='nmX'; var f=document.createElement('form'); f.name='nmXf'; return [typeof window.nmX, typeof window.nmXf]
+named.global.wins | S.innerHTML='<div id=location></div><div id=alert></div><div id=Array></div><div id=document></div><div id=name></div>'; return [typeof location.href, typeof alert, Array===[].constructor, document.nodeType, typeof window.name]
+named.own.wins | window.nmW=5; S.innerHTML='<div id=nmW></div>'; var r=window.nmW; delete window.nmW; return [r, window.nmW && window.nmW.nodeName]
+named.assign | S.innerHTML='<div id=nmS></div>'; window.nmS=3; var r=[window.nmS, window.hasOwnProperty('nmS')]; delete window.nmS; r.push(window.nmS.nodeName); return r
+named.keys | S.innerHTML='<div id=nmK></div>'; var seen=false; for (var k in window) if (k==='nmK') seen=true; return [Object.keys(window).indexOf('nmK'), Object.getOwnPropertyNames(window).indexOf('nmK'), seen]
+named.proto | var p=Object.getPrototypeOf(Window.prototype); return [Object.prototype.toString.call(p), Object.getPrototypeOf(p)===EventTarget.prototype, Object.getOwnPropertyNames(p).length]
+named.eventtarget | S.innerHTML='<div id=addEventListener></div><div id=hasOwnProperty></div>'; return [typeof window.addEventListener, typeof window.hasOwnProperty]
+named.typeof.bare | S.innerHTML='<div id=nmT></div>'; return (new Function('return [typeof nmT, typeof nmTnope]'))()
+named.descriptor | S.innerHTML='<div id=nmG></div>'; return [Object.getOwnPropertyDescriptor(window,'nmG'), typeof Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Window.prototype),'nmG')]
+named.template | S.innerHTML='<template><div id=nmTp></div></template>'; return typeof window.nmTp
+named.shadow | var h=document.createElement('div'); S.appendChild(h); h.attachShadow({mode:'open'}).innerHTML='<div id=nmSh></div>'; return typeof window.nmSh
+named.var.decl | S.innerHTML='<div id=nmVd></div>'; (0,eval)('var nmVd;'); var r=window.nmVd; delete window.nmVd; return [r, window.hasOwnProperty('nmVd')]

@@ -1,4 +1,5 @@
 import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/window_named_properties.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -47,7 +48,9 @@ final class InterfaceTags {
   }
 
   void _window() {
-    final proto = JsObject(eventTargetProto)..hidesFromEnumeration = true;
+    final named = WindowNamedProperties(eventTargetProto, ctx);
+    _tag(named, 'WindowProperties');
+    final proto = JsObject(named)..hidesFromEnumeration = true;
     final constructor = vm.makeNative(
       'Window',
       (_, _) => vm.throwError('TypeError', 'Illegal constructor'),
@@ -61,7 +64,8 @@ final class InterfaceTags {
     vm.globalObject
       ..put('Window', constructor)
       ..nonEnumerable = {...?vm.globalObject.nonEnumerable, 'Window'}
-      ..proto = proto;
+      ..proto = proto
+      ..namedProperty = named.named;
   }
 
   void _tag(JsObject proto, String name) {

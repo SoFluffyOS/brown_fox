@@ -36,13 +36,23 @@ final class JsGlobalObject extends JsObject {
   @override
   Object? getOwn(String key) => _plain(slotOf(key)?.value);
 
+  /// Answers a name nothing on the object or its prototypes has, with
+  /// [missing] for none: the window's named properties, which the DOM layer
+  /// keeps on a prototype that the chain walk of a plain object passes over.
+  Object? Function(String key)? namedProperty;
+
   @override
   Object? lookup(String key) {
     final slot = slotOf(key);
     if (slot != null) return _plain(slot.value);
     final parent = proto;
     if (parent == null) return missing;
-    return parent.lookup(key);
+    final inherited = parent.lookup(key);
+    if (!identical(inherited, missing)) return inherited;
+    return switch (namedProperty) {
+      null => missing,
+      final named => named(key),
+    };
   }
 
   @override
