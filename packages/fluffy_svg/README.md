@@ -34,6 +34,8 @@ Every constructor takes:
 Text and bytes (`string`, `memory`, `data:` URLs) are drawn in the first
 frame; assets, files and URLs load once and are kept, so a picture shown again
 is drawn at once.
+In a browser, URLs are fetched with the browser's `fetch` and files cannot be
+read.
 
 The mapping from `flutter_svg` is one to one: `SvgPicture.asset` is
 `FluffySvg.asset`, `SvgPicture.file(File(p))` is `FluffySvg.file(p)`,
