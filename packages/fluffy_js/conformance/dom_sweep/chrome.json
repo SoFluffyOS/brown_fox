@@ -1991,7 +1991,7 @@
   "int.fa.disabled.cb.order": "[\"connected\",\"assoc\",\"disabled:true\"]",
   "script.nomodule": "[false,false,true,\"\",false,true]",
   "script.nomodule.run": "[undefined]",
-  "layout.script.nomodule.run.module": 1,
+  "layout.frames.script.nomodule.run.module": "1",
   "script.nomodule.parsed": "[undefined,true]",
   "script.supports": "[true,true,true,true,true,false,false,false,false,false,false,false,false,false,false]",
   "script.supports.shape": "[\"function\",1,true,true,true,[\"TypeError\",\"Failed to execute 'supports' on 'HTMLScriptElement': 1 argument required, but only 0 present.\"],undefined,true]",

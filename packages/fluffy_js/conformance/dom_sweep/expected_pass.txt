@@ -1991,7 +1991,7 @@ int.fa.assoc.cb.order
 int.fa.disabled.cb.order
 script.nomodule
 script.nomodule.run
-layout.script.nomodule.run.module
+layout.frames.script.nomodule.run.module
 script.nomodule.parsed
 script.supports
 script.supports.shape
