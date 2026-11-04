@@ -55,6 +55,7 @@ final class SheetRebinder {
             in source.positionTry.entries)
           name: _declarations(declarations),
       },
+      fontFeatureValues: source.fontFeatureValues,
       stopped: source.stopped,
     );
   }

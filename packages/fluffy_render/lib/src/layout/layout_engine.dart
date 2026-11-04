@@ -59,6 +59,7 @@ final class LayoutEngine {
     intrinsic = IntrinsicSizer(this);
     deferral = ViewportDeferral(this);
     styles.onRestyle = forgetTextOf;
+    this.text.features.values = () => styles.fontFeatureValues;
   }
 
   final DocumentArena arena;

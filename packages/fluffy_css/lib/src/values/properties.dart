@@ -390,7 +390,12 @@ abstract final class Prop {
   /// its first row alone (`fixed`) or from all of its content (`auto`).
   static const int tableLayout = 213;
 
-  static const int count = 214;
+  /// The alternate glyphs text asks for, kept as written: `normal`, or
+  /// functions such as `styleset(name)` that `@font-feature-values` rules
+  /// give numbers.
+  static const int fontVariantAlternates = 214;
+
+  static const int count = 215;
 }
 
 abstract final class PropertyTable {
@@ -2383,6 +2388,14 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.auto),
       keywords: {Kw.auto, Kw.fixed},
+    ),
+    PropertyInfo(
+      'font-variant-alternates',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.normal,
+      keywords: null,
     ),
   ];
 

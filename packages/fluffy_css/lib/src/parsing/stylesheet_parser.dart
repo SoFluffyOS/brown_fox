@@ -34,6 +34,7 @@ final class StyleSheetParser {
   var _propertyRules = <PropertyRule>[];
   var _keyframes = <String, List<Keyframe>>{};
   var _positionTry = <String, List<Declaration>>{};
+  var _featureValues = <String, Map<String, List<int>>>{};
   var _hasSibling = false;
   var _hasRelational = false;
   var _contexts = <ComplexSelector>[];
@@ -109,6 +110,7 @@ final class StyleSheetParser {
     _propertyRules = [];
     _keyframes = {};
     _positionTry = {};
+    _featureValues = {};
     _hasSibling = false;
     _hasRelational = false;
     _contexts = [];
@@ -138,6 +140,7 @@ final class StyleSheetParser {
       propertyRules: _propertyRules,
       keyframes: _keyframes,
       positionTry: _positionTry,
+      fontFeatureValues: _featureValues,
       stopped: _stopped,
     );
   }
@@ -272,6 +275,15 @@ final class StyleSheetParser {
               if (!declaration.important) declaration,
           ];
         }
+      case 'font-feature-values':
+        final bodyStart = _index;
+        _skipBlock();
+        final bodyEnd = switch (_index > bodyStart &&
+            _text[_index - 1] == '}') {
+          true => _index - 1,
+          false => _index,
+        };
+        _recordFeatureValues(prelude, _text.substring(bodyStart, bodyEnd));
       case 'font-face':
         final bodyStart = _index;
         _skipBlock();
@@ -283,6 +295,49 @@ final class StyleSheetParser {
         _recordFontFace(_text.substring(bodyStart, bodyEnd));
       default:
         _skipBlock();
+    }
+  }
+
+  static final RegExp _featureBlock = RegExp(
+    r'@([a-z-]+)\s*\{([^}]*)\}',
+    caseSensitive: false,
+  );
+
+  /// A `@font-feature-values` rule: for each family it names, the numbers
+  /// of each name its `@styleset`, `@stylistic`, `@character-variant`,
+  /// `@swash`, `@ornaments` and `@annotation` blocks give, kept under
+  /// `type:name`.
+  void _recordFeatureValues(String prelude, String body) {
+    final values = <String, List<int>>{};
+    for (final block in _featureBlock.allMatches(body)) {
+      final type = (block.group(1) ?? '').toLowerCase();
+      for (final part in _splitDeclarations(block.group(2) ?? '')) {
+        final colon = part.indexOf(':');
+        if (colon < 0) continue;
+        final name = part.substring(0, colon).trim();
+        final numbers = [
+          for (final word
+              in part
+                  .substring(colon + 1)
+                  .trim()
+                  .split(
+                    RegExp(r'\s+'),
+                  ))
+            ?int.tryParse(word),
+        ];
+        if (name.isEmpty || numbers.isEmpty) continue;
+        values['$type:$name'] = numbers;
+      }
+    }
+    if (values.isEmpty) return;
+    for (final family in prelude.split(',')) {
+      final name = family
+          .trim()
+          .replaceAll('"', '')
+          .replaceAll("'", '')
+          .toLowerCase();
+      if (name.isEmpty) continue;
+      (_featureValues[name] ??= {}).addAll(values);
     }
   }
 

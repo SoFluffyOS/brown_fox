@@ -1147,6 +1147,10 @@ final class StyleEngine implements StyleInvalidation {
     if (sheet.stopped case final stopped?) _stoppedBy(stopped);
     keyframes.addAll(sheet.keyframes);
     positionTry.addAll(sheet.positionTry);
+    for (final MapEntry(key: family, value: values)
+        in sheet.fontFeatureValues.entries) {
+      (fontFeatureValues[family] ??= {}).addAll(values);
+    }
     _authorSheets.add(_AuthorSheet(sheet, scope, _nextOrder));
     _nextOrder += sheet.rules.length;
     _indexStale = true;
@@ -1389,6 +1393,7 @@ final class StyleEngine implements StyleInvalidation {
     _authorSheets.clear();
     keyframes.clear();
     positionTry.clear();
+    fontFeatureValues.clear();
     _nextOrder = _userAgent.rules.length + _quirks.rules.length;
     _indexStale = true;
     _sheetsVersion++;
@@ -1399,6 +1404,10 @@ final class StyleEngine implements StyleInvalidation {
 
   /// The `@position-try` rules of the author sheets, by name.
   final Map<String, List<Declaration>> positionTry = {};
+
+  /// What the `@font-feature-values` rules of the author sheets name, as
+  /// [StyleSheet.fontFeatureValues] keeps it.
+  final Map<String, Map<String, List<int>>> fontFeatureValues = {};
 
   /// Whether any element is an anchor, so layout looks for anchors.
   bool usesAnchors = false;

@@ -9,6 +9,7 @@ import 'package:fluffy_render/src/text/font_resolver.dart';
 import 'package:fluffy_render/src/text/font_x_height.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/line_spacing.dart';
+import 'package:fluffy_render/src/text/style_features.dart';
 import 'package:fluffy_render/src/text/text_shadows.dart';
 import 'package:fluffy_render/src/text/upright_styles.dart';
 import 'package:fluffy_render/src/text/upright_text.dart';
@@ -38,6 +39,9 @@ final class TextStyleBuilder {
 
   /// The styles and advances of glyphs set upright in vertical lines.
   late final UprightStyles upright = UprightStyles(this);
+
+  /// The OpenType features each style asks for.
+  late final StyleFeatures features = StyleFeatures(atoms);
 
   /// How text combined into the room of one upright glyph is set.
   late final CombinedText combined = CombinedText(this);
@@ -519,7 +523,10 @@ final class TextStyleBuilder {
         true => 0,
         false => wordRoom,
       },
-      fontFeatures: fontFeatures,
+      fontFeatures: switch ((features.of(style), fontFeatures)) {
+        (final own?, final extra?) => [...own, ...extra],
+        (final own, final extra) => own ?? extra,
+      },
       height: lineHeight,
       leadingDistribution: switch (inLine) {
         true => ui.TextLeadingDistribution.proportional,

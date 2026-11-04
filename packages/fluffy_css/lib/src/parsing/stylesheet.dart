@@ -290,6 +290,7 @@ final class StyleSheet {
     this.propertyRules = const [],
     this.keyframes = const {},
     this.positionTry = const {},
+    this.fontFeatureValues = const {},
     this.stopped,
   });
 
@@ -304,6 +305,11 @@ final class StyleSheet {
   /// position area a positioned box tries when it overflows. A later rule
   /// replaces an earlier one.
   final Map<String, List<Declaration>> positionTry;
+
+  /// What the `@font-feature-values` rules name, by lowercase family: the
+  /// feature numbers of each name, under `type:name` (such as
+  /// `styleset:disambiguation`).
+  final Map<String, Map<String, List<int>>> fontFeatureValues;
 
   /// The `@font-face` rules, in source order.
   final List<FontFaceRule> fontFaces;
