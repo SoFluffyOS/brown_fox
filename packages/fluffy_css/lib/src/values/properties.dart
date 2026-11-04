@@ -344,7 +344,11 @@ abstract final class Prop {
   /// default, at line starts too, or not at all.
   static const int textSpacingTrim = 196;
 
-  static const int count = 197;
+  /// How a form control is drawn: as the platform draws it, or as a plain
+  /// box when `none`.
+  static const int appearance = 197;
+
+  static const int count = 198;
 }
 
 abstract final class PropertyTable {
@@ -2182,6 +2186,32 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.normal),
       keywords: {Kw.normal, Kw.spaceAll, Kw.spaceFirst, Kw.trimStart},
+    ),
+    PropertyInfo(
+      'appearance',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.none),
+      keywords: {
+        Kw.none,
+        Kw.auto,
+        Kw.textfield,
+        Kw.menulistButton,
+        Kw.menulist,
+        Kw.button,
+        Kw.checkbox,
+        Kw.radio,
+        Kw.listbox,
+        Kw.searchfield,
+        Kw.textareaAppearance,
+        Kw.meter,
+        Kw.progressBar,
+        Kw.pushButton,
+        Kw.squareButton,
+        Kw.sliderHorizontal,
+        Kw.baseSelect,
+      },
     ),
   ];
 

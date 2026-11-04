@@ -108,10 +108,17 @@ final class ControlMetrics {
   /// [widestOption] across: that width rounded up to a whole pixel, and the
   /// content area of its font, whatever its line height.
   ReplacedBox select(double widestOption, ComputedStyle style) {
-    final font = _metrics().font(style);
+    final metrics = _metrics();
+    final font = metrics.font(style);
+    // Drawn by the page with `appearance: none`, its text stands on the
+    // line height the page gives it.
+    final height = switch (style.keywordOf(Prop.appearance) == Kw.none) {
+      true => metrics.lineHeight(style),
+      false => font.ascent + font.descent + _selectTextInset,
+    };
     return (
       width: widestOption.ceilToDouble() + selectArrowRoom,
-      height: font.ascent + font.descent + _selectTextInset,
+      height: height,
       ratio: false,
     );
   }

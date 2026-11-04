@@ -64,7 +64,6 @@ final class ComputedText {
   /// The initial values of properties the engine does not model at all.
   static const Map<String, String> _unmodeled = {
     'accent-color': 'auto',
-    'appearance': 'none',
     'background-attachment': 'scroll',
     'background-origin': 'padding-box',
     'border-image-slice': '100%',

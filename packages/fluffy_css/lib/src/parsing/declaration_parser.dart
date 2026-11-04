@@ -135,6 +135,7 @@ final class DeclarationParser {
             property == '-webkit-backdrop-filter' ||
             property == '-webkit-filter' ||
             property == '-webkit-user-select' ||
+            property == '-webkit-appearance' ||
             property == '-webkit-box-sizing')) {
       property = property.substring(8);
     }

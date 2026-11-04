@@ -3,6 +3,23 @@ import 'package:fluffy_css/testing/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a select the platform draws has a normal line height; one with '
+      'appearance none takes the line height it is given', () {
+    final doc = StyledDocument(
+      '<style>select { line-height: 30px }</style><select id="a">'
+      '<option>a</option></select><select id="b" style="appearance:none">'
+      '<option>a</option></select><select id="c" '
+      'style="-webkit-appearance:none"><option>a</option></select>'
+      '<div id="d"></div>',
+    );
+    expect(doc.styleOfId('a').kindOf(Prop.lineHeight), ValueKind.normal);
+    expect(doc.styleOfId('a').keywordOf(Prop.appearance), Kw.auto);
+    expect(doc.styleOfId('b').lineHeightPx, 30);
+    expect(doc.styleOfId('b').keywordOf(Prop.appearance), Kw.none);
+    expect(doc.styleOfId('c').lineHeightPx, 30);
+    expect(doc.styleOfId('d').keywordOf(Prop.appearance), Kw.none);
+  });
+
   // Chrome lays these out with the user-agent borders below, though it
   // draws them as a thin line.
   test('buttons and text inputs have a 2px border, as in Chrome', () {

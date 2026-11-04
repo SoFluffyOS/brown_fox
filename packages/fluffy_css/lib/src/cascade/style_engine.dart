@@ -3067,6 +3067,16 @@ final class StyleEngine implements StyleInvalidation {
         };
       }
     }
+    // A select the platform draws has the line height of its font, whatever
+    // the page asks for; one with `appearance: none` takes the page's.
+    final drawnSelect =
+        arena.tagAtom[_styledNode] == Atoms.select &&
+        _first[Prop.appearance].toInt() != Kw.none;
+    if (drawnSelect) {
+      _kinds[Prop.lineHeight] = ValueKind.normal;
+      _first[Prop.lineHeight] = 0;
+      _second[Prop.lineHeight] = 0;
+    }
     // A table sets the `-webkit-` alignments that `<center>` and `align`
     // hand down back to the start, as Blink does.
     if (arena.tagAtom[_styledNode] == Atoms.table) {

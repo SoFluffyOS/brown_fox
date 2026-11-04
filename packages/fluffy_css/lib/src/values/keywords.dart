@@ -221,6 +221,23 @@ abstract final class Kw {
   static const int spaceFirst = 196;
   static const int trimStart = 197;
 
+  /// `appearance` values besides `none` and `auto`.
+  static const int textfield = 198;
+  static const int menulistButton = 199;
+  static const int menulist = 200;
+  static const int button = 201;
+  static const int checkbox = 202;
+  static const int radio = 203;
+  static const int listbox = 204;
+  static const int searchfield = 205;
+  static const int textareaAppearance = 206;
+  static const int meter = 207;
+  static const int progressBar = 208;
+  static const int pushButton = 209;
+  static const int squareButton = 210;
+  static const int sliderHorizontal = 211;
+  static const int baseSelect = 212;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'flat': flat,
@@ -420,6 +437,21 @@ abstract final class Kw {
     'space-all': spaceAll,
     'space-first': spaceFirst,
     'trim-start': trimStart,
+    'textfield': textfield,
+    'menulist-button': menulistButton,
+    'menulist': menulist,
+    'button': button,
+    'checkbox': checkbox,
+    'radio': radio,
+    'listbox': listbox,
+    'searchfield': searchfield,
+    'textarea': textareaAppearance,
+    'meter': meter,
+    'progress-bar': progressBar,
+    'push-button': pushButton,
+    'square-button': squareButton,
+    'slider-horizontal': sliderHorizontal,
+    'base-select': baseSelect,
   };
 
   static String nameOf(int keyword) {

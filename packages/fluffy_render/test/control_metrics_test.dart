@@ -9,6 +9,16 @@ void main() {
 
   const font = 'select, input, button { font-size: 20px }';
 
+  test('a select drawn with appearance none is its line height tall', () {
+    final document = layoutHtml(
+      '<select id="a" style="appearance:none;line-height:30px">'
+      '<option>a</option></select>',
+      css: font,
+    );
+    // 30 for the line and its 1px border.
+    expect(document.boxOf('a').height, closeTo(32, 0.01));
+  });
+
   test('a drop-down select is its font tall, a pixel above and below, and '
       'its widest option wide with room for the arrow', () {
     final document = layoutHtml(

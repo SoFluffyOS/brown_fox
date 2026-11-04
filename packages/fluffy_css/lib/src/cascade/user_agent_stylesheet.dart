@@ -97,7 +97,8 @@ input[type="radio"] { margin: 3px 3px 0 5px; }
 input[type="range"], input[type="file"], input[type="image"] { border: none; }
 input[type="color"] { border: 1px solid light-dark(#767676, #858585); }
 input[type="submit"], input[type="button"], input[type="reset"] { background-color: buttonface; border: 2px outset light-dark(#767676, #6b6b6b); border-radius: 3px; padding: 1px 6px; text-align: center; cursor: default; }
-select { padding: 0; background-color: buttonface; line-height: normal !important; }
+select { padding: 0; background-color: buttonface; }
+button, input, select, textarea, meter, progress { appearance: auto; }
 button, select, input[type="submit"], input[type="button"], input[type="reset"], input[type="search"], input[type="color"], input[type="checkbox"], input[type="radio"] { box-sizing: border-box; }
 textarea { white-space: pre-wrap; font-family: Monaspace, monospace; padding: 2px; }
 label { cursor: default; }
