@@ -437,4 +437,17 @@ void main() {
       [0, 10, 50, 10],
     ]);
   });
+
+  test('an inline holding only a block has its box between two empty '
+      'pieces', () {
+    final doc = layoutHtml(
+      '<!DOCTYPE html><body style="margin:0"><div style="padding:20px">'
+      '<a id="a"><div style="$box;height:28px"></div></a></div>',
+    );
+    expect(_all(ClientRects(doc.layout).of(doc.byId('a'))), [
+      [20, 20, 0, 0],
+      [20, 20, 100, 28],
+      [20, 48, 0, 0],
+    ]);
+  });
 }

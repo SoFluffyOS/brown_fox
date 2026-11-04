@@ -101,6 +101,7 @@ final class ClientRects {
       if (_inlineFragments(node) case final fragments?) return fragments;
       if (_alignedInline(node) case final rect?) return [rect];
       if (_emptyInline(node) case final rect?) return [rect];
+      if (_aroundBlocks(node) case final rects?) return rects;
     }
     return [engine.borderBoxInDocument(node)];
   }
@@ -216,6 +217,34 @@ final class ClientRects {
           false => 0,
         };
     return ui.Rect.fromLTWH(x, y, 0, 0);
+  }
+
+  /// The rects of the inline [node] that holds blocks and nothing on a line
+  /// besides: as in Chrome, an empty piece where the first block starts,
+  /// each block's box, and an empty piece where the last one ends; `null`
+  /// when it holds anything else.
+  List<ui.Rect>? _aroundBlocks(int node) {
+    final blocks = <ui.Rect>[];
+    var child = _arena.flatFirstChild(node);
+    while (child != DocumentArena.noNode) {
+      if (_arena.tagAtom[child] == Atoms.text) {
+        if (_arena.textOf(child).trim().isNotEmpty) return null;
+      } else if (_arena.isElement(child)) {
+        final style = engine.style(child);
+        final placedOff = style.isDisplayNone || style.isOutOfFlow;
+        if (!placedOff) {
+          if (engine.classify(child) != FlowKind.block) return null;
+          blocks.add(engine.borderBoxInDocument(child));
+        }
+      }
+      child = _arena.flatNextSibling(child);
+    }
+    if (blocks.isEmpty) return null;
+    return [
+      ui.Rect.fromLTWH(blocks.first.left, blocks.first.top, 0, 0),
+      ...blocks,
+      ui.Rect.fromLTWH(blocks.last.left, blocks.last.bottom, 0, 0),
+    ];
   }
 
   /// Whether [node] holds no text but white space and no box but inline
