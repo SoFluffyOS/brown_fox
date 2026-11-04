@@ -54,10 +54,14 @@ final class DomSweep {
     required this.chrome,
     this.virtualBudget = const Duration(milliseconds: 500),
     this.wallBudget = const Duration(seconds: 5),
+    this.extensions = const [],
   });
 
   /// Reads the sweep from [directory] (`conformance/dom_sweep`).
-  factory DomSweep.load(String directory) {
+  factory DomSweep.load(
+    String directory, {
+    List<ScriptExtension> extensions = const [],
+  }) {
     String read(String name) => File('$directory/$name').readAsStringSync();
     final oracle = jsonDecode(read('chrome.json')) as Map<String, Object?>;
     final results = switch (oracle['results']) {
@@ -70,6 +74,7 @@ final class DomSweep {
       chrome: {
         for (final MapEntry(:key, :value) in results.entries) key: '$value',
       },
+      extensions: extensions,
     );
   }
 
@@ -87,6 +92,9 @@ final class DomSweep {
   /// Real time a check may take before it counts as failed. Script work is
   /// already bounded by the runtime's fuel budget per task.
   final Duration wallBudget;
+
+  /// The optional API groups the headless page has; Chrome has them all.
+  final List<ScriptExtension> extensions;
 
   static const _page =
       '<!DOCTYPE html><html><head><meta charset="utf-8"><title>battery'
@@ -147,6 +155,7 @@ final class DomSweep {
       _page,
       scripts: {'runner.js': runner},
       baseUrl: 'file:///conformance/dom_sweep/page.html',
+      extensions: extensions,
     ).load();
     final page = _HarnessPage(harness);
     final skip = skipped;

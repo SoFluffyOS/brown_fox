@@ -11,6 +11,7 @@ export 'package:fluffy_js/src/dom/clipboard_access.dart';
 export 'package:fluffy_js/src/dom/dom_context.dart'
     show
         DomBox,
+        DomContext,
         DomEnvironment,
         DomScrollAnimation,
         DomTimedAnimation,
@@ -20,6 +21,10 @@ export 'package:fluffy_js/src/dom/dom_context.dart'
         DomTracks,
         HeadlessEnvironment,
         JsDomNode;
+export 'package:fluffy_js/src/dom/dom_exception.dart' show DomExceptionApi;
+export 'package:fluffy_js/src/dom/event_api.dart' show JsEvent;
+export 'package:fluffy_js/src/dom/event_target.dart'
+    show EventTargets, JsEventTarget;
 export 'package:fluffy_js/src/dom/fonts_api.dart' show FontFacesHost;
 export 'package:fluffy_js/src/dom/geometry_api.dart' show JsDomMatrix;
 export 'package:fluffy_js/src/dom/image_bitmap_api.dart'
@@ -30,12 +35,15 @@ export 'package:fluffy_js/src/dom/image_bitmap_api.dart'
         ImageBitmapReader;
 export 'package:fluffy_js/src/dom/image_data_api.dart'
     show ImageDataApi, ImageDataObject;
+export 'package:fluffy_js/src/dom/network_api.dart' show NetworkApi;
 export 'package:fluffy_js/src/dom/network_data.dart'
     show JsBlob, JsFile, NetworkData;
+export 'package:fluffy_js/src/dom/timers.dart' show TimerQueue;
 export 'package:fluffy_js/src/dom/websocket_api.dart'
     show HostSocket, SocketConnector;
 export 'package:fluffy_js/src/dom/window_api.dart'
-    show FetchHandler, FetchResponse, FetchSyncHandler;
+    show FetchHandler, FetchResponse, FetchSyncHandler, WindowApi;
+export 'package:fluffy_js/src/extension/extension.dart';
 export 'package:fluffy_js/src/jit_warm_up.dart';
 export 'package:fluffy_js/src/lexer/lexer_export.dart';
 export 'package:fluffy_js/src/parser/parser_export.dart';

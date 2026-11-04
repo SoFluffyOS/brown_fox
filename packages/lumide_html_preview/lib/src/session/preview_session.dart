@@ -61,6 +61,7 @@ class PreviewSession extends ChangeNotifier {
     this.taskSlice,
     this.styleSlice,
     this.openWebSocket,
+    this.extensions = const [],
     FontClock? fontClock,
     Future<void> Function(String path)? fontLatency,
   }) : _entryPath = entryPath,
@@ -132,6 +133,10 @@ class PreviewSession extends ChangeNotifier {
   /// the socket connects over `dart:io` directly.
   final Future<WebSocket> Function(Uri url, List<String> protocols)?
   openWebSocket;
+
+  /// The optional web API groups pages get, such as sockets or IndexedDB;
+  /// a group left out is absent, as in a browser without it.
+  final List<ScriptExtension> extensions;
 
   /// How long page scripts may run in one event-loop task before the rest
   /// wait for the next, so input and frames are not held behind all of a
@@ -1079,6 +1084,7 @@ class PreviewSession extends ChangeNotifier {
         true => _entryPath,
         false => Uri.file(_entryPath).toString(),
       },
+      extensions: extensions,
     );
     _runtime = runtime;
     document.scripts = runtime;

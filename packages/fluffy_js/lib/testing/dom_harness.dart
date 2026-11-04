@@ -3,12 +3,14 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/fluffy_js.dart';
 
-/// A parsed document with a script runtime on a fake clock, no rendering.
+/// A parsed document with a script runtime on a fake clock, no rendering,
+/// with the optional API groups a test names.
 final class DomHarness {
   DomHarness(
     String html, {
     Map<String, String> scripts = const {},
     String baseUrl = 'about:blank',
+    List<ScriptExtension> extensions = const [],
   }) {
     Interpreter.checkFrames = true;
     arena = DocumentArena(AtomTable());
@@ -24,6 +26,7 @@ final class DomHarness {
       styles: styles,
       clock: () => now,
       baseUrl: baseUrl,
+      extensions: extensions,
     );
     runtime.resolveScript = (src) => scripts[src];
     runtime.onConsole = (level, text) => logs.add(text);

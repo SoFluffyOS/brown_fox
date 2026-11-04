@@ -53,6 +53,7 @@ import 'package:fluffy_js/src/dom/window_api.dart';
 import 'package:fluffy_js/src/dom/window_extras.dart';
 import 'package:fluffy_js/src/dom/xml_serializer.dart';
 import 'package:fluffy_js/src/dom/xpath_api.dart';
+import 'package:fluffy_js/src/extension/extension.dart';
 import 'package:fluffy_js/src/lexer/lexer_export.dart';
 import 'package:fluffy_js/src/module_loader.dart';
 import 'package:fluffy_js/src/page_scripts.dart';
@@ -83,6 +84,7 @@ final class ScriptRuntime
     this.allocationBudget = PageLimits.scriptAllocationUnits,
     this.nodesPerTask = PageLimits.nodesPerTask,
     String baseUrl = 'about:blank',
+    this.extensions = const [],
   }) {
     final stopwatch = Stopwatch()..start();
     _clock = clock ?? (() => stopwatch.elapsedMicroseconds / 1000);
@@ -308,9 +310,33 @@ final class ScriptRuntime
       ...?vm.globalObject.nonEnumerable,
       '*dynamicImport',
     };
+    realm = ScriptRealm(
+      ctx: ctx,
+      eventTargets: eventTargets,
+      exceptions: exceptions,
+      timers: timers,
+      window: window,
+      network: network,
+      runLater: _runLater,
+      dispatchEvent: dispatchEvent,
+      dispatchWindowEvent: dispatchWindowEvent,
+    );
+    for (final extension in extensions) {
+      extension.install(realm);
+    }
     NodeConstants(ctx).install();
     InterfaceTags(ctx, eventTargets.proto).install(builtinNames);
   }
+
+  /// The optional API groups the host added, installed in this order.
+  final List<ScriptExtension> extensions;
+
+  /// What [extensions] were installed into.
+  late final ScriptRealm realm;
+
+  /// The state of an installed extension that is a [T], such as its socket
+  /// connector, or `null` when no extension provided one.
+  T? extension<T extends Object>() => realm.find<T>();
 
   final DocumentArena arena;
   final DomEnvironment environment;
@@ -989,7 +1015,8 @@ final class ScriptRuntime
   bool get blocksPageCache =>
       registry.hasWindowListeners('unload') ||
       _bodyHandles('onunload') ||
-      sockets.hasOpenSocket;
+      sockets.hasOpenSocket ||
+      realm.blocksPageCache;
 
   bool _bodyHandles(String attribute) {
     final name = arena.atoms.lookup(attribute);
