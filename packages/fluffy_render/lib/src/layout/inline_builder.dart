@@ -1153,6 +1153,9 @@ final class InlineBuilder {
   /// Where the pending line breaks were last written, and how many code
   /// units they took.
   var _breaksAt = -1;
+
+  /// The text node the first of the pending breaks was kept from.
+  var _breaksOwner = DocumentArena.noNode;
   var _breaksLength = 0;
 
   void _flushPending() {
@@ -1515,6 +1518,7 @@ final class InlineBuilder {
       if (unit == 0x0D) continue;
       if (unit == 0x0A) {
         _pendingSpace = false;
+        if (_pendingBreaks == 0) _breaksOwner = _textNode;
         _pendingBreaks++;
         continue;
       }
@@ -1819,7 +1823,16 @@ final class InlineBuilder {
     if (_pendingBreaks > 0) {
       _breaksAt = _length + out.length;
       _breaksLength = _pendingBreaks * 2 - 1;
-      out.write(_lineBreaks(_pendingBreaks));
+      // Breaks kept before the first character of this text end the line
+      // of the text before it and stay out of this node's slice, as Chrome
+      // leaves them out of its box.
+      final endsTextBefore = out.isEmpty && _breaksOwner != _textNode;
+      switch (endsTextBefore) {
+        case true:
+          _emitRaw(_lineBreaks(_pendingBreaks));
+        case false:
+          out.write(_lineBreaks(_pendingBreaks));
+      }
       _pendingBreaks = 0;
       _atLineStart = true;
       _afterSpace = false;

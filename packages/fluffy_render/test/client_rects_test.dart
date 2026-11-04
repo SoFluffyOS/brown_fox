@@ -412,4 +412,14 @@ void main() {
       [0, 0, 102, 54],
     ]);
   });
+
+  test('preserved new lines before a text node stay out of its box', () {
+    final doc = layoutHtml(
+      '<!DOCTYPE html><body style="margin:0"><pre style="$box;margin:0">ab.\n\n\n'
+      '<span id="s">cd</span></pre>',
+    );
+    expect(_all(ClientRects(doc.layout).of(doc.byId('s'))), [
+      [0, 30, 20, 10],
+    ]);
+  });
 }
