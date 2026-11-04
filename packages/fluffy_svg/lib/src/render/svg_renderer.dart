@@ -1402,6 +1402,44 @@ final class SvgRenderer
 
   // ───────────── paint servers ─────────────
 
+  late final int _patternAtom = _atoms.intern('pattern');
+
+  /// Whether [node] is a gradient or pattern a paint can use: one that is
+  /// rendered, as Chrome uses no paint server inside `display: none`.
+  bool _isPaintServer(int node) {
+    if (node == DocumentArena.noNode) return false;
+    final isServer =
+        arena.tagAtom[node] == _patternAtom || _gradients.isGradient(node);
+    if (!isServer) return false;
+    for (
+      var current = node;
+      current != DocumentArena.noNode;
+      current = arena.parentIdx[current]
+    ) {
+      if (!arena.isElement(current)) continue;
+      if (styles.styleOf(current).isDisplayNone) return false;
+    }
+    return true;
+  }
+
+  /// The fallback color after a paint's `url()`, [raw]: a color or
+  /// `currentColor`, or nothing for `none` or no fallback.
+  ui.Paint? _fallbackPaint(
+    ui.Paint paint,
+    ComputedStyle style,
+    String raw,
+    double opacity,
+  ) {
+    final text = raw.trim().toLowerCase();
+    if (text.isEmpty || text == 'none') return null;
+    final color = switch (text) {
+      'currentcolor' => style.color,
+      _ => CssColor.parse(text),
+    };
+    if (color == null) return null;
+    return paint..color = _withOpacity(color, opacity);
+  }
+
   ui.Paint? _paintFor(
     ComputedStyle style,
     int prop,
@@ -1422,23 +1460,23 @@ final class SvgRenderer
         ).firstMatch(reference);
         if (match == null) return null;
         final target = arena.elementById(_atoms.intern(match.group(1) ?? ''));
-        if (target != DocumentArena.noNode &&
-            _atoms.resolve(arena.tagAtom[target]) == 'pattern') {
-          final shader = _patterns.shaderFor(target, bounds);
-          if (shader == null) return null;
-          return paint
-            ..shader = shader
-            ..color = ui.Color.fromRGBO(0, 0, 0, opacity.clamp(0.0, 1.0));
-        }
-        if (target != DocumentArena.noNode) {
-          final shader = _gradients.shaderFor(target, bounds);
-          if (shader != null) return paint..shader = shader;
-        }
-        final fallback = (match.group(2) ?? '').trim();
-        if (fallback.isEmpty || fallback.toLowerCase() == 'none') return null;
-        final color = CssColor.parse(fallback.toLowerCase());
-        if (color == null) return null;
-        return paint..color = _withOpacity(color, opacity);
+        ui.Paint? fallback() =>
+            _fallbackPaint(paint, style, match.group(2) ?? '', opacity);
+        if (!_isPaintServer(target)) return fallback();
+        final isPattern = arena.tagAtom[target] == _patternAtom;
+        final unusable = switch (isPattern) {
+          true => _patterns.needsFallback(target, bounds),
+          false => _gradients.needsFallback(target, bounds),
+        };
+        if (unusable) return fallback();
+        final shader = switch (isPattern) {
+          true => _patterns.shaderFor(target, bounds),
+          false => _gradients.shaderFor(target, bounds),
+        };
+        if (shader == null) return null;
+        return paint
+          ..shader = shader
+          ..color = ui.Color.fromRGBO(0, 0, 0, opacity.clamp(0.0, 1.0));
       default:
         return null;
     }

@@ -164,4 +164,85 @@ void main() {
       expect(px.at(3, 50) & 0xFF, greaterThan(0xE0));
     });
   });
+
+  group('svg paint servers in paints', () {
+    test('fill-opacity applies to a gradient', () async {
+      final px = await renderSvg(
+        svg(
+          '<linearGradient id="g"><stop offset="0" stop-color="black"/>'
+          '<stop offset="1" stop-color="black"/></linearGradient>'
+          '<rect width="100" height="100" fill="url(#g)" fill-opacity="0.5"/>',
+        ),
+      );
+      expect(px.near(50, 50, 0xFF808080, tolerance: 4), isTrue);
+    });
+
+    test('stroke-opacity applies to a gradient', () async {
+      final px = await renderSvg(
+        svg(
+          '<linearGradient id="g"><stop offset="0" stop-color="black"/>'
+          '<stop offset="1" stop-color="black"/></linearGradient>'
+          '<rect x="20" y="20" width="60" height="60" fill="none" '
+          'stroke="url(#g)" stroke-width="10" stroke-opacity="0.5"/>',
+        ),
+      );
+      expect(px.near(20, 50, 0xFF808080, tolerance: 4), isTrue);
+    });
+
+    test('a missing reference falls back to currentColor', () async {
+      final px = await renderSvg(
+        svg(
+          '<rect width="100" height="100" color="#008000" '
+          'fill="url(#none) currentColor"/>',
+        ),
+      );
+      expect(px.at(50, 50), 0xFF008000);
+    });
+
+    test(
+      'a reference to an element that is no paint server falls back',
+      () async {
+        final px = await renderSvg(
+          svg(
+            '<rect id="r" width="1" height="1"/>'
+            '<rect width="100" height="100" fill="url(#r) #0000ff"/>',
+          ),
+        );
+        expect(px.at(50, 50), 0xFF0000FF);
+      },
+    );
+
+    test('a gradient without stops paints nothing, fallback or not', () async {
+      final px = await renderSvg(
+        svg(
+          '<linearGradient id="g"/>'
+          '<rect width="100" height="100" fill="url(#g) #008000"/>',
+        ),
+      );
+      expect(px.at(50, 50), white);
+    });
+
+    test('a gradient under display none paints nothing', () async {
+      final px = await renderSvg(
+        svg(
+          '<defs display="none"><linearGradient id="g">'
+          '<stop offset="0" stop-color="#008000"/>'
+          '<stop offset="1" stop-color="#008000"/></linearGradient></defs>'
+          '<rect width="100" height="100" fill="url(#g)"/>',
+        ),
+      );
+      expect(px.at(50, 50), white);
+    });
+
+    test('a pattern on a shape without area uses the fallback', () async {
+      final px = await renderSvg(
+        svg(
+          '<pattern id="p"><rect width="50" height="50" fill="red"/></pattern>'
+          '<line x1="50" y1="0" x2="50" y2="100" stroke-width="10" '
+          'stroke="url(#p) #008000"/>',
+        ),
+      );
+      expect(px.at(50, 50), 0xFF008000);
+    });
+  });
 }

@@ -105,13 +105,21 @@ final class SvgPatterns {
     return DocumentArena.noNode;
   }
 
+  /// Whether [pattern], in `objectBoundingBox` units, cannot paint a shape
+  /// whose box, [bounds], has no width or no height, so the paint's
+  /// fallback color is used instead.
+  bool needsFallback(int pattern, ui.Rect bounds) =>
+      _boxUnits(pattern) && (bounds.width <= 0 || bounds.height <= 0);
+
+  bool _boxUnits(int pattern) =>
+      (_attribute(pattern, _units) ?? 'objectBoundingBox').trim() !=
+      'userSpaceOnUse';
+
   /// The shader that paints [pattern] over a shape whose box is [bounds],
   /// or `null` when the pattern paints nothing.
   ui.Shader? shaderFor(int pattern, ui.Rect bounds) {
     if (_drawing > 2) return null;
-    final boxUnits =
-        (_attribute(pattern, _units) ?? 'objectBoundingBox').trim() !=
-        'userSpaceOnUse';
+    final boxUnits = _boxUnits(pattern);
     if (boxUnits && (bounds.width <= 0 || bounds.height <= 0)) return null;
     double length(int attribute, double basis, double origin) {
       final raw = _attribute(pattern, attribute);
