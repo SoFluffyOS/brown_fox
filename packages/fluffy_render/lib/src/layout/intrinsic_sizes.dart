@@ -320,6 +320,9 @@ final class IntrinsicSizer {
     var minimum = 0.0;
     var maximum = 0.0;
     var floatRun = 0.0;
+    // The widest line of the inline content since the last block child:
+    // floats in the same inline formatting context share its lines.
+    var lineRun = 0.0;
     final children = engine.flowChildren(node, split: true);
     var index = 0;
     // The first child past the out-of-flow boxes last looked past.
@@ -347,9 +350,10 @@ final class IntrinsicSizer {
         switch (kind == FlowKind.floated) {
           case true:
             floatRun += width;
-            maximum = math.max(maximum, floatRun);
+            maximum = math.max(maximum, floatRun + lineRun);
           case false:
             floatRun = 0;
+            lineRun = 0;
             maximum = math.max(maximum, width);
         }
         index++;
@@ -372,7 +376,6 @@ final class IntrinsicSizer {
       }
       // White space between floats does not break their row.
       if (!hasContent) continue;
-      floatRun = 0;
       final (runMin, runMax) = _indented(
         node,
         items,
@@ -381,7 +384,8 @@ final class IntrinsicSizer {
       );
       firstRun = false;
       minimum = math.max(minimum, runMin);
-      maximum = math.max(maximum, runMax);
+      lineRun = math.max(lineRun, runMax);
+      maximum = math.max(maximum, floatRun + lineRun);
     }
     return (minimum, maximum);
   }

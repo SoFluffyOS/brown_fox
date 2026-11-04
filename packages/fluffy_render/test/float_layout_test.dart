@@ -290,4 +290,23 @@ void _floatEditTests() {
     expect(doc.boxOf('o').width, 150);
     expect(doc.boxOf('o').height, 10);
   });
+
+  test('a float beside text in a shrink-to-fit box widens it by its own '
+      'width, before or after the text', () {
+    final doc = layoutHtml(
+      '<div style="font:10px Ahem;line-height:10px">'
+      '<div id="after" style="display:inline-block">abc'
+      '<i style="float:right;width:20px;height:24px;margin-left:4px"></i>'
+      '</div><div id="before" style="display:inline-block">'
+      '<i style="float:left;width:20px;height:24px"></i>abc</div>'
+      '<div id="pseudo" class="p" style="display:inline-block">abc</div>'
+      '</div>',
+      css:
+          '.p::after { display:block; float:right; width:16px; height:24px; '
+          'content:"" }',
+    );
+    expect(doc.boxOf('after').width, 54);
+    expect(doc.boxOf('before').width, 50);
+    expect(doc.boxOf('pseudo').width, 46);
+  });
 }
