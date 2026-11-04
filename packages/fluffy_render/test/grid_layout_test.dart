@@ -311,4 +311,19 @@ void main() {
     );
     expect(doc.boxOf('side').height, 100);
   });
+
+  test('fr rows taller than the max-height share what it leaves, a '
+      'scrolling item keeping only its padding', () {
+    final doc = layoutHtml(
+      '<div id="g" style="display:grid;grid-template-rows:min-content 1fr '
+      'min-content;max-height:100px">'
+      '<p id="a" style="margin:0;height:20px"></p>'
+      '<ul id="u" style="margin:0;padding:8px;overflow-y:auto">'
+      '<li style="height:50px"></li></ul>'
+      '<div id="c" style="height:200px"></div></div>',
+    );
+    expect(doc.boxOf('u').height, 16);
+    expect(doc.boxOf('c').y, 36);
+    expect(doc.boxOf('g').height, 100);
+  });
 }

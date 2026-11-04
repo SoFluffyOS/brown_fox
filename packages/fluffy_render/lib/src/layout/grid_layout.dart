@@ -793,6 +793,64 @@ final class GridLayouter {
 
   // ───────────── sizing ─────────────
 
+  /// Sizes flexible rows again when, sized to their content, they stand
+  /// taller than the container's `max-height`: the fr rows then share what
+  /// the maximum leaves, no less than their items' minimums, an item that
+  /// scrolls asking for no more than its padding and border, as the grid
+  /// algorithm redoes the flex fraction for a definite maximum.
+  void _fitRowsUnderMaxHeight(
+    ComputedStyle style,
+    BoxMetrics metrics,
+    List<_Track> rowTracks,
+    double rowGap,
+    List<_GridItem> items,
+    double fontSize,
+  ) {
+    if (style.kindOf(Prop.maxHeight) != ValueKind.length) return;
+    if (style.percentOf(Prop.maxHeight) != 0) return;
+    if (!rowTracks.any((track) => track.fr > 0 && !track.collapsed)) return;
+    final given = style.lengthOf(Prop.maxHeight, 0);
+    final limit = switch (style.sizesBorderBox) {
+      true => math.max(0.0, given - metrics.extraHeight),
+      false => given,
+    };
+    final active = [
+      for (final track in rowTracks)
+        if (!track.collapsed) track,
+    ];
+    final used =
+        active.fold(0.0, (sum, track) => sum + track.base) +
+        rowGap * math.max(0, active.length - 1);
+    if (used <= limit + 0.01) return;
+    _sizeAxis(
+      rowTracks,
+      rowGap,
+      limit,
+      [
+        for (final item in items)
+          _AxisItem.known(
+            item.row ?? 0,
+            item.rowSpan,
+            switch (_scrolls(item.style)) {
+              true =>
+                item.marginTop +
+                    item.metrics.marginBottom +
+                    item.metrics.extraHeight,
+              false => item.height + item.marginTop + item.metrics.marginBottom,
+            },
+            item.height + item.marginTop + item.metrics.marginBottom,
+          ),
+      ],
+      fontSize,
+      stretchAuto: false,
+    );
+  }
+
+  static bool _scrolls(ComputedStyle style) => switch (style.overflowY) {
+    Kw.auto || Kw.scroll || Kw.hidden => true,
+    _ => false,
+  };
+
   /// Sizes the tracks of one axis. [available] is the space to fill, or
   /// `null` for intrinsic measurement; [maximize] picks max-content over
   /// min-content then.
@@ -1391,6 +1449,16 @@ final class GridLayouter {
       stretchAuto: _stretchesTracks(style.keywordOf(Prop.alignContent)),
       maximize: definiteHeight == null,
     );
+    if (definiteHeight == null) {
+      _fitRowsUnderMaxHeight(
+        style,
+        metrics,
+        rowTracks,
+        rowGap,
+        items,
+        fontSize,
+      );
+    }
     final rowsUsed = _position(
       rowTracks,
       rowGap,
