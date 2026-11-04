@@ -2112,3 +2112,8 @@ named.descriptor | S.innerHTML='<div id=nmG></div>'; return [Object.getOwnProper
 named.template | S.innerHTML='<template><div id=nmTp></div></template>'; return typeof window.nmTp
 named.shadow | var h=document.createElement('div'); S.appendChild(h); h.attachShadow({mode:'open'}).innerHTML='<div id=nmSh></div>'; return typeof window.nmSh
 named.var.decl | S.innerHTML='<div id=nmVd></div>'; (0,eval)('var nmVd;'); var r=window.nmVd; delete window.nmVd; return [r, window.hasOwnProperty('nmVd')]
+# ---- An image's natural size and whether it is complete
+img.state.nosrc | var i=new Image(); return [i.complete, i.naturalWidth, i.naturalHeight, typeof i.complete]
+img.state.pending | var i=new Image(); i.src='nope-sweep-missing.png'; return [i.complete, i.naturalWidth, i.naturalHeight]
+img.state.emptysrc | S.innerHTML='<img id=e src="">'; var i=$('#e'); return [i.complete, i.naturalWidth]
+img.state.proto | return ['complete','naturalWidth','naturalHeight'].map(function(k){return Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,k) ? 'proto' : 'none'})

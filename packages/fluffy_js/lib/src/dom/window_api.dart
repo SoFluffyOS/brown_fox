@@ -578,6 +578,22 @@ final class WindowApi {
       },
     );
     imageProto.put('constructor', vm.globalObject.lookup('HTMLImageElement'));
+    ({int width, int height, bool complete}) state(Object? thisValue) {
+      final node = ctx.requireNode(thisValue);
+      return ctx.environment.imageState(node);
+    }
+
+    vm.accessor(imageProto, 'naturalWidth', (thisValue, _) {
+      return state(thisValue).width;
+    });
+    vm.accessor(imageProto, 'naturalHeight', (thisValue, _) {
+      return state(thisValue).height;
+    });
+    vm.accessor(imageProto, 'complete', (thisValue, _) {
+      final node = ctx.requireNode(thisValue);
+      final source = ctx.arena.attribute(node, Atoms.srcAttr)?.trim() ?? '';
+      return source.isEmpty || state(thisValue).complete;
+    });
   }
 
   void _encoding() {

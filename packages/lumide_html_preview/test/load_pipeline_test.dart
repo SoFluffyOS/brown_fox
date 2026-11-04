@@ -134,6 +134,30 @@ void main() {
     expect(host.consoleLines, contains('loaded complete'));
   });
 
+  test('a picture tells script its natural size once it has loaded, and '
+      'that it is complete once it has loaded or failed', () async {
+    session =
+        open({
+          'https://site.example/i.png': encodePng(Uint8List(3 * 2 * 4), 3, 2),
+        })..reload(
+          '<img id="a" src="i.png"><img id="b" src="gone.png">'
+          '<script>function state(id) { var i = document.getElementById(id);'
+          ' return i.complete + " " + i.naturalWidth + "x" + i.naturalHeight }'
+          ' console.log("before " + state("a") + " " + state("b"));'
+          ' addEventListener("load", function () {'
+          ' console.log("after " + state("a") + " " + state("b")) })</script>',
+        );
+    await _tick();
+    expect(host.consoleLines, contains('before false 0x0 false 0x0'));
+    fetcher
+      ..release('https://site.example/i.png')
+      ..release('https://site.example/gone.png');
+    for (var round = 0; round < 10; round++) {
+      await _tick();
+    }
+    expect(host.consoleLines, contains('after true 3x2 true 0x0'));
+  });
+
   test('a page without files to wait for shows at once', () {
     session = open({})..reload('<p id="p">x</p>');
     expect(session.document.byId('p'), isNot(DocumentArena.noNode));

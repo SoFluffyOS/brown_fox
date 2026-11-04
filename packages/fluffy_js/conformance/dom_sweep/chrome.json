@@ -2072,6 +2072,10 @@
   "named.descriptor": "[undefined,\"object\"]",
   "named.template": "\"undefined\"",
   "named.shadow": "\"undefined\"",
-  "named.var.decl": "[undefined,false]"
+  "named.var.decl": "[undefined,false]",
+  "img.state.nosrc": "[true,0,0,\"boolean\"]",
+  "img.state.pending": "[false,0,0]",
+  "img.state.emptysrc": "[true,0]",
+  "img.state.proto": "[\"proto\",\"proto\",\"proto\"]"
  }
 }

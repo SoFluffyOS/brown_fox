@@ -2648,6 +2648,13 @@ final class _SessionEnvironment implements DomEnvironment {
   }
 
   @override
+  ({int width, int height, bool complete}) imageState(int node) =>
+      switch (session._images) {
+        final images? => images.stateOf(node),
+        null => (width: 0, height: 0, complete: false),
+      };
+
+  @override
   DomBox clientBox(int node) {
     final geometry = _geometryFor(node);
     if (geometry == null) return (x: 0, y: 0, width: 0, height: 0);

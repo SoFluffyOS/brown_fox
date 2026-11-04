@@ -390,6 +390,32 @@ final class PreviewImages extends ReplacedSizes {
     _loads.putIfAbsent(source, () => Future(() => _loadOrFail(source)));
   }
 
+  /// The picture of the `<img>` [node] as script reads it: its size once
+  /// loaded, and whether it is done, loaded or failed.
+  ({int width, int height, bool complete}) stateOf(int node) {
+    final source = _sourceOf(node)?.trim() ?? '';
+    if (source.isEmpty) return (width: 0, height: 0, complete: true);
+    if (_failed.contains(source)) return (width: 0, height: 0, complete: true);
+    if (_isSvg(source)) {
+      return switch (_vectors[source]) {
+        final vector? => (
+          width: vector.width.round(),
+          height: vector.height.round(),
+          complete: true,
+        ),
+        null => (width: 0, height: 0, complete: false),
+      };
+    }
+    return switch (_sizes[source]) {
+      final size? => (
+        width: size.width.round(),
+        height: size.height.round(),
+        complete: true,
+      ),
+      null => (width: 0, height: 0, complete: false),
+    };
+  }
+
   /// Completes when every picture the `img` elements of the document name
   /// has loaded or failed, as the window's `load` waits for them; a picture
   /// loaded lazily waits for nothing, as one out of view in a browser.

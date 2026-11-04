@@ -170,6 +170,12 @@ abstract interface class DomEnvironment {
   /// `clientLeft`, `clientTop`, `clientWidth` and `clientHeight` of [node].
   DomBox clientBox(int node);
 
+  /// The picture of the `<img>` [node] as `naturalWidth`, `naturalHeight`
+  /// and `complete` read it: its own size once it has loaded, and whether
+  /// it is done loading, loaded or failed. A picture naming no source is
+  /// complete whatever this says.
+  ({int width, int height, bool complete}) imageState(int node);
+
   /// The scroll state of the element box [node], or `null` when it is not
   /// laid out.
   ({
@@ -368,6 +374,10 @@ final class HeadlessEnvironment implements DomEnvironment {
     final box? => (parent: -1, box: box),
     null => null,
   };
+
+  @override
+  ({int width, int height, bool complete}) imageState(int node) =>
+      (width: 0, height: 0, complete: false);
 
   @override
   DomBox clientBox(int node) => switch (boxes[node]) {
