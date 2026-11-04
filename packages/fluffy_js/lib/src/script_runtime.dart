@@ -85,6 +85,7 @@ final class ScriptRuntime
   }) : hostServices = hostServices ?? HostServices() {
     final stopwatch = Stopwatch()..start();
     _clock = clock ?? (() => stopwatch.elapsedMicroseconds / 1000);
+    _pageClock = clock;
     PendingFill.whileSetting(() => _install(baseUrl));
   }
 
@@ -92,6 +93,13 @@ final class ScriptRuntime
   /// script first touches the object that holds them (see [PendingFill]).
   void _install(String baseUrl) {
     vm = Interpreter()..installBuiltins();
+    // A page run on a clock of the host's reads the date on it too, as a
+    // browser's virtual time moves both.
+    if (_pageClock case final pageClock?) {
+      final origin =
+          DateTime.now().millisecondsSinceEpoch.toDouble() - pageClock();
+      vm.epochNow = () => origin + pageClock();
+    }
     _gate = TaskGate(vm, _resumeTask);
     final builtinNames = InterfaceTags.namesOf(vm.globalObject);
     vm.onConsole = _console;
@@ -337,6 +345,9 @@ final class ScriptRuntime
   int nodesPerTask;
 
   late final double Function() _clock;
+
+  /// The clock the host gave, if any.
+  double Function()? _pageClock;
   late final Interpreter vm;
   late final DomContext ctx;
   late final ListenerRegistry registry;

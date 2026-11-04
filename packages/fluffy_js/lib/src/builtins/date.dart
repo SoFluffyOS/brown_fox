@@ -57,12 +57,14 @@ extension DateBuiltins on Interpreter {
     final constructor = defineConstructor(
       'Date',
       proto,
-      (_, _) => _format(DateTime.now()),
+      (_, _) => _format(
+        DateTime.fromMillisecondsSinceEpoch(epochNow().floor()),
+      ),
       (args, target) =>
           JsDate(prototypeFor(target, proto), _fromArguments(args)),
       arity: 7,
     );
-    method(constructor, 'now', (_, _) => DateTime.now().millisecondsSinceEpoch);
+    method(constructor, 'now', (_, _) => epochNow().floor());
     method(
       constructor,
       'parse',
@@ -344,7 +346,7 @@ extension DateBuiltins on Interpreter {
   }
 
   double _fromArguments(List<Object?> args) {
-    if (args.isEmpty) return DateTime.now().millisecondsSinceEpoch.toDouble();
+    if (args.isEmpty) return epochNow().floorToDouble();
     if (args.length == 1) {
       final value = args.first;
       if (value is JsDate) return value.millis;

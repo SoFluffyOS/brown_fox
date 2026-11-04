@@ -250,6 +250,13 @@ final class JsPromise extends JsObject {
 /// The JavaScript virtual machine: realm objects, fibers, and the operations
 /// the instruction loop and built-ins share.
 final class Interpreter {
+  /// Milliseconds since the epoch as `Date` reads them: the wall clock,
+  /// unless a host runs the page on a clock of its own.
+  double Function() epochNow = _wallEpoch;
+
+  static double _wallEpoch() =>
+      DateTime.now().millisecondsSinceEpoch.toDouble();
+
   Interpreter() {
     objectProto = JsObject()..hidesFromEnumeration = true;
     functionProto = JsObject(objectProto)..hidesFromEnumeration = true;

@@ -224,8 +224,7 @@ enum DateDefaults { date, time, all }
 int dateArgument(Interpreter vm, Object? value) {
   final millis = switch (value) {
     final JsDate date => date.millis,
-    final v when identical(v, undefined) =>
-      DateTime.now().millisecondsSinceEpoch.toDouble(),
+    final v when identical(v, undefined) => vm.epochNow().floorToDouble(),
     final v => vm.toNumber(vm.toPrimitive(v, 'number')).toDouble(),
   };
   if (millis.isNaN || millis.isInfinite || millis.abs() > 8.64e15) {
