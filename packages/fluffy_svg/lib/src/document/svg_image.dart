@@ -3,9 +3,9 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
-import 'package:fluffy_render/src/svg/svg_geometry.dart';
-import 'package:fluffy_render/src/svg/svg_renderer.dart';
-import 'package:fluffy_render/src/text/text.dart';
+import 'package:fluffy_svg/src/geometry/geometry.dart';
+import 'package:fluffy_svg/src/render/render.dart';
+import 'package:fluffy_svg/src/text/text.dart';
 
 /// A standalone SVG document, as an `<img>` or a CSS background shows it:
 /// parsed and styled once, drawn as vectors at any size.
@@ -20,7 +20,7 @@ final class SvgImage {
   final double height;
 
   /// Parses [source], or returns `null` when it holds no `<svg>` element.
-  static SvgImage? parse(String source, FontResolver fonts) {
+  static SvgImage? parse(String source, [SvgFonts fonts = SvgFonts.platform]) {
     // An icon has a handful of nodes; the default lanes hold a thousand,
     // about 100 KB a picture. The lanes grow if more are needed.
     final arena = DocumentArena(
@@ -74,7 +74,7 @@ final class SvgImage {
       SvgRenderer(
         arena: arena,
         styles: engine,
-        text: TextStyleBuilder(arena.atoms, fonts),
+        text: fonts.stylerFor(arena.atoms),
       ),
       root,
       width,

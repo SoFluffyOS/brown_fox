@@ -13,7 +13,7 @@ final _ahem = FontResolver(
 
 /// Every picture is red on its left half and blue on its right.
 final class _Halves extends ReplacedSizes {
-  _Halves() : _svg = SvgImage.parse(_source, _ahem);
+  _Halves() : _svg = SvgImage.parse(_source, _ahem.svg);
 
   static const _source =
       '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" '

@@ -3,9 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
-import 'package:fluffy_render/src/svg/svg_path.dart';
-import 'package:fluffy_render/src/svg/svg_transform.dart';
-import 'package:fluffy_render/src/text/text.dart';
+import 'package:fluffy_svg/src/geometry/geometry.dart';
+import 'package:fluffy_svg/src/text/text.dart';
 
 /// Draws the SVG elements of a styled arena onto a canvas: shapes and paths,
 /// groups with transforms, opacity and clip paths, linear and radial
@@ -16,7 +15,7 @@ final class SvgRenderer {
 
   final DocumentArena arena;
   final StyleEngine styles;
-  final TextStyleBuilder? text;
+  final SvgTextStyler? text;
 
   final Map<int, (String, ui.Path)> _paths = {};
   int _depth = 0;
@@ -1032,7 +1031,7 @@ final class SvgRenderer {
         ui.ParagraphBuilder(
             ui.ParagraphStyle(textDirection: ui.TextDirection.ltr),
           )
-          ..pushStyle(builder.textStyle(style, colorOverride: color))
+          ..pushStyle(builder.textStyle(style, color: color))
           ..addText(content);
     final paragraph = paragraphBuilder.build()
       ..layout(const ui.ParagraphConstraints(width: 100000));

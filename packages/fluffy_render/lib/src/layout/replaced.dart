@@ -5,8 +5,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/content_image.dart';
 import 'package:fluffy_render/src/layout/control_metrics.dart';
-import 'package:fluffy_render/src/svg/svg_geometry.dart';
-import 'package:fluffy_render/src/svg/svg_image.dart';
+import 'package:fluffy_svg/fluffy_svg.dart';
 
 /// What a `<canvas>` shows: the picture its scripts drew, at the size of its
 /// drawing buffer.

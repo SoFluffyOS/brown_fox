@@ -1,7 +1,7 @@
 import 'dart:collection';
 
-import 'package:fluffy_render/src/svg/svg_image.dart';
-import 'package:fluffy_render/src/text/text.dart';
+import 'package:fluffy_svg/src/document/svg_image.dart';
+import 'package:fluffy_svg/src/text/text.dart';
 
 /// Parsed SVG pictures by their text, for every page of the process: a page
 /// loaded again, or another page of the same site, shows its icons without
@@ -17,7 +17,7 @@ final class SvgCache {
   final int maxChars;
   final int maxEntries;
 
-  final LinkedHashMap<String, ({FontResolver fonts, SvgImage image})> _entries =
+  final LinkedHashMap<String, ({SvgFonts fonts, SvgImage image})> _entries =
       LinkedHashMap();
   var _chars = 0;
 
@@ -29,7 +29,7 @@ final class SvgCache {
 
   /// The picture [source] describes, parsed with [fonts] once, or `null`
   /// when it holds no `<svg>` element.
-  SvgImage? parse(String source, FontResolver fonts) {
+  SvgImage? parse(String source, [SvgFonts fonts = SvgFonts.platform]) {
     final kept = _entries.remove(source);
     if (kept != null && identical(kept.fonts, fonts)) {
       _entries[source] = kept;

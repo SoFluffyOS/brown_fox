@@ -1,4 +1,4 @@
-import 'package:fluffy_render/fluffy_render.dart';
+import 'package:fluffy_svg/fluffy_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String icon(int size) =>
@@ -9,7 +9,7 @@ void main() {
   group('SvgCache', () {
     test('the same text with the same fonts is parsed once', () {
       final cache = SvgCache();
-      final fonts = FontResolver(sansSerif: 'Ahem');
+      const fonts = PlatformSvgFonts(sansSerif: 'Ahem');
       final first = cache.parse(icon(12), fonts);
       final again = cache.parse(icon(12), fonts);
       expect(first, isNotNull);
@@ -20,9 +20,9 @@ void main() {
 
     test('other fonts or other text parse again', () {
       final cache = SvgCache();
-      final fonts = FontResolver(sansSerif: 'Ahem');
+      const fonts = PlatformSvgFonts(sansSerif: 'Ahem');
       final first = cache.parse(icon(12), fonts);
-      final otherFonts = cache.parse(icon(12), FontResolver());
+      final otherFonts = cache.parse(icon(12), const PlatformSvgFonts());
       final otherText = cache.parse(icon(14), fonts);
       expect(identical(first, otherFonts), isFalse);
       expect(otherText?.width, 14);
@@ -31,12 +31,15 @@ void main() {
 
     test('text without an svg element is not kept', () {
       final cache = SvgCache();
-      expect(cache.parse('<p>not a picture</p>', FontResolver()), isNull);
+      expect(
+        cache.parse('<p>not a picture</p>', const PlatformSvgFonts()),
+        isNull,
+      );
       expect(cache.length, 0);
     });
 
     test('keeps at most its count and characters, oldest first', () {
-      final fonts = FontResolver(sansSerif: 'Ahem');
+      const fonts = PlatformSvgFonts(sansSerif: 'Ahem');
       final byCount = SvgCache(maxEntries: 2);
       for (final size in [1, 2, 3]) {
         byCount.parse(icon(size), fonts);

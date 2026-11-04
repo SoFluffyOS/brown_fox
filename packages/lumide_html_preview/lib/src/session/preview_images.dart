@@ -471,7 +471,7 @@ final class PreviewImages extends ReplacedSizes {
     if (_isSvg(source)) {
       final vector = SvgCache.shared.parse(
         utf8.decode(bytes, allowMalformed: true),
-        _fonts,
+        _fonts.svg,
       );
       if (vector == null || _disposed) return false;
       _vectors[source] = vector;

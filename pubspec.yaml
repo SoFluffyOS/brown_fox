@@ -13,6 +13,7 @@ workspace:
   - packages/fluffy_page_extras
   - packages/fluffy_storage
   - packages/fluffy_workers
+  - packages/fluffy_svg
   - packages/fluffy_render
   - packages/lumide_html_preview
   - packages/lumide_html_preview_turbo

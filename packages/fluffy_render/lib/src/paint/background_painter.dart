@@ -6,7 +6,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/paint/blend_plan.dart';
 import 'package:fluffy_render/src/paint/shader_cache.dart';
-import 'package:fluffy_render/src/svg/svg_image.dart';
+import 'package:fluffy_svg/fluffy_svg.dart';
 
 /// Looks up a decoded image for a CSS `url()`, or `null` while it loads.
 typedef ImageLookup = ui.Image? Function(String url);

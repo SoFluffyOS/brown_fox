@@ -4,7 +4,7 @@ Guidance for working in this repository.
 
 ## Project Overview
 
-brown_fox is a pure-Dart, data-oriented HTML + CSS + JS engine with no WebView. Its first product is a live preview inside Lumide (`lumide_html_preview`). It is a Dart workspace monorepo; `fluffy_core`, `fluffy_html`, `fluffy_css`, `fluffy_js` and the optional API packages (`fluffy_net`, `fluffy_storage`, `fluffy_workers`, `fluffy_page_extras`) are pure Dart, `fluffy_render`, `lumide_html_preview` and `lumide_html_preview_turbo` use Flutter. The preview loads pages on the main isolate by default (`PageLoader`); the heavier loading machinery lives in `lumide_html_preview_turbo` and is plugged in by the host.
+brown_fox is a pure-Dart, data-oriented HTML + CSS + JS engine with no WebView. Its first product is a live preview inside Lumide (`lumide_html_preview`). It is a Dart workspace monorepo; `fluffy_core`, `fluffy_html`, `fluffy_css`, `fluffy_js` and the optional API packages (`fluffy_net`, `fluffy_storage`, `fluffy_workers`, `fluffy_page_extras`) are pure Dart, `fluffy_svg`, `fluffy_render`, `lumide_html_preview` and `lumide_html_preview_turbo` use Flutter. The preview loads pages on the main isolate by default (`PageLoader`); the heavier loading machinery lives in `lumide_html_preview_turbo` and is plugged in by the host.
 
 Planning docs live in `_internal_docs/` (plan, roadmap, blueprint). That folder is git-ignored and never committed.
 
@@ -45,6 +45,7 @@ Lines are stacked as Chrome stacks them (`LineGeometry`, `InlineMetrics`): the t
 | `fluffy_storage` | js | optional `StorageExtension`: IndexedDB, the Cache API |
 | `fluffy_workers` | js | optional `WorkersExtension`: `Worker`, `MessageChannel`/`MessagePort`, `BroadcastChannel` |
 | `fluffy_page_extras` | core, js | optional `PageExtrasExtension`: fullscreen, view transitions, `navigator.clipboard`, compression streams |
+| `fluffy_svg` | core, html, css | standalone SVG: XML parser into the arena, cascade, renderer, picture cache, `FluffySvg` widget |
 | `fluffy_render` | core, html, css, js | block, inline and flex layout, paragraph LRU, `RenderHtmlViewport`, hit-testing |
 | `lumide_html_preview` | all | Lumide built-in plugin: split pane, unsaved-buffer linker, inspector, console sink |
 | `lumide_html_preview_turbo` | preview, engine | optional `TurboPageLoader` a host passes to `PreviewSession(loader:)`: parse and compile workers, streamed pages, sheet parse-ahead, resource hints, load traces, back/forward cache |

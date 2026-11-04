@@ -5,6 +5,7 @@ export 'package:fluffy_render/src/text/font_x_height.dart';
 export 'package:fluffy_render/src/text/inline_metrics.dart';
 export 'package:fluffy_render/src/text/paragraph_pool.dart';
 export 'package:fluffy_render/src/text/script_runs/script_runs.dart';
+export 'package:fluffy_render/src/text/svg_text_styles.dart';
 export 'package:fluffy_render/src/text/system_fonts/system_fonts.dart';
 export 'package:fluffy_render/src/text/text_picture_cache.dart';
 export 'package:fluffy_render/src/text/text_style_builder.dart';

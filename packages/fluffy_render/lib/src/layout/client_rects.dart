@@ -14,7 +14,8 @@ import 'package:fluffy_render/src/layout/transform_list.dart';
 import 'package:fluffy_render/src/layout/transform_matrix.dart';
 import 'package:fluffy_render/src/layout/transform_style.dart';
 import 'package:fluffy_render/src/layout/wrap_marks.dart';
-import 'package:fluffy_render/src/svg/svg_renderer.dart';
+import 'package:fluffy_render/src/text/svg_text_styles.dart';
+import 'package:fluffy_svg/fluffy_svg.dart';
 
 /// How many spaces of a text node's slice of its paragraph are not its own,
 /// at the start, and how many of its own lie after the slice.
@@ -316,7 +317,7 @@ final class ClientRects {
   late final SvgRenderer _svgRenderer = SvgRenderer(
     arena: _arena,
     styles: engine.styles,
-    text: engine.text,
+    text: SvgTextStyles(engine.text),
   );
 
   /// The outermost `<svg>` [node] is drawn in, laid out as a box of the
