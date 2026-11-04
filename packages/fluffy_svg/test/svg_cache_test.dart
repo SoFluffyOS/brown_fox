@@ -10,8 +10,8 @@ void main() {
     test('the same text with the same fonts is parsed once', () {
       final cache = SvgCache();
       const fonts = PlatformSvgFonts(sansSerif: 'Ahem');
-      final first = cache.parse(icon(12), fonts);
-      final again = cache.parse(icon(12), fonts);
+      final first = cache.parse(icon(12), fonts: fonts);
+      final again = cache.parse(icon(12), fonts: fonts);
       expect(first, isNotNull);
       expect(identical(first, again), isTrue);
       expect([cache.hits, cache.misses], [1, 1]);
@@ -21,9 +21,9 @@ void main() {
     test('other fonts or other text parse again', () {
       final cache = SvgCache();
       const fonts = PlatformSvgFonts(sansSerif: 'Ahem');
-      final first = cache.parse(icon(12), fonts);
-      final otherFonts = cache.parse(icon(12), const PlatformSvgFonts());
-      final otherText = cache.parse(icon(14), fonts);
+      final first = cache.parse(icon(12), fonts: fonts);
+      final otherFonts = cache.parse(icon(12), fonts: const PlatformSvgFonts());
+      final otherText = cache.parse(icon(14), fonts: fonts);
       expect(identical(first, otherFonts), isFalse);
       expect(otherText?.width, 14);
       expect(cache.misses, 3);
@@ -32,7 +32,7 @@ void main() {
     test('text without an svg element is not kept', () {
       final cache = SvgCache();
       expect(
-        cache.parse('<p>not a picture</p>', const PlatformSvgFonts()),
+        cache.parse('<p>not a picture</p>', fonts: const PlatformSvgFonts()),
         isNull,
       );
       expect(cache.length, 0);
@@ -42,14 +42,14 @@ void main() {
       const fonts = PlatformSvgFonts(sansSerif: 'Ahem');
       final byCount = SvgCache(maxEntries: 2);
       for (final size in [1, 2, 3]) {
-        byCount.parse(icon(size), fonts);
+        byCount.parse(icon(size), fonts: fonts);
       }
       expect(byCount.length, 2);
-      byCount.parse(icon(1), fonts);
+      byCount.parse(icon(1), fonts: fonts);
       expect(byCount.misses, 4);
       final byChars = SvgCache(maxChars: icon(10).length * 4);
       for (final size in [10, 11, 12, 13, 14]) {
-        byChars.parse(icon(size), fonts);
+        byChars.parse(icon(size), fonts: fonts);
       }
       expect(byChars.length, 4);
     });

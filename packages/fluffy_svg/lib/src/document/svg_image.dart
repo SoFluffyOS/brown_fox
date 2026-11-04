@@ -20,7 +20,13 @@ final class SvgImage {
   final double height;
 
   /// Parses [source], or returns `null` when it holds no `<svg>` element.
-  static SvgImage? parse(String source, [SvgFonts fonts = SvgFonts.platform]) {
+  /// Text is set in [fonts]; [currentColor] (ARGB) is the `color` of the
+  /// root, which `currentColor` reads where the document sets none.
+  static SvgImage? parse(
+    String source, {
+    SvgFonts fonts = SvgFonts.platform,
+    int? currentColor,
+  }) {
     // An icon has a handful of nodes; the default lanes hold a thousand,
     // about 100 KB a picture. The lanes grow if more are needed.
     final arena = DocumentArena(
@@ -29,6 +35,12 @@ final class SvgImage {
     );
     final document = SvgXmlParser(arena).parse(source);
     final engine = StyleEngine(arena);
+    if (currentColor case final color?) {
+      final hex = (((color & 0xFFFFFF) << 8) | (color >>> 24))
+          .toRadixString(16)
+          .padLeft(8, '0');
+      engine.addAuthorSheet('svg { color: #$hex }');
+    }
     var root = DocumentArena.noNode;
     final svg = arena.atoms.intern('svg');
     for (final node in arena.descendants(document)) {

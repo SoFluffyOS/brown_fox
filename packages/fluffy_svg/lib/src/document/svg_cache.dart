@@ -17,8 +17,8 @@ final class SvgCache {
   final int maxChars;
   final int maxEntries;
 
-  final LinkedHashMap<String, ({SvgFonts fonts, SvgImage image})> _entries =
-      LinkedHashMap();
+  final LinkedHashMap<(String, int?), ({SvgFonts fonts, SvgImage image})>
+  _entries = LinkedHashMap();
   var _chars = 0;
 
   /// Pictures served from the cache and pictures parsed, for tests.
@@ -27,25 +27,35 @@ final class SvgCache {
 
   int get length => _entries.length;
 
-  /// The picture [source] describes, parsed with [fonts] once, or `null`
-  /// when it holds no `<svg>` element.
-  SvgImage? parse(String source, [SvgFonts fonts = SvgFonts.platform]) {
-    final kept = _entries.remove(source);
+  /// The picture [source] describes, parsed with [fonts] and
+  /// [currentColor] once (see [SvgImage.parse]), or `null` when it holds no
+  /// `<svg>` element.
+  SvgImage? parse(
+    String source, {
+    SvgFonts fonts = SvgFonts.platform,
+    int? currentColor,
+  }) {
+    final key = (source, currentColor);
+    final kept = _entries.remove(key);
     if (kept != null && identical(kept.fonts, fonts)) {
-      _entries[source] = kept;
+      _entries[key] = kept;
       hits++;
       return kept.image;
     }
     if (kept != null) _chars -= source.length;
     misses++;
-    final image = SvgImage.parse(source, fonts);
+    final image = SvgImage.parse(
+      source,
+      fonts: fonts,
+      currentColor: currentColor,
+    );
     if (image == null || source.length > maxChars ~/ 4) return image;
-    _entries[source] = (fonts: fonts, image: image);
+    _entries[key] = (fonts: fonts, image: image);
     _chars += source.length;
     while (_chars > maxChars || _entries.length > maxEntries) {
       final oldest = _entries.keys.first;
       _entries.remove(oldest);
-      _chars -= oldest.length;
+      _chars -= oldest.$1.length;
     }
     return image;
   }

@@ -1,0 +1,237 @@
+import 'dart:convert';
+
+import 'package:fluffy_svg/fluffy_svg.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const String redSquare =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" '
+    'viewBox="0 0 24 24"><rect width="24" height="24" fill="#ff0000"/></svg>';
+
+const String wide =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 10">'
+    '<rect width="40" height="10" fill="currentColor"/></svg>';
+
+Widget host(Widget child) => Directionality(
+  textDirection: TextDirection.ltr,
+  child: Center(child: child),
+);
+
+Future<int> pixelAt(WidgetTester tester, int x, int y) async {
+  final render = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(const ValueKey('shot')),
+  );
+  final image = await tester.runAsync(() => render.toImage());
+  if (image == null) return 0;
+  final data = await tester.runAsync(() => image.toByteData());
+  if (data == null) return 0;
+  final at = (y * image.width + x) * 4;
+  final rgba = data.getUint32(at);
+  image.dispose();
+  return ((rgba & 0xFF) << 24) | (rgba >>> 8);
+}
+
+final class _Bundle extends CachingAssetBundle {
+  int loads = 0;
+
+  @override
+  Future<ByteData> load(String key) async {
+    loads++;
+    if (key != 'icons/red.svg') throw FlutterError('no asset $key');
+    return ByteData.sublistView(Uint8List.fromList(utf8.encode(redSquare)));
+  }
+}
+
+void main() {
+  setUp(FluffySvg.clearCaches);
+
+  group('FluffySvg size', () {
+    testWidgets('takes the width and height of the svg', (tester) async {
+      await tester.pumpWidget(host(FluffySvg.string(redSquare)));
+      expect(tester.getSize(find.byType(FluffySvg)), const Size(24, 24));
+    });
+
+    testWidgets('a viewBox alone gives the aspect ratio at its size', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host(FluffySvg.string(wide)));
+      expect(
+        tester.getSize(find.byType(FluffySvg)),
+        const Size(40, 10),
+      );
+      await tester.pumpWidget(host(FluffySvg.string(wide, width: 80)));
+      expect(
+        tester.getSize(find.byType(FluffySvg)),
+        const Size(80, 20),
+      );
+      await tester.pumpWidget(host(FluffySvg.string(wide, height: 5)));
+      expect(
+        tester.getSize(find.byType(FluffySvg)),
+        const Size(20, 5),
+      );
+    });
+  });
+
+  group('FluffySvg drawing', () {
+    testWidgets('draws the picture fitted into its box', (tester) async {
+      await tester.pumpWidget(
+        host(
+          RepaintBoundary(
+            key: const ValueKey('shot'),
+            child: FluffySvg.string(wide, width: 40, height: 40),
+          ),
+        ),
+      );
+      // Contained: the 40 by 10 picture stands in the middle of the box.
+      expect(await pixelAt(tester, 20, 20), 0xFF000000);
+      expect(await pixelAt(tester, 20, 5), 0x00000000);
+    });
+
+    testWidgets('a color filter tints the picture', (tester) async {
+      await tester.pumpWidget(
+        host(
+          RepaintBoundary(
+            key: const ValueKey('shot'),
+            child: FluffySvg.string(
+              redSquare,
+              colorFilter: const ColorFilter.mode(
+                Color(0xFF0000FF),
+                BlendMode.srcIn,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(await pixelAt(tester, 12, 12), 0xFF0000FF);
+    });
+
+    testWidgets('currentColor reads the color given', (tester) async {
+      await tester.pumpWidget(
+        host(
+          RepaintBoundary(
+            key: const ValueKey('shot'),
+            child: FluffySvg.string(
+              wide,
+              currentColor: const Color(0xFF00FF00),
+            ),
+          ),
+        ),
+      );
+      expect(await pixelAt(tester, 20, 5), 0xFF00FF00);
+    });
+  });
+
+  group('FluffySvg loading', () {
+    testWidgets('an asset shows the placeholder until it is loaded', (
+      tester,
+    ) async {
+      final bundle = _Bundle();
+      await tester.pumpWidget(
+        host(
+          FluffySvg.asset(
+            'icons/red.svg',
+            bundle: bundle,
+            width: 24,
+            height: 24,
+            placeholderBuilder: (context) => const Text('wait'),
+          ),
+        ),
+      );
+      expect(find.text('wait'), findsOneWidget);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('wait'), findsNothing);
+      expect(find.byType(FluffySvg), findsOneWidget);
+      // Shown again, it is drawn at once from what was loaded.
+      await tester.pumpWidget(host(const SizedBox()));
+      await tester.pumpWidget(
+        host(FluffySvg.asset('icons/red.svg', bundle: bundle)),
+      );
+      expect(find.byType(FluffySvg), findsOneWidget);
+      expect(bundle.loads, 1);
+    });
+
+    testWidgets('a failed load shows the error builder', (tester) async {
+      await tester.pumpWidget(
+        host(
+          FluffySvg.asset(
+            'icons/missing.svg',
+            bundle: _Bundle(),
+            errorBuilder: (context, error, stack) => const Text('broken'),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('broken'), findsOneWidget);
+    });
+
+    testWidgets('text without an svg is an error', (tester) async {
+      await tester.pumpWidget(
+        host(
+          FluffySvg.string(
+            '<p>no</p>',
+            errorBuilder: (context, error, stack) => const Text('broken'),
+          ),
+        ),
+      );
+      expect(find.text('broken'), findsOneWidget);
+    });
+
+    testWidgets('a data: URL is shown without waiting', (tester) async {
+      final url =
+          'data:image/svg+xml;base64,${base64.encode(utf8.encode(redSquare))}';
+      await tester.pumpWidget(host(FluffySvg.network(url)));
+      expect(
+        tester.getSize(find.byType(FluffySvg)),
+        const Size(24, 24),
+      );
+      await tester.pumpWidget(
+        host(
+          FluffySvg.network('data:image/svg+xml,${Uri.encodeComponent(wide)}'),
+        ),
+      );
+      expect(
+        tester.getSize(find.byType(FluffySvg)),
+        const Size(40, 10),
+      );
+    });
+
+    testWidgets('the semantics label is announced as an image', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        host(FluffySvg.string(redSquare, semanticsLabel: 'stop')),
+      );
+      expect(find.bySemanticsLabel('stop'), findsOneWidget);
+      handle.dispose();
+    });
+  });
+
+  group('SvgPictureCache', () {
+    test('records a picture once per image and size', () {
+      final cache = SvgPictureCache();
+      final image = SvgImage.parse(redSquare);
+      if (image == null) fail('no picture');
+      final first = cache.pictureOf(image, 16, 16);
+      expect(identical(cache.pictureOf(image, 16, 16), first), isTrue);
+      cache.pictureOf(image, 32, 32);
+      expect([cache.hits, cache.misses], [1, 2]);
+      cache.clear();
+    });
+
+    test('keeps at most its count', () {
+      final cache = SvgPictureCache(maxEntries: 2);
+      final image = SvgImage.parse(redSquare);
+      if (image == null) fail('no picture');
+      for (final size in [1.0, 2.0, 3.0]) {
+        cache.pictureOf(image, size, size);
+      }
+      expect(cache.length, 2);
+      cache.clear();
+    });
+  });
+}

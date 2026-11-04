@@ -13,7 +13,7 @@ final _fonts = FontResolver(
 /// Every picture is a 100px square, red on its left half and blue on its
 /// right.
 final class _Halves extends ReplacedSizes {
-  _Halves() : _svg = SvgImage.parse(_source, _fonts.svg);
+  _Halves() : _svg = SvgImage.parse(_source, fonts: _fonts.svg);
 
   static const _source =
       '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" '

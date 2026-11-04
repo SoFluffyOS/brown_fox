@@ -8,3 +8,4 @@ export 'package:fluffy_svg/src/geometry/geometry.dart';
 export 'package:fluffy_svg/src/parser/parser.dart';
 export 'package:fluffy_svg/src/render/render.dart';
 export 'package:fluffy_svg/src/text/text.dart';
+export 'package:fluffy_svg/src/widgets/widgets.dart';
