@@ -3,6 +3,21 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('absolute', () {
+    test('a picture between its insets keeps its own size, centred by auto '
+        'margins', () {
+      final doc = layoutHtml(
+        '<div style="position:relative;width:600px;height:400px">'
+        '<svg id="b" viewBox="0 0 200 100" '
+        'style="position:absolute;inset:0;margin:auto"></svg>'
+        '<svg id="d" style="position:absolute;inset:0;margin:auto"></svg>'
+        '<img id="e" width="50" height="20" '
+        'style="position:absolute;inset:0;margin:auto"></div>',
+      );
+      expect(doc.rect('b'), [0, 50, 600, 300]);
+      expect(doc.rect('d'), [150, 125, 300, 150]);
+      expect(doc.rect('e'), [275, 190, 50, 20]);
+    });
+
     test('offsets from the nearest positioned ancestor', () {
       final doc = layoutHtml(
         '<div style="height:50px"></div><div id="c" style="position:relative;margin-left:20px;height:100px">'

@@ -395,6 +395,25 @@ final class AbsoluteLayouter {
     final blockWidth = frame.width;
     final blockHeight = frame.height;
 
+    final insetOnBothAxes =
+        (left != null || right != null) && (top != null || bottom != null);
+    final picture =
+        insetOnBothAxes &&
+        alignX == null &&
+        alignY == null &&
+        _isPicture(node, style);
+    if (picture) {
+      return _positionPicture(
+        node,
+        style,
+        metrics,
+        frame,
+        left: left,
+        right: right,
+        top: top,
+        bottom: bottom,
+      );
+    }
     double? forcedWidth;
     final widthKind = style.kindOf(Prop.width);
     final widthIsSet =
@@ -550,6 +569,95 @@ final class AbsoluteLayouter {
     store.offsetX[node] = 0;
     store.offsetY[node] = 0;
     return (absoluteX, absoluteY);
+  }
+
+  /// Whether [node] is a picture, a replaced element whose size its content
+  /// gives: an image, an svg, a canvas, a video or a frame. Form controls
+  /// size like other boxes between their insets.
+  bool _isPicture(int node, ComputedStyle style) {
+    final tag = engine.arena.tagAtom[node];
+    final pictureTag =
+        tag == Atoms.img ||
+        switch (engine.arena.atoms.resolve(tag)) {
+          'svg' ||
+          'canvas' ||
+          'video' ||
+          'iframe' ||
+          'embed' ||
+          'object' => true,
+          _ => false,
+        };
+    return pictureTag && engine.measureReplaced(node, style) != null;
+  }
+
+  /// Places the picture [node] between its insets as Chrome does: at the
+  /// size its content, ratio and own width and height give, never stretched
+  /// to the insets, with auto margins taking the room left on an axis whose
+  /// insets are both set.
+  (double, double) _positionPicture(
+    int node,
+    ComputedStyle style,
+    BoxMetrics metrics,
+    PlacementFrame frame, {
+    required double? left,
+    required double? right,
+    required double? top,
+    required double? bottom,
+  }) {
+    final roomWidth = switch ((left, right)) {
+      (final from?, final to?) => math.max(0.0, frame.width - from - to),
+      _ => frame.width,
+    };
+    engine.block.layout(
+      node,
+      roomWidth,
+      containingHeight: frame.height,
+      bfcRoot: true,
+    );
+    final boxWidth = engine.width(node);
+    final boxHeight = engine.height(node);
+    final spareX = roomWidth - boxWidth - _fixedX(metrics);
+    final marginLeft = switch ((left, right)) {
+      (_?, _?) when metrics.autoMarginLeft => switch (metrics.autoMarginRight) {
+        true => spareX / 2,
+        false => spareX,
+      },
+      _ when metrics.autoMarginLeft => 0.0,
+      _ => metrics.marginLeft,
+    };
+    final marginTop = _verticalMargin(
+      metrics,
+      top: top,
+      bottom: bottom,
+      room: frame.height - boxHeight,
+    );
+    final placedX = switch ((left, right)) {
+      (final from?, _) => frame.x + from + marginLeft,
+      (null, final to?) =>
+        frame.x + frame.width - to - metrics.marginRight - boxWidth,
+      _ => frame.x + marginLeft,
+    };
+    final placedY = switch ((top, bottom)) {
+      (final from?, _) => frame.y + from + marginTop,
+      (null, final to?) =>
+        frame.y + frame.height - to - metrics.marginBottom - boxHeight,
+      _ => frame.y + marginTop,
+    };
+    final parent = engine.arena.flatParent(node);
+    final (parentX, parentY) = _origin(parent);
+    final store = engine.store;
+    engine.setPosition(node, placedX - parentX, placedY - parentY);
+    store.offsetX[node] = 0;
+    store.offsetY[node] = 0;
+    return (placedX, placedY);
+  }
+
+  /// The horizontal margins of [metrics] that are not auto.
+  static double _fixedX(BoxMetrics metrics) {
+    var fixed = 0.0;
+    if (!metrics.autoMarginLeft) fixed += metrics.marginLeft;
+    if (!metrics.autoMarginRight) fixed += metrics.marginRight;
+    return fixed;
   }
 
   /// Where the margin box of an absolutely positioned child of the flex
