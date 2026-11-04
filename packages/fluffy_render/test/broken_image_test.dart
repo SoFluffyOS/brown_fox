@@ -25,6 +25,17 @@ FluffyDocument _page(String html) {
 }
 
 void main() {
+  test('a broken image with alt text does not shrink to nothing for a '
+      'percentage max-width, as a picture would', () {
+    final document = _page(
+      '<!doctype html><div style="display:inline-block;width:min-content">'
+      '<img id="i" alt="ab" src="x" width="50" '
+      'style="display:block;max-width:100%"></div>',
+    );
+    final image = document.layout.borderBoxInDocument(document.byId('i'));
+    expect(image.width, 50);
+  });
+
   test('a broken image with alt text is an inline block of its icon and a '
       'line of the text, standing on the text\'s baseline', () {
     final document = _page(

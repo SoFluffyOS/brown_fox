@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/broken_alt.dart';
 import 'package:fluffy_render/src/layout/indented_widths.dart';
 import 'package:fluffy_render/src/layout/inline_builder.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
@@ -130,7 +132,7 @@ final class IntrinsicSizer {
     final extra = BoxMetrics(style, 0).extraWidth;
     if (replaced != null) {
       final follows =
-          _isCompressible(style) ||
+          (_isCompressible(style) && !_showsAlt(node)) ||
           engine.replaced.fillsContainer(engine.arena, node);
       if (follows) return extra;
       return replaced.width + extra;
@@ -199,7 +201,7 @@ final class IntrinsicSizer {
       maximum = minimum;
       // Its width follows the container, so it can shrink to nothing; an
       // svg that fills its container asks for nothing either, as in Chrome.
-      if (_isCompressible(style)) minimum = extra;
+      if (_isCompressible(style) && !_showsAlt(node)) minimum = extra;
       if (engine.replaced.fillsContainer(engine.arena, node)) {
         minimum = extra;
         maximum = extra;
@@ -236,6 +238,16 @@ final class IntrinsicSizer {
 
   /// A replaced element whose width or maximum width is a percentage can
   /// shrink to nothing, so it adds nothing to a minimum size.
+  /// Whether [node] is a picture that did not load and shows its `alt`
+  /// text: Chrome lays it out as a box of text, not as a replaced element,
+  /// so a percentage width or max-width does not let it shrink to nothing.
+  bool _showsAlt(int node) {
+    final arena = engine.arena;
+    if (arena.tagAtom[node] != Atoms.img) return false;
+    if (!engine.replaced.isBroken(node)) return false;
+    return BrokenAlt.textOf(engine, node).isNotEmpty;
+  }
+
   bool _isCompressible(ComputedStyle style) {
     final widthIsPercent =
         style.kindOf(Prop.width) == ValueKind.length &&
