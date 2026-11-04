@@ -26,6 +26,7 @@ import 'package:fluffy_render/src/layout/placed_mirror.dart';
 import 'package:fluffy_render/src/layout/plain_lines.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
+import 'package:fluffy_render/src/layout/scroll_anchoring.dart';
 import 'package:fluffy_render/src/layout/scrollbar_gutter.dart';
 import 'package:fluffy_render/src/layout/table_layout.dart';
 import 'package:fluffy_render/src/layout/viewport_deferral.dart';
@@ -921,6 +922,10 @@ final class LayoutEngine {
     // Elements styled as layout reaches them get their generated boxes
     // after the pass, so the tree does not grow under it.
     styles.holdNewBoxes = true;
+    final anchoring = switch (scrollOffsets.isEmpty) {
+      true => null,
+      false => _anchoring..hold(),
+    };
     try {
       var result = _layoutDocument(
         viewportWidth,
@@ -943,8 +948,11 @@ final class LayoutEngine {
       return result;
     } finally {
       styles.holdNewBoxes = false;
+      anchoring?.restore();
     }
   }
+
+  late final ScrollAnchoring _anchoring = ScrollAnchoring(this);
 
   /// Blocks that met a float before any float context existed, because the
   /// float was the first one styled and styling ran under the pass.
