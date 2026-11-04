@@ -145,4 +145,18 @@ void main() {
       expect(doc.boxOf('p').height, 11);
     });
   });
+
+  test('a variation selector in the text after an inline box leaves the '
+      'character in the box drawn', () {
+    final doc = layoutHtml(
+      '<div style="font:10px/10px Ahem"><span id="a">a<span id="x">b</span>'
+      '\uFE0E</span></div>',
+    );
+    final rects = ClientRects(doc.layout);
+    expect(rects.of(doc.byId('x')).single.width, closeTo(10, 0.01));
+    final whole = rects
+        .of(doc.byId('a'))
+        .reduce((left, right) => left.expandToInclude(right));
+    expect(whole.width, closeTo(20, 0.01));
+  });
 }

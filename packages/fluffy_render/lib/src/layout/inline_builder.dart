@@ -1333,6 +1333,7 @@ final class InlineBuilder {
     var text = out.toString();
     if (text.isEmpty) return;
     text = _transform(text, style.textTransform);
+    text = _detachedSelector(text);
     final begin = _length;
     switch (caps == Kw.normal) {
       case true:
@@ -1799,6 +1800,18 @@ final class InlineBuilder {
       (unit >= 0x30 && unit <= 0x39) ||
       (unit >= 0x41 && unit <= 0x5A) ||
       (unit >= 0x61 && unit <= 0x7A);
+
+  /// [text] with a variation selector it starts with made a word joiner
+  /// when text stands before it: the selector belongs to the character
+  /// before, in another run, and the text engine shaped the two as one
+  /// cluster that neither run's fonts drew, so the character vanished
+  /// (wpblog's `<span>↗</span>︎`). The character keeps its default form.
+  String _detachedSelector(String text) {
+    final first = text.codeUnitAt(0);
+    final isSelector = first >= 0xFE00 && first <= 0xFE0F;
+    if (!isSelector || _length == 0) return text;
+    return '\u2060${text.substring(1)}';
+  }
 
   /// Adds break opportunities inside words for `word-break: break-all` and,
   /// when the paragraph is measured for the narrowest its lines can be, for
