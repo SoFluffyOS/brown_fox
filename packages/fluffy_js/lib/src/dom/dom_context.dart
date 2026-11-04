@@ -6,6 +6,7 @@ import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/src/dom/collections.dart';
 import 'package:fluffy_js/src/dom/document_cookies.dart';
 import 'package:fluffy_js/src/dom/element_walk.dart';
+import 'package:fluffy_js/src/dom/svg_names.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -920,11 +921,21 @@ final class DomContext {
 
   /// `tagName` as script sees it: upper case for HTML, as written for SVG
   /// and XML.
-  String displayName(int node) =>
-      switch (isSvg(node) || xmlElements.contains(node)) {
-        true => tagName(node),
-        false => tagName(node).toUpperCase(),
-      };
+  String displayName(int node) => switch (xmlElements.contains(node)) {
+    true => tagName(node),
+    false => switch (_inSvg(node)) {
+      true => SvgNames.element(tagName(node)),
+      false => tagName(node).toUpperCase(),
+    },
+  };
+
+  /// `localName` as script sees it: an SVG element's in its mixed case.
+  String localName(int node) => switch (_inSvg(node)) {
+    true => SvgNames.element(tagName(node)),
+    false => tagName(node),
+  };
+
+  bool _inSvg(int node) => isSvg(node) || SvgNames.inSvg(arena, node);
 
   JsArray arrayOfNodes(Iterable<int> nodes) =>
       vm.newArray([for (final node in nodes) wrap(node)]);

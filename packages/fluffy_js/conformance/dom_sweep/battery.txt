@@ -2117,3 +2117,8 @@ img.state.nosrc | var i=new Image(); return [i.complete, i.naturalWidth, i.natur
 img.state.pending | var i=new Image(); i.src='nope-sweep-missing.png'; return [i.complete, i.naturalWidth, i.naturalHeight]
 img.state.emptysrc | S.innerHTML='<img id=e src="">'; var i=$('#e'); return [i.complete, i.naturalWidth]
 img.state.proto | return ['complete','naturalWidth','naturalHeight'].map(function(k){return Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,k) ? 'proto' : 'none'})
+# ---- SVG names in their mixed case
+svgname.tag | S.innerHTML='<svg><linearGradient id=g></linearGradient><clipPath id=c></clipPath><feGaussianBlur id=f></feGaussianBlur></svg>'; return ['g','c','f'].map(function(i){var e=$('#'+i); return [e.tagName, e.localName, e.nodeName].join()})
+svgname.attrs | S.innerHTML='<svg id=s viewBox="0 0 1 1" preserveAspectRatio="none"><linearGradient id=g gradientUnits="userSpaceOnUse" gradientTransform="x"></linearGradient></svg>'; return [$('#s').getAttributeNames(), $('#g').getAttributeNames()]
+svgname.serialize | S.innerHTML='<svg viewBox="0 0 1 1"><radialGradient spreadMethod="pad"></radialGradient><foreignObject><div viewbox="a"></div></foreignObject></svg>'; return S.innerHTML
+svgname.html | S.innerHTML='<div viewBox="x" gradientUnits="y"></div>'; return [S.innerHTML, S.firstChild.getAttributeNames()]

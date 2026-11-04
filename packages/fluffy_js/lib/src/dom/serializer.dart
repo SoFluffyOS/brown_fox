@@ -1,5 +1,6 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_html/fluffy_html.dart';
+import 'package:fluffy_js/src/dom/svg_names.dart';
 
 /// Writes arena nodes back out as HTML.
 abstract final class HtmlSerializer {
@@ -66,13 +67,21 @@ abstract final class HtmlSerializer {
       case Atoms.doctype || Atoms.document:
         return;
     }
-    final name = arena.atoms.resolve(tag);
+    final svg = SvgNames.inSvg(arena, node);
+    final name = switch (svg) {
+      true => SvgNames.element(arena.atoms.resolve(tag)),
+      false => arena.atoms.resolve(tag),
+    };
     buffer
       ..write('<')
       ..write(name);
     var slot = arena.firstAttr[node];
     while (slot != DocumentArena.noNode) {
-      final attribute = arena.atoms.resolve(arena.attrName[slot]);
+      final written = arena.atoms.resolve(arena.attrName[slot]);
+      final attribute = switch (svg) {
+        true => SvgNames.attribute(written),
+        false => written,
+      };
       final value = arena.attributeAt(slot);
       buffer.write(' $attribute');
       if (value.isNotEmpty) {

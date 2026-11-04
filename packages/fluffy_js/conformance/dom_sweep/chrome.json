@@ -2076,6 +2076,10 @@
   "img.state.nosrc": "[true,0,0,\"boolean\"]",
   "img.state.pending": "[false,0,0]",
   "img.state.emptysrc": "[true,0]",
-  "img.state.proto": "[\"proto\",\"proto\",\"proto\"]"
+  "img.state.proto": "[\"proto\",\"proto\",\"proto\"]",
+  "svgname.tag": "[\"linearGradient,linearGradient,linearGradient\",\"clipPath,clipPath,clipPath\",\"feGaussianBlur,feGaussianBlur,feGaussianBlur\"]",
+  "svgname.attrs": "[[\"id\",\"viewBox\",\"preserveAspectRatio\"],[\"id\",\"gradientUnits\",\"gradientTransform\"]]",
+  "svgname.serialize": "\"<svg viewBox=\\\"0 0 1 1\\\"><radialGradient spreadMethod=\\\"pad\\\"></radialGradient><foreignObject><div viewbox=\\\"a\\\"></div></foreignObject></svg>\"",
+  "svgname.html": "[\"<div viewbox=\\\"x\\\" gradientunits=\\\"y\\\"></div>\",[\"viewbox\",\"gradientunits\"]]"
  }
 }

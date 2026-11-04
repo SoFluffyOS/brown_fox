@@ -2077,3 +2077,7 @@ img.state.nosrc
 img.state.pending
 img.state.emptysrc
 img.state.proto
+svgname.tag
+svgname.attrs
+svgname.serialize
+svgname.html

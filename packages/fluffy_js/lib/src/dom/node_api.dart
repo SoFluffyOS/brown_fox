@@ -7,6 +7,7 @@ import 'package:fluffy_js/src/dom/element_classes.dart';
 import 'package:fluffy_js/src/dom/rendered_text.dart';
 import 'package:fluffy_js/src/dom/scroll_behavior.dart';
 import 'package:fluffy_js/src/dom/serializer.dart';
+import 'package:fluffy_js/src/dom/svg_names.dart';
 import 'package:fluffy_js/src/dom/xml_parser.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
@@ -792,7 +793,7 @@ final class NodeApi {
     vm.accessor(
       proto,
       'localName',
-      (thisValue, _) => ctx.tagName(_self(thisValue)),
+      (thisValue, _) => ctx.localName(_self(thisValue)),
     );
     _parentNodeMembers(proto);
     vm.accessor(
@@ -900,9 +901,15 @@ final class NodeApi {
     }, arity: 1);
     vm.method(proto, 'getAttributeNames', (thisValue, _) {
       final names = <Object?>[];
-      var slot = arena.firstAttr[_self(thisValue)];
+      final node = _self(thisValue);
+      final svg = SvgNames.inSvg(arena, node);
+      var slot = arena.firstAttr[node];
       while (slot != DocumentArena.noNode) {
-        names.add(arena.atoms.resolve(arena.attrName[slot]));
+        final name = arena.atoms.resolve(arena.attrName[slot]);
+        names.add(switch (svg) {
+          true => SvgNames.attribute(name),
+          false => name,
+        });
         slot = arena.attrNext[slot];
       }
       return vm.newArray(names);
