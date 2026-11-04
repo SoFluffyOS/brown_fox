@@ -2144,6 +2144,9 @@ final class BlockLayouter {
             continue;
           }
           if (nextKind == FlowKind.floated) {
+            // A float after a `<br>` that clears starts below the floats it
+            // clears, with what follows it, as in Chrome.
+            if (clearAfter != Kw.none) break;
             switch (hasContent) {
               case true:
                 trailing.add(next);
