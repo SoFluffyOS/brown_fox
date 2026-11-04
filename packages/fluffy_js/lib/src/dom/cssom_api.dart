@@ -6,6 +6,7 @@ import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/position_try_descriptors.dart';
 import 'package:fluffy_js/src/dom/style_api.dart';
+import 'package:fluffy_js/src/dom/style_property_map.dart';
 import 'package:fluffy_js/src/dom/typed_om.dart';
 import 'package:fluffy_js/src/dom/url_parts.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
@@ -57,6 +58,9 @@ final class JsCssRule extends JsObject {
 
   /// The rules inside a grouping rule, `null` for the other kinds.
   List<JsCssRule>? children;
+
+  /// The rule's `styleMap`, made on first read.
+  JsStylePropertyMap? styleMap;
 
   @override
   String get className => 'CSSRule';
@@ -207,6 +211,8 @@ final class CssomApi {
 
   /// Makes the numbers `CSS.px()` and the like return.
   final TypedOm typedOm;
+
+  late final StylePropertyMaps _styleMaps = StylePropertyMaps(vm, typedOm);
 
   final DomContext ctx;
   final DomExceptionApi exceptions;
@@ -457,6 +463,7 @@ final class CssomApi {
   }
 
   void install() {
+    _styleMaps.install();
     sheetProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
     ruleProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
     listProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
@@ -968,6 +975,16 @@ final class CssomApi {
             return JsRuleStyle(styleApi.styleProto, ctx, rule);
           });
         }
+        vm.accessor(
+          _kindProtos[CssRuleKind.style] ?? ruleProto,
+          'styleMap',
+          (thisValue, _) {
+            final rule = _ruleSelf(thisValue);
+            return rule.styleMap ??= _styleMaps.mapOf(
+              () => JsRuleStyle(styleApi.styleProto, ctx, rule),
+            );
+          },
+        );
         final positionTry = _kindProtos[CssRuleKind.positionTry] ?? ruleProto;
         vm.accessor(positionTry, 'style', (thisValue, _) {
           final rule = _ruleSelf(thisValue);

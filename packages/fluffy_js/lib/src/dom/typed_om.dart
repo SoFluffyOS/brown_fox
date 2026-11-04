@@ -30,6 +30,17 @@ final class JsUnitValue extends JsObject {
   }
 }
 
+/// A `CSSStyleValue` of a value the typed OM has no finer type for, kept
+/// as the text it is written as.
+final class JsStyleText extends JsObject {
+  JsStyleText(super.proto, this.css);
+
+  final String css;
+
+  @override
+  String get className => 'CSSStyleValue';
+}
+
 /// The CSS Typed OM numbers scripts meet: `CSSStyleValue`,
 /// `CSSNumericValue` and `CSSUnitValue`, which `CSS.px()`, `CSS.percent()`
 /// and the like make.
@@ -123,6 +134,7 @@ final class TypedOm {
         'toString',
         (thisValue, _) => switch (thisValue) {
           final JsUnitValue unit => unit.css,
+          final JsStyleText text => text.css,
           _ => '',
         },
       );
@@ -133,12 +145,16 @@ final class TypedOm {
         vm.throwError('TypeError', 'Cannot convert to $wanted');
       }, arity: 1);
       unitProto.put('@@toStringTag', 'CSSUnitValue');
+      styleValueProto.put('@@toStringTag', 'CSSStyleValue');
     });
   }
 
   /// A `CSSUnitValue` of [value] in [unit].
   JsUnitValue make(double value, String unit) =>
       JsUnitValue(unitProto, value, unit);
+
+  /// A `CSSStyleValue` written as [css].
+  JsStyleText text(String css) => JsStyleText(styleValueProto, css);
 
   /// A `CSSUnitValue` of [value] percent.
   JsUnitValue percent(double value) => make(value, 'percent');

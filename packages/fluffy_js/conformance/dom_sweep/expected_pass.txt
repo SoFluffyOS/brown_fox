@@ -399,6 +399,7 @@ cssom.media.list
 cssom.styleSheets.index
 cssom.supports
 cssom.escape
+cssom.rule.styleMap
 cssom.import
 cssom.fontface
 cssom.supportsRule

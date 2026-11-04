@@ -130,6 +130,28 @@ void main() {
       );
     });
 
+    test('a style rule has a styleMap over its declarations', () {
+      final dom = DomHarness(
+        '<html><head><style id="t">.a { color: red; margin-top: 2px }</style>'
+        '</head><body></body></html>',
+      );
+      expect(
+        dom.show('''
+          const r = document.getElementById('t').sheet.cssRules[0];
+          const m = r.styleMap;
+          const before = [Object.prototype.toString.call(m), m.size, m.has('color'),
+            String(m.get('color')), Object.prototype.toString.call(m.get('color')),
+            m === r.styleMap, m.get('margin-top').value, m.get('margin-top').unit,
+            m.get('top'), [...m.keys()].join(' ')];
+          m.set('top', '3px');
+          m.delete('color');
+          result = [...before, r.style.cssText].join('|');
+        '''),
+        "'[object StylePropertyMap]|2|true|red|[object CSSStyleValue]|true|2|px|"
+        "|color margin-top|margin-top: 2px; top: 3px;'",
+      );
+    });
+
     test('a constructed sheet holds no @import rule', () {
       final dom = page();
       expect(
