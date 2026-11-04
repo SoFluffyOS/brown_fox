@@ -352,6 +352,24 @@ void main() {
     expect(doc.boxOf('bar').height, 200);
   });
 
+  test('text and the <br>s and comments between it are one anonymous item, '
+      'as in Chrome', () {
+    const column =
+        'display:flex;flex-direction:column;gap:10px;'
+        'font:10px/10px Ahem';
+    final doc = layoutHtml(
+      '<div id="a" style="$column">aa<br>bb<br style="display:block">cc</div>'
+      '<div id="b" style="$column"><br><br></div>'
+      '<div id="c" style="$column">aa<!-- x -->bb<span>s</span>cc</div>'
+      '<div id="d" style="display:grid;gap:10px;font:10px/10px Ahem">'
+      'aa<br>bb</div>',
+    );
+    expect(doc.boxOf('a').height, 30);
+    expect(doc.boxOf('b').height, 20);
+    expect(doc.boxOf('c').height, 50);
+    expect(doc.boxOf('d').height, 20);
+  });
+
   test('text straight in a flex container is aligned by align-items', () {
     final doc = layoutHtml(
       '<div id="f" style="display:flex;align-items:center;height:56px">'

@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
@@ -1113,6 +1112,7 @@ final class GridLayouter {
   ) {
     final items = <_GridItem>[];
     final floating = <int>[];
+    _GridItem? open;
     for (final child in engine.flowChildren(node)) {
       final kind = engine.classify(child);
       if (kind == FlowKind.skip) continue;
@@ -1124,14 +1124,20 @@ final class GridLayouter {
         floating.add(child);
         continue;
       }
-      if (engine.arena.tagAtom[child] == Atoms.text) {
+      if (engine.joinsAnonymousItem(child)) {
+        // Text and the <br>s between it run on in one anonymous item.
+        if (open != null) {
+          open.textItems = [...open.textItems, child];
+          continue;
+        }
         if (engine.isBlankText(child)) continue;
-        items.add(
-          _GridItem(child, _blank, BoxMetrics(_blank, width), 0)
-            ..textItems = [child],
-        );
+        final item = _GridItem(child, _blank, BoxMetrics(_blank, width), 0)
+          ..textItems = [child];
+        open = item;
+        items.add(item);
         continue;
       }
+      open = null;
       final style = engine.style(child);
       items.add(
         _GridItem(

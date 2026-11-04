@@ -1167,6 +1167,39 @@ final class LayoutEngine {
     return false;
   }
 
+  /// Whether [node] runs on with the text around it in one anonymous item
+  /// of a flex or grid container: text, and a `<br>` whatever its display,
+  /// as Chrome joins them.
+  bool joinsAnonymousItem(int node) {
+    final tag = arena.tagAtom[node];
+    return tag == Atoms.text || tag == Atoms.br;
+  }
+
+  /// The in-flow items of the flex or grid container [node]: an element
+  /// alone, or a run of text and `<br>`s, never one of only white space.
+  List<List<int>> anonymousItems(int node) {
+    final groups = <List<int>>[];
+    List<int>? open;
+    for (final child in flowChildren(node)) {
+      final kind = classify(child);
+      if (kind == FlowKind.skip || kind == FlowKind.outOfFlow) continue;
+      if (!joinsAnonymousItem(child)) {
+        open = null;
+        groups.add([child]);
+        continue;
+      }
+      if (open != null) {
+        open.add(child);
+        continue;
+      }
+      if (isBlankText(child)) continue;
+      final group = [child];
+      open = group;
+      groups.add(group);
+    }
+    return groups;
+  }
+
   /// Whether [node] is text of only white space, which a flex or grid
   /// container never turns into an item, whatever `white-space` says.
   bool isBlankText(int node) {

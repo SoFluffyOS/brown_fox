@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
@@ -91,16 +90,11 @@ final class FlexLayouter {
       true => style.lengthOf(Prop.columnGap, 0),
       false => 0.0,
     };
-    for (final child in engine.flowChildren(node)) {
-      final kind = engine.classify(child);
-      if (kind == FlowKind.skip || kind == FlowKind.outOfFlow) continue;
-      if (engine.arena.tagAtom[child] == Atoms.text &&
-          engine.isBlankText(child)) {
-        continue;
-      }
-      final isText = engine.arena.tagAtom[child] == Atoms.text;
+    for (final group in engine.anonymousItems(node)) {
+      final child = group.first;
+      final isText = engine.joinsAnonymousItem(child);
       final (childMin, childMax) = switch (isText) {
-        true => engine.intrinsic.runIntrinsic(node, [child]),
+        true => engine.intrinsic.runIntrinsic(node, group),
         false => _elementIntrinsic(child),
       };
       count++;
@@ -316,9 +310,9 @@ final class FlexLayouter {
     bool isRow,
     double? percentHeight,
   ) {
-    final arena = engine.arena;
     final items = <_Item>[];
     final floating = <int>[];
+    _Item? open;
     for (final child in engine.flowChildren(node)) {
       final kind = engine.classify(child);
       if (kind == FlowKind.skip) continue;
@@ -330,7 +324,12 @@ final class FlexLayouter {
         floating.add(child);
         continue;
       }
-      final isText = arena.tagAtom[child] == Atoms.text;
+      final isText = engine.joinsAnonymousItem(child);
+      // Text and the <br>s between it run on in one anonymous item.
+      if (isText && open != null) {
+        open.textItems = [...open.textItems, child];
+        continue;
+      }
       if (isText && engine.isBlankText(child)) continue;
       final style = switch (isText) {
         true => containerStyle,
@@ -341,6 +340,10 @@ final class FlexLayouter {
         false => BoxMetrics(style, contentWidth),
       };
       final item = _Item(child, style, metrics);
+      open = switch (isText) {
+        true => item,
+        false => null,
+      };
       if (isText) item.textItems = [child];
       if (!isText) {
         item.order = style.numberOf(Prop.order).toInt();
