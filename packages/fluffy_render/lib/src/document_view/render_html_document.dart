@@ -418,6 +418,9 @@ class RenderHtmlDocument extends RenderBox
 
   /// The page as last drawn, replayed until it changes.
   ui.Picture? _picture;
+
+  /// Bytes of the recording the view replays, for tests and profiling.
+  int get recordedBytes => _picture?.approximateBytesUsed ?? 0;
   var _pictureStale = true;
 
   @override
