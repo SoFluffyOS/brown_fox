@@ -42,6 +42,23 @@ void main() {
     );
   });
 
+  test('innerText and a selection read text as it is rendered', () {
+    expect(
+      _run('''
+        const box = document.getElementById('box');
+        box.innerHTML = '<ul><li>x</li><li>y</li></ul><p>a</p><p>b</p>'
+          + '<div style="display:flex"><span>c</span><span>d</span></div>'
+          + '<table><tr><td>e</td><td>f</td></tr><tr><td>g</td></tr></table>'
+          + 'h<br>i<span style="display:none">z</span>';
+        const s = getSelection();
+        s.selectAllChildren(box);
+        const shown = (text) => text.replace(/\\n/g, '|').replace(/\\t/g, '>');
+        result = [shown(box.innerText), shown(s.toString())].join(' ');
+      '''),
+      "'x|y||a||b||c|d|e>f|g|h|i x|y||a||b||c|d|e>f|g|h|i'",
+    );
+  });
+
   test('innerText turns line breaks into br elements', () {
     expect(
       _run('''

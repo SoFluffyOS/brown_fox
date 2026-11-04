@@ -181,6 +181,7 @@ sel.addRange
 sel.collapse
 sel.extend
 sel.setBaseAndExtent
+sel.selectAllChildren
 sel.empty
 sel.getRangeAt.bad
 sel.deleteFromDocument

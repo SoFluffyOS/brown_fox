@@ -2,6 +2,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
+import 'package:fluffy_js/src/dom/rendered_text.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -47,6 +48,8 @@ final class RangeApi {
   late final JsSelection selection;
 
   Interpreter get vm => ctx.vm;
+
+  late final RenderedText _renderedText = RenderedText(ctx);
   DocumentArena get arena => ctx.arena;
 
   // ───────────── tree helpers ─────────────
@@ -1484,10 +1487,18 @@ final class RangeApi {
         if (range != null) _deleteContents(range);
         return undefined;
       });
+      // A selection reads as its text is rendered, as innerText does; a
+      // range reads its text data alone.
       vm.method(selectionProto, 'toString', (thisValue, _) {
         final range = _selfSelection(thisValue).range;
         if (range == null) return '';
-        return _text(range);
+        return _renderedText.of(
+          _commonAncestor(range),
+          startNode: range.startNode,
+          startOffset: range.startOffset,
+          endNode: range.endNode,
+          endOffset: range.endOffset,
+        );
       });
       vm.method(selectionProto, 'modify', (_, _) => undefined);
       selectionProto.put('@@toStringTag', 'Selection');

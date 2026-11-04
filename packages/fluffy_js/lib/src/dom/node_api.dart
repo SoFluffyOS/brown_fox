@@ -1,9 +1,9 @@
 import 'package:fluffy_core/fluffy_core.dart';
-import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/collections.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/element_classes.dart';
+import 'package:fluffy_js/src/dom/rendered_text.dart';
 import 'package:fluffy_js/src/dom/scroll_behavior.dart';
 import 'package:fluffy_js/src/dom/serializer.dart';
 import 'package:fluffy_js/src/dom/xml_parser.dart';
@@ -1209,39 +1209,9 @@ final class NodeApi {
     }
   }
 
-  String _innerText(int node) {
-    final buffer = StringBuffer();
-    void walk(int current) {
-      var child = arena.firstChildIdx[current];
-      while (child != DocumentArena.noNode) {
-        final tag = arena.tagAtom[child];
-        if (tag == Atoms.text) {
-          buffer.write(arena.textOf(child));
-        } else if (tag == Atoms.br) {
-          buffer.write('\n');
-        } else if (arena.isElement(child) &&
-            tag != Atoms.script &&
-            tag != Atoms.style) {
-          final style = ctx.styles?.styleOf(child);
-          final hidden = style != null && style.isDisplayNone;
-          if (!hidden) {
-            final block = style != null && style.display == Kw.block;
-            if (block &&
-                buffer.isNotEmpty &&
-                !buffer.toString().endsWith('\n')) {
-              buffer.write('\n');
-            }
-            walk(child);
-            if (block && !buffer.toString().endsWith('\n')) buffer.write('\n');
-          }
-        }
-        child = arena.nextSiblingIdx[child];
-      }
-    }
+  String _innerText(int node) => _renderedText.of(node);
 
-    walk(node);
-    return buffer.toString().replaceAll(RegExp(r'[ \t]+\n'), '\n').trim();
-  }
+  late final RenderedText _renderedText = RenderedText(ctx);
 
   JsObject _rect(int node) {
     ctx.environment.ensureLayoutFor(node);
