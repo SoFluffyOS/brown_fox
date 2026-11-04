@@ -436,7 +436,15 @@ final class _LineWalk implements ScriptVisitor {
       true => _innermost(),
       false => _reach.last,
     };
+    // In quirks mode a line break lifts the line it ends only when nothing
+    // else stood on it, as Chrome lets a <br> give its box the strut only
+    // while the box has no height of its own.
+    final quietBreak =
+        _quirks &&
+        text.codeUnitAt(0) == 0x0A &&
+        ascents[first] != double.negativeInfinity;
     for (var line = first; line <= last; line++) {
+      if (line == first && quietBreak) continue;
       _lift(line, extent);
     }
     if (_showsInk(text)) {

@@ -12,6 +12,20 @@ void main() {
     expect(doc.rect('a')[3], 5);
   });
 
+  test('quirks mode: a break ending a line of images does not lift it', () {
+    // Ahem stands 8px above the baseline and 2px below: the image line
+    // stays 45px and the empty line after it is the strut's 10px, as in
+    // Chrome, where the break would hang 2px below the image otherwise.
+    final doc = layoutHtml(
+      '<div id="a" style="font:10px Ahem"><img width="1" height="45">'
+      '<br><br></div>'
+      '<div id="b" style="font:10px Ahem"><br><img width="1" height="45">'
+      '</div>',
+    );
+    expect(doc.rect('a')[3], 55);
+    expect(doc.rect('b')[3], 55);
+  });
+
   test('standards mode: the strut keeps the line at least one text line', () {
     final doc = layoutHtml('<!DOCTYPE html>$spacer');
     expect(doc.rect('a')[3], greaterThan(5));
