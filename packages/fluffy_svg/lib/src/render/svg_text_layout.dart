@@ -1,0 +1,565 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_svg/src/text/text.dart';
+
+/// What the text layout needs from the renderer drawing it.
+abstract interface class SvgTextHost {
+  DocumentArena get arena;
+  SvgTextStyler? get text;
+
+  /// The style of [node] where it is drawn.
+  ComputedStyle styleOf(int node);
+
+  /// The fill or stroke paint of [style] for [prop] over [bounds], or
+  /// `null` when it paints nothing.
+  ui.Paint? paintFor(
+    ComputedStyle style,
+    int prop,
+    double opacity,
+    ui.Rect bounds,
+  );
+
+  /// [raw], a length, in user units against [basis] for percentages.
+  double parseLength(String raw, double basis);
+
+  double get viewportWidth;
+  double get viewportHeight;
+}
+
+/// One character of a `<text>`: where it is, which element styles it and
+/// which elements' position lists address it.
+final class _Glyph {
+  _Glyph(this.text, this.element);
+
+  final String text;
+
+  /// The innermost element holding the character.
+  final int element;
+
+  double? x;
+  double? y;
+  double dx = 0;
+  double dy = 0;
+  double rotate = 0;
+  bool rotated = false;
+
+  /// Where it is drawn, its baseline origin, before the anchor shift.
+  double left = 0;
+  double top = 0;
+  double advance = 0;
+
+  /// Extra room after it from `textLength`, and the horizontal scale of
+  /// its glyph from `lengthAdjust="spacingAndGlyphs"`.
+  double spacing = 0;
+  double scale = 1;
+
+  /// Whether it starts a text chunk, which `text-anchor` aligns.
+  bool startsChunk = false;
+}
+
+/// A run of glyphs drawn as one paragraph.
+final class _Run {
+  _Run(this.glyphs, this.element);
+
+  final List<_Glyph> glyphs;
+  final int element;
+
+  String get text => glyphs.map((glyph) => glyph.text).join();
+}
+
+/// Lays out and draws an SVG `<text>` element as Chrome does: white space
+/// collapsed, `<tspan>` styles, absolute and relative positions per
+/// character (`x`, `y`, `dx`, `dy`, `rotate`), text chunks aligned by
+/// `text-anchor`, `textLength` with `lengthAdjust`, `dominant-baseline`,
+/// letter spacing, and fill and stroke with any paint.
+final class SvgTextLayout {
+  SvgTextLayout(this.host);
+
+  final SvgTextHost host;
+
+  DocumentArena get _arena => host.arena;
+  late final AtomTable _atoms = _arena.atoms;
+  late final int _x = _atoms.intern('x');
+  late final int _y = _atoms.intern('y');
+  late final int _dx = _atoms.intern('dx');
+  late final int _dy = _atoms.intern('dy');
+  late final int _rotate = _atoms.intern('rotate');
+  late final int _textLength = _atoms.intern('textlength');
+  late final int _lengthAdjust = _atoms.intern('lengthadjust');
+  late final int _xmlSpace = _atoms.intern('xml:space');
+  late final int _tspan = _atoms.intern('tspan');
+  late final int _a = _atoms.intern('a');
+  late final int _textAtom = _atoms.intern('text');
+
+  /// Draws the `<text>` element [node] in [style].
+  void draw(ui.Canvas canvas, int node, ComputedStyle style) {
+    final styler = host.text;
+    if (styler == null) return;
+    final glyphs = <_Glyph>[];
+    final owners = <(int, int, int)>[];
+    _collect(node, glyphs, owners, preserve: _preserves(node));
+    _trim(glyphs, node);
+    if (glyphs.isEmpty) return;
+    // Trimming may have dropped the last characters an element held.
+    for (var index = 0; index < owners.length; index++) {
+      final (element, start, end) = owners[index];
+      owners[index] = (
+        element,
+        math.min(start, glyphs.length),
+        math.min(end, glyphs.length),
+      );
+    }
+    _addressPositions(node, glyphs, owners);
+    final runs = _runs(glyphs);
+    for (final run in runs) {
+      final runStyle = host.styleOf(run.element);
+      styler.prepareText(run.text, runStyle);
+      _measure(run, runStyle, styler);
+    }
+    _place(glyphs);
+    _applyTextLengths(node, glyphs, owners);
+    _anchor(glyphs);
+    final bounds = _bounds(glyphs, style);
+    for (final run in runs) {
+      _drawRun(canvas, run, styler, bounds);
+    }
+  }
+
+  /// The box of the whole text, which `objectBoundingBox` paints read:
+  /// from the first character's start to the last one's end, and from the
+  /// ascent to the descent of the font.
+  ui.Rect _bounds(List<_Glyph> glyphs, ComputedStyle style) {
+    var left = double.infinity;
+    var right = double.negativeInfinity;
+    var top = double.infinity;
+    var bottom = double.negativeInfinity;
+    for (final glyph in glyphs) {
+      final size = host.styleOf(glyph.element).fontSize;
+      left = math.min(left, glyph.left);
+      right = math.max(right, glyph.left + glyph.advance);
+      top = math.min(top, glyph.top - size * 0.9);
+      bottom = math.max(bottom, glyph.top + size * 0.25);
+    }
+    return ui.Rect.fromLTRB(left, top, right, bottom);
+  }
+
+  bool _preserves(int node) {
+    var cursor = node;
+    while (cursor != DocumentArena.noNode) {
+      if (_arena.attribute(cursor, _xmlSpace) case final value?) {
+        return value.trim() == 'preserve';
+      }
+      cursor = _arena.parentIdx[cursor];
+    }
+    return false;
+  }
+
+  /// Adds the characters under [node] in order, noting for each element
+  /// the range of characters it holds.
+  void _collect(
+    int node,
+    List<_Glyph> glyphs,
+    List<(int, int, int)> owners, {
+    required bool preserve,
+  }) {
+    final start = glyphs.length;
+    var child = _arena.firstChildIdx[node];
+    while (child != DocumentArena.noNode) {
+      final tag = _arena.tagAtom[child];
+      if (tag == Atoms.text) {
+        _addText(_arena.textOf(child), node, glyphs, preserve: preserve);
+      } else if (_arena.isElement(child) &&
+          (tag == _tspan || tag == _a || tag == _textAtom) &&
+          !host.styleOf(child).isDisplayNone) {
+        final keeps = switch (_arena.attribute(child, _xmlSpace)) {
+          final value? => value.trim() == 'preserve',
+          null => preserve,
+        };
+        _collect(child, glyphs, owners, preserve: keeps);
+      }
+      child = _arena.nextSiblingIdx[child];
+    }
+    owners.add((node, start, glyphs.length));
+  }
+
+  void _addText(
+    String raw,
+    int element,
+    List<_Glyph> glyphs, {
+    required bool preserve,
+  }) {
+    final text = switch (preserve) {
+      true => raw.replaceAll(RegExp('[\n\r\t]'), ' '),
+      false => raw.replaceAll(RegExp('[\n\r]'), '').replaceAll('\t', ' '),
+    };
+    for (final rune in text.runes) {
+      final char = String.fromCharCode(rune);
+      final collapses =
+          !preserve &&
+          char == ' ' &&
+          (glyphs.isEmpty || glyphs.last.text == ' ');
+      if (collapses) continue;
+      glyphs.add(_Glyph(char, element));
+    }
+  }
+
+  /// Drops the trailing space of the whole text, as Chrome does without
+  /// `xml:space="preserve"`.
+  void _trim(List<_Glyph> glyphs, int node) {
+    if (_preserves(node)) return;
+    while (glyphs.isNotEmpty && glyphs.last.text == ' ') {
+      glyphs.removeLast();
+    }
+  }
+
+  List<double>? _list(int element, int attribute, double basis) {
+    final raw = _arena.attribute(element, attribute);
+    if (raw == null) return null;
+    final values = [
+      for (final part in raw.trim().split(RegExp(r'[\s,]+')))
+        if (part.isNotEmpty) host.parseLength(part, basis),
+    ];
+    return switch (values.isEmpty) {
+      true => null,
+      false => values,
+    };
+  }
+
+  /// Gives each character the `x`, `y`, `dx`, `dy` and `rotate` of the
+  /// innermost element that addresses it.
+  void _addressPositions(
+    int root,
+    List<_Glyph> glyphs,
+    List<(int, int, int)> owners,
+  ) {
+    // Owners are listed innermost first; apply outermost first so inner
+    // lists win.
+    for (final (element, start, end) in owners.reversed) {
+      final xs = _list(element, _x, host.viewportWidth);
+      final ys = _list(element, _y, host.viewportHeight);
+      final dxs = _list(element, _dx, host.viewportWidth);
+      final dys = _list(element, _dy, host.viewportHeight);
+      final rotations = _list(element, _rotate, 1);
+      for (var index = start; index < end; index++) {
+        final local = index - start;
+        final glyph = glyphs[index];
+        if (xs != null && local < xs.length) glyph.x = xs[local];
+        if (ys != null && local < ys.length) glyph.y = ys[local];
+        if (dxs != null && local < dxs.length) glyph.dx = dxs[local];
+        if (dys != null && local < dys.length) glyph.dy = dys[local];
+        if (rotations != null) {
+          glyph
+            ..rotate = rotations[math.min(local, rotations.length - 1)]
+            ..rotated = true;
+        }
+      }
+    }
+    final first = glyphs.first;
+    first.x ??= 0;
+    first.y ??= 0;
+  }
+
+  /// Splits the characters into runs drawn as one: a run ends where the
+  /// element changes or a character is placed or turned on its own.
+  List<_Run> _runs(List<_Glyph> glyphs) {
+    final runs = <_Run>[];
+    List<_Glyph>? current;
+    var element = DocumentArena.noNode;
+    for (final glyph in glyphs) {
+      final placed =
+          glyph.x != null ||
+          glyph.y != null ||
+          glyph.dx != 0 ||
+          glyph.dy != 0 ||
+          glyph.rotate != 0;
+      final breaks = current == null || placed || glyph.element != element;
+      if (breaks) {
+        current = [glyph];
+        element = glyph.element;
+        runs.add(_Run(current, element));
+        continue;
+      }
+      current.add(glyph);
+    }
+    return runs;
+  }
+
+  ui.Paragraph _paragraph(
+    _Run run,
+    ComputedStyle style,
+    SvgTextStyler styler, {
+    double extraSpacing = 0,
+    ui.Paint? foreground,
+  }) {
+    final builder = ui.ParagraphBuilder(
+      ui.ParagraphStyle(textDirection: ui.TextDirection.ltr, maxLines: 1),
+    )..pushStyle(styler.textStyle(style, color: 0xFF000000));
+    if (extraSpacing != 0 || foreground != null) {
+      builder.pushStyle(
+        ui.TextStyle(
+          letterSpacing: switch (extraSpacing) {
+            0 => null,
+            final extra => style.letterSpacing + extra,
+          },
+          foreground: foreground,
+        ),
+      );
+    }
+    builder.addText(run.text);
+    return builder.build()
+      ..layout(const ui.ParagraphConstraints(width: double.infinity));
+  }
+
+  /// Gives each character of [run] its advance.
+  void _measure(_Run run, ComputedStyle style, SvgTextStyler styler) {
+    final paragraph = _paragraph(run, style, styler);
+    var offset = 0;
+    var left = 0.0;
+    for (final glyph in run.glyphs) {
+      final end = offset + glyph.text.length;
+      final boxes = paragraph.getBoxesForRange(offset, end);
+      final right = switch (boxes.isEmpty) {
+        true => left,
+        false => boxes.map((box) => box.right).reduce(math.max),
+      };
+      glyph.advance = math.max(0, right - left);
+      left = math.max(left, right);
+      offset = end;
+    }
+    paragraph.dispose();
+  }
+
+  /// Puts each character after the one before, at its own `x` and `y`
+  /// when it has them, moved by `dx` and `dy`.
+  void _place(List<_Glyph> glyphs) {
+    var x = 0.0;
+    var y = 0.0;
+    for (final glyph in glyphs) {
+      if (glyph.x case final absolute?) {
+        x = absolute;
+        glyph.startsChunk = true;
+      }
+      if (glyph.y case final absolute?) {
+        y = absolute;
+        glyph.startsChunk = true;
+      }
+      x += glyph.dx;
+      y += glyph.dy;
+      glyph
+        ..left = x
+        ..top = y;
+      x += glyph.advance;
+    }
+  }
+
+  /// Stretches or squeezes the characters of each element with a
+  /// `textLength` to that length, by the room between them or, with
+  /// `lengthAdjust="spacingAndGlyphs"`, by scaling them too.
+  void _applyTextLengths(
+    int root,
+    List<_Glyph> glyphs,
+    List<(int, int, int)> owners,
+  ) {
+    for (final (element, start, end) in owners) {
+      final raw = _arena.attribute(element, _textLength);
+      if (raw == null || end <= start) continue;
+      final length = host.parseLength(raw, host.viewportWidth);
+      if (length < 0) continue;
+      final first = glyphs[start];
+      final last = glyphs[end - 1];
+      final natural = last.left + last.advance + last.spacing - first.left;
+      if (natural <= 0) continue;
+      final delta = length - natural;
+      final glyphsToo =
+          (_arena.attribute(element, _lengthAdjust) ?? '').trim() ==
+          'spacingAndGlyphs';
+      if (glyphsToo) {
+        final scale = length / natural;
+        for (var index = start; index < end; index++) {
+          final glyph = glyphs[index];
+          glyph
+            ..left = first.left + (glyph.left - first.left) * scale
+            ..scale = glyph.scale * scale
+            ..advance = glyph.advance * scale
+            ..spacing = glyph.spacing * scale;
+        }
+      } else {
+        final count = end - start;
+        final step = switch (count > 1) {
+          true => delta / (count - 1),
+          false => 0.0,
+        };
+        for (var index = start; index < end; index++) {
+          final glyph = glyphs[index];
+          glyph.left += step * (index - start);
+          if (index < end - 1) glyph.spacing += step;
+        }
+      }
+      // What follows in the same chunk moves along by the change.
+      for (var index = end; index < glyphs.length; index++) {
+        if (glyphs[index].startsChunk) break;
+        glyphs[index].left += delta;
+      }
+    }
+  }
+
+  /// Aligns each text chunk by the `text-anchor` of its first character.
+  void _anchor(List<_Glyph> glyphs) {
+    var start = 0;
+    while (start < glyphs.length) {
+      var end = start + 1;
+      while (end < glyphs.length && !glyphs[end].startsChunk) {
+        end++;
+      }
+      final anchor = host
+          .styleOf(glyphs[start].element)
+          .keywordOf(
+            Prop.textAnchor,
+          );
+      if (anchor == Kw.middle || anchor == Kw.end) {
+        var left = double.infinity;
+        var right = double.negativeInfinity;
+        for (var index = start; index < end; index++) {
+          final glyph = glyphs[index];
+          left = math.min(left, glyph.left);
+          right = math.max(right, glyph.left + glyph.advance);
+        }
+        final from = glyphs[start].left;
+        final move = switch (anchor == Kw.middle) {
+          true => from - (left + right) / 2,
+          false => from - right,
+        };
+        for (var index = start; index < end; index++) {
+          glyphs[index].left += move;
+        }
+      }
+      start = end;
+    }
+  }
+
+  /// How far the alphabetic baseline lies below the baseline
+  /// `dominant-baseline` or `alignment-baseline` asks for, in pixels.
+  double _baselineShift(ComputedStyle style, ui.Paragraph paragraph) {
+    final keyword = _baselineKeyword(style);
+    if (keyword.isEmpty) return 0;
+    final metrics = paragraph.computeLineMetrics();
+    final ascent = switch (metrics.isEmpty) {
+      true => style.fontSize * 0.8,
+      false => metrics.first.ascent,
+    };
+    final descent = switch (metrics.isEmpty) {
+      true => style.fontSize * 0.2,
+      false => metrics.first.descent,
+    };
+    final xHeight = host.text?.xHeight(style) ?? style.fontSize * 0.5;
+    return switch (keyword) {
+      'middle' => xHeight / 2,
+      'central' => (ascent - descent) / 2,
+      'hanging' => ascent * 0.8,
+      'mathematical' => ascent * 0.5,
+      'text-before-edge' || 'text-top' || 'before-edge' => ascent,
+      'text-after-edge' ||
+      'text-bottom' ||
+      'after-edge' ||
+      'ideographic' => -descent,
+      _ => 0.0,
+    };
+  }
+
+  String _baselineKeyword(ComputedStyle style) {
+    for (final prop in [Prop.alignmentBaseline, Prop.dominantBaseline]) {
+      final atom = style.rawAtom(prop);
+      if (atom < 0) continue;
+      final value = _atoms.resolve(atom).trim().toLowerCase();
+      if (value.isNotEmpty &&
+          value != 'auto' &&
+          value != 'baseline' &&
+          value != 'alphabetic' &&
+          value != 'none') {
+        return value;
+      }
+    }
+    return '';
+  }
+
+  void _drawRun(
+    ui.Canvas canvas,
+    _Run run,
+    SvgTextStyler styler,
+    ui.Rect bounds,
+  ) {
+    final style = host.styleOf(run.element);
+    if (!style.isVisible) return;
+    final first = run.glyphs.first;
+    final spacing = first.spacing / first.scale;
+    final fill = host.paintFor(
+      style,
+      Prop.fill,
+      style.numberOf(Prop.fillOpacity),
+      bounds,
+    );
+    final strokeWidth = style.pxOf(Prop.strokeWidth);
+    final stroke = switch (strokeWidth > 0) {
+      true => host.paintFor(
+        style,
+        Prop.stroke,
+        style.numberOf(Prop.strokeOpacity),
+        bounds,
+      ),
+      false => null,
+    };
+    stroke
+      ?..style = ui.PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeJoin = switch (style.keywordOf(Prop.strokeLinejoin)) {
+        Kw.roundCap => ui.StrokeJoin.round,
+        Kw.bevel => ui.StrokeJoin.bevel,
+        _ => ui.StrokeJoin.miter,
+      };
+    final strokeFirst = _strokeFirst(style);
+    final passes = [
+      if (strokeFirst) ?stroke,
+      ?fill,
+      if (!strokeFirst) ?stroke,
+    ];
+    for (final paint in passes) {
+      final paragraph = _paragraph(
+        run,
+        style,
+        styler,
+        extraSpacing: spacing,
+        foreground: paint,
+      );
+      final drop =
+          paragraph.alphabeticBaseline - _baselineShift(style, paragraph);
+      // The text engine puts half of the letter spacing before each glyph;
+      // SVG puts all of it after.
+      final lead = (style.letterSpacing + spacing) / 2;
+      final rotated = run.glyphs.length == 1 && first.rotate != 0;
+      canvas.save();
+      canvas.translate(first.left, first.top);
+      if (rotated) canvas.rotate(first.rotate * math.pi / 180);
+      if (first.scale != 1) canvas.scale(first.scale, 1);
+      canvas.drawParagraph(paragraph, ui.Offset(-lead, -drop));
+      canvas.restore();
+      paragraph.dispose();
+    }
+  }
+
+  bool _strokeFirst(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.paintOrder);
+    if (atom < 0) return false;
+    final words = _atoms
+        .resolve(atom)
+        .trim()
+        .toLowerCase()
+        .split(RegExp(r'\s+'));
+    final stroke = words.indexOf('stroke');
+    final fill = words.indexOf('fill');
+    if (stroke < 0) return false;
+    return fill < 0 || stroke < fill;
+  }
+}

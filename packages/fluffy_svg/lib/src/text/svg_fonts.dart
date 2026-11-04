@@ -12,6 +12,9 @@ abstract interface class SvgTextStyler {
   /// Asks for the faces the characters of [text] in [style] need, before
   /// they are shaped. Fonts that arrive later are drawn on the next paint.
   void prepareText(String text, ComputedStyle style);
+
+  /// The x-height of the font of [style], in pixels.
+  double xHeight(ComputedStyle style);
 }
 
 /// Where SVG text gets its fonts: picks the font of each family list. A
@@ -52,6 +55,9 @@ final class _PlatformStyler implements SvgTextStyler {
 
   @override
   void prepareText(String text, ComputedStyle style) {}
+
+  @override
+  double xHeight(ComputedStyle style) => style.fontSize * 0.53;
 
   @override
   ui.TextStyle textStyle(ComputedStyle style, {required int color}) {

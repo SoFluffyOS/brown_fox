@@ -22,7 +22,11 @@ Future<Pixels> render(
 Future<Pixels> renderSvgFile(String source, {int size = 100}) async {
   final image = SvgImage.parse(
     source,
-    fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem').svg,
+    fonts: FontResolver(
+      sansSerif: 'Ahem',
+      monospace: 'Ahem',
+      serif: 'Ahem',
+    ).svg,
   )!;
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder);

@@ -20,6 +20,9 @@ final class SvgTextStyles implements SvgTextStyler {
   @override
   void prepareText(String text, ComputedStyle style) =>
       builder.prepareText(text, style);
+
+  @override
+  double xHeight(ComputedStyle style) => builder.xHeight(style);
 }
 
 /// The fonts of a [FontResolver] for standalone SVG pictures, one per

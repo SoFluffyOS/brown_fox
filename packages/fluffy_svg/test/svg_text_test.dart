@@ -1,0 +1,107 @@
+import 'package:fluffy_svg/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+// Text falls back to the test font, whose every glyph is a square box one
+// em wide standing on the baseline.
+String svg(String body) =>
+    '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40" '
+    'viewBox="0 0 100 40">$body</svg>';
+
+const int black = 0xFF000000;
+const int white = 0xFFFFFFFF;
+
+void main() {
+  group('svg text', () {
+    test('textLength spreads the characters to the length', () async {
+      final px = await renderSvg(
+        svg('<text y="20" font-size="10" textLength="100">ab</text>'),
+        height: 40,
+      );
+      expect(px.at(5, 17), black);
+      expect(px.at(50, 17), white);
+      expect(px.at(95, 17), black);
+    });
+
+    test('lengthAdjust spacingAndGlyphs stretches the glyphs too', () async {
+      final px = await renderSvg(
+        svg(
+          '<text y="20" font-size="10" textLength="100" '
+          'lengthAdjust="spacingAndGlyphs">ab</text>',
+        ),
+        height: 40,
+      );
+      expect(px.at(25, 17), black);
+      expect(px.at(75, 17), black);
+    });
+
+    test('text-anchor centres the chunk textLength gives', () async {
+      final px = await renderSvg(
+        svg(
+          '<text x="50" y="20" font-size="10" text-anchor="middle" '
+          'textLength="40">ab</text>',
+        ),
+        height: 40,
+      );
+      expect(px.at(25, 17), white);
+      expect(px.at(35, 17), black);
+      expect(px.at(50, 17), white);
+      expect(px.at(65, 17), black);
+      expect(px.at(75, 17), white);
+    });
+
+    test('a badge: font-size 110 under scale(.1) with textLength', () async {
+      final px = await renderSvg(
+        svg(
+          '<g transform="scale(.1)" font-size="110" text-anchor="middle">'
+          '<text x="500" y="200" textLength="600">abc</text></g>',
+        ),
+        height: 40,
+      );
+      // 60 wide, centred on 50: from 20 to 80.
+      expect(px.at(15, 17), white);
+      expect(px.at(25, 17), black);
+      expect(px.at(50, 17), black);
+      expect(px.at(75, 17), black);
+      expect(px.at(85, 17), white);
+    });
+
+    test('tspan x and dx place their characters', () async {
+      final px = await renderSvg(
+        svg(
+          '<text y="20" font-size="10">a<tspan x="50">b</tspan>'
+          '<tspan dx="20">c</tspan></text>',
+        ),
+        height: 40,
+      );
+      expect(px.at(5, 17), black);
+      expect(px.at(15, 17), white);
+      expect(px.at(55, 17), black);
+      expect(px.at(65, 17), white);
+      expect(px.at(85, 17), black);
+    });
+
+    test('x lists place each character and dy moves down', () async {
+      final px = await renderSvg(
+        svg('<text x="0 40 80" y="20" dy="0 10" font-size="10">abc</text>'),
+        height: 40,
+      );
+      expect(px.at(5, 17), black);
+      expect(px.at(45, 17), white);
+      expect(px.at(45, 27), black);
+      expect(px.at(85, 27), black);
+    });
+
+    test('white space collapses and tspans take their own fill', () async {
+      final px = await renderSvg(
+        svg(
+          '<text y="20" font-size="10">\n  a   <tspan fill="#ff0000">b'
+          '</tspan>  </text>',
+        ),
+        height: 40,
+      );
+      expect(px.at(5, 17), black);
+      expect(px.at(15, 17), white);
+      expect(px.at(25, 17), 0xFFFF0000);
+    });
+  });
+}

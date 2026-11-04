@@ -4,18 +4,43 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
+import 'package:fluffy_svg/src/render/svg_text_layout.dart';
 import 'package:fluffy_svg/src/text/text.dart';
 
 /// Draws the SVG elements of a styled arena onto a canvas: shapes and paths,
 /// groups with transforms, opacity and clip paths, linear and radial
 /// gradients, `use` and `symbol`, and plain text. Colors and strokes come
 /// from the cascade, so classes, `<style>` and inheritance all apply.
-final class SvgRenderer {
+final class SvgRenderer implements SvgTextHost {
   SvgRenderer({required this.arena, required this.styles, this.text});
 
+  @override
   final DocumentArena arena;
   final StyleEngine styles;
+  @override
   final SvgTextStyler? text;
+
+  late final SvgTextLayout _textLayout = SvgTextLayout(this);
+
+  @override
+  ComputedStyle styleOf(int node) => styles.styleOf(node);
+
+  @override
+  ui.Paint? paintFor(
+    ComputedStyle style,
+    int prop,
+    double opacity,
+    ui.Rect bounds,
+  ) => _paintFor(style, prop, opacity, bounds);
+
+  @override
+  double parseLength(String raw, double basis) => _parseLength(raw, basis);
+
+  @override
+  double get viewportWidth => _viewportWidth;
+
+  @override
+  double get viewportHeight => _viewportHeight;
 
   final Map<int, (String, ui.Path)> _paths = {};
   int _depth = 0;
@@ -1012,44 +1037,6 @@ final class SvgRenderer {
 
   // ───────────── text ─────────────
 
-  void _drawText(ui.Canvas canvas, int node, ComputedStyle style) {
-    final builder = text;
-    if (builder == null) return;
-    final content = arena
-        .textContent(node)
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    if (content.isEmpty) return;
-    var color = 0xFF000000;
-    switch (style.kindOf(Prop.fill)) {
-      case ValueKind.color:
-        color = style.numberOf(Prop.fill).toInt();
-      case ValueKind.currentColor:
-        color = style.color;
-      case ValueKind.none:
-        return;
-    }
-    color = _withOpacity(color, style.numberOf(Prop.fillOpacity)).toARGB32();
-    final paragraphBuilder =
-        ui.ParagraphBuilder(
-            ui.ParagraphStyle(textDirection: ui.TextDirection.ltr),
-          )
-          ..pushStyle(builder.textStyle(style, color: color))
-          ..addText(content);
-    final paragraph = paragraphBuilder.build()
-      ..layout(const ui.ParagraphConstraints(width: 100000));
-    final x = _length(node, _x, _viewportWidth);
-    final y = _length(node, _y, _viewportHeight);
-    final width = paragraph.longestLine;
-    final shift = switch (style.keywordOf(Prop.textAnchor)) {
-      Kw.middle => width / 2,
-      Kw.end => width,
-      _ => 0.0,
-    };
-    canvas.drawParagraph(
-      paragraph,
-      ui.Offset(x - shift, y - paragraph.alphabeticBaseline),
-    );
-    paragraph.dispose();
-  }
+  void _drawText(ui.Canvas canvas, int node, ComputedStyle style) =>
+      _textLayout.draw(canvas, node, style);
 }
