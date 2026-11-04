@@ -512,7 +512,13 @@ final class BlockLayouter {
         !isGrid &&
         !isTable;
     if (centresContent && finalContentHeight > contentHeight) {
-      engine.shiftContent(node, (finalContentHeight - contentHeight) / 2);
+      final shift = (finalContentHeight - contentHeight) / 2;
+      engine.shiftContent(node, shift);
+      // Its text moves down with it, and the baselines with the text.
+      if (!holdsNoLine) {
+        baseline += shift;
+        lastBaseline += shift;
+      }
     }
     final borderBoxHeight = finalContentHeight + extraHeight;
 
