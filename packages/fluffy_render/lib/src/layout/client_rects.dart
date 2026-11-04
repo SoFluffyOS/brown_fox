@@ -769,11 +769,23 @@ final class ClientRects {
     final marksWraps = marked && wordBreak == Kw.normal;
     var shown = 0;
     var afterSpace = false;
+    // `pre-line` keeps its line breaks, and the paragraph writes a
+    // zero-width space before each that follows another.
+    final keepsBreaks = engine.style(node).whiteSpace == Kw.preLine;
+    var afterBreak = false;
     final end = offset.clamp(0, raw.length);
     for (var index = 0; index < end; index++) {
       final unit = raw.codeUnitAt(index);
       final isSpace =
           unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0C;
+      if (keepsBreaks && unit == 0x0A) {
+        if (afterBreak) shown += 2;
+        if (!afterSpace) shown++;
+        afterSpace = true;
+        afterBreak = true;
+        continue;
+      }
+      if (!isSpace) afterBreak = false;
       if (isSpace && afterSpace) continue;
       afterSpace = isSpace;
       final isHighSurrogate = unit >= 0xD800 && unit <= 0xDBFF;
@@ -817,7 +829,9 @@ final class ClientRects {
       }
       return (offset + indents).clamp(0, length);
     }
-    if (whiteSpace != Kw.breakSpaces) return offset.clamp(0, length);
+    if (whiteSpace != Kw.breakSpaces) {
+      return (offset + _blankLinesBefore(node, offset)).clamp(0, length);
+    }
     final raw = _arena.textOf(node);
     final end = offset.clamp(0, raw.length);
     var shown = 0;
@@ -825,6 +839,21 @@ final class ClientRects {
       shown += PreservedSpace.unitsOf(whiteSpace, raw.codeUnitAt(index));
     }
     return shown.clamp(0, length);
+  }
+
+  /// How many of the new lines of [node] before data offset [offset] follow
+  /// another: the paragraph writes a zero-width space before each, to give
+  /// the empty line between them a glyph.
+  int _blankLinesBefore(int node, int offset) {
+    final raw = _arena.textOf(node);
+    final end = math.min(offset, raw.length);
+    var blanks = 0;
+    for (var index = 1; index < end; index++) {
+      final follows =
+          raw.codeUnitAt(index) == 0x0A && raw.codeUnitAt(index - 1) == 0x0A;
+      if (follows) blanks++;
+    }
+    return blanks;
   }
 
   /// The spaces beside the slice [span] of the paragraph that belong to the
@@ -1195,9 +1224,7 @@ final class ClientRects {
     // new line of text that ends it before the line's text, and a `<br>`
     // after it.
     final readsRight =
-        ofText &&
-        paragraph is LaidParagraph &&
-        paragraph.script.readsRight;
+        ofText && paragraph is LaidParagraph && paragraph.script.readsRight;
     var lineFirst = segments.length;
     var cursor = from;
     while (cursor < to) {
@@ -1234,7 +1261,15 @@ final class ClientRects {
         ),
         _ => (double.negativeInfinity, double.infinity),
       };
+      // The zero-width space an empty line of text is written with is no
+      // fragment of it: the new line that ends the line is.
+      final blank =
+          ofText &&
+          paragraph is LaidParagraph &&
+          _onlyZeroWidth(paragraph.text, cursor, lineEnd);
       switch (splitTabs) {
+        case _ when blank:
+          break;
         case true:
           _splitAtTabs(paragraph, segments, cursor, lineEnd, left, right);
         case false:
@@ -1243,6 +1278,15 @@ final class ClientRects {
       cursor = lineEnd;
     }
     return segments;
+  }
+
+  /// Whether [text] from [start] to [end] is zero-width spaces alone.
+  static bool _onlyZeroWidth(String text, int start, int end) {
+    if (end <= start || end > text.length) return false;
+    for (var index = start; index < end; index++) {
+      if (text.codeUnitAt(index) != 0x200B) return false;
+    }
+    return true;
   }
 
   /// The zero-width space that lets a line break after a tab of

@@ -67,4 +67,32 @@ void main() {
       ]);
     }
   });
+
+  test('an empty line has the rect of its new line alone', () {
+    if (!_available) return markTestSkipped('the font is not installed');
+    final doc = _layout(
+      '<div id="d" style="white-space:pre">one two\n\n\nthree</div>'
+      '<div id="e" style="white-space:pre-line">one two\n\nthree</div>'
+      '<div id="f" dir="rtl" style="white-space:pre">שלום\n\nהיום</div>',
+    );
+    expect(_rects(doc, 'd'), [
+      [0, 0, 56],
+      [56, 0, 0],
+      [0, 18, 0],
+      [0, 36, 0],
+      [0, 54, 36.5],
+    ]);
+    expect(_rects(doc, 'e'), [
+      [0, 72, 56],
+      [56, 72, 0],
+      [0, 90, 0],
+      [0, 108, 36.5],
+    ]);
+    expect(_rects(doc, 'f'), [
+      [324.8, 126, 0],
+      [324.8, 126, 35.2],
+      [360, 144, 0],
+      [330.7, 162, 29.3],
+    ]);
+  });
 }
