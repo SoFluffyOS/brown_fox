@@ -1727,17 +1727,20 @@ final class ParagraphScript {
       (final style, _) => style.letterSpacing,
       null => 0.0,
     };
-    if (inside == null || spacing == 0 || !text.contains(_zeroWidth)) {
+    final hasZeroWidth =
+        text.contains(_zeroWidth) || text.contains(_wordJoiner);
+    if (inside == null || spacing == 0 || !hasZeroWidth) {
       _addSpaced(builder, text, inside);
       return;
     }
     var from = 0;
     for (var at = 0; at < text.length; at++) {
-      if (text[at] != _zeroWidth) continue;
+      final char = text[at];
+      if (char != _zeroWidth && char != _wordJoiner) continue;
       if (at > from) _addSpaced(builder, text.substring(from, at), inside);
       builder
         ..pushStyle(_styles.cachedUnspacedStyle(inside.$1))
-        ..addText(_zeroWidth)
+        ..addText(char)
         ..pop();
       from = at + 1;
     }
@@ -1745,6 +1748,10 @@ final class ParagraphScript {
   }
 
   static const String _zeroWidth = '\u200B';
+
+  /// The word joiner written to keep text together, as after a slash, which
+  /// takes no letter spacing either.
+  static const String _wordJoiner = '\u2060';
 
   /// Adds [text] to [builder] in the style [inside] names. Where that style
   /// has word spacing, each space and no-break space stands in a style of
