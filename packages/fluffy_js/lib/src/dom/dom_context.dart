@@ -895,6 +895,15 @@ final class DomContext {
         identical(proto?.proto?.proto, svgElementProto);
   }
 
+  /// What a scroll method returns: as in Chrome, a promise settled with
+  /// `{interrupted: false}`.
+  JsPromise scrollDone() {
+    final promise = vm.newPromise();
+    final result = vm.newObject()..put('interrupted', false);
+    vm.resolvePromise(promise, result);
+    return promise;
+  }
+
   /// Elements of XML documents `DOMParser` built, whose names keep their
   /// case.
   final Set<int> xmlElements = {};

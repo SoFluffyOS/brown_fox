@@ -87,6 +87,7 @@ title.lang.dir
 id.prop
 tabIndex
 accessKey
+scrollIntoView
 scrollIntoView.opts
 scrollIntoViewIfNeeded
 scrollTo.el

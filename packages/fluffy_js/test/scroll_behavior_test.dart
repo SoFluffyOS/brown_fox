@@ -12,6 +12,23 @@ List<bool> smoothness(DomHarness harness) => [
 ];
 
 void main() {
+  test('a scroll method returns a promise of an uninterrupted scroll', () {
+    final harness = page('');
+    harness.run('''
+      const box = document.getElementById('box');
+      const calls = [box.scrollIntoView(), box.scrollTo(0, 1), box.scrollBy(0, 1),
+        box.scroll(0, 1), scrollTo(0, 1), scroll(0, 1), scrollBy(0, 1)];
+      globalThis.out = calls.map(c => Object.prototype.toString.call(c)).join();
+      Promise.all(calls).then(v => { out += '|' + v.map(r => JSON.stringify(r)).join(); });
+    ''');
+    harness.advance(10);
+    expect(
+      harness.show('result = out'),
+      "'${List.filled(7, '[object Promise]').join(',')}|"
+      "${List.filled(7, '{"interrupted":false}').join(',')}'",
+    );
+  });
+
   test('a root with scroll-behavior smooth animates scripted scrolls', () {
     final harness = page('scroll-behavior: smooth')
       ..run(

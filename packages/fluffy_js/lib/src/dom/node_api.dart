@@ -1133,7 +1133,7 @@ final class NodeApi {
       };
       ctx.environment.ensureLayoutFor(_self(thisValue));
       final box = ctx.environment.boundingBox(_self(thisValue));
-      if (box == null) return undefined;
+      if (box == null) return ctx.scrollDone();
       final scrollY = ctx.environment.scrollY;
       final viewport = ctx.environment.viewportHeight;
       final top = switch (block) {
@@ -1149,7 +1149,7 @@ final class NodeApi {
         top,
         smooth: ctx.scrollsSmoothly(behavior, -1),
       );
-      return undefined;
+      return ctx.scrollDone();
     });
     vm.method(
       proto,
@@ -1621,7 +1621,7 @@ final class NodeApi {
           },
           smooth: ctx.scrollsSmoothly(behavior, -1),
         );
-        return undefined;
+        return ctx.scrollDone();
       }
       ctx.environment.scrollElementTo(
         node,
@@ -1635,7 +1635,7 @@ final class NodeApi {
         },
         smooth: ctx.scrollsSmoothly(behavior, node),
       );
-      return undefined;
+      return ctx.scrollDone();
     });
     vm.method(proto, 'scrollBy', (thisValue, args) {
       final first = argAt(args, 0);
@@ -1668,7 +1668,7 @@ final class NodeApi {
           ctx.environment.scrollY + deltaY,
           smooth: ctx.scrollsSmoothly(behavior, -1),
         );
-        return undefined;
+        return ctx.scrollDone();
       }
       final current = ctx.environment.elementScroll(node);
       ctx.environment.scrollElementTo(
@@ -1677,8 +1677,9 @@ final class NodeApi {
         top: (current?.top ?? 0) + deltaY,
         smooth: ctx.scrollsSmoothly(behavior, node),
       );
-      return undefined;
+      return ctx.scrollDone();
     });
+    proto.put('scroll', proto.lookup('scrollTo'));
   }
 
   // ───────────── Text and comments ─────────────

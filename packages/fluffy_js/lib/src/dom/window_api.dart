@@ -218,12 +218,12 @@ final class WindowApi {
     for (final name in const ['scrollTo', 'scroll']) {
       vm.method(window, name, (_, args) {
         scrollViewport(args, relative: false);
-        return undefined;
+        return ctx.scrollDone();
       });
     }
     vm.method(window, 'scrollBy', (_, args) {
       scrollViewport(args, relative: true);
-      return undefined;
+      return ctx.scrollDone();
     });
     vm.method(window, 'getComputedStyle', (_, args) {
       final node = ctx.requireNode(_arg(args, 0));
