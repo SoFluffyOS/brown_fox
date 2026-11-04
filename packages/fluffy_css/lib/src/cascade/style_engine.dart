@@ -3509,8 +3509,13 @@ final class StyleEngine implements StyleInvalidation {
               (atom) => scope[atom] ?? _registered[atom],
               0,
             );
-            if (substituted == null) continue;
-            final expanded = _expand(declaration, substituted);
+            // A value that is invalid once its variables are put in makes
+            // the property `unset`, rather than leaving an earlier rule's.
+            final expanded = switch (substituted) {
+              final text? =>
+                _expand(declaration, text) ?? _expand(declaration, 'unset'),
+              null => _expand(declaration, 'unset'),
+            };
             if (expanded == null) continue;
             final logical = declaration.logical;
             for (final longhand in expanded) {

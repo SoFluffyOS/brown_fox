@@ -6,6 +6,22 @@ ComputedStyle _style(String html, String css, [String id = 't']) =>
     StyledDocument(html, extraCss: css).styleOfId(id);
 
 void main() {
+  group('invalid at computed-value time', () {
+    test('a declaration whose variable is missing makes the property unset, '
+        'not the value an earlier rule gave', () {
+      final style = _style(
+        '<div id="p" style="color:#00f"><div id="t">x</div></div>',
+        '#t { padding: 4px 6px; margin-left: 3px; color: #f00 } '
+            '#t { padding: var(--missing); margin-left: var(--gone) 1px; '
+            'color: var(--none) }',
+      );
+      expect(style.pxOf(Prop.paddingLeft), 0);
+      expect(style.pxOf(Prop.paddingTop), 0);
+      expect(style.pxOf(Prop.marginLeft), 0);
+      expect(style.color, 0xFF0000FF);
+    });
+  });
+
   group('all', () {
     const page = '<div id="p"><div id="t">x</div></div>';
     const parent =

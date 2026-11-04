@@ -398,21 +398,22 @@ void main() {
       expect(doc.styleOfId('p').pxOf(Prop.marginLeft), 9);
     });
 
-    test('variables in a cycle are invalid', () {
+    // Chrome: rgb(0, 0, 0) for both, the color unset and inherited.
+    test('variables in a cycle are invalid, so the property is unset', () {
       final doc = StyledDocument(
         '<p id="p">x</p>',
         extraCss:
             ':root { --a: var(--b); --b: var(--a) } #p { color: red; color: var(--a) }',
       );
-      expect(doc.styleOfId('p').color, 0xFFFF0000);
+      expect(doc.styleOfId('p').color, 0xFF000000);
     });
 
-    test('an unresolved variable drops the declaration', () {
+    test('an unresolved variable makes the property unset', () {
       final doc = StyledDocument(
         '<p id="p">x</p>',
         extraCss: '#p { color: red; color: var(--nope) }',
       );
-      expect(doc.styleOfId('p').color, 0xFFFF0000);
+      expect(doc.styleOfId('p').color, 0xFF000000);
     });
 
     test('self-referencing variables do not loop', () {
