@@ -848,17 +848,20 @@ final class TableLayouter {
             tableMetrics.contentTop + top,
           );
         case false:
-          engine.setPosition(cell.node, left, 0);
+          // The row starts past the spacing before the first column.
+          engine.setPosition(cell.node, left - spacing, 0);
       }
       reach = math.max(reach, height);
     }
     if (row.node == DocumentArena.noNode) return;
     engine.deferral.markRow(row.node, estimated: row.estimated);
-    final rowWidth = contentWidth;
+    // A row spans its cells and the spacing between them, as Chrome lays
+    // it out, not the spacing at the table's edges.
+    final rowWidth = math.max(0.0, contentWidth - 2 * spacing);
     engine.setSize(row.node, rowWidth, row.height);
     engine.setPosition(
       row.node,
-      tableMetrics.contentLeft,
+      tableMetrics.contentLeft + spacing,
       tableMetrics.contentTop + top,
     );
     final store = engine.store;

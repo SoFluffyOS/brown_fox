@@ -290,4 +290,18 @@ void main() {
     expect(doc.boxOf('h').width, 300);
     expect(doc.boxOf('a').width, closeTo(296 / 3, 0.01));
   });
+
+  test('a row spans its cells and the spacing between them, not the '
+      'spacing at the table edges, as in Chrome', () {
+    final doc = layoutHtml(
+      '<table id="t" style="border-spacing:2px;border:0">'
+      '<tr id="r"><td id="a" style="padding:0;width:20px;height:10px"></td>'
+      '<td id="b" style="padding:0;width:30px;height:10px"></td></tr>'
+      '</table>',
+    );
+    expect(doc.rect('t'), [0, 0, 56, 14]);
+    expect(doc.rect('r'), [2, 2, 52, 10]);
+    expect(doc.rect('a'), [2, 2, 20, 10]);
+    expect(doc.rect('b'), [24, 2, 30, 10]);
+  });
 }
