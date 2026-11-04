@@ -94,8 +94,14 @@ final class SvgTextLayout {
   late final int _a = _atoms.intern('a');
   late final int _textAtom = _atoms.intern('text');
 
-  /// Draws the `<text>` element [node] in [style].
-  void draw(ui.Canvas canvas, int node, ComputedStyle style) {
+  /// Draws the `<text>` element [node] in [style]; with [solid], filled
+  /// with it alone, as a clip path covers.
+  void draw(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style, {
+    ui.Paint? solid,
+  }) {
     final styler = host.text;
     if (styler == null) return;
     final laid = _layout(node, styler);
@@ -103,7 +109,7 @@ final class SvgTextLayout {
     final (glyphs, runs) = laid;
     final bounds = _bounds(glyphs, style);
     for (final run in runs) {
-      _drawRun(canvas, run, styler, bounds);
+      _drawRun(canvas, run, styler, bounds, solid);
     }
   }
 
@@ -507,6 +513,7 @@ final class SvgTextLayout {
     _Run run,
     SvgTextStyler styler,
     ui.Rect bounds,
+    ui.Paint? solid,
   ) {
     final style = host.styleOf(run.element);
     if (!style.isVisible) return;
@@ -537,11 +544,14 @@ final class SvgTextLayout {
         _ => ui.StrokeJoin.miter,
       };
     final strokeFirst = _strokeFirst(style);
-    final passes = [
-      if (strokeFirst) ?stroke,
-      ?fill,
-      if (!strokeFirst) ?stroke,
-    ];
+    final passes = switch (solid) {
+      final only? => [only],
+      null => [
+        if (strokeFirst) ?stroke,
+        ?fill,
+        if (!strokeFirst) ?stroke,
+      ],
+    };
     for (final paint in passes) {
       final paragraph = _paragraph(
         run,

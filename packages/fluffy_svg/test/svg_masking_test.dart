@@ -1,0 +1,89 @@
+import 'package:fluffy_svg/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+String svg(String body) =>
+    '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" '
+    'viewBox="0 0 100 100">$body</svg>';
+
+void main() {
+  group('svg clip paths', () {
+    test('a clip path without valid children clips everything', () async {
+      final px = await renderSvg(
+        svg(
+          '<clipPath id="c"><g><rect width="100" height="100"/></g></clipPath>'
+          '<rect width="100" height="100" fill="#ff0000" clip-path="url(#c)"/>',
+        ),
+      );
+      expect(px.at(50, 50), 0xFFFFFFFF);
+    });
+
+    test('objectBoundingBox units and the clip path transform', () async {
+      final px = await renderSvg(
+        svg(
+          '<clipPath id="c" clipPathUnits="objectBoundingBox" '
+          'transform="translate(10 0)">'
+          '<rect width="0.5" height="1"/></clipPath>'
+          '<rect x="20" y="20" width="60" height="60" fill="#00ff00" '
+          'clip-path="url(#c)"/>',
+        ),
+      );
+      // The left half of the rect, moved right by 10: 30 to 60.
+      expect(px.at(25, 50), 0xFFFFFFFF);
+      expect(px.at(35, 50), 0xFF00FF00);
+      expect(px.at(55, 50), 0xFF00FF00);
+      expect(px.at(65, 50), 0xFFFFFFFF);
+    });
+
+    test('text and use in a clip path cover what they draw', () async {
+      final px = await renderSvg(
+        svg(
+          '<defs><rect id="r" width="50" height="100"/></defs>'
+          '<clipPath id="c"><use href="#r" x="50"/></clipPath>'
+          '<rect width="100" height="100" fill="#0000ff" clip-path="url(#c)"/>',
+        ),
+      );
+      expect(px.at(25, 50), 0xFFFFFFFF);
+      expect(px.at(75, 50), 0xFF0000FF);
+    });
+  });
+
+  group('svg masks', () {
+    test('luminance counts transparency, as over black', () async {
+      final px = await renderSvg(
+        svg(
+          '<mask id="m"><rect width="100" height="100" fill="white" '
+          'fill-opacity="0.5"/></mask>'
+          '<rect width="100" height="100" fill="#000000" mask="url(#m)"/>',
+        ),
+      );
+      final grey = px.at(50, 50) & 0xFF;
+      expect(grey, inInclusiveRange(120, 136));
+    });
+
+    test('the mask region clips to 120% of the box by default', () async {
+      final px = await renderSvg(
+        svg(
+          '<mask id="m"><rect width="100" height="100" fill="white"/></mask>'
+          '<rect x="40" y="40" width="20" height="20" fill="#000000" '
+          'mask="url(#m)"/>'
+          '<rect width="10" height="10" fill="#000000" mask="url(#m)"/>',
+        ),
+      );
+      expect(px.at(50, 50), 0xFF000000);
+      expect(px.at(5, 5), 0xFF000000);
+    });
+
+    test('maskContentUnits objectBoundingBox scales the content', () async {
+      final px = await renderSvg(
+        svg(
+          '<mask id="m" maskContentUnits="objectBoundingBox">'
+          '<rect width="0.5" height="1" fill="white"/></mask>'
+          '<rect x="20" y="20" width="60" height="60" fill="#000000" '
+          'mask="url(#m)"/>',
+        ),
+      );
+      expect(px.at(30, 50), 0xFF000000);
+      expect(px.at(70, 50), 0xFFFFFFFF);
+    });
+  });
+}

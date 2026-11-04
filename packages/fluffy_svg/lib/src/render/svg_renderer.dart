@@ -6,6 +6,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
 import 'package:fluffy_svg/src/render/svg_embedded.dart';
 import 'package:fluffy_svg/src/render/svg_filter.dart';
+import 'package:fluffy_svg/src/render/svg_masking.dart';
 import 'package:fluffy_svg/src/render/svg_text_layout.dart';
 import 'package:fluffy_svg/src/text/text.dart';
 
@@ -13,7 +14,7 @@ import 'package:fluffy_svg/src/text/text.dart';
 /// groups with transforms, opacity and clip paths, linear and radial
 /// gradients, `use` and `symbol`, and plain text. Colors and strokes come
 /// from the cascade, so classes, `<style>` and inheritance all apply.
-final class SvgRenderer implements SvgTextHost, SvgFilterHost {
+final class SvgRenderer implements SvgTextHost, SvgFilterHost, SvgMaskingHost {
   SvgRenderer({
     required this.arena,
     required this.styles,
@@ -32,6 +33,33 @@ final class SvgRenderer implements SvgTextHost, SvgFilterHost {
 
   late final SvgTextLayout _textLayout = SvgTextLayout(this);
   late final SvgFilterEffect _filters = SvgFilterEffect(this);
+  late final SvgMasking _masking = SvgMasking(this);
+
+  @override
+  ui.Path? shapeOutline(int node) => switch (_atoms.resolve(
+    arena.tagAtom[node],
+  )) {
+    'line' => _line(node),
+    _ => _shapePath(node),
+  };
+
+  @override
+  Affine transformOf(int node) => _matrixOf(node, styles.styleOf(node));
+
+  @override
+  int referencedBy(int node) => _referenced(node);
+
+  @override
+  void drawChildren(ui.Canvas canvas, int node) {
+    final outer = _copyParent;
+    _copyParent = null;
+    _children(canvas, node);
+    _copyParent = outer;
+  }
+
+  @override
+  void drawTextSolid(ui.Canvas canvas, int node, ui.Paint paint) =>
+      _textLayout.draw(canvas, node, styles.styleOf(node), solid: paint);
 
   @override
   ui.Rect? localBounds(int node) {
@@ -138,7 +166,14 @@ final class SvgRenderer implements SvgTextHost, SvgFilterHost {
     _viewportWidth = width;
     _viewportHeight = height;
     _depth = 0;
+    final rootStyle = styles.styleOf(svg);
+    final clip = _masking.clipOf(svg, rootStyle);
+    if (clip case SvgPathClip(:final path)) canvas.clipPath(path);
+    if (clip is SvgLayerClip) canvas.saveLayer(null, ui.Paint());
     _children(canvas, svg);
+    if (clip case final SvgLayerClip layer) {
+      _masking.applyLayerClip(canvas, layer);
+    }
     canvas.restore();
   }
 
@@ -446,8 +481,8 @@ final class SvgRenderer implements SvgTextHost, SvgFilterHost {
     canvas.save();
     final matrix = _matrixOf(node, style);
     if (!matrix.isIdentity) canvas.transform(matrix.toMatrix4());
-    final clip = style.rawAtom(Prop.clipPath);
-    if (clip >= 0) _clip(canvas, _atoms.resolve(clip));
+    final clip = _masking.clipOf(node, style);
+    if (clip case SvgPathClip(:final path)) canvas.clipPath(path);
     final opacity = style.opacity;
     final layered = opacity < 1;
     if (layered) {
@@ -456,8 +491,9 @@ final class SvgRenderer implements SvgTextHost, SvgFilterHost {
         ui.Paint()..color = ui.Color.fromRGBO(0, 0, 0, opacity),
       );
     }
-    final mask = _maskOf(node);
+    final mask = _masking.maskOf(node, style);
     if (mask != DocumentArena.noNode) canvas.saveLayer(null, ui.Paint());
+    if (clip is SvgLayerClip) canvas.saveLayer(null, ui.Paint());
     final filter = _filterOf(style);
     switch (filter) {
       case _NoFilter():
@@ -472,7 +508,10 @@ final class SvgRenderer implements SvgTextHost, SvgFilterHost {
           (target) => _content(target, node, name, style, copy),
         );
     }
-    if (mask != DocumentArena.noNode) _applyMask(canvas, mask);
+    if (clip case final SvgLayerClip layer) {
+      _masking.applyLayerClip(canvas, layer);
+    }
+    if (mask != DocumentArena.noNode) _masking.applyMask(canvas, mask, node);
     if (layered) canvas.restore();
     canvas.restore();
     _copyParent = outer;
@@ -615,50 +654,6 @@ final class SvgRenderer implements SvgTextHost, SvgFilterHost {
         paint(canvas, target);
     }
     canvas.restore();
-  }
-
-  late final int _maskAttribute = _atoms.intern('mask');
-
-  /// The `<mask>` element a `mask="url(#id)"` attribute names, if any.
-  int _maskOf(int node) {
-    final value = arena.attribute(node, _maskAttribute);
-    if (value == null) return DocumentArena.noNode;
-    final match = RegExp(
-      r'''url\(\s*["']?#([^"')\s]+)["']?\s*\)''',
-    ).firstMatch(value);
-    if (match == null) return DocumentArena.noNode;
-    final target = arena.elementById(_atoms.intern(match.group(1) ?? ''));
-    if (target == DocumentArena.noNode) return target;
-    if (_atoms.resolve(arena.tagAtom[target]) != 'mask') {
-      return DocumentArena.noNode;
-    }
-    return target;
-  }
-
-  /// Keeps of the layer drawn so far only what [mask] covers: by its
-  /// luminance, or by its alpha for `mask-type: alpha`.
-  void _applyMask(ui.Canvas canvas, int mask) {
-    final declared =
-        '${arena.attribute(mask, _atoms.intern('mask-type')) ?? ''} '
-                '${arena.attribute(mask, _atoms.intern('style')) ?? ''}'
-            .toLowerCase();
-    final alpha =
-        RegExp(r'mask-type\s*:?\s*alpha').hasMatch(declared) ||
-        declared.trim() == 'alpha';
-    final paint = ui.Paint()..blendMode = ui.BlendMode.dstIn;
-    if (!alpha) {
-      paint.colorFilter = const ui.ColorFilter.matrix(<double>[
-        0, 0, 0, 0, 0, //
-        0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0,
-        0.2126, 0.7152, 0.0722, 0, 0,
-      ]);
-    }
-    canvas.saveLayer(null, paint);
-    _children(canvas, mask);
-    canvas
-      ..restore()
-      ..restore();
   }
 
   Affine _matrixOf(int node, ComputedStyle style) {
@@ -1088,48 +1083,6 @@ final class SvgRenderer implements SvgTextHost, SvgFilterHost {
         false => null,
       },
     );
-  }
-
-  // ───────────── clip paths ─────────────
-
-  void _clip(ui.Canvas canvas, String reference) {
-    final match = RegExp(
-      r'''url\(\s*["']?#([^"')\s]+)["']?\s*\)''',
-    ).firstMatch(reference);
-    if (match == null) return;
-    final target = arena.elementById(_atoms.intern(match.group(1) ?? ''));
-    if (target == DocumentArena.noNode) return;
-    if (_atoms.resolve(arena.tagAtom[target]) != 'clippath') return;
-    ui.Path? union;
-    var child = arena.firstChildIdx[target];
-    while (child != DocumentArena.noNode) {
-      if (arena.isElement(child)) {
-        final path = _shapePath(child);
-        if (path != null) {
-          final style = styles.styleOf(child);
-          final matrix = _matrixOf(child, style);
-          final moved = switch (matrix.isIdentity) {
-            true => path,
-            false => path.transform(matrix.toMatrix4()),
-          };
-          moved.fillType = switch (style.keywordOf(Prop.clipRule) ==
-              Kw.evenodd) {
-            true => ui.PathFillType.evenOdd,
-            false => ui.PathFillType.nonZero,
-          };
-          union = switch (union) {
-            final existing? => ui.Path.combine(
-              ui.PathOperation.union,
-              existing,
-              moved,
-            ),
-            null => moved,
-          };
-        }
-      }
-      child = arena.nextSiblingIdx[child];
-    }
-    if (union != null) canvas.clipPath(union);
   }
 
   ui.Path? _shapePath(int node) =>
