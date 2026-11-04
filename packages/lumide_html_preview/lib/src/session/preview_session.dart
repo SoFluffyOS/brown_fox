@@ -1656,12 +1656,18 @@ class PreviewSession extends ChangeNotifier {
 
   /// Fires the window's `load` once the pictures the page holds have
   /// arrived or failed, as a browser does, or after [_loadWaitCap] at most;
-  /// the network counts as busy meanwhile.
+  /// the network counts as busy meanwhile. With no picture to wait for it
+  /// fires at once, in the task that ran the page's last script.
   void _loadAfterPictures(
     ScriptRuntime runtime,
     PreviewImages images,
     void Function() fire,
   ) {
+    final pictures = images.whenPicturesSettled();
+    if (pictures == null) {
+      fire();
+      return;
+    }
     _fetchesInFlight++;
     var fired = false;
     void once() {
@@ -1673,8 +1679,7 @@ class PreviewSession extends ChangeNotifier {
     }
 
     unawaited(
-      images
-          .whenPicturesSettled()
+      pictures
           .timeout(_loadWaitCap)
           .then(
             (_) => once(),

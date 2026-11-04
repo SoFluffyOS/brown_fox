@@ -419,9 +419,10 @@ final class PreviewImages extends ReplacedSizes {
   /// Completes when every picture the `img` elements of the document name
   /// has loaded or failed, as the window's `load` waits for them; a picture
   /// loaded lazily waits for nothing, as one out of view in a browser.
-  Future<void> whenPicturesSettled() {
+  /// Null when the document names no picture to wait for.
+  Future<void>? whenPicturesSettled() {
     final current = document;
-    if (current == null) return Future.value();
+    if (current == null) return null;
     final arena = current.arena;
     final loading = arena.atoms.lookup('loading');
     final waits = <Future<bool>>[];
@@ -437,7 +438,7 @@ final class PreviewImages extends ReplacedSizes {
       if (source.isEmpty) continue;
       waits.add(_ensureLoaded(source));
     }
-    if (waits.isEmpty) return Future.value();
+    if (waits.isEmpty) return null;
     return Future.wait(waits);
   }
 
