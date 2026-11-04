@@ -547,8 +547,8 @@ input.setSelectionRange.clamp | var i=$('#txt'); i.setSelectionRange(2,100); ret
 input.selectionStart.set | var i=$('#txt'); i.selectionStart=2; i.selectionEnd=4; return [i.selectionStart, i.selectionEnd]
 input.selection.number | return $('#i2').selectionStart
 input.selection.number.set | $('#i2').setSelectionRange(0,1)
-input.setRangeText | var i=$('#txt'); i.setRangeText('XY', 1, 3); return [i.value, i.selectionStart, i.selectionEnd]
-input.setRangeText.select | var i=$('#txt'); i.setRangeText('XY', 1, 3, 'select'); return [i.value, i.selectionStart, i.selectionEnd]
+input.setRangeText | var i=$('#txt'); i.offsetWidth; i.setRangeText('XY', 1, 3); return [i.value, i.selectionStart, i.selectionEnd]
+input.setRangeText.select | var i=$('#txt'); i.offsetWidth; i.setRangeText('XY', 1, 3, 'select'); return [i.value, i.selectionStart, i.selectionEnd]
 input.selection.value | var i=$('#txt'); i.value='hi'; return [i.selectionStart, i.selectionEnd]
 input.files | var f=$('#file'); return [Object.prototype.toString.call(f.files), f.files.length, f.value, f.files.item(0), f.accept, f.multiple]
 input.files.text | return $('#i1').files

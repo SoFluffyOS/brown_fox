@@ -532,6 +532,8 @@ input.setSelectionRange.clamp
 input.selectionStart.set
 input.selection.number
 input.selection.number.set
+input.setRangeText
+input.setRangeText.select
 input.selection.value
 input.files
 input.files.text
