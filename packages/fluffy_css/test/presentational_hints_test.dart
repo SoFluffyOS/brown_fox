@@ -176,4 +176,16 @@ void main() {
     expect(raw('b'), 'blur(3px)');
     expect(raw('d'), 'drop-shadow(2px 3px rgb(0 0 0))');
   });
+
+  test('transform-origin on svg takes lengths without units', () {
+    final doc = StyledDocument(
+      '<svg><linearGradient id="g" transform-origin="0.5 0.5"/>'
+      '<rect id="r" transform-origin="center 20"/></svg>',
+    );
+    String raw(String id) => doc.arena.atoms.resolve(
+      doc.styleOfId(id).rawAtom(Prop.transformOrigin),
+    );
+    expect(raw('g'), '0.5px 0.5px');
+    expect(raw('r'), 'center 20px');
+  });
 }

@@ -184,6 +184,19 @@ final class PresentationalHints {
     r'(blur|drop-shadow)\(((?:[^()]|\([^()]*\))*)\)',
   );
 
+  /// [value] with each number that has no unit in pixels, as an SVG
+  /// attribute such as `transform-origin="50 50"` takes them.
+  static String _bareNumbersInPixels(String value) => value
+      .trim()
+      .split(RegExp(r'\s+'))
+      .map(
+        (word) => switch (_bareNumber.hasMatch(word) && word != '0') {
+          true => '${word}px',
+          false => word,
+        },
+      )
+      .join(' ');
+
   static const Set<String> _unitlessLengths = {
     'font-size',
     'letter-spacing',
@@ -288,6 +301,9 @@ final class PresentationalHints {
             if (value == null || value.isEmpty) continue;
             final clean = switch (name) {
               'filter' => _filterUnits(value.replaceAll(';', '')),
+              'transform-origin' => _bareNumbersInPixels(
+                value.replaceAll(';', ''),
+              ),
               _ => value.replaceAll(';', ''),
             };
             // SVG lengths without a unit are user units, pixels in CSS.
