@@ -876,6 +876,28 @@ final class TableLayouter {
     return cursor;
   }
 
+  /// Whether the content of [cell] resolves percentage heights against the
+  /// height its row gives it: only when the cell or its table has a fixed
+  /// height of its own, as in Chrome.
+  bool _resolvesPercents(int cell) {
+    bool hasHeight(int node) {
+      final style = engine.style(node);
+      return style.kindOf(Prop.height) == ValueKind.length &&
+          style.percentOf(Prop.height) == 0;
+    }
+
+    if (hasHeight(cell)) return true;
+    var cursor = engine.arena.flatParent(cell);
+    while (cursor != DocumentArena.noNode && engine.arena.isElement(cursor)) {
+      final display = engine.style(cursor).display;
+      if (display == Kw.table || display == Kw.inlineTable) {
+        return hasHeight(cursor);
+      }
+      cursor = engine.arena.flatParent(cursor);
+    }
+    return false;
+  }
+
   /// Grows [rows] to fill [room], what a table [tableHeight] tall leaves
   /// them, as Chrome does: rows of a percentage height first, up to that
   /// share of the table, then the rows of no set height in proportion to
@@ -966,6 +988,8 @@ final class TableLayouter {
         engine.deferral.resizeEstimate(cell.node, height);
       }
       if (resizes && !cell.estimated) {
+        final percents = _resolvesPercents(cell.node);
+        if (!percents) engine.block.heightWithoutPercents.add(cell.node);
         engine.block.layout(
           cell.node,
           cell.width,
@@ -973,6 +997,7 @@ final class TableLayouter {
           forcedHeight: height,
           bfcRoot: true,
         );
+        engine.block.heightWithoutPercents.remove(cell.node);
         final free = height - cell.natural;
         final shift = switch (engine
             .style(cell.node)

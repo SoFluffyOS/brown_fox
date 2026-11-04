@@ -1953,6 +1953,11 @@ final class BlockLayouter {
     store.offsetY[node] = top ?? -(bottom ?? 0);
   }
 
+  /// Boxes given a height their content does not resolve percentages
+  /// against: table cells sized by their rows, unless the cell or its table
+  /// has a height of its own, as in Chrome.
+  final Set<int> heightWithoutPercents = {};
+
   _FlowResult _flow(
     int node,
     double contentWidth,
@@ -2429,7 +2434,8 @@ final class BlockLayouter {
       layout(
         child,
         childContaining,
-        containingHeight: switch (childMetricsNeedHeight) {
+        containingHeight: switch (childMetricsNeedHeight &&
+            !heightWithoutPercents.contains(node)) {
           true => definiteHeight,
           false => null,
         },
