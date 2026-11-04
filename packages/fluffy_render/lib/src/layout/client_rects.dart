@@ -673,7 +673,9 @@ final class ClientRects {
         spacesRight = math.max(spacesRight, box.right);
       }
       final fits = spacesRight <= paragraph.width + _hangSlack;
-      if (segment.end == to && fits) {
+      // Spaces the end of a box follows are not the end of the line.
+      final closed = paragraph.script.edgeEnds.containsKey(segment.end);
+      if (segment.end == to && (fits || closed)) {
         apart.add(_open(segment.start, segment.end));
         continue;
       }

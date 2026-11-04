@@ -13,6 +13,8 @@ import 'package:fluffy_render/src/layout/paragraph_script.dart';
 /// The space is written as a line break, which ends the line where it did
 /// and takes no room, the ends written after it take no room at the start
 /// of the next line, and the line is moved by what the ends add to it.
+/// Spaces kept by `pre-wrap` hang as Chrome hangs them, before the ends,
+/// which the line is moved by alone.
 abstract final class EdgeLineEnds {
   /// [paragraph], laid out [width] wide, with the lines that end in boxes
   /// closed after a space written as above, or [paragraph] itself when
@@ -26,9 +28,10 @@ abstract final class EdgeLineEnds {
     if (edges.isEmpty || paragraph.numberOfLines < 2) return paragraph;
     final collapses = switch (script.blockStyle.whiteSpace) {
       Kw.normal || Kw.nowrap || Kw.preLine => true,
-      _ => false,
+      Kw.preWrap => false,
+      _ => null,
     };
-    if (!collapses) return paragraph;
+    if (collapses == null) return paragraph;
     final text = script.plainText;
     final ends = <int, double>{};
     final rewritten = <int, int>{};
@@ -59,15 +62,26 @@ abstract final class EdgeLineEnds {
         for (final box in paragraph.getBoxesForRange(at, at + 1)) {
           room += box.right - box.left;
         }
+        if (!collapses) continue;
         // An end is a space set as wide as the end, or a spacer where no
         // size of the font gives that.
         rewritten[at] = _zeroWidth;
         emptied.add(at);
       }
+      // Kept spaces hang where they are, and the ends after them, which
+      // only the line's alignment counts.
+      if (!collapses) {
+        ends[first] = room;
+        continue;
+      }
       rewritten[space] = _lineSeparator;
       ends[space] = room;
     }
     if (ends.isEmpty) return paragraph;
+    if (rewritten.isEmpty) {
+      script.edgeEnds = ends;
+      return paragraph;
+    }
     final forced = {...script.forcedBreaks, ...ends.keys}.toList()..sort();
     final changes = {
       for (final offset in script.forcedBreaks)
@@ -122,9 +136,42 @@ abstract final class EdgeLineEnds {
         (_, true, true) => free * (1 - _sideOf(align)),
         _ => 0.0,
       };
-      perLine[line * 2] += moved;
+      perLine[line * 2] += moved + _drift(script, paragraph, at, metrics);
     }
   }
+
+  /// How far left of where its metrics end the text engine drew the glyphs
+  /// of a line read from the right that ends at [at]: it puts them as far
+  /// right as the spaces hanging at its end are wide.
+  static double _drift(
+    ParagraphScript script,
+    ui.Paragraph paragraph,
+    int at,
+    ui.LineMetrics metrics,
+  ) {
+    // A line ended by a break is moved back as `LineGeometry` moves lines
+    // ended by breaks after text read from the right.
+    if (!script.readsRight || script.isForcedBreak(at)) return 0;
+    final text = script.plainText;
+    var end = math.min(at, text.length);
+    while (end > 0 && text.codeUnitAt(end - 1) == _space) {
+      end--;
+    }
+    final start = paragraph
+        .getLineBoundary(ui.TextPosition(offset: math.max(0, end - 1)))
+        .start;
+    if (end <= start) return 0;
+    var rightmost = double.negativeInfinity;
+    for (final box in paragraph.getBoxesForRange(start, end)) {
+      rightmost = math.max(rightmost, box.right);
+    }
+    final drift = metrics.left + metrics.width - rightmost;
+    if (!drift.isFinite || drift.abs() <= _driftSlack) return 0;
+    return drift;
+  }
+
+  /// How far a line's glyphs may stand from its metrics and be left there.
+  static const double _driftSlack = 0.5;
 
   /// How much of the room left a line aligned [align] puts before it.
   static double _sideOf(int align) => switch (align) {

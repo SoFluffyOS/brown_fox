@@ -31,6 +31,17 @@ FluffyDocument _layout(String html) {
 ui.Rect _box(FluffyDocument doc, String id) =>
     ClientRects(doc.layout).of(doc.byId(id)).first;
 
+/// The rects of the last text node in [id].
+List<ui.Rect> _lastText(FluffyDocument doc, String id) {
+  var node = doc.arena.lastChildIdx[doc.byId(id)];
+  while (doc.arena.isElement(node)) {
+    node = doc.arena.prevSiblingIdx[node];
+  }
+  return ClientRects(
+    doc.layout,
+  ).textRects(node, 0, doc.arena.textOf(node).length);
+}
+
 /// The rects of the first text node in [id].
 List<ui.Rect> _text(FluffyDocument doc, String id) {
   var node = doc.arena.firstChildIdx[doc.byId(id)];
@@ -43,9 +54,9 @@ List<ui.Rect> _text(FluffyDocument doc, String id) {
 }
 
 // A line that wraps right after the end of an inline box closed after a
-// space, as Chrome lays it out (line probe page hangedge): the space is
-// taken out of the line and the end of the box counts as the line's
-// content, past the line's edge if need be.
+// space, as Chrome lays it out (line probe page hangedge): a collapsible
+// space is taken out of the line, kept spaces hang, and the end of the box
+// counts as the line's content, past the line's edge if need be.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -78,5 +89,29 @@ void main() {
     expect(_text(doc, 'd').first.left, closeTo(0, 0.5));
     expect(_box(doc, 'a').left, closeTo(83.73, 0.5));
     expect(_box(doc, 'a').width, closeTo(44.44, 0.5));
+  });
+
+  test('kept spaces hang before a box end the line still counts', () {
+    if (!_available) return markTestSkipped('the font is not installed');
+    final doc = _layout(
+      '<div id="d" style="white-space:pre-wrap;text-align:right">abcd '
+      '<b id="a">efgh   </b>ijkl mnop</div>',
+    );
+    expect(_text(doc, 'd').first.left, closeTo(30.72, 0.5));
+    expect(_box(doc, 'a').left, closeTo(78.86, 0.5));
+    expect(_box(doc, 'a').width, closeTo(60.48, 0.5));
+    expect(_text(doc, 'a'), hasLength(1));
+  });
+
+  test('kept spaces before a box end in a line read from the right', () {
+    if (!_available) return markTestSkipped('the font is not installed');
+    final doc = _layout(
+      '<div id="d" dir="rtl" style="white-space:pre-wrap">שלום '
+      '<b id="a">עולם   </b>יפה מאוד</div>',
+    );
+    expect(_text(doc, 'd').first.left, closeTo(90.39, 0.5));
+    expect(_box(doc, 'a').left, closeTo(24.6, 0.5));
+    expect(_box(doc, 'a').width, closeTo(61.8, 0.5));
+    expect(_lastText(doc, 'd').last.left, closeTo(67.75, 0.5));
   });
 }

@@ -645,11 +645,18 @@ final class InlineBuilder {
     required bool glued,
     int closes = DocumentArena.noNode,
   }) {
+    // Spaces kept and free to wrap hang at the end of a line as collapsed
+    // ones do, and the end of a box after them with them.
+    final afterKeptSpace =
+        _blockStyle.whiteSpace == Kw.preWrap &&
+        script.endsInSpace &&
+        !_atLineStart;
     final afterSpace =
         (_pendingSpace &&
             _pendingBreaks == 0 &&
             !_atLineStart &&
             !_needsNbsp(_blockStyle.whiteSpace)) ||
+        afterKeptSpace ||
         script.endsInHangingEdge;
     final closesAfterSpace =
         glued && afterSpace && closes != DocumentArena.noNode;

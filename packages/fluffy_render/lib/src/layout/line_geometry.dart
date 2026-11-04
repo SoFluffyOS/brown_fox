@@ -277,7 +277,12 @@ final class LineGeometry {
       undone: undone,
     );
     if (edgeEnds.isNotEmpty) {
-      _undoBreakGlyphs(edgeEnds.keys, paragraph, perLine, undone: undone);
+      _undoBreakGlyphs(
+        edgeEnds.keys.where(script.isForcedBreak),
+        paragraph,
+        perLine,
+        undone: undone,
+      );
       EdgeLineEnds.shift(script, paragraph, perLine);
     }
     geometry

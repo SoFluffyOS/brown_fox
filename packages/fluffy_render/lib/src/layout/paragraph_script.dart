@@ -301,9 +301,9 @@ final class ParagraphScript {
   final List<int> hangingEdges = [];
 
   /// The line breaks written where a space stood before the ends of boxes
-  /// that close a line, each with how wide those ends are: the space is
-  /// taken out of the line and the ends take room on it, which the line is
-  /// moved by for its alignment (see `EdgeLineEnds`).
+  /// that close a line, or where spaces are kept the first of those ends,
+  /// each with how wide the ends are: they take room on the line, which the
+  /// line is moved by for its alignment (see `EdgeLineEnds`).
   Map<int, double> edgeEnds = const {};
 
   /// The out-of-flow boxes met in the text, in order, each with three
@@ -327,7 +327,12 @@ final class ParagraphScript {
     _ => blockStyle,
   };
 
+  /// Whether the last thing written is a space of text, which the end of
+  /// a box written next hangs after where spaces are kept.
+  bool endsInSpace = false;
+
   void addText(String text) {
+    if (text.isNotEmpty) endsInSpace = text.codeUnitAt(text.length - 1) == 0x20;
     // Characters none of the style's fonts has are drawn by the faces
     // Chrome falls back to, loaded before the paragraph is built.
     final fonts = _styles.fonts;
@@ -595,6 +600,7 @@ final class ParagraphScript {
     );
     _record(_pop, _none, 0);
     if (edge && !glued) endsInHangingEdge = true;
+    endsInSpace = false;
     _lineKnown = _lineKnown && _tracking;
     if (_lineKnown) _lineX += width;
     _end++;
@@ -726,6 +732,7 @@ final class ParagraphScript {
   /// border and margin of inline boxes and for `text-indent`.
   void addSpacer(double width, {int? hash}) {
     hasPlaceholders = true;
+    endsInSpace = false;
     _lineKnown = _lineKnown && _tracking;
     if (_lineKnown) _lineX += width;
     _end++;
