@@ -2396,7 +2396,7 @@ final class HtmlPainter {
       switch (name) {
         case 'svg':
           _svgEmbeds.svg = node;
-          _svg.paint(canvas, node, target);
+          _svg.paint(canvas, node, target, opacity: false);
         default:
           _paintCanvas(canvas, node, target);
       }

@@ -228,7 +228,16 @@ final class SvgRenderer
   late final int _xlinkHref = _atoms.intern('xlink:href');
 
   /// Paints the `<svg>` element [svg] into [dest].
-  void paint(ui.Canvas canvas, int svg, ui.Rect dest, {String? aspect}) {
+  ///
+  /// A host that applies the root's `opacity` to its box itself, as a page
+  /// does to an inline `<svg>`, passes false for [opacity].
+  void paint(
+    ui.Canvas canvas,
+    int svg,
+    ui.Rect dest, {
+    String? aspect,
+    bool opacity = true,
+  }) {
     if (dest.width <= 0 || dest.height <= 0) return;
     _aspectOverride = switch (aspect) {
       final value? => (svg, value),
@@ -282,11 +291,14 @@ final class SvgRenderer
     // picture, not with what it is drawn over.
     final blends = _blendsInside(svg);
     if (blends) canvas.saveLayer(null, ui.Paint());
-    final opacity = rootStyle.opacity;
-    if (opacity < 1) {
+    final rootOpacity = switch (opacity) {
+      true => rootStyle.opacity,
+      false => 1.0,
+    };
+    if (rootOpacity < 1) {
       canvas.saveLayer(
         null,
-        ui.Paint()..color = ui.Color.fromRGBO(0, 0, 0, opacity),
+        ui.Paint()..color = ui.Color.fromRGBO(0, 0, 0, rootOpacity),
       );
     }
     final mask = _masking.maskOf(svg, rootStyle);
@@ -317,7 +329,7 @@ final class SvgRenderer
       _masking.applyLayerClip(canvas, layer);
     }
     if (mask != DocumentArena.noNode) _masking.applyMask(canvas, mask, svg);
-    if (opacity < 1) canvas.restore();
+    if (rootOpacity < 1) canvas.restore();
     if (blends) canvas.restore();
     canvas.restore();
   }

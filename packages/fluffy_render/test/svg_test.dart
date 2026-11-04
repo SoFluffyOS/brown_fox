@@ -174,4 +174,14 @@ void main() {
       expect(px.at(80, 50), 0xFFFFFFFF);
     });
   });
+
+  test('an inline svg with opacity is faded once', () async {
+    final px = await render(
+      '<svg width="100" height="100" style="opacity:0.5">'
+      '<rect width="100" height="100" fill="#ff0000"/></svg>',
+    );
+    final pixel = px.at(50, 50);
+    // Half red over white: green and blue at half, not three quarters.
+    expect((pixel >> 8) & 0xFF, inInclusiveRange(125, 130));
+  });
 }
