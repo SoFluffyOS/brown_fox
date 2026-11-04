@@ -474,8 +474,12 @@ final class PreviewImages extends ReplacedSizes {
         fonts: _fonts.svg,
       );
       if (vector == null || _disposed) return false;
-      await vector.loadImages();
-      if (_disposed) return false;
+      // Only a picture that embeds bitmaps waits for them: the others are
+      // ready in the same turn, as before.
+      if (vector.hasImages) {
+        await vector.loadImages();
+        if (_disposed) return false;
+      }
       _vectors[source] = vector;
       if (fromNetwork) _arrived(source);
       return true;
