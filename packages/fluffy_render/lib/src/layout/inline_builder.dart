@@ -916,7 +916,9 @@ final class InlineBuilder {
     final offset =
         shift +
         switch (baseline.isNaN) {
-          true => boxHeight - engine.store.marginBottom[node],
+          // The bottom margin edge stands on the baseline, so the margin
+          // lifts the box and the line keeps its descent below.
+          true => boxHeight,
           false => topMargin + baseline,
         };
     final root = script.root;
