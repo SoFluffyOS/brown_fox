@@ -1,6 +1,7 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/svg_geometry.dart';
 import 'package:fluffy_js/src/dom/url_parts.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
@@ -84,6 +85,8 @@ final class ElementClasses {
     'SVGSVGElement': ['svg'],
     'SVGGElement': ['g'],
     'SVGPathElement': ['path'],
+    'SVGTextElement': ['text'],
+    'SVGImageElement': ['image'],
     'SVGCircleElement': ['circle'],
     'SVGRectElement': ['rect'],
     'SVGEllipseElement': ['ellipse'],
@@ -109,6 +112,8 @@ final class ElementClasses {
     'SVGSVGElement',
     'SVGGElement',
     'SVGPathElement',
+    'SVGTextElement',
+    'SVGImageElement',
     'SVGCircleElement',
     'SVGRectElement',
     'SVGEllipseElement',
@@ -133,6 +138,7 @@ final class ElementClasses {
     _constructor('SVGElement', svgProto);
     final graphics = JsObject(svgProto)..hidesFromEnumeration = true;
     _constructor('SVGGraphicsElement', graphics);
+    SvgGeometry(ctx).install(graphics);
     _constructor('HTMLUnknownElement', JsObject(htmlProto));
     for (final entry in _html.entries) {
       final proto = JsObject(htmlProto)..hidesFromEnumeration = true;
