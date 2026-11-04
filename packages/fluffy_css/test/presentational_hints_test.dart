@@ -188,4 +188,16 @@ void main() {
     expect(raw('g'), '0.5px 0.5px');
     expect(raw('r'), 'center 20px');
   });
+
+  test('fill and stroke keep context-fill and context-stroke', () {
+    final doc = StyledDocument(
+      '<svg><path id="p" fill="context-stroke" stroke="context-fill"/>'
+      '<g style="fill: context-fill"><path id="c"/></g></svg>',
+    );
+    String raw(String id, int prop) =>
+        doc.arena.atoms.resolve(doc.styleOfId(id).rawAtom(prop));
+    expect(raw('p', Prop.fill), 'context-stroke');
+    expect(raw('p', Prop.stroke), 'context-fill');
+    expect(raw('c', Prop.fill), 'context-fill');
+  });
 }

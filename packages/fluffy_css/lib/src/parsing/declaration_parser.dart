@@ -893,6 +893,11 @@ final class DeclarationParser {
     if (lower == 'none') return CssValue.none;
     if (lower == 'currentcolor') return CssValue.currentColor;
     if (lower.startsWith('url(')) return _rawValue(text);
+    // The paint of the element a `<use>` or a marker is drawn for, which
+    // the renderer finds where it draws.
+    if (lower == 'context-fill' || lower == 'context-stroke') {
+      return _rawValue(lower);
+    }
     return ValueParser.color(text);
   }
 
