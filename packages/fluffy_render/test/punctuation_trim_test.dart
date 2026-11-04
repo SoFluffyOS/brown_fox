@@ -110,4 +110,15 @@ void main() {
     expect(_widths(doc, 'a').single - _widths(doc, 'b').single, 8);
     expect(_widths(doc, 'c').single - _widths(doc, 'd').single, 8);
   });
+
+  test('an opening mark a wrap parts from the mark before is whole', () {
+    if (!_available) return markTestSkipped('the font is not installed');
+    final doc = _layout(
+      '<div id="a" style="width:112px">日本語の文章です引用とと、「次」</div>'
+      '<div id="b" style="width:112px;text-spacing-trim:trim-start">'
+      '日本語の文章です引用とと、「次」</div>',
+    );
+    expect(_widths(doc, 'a').last, 48);
+    expect(_widths(doc, 'b').last, 40);
+  });
 }

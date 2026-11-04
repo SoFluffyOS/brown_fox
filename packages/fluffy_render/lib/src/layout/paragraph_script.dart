@@ -406,9 +406,16 @@ final class ParagraphScript {
       _adjacentHalves = PunctuationTrim.adjacent(plainText);
       _adjacentAt = _end;
     }
-    if (lineStartHalves.isEmpty) return _adjacentHalves;
-    return {..._adjacentHalves, ...lineStartHalves};
+    if (lineStartHalves.isEmpty && partedMarks.isEmpty) return _adjacentHalves;
+    return {
+      ..._adjacentHalves.difference(partedMarks),
+      ...lineStartHalves,
+    };
   }
+
+  /// The opening marks a wrap parted from the mark before, which start a
+  /// line whole.
+  Set<int> partedMarks = const {};
 
   Set<int> _adjacentHalves = const {};
   int _adjacentAt = -1;
@@ -421,6 +428,7 @@ final class ParagraphScript {
     final fonts = _styles.fonts;
     if (fonts.platform != null) {
       fonts.prepareText(text, _styles.familyList(_fontStyle));
+      if (text.isNotEmpty) _pieces.add((_end, text, _fontStyle));
     }
     _record(_text, text, text.hashCode);
     if (clearNextBreak != Kw.none) {
@@ -583,6 +591,143 @@ final class ParagraphScript {
     return _lineX = width;
   }
 
+  /// The text written, each piece from its offset in the paragraph with the
+  /// style its font is of, `null` for a box, which ends the text shaped
+  /// together.
+  final List<(int, String, ComputedStyle?)> _pieces = [];
+
+  static const String _objectReplacement = '\uFFFC';
+
+  /// The stretches of the paragraph Chrome draws with another face than
+  /// their text style names first, as Chrome shapes text of one font
+  /// together and picks the faces of what its fonts lack (see
+  /// [TextStyleBuilder.hintedFaces]), with the face and the style of the
+  /// text, in order.
+  List<(int, int, String, ComputedStyle)> get hintedFaces =>
+      _hinted ??= _withReshaped(_findHinted());
+  List<(int, int, String, ComputedStyle)>? _hinted;
+
+  /// The stretches shaped again on their own at the starts of lines (see
+  /// [PunctuationTrim.trimmed]).
+  final List<(int, int)> _reshaped = [];
+
+  /// Takes the faces of each of [ranges] from what it holds alone, as
+  /// Chrome shapes the start of a line again. Whether any range is new.
+  bool reshapeAlone(List<(int, int)> ranges) {
+    var added = false;
+    for (final range in ranges) {
+      if (range.$2 <= range.$1 || _reshaped.contains(range)) continue;
+      _reshaped.add(range);
+      added = true;
+    }
+    if (added) _hinted = null;
+    return added;
+  }
+
+  List<(int, int, String, ComputedStyle)> _withReshaped(
+    List<(int, int, String, ComputedStyle)> found,
+  ) {
+    if (_reshaped.isEmpty) return found;
+    final out = <(int, int, String, ComputedStyle)>[];
+    for (final stretch in found) {
+      var (start, end, face, style) = stretch;
+      for (final (from, to) in _reshaped) {
+        if (to <= start || from >= end) continue;
+        if (from > start) out.add((start, from, face, style));
+        start = math.max(start, to);
+      }
+      if (start < end) out.add((start, end, face, style));
+    }
+    for (final (from, to) in _reshaped) {
+      final style = fontStyleAt(from);
+      if (style == null) continue;
+      final text = plainText.substring(from, to);
+      for (final (a, b, face) in _styles.hintedFaces(text, style)) {
+        out.add((from + a, from + b, face, style));
+      }
+    }
+    out.sort((a, b) => a.$1.compareTo(b.$1));
+    return out;
+  }
+
+  /// The style the font of the text at [offset] is of, when the page is
+  /// drawn with the system's fonts.
+  ComputedStyle? fontStyleAt(int offset) {
+    for (final (start, text, style) in _pieces) {
+      if (offset >= start && offset < start + text.length) return style;
+    }
+    return null;
+  }
+
+  List<(int, int, String, ComputedStyle)> _findHinted() {
+    if (_pieces.isEmpty) return const [];
+    final found = <(int, int, String, ComputedStyle)>[];
+    var index = 0;
+    while (index < _pieces.length) {
+      final (start, _, style) = _pieces[index];
+      if (style == null) {
+        index++;
+        continue;
+      }
+      final text = StringBuffer();
+      var end = index;
+      var reach = start;
+      while (end < _pieces.length) {
+        final (at, piece, pieceStyle) = _pieces[end];
+        final together =
+            at == reach &&
+            pieceStyle != null &&
+            _sameFont(pieceStyle, style) &&
+            !piece.contains('\n');
+        if (!together && end > index) break;
+        text.write(piece);
+        reach = at + piece.length;
+        end++;
+        if (!together) break;
+      }
+      index = end;
+      for (final (from, to, face) in _styles.hintedFaces(
+        text.toString(),
+        style,
+      )) {
+        found.add((start + from, start + to, face, style));
+      }
+    }
+    return found;
+  }
+
+  /// Whether text in [a] and [b] is drawn in one font, as Chrome shapes it
+  /// in one piece.
+  bool _sameFont(ComputedStyle a, ComputedStyle b) =>
+      identical(a, b) ||
+      (_styles.familyList(a) == _styles.familyList(b) &&
+          a.fontSize == b.fontSize &&
+          a.fontWeight == b.fontWeight &&
+          a.isItalic == b.isItalic);
+
+  /// The face Chrome draws the character at [offset] with where it is not
+  /// the first its text style names, else `null`.
+  String? hintedFaceAt(int offset) {
+    final stretches = hintedFaces;
+    if (stretches.isEmpty) return null;
+    var low = 0;
+    var high = stretches.length - 1;
+    while (low <= high) {
+      final middle = (low + high) >> 1;
+      final (start, end, face, _) = stretches[middle];
+      if (offset < start) {
+        high = middle - 1;
+        continue;
+      }
+      if (offset >= end) {
+        low = middle + 1;
+        continue;
+      }
+      return face;
+    }
+    return null;
+  }
+
   /// A tab [width] across, which takes the room of one code unit, that
   /// reaches the next of the stops [tab] says.
   void addTab(double width, TabStops tab) {
@@ -690,6 +835,16 @@ final class ParagraphScript {
       },
     );
     _record(_pop, _none, 0);
+    if (_styles.fonts.platform != null) {
+      _pieces.add((
+        _end,
+        switch (glued) {
+          true => '\u00A0',
+          false => ' ',
+        },
+        style,
+      ));
+    }
     if (edge && !glued) endsInHangingEdge = true;
     endsInSpace = false;
     _lineKnown = _lineKnown && _tracking;
@@ -728,7 +883,8 @@ final class ParagraphScript {
   /// that makes its inline box taller, as CJK text or emoji in a Latin font
   /// do with `line-height: normal`. Worked out the first time it is asked,
   /// which only laying out a native paragraph does.
-  bool get hasUsedFonts => _usedFonts ??= _findUsedFonts();
+  bool get hasUsedFonts =>
+      _usedFonts ??= hintedFaces.isNotEmpty || _findUsedFonts();
 
   bool? _usedFonts;
 
@@ -798,6 +954,7 @@ final class ParagraphScript {
     hasBoxes = true;
     _lineKnown = _lineKnown && _tracking;
     if (_lineKnown) _lineX += width;
+    _pieces.add((_end, _objectReplacement, null));
     _end++;
     _record(
       _placeholder,
@@ -927,6 +1084,7 @@ final class ParagraphScript {
     _ops.add(op);
     _args.add(arg);
     _spacedStretches = null;
+    _hinted = null;
     _shapeHash =
         ((_shapeHash * 0x01000193) ^ ((_shapeOp(op) << 56) ^ shapeHash)) &
         0x3FFFFFFFFFFFFFF;
@@ -1293,15 +1451,7 @@ final class ParagraphScript {
           at += arg.length;
           if (skipped == shown.length && shown.isNotEmpty) break;
           final added = shown.substring(skipped);
-          if (stretches.isEmpty && halves.isNotEmpty) {
-            _addHalved(builder, added, start, inside, halves);
-            break;
-          }
-          if (stretches.isEmpty) {
-            _addText(builder, added, inside);
-            break;
-          }
-          _addStretched(builder, added, start, inside, stretches);
+          _addFaced(builder, added, start, inside, halves, stretches);
         case _placeholder when arg is _Placeholder:
           at++;
           if (at <= from) break;
@@ -1318,6 +1468,82 @@ final class ParagraphScript {
       }
     }
     return builder.build();
+  }
+
+  /// Adds [text], which starts at offset [from], with the stretches Chrome
+  /// draws in another face (see [hintedFaces]) in the style of that face.
+  void _addFaced(
+    ui.ParagraphBuilder builder,
+    String text,
+    int from,
+    (ComputedStyle, bool)? inside,
+    Set<int> halves,
+    Map<int, double> stretches,
+  ) {
+    final faced = hintedFaces;
+    final to = from + text.length;
+    var done = 0;
+    if (faced.isNotEmpty && faced.first.$1 < to && faced.last.$2 > from) {
+      for (final (start, end, face, style) in faced) {
+        if (end <= from || start >= to) continue;
+        final a = math.max(start, from) - from;
+        final b = math.min(end, to) - from;
+        if (a > done) {
+          _addShown(
+            builder,
+            text.substring(done, a),
+            from + done,
+            inside,
+            halves,
+            stretches,
+          );
+        }
+        builder.pushStyle(_styles.cachedFacedStyle(style, face));
+        _addShown(
+          builder,
+          text.substring(a, b),
+          from + a,
+          inside,
+          halves,
+          stretches,
+        );
+        builder.pop();
+        done = b;
+      }
+    }
+    if (done == 0) {
+      _addShown(builder, text, from, inside, halves, stretches);
+      return;
+    }
+    if (done < text.length) {
+      _addShown(
+        builder,
+        text.substring(done),
+        from + done,
+        inside,
+        halves,
+        stretches,
+      );
+    }
+  }
+
+  void _addShown(
+    ui.ParagraphBuilder builder,
+    String text,
+    int from,
+    (ComputedStyle, bool)? inside,
+    Set<int> halves,
+    Map<int, double> stretches,
+  ) {
+    if (stretches.isEmpty && halves.isNotEmpty) {
+      _addHalved(builder, text, from, inside, halves);
+      return;
+    }
+    if (stretches.isEmpty) {
+      _addText(builder, text, inside);
+      return;
+    }
+    _addStretched(builder, text, from, inside, stretches);
   }
 
   /// Opens the style [op] with argument [arg] records, in [builder] and

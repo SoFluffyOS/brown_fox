@@ -62,6 +62,13 @@ abstract final class PunctuationTrim {
   /// [paragraph], laid out [width] wide, with each opening mark that starts
   /// a line set half wide where the script's `text-spacing-trim` asks for
   /// it, or [paragraph] itself when no line starts with one.
+  ///
+  /// Chrome shapes the start of a wrapped line again, on its own, where it
+  /// trims an opening mark there or where the wrap parted a pair of marks
+  /// set closer together: up to where the text may be cut without shaping
+  /// it otherwise. The mark the wrap parted from the one before is whole
+  /// again, and what is shaped again takes its faces by itself, so a lone
+  /// 「 takes the face of 「 in the text's language.
   static ui.Paragraph trimmed(
     ParagraphScript script,
     ui.Paragraph paragraph,
@@ -69,9 +76,11 @@ abstract final class PunctuationTrim {
   ) {
     final mode = script.blockStyle.keywordOf(Prop.textSpacingTrim);
     final trimsStarts = mode == Kw.trimStart || mode == Kw.spaceFirst;
-    if (!trimsStarts || !script.mayTrimPunctuation) return paragraph;
+    if (mode == Kw.spaceAll || !script.mayTrimPunctuation) return paragraph;
     final text = script.plainText;
     final starts = <int>{};
+    final parted = <int>{};
+    final reshaped = <(int, int)>[];
     var lineStart = 0;
     var wrapped = false;
     while (lineStart < text.length) {
@@ -83,10 +92,17 @@ abstract final class PunctuationTrim {
           _takesNoRoom(paragraph, first)) {
         first++;
       }
-      if (kept &&
-          first < text.length &&
-          _kindOf(text.codeUnitAt(first)) == _open) {
-        starts.add(first);
+      final opens =
+          first < text.length && _kindOf(text.codeUnitAt(first)) == _open;
+      if (trimsStarts && kept && opens) starts.add(first);
+      final wrappedAt = wrapped && lineStart > 0 && first < text.length;
+      if (wrappedAt && trimsStarts && opens) {
+        reshaped.add((first, _safeAfter(text, first + 1)));
+      } else if (wrappedAt && _paired(text, first)) {
+        if (opens) parted.add(first);
+        reshaped
+          ..add((first, _safeAfter(text, first)))
+          ..add((_safeBefore(script, paragraph, text, first), first));
       }
       final lineEnd = paragraph
           .getLineBoundary(ui.TextPosition(offset: lineStart))
@@ -101,8 +117,12 @@ abstract final class PunctuationTrim {
       lineStart = next;
     }
     final fresh = starts.difference(script.halfWidths);
-    if (fresh.isEmpty) return paragraph;
-    script.lineStartHalves = {...script.lineStartHalves, ...fresh};
+    final whole = parted.difference(script.partedMarks);
+    final refaced = script.reshapeAlone(reshaped);
+    if (fresh.isEmpty && whole.isEmpty && !refaced) return paragraph;
+    script
+      ..lineStartHalves = {...script.lineStartHalves, ...fresh}
+      ..partedMarks = {...script.partedMarks, ...whole};
     final rebuilt = script.build(
       rewritten: {
         for (final offset in script.forcedBreaks)
@@ -112,6 +132,74 @@ abstract final class PunctuationTrim {
     paragraph.dispose();
     return rebuilt;
   }
+
+  /// Whether the marks before [at] in [text] and at it are a pair set
+  /// closer together, which the text cannot be cut between without shaping
+  /// it otherwise.
+  static bool _paired(String text, int at) {
+    if (at <= 0 || at >= text.length) return false;
+    var before = at - 1;
+    while (before > 0 && text.codeUnitAt(before) == _zeroWidth) {
+      before--;
+    }
+    final last = _kindOf(text.codeUnitAt(before));
+    final kind = _kindOf(text.codeUnitAt(at));
+    final trimsThis = kind == _open && last != _other && last != _closeNarrow;
+    final trimsLast =
+        (last == _close || last == _dot) &&
+        (kind == _close ||
+            kind == _dot ||
+            kind == _middle ||
+            kind == _closeNarrow);
+    return trimsThis || trimsLast;
+  }
+
+  /// The first offset from [from] in [text] the text may be cut at.
+  static int _safeAfter(String text, int from) {
+    var at = from;
+    while (at < text.length && _paired(text, at)) {
+      at++;
+    }
+    return at;
+  }
+
+  /// The last offset before [to] in [text] the text may be cut at, the
+  /// end of a line the wrap parted a pair at: before the mark there, and
+  /// before each character the font sets closer to the one after it.
+  static int _safeBefore(
+    ParagraphScript script,
+    ui.Paragraph paragraph,
+    String text,
+    int to,
+  ) {
+    var at = to - 1;
+    while (at > 0 &&
+        (_paired(text, at) || _kerned(script, paragraph, at - 1))) {
+      at--;
+    }
+    return at;
+  }
+
+  /// Whether the character at [offset] stands narrower or wider in
+  /// [paragraph] than alone, as a font's kerning with the next sets it.
+  static bool _kerned(
+    ParagraphScript script,
+    ui.Paragraph paragraph,
+    int offset,
+  ) {
+    final style = script.fontStyleAt(offset);
+    if (style == null) return false;
+    final text = script.plainText;
+    final unit = text.codeUnitAt(offset);
+    if (unit < 0x3000 || unit & 0xFC00 == 0xD800) return false;
+    final boxes = paragraph.getBoxesForRange(offset, offset + 1);
+    if (boxes.isEmpty) return false;
+    final laid = boxes.first.right - boxes.first.left;
+    final alone = script.styles.textWidth(style, text[offset]);
+    return (laid - alone).abs() > _kernSlack;
+  }
+
+  static const double _kernSlack = 0.05;
 
   static bool _takesNoRoom(ui.Paragraph paragraph, int offset) => paragraph
       .getBoxesForRange(offset, offset + 1)

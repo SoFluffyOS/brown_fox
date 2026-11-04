@@ -51,6 +51,9 @@ final class PlatformRulesCatalog implements FontCatalog {
   SystemFontFace? fallbackFor(int codePoint, String lang) => null;
 
   @override
+  SystemFontFace? firstFaceFor(int codePoint, String lang) => null;
+
+  @override
   int rankOf(SystemFontFace face, String lang) => 0;
 
   @override

@@ -306,6 +306,42 @@ final class FontResolver {
     ], blocked: font.blocked);
   }
 
+  /// The stretches of [text], in the fonts of [cssList], that Chrome draws
+  /// with another face than the font list of [resolve] gives them, each
+  /// with that face's engine name (see [PlatformFontChoices.hintedFaces]).
+  List<(int, int, String)> hintedFaces(String text, String? cssList) {
+    final choices = _choices;
+    if (choices == null) return const [];
+    final (stretches, added) = choices.hintedFaces(
+      text,
+      ownFamilies: _namedFamilies(cssList),
+      lang: lang,
+    );
+    if (added) {
+      fallbackVersion++;
+      _cache.clear();
+    }
+    return stretches;
+  }
+
+  /// What [cssList] resolves to for characters Chrome draws with the face
+  /// [face]: the families it names, then [face] ahead of the other faces
+  /// characters fell back to.
+  ResolvedFont resolveFaced(String? cssList, String face) {
+    final font = resolve(cssList);
+    final platformFallbacks = _platformFallbacks();
+    final named = (font.fallbacks.length - platformFallbacks.length).clamp(
+      0,
+      font.fallbacks.length,
+    );
+    return ResolvedFont(font.family, [
+      ...font.fallbacks.take(named),
+      face,
+      for (final family in platformFallbacks)
+        if (family != face) family,
+    ], blocked: font.blocked);
+  }
+
   String _map(String name) {
     if (_choices case final choices?) return _mapPlatform(choices, name);
     final lower = name.toLowerCase();

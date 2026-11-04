@@ -1,5 +1,6 @@
 import 'package:fluffy_render/src/text/system_fonts/emoji_presentation.dart';
 import 'package:fluffy_render/src/text/system_fonts/fontconfig_catalog.dart';
+import 'package:fluffy_render/src/text/system_fonts/hinted_fallback.dart';
 import 'package:fluffy_render/src/text/system_fonts/platform_fonts.dart';
 import 'package:fluffy_render/src/text/system_fonts/seen_characters.dart';
 import 'package:fluffy_render/src/text/system_fonts/system_font_face.dart';
@@ -146,6 +147,104 @@ final class PlatformFontChoices {
       if (emoji) _emojiFamilies.add(face.engineFamily);
     }
     return added;
+  }
+
+  /// The stretches of [text] in [lang] that Chrome draws with another face
+  /// than the text engine takes from the fallbacks of [lang]: what none of
+  /// [ownFamilies] has, each with the engine name of Chrome's face, which is
+  /// loaded. Chrome picks a face for what its fonts lack in a run of one
+  /// script by a hint character (see [HintedFallback]), where the text
+  /// engine takes each character's first face of the order that has it.
+  /// Whether a face was added comes with them.
+  (List<(int, int, String)>, bool) hintedFaces(
+    String text, {
+    required Iterable<String> ownFamilies,
+    required String lang,
+  }) {
+    final looks = fonts.catalog.loadsFiles && _mayFallBack(text);
+    if (!looks) return (const [], false);
+    final own = [for (final family in ownFamilies) ...?_usedFaces[family]];
+    final plainCovered = _drawsPlain(own);
+    bool owned(int codePoint) =>
+        (plainCovered && codePoint < _plainEnd) ||
+        _ignorable(codePoint) ||
+        EmojiPresentation.of(codePoint) ||
+        _covers(own, codePoint);
+    if (!_lacksAny(text, owned)) return (const [], false);
+    final faces = HintedFallback.facesOf<SystemFontFace>(
+      text,
+      owned: owned,
+      faceFor: (codePoint) => fonts.catalog.firstFaceFor(codePoint, lang),
+      covers: (face, codePoint) => face.coverage.contains(codePoint),
+    );
+    if (faces.isEmpty) return (const [], false);
+    var added = false;
+    for (final face in {...faces.values}) {
+      if (_addFallback(face, lang)) added = true;
+    }
+    final loaded = _fallbackFaces[lang] ?? const <SystemFontFace>[];
+    final stretches = <(int, int, String)>[];
+    for (final MapEntry(key: at, value: face) in faces.entries) {
+      if (!loaded.any((known) => known.engineFamily == face.engineFamily)) {
+        continue;
+      }
+      final codePoint = _codePointAt(text, at);
+      SystemFontFace? natural;
+      for (final known in loaded) {
+        if (!known.coverage.contains(codePoint)) continue;
+        natural = known;
+        break;
+      }
+      if (natural?.engineFamily == face.engineFamily) continue;
+      final end =
+          at +
+          switch (codePoint >= 0x10000) {
+            true => 2,
+            false => 1,
+          };
+      if (stretches.isNotEmpty) {
+        final (start, last, family) = stretches.last;
+        if (last == at && family == face.engineFamily) {
+          stretches.last = (start, end, family);
+          continue;
+        }
+      }
+      stretches.add((at, end, face.engineFamily));
+    }
+    return (stretches, added);
+  }
+
+  static bool _lacksAny(String text, bool Function(int codePoint) owned) {
+    for (var index = 0; index < text.length; index++) {
+      if (!owned(_codePointAt(text, index))) return true;
+    }
+    return false;
+  }
+
+  static bool _mayFallBack(String text) {
+    for (var index = 0; index < text.length; index++) {
+      if (text.codeUnitAt(index) >= _plainEnd) return true;
+    }
+    return false;
+  }
+
+  /// Characters no face is looked for: controls, the marks that only steer
+  /// layout and the object replacement character of a box.
+  static bool _ignorable(int codePoint) =>
+      codePoint < 0x20 ||
+      (codePoint >= 0x200B && codePoint <= 0x200F) ||
+      (codePoint >= 0x2028 && codePoint <= 0x202E) ||
+      (codePoint >= 0x2060 && codePoint <= 0x206F) ||
+      (codePoint >= 0xFE00 && codePoint <= 0xFE0F) ||
+      codePoint == 0xFEFF ||
+      codePoint == 0xFFFC;
+
+  static int _codePointAt(String text, int index) {
+    final unit = text.codeUnitAt(index);
+    if (unit & 0xFC00 != 0xD800 || index + 1 >= text.length) return unit;
+    final low = text.codeUnitAt(index + 1);
+    if (low & 0xFC00 != 0xDC00) return unit;
+    return 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00);
   }
 
   /// [fallbacks], the fallbacks of text in [lang], with the faces emoji

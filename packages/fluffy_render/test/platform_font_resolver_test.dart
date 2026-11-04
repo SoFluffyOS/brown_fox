@@ -172,4 +172,40 @@ void main() {
       expect(loaded, ['Ubuntu', 'NotoSansGeorgian']);
     });
   });
+
+  group('the faces Chrome picks by a hint character', () {
+    test('a lone corner bracket takes its own face in the language', () {
+      final (resolver, _) = _resolver();
+      resolver.prepareText('x「', 'Liberation Sans');
+      expect(resolver.hintedFaces('x「', 'Liberation Sans'), [
+        (1, 2, 'NotoSansMongolian'),
+      ]);
+      expect(
+        resolver.resolveFaced('Liberation Sans', 'NotoSansMongolian').fallbacks,
+        ['NotoSansMongolian', 'NotoSansCJKJP'],
+      );
+    });
+
+    test('a bracket with an ideograph takes the face of the ideograph', () {
+      final (resolver, _) = _resolver();
+      resolver.prepareText('x「次」', 'Liberation Sans');
+      expect(resolver.hintedFaces('x「次」', 'Liberation Sans'), isEmpty);
+    });
+
+    test('two marks before an ideograph take the face of the second', () {
+      final (resolver, _) = _resolver();
+      resolver.prepareText('x「「次', 'Liberation Sans');
+      expect(resolver.hintedFaces('x「「次', 'Liberation Sans'), [
+        (1, 3, 'NotoSansMongolian'),
+      ]);
+    });
+
+    test('a closing bracket after Latin text is a run of its own', () {
+      final (resolver, _) = _resolver();
+      resolver.prepareText('「次x」', 'Liberation Sans');
+      expect(resolver.hintedFaces('「次x」', 'Liberation Sans'), [
+        (3, 4, 'NotoSansMongolian'),
+      ]);
+    });
+  });
 }

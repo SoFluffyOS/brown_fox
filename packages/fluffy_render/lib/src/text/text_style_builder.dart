@@ -45,8 +45,11 @@ final class TextStyleBuilder {
   /// The inline boxes of lines, measured as Chrome measures them.
   late final InlineMetrics boxes = InlineMetrics(
     (style) => _spacing.emsOf(fonts.resolve(_familyList(style)).family),
-    (style, group, sample) {
-      final font = fonts.resolve(_familyList(style));
+    (style, group, sample, face) {
+      final font = switch (face) {
+        null => fonts.resolve(_familyList(style)),
+        _ => fonts.resolveFaced(_familyList(style), face),
+      };
       return _spacing.emsDrawing(font.family, font.fallbacks, group, sample);
     },
   );
@@ -79,6 +82,30 @@ final class TextStyleBuilder {
     if (fonts.platform == null) return;
     fonts.prepareText(text, _familyList(style));
   }
+
+  /// The stretches of [text] in [style] Chrome draws with another face
+  /// than the text style of [style] does (see [FontResolver.hintedFaces]).
+  List<(int, int, String)> hintedFaces(String text, ComputedStyle style) {
+    if (fonts.platform == null) return const [];
+    return fonts.hintedFaces(text, _familyList(style));
+  }
+
+  /// The style characters of [style] Chrome draws with the face [face] are
+  /// pushed in, over the style of their text: only the font list changes,
+  /// [face] moved ahead of the faces characters fell back to.
+  ui.TextStyle cachedFacedStyle(ComputedStyle style, String face) {
+    _dropStaleStyles();
+    final kept = _faced[style] ??= {};
+    if (kept[face] case final known?) return known;
+    final faced = fonts.resolveFaced(_familyList(style), face);
+    return kept[face] = ui.TextStyle(
+      fontFamily: faced.family,
+      fontFamilyFallback: faced.fallbacks,
+    );
+  }
+
+  final Map<ComputedStyle, Map<String, ui.TextStyle>> _faced =
+      HashMap.identity();
 
   /// The style emoji in [style] are pushed in, over the style of their
   /// text: only the font list changes, the color emoji font moved ahead of
@@ -321,6 +348,7 @@ final class TextStyleBuilder {
     _small.clear();
     _chars.clear();
     _emoji.clear();
+    _faced.clear();
     _spacing.clear();
     upright.clear();
     combined.clear();
@@ -339,6 +367,7 @@ final class TextStyleBuilder {
     _plainSeparators.clear();
     _small.clear();
     _emoji.clear();
+    _faced.clear();
   }
 
   /// Small capitals: no font here carries them, so the capital letters are

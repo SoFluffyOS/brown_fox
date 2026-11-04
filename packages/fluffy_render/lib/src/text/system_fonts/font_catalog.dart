@@ -25,6 +25,11 @@ abstract interface class FontCatalog {
   /// fonts the text names has it, or `null` when no font has it.
   SystemFontFace? fallbackFor(int codePoint, String lang);
 
+  /// The face the platform puts first for [codePoint] in text of [lang],
+  /// as Chrome asks it for the face of one character, or `null` when no
+  /// font has it.
+  SystemFontFace? firstFaceFor(int codePoint, String lang);
+
   /// Where [face] stands in the fallback order of [lang]; lower first.
   int rankOf(SystemFontFace face, String lang);
 

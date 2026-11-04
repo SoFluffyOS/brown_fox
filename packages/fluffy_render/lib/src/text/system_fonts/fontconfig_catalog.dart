@@ -223,6 +223,27 @@ final class FontconfigCatalog implements FontCatalog {
     };
   }
 
+  @override
+  SystemFontFace? firstFaceFor(int codePoint, String lang) {
+    final order = _orderFor(lang);
+    if (order == null) return null;
+    final known = _firsts.putIfAbsent(order.$1, () => {});
+    final found = known[codePoint] ??= _firstIn(order.$2, codePoint);
+    return switch (found) {
+      < 0 => null,
+      _ => _faces[found],
+    };
+  }
+
+  int _firstIn(Int32List order, int codePoint) {
+    for (final id in order) {
+      if (_faces[id].coverage.contains(codePoint)) return id;
+    }
+    return -1;
+  }
+
+  final Map<String, Map<int, int>> _firsts = {};
+
   /// [ranks] made twice as far apart, with each face that carries the
   /// punctuation of Chinese and Japanese text but no ideograph moved just
   /// after the first face that draws ideographs: the text engine takes a

@@ -474,14 +474,21 @@ final class _LineWalk implements ScriptVisitor {
   /// is on.
   void _liftUsedFonts(String text, int start) {
     final style = _parentStyle ?? script.blockStyle;
+    final faced = script.hintedFaces.isNotEmpty;
     var runGroup = -1;
+    String? runFace;
     var runStart = 0;
     var runEnd = 0;
     var sampleEnd = 0;
     void flush() {
       if (runGroup < 0) return;
       final sample = text.substring(runStart, sampleEnd);
-      final used = _metrics.usedFontBox(style, runGroup, sample);
+      final used = _metrics.usedFontBox(
+        style,
+        runGroup,
+        sample,
+        face: runFace,
+      );
       runGroup = -1;
       if (used == null) return;
       final from = _lineOf(start + runStart);
@@ -499,9 +506,14 @@ final class _LineWalk implements ScriptVisitor {
       }
       final (codePoint, units) = ParagraphScript.codePointAt(text, index);
       final group = InlineMetrics.groupOf(codePoint);
-      if (group != runGroup) {
+      final face = switch (faced) {
+        true => script.hintedFaceAt(start + index),
+        false => null,
+      };
+      if (group != runGroup || face != runFace) {
         flush();
         runGroup = group;
+        runFace = face;
         runStart = index;
         sampleEnd = index + units;
       }

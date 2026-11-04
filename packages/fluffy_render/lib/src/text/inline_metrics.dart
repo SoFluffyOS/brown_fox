@@ -53,13 +53,19 @@ final class InlineMetrics {
   final FontEms Function(ComputedStyle style) _emsOf;
 
   /// The unrounded metrics of the font that draws [sample], the first
-  /// character of [group], in the fonts [style] names.
-  final FontEms Function(ComputedStyle style, int group, String sample)?
+  /// character of [group], in the fonts [style] names, or in the face
+  /// `face` where Chrome draws it with that one.
+  final FontEms Function(
+    ComputedStyle style,
+    int group,
+    String sample,
+    String? face,
+  )?
   _drawingEmsOf;
 
   final Map<ComputedStyle, RoundedFont> _fonts = HashMap.identity();
   final Map<ComputedStyle, BoxExtent> _boxes = HashMap.identity();
-  final Map<(ComputedStyle, int), BoxExtent?> _usedBoxes = {};
+  final Map<(ComputedStyle, int, String?), BoxExtent?> _usedBoxes = {};
 
   static const RoundedFont _none = (ascent: 0, descent: 0, lineGap: 0);
 
@@ -92,7 +98,12 @@ final class InlineMetrics {
   /// it used: that font's rounded ascent and descent, each with its half of
   /// the font's rounded line gap, or `null` when the box already reaches as
   /// far.
-  BoxExtent? usedFontBox(ComputedStyle style, int group, String sample) {
+  BoxExtent? usedFontBox(
+    ComputedStyle style,
+    int group,
+    String sample, {
+    String? face,
+  }) {
     final measure = _drawingEmsOf;
     if (measure == null) return null;
     final lineHeightSet = switch (style.kindOf(Prop.lineHeight)) {
@@ -100,10 +111,10 @@ final class InlineMetrics {
       _ => false,
     };
     if (lineHeightSet) return null;
-    final key = (style, group);
+    final key = (style, group, face);
     if (_usedBoxes.containsKey(key)) return _usedBoxes[key];
     final size = style.fontSize;
-    final ems = measure(style, group, sample);
+    final ems = measure(style, group, sample, face);
     final ascent = _whole(ems.ascent * size);
     final descent = _whole(ems.descent * size);
     final gap = _whole(ems.gap * size);
