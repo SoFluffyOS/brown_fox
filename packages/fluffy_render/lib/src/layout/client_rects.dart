@@ -1158,7 +1158,28 @@ final class ClientRects {
   /// pieces of a split inline.
   List<ui.Rect> _withBlocks(int node, List<ui.Rect> fragments, List<int> keys) {
     final blocks = <(int, ui.Rect)>[];
+    // A generated box that is a block splits the inline as an element does:
+    // `::before` ahead of what the inline holds, `::after` past it.
+    void generated(int parent, {required bool before}) {
+      if (_arena.pseudoNodes.isEmpty) return;
+      final pseudo = _arena.pseudoOf(parent, before: before);
+      if (pseudo == DocumentArena.noNode) return;
+      final style = engine.style(pseudo);
+      final isBlock =
+          !style.isDisplayNone &&
+          !style.isOutOfFlow &&
+          engine.classify(pseudo) == FlowKind.block &&
+          style.display != Kw.inline;
+      if (!isBlock) return;
+      final key = switch (before) {
+        true => parent,
+        false => 1 << 30,
+      };
+      blocks.add((key, engine.borderBoxInDocument(pseudo)));
+    }
+
     void collect(int parent) {
+      generated(parent, before: true);
       var child = _arena.flatFirstChild(parent);
       while (child != DocumentArena.noNode) {
         if (_arena.isElement(child)) {
@@ -1181,6 +1202,7 @@ final class ClientRects {
         }
         child = _arena.flatNextSibling(child);
       }
+      generated(parent, before: false);
     }
 
     collect(node);

@@ -1173,25 +1173,38 @@ final class LayoutEngine {
   }
 
   bool _hasBlockDescendant(int node) {
-    var child = arena.flatFirstChild(node);
-    while (child != DocumentArena.noNode) {
-      if (arena.isElement(child)) {
-        final computed = style(child);
-        if (!computed.isDisplayNone && !computed.isOutOfFlow) {
-          final display = computed.display;
-          final inlineLevel =
-              display == Kw.inline ||
-              display == Kw.inlineBlock ||
-              display == Kw.inlineFlex ||
-              display == Kw.inlineGrid ||
-              display == Kw.inlineTable;
-          if (!inlineLevel) return true;
-          if (display == Kw.inline && _hasBlockDescendant(child)) return true;
+    // Generated boxes count as children: a `::before` that is a block
+    // splits its inline as an element would.
+    if (arena.pseudoNodes.isNotEmpty) {
+      for (final before in const [true, false]) {
+        final pseudo = arena.pseudoOf(node, before: before);
+        if (pseudo != DocumentArena.noNode && _isBlockInside(pseudo)) {
+          return true;
         }
       }
+    }
+    var child = arena.flatFirstChild(node);
+    while (child != DocumentArena.noNode) {
+      if (arena.isElement(child) && _isBlockInside(child)) return true;
       child = arena.flatNextSibling(child);
     }
     return false;
+  }
+
+  /// Whether the element [child] of an inline is a block in its flow, or an
+  /// inline that holds one.
+  bool _isBlockInside(int child) {
+    final computed = style(child);
+    if (computed.isDisplayNone || computed.isOutOfFlow) return false;
+    final display = computed.display;
+    final inlineLevel =
+        display == Kw.inline ||
+        display == Kw.inlineBlock ||
+        display == Kw.inlineFlex ||
+        display == Kw.inlineGrid ||
+        display == Kw.inlineTable;
+    if (!inlineLevel) return true;
+    return display == Kw.inline && _hasBlockDescendant(child);
   }
 
   /// Whether [node] runs on with the text around it in one anonymous item
