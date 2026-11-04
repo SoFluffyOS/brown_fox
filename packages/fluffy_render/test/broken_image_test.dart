@@ -41,6 +41,22 @@ void main() {
     expect(line.height, 16);
   });
 
+  test('a broken image with alt text and a line height of its own is that '
+      'tall, at least the icon, its text centred in it', () {
+    final document = _page(
+      '<!doctype html><div style="font:10px/10px Ahem">'
+      '<img id="a" alt="ab" src="x" style="font:10px/30px Ahem">'
+      '<img id="b" alt="ab" src="x" style="font:10px/12px Ahem"></div>',
+    );
+    final tall = document.layout.borderBoxInDocument(document.byId('a'));
+    final short = document.layout.borderBoxInDocument(document.byId('b'));
+    expect(tall.height, 30);
+    expect(short.height, 16);
+    // Both stand on their text's baseline: 8 + 10 below the top of the
+    // first and 8 + 1 below the top of the second.
+    expect(short.top - tall.top, 9);
+  });
+
   test('a broken image with alt text grows its line by its padding', () {
     final plain = _page(
       '<p id="p" style="margin:0"><img alt="ab" src="x"></p>',

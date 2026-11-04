@@ -52,13 +52,36 @@ abstract final class BrokenAlt {
         .replaceAll(_edgeSpaces, '');
   }
 
-  /// The style the text takes in a line: that of the inline box around the
-  /// picture, so it is tinted and underlined like the link it sits in.
-  static ComputedStyle shownStyle(LayoutEngine engine, int node) {
+  /// The style the text takes in a line: the picture's own, as Chrome
+  /// draws the fallback inside the picture, so its font, line height and
+  /// color are those it sets. Where those are the inline box's around it,
+  /// the text takes that box's style, which carries the underline of the
+  /// link it sits in.
+  static ComputedStyle shownStyle(LayoutEngine engine, int node) =>
+      engine.style(_shownNode(engine, node));
+
+  /// The style id of [shownStyle], which keys what is measured in it.
+  static int shownStyleId(LayoutEngine engine, int node) =>
+      engine.arena.styleId[_shownNode(engine, node)];
+
+  /// [node], or the inline box around it whose style its text takes.
+  static int _shownNode(LayoutEngine engine, int node) {
+    final own = engine.style(node);
     final parent = engine.arena.flatParent(node);
-    return switch (parent == DocumentArena.noNode) {
-      true => engine.style(node),
-      false => engine.style(parent),
+    if (parent == DocumentArena.noNode) return node;
+    final around = engine.style(parent);
+    final sameText =
+        own.fontSize == around.fontSize &&
+        own.color == around.color &&
+        own.fontWeight == around.fontWeight &&
+        own.isItalic == around.isItalic &&
+        own.rawAtom(Prop.fontFamily) == around.rawAtom(Prop.fontFamily) &&
+        own.kindOf(Prop.lineHeight) == around.kindOf(Prop.lineHeight) &&
+        own.numberOf(Prop.lineHeight) == around.numberOf(Prop.lineHeight) &&
+        own.pxOf(Prop.lineHeight) == around.pxOf(Prop.lineHeight);
+    return switch (sameText) {
+      true => parent,
+      false => node,
     };
   }
 

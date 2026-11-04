@@ -370,11 +370,7 @@ final class InlineBuilder {
     final alt = BrokenAlt.textOf(engine, node);
     if (_pendingSpace && _pendingBreaks == 0) _flushPending();
     final shown = BrokenAlt.shownStyle(engine, node);
-    final parent = _arena.flatParent(node);
-    final styleId = switch (parent == DocumentArena.noNode) {
-      true => _arena.styleId[node],
-      false => _arena.styleId[parent],
-    };
+    final styleId = BrokenAlt.shownStyleId(engine, node);
     // Spacing around the text is not underlined, as in a browser.
     script.pushPlainStyle(shown);
     final metrics = BoxMetrics(style, width);
