@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/line_plan.dart';
+import 'package:fluffy_render/src/text/text_shadows.dart';
 
 /// One paragraph of inline content inside a block: consecutive inline-level
 /// children laid out as lines. A block with only block children has none; a
@@ -21,6 +22,10 @@ final class InlineRun {
   double x = 0;
   double y = 0;
   double width = 0;
+
+  /// The passes that draw the text shadows of the run, first drawn first;
+  /// `null` until its paragraph was first drawn.
+  List<TextShadowPass>? textShadowPasses;
 
   /// How far the text engine draws the glyphs to the right of where the
   /// lines start, which the run's [x] is moved back by.

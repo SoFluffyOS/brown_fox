@@ -8,5 +8,6 @@ export 'package:fluffy_render/src/text/script_runs/script_runs.dart';
 export 'package:fluffy_render/src/text/svg_text_styles.dart';
 export 'package:fluffy_render/src/text/system_fonts/system_fonts.dart';
 export 'package:fluffy_render/src/text/text_picture_cache.dart';
+export 'package:fluffy_render/src/text/text_shadows.dart';
 export 'package:fluffy_render/src/text/text_style_builder.dart';
 export 'package:fluffy_render/src/text/upright_text.dart';

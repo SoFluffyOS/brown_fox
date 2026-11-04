@@ -1254,6 +1254,7 @@ final class FluffyDocument extends ChangeNotifier {
   void releaseCaches({bool layout = false}) {
     this.layout.paragraphs.clear();
     this.layout.pictures.clear();
+    this.layout.shadowPictures.clear();
     if (!layout) return;
     this.layout.store.release();
     this.layout.scripts.clear();

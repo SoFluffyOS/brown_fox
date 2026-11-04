@@ -9,6 +9,7 @@ import 'package:fluffy_render/src/text/font_resolver.dart';
 import 'package:fluffy_render/src/text/font_x_height.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/line_spacing.dart';
+import 'package:fluffy_render/src/text/text_shadows.dart';
 import 'package:fluffy_render/src/text/upright_styles.dart';
 import 'package:fluffy_render/src/text/upright_text.dart';
 
@@ -18,7 +19,6 @@ final class TextStyleBuilder {
 
   final AtomTable atoms;
   final FontResolver fonts;
-  final Map<int, List<ui.Shadow>> _shadows = {};
   final LineSpacing _spacing = LineSpacing();
   final Map<ComputedStyle, ui.TextStyle> _decorated = HashMap.identity();
   final Map<ComputedStyle, ui.TextStyle> _plain = HashMap.identity();
@@ -384,68 +384,28 @@ final class TextStyleBuilder {
 
   static const double smallCapsScale = 0.7;
 
-  /// The shadows of `text-shadow`, parsed once per value.
-  List<ui.Shadow>? _shadowsOf(ComputedStyle style) {
-    final atom = style.rawAtom(Prop.textShadow);
-    if (atom < 0) return null;
-    final cached = _shadows[atom];
-    if (cached != null) {
-      return switch (cached.isEmpty) {
-        true => null,
-        false => cached,
-      };
-    }
-    final text = atoms.resolve(atom).trim();
-    final result = <ui.Shadow>[];
-    if (text.toLowerCase() != 'none') {
-      for (final part in _splitCommas(text)) {
-        final lengths = <double>[];
-        var color = style.color;
-        for (final word in ValueParser.tokens(part)) {
-          if (ValueParser.length(word.toLowerCase()) case final value?) {
-            lengths.add(value.px + value.em * style.fontSize);
-            continue;
-          }
-          final parsed = CssColor.parse(word.toLowerCase());
-          if (parsed != null) color = parsed;
-        }
-        if (lengths.length < 2) continue;
-        result.add(
-          ui.Shadow(
-            color: ui.Color(color),
-            offset: ui.Offset(lengths[0], lengths[1]),
-            blurRadius: switch (lengths.length > 2) {
-              true => lengths[2],
-              false => 0,
-            },
-          ),
-        );
-      }
-    }
-    _shadows[atom] = result;
-    return switch (result.isEmpty) {
-      true => null,
-      false => result,
-    };
-  }
+  /// The parsed `text-shadow`s of styles.
+  late final TextShadows shadows = TextShadows(atoms);
 
-  static List<String> _splitCommas(String text) {
-    final parts = <String>[];
-    var depth = 0;
-    var start = 0;
-    for (var index = 0; index < text.length; index++) {
-      switch (text[index]) {
-        case '(':
-          depth++;
-        case ')':
-          depth--;
-        case ',' when depth == 0:
-          parts.add(text.substring(start, index));
-          start = index + 1;
-      }
-    }
-    parts.add(text.substring(start));
-    return parts;
+  /// A style pushed over every other in a paragraph drawn for the shadow
+  /// [pass]: text of [style] takes its shadow's color, at [alpha] of it,
+  /// or none when its shadow is not drawn in this pass. Hidden text casts
+  /// no shadow.
+  ui.TextStyle shadowTint(
+    ComputedStyle style,
+    TextShadowPass pass,
+    double alpha,
+  ) {
+    final hidden =
+        !style.isVisible || fonts.resolve(_familyList(style)).blocked;
+    final color = switch (hidden) {
+      true => 0,
+      false => _faded(shadows.colorIn(style, pass), alpha),
+    };
+    return ui.TextStyle(
+      color: ui.Color(color),
+      decorationColor: ui.Color(color),
+    );
   }
 
   /// A style that draws the text of [style] at [alpha] of its colors, laid
@@ -465,17 +425,6 @@ final class TextStyleBuilder {
     return ui.TextStyle(
       color: ui.Color(_faded(color, alpha)),
       decorationColor: ui.Color(_faded(decorationColor, alpha)),
-      shadows: switch (alpha > 0 && !hidden) {
-        true => [
-          for (final shadow in _shadowsOf(style) ?? const <ui.Shadow>[])
-            ui.Shadow(
-              color: shadow.color.withValues(alpha: shadow.color.a * alpha),
-              offset: shadow.offset,
-              blurRadius: shadow.blurRadius,
-            ),
-        ],
-        false => const [],
-      },
     );
   }
 
@@ -508,7 +457,9 @@ final class TextStyleBuilder {
   /// given as letter spacing. With [separatorsApart] the text engine adds no
   /// word spacing, as the separators stand in styles of their own, and with
   /// [noSpacing] it adds no letter spacing either, where the style of the text
-  /// around would give some.
+  /// around would give some. Text shadows are drawn apart from the text (see
+  /// [TextShadows]); [nativeShadows] has the text engine draw them, for a
+  /// paragraph drawn on its own.
   ui.TextStyle textStyle(
     ComputedStyle style, {
     int? colorOverride,
@@ -521,6 +472,7 @@ final class TextStyleBuilder {
     bool separatorsApart = false,
     bool noSpacing = false,
     List<ui.FontFeature>? fontFeatures,
+    bool nativeShadows = false,
   }) {
     final font = fonts.resolve(_familyList(style));
     // A shrunken run (small-caps) keeps its natural height: the block's strut
@@ -584,9 +536,9 @@ final class TextStyleBuilder {
           _ => colorOverride ?? style.color,
         },
       ),
-      shadows: switch (hidden) {
+      shadows: switch (hidden || !nativeShadows) {
         true => null,
-        false => _shadowsOf(style),
+        false => shadows.native(style),
       },
     );
   }

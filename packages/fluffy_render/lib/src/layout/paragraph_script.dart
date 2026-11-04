@@ -7,6 +7,7 @@ import 'package:fluffy_render/src/layout/punctuation_trim.dart';
 import 'package:fluffy_render/src/layout/reading_direction.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/system_fonts/system_fonts.dart';
+import 'package:fluffy_render/src/text/text_shadows.dart';
 import 'package:fluffy_render/src/text/text_style_builder.dart';
 
 /// Where a placeholder stands in its line: on the baseline, raised by its
@@ -82,6 +83,32 @@ final class ParagraphScript {
   final List<int> _ops = [];
   final List<Object> _args = [];
   var _shapeHash = 0;
+
+  /// The shadow pass a paragraph built from the script draws, or `null` for
+  /// the text itself: text takes the color of its shadow in that pass.
+  TextShadowPass? shadowPass;
+
+  /// The block's style and those of the inline boxes the script opens that
+  /// have a `text-shadow`.
+  List<ComputedStyle> get textShadowStyles {
+    final found = <ComputedStyle>[];
+    void add(ComputedStyle style) {
+      if (style.rawAtom(Prop.textShadow) < 0) return;
+      if (found.any((known) => identical(known, style))) return;
+      found.add(style);
+    }
+
+    add(blockStyle);
+    for (var index = 0; index < _ops.length; index++) {
+      switch (_args[index]) {
+        case final ComputedStyle style:
+          add(style);
+        case _Room(:final style):
+          add(style);
+      }
+    }
+    return found;
+  }
 
   /// The offsets, ascending, of the spaces a native paragraph built from the
   /// script writes as line breaks to end their lines.
@@ -1394,7 +1421,7 @@ final class ParagraphScript {
       true => emptied,
       false => {...this.emptied, ...emptied},
     };
-    final builder = ui.ParagraphBuilder(
+    final native = ui.ParagraphBuilder(
       _styles.paragraphStyle(
         blockStyle,
         ellipsis: ellipsis,
@@ -1402,6 +1429,11 @@ final class ParagraphScript {
         justify: justify,
       ),
     );
+    final tint = switch (shadowPass) {
+      final pass? => _ShadowTint(native, _styles, pass, blockStyle),
+      null => null,
+    };
+    final ui.ParagraphBuilder builder = tint ?? native;
     // The styles the builder has open, to know the word spacing of the text
     // being added: the style and whether it is decorated, null for the
     // pushes that take none of its own.
@@ -1418,6 +1450,7 @@ final class ParagraphScript {
       first = _lineOpIndex;
       from = _lineBreakAt;
       for (final pushed in _lineStack) {
+        tint?.enter(_ops[pushed], _args[pushed]);
         _open(builder, open, _ops[pushed], _args[pushed]);
         fader?.opened(builder, _ops[pushed], _args[pushed]);
       }
@@ -1431,12 +1464,14 @@ final class ParagraphScript {
             _pushUndecorated ||
             _pushUpright ||
             _pushRoom:
+          tint?.enter(_ops[index], arg);
           _open(builder, open, _ops[index], arg);
           fader?.opened(builder, _ops[index], arg);
         case _pop:
           if (open.isNotEmpty) open.removeLast();
           fader?.closing(builder);
           builder.pop();
+          tint?.leave();
         case _text when arg is String:
           final inside = switch (open.isEmpty) {
             true => (blockStyle, true),
@@ -1933,4 +1968,97 @@ final class _TextFader {
     _colors.removeLast();
     if (_overlaid.removeLast()) builder.pop();
   }
+}
+
+/// Builds a paragraph for one shadow pass: after every style pushed, a style
+/// with the shadow color of the innermost box goes over it, so the text and
+/// its decorations draw in that color, or not at all.
+final class _ShadowTint implements ui.ParagraphBuilder {
+  _ShadowTint(this._inner, this._styles, this._pass, ComputedStyle block) {
+    _boxes.add(block);
+    _alphas.add(1);
+    _tints.add(_styles.shadowTint(block, _pass, 1));
+    _inner.pushStyle(_tints.last);
+  }
+
+  final ui.ParagraphBuilder _inner;
+  final TextStyleBuilder _styles;
+  final TextShadowPass _pass;
+  final List<ComputedStyle> _boxes = [];
+  final List<double> _alphas = [];
+  final List<ui.TextStyle> _tints = [];
+
+  /// The push [op] with [arg] is about to open: what follows takes the
+  /// shadow color of its style, faded as an inline box with opacity fades
+  /// its text.
+  void enter(int op, Object arg) {
+    final style = switch (arg) {
+      final ComputedStyle own => own,
+      _Room(:final style) => style,
+      _ => _boxes.last,
+    };
+    final boxOpens =
+        op == ParagraphScript._push || op == ParagraphScript._pushPlain;
+    final own = switch (boxOpens &&
+        style.opacity < 1 &&
+        style.display == Kw.inline) {
+      true => style.opacity,
+      false => 1.0,
+    };
+    final alpha = _alphas.last * own;
+    _boxes.add(style);
+    _alphas.add(alpha);
+    _tints.add(_styles.shadowTint(style, _pass, alpha));
+  }
+
+  /// The box [enter] opened has closed.
+  void leave() {
+    if (_boxes.length < 2) return;
+    _boxes.removeLast();
+    _alphas.removeLast();
+    _tints.removeLast();
+  }
+
+  @override
+  int get placeholderCount => _inner.placeholderCount;
+
+  @override
+  List<double> get placeholderScales => _inner.placeholderScales;
+
+  @override
+  void pushStyle(ui.TextStyle style) {
+    _inner
+      ..pushStyle(style)
+      ..pushStyle(_tints.last);
+  }
+
+  @override
+  void pop() {
+    _inner
+      ..pop()
+      ..pop();
+  }
+
+  @override
+  void addText(String text) => _inner.addText(text);
+
+  @override
+  void addPlaceholder(
+    double width,
+    double height,
+    ui.PlaceholderAlignment alignment, {
+    double scale = 1.0,
+    double? baselineOffset,
+    ui.TextBaseline? baseline,
+  }) => _inner.addPlaceholder(
+    width,
+    height,
+    alignment,
+    scale: scale,
+    baselineOffset: baselineOffset,
+    baseline: baseline,
+  );
+
+  @override
+  ui.Paragraph build() => _inner.build();
 }

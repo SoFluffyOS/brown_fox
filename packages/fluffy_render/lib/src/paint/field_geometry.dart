@@ -137,7 +137,7 @@ final class FieldGeometry {
               },
             ),
           )
-          ..pushStyle(engine.text.textStyle(style))
+          ..pushStyle(engine.text.textStyle(style, nativeShadows: true))
           ..addText('$text$_sentinel');
     final built = builder.build()
       ..layout(ui.ParagraphConstraints(width: layoutWidth));

@@ -22,6 +22,7 @@ import 'package:fluffy_render/src/layout/punctuation_trim.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
 import 'package:fluffy_render/src/layout/static_points.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
+import 'package:fluffy_render/src/text/text_shadows.dart';
 
 /// Lays out a stretch of inline-level nodes as lines of text inside one
 /// paragraph, placing atomic inline boxes where the paragraph leaves room.
@@ -937,6 +938,24 @@ final class InlineLayouter {
   ui.Paragraph paragraphFor(InlineRun run) {
     final live = engine.paragraphs[run.id];
     if (live != null) return live;
+    final (script, paragraph) = _built(run);
+    engine.paragraphs.put(run.id, paragraph);
+    if (run.plainLines > 0 && !_drawsAsLaidOut(run, script, paragraph)) {
+      _correct(run, script);
+    }
+    return paragraph;
+  }
+
+  /// The paragraph of [run] drawn for the shadow [pass]: its lines as the
+  /// text's, its text in the colors of its shadows. Not kept; the caller
+  /// disposes it.
+  ui.Paragraph shadowParagraphFor(InlineRun run, TextShadowPass pass) =>
+      _built(run, pass: pass).$2;
+
+  (ParagraphScript, LaidParagraph) _built(
+    InlineRun run, {
+    TextShadowPass? pass,
+  }) {
     final rest = run.items.sublist(run.headItems);
     final builder = InlineBuilder(
       engine,
@@ -955,7 +974,7 @@ final class InlineLayouter {
     );
     if (run.headItems > 0) builder.addHead(run.headHeight);
     builder.addAll(rest);
-    final script = builder.finish();
+    final script = builder.finish()..shadowPass = pass;
     if (run.floatPlan case final plan?) {
       script
         ..floatPlan = plan
@@ -974,12 +993,7 @@ final class InlineLayouter {
       ),
       run.layoutWidth,
     );
-    final paragraph = laid(script, native);
-    engine.paragraphs.put(run.id, paragraph);
-    if (run.plainLines > 0 && !_drawsAsLaidOut(run, script, paragraph)) {
-      _correct(run, script);
-    }
-    return paragraph;
+    return (script, laid(script, native));
   }
 
   /// The native paragraph of [script] for [run], laid out as it was, with the
@@ -1042,5 +1056,11 @@ final class InlineLayouter {
   void forget(InlineRun run) {
     engine.paragraphs.remove(run.id);
     engine.pictures.remove(run.id);
+    if (run.textShadowPasses case final passes?) {
+      for (var index = 0; index < passes.length; index++) {
+        engine.shadowPictures.remove(run.id * TextShadows.maxPasses + index);
+      }
+    }
+    run.textShadowPasses = null;
   }
 }

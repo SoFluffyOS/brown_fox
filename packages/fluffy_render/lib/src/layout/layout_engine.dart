@@ -74,6 +74,13 @@ final class LayoutEngine {
 
   /// Recorded text of runs, keyed like [paragraphs].
   final TextPictureCache pictures = TextPictureCache();
+
+  /// Recorded text shadows of runs, keyed by run and shadow pass (see
+  /// [TextShadows.maxPasses]).
+  final TextPictureCache shadowPictures = TextPictureCache(
+    capacity: 256,
+    maxBytes: 8 * 1024 * 1024,
+  );
   final ReplacedSizes replaced;
   late final LayoutStore store = LayoutStore(math.max(arena.capacity, 64));
 
@@ -1244,5 +1251,6 @@ final class LayoutEngine {
   void dispose() {
     paragraphs.clear();
     pictures.clear();
+    shadowPictures.clear();
   }
 }

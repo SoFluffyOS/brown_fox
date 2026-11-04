@@ -430,7 +430,11 @@ final class ControlPainter {
               ),
             )
             ..pushStyle(
-              engine.text.textStyle(style, colorOverride: colorOverride),
+              engine.text.textStyle(
+                style,
+                colorOverride: colorOverride,
+                nativeShadows: true,
+              ),
             )
             ..addText(text);
       paragraph = builder.build()
@@ -531,7 +535,7 @@ final class ControlPainter {
                 fontSize: markerStyle.fontSize,
               ),
             )
-            ..pushStyle(engine.text.textStyle(markerStyle))
+            ..pushStyle(engine.text.textStyle(markerStyle, nativeShadows: true))
             ..addText(marker);
       paragraph = builder.build()
         ..layout(const ui.ParagraphConstraints(width: 1000));

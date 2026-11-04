@@ -22,6 +22,7 @@ import 'package:fluffy_render/src/paint/moving_recordings.dart';
 import 'package:fluffy_render/src/paint/page_layers.dart';
 import 'package:fluffy_render/src/paint/segment_canvas.dart';
 import 'package:fluffy_render/src/text/svg_text_styles.dart';
+import 'package:fluffy_render/src/text/text_shadows.dart';
 import 'package:fluffy_svg/fluffy_svg.dart';
 
 /// Which of a context's deferred boxes a flush paints: a negative `z-index`
@@ -1897,6 +1898,7 @@ final class HtmlPainter {
     final within = top - whole;
     final (picture, shift) =
         _engine.pictures.at(run.id, within) ?? _recordText(run, within);
+    _paintTextShadows(canvas, run, left, top);
     canvas
       ..save()
       ..translate(left, whole + shift)
@@ -1907,6 +1909,7 @@ final class HtmlPainter {
   /// Records the text of [run] starting [within] a pixel, and keeps it.
   (ui.Picture, double) _recordText(InlineRun run, double within) {
     final paragraph = _engine.inline.paragraphFor(run);
+    run.textShadowPasses = _shadowPassesOf(paragraph);
     final recorder = ui.PictureRecorder();
     paintParagraph(ui.Canvas(recorder), paragraph, 0, within);
     final picture = recorder.endRecording();
@@ -1918,6 +1921,79 @@ final class HtmlPainter {
     return (picture, 0);
   }
 
+  /// The shadow passes of the text of [paragraph].
+  List<TextShadowPass> _shadowPassesOf(ui.Paragraph paragraph) =>
+      switch (paragraph) {
+        final LaidParagraph laid => _engine.text.shadows.passes(
+          laid.script.textShadowStyles,
+        ),
+        _ => const [],
+      };
+
+  /// Draws the text shadows of [run] under its text, whose paragraph is
+  /// drawn at [left], [top]: each pass a recording of the paragraph in the
+  /// shadows' colors, moved by their offset and blurred with a standard
+  /// deviation of half their blur radius, as Chrome blurs them.
+  void _paintTextShadows(
+    ui.Canvas canvas,
+    InlineRun run,
+    double left,
+    double top,
+  ) {
+    final passes = run.textShadowPasses ??= _shadowPassesOf(
+      _engine.inline.paragraphFor(run),
+    );
+    if (passes.isEmpty) return;
+    final whole = top.floorToDouble();
+    final within = top - whole;
+    for (var index = 0; index < passes.length; index++) {
+      final pass = passes[index];
+      final key = run.id * TextShadows.maxPasses + index;
+      final (picture, shift) =
+          _engine.shadowPictures.at(key, within) ??
+          _recordShadow(run, pass, key, within);
+      canvas
+        ..save()
+        ..translate(left + pass.dx, whole + shift + pass.dy);
+      final blurs = pass.blur > 0;
+      if (blurs) {
+        canvas.saveLayer(
+          null,
+          ui.Paint()
+            ..imageFilter = ui.ImageFilter.blur(
+              sigmaX: pass.blur / 2,
+              sigmaY: pass.blur / 2,
+              tileMode: ui.TileMode.decal,
+            ),
+        );
+      }
+      canvas.drawPicture(picture);
+      if (blurs) canvas.restore();
+      canvas.restore();
+    }
+  }
+
+  /// Records the shadow [pass] of [run] starting [within] a pixel, and
+  /// keeps it under [key].
+  (ui.Picture, double) _recordShadow(
+    InlineRun run,
+    TextShadowPass pass,
+    int key,
+    double within,
+  ) {
+    final paragraph = _engine.inline.shadowParagraphFor(run, pass);
+    final recorder = ui.PictureRecorder();
+    paintParagraph(ui.Canvas(recorder), paragraph, 0, within);
+    final picture = recorder.endRecording();
+    final phases = switch (paragraph) {
+      final LaidParagraph laid => laid.baselinePhases,
+      _ => Float64List(0),
+    };
+    paragraph.dispose();
+    _engine.shadowPictures.put(key, picture, within: within, phases: phases);
+    return (picture, 0);
+  }
+
   void _paintLiveText(
     ui.Canvas canvas,
     InlineRun run,
@@ -1926,6 +2002,7 @@ final class HtmlPainter {
     double boxTop,
   ) {
     final paragraph = _engine.inline.paragraphFor(run);
+    run.textShadowPasses ??= _shadowPassesOf(paragraph);
     // Inline boxes whose background shows through their text are painted
     // separately, so the plain text pass leaves their glyphs out.
     List<ui.Rect>? cutouts;
@@ -1933,6 +2010,7 @@ final class HtmlPainter {
       final taken = _paintInlineBox(canvas, paragraph, box, left, boxTop, top);
       if (taken.isNotEmpty) (cutouts ??= []).addAll(taken);
     }
+    _paintTextShadows(canvas, run, left, top);
     if (cutouts == null) {
       paintParagraph(canvas, paragraph, left, top);
       return;
