@@ -543,6 +543,7 @@ final class SpecifiedValue {
               final lower = word.toLowerCase();
               functions.add(lower);
               put('${_functionNames[lower] ?? lower}(');
+              afterSeparator = true;
               index++;
               break;
             }

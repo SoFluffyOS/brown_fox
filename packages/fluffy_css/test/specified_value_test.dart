@@ -21,6 +21,13 @@ void main() {
     expect(read('line-height', '-1'), isNull);
   });
 
+  test('a function keeps no space inside its parentheses', () {
+    expect(
+      read('transform', 'translate( 10px , 20px ) scale( 2 )'),
+      'translate(10px, 20px) scale(2)',
+    );
+  });
+
   test('colors are written as rgb() and keywords stay words', () {
     expect(read('color', '#F00'), 'rgb(255, 0, 0)');
     expect(read('color', 'RED'), 'red');
