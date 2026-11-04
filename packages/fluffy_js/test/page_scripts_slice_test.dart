@@ -35,7 +35,9 @@ void main() {
 
   test('a slice runs scripts until its time is used', () async {
     final dom = DomHarness(
-      '<script>var t = Date.now(); while (Date.now() - t < 6) {}'
+      // Work that takes longer than the slice on the wall clock: the
+      // harness's Date stands on its fake clock.
+      '<script>for (var i = 0; i < 2000000; i++) {}'
       'console.log("slow")</script>'
       '<script>console.log("next")</script>',
     );
