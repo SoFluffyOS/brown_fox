@@ -41,4 +41,22 @@ void main() {
       expect(px.at(50, 50), 0xFFFFFFFF);
     });
   });
+
+  group('svg lengths and the root', () {
+    test('em lengths read the element font size', () async {
+      final px = await renderSvg(
+        svg('<rect width="2em" height="2em" font-size="20" fill="#ff0000"/>'),
+      );
+      expect(px.at(35, 35), 0xFFFF0000);
+      expect(px.at(45, 45), 0xFFFFFFFF);
+    });
+
+    test('the root opacity applies to the whole picture', () async {
+      final px = await renderSvg(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" '
+        'opacity="0.5"><rect width="100" height="100"/></svg>',
+      );
+      expect(px.at(50, 50) & 0xFF, inInclusiveRange(120, 136));
+    });
+  });
 }

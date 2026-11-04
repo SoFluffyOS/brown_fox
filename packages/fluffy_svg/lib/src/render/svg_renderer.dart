@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -192,14 +193,39 @@ final class SvgRenderer
     _viewportWidth = width;
     _viewportHeight = height;
     _depth = 0;
+    _root = svg;
+    // The root's own clip, mask, opacity and filter apply to the picture.
     final rootStyle = styles.styleOf(svg);
     final clip = _masking.clipOf(svg, rootStyle);
     if (clip case SvgPathClip(:final path)) canvas.clipPath(path);
+    final opacity = rootStyle.opacity;
+    if (opacity < 1) {
+      canvas.saveLayer(
+        null,
+        ui.Paint()..color = ui.Color.fromRGBO(0, 0, 0, opacity),
+      );
+    }
+    final mask = _masking.maskOf(svg, rootStyle);
+    if (mask != DocumentArena.noNode) canvas.saveLayer(null, ui.Paint());
     if (clip is SvgLayerClip) canvas.saveLayer(null, ui.Paint());
-    _children(canvas, svg);
+    switch (_filterOf(rootStyle)) {
+      case _NoFilter():
+        _children(canvas, svg);
+      case _BrokenFilter():
+        break;
+      case _FilterElement(:final element):
+        _filters.apply(
+          canvas,
+          svg,
+          element,
+          (target) => _children(target, svg),
+        );
+    }
     if (clip case final SvgLayerClip layer) {
       _masking.applyLayerClip(canvas, layer);
     }
+    if (mask != DocumentArena.noNode) _masking.applyMask(canvas, mask, svg);
+    if (opacity < 1) canvas.restore();
     canvas.restore();
   }
 
@@ -700,7 +726,68 @@ final class SvgRenderer
   double _length(int node, int attribute, double basis, [double fallback = 0]) {
     final raw = arena.attribute(node, attribute);
     if (raw == null) return fallback;
-    return _parseLength(raw, basis, fallback);
+    final outer = _lengthStyle;
+    _lengthStyle = styles.styleOf(node);
+    try {
+      return _parseLength(raw, basis, fallback);
+    } finally {
+      _lengthStyle = outer;
+    }
+  }
+
+  /// The style font-relative lengths are read in: the element's whose
+  /// attribute is read.
+  ComputedStyle? _lengthStyle;
+
+  /// The root `<svg>`, whose font sizes `rem` and `rlh` read.
+  int _root = DocumentArena.noNode;
+
+  final Map<ComputedStyle, double> _zeroWidths = HashMap.identity();
+
+  /// The advance of `0` in [style], which `ch` reads.
+  double _zeroWidth(ComputedStyle style) {
+    final styler = text;
+    if (styler == null) return style.fontSize * 0.5;
+    return _zeroWidths[style] ??= () {
+      final paragraph =
+          (ui.ParagraphBuilder(ui.ParagraphStyle())
+                ..pushStyle(styler.textStyle(style, color: 0xFF000000))
+                ..addText('0'))
+              .build()
+            ..layout(const ui.ParagraphConstraints(width: double.infinity));
+      final width = paragraph.maxIntrinsicWidth;
+      paragraph.dispose();
+      return width;
+    }();
+  }
+
+  double _fontRelative(String unit, double number) {
+    final style = _lengthStyle;
+    final size = style?.fontSize ?? 16;
+    final root = switch (_root) {
+      DocumentArena.noNode => null,
+      final svg => styles.styleOf(svg),
+    };
+    return switch (unit) {
+      'em' => number * size,
+      'rem' => number * (root?.fontSize ?? 16),
+      'ex' =>
+        number *
+            switch (style) {
+              final known? => text?.xHeight(known) ?? size * 0.5,
+              null => size * 0.5,
+            },
+      'ch' =>
+        number *
+            switch (style) {
+              final known? => _zeroWidth(known),
+              null => size * 0.5,
+            },
+      'ic' => number * size,
+      'lh' => number * (style?.lineHeightPx ?? size * 1.2),
+      'rlh' => number * (root?.lineHeightPx ?? 16 * 1.2),
+      _ => number,
+    };
   }
 
   double _parseLength(String raw, double basis, [double fallback = 0]) {
@@ -712,8 +799,11 @@ final class SvgRenderer
     if (number == null) return fallback;
     return switch (match.group(2)) {
       '%' => number * basis / 100,
-      'em' => number * 16,
-      'rem' => number * 16,
+      'em' || 'rem' || 'ex' || 'ch' || 'ic' || 'lh' || 'rlh' => _fontRelative(
+        match.group(2) ?? '',
+        number,
+      ),
+      'q' => number * 96 / 25.4 / 4,
       'pt' => number * 4 / 3,
       'pc' => number * 16,
       'in' => number * 96,
