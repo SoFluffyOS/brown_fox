@@ -45,7 +45,7 @@ Lines are stacked as Chrome stacks them (`LineGeometry`, `InlineMetrics`): the t
 | `fluffy_storage` | js | optional `StorageExtension`: IndexedDB, the Cache API |
 | `fluffy_workers` | js | optional `WorkersExtension`: `Worker`, `MessageChannel`/`MessagePort`, `BroadcastChannel` |
 | `fluffy_page_extras` | core, js | optional `PageExtrasExtension`: fullscreen, view transitions, `navigator.clipboard`, compression streams |
-| `fluffy_svg` | core, html, css | standalone SVG: XML parser into the arena, cascade, renderer, picture cache, `FluffySvg` widget |
+| `fluffy_svg` | core, css | standalone SVG: XML parser into the arena, cascade, renderer, picture cache, `FluffySvg` widget |
 | `fluffy_render` | core, html, css, js | block, inline and flex layout, paragraph LRU, `RenderHtmlViewport`, hit-testing |
 | `lumide_html_preview` | all | Lumide built-in plugin: split pane, unsaved-buffer linker, inspector, console sink |
 | `lumide_html_preview_turbo` | preview, engine | optional `TurboPageLoader` a host passes to `PreviewSession(loader:)`: parse and compile workers, streamed pages, sheet parse-ahead, resource hints, load traces, back/forward cache |

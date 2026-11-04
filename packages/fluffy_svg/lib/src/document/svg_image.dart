@@ -2,8 +2,8 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
-import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
+import 'package:fluffy_svg/src/parser/parser.dart';
 import 'package:fluffy_svg/src/render/render.dart';
 import 'package:fluffy_svg/src/text/text.dart';
 
@@ -27,11 +27,11 @@ final class SvgImage {
       AtomTable(),
       capacity: (source.length ~/ 32).clamp(16, 1024),
     );
-    final result = HtmlParser(arena).parse(StringSourceText(source));
+    final document = SvgXmlParser(arena).parse(source);
     final engine = StyleEngine(arena);
     var root = DocumentArena.noNode;
     final svg = arena.atoms.intern('svg');
-    for (final node in arena.descendants(result.root)) {
+    for (final node in arena.descendants(document)) {
       if (root == DocumentArena.noNode && arena.tagAtom[node] == svg) {
         root = node;
       }

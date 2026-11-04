@@ -1,0 +1,340 @@
+import 'dart:typed_data';
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_svg/src/parser/xml_entities.dart';
+
+/// Parses a standalone SVG document, XML as Chrome reads a `.svg` file, into
+/// a [DocumentArena]: the prolog and processing instructions are skipped,
+/// the entities a DOCTYPE declares are expanded, CDATA is text, a tag
+/// closes itself with `/>`, and the prefix bound to the SVG namespace is
+/// dropped. Element and attribute names are lower-cased, as the HTML parser
+/// writes the `<svg>` of a page, so one renderer reads both.
+///
+/// It is forgiving where XML is strict: an unclosed element is closed at
+/// the end and a stray end tag is ignored.
+final class SvgXmlParser {
+  SvgXmlParser(this.arena);
+
+  final DocumentArena arena;
+
+  static const String svgNamespace = 'http://www.w3.org/2000/svg';
+
+  late SourceText _source;
+  late int _buffer;
+  late int _length;
+  var _stack = Int32List(32);
+  var _depth = 0;
+
+  /// Prefixes bound to the SVG namespace, by the depth that bound them.
+  final List<(String, int)> _svgPrefixes = [];
+
+  /// Parses [text] and returns the document node.
+  int parse(String text) {
+    final expanded = XmlEntities.expand(text);
+    _source = StringSourceText(expanded);
+    _buffer = arena.registerSource(_source);
+    _length = expanded.length;
+    _depth = 0;
+    _svgPrefixes.clear();
+    final root = arena.openNode(tag: Atoms.document, buffer: _buffer);
+    _push(root);
+    var cursor = 0;
+    var textStart = 0;
+    while (cursor < _length) {
+      final lessThan = _indexOf(_lt, cursor);
+      if (lessThan < 0) break;
+      _text(textStart, lessThan);
+      cursor = _markup(lessThan);
+      textStart = cursor;
+    }
+    _text(textStart, _length);
+    while (_depth > 0) {
+      _pop();
+    }
+    return root;
+  }
+
+  static const int _lt = 0x3C;
+  static const int _gt = 0x3E;
+  static const int _slash = 0x2F;
+  static const int _bang = 0x21;
+  static const int _question = 0x3F;
+  static const int _equals = 0x3D;
+  static const int _colon = 0x3A;
+  static const int _doubleQuote = 0x22;
+  static const int _singleQuote = 0x27;
+
+  void _push(int node) {
+    if (_depth == _stack.length) {
+      _stack = Int32List(_depth * 2)..setRange(0, _depth, _stack);
+    }
+    _stack[_depth++] = node;
+  }
+
+  void _pop() {
+    final node = _stack[--_depth];
+    arena.closeNode(node);
+    while (_svgPrefixes.isNotEmpty && _svgPrefixes.last.$2 > _depth) {
+      _svgPrefixes.removeLast();
+    }
+  }
+
+  int get _parent => _stack[_depth - 1];
+
+  int _indexOf(int unit, int from) {
+    for (var index = from; index < _length; index++) {
+      if (_source.codeUnitAt(index) == unit) return index;
+    }
+    return -1;
+  }
+
+  int _indexOfText(String text, int from) {
+    final first = text.codeUnitAt(0);
+    for (var index = from; index + text.length <= _length; index++) {
+      if (_source.codeUnitAt(index) != first) continue;
+      if (_startsWith(text, index)) return index;
+    }
+    return -1;
+  }
+
+  bool _startsWith(String text, int at) {
+    if (at + text.length > _length) return false;
+    for (var offset = 0; offset < text.length; offset++) {
+      if (_source.codeUnitAt(at + offset) != text.codeUnitAt(offset)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static bool _isSpace(int unit) =>
+      unit == 0x20 || unit == 0x0A || unit == 0x09 || unit == 0x0D;
+
+  int _skipSpace(int from) {
+    var cursor = from;
+    while (cursor < _length && _isSpace(_source.codeUnitAt(cursor))) {
+      cursor++;
+    }
+    return cursor;
+  }
+
+  void _text(int start, int end) {
+    if (end <= start || _depth <= 1) return;
+    arena.addLeaf(
+      tag: Atoms.text,
+      parent: _parent,
+      buffer: _buffer,
+      start: start,
+      length: end - start,
+    );
+  }
+
+  /// Reads the markup at [lessThan] and returns where the text after it
+  /// starts.
+  int _markup(int lessThan) {
+    final next = lessThan + 1;
+    if (next >= _length) return _length;
+    final unit = _source.codeUnitAt(next);
+    if (unit == _question) return _skipPast('?>', next);
+    if (unit == _bang) return _declaration(lessThan);
+    if (unit == _slash) return _endTag(next + 1);
+    return _startTag(next);
+  }
+
+  int _skipPast(String end, int from) {
+    final at = _indexOfText(end, from);
+    if (at < 0) return _length;
+    return at + end.length;
+  }
+
+  int _declaration(int lessThan) {
+    if (_startsWith('<!--', lessThan)) {
+      final start = lessThan + 4;
+      final end = _indexOfText('-->', start);
+      final stop = switch (end < 0) {
+        true => _length,
+        false => end,
+      };
+      arena.addLeaf(
+        tag: Atoms.comment,
+        parent: _parent,
+        buffer: _buffer,
+        start: start,
+        length: stop - start,
+      );
+      return switch (end < 0) {
+        true => _length,
+        false => end + 3,
+      };
+    }
+    if (_startsWith('<![CDATA[', lessThan)) {
+      final start = lessThan + 9;
+      final end = _indexOfText(']]>', start);
+      final stop = switch (end < 0) {
+        true => _length,
+        false => end,
+      };
+      if (stop > start && _depth > 1) {
+        final leaf = arena.addLeaf(
+          tag: Atoms.text,
+          parent: _parent,
+          buffer: _buffer,
+          start: start,
+          length: stop - start,
+        );
+        // Entities are not read inside CDATA; the span would decode them.
+        final raw = _source.slice(start, stop);
+        if (raw.contains('&')) arena.textOverrides[leaf] = raw;
+      }
+      return switch (end < 0) {
+        true => _length,
+        false => end + 3,
+      };
+    }
+    // A DOCTYPE, its internal subset already read for entities.
+    var cursor = lessThan + 2;
+    var bracket = 0;
+    while (cursor < _length) {
+      final unit = _source.codeUnitAt(cursor);
+      if (unit == 0x5B) bracket++;
+      if (unit == 0x5D) bracket--;
+      if (unit == _gt && bracket <= 0) return cursor + 1;
+      if (unit == _doubleQuote || unit == _singleQuote) {
+        final close = _indexOf(unit, cursor + 1);
+        if (close < 0) return _length;
+        cursor = close;
+      }
+      cursor++;
+    }
+    return _length;
+  }
+
+  (int, int) _nameAt(int from) {
+    var cursor = from;
+    while (cursor < _length) {
+      final unit = _source.codeUnitAt(cursor);
+      if (_isSpace(unit) || unit == _gt || unit == _slash || unit == _equals) {
+        break;
+      }
+      cursor++;
+    }
+    return (from, cursor);
+  }
+
+  /// The atom of the element name in `[start, end)`, without a prefix bound
+  /// to the SVG namespace.
+  int _elementName(int start, int end) {
+    for (var index = start; index < end; index++) {
+      if (_source.codeUnitAt(index) != _colon) continue;
+      final prefix = _source.slice(start, index).toLowerCase();
+      final isSvg = _svgPrefixes.any((bound) => bound.$1 == prefix);
+      if (isSvg) {
+        return arena.atoms.internSliceLower(_source, index + 1, end);
+      }
+      break;
+    }
+    return arena.atoms.internSliceLower(_source, start, end);
+  }
+
+  int _startTag(int from) {
+    final (nameStart, nameEnd) = _nameAt(from);
+    if (nameEnd == nameStart) return from;
+    final node = arena.openNode(
+      tag: Atoms.none,
+      parent: _parent,
+      buffer: _buffer,
+      start: from - 1,
+    );
+    _push(node);
+    var cursor = nameEnd;
+    var selfClosing = false;
+    while (cursor < _length) {
+      cursor = _skipSpace(cursor);
+      if (cursor >= _length) break;
+      final unit = _source.codeUnitAt(cursor);
+      if (unit == _gt) {
+        cursor++;
+        break;
+      }
+      if (unit == _slash) {
+        selfClosing = true;
+        cursor++;
+        continue;
+      }
+      cursor = _attribute(node, cursor);
+    }
+    arena.tagAtom[node] = _elementName(nameStart, nameEnd);
+    arena.sourceLength[node] = cursor - (from - 1);
+    if (selfClosing) _pop();
+    return cursor;
+  }
+
+  int _attribute(int node, int from) {
+    final (nameStart, nameEnd) = _nameAt(from);
+    if (nameEnd == nameStart) return from + 1;
+    final name = arena.atoms.internSliceLower(_source, nameStart, nameEnd);
+    var cursor = _skipSpace(nameEnd);
+    if (cursor >= _length || _source.codeUnitAt(cursor) != _equals) {
+      arena.addAttribute(
+        node,
+        name: name,
+        buffer: _buffer,
+        start: nameStart,
+        length: 0,
+      );
+      return cursor;
+    }
+    cursor = _skipSpace(cursor + 1);
+    if (cursor >= _length) return cursor;
+    final quote = _source.codeUnitAt(cursor);
+    final quoted = quote == _doubleQuote || quote == _singleQuote;
+    final valueStart = switch (quoted) {
+      true => cursor + 1,
+      false => cursor,
+    };
+    var valueEnd = valueStart;
+    while (valueEnd < _length) {
+      final unit = _source.codeUnitAt(valueEnd);
+      if (quoted && unit == quote) break;
+      if (!quoted && (_isSpace(unit) || unit == _gt)) break;
+      valueEnd++;
+    }
+    arena.addAttribute(
+      node,
+      name: name,
+      buffer: _buffer,
+      start: valueStart,
+      length: valueEnd - valueStart,
+    );
+    _noteNamespace(name, valueStart, valueEnd);
+    return switch (quoted && valueEnd < _length) {
+      true => valueEnd + 1,
+      false => valueEnd,
+    };
+  }
+
+  void _noteNamespace(int name, int valueStart, int valueEnd) {
+    final attribute = arena.atoms.resolve(name);
+    if (!attribute.startsWith('xmlns:')) return;
+    if (_source.slice(valueStart, valueEnd).trim() != svgNamespace) return;
+    // Prefixes keep their case in names; the attribute name was lowered.
+    _svgPrefixes.add((attribute.substring(6), _depth));
+  }
+
+  int _endTag(int from) {
+    final (nameStart, nameEnd) = _nameAt(from);
+    final after = _indexOf(_gt, nameEnd);
+    final tag = _elementName(nameStart, nameEnd);
+    for (var level = _depth - 1; level > 0; level--) {
+      if (arena.tagAtom[_stack[level]] != tag) continue;
+      while (_depth > level) {
+        _pop();
+      }
+      break;
+    }
+    return switch (after < 0) {
+      true => _length,
+      false => after + 1,
+    };
+  }
+}
