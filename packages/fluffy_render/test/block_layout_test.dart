@@ -6,7 +6,8 @@ void main() {
   group('block stacking', () {
     test('blocks stack and fill the width', () {
       final doc = layoutHtml(
-        '<div id="a" style="height:50px"></div><div id="b" style="height:30px"></div>',
+        '<!doctype html><div id="a" style="height:50px"></div>'
+        '<div id="b" style="height:30px"></div>',
       );
       expect(doc.rect('a'), [0, 0, 400, 50]);
       expect(doc.rect('b'), [0, 50, 400, 30]);
@@ -520,5 +521,24 @@ void main() {
         expect(red, greaterThan(0));
       },
     );
+  });
+
+  test('justify-self places a block in its container and fits an auto '
+      'width to its content, as Chrome does', () {
+    const font = 'font:10px/10px Ahem';
+    final doc = layoutHtml(
+      '<div style="width:200px;$font"><div id="a" style="justify-self:center">'
+      'abc</div></div>'
+      '<div style="width:200px;$font"><div id="b" style="justify-self:end">'
+      'abc</div></div>'
+      '<div style="width:200px;justify-items:center;$font"><div id="c">abc'
+      '</div></div>'
+      '<div style="width:200px;$font"><div id="d" '
+      'style="justify-self:center;width:50px">abc</div></div>',
+    );
+    expect([doc.boxOf('a').x, doc.boxOf('a').width], [85, 30]);
+    expect([doc.boxOf('b').x, doc.boxOf('b').width], [170, 30]);
+    expect([doc.boxOf('c').x, doc.boxOf('c').width], [85, 30]);
+    expect([doc.boxOf('d').x, doc.boxOf('d').width], [75, 50]);
   });
 }

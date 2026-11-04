@@ -234,7 +234,8 @@ final class BlockLayouter {
       shrinkToFit ||
           style.display == Kw.table ||
           style.display == Kw.inlineTable ||
-          _fitsContent(node),
+          _fitsContent(node) ||
+          _selfAlignment(node, style) != null,
       borderBox,
       definiteHeight,
     );
@@ -1631,6 +1632,41 @@ final class BlockLayouter {
   /// whatever its display: a button never fills the line as a block does.
   bool _fitsContent(int node) => engine.arena.tagAtom[node] == Atoms.button;
 
+  /// How justify-self, or the parent's justify-items for `auto`, places
+  /// the in-flow block [node] of a block container, as Chrome places it:
+  /// at the side or centre it names, no wider than its content when its
+  /// width is auto, or `null` when it stretches as a block does.
+  int? _selfAlignment(int node, ComputedStyle style) {
+    if (style.isFloat || style.isOutOfFlow) return null;
+    final parent = engine.arena.flatParent(node);
+    if (parent == DocumentArena.noNode || !engine.arena.isElement(parent)) {
+      return null;
+    }
+    final parentStyle = engine.style(parent);
+    final inFlowLayout = switch (parentStyle.display) {
+      Kw.block || Kw.flowRoot || Kw.listItem || Kw.inlineBlock => true,
+      _ => false,
+    };
+    if (!inFlowLayout) return null;
+    final own = style.keywordOf(Prop.justifySelf);
+    final value = switch (own) {
+      Kw.auto => parentStyle.keywordOf(Prop.justifyItems),
+      _ => own,
+    };
+    return switch (value) {
+      Kw.center ||
+      Kw.start ||
+      Kw.end ||
+      Kw.left ||
+      Kw.right ||
+      Kw.flexStart ||
+      Kw.flexEnd ||
+      Kw.selfStart ||
+      Kw.selfEnd => value,
+      _ => null,
+    };
+  }
+
   static bool _hasPercentPadding(ComputedStyle style) =>
       style.percentOf(Prop.paddingLeft) != 0 ||
       style.percentOf(Prop.paddingRight) != 0;
@@ -1735,6 +1771,25 @@ final class BlockLayouter {
         inFlow &&
         parent != DocumentArena.noNode &&
         engine.style(parent).keywordOf(Prop.direction) == Kw.rtl;
+    final selfAligned = _selfAlignment(node, own);
+    if (!skipAuto && !hasAuto && selfAligned != null && free > 0) {
+      // A block that justify-self places is moved by it, not by the text
+      // alignment around it.
+      final atEnd = switch (selfAligned) {
+        Kw.end || Kw.flexEnd || Kw.selfEnd => !fromRight,
+        Kw.start || Kw.flexStart || Kw.selfStart => fromRight,
+        Kw.right => true,
+        _ => false,
+      };
+      final before = switch ((selfAligned == Kw.center, atEnd)) {
+        (true, _) => free / 2,
+        (false, true) => free,
+        (false, false) => 0.0,
+      };
+      store.marginLeft[node] = left + before;
+      store.marginRight[node] = right + free - before;
+      return;
+    }
     if (!skipAuto && !hasAuto) {
       // `-webkit-center` and its kin, from `<center>` and `align`, move a
       // narrower block as auto margins would.
