@@ -1159,6 +1159,7 @@ stylev2.background
 stylev2.background_position
 stylev2.background_size
 stylev2.background_repeat
+stylev2.font
 stylev2.font_family
 stylev2.filter
 stylev2.transform_origin

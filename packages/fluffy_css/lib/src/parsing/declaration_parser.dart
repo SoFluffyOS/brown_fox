@@ -2254,6 +2254,25 @@ final class DeclarationParser {
     '-webkit-control': 13.3333,
   };
 
+  /// The `font-stretch` keywords `font` takes before the size; the stretch
+  /// does not change the layout this engine produces, so it is not kept.
+  static const Set<String> _fontStretches = {
+    'ultra-condensed',
+    'extra-condensed',
+    'condensed',
+    'semi-condensed',
+    'semi-expanded',
+    'expanded',
+    'extra-expanded',
+    'ultra-expanded',
+  };
+
+  /// The angle of `oblique <angle>`.
+  static final RegExp _fontAngle = RegExp(
+    r'^[+-]?(?:\d+\.?\d*|\.\d+)(?:deg|grad|rad|turn)$',
+    caseSensitive: false,
+  );
+
   List<LonghandValue>? _font(List<String> tokens) {
     if (tokens.length == 1) {
       final size = _systemFonts[tokens.single.toLowerCase()];
@@ -2262,7 +2281,8 @@ final class DeclarationParser {
     var sizeIndex = -1;
     for (var index = 0; index < tokens.length; index++) {
       final token = tokens[index];
-      final isStyleWord = switch (token.toLowerCase()) {
+      final lower = token.toLowerCase();
+      final isStyleWord = switch (lower) {
         'normal' ||
         'italic' ||
         'oblique' ||
@@ -2270,8 +2290,13 @@ final class DeclarationParser {
         'bolder' ||
         'lighter' ||
         'small-caps' => true,
-        _ => false,
+        _ => _fontStretches.contains(lower),
       };
+      final angleFollows =
+          lower == 'oblique' &&
+          index + 1 < tokens.length &&
+          _fontAngle.hasMatch(tokens[index + 1]);
+      if (angleFollows) index++;
       if (isStyleWord) continue;
       if (ValueParser.number(token) case final number?
           when number.number >= 1 && number.number <= 1000) {

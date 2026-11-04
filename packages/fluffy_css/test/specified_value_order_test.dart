@@ -172,6 +172,10 @@ void main() {
     ('font', '12px/normal Arial', '12px Arial'),
     ('font', '12px Times New Roman', '12px "Times New Roman"'),
     ('font', 'bold italic 12px a', 'italic bold 12px a'),
+    ('font', 'oblique 10deg 12px Arial', 'oblique 10deg 12px Arial'),
+    ('font', 'oblique -20deg 12px a', 'oblique -20deg 12px a'),
+    ('font', 'oblique 0.5turn 12px a', 'oblique 0.5turn 12px a'),
+    ('font', 'condensed 12px a', 'condensed 12px a'),
     ('filter', 'drop-shadow(1px 1px 1px red)', 'drop-shadow(red 1px 1px 1px)'),
     ('filter', 'hue-rotate(0)', 'hue-rotate(0deg)'),
     (

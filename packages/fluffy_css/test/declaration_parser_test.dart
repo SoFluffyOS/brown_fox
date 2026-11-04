@@ -201,6 +201,15 @@ void main() {
       expect(parser.expand('font', 'bold'), isNull);
     });
 
+    test('font takes an oblique angle and a stretch before the size', () {
+      final oblique = expand('font', 'oblique 10deg 12px Arial');
+      expect(oblique[Prop.fontStyle]?.number, Kw.oblique);
+      expect(oblique[Prop.fontSize]?.px, 12);
+      final condensed = expand('font', 'condensed bold 13px a');
+      expect(condensed[Prop.fontWeight]?.number, 700);
+      expect(condensed[Prop.fontSize]?.px, 13);
+    });
+
     test('unknown properties are ignored', () {
       expect(parser.expand('scroll-snap-type', 'x mandatory'), isNull);
       expect(parser.expand('-webkit-foo', '1'), isNull);

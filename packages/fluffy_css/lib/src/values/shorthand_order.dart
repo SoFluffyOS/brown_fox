@@ -992,6 +992,10 @@ abstract final class ShorthandOrder {
     'ultra-expanded',
   };
 
+  static final RegExp _angle = RegExp(
+    r'^[+-]?(?:\d+\.?\d*|\.\d+)(?:deg|grad|rad|turn)$',
+  );
+
   /// `font` with the style, variant, weight and stretch in that order, what
   /// is `normal` left out, and the family's names written by [families].
   static String? font(String text, String Function(String) families) {
@@ -999,9 +1003,10 @@ abstract final class ShorthandOrder {
     var sizeAt = -1;
     for (var index = 0; index < tokens.length; index++) {
       final token = tokens[index];
+      final isAngle = _angle.hasMatch(token);
       final isSize =
           _sizeWords.contains(token) ||
-          (_isLength(token) && token != '0') ||
+          (_isLength(token) && token != '0' && !isAngle) ||
           token.endsWith('%') ||
           token.startsWith(RegExp(r'(calc|min|max|clamp)\('));
       if (isSize) {
@@ -1022,7 +1027,7 @@ abstract final class ShorthandOrder {
         style = token;
       } else if (token == 'oblique' && style == null) {
         style = token;
-        if (index + 1 < before.length && _isLength(before[index + 1])) {
+        if (index + 1 < before.length && _angle.hasMatch(before[index + 1])) {
           style = '$token ${before[++index]}';
         }
       } else if (token == 'small-caps' && variant == null) {

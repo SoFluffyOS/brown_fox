@@ -131,6 +131,11 @@ abstract final class StyleLonghands {
     'ultra-expanded',
   };
 
+  static final RegExp _angle = RegExp(
+    r'^[+-]?(?:\d+\.?\d*|\.\d+)(?:deg|grad|rad|turn)$',
+    caseSensitive: false,
+  );
+
   /// What `font: ...` gives [longhand]: the words before the size are the
   /// style, the small-caps variant, the weight and the stretch, in any order;
   /// after it come the line height and the family.
@@ -139,7 +144,8 @@ abstract final class StyleLonghands {
     final sizeAt = parts.indexWhere(
       (part) =>
           _fontSizes.contains(part.toLowerCase()) ||
-          RegExp(r'^[+-]?[\d.]+[a-zA-Z%]+$').hasMatch(part),
+          (RegExp(r'^[+-]?[\d.]+[a-zA-Z%]+$').hasMatch(part) &&
+              !_angle.hasMatch(part)),
     );
     if (sizeAt < 0) return null;
     var style = 'normal';
@@ -158,7 +164,7 @@ abstract final class StyleLonghands {
             true => parts[index + 1],
             false => '',
           };
-          if (lower == 'oblique' && RegExp(r'^[\d.]+deg$').hasMatch(next)) {
+          if (lower == 'oblique' && _angle.hasMatch(next)) {
             style = '$part $next';
             index++;
           }
