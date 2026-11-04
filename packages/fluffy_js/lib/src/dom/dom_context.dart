@@ -543,6 +543,14 @@ final class DomContext {
   /// Told that a text or comment node's data changed from the old value.
   void Function(int node, String oldValue)? onCharacterData;
 
+  /// Told when the data of a text or comment [node] changes: [count] code
+  /// units from [offset] were replaced by [inserted] new ones.
+  void Function(int node, int offset, int count, int inserted)? onReplaceData;
+
+  /// The part of [node]'s data its next data change replaces, when it is
+  /// not the whole of it (`insertData`, `deleteData` and the like).
+  ({int node, int offset, int count})? pendingDataEdit;
+
   /// Fires `formdata` at [form] once `new FormData(form)` collected it.
   void Function(int form, JsObject formData)? onFormData;
 

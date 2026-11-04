@@ -220,12 +220,19 @@ final class DocumentExtras {
         return text.substring(start, (start + count).clamp(start, text.length));
       }, arity: 2);
       vm.method1(proto, 'appendData', (thisValue, first) {
-        set(thisValue, data(thisValue) + vm.toStringValue(first));
+        final text = data(thisValue);
+        ctx.pendingDataEdit = (
+          node: _self(thisValue),
+          offset: text.length,
+          count: 0,
+        );
+        set(thisValue, text + vm.toStringValue(first));
         return undefined;
       }, arity: 1);
       vm.method(proto, 'insertData', (thisValue, args) {
         final text = data(thisValue);
         final at = offset(args, 0, text);
+        ctx.pendingDataEdit = (node: _self(thisValue), offset: at, count: 0);
         set(
           thisValue,
           text.substring(0, at) + _string(args, 1) + text.substring(at),
@@ -239,6 +246,11 @@ final class DocumentExtras {
           start,
           text.length,
         );
+        ctx.pendingDataEdit = (
+          node: _self(thisValue),
+          offset: start,
+          count: end - start,
+        );
         set(thisValue, text.substring(0, start) + text.substring(end));
         return undefined;
       }, arity: 2);
@@ -248,6 +260,11 @@ final class DocumentExtras {
         final end = (start + vm.toNumber(argAt(args, 1)).toInt()).clamp(
           start,
           text.length,
+        );
+        ctx.pendingDataEdit = (
+          node: _self(thisValue),
+          offset: start,
+          count: end - start,
         );
         set(
           thisValue,

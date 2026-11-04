@@ -239,6 +239,9 @@ final class ScriptRuntime
         observers.characterDataChanged(target, oldValue ?? '');
         return;
       }
+      if (kind == DocumentArena.mutationChildAdded) {
+        ranges.childInserted(target, related);
+      }
       final isAttribute = kind == DocumentArena.mutationAttribute;
       if (isAttribute && arena.topLayer.isNotEmpty) {
         topLayer.attributeChanged(target, name);

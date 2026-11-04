@@ -6,6 +6,59 @@ DomHarness page() => DomHarness(
 );
 
 void main() {
+  group('live ranges', () {
+    test('follow the edits of the tree and of text, as Chrome moves them', () {
+      expect(
+        page().show('''
+          var root=document.getElementById('root');
+          var t=document.getElementById('p1').firstChild;
+          var out=[];
+          var r=document.createRange();
+          r.setStart(t,4);
+          r.setEnd(t,6);
+          t.insertData(0,'XX');
+          out.push(r.startOffset, r.endOffset);
+          r.setStart(t,2);
+          r.setEnd(t,7);
+          t.deleteData(1,4);
+          out.push(r.startOffset, r.endOffset);
+          t.replaceData(0,1,'abc');
+          out.push(r.startOffset, r.endOffset);
+          t.data='zz';
+          out.push(r.startOffset, r.endOffset);
+          var r2=document.createRange();
+          r2.setStart(root,2);
+          r2.setEnd(root,3);
+          root.insertBefore(document.createElement('i'), root.firstChild);
+          out.push(r2.startOffset, r2.endOffset);
+          root.firstChild.remove();
+          document.getElementById('p1').remove();
+          out.push(r2.startOffset, r2.endOffset);
+          var bt=document.getElementById('b');
+          var r3=document.createRange();
+          r3.selectNodeContents(document.getElementById('p2').firstChild);
+          document.getElementById('p2').remove();
+          out.push(r3.startContainer.id, r3.startOffset, r3.endOffset);
+          var r4=document.createRange();
+          r4.setStart(root,1);
+          r4.setEnd(root.lastChild,2);
+          root.innerHTML='<u>x</u>';
+          out.push(r4.startContainer===root, r4.startOffset, r4.endContainer===root, r4.endOffset);
+          var r5=document.createRange();
+          r5.setStart(root,1);
+          root.appendChild(document.createElement('s'));
+          root.prepend('a','b');
+          out.push(r5.startOffset);
+          var c=r5.cloneRange();
+          root.firstChild.remove();
+          out.push(c.startOffset);
+          result = out.join();
+        '''),
+        "'6,8,1,3,0,5,0,0,3,4,1,2,root,0,0,true,0,true,0,3,2'",
+      );
+    });
+  });
+
   group('NodeFilter and TreeWalker', () {
     test('walks elements in document order with a filter', () {
       expect(

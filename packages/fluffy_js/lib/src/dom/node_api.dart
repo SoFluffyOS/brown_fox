@@ -344,6 +344,13 @@ final class NodeApi {
     final tag = arena.tagAtom[node];
     if (tag == Atoms.text || tag == Atoms.comment) {
       final before = _textContent(node);
+      final edit = switch (ctx.pendingDataEdit) {
+        final pending? when pending.node == node => pending,
+        _ => (node: node, offset: 0, count: before.length),
+      };
+      ctx.pendingDataEdit = null;
+      final inserted = text.length - before.length + edit.count;
+      ctx.onReplaceData?.call(node, edit.offset, edit.count, inserted);
       arena.textOverrides[node] = text;
       ctx.onCharacterData?.call(node, before);
       arena.markDirty(node, DirtyFlags.all);

@@ -319,6 +319,7 @@ final class RangeApi {
   void _replaceData(int node, int offset, int count, String replacement) {
     final text = _data(node);
     final end = (offset + count).clamp(0, text.length);
+    ctx.pendingDataEdit = (node: node, offset: offset, count: end - offset);
     _setData(
       node,
       '${text.substring(0, offset)}$replacement${text.substring(end)}',
@@ -661,7 +662,112 @@ final class RangeApi {
 
   // ───────────── installation ─────────────
 
-  JsRange newRange() => JsRange(rangeProto, 0, 0, 0, 0);
+  JsRange newRange() => _live(JsRange(rangeProto, 0, 0, 0, 0));
+
+  // ───────────── live ranges ─────────────
+
+  /// The ranges script can reach, which follow the edits of the tree as a
+  /// browser's live ranges do; a range nothing holds any more drops out.
+  final List<WeakReference<JsRange>> _liveRanges = [];
+  var _compactAt = 64;
+
+  JsRange _live(JsRange range) {
+    if (_liveRanges.isEmpty) {
+      arena.onBeforeRemove = _beforeRemove;
+      ctx.onReplaceData = _replacedData;
+    }
+    _liveRanges.add(WeakReference(range));
+    if (_liveRanges.length >= _compactAt) {
+      _liveRanges.removeWhere((entry) => entry.target == null);
+      _compactAt = _liveRanges.length * 2 + 64;
+    }
+    return range;
+  }
+
+  Iterable<JsRange> get _ranges sync* {
+    for (final entry in _liveRanges) {
+      if (entry.target case final range?) yield range;
+    }
+  }
+
+  /// The removing steps: a boundary inside [node] moves to where it stood
+  /// in [parent], and one after it in [parent] moves back by one.
+  void _beforeRemove(int parent, int node, int index) {
+    for (final range in _ranges) {
+      if (_inclusiveAncestor(node, range.startNode)) {
+        range
+          ..startNode = parent
+          ..startOffset = index;
+      }
+      if (_inclusiveAncestor(node, range.endNode)) {
+        range
+          ..endNode = parent
+          ..endOffset = index;
+      }
+      if (range.startNode == parent && range.startOffset > index) {
+        range.startOffset--;
+      }
+      if (range.endNode == parent && range.endOffset > index) {
+        range.endOffset--;
+      }
+    }
+  }
+
+  /// The inserting steps for [child], just added to [parent]: a boundary
+  /// in [parent] after where it went moves on by one.
+  void childInserted(int parent, int child) {
+    if (_liveRanges.isEmpty) return;
+    final touched = _ranges.where(
+      (range) => range.startNode == parent || range.endNode == parent,
+    );
+    if (touched.isEmpty) return;
+    var index = 0;
+    for (
+      var cursor = arena.prevSiblingIdx[child];
+      cursor != DocumentArena.noNode;
+      cursor = arena.prevSiblingIdx[cursor]
+    ) {
+      index++;
+    }
+    for (final range in touched) {
+      if (range.startNode == parent && range.startOffset > index) {
+        range.startOffset++;
+      }
+      if (range.endNode == parent && range.endOffset > index) {
+        range.endOffset++;
+      }
+    }
+  }
+
+  /// The replace data steps: a boundary inside the [count] code units
+  /// from [offset] of [node] moves to [offset], one after them by what
+  /// the [inserted] units add.
+  void _replacedData(int node, int offset, int count, int inserted) {
+    for (final range in _ranges) {
+      if (range.startNode == node) {
+        range.startOffset = _movedOffset(
+          range.startOffset,
+          offset,
+          count,
+          inserted,
+        );
+      }
+      if (range.endNode == node) {
+        range.endOffset = _movedOffset(
+          range.endOffset,
+          offset,
+          count,
+          inserted,
+        );
+      }
+    }
+  }
+
+  static int _movedOffset(int at, int offset, int count, int inserted) {
+    if (at > offset + count) return at + inserted - count;
+    if (at > offset) return offset;
+    return at;
+  }
 
   void install() {
     rangeProto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
@@ -674,7 +780,8 @@ final class RangeApi {
         'TypeError',
         "Failed to construct 'Range': Please use the 'new' operator.",
       ),
-      (_, target) => JsRange(vm.prototypeFor(target, rangeProto), 0, 0, 0, 0),
+      (_, target) =>
+          _live(JsRange(vm.prototypeFor(target, rangeProto), 0, 0, 0, 0)),
     );
     const constants = {
       'START_TO_START': 0,
@@ -811,12 +918,14 @@ final class RangeApi {
       }, arity: 1);
       vm.method(rangeProto, 'cloneRange', (thisValue, _) {
         final range = _self(thisValue);
-        return JsRange(
-          rangeProto,
-          range.startNode,
-          range.startOffset,
-          range.endNode,
-          range.endOffset,
+        return _live(
+          JsRange(
+            rangeProto,
+            range.startNode,
+            range.startOffset,
+            range.endNode,
+            range.endOffset,
+          ),
         );
       });
       vm.method(rangeProto, 'detach', (_, _) => undefined);

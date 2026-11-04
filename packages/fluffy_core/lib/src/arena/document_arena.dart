@@ -515,6 +515,10 @@ final class DocumentArena {
   void Function(int kind, int target, int related, int name, String? oldValue)?
   onMutation;
 
+  /// Told before [node] leaves [parent], where it stands at [index], while
+  /// both are still linked, so live ranges can move out of it first.
+  void Function(int parent, int node, int index)? onBeforeRemove;
+
   static const int mutationChildAdded = 1;
   static const int mutationChildRemoved = 2;
   static const int mutationAttribute = 3;
@@ -887,6 +891,7 @@ final class DocumentArena {
   void detach(int node) {
     final parent = parentIdx[node];
     if (parent == noNode) return;
+    if (onBeforeRemove case final hook?) hook(parent, node, _indexOf(node));
     final previous = prevSiblingIdx[node];
     final next = nextSiblingIdx[node];
     switch (previous == noNode) {
@@ -909,6 +914,14 @@ final class DocumentArena {
     markDirty(parent, DirtyFlags.all);
     if (topLayer.isNotEmpty) _leaveTopLayer();
     _mutated(mutationChildRemoved, parent, node, 0);
+  }
+
+  int _indexOf(int node) {
+    var index = 0;
+    for (var cursor = prevSiblingIdx[node]; cursor != noNode; index++) {
+      cursor = prevSiblingIdx[cursor];
+    }
+    return index;
   }
 
   /// The elements drawn above the page: modal dialogs and showing popovers.
@@ -987,8 +1000,11 @@ final class DocumentArena {
   /// Removes every child of [node].
   void clearChildren(int node) {
     var child = firstChildIdx[node];
+    final hook = onBeforeRemove;
     while (child != noNode) {
       final next = nextSiblingIdx[child];
+      // Each child leaves as the first of those left.
+      hook?.call(node, child, 0);
       _mutated(mutationChildRemoved, node, child, 0);
       parentIdx[child] = noNode;
       prevSiblingIdx[child] = noNode;
