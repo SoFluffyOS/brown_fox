@@ -1,11 +1,5 @@
 import 'package:fluffy_core/fluffy_core.dart';
-import 'package:fluffy_js/src/builtins/helpers.dart';
-import 'package:fluffy_js/src/dom/dom_context.dart';
-import 'package:fluffy_js/src/dom/dom_exception.dart';
-import 'package:fluffy_js/src/dom/string_set.dart';
-import 'package:fluffy_js/src/dom/timers.dart';
-import 'package:fluffy_js/src/vm/interpreter.dart';
-import 'package:fluffy_js/src/vm/values.dart';
+import 'package:fluffy_js/fluffy_js.dart';
 
 /// A `ViewTransition`: the three promises of one `startViewTransition()`.
 final class JsViewTransition extends JsObject {

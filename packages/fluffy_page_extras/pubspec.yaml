@@ -1,0 +1,14 @@
+name: fluffy_page_extras
+description: Optional page web APIs for fluffy pages - fullscreen, view transitions, the async clipboard and compression streams.
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.10.0
+dependencies:
+  fluffy_core:
+    path: ../fluffy_core
+  fluffy_js:
+    path: ../fluffy_js
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

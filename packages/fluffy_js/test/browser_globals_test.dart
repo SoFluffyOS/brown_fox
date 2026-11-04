@@ -84,13 +84,6 @@ void main() {
         '0,NotAllowedError,denied1',
       );
     });
-
-    test('clipboard is an event target with read and write', () {
-      final dom = page();
-      expect(eval(dom, 'navigator.clipboard instanceof EventTarget'), 'true');
-      expect(eval(dom, 'typeof navigator.clipboard.write'), 'function');
-      expect(eval(dom, 'typeof navigator.clipboard.read'), 'function');
-    });
   });
 
   group('window globals', () {

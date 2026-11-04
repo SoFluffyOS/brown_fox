@@ -1,9 +1,7 @@
 import 'package:fluffy_js/src/builtins/helpers.dart';
-import 'package:fluffy_js/src/dom/clipboard_access.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
-import 'package:fluffy_js/src/dom/window_api.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
 
@@ -15,26 +13,12 @@ final class NavigatorApi {
   NavigatorApi(
     this.ctx,
     this.targets,
-    this.exceptions, {
-    required this.owner,
-    required this.runLater,
-    required this.clipboardAccess,
-  });
+    this.exceptions,
+  );
 
   final DomContext ctx;
   final EventTargets targets;
   final DomExceptionApi exceptions;
-
-  /// The window whose user gestures gate the clipboard.
-  final WindowApi owner;
-
-  /// Runs what a host answer settles, inside a task of the page.
-  final void Function(void Function() action) runLater;
-
-  /// The host's clipboard, read when a call comes in so a host can set it
-  /// after the page started. Without one the clipboard takes writes and
-  /// answers reads with an empty string, as a page in a harness sees it.
-  final ClipboardAccess? Function() clipboardAccess;
 
   Interpreter get vm => ctx.vm;
   JsObject get window => vm.globalObject;
@@ -75,30 +59,6 @@ final class NavigatorApi {
   }
 
   JsPromise _resolved(Object? value) => vm.promiseResolveValue(value);
-
-  /// A promise settled when [answer] completes: with what [value] makes of
-  /// it, or rejected with `NotAllowedError` [denied] when it fails or
-  /// [refusal] says it is a refusal.
-  JsPromise _fromHost<T>(
-    Future<T> answer,
-    Object? Function(T result) value,
-    String denied, {
-    bool Function(T result)? refusal,
-  }) {
-    final promise = vm.newPromise();
-    void reject() => runLater(
-      () =>
-          vm.rejectPromise(promise, exceptions.make('NotAllowedError', denied)),
-    );
-    answer.then((result) {
-      if (refusal != null && refusal(result)) {
-        reject();
-        return;
-      }
-      runLater(() => vm.resolvePromise(promise, value(result)));
-    }, onError: (Object _) => reject());
-    return promise;
-  }
 
   /// A promise settled from a microtask by running [body].
   JsPromise _later(Object? Function() body) {
@@ -162,7 +122,6 @@ final class NavigatorApi {
         ..put('hasBeenActive', false)
         ..put('isActive', false),
     );
-    _clipboard(navigator);
     _userAgentData(navigator, agent);
     _serviceWorker(navigator);
     _connection(navigator);
@@ -185,39 +144,6 @@ final class NavigatorApi {
       vm.method(list, extraMethod, (_, _) => undefined);
     }
     return list;
-  }
-
-  void _clipboard(JsObject navigator) {
-    final clipboard = _target('Clipboard');
-    navigator.put('clipboard', clipboard);
-    vm.method(clipboard, 'writeText', (_, args) {
-      final text = vm.toStringValue(_arg(args, 0));
-      final host = clipboardAccess();
-      if (host == null) return _resolved(undefined);
-      if (!owner.hasTransientActivation) {
-        return _rejected(
-          'NotAllowedError',
-          "Failed to execute 'writeText' on 'Clipboard': Write permission denied.",
-        );
-      }
-      return _fromHost(
-        host.writeText(text),
-        (_) => undefined,
-        "Failed to execute 'writeText' on 'Clipboard': Write permission denied.",
-      );
-    }, arity: 1);
-    vm.method(clipboard, 'readText', (_, _) {
-      final host = clipboardAccess();
-      if (host == null) return _resolved('');
-      return _fromHost(
-        host.readText(userGesture: owner.hasTransientActivation),
-        (text) => text,
-        "Failed to execute 'readText' on 'Clipboard': Read permission denied.",
-        refusal: (text) => text == null,
-      );
-    });
-    vm.method(clipboard, 'write', (_, _) => _resolved(undefined));
-    vm.method(clipboard, 'read', (_, _) => _resolved(vm.newArray()));
   }
 
   void _userAgentData(JsObject navigator, String agent) {

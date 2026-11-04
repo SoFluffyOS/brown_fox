@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:fluffy_js/src/dom/compression_formats.dart';
-import 'package:fluffy_js/src/dom/inflate.dart';
 import 'package:fluffy_js/testing/dom_harness.dart';
+import 'package:fluffy_page_extras/fluffy_page_extras.dart';
+import 'package:fluffy_page_extras/src/compression/compression.dart';
 import 'package:test/test.dart';
 
 Uint8List _text(String text) => Uint8List.fromList(utf8.encode(text));
@@ -11,7 +11,10 @@ Uint8List _text(String text) => Uint8List.fromList(utf8.encode(text));
 /// Streams settle on timers and microtasks, so the test runs the page and
 /// advances the clock until the script stores its answer.
 String evalAsync(String body) {
-  final dom = DomHarness('<html></html>');
+  final dom = DomHarness(
+    '<html></html>',
+    extensions: const [PageExtrasExtension()],
+  );
   dom.runtime.runScript('(async () => { $body })().then(v => { result = v });');
   for (var step = 0; step < 20; step++) {
     dom.advance(10);

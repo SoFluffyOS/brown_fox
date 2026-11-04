@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:fluffy_js/src/dom/deflate.dart';
-import 'package:fluffy_js/src/dom/inflate.dart';
+import 'package:fluffy_page_extras/src/compression/deflate.dart';
+import 'package:fluffy_page_extras/src/compression/inflate.dart';
 
 final List<int> _crcTable = _buildCrcTable();
 

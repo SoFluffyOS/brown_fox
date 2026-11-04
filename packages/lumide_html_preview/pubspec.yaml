@@ -17,6 +17,8 @@ dependencies:
     path: ../fluffy_js
   fluffy_net:
     path: ../fluffy_net
+  fluffy_page_extras:
+    path: ../fluffy_page_extras
   fluffy_storage:
     path: ../fluffy_storage
   fluffy_workers:

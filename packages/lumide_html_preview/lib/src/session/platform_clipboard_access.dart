@@ -1,4 +1,4 @@
-import 'package:fluffy_js/fluffy_js.dart';
+import 'package:fluffy_page_extras/fluffy_page_extras.dart';
 import 'package:flutter/services.dart';
 
 /// The system clipboard through Flutter's text channel. A page may read it

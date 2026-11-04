@@ -8,7 +8,6 @@ export 'package:fluffy_js/src/builtins/builtins.dart';
 export 'package:fluffy_js/src/builtins/typed_arrays.dart'
     show JsArrayBuffer, JsTypedArray, TypedKind;
 export 'package:fluffy_js/src/compile/script_compile_worker.dart';
-export 'package:fluffy_js/src/dom/clipboard_access.dart';
 export 'package:fluffy_js/src/dom/document_cookies.dart';
 export 'package:fluffy_js/src/dom/dom_context.dart'
     show
@@ -42,6 +41,9 @@ export 'package:fluffy_js/src/dom/network_data.dart'
     show JsBlob, JsFile, NetworkData;
 export 'package:fluffy_js/src/dom/network_fetch.dart'
     show FetchApi, JsRequest, JsResponse;
+export 'package:fluffy_js/src/dom/stream_writers.dart' show StreamWriters;
+export 'package:fluffy_js/src/dom/string_set.dart'
+    show JsStringSet, installStringSetMembers;
 export 'package:fluffy_js/src/dom/timers.dart' show TimerQueue;
 export 'package:fluffy_js/src/dom/window_api.dart'
     show FetchHandler, FetchResponse, FetchSyncHandler, WindowApi;

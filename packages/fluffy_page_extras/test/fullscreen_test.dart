@@ -1,9 +1,11 @@
 import 'package:fluffy_js/testing/dom_harness.dart';
+import 'package:fluffy_page_extras/fluffy_page_extras.dart';
 import 'package:test/test.dart';
 
 DomHarness _page({bool supported = true}) {
   final harness = DomHarness(
     '<html><body><div id="box">video</div><button id="b">go</button></body></html>',
+    extensions: const [PageExtrasExtension()],
   )..load();
   harness.environment.supportsFullscreen = supported;
   harness.run(
@@ -13,6 +15,9 @@ DomHarness _page({bool supported = true}) {
   );
   return harness;
 }
+
+FullscreenApi fullscreenOf(DomHarness harness) =>
+    harness.runtime.extension<FullscreenApi>() ?? fail('no fullscreen');
 
 Future<void> _settle(DomHarness harness) async {
   await Future<void>.delayed(Duration.zero);
@@ -129,7 +134,7 @@ void main() {
     );
     harness.dispatch('mousedown', harness.byId('b'));
     await _settle(harness);
-    harness.runtime.fullscreenEnded();
+    fullscreenOf(harness).hostLeft();
     expect(
       harness.show('result = document.fullscreenElement'),
       'null',
@@ -137,7 +142,7 @@ void main() {
     );
     await _settle(harness);
     expect(_out(harness), "'change:box:box,change:box:null'");
-    harness.runtime.fullscreenEnded();
+    fullscreenOf(harness).hostLeft();
     await _settle(harness);
     expect(harness.show('result = out.length'), '2');
   });

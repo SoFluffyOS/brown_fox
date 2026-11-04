@@ -9,6 +9,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_net/fluffy_net.dart';
+import 'package:fluffy_page_extras/fluffy_page_extras.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/foundation.dart';
 import 'package:lumide_html_preview/src/canvas/canvas2d.dart';
@@ -284,7 +285,7 @@ class PreviewSession extends ChangeNotifier {
 
   /// The window left fullscreen without the page asking, as it does on Esc:
   /// the page's `fullscreenElement` clears and `fullscreenchange` fires.
-  void fullscreenEnded() => _runtime?.fullscreenEnded();
+  void fullscreenEnded() => _runtime?.extension<FullscreenApi>()?.hostLeft();
 
   /// The document currently shown. A session that has not loaded a page yet
   /// shows an empty one.
@@ -1093,7 +1094,6 @@ class PreviewSession extends ChangeNotifier {
     runtime
       ..allowsInlineScript = _inlineScriptJudge(document.arena)
       ..evalDirective = _evalJudge()
-      ..clipboard = clipboardAccess
       ..onConsole = host.console
       ..onReport = ((message, {required isError}) =>
           host.report(message, isError: isError))
@@ -1132,6 +1132,7 @@ class PreviewSession extends ChangeNotifier {
       ..resolveModule = _readModule
       ..loadScriptAsync = _scriptLoader(runtime, module: false)
       ..loadModuleAsync = _scriptLoader(runtime, module: true);
+    runtime.extension<ClipboardApi>()?.access = clipboardAccess;
     runtime.extension<PageCookies>()
       ?..reader = _readCookies
       ..writer = _writeCookie;

@@ -1,5 +1,5 @@
-import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_js/testing/dom_harness.dart';
+import 'package:fluffy_page_extras/fluffy_page_extras.dart';
 import 'package:test/test.dart';
 
 final class _Clipboard implements ClipboardAccess {
@@ -26,8 +26,9 @@ final class _Clipboard implements ClipboardAccess {
 DomHarness _page(_Clipboard? clipboard) {
   final harness = DomHarness(
     '<html><body><button id="b">copy</button></body></html>',
+    extensions: const [PageExtrasExtension()],
   )..load();
-  harness.runtime.clipboard = clipboard;
+  harness.runtime.extension<ClipboardApi>()?.access = clipboard;
   harness.run(
     'window.out = [];'
     'document.getElementById("b").addEventListener("mousedown", () => {'
@@ -42,6 +43,18 @@ Future<void> _settle(DomHarness harness) async {
 }
 
 void main() {
+  test('clipboard is an event target with read and write', () {
+    final harness = _page(null);
+    expect(
+      harness.show(
+        'result = [navigator.clipboard instanceof EventTarget, '
+        'typeof navigator.clipboard.write, typeof navigator.clipboard.read, '
+        'String(navigator.clipboard)]',
+      ),
+      "[ true, 'function', 'function', '[object Clipboard]' ]",
+    );
+  });
+
   test('writeText in a click puts the text on the host clipboard', () async {
     final clipboard = _Clipboard();
     final harness = _page(clipboard);

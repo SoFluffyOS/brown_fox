@@ -1,13 +1,8 @@
 import 'dart:typed_data';
 
-import 'package:fluffy_js/src/builtins/binary.dart';
-import 'package:fluffy_js/src/builtins/helpers.dart';
-import 'package:fluffy_js/src/dom/compression_formats.dart';
-import 'package:fluffy_js/src/dom/dom_context.dart';
-import 'package:fluffy_js/src/dom/inflate.dart';
-import 'package:fluffy_js/src/dom/stream_writers.dart';
-import 'package:fluffy_js/src/vm/interpreter.dart';
-import 'package:fluffy_js/src/vm/values.dart';
+import 'package:fluffy_js/fluffy_js.dart';
+import 'package:fluffy_page_extras/src/compression/compression_formats.dart';
+import 'package:fluffy_page_extras/src/compression/inflate.dart';
 
 /// `CompressionStream` and `DecompressionStream`: gzip, zlib and raw DEFLATE
 /// as transform streams. Input is gathered and the result is written when

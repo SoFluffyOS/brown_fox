@@ -106,7 +106,6 @@ final class ShadowApi {
       if (visible == DocumentArena.noNode) return null;
       return ctx.wrap(visible);
     });
-    vm.accessor(rootProto, 'fullscreenElement', (_, _) => null);
     vm.accessor(rootProto, 'pointerLockElement', (_, _) => null);
   }
 

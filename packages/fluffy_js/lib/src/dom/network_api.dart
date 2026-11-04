@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:fluffy_js/src/builtins/binary.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/abort_api.dart';
-import 'package:fluffy_js/src/dom/compression_streams.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
@@ -30,14 +29,16 @@ final class NetworkApi {
 
   late final NetworkData data;
   late final StreamsApi streams;
+
+  /// `WritableStream` and `TransformStream`, which compression builds on.
+  late final StreamWriters writers;
   late final FetchApi fetch;
   late final XhrApi xhr;
 
   void install() {
     data = NetworkData(ctx)..install();
     streams = StreamsApi(ctx)..install();
-    final writers = StreamWriters(ctx, streams)..install();
-    CompressionStreams(ctx, writers).install();
+    writers = StreamWriters(ctx, streams)..install();
     ctx.vm.method(
       data.blobProto,
       'stream',

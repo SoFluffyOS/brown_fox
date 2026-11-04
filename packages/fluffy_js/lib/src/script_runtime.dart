@@ -9,7 +9,6 @@ import 'package:fluffy_js/src/compile/script_compile_worker.dart';
 import 'package:fluffy_js/src/dom/abort_api.dart';
 import 'package:fluffy_js/src/dom/animation_api.dart';
 import 'package:fluffy_js/src/dom/click_activation.dart';
-import 'package:fluffy_js/src/dom/clipboard_access.dart';
 import 'package:fluffy_js/src/dom/crypto_api.dart';
 import 'package:fluffy_js/src/dom/cssom_api.dart';
 import 'package:fluffy_js/src/dom/custom_elements.dart';
@@ -21,7 +20,6 @@ import 'package:fluffy_js/src/dom/event_api.dart';
 import 'package:fluffy_js/src/dom/event_dispatcher.dart';
 import 'package:fluffy_js/src/dom/event_target.dart';
 import 'package:fluffy_js/src/dom/fonts_api.dart';
-import 'package:fluffy_js/src/dom/fullscreen_api.dart';
 import 'package:fluffy_js/src/dom/geometry_api.dart';
 import 'package:fluffy_js/src/dom/history_api.dart';
 import 'package:fluffy_js/src/dom/image_bitmap_api.dart';
@@ -45,7 +43,6 @@ import 'package:fluffy_js/src/dom/traversal_api.dart';
 import 'package:fluffy_js/src/dom/typed_om.dart';
 import 'package:fluffy_js/src/dom/url_api.dart';
 import 'package:fluffy_js/src/dom/url_pattern_api.dart';
-import 'package:fluffy_js/src/dom/view_transition_api.dart';
 import 'package:fluffy_js/src/dom/window_api.dart';
 import 'package:fluffy_js/src/dom/window_extras.dart';
 import 'package:fluffy_js/src/dom/window_messaging.dart';
@@ -213,31 +210,14 @@ final class ScriptRuntime
             height: environment.viewportHeight,
           ))
       ..install();
-    ViewTransitionApi(ctx, exceptions, timers).install();
     UrlApi(ctx).install();
     UrlPatternApi(ctx).install();
     network = NetworkApi(ctx, window, eventTargets, abort, exceptions)
       ..install();
     HistoryApi(ctx, eventTargets, exceptions, dispatchWindowEvent).install();
     CryptoApi(ctx, exceptions).install();
-    NavigatorApi(
-      ctx,
-      eventTargets,
-      exceptions,
-      owner: window,
-      runLater: _runLater,
-      clipboardAccess: () => clipboard,
-    ).install();
+    NavigatorApi(ctx, eventTargets, exceptions).install();
     WindowExtras(ctx, eventTargets, exceptions, timers).install();
-    fullscreen = FullscreenApi(
-      ctx,
-      exceptions,
-      window: window,
-      runLater: _runLater,
-      dispatchChange: (node) => dispatchEvent(
-        DomEvent(arena.atoms.intern('fullscreenchange'), node, bubbles: true),
-      ),
-    )..install();
     vm.method(vm.globalObject, 'reportError', (_, args) {
       _uncaught(args.isEmpty ? undefined : args.first);
       return undefined;
@@ -388,10 +368,6 @@ final class ScriptRuntime
 
   /// Called when a script changed the document.
   void Function()? onChanged;
-
-  /// The host's clipboard behind `navigator.clipboard`. `null` keeps the
-  /// clipboard a stub that takes writes and reads back nothing.
-  ClipboardAccess? clipboard;
 
   /// How long the document's scripts may run in one event-loop task before
   /// the rest continue in the next, so input is not held behind all of
@@ -1877,14 +1853,6 @@ final class ScriptRuntime
     }
     return vm.inspect(value, top: false);
   }
-
-  /// The Fullscreen API's state. The host calls [fullscreenEnded] when the
-  /// window leaves fullscreen without the page asking.
-  late final FullscreenApi fullscreen;
-
-  /// The host left fullscreen by itself, as Esc does: `fullscreenElement`
-  /// clears and `fullscreenchange` fires, as after `exitFullscreen()`.
-  void fullscreenEnded() => fullscreen.hostLeft();
 
   /// Sends a message to the host and the console.
   void report(String message, {required bool isError}) {

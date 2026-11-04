@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_page_extras/fluffy_page_extras.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:fluffy_render/testing/testing.dart';
 import 'package:flutter/gestures.dart';
@@ -43,12 +44,21 @@ void main() {
     file.writeAsStringSync(content);
   }
 
-  PreviewSession session() => PreviewSession(
-    sources: sources,
-    host: host,
-    entryPath: entry,
-    fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
-  );
+  PreviewSession session({List<ScriptExtension> extensions = const []}) =>
+      PreviewSession(
+        sources: sources,
+        host: host,
+        entryPath: entry,
+        fonts: FontResolver(
+          sansSerif: 'Ahem',
+          monospace: 'Ahem',
+          serif: 'Ahem',
+        ),
+        extensions: extensions,
+      );
+
+  PreviewSession withExtras() =>
+      session(extensions: const [PageExtrasExtension()]);
 
   void load(PreviewSession preview, String html) {
     preview.reload(html);
@@ -234,18 +244,34 @@ void main() {
 
   group('clipboard', () {
     test('pages reach the session\'s clipboard access', () {
-      final preview = session();
+      final preview = withExtras();
       final access = _RecordingClipboard();
       preview.clipboardAccess = access;
       load(preview, '<p>x</p><script>window.here = 1;</script>');
-      expect(preview.runtime?.clipboard, same(access));
+      expect(
+        preview.runtime?.extension<ClipboardApi>()?.access,
+        same(access),
+      );
       preview.dispose();
     });
 
     test('the system clipboard is the default', () {
-      final preview = session();
+      final preview = withExtras();
       load(preview, '<p>x</p><script>window.here = 1;</script>');
-      expect(preview.runtime?.clipboard, isA<PlatformClipboardAccess>());
+      expect(
+        preview.runtime?.extension<ClipboardApi>()?.access,
+        isA<PlatformClipboardAccess>(),
+      );
+      preview.dispose();
+    });
+
+    test('without the page extras a page has no async clipboard', () {
+      final preview = session();
+      load(
+        preview,
+        '<p>x</p><script>console.log("clipboard" in navigator)</script>',
+      );
+      expect(host.consoleLines, ['false']);
       preview.dispose();
     });
   });
@@ -616,7 +642,7 @@ void main() {
 
   group('fullscreen', () {
     test('pages see support only when the host gives it', () {
-      final preview = session();
+      final preview = withExtras();
       load(
         preview,
         '<p>x</p><script>console.log(document.fullscreenEnabled)</script>',
@@ -625,7 +651,7 @@ void main() {
       preview.dispose();
 
       host.consoleLines.clear();
-      final capable = session()..onFullscreen = (on) async => true;
+      final capable = withExtras()..onFullscreen = (on) async => true;
       load(
         capable,
         '<p>x</p><script>console.log(document.fullscreenEnabled)</script>',
@@ -638,7 +664,7 @@ void main() {
       'a request goes to the host and Esc from the host tells the page',
       () async {
         final calls = <bool>[];
-        final preview = session()
+        final preview = withExtras()
           ..onFullscreen = (on) async {
             calls.add(on);
             return true;

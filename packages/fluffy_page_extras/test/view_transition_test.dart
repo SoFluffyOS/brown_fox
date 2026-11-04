@@ -1,9 +1,15 @@
 import 'package:fluffy_js/testing/dom_harness.dart';
+import 'package:fluffy_page_extras/fluffy_page_extras.dart';
 import 'package:test/test.dart';
 
 /// Runs [setup], lets [frames] frames pass, and reads `log` joined.
 String run(String setup, {int frames = 4, DomHarness? page}) {
-  final harness = page ?? DomHarness('<html><body></body></html>');
+  final harness =
+      page ??
+      DomHarness(
+        '<html><body></body></html>',
+        extensions: const [PageExtrasExtension()],
+      );
   harness.run('window.log = []; $setup');
   for (var frame = 0; frame < frames; frame++) {
     harness.advance(16);
@@ -135,7 +141,10 @@ void main() {
     });
 
     test('a page that is not shown skips at once', () {
-      final harness = DomHarness('<html><body></body></html>');
+      final harness = DomHarness(
+        '<html><body></body></html>',
+        extensions: const [PageExtrasExtension()],
+      );
       harness.runtime.setVisible(visible: false);
       expect(
         run('''
@@ -148,7 +157,10 @@ void main() {
     });
 
     test('the page is changed by the callback', () {
-      final harness = DomHarness('<html><body><p id="p">old</p></body></html>');
+      final harness = DomHarness(
+        '<html><body><p id="p">old</p></body></html>',
+        extensions: const [PageExtrasExtension()],
+      );
       run('''
           document.startViewTransition(() => { document.getElementById('p').textContent = 'new' });
         ''', page: harness);

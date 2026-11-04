@@ -1,9 +1,5 @@
 import 'package:fluffy_core/fluffy_core.dart';
-import 'package:fluffy_js/src/dom/dom_context.dart';
-import 'package:fluffy_js/src/dom/dom_exception.dart';
-import 'package:fluffy_js/src/dom/window_api.dart';
-import 'package:fluffy_js/src/vm/interpreter.dart';
-import 'package:fluffy_js/src/vm/values.dart';
+import 'package:fluffy_js/fluffy_js.dart';
 
 /// The Fullscreen API: `element.requestFullscreen()`, `document.exitFullscreen()`,
 /// `document.fullscreenElement` and the `fullscreenchange` event. The host

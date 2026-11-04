@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:fluffy_js/src/dom/inflate.dart';
+import 'package:fluffy_page_extras/src/compression/inflate.dart';
 
 /// Writes bits least significant first, as DEFLATE wants.
 final class _BitWriter {
