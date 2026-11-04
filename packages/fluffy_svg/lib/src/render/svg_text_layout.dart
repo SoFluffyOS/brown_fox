@@ -553,12 +553,24 @@ final class SvgTextLayout {
       ],
     };
     for (final paint in passes) {
+      // A gradient or pattern is laid over the glyphs in user space: the
+      // glyphs are drawn moved to their place, which would move it too.
+      final shader = paint.shader;
+      final ink = switch (shader) {
+        null => paint,
+        _ =>
+          ui.Paint()
+            ..style = paint.style
+            ..strokeWidth = paint.strokeWidth
+            ..strokeJoin = paint.strokeJoin,
+      };
+      if (shader != null) canvas.saveLayer(null, ui.Paint());
       final paragraph = _paragraph(
         run,
         style,
         styler,
         extraSpacing: spacing,
-        foreground: paint,
+        foreground: ink,
       );
       final drop =
           paragraph.alphabeticBaseline - _baselineShift(style, paragraph);
@@ -573,6 +585,15 @@ final class SvgTextLayout {
       canvas.drawParagraph(paragraph, ui.Offset(-lead, -drop));
       canvas.restore();
       paragraph.dispose();
+      if (shader == null) continue;
+      canvas
+        ..drawPaint(
+          ui.Paint()
+            ..shader = shader
+            ..color = paint.color
+            ..blendMode = ui.BlendMode.srcIn,
+        )
+        ..restore();
     }
   }
 

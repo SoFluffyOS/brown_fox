@@ -103,5 +103,32 @@ void main() {
       expect(px.at(15, 17), white);
       expect(px.at(25, 17), 0xFFFF0000);
     });
+
+    test('a gradient on text is laid in user space', () async {
+      final px = await renderSvg(
+        svg(
+          '<linearGradient id="g" gradientUnits="userSpaceOnUse" x2="100">'
+          '<stop offset="0.5" stop-color="#ff0000"/>'
+          '<stop offset="0.5" stop-color="#0000ff"/></linearGradient>'
+          '<text x="60" y="20" font-size="10" fill="url(#g)">ab</text>',
+        ),
+        height: 40,
+      );
+      expect(px.at(65, 17), 0xFF0000FF);
+    });
+
+    test('a gradient on a text stroke is laid in user space', () async {
+      final px = await renderSvg(
+        svg(
+          '<linearGradient id="g" gradientUnits="userSpaceOnUse" x2="100">'
+          '<stop offset="0.5" stop-color="#ff0000"/>'
+          '<stop offset="0.5" stop-color="#0000ff"/></linearGradient>'
+          '<text x="60" y="20" font-size="10" fill="none" stroke="url(#g)" '
+          'stroke-width="2">ab</text>',
+        ),
+        height: 40,
+      );
+      expect(px.at(60, 15), 0xFF0000FF);
+    });
   });
 }
