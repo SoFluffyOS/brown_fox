@@ -59,12 +59,24 @@ final class DocumentSource extends ChangeNotifier {
             stylePool: stylePool,
           )
           ..extraSheets.addAll(_sheets)
-          ..parse(StringSourceText(html))
+          ..parse(StringSourceText(_standards(html)))
           ..applyStyles();
     document
       ..addListener(notifyListeners)
       ..repaints.addListener(_repainted);
     return document;
+  }
+
+  /// A fragment without a doctype is laid out in standards mode, as the
+  /// page a host writes is, not in the quirks a browser keeps for old
+  /// pages: a table there would not take the size of its text.
+  static String _standards(String html) {
+    final start = html.trimLeft();
+    if (start.length >= 9 &&
+        start.substring(0, 9).toLowerCase() == '<!doctype') {
+      return html;
+    }
+    return '<!doctype html>$html';
   }
 
   void _repainted() => (repaints as _Repaints).notify();

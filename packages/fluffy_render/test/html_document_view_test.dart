@@ -163,6 +163,20 @@ void main() {
     expect(tester.getSize(find.byType(HtmlDocumentView)).height, 70);
   });
 
+  testWidgets('a fragment is laid out in standards mode', (tester) async {
+    await tester.pumpWidget(
+      _host(
+        const HtmlDocumentView(
+          html:
+              '<table style="border-spacing:0"><tr><td style="padding:0">'
+              'x</td></tr></table>',
+        ),
+      ),
+    );
+    // In quirks mode a table keeps the medium font, 16px, and its line.
+    expect(tester.getSize(find.byType(HtmlDocumentView)).height, 20);
+  });
+
   testWidgets('a block slot fills its line and is as tall as its widget', (
     tester,
   ) async {
