@@ -390,6 +390,31 @@ final class PreviewImages extends ReplacedSizes {
     _loads.putIfAbsent(source, () => Future(() => _loadOrFail(source)));
   }
 
+  /// Completes when every picture the `img` elements of the document name
+  /// has loaded or failed, as the window's `load` waits for them; a picture
+  /// loaded lazily waits for nothing, as one out of view in a browser.
+  Future<void> whenPicturesSettled() {
+    final current = document;
+    if (current == null) return Future.value();
+    final arena = current.arena;
+    final loading = arena.atoms.lookup('loading');
+    final waits = <Future<bool>>[];
+    for (var node = 0; node < arena.length; node++) {
+      if (arena.tagAtom[node] != Atoms.img || !arena.isConnected(node)) {
+        continue;
+      }
+      final lazy =
+          loading >= 0 &&
+          arena.attribute(node, loading)?.trim().toLowerCase() == 'lazy';
+      if (lazy) continue;
+      final source = arena.attribute(node, Atoms.srcAttr)?.trim() ?? '';
+      if (source.isEmpty) continue;
+      waits.add(_ensureLoaded(source));
+    }
+    if (waits.isEmpty) return Future.value();
+    return Future.wait(waits);
+  }
+
   /// Completes when [source] has loaded: `true` if it can be drawn.
   Future<bool> whenLoaded(String source) => _ensureLoaded(source);
 

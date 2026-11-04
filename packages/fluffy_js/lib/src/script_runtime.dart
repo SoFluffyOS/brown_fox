@@ -453,6 +453,11 @@ final class ScriptRuntime
   /// Called once the document's scripts have all run and `load` fired.
   void Function()? onDocumentComplete;
 
+  /// Holds the window's `load` until what the document waits for besides
+  /// its scripts, its pictures, has arrived or failed: the host calls the
+  /// function it is given then. Without it `load` follows the scripts.
+  void Function(void Function() fire)? beforeLoad;
+
   /// Makes the rendering context of a `<canvas>` for `getContext(type)`;
   /// `null` for a type the host does not draw.
   Object? Function(int node, String type)? onGetContext;
@@ -607,12 +612,22 @@ final class ScriptRuntime
         _fireDocumentEvent('DOMContentLoaded', bubbles: true);
       }),
       complete: () => _afterStopped(() {
-        ctx.readyState = 'complete';
-        _fireDocumentEvent('readystatechange');
-        _fireWindowEvent('load');
-        _firePageTransition('pageshow', persisted: false);
-        // After the load listeners, which a slice may have stopped.
-        _afterStopped(() => onDocumentComplete?.call());
+        void finish() {
+          if (_disposed) return;
+          ctx.readyState = 'complete';
+          _fireDocumentEvent('readystatechange');
+          _fireWindowEvent('load');
+          _firePageTransition('pageshow', persisted: false);
+          // After the load listeners, which a slice may have stopped.
+          _afterStopped(() => onDocumentComplete?.call());
+        }
+
+        switch (beforeLoad) {
+          case final wait?:
+            wait(() => _afterStopped(finish));
+          case null:
+            finish();
+        }
       }),
       slice: scriptSlice,
       parsing: parsing,

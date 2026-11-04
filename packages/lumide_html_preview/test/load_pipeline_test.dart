@@ -120,6 +120,20 @@ void main() {
     expect(identical(session.document, shown), isTrue);
   });
 
+  test('the window load waits for the pictures, loaded or failed', () async {
+    session = open({})
+      ..reload(
+        '<img src="i.png"><img loading="lazy" src="lazy.png">'
+        '<script>addEventListener("load", function () {'
+        ' console.log("loaded " + document.readyState) })</script>',
+      );
+    await _tick();
+    expect(host.consoleLines, isNot(contains('loaded complete')));
+    fetcher.release('https://site.example/i.png');
+    await _tick();
+    expect(host.consoleLines, contains('loaded complete'));
+  });
+
   test('a page without files to wait for shows at once', () {
     session = open({})..reload('<p id="p">x</p>');
     expect(session.document.byId('p'), isNot(DocumentArena.noNode));

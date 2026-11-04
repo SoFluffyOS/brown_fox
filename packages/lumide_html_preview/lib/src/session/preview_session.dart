@@ -1114,6 +1114,7 @@ class PreviewSession extends ChangeNotifier {
       ..turnWanted = _viewScrolling
       ..runsTasksBetweenFrames = true
       ..onDocumentComplete = _checkSettled
+      ..beforeLoad = ((fire) => _loadAfterPictures(runtime, images, fire))
       ..onStyleSheetsChanged = _styleSheetsChanged
       ..onTitleChanged = _titleChanged
       ..onFocusRequest = ((node) => _interaction?.focusNode(node))
@@ -1645,6 +1646,37 @@ class PreviewSession extends ChangeNotifier {
         remote != null && remote.requestedCount != remote.arrivedCount;
     return !filesPending && !_stylesDirty;
   }
+
+  /// Fires the window's `load` once the pictures the page holds have
+  /// arrived or failed, as a browser does, or after [_loadWaitCap] at most;
+  /// the network counts as busy meanwhile.
+  void _loadAfterPictures(
+    ScriptRuntime runtime,
+    PreviewImages images,
+    void Function() fire,
+  ) {
+    _fetchesInFlight++;
+    var fired = false;
+    void once() {
+      if (fired) return;
+      fired = true;
+      _fetchesInFlight--;
+      if (!_created || _runtime != runtime) return;
+      fire();
+    }
+
+    unawaited(
+      images
+          .whenPicturesSettled()
+          .timeout(_loadWaitCap)
+          .then(
+            (_) => once(),
+            onError: (Object _) => once(),
+          ),
+    );
+  }
+
+  static const Duration _loadWaitCap = Duration(seconds: 10);
 
   Future<FetchResponse> _fetch(
     String url,
