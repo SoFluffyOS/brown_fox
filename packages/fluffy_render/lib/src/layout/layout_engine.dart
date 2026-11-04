@@ -16,6 +16,7 @@ import 'package:fluffy_render/src/layout/control_metrics.dart';
 import 'package:fluffy_render/src/layout/flex_layout.dart';
 import 'package:fluffy_render/src/layout/flipped_lines.dart';
 import 'package:fluffy_render/src/layout/float_context.dart';
+import 'package:fluffy_render/src/layout/foreign_objects.dart';
 import 'package:fluffy_render/src/layout/grid_layout.dart';
 import 'package:fluffy_render/src/layout/inline_layout.dart';
 import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
@@ -97,6 +98,9 @@ final class LayoutEngine {
   late final int _openAtom = arena.atoms.intern('open');
 
   late final BlockLayouter block;
+
+  /// The HTML content of the `<foreignObject>` elements of inline SVG.
+  late final ForeignObjects foreignObjects = ForeignObjects(this);
   late final InlineLayouter inline;
   late final FlexLayouter flex;
   late final TableLayouter table;
@@ -1004,6 +1008,7 @@ final class LayoutEngine {
     store.offsetY[root] = 0;
     deferral.beginOutOfFlow();
     block.refreshOverflowAbove(absolute.layoutAll(root));
+    foreignObjects.layoutAll();
     deferral.endPass();
     measured.clear();
     final topMargin = store.marginTop[root];

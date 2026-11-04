@@ -4,6 +4,7 @@ export 'package:fluffy_render/src/layout/broken_alt.dart';
 export 'package:fluffy_render/src/layout/client_rects.dart';
 export 'package:fluffy_render/src/layout/content_image.dart';
 export 'package:fluffy_render/src/layout/control_metrics.dart';
+export 'package:fluffy_render/src/layout/foreign_objects.dart';
 export 'package:fluffy_render/src/layout/laid_paragraph.dart';
 export 'package:fluffy_render/src/layout/layout_engine.dart';
 export 'package:fluffy_render/src/layout/layout_store.dart';

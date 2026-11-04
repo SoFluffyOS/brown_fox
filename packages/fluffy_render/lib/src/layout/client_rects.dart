@@ -55,6 +55,8 @@ final class ClientRects {
   /// box, as with `display: none` or `contents`, or out of the document. An
   /// element inside an `<svg>` has the box its geometry covers.
   List<ui.Rect> of(int node) {
+    final foreign = engine.foreignObjects.foreignObjectOf(node);
+    if (foreign != DocumentArena.noNode) return _inForeignObject(node, foreign);
     if (_svgOf(node) case final svg?) {
       return switch (_svgCorners(node, svg)) {
         final corners? => [_transformedCorners(corners, svg)],
@@ -62,6 +64,30 @@ final class ClientRects {
       };
     }
     return [for (final rect in untransformed(node)) _transformed(rect, node)];
+  }
+
+  /// The boxes of [node], laid out in the `<foreignObject>` [foreign],
+  /// carried from its corner into its user space and from there to the
+  /// page, as Chrome measures HTML inside SVG.
+  List<ui.Rect> _inForeignObject(int node, int foreign) {
+    final objects = engine.foreignObjects;
+    final svg = objects.outerSvg(foreign);
+    if (svg == DocumentArena.noNode || !_rendered(svg)) return const [];
+    final placed = objects.placeOf(foreign, svg);
+    if (placed == null) return const [];
+    final (matrix, box) = placed;
+    final corner = engine.borderBoxInDocument(foreign).topLeft;
+    (double, double) toPage(double x, double y) =>
+        matrix.apply(x - corner.dx + box.left, y - corner.dy + box.top);
+    return [
+      for (final rect in untransformed(node))
+        _transformedCorners([
+          toPage(rect.left, rect.top),
+          toPage(rect.right, rect.top),
+          toPage(rect.right, rect.bottom),
+          toPage(rect.left, rect.bottom),
+        ], svg),
+    ];
   }
 
   /// The border boxes of [node] as laid out, before any transform, sticky

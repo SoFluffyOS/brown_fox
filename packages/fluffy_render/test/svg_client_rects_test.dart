@@ -81,4 +81,29 @@ void main() {
       _near(_box(document, 'pg'), [61.17, 167.29, 44.09, 48.93]);
     });
   });
+
+  group('foreignObject', () {
+    const page =
+        '<!doctype html><style>body { margin: 0 }</style>'
+        '<svg width="200" height="100" viewBox="0 0 100 50">'
+        '<foreignObject id="f" x="10" y="5" width="40" height="20" '
+        'transform="translate(5 2)"><div id="d" '
+        'xmlns="http://www.w3.org/1999/xhtml" style="width:30px;height:10px;'
+        'margin:2px;background:#00f"></div></foreignObject></svg>';
+
+    test('lays out its content in its box and measures it on the page', () {
+      final document = layoutHtml(page, width: 400, height: 300);
+      // Its box, moved and scaled twice by the view box.
+      _near(_box(document, 'f'), [30, 14, 80, 40]);
+      _near(_box(document, 'd'), [34, 18, 60, 20]);
+    });
+
+    test('paints its content where it stands, scaled', () async {
+      final document = layoutHtml(page, width: 400, height: 300);
+      final px = await renderPixels(document, width: 200, height: 100);
+      expect(px.at(60, 28), 0xFF0000FF);
+      expect(px.at(32, 16), 0xFFFFFFFF);
+      expect(px.at(100, 28), 0xFFFFFFFF);
+    });
+  });
 }

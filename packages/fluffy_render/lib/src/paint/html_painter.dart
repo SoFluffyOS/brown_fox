@@ -148,7 +148,32 @@ final class HtmlPainter {
     styles: document.styles,
     text: SvgTextStyles(document.layout.text),
     embeds: _svgEmbeds,
+    foreignContent: _paintForeign,
   );
+
+  /// Paints the HTML content of the `<foreignObject>` [node] as a stacking
+  /// context of its own, its corner at the origin of [canvas].
+  void _paintForeign(ui.Canvas canvas, int node) {
+    final context = _openContext(null, node);
+    final savedAbsolute = _absoluteTarget;
+    final savedFixed = _fixedTarget;
+    _absoluteTarget = context;
+    _fixedTarget = context;
+    const everything = ui.Rect.largest;
+    _paintBox(
+      canvas,
+      node,
+      -_engine.x(node),
+      -_engine.y(node),
+      everything,
+      context,
+    );
+    _flush(canvas, context, everything);
+    _absoluteTarget = savedAbsolute;
+    _fixedTarget = savedFixed;
+    _closeContext(context);
+  }
+
   final _PageSvgEmbeds _svgEmbeds;
   final BoxDecorationPainter _decoration = BoxDecorationPainter();
   final ui.Paint _layerPaint = ui.Paint();

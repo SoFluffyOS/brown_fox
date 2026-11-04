@@ -29,10 +29,16 @@ final class SvgRenderer
     required this.styles,
     this.text,
     this.embeds,
+    this.foreignContent,
   });
 
   /// Where `<image>` finds the pictures it shows; none are shown without.
   final SvgEmbeds? embeds;
+
+  /// Paints the HTML content of the `<foreignObject>` [node], laid out by
+  /// the page, with its box's corner at the origin of [canvas]; standalone
+  /// pictures, which have no page to lay it out, draw none.
+  final void Function(ui.Canvas canvas, int node)? foreignContent;
 
   @override
   final DocumentArena arena;
@@ -327,6 +333,23 @@ final class SvgRenderer
   /// Chrome maps an SVG element's box for `getBoundingClientRect()`.
   /// `null` when it draws nothing.
   List<(double, double)>? cornersOf(int svg, ui.Rect dest, int target) {
+    final placed = placeOf(svg, dest, target);
+    if (placed == null) return null;
+    final (matrix, box) = placed;
+    if (box == null) return null;
+    return [
+      matrix.apply(box.left, box.top),
+      matrix.apply(box.right, box.top),
+      matrix.apply(box.right, box.bottom),
+      matrix.apply(box.left, box.bottom),
+    ];
+  }
+
+  /// Where [target], an element inside the `<svg>` element [svg] drawn
+  /// into [dest], stands: the matrix from its user space, its own transform
+  /// applied, to the page, and its bounding box in that space (`null` when
+  /// it draws nothing). `null` when it is not shown.
+  (Affine, ui.Rect?)? placeOf(int svg, ui.Rect dest, int target) {
     if (dest.width <= 0 || dest.height <= 0) return null;
     final chain = <int>[];
     var cursor = target;
@@ -352,18 +375,26 @@ final class SvgRenderer
       for (var index = chain.length - 1; index >= 0; index--) {
         matrix = _enter(matrix, chain[index]);
       }
-      final box = _ownExtent(target, Affine.identity);
-      if (box == null) return null;
-      return [
-        matrix.apply(box.left, box.top),
-        matrix.apply(box.right, box.top),
-        matrix.apply(box.right, box.bottom),
-        matrix.apply(box.left, box.bottom),
-      ];
+      return (matrix, _ownExtent(target, Affine.identity));
     } finally {
       _viewportWidth = savedWidth;
       _viewportHeight = savedHeight;
     }
+  }
+
+  /// The box a `<foreignObject>` [node] lays out its content in, in its
+  /// user space, `null` when it is empty: its `x`, `y`, `width` and
+  /// `height`, percentages of the viewport.
+  ui.Rect? _foreignBox(int node) {
+    final width = _length(node, _width, _viewportWidth);
+    final height = _length(node, _height, _viewportHeight);
+    if (width <= 0 || height <= 0) return null;
+    return ui.Rect.fromLTWH(
+      _length(node, _x, _viewportWidth),
+      _length(node, _y, _viewportHeight),
+      width,
+      height,
+    );
   }
 
   /// [outer] with the transform of [node] applied, and an inner `<svg>`'s
@@ -418,6 +449,12 @@ final class SvgRenderer
     if (name == 'image') {
       return switch (_imageBox(node)) {
         (final box, _)? => _mapped(box, matrix),
+        null => null,
+      };
+    }
+    if (name == 'foreignobject') {
+      return switch (_foreignBox(node)) {
+        final box? => _mapped(box, matrix),
         null => null,
       };
     }
@@ -837,7 +874,23 @@ final class SvgRenderer
         if (visible) _drawText(canvas, node, style);
       case 'image':
         if (visible) _drawImage(canvas, node);
+      case 'foreignobject':
+        _drawForeign(canvas, node);
     }
+  }
+
+  void _drawForeign(ui.Canvas canvas, int node) {
+    final paint = foreignContent;
+    final box = _foreignBox(node);
+    if (paint == null || box == null) return;
+    // Its content is clipped to its box, as Chrome's user-agent sheet has
+    // it hide what overflows.
+    canvas
+      ..save()
+      ..clipRect(box)
+      ..translate(box.left, box.top);
+    paint(canvas, node);
+    canvas.restore();
   }
 
   late final int _imageAtom = _atoms.intern('image');
