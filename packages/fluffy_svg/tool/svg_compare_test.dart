@@ -24,7 +24,8 @@ final class Case {
       file = json['file'] as String? ?? '',
       png = json['png'] as String? ?? '',
       width = (json['width'] as num? ?? 1).toInt(),
-      height = (json['height'] as num? ?? 1).toInt();
+      height = (json['height'] as num? ?? 1).toInt(),
+      document = json['document'] == true;
 
   final String group;
   final String name;
@@ -32,6 +33,10 @@ final class Case {
   final String png;
   final int width;
   final int height;
+
+  /// Whether Chrome opened it as a document, loading the files its
+  /// `<image>` elements name, rather than as an `<img>`.
+  final bool document;
 
   String get id => '$group/$name';
 
@@ -224,7 +229,19 @@ void main() {
       try {
         final image = SvgImage.parse(text, fonts: fonts);
         parsed[entry.id] = image;
-        await image?.loadImages();
+        // Opened as a document, it loads the files beside it, as fluffy_svg
+        // does when a host gives it a fetcher.
+        final folder = File(entry.file).parent.uri;
+        await image?.loadImages(
+          fetch: switch (entry.document) {
+            true => (href) async {
+              final file = File.fromUri(folder.resolve(href));
+              if (!file.existsSync()) return null;
+              return file.readAsBytesSync();
+            },
+            false => null,
+          },
+        );
       } on Object {
         parsed[entry.id] = null;
       }

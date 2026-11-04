@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100" viewBox="0 0 100 100">
+<marker id="k" markerWidth="20" markerHeight="20" refX="10" refY="10" markerUnits="userSpaceOnUse"><image width="20" height="20" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMCAyMCI+PGNpcmNsZSBjeD0iMTAiIGN5PSIxMCIgcj0iOSIgZmlsbD0iIzJhNiIgc3Ryb2tlPSIjMDM2IiBzdHJva2Utd2lkdGg9IjIiLz48cmVjdCB4PSI2IiB5PSI2IiB3aWR0aD0iOCIgaGVpZ2h0PSI4IiBmaWxsPSIjZmMwIi8+PC9zdmc+"/></marker><polyline points="15,15 50,80 85,15" fill="none" stroke="#999" stroke-width="2" marker-start="url(#k)" marker-mid="url(#k)" marker-end="url(#k)"/>
+</svg>

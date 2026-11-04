@@ -2,8 +2,12 @@
 // each shown by an <img> at the size the case is compared at, and writes the
 // manifest the Dart side reads (tool/svg_compare_test.dart).
 //
-//   node tool/svg_chrome.mjs OUT_DIR [--update] GROUP=DIR[@SCALE] ...
+//   node tool/svg_chrome.mjs OUT_DIR [--update] GROUP=DIR[@SCALE[@document]] ...
 //
+// A group marked `document` is opened as a document instead, each file at
+// its own size, so Chrome loads the files its <image> elements name, as for
+// an SVG inline in a page; an <img> loads none. Folders named assets hold
+// those files and are not cases.
 // The size of a case is the width and height of its <svg> (or its viewBox,
 // or 200 by 200), scaled by its group's SCALE and kept within 800 pixels. A
 // PNG already recorded is kept unless --update is given.
@@ -18,15 +22,15 @@ const outDir = path.resolve(args.shift());
 const update = args.includes('--update');
 const groups = args.filter((arg) => arg.includes('=')).map((arg) => {
   const [name, rest] = arg.split('=');
-  const [dir, scale] = rest.split('@');
-  return { name, dir: path.resolve(dir), scale: Number(scale ?? 1) };
+  const [dir, scale, mode] = rest.split('@');
+  return { name, dir: path.resolve(dir), scale: Number(scale ?? 1), document: mode === 'document' };
 });
 
 function svgFiles(dir) {
   const found = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) found.push(...svgFiles(full));
+    if (entry.isDirectory() && entry.name !== 'assets') found.push(...svgFiles(full));
     else if (entry.name.endsWith('.svg')) found.push(full);
   }
   return found.sort();
@@ -64,6 +68,7 @@ for (const group of groups) {
       file,
       width: Math.max(1, Math.round(width * fit)),
       height: Math.max(1, Math.round(height * fit)),
+      document: group.document,
     });
   }
 }
@@ -123,12 +128,23 @@ await send('Page.navigate', { url: pathToFileURL(host).href });
 await new Promise((resolve) => setTimeout(resolve, 500));
 
 let done = 0;
+let onHost = true;
 for (const entry of todo) {
   const src = pathToFileURL(entry.file).href;
   await send('Emulation.setDeviceMetricsOverride', {
     width: Math.max(entry.width, 16), height: Math.max(entry.height, 16), deviceScaleFactor: 1, mobile: false,
   });
-  await send('Runtime.evaluate', {
+  if (entry.document) {
+    await send('Page.navigate', { url: src });
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    onHost = false;
+  } else {
+    if (!onHost) {
+      await send('Page.navigate', { url: pathToFileURL(host).href });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      onHost = true;
+    }
+    await send('Runtime.evaluate', {
     awaitPromise: true,
     expression: `(async () => {
       const img = document.getElementById('i');
@@ -138,7 +154,8 @@ for (const entry of todo) {
       try { await img.decode(); } catch (e) {}
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     })()`,
-  });
+    });
+  }
   const shot = await send('Page.captureScreenshot', {
     format: 'png', clip: { x: 0, y: 0, width: entry.width, height: entry.height, scale: 1 },
   });

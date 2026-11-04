@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100" viewBox="0 0 100 100">
+<defs><image id="i" width="40" height="40" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAdklEQVR4nGP8////XU1NBgzgUyGCKcjAwMB0V1NT+fp1rHLYNTAwMJCkhwlCEa+HCc4iUg8TMocYPUxofIJ60DUQ1MOoEXAHq8T19cofT8oTZQMEfDwpz2/+kAQNuPTg04BVDwENmHoIa0DTQ5QGZD3EaoDrAQDDcDP5RgZ+8AAAAABJRU5ErkJggg=="/></defs><use href="#i" x="5" y="5"/><use href="#i" x="55" y="55" transform="rotate(10 75 75)"/>
+</svg>
