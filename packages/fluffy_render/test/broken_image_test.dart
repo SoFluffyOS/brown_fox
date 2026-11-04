@@ -1,5 +1,9 @@
+import 'dart:io';
+
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final class _Broken extends ReplacedSizes {
@@ -460,5 +464,52 @@ void main() {
     // With none it stands on the bottom and the descent is added.
     final plain = document.layout.borderBoxInDocument(document.byId('q'));
     expect(plain.height, 48);
+  });
+  group('with a web font that arrives late', () {
+    const path =
+        '/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf';
+    final available = File(path).existsSync();
+
+    setUpAll(() async {
+      if (!available) return;
+      final loader = FontLoader('Liberation Serif')
+        ..addFont(
+          Future.value(ByteData.sublistView(File(path).readAsBytesSync())),
+        );
+      await loader.load();
+    });
+
+    test('a broken image\'s alt text is measured again in the font', () {
+      final fonts = FontResolver(
+        sansSerif: 'Ahem',
+        monospace: 'Ahem',
+        serif: 'Ahem',
+      );
+      final document = FluffyDocument(
+        fonts: fonts,
+        replacedSizes: const _Broken(),
+      );
+      document.extraSheets.add(
+        'html { font: 20px late } body { margin: 0 } '
+        'span { display: inline-block }',
+      );
+      document.loadString(
+        '<!doctype html><p style="margin:0"><img id="i" alt="Download" src="x" width="48" '
+        'height="48"><span id="w">Download</span></p>',
+      );
+      document.pump(400, 200);
+      double imageWidth() =>
+          document.layout.borderBoxInDocument(document.byId('i')).width;
+      double textWidth() =>
+          document.layout.borderBoxInDocument(document.byId('w')).width;
+      expect(imageWidth(), closeTo(16 + textWidth(), 1));
+      final fallbackWidth = textWidth();
+      fonts.alias('late', 'Liberation Serif');
+      document.layout.store.invalidateAll();
+      document.arena.markDirtyUp(0, DirtyFlags.layout);
+      document.pump(400, 200);
+      expect(textWidth(), isNot(closeTo(fallbackWidth, 1)));
+      expect(imageWidth(), closeTo(16 + textWidth(), 1));
+    }, skip: !available);
   });
 }

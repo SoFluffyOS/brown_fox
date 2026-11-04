@@ -18,8 +18,10 @@ abstract final class BrokenAlt {
 
   static final RegExp _asciiSpaces = RegExp('[ \t\n\r\f]+');
   static final RegExp _edgeSpaces = RegExp(r'^ | $');
-  static final Map<(String, int), (double, double)> _widths = {};
-  static final Map<(String, int, double), (double, double)> _lines = {};
+  // Keyed by the fonts' version too: a web font that arrives after the
+  // text was measured in the fallback changes its widths.
+  static final Map<(String, int, int), (double, double)> _widths = {};
+  static final Map<(String, int, double, int), (double, double)> _lines = {};
 
   /// Whether the picture [node] is given both a width and a height, by
   /// attributes or by [style].
@@ -80,14 +82,14 @@ abstract final class BrokenAlt {
 
   /// The narrowest and the widest the icon and [text] stand in [style]: the
   /// longest word or the icon, and the whole text on one line. Measured once
-  /// per text and style.
+  /// per text, style and set of fonts.
   static (double, double) widthsOf(
     LayoutEngine engine,
     String text,
     ComputedStyle style,
     int styleId,
   ) {
-    final key = (text, styleId);
+    final key = (text, styleId, engine.text.fonts.version);
     if (_widths[key] case final known?) return known;
     final built = paragraph(engine, text, style)
       ..layout(const ui.ParagraphConstraints(width: double.infinity));
@@ -112,7 +114,7 @@ abstract final class BrokenAlt {
     // Nothing but the icon: a line of text adds no height to it, and it
     // stands on the baseline as an empty inline block does.
     if (text.isEmpty) return (iconSize, iconSize);
-    final key = (text, styleId, width);
+    final key = (text, styleId, width, engine.text.fonts.version);
     if (_lines[key] case final known?) return known;
     final built = paragraph(engine, text, style)
       ..layout(ui.ParagraphConstraints(width: width));
