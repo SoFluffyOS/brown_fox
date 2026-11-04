@@ -36,6 +36,17 @@ void main() {
     expect(image.width, 50);
   });
 
+  test('the alt text of a block picture keeps a word wider than the picture '
+      'whole, on a line below the icon, as Chrome does', () {
+    final document = _page(
+      '<!doctype html><img id="i" alt="aaaaaaaaaa bb" src="x" width="50" '
+      'style="display:block;font:10px/10px Ahem">',
+    );
+    final image = document.layout.borderBoxInDocument(document.byId('i'));
+    // The icon's line, the long word overflowing, then bb.
+    expect(image.height, closeTo(16 + 10 + 10, 0.01));
+  });
+
   test('a broken image with alt text is an inline block of its icon and a '
       'line of the text, standing on the text\'s baseline', () {
     final document = _page(

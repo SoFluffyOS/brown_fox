@@ -144,17 +144,77 @@ abstract final class BrokenAlt {
     // The first line is as tall as the text's content area, as Chrome
     // sizes a line of the fallback, and each further line adds the line
     // height; the text stands on the first line's ascent.
-    final count = math.max(1, built.computeLineMetrics().length);
-    final step = built.height / count;
+    var count = math.max(1, built.computeLineMetrics().length);
+    var step = built.height / count;
+    // A word wider than the box overflows it in Chrome, where the text
+    // engine breaks it: the lines are counted with words kept whole.
     final area = firstLine(engine, style);
+    // A line of nothing but the icon is as tall as the icon.
+    var firstHeight = area.ascent + area.descent;
+    if (built.minIntrinsicWidth > width) {
+      final (lines, iconAlone) = _wholeWordLines(built, text, width);
+      count = lines;
+      if (iconAlone) firstHeight = iconSize;
+      step = switch (style.kindOf(Prop.lineHeight) == ValueKind.normal) {
+        true => area.ascent + area.descent,
+        false => style.lineHeightPx,
+      };
+    }
     final lines = (
-      math.max(iconSize, area.ascent + area.descent + (count - 1) * step),
+      math.max(iconSize, firstHeight + (count - 1) * step),
       area.ascent,
     );
     built.dispose();
     if (_lines.length > 256) _lines.clear();
     return _lines[key] = lines;
   }
+
+  /// How many lines the icon and [text], laid out in [built], fill at
+  /// [width] when no word is broken: the text breaks after spaces and
+  /// hyphens, and a piece wider than the line stands on a line of its own.
+  static (int, bool) _wholeWordLines(
+    ui.Paragraph built,
+    String text,
+    double width,
+  ) {
+    built.layout(const ui.ParagraphConstraints(width: double.infinity));
+    // The icon stands before the text, one character of the paragraph.
+    var lines = 1;
+    var used = iconSize;
+    var start = 0;
+    var iconAlone = false;
+    for (final match in _breakAfter.allMatches(text)) {
+      final end = match.end;
+      if (end <= start) continue;
+      final piece = text.substring(start, end);
+      final boxes = built.getBoxesForRange(1 + start, 1 + end);
+      final trimmed = piece.trimRight();
+      final widthOf = switch (boxes.isEmpty) {
+        true => 0.0,
+        false => boxes.last.right - boxes.first.left,
+      };
+      final trailing = switch (trimmed.length == piece.length) {
+        true => 0.0,
+        false => _spaceWidth(built, 1 + start + trimmed.length, 1 + end),
+      };
+      if (used > 0 && used + widthOf - trailing > width) {
+        if (lines == 1 && start == 0) iconAlone = true;
+        lines++;
+        used = 0;
+      }
+      used += widthOf;
+      start = end;
+    }
+    return (lines, iconAlone);
+  }
+
+  static double _spaceWidth(ui.Paragraph built, int from, int to) {
+    final boxes = built.getBoxesForRange(from, to);
+    if (boxes.isEmpty) return 0;
+    return boxes.last.right - boxes.first.left;
+  }
+
+  static final RegExp _breakAfter = RegExp(r'[^ \-]*(?:-+|\s+|$)');
 
   /// How tall the icon and the `alt` text of the picture [node] are in a
   /// block [width] wide: nothing for an empty `alt` attribute, the icon for
