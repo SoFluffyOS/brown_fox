@@ -11,6 +11,7 @@ workspace:
   - packages/fluffy_js
   - packages/fluffy_render
   - packages/lumide_html_preview
+  - packages/lumide_html_preview_turbo
 
 dev_dependencies:
   lints: ^6.0.0

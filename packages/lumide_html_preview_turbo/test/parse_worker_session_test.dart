@@ -6,6 +6,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
+import 'package:lumide_html_preview_turbo/lumide_html_preview_turbo.dart';
 
 /// A styled list, a title and a script, by default larger than a page that
 /// is parsed where it is shown.
@@ -33,6 +34,7 @@ void main() {
   late HtmlParseWorker worker;
   late RecordingPreviewHost host;
   late PreviewSession session;
+  late TurboPageLoader loader;
 
   setUp(() async {
     worker = await HtmlParseWorker.spawn();
@@ -42,7 +44,7 @@ void main() {
       host: host,
       entryPath: '/tmp/page.html',
       fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
-      parseWorker: worker,
+      loader: loader = TurboPageLoader(parseWorker: worker),
     );
   });
 
@@ -55,10 +57,10 @@ void main() {
     'a large page is parsed on the worker and shows as if parsed here',
     () async {
       final html = _bigPage('worker');
-      expect(html.length, greaterThan(PreviewSession.wholeInPlaceBytes));
+      expect(html.length, greaterThan(TurboPageLoader.wholeInPlaceBytes));
       final blank = session.document;
       LoadTrace? trace;
-      session.onLoadTrace = (milestone, loadTrace) => trace = loadTrace;
+      loader.onLoadTrace = (milestone, loadTrace) => trace = loadTrace;
       session.reload(html);
       // The page on screen stays until the parse comes back.
       expect(identical(session.document, blank), isTrue);

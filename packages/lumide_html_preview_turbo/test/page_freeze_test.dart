@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
+import 'package:lumide_html_preview_turbo/lumide_html_preview_turbo.dart';
 
 const _first = 'https://site.example/one.html';
 const _second = 'https://site.example/two.html';
@@ -43,6 +44,7 @@ void main() {
 
   late RecordingPreviewHost host;
   late PreviewSession session;
+  late TurboPageLoader loader;
   late _Fetcher fetcher;
   late List<FrozenPage> frozen;
 
@@ -56,7 +58,8 @@ void main() {
       entryPath: _first,
       fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
       remote: fetcher,
-    )..onPageFrozen = frozen.add;
+      loader: loader = TurboPageLoader()..onPageFrozen = frozen.add,
+    );
   });
 
   tearDown(() {
@@ -103,7 +106,7 @@ void main() {
     ]);
 
     frozen.clear();
-    session.restorePage(kept);
+    loader.restorePage(kept);
     expect(session.document, same(firstDocument));
     expect(session.entryPath, _first);
     expect(session.title, 'One');
@@ -173,14 +176,14 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 10));
     expect(host.consoleLines.where((line) => line.startsWith('got')), isEmpty);
     frozen.clear();
-    session.restorePage(kept);
+    loader.restorePage(kept);
     await Future<void>.delayed(const Duration(milliseconds: 10));
     kept.runtime?.vm.runMicrotasks();
     expect(host.consoleLines.last, 'got late');
   });
 
   test('a host without a listener disposes every page as before', () {
-    session.onPageFrozen = null;
+    loader.onPageFrozen = null;
     show(_tall('One'), _first, 1);
     final firstDocument = session.document;
     show(_tall('Two'), _second, 2);

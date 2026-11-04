@@ -1,7 +1,7 @@
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_render/fluffy_render.dart';
-import 'package:lumide_html_preview/src/session/shared_images.dart';
+import 'package:lumide_html_preview/lumide_html_preview.dart';
 
 /// What the pages of the process share and can build again, for a host
 /// under memory pressure.

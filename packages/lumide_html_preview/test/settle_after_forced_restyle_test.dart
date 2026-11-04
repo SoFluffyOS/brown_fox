@@ -56,7 +56,7 @@ void main() {
       remote: fetcher,
       blockingTimeout: const Duration(milliseconds: 30),
       taskSlice: const Duration(milliseconds: 1),
-    )..onLoadTrace = ((milestone, trace) => milestones.add(milestone));
+    )..onLoadMilestone = milestones.add;
     addTearDown(session.dispose);
     session.reload(
       '<link rel="stylesheet" href="late.css"><p id="p">x</p>'

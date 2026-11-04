@@ -5,6 +5,7 @@ import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
+import 'package:lumide_html_preview_turbo/lumide_html_preview_turbo.dart';
 
 const _page = 'https://site.example/index.html';
 
@@ -82,7 +83,7 @@ void main() {
     entryPath: _page,
     fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
     remote: fetcher = _Files(files),
-    compileWorker: worker,
+    loader: TurboPageLoader(compileWorker: worker),
   );
 
   test('a large script is compiled on the worker and runs in its place among '

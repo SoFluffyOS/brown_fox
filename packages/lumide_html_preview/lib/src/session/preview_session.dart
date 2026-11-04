@@ -14,14 +14,19 @@ import 'package:lumide_html_preview/src/canvas/canvas2d.dart';
 import 'package:lumide_html_preview/src/fonts/font_clock.dart';
 import 'package:lumide_html_preview/src/fonts/page_fonts.dart';
 import 'package:lumide_html_preview/src/fonts/page_fonts_host.dart';
+import 'package:lumide_html_preview/src/session/arriving_body.dart';
 import 'package:lumide_html_preview/src/session/background_timers.dart';
 import 'package:lumide_html_preview/src/session/cookie_access.dart';
-import 'package:lumide_html_preview/src/session/frozen_page.dart';
+import 'package:lumide_html_preview/src/session/detached_page.dart';
 import 'package:lumide_html_preview/src/session/host_socket.dart';
 import 'package:lumide_html_preview/src/session/input_handlers.dart';
-import 'package:lumide_html_preview/src/session/load_trace.dart';
+import 'package:lumide_html_preview/src/session/load_milestone.dart';
+import 'package:lumide_html_preview/src/session/load_ticket.dart';
+import 'package:lumide_html_preview/src/session/loader_session.dart';
 import 'package:lumide_html_preview/src/session/navigation_host.dart';
 import 'package:lumide_html_preview/src/session/page_find.dart';
+import 'package:lumide_html_preview/src/session/page_head.dart';
+import 'package:lumide_html_preview/src/session/page_loader.dart';
 import 'package:lumide_html_preview/src/session/page_policy.dart';
 import 'package:lumide_html_preview/src/session/platform_clipboard_access.dart';
 import 'package:lumide_html_preview/src/session/preview_host.dart';
@@ -29,12 +34,10 @@ import 'package:lumide_html_preview/src/session/preview_images.dart';
 import 'package:lumide_html_preview/src/session/preview_sources.dart';
 import 'package:lumide_html_preview/src/session/remote_fetcher.dart';
 import 'package:lumide_html_preview/src/session/remote_resources.dart';
-import 'package:lumide_html_preview/src/session/resource_hints.dart';
 import 'package:lumide_html_preview/src/session/resource_scanner.dart';
 import 'package:lumide_html_preview/src/session/session_memory.dart';
 import 'package:lumide_html_preview/src/session/shared_images.dart';
 import 'package:lumide_html_preview/src/session/staged_page.dart';
-import 'package:lumide_html_preview/src/session/streamed_load.dart';
 import 'package:path/path.dart' as p;
 
 /// One live preview: a document parsed from an HTML file, styled, scripted
@@ -50,12 +53,10 @@ class PreviewSession extends ChangeNotifier {
     Map<String, String>? localStorage,
     RemoteFetcher? remote,
     this.cookies,
-    this.hints,
     this.policy,
     this.blockingTimeout = const Duration(seconds: 8),
     SharedImages? sharedImages,
-    this.parseWorker,
-    this.compileWorker,
+    PageLoader? loader,
     this.scriptSlice,
     this.taskSlice,
     this.styleSlice,
@@ -66,6 +67,7 @@ class PreviewSession extends ChangeNotifier {
        _fontClock = fontClock ?? WallFontClock(),
        _fontLatency = fontLatency,
        _sharedImages = sharedImages,
+       _loader = loader ?? PageLoader(),
        _fonts = fonts ?? FontResolver(),
        _storage = localStorage ?? {},
        controller = HtmlViewportController() {
@@ -75,7 +77,12 @@ class PreviewSession extends ChangeNotifier {
       _remote = RemoteResources(fetcher: remote, onArrived: _resourceArrived);
     }
     if (platformFonts != null) unawaited(_usePlatformFonts(platformFonts));
+    _loader.attach(_SessionLoading(this));
   }
+
+  /// How pages are brought in: on this isolate, unless the host passed a
+  /// loader that does more.
+  final PageLoader _loader;
 
   /// Draws pages in the system's fonts as Chrome picks them once they are
   /// read, laying the page on screen out again in them.
@@ -111,10 +118,6 @@ class PreviewSession extends ChangeNotifier {
   /// remembers what the page itself wrote.
   final CookieAccess? cookies;
 
-  /// Where `<link rel="preconnect">` and the like, and links the pointer is
-  /// over, are reported; web pages only.
-  final ResourceHints? hints;
-
   /// The Content-Security-Policy and Referrer-Policy of web pages: told the
   /// `<meta>` policies, asked before inline script runs. Without it every
   /// inline script and style applies.
@@ -123,18 +126,6 @@ class PreviewSession extends ChangeNotifier {
   /// How long the first paint waits for stylesheets and scripts in `<head>`
   /// before showing the page without them.
   final Duration blockingTimeout;
-
-  /// Where a page is decoded and parsed when it is still arriving, or larger
-  /// than [wholeInPlaceBytes], so this isolate stays free for input
-  /// meanwhile; without it every page is parsed here. The host owns and
-  /// closes it.
-  final HtmlParseWorker? parseWorker;
-
-  /// Where script files of [ScriptCompileWorker.minimumLength] bytes or
-  /// more are decoded, parsed and compiled as they arrive, so this isolate
-  /// only runs them; without it every script compiles here. The host owns
-  /// and closes it.
-  final ScriptCompileWorker? compileWorker;
 
   /// Opens a script's `WebSocket` to [url] offering [protocols], as the
   /// host's network does it, through its proxy and with its cookies; unset,
@@ -167,34 +158,6 @@ class PreviewSession extends ChangeNotifier {
   /// A stylesheet arrived after the sliced cascade read the sheets.
   var _sheetArrivedWhileStyling = false;
 
-  /// Bumped by every reload, so a parse that comes back from the worker
-  /// after a newer reload, or after [dispose], is dropped.
-  var _reloadGeneration = 0;
-
-  /// The page whose body is still downloading and being parsed, staged or
-  /// on screen.
-  StreamedLoad? _loading;
-
-  /// How long a body that is still small may take before it is parsed as
-  /// it arrives anyway, so a slow page shows its top early.
-  static const Duration streamAfter = Duration(milliseconds: 16);
-
-  /// A body that is all here and no larger than this is parsed where it is
-  /// shown, without the worker: the parse takes 2 to 9 ms a megabyte, within
-  /// a frame, and costs the main isolate less than sending the bytes over
-  /// and taking the parsed pieces back (a 1 MB page of text took 13 ms to
-  /// put together from the worker's pieces against 2 ms to parse). Until a
-  /// body arriving reaches this size or [streamAfter] passes, it is waited
-  /// for whole.
-  static const int wholeInPlaceBytes = 1536 * 1024;
-
-  /// A page still arriving is shown once nothing more came for this long,
-  /// or [streamHoldLimit] after it was staged: a body that streams in fast
-  /// is shown whole, without the restyles of what keeps coming, and a slow
-  /// one shows its top within a frame of its pieces stopping.
-  static const Duration streamQuiet = Duration(milliseconds: 16);
-  static const Duration streamHoldLimit = Duration(milliseconds: 100);
-
   final HtmlViewportController controller;
 
   /// Since the view last scrolled or zoomed.
@@ -225,8 +188,8 @@ class PreviewSession extends ChangeNotifier {
   final SharedImages? _sharedImages;
 
   /// Told when a page load reaches a milestone: started, committed, first
-  /// paint, settled. For benchmarks and the host's own indicators.
-  LoadTraceListener? onLoadTrace;
+  /// paint, settled. For the host's own indicators.
+  void Function(LoadMilestone milestone)? onLoadMilestone;
 
   /// Told when work that allocates and frees much memory outside the Dart
   /// heap has just ended: the load settled, a web font was unpacked and
@@ -235,15 +198,9 @@ class PreviewSession extends ChangeNotifier {
   /// allocator, so a host may hand them back to the system here.
   void Function()? onScratchFreed;
 
-  /// Takes the page on screen, frozen, when a navigation to a page of
-  /// another key replaces it and it can be kept for back and forward. It
-  /// cannot when it listens for `unload`, holds a socket open or was still
-  /// loading files. Without a listener every page left is disposed.
-  void Function(FrozenPage page)? onPageFrozen;
-
-  /// The key the page on screen was loaded with, which a frozen page
-  /// carries. A host renames the page by setting it, as a fragment link that
-  /// adds a history entry for the same document does.
+  /// The key the page on screen was loaded with, which a page kept for back
+  /// and forward carries. A host renames the page by setting it, as a
+  /// fragment link that adds a history entry for the same document does.
   Object? pageKey;
   String _shownEntryPath = '';
   String _shownTitle = '';
@@ -266,9 +223,6 @@ class PreviewSession extends ChangeNotifier {
     );
   }
 
-  /// The trace of the load in progress or the last one, or `null`.
-  LoadTrace? get loadTrace => _trace;
-
   /// Find in page: search, step through matches, clear.
   late final PageFind find;
 
@@ -288,8 +242,9 @@ class PreviewSession extends ChangeNotifier {
   /// A page parsed and waiting for the files that hold back its first
   /// paint; the document shown stays until it is ready.
   StagedPage? _staged;
-  LoadTrace? _trace;
-  Stopwatch? _loadClock;
+
+  /// Whether a load began whose end has not been reported yet, or was.
+  var _loadBegun = false;
   var _settledReported = false;
 
   FluffyDocument? _current;
@@ -416,11 +371,9 @@ class PreviewSession extends ChangeNotifier {
   /// The page's script engine. A page with no script and no inline handler
   /// starts without one; asking for it builds it then.
   ScriptRuntime? get runtime {
-    if (_created && _runtime == null) _startScripts(_traceOrNew());
+    if (_created && _runtime == null) _startScripts();
     return _runtime;
   }
-
-  LoadTrace _traceOrNew() => _trace ?? LoadTrace(_entryPath);
 
   String get entryPath => _entryPath;
 
@@ -450,8 +403,8 @@ class PreviewSession extends ChangeNotifier {
   /// then the old page stays. Everything else, images, fonts, late sheets,
   /// is applied to the live page as it arrives, and scripts run once.
   ///
-  /// A [pageKey] names the page for [onPageFrozen]: the page on screen is
-  /// offered there when the new key differs from its own.
+  /// A [pageKey] names the page; a loader that keeps pages for back and
+  /// forward is offered the page on screen when the new key differs.
   void reload(
     String html, {
     String? entryPath,
@@ -459,42 +412,26 @@ class PreviewSession extends ChangeNotifier {
     double? scroll,
     Object? pageKey,
   }) {
-    final leavingIdle = _isIdle;
-    _quietCurrent();
-    if (entryPath != null) {
-      _entryPath = entryPath;
-      _beginPage();
-    }
-    _abandonStaged();
-    dependencies.clear();
-    final generation = ++_reloadGeneration;
-    final clock = Stopwatch()..start();
-    void begin(ParsedHtml? page) => _begin(
-      html,
-      page,
-      clock,
+    final ticket = _beginLoad(
+      entryPath: entryPath,
       resetScroll: resetScroll,
       scroll: scroll,
-      key: pageKey,
-      leavingIdle: leavingIdle,
+      pageKey: pageKey,
     );
-    final worker = parseWorker;
-    final offThread =
-        worker != null && !worker.isClosed && html.length > wholeInPlaceBytes;
-    if (!offThread) {
-      begin(null);
+    final away = _loader.parse(html);
+    if (away == null) {
+      _begin(html, null, ticket);
       return;
     }
     unawaited(
-      worker.parse(html).then((page) {
-        if (generation == _reloadGeneration) begin(page);
+      away.then((page) {
+        if (_isCurrent(ticket)) _begin(html, page, ticket);
       }),
     );
   }
 
-  /// Loads a page from its [bytes], which [decode] turns into text. With a
-  /// [parseWorker] and a page larger than [wholeInPlaceBytes] both happen on
-  /// the worker; otherwise as [reload] does with the decoded text.
+  /// Loads a page from its [bytes], which [decode] turns into text, as
+  /// [reload] does with the decoded text.
   void reloadBytes(
     Uint8List bytes,
     HtmlDecoder decode, {
@@ -503,19 +440,74 @@ class PreviewSession extends ChangeNotifier {
     double? scroll,
     Object? pageKey,
   }) {
-    final worker = parseWorker;
-    final offThread =
-        worker != null && !worker.isClosed && bytes.length > wholeInPlaceBytes;
-    if (!offThread) {
-      reload(
-        decode(bytes),
-        entryPath: entryPath,
-        resetScroll: resetScroll,
-        scroll: scroll,
-        pageKey: pageKey,
-      );
-      return;
+    final ticket = _beginLoad(
+      entryPath: entryPath,
+      resetScroll: resetScroll,
+      scroll: scroll,
+      pageKey: pageKey,
+    );
+    _loadBytes(bytes, decode, ticket);
+  }
+
+  /// Loads a page while its [body] downloads. The session waits for the
+  /// whole body and loads it with [decodeWhole], as [reloadBytes] does; a
+  /// loader may take the body over and parse it as it arrives with what
+  /// [decoder] makes, starting once [streamAfter] passed.
+  void reloadStream(
+    Stream<List<int>> body, {
+    required HtmlChunkDecoderFactory decoder,
+    required HtmlDecoder decodeWhole,
+    Duration? streamAfter,
+    String? entryPath,
+    bool resetScroll = false,
+    double? scroll,
+    Object? pageKey,
+  }) {
+    final taken = _loader.loadStream(body, (
+      decoder: decoder,
+      decodeWhole: decodeWhole,
+      streamAfter: streamAfter,
+      entryPath: entryPath,
+      resetScroll: resetScroll,
+      scroll: scroll,
+      pageKey: pageKey,
+    ));
+    if (taken) return;
+    final ticket = _beginLoad(
+      entryPath: entryPath,
+      resetScroll: resetScroll,
+      scroll: scroll,
+      pageKey: pageKey,
+    );
+    final arriving = ArrivingBody();
+    _arriving = arriving;
+    void ended() {
+      if (!identical(_arriving, arriving) || !_isCurrent(ticket)) return;
+      _arriving = null;
+      _loadBytes(arriving.takeBytes(), decodeWhole, ticket);
     }
+
+    arriving.listen(body, onEnded: ended);
+  }
+
+  /// A body [reloadStream] waits for, until it is all here.
+  ArrivingBody? _arriving;
+
+  /// Bumped by every reload, so a parse that comes back after a newer
+  /// reload, or after [dispose], is dropped.
+  var _reloadGeneration = 0;
+
+  bool _isCurrent(LoadTicket ticket) =>
+      ticket.generation == _reloadGeneration && !_disposed;
+
+  /// Begins a load that replaces the page on screen: the page on screen
+  /// goes quiet and a page still waiting to be shown is dropped.
+  LoadTicket _beginLoad({
+    String? entryPath,
+    bool resetScroll = false,
+    double? scroll,
+    Object? pageKey,
+  }) {
     final leavingIdle = _isIdle;
     _quietCurrent();
     if (entryPath != null) {
@@ -524,21 +516,20 @@ class PreviewSession extends ChangeNotifier {
     }
     _abandonStaged();
     dependencies.clear();
-    _loadBytes(
-      bytes,
-      decode,
+    _loader.loadStarted();
+    return LoadTicket(
       generation: ++_reloadGeneration,
-      clock: Stopwatch()..start(),
+      leavingIdle: leavingIdle,
       resetScroll: resetScroll,
       scroll: scroll,
       key: pageKey,
-      leavingIdle: leavingIdle,
     );
   }
 
   /// Whether the page on screen has everything it asked for, so a page
-  /// replacing it may freeze it for back and forward.
-  bool get _isIdle => _created && _filesIdle && _loading == null;
+  /// replacing it may be kept for back and forward.
+  bool get _isIdle =>
+      _created && _filesIdle && _arriving == null && !_loader.isLoading;
 
   /// A load started that replaces the page on screen: its timers,
   /// animation frames, observers and layout ahead of the view stop, so the
@@ -550,321 +541,19 @@ class PreviewSession extends ChangeNotifier {
     _document.isLeaving = true;
   }
 
-  /// Parses [bytes] on the worker when there is one and the page is large,
-  /// here otherwise, and stages the page.
-  void _loadBytes(
-    Uint8List bytes,
-    HtmlDecoder decode, {
-    required int generation,
-    required Stopwatch clock,
-    required bool resetScroll,
-    required bool leavingIdle,
-    double? scroll,
-    Object? key,
-  }) {
-    void begin(String html, ParsedHtml? page) => _begin(
-      html,
-      page,
-      clock,
-      resetScroll: resetScroll,
-      scroll: scroll,
-      key: key,
-      leavingIdle: leavingIdle,
-    );
-    final worker = parseWorker;
-    final offThread =
-        worker != null && !worker.isClosed && bytes.length > wholeInPlaceBytes;
-    if (!offThread) {
-      begin(decode(bytes), null);
+  /// Decodes and parses [bytes] where the loader says, and stages the page.
+  void _loadBytes(Uint8List bytes, HtmlDecoder decode, LoadTicket ticket) {
+    final away = _loader.parseBytes(bytes, decode);
+    if (away == null) {
+      _begin(decode(bytes), null, ticket);
       return;
     }
     unawaited(
-      worker.parseBytes(bytes, decode).then((page) {
-        if (generation != _reloadGeneration) return;
-        begin(page?.text ?? decode(bytes), page);
+      away.then((page) {
+        if (!_isCurrent(ticket)) return;
+        _begin(page?.text ?? decode(bytes), page, ticket);
       }),
     );
-  }
-
-  /// Loads a page while its [body] downloads. Once the body is larger than
-  /// [wholeInPlaceBytes], or after [streamAfter], it is decoded
-  /// with what [decoder] makes and parsed on the [parseWorker] as it
-  /// arrives: the files it names are asked for as soon as their elements
-  /// are parsed, and the page is shown once its head is complete and what
-  /// its first paint waits for is in, then grows as the rest arrives.
-  /// Scripts run as the parser reaches them, seeing the nodes before them.
-  /// A body that ends sooner, or a session without a worker, is loaded
-  /// whole with [decodeWhole], as [reloadBytes] does. A host that already
-  /// waited to see the body is large or slow passes a shorter
-  /// [streamAfter].
-  void reloadStream(
-    Stream<List<int>> body, {
-    required HtmlChunkDecoderFactory decoder,
-    required HtmlDecoder decodeWhole,
-    Duration streamAfter = PreviewSession.streamAfter,
-    String? entryPath,
-    bool resetScroll = false,
-    double? scroll,
-    Object? pageKey,
-  }) {
-    final leavingIdle = _isIdle;
-    _quietCurrent();
-    if (entryPath != null) {
-      _entryPath = entryPath;
-      _beginPage();
-    }
-    _abandonStaged();
-    dependencies.clear();
-    final load = StreamedLoad(
-      generation: ++_reloadGeneration,
-      clock: Stopwatch()..start(),
-      decoder: decoder,
-      decodeWhole: decodeWhole,
-      resetScroll: resetScroll,
-      leavingIdle: leavingIdle,
-      scroll: scroll,
-      key: pageKey,
-    );
-    _loading = load;
-    load
-      ..body = body.listen(
-        (bytes) => _streamBytes(load, bytes),
-        onDone: () => _streamEnded(load),
-        onError: (Object _) => _streamEnded(load),
-        cancelOnError: true,
-      )
-      ..decide = Timer(streamAfter, () => _startStreaming(load));
-  }
-
-  bool _isCurrentLoad(StreamedLoad load) =>
-      identical(_loading, load) && load.generation == _reloadGeneration;
-
-  void _streamBytes(StreamedLoad load, List<int> bytes) {
-    if (!_isCurrentLoad(load)) return;
-    final chunk = switch (bytes) {
-      final Uint8List typed => typed,
-      _ => Uint8List.fromList(bytes),
-    };
-    load.received.add(chunk);
-    if (load.parse case final parse?) {
-      parse.add(chunk);
-      return;
-    }
-    if (load.received.length > wholeInPlaceBytes) _startStreaming(load);
-  }
-
-  /// Hands the body so far to the worker and the rest as it comes.
-  void _startStreaming(StreamedLoad load) {
-    load.decide?.cancel();
-    final worker = parseWorker;
-    final canStream =
-        _isCurrentLoad(load) &&
-        load.parse == null &&
-        !load.ended &&
-        worker != null &&
-        !worker.isClosed;
-    if (!canStream) return;
-    final parse = worker.openStream(load.decoder);
-    if (parse.hasFailed) return;
-    load.parse = parse;
-    parse
-      ..onChunk = ((chunk) => _streamChunk(load, chunk))
-      ..onFailed = (() => _streamFailed(load))
-      ..add(load.received.toBytes());
-  }
-
-  void _streamEnded(StreamedLoad load) {
-    if (!_isCurrentLoad(load) || load.ended) return;
-    load
-      ..ended = true
-      ..decide?.cancel();
-    if (load.parse case final parse?) {
-      parse.close();
-      return;
-    }
-    if (load.streamed != null) return;
-    _loadWhole(load);
-  }
-
-  /// Loads the body that arrived in one piece, as [reloadBytes] does.
-  void _loadWhole(StreamedLoad load) {
-    _loading = null;
-    _loadBytes(
-      load.received.takeBytes(),
-      load.decodeWhole,
-      generation: load.generation,
-      clock: load.clock,
-      resetScroll: load.resetScroll,
-      scroll: load.scroll,
-      key: load.key,
-      leavingIdle: load.leavingIdle,
-    );
-  }
-
-  /// The worker could not parse the page: one not staged yet is parsed
-  /// whole once it is in; one already staged keeps what was parsed.
-  void _streamFailed(StreamedLoad load) {
-    if (!_isCurrentLoad(load)) return;
-    load.parse = null;
-    final streamed = load.streamed;
-    if (streamed == null) {
-      if (load.ended) _loadWhole(load);
-      return;
-    }
-    streamed.endEarly();
-    _advanceStream(load);
-  }
-
-  /// A piece of the page came back from the worker: its files are asked for
-  /// and its nodes added as far as scripts let the parser go.
-  void _streamChunk(StreamedLoad load, ParsedChunk chunk) {
-    if (!_isCurrentLoad(load)) return;
-    final here = Stopwatch()..start();
-    final streamed = load.streamed;
-    switch (streamed) {
-      case null:
-        load
-          ..early.add(chunk)
-          ..head.write(chunk.text);
-        // The head's files are asked for once it is parsed, after the
-        // policies its `<meta>` elements declare are in force.
-        if (chunk.inBody || chunk.done) _stageStreamed(load);
-      case final StreamedHtml page:
-        page.receive(chunk);
-        _requestScanned(load, chunk, load.staged?.baseUrl ?? _baseUrl);
-        _advanceStream(load);
-    }
-    _holdForMore(load);
-    final trace = load.staged?.trace;
-    if (trace == null) return;
-    trace.parseHere += here.elapsed;
-    if (chunk.done) trace.parse = load.clock.elapsed;
-  }
-
-  /// A piece came: a staged page waits [streamQuiet] for the next before
-  /// it may be shown, and no more than [streamHoldLimit] in all.
-  void _holdForMore(StreamedLoad load) {
-    load
-      ..quietReached = false
-      ..quiet?.cancel()
-      ..quiet = Timer(streamQuiet, () {
-        load.quietReached = true;
-        _reconsider(load);
-      });
-    if (load.staged != null && load.holdLimit == null) {
-      load.holdLimit = Timer(streamHoldLimit, () {
-        load.holdOver = true;
-        _reconsider(load);
-      });
-    }
-    _reconsider(load);
-  }
-
-  /// Shows the staged page of [load] if what its first paint waits for is
-  /// in now.
-  void _reconsider(StreamedLoad load) {
-    final staged = load.staged;
-    final waiting =
-        staged != null &&
-        _isCurrentLoad(load) &&
-        identical(_staged, staged) &&
-        !identical(_styling, staged);
-    if (waiting && _gateOpen(staged)) _commit(staged);
-  }
-
-  /// Starts the downloads of what [chunk]'s nodes name, before the parser
-  /// or script reaches them. What the head names is waited for before the
-  /// first paint, as a browser does.
-  void _requestScanned(
-    StreamedLoad load,
-    ParsedChunk chunk,
-    String baseUrl, {
-    PreviewImages? images,
-  }) {
-    final remote = _remote;
-    // The pictures of the pieces that came before the page was staged go
-    // through the page's images too, which take a picture another page
-    // decoded rather than fetch it again.
-    final pictures = images ?? load.staged?.images;
-    for (final resource in chunk.resources) {
-      if (resource.kind == ResourceKind.image && pictures != null) {
-        pictures.preload(resource.reference);
-        continue;
-      }
-      final address = _remoteUrl(resource.reference, baseUrl);
-      if (resource.destination == 'font') {
-        _pageFonts.preload(resource.reference);
-      }
-      if (remote == null || address == null) continue;
-      if (resource.destination == 'script') {
-        _scriptModes[address] = resource.module;
-      }
-      remote.request(address, destination: resource.destination);
-      final isHeadSheet =
-          resource.kind == ResourceKind.stylesheet && !chunk.inBody;
-      if (resource.blocking || isHeadSheet) load.blockingFiles.add(address);
-    }
-  }
-
-  /// Stages the page once its head is parsed.
-  void _stageStreamed(StreamedLoad load) {
-    final staged = _stage(
-      load.head.toString(),
-      clock: load.clock,
-      resetScroll: load.resetScroll,
-      scroll: load.scroll,
-      key: load.key,
-      leavingIdle: load.leavingIdle,
-      load: load,
-    );
-    _show(staged);
-  }
-
-  /// Adds the nodes that arrived to the page, up to a script the parser
-  /// waits for: on a staged page that script waits until the page is shown;
-  /// on the page on screen it runs, and [ScriptRuntime.onParserUnblocked]
-  /// brings the parser back here.
-  void _advanceStream(StreamedLoad load) {
-    final streamed = load.streamed;
-    final staged = load.staged;
-    if (streamed == null || staged == null || load.advancing) return;
-    final document = staged.document;
-    final shown = identical(_current, document) && _created;
-    if (!shown && load.stoppedAtScript) return;
-    load.advancing = true;
-    final clock = Stopwatch()..start();
-    try {
-      while (streamed.hasWaitingNodes) {
-        if (shown && (_runtime?.blocksParser ?? false)) break;
-        final result = streamed.result;
-        final scriptsBefore = result.scriptNodes.length;
-        final stylesBefore = result.styleNodes.length;
-        final linksBefore = result.linkNodes.length;
-        final (:first, :blockingScript) = streamed.advance();
-        if (!load.titled) _retitle(load, document);
-        if (shown) {
-          // What arrives after the first cascade waits to be styled until
-          // something reads it, as the rest of a page loaded whole does.
-          document.styles.parsedFrom(first);
-          final scripts = result.scriptNodes.sublist(scriptsBefore);
-          _parsedMore(first, scripts);
-          final sheets = [
-            ...result.styleNodes.sublist(stylesBefore),
-            ...result.linkNodes.sublist(linksBefore),
-          ]..sort();
-          _sheetsParsed(document, sheets);
-          document.notifyChanged();
-        }
-        if (blockingScript != DocumentArena.noNode && !shown) {
-          load.stoppedAtScript = true;
-          break;
-        }
-      }
-    } finally {
-      load.advancing = false;
-    }
-    staged.trace.parseHere += clock.elapsed;
-    if (shown && streamed.isComplete) _finishStream(load);
   }
 
   /// Sheets the parser added to the page on screen go in after the others,
@@ -890,30 +579,23 @@ class PreviewSession extends ChangeNotifier {
       return;
     }
     final needsScripts = scripts.isNotEmpty || _pageNeedsScripts(_document);
-    if (needsScripts) _startScripts(_traceOrNew());
+    if (needsScripts) _startScripts();
   }
 
-  void _retitle(StreamedLoad load, FluffyDocument document) {
+  /// Takes the title of [document] once it has one.
+  bool _retitle(FluffyDocument document) {
     final found = _titleOf(document);
-    if (found == null) return;
-    load.titled = true;
-    if (found == title) return;
+    if (found == null) return false;
+    if (found == title) return true;
     title = found;
     if (identical(_current, document)) _shownTitle = found;
     host.titleChanged(found);
+    return true;
   }
 
   /// The whole page is parsed and in the tree.
-  void _finishStream(StreamedLoad load) {
-    if (load.finished) return;
-    load
-      ..finished = true
-      ..quiet?.cancel()
-      ..holdLimit?.cancel();
-    if (identical(_loading, load)) _loading = null;
-    load.received.clear();
-    final streamed = load.streamed;
-    if (streamed != null && streamed.hasDeclarativeShadow) {
+  void _parsingDone({required bool declarativeShadow}) {
+    if (declarativeShadow) {
       final arena = _document.arena;
       arena.shadow.adoptDeclarative(0);
       arena.markDirty(0, DirtyFlags.all);
@@ -925,33 +607,15 @@ class PreviewSession extends ChangeNotifier {
 
   /// Stages the page, parsed already when [page] is given, and shows it now
   /// or once what its first paint waits for is in.
-  void _begin(
-    String html,
-    ParsedHtml? page,
-    Stopwatch clock, {
-    required bool resetScroll,
-    double? scroll,
-    Object? key,
-    bool leavingIdle = false,
-  }) {
-    final staged = _stage(
-      html,
-      page: page,
-      clock: clock,
-      resetScroll: resetScroll,
-      scroll: scroll,
-      key: key,
-      leavingIdle: leavingIdle,
-    );
-    _show(staged);
-  }
+  void _begin(String html, ParsedHtml? page, LoadTicket ticket) =>
+      _show(_stage(html, ticket, page: page));
 
   /// Makes [staged] the page waiting to be shown, and shows it now when
   /// what its first paint waits for is in.
   void _show(StagedPage staged) {
     _staged = staged;
     _updateProgress();
-    _report(LoadMilestone.started, staged.trace);
+    _milestone(LoadMilestone.started);
     if (_gateOpen(staged)) {
       _commit(staged);
       return;
@@ -967,8 +631,9 @@ class PreviewSession extends ChangeNotifier {
   }
 
   void _abandonStaged() {
-    _loading?.cancel();
-    _loading = null;
+    _arriving?.cancel();
+    _arriving = null;
+    _loader.abandon();
     _staged?.dispose();
     _staged = null;
     _styling = null;
@@ -989,44 +654,28 @@ class PreviewSession extends ChangeNotifier {
   /// that is the whole document, so it is not fetched again.
   void seedResource(String url, Uint8List bytes) => _remote?.seed(url, bytes);
 
-  void _report(LoadMilestone milestone, LoadTrace trace) {
-    final remote = _remote;
-    if (remote != null) {
-      trace
-        ..filesRequested = remote.requestedCount
-        ..filesArrived = remote.arrivedCount;
-    }
-    final document = _current;
-    if (document != null && _trace == trace && _created) {
-      trace
-        ..style = Duration(microseconds: document.styleMicros)
-        ..layout = Duration(microseconds: document.layoutMicros);
-    }
-    onLoadTrace?.call(milestone, trace);
+  void _milestone(LoadMilestone milestone) {
+    _loader.milestone(milestone);
+    onLoadMilestone?.call(milestone);
   }
 
-  /// Parses [html] into a document of its own, requests every file it names
-  /// and, for a web page, the page's icon and title are known from here on.
+  /// Parses [html] into a document of its own, or lets [fill] parse it,
+  /// requests every file it names and, for a web page, the page's icon and
+  /// title are known from here on.
   StagedPage _stage(
-    String html, {
-    required Stopwatch clock,
-    required bool resetScroll,
+    String html,
+    LoadTicket ticket, {
     ParsedHtml? page,
-    double? scroll,
-    Object? key,
-    bool leavingIdle = false,
-    StreamedLoad? load,
+    StageFill? fill,
   }) {
     _pageFonts.beginLoad();
     final here = Stopwatch()..start();
-    final trace = LoadTrace(_entryPath);
-    _trace = trace;
-    _loadClock = clock;
     _settledReported = false;
+    _loadBegun = true;
     final baseUrl = _documentBase(html);
     _fonts.documentLang = _documentLang(html);
     _announcePolicies(html);
-    _announceHints(html, baseUrl);
+    if (isRemoteDocument) _loader.headRead(html, baseUrl);
     late final PreviewImages images;
     images = PreviewImages(
       sources: sources,
@@ -1054,37 +703,17 @@ class PreviewSession extends ChangeNotifier {
     document.resolveStyleSheet = (href) =>
         _readText(href, from: baseUrl, destination: 'style');
     final blocking = <String>[];
-    switch ((page, load)) {
+    switch ((page, fill)) {
       case (final ParsedHtml parsedPage, _):
         document.adoptParsed(parsedPage);
-      case (null, final StreamedLoad streamedLoad):
-        final early = streamedLoad.early;
-        for (final chunk in early) {
-          _requestScanned(streamedLoad, chunk, baseUrl, images: images);
-        }
-        final streamed = document.beginStream(
-          quirksMode: early.last.quirksMode ?? true,
-        );
-        for (final chunk in early) {
-          streamed.receive(chunk);
-        }
-        early.clear();
-        streamedLoad.streamed = streamed;
-        // What arrived goes in up to the first script the parser waits
-        // for, which runs once the page is shown.
-        while (streamed.hasWaitingNodes) {
-          final (first: _, :blockingScript) = streamed.advance();
-          if (blockingScript == DocumentArena.noNode) continue;
-          streamedLoad.stoppedAtScript = true;
-          break;
-        }
-        blocking.addAll(streamedLoad.blockingFiles);
+      case (null, final StageFill filling):
+        blocking.addAll(filling(document, images, baseUrl));
       case (null, null):
         document.parse(StringSourceText(html));
     }
     final result = document.parsed;
     if (result != null) _refuseStyles(document, result.styleNodes);
-    if (_remote != null && result != null && load == null) {
+    if (_remote != null && result != null && fill == null) {
       blocking.addAll(_requestFiles(document, result, images, baseUrl));
     }
     if (_remote == null && result != null) {
@@ -1094,30 +723,17 @@ class PreviewSession extends ChangeNotifier {
     final pageTitle = _titleOf(document);
     title = pageTitle ?? _fallbackTitle();
     if (pageTitle != null) host.titleChanged(pageTitle);
-    trace
-      ..parse = clock.elapsed
-      ..parseHere = here.elapsed;
+    _loader.parsed(here.elapsed);
     final staged = StagedPage(
       document: document,
       images: images,
       baseUrl: baseUrl,
       entryPath: _entryPath,
       blockingScripts: blocking,
-      trace: trace,
-      clock: clock,
-      parsedAt: clock.elapsed,
-      resetScroll: resetScroll,
-      scroll: scroll,
-      key: key,
-      leavingIdle: leavingIdle,
+      ticket: ticket,
     );
-    if (load != null) {
-      load
-        ..staged = staged
-        ..titled = pageTitle != null;
-      // Asking for the sheets is how the resolver starts their downloads.
-      document.missingSheets();
-    }
+    // Asking for the sheets is how the resolver starts their downloads.
+    if (fill != null) document.missingSheets();
     return staged;
   }
 
@@ -1143,7 +759,10 @@ class PreviewSession extends ChangeNotifier {
     for (final src in scanned.scripts) {
       final address = _remoteUrl(src, baseUrl);
       if (address == null) continue;
-      _scriptModes[address] = scanned.moduleScripts.contains(src);
+      _loader.scriptRequested(
+        address,
+        module: scanned.moduleScripts.contains(src),
+      );
       remote.request(address, destination: 'script');
     }
     for (final src in scanned.images) {
@@ -1153,6 +772,21 @@ class PreviewSession extends ChangeNotifier {
       for (final src in scanned.blockingScripts)
         if (_remoteUrl(src, baseUrl) case final String address) address,
     ];
+  }
+
+  /// Starts the download of a file a page names, a font's too, and returns
+  /// its web address.
+  String? _requestFile(
+    String reference,
+    String baseUrl, {
+    required String destination,
+  }) {
+    final address = _remoteUrl(reference, baseUrl);
+    if (destination == 'font') _pageFonts.preload(reference);
+    final remote = _remote;
+    if (remote == null || address == null) return null;
+    remote.request(address, destination: destination);
+    return address;
   }
 
   /// Starts the fonts the markup of a page read from disk preloads, so their
@@ -1176,10 +810,7 @@ class PreviewSession extends ChangeNotifier {
   /// stylesheets and imports, and the head scripts.
   bool _gateOpen(StagedPage page) {
     if (page.sheetsParsing > 0) return false;
-    if (_loading case final load? when identical(load.staged, page)) {
-      final arriving = !(load.streamed?.isFullyReceived ?? true);
-      if (arriving && !load.quietReached && !load.holdOver) return false;
-    }
+    if (_loader.holdsFirstPaint(page)) return false;
     final remote = _remote;
     if (remote == null) return true;
     for (final sheet in page.document.missingSheets()) {
@@ -1193,6 +824,13 @@ class PreviewSession extends ChangeNotifier {
       if (!remote.isSettled(address)) return false;
     }
     return true;
+  }
+
+  /// Shows [staged] if it still waits and what its first paint waits for
+  /// is in now.
+  void _reconsider(StagedPage staged) {
+    final waiting = identical(_staged, staged) && !identical(_styling, staged);
+    if (waiting && _gateOpen(staged)) _commit(staged);
   }
 
   /// Shows [staged]: styles it, starts its scripts and swaps it in for the
@@ -1209,12 +847,10 @@ class PreviewSession extends ChangeNotifier {
     }
     _staged = null;
     staged.timeout?.cancel();
-    final trace = staged.trace;
-    final clock = staged.clock;
-    trace.fetchWait = clock.elapsed - staged.parsedAt;
+    final ticket = staged.ticket;
     final previousScroll = controller.scrollY;
-    _leaveCurrent(staged.key, idle: staged.leavingIdle);
-    pageKey = staged.key;
+    _leaveCurrent(ticket.key, idle: ticket.leavingIdle);
+    pageKey = ticket.key;
     _shownEntryPath = staged.entryPath;
     _shownTitle = title;
     _shownFavicon = faviconUrl;
@@ -1222,7 +858,6 @@ class PreviewSession extends ChangeNotifier {
     _current = staged.document;
     _images = staged.images;
     _created = true;
-    _trace = trace;
     // A page that just appeared is about to be scrolled, as a page that
     // moves is: its restyles are cut over frames and its observers wait
     // for them for a while, so the first wheel turns are not held; its
@@ -1232,17 +867,14 @@ class PreviewSession extends ChangeNotifier {
       ..start();
     _create(staged);
     // A page still arriving goes on growing now that it is shown.
-    if (_loading case final load? when identical(load.staged, staged)) {
-      _advanceStream(load);
-    }
-    trace.committedAt = clock.elapsed;
+    _loader.pageShown(staged);
     _updateProgress();
     find.refresh();
     controller.updateExtent(
       controller.contentHeight,
       controller.viewportHeight,
     );
-    switch ((staged.scroll, staged.resetScroll)) {
+    switch ((ticket.scroll, ticket.resetScroll)) {
       case (final double wanted, _):
         controller.restoreScroll(wanted);
       case (_, true):
@@ -1251,13 +883,12 @@ class PreviewSession extends ChangeNotifier {
         controller.scrollTo(previousScroll);
     }
     staged.document.onFirstPaint = () {
-      trace.firstPaintAt = clock.elapsed;
       // Script and layout have run; their elements may use more fonts.
       _loadUsedFonts();
-      _report(LoadMilestone.firstPaint, trace);
+      _milestone(LoadMilestone.firstPaint);
     };
     notifyListeners();
-    _report(LoadMilestone.committed, trace);
+    _milestone(LoadMilestone.committed);
     if (_sheetArrivedWhileStyling) {
       _sheetArrivedWhileStyling = false;
       _styleSheetsChanged();
@@ -1283,17 +914,14 @@ class PreviewSession extends ChangeNotifier {
 
   /// Reports the end of the load once every file arrived and the scripts ran.
   void _checkSettled() {
-    final trace = _trace;
-    final clock = _loadClock;
-    if (_settledReported || trace == null || clock == null || !_created) return;
-    if (_staged != null || _loading != null) return;
+    if (_settledReported || !_loadBegun || !_created) return;
+    if (_staged != null || _arriving != null || _loader.isLoading) return;
     final remote = _remote;
     if (remote != null && remote.requestedCount != remote.arrivedCount) return;
     if (_stylesDirty || _sheetsParsing > 0) return;
     if (!(_runtime?.isDocumentComplete ?? true)) return;
     _settledReported = true;
-    trace.settledAt = clock.elapsed;
-    _report(LoadMilestone.settled, trace);
+    _milestone(LoadMilestone.settled);
     onScratchFreed?.call();
   }
 
@@ -1301,7 +929,7 @@ class PreviewSession extends ChangeNotifier {
   /// be the last one the first paint waits for; afterwards a stylesheet is
   /// added to the page and the rest is picked up where it is used.
   void _resourceArrived(String url, String destination) {
-    if (destination == 'script') _compileOnArrival(url);
+    _loader.fileArrived(url, destination);
     if (!_created && _staged == null) return;
     _updateProgress();
     final staged = _staged;
@@ -1326,22 +954,20 @@ class PreviewSession extends ChangeNotifier {
   /// Sheets parsed off the main isolate that have not come back yet.
   var _sheetsParsing = 0;
 
-  /// A large stylesheet arrived for a page not shown yet: it is parsed on
-  /// an isolate of its own while the page's other files come, and the page
-  /// is styled once it is back, so styling the page for its first paint
-  /// adopts the sheet instead of parsing it.
+  /// A stylesheet arrived for a page not shown yet: a loader may parse it
+  /// somewhere else while the page's other files come, and the page is
+  /// styled once it is back, so styling the page for its first paint adopts
+  /// the sheet instead of parsing it.
   void _parseAhead(StagedPage staged, String url) {
-    final prepared = staged.document.preparedLinkedSheet(
-      (href) => _remoteUrl(href, staged.baseUrl) == url,
+    final ahead = _loader.parseSheetAhead(
+      () => staged.document.preparedLinkedSheet(
+        (href) => _remoteUrl(href, staged.baseUrl) == url,
+      ),
     );
-    final parsesAhead =
-        prepared != null &&
-        SheetParseWorker.shouldParse(prepared.length) &&
-        !SheetCache.shared.holds(prepared);
-    if (!parsesAhead) return;
+    if (ahead == null) return;
     staged.sheetsParsing++;
     unawaited(
-      SheetParseWorker.parseInto(SheetCache.shared, prepared).then((_) {
+      ahead.then((_) {
         staged.sheetsParsing--;
         if (!identical(_staged, staged) || identical(_styling, staged)) return;
         if (_gateOpen(staged)) _commit(staged);
@@ -1349,25 +975,23 @@ class PreviewSession extends ChangeNotifier {
     );
   }
 
-  /// A stylesheet arrived for the page on screen: a large one is parsed
-  /// on an isolate of its own first, so reading the page's sheets again
-  /// only adopts it.
+  /// A stylesheet arrived for the page on screen: a loader may parse it
+  /// somewhere else first, so reading the page's sheets again only adopts
+  /// it.
   void _sheetArrived(String url) {
     final document = _document;
-    final prepared = document.preparedLinkedSheet(
-      (href) => _remoteUrl(href, _baseUrl) == url,
+    final ahead = _loader.parseSheetAhead(
+      () => document.preparedLinkedSheet(
+        (href) => _remoteUrl(href, _baseUrl) == url,
+      ),
     );
-    final parsesAhead =
-        prepared != null &&
-        SheetParseWorker.shouldParse(prepared.length) &&
-        !SheetCache.shared.holds(prepared);
-    if (!parsesAhead) {
+    if (ahead == null) {
       _styleSheetsChanged();
       return;
     }
     _sheetsParsing++;
     unawaited(
-      SheetParseWorker.parseInto(SheetCache.shared, prepared).then((_) {
+      ahead.then((_) {
         _sheetsParsing--;
         if (!_created || !identical(_document, document)) return;
         _styleSheetsChanged();
@@ -1385,7 +1009,7 @@ class PreviewSession extends ChangeNotifier {
     _styled = null;
     _queueFontFaces(document.fontFaces, newPage: true);
     document.scriptsForEvent = _scriptsForEvent;
-    if (_pageNeedsScripts(document)) _startScripts(staged.trace);
+    if (_pageNeedsScripts(document)) _startScripts();
     // The sheets were applied when the document loaded; only a script that
     // changed one needs them read again.
     if (_stylesDirty) _applySheetChanges();
@@ -1435,17 +1059,17 @@ class PreviewSession extends ChangeNotifier {
   ScriptHost? _scriptsForEvent(DomEvent event) {
     if (!_created || _runtime != null) return _runtime;
     if (!InputHandlers.reached(_document.arena, event)) return null;
-    _startScripts(_traceOrNew());
+    _startScripts();
     return _runtime;
   }
 
   /// Builds the script engine and the canvas backend for the page and runs
   /// its scripts.
-  void _startScripts(LoadTrace trace) {
+  void _startScripts() {
     final document = _document;
     final images = _images;
     if (images == null) return;
-    JitWarmUp.run();
+    _loader.scriptsStarting();
     final scriptClock = Stopwatch()..start();
     final runtime = ScriptRuntime(
       arena: document.arena,
@@ -1499,8 +1123,8 @@ class PreviewSession extends ChangeNotifier {
           _hitWithoutView(document, x, y))
       ..resolveScript = _readScript
       ..resolveModule = _readModule
-      ..loadScriptAsync = _scriptLoader(trace, runtime, module: false)
-      ..loadModuleAsync = _scriptLoader(trace, runtime, module: true)
+      ..loadScriptAsync = _scriptLoader(runtime, module: false)
+      ..loadModuleAsync = _scriptLoader(runtime, module: true)
       ..cookieReader = _readCookies
       ..cookieWriter = _writeCookie;
     runtime.fonts.host = PageFontsHost(_pageFonts, () {
@@ -1544,96 +1168,29 @@ class PreviewSession extends ChangeNotifier {
       ..loadLocalStorage(_storage)
       ..setVisible(visible: _pageVisible);
     final result = document.parsed;
-    final parsing = switch (_loading) {
-      final StreamedLoad load when identical(load.staged?.document, document) =>
-        load,
-      _ => null,
-    };
-    runtime.onParserUnblocked = switch (parsing) {
-      final StreamedLoad load => () => _advanceStream(load),
-      null => null,
-    };
+    final resume = _loader.parserResumer(document);
+    runtime.onParserUnblocked = resume;
     if (result != null) {
-      runtime.runDocument(result, parsing: parsing != null);
+      runtime.runDocument(result, parsing: resume != null);
     }
-    trace.script += scriptClock.elapsed;
+    _loader.scriptRan(scriptClock.elapsed);
   }
 
-  /// Starts a new page's files: those of the last one are forgotten, and
-  /// their compiles with them.
+  /// Starts a new page's files: those of the last one are forgotten.
   void _beginPage() {
     _remote?.beginPage();
-    _scriptModes.clear();
-    _compiling.clear();
+    _loader.pageBegins();
   }
 
-  /// Script files the page names, by address, and whether each is a module,
-  /// as its element or preload says.
-  final Map<String, bool> _scriptModes = {};
-
-  /// Compiles on the [compileWorker] begun as script files arrived, by
-  /// address, with whether each was compiled as a module.
-  final Map<String, ({bool module, Future<CompiledScript?> code})> _compiling =
-      {};
-
-  /// Starts compiling a script file of the page on the worker as soon as it
-  /// arrives, before the page or the parser reaches it, so it is ready when
-  /// its turn comes.
-  void _compileOnArrival(String url) {
-    final worker = compileWorker;
-    final remote = _remote;
-    final module = _scriptModes[url];
-    if (worker == null || worker.isClosed || remote == null || module == null) {
-      return;
-    }
-    if (_compiling.containsKey(url)) return;
-    final bytes = remote.bytesIfDone(url);
-    if (bytes == null || !worker.takes(bytes.length)) return;
-    const threshold = defaultLazyBodyThreshold;
-    if (_knowsCode(bytes, module: module, lazyThreshold: threshold)) return;
-    _compiling[url] = (
-      module: module,
-      code: worker.compileBytes(
-        bytes,
-        module: module,
-        lazyThreshold: threshold,
-      ),
-    );
-  }
-
-  /// Whether the code of a script is had here already, in memory or in a
-  /// store that kept it, so the worker need not compile it. Told here
-  /// rather than by the worker: asking back would hold the compile, and
-  /// then the script, until this isolate is free to answer, which on
-  /// react.dev was after the first frame and a script's timers, 40 to
-  /// 60 ms later.
-  bool _knowsCode(
-    Uint8List bytes, {
-    required bool module,
-    required int lazyThreshold,
-  }) {
-    final mode = switch (module) {
-      true => CodeMode.module,
-      false => CodeMode.script,
-    };
-    final key = CodeKey.ofBytes(bytes, mode, lazyThreshold);
-    return switch (_runtime?.vm.codeCache ?? MemoryCodeCache.shared) {
-      final MemoryCodeCache cache => cache.knows(key),
-      final ScriptCodeCache other => other.lookup(key) != null,
-    };
-  }
-
-  /// The text of a script the page names, when it is at hand and small
-  /// enough to compile here; a large one goes through [_scriptLoader] so
-  /// it is compiled on the [compileWorker].
+  /// The text of a script the page names, when it is at hand; one a loader
+  /// compiles somewhere else goes through [_scriptLoader].
   String? _readScript(String src) {
-    final remote = _remote;
     final address = _remoteUrl(src, _baseUrl);
-    if (remote != null &&
+    final elsewhere =
+        _remote != null &&
         address != null &&
-        _compilesElsewhere(remote, address)) {
-      return null;
-    }
+        _loader.compilesElsewhere(address);
+    if (elsewhere) return null;
     return _readText(src, from: _baseUrl, destination: 'script');
   }
 
@@ -1650,21 +1207,11 @@ class PreviewSession extends ChangeNotifier {
     return _readScript(src);
   }
 
-  bool _compilesElsewhere(RemoteResources remote, String address) {
-    final worker = compileWorker;
-    if (worker == null || worker.isClosed) return false;
-    if (_compiling.containsKey(address)) return true;
-    final bytes = remote.bytesIfDone(address);
-    return bytes != null && ScriptCompileWorker.shouldCompile(bytes.length);
-  }
-
   /// How a script that is not at hand is fetched: through the page's file
-  /// cache, so a file the preload scan started is not asked for twice. A
-  /// large one is compiled on the [compileWorker], as a [module] or a
-  /// classic script, before it is handed over. Time spent running what
-  /// arrives counts as script time.
+  /// cache, so a file the preload scan started is not asked for twice. The
+  /// loader may compile it somewhere else, as a [module] or a classic
+  /// script, before it is handed over.
   void Function(String, void Function(String?))? _scriptLoader(
-    LoadTrace trace,
     ScriptRuntime runtime, {
     required bool module,
   }) {
@@ -1673,7 +1220,7 @@ class PreviewSession extends ChangeNotifier {
     void hand(void Function(String?) done, String? text) {
       final clock = Stopwatch()..start();
       done(text);
-      trace.script += clock.elapsed;
+      _loader.scriptRan(clock.elapsed);
       _checkSettled();
     }
 
@@ -1690,24 +1237,16 @@ class PreviewSession extends ChangeNotifier {
       unawaited(
         remote.fetch(address, destination: destination).then((bytes) async {
           if (!_created || _runtime != runtime) return;
-          final worker = compileWorker;
-          final early = _compiling[address];
-          final threshold = runtime.vm.lazyBodyThreshold;
-          // A small script wanted now compiles here: the round trip to the
-          // worker would hold the page's next script longer than the
-          // compile takes. One the worker began on arrival is taken, and
-          // one whose code is had here runs at once.
-          final offThread =
-              bytes != null &&
-              worker != null &&
-              (early != null ||
-                  (ScriptCompileWorker.shouldCompile(bytes.length) &&
-                      !_knowsCode(
-                        bytes,
-                        module: module,
-                        lazyThreshold: threshold,
-                      )));
-          if (!offThread) {
+          final compiling = switch (bytes) {
+            final Uint8List loaded => _loader.compile(
+              address,
+              loaded,
+              module: module,
+              lazyThreshold: runtime.vm.lazyBodyThreshold,
+            ),
+            null => null,
+          };
+          if (bytes == null || compiling == null) {
             hand(done, switch (bytes) {
               final Uint8List loaded => utf8.decode(
                 loaded,
@@ -1717,16 +1256,7 @@ class PreviewSession extends ChangeNotifier {
             });
             return;
           }
-          final compiled = await switch (early) {
-            (module: final kind, :final code)
-                when kind == module && threshold == defaultLazyBodyThreshold =>
-              code,
-            _ => worker.compileBytes(
-              bytes,
-              module: module,
-              lazyThreshold: threshold,
-            ),
-          };
+          final compiled = await compiling;
           if (!_created || _runtime != runtime) return;
           switch (compiled) {
             case final CompiledScript code:
@@ -1761,7 +1291,6 @@ class PreviewSession extends ChangeNotifier {
     return true;
   }
 
-  static final RegExp _linkTag = RegExp(r'<link\b[^>]*>', caseSensitive: false);
   static final RegExp _metaTag = RegExp(r'<meta\b[^>]*>', caseSensitive: false);
   static final RegExp _metaAttribute = RegExp(
     r'''\b(http-equiv|name|content)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''',
@@ -1780,7 +1309,7 @@ class PreviewSession extends ChangeNotifier {
     _observedPage = page;
     _pendingViolations.clear();
     receiver.observeViolations(page, _observeViolation);
-    for (final tag in _metaTag.allMatches(_headOf(html))) {
+    for (final tag in _metaTag.allMatches(headOf(html))) {
       final attributes = <String, String>{};
       for (final match in _metaAttribute.allMatches(tag.group(0) ?? '')) {
         attributes[(match.group(1) ?? '').toLowerCase()] =
@@ -1933,79 +1462,8 @@ class PreviewSession extends ChangeNotifier {
     }
   }
 
-  static final RegExp _linkAttribute = RegExp(
-    r'''\b(rel|href|as)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''',
-    caseSensitive: false,
-  );
-
-  /// The address of the web page being shown, once its hints went out.
-  String? _hintedFor;
-
-  /// Reports the `<link rel>` hints of the page's head. This reads the text
-  /// rather than the parsed tree so the hints go out before the stylesheets
-  /// and scripts of the same page are requested.
-  void _announceHints(String html, String baseUrl) {
-    final receiver = hints;
-    if (receiver == null || !isRemoteDocument || _hintedFor == _entryPath) {
-      return;
-    }
-    _hintedFor = _entryPath;
-    final page = Uri.tryParse(_entryPath);
-    if (page == null) return;
-    final head = _headOf(html);
-    for (final tag in _linkTag.allMatches(head)) {
-      final attributes = <String, String>{};
-      for (final match in _linkAttribute.allMatches(tag.group(0) ?? '')) {
-        final name = (match.group(1) ?? '').toLowerCase();
-        attributes[name] =
-            match.group(2) ?? match.group(3) ?? match.group(4) ?? '';
-      }
-      final kinds = (attributes['rel'] ?? '').toLowerCase().split(
-        RegExp(r'\s+'),
-      );
-      final href = attributes['href']?.trim() ?? '';
-      if (href.isEmpty) continue;
-      final target = switch (_remoteUrl(href, baseUrl)) {
-        final String address => Uri.tryParse(address),
-        null => null,
-      };
-      if (target == null) continue;
-      final destination = attributes['as']?.toLowerCase() ?? 'empty';
-      for (final kind in kinds) {
-        switch (kind) {
-          case 'preconnect':
-            receiver.hint(page, target, ResourceHintKind.preconnect);
-          case 'dns-prefetch':
-            receiver.hint(page, target, ResourceHintKind.dnsPrefetch);
-          case 'preload':
-            receiver.hint(
-              page,
-              target,
-              ResourceHintKind.preload,
-              destination: destination,
-            );
-          case 'modulepreload':
-            receiver.hint(
-              page,
-              target,
-              ResourceHintKind.preload,
-              destination: 'script',
-            );
-          case 'prefetch':
-            receiver.hint(page, target, ResourceHintKind.prefetch);
-        }
-      }
-    }
-  }
-
   void _linkHovered(String href) {
-    final receiver = hints;
-    if (receiver == null || !isRemoteDocument) return;
-    final page = Uri.tryParse(_entryPath);
-    final address = _remoteUrl(href, null);
-    if (page == null || address == null) return;
-    final target = Uri.tryParse(address);
-    if (target != null) receiver.linkHovered(page, target);
+    if (isRemoteDocument) _loader.linkHovered(href);
   }
 
   /// The icon the page names, resolved against its address. A touch icon
@@ -2042,24 +1500,6 @@ class PreviewSession extends ChangeNotifier {
     caseSensitive: false,
   );
 
-  /// The address relative references resolve against. A web page may move it
-  /// with `<base href>`, which has to be known before anything loads.
-  /// The markup before `<body`, found without lowercasing a copy of the
-  /// whole page.
-  static String _headOf(String html) {
-    var at = html.indexOf('<');
-    while (at >= 0 && at + 5 <= html.length) {
-      final isBody =
-          html.codeUnitAt(at + 1) | 0x20 == 0x62 &&
-          html.codeUnitAt(at + 2) | 0x20 == 0x6F &&
-          html.codeUnitAt(at + 3) | 0x20 == 0x64 &&
-          html.codeUnitAt(at + 4) | 0x20 == 0x79;
-      if (isBody) return html.substring(0, at);
-      at = html.indexOf('<', at + 1);
-    }
-    return html;
-  }
-
   /// The language the root element of [html] names, which picks the fonts
   /// Chrome falls back to for the page's text.
   String? _documentLang(String html) {
@@ -2082,9 +1522,11 @@ class PreviewSession extends ChangeNotifier {
     caseSensitive: false,
   );
 
+  /// The address relative references resolve against. A web page may move it
+  /// with `<base href>`, which has to be known before anything loads.
   String _documentBase(String html) {
     if (!isRemoteDocument) return _entryPath;
-    final match = _baseTag.firstMatch(_headOf(html));
+    final match = _baseTag.firstMatch(headOf(html));
     if (match == null) return _entryPath;
     final href = match.group(1) ?? match.group(2) ?? match.group(3) ?? '';
     final page = Uri.tryParse(_entryPath);
@@ -2430,24 +1872,21 @@ class PreviewSession extends ChangeNotifier {
     return sources.readBytes(address);
   }
 
-  /// Hands the page on screen to [onPageFrozen] when a page of another key
-  /// replaces it and it can be kept, or disposes it.
+  /// Offers the page on screen to the loader, which may keep it for back
+  /// and forward, as a page of [nextKey] replaces it; disposes it otherwise.
   void _leaveCurrent(Object? nextKey, {required bool idle}) {
-    final keep = onPageFrozen;
+    if (_current != null && _loader.keepLeavingPage(nextKey, idle: idle)) {
+      return;
+    }
+    _disposeCurrent();
+  }
+
+  /// Takes the page on screen away whole, its scripts frozen.
+  DetachedPage? _detachShown() {
     final current = _current;
-    final runtime = _runtime;
-    final isOtherPage = pageKey != null && pageKey != nextKey;
-    final blocked = runtime?.blocksPageCache ?? false;
-    final canKeep = _created && idle && isOtherPage && !blocked;
-    if (keep == null || current == null || !canKeep) {
-      _disposeCurrent();
-      return;
-    }
     final images = _images;
-    if (images == null) {
-      _disposeCurrent();
-      return;
-    }
+    if (!_created || current == null || images == null) return null;
+    final runtime = _runtime;
     _freezing = true;
     try {
       runtime?.freeze();
@@ -2455,7 +1894,7 @@ class PreviewSession extends ChangeNotifier {
       _freezing = false;
     }
     current.releaseCaches();
-    final page = FrozenPage(
+    final page = DetachedPage(
       key: pageKey,
       entryPath: _shownEntryPath,
       baseUrl: _baseUrl,
@@ -2473,14 +1912,14 @@ class PreviewSession extends ChangeNotifier {
     _images = null;
     _interaction = null;
     _created = false;
-    keep(page);
+    return page;
   }
 
   /// Shows [page] again, as back and forward do, in place of the page on
-  /// screen, which is frozen for [onPageFrozen] or disposed. A load waiting
-  /// to be shown is dropped. The page keeps its layout and scroll position;
+  /// screen, which is offered to the loader or disposed. A load waiting to
+  /// be shown is dropped. The page keeps its layout and scroll position;
   /// its scripts hear `pageshow` with `persisted` set.
-  void restorePage(FrozenPage page) {
+  void _restore(DetachedPage page) {
     if (page.isDisposed) return;
     final idle = _isIdle;
     _abandonStaged();
@@ -2497,8 +1936,7 @@ class PreviewSession extends ChangeNotifier {
     _canvases = page.canvases;
     _images = page.images;
     _created = true;
-    _trace = null;
-    _loadClock = null;
+    _loadBegun = false;
     _settledReported = true;
     title = page.title;
     _shownTitle = page.title;
@@ -2555,7 +1993,8 @@ class PreviewSession extends ChangeNotifier {
   /// looks closer at a session that is.
   bool get isWorking =>
       _staged != null ||
-      _loading != null ||
+      _arriving != null ||
+      _loader.isLoading ||
       (_runtime?.hasBackgroundWork ?? false);
 
   /// Lets go of what the page on screen can build again, shaped text,
@@ -2575,8 +2014,7 @@ class PreviewSession extends ChangeNotifier {
     _disposeCurrent();
     _beginPage();
     pageKey = null;
-    _trace = null;
-    _loadClock = null;
+    _loadBegun = false;
     loadProgress.value = 1;
     onScratchFreed?.call();
     notifyListeners();
@@ -2842,6 +2280,7 @@ class PreviewSession extends ChangeNotifier {
     _backgroundTimers.show();
     _reloadGeneration++;
     _abandonStaged();
+    _loader.dispose();
     _remote?.dispose();
     _disposeCurrent();
     find.dispose();
@@ -2849,6 +2288,120 @@ class PreviewSession extends ChangeNotifier {
     controller.dispose();
     super.dispose();
   }
+}
+
+/// What the session lets its loader do.
+final class _SessionLoading implements LoaderSession {
+  _SessionLoading(this.session);
+
+  final PreviewSession session;
+
+  @override
+  String get entryPath => session._entryPath;
+
+  @override
+  bool get isRemoteDocument => session.isRemoteDocument;
+
+  @override
+  String get baseUrl => session._baseUrl;
+
+  @override
+  Object? get pageKey => session.pageKey;
+
+  @override
+  FluffyDocument? get shownDocument => switch (session._created) {
+    true => session._current,
+    false => null,
+  };
+
+  @override
+  ScriptRuntime? get shownRuntime => session._runtime;
+
+  @override
+  RemoteResources? get remote => session._remote;
+
+  @override
+  ({int requested, int arrived}) get files => switch (session._remote) {
+    final RemoteResources remote => (
+      requested: remote.requestedCount,
+      arrived: remote.arrivedCount,
+    ),
+    null => (requested: 0, arrived: 0),
+  };
+
+  @override
+  String? remoteUrl(String reference, String? from) =>
+      session._remoteUrl(reference, from);
+
+  @override
+  String? requestFile(
+    String reference,
+    String baseUrl, {
+    required String destination,
+  }) => session._requestFile(reference, baseUrl, destination: destination);
+
+  @override
+  LoadTicket beginLoad({
+    String? entryPath,
+    bool resetScroll = false,
+    double? scroll,
+    Object? pageKey,
+  }) => session._beginLoad(
+    entryPath: entryPath,
+    resetScroll: resetScroll,
+    scroll: scroll,
+    pageKey: pageKey,
+  );
+
+  @override
+  bool isCurrent(LoadTicket ticket) => session._isCurrent(ticket);
+
+  @override
+  void loadBytes(Uint8List bytes, HtmlDecoder decode, LoadTicket ticket) =>
+      session._loadBytes(bytes, decode, ticket);
+
+  @override
+  StagedPage stage(String text, LoadTicket ticket, {required StageFill fill}) =>
+      session._stage(text, ticket, fill: fill);
+
+  @override
+  void show(StagedPage page) => session._show(page);
+
+  @override
+  void reconsider(StagedPage page) => session._reconsider(page);
+
+  @override
+  bool isShown(FluffyDocument document) =>
+      session._created && identical(session._current, document);
+
+  @override
+  void grew(
+    FluffyDocument document, {
+    required int first,
+    required List<int> scripts,
+    required List<int> sheets,
+  }) {
+    // What arrives after the first cascade waits to be styled until
+    // something reads it, as the rest of a page loaded whole does.
+    document.styles.parsedFrom(first);
+    session
+      .._parsedMore(first, scripts)
+      .._sheetsParsed(document, sheets);
+    document.notifyChanged();
+  }
+
+  @override
+  bool retitle(FluffyDocument document) => session._retitle(document);
+
+  @override
+  void parsingDone({required bool declarativeShadow}) =>
+      session._parsingDone(declarativeShadow: declarativeShadow);
+
+  @override
+  DetachedPage? detachShown() => session._detachShown();
+
+  @override
+  void restore(DetachedPage page) => session._restore(page);
 }
 
 final class _SessionEnvironment implements DomEnvironment {

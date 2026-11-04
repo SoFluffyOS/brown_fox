@@ -3,6 +3,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/fluffy_js.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
+import 'package:lumide_html_preview_turbo/lumide_html_preview_turbo.dart';
 
 void main() {
   test('releasing the process caches empties every shared cache', () {

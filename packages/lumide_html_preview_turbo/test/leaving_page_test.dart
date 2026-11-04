@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
+import 'package:lumide_html_preview_turbo/lumide_html_preview_turbo.dart';
 
 const _first = 'https://site.example/one.html';
 const _second = 'https://site.example/two.html';
@@ -57,6 +58,7 @@ void main() {
 
   late RecordingPreviewHost host;
   late PreviewSession session;
+  late TurboPageLoader loader;
   late List<FrozenPage> frozen;
 
   setUp(() {
@@ -68,7 +70,8 @@ void main() {
       entryPath: _first,
       fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
       remote: _Fetcher(),
-    )..onPageFrozen = frozen.add;
+      loader: loader = TurboPageLoader()..onPageFrozen = frozen.add,
+    );
   });
 
   tearDown(() {
@@ -121,7 +124,7 @@ void main() {
     expect(session.title, 'Two');
 
     final kept = frozen.single;
-    session.restorePage(kept);
+    loader.restorePage(kept);
     frozen.clear();
     expect(session.document, same(old));
     expect(old.layoutAhead(300), isNotNull);

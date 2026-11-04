@@ -18,7 +18,7 @@ void main() {
           serif: 'Ahem',
         ),
         scriptSlice: Duration.zero,
-      )..onLoadTrace = ((milestone, trace) => milestones.add(milestone));
+      )..onLoadMilestone = milestones.add;
       addTearDown(session.dispose);
       session.reload(
         '<p id="p">x</p>'

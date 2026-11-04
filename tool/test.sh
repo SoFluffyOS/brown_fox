@@ -34,7 +34,7 @@ run_suite() {
 }
 packages=("$@")
 if [ ${#packages[@]} -eq 0 ]; then
-  packages=(fluffy_core fluffy_html fluffy_css fluffy_js fluffy_render lumide_html_preview)
+  packages=(fluffy_core fluffy_html fluffy_css fluffy_js fluffy_render lumide_html_preview lumide_html_preview_turbo)
 fi
 status=0
 for name in "${packages[@]}"; do

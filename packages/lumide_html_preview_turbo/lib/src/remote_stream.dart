@@ -1,13 +1,12 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
-import 'package:lumide_html_preview/src/session/content_encoding.dart';
-import 'package:lumide_html_preview/src/session/remote_fetcher.dart';
+import 'package:lumide_html_preview/lumide_html_preview.dart';
 
 /// A response whose status and headers have arrived and whose body has not
 /// been read yet, so a host can decide what to do with it before a large
-/// file fills memory: read it whole with [readAll], or stream [body] to disk.
+/// file fills memory: read it whole with [readAll], or stream [body] to disk
+/// or into `PreviewSession.reloadStream`.
 final class RemoteStream {
   RemoteStream({
     required this.status,
@@ -20,6 +19,19 @@ final class RemoteStream {
     this.maxBytes = 16 * 1024 * 1024,
     this.idleTimeout = const Duration(seconds: 10),
   });
+
+  /// The response [head] describes, read with [maxBytes] and [idleTimeout].
+  RemoteStream.of(
+    RemoteHead head, {
+    this.maxBytes = 16 * 1024 * 1024,
+    this.idleTimeout = const Duration(seconds: 10),
+  }) : status = head.status,
+       statusText = head.statusText,
+       url = head.url,
+       headers = head.headers,
+       setCookies = head.setCookies,
+       body = head.body,
+       encoding = head.encoding;
 
   final int status;
   final String statusText;
@@ -43,44 +55,12 @@ final class RemoteStream {
   /// The whole body, unpacked, as a [RemoteResponse]; `null` when it is too
   /// large, stalls or cannot be unpacked. Do not also listen to [body].
   Future<RemoteResponse?> readAll() async {
-    final builder = BytesBuilder(copy: false);
-    final finished = Completer<bool>();
-    var total = 0;
-    Timer? idle;
-    late final StreamSubscription<List<int>> subscription;
-    void giveUp() {
-      if (finished.isCompleted) return;
-      finished.complete(false);
-      unawaited(subscription.cancel());
-    }
-
-    // The timer restarts with every chunk, so only a stall ends the read.
-    void restart() {
-      idle?.cancel();
-      idle = Timer(idleTimeout, giveUp);
-    }
-
-    restart();
-    subscription = body.listen(
-      (chunk) {
-        total += chunk.length;
-        if (total > maxBytes) {
-          giveUp();
-          return;
-        }
-        builder.add(chunk);
-        restart();
-      },
-      onDone: () {
-        if (!finished.isCompleted) finished.complete(true);
-      },
-      onError: (Object _) => giveUp(),
-      cancelOnError: true,
+    final bytes = await readRemoteBody(
+      body,
+      encoding: encoding,
+      maxBytes: maxBytes,
+      idleTimeout: idleTimeout,
     );
-    final complete = await finished.future;
-    idle?.cancel();
-    if (!complete) return null;
-    final bytes = decodeContentEncoding(builder.takeBytes(), encoding);
     if (bytes == null) return null;
     final received = Map<String, String>.of(headers)
       ..remove(HttpHeaders.contentEncodingHeader);
@@ -106,4 +86,46 @@ abstract interface class StreamingRemoteFetcher implements RemoteFetcher {
     String? body,
     Map<String, String> headers = const {},
   });
+}
+
+/// An [HttpRemoteFetcher] that can also hand a response over before its
+/// body is read.
+final class StreamingHttpFetcher implements StreamingRemoteFetcher {
+  StreamingHttpFetcher([HttpRemoteFetcher? http])
+    : http = http ?? HttpRemoteFetcher();
+
+  /// What sends the requests.
+  final HttpRemoteFetcher http;
+
+  @override
+  Future<RemoteResponse?> fetch(
+    Uri url, {
+    String method = 'GET',
+    String? body,
+    Map<String, String> headers = const {},
+  }) => http.fetch(url, method: method, body: body, headers: headers);
+
+  @override
+  Future<RemoteStream?> open(
+    Uri url, {
+    String method = 'GET',
+    String? body,
+    Map<String, String> headers = const {},
+  }) async {
+    final head = await http.send(
+      url,
+      method: method,
+      body: body,
+      headers: headers,
+    );
+    if (head == null) return null;
+    return RemoteStream.of(
+      head,
+      maxBytes: http.maxBytes,
+      idleTimeout: http.timeout,
+    );
+  }
+
+  /// Closes the connections.
+  void close() => http.close();
 }

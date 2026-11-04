@@ -1,18 +1,4 @@
-/// A point of a page load that is worth timing.
-enum LoadMilestone {
-  /// `reload` was called: the markup is parsed and its files are requested.
-  started,
-
-  /// The files that hold back the first paint are in, or gave up: the page
-  /// was styled and its scripts started.
-  committed,
-
-  /// The first frame with the page was painted.
-  firstPaint,
-
-  /// Every file the page asked for arrived and its scripts finished.
-  settled,
-}
+import 'package:lumide_html_preview/lumide_html_preview.dart';
 
 /// Where the time of one page load went. Each span is the time spent in that
 /// phase, and each `...At` is measured from the call to `reload`, so a host

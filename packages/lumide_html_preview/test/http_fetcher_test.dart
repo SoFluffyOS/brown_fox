@@ -119,35 +119,46 @@ void main() {
     expect(response?.setCookies.single, startsWith('hop=1'));
   });
 
-  test('open gives the headers before the body is read', () async {
-    final stream = await fetcher.open(
+  test('send gives the headers before the body is read', () async {
+    final head = await fetcher.send(
       Uri.parse('http://127.0.0.1:${server.port}/big'),
     );
-    expect(stream?.status, 200);
-    expect(stream?.headers['content-disposition'], contains('a.bin'));
-    expect(stream?.headers['content-type'], 'application/octet-stream');
+    expect(head?.status, 200);
+    expect(head?.headers['content-disposition'], contains('a.bin'));
+    expect(head?.headers['content-type'], 'application/octet-stream');
     var received = 0;
-    await for (final chunk in stream?.body ?? const Stream<List<int>>.empty()) {
+    await for (final chunk in head?.body ?? const Stream<List<int>>.empty()) {
       received += chunk.length;
     }
     expect(received, 300);
   });
 
-  test('a stream read whole is the same response fetch returns', () async {
-    final stream = await fetcher.open(
-      Uri.parse('http://127.0.0.1:${server.port}/gzip'),
+  test('a body read whole is the one fetch returns', () async {
+    final address = Uri.parse('http://127.0.0.1:${server.port}/gzip');
+    final head = await fetcher.send(address);
+    if (head == null) fail('the request failed');
+    final bytes = await readRemoteBody(
+      head.body,
+      encoding: head.encoding,
+      maxBytes: fetcher.maxBytes,
+      idleTimeout: fetcher.timeout,
     );
-    final response = await stream?.readAll();
+    expect(bytes, text);
+    final response = await fetcher.fetch(address);
     expect(response?.bytes, text);
     expect(response?.headers, isNot(contains('content-encoding')));
   });
 
   test('a body over the cap is not read whole', () async {
-    final small = HttpRemoteFetcher(maxBytes: 100);
-    addTearDown(small.close);
-    final stream = await small.open(
+    final head = await fetcher.send(
       Uri.parse('http://127.0.0.1:${server.port}/big'),
     );
-    expect(await stream?.readAll(), isNull);
+    if (head == null) fail('the request failed');
+    final bytes = await readRemoteBody(
+      head.body,
+      maxBytes: 100,
+      idleTimeout: fetcher.timeout,
+    );
+    expect(bytes, isNull);
   });
 }

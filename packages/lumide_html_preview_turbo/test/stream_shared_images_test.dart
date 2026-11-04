@@ -8,6 +8,7 @@ import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
 import 'package:lumide_html_preview/src/canvas/png_encoder.dart';
+import 'package:lumide_html_preview_turbo/lumide_html_preview_turbo.dart';
 
 const _page = 'https://site.example/index.html';
 const _logo = 'https://site.example/logo.png';
@@ -63,9 +64,12 @@ void main() {
       entryPath: _page,
       fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
       remote: fetcher,
-      parseWorker: worker,
       sharedImages: shared,
-    )..onLoadTrace = (milestone, _) => milestones.add(milestone);
+      loader: TurboPageLoader(
+        parseWorker: worker,
+        onLoadTrace: (milestone, _) => milestones.add(milestone),
+      ),
+    );
     final body = StreamController<List<int>>();
     // Its timers run on the real clock, as the page's network does.
     await tester.runAsync(
@@ -87,7 +91,7 @@ void main() {
       ),
     );
     await tester.runAsync(
-      () => Future<void>.delayed(PreviewSession.streamAfter * 3),
+      () => Future<void>.delayed(TurboPageLoader.streamAfter * 3),
     );
     expect(worker.requests, 1);
     body.add(utf8.encode('</body>'));

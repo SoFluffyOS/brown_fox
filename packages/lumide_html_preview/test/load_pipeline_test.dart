@@ -229,6 +229,8 @@ void main() {
           '<script>console.log("ran")</script>',
         );
     await _tick(150);
+    final milestones = <LoadMilestone>[];
+    session.onLoadMilestone = milestones.add;
     final shown = session.document;
     expect(shown.byId('p'), isNot(DocumentArena.noNode));
     expect(shown.styles.styleOf(shown.byId('p')).pxOf(Prop.width), isNot(61));
@@ -238,7 +240,7 @@ void main() {
     expect(shown.styles.styleOf(shown.byId('p')).pxOf(Prop.width), 61);
     expect(host.consoleLines.where((line) => line == 'ran'), hasLength(1));
     // The load waited only for the sheet, and ends once it is applied.
-    expect(session.loadTrace?.settledAt, isNotNull);
+    expect(milestones, contains(LoadMilestone.settled));
   });
 
   test('scripts run once however many files arrive afterwards', () async {
@@ -482,57 +484,37 @@ void main() {
     });
   });
 
-  group('load trace', () {
-    testWidgets('reports the milestones in order with the phases filled', (
-      tester,
-    ) async {
-      session = open({
-        'https://site.example/a.css': 'p { color: red }',
-        'https://site.example/s.js': 'console.log("s")',
-      });
-      final milestones = <LoadMilestone>[];
-      session.onLoadTrace = (milestone, trace) => milestones.add(milestone);
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: HtmlPreviewView(session: session),
-        ),
-      );
-      await tester.runAsync(() async {
-        session.reload(
-          '<link rel="stylesheet" href="a.css"><p>text</p>'
-          '<script src="s.js"></script>',
-        );
-        expect(milestones, [LoadMilestone.started]);
-        await _tick(30);
-        fetcher.release('https://site.example/a.css');
-        await _tick(40);
-      });
-      expect(milestones, [LoadMilestone.started, LoadMilestone.committed]);
-      await tester.pump();
-      expect(milestones.last, LoadMilestone.firstPaint);
-      await tester.runAsync(() async {
-        fetcher.release('https://site.example/s.js');
-        await _tick(40);
-      });
-      expect(milestones.last, LoadMilestone.settled);
-      final trace = session.loadTrace;
-      expect(trace, isNotNull);
-      expect(trace?.parse, greaterThan(Duration.zero));
-      expect(trace?.style, greaterThan(Duration.zero));
-      expect(trace?.layout, greaterThan(Duration.zero));
-      expect(trace?.fetchWait, greaterThan(const Duration(milliseconds: 20)));
-      final committed = trace?.committedAt ?? Duration.zero;
-      expect(
-        trace?.firstPaintAt ?? Duration.zero,
-        greaterThanOrEqualTo(committed),
-      );
-      expect(trace?.settledAt ?? Duration.zero, greaterThan(committed));
-      expect(trace?.filesRequested, 2);
-      expect(trace?.filesArrived, 2);
-      final json = trace?.toJson() ?? {};
-      expect(json['first_paint_ms'], isNotNull);
+  testWidgets('a load reports its milestones in order', (tester) async {
+    session = open({
+      'https://site.example/a.css': 'p { color: red }',
+      'https://site.example/s.js': 'console.log("s")',
     });
+    final milestones = <LoadMilestone>[];
+    session.onLoadMilestone = milestones.add;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: HtmlPreviewView(session: session),
+      ),
+    );
+    await tester.runAsync(() async {
+      session.reload(
+        '<link rel="stylesheet" href="a.css"><p>text</p>'
+        '<script src="s.js"></script>',
+      );
+      expect(milestones, [LoadMilestone.started]);
+      await _tick(30);
+      fetcher.release('https://site.example/a.css');
+      await _tick(40);
+    });
+    expect(milestones, [LoadMilestone.started, LoadMilestone.committed]);
+    await tester.pump();
+    expect(milestones.last, LoadMilestone.firstPaint);
+    await tester.runAsync(() async {
+      fetcher.release('https://site.example/s.js');
+      await _tick(40);
+    });
+    expect(milestones.last, LoadMilestone.settled);
   });
 
   test('loading the same page again and again stays quick', () {

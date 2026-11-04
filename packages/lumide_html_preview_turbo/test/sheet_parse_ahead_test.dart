@@ -6,6 +6,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
+import 'package:lumide_html_preview_turbo/lumide_html_preview_turbo.dart';
 
 const _page = 'https://site.example/index.html';
 
@@ -73,6 +74,7 @@ void main() {
       entryPath: _page,
       fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
       remote: fetcher,
+      loader: TurboPageLoader(),
     );
     addTearDown(session.dispose);
     session.reload(
@@ -115,6 +117,7 @@ void main() {
       entryPath: _page,
       fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
       remote: fetcher,
+      loader: TurboPageLoader(),
     );
     addTearDown(session.dispose);
     session.reload(

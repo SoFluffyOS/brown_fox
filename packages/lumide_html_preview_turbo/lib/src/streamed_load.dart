@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:fluffy_html/fluffy_html.dart';
-import 'package:lumide_html_preview/src/session/staged_page.dart';
+import 'package:lumide_html_preview/lumide_html_preview.dart';
 
 /// A page loading while its body downloads: the bytes so far, the parse on
 /// the worker once the page is large or slow enough to be worth it, the
@@ -10,30 +10,18 @@ import 'package:lumide_html_preview/src/session/staged_page.dart';
 /// page they are added to.
 final class StreamedLoad {
   StreamedLoad({
-    required this.generation,
-    required this.clock,
+    required this.ticket,
     required this.decoder,
     required this.decodeWhole,
-    required this.resetScroll,
-    required this.leavingIdle,
-    this.scroll,
-    this.key,
   });
 
-  /// The session's reload generation this load belongs to.
-  final int generation;
-
-  /// Runs from the call that started the load.
-  final Stopwatch clock;
+  /// The load of the session this one is.
+  final LoadTicket ticket;
   final HtmlChunkDecoderFactory decoder;
 
   /// Decodes the whole body, for a page small or quick enough to be loaded
   /// in one piece, or one the worker could not parse.
   final HtmlDecoder decodeWhole;
-  final bool resetScroll;
-  final bool leavingIdle;
-  final double? scroll;
-  final Object? key;
 
   /// The body as it arrived, kept until the parse is complete so a failed
   /// parse can start over from it.

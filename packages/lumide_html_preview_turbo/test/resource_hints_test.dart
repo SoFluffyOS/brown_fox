@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
+import 'package:lumide_html_preview_turbo/lumide_html_preview_turbo.dart';
 
 const _pageUrl = 'https://site.example/docs/index.html';
 
@@ -25,10 +26,12 @@ void main() {
       entryPath: _pageUrl,
       fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
       remote: fetcher,
-      hints: switch (withHints) {
-        true => hints,
-        false => null,
-      },
+      loader: TurboPageLoader(
+        hints: switch (withHints) {
+          true => hints,
+          false => null,
+        },
+      ),
     )..reload(html);
     preview.document.pump(400, 300);
     return preview;

@@ -23,17 +23,25 @@ void main() {
   test('the host hears when a load settles, caches are let go and the '
       'page is discarded', () async {
     var freed = 0;
-    final session = PreviewSession(
-      sources: FileSystemSources(),
-      host: RecordingPreviewHost(),
-      entryPath: _url,
-      fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
-      remote: _NotFound(),
-    )..onScratchFreed = () => freed++;
+    final milestones = <LoadMilestone>[];
+    final session =
+        PreviewSession(
+            sources: FileSystemSources(),
+            host: RecordingPreviewHost(),
+            entryPath: _url,
+            fonts: FontResolver(
+              sansSerif: 'Ahem',
+              monospace: 'Ahem',
+              serif: 'Ahem',
+            ),
+            remote: _NotFound(),
+          )
+          ..onScratchFreed = (() => freed++)
+          ..onLoadMilestone = milestones.add;
     addTearDown(session.dispose);
     session.reload('<script>var x = 1;</script><p>text</p>', entryPath: _url);
     await Future<void>.delayed(const Duration(milliseconds: 20));
-    expect(session.loadTrace?.settledAt, isNotNull);
+    expect(milestones, contains(LoadMilestone.settled));
     expect(freed, 1);
     session.releaseCaches();
     expect(freed, 2);

@@ -4,7 +4,7 @@ Guidance for working in this repository.
 
 ## Project Overview
 
-brown_fox is a pure-Dart, data-oriented HTML + CSS + JS engine with no WebView. Its first product is a live preview inside Lumide (`lumide_html_preview`). It is a Dart workspace monorepo; `fluffy_core`, `fluffy_html`, `fluffy_css` and `fluffy_js` are pure Dart, `fluffy_render` and `lumide_html_preview` use Flutter.
+brown_fox is a pure-Dart, data-oriented HTML + CSS + JS engine with no WebView. Its first product is a live preview inside Lumide (`lumide_html_preview`). It is a Dart workspace monorepo; `fluffy_core`, `fluffy_html`, `fluffy_css` and `fluffy_js` are pure Dart, `fluffy_render`, `lumide_html_preview` and `lumide_html_preview_turbo` use Flutter. The preview loads pages on the main isolate by default (`PageLoader`); the heavier loading machinery lives in `lumide_html_preview_turbo` and is plugged in by the host.
 
 Planning docs live in `_internal_docs/` (plan, roadmap, blueprint). That folder is git-ignored and never committed.
 
@@ -42,6 +42,7 @@ Lines are stacked as Chrome stacks them (`LineGeometry`, `InlineMetrics`): the t
 | `fluffy_js` | core, html | Pratt parser, bytecode compiler, fuel-budgeted VM, DOM handle bridge |
 | `fluffy_render` | core, html, css, js | block, inline and flex layout, paragraph LRU, `RenderHtmlViewport`, hit-testing |
 | `lumide_html_preview` | all | Lumide built-in plugin: split pane, unsaved-buffer linker, inspector, console sink |
+| `lumide_html_preview_turbo` | preview, engine | optional `TurboPageLoader` a host passes to `PreviewSession(loader:)`: parse and compile workers, streamed pages, sheet parse-ahead, resource hints, load traces, back/forward cache |
 
 Dependencies point one way, down the table. `fluffy_core` has zero dependencies and never imports Flutter.
 

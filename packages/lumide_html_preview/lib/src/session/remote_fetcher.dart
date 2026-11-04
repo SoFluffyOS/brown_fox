@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:lumide_html_preview/src/session/content_encoding.dart';
-import 'package:lumide_html_preview/src/session/remote_stream.dart';
+import 'package:lumide_html_preview/src/session/remote_body.dart';
 
 /// What a network request came back with.
 final class RemoteResponse {
@@ -50,7 +50,7 @@ abstract interface class RemoteFetcher {
 ///
 /// With [followRedirects] off a redirect comes back as the response, for a
 /// caller that must see each hop, such as one that keeps cookies.
-final class HttpRemoteFetcher implements StreamingRemoteFetcher {
+final class HttpRemoteFetcher implements RemoteFetcher {
   HttpRemoteFetcher({
     this.timeout = const Duration(seconds: 10),
     this.maxBytes = 16 * 1024 * 1024,
@@ -69,17 +69,34 @@ final class HttpRemoteFetcher implements StreamingRemoteFetcher {
     String? body,
     Map<String, String> headers = const {},
   }) async {
-    final stream = await open(
+    final head = await send(
       url,
       method: method,
       body: body,
       headers: headers,
     );
-    return stream?.readAll();
+    if (head == null) return null;
+    final bytes = await readRemoteBody(
+      head.body,
+      encoding: head.encoding,
+      maxBytes: maxBytes,
+      idleTimeout: timeout,
+    );
+    if (bytes == null) return null;
+    return RemoteResponse(
+      status: head.status,
+      bytes: bytes,
+      url: head.url,
+      headers: Map.of(head.headers)..remove(HttpHeaders.contentEncodingHeader),
+      statusText: head.statusText,
+      setCookies: head.setCookies,
+    );
   }
 
-  @override
-  Future<RemoteStream?> open(
+  /// Sends the request and returns once the status and headers are in,
+  /// before the body is read, or `null` when it failed. Listen to the body
+  /// once.
+  Future<RemoteHead?> send(
     Uri url, {
     String method = 'GET',
     String? body,
@@ -119,7 +136,7 @@ final class HttpRemoteFetcher implements StreamingRemoteFetcher {
         true => url,
         false => url.resolveUri(response.redirects.last.location),
       };
-      return RemoteStream(
+      return (
         status: response.statusCode,
         statusText: response.reasonPhrase,
         url: finalUrl.toString(),
@@ -127,8 +144,6 @@ final class HttpRemoteFetcher implements StreamingRemoteFetcher {
         setCookies: response.headers[HttpHeaders.setCookieHeader] ?? const [],
         body: response,
         encoding: encoding,
-        maxBytes: maxBytes,
-        idleTimeout: timeout,
       );
     } on Exception {
       return null;
