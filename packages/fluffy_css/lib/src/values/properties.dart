@@ -335,7 +335,12 @@ abstract final class Prop {
   /// [TextIndentMode] bits: a longhand of its own that pages cannot name.
   static const int textIndentMode = 194;
 
-  static const int count = 195;
+  /// 1 on an absolutely positioned box that was inline-level before it was
+  /// made a block, which keeps its static position on the line it is met
+  /// on: a longhand of its own that pages cannot name.
+  static const int inlineOrigin = 195;
+
+  static const int count = 196;
 }
 
 abstract final class PropertyTable {
@@ -2154,6 +2159,14 @@ abstract final class PropertyTable {
       TextIndentMode.property,
       Grammar.keyword,
       inherited: true,
+      affectsLayout: true,
+      initial: CssValue.flags(0),
+      keywords: null,
+    ),
+    PropertyInfo(
+      '-internal-inline-origin',
+      Grammar.keyword,
+      inherited: false,
       affectsLayout: true,
       initial: CssValue.flags(0),
       keywords: null,

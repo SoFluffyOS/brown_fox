@@ -117,6 +117,8 @@ final class LayoutEngine {
     final floating = store.outOfFlow[node];
     if (floating == null) return;
     for (final child in floating) {
+      // A box met on a line moved with the line.
+      if (store.staticLine[child] != 0) continue;
       store.staticY[child] += shift;
     }
   }
@@ -1073,6 +1075,19 @@ final class LayoutEngine {
     if (arena.pseudoNodes.isEmpty) return;
     final after = arena.pseudoOf(node, before: false);
     if (after != DocumentArena.noNode) into.add(after);
+  }
+
+  /// The index of the first of [children] from [index] on that is neither
+  /// out of flow nor skipped, or the length of [children]: out-of-flow boxes
+  /// right before inline content stand on the line it starts.
+  int pastOutOfFlow(List<int> children, int index) {
+    var at = index;
+    while (at < children.length) {
+      final kind = classify(children[at]);
+      if (kind != FlowKind.outOfFlow && kind != FlowKind.skip) break;
+      at++;
+    }
+    return at;
   }
 
   FlowKind classify(int node) {

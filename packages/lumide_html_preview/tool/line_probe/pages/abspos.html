@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>static positions of absolute boxes</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.c { width: 200px; margin: 0 0 6px; }
+.p { position: relative; }
+.a { position: absolute; }
+.k { position: absolute; display: block; }
+.rtl { direction: rtl; }
+.r { text-align: right; }
+.m { text-align: center; }
+.big { font-size: 30px; }
+</style></head><body>
+<div id="a1" class="c" data-t>one two<span id="a1a" class="a">x</span></div>
+<div id="a2" class="c" data-t>one two <span id="a2a" class="a">x</span></div>
+<div id="a3" class="c" data-t>one <span id="a3a" class="a">x</span>two three</div>
+<div id="a4" class="c" data-t>one <span id="a4a" class="a">x</span> two three</div>
+<div id="a5" class="c" data-t>one two<br><span id="a5a" class="a">x</span>three</div>
+<div id="a6" class="c" data-t>one two<br><span id="a6a" class="a">x</span></div>
+<div id="a7" class="c rtl" data-t>שלום עולם<span id="a7a" class="a">x</span></div>
+<div id="a8" class="c rtl" data-t>שלום <span id="a8a" class="a">x</span>עולם</div>
+<div id="a9" class="c m" data-t>one two<span id="a9a" class="a">x</span></div>
+<div id="a10" class="c m" data-t>one <span id="a10a" class="a">x</span>two</div>
+<div id="a11" class="c r" data-t>one two<span id="a11a" class="a">x</span></div>
+<div id="a12" class="c rtl m" data-t>שלום <span id="a12a" class="a">x</span>עולם</div>
+<div id="a13" class="c" data-t>one <b id="a13b">two <span id="a13a" class="a">x</span>three</b> four</div>
+<div id="a14" class="c" data-t>one two three four five six seven <span id="a14a" class="a">x</span>eight nine</div>
+<div id="a15" class="c" data-t>one two three four five six seven eight<span id="a15a" class="a">x</span> nine</div>
+<div id="a16" class="c" data-t>one <span class="big">two</span> <span id="a16a" class="a">x</span>three</div>
+<div id="a17" class="c" data-t>one two<div id="a17a" class="a">x</div> three</div>
+<div id="a18" class="c" data-t>one two<span id="a18a" class="k">x</span> three</div>
+<div id="a19" class="c m" data-t>one two<div id="a19a" class="a">x</div> three</div>
+<div id="a20" class="c" data-t><span id="a20a" class="a">x</span>one two</div>
+<div id="a21" class="c" data-t>one two<span id="a21a" class="a" style="top:0">x</span></div>
+<div id="a22" class="c" data-t>one two<span id="a22a" class="a" style="left:0">x</span></div>
+<div id="a23" class="c p" data-t>one two<span id="a23a" class="a">x</span> three</div>
+<div id="a24" class="c" data-t style="white-space:pre">one   <span id="a24a" class="a">x</span>two</div>
+<div id="a25" class="c" data-t style="text-indent:20px">one<span id="a25a" class="a">x</span></div>
+<div id="a26" class="c" data-t>one <span id="a26a" class="a" style="margin-left:5px">x</span>two</div>
+<div id="a27" class="c rtl" data-t>abc def<span id="a27a" class="a">x</span></div>
+<div id="a28" class="c" data-t>one two<span id="a28a" class="a" style="direction:rtl">x</span></div>
+<div id="a29" class="c" data-t>one two three four five six <span id="a29a" class="a">x</span>seven eight</div>
+<div id="a30" class="c" data-t>one two three four five sixty<span id="a30a" class="a">x</span> seven eight</div>
+<div id="a31" class="c rtl" data-t>שלום עולם יפה מאוד היום <span id="a31a" class="a">x</span>וגם מחר ועוד</div>
+<div id="a32" class="c rtl" data-t>שלום עולם<div id="a32a" class="a">x</div> יפה</div>
+<div id="a33" class="c m" data-t><span id="a33a" class="a">x</span>one two</div>
+<div id="a34" class="c" data-t>one <b id="a34b" style="padding-left:7px;background:#ccc"><span id="a34a" class="a">x</span>two</b></div>
+<div id="a35" class="c" data-t>one <span id="a35a" class="a" style="width:30px">x</span><span id="a35c" class="a" style="right:auto">y</span>two</div>
+<div id="a36" class="c" data-t>one two<br><br><span id="a36a" class="a">x</span>three</div>
+<div id="a37" class="c" data-t>one <span id="a37a" class="a" style="display:inline-block">x</span>two</div>
+<div id="a38" class="c" data-t>one <img id="a38a" class="a" style="width:10px;height:10px">two</div>
+</body></html>

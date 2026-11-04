@@ -296,6 +296,13 @@ final class ParagraphScript {
   final List<int> breakElements = [];
   final List<int> breakElementOffsets = [];
 
+  /// The out-of-flow boxes met in the text, in order, each with three
+  /// numbers in [outOfFlowNotes]: the length of the text written before it,
+  /// the line breaks waiting to be written there and 1 when a collapsible
+  /// space was waiting too, as both are written after it.
+  final List<int> outOfFlowElements = [];
+  final List<int> outOfFlowNotes = [];
+
   /// The offsets, ascending, of the line breaks written right after a
   /// letter that reads from the right, whose lines the text engine may draw
   /// off where their metrics stand (see `LineGeometry`).

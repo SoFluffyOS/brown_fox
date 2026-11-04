@@ -18,6 +18,7 @@ import 'package:fluffy_render/src/layout/long_word_lines.dart';
 import 'package:fluffy_render/src/layout/mixed_line_ends.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
+import 'package:fluffy_render/src/layout/static_points.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 
 /// Lays out a stretch of inline-level nodes as lines of text inside one
@@ -262,8 +263,19 @@ final class InlineLayouter {
       }
       engine.paragraphs.put(run.id, paragraph);
     }
+    if (script.outOfFlowElements.isNotEmpty) {
+      final laid = paragraph ?? paragraphFor(run);
+      if (laid is LaidParagraph) {
+        StaticPoints.record(run, laid, _blockLevel);
+      }
+    }
     return run;
   }
+
+  /// Whether the out-of-flow box [node] was a block before it was taken
+  /// out of flow, which puts it below the line it is met on.
+  bool _blockLevel(int node) =>
+      engine.style(node).numberOf(Prop.inlineOrigin) == 0;
 
   /// Runs kept as they were by [reuse] since the engine was made.
   int runsReused = 0;
@@ -890,6 +902,13 @@ final class InlineLayouter {
             metrics.paddingRight,
         broken[index * 4 + 3] - metrics.marginTop - metrics.marginBottom,
       );
+    }
+    final statics = run.outOfFlowOffsets;
+    for (var index = 0; index < run.outOfFlow.length; index++) {
+      final node = run.outOfFlow[index];
+      store.staticX[node] = run.x + statics[index * 2];
+      store.staticY[node] = run.y + statics[index * 2 + 1];
+      store.staticLine[node] = run.block + 1;
     }
     for (final node in run.tailNodes) {
       engine.setPosition(

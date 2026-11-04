@@ -1933,6 +1933,8 @@ final class BlockLayouter {
     }
 
     var index = 0;
+    // The first child past the out-of-flow boxes last looked past.
+    var flowAt = -1;
     while (index < children.length) {
       final child = children[index];
       final kind = engine.classify(child);
@@ -1940,8 +1942,16 @@ final class BlockLayouter {
         index++;
         continue;
       }
-      if (kind == FlowKind.outOfFlow) {
+      if (kind == FlowKind.outOfFlow && index > flowAt) {
+        flowAt = engine.pastOutOfFlow(children, index);
+      }
+      final startsRun =
+          kind == FlowKind.outOfFlow &&
+          flowAt < children.length &&
+          engine.classify(children[flowAt]) == FlowKind.inline;
+      if (kind == FlowKind.outOfFlow && !startsRun) {
         store.staticX[child] = metrics.contentLeft;
+        store.staticLine[child] = 0;
         store.staticY[child] =
             metrics.contentTop + cursor + positive + negative;
         engine.deferral.placedStatic(child);
@@ -1954,7 +1964,7 @@ final class BlockLayouter {
         index++;
         continue;
       }
-      if (kind == FlowKind.inline) {
+      if (kind == FlowKind.inline || startsRun) {
         final items = <int>[];
         var hasContent = false;
         // Floats after the last text of the stretch: they belong on its last
@@ -1972,10 +1982,13 @@ final class BlockLayouter {
           if (nextKind == FlowKind.block) break;
           if (nextKind == FlowKind.outOfFlow) {
             store.staticX[next] = metrics.contentLeft;
+            store.staticLine[next] = 0;
             store.staticY[next] =
                 metrics.contentTop + cursor + positive + negative;
             engine.deferral.placedStatic(next);
             floating.add(next);
+            // The run notes where on its lines the box stands.
+            items.add(next);
             index++;
             continue;
           }

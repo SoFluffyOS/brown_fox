@@ -324,6 +324,7 @@ final class FlexLayouter {
       if (kind == FlowKind.skip) continue;
       if (kind == FlowKind.outOfFlow) {
         engine.store.staticX[child] = 0;
+        engine.store.staticLine[child] = 0;
         engine.store.staticY[child] = 0;
         engine.deferral.placedStatic(child);
         floating.add(child);

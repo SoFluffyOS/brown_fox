@@ -279,7 +279,18 @@ final class InlineBuilder {
     }
     if (!_arena.isElement(node)) return;
     final style = engine.style(node);
-    if (style.isDisplayNone || style.isOutOfFlow || style.isFloat) return;
+    if (style.isDisplayNone || style.isFloat) return;
+    if (style.isOutOfFlow) {
+      script.outOfFlowElements.add(node);
+      script.outOfFlowNotes
+        ..add(_length)
+        ..add(_pendingBreaks)
+        ..add(switch (_pendingSpace) {
+          true => 1,
+          false => 0,
+        });
+      return;
+    }
     if (tag == Atoms.br) {
       _laidOut(node);
       _pendingSpace = false;

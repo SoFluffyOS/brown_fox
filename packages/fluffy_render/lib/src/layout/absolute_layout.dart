@@ -486,7 +486,21 @@ final class AbsoluteLayouter {
       store.staticX[node] = flexX;
       store.staticY[node] = flexY;
     }
+    // A box met in the text of a line stands where that line puts it,
+    // measured from the line's block.
+    final lineBlock = store.staticLine[node] - 1;
+    final (lineX, lineY) = switch (lineBlock >= 0) {
+      true => _origin(lineBlock),
+      false => (0.0, 0.0),
+    };
     final staticX = switch ((fromRight, parentStyle)) {
+      _ when lineBlock >= 0 =>
+        lineX +
+            store.staticX[node] -
+            switch (fromRight) {
+              true => boxWidth + metrics.marginRight + marginLeft,
+              false => 0,
+            },
       (true, final style?) =>
         parentX +
             engine.width(parent) -
@@ -497,7 +511,10 @@ final class AbsoluteLayouter {
             marginLeft,
       _ => parentX + store.staticX[node],
     };
-    final staticY = parentY + store.staticY[node];
+    final staticY = switch (lineBlock >= 0) {
+      true => lineY + store.staticY[node],
+      false => parentY + store.staticY[node],
+    };
 
     final absoluteX = switch ((alignX, left, right)) {
       (final align?, _, _) => _aligned(

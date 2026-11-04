@@ -72,6 +72,12 @@ final class InlineRun {
   /// way again.
   bool wrapMarks = false;
 
+  /// Out-of-flow boxes met in the run's text, in order, and where each would
+  /// stand on its line: the left or right edge it starts at, and the top,
+  /// inside the run.
+  final List<int> outOfFlow = [];
+  final List<double> outOfFlowOffsets = [];
+
   /// Atomic inline boxes (inline-block, replaced) in placeholder order.
   final List<int> atomics = [];
 
@@ -313,6 +319,12 @@ final class LayoutStore {
   late Float32List staticX;
   late Float32List staticY;
 
+  /// One more than the block whose line set [staticX] and [staticY] of an
+  /// out-of-flow box met in its text, which they are measured from, and
+  /// where [staticX] is the edge the box starts at: its right edge when its
+  /// parent reads from the right. 0 when its parent's flow placed it.
+  late Int32List staticLine;
+
   static const int escapesCull = 1;
   static const int escapesSkip = 2;
 
@@ -375,6 +387,7 @@ final class LayoutStore {
     flowRight = _grow(flowRight, next, old);
     flowBottom = _grow(flowBottom, next, old);
     staticY = _grow(staticY, next, old);
+    staticLine = Int32List(next)..setRange(0, old, staticLine);
     escapes = Uint8List(next)..setRange(0, old, escapes);
     cacheFlags = Uint8List(next)..setRange(0, old, cacheFlags);
     collapsesThrough = Uint8List(next)..setRange(0, old, collapsesThrough);
@@ -466,6 +479,7 @@ final class LayoutStore {
     flowRight = Float32List(capacity);
     flowBottom = Float32List(capacity);
     staticY = Float32List(capacity);
+    staticLine = Int32List(capacity);
   }
 
   static Float32List _grow(Float32List lane, int capacity, int used) =>

@@ -322,10 +322,19 @@ final class IntrinsicSizer {
     var floatRun = 0.0;
     final children = engine.flowChildren(node, split: true);
     var index = 0;
+    // The first child past the out-of-flow boxes last looked past.
+    var flowAt = -1;
     while (index < children.length) {
       final child = children[index];
       final kind = engine.classify(child);
-      if (kind == FlowKind.skip || kind == FlowKind.outOfFlow) {
+      if (kind == FlowKind.outOfFlow && index > flowAt) {
+        flowAt = engine.pastOutOfFlow(children, index);
+      }
+      final startsRun =
+          kind == FlowKind.outOfFlow &&
+          flowAt < children.length &&
+          engine.classify(children[flowAt]) == FlowKind.inline;
+      if (kind == FlowKind.skip || (kind == FlowKind.outOfFlow && !startsRun)) {
         index++;
         continue;
       }
@@ -352,6 +361,9 @@ final class IntrinsicSizer {
         final next = children[index];
         final nextKind = engine.classify(next);
         if (nextKind == FlowKind.block || nextKind == FlowKind.floated) break;
+        // Out-of-flow boxes are in the run as layout keeps them, so the
+        // paragraph measured here is the one laid out.
+        if (nextKind == FlowKind.outOfFlow) items.add(next);
         if (nextKind == FlowKind.inline) {
           items.add(next);
           if (!engine.isCollapsibleBlank(next)) hasContent = true;

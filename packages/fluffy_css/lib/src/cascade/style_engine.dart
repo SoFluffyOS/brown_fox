@@ -3095,6 +3095,11 @@ final class StyleEngine implements StyleInvalidation {
       Kw.tableFooterGroup => Kw.block,
       final other => other,
     };
+    final wasInline = switch (_first[Prop.display].toInt()) {
+      Kw.inline || Kw.inlineBlock || Kw.inlineFlex || Kw.inlineGrid => true,
+      _ => false,
+    };
+    if (outOfFlow && wasInline) _first[Prop.inlineOrigin] = 1;
     _first[Prop.display] = blockified * 1.0;
   }
 
