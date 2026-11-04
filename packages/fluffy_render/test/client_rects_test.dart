@@ -297,6 +297,25 @@ void main() {
     ]);
   });
 
+  test('in quirks mode a break after nothing but pictures has no height, '
+      'on the baseline', () {
+    final doc = layoutHtml(
+      '<html><body style="margin:0"><div style="$box">'
+      '<img style="width:40px;height:45px"><br id="b1"><br id="b2">'
+      'aa<br id="b3"></div></body></html>',
+    );
+    final rects = ClientRects(doc.layout);
+    expect(_all(rects.of(doc.byId('b1'))), [
+      [40, 45, 0, 0],
+    ]);
+    expect(_all(rects.of(doc.byId('b2'))), [
+      [0, 45, 0, 10],
+    ]);
+    expect(_all(rects.of(doc.byId('b3'))), [
+      [20, 55, 0, 10],
+    ]);
+  });
+
   test('the break before a text is not in its rects', () {
     final doc = layoutHtml('<div id="d" style="$box">aa<br>bbb</div>');
     final text =

@@ -159,15 +159,27 @@ final class ClientRects {
         if (at >= text.length || text.codeUnitAt(at) != 0x0A) {
           at = math.min(noted, text.length);
         }
+        final area = _contentArea(parent);
         final line = _onLine(
           paragraph,
           _open(at, at),
-          _contentArea(parent),
+          area,
         ).translate(0, _moved(parent, block));
+        // In quirks mode a break that ends a line of nothing but pictures
+        // gives the line no strut, and Chrome gives it no height: a point
+        // on the baseline.
+        final height = switch (_endsPicturesOnly(paragraph, text, at)) {
+          true => 0.0,
+          false => line.height,
+        };
+        final top = switch (height == 0) {
+          true => line.top + area.ascent,
+          false => line.top,
+        };
         return _inDocument(
           block,
           run,
-          ui.Rect.fromLTWH(line.left, line.top, 0, line.height),
+          ui.Rect.fromLTWH(line.left, top, 0, height),
         );
       }
       item = block;
@@ -175,6 +187,25 @@ final class ClientRects {
     }
     return null;
   }
+
+  /// Whether, in quirks mode, the break at [at] ends a line that holds
+  /// pictures and nothing else.
+  bool _endsPicturesOnly(ui.Paragraph paragraph, String text, int at) {
+    if (!engine.styles.quirksMode) return false;
+    final start = paragraph.getLineBoundary(ui.TextPosition(offset: at)).start;
+    var pictures = 0;
+    for (var index = start; index < at && index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      if (unit == _objectReplacement) {
+        pictures++;
+        continue;
+      }
+      if (unit > 0x20) return false;
+    }
+    return pictures > 0;
+  }
+
+  static const int _objectReplacement = 0xFFFC;
 
   /// How far past where it was noted a break is looked for.
   static const int _breakSearch = 4;
