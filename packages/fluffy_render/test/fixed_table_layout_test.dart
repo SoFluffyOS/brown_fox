@@ -83,4 +83,19 @@ void main() {
       [306, 302],
     );
   });
+
+  test('a fixed table with a percentage width asks for all the room there '
+      'is', () {
+    expect(
+      widths(
+        '<div id="a" style="display:inline-block;max-width:340px">'
+        '<table style="width:100%"><tr><td>a b</td></tr></table></div>'
+        '<div style="width:300px"><div id="b" style="display:inline-block">'
+        '<table id="t" style="width:50%"><tr><td>a</td></tr></table></div>'
+        '</div>',
+        ['a', 'b', 't'],
+      ),
+      [340, 300, 150],
+    );
+  });
 }

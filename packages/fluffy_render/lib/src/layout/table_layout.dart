@@ -330,10 +330,16 @@ final class TableLayouter {
     final others = <int>[];
     final rows = _rows(node, captions, others);
     final spacing = _spacingOf(engine.style(node), rows);
+    // A fixed table whose width is a percentage of a block sized by its
+    // content has no width of its own to give: its content sets its least
+    // width, and it asks for all the room there is, as in Chrome.
+    final fixedPercent =
+        _isFixedLayout(node) && engine.style(node).percentOf(Prop.width) > 0;
+    final fixedLength = _isFixedLayout(node) && !fixedPercent;
     final columns = _measureColumns(
       rows,
       spacing,
-      fixedLayout: _isFixedLayout(node),
+      fixedLayout: fixedLength,
       table: node,
     );
     var minimum = 0.0;
@@ -349,11 +355,14 @@ final class TableLayouter {
       captionMin = math.max(captionMin, engine.intrinsic.minContent(caption));
       captionMax = math.max(captionMax, engine.intrinsic.maxContent(caption));
     }
-    return (
-      math.max(minimum + gaps, captionMin),
-      math.max(maximum + gaps, captionMax),
-    );
+    final least = math.max(minimum + gaps, captionMin);
+    if (fixedPercent) return (least, math.max(least, _fixedPercentMax));
+    return (least, math.max(maximum + gaps, captionMax));
   }
+
+  /// The max-content width of a fixed table with a percentage width,
+  /// Chrome's largest table width.
+  static const double _fixedPercentMax = 1000000;
 
   List<_Column> _measureColumns(
     List<_Row> rows,
