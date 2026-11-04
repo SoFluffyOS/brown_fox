@@ -56,8 +56,8 @@ final class ClientRects {
   /// element inside an `<svg>` has the box its geometry covers.
   List<ui.Rect> of(int node) {
     if (_svgOf(node) case final svg?) {
-      return switch (_svgBox(node, svg)) {
-        final rect? => [_transformed(rect, svg)],
+      return switch (_svgCorners(node, svg)) {
+        final corners? => [_transformedCorners(corners, svg)],
         null => const [],
       };
     }
@@ -370,7 +370,7 @@ final class ClientRects {
     return found;
   }
 
-  ui.Rect? _svgBox(int node, int svg) {
+  List<(double, double)>? _svgCorners(int node, int svg) {
     if (!_rendered(svg) || engine.style(node).isDisplayNone) return null;
     final box = engine.borderBoxInDocument(svg);
     final metrics = BoxMetrics(engine.style(svg), box.width);
@@ -380,7 +380,7 @@ final class ClientRects {
       box.right - metrics.borderRight - metrics.paddingRight,
       box.bottom - metrics.borderBottom - metrics.paddingBottom,
     ).translate(0, _stickyShift(svg));
-    return _svgRenderer.boundsOf(svg, content, node);
+    return _svgRenderer.cornersOf(svg, content, node);
   }
 
   /// The box of an inline element laid out as a box of its own to raise,
@@ -1765,14 +1765,18 @@ final class ClientRects {
   /// ancestor, as the bounds of the quad they make of it: through the
   /// perspective each parent gives, flattened into each plane that does not
   /// share its 3D space, and seen flat at the end.
-  ui.Rect _transformed(ui.Rect rect, int node) {
+  ui.Rect _transformed(ui.Rect rect, int node) => _transformedCorners([
+    (rect.left, rect.top),
+    (rect.right, rect.top),
+    (rect.left, rect.bottom),
+    (rect.right, rect.bottom),
+  ], node);
+
+  /// The bounds of the shape [points] make once moved by the transforms of
+  /// [node] and the boxes it sits in.
+  ui.Rect _transformedCorners(List<(double, double)> points, int node) {
     final threeD = _space.inUse;
-    var corners = [
-      (rect.left, rect.top, 0.0, 1.0),
-      (rect.right, rect.top, 0.0, 1.0),
-      (rect.left, rect.bottom, 0.0, 1.0),
-      (rect.right, rect.bottom, 0.0, 1.0),
-    ];
+    var corners = [for (final (x, y) in points) (x, y, 0.0, 1.0)];
     var moved = false;
     var cursor = node;
     while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
@@ -1801,8 +1805,10 @@ final class ClientRects {
       if (atTop) break;
       cursor = parent;
     }
-    if (!moved) return rect;
-    final flat = corners.map(_flat).toList();
+    final flat = switch (moved) {
+      true => corners.map(_flat).toList(),
+      false => corners,
+    };
     return ui.Rect.fromLTRB(
       flat.map((corner) => corner.$1).reduce(math.min),
       flat.map((corner) => corner.$2).reduce(math.min),

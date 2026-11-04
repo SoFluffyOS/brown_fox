@@ -308,9 +308,25 @@ final class SvgRenderer
 
   /// The box [target], an element inside the `<svg>` element [svg] drawn
   /// into [dest], covers on the page, as `getBoundingClientRect()` reads it:
-  /// its geometry, or that of what it holds, through every transform on the
-  /// way, without stroke. `null` when it draws nothing.
+  /// the bounds of [cornersOf]. `null` when it draws nothing.
   ui.Rect? boundsOf(int svg, ui.Rect dest, int target) {
+    final corners = cornersOf(svg, dest, target);
+    if (corners == null) return null;
+    return ui.Rect.fromLTRB(
+      corners.map((corner) => corner.$1).reduce(math.min),
+      corners.map((corner) => corner.$2).reduce(math.min),
+      corners.map((corner) => corner.$1).reduce(math.max),
+      corners.map((corner) => corner.$2).reduce(math.max),
+    );
+  }
+
+  /// The corners, on the page, of the bounding box of [target], an element
+  /// inside the `<svg>` element [svg] drawn into [dest]: its box in its own
+  /// user space (its geometry without stroke, or the boxes of what it holds
+  /// through their transforms), carried by every transform on the way, as
+  /// Chrome maps an SVG element's box for `getBoundingClientRect()`.
+  /// `null` when it draws nothing.
+  List<(double, double)>? cornersOf(int svg, ui.Rect dest, int target) {
     if (dest.width <= 0 || dest.height <= 0) return null;
     final chain = <int>[];
     var cursor = target;
@@ -319,6 +335,9 @@ final class SvgRenderer
       chain.add(cursor);
       cursor = arena.parentIdx[cursor];
     }
+    if (!arena.isElement(target)) return null;
+    if (_hidden.contains(_atoms.resolve(arena.tagAtom[target]))) return null;
+    if (styles.styleOf(target).isDisplayNone) return null;
     final savedWidth = _viewportWidth;
     final savedHeight = _viewportHeight;
     var matrix = Affine.translate(dest.left, dest.top);
@@ -330,10 +349,17 @@ final class SvgRenderer
       _viewportHeight = box.$4;
     }
     try {
-      for (var index = chain.length - 1; index > 0; index--) {
+      for (var index = chain.length - 1; index >= 0; index--) {
         matrix = _enter(matrix, chain[index]);
       }
-      return _extent(target, matrix);
+      final box = _ownExtent(target, Affine.identity);
+      if (box == null) return null;
+      return [
+        matrix.apply(box.left, box.top),
+        matrix.apply(box.right, box.top),
+        matrix.apply(box.right, box.bottom),
+        matrix.apply(box.left, box.bottom),
+      ];
     } finally {
       _viewportWidth = savedWidth;
       _viewportHeight = savedHeight;
@@ -399,15 +425,18 @@ final class SvgRenderer
       final target = _referenced(node);
       if (target == DocumentArena.noNode || _depth > 24) return null;
       _depth++;
-      final moved = matrix.multiply(
+      final box = _extent(
+        target,
         Affine.translate(
           _length(node, _x, _viewportWidth),
           _length(node, _y, _viewportHeight),
         ),
       );
-      final box = _extent(target, moved);
       _depth--;
-      return box;
+      return switch (box) {
+        final found? => _mapped(found, matrix),
+        null => null,
+      };
     }
     {
       final shape = switch (name) {
@@ -415,15 +444,20 @@ final class SvgRenderer
         _ => _shapePath(node),
       };
       if (shape != null) return _mapped(shape.getBounds(), matrix);
+      // The boxes of what it holds, each carried into its space as a box,
+      // as Chrome unites them.
       ui.Rect? union;
       var child = arena.firstChildIdx[node];
       while (child != DocumentArena.noNode) {
-        if (_extent(child, matrix) case final rect?) {
+        if (_extent(child, Affine.identity) case final rect?) {
           union = union?.expandToInclude(rect) ?? rect;
         }
         child = arena.nextSiblingIdx[child];
       }
-      return union;
+      return switch (union) {
+        final found? => _mapped(found, matrix),
+        null => null,
+      };
     }
   }
 
