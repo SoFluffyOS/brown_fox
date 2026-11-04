@@ -40,17 +40,20 @@ final class Pixels {
 }
 
 /// Paints [document] at [scrollY] into an image of [width] by [height] on a
-/// white page and reads the pixels back.
+/// white page and reads the pixels back. At a [scale] other than 1 the page
+/// is drawn as on a screen with that many pixels to a CSS pixel, into an
+/// image that many times larger.
 Future<Pixels> renderPixels(
   FluffyDocument document, {
   required int width,
   required int height,
   double scrollY = 0,
   bool showScrollbars = true,
+  int scale = 1,
 }) async {
   document.pump(width.toDouble(), height.toDouble());
   final recorder = ui.PictureRecorder();
-  final canvas = ui.Canvas(recorder);
+  final canvas = ui.Canvas(recorder)..scale(scale.toDouble());
   canvas.drawRect(
     ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
     ui.Paint()..color = const ui.Color(0xFFFFFFFF),
@@ -61,9 +64,9 @@ Future<Pixels> renderPixels(
     ui.Rect.fromLTWH(0, scrollY, width.toDouble(), height.toDouble()),
   );
   final picture = recorder.endRecording();
-  final image = await picture.toImage(width, height);
+  final image = await picture.toImage(width * scale, height * scale);
   final data = await image.toByteData();
   image.dispose();
   picture.dispose();
-  return Pixels(width, height, data ?? ByteData(0));
+  return Pixels(width * scale, height * scale, data ?? ByteData(0));
 }

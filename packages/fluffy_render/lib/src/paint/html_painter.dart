@@ -745,12 +745,22 @@ final class HtmlPainter {
       _layerPaint.color = ui.Color.fromRGBO(0, 0, 0, opacity);
       canvas.saveLayer(null, _layerPaint);
     }
-    final filter = _filterOf(style);
-    if (filter != null) {
-      canvas.saveLayer(
-        ui.Rect.fromLTWH(x, y, extentRight, extentBottom).inflate(filter.reach),
-        filter.paint(),
-      );
+    // An `<svg>` applies its own filter to what it draws.
+    final filter = switch (engine.arena.tagAtom[node] == Atoms.svg) {
+      true => null,
+      false => _filterOf(style),
+    };
+    // A drop shadow needs what the box draws twice, so the box is recorded
+    // and drawn through the filter's functions in order.
+    final filterCanvas = canvas;
+    final filterRecorder = switch (filter?.hasShadow ?? false) {
+      true => ui.PictureRecorder(),
+      false => null,
+    };
+    if (filterRecorder != null) {
+      canvas = ui.Canvas(filterRecorder);
+    } else if (filter != null) {
+      canvas.saveLayer(null, filter.paint());
     }
     final masked = _backgrounds.hasMask(style);
     if (masked) {
@@ -966,7 +976,19 @@ final class HtmlPainter {
       canvas.restore();
     }
     if (visibleBox) _backgrounds.paintOutline(canvas, style, rounded);
-    if (filter != null) canvas.restore();
+    if (filterRecorder != null && filter != null) {
+      canvas = filterCanvas;
+      final content = filterRecorder.endRecording();
+      filter.drawThrough(
+        canvas,
+        content,
+        px: (length) => _lengthPx(length, style),
+        currentColor: style.color,
+      );
+      content.dispose();
+    } else if (filter != null) {
+      canvas.restore();
+    }
     if (layered) canvas.restore();
     if (blended) canvas.restore();
     if (clipPath != null) canvas.restore();
@@ -1037,6 +1059,17 @@ final class HtmlPainter {
       style.fontSize,
     );
     return _filterCache[atom] = parsed;
+  }
+
+  /// [length] in pixels for an element in [style].
+  double _lengthPx(CssValue length, ComputedStyle style) {
+    if (!length.isRelative) return length.px;
+    return length.resolvePx(
+      fontSize: style.fontSize,
+      rootFontSize: _engine.rootFontSize,
+      viewportWidth: _engine.viewportWidth,
+      viewportHeight: _engine.viewportHeight,
+    );
   }
 
   bool _clipsToText(ComputedStyle style) {

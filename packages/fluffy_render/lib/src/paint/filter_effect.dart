@@ -1,16 +1,59 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:fluffy_css/fluffy_css.dart';
+
+/// One function of a `filter` chain, in the order it applies.
+sealed class FilterStep {
+  const FilterStep();
+}
+
+/// `blur()`: a Gaussian blur with [sigma] as its standard deviation.
+final class BlurStep extends FilterStep {
+  const BlurStep(this.sigma);
+
+  final double sigma;
+}
+
+/// A color function, as a 4x5 matrix in `ColorFilter.matrix` layout.
+final class MatrixStep extends FilterStep {
+  const MatrixStep(this.matrix);
+
+  final List<double> matrix;
+}
+
+/// `drop-shadow()`: the alpha of what is drawn, in [color] (`null` for
+/// `currentcolor`), moved by [dx], [dy] and blurred under it. Chrome takes
+/// [blur] as the standard deviation, where `box-shadow` and `text-shadow`
+/// blur by half their radius.
+final class ShadowStep extends FilterStep {
+  const ShadowStep(this.dx, this.dy, this.blur, this.color);
+
+  final CssValue dx;
+  final CssValue dy;
+  final CssValue blur;
+  final int? color;
+}
+
 /// A parsed `filter` value: a blur, and one colour matrix that folds every
-/// other function together.
+/// other function together, or, with a `drop-shadow()` among them, the
+/// functions one after the other.
 final class FilterEffect {
-  const FilterEffect({this.blur = 0, this.matrix});
+  const FilterEffect({this.blur = 0, this.matrix, this.steps = const []});
 
   /// Standard deviation of the Gaussian blur, in pixels.
   final double blur;
 
   /// A 4x5 colour matrix in `ColorFilter.matrix` layout, or `null`.
   final List<double>? matrix;
+
+  /// The functions in order.
+  final List<FilterStep> steps;
+
+  /// Whether a `drop-shadow()` is among the functions: the filter is then
+  /// drawn from a recording of what it applies to ([drawThrough]), not as
+  /// one layer ([paint]).
+  bool get hasShadow => steps.any((step) => step is ShadowStep);
 
   /// How far the effect reaches past the box it applies to.
   double get reach => blur * 3;
@@ -29,31 +72,132 @@ final class FilterEffect {
     return paint;
   }
 
+  /// Draws [content] onto [canvas] through every function in order, as
+  /// Chrome does: a drop shadow is the alpha of what the functions before it
+  /// made, in its color, moved and blurred, under that. [px] resolves the
+  /// shadows' lengths and [currentColor] is their color when they name none.
+  void drawThrough(
+    ui.Canvas canvas,
+    ui.Picture content, {
+    required double Function(CssValue length) px,
+    required int currentColor,
+  }) {
+    var picture = content;
+    for (final step in steps) {
+      final recorder = ui.PictureRecorder();
+      final target = ui.Canvas(recorder);
+      switch (step) {
+        case BlurStep(:final sigma):
+          target.saveLayer(null, ui.Paint()..imageFilter = _blurFilter(sigma));
+          target
+            ..drawPicture(picture)
+            ..restore();
+        case MatrixStep(:final matrix):
+          target.saveLayer(
+            null,
+            ui.Paint()..colorFilter = ui.ColorFilter.matrix(matrix),
+          );
+          target
+            ..drawPicture(picture)
+            ..restore();
+        case ShadowStep(:final dx, :final dy, :final blur, :final color):
+          final radius = math.max(0.0, px(blur));
+          final shadow = ui.Paint()
+            ..colorFilter = ui.ColorFilter.mode(
+              ui.Color(color ?? currentColor),
+              ui.BlendMode.srcIn,
+            );
+          if (radius > 0) shadow.imageFilter = _blurFilter(radius);
+          target
+            ..save()
+            ..translate(px(dx), px(dy))
+            ..saveLayer(null, shadow)
+            ..drawPicture(picture)
+            ..restore()
+            ..restore()
+            ..drawPicture(picture);
+      }
+      final next = recorder.endRecording();
+      if (!identical(picture, content)) picture.dispose();
+      picture = next;
+    }
+    canvas.drawPicture(picture);
+    if (!identical(picture, content)) picture.dispose();
+  }
+
+  static ui.ImageFilter _blurFilter(double sigma) => ui.ImageFilter.blur(
+    sigmaX: sigma,
+    sigmaY: sigma,
+    tileMode: ui.TileMode.decal,
+  );
+
   /// Reads a `filter` value, or `null` for `none` and anything unusable.
-  /// Functions this engine cannot draw, such as `url()` and `drop-shadow()`,
-  /// are skipped.
+  /// `url()` references are skipped.
   static FilterEffect? parse(String text, double fontSize) {
     final value = text.trim().toLowerCase();
     if (value.isEmpty || value == 'none') return null;
     var blur = 0.0;
     List<double>? matrix;
+    final steps = <FilterStep>[];
     final pattern = RegExp(r'([a-z-]+)\(([^()]*(?:\([^()]*\)[^()]*)*)\)');
     for (final match in pattern.allMatches(value)) {
       final name = match.group(1) ?? '';
       final argument = (match.group(2) ?? '').trim();
       if (name == 'blur') {
-        blur += _length(argument, fontSize) ?? 0;
+        final sigma = _length(argument, fontSize) ?? 0;
+        blur += sigma;
+        if (sigma > 0) steps.add(BlurStep(sigma));
+        continue;
+      }
+      if (name == 'drop-shadow') {
+        final shadow = _shadow(argument);
+        // A spread, or anything else past the color and three lengths,
+        // makes the whole value invalid.
+        if (shadow == null) return null;
+        steps.add(shadow);
         continue;
       }
       final next = _functionMatrix(name, argument);
       if (next == null) continue;
+      steps.add(MatrixStep(next));
       matrix = switch (matrix) {
         final current? => _multiply(next, current),
         null => next,
       };
     }
-    if (blur <= 0 && matrix == null) return null;
-    return FilterEffect(blur: blur, matrix: matrix);
+    if (steps.isEmpty) return null;
+    return FilterEffect(blur: blur, matrix: matrix, steps: steps);
+  }
+
+  static ShadowStep? _shadow(String argument) {
+    final lengths = <CssValue>[];
+    int? color;
+    var colors = 0;
+    for (final token in ValueParser.tokens(argument)) {
+      final word = token.trim();
+      if (word.isEmpty) continue;
+      if (ValueParser.length(word) case final length?) {
+        if (length.percent != 0) return null;
+        lengths.add(length);
+        continue;
+      }
+      colors++;
+      if (word == 'currentcolor') continue;
+      final parsed = CssColor.parse(word);
+      if (parsed == null) return null;
+      color = parsed;
+    }
+    if (lengths.length < 2 || lengths.length > 3 || colors > 1) return null;
+    if (lengths.length == 3 && lengths[2].px < 0) return null;
+    return ShadowStep(
+      lengths[0],
+      lengths[1],
+      switch (lengths.length) {
+        3 => lengths[2],
+        _ => const CssValue.px(0),
+      },
+      color,
+    );
   }
 
   static double? _length(String text, double fontSize) {
