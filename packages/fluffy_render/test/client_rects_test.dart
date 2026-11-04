@@ -189,6 +189,21 @@ void main() {
     expect(_ltwh(rects.untransformed(doc.byId('s')).single), [0, 0, 20, 10]);
   });
 
+  test('offsets do not move with the scroll of the boxes holding them', () {
+    final doc = layoutHtml(
+      '<div id="p" style="position:relative;height:30px;overflow:auto;'
+      'font:10px/10px Ahem"><div id="q" style="height:40px;overflow:auto">'
+      '<div style="height:50px"></div><div id="d">x</div></div>'
+      '<div style="height:200px"></div></div>',
+    );
+    doc.layout
+      ..setScroll(doc.byId('p'), 0, 25)
+      ..setScroll(doc.byId('q'), 0, 20);
+    final rects = ClientRects(doc.layout);
+    expect(rects.offsetParent(doc.byId('d')), doc.byId('p'));
+    expect(rects.offsetBox(doc.byId('d'))?.top, 50);
+  });
+
   test('offsets count from the padding edge of the offset parent', () {
     final doc = layoutHtml(
       '<div id="p" style="$box;position:relative;margin:4px;border:2px solid;'

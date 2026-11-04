@@ -380,12 +380,28 @@ final class ClientRects {
       final metrics = BoxMetrics(engine.style(parent), box.width);
       origin = box.topLeft.translate(metrics.borderLeft, metrics.borderTop);
     }
+    final scrolled = _scrolledWithin(node, parent);
     return ui.Rect.fromLTWH(
-      first.left - origin.dx,
-      first.top - origin.dy,
+      first.left - origin.dx + scrolled.dx,
+      first.top - origin.dy + scrolled.dy,
       bounds.width,
       bounds.height,
     );
+  }
+
+  /// How far the boxes from [node]'s parent up to [parent] scrolled [node],
+  /// together: an offset is where layout put a box, which no scroll moves.
+  ui.Offset _scrolledWithin(int node, int parent) {
+    var total = ui.Offset.zero;
+    var cursor = _arena.flatParent(node);
+    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+      if (engine.scrollOffsets.containsKey(cursor)) {
+        total += engine.scrollOf(cursor);
+      }
+      if (cursor == parent) break;
+      cursor = _arena.flatParent(cursor);
+    }
+    return total;
   }
 
   /// `clientLeft`, `clientTop`, `clientWidth` and `clientHeight` of [node]:
