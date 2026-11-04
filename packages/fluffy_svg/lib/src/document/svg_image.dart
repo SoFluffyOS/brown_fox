@@ -94,7 +94,21 @@ final class SvgImage {
     );
   }
 
-  /// Draws the document scaled to fill [target].
-  void paint(ui.Canvas canvas, ui.Rect target) =>
+  /// Draws the document scaled to fill [target]. A document without a
+  /// `viewBox` is drawn at its natural size and scaled, as Chrome scales
+  /// one shown by an `<img>`.
+  void paint(ui.Canvas canvas, ui.Rect target) {
+    if (_hasViewBox || width <= 0 || height <= 0) {
       _renderer.paint(canvas, _root, target);
+      return;
+    }
+    canvas
+      ..save()
+      ..translate(target.left, target.top)
+      ..scale(target.width / width, target.height / height);
+    _renderer.paint(canvas, _root, ui.Rect.fromLTWH(0, 0, width, height));
+    canvas.restore();
+  }
+
+  late final bool _hasViewBox = _renderer.hasViewBox(_root);
 }

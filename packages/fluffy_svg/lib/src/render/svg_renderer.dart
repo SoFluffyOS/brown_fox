@@ -235,6 +235,9 @@ final class SvgRenderer {
         .multiply(Affine.translate(-minX, -minY));
   }
 
+  /// Whether [svg] has a usable `viewBox`.
+  bool hasViewBox(int svg) => _box(svg) != null;
+
   (double, double, double, double)? _box(int svg) {
     final raw = arena.attribute(svg, _viewBox);
     if (raw == null) return null;
