@@ -5,7 +5,8 @@
 //   SHOT_FONT_DELAY_MS  how long a font file on disk takes to arrive, as the
 //                   server of SHOT_HTTP holds them for Chrome (default 0)
 //   SHOT_FULL  1 to render the whole page height (capped at 8000)
-//   SHOT_SETTLE_MS  page time to run timers for at most (default 10000)
+//   SHOT_SETTLE_MS  page time to run timers for at most (default 4000, as
+//                   Chrome's side runs it)
 //   SHOT_WALL_MS    real time to wait for the page at most (default 5000,
 //                   20000 with the network)
 //   SHOT_SCROLL_OUT prefix of two more PNGs: the page shown in a view and
@@ -100,7 +101,7 @@ void main() {
         width,
         height,
         network: network,
-        virtualCapMs: int.parse(env['SHOT_SETTLE_MS'] ?? '10000'),
+        virtualCapMs: int.parse(env['SHOT_SETTLE_MS'] ?? '$settleClockMs'),
         wallCapMs: int.parse(
           env['SHOT_WALL_MS'] ??
               switch (network) {

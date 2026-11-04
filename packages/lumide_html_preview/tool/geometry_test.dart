@@ -53,7 +53,7 @@ void main() {
         width,
         height,
         network: false,
-        virtualCapMs: 10000,
+        virtualCapMs: settleClockMs,
         wallCapMs: 5000,
       );
       // As the screenshot does: pictures only styles name start loading when

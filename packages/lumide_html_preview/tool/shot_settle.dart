@@ -4,6 +4,11 @@ import 'dart:math' as math;
 
 import 'package:lumide_html_preview/lumide_html_preview.dart';
 
+/// How far the page's clock runs, as far as Chrome's side runs it
+/// (tool/chrome_capture.py, `--budget`): a page that animates or ticks
+/// without end is read at the same moment of it on both sides.
+const int settleClockMs = 4000;
+
 /// Drives the page's virtual clock until it is idle: no timer, animation
 /// frame or CSS animation waiting, nothing in flight, and the layout
 /// unchanged a few rounds running. Frames advance 16 ms, CSS animations
