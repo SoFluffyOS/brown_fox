@@ -84,5 +84,21 @@ void main() {
       expect(px.at(65, 85) & 0xFF, closeTo(0x80, 2));
       expect(px.at(165, 45), red);
     });
+
+    test('an inline box broken over lines casts the shadow of the whole box, '
+        'each line showing its stretch of it', () async {
+      final px = await render(
+        '<div style="width:100px;font-size:20px;line-height:40px">'
+        '<span style="box-shadow:5px 5px #f00">XX XX XX</span></div>',
+      );
+      // Below the first line and the second.
+      expect(px.at(50, 32), red);
+      expect(px.at(20, 72), red);
+      expect(px.at(60, 72), white);
+      // Not past the end of the first line, where the box goes on; and at
+      // the start of the second, where it came from.
+      expect(px.at(102, 20), isNot(red));
+      expect(px.at(2, 72), red);
+    });
   });
 }

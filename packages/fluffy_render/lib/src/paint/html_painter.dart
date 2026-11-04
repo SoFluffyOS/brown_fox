@@ -1871,6 +1871,7 @@ final class HtmlPainter {
       if (style.backgroundColor >> 24 != 0 || _backgrounds.hasImages(style)) {
         return true;
       }
+      if (_shadows.hasShadow(style)) return true;
       final border =
           style.pxOf(Prop.borderTopWidth) +
           style.pxOf(Prop.borderRightWidth) +
@@ -1964,7 +1965,10 @@ final class HtmlPainter {
             style.pxOf(Prop.borderBottomWidth) +
             style.pxOf(Prop.borderLeftWidth) >
         0;
-    if (!hasBackground && !hasBorder && !hasImages) return const [];
+    final hasShadow = _shadows.hasShadow(style);
+    if (!hasBackground && !hasBorder && !hasImages && !hasShadow) {
+      return const [];
+    }
     final fade = style.opacity * _inlineFade(box.node);
     if (fade <= 0) return const [];
     final boxes = paragraph.getBoxesForRange(box.start, box.end);
@@ -2013,6 +2017,15 @@ final class HtmlPainter {
         rect.width,
         rect.height,
       );
+      // A box broken over lines casts the shadow of the whole box, its
+      // pieces set end to end, each line showing its own stretch of it.
+      final shadowed = switch (hasShadow) {
+        true => _brokenShadow(style, boxes, index, rect, leftmost),
+        false => null,
+      };
+      if (shadowed case (final whole, final stretch)) {
+        _shadows.paintOuter(canvas, style, whole, clip: stretch);
+      }
       if (textClip) {
         canvas.saveLayer(rect, ui.Paint());
         _decoration.paintBackground(canvas, style, rounded);
@@ -2028,10 +2041,65 @@ final class HtmlPainter {
         _decoration.paintBackground(canvas, style, rounded);
         _paintInlineImages(canvas, style, rounded, rect);
       }
+      if (shadowed case (final whole, final stretch)) {
+        _shadows.paintInset(
+          canvas,
+          style,
+          _decoration.paddingBox(style, whole),
+          clip: stretch,
+        );
+      }
       _paintBorders(canvas, style, rounded);
     }
     if (fade < 1) canvas.restore();
     return taken;
+  }
+
+  /// The border box of the whole inline box whose piece on one line is
+  /// [rect], the [index]th of [boxes], with the other pieces set beside it
+  /// in line order, and the stretch of the page that piece shows: open on
+  /// the sides where the box starts and ends.
+  (ui.RRect, ui.Rect) _brokenShadow(
+    ComputedStyle style,
+    List<ui.TextBox> boxes,
+    int index,
+    ui.Rect rect,
+    int leftmost,
+  ) {
+    var before = 0.0;
+    var after = 0.0;
+    for (var other = 0; other < boxes.length; other++) {
+      final width = boxes[other].right - boxes[other].left;
+      final precedes = switch (leftmost == 0) {
+        true => other < index,
+        false => other > index,
+      };
+      if (precedes) before += width;
+      if (other != index && !precedes) after += width;
+    }
+    const far = 1e9;
+    final startsHere = before == 0;
+    final endsHere = after == 0;
+    final whole = _decoration.roundedBox(
+      style,
+      rect.left - before,
+      rect.top,
+      rect.width + before + after,
+      rect.height,
+    );
+    final stretch = ui.Rect.fromLTRB(
+      switch (startsHere) {
+        true => -far,
+        false => rect.left,
+      },
+      -far,
+      switch (endsHere) {
+        true => far,
+        false => rect.right,
+      },
+      far,
+    );
+    return (whole, stretch);
   }
 
   /// The opacity the inline boxes around [node] give it. An inline box is
