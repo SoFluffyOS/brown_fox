@@ -93,7 +93,10 @@ final class SvgRenderer
       default:
         return;
     }
+    final outerContext = _paintContext;
+    _paintContext = _PaintContext(style, outerContext);
     _markers.draw(canvas, style, sink.vertices, _strokeWidthOf(style));
+    _paintContext = outerContext;
   }
 
   /// The canvas shapes are being drawn on, whose transform sets the
@@ -910,7 +913,10 @@ final class SvgRenderer
             _nested(canvas, node);
         }
       case 'use':
+        final outerContext = _paintContext;
+        _paintContext = _PaintContext(style, outerContext);
         _use(canvas, node, copy);
+        _paintContext = outerContext;
       case 'path':
         if (visible) _drawShape(canvas, node, style, _pathOf(node));
         _drawMarkers(canvas, node, style);
@@ -1488,6 +1494,32 @@ final class SvgRenderer
 
   // ───────────── paint servers ─────────────
 
+  /// The element `context-fill` and `context-stroke` name the paints of:
+  /// the `<use>` whose copy is drawn, or the shape whose markers are.
+  _PaintContext? _paintContext;
+
+  /// The fill or stroke of the context element, as [reference] names it;
+  /// none outside a `<use>` or a marker.
+  ui.Paint? _contextPaint(String reference, double opacity, ui.Rect bounds) {
+    final context = _paintContext;
+    if (context == null) return null;
+    // The context's own paint may name its context in turn.
+    _paintContext = context.outer;
+    try {
+      return _paintFor(
+        context.style,
+        switch (reference) {
+          'context-fill' => Prop.fill,
+          _ => Prop.stroke,
+        },
+        opacity,
+        bounds,
+      );
+    } finally {
+      _paintContext = context;
+    }
+  }
+
   late final int _patternAtom = _atoms.intern('pattern');
 
   /// Whether [node] is a gradient or pattern a paint can use: one that is
@@ -1541,6 +1573,9 @@ final class SvgRenderer
         return paint..color = _withOpacity(style.color, opacity);
       case ValueKind.atom:
         final reference = _atoms.resolve(style.numberOf(prop).toInt());
+        if (reference case 'context-fill' || 'context-stroke') {
+          return _contextPaint(reference, opacity, bounds);
+        }
         final match = RegExp(
           r'''url\(\s*["']?#([^"')\s]+)["']?\s*\)\s*(.*)$''',
         ).firstMatch(reference);
@@ -1783,4 +1818,13 @@ final class _FilterElement extends _Filter {
   const _FilterElement(this.element);
 
   final int element;
+}
+
+/// The style of an element whose paints `context-fill` and
+/// `context-stroke` name, and the context it was drawn in.
+final class _PaintContext {
+  const _PaintContext(this.style, this.outer);
+
+  final ComputedStyle style;
+  final _PaintContext? outer;
 }
