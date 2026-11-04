@@ -258,4 +258,17 @@ void main() {
       expect(doc.boxOf('b').width, closeTo(150, 0.01));
     });
   });
+
+  test('a cell spanning columns already holds the spacing between them', () {
+    final doc = layoutHtml(
+      '<div style="width:100px"><table id="t" style="width:100%">'
+      '<tr><td id="h" colspan="3"><div style="width:300px;height:10px">'
+      '</div></td></tr><tr><td id="a">x</td><td>x</td><td>x</td></tr>'
+      '</table></div>',
+      css: 'table { border-spacing: 2px } td { padding: 0 }',
+    );
+    expect(doc.boxOf('t').width, 304);
+    expect(doc.boxOf('h').width, 300);
+    expect(doc.boxOf('a').width, closeTo(296 / 3, 0.01));
+  });
 }

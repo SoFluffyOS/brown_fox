@@ -316,7 +316,7 @@ final class TableLayouter {
     final others = <int>[];
     final rows = _rows(node, captions, others);
     final spacing = _spacing(engine.style(node));
-    final columns = _measureColumns(rows);
+    final columns = _measureColumns(rows, spacing);
     var minimum = 0.0;
     var maximum = 0.0;
     for (final column in columns) {
@@ -336,7 +336,7 @@ final class TableLayouter {
     );
   }
 
-  List<_Column> _measureColumns(List<_Row> rows) {
+  List<_Column> _measureColumns(List<_Row> rows, double spacing) {
     var count = 0;
     for (final row in rows) {
       for (final cell in row.cells) {
@@ -360,7 +360,11 @@ final class TableLayouter {
     for (final row in rows) {
       for (final cell in row.cells) {
         if (cell.span == 1) continue;
-        _spread(columns.sublist(cell.column, cell.column + cell.span), cell);
+        _spread(
+          columns.sublist(cell.column, cell.column + cell.span),
+          cell,
+          spacing,
+        );
       }
     }
     return columns;
@@ -369,11 +373,15 @@ final class TableLayouter {
   /// Grows the [spanned] columns to hold [cell], which spans them all, as
   /// Chrome does: its minimum and its maximum are each shared out over them
   /// the way a table shares its width, so columns that ask for a percentage
-  /// take their part by it.
-  static void _spread(List<_Column> spanned, _Cell cell) {
+  /// take their part by it. The spacing between the columns it spans is
+  /// already inside it, so only the rest is shared out.
+  static void _spread(List<_Column> spanned, _Cell cell, double spacing) {
+    final inner = spacing * (spanned.length - 1);
+    final needMin = math.max(0.0, cell.minimum - inner);
+    final needMax = math.max(0.0, cell.maximum - inner);
     final haveMin = spanned.fold(0.0, (sum, column) => sum + column.minimum);
-    if (cell.minimum > haveMin) {
-      final widths = _distribute(spanned, cell.minimum);
+    if (needMin > haveMin) {
+      final widths = _distribute(spanned, needMin);
       for (var index = 0; index < spanned.length; index++) {
         final column = spanned[index];
         column.minimum = math.max(column.minimum, widths[index]);
@@ -381,8 +389,8 @@ final class TableLayouter {
       }
     }
     final haveMax = spanned.fold(0.0, (sum, column) => sum + column.maximum);
-    if (cell.maximum <= haveMax) return;
-    final widths = _distribute(spanned, cell.maximum);
+    if (needMax <= haveMax) return;
+    final widths = _distribute(spanned, needMax);
     for (var index = 0; index < spanned.length; index++) {
       final column = spanned[index];
       column.maximum = math.max(column.maximum, widths[index]);
@@ -457,7 +465,7 @@ final class TableLayouter {
     final captions = <int>[];
     final others = <int>[];
     final rows = _rows(node, captions, others);
-    final columns = _measureColumns(rows);
+    final columns = _measureColumns(rows, spacing);
     final paint = <int>[
       ...captions,
       for (final row in rows)
