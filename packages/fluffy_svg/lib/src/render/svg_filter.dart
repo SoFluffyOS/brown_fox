@@ -1,0 +1,821 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_svg/src/render/svg_color_matrix.dart';
+
+/// What filters need from the renderer drawing them.
+abstract interface class SvgFilterHost {
+  DocumentArena get arena;
+
+  /// The style of [node] where it is drawn.
+  ComputedStyle styleOf(int node);
+
+  /// [raw], a length, in user units against [basis] for percentages.
+  double parseLength(String raw, double basis);
+
+  double get viewportWidth;
+  double get viewportHeight;
+
+  /// The box of what [node] draws in its own user space, `null` when it
+  /// draws nothing.
+  ui.Rect? localBounds(int node);
+}
+
+/// An image a primitive made, and whether its colors are linear RGB.
+typedef _Result = ({ui.Image image, bool linear, ui.Rect region});
+
+/// Applies an SVG `<filter>` to what an element draws, as Chrome does: the
+/// element is drawn into an image covering the filter region at the
+/// resolution it is shown at, each primitive makes a new image from its
+/// inputs (in linear RGB unless `color-interpolation-filters` says sRGB),
+/// and the last one is drawn back in its place.
+///
+/// Blur, offset, flood, composite, merge, color matrix, component transfer
+/// (linear), blend, drop shadow and tile are drawn; other primitives pass
+/// their input through.
+final class SvgFilterEffect {
+  SvgFilterEffect(this.host);
+
+  final SvgFilterHost host;
+
+  DocumentArena get _arena => host.arena;
+  late final AtomTable _atoms = _arena.atoms;
+  late final int _x = _atoms.intern('x');
+  late final int _y = _atoms.intern('y');
+  late final int _width = _atoms.intern('width');
+  late final int _height = _atoms.intern('height');
+  late final int _filterUnits = _atoms.intern('filterunits');
+  late final int _primitiveUnits = _atoms.intern('primitiveunits');
+  late final int _in = _atoms.intern('in');
+  late final int _in2 = _atoms.intern('in2');
+  late final int _result = _atoms.intern('result');
+  late final int _stdDeviation = _atoms.intern('stddeviation');
+  late final int _dx = _atoms.intern('dx');
+  late final int _dy = _atoms.intern('dy');
+  late final int _operator = _atoms.intern('operator');
+  late final int _k1 = _atoms.intern('k1');
+  late final int _k2 = _atoms.intern('k2');
+  late final int _k3 = _atoms.intern('k3');
+  late final int _k4 = _atoms.intern('k4');
+  late final int _type = _atoms.intern('type');
+  late final int _values = _atoms.intern('values');
+  late final int _mode = _atoms.intern('mode');
+  late final int _slope = _atoms.intern('slope');
+  late final int _intercept = _atoms.intern('intercept');
+  late final int _tableValues = _atoms.intern('tablevalues');
+  late final int _amplitude = _atoms.intern('amplitude');
+  late final int _exponent = _atoms.intern('exponent');
+  late final int _offsetAttr = _atoms.intern('offset');
+  late final int _href = _atoms.intern('href');
+  late final int _xlinkHref = _atoms.intern('xlink:href');
+
+  /// The most pixels a filter region is drawn with; larger regions are
+  /// drawn at a lower resolution.
+  static const int maxPixels = 4096 * 4096;
+
+  /// Whether [filter] has primitives; one without draws nothing.
+  bool hasPrimitives(int filter) {
+    var child = _arena.firstChildIdx[_referenced(filter)];
+    while (child != DocumentArena.noNode) {
+      if (_isPrimitive(child)) return true;
+      child = _arena.nextSiblingIdx[child];
+    }
+    return false;
+  }
+
+  /// A filter's primitives may live in the filter its `href` names.
+  int _referenced(int filter) {
+    if (_arena.firstChildIdx[filter] != DocumentArena.noNode) return filter;
+    final href =
+        _arena.attribute(filter, _href) ?? _arena.attribute(filter, _xlinkHref);
+    if (href == null || !href.startsWith('#')) return filter;
+    final target = _arena.elementById(_atoms.intern(href.substring(1)));
+    if (target == DocumentArena.noNode) return filter;
+    return target;
+  }
+
+  bool _isPrimitive(int node) =>
+      _arena.isElement(node) &&
+      _atoms.resolve(_arena.tagAtom[node]).startsWith('fe');
+
+  String? _attribute(int node, int name) => _arena.attribute(node, name);
+
+  /// Draws what [draw] paints for the element [node] through [filter].
+  void apply(
+    ui.Canvas canvas,
+    int node,
+    int filter,
+    void Function(ui.Canvas canvas) draw,
+  ) {
+    final bounds = host.localBounds(node);
+    final userUnits =
+        (_attribute(filter, _filterUnits) ?? '').trim() == 'userSpaceOnUse';
+    if (!userUnits && (bounds == null || bounds.isEmpty)) return;
+    final region = _region(filter, bounds, userUnits: userUnits);
+    if (region.isEmpty) return;
+    final transform = canvas.getTransform();
+    var scaleX = math.sqrt(
+      transform[0] * transform[0] + transform[1] * transform[1],
+    );
+    var scaleY = math.sqrt(
+      transform[4] * transform[4] + transform[5] * transform[5],
+    );
+    if (scaleX <= 0 || scaleY <= 0) return;
+    var width = (region.width * scaleX).ceil();
+    var height = (region.height * scaleY).ceil();
+    if (width <= 0 || height <= 0) return;
+    if (width * height > maxPixels) {
+      final shrink = math.sqrt(maxPixels / (width * height));
+      width = math.max(1, (width * shrink).floor());
+      height = math.max(1, (height * shrink).floor());
+    }
+    scaleX = width / region.width;
+    scaleY = height / region.height;
+    final space = _FilterSpace(
+      region: region,
+      width: width,
+      height: height,
+      scaleX: scaleX,
+      scaleY: scaleY,
+      bounds: bounds ?? region,
+      boxUnits:
+          (_attribute(filter, _primitiveUnits) ?? '').trim() ==
+          'objectBoundingBox',
+    );
+    final source = _record(space, (target) {
+      target
+        ..scale(scaleX, scaleY)
+        ..translate(-region.left, -region.top);
+      draw(target);
+    });
+    final result = _run(_referenced(filter), space, source);
+    final shown = _inSpace(result, linear: false, space: space);
+    canvas.drawImageRect(
+      shown,
+      ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      region,
+      ui.Paint()..filterQuality = ui.FilterQuality.low,
+    );
+  }
+
+  ui.Rect _region(int filter, ui.Rect? bounds, {required bool userUnits}) {
+    double read(int name, double fallback, double basis, double origin) {
+      final raw = _attribute(filter, name);
+      if (userUnits) {
+        if (raw == null) return fallback;
+        return host.parseLength(raw, basis);
+      }
+      final fraction = switch (raw) {
+        null => fallback,
+        final text when text.trim().endsWith('%') => host.parseLength(text, 1),
+        final text => double.tryParse(text.trim()) ?? fallback,
+      };
+      return origin + fraction * basis;
+    }
+
+    if (userUnits) {
+      final box = bounds ?? ui.Rect.zero;
+      final vw = host.viewportWidth;
+      final vh = host.viewportHeight;
+      final x = read(_x, box.left - box.width * 0.1, vw, 0);
+      final y = read(_y, box.top - box.height * 0.1, vh, 0);
+      final w = read(_width, box.width * 1.2, vw, 0);
+      final h = read(_height, box.height * 1.2, vh, 0);
+      if (_attribute(filter, _x) == null && bounds == null) {
+        return ui.Rect.fromLTWH(-0.1 * vw, -0.1 * vh, 1.2 * vw, 1.2 * vh);
+      }
+      return ui.Rect.fromLTWH(x, y, w, h);
+    }
+    final box = bounds ?? ui.Rect.zero;
+    return ui.Rect.fromLTWH(
+      read(_x, -0.1, box.width, box.left),
+      read(_y, -0.1, box.height, box.top),
+      read(_width, 1.2, box.width, 0),
+      read(_height, 1.2, box.height, 0),
+    );
+  }
+
+  ui.Image _record(_FilterSpace space, void Function(ui.Canvas) paint) =>
+      _recordSized(space.width, space.height, paint);
+
+  ui.Image _recordSized(
+    int width,
+    int height,
+    void Function(ui.Canvas) paint,
+  ) {
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    paint(canvas);
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(math.max(1, width), math.max(1, height));
+    picture.dispose();
+    return image;
+  }
+
+  _Result _run(int filter, _FilterSpace space, ui.Image source) {
+    final sourceResult = (
+      image: source,
+      linear: false,
+      region: space.pixelRegion,
+    );
+    final named = <String, _Result>{};
+    _Result? last;
+    var child = _arena.firstChildIdx[filter];
+    while (child != DocumentArena.noNode) {
+      if (_isPrimitive(child)) {
+        final linear = _linear(child);
+        final previous = last;
+        _Result resolve(String name) => switch (name) {
+          'SourceGraphic' => sourceResult,
+          'SourceAlpha' => _alpha(sourceResult, space),
+          '' => previous ?? sourceResult,
+          _ => named[name] ?? previous ?? sourceResult,
+        };
+
+        final region = _subregion(child, space);
+        final made = _primitive(child, space, region, linear, resolve);
+        last = made;
+        final name = (_attribute(child, _result) ?? '').trim();
+        if (name.isNotEmpty) named[name] = made;
+      }
+      child = _arena.nextSiblingIdx[child];
+    }
+    return last ?? sourceResult;
+  }
+
+  bool _linear(int primitive) {
+    final atom = host
+        .styleOf(primitive)
+        .rawAtom(
+          Prop.colorInterpolationFilters,
+        );
+    if (atom < 0) return true;
+    return _atoms.resolve(atom).trim().toLowerCase() != 'srgb';
+  }
+
+  /// The subregion of [primitive] in pixels of the filter space.
+  ui.Rect _subregion(int primitive, _FilterSpace space) {
+    final user = space.pixelRegion;
+    double? read(int name, double basis, double origin) {
+      final raw = _attribute(primitive, name);
+      if (raw == null) return null;
+      if (space.boxUnits) {
+        final fraction = switch (raw.trim().endsWith('%')) {
+          true => host.parseLength(raw, 1),
+          false => double.tryParse(raw.trim()) ?? 0,
+        };
+        return origin + fraction * basis;
+      }
+      return host.parseLength(raw, basis);
+    }
+
+    final box = space.bounds;
+    final vw = switch (space.boxUnits) {
+      true => box.width,
+      false => host.viewportWidth,
+    };
+    final vh = switch (space.boxUnits) {
+      true => box.height,
+      false => host.viewportHeight,
+    };
+    final originX = switch (space.boxUnits) {
+      true => box.left,
+      false => 0.0,
+    };
+    final originY = switch (space.boxUnits) {
+      true => box.top,
+      false => 0.0,
+    };
+    final x = read(_x, vw, originX);
+    final y = read(_y, vh, originY);
+    final width = read(_width, vw, 0);
+    final height = read(_height, vh, 0);
+    if (x == null && y == null && width == null && height == null) {
+      return user;
+    }
+    final left = switch (x) {
+      final value? => space.toPixelX(value),
+      null => user.left,
+    };
+    final top = switch (y) {
+      final value? => space.toPixelY(value),
+      null => user.top,
+    };
+    final right = switch (width) {
+      final value? => left + value * space.scaleX,
+      null => user.right,
+    };
+    final bottom = switch (height) {
+      final value? => top + value * space.scaleY,
+      null => user.bottom,
+    };
+    return ui.Rect.fromLTRB(left, top, right, bottom);
+  }
+
+  /// A length of [primitive] in user units: in the bounding box when
+  /// `primitiveUnits` is `objectBoundingBox`.
+  (double, double) _pair(
+    int primitive,
+    int name,
+    _FilterSpace space, {
+    double fallback = 0,
+  }) {
+    final raw = _attribute(primitive, name);
+    if (raw == null) return (fallback, fallback);
+    final parts = [
+      for (final part in raw.trim().split(RegExp(r'[\s,]+')))
+        ?double.tryParse(part),
+    ];
+    if (parts.isEmpty) return (fallback, fallback);
+    final first = parts.first;
+    final second = switch (parts.length) {
+      1 => first,
+      _ => parts[1],
+    };
+    if (!space.boxUnits) return (first, second);
+    return (first * space.bounds.width, second * space.bounds.height);
+  }
+
+  double _number(int primitive, int name, double fallback) =>
+      double.tryParse((_attribute(primitive, name) ?? '').trim()) ?? fallback;
+
+  _Result _primitive(
+    int primitive,
+    _FilterSpace space,
+    ui.Rect region,
+    bool linear,
+    _Result Function(String name) resolve,
+  ) {
+    _Result input(int attribute) =>
+        resolve((_attribute(primitive, attribute) ?? '').trim());
+    final name = _atoms.resolve(_arena.tagAtom[primitive]);
+    switch (name) {
+      case 'feflood':
+        final style = host.styleOf(primitive);
+        final color = _floodColor(style, linear: linear);
+        return _make(space, region, linear, (canvas) {
+          canvas.drawRect(region, ui.Paint()..color = color);
+        });
+      case 'fegaussianblur':
+        final source = _inSpace(input(_in), linear: linear, space: space);
+        final (deviationX, deviationY) = _pair(primitive, _stdDeviation, space);
+        if (deviationX < 0 || deviationY < 0) {
+          return _make(space, region, linear, (_) {});
+        }
+        return _make(space, region, linear, (canvas) {
+          _blurred(
+            canvas,
+            source,
+            deviationX * space.scaleX,
+            deviationY * space.scaleY,
+          );
+        });
+      case 'feoffset':
+        final source = _inSpace(input(_in), linear: linear, space: space);
+        final offsetY = switch (space.boxUnits) {
+          true => _number(primitive, _dy, 0) * space.bounds.height,
+          false => _number(primitive, _dy, 0),
+        };
+        final offsetX = switch (space.boxUnits) {
+          true => _number(primitive, _dx, 0) * space.bounds.width,
+          false => _number(primitive, _dx, 0),
+        };
+        return _make(space, region, linear, (canvas) {
+          canvas.drawImage(
+            source,
+            ui.Offset(offsetX * space.scaleX, offsetY * space.scaleY),
+            ui.Paint(),
+          );
+        });
+      case 'femerge':
+        final layers = <ui.Image>[];
+        var node = _arena.firstChildIdx[primitive];
+        while (node != DocumentArena.noNode) {
+          if (_arena.isElement(node) &&
+              _atoms.resolve(_arena.tagAtom[node]) == 'femergenode') {
+            final chosen = resolve((_attribute(node, _in) ?? '').trim());
+            layers.add(_inSpace(chosen, linear: linear, space: space));
+          }
+          node = _arena.nextSiblingIdx[node];
+        }
+        return _make(space, region, linear, (canvas) {
+          for (final layer in layers) {
+            canvas.drawImage(layer, ui.Offset.zero, ui.Paint());
+          }
+        });
+      case 'fecomposite':
+        return _composite(
+          primitive,
+          space,
+          region,
+          linear,
+          input(_in),
+          input(_in2),
+        );
+      case 'feblend':
+        final top = _inSpace(input(_in), linear: linear, space: space);
+        final bottom = _inSpace(input(_in2), linear: linear, space: space);
+        final mode = _blendMode(
+          (_attribute(primitive, _mode) ?? 'normal').trim(),
+        );
+        return _make(space, region, linear, (canvas) {
+          canvas
+            ..drawImage(bottom, ui.Offset.zero, ui.Paint())
+            ..drawImage(top, ui.Offset.zero, ui.Paint()..blendMode = mode);
+        });
+      case 'fecolormatrix':
+        final source = _inSpace(input(_in), linear: linear, space: space);
+        final matrix = SvgColorMatrix.forPrimitive(
+          (_attribute(primitive, _type) ?? 'matrix').trim(),
+          _attribute(primitive, _values),
+        );
+        return _make(space, region, linear, (canvas) {
+          canvas.drawImage(
+            source,
+            ui.Offset.zero,
+            ui.Paint()..colorFilter = ui.ColorFilter.matrix(matrix),
+          );
+        });
+      case 'fecomponenttransfer':
+        final source = _inSpace(input(_in), linear: linear, space: space);
+        final matrix = _transferMatrix(primitive);
+        return _make(space, region, linear, (canvas) {
+          canvas.drawImage(
+            source,
+            ui.Offset.zero,
+            ui.Paint()..colorFilter = ui.ColorFilter.matrix(matrix),
+          );
+        });
+      case 'fedropshadow':
+        final source = _inSpace(input(_in), linear: linear, space: space);
+        final (deviationX, deviationY) = _pair(
+          primitive,
+          _stdDeviation,
+          space,
+          fallback: 2,
+        );
+        final offsetX =
+            _number(primitive, _dx, 2) *
+            switch (space.boxUnits) {
+              true => space.bounds.width,
+              false => 1.0,
+            };
+        final offsetY =
+            _number(primitive, _dy, 2) *
+            switch (space.boxUnits) {
+              true => space.bounds.height,
+              false => 1.0,
+            };
+        final color = _floodColor(host.styleOf(primitive), linear: linear);
+        return _make(space, region, linear, (canvas) {
+          canvas.saveLayer(
+            null,
+            ui.Paint()
+              ..colorFilter = ui.ColorFilter.mode(color, ui.BlendMode.srcIn),
+          );
+          canvas.translate(offsetX * space.scaleX, offsetY * space.scaleY);
+          _blurred(
+            canvas,
+            source,
+            math.max(0, deviationX) * space.scaleX,
+            math.max(0, deviationY) * space.scaleY,
+          );
+          canvas
+            ..restore()
+            ..drawImage(source, ui.Offset.zero, ui.Paint());
+        });
+      case 'fetile':
+        final from = input(_in);
+        final source = _inSpace(from, linear: linear, space: space);
+        final tile = from.region;
+        if (tile.width < 1 || tile.height < 1) {
+          return _make(space, region, linear, (_) {});
+        }
+        final piece = _recordSized(tile.width.ceil(), tile.height.ceil(), (
+          canvas,
+        ) {
+          canvas.drawImageRect(
+            source,
+            tile,
+            ui.Rect.fromLTWH(0, 0, tile.width, tile.height),
+            ui.Paint(),
+          );
+        });
+        final shader = ui.ImageShader(
+          piece,
+          ui.TileMode.repeated,
+          ui.TileMode.repeated,
+          Float64List.fromList([
+            1, 0, 0, 0, //
+            0, 1, 0, 0,
+            0, 0, 1, 0,
+            tile.left, tile.top, 0, 1,
+          ]),
+          filterQuality: ui.FilterQuality.none,
+        );
+        return _make(space, region, linear, (canvas) {
+          canvas.drawRect(region, ui.Paint()..shader = shader);
+        });
+      default:
+        final passed = input(_in);
+        return (
+          image: _inSpace(passed, linear: linear, space: space),
+          linear: linear,
+          region: region,
+        );
+    }
+  }
+
+  _Result _composite(
+    int primitive,
+    _FilterSpace space,
+    ui.Rect region,
+    bool linear,
+    _Result first,
+    _Result second,
+  ) {
+    final top = _inSpace(first, linear: linear, space: space);
+    final bottom = _inSpace(second, linear: linear, space: space);
+    final operator = (_attribute(primitive, _operator) ?? 'over').trim();
+    if (operator == 'arithmetic') {
+      final k1 = _number(primitive, _k1, 0);
+      final k2 = _number(primitive, _k2, 0);
+      final k3 = _number(primitive, _k3, 0);
+      final k4 = _number(primitive, _k4, 0);
+      return _make(space, region, linear, (canvas) {
+        _scaled(canvas, top, k2);
+        _scaled(canvas, bottom, k3);
+        if (k1 != 0) {
+          canvas.saveLayer(
+            null,
+            ui.Paint()
+              ..blendMode = ui.BlendMode.plus
+              ..colorFilter = _scale(k1),
+          );
+          canvas
+            ..drawImage(top, ui.Offset.zero, ui.Paint())
+            ..drawImage(
+              bottom,
+              ui.Offset.zero,
+              ui.Paint()..blendMode = ui.BlendMode.modulate,
+            )
+            ..restore();
+        }
+        if (k4 > 0) {
+          canvas.drawRect(
+            region,
+            ui.Paint()
+              ..color = ui.Color.fromRGBO(255, 255, 255, k4.clamp(0.0, 1.0))
+              ..blendMode = ui.BlendMode.plus,
+          );
+        }
+      });
+    }
+    final mode = switch (operator) {
+      'in' => ui.BlendMode.srcIn,
+      'out' => ui.BlendMode.srcOut,
+      'atop' => ui.BlendMode.srcATop,
+      'xor' => ui.BlendMode.xor,
+      'lighter' => ui.BlendMode.plus,
+      _ => ui.BlendMode.srcOver,
+    };
+    return _make(space, region, linear, (canvas) {
+      canvas.saveLayer(null, ui.Paint());
+      canvas
+        ..drawImage(bottom, ui.Offset.zero, ui.Paint())
+        ..drawImage(top, ui.Offset.zero, ui.Paint()..blendMode = mode)
+        ..restore();
+    });
+  }
+
+  void _scaled(ui.Canvas canvas, ui.Image image, double factor) {
+    if (factor <= 0) return;
+    canvas.drawImage(
+      image,
+      ui.Offset.zero,
+      ui.Paint()
+        ..blendMode = ui.BlendMode.plus
+        ..colorFilter = _scale(factor),
+    );
+  }
+
+  /// Multiplies every channel, alpha too, by [factor]: a premultiplied
+  /// color times a number.
+  ui.ColorFilter _scale(double factor) => ui.ColorFilter.matrix(<double>[
+    1, 0, 0, 0, 0, //
+    0, 1, 0, 0, 0,
+    0, 0, 1, 0, 0,
+    0, 0, 0, factor, 0,
+  ]);
+
+  void _blurred(
+    ui.Canvas canvas,
+    ui.Image image,
+    double sigmaX,
+    double sigmaY,
+  ) {
+    if (sigmaX <= 0 && sigmaY <= 0) {
+      canvas.drawImage(image, ui.Offset.zero, ui.Paint());
+      return;
+    }
+    canvas.drawImage(
+      image,
+      ui.Offset.zero,
+      ui.Paint()
+        ..imageFilter = ui.ImageFilter.blur(
+          sigmaX: math.max(sigmaX, 0.0001),
+          sigmaY: math.max(sigmaY, 0.0001),
+          tileMode: ui.TileMode.decal,
+        ),
+    );
+  }
+
+  ui.Color _floodColor(ComputedStyle style, {required bool linear}) {
+    var argb = style.numberOf(Prop.floodColor).toInt();
+    if (style.kindOf(Prop.floodColor) == ValueKind.currentColor) {
+      argb = style.color;
+    }
+    final opacity = style.numberOf(Prop.floodOpacity).clamp(0.0, 1.0);
+    final alpha = ((argb >>> 24) & 0xFF) / 255 * opacity;
+    double channel(int shift) {
+      final value = ((argb >> shift) & 0xFF) / 255;
+      if (!linear) return value;
+      return switch (value <= 0.04045) {
+        true => value / 12.92,
+        false => math.pow((value + 0.055) / 1.055, 2.4).toDouble(),
+      };
+    }
+
+    return ui.Color.from(
+      alpha: alpha,
+      red: channel(16),
+      green: channel(8),
+      blue: channel(0),
+    );
+  }
+
+  ui.BlendMode _blendMode(String mode) => switch (mode) {
+    'multiply' => ui.BlendMode.multiply,
+    'screen' => ui.BlendMode.screen,
+    'darken' => ui.BlendMode.darken,
+    'lighten' => ui.BlendMode.lighten,
+    'overlay' => ui.BlendMode.overlay,
+    'color-dodge' => ui.BlendMode.colorDodge,
+    'color-burn' => ui.BlendMode.colorBurn,
+    'hard-light' => ui.BlendMode.hardLight,
+    'soft-light' => ui.BlendMode.softLight,
+    'difference' => ui.BlendMode.difference,
+    'exclusion' => ui.BlendMode.exclusion,
+    'hue' => ui.BlendMode.hue,
+    'saturation' => ui.BlendMode.saturation,
+    'color' => ui.BlendMode.color,
+    'luminosity' => ui.BlendMode.luminosity,
+    _ => ui.BlendMode.srcOver,
+  };
+
+  /// The `feComponentTransfer` functions that are linear (identity,
+  /// `linear`, and `table` or `discrete` with two equal-step values) as one
+  /// color matrix; the others are left as identity.
+  List<double> _transferMatrix(int primitive) {
+    final rows = <String, (double, double)>{};
+    var node = _arena.firstChildIdx[primitive];
+    while (node != DocumentArena.noNode) {
+      if (_arena.isElement(node)) {
+        final tag = _atoms.resolve(_arena.tagAtom[node]);
+        final channel = switch (tag) {
+          'fefuncr' => 'r',
+          'fefuncg' => 'g',
+          'fefuncb' => 'b',
+          'fefunca' => 'a',
+          _ => '',
+        };
+        if (channel.isNotEmpty) rows[channel] = _transferFunction(node);
+      }
+      node = _arena.nextSiblingIdx[node];
+    }
+    (double, double) of(String channel) => rows[channel] ?? (1, 0);
+    final (rs, ri) = of('r');
+    final (gs, gi) = of('g');
+    final (bs, bi) = of('b');
+    final (alphaScale, ai) = of('a');
+    return <double>[
+      rs, 0, 0, 0, ri * 255, //
+      0, gs, 0, 0, gi * 255,
+      0, 0, bs, 0, bi * 255,
+      0, 0, 0, alphaScale, ai * 255,
+    ];
+  }
+
+  (double, double) _transferFunction(int node) {
+    final type = (_attribute(node, _type) ?? '').trim();
+    switch (type) {
+      case 'linear':
+        return (_number(node, _slope, 1), _number(node, _intercept, 0));
+      case 'table':
+        final values = [
+          for (final part
+              in (_attribute(node, _tableValues) ?? '').trim().split(
+                RegExp(r'[\s,]+'),
+              ))
+            ?double.tryParse(part),
+        ];
+        if (values.length == 2) return (values[1] - values[0], values[0]);
+        if (values.length == 1) return (0, values[0]);
+        return (1, 0);
+      case 'gamma':
+        final amplitude = _number(node, _amplitude, 1);
+        final exponent = _number(node, _exponent, 1);
+        final offset = _number(node, _offsetAttr, 0);
+        if (exponent == 1) return (amplitude, offset);
+        return (1, 0);
+      default:
+        return (1, 0);
+    }
+  }
+
+  _Result _alpha(_Result source, _FilterSpace space) {
+    final image = _record(space, (canvas) {
+      canvas.drawImage(
+        source.image,
+        ui.Offset.zero,
+        ui.Paint()
+          ..colorFilter = const ui.ColorFilter.matrix(<double>[
+            0, 0, 0, 0, 0, //
+            0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0,
+            0, 0, 0, 1, 0,
+          ]),
+      );
+    });
+    return (image: image, linear: source.linear, region: source.region);
+  }
+
+  /// [result]'s image in linear RGB or sRGB.
+  ui.Image _inSpace(
+    _Result result, {
+    required bool linear,
+    required _FilterSpace space,
+  }) {
+    if (result.linear == linear) return result.image;
+    return _record(space, (canvas) {
+      canvas.drawImage(
+        result.image,
+        ui.Offset.zero,
+        ui.Paint()
+          ..colorFilter = switch (linear) {
+            true => const ui.ColorFilter.srgbToLinearGamma(),
+            false => const ui.ColorFilter.linearToSrgbGamma(),
+          },
+      );
+    });
+  }
+
+  _Result _make(
+    _FilterSpace space,
+    ui.Rect region,
+    bool linear,
+    void Function(ui.Canvas canvas) paint,
+  ) {
+    final image = _record(space, (canvas) {
+      canvas.clipRect(region);
+      paint(canvas);
+    });
+    return (image: image, linear: linear, region: region);
+  }
+}
+
+/// The pixels a filter works in: its region at the resolution it is shown
+/// at.
+final class _FilterSpace {
+  _FilterSpace({
+    required this.region,
+    required this.width,
+    required this.height,
+    required this.scaleX,
+    required this.scaleY,
+    required this.bounds,
+    required this.boxUnits,
+  });
+
+  /// The filter region in user units.
+  final ui.Rect region;
+  final int width;
+  final int height;
+  final double scaleX;
+  final double scaleY;
+
+  /// The bounding box of the filtered element in user units.
+  final ui.Rect bounds;
+
+  /// Whether primitive lengths are fractions of [bounds].
+  final bool boxUnits;
+
+  ui.Rect get pixelRegion =>
+      ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+
+  double toPixelX(double user) => (user - region.left) * scaleX;
+  double toPixelY(double user) => (user - region.top) * scaleY;
+}

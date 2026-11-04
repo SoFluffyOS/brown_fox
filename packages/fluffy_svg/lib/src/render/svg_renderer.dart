@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
+import 'package:fluffy_svg/src/render/svg_filter.dart';
 import 'package:fluffy_svg/src/render/svg_text_layout.dart';
 import 'package:fluffy_svg/src/text/text.dart';
 
@@ -11,7 +12,7 @@ import 'package:fluffy_svg/src/text/text.dart';
 /// groups with transforms, opacity and clip paths, linear and radial
 /// gradients, `use` and `symbol`, and plain text. Colors and strokes come
 /// from the cascade, so classes, `<style>` and inheritance all apply.
-final class SvgRenderer implements SvgTextHost {
+final class SvgRenderer implements SvgTextHost, SvgFilterHost {
   SvgRenderer({required this.arena, required this.styles, this.text});
 
   @override
@@ -21,6 +22,19 @@ final class SvgRenderer implements SvgTextHost {
   final SvgTextStyler? text;
 
   late final SvgTextLayout _textLayout = SvgTextLayout(this);
+  late final SvgFilterEffect _filters = SvgFilterEffect(this);
+
+  @override
+  ui.Rect? localBounds(int node) {
+    final savedWidth = _viewportWidth;
+    final savedHeight = _viewportHeight;
+    try {
+      return _ownExtent(node, Affine.identity);
+    } finally {
+      _viewportWidth = savedWidth;
+      _viewportHeight = savedHeight;
+    }
+  }
 
   @override
   ComputedStyle styleOf(int node) => styles.styleOf(node);
@@ -188,6 +202,38 @@ final class SvgRenderer implements SvgTextHost {
     final savedHeight = _viewportHeight;
     final matrix = _enter(outer, node);
     try {
+      return _ownExtent(node, matrix);
+    } finally {
+      _viewportWidth = savedWidth;
+      _viewportHeight = savedHeight;
+    }
+  }
+
+  /// The page box of what [node] draws under [matrix], which already holds
+  /// its own transform.
+  ui.Rect? _ownExtent(int node, Affine matrix) {
+    final name = _atoms.resolve(arena.tagAtom[node]);
+    if (name == 'text') {
+      return switch (_textLayout.bounds(node, styles.styleOf(node))) {
+        final box? => _mapped(box, matrix),
+        null => null,
+      };
+    }
+    if (name == 'use') {
+      final target = _referenced(node);
+      if (target == DocumentArena.noNode || _depth > 24) return null;
+      _depth++;
+      final moved = matrix.multiply(
+        Affine.translate(
+          _length(node, _x, _viewportWidth),
+          _length(node, _y, _viewportHeight),
+        ),
+      );
+      final box = _extent(target, moved);
+      _depth--;
+      return box;
+    }
+    {
       final shape = switch (name) {
         'line' => _line(node),
         _ => _shapePath(node),
@@ -202,9 +248,6 @@ final class SvgRenderer implements SvgTextHost {
         child = arena.nextSiblingIdx[child];
       }
       return union;
-    } finally {
-      _viewportWidth = savedWidth;
-      _viewportHeight = savedHeight;
     }
   }
 
@@ -376,6 +419,54 @@ final class SvgRenderer implements SvgTextHost {
     }
     final mask = _maskOf(node);
     if (mask != DocumentArena.noNode) canvas.saveLayer(null, ui.Paint());
+    final filter = _filterOf(style);
+    switch (filter) {
+      case _NoFilter():
+        _content(canvas, node, name, style, copy);
+      case _BrokenFilter():
+        break;
+      case _FilterElement(:final element):
+        _filters.apply(
+          canvas,
+          node,
+          element,
+          (target) => _content(target, node, name, style, copy),
+        );
+    }
+    if (mask != DocumentArena.noNode) _applyMask(canvas, mask);
+    if (layered) canvas.restore();
+    canvas.restore();
+    _copyParent = outer;
+    _depth--;
+  }
+
+  /// The `<filter>` the `filter` style of [style] names.
+  _Filter _filterOf(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.filter);
+    if (atom < 0) return const _NoFilter();
+    final text = _atoms.resolve(atom).trim();
+    final match = RegExp(
+      r'''^url\(\s*["']?#([^"')\s]+)["']?\s*\)$''',
+    ).firstMatch(text);
+    if (match == null) return const _NoFilter();
+    final target = arena.elementById(_atoms.intern(match.group(1) ?? ''));
+    final isFilter =
+        target != DocumentArena.noNode &&
+        _atoms.resolve(arena.tagAtom[target]) == 'filter';
+    // A filter that is not there leaves the element unfiltered; one without
+    // primitives hides it.
+    if (!isFilter) return const _NoFilter();
+    if (!_filters.hasPrimitives(target)) return const _BrokenFilter();
+    return _FilterElement(target);
+  }
+
+  void _content(
+    ui.Canvas canvas,
+    int node,
+    String name,
+    ComputedStyle style,
+    ({int styleId, Map<int, String> scope})? copy,
+  ) {
     final visible = style.isVisible;
     switch (name) {
       case 'g' || 'a' || 'switch':
@@ -401,11 +492,6 @@ final class SvgRenderer implements SvgTextHost {
       case 'text':
         if (visible) _drawText(canvas, node, style);
     }
-    if (mask != DocumentArena.noNode) _applyMask(canvas, mask);
-    if (layered) canvas.restore();
-    canvas.restore();
-    _copyParent = outer;
-    _depth--;
   }
 
   late final int _maskAttribute = _atoms.intern('mask');
@@ -1039,4 +1125,24 @@ final class SvgRenderer implements SvgTextHost {
 
   void _drawText(ui.Canvas canvas, int node, ComputedStyle style) =>
       _textLayout.draw(canvas, node, style);
+}
+
+/// What the `filter` of an element asks for.
+sealed class _Filter {
+  const _Filter();
+}
+
+final class _NoFilter extends _Filter {
+  const _NoFilter();
+}
+
+/// A filter that hides the element: one without primitives.
+final class _BrokenFilter extends _Filter {
+  const _BrokenFilter();
+}
+
+final class _FilterElement extends _Filter {
+  const _FilterElement(this.element);
+
+  final int element;
 }

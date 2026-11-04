@@ -98,11 +98,31 @@ final class SvgTextLayout {
   void draw(ui.Canvas canvas, int node, ComputedStyle style) {
     final styler = host.text;
     if (styler == null) return;
+    final laid = _layout(node, styler);
+    if (laid == null) return;
+    final (glyphs, runs) = laid;
+    final bounds = _bounds(glyphs, style);
+    for (final run in runs) {
+      _drawRun(canvas, run, styler, bounds);
+    }
+  }
+
+  /// The box the `<text>` element [node] covers, `null` when it shows no
+  /// character.
+  ui.Rect? bounds(int node, ComputedStyle style) {
+    final styler = host.text;
+    if (styler == null) return null;
+    final laid = _layout(node, styler);
+    if (laid == null) return null;
+    return _bounds(laid.$1, style);
+  }
+
+  (List<_Glyph>, List<_Run>)? _layout(int node, SvgTextStyler styler) {
     final glyphs = <_Glyph>[];
     final owners = <(int, int, int)>[];
     _collect(node, glyphs, owners, preserve: _preserves(node));
     _trim(glyphs, node);
-    if (glyphs.isEmpty) return;
+    if (glyphs.isEmpty) return null;
     // Trimming may have dropped the last characters an element held.
     for (var index = 0; index < owners.length; index++) {
       final (element, start, end) = owners[index];
@@ -122,10 +142,7 @@ final class SvgTextLayout {
     _place(glyphs);
     _applyTextLengths(node, glyphs, owners);
     _anchor(glyphs);
-    final bounds = _bounds(glyphs, style);
-    for (final run in runs) {
-      _drawRun(canvas, run, styler, bounds);
-    }
+    return (glyphs, runs);
   }
 
   /// The box of the whole text, which `objectBoundingBox` paints read:
