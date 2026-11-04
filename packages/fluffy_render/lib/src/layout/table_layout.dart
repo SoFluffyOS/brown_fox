@@ -626,6 +626,7 @@ final class TableLayouter {
       contentWidth,
       metrics,
       cursor,
+      definiteHeight,
     );
     for (final other in others) {
       engine.block.layout(other, contentWidth, bfcRoot: true);
@@ -792,6 +793,7 @@ final class TableLayouter {
     double contentWidth,
     BoxMetrics tableMetrics,
     double top,
+    double? tableHeight,
   ) {
     // Rows stack down the page, so those that start below what layout
     // reaches are estimated. Cells that span rows only ever grow the rows
@@ -851,6 +853,9 @@ final class TableLayouter {
         _shareSpan(rows, index, last, cell.natural - total);
       }
     }
+    if (tableHeight != null && rows.isNotEmpty) {
+      _fillHeight(rows, tableHeight, tableHeight - top - spacing * rows.length);
+    }
     // A table that reads from the right puts its first column at the right.
     final fromRight = engine.style(table).keywordOf(Prop.direction) == Kw.rtl;
     var cursor = top;
@@ -869,6 +874,46 @@ final class TableLayouter {
       cursor += row.height + spacing;
     }
     return cursor;
+  }
+
+  /// Grows [rows] to fill [room], what a table [tableHeight] tall leaves
+  /// them, as Chrome does: rows of a percentage height first, up to that
+  /// share of the table, then the rows of no set height in proportion to
+  /// their heights (evenly when they have none), or failing those every row.
+  void _fillHeight(List<_Row> rows, double tableHeight, double room) {
+    var extra = room - rows.fold(0.0, (sum, row) => sum + row.height);
+    if (extra <= 0.01) return;
+    for (final row in rows) {
+      if (extra <= 0) return;
+      final percent = _percentHeight(row);
+      if (percent <= 0) continue;
+      final grow = math.min(
+        extra,
+        math.max(0.0, tableHeight * percent / 100 - row.height),
+      );
+      row.height += grow;
+      extra -= grow;
+    }
+    if (extra <= 0.01) return;
+    var taking = [
+      for (final row in rows)
+        if (!_hasSetHeight(row) && _percentHeight(row) <= 0) row,
+    ];
+    if (taking.isEmpty) taking = rows;
+    final weight = taking.fold(0.0, (sum, row) => sum + row.height);
+    for (final row in taking) {
+      row.height += switch (weight <= 0) {
+        true => extra / taking.length,
+        false => extra * row.height / weight,
+      };
+    }
+  }
+
+  double _percentHeight(_Row row) {
+    if (row.node == DocumentArena.noNode) return 0;
+    final style = engine.style(row.node);
+    if (style.kindOf(Prop.height) != ValueKind.length) return 0;
+    return style.percentOf(Prop.height);
   }
 
   /// Gives rows [first] to [last] the [extra] height a cell spanning them
