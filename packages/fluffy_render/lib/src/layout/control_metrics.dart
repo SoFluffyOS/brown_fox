@@ -140,11 +140,17 @@ final class ControlMetrics {
 
   static const double _listBoxTextInset = 4;
 
-  /// The content height of a one-line text field: its line height, and no
-  /// less than the font's own.
+  /// The content height of a one-line text field: its line height when
+  /// that is more than the font size, else the font's own, as Chrome sizes
+  /// its editor (a 15px line in 14px text keeps 15, a 14px one takes the
+  /// font's 16).
   double fieldHeight(ComputedStyle style) {
     final metrics = _metrics();
-    return math.max(metrics.lineHeight(style), _normal(metrics.font(style)));
+    final line = metrics.lineHeight(style);
+    return switch (line > style.fontSize) {
+      true => line,
+      false => _normal(metrics.font(style)),
+    };
   }
 
   /// The content height of an input button: the font's own line height

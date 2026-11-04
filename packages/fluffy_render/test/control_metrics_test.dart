@@ -1,4 +1,8 @@
+import 'dart:io';
+
+import 'package:fluffy_render/fluffy_render.dart';
 import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Form controls sized as Chrome sizes them with their native look. Ahem
@@ -57,6 +61,40 @@ void main() {
     expect(document.boxOf('a').height, closeTo(4 * 22 + 2, 0.01));
     expect(document.boxOf('b').height, closeTo(3 * 22 + 2, 0.01));
     expect(document.boxOf('b').width, closeTo(40 + 4 + 2, 0.01));
+  });
+
+  test('a text field takes its line height only above its font size, as '
+      'Chrome does', () async {
+    const liberation =
+        '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf';
+    if (!File(liberation).existsSync()) {
+      markTestSkipped('Liberation Sans is not installed');
+      return;
+    }
+    final loader = FontLoader('LiberationSans')
+      ..addFont(
+        Future.value(ByteData.sublistView(File(liberation).readAsBytesSync())),
+      );
+    await loader.load();
+    final document = FluffyDocument(
+      fonts: FontResolver(
+        sansSerif: 'LiberationSans',
+        serif: 'LiberationSans',
+        monospace: 'LiberationSans',
+      ),
+    );
+    const field = 'padding:0;border:0;font:14px sans-serif';
+    document.loadString(
+      '<input id="a" style="$field;line-height:15px">'
+      '<input id="b" style="$field;line-height:14px">'
+      '<input id="c" style="$field;line-height:20px">',
+    );
+    document.pump(800, 600);
+    // Chrome 155: 15, and the font's own 16 for a line no taller than
+    // the text.
+    expect(document.boxOf('a').height, 15);
+    expect(document.boxOf('b').height, 16);
+    expect(document.boxOf('c').height, 20);
   });
 
   test('an input button with its native look ignores line-height', () {
