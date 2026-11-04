@@ -144,4 +144,50 @@ void main() {
       ]);
     });
   });
+
+  group('an underlined separator, which takes its room as letter spacing,', () {
+    test('starts its text right after a box at the edge of the line', () {
+      final doc = layoutHtml(
+        box(
+          'word-spacing:6px;text-decoration:underline',
+          '<span id="s" style="display:inline-block;width:20px;height:10px">'
+              '</span> aa b',
+        ),
+      );
+      final text = doc.arena.nextSiblingIdx[doc.byId('s')];
+      final rects = ClientRects(doc.layout).textRects(text, 0, 100);
+      expect(rects.single.left, 20);
+      expect(rects.single.width, closeTo(62, 0.01));
+    });
+
+    test('keeps a box before it at the edge after the same text plain', () {
+      const content =
+          '<span id="%" style="display:inline-block;width:20px;height:10px">'
+          '</span> aa b';
+      final doc = layoutHtml(
+        '${box('word-spacing:6px', content.replaceFirst('%', 'p'))}'
+        '<div style="width:400px;font:10px/10px Ahem;word-spacing:6px;'
+        'text-decoration:underline">${content.replaceFirst('%', 's')}</div>',
+      );
+      expect(doc.layout.borderBoxInDocument(doc.byId('s')).left, 0);
+      final text = doc.arena.nextSiblingIdx[doc.byId('s')];
+      expect(ClientRects(doc.layout).textRects(text, 0, 100).single.left, 20);
+    });
+
+    test('starts a later line at its edge', () {
+      expect(
+        rectsOf(
+          box(
+            'word-spacing:6px;white-space:pre;text-decoration:underline',
+            'a\n  bb c',
+          ),
+        ),
+        [
+          [0, 0, 10, 10],
+          [10, 0, 0, 10],
+          [0, 10, 78, 10],
+        ],
+      );
+    });
+  });
 }

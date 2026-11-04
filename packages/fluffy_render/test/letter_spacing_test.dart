@@ -104,4 +104,27 @@ void main() {
       ],
     );
   });
+
+  test('a later line that starts with a span of its own spacing does', () {
+    final doc = layoutHtml(
+      box('', 'aa<br><span id="s" style="letter-spacing:8px">bb</span> c'),
+    );
+    expect(_all(ClientRects(doc.layout).of(doc.byId('s'))), [
+      [0, 10, 36, 10],
+    ]);
+  });
+
+  test('a box before the first spaced glyph moves with its line', () {
+    final doc = layoutHtml(
+      box(
+        '',
+        '<span id="b" style="display:inline-block;width:20px;height:10px">'
+            '</span><span id="s" style="letter-spacing:6px">ab</span>',
+      ),
+    );
+    expect(doc.layout.borderBoxInDocument(doc.byId('b')).left, 0);
+    final rect = ClientRects(doc.layout).of(doc.byId('s')).single;
+    expect(rect.left, 20);
+    expect(rect.width, closeTo(32, 0.01));
+  });
 }

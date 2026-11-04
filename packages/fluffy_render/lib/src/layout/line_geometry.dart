@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/edge_line_ends.dart';
 import 'package:fluffy_render/src/layout/line_plan.dart';
+import 'package:fluffy_render/src/layout/line_start_spacing.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 
@@ -258,7 +259,8 @@ final class LineGeometry {
     final plan = script.floatPlan;
     final rtlBreaks = script.rtlBreaks;
     final edgeEnds = script.edgeEnds;
-    if (plan == null && rtlBreaks.isEmpty && edgeEnds.isEmpty) {
+    final spaced = LineStartSpacing.mayDiffer(script);
+    if (plan == null && rtlBreaks.isEmpty && edgeEnds.isEmpty && !spaced) {
       return geometry;
     }
     final perLine = switch (plan) {
@@ -285,6 +287,7 @@ final class LineGeometry {
       );
       EdgeLineEnds.shift(script, paragraph, perLine);
     }
+    if (spaced) LineStartSpacing.shift(script, paragraph, perLine);
     geometry
       .._place(perLine)
       .._breakGlyphs = undone;

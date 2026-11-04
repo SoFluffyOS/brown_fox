@@ -215,12 +215,52 @@ final class ParagraphScript {
     };
   }
 
-  /// The letter spacing the first glyph is drawn with: its style's, with
-  /// the word spacing of a separator that draws a line, as such a separator
-  /// takes its word spacing as letter spacing. The block's when a box comes
-  /// first.
-  double _firstSpacing() {
+  /// The letter spacing the first glyph is drawn with.
+  double _firstSpacing() => firstGlyphSpacing(0, _end);
+
+  /// Whether a glyph may be drawn with letter spacing: a style has some, or
+  /// word spacing on text that draws a line, whose separators take it as
+  /// letter spacing.
+  bool spacesGlyphs = false;
+
+  /// The letter spacing the first glyph from offset [from] up to [to] is
+  /// drawn with, 0 with none there: its style's, with the word spacing of a
+  /// separator that draws a line, as such a separator takes its word spacing
+  /// as letter spacing. Boxes and spacers are passed over, as the text
+  /// engine passes them over when it puts half that spacing before a line.
+  double firstGlyphSpacing(int from, int to) {
+    final stretches = _spacedStretches ??= _stretchesOfText();
+    var low = 0;
+    var high = stretches.length;
+    while (low < high) {
+      final middle = (low + high) >> 1;
+      if (stretches[middle].end <= from) {
+        low = middle + 1;
+        continue;
+      }
+      high = middle;
+    }
+    if (low >= stretches.length) return 0;
+    final stretch = stretches[low];
+    final at = math.max(from, stretch.start);
+    if (at >= to) return 0;
+    final unit = stretch.text.codeUnitAt(at - stretch.start);
+    final separator = unit == 0x20 || unit == 0xA0;
+    return switch (separator) {
+      true => stretch.separatorSpacing,
+      false => stretch.spacing,
+    };
+  }
+
+  List<_SpacedText>? _spacedStretches;
+
+  /// How many code units the paragraph holds, a box or spacer one each.
+  int get length => _end;
+
+  List<_SpacedText> _stretchesOfText() {
     final open = <(ComputedStyle, bool)>[];
+    final stretches = <_SpacedText>[];
+    var offset = 0;
     for (var index = 0; index < _ops.length; index++) {
       final arg = _args[index];
       switch (_ops[index]) {
@@ -235,19 +275,27 @@ final class ParagraphScript {
         case _pop:
           if (open.isNotEmpty) open.removeLast();
         case _placeholder:
-          return blockStyle.letterSpacing;
-        case _text when arg is String && arg.isNotEmpty && open.isNotEmpty:
+          offset++;
+        case _text when arg is String:
+          final start = offset;
+          offset += arg.length;
+          if (arg.isEmpty || open.isEmpty) continue;
           final (style, decorated) = open.last;
-          final unit = arg.codeUnitAt(0);
-          final separator = unit == 0x20 || unit == 0xA0;
           final drawsLines = decorated && style.decorationLine != 0;
-          return switch (separator && drawsLines) {
-            true => style.letterSpacing + style.wordSpacing,
-            false => style.letterSpacing,
-          };
+          stretches.add(
+            _SpacedText(
+              start,
+              arg,
+              style.letterSpacing,
+              switch (drawsLines) {
+                true => style.letterSpacing + style.wordSpacing,
+                false => style.letterSpacing,
+              },
+            ),
+          );
       }
     }
-    return blockStyle.letterSpacing;
+    return stretches;
   }
 
   void _noteBox(ComputedStyle style) {
@@ -849,6 +897,12 @@ final class ParagraphScript {
         arg.display == Kw.inline) {
       _fades = true;
     }
+    if (arg is ComputedStyle &&
+        (op == _push || op == _pushPlain) &&
+        (arg.letterSpacing != 0 ||
+            (arg.wordSpacing != 0 && arg.decorationLine != 0))) {
+      spacesGlyphs = true;
+    }
     switch (op) {
       case _push || _pushPlain || _pushSmallCaps || _pushUpright
           when arg is ComputedStyle:
@@ -872,6 +926,7 @@ final class ParagraphScript {
     }
     _ops.add(op);
     _args.add(arg);
+    _spacedStretches = null;
     _shapeHash =
         ((_shapeHash * 0x01000193) ^ ((_shapeOp(op) << 56) ^ shapeHash)) &
         0x3FFFFFFFFFFFFFF;
@@ -903,7 +958,14 @@ final class ParagraphScript {
     style.kindOf(Prop.lineHeight),
     _lineHeight(style),
     _middle(style),
+    _linesSeparators(style),
   );
+
+  /// Whether the separators of [style] draw a line and take their word
+  /// spacing as letter spacing, which the text engine shapes otherwise than
+  /// the wider glyph an undecorated separator is set in.
+  static bool _linesSeparators(ComputedStyle style) =>
+      style.wordSpacing != 0 && style.decorationLine != 0;
 
   /// Whether a word wider than its line may break inside, for
   /// `overflow-wrap: break-word | anywhere` and
@@ -939,7 +1001,8 @@ final class ParagraphScript {
           a.keywordOf(Prop.direction) == b.keywordOf(Prop.direction) &&
           a.kindOf(Prop.lineHeight) == b.kindOf(Prop.lineHeight) &&
           _lineHeight(a) == _lineHeight(b) &&
-          _middle(a) == _middle(b));
+          _middle(a) == _middle(b) &&
+          _linesSeparators(a) == _linesSeparators(b));
 
   /// Whether [other] breaks into the same lines with the same metrics, even
   /// if it is drawn in other colours or decorations, so the numbers one
@@ -961,6 +1024,12 @@ final class ParagraphScript {
       if (_shapeOp(_ops[index]) != _shapeOp(other._ops[index])) return false;
       final mine = _args[index];
       final theirs = other._args[index];
+      // A style pushed with its decoration and without it shapes alike
+      // unless its separators draw lines.
+      final decoratedAlike = _ops[index] == other._ops[index];
+      if (!decoratedAlike && mine is ComputedStyle && _linesSeparators(mine)) {
+        return false;
+      }
       switch (mine) {
         case ComputedStyle() when theirs is ComputedStyle:
           if (!_sameShape(mine, theirs)) return false;
@@ -1542,6 +1611,19 @@ final class _Tab {
 /// A tab's room written as a space of [style] that advances [width], or an
 /// [edge]'s, [glued] to the text beside it as a no-break space or hanging
 /// after a space as one.
+/// Text written in one style, from offset [start], with the letter spacing
+/// the text engine draws its glyphs with and its separators with.
+final class _SpacedText {
+  const _SpacedText(this.start, this.text, this.spacing, this.separatorSpacing);
+
+  final int start;
+  final String text;
+  final double spacing;
+  final double separatorSpacing;
+
+  int get end => start + text.length;
+}
+
 final class _Room {
   const _Room(this.style, this.width, this.glued, {this.edge = false});
 
