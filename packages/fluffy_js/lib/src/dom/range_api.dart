@@ -289,6 +289,40 @@ final class RangeApi {
     return cursor;
   }
 
+  /// Whether a selection of [range] holds all of [node], as Chrome's
+  /// `containsNode` tells it: from the first position in text the range
+  /// starts at to the last it ends at, so an element whose text begins the
+  /// selection is not whole; a text node it reaches into counts as whole.
+  bool _selectsWhole(JsRange range, int node) {
+    final parent = arena.parentIdx[node];
+    if (parent == DocumentArena.noNode) return false;
+    final index = _index(node);
+    var (startNode, startOffset) = (range.startNode, range.startOffset);
+    while (!_isCharacterData(startNode) && startOffset < _length(startNode)) {
+      final child = _childAt(startNode, startOffset);
+      if (child == DocumentArena.noNode || !_hasChildrenOrText(child)) break;
+      (startNode, startOffset) = (child, 0);
+    }
+    var (endNode, endOffset) = (range.endNode, range.endOffset);
+    while (!_isCharacterData(endNode) && endOffset > 0) {
+      final child = _childAt(endNode, endOffset - 1);
+      if (child == DocumentArena.noNode || !_hasChildrenOrText(child)) break;
+      (endNode, endOffset) = (child, _length(child));
+    }
+    final whole =
+        _compare(parent, index, startNode, startOffset) >= 0 &&
+        _compare(parent, index + 1, endNode, endOffset) <= 0;
+    if (whole) return true;
+    final outside =
+        _compare(parent, index, endNode, endOffset) > 0 ||
+        _compare(parent, index + 1, startNode, startOffset) < 0;
+    return !outside && arena.tagAtom[node] == Atoms.text;
+  }
+
+  bool _hasChildrenOrText(int node) =>
+      _isCharacterData(node) ||
+      arena.firstChildIdx[node] != DocumentArena.noNode;
+
   bool _contained(JsRange range, int node) =>
       _root(node) == _root(range.startNode) &&
       _compare(node, 0, range.startNode, range.startOffset) > 0 &&
@@ -1480,7 +1514,7 @@ final class RangeApi {
               _compare(parent, index + 1, range.startNode, range.startOffset) >
                   0;
         }
-        return _contained(range, nodeId);
+        return _selectsWhole(range, nodeId);
       }, arity: 1);
       vm.method(selectionProto, 'deleteFromDocument', (thisValue, _) {
         final range = _selfSelection(thisValue).range;

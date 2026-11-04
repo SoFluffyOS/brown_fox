@@ -183,6 +183,7 @@ sel.extend
 sel.setBaseAndExtent
 sel.selectAllChildren
 sel.empty
+sel.containsNode
 sel.getRangeAt.bad
 sel.deleteFromDocument
 sel.modify

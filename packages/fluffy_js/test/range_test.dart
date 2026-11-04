@@ -59,6 +59,30 @@ void main() {
     });
   });
 
+  group('Selection.containsNode', () {
+    test('reads the selection from its first and last text, as Chrome '
+        'does', () {
+      expect(
+        page().show('''
+          const root = document.getElementById('root');
+          root.innerHTML = '<div id="box"><span id="s1">one</span><span id="s2">two</span>text</div>'
+            + '<ul id="list"><li>a</li><li>b</li><li>c</li></ul>';
+          const box = document.getElementById('box'), s1 = document.getElementById('s1');
+          const s2 = document.getElementById('s2'), li = document.getElementById('list').children;
+          const s = getSelection();
+          s.selectAllChildren(box);
+          const out = [s.containsNode(s1), s.containsNode(s2), s.containsNode(box.lastChild),
+            s.containsNode(s1.firstChild), s.containsNode(box, true)];
+          s.selectAllChildren(document.getElementById('list'));
+          out.push(s.containsNode(li[0]), s.containsNode(li[1]), s.containsNode(li[2]),
+            s.containsNode(li[0].firstChild), s.containsNode(document.getElementById('list')));
+          result = out.join();
+        '''),
+        "'false,true,true,true,true,false,true,false,true,false'",
+      );
+    });
+  });
+
   group('NodeFilter and TreeWalker', () {
     test('walks elements in document order with a filter', () {
       expect(
