@@ -154,6 +154,10 @@ void main() {
     await tester.tapAt(const Offset(50, 10));
     expect(tapped, ['x']);
     expect(render.source.isLoaded, isFalse);
+    expect(
+      render.find('link').single.bounds,
+      const Rect.fromLTRB(40, 4.5, 80, 14.5),
+    );
     height.value = 30;
     await tester.pump();
     expect(tester.getSize(find.byType(HtmlDocumentView)).height, 70);

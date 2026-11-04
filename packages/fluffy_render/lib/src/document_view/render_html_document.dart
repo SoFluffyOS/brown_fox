@@ -720,11 +720,23 @@ class RenderHtmlDocument extends RenderBox
   @override
   void ensureText() {
     if (_source.isLoaded && _text.runs.isNotEmpty) return;
-    if (!_laidOut) return;
-    final document = this.document;
-    document.pump(_width, _viewportHeight);
+    if (_laidOutDocument() == null) return;
     _readText(force: true);
   }
+
+  /// The document laid out as shown, made again if it was let go of, or
+  /// `null` before the first layout.
+  FluffyDocument? _laidOutDocument() {
+    if (!_laidOut) return null;
+    return document..pump(_width, _viewportHeight);
+  }
+
+  /// Where [text] shows in the page, one rectangle per line of each match,
+  /// in this object's frame, as a find bar marks it.
+  List<FindMatch> find(String text) => switch (_laidOutDocument()) {
+    final document? => TextFinder(document).find(text),
+    null => const [],
+  };
 
   @override
   bool get hasText => _source.isLoaded && _text.runs.isNotEmpty;
