@@ -21,7 +21,9 @@ final class FluffyDocument extends ChangeNotifier {
     ReplacedSizes? replacedSizes,
     MediaEnvironment environment = const MediaEnvironment(),
     this.styleOnDemand = true,
-  }) : fonts = fonts ?? FontResolver(),
+    int capacity = 1024,
+  }) : arena = DocumentArena(documentAtoms(), capacity: capacity),
+       fonts = fonts ?? FontResolver(),
        _replacedSizes = replacedSizes,
        _environment = environment {
     _create();
@@ -36,7 +38,9 @@ final class FluffyDocument extends ChangeNotifier {
   final ReplacedSizes? _replacedSizes;
   MediaEnvironment _environment;
 
-  final DocumentArena arena = DocumentArena(documentAtoms());
+  /// The nodes of the document; [FluffyDocument.new]'s `capacity` is how
+  /// many it has room for before it grows, so a small page starts small.
+  final DocumentArena arena;
   late StyleEngine styles;
   late LayoutEngine layout;
   HtmlParseResult? parsed;

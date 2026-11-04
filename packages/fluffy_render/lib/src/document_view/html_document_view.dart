@@ -106,6 +106,7 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
       fonts: _fonts,
       replacedSizes: _slotSizes,
       styleOnDemand: false,
+      capacity: _capacityFor(widget.html),
     );
     document
       ..extraSheets.addAll(sheet)
@@ -118,6 +119,10 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
     _sheet = sheet.join('\n');
     return document;
   }
+
+  /// Room for about a node per dozen characters of markup, so a chat
+  /// message of a few lines does not hold lanes for a thousand nodes.
+  static int _capacityFor(String html) => (html.length ~/ 12).clamp(64, 1024);
 
   List<String> _sheetFor(BuildContext context) {
     final style = DefaultTextStyle.of(context).style.merge(widget.textStyle);

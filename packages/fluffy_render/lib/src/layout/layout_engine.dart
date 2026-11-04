@@ -73,7 +73,7 @@ final class LayoutEngine {
   /// Recorded text of runs, keyed like [paragraphs].
   final TextPictureCache pictures = TextPictureCache();
   final ReplacedSizes replaced;
-  final LayoutStore store = LayoutStore();
+  late final LayoutStore store = LayoutStore(math.max(arena.capacity, 64));
 
   /// Transform and opacity of running animations, which painting and hit
   /// testing read ahead of the computed style.
