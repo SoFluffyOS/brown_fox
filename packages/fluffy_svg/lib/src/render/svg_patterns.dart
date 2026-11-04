@@ -170,7 +170,7 @@ final class SvgPatterns {
     final content = _content(pattern);
     if (content == DocumentArena.noNode) return null;
     final transform = switch (_attribute(pattern, _patternTransform)) {
-      final raw? => _aboutOrigin(pattern, Affine.parse(raw)),
+      final raw? => _aboutOrigin(pattern, Affine.parseAttribute(raw)),
       null => Affine.identity,
     };
     final device = host.deviceTransform.multiply(transform);

@@ -117,4 +117,54 @@ void main() {
     expect(px.at(62, 15), 0xFFFFFFFF);
     expect(px.at(78, 15), 0xFFFFFFFF);
   });
+
+  group('svg use and transforms', () {
+    test('a use that contains itself draws nothing', () async {
+      final px = await renderSvg(
+        svg(
+          '<g id="g"><use href="#g" x="20" y="20"/>'
+          '<rect width="50" height="50" fill="#008000"/></g>',
+        ),
+      );
+      // The group itself is drawn; the copy of it is not.
+      expect(px.at(25, 25), 0xFF008000);
+      expect(px.at(60, 60), 0xFFFFFFFF);
+    });
+
+    test('a use that leads back through another use draws nothing', () async {
+      final px = await renderSvg(
+        svg(
+          '<defs><g id="a"><use href="#b"/></g><g id="b"><use href="#a"/>'
+          '<rect width="100" height="100" fill="#ff0000"/></g></defs>'
+          '<use href="#a"/>',
+        ),
+      );
+      expect(px.at(50, 50), 0xFFFFFFFF);
+    });
+
+    test('a symbol transform applies to its copy', () async {
+      final px = await renderSvg(
+        svg(
+          '<symbol id="s" transform="translate(50 0)"><rect width="50" '
+          'height="100" fill="#008000"/></symbol><use href="#s"/>',
+        ),
+      );
+      expect(px.at(25, 50), 0xFFFFFFFF);
+      expect(px.at(75, 50), 0xFF008000);
+    });
+
+    test(
+      'a transform attribute may space a name from its parenthesis',
+      () async {
+        final px = await renderSvg(
+          svg(
+            '<g transform="  translate  ( 50 , 0 )  "><rect width="50" '
+            'height="100" fill="#008000"/></g>',
+          ),
+        );
+        expect(px.at(25, 50), 0xFFFFFFFF);
+        expect(px.at(75, 50), 0xFF008000);
+      },
+    );
+  });
 }

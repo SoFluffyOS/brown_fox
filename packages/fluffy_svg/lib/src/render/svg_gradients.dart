@@ -180,7 +180,7 @@ final class SvgGradients {
       false => Affine.identity,
     };
     if (_attribute(chain, _gradientTransform) case final raw?) {
-      final turn = Affine.parse(raw);
+      final turn = Affine.parseAttribute(raw);
       final determinant = turn.a * turn.d - turn.b * turn.c;
       if (determinant.abs() < 1e-12) return null;
       final (originX, originY) = host.transformOriginOf(element);

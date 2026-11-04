@@ -179,9 +179,10 @@ final class SvgRenderer
 
   @override
   (double, double) transformOriginOf(int node) {
-    final origin = styles.styleOf(node).rawAtom(Prop.transformOrigin);
+    final style = styles.styleOf(node);
+    final origin = style.rawAtom(Prop.transformOrigin);
     if (origin < 0) return (0, 0);
-    return _origin(_atoms.resolve(origin));
+    return _origin(_atoms.resolve(origin), _referenceBox(node, style));
   }
 
   @override
@@ -1078,7 +1079,7 @@ final class SvgRenderer
     final individual = _individualTransform(style);
     final attribute = arena.attribute(node, _transform);
     if (attribute != null && attribute.trim().isNotEmpty) {
-      return individual.multiply(Affine.parse(attribute));
+      return individual.multiply(Affine.parseAttribute(attribute));
     }
     final atom = style.rawAtom(Prop.transform);
     if (atom >= 0) {
@@ -1715,6 +1716,34 @@ final class SvgRenderer
     _viewportHeight = savedHeight;
   }
 
+  late final int _useAtom = _atoms.intern('use');
+
+  /// Whether the `<use>` [node] leads back to itself, through the element
+  /// it references, the uses inside that, and so on.
+  bool _useCycles(int node) {
+    final path = <int>{};
+    final acyclic = <int>{};
+    bool visit(int use) {
+      if (path.contains(use)) return true;
+      if (acyclic.contains(use)) return false;
+      final target = _referenced(use);
+      if (target == DocumentArena.noNode) return false;
+      path.add(use);
+      for (final inner in arena.descendants(target)) {
+        if (!arena.isElement(inner) || arena.tagAtom[inner] != _useAtom) {
+          continue;
+        }
+        if (visit(inner)) return true;
+      }
+      if (arena.tagAtom[target] == _useAtom && visit(target)) return true;
+      path.remove(use);
+      acyclic.add(use);
+      return false;
+    }
+
+    return visit(node);
+  }
+
   /// Draws the copy of what [node] references, which inherits from [node],
   /// itself in a copy when [copy] is its style there: the colors and custom
   /// properties of the `<use>` reach the copy.
@@ -1725,6 +1754,8 @@ final class SvgRenderer
   ) {
     final target = _referenced(node);
     if (target == DocumentArena.noNode) return;
+    // A copy that would contain itself is not drawn at all, as in Chrome.
+    if (_useCycles(node)) return;
     final outer = _copyParent;
     _copyParent =
         copy ??
@@ -1742,6 +1773,8 @@ final class SvgRenderer
       final savedWidth = _viewportWidth;
       final savedHeight = _viewportHeight;
       final (symbolStyle, _) = _styleHere(target);
+      final turn = _matrixOf(target, symbolStyle);
+      if (!turn.isIdentity) canvas.transform(turn.toMatrix4());
       final symbolOpacity = symbolStyle.opacity;
       if (symbolOpacity < 1) {
         canvas.saveLayer(

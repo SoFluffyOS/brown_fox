@@ -102,6 +102,14 @@ final class Affine {
     return result;
   }
 
+  /// The transform list of an SVG `transform`, `gradientTransform` or
+  /// `patternTransform` attribute, which, unlike CSS, lets white space stand
+  /// between a function's name and its parenthesis.
+  static Affine parseAttribute(String text) =>
+      parse(text.replaceAll(_spaceBeforeParenthesis, '('));
+
+  static final RegExp _spaceBeforeParenthesis = RegExp(r'\s+\(');
+
   /// Calls [visit] with each function of the transform list [text], in
   /// order: its name in lower case, its arguments as numbers through
   /// `value`, with a fallback for one left out, and as lengths through
