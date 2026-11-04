@@ -422,4 +422,19 @@ void main() {
       [0, 30, 20, 10],
     ]);
   });
+
+  test('text with a slash before a letter keeps its full width', () {
+    final doc = layoutHtml(
+      '<!DOCTYPE html><body style="margin:0"><pre style="$box;margin:0">'
+      '<a id="a">a/b/c</a>.</pre><p style="$box;margin:0">'
+      '<a id="b">x/y/z</a>.</p>',
+    );
+    final rects = ClientRects(doc.layout);
+    expect(_all(rects.of(doc.byId('a'))), [
+      [0, 0, 50, 10],
+    ]);
+    expect(_all(rects.of(doc.byId('b'))), [
+      [0, 10, 50, 10],
+    ]);
+  });
 }

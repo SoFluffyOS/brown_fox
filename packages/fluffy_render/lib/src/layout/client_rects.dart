@@ -859,6 +859,12 @@ final class ClientRects {
         false => 1,
       };
       if (marksWraps && WrapMarks.follows(raw, index)) shown++;
+      final joined =
+          unit == 0x2F &&
+          !breaksAll &&
+          index + 1 < raw.length &&
+          _isWordUnit(raw.codeUnitAt(index + 1));
+      if (joined) shown++;
     }
     // A leading space the line or the text before already ended in is not
     // in the paragraph.
@@ -895,7 +901,11 @@ final class ClientRects {
       return (offset + indents).clamp(0, length);
     }
     if (whiteSpace != Kw.breakSpaces) {
-      return (offset + _blankLinesBefore(node, offset)).clamp(0, length);
+      final joiners = _joinersBefore(node, offset);
+      return (offset + _blankLinesBefore(node, offset) + joiners).clamp(
+        0,
+        length,
+      );
     }
     final raw = _arena.textOf(node);
     final end = offset.clamp(0, raw.length);
@@ -905,6 +915,29 @@ final class ClientRects {
     }
     return shown.clamp(0, length);
   }
+
+  /// How many word joiners the paragraph holds in the text of [node] before
+  /// data offset [offset]: one after each slash a letter or digit follows,
+  /// where the text engine would wrap and browsers do not, unless every
+  /// character is a break point.
+  int _joinersBefore(int node, int offset) {
+    final raw = _arena.textOf(node);
+    if (!raw.contains('/')) return 0;
+    final style = engine.style(node);
+    if (style.keywordOf(Prop.wordBreak) == Kw.breakAll) return 0;
+    final end = math.min(offset, raw.length);
+    var joiners = 0;
+    for (var index = 0; index < end && index + 1 < raw.length; index++) {
+      if (raw.codeUnitAt(index) != 0x2F) continue;
+      if (_isWordUnit(raw.codeUnitAt(index + 1))) joiners++;
+    }
+    return joiners;
+  }
+
+  static bool _isWordUnit(int unit) =>
+      (unit >= 0x30 && unit <= 0x39) ||
+      (unit >= 0x41 && unit <= 0x5A) ||
+      (unit >= 0x61 && unit <= 0x7A);
 
   /// How many of the new lines of [node] before data offset [offset] follow
   /// another: the paragraph writes a zero-width space before each, to give
