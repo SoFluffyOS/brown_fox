@@ -1541,14 +1541,10 @@ final class GridLayouter {
     return definiteHeight ?? rowsUsed;
   }
 
+  /// Whether auto tracks share the room left, which only `normal` and
+  /// `stretch` ask for: any other alignment, `start` among them, leaves it.
   bool _stretchesTracks(int content) =>
-      content != Kw.center &&
-      content != Kw.flexEnd &&
-      content != Kw.end &&
-      content != Kw.right &&
-      content != Kw.spaceBetween &&
-      content != Kw.spaceAround &&
-      content != Kw.spaceEvenly;
+      content == Kw.normal || content == Kw.stretch;
 
   void _collapseEmptyFits(
     List<_Track> tracks,
