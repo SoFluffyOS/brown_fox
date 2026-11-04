@@ -466,11 +466,32 @@ class RenderHtmlDocument extends RenderBox
     super.describeSemanticsConfiguration(config);
     config
       ..isSemanticBoundary = true
-      ..label = semanticsText;
+      ..label = shownText
+      ..textDirection = textDirection;
   }
 
-  /// The text of the page read out, set by the widget from the document.
-  String semanticsText = '';
+  TextDirection _textDirection = TextDirection.ltr;
+
+  /// The direction the text read out runs in.
+  TextDirection get textDirection => _textDirection;
+
+  set textDirection(TextDirection value) {
+    if (value == _textDirection) return;
+    _textDirection = value;
+    markNeedsSemanticsUpdate();
+  }
+
+  /// The text the page shows, paragraphs on lines of their own, without
+  /// what the widgets standing in for elements show.
+  String get shownText {
+    if (!hasSize) return '';
+    final text = DocumentText.read(_document, const []);
+    if (text.runs.isEmpty) return '';
+    return text.textBetween(
+      (run: 0, offset: 0),
+      (run: text.runs.length - 1, offset: text.runs.last.length),
+    );
+  }
 
   // Selection.
 

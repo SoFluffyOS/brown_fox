@@ -233,7 +233,7 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
         selectionDelegate: selectionDelegate,
         selectionColor: selectionColor,
         viewportHeight: MediaQuery.maybeSizeOf(context)?.height ?? 600,
-      );
+      )..textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr;
 
   @override
   void updateRenderObject(
@@ -247,7 +247,8 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
       ..registrar = _registrarOf(context)
       ..selectionDelegate = selectionDelegate
       ..selectionColor = selectionColor
-      ..viewportHeight = MediaQuery.maybeSizeOf(context)?.height ?? 600;
+      ..viewportHeight = MediaQuery.maybeSizeOf(context)?.height ?? 600
+      ..textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr;
   }
 }
 

@@ -60,6 +60,26 @@ void main() {
     expect(size.height, 40);
   });
 
+  testWidgets('reads out the text it shows, not what the widgets show', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _host(
+        HtmlDocumentView(
+          html: '<p>one <b>two</b></p><pre>hidden</pre><p>three</p>',
+          slotBuilder: (element) => _preAsBox(element, 10),
+        ),
+      ),
+    );
+    final render = tester.renderObject<RenderHtmlDocument>(
+      find.byType(HtmlDocumentView),
+    );
+    expect(render.shownText, 'one two\nthree');
+    expect(find.bySemanticsLabel('one two\nthree'), findsOneWidget);
+    semantics.dispose();
+  });
+
   testWidgets('a block slot fills its line and is as tall as its widget', (
     tester,
   ) async {
