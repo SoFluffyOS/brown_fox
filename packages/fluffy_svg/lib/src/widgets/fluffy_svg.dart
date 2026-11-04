@@ -3,6 +3,7 @@ import 'package:fluffy_svg/src/text/text.dart';
 import 'package:fluffy_svg/src/widgets/render_svg_picture.dart';
 import 'package:fluffy_svg/src/widgets/svg_loader.dart';
 import 'package:fluffy_svg/src/widgets/svg_picture_cache.dart';
+import 'package:fluffy_svg/src/widgets/svg_raster_cache.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -39,6 +40,7 @@ class FluffySvg extends StatefulWidget {
     this.placeholderBuilder,
     this.errorBuilder,
     this.fonts,
+    this.rasterize = true,
   });
 
   /// A picture from its text.
@@ -57,6 +59,7 @@ class FluffySvg extends StatefulWidget {
     SvgPlaceholderBuilder? placeholderBuilder,
     SvgErrorBuilder? errorBuilder,
     SvgFonts? fonts,
+    bool rasterize = true,
   }) : this(
          SvgStringLoader(source),
          key: key,
@@ -72,6 +75,7 @@ class FluffySvg extends StatefulWidget {
          placeholderBuilder: placeholderBuilder,
          errorBuilder: errorBuilder,
          fonts: fonts,
+         rasterize: rasterize,
        );
 
   /// A picture from its UTF-8 (or gzipped) bytes.
@@ -90,6 +94,7 @@ class FluffySvg extends StatefulWidget {
     SvgPlaceholderBuilder? placeholderBuilder,
     SvgErrorBuilder? errorBuilder,
     SvgFonts? fonts,
+    bool rasterize = true,
   }) : this(
          SvgBytesLoader(bytes),
          key: key,
@@ -105,6 +110,7 @@ class FluffySvg extends StatefulWidget {
          placeholderBuilder: placeholderBuilder,
          errorBuilder: errorBuilder,
          fonts: fonts,
+         rasterize: rasterize,
        );
 
   /// A picture from the app's assets, as `Image.asset` finds them.
@@ -125,6 +131,7 @@ class FluffySvg extends StatefulWidget {
     SvgPlaceholderBuilder? placeholderBuilder,
     SvgErrorBuilder? errorBuilder,
     SvgFonts? fonts,
+    bool rasterize = true,
   }) : this(
          SvgAssetLoader(name, bundle: bundle, package: package),
          key: key,
@@ -140,6 +147,7 @@ class FluffySvg extends StatefulWidget {
          placeholderBuilder: placeholderBuilder,
          errorBuilder: errorBuilder,
          fonts: fonts,
+         rasterize: rasterize,
        );
 
   /// A picture from a file on disk, by its path. Not on the web.
@@ -158,6 +166,7 @@ class FluffySvg extends StatefulWidget {
     SvgPlaceholderBuilder? placeholderBuilder,
     SvgErrorBuilder? errorBuilder,
     SvgFonts? fonts,
+    bool rasterize = true,
   }) : this(
          SvgFileLoader(path),
          key: key,
@@ -173,6 +182,7 @@ class FluffySvg extends StatefulWidget {
          placeholderBuilder: placeholderBuilder,
          errorBuilder: errorBuilder,
          fonts: fonts,
+         rasterize: rasterize,
        );
 
   /// A picture from an `http`, `https` or `data:` URL.
@@ -192,6 +202,7 @@ class FluffySvg extends StatefulWidget {
     SvgPlaceholderBuilder? placeholderBuilder,
     SvgErrorBuilder? errorBuilder,
     SvgFonts? fonts,
+    bool rasterize = true,
   }) : this(
          SvgNetworkLoader(url, headers: headers),
          key: key,
@@ -207,6 +218,7 @@ class FluffySvg extends StatefulWidget {
          placeholderBuilder: placeholderBuilder,
          errorBuilder: errorBuilder,
          fonts: fonts,
+         rasterize: rasterize,
        );
 
   /// Where the text comes from.
@@ -250,6 +262,11 @@ class FluffySvg extends StatefulWidget {
   /// The fonts text is set in; [defaultFonts] when `null`.
   final SvgFonts? fonts;
 
+  /// Whether the picture is drawn as a bitmap rasterized once per size and
+  /// pixel ratio, as text glyphs are (see [SvgRasterCache]), instead of as
+  /// vectors each frame.
+  final bool rasterize;
+
   /// The fonts of pictures that name none. A host that sets text as a
   /// browser does gives its own here.
   static SvgFonts defaultFonts = SvgFonts.platform;
@@ -258,6 +275,7 @@ class FluffySvg extends StatefulWidget {
   static void clearCaches() {
     SvgCache.shared.clear();
     SvgPictureCache.shared.clear();
+    SvgRasterCache.shared.clear();
     _FluffySvgState._loaded.clear();
   }
 
@@ -272,6 +290,7 @@ class _FluffySvgState extends State<FluffySvg> {
   static const int _maxLoaded = 256;
 
   SvgImage? _image;
+  Color? _tint;
   Object? _error;
   StackTrace? _stackTrace;
   int _generation = 0;
@@ -323,11 +342,22 @@ class _FluffySvgState extends State<FluffySvg> {
   }
 
   void _parse(String text) {
-    final image = SvgCache.shared.parse(
-      text,
-      fonts: widget.fonts ?? FluffySvg.defaultFonts,
-      currentColor: widget.currentColor?.toARGB32(),
-    );
+    final fonts = widget.fonts ?? FluffySvg.defaultFonts;
+    var image = SvgCache.shared.parse(text, fonts: fonts);
+    _tint = null;
+    if (widget.currentColor case final color? when image != null) {
+      // A picture painted only in currentColor is tinted as it is drawn:
+      // one bitmap serves every color.
+      if (image.usesOnlyCurrentColor) {
+        _tint = color;
+      } else {
+        image = SvgCache.shared.parse(
+          text,
+          fonts: fonts,
+          currentColor: color.toARGB32(),
+        );
+      }
+    }
     _image = image;
     if (image != null && image.hasImages) _loadImages(image);
     _error = switch (image) {
@@ -341,6 +371,7 @@ class _FluffySvgState extends State<FluffySvg> {
     image.loadImages().then((decoded) {
       if (!decoded) return;
       SvgPictureCache.shared.evict(image);
+      SvgRasterCache.shared.evict(image);
       if (mounted && identical(_image, image)) setState(() {});
     });
   }
@@ -377,6 +408,8 @@ class _FluffySvgState extends State<FluffySvg> {
       alignment: widget.alignment,
       matchTextDirection: widget.matchTextDirection,
       colorFilter: widget.colorFilter,
+      tint: _tint,
+      rasterize: widget.rasterize,
     );
     if (widget.excludeFromSemantics) return picture;
     return Semantics(
@@ -397,6 +430,8 @@ class _SvgPicture extends LeafRenderObjectWidget {
     required this.alignment,
     required this.matchTextDirection,
     required this.colorFilter,
+    required this.tint,
+    required this.rasterize,
   });
 
   final SvgImage image;
@@ -406,6 +441,13 @@ class _SvgPicture extends LeafRenderObjectWidget {
   final AlignmentGeometry alignment;
   final bool matchTextDirection;
   final ColorFilter? colorFilter;
+  final Color? tint;
+  final bool rasterize;
+
+  static double _ratio(BuildContext context) =>
+      MediaQuery.maybeDevicePixelRatioOf(context) ??
+      View.maybeOf(context)?.devicePixelRatio ??
+      1;
 
   @override
   RenderSvgPicture createRenderObject(BuildContext context) => RenderSvgPicture(
@@ -417,6 +459,9 @@ class _SvgPicture extends LeafRenderObjectWidget {
     textDirection: Directionality.maybeOf(context),
     matchTextDirection: matchTextDirection,
     colorFilter: colorFilter,
+    tint: tint,
+    rasterize: rasterize,
+    devicePixelRatio: _ratio(context),
   );
 
   @override
@@ -429,6 +474,9 @@ class _SvgPicture extends LeafRenderObjectWidget {
       ..alignment = alignment
       ..textDirection = Directionality.maybeOf(context)
       ..matchTextDirection = matchTextDirection
-      ..colorFilter = colorFilter;
+      ..colorFilter = colorFilter
+      ..tint = tint
+      ..rasterize = rasterize
+      ..devicePixelRatio = _ratio(context);
   }
 }

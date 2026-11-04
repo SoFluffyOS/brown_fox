@@ -2,12 +2,19 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_svg/src/document/document.dart';
 import 'package:fluffy_svg/src/widgets/svg_picture_cache.dart';
+import 'package:fluffy_svg/src/widgets/svg_raster_cache.dart';
 import 'package:flutter/rendering.dart';
 
 /// Lays out and paints a parsed SVG as `RenderImage` lays out a bitmap: a
 /// given width and height, else the picture's natural size within the
 /// constraints, its aspect ratio kept; the picture fitted into the box by
 /// [fit] and [alignment], tinted by [colorFilter].
+///
+/// With [rasterize] on, the picture is drawn as a bitmap rasterized once
+/// at the device pixels it covers (see [SvgRasterCache]) and placed on
+/// whole device pixels, as text glyphs are; colors are applied as it is
+/// drawn. Pictures too large to keep, or drawn rotated or skewed, are
+/// drawn as vectors.
 final class RenderSvgPicture extends RenderBox {
   RenderSvgPicture({
     SvgImage? image,
@@ -19,7 +26,15 @@ final class RenderSvgPicture extends RenderBox {
     ColorFilter? colorFilter,
     bool matchTextDirection = false,
     SvgPictureCache? cache,
+    double devicePixelRatio = 1,
+    bool rasterize = true,
+    Color? tint,
+    SvgRasterCache? rasterCache,
   }) : _image = image,
+       _devicePixelRatio = devicePixelRatio,
+       _rasterize = rasterize,
+       _tint = tint,
+       _rasterCache = rasterCache ?? SvgRasterCache.shared,
        _width = width,
        _height = height,
        _fit = fit,
@@ -99,6 +114,46 @@ final class RenderSvgPicture extends RenderBox {
     markNeedsPaint();
   }
 
+  double _devicePixelRatio;
+  double get devicePixelRatio => _devicePixelRatio;
+  set devicePixelRatio(double value) {
+    if (value == _devicePixelRatio) return;
+    _devicePixelRatio = value;
+    markNeedsPaint();
+  }
+
+  bool _rasterize;
+  bool get rasterize => _rasterize;
+  set rasterize(bool value) {
+    if (value == _rasterize) return;
+    _rasterize = value;
+    markNeedsPaint();
+  }
+
+  /// The color a picture painted only in `currentColor` is tinted to.
+  Color? _tint;
+  Color? get tint => _tint;
+  set tint(Color? value) {
+    if (value == _tint) return;
+    _tint = value;
+    markNeedsPaint();
+  }
+
+  SvgRasterCache _rasterCache;
+  SvgRasterCache get rasterCache => _rasterCache;
+  set rasterCache(SvgRasterCache? value) {
+    final next = value ?? SvgRasterCache.shared;
+    if (identical(next, _rasterCache)) return;
+    _rasterCache = next;
+    markNeedsPaint();
+  }
+
+  ColorFilter? get _effectiveFilter => switch ((_colorFilter, _tint)) {
+    (final filter?, _) => filter,
+    (null, final color?) => ColorFilter.mode(color, BlendMode.srcIn),
+    _ => null,
+  };
+
   SvgPictureCache _cache;
   SvgPictureCache get cache => _cache;
   set cache(SvgPictureCache? value) {
@@ -171,7 +226,11 @@ final class RenderSvgPicture extends RenderBox {
         target.bottom > box.bottom;
     canvas.save();
     if (clipped) canvas.clipRect(box);
-    if (_colorFilter case final filter?) {
+    if (_rasterize && _drawRaster(canvas, picture, target, flipped)) {
+      canvas.restore();
+      return;
+    }
+    if (_effectiveFilter case final filter?) {
       canvas.saveLayer(target, ui.Paint()..colorFilter = filter);
     }
     canvas.translate(target.left, target.top);
@@ -183,7 +242,51 @@ final class RenderSvgPicture extends RenderBox {
     canvas.drawPicture(
       _cache.pictureOf(picture, target.width, target.height),
     );
-    if (_colorFilter != null) canvas.restore();
+    if (_effectiveFilter != null) canvas.restore();
     canvas.restore();
+  }
+
+  /// Draws [picture] into [target] as a cached bitmap on whole device
+  /// pixels; false when it is to be drawn as vectors.
+  bool _drawRaster(
+    Canvas canvas,
+    SvgImage picture,
+    Rect target,
+    bool flipped,
+  ) {
+    final m = canvas.getTransform();
+    final upright = m[1] == 0 && m[4] == 0 && m[0] > 0 && m[5] > 0;
+    if (!upright) return false;
+    final scaleX = m[0] * _devicePixelRatio;
+    final scaleY = m[5] * _devicePixelRatio;
+    final pixelWidth = (target.width * scaleX).round();
+    final pixelHeight = (target.height * scaleY).round();
+    final raster = _rasterCache.rasterOf(picture, pixelWidth, pixelHeight);
+    if (raster == null) return false;
+    // Whole device pixels, relative to the layer, as glyphs are placed.
+    final deviceLeft = ((m[12] + target.left * m[0]) * _devicePixelRatio)
+        .roundToDouble();
+    final deviceTop = ((m[13] + target.top * m[5]) * _devicePixelRatio)
+        .roundToDouble();
+    final dest = Rect.fromLTWH(
+      (deviceLeft / _devicePixelRatio - m[12]) / m[0],
+      (deviceTop / _devicePixelRatio - m[13]) / m[5],
+      pixelWidth / scaleX,
+      pixelHeight / scaleY,
+    );
+    final paint = Paint()..filterQuality = FilterQuality.low;
+    if (_effectiveFilter case final filter?) paint.colorFilter = filter;
+    if (flipped) {
+      canvas
+        ..translate(dest.left * 2 + dest.width, 0)
+        ..scale(-1, 1);
+    }
+    canvas.drawImageRect(
+      raster,
+      Rect.fromLTWH(0, 0, pixelWidth.toDouble(), pixelHeight.toDouble()),
+      dest,
+      paint,
+    );
+    return true;
   }
 }

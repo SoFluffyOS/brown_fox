@@ -45,7 +45,12 @@ final class _Bundle extends CachingAssetBundle {
 }
 
 void main() {
-  setUp(FluffySvg.clearCaches);
+  setUp(() {
+    FluffySvg.clearCaches();
+    SvgRasterCache.shared
+      ..hits = 0
+      ..misses = 0;
+  });
 
   group('FluffySvg size', () {
     testWidgets('takes the width and height of the svg', (tester) async {
@@ -232,6 +237,62 @@ void main() {
       }
       expect(cache.length, 2);
       cache.clear();
+    });
+  });
+
+  group('SvgRasterCache', () {
+    testWidgets('an icon is rasterized once, at the device pixels it covers', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final cache = SvgRasterCache.shared;
+      await tester.pumpWidget(
+        host(
+          Column(
+            children: [
+              for (var index = 0; index < 5; index++)
+                FluffySvg.string(redSquare, width: 16, height: 16),
+            ],
+          ),
+        ),
+      );
+      expect(cache.misses, 1);
+      expect(cache.bytes, 32 * 32 * 4);
+      await tester.pump();
+      expect(cache.misses, 1);
+    });
+
+    testWidgets('a currentColor icon is tinted, not rasterized again', (
+      tester,
+    ) async {
+      final cache = SvgRasterCache.shared;
+      for (final color in [const Color(0xFF00FF00), const Color(0xFF0000FF)]) {
+        await tester.pumpWidget(
+          host(
+            RepaintBoundary(
+              key: const ValueKey('shot'),
+              child: FluffySvg.string(wide, currentColor: color),
+            ),
+          ),
+        );
+        expect(await pixelAt(tester, 20, 5), color.toARGB32());
+      }
+      expect(cache.misses, 1);
+    });
+
+    testWidgets('a large picture is drawn as vectors', (tester) async {
+      await tester.pumpWidget(
+        host(FluffySvg.string(redSquare, width: 600, height: 600)),
+      );
+      expect(SvgRasterCache.shared.length, 0);
+    });
+
+    testWidgets('rasterize off draws vectors', (tester) async {
+      await tester.pumpWidget(
+        host(FluffySvg.string(redSquare, rasterize: false)),
+      );
+      expect(SvgRasterCache.shared.length, 0);
     });
   });
 }

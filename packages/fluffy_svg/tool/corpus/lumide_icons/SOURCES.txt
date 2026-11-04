@@ -1,1 +1,3 @@
 # Copies of the SVG icons Lumide ships, read from its repository (packages/icons/assets/icons/files/dart.svg, pub_packages/lumide_flutter/assets/icon_flutter_solid.svg, pub_packages/sofluffy_design_system/assets/icons/*.svg, apps/lumide_docs/web/images/logo.svg).
+
+material/: the file, file_named and folder icons of the lumide_material_icons plugin (lumide_plugins/lumide_material_icons/icons), with their LICENSE.

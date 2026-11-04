@@ -457,6 +457,53 @@ final class SvgRenderer
         .multiply(Affine.translate(-minX, -minY));
   }
 
+  /// Whether everything under [root] is painted in `currentColor` alone
+  /// (or not at all), with no gradient, pattern, image, filter or mask: a
+  /// picture drawn once can then be tinted to any color.
+  bool usesOnlyCurrentColor(int root) {
+    var painted = false;
+    for (final node in arena.descendants(root)) {
+      if (!arena.isElement(node)) continue;
+      final name = _atoms.resolve(arena.tagAtom[node]);
+      if (name == 'image' ||
+          name == 'filter' ||
+          name == 'mask' ||
+          name == 'lineargradient' ||
+          name == 'radialgradient' ||
+          name == 'pattern') {
+        return false;
+      }
+      final style = styles.styleOf(node);
+      if (style.rawAtom(Prop.filter) >= 0 &&
+          _atoms.resolve(style.rawAtom(Prop.filter)).trim() != 'none') {
+        return false;
+      }
+      final drawn = switch (name) {
+        'path' ||
+        'rect' ||
+        'circle' ||
+        'ellipse' ||
+        'line' ||
+        'polyline' ||
+        'polygon' ||
+        'text' => true,
+        _ => false,
+      };
+      if (!drawn) continue;
+      for (final prop in [Prop.fill, Prop.stroke]) {
+        switch (style.kindOf(prop)) {
+          case ValueKind.none:
+            break;
+          case ValueKind.currentColor:
+            painted = true;
+          default:
+            return false;
+        }
+      }
+    }
+    return painted;
+  }
+
   /// Whether [svg] has a usable `viewBox`.
   bool hasViewBox(int svg) => _box(svg) != null;
 

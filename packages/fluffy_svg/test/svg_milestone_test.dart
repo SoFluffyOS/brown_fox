@@ -45,4 +45,35 @@ void main() {
     final millis = best(() => drawOnce(badge));
     expect(millis, lessThan(5), reason: 'badge $millis ms');
   });
+
+  test('200 cached icons are recorded without rasterizing, under 0.5 ms', () {
+    final image = SvgImage.parse(icon);
+    if (image == null) fail('no icon');
+    final cache = SvgRasterCache();
+    final paint = ui.Paint()
+      ..colorFilter = const ui.ColorFilter.mode(
+        ui.Color(0xFF6A9FB5),
+        ui.BlendMode.srcIn,
+      );
+    void frame() {
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      for (var index = 0; index < 200; index++) {
+        final raster = cache.rasterOf(image, 48, 48);
+        if (raster == null) continue;
+        canvas.drawImageRect(
+          raster,
+          const ui.Rect.fromLTWH(0, 0, 48, 48),
+          ui.Rect.fromLTWH(index * 2.0, 0, 24, 24),
+          paint,
+        );
+      }
+      recorder.endRecording().dispose();
+    }
+
+    final millis = best(frame);
+    expect(cache.misses, 1);
+    expect(millis, lessThan(0.5), reason: '200 icons $millis ms');
+    cache.clear();
+  });
 }
