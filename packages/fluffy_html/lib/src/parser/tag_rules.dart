@@ -94,8 +94,7 @@ abstract final class TagRules {
 
   /// Whether the search for an element [incoming] ends must stop at [open].
   static bool impliedEndStops(int incoming, int open) => switch (incoming) {
-    Atoms.li => open == Atoms.ul || open == Atoms.ol,
-    Atoms.dt || Atoms.dd => open == Atoms.dl,
+    Atoms.li || Atoms.dt || Atoms.dd => _fencesListItem(open),
     Atoms.td || Atoms.th => open == Atoms.tr || open == Atoms.table,
     Atoms.tr ||
     Atoms.tbody ||
@@ -103,6 +102,55 @@ abstract final class TagRules {
     Atoms.tfoot => open == Atoms.table,
     Atoms.option => open == Atoms.select || open == Atoms.optgroup,
     Atoms.optgroup => open == Atoms.select,
+    _ => false,
+  };
+
+  /// Whether the search for an open `<li>`, `<dt>` or `<dd>` to close
+  /// stops at [open]: an element of the parser's special kind other than
+  /// address, div and p, a `<template>` or a table cell among them, so a
+  /// list item inside a template never closes one outside it.
+  static bool _fencesListItem(int open) => switch (open) {
+    Atoms.address || Atoms.div || Atoms.p => false,
+    Atoms.ul ||
+    Atoms.ol ||
+    Atoms.dl ||
+    Atoms.menu ||
+    Atoms.template ||
+    Atoms.td ||
+    Atoms.th ||
+    Atoms.tr ||
+    Atoms.table ||
+    Atoms.tbody ||
+    Atoms.thead ||
+    Atoms.tfoot ||
+    Atoms.caption ||
+    Atoms.button ||
+    Atoms.select ||
+    Atoms.section ||
+    Atoms.article ||
+    Atoms.aside ||
+    Atoms.nav ||
+    Atoms.header ||
+    Atoms.footer ||
+    Atoms.main ||
+    Atoms.blockquote ||
+    Atoms.fieldset ||
+    Atoms.figure ||
+    Atoms.figcaption ||
+    Atoms.details ||
+    Atoms.summary ||
+    Atoms.center ||
+    Atoms.pre ||
+    Atoms.form ||
+    Atoms.h1 ||
+    Atoms.h2 ||
+    Atoms.h3 ||
+    Atoms.h4 ||
+    Atoms.h5 ||
+    Atoms.h6 ||
+    Atoms.iframe ||
+    Atoms.body ||
+    Atoms.html => true,
     _ => false,
   };
 

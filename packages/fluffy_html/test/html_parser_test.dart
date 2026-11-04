@@ -114,6 +114,21 @@ void main() {
       expect(dumpBody('<ul><li><b>a<li>b</ul>'), 'body(ul(li(b("a"))li("b")))');
     });
 
+    test('an li closes no li past a template or another special element', () {
+      expect(
+        dumpBody('<ul><li>a<template><li>b</template></ul>'),
+        dumpBody('<ul><li>a<template><li>b</li></template></li></ul>'),
+      );
+      expect(
+        dumpBody('<ul><li><section><li>b</section></ul>'),
+        'body(ul(li(section(li("b")))))',
+      );
+      expect(
+        dumpBody('<ul><li><div><li>b</div></ul>'),
+        'body(ul(li(div())li("b")))',
+      );
+    });
+
     test('nested lists keep their own items', () {
       expect(
         dumpBody('<ul><li>a<ul><li>b</ul><li>c</ul>'),
