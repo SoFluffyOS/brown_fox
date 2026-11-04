@@ -2,6 +2,19 @@ import 'package:fluffy_render/testing/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('a picture in a row takes its width from the height it is given '
+      'through its ratio, unless its width attribute gives one', () {
+    final doc = layoutHtml(
+      '<div style="display:flex;height:30px;width:200px">'
+      '<svg id="a" width="28" height="28" viewBox="0 0 28 28" '
+      'style="height:100%;width:auto"></svg><svg id="b" width="28" '
+      'height="28" viewBox="0 0 28 28" style="height:100%"></svg></div>',
+      width: 400,
+    );
+    expect(doc.layout.borderBoxInDocument(doc.byId('a')).width, 30);
+    expect(doc.layout.borderBoxInDocument(doc.byId('b')).width, 28);
+  });
+
   test('the width and height attributes of an svg take units', () {
     final doc = layoutHtml(
       '<div style="font-size:14px"><svg id="a" viewBox="0 0 24 24" '

@@ -479,6 +479,18 @@ final class FlexLayouter {
       };
     }
     if (hasSize) basis = toBorderBox(style.lengthOf(sizeProp, basisBasis));
+    final autoBasis =
+        isRow &&
+        !isText &&
+        !hasBasisLength &&
+        !hasSize &&
+        style.kindOf(Prop.flexBasis) == ValueKind.auto &&
+        style.kindOf(Prop.width) == ValueKind.auto;
+    if (autoBasis) {
+      if (_widthFromHeight(item, percentHeight) case final width?) {
+        basis = width;
+      }
+    }
     if (basis.isNaN) {
       basis = switch (isRow) {
         true => _contentMain(item, contentWidth),
@@ -507,6 +519,26 @@ final class FlexLayouter {
     if (!basis.isNaN) {
       item.hypothetical = math.min(math.max(basis, item.minMain), item.maxMain);
     }
+  }
+
+  /// The border-box width a picture in a row takes from a height it is
+  /// given through its ratio, or `null` when it has no ratio or no height
+  /// that resolves, a percentage needing the row's [percentHeight].
+  double? _widthFromHeight(_Item item, double? percentHeight) {
+    final style = item.style;
+    if (style.kindOf(Prop.height) != ValueKind.length) return null;
+    final percent = style.percentOf(Prop.height) != 0;
+    if (percent && percentHeight == null) return null;
+    final replaced = engine.measureReplaced(item.node, style);
+    if (replaced == null || !replaced.ratio || replaced.height <= 0) {
+      return null;
+    }
+    final metrics = item.metrics;
+    final borderBox = style.boxSizing == Kw.borderBox;
+    var height = style.lengthOf(Prop.height, percentHeight ?? 0);
+    if (borderBox) height -= metrics.extraHeight;
+    final width = math.max(0.0, height) * replaced.width / replaced.height;
+    return width + metrics.extraWidth;
   }
 
   double _contentMain(_Item item, double contentWidth) {
