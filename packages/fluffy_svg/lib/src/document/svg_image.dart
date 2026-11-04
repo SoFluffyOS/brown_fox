@@ -38,8 +38,10 @@ final class SvgImage {
   }) {
     // An icon has a handful of nodes; the default lanes hold a thousand,
     // about 100 KB a picture. The lanes grow if more are needed.
+    // Atoms copied from the process's table, so the user-agent sheet
+    // parsed once for every document serves this one too.
     final arena = DocumentArena(
-      AtomTable(),
+      documentAtoms(),
       capacity: (source.length ~/ 32).clamp(16, 1024),
     );
     final document = SvgXmlParser(arena).parse(source);
@@ -126,6 +128,12 @@ final class SvgImage {
   }
 
   late final bool _hasViewBox = _renderer.hasViewBox(_root);
+
+  /// Whether the document paints in `currentColor` alone, so a picture of
+  /// it can be tinted to any color when drawn.
+  late final bool usesOnlyCurrentColor = _renderer.usesOnlyCurrentColor(
+    _root,
+  );
 
   /// Whether the document has a `viewBox`.
   bool get hasViewBox => _hasViewBox;
