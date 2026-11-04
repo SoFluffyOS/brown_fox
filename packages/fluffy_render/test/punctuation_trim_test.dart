@@ -100,4 +100,14 @@ void main() {
     expect(rects.first.top, closeTo(24, 0.5));
     expect(rects.first.width, closeTo(40, 0.5));
   });
+
+  test('a mark beside a narrow bracket loses its blank half there', () {
+    if (!_available) return markTestSkipped('the font is not installed');
+    final doc = _layout(
+      '<div id="a">(「</div><div id="b">(</div>'
+      '<div id="c">」)</div><div id="d">)</div>',
+    );
+    expect(_widths(doc, 'a').single - _widths(doc, 'b').single, 8);
+    expect(_widths(doc, 'c').single - _widths(doc, 'd').single, 8);
+  });
 }
