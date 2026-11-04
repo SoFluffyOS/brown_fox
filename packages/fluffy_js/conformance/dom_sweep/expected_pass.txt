@@ -1138,6 +1138,7 @@ sup.radius
 sup.misc
 sup.syscolors
 sup.substitution
+stylev2.width
 stylev2.margin_left
 stylev2.padding_top
 stylev2.top

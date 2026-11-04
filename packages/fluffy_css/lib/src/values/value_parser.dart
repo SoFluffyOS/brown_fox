@@ -413,7 +413,9 @@ final class _CalcParser {
       _failed = true;
       return left;
     }
-    if (!right.isScalar || right.scalar == 0) {
+    // Dividing by zero is infinity (or NaN for zero over zero), which a
+    // property clamps as it clamps calc(infinity * 1px).
+    if (!right.isScalar) {
       _failed = true;
       return left;
     }

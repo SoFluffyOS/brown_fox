@@ -34,6 +34,7 @@ void main() {
     expect(value('width', 'mod(-7px, 3px)', Prop.width).px, 2);
     expect(value('width', 'rem(-7px, 3px)', Prop.width).px, -1);
     expect(value('width', 'calc(infinity * 1px)', Prop.width).px, 33554400);
+    expect(value('width', 'calc(1px / 0)', Prop.width).px, 33554400);
     expect(
       value('width', 'calc(pi * 1px)', Prop.width).px,
       closeTo(3.1416, 1e-4),

@@ -69,12 +69,13 @@ void main() {
       expect(nested?.px, 8);
       expect(ValueParser.length('calc(10px / 4)')?.px, 2.5);
       expect(ValueParser.length('calc(2 * 3px + 1rem)')?.rem, 1);
+      // Dividing by zero is infinity, clamped as calc(infinity * 1px) is.
+      expect(ValueParser.length('calc(10px / 0)')?.px, 33554400);
     });
 
     test('calc rejects invalid expressions', () {
       expect(ValueParser.length('calc(10px * 2px)'), isNull);
       expect(ValueParser.length('calc(10px + 2)'), isNull);
-      expect(ValueParser.length('calc(10px / 0)'), isNull);
       expect(ValueParser.length('calc(1 + 2)'), isNull);
       expect(ValueParser.length('calc(10px +)'), isNull);
     });
