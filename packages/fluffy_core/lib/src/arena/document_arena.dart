@@ -36,8 +36,9 @@ final class DocumentArena {
   final AtomTable atoms;
   final List<SourceText> _sources = [];
 
-  /// A [nodeCeiling] that holds nothing back.
-  static const int noCeiling = 0x3FFFFFFFFFFFFFFF;
+  /// A [nodeCeiling] that holds nothing back: the largest integer a
+  /// JavaScript number holds exactly, so the package compiles for the web.
+  static const int noCeiling = 0x1FFFFFFFFFFFFF;
 
   /// The most nodes the document may hold right now. A host lowers it while
   /// script runs, to what the document held plus what one task may add, so a

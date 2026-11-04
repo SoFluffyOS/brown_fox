@@ -1086,9 +1086,13 @@ final class ParagraphScript {
     _spacedStretches = null;
     _hinted = null;
     _shapeHash =
-        ((_shapeHash * 0x01000193) ^ ((_shapeOp(op) << 56) ^ shapeHash)) &
-        0x3FFFFFFFFFFFFFF;
+        ((_shapeHash * 0x01000193) ^ ((_shapeOp(op) << 46) ^ shapeHash)) &
+        _hashMask;
   }
+
+  /// The bits a shape hash keeps: as many as a JavaScript number holds
+  /// exactly, so the package compiles for the web.
+  static const int _hashMask = 0x1FFFFFFFFFFFFF;
 
   /// Pushing a style without its decoration shapes as pushing the style.
   static int _shapeOp(int op) => switch (op) {
