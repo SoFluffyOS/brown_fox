@@ -366,6 +366,7 @@ final class StyleSheetParser {
     var italic = false;
     var unicodeRange = '';
     var display = FontDisplay.auto;
+    var sizeAdjust = 1.0;
     final sources = <FontSource>[];
     for (final part in _splitDeclarations(body)) {
       final colon = part.indexOf(':');
@@ -386,6 +387,8 @@ final class StyleSheetParser {
           unicodeRange = value;
         case 'font-display':
           display = FontDisplay.parse(value.replaceAll('!important', ''));
+        case 'size-adjust':
+          sizeAdjust = _sizeAdjust(value) ?? sizeAdjust;
         case 'font-style':
           italic =
               value.toLowerCase().startsWith('italic') ||
@@ -404,8 +407,19 @@ final class StyleSheetParser {
         italic: italic,
         unicodeRange: unicodeRange,
         display: display,
+        sizeAdjust: sizeAdjust,
       ),
     );
+  }
+
+  /// A `size-adjust` percentage as a factor, or `null` when it is not a
+  /// percentage of zero or more.
+  static double? _sizeAdjust(String value) {
+    final text = value.trim();
+    if (!text.endsWith('%')) return null;
+    final percent = double.tryParse(text.substring(0, text.length - 1));
+    if (percent == null || percent < 0) return null;
+    return percent / 100;
   }
 
   void _recordImport(String prelude) {

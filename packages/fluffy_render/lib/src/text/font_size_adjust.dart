@@ -1,0 +1,43 @@
+import 'dart:typed_data';
+
+/// The `size-adjust` descriptor of `@font-face`, applied to a font's bytes:
+/// its `head` table's units per em are divided by the factor, so every
+/// glyph, advance and vertical metric the text engine reads from it comes
+/// out scaled together, as Chrome scales a face.
+abstract final class FontSizeAdjust {
+  /// A copy of the TrueType or OpenType font [bytes] drawn [factor] times
+  /// its size, or `null` when the font cannot be read or the factor does
+  /// not change it.
+  static Uint8List? scaled(Uint8List bytes, double factor) {
+    if (factor <= 0 || factor == 1 || bytes.length < 12) return null;
+    final head = _headOffset(bytes);
+    if (head == null || head + 20 > bytes.length) return null;
+    final copy = Uint8List.fromList(bytes);
+    final data = ByteData.sublistView(copy);
+    final unitsPerEm = data.getUint16(head + 18);
+    if (unitsPerEm == 0) return null;
+    // The format allows 16 to 16384 units per em.
+    final adjusted = (unitsPerEm / factor).round().clamp(16, 16384);
+    data.setUint16(head + 18, adjusted);
+    return copy;
+  }
+
+  static int? _headOffset(Uint8List bytes) {
+    final data = ByteData.sublistView(bytes);
+    var start = 0;
+    if (data.getUint32(0) == 0x74746366) {
+      if (bytes.length < 16) return null;
+      start = data.getUint32(12);
+    }
+    if (start + 12 > bytes.length) return null;
+    final count = data.getUint16(start + 4);
+    for (var index = 0; index < count; index++) {
+      final record = start + 12 + index * 16;
+      if (record + 16 > bytes.length) return null;
+      if (data.getUint32(record) == 0x68656164) {
+        return data.getUint32(record + 8);
+      }
+    }
+    return null;
+  }
+}

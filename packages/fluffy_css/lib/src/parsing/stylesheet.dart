@@ -199,6 +199,7 @@ final class FontFaceRule {
     this.italic = false,
     this.unicodeRange = '',
     this.display = FontDisplay.auto,
+    this.sizeAdjust = 1,
   });
 
   final String family;
@@ -216,6 +217,10 @@ final class FontFaceRule {
 
   /// The `font-display` descriptor.
   final FontDisplay display;
+
+  /// The `size-adjust` descriptor as a factor: the face's glyphs and
+  /// metrics are scaled by it, 1 when it is not given.
+  final double sizeAdjust;
 
   /// Whether the face holds the basic Latin letters, so it can stand as the
   /// main face of a family that is split into subsets.

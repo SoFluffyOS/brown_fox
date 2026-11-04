@@ -216,6 +216,17 @@ void main() {
     });
   });
 
+  group('size-adjust', () {
+    test('the descriptor is read as a factor, 1 when missing or invalid', () {
+      final sheet = parser.parse('''
+        @font-face { font-family: A; src: url(a.woff2); size-adjust: 95% }
+        @font-face { font-family: B; src: url(b.woff2) }
+        @font-face { font-family: C; src: url(c.woff2); size-adjust: 2 }
+      ''');
+      expect(sheet.fontFaces.map((face) => face.sizeAdjust), [0.95, 1, 1]);
+    });
+  });
+
   group('font-display', () {
     test('the descriptor is read, auto when missing or unknown', () {
       final sheet = parser.parse('''

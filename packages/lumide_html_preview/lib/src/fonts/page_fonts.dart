@@ -304,6 +304,10 @@ final class PageFonts {
         if (unpacked == null) continue;
         bytes = unpacked;
       }
+      if (FontSizeAdjust.scaled(bytes, load.face.sizeAdjust)
+          case final sized?) {
+        bytes = sized;
+      }
       try {
         await ui.loadFontFromList(bytes, fontFamily: family);
       } on Exception {
