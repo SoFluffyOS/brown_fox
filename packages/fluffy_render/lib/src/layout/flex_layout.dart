@@ -893,7 +893,11 @@ final class FlexLayouter {
       item.baseline = engine.store.baseline[node];
       return;
     }
-    final stretch = _stretchesAcross(item, containerStyle);
+    // In a column that wraps, each line is as wide as its widest item, so
+    // an item first takes the width of its content and is stretched to its
+    // line once the lines are sized.
+    final multiLine = containerStyle.keywordOf(Prop.flexWrap) != Kw.nowrap;
+    final stretch = _stretchesAcross(item, containerStyle) && !multiLine;
     final crossWidth =
         contentWidth - item.crossMarginStart - item.crossMarginEnd;
     // Down a column that grows with its items, an item is measured only

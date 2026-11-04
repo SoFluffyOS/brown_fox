@@ -521,6 +521,7 @@ final class LayoutEngine {
     if (root == DocumentArena.noNode) return viewportWidth;
     return viewportWidth - ScrollbarGutter.ofView(style(root));
   }
+
   double viewportHeight = 600;
 
   /// Blocks laid out, rather than reused, since the engine was made.

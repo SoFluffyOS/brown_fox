@@ -352,6 +352,20 @@ void main() {
     expect(doc.boxOf('bar').height, 200);
   });
 
+  test('a column that wraps makes each line as wide as its widest item and '
+      'stretches the items to it', () {
+    final doc = layoutHtml(
+      '<div style="display:flex;flex-flow:column wrap;height:40px;'
+      'width:300px;font:10px/10px Ahem;align-content:flex-start">'
+      '<div id="a" style="height:20px">aa</div>'
+      '<div id="b" style="height:20px">aaaa</div>'
+      '<div id="c" style="height:20px">a</div></div>',
+    );
+    expect([doc.boxOf('a').x, doc.boxOf('a').width], [0, 40]);
+    expect([doc.boxOf('b').x, doc.boxOf('b').width], [0, 40]);
+    expect([doc.boxOf('c').x, doc.boxOf('c').width], [40, 10]);
+  });
+
   test('text and the <br>s and comments between it are one anonymous item, '
       'as in Chrome', () {
     const column =
