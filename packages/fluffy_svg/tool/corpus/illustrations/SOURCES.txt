@@ -1,0 +1,9 @@
+# Illustrations fetched once on 2026-11-05, kept as test files. name: source, licence
+flag_mexico: https://commons.wikimedia.org/wiki/File:Flag_of_Mexico.svg, public domain
+flag_ecuador: https://commons.wikimedia.org/wiki/File:Flag_of_Ecuador.svg, public domain
+flag_spain: https://commons.wikimedia.org/wiki/File:Flag_of_Spain.svg, public domain
+flag_brazil: https://commons.wikimedia.org/wiki/File:Flag_of_Brazil.svg, public domain
+flag_united_states: https://commons.wikimedia.org/wiki/File:Flag_of_the_United_States.svg, public domain
+twemoji_lion: https://github.com/jdecked/twemoji/blob/main/assets/svg/1f981.svg, CC BY 4.0, Copyright 2019 Twitter, Inc and other contributors
+twemoji_globe: https://github.com/jdecked/twemoji/blob/main/assets/svg/1f30d.svg, CC BY 4.0, Copyright 2019 Twitter, Inc and other contributors
+twemoji_ferris_wheel: https://github.com/jdecked/twemoji/blob/main/assets/svg/1f3a1.svg, CC BY 4.0, Copyright 2019 Twitter, Inc and other contributors
