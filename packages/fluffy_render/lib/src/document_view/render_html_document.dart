@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
+import 'package:fluffy_render/src/document_view/document_source.dart';
 import 'package:fluffy_render/src/document_view/document_text.dart';
 import 'package:fluffy_render/src/document_view/html_slot.dart';
 import 'package:fluffy_render/src/document_view/slot_sizes.dart';
@@ -27,11 +29,16 @@ class HtmlSlotParentData extends ContainerBoxParentData<RenderBox> {
 
   BoxConstraints? _laidOutWith;
   Size? _laidOutSize;
+  double? _baseline;
 }
 
 /// A [FluffyDocument] laid out as tall as it is, as text is: the page at
 /// the width it is given, with host widgets in place of the elements they
 /// stand for, links that call back, and the text cursor over text.
+///
+/// At rest it keeps the picture it drew and lets a small page's document go
+/// ([DocumentSource.releasable]); the next layout, link test or selection
+/// makes it again.
 class RenderHtmlDocument extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, HtmlSlotParentData>,
@@ -42,50 +49,64 @@ class RenderHtmlDocument extends RenderBox
         TextPieceHost,
         SelectionOrder {
   RenderHtmlDocument({
-    required FluffyDocument document,
-    required SlotSizes slotSizes,
+    required DocumentSource source,
     this.onLinkTap,
     double viewportHeight = 600,
     SelectionRegistrar? registrar,
     DocumentSelectionDelegate? selectionDelegate,
     Color selectionColor = const Color(0x663390FF),
-  }) : _document = document,
-       _slotSizes = slotSizes,
+  }) : _source = source,
        _viewportHeight = viewportHeight,
        _registrar = registrar,
-       _selectionDelegate = selectionDelegate,
-       _painter = HtmlPainter(document, showScrollbars: false) {
-    slotSizes.layouter = this;
+       _selectionDelegate = selectionDelegate {
+    source.slotSizes.layouter = this;
     selectionDelegate?.order = this;
     _selectionPaint.color = selectionColor;
     _tap = TapGestureRecognizer(debugOwner: this)..onTap = _tapped;
   }
 
-  FluffyDocument _document;
-  SlotSizes _slotSizes;
-  HtmlPainter _painter;
+  DocumentSource _source;
+  HtmlPainter? _painter;
+  var _painterGeneration = -1;
   late final TapGestureRecognizer _tap;
 
-  FluffyDocument get document => _document;
+  DocumentSource get source => _source;
 
-  set document(FluffyDocument value) {
-    if (identical(value, _document)) return;
+  set source(DocumentSource value) {
+    if (identical(value, _source)) return;
     if (attached) _unlisten();
-    _document = value;
-    _painter.dispose();
-    _painter = HtmlPainter(value, showScrollbars: false);
+    if (identical(_source.slotSizes.layouter, this)) {
+      _source.slotSizes.layouter = null;
+    }
+    _source = value..slotSizes.layouter = this;
+    _dropPainter();
     if (attached) _listen();
     _resetSelection();
+    _laidOut = false;
+    _pictureStale = true;
     markNeedsLayout();
   }
 
-  SlotSizes get slotSizes => _slotSizes;
+  /// The document, made again from the markup if it was let go of.
+  FluffyDocument get document {
+    final document = _source.document;
+    if (_painterGeneration != _source.generation) {
+      _painter?.dispose();
+      _painter = HtmlPainter(document, showScrollbars: false);
+      _painterGeneration = _source.generation;
+    }
+    return document;
+  }
 
-  set slotSizes(SlotSizes value) {
-    if (identical(value, _slotSizes)) return;
-    if (identical(_slotSizes.layouter, this)) _slotSizes.layouter = null;
-    _slotSizes = value..layouter = this;
-    markNeedsLayout();
+  HtmlPainter get _livePainter {
+    document;
+    return _painter ?? HtmlPainter(document, showScrollbars: false);
+  }
+
+  void _dropPainter() {
+    _painter?.dispose();
+    _painter = null;
+    _painterGeneration = -1;
   }
 
   /// Called with the `href` of a link that was tapped.
@@ -99,17 +120,29 @@ class RenderHtmlDocument extends RenderBox
   set viewportHeight(double value) {
     if (value == _viewportHeight) return;
     _viewportHeight = value;
+    _contentChanged = true;
     markNeedsLayout();
   }
 
   void _listen() {
-    _document.addListener(markNeedsLayout);
-    _document.repaints.addListener(markNeedsPaint);
+    _source.addListener(_sourceChanged);
+    _source.repaints.addListener(_repainted);
   }
 
   void _unlisten() {
-    _document.removeListener(markNeedsLayout);
-    _document.repaints.removeListener(markNeedsPaint);
+    _source.removeListener(_sourceChanged);
+    _source.repaints.removeListener(_repainted);
+  }
+
+  void _sourceChanged() {
+    _contentChanged = true;
+    _pictureStale = true;
+    markNeedsLayout();
+  }
+
+  void _repainted() {
+    _pictureStale = true;
+    markNeedsPaint();
   }
 
   @override
@@ -121,6 +154,7 @@ class RenderHtmlDocument extends RenderBox
   @override
   void detach() {
     _unlisten();
+    _cancelRelease();
     super.detach();
   }
 
@@ -131,8 +165,13 @@ class RenderHtmlDocument extends RenderBox
       _selectionDelegate?.order = null;
     }
     _tap.dispose();
-    _painter.dispose();
-    if (identical(_slotSizes.layouter, this)) _slotSizes.layouter = null;
+    _dropPainter();
+    _picture?.dispose();
+    _picture = null;
+    _cancelRelease();
+    if (identical(_source.slotSizes.layouter, this)) {
+      _source.slotSizes.layouter = null;
+    }
     super.dispose();
   }
 
@@ -163,7 +202,8 @@ class RenderHtmlDocument extends RenderBox
     child.layout(constraints, parentUsesSize: true);
     data
       .._laidOutWith = constraints
-      .._laidOutSize = child.size;
+      .._laidOutSize = child.size
+      .._baseline = null;
     return child.size;
   }
 
@@ -197,10 +237,16 @@ class RenderHtmlDocument extends RenderBox
   @override
   double? slotBaseline(int node) {
     final child = _slotOf(node);
-    if (child == null || !_layingOut) return null;
-    if (_dataOf(child).placement != HtmlSlotPlacement.inline) return null;
-    if (_dataOf(child)._laidOutWith == null) return null;
-    return child.getDistanceToBaseline(TextBaseline.alphabetic, onlyReal: true);
+    if (child == null) return null;
+    final data = _dataOf(child);
+    if (data.placement != HtmlSlotPlacement.inline) return null;
+    if (data._laidOutWith == null) return null;
+    // Between layouts the baseline measured last stands, as the size does.
+    if (!_layingOut) return data._baseline;
+    return data._baseline = child.getDistanceToBaseline(
+      TextBaseline.alphabetic,
+      onlyReal: true,
+    );
   }
 
   // Layout.
@@ -230,52 +276,71 @@ class RenderHtmlDocument extends RenderBox
         false => _unboundedWidth,
       };
 
+  /// Whether the page was laid out, and nothing it shows changed since.
+  var _laidOut = false;
+  var _contentChanged = true;
+  var _laidOutSize = Size.zero;
+
   @override
   void performLayout() {
     final width = _widthFor(constraints);
     final widthChanged = width != _width;
     _width = width;
-    final arena = _document.arena;
     _slots.clear();
+    final changed = <int>[];
     var child = firstChild;
     while (child != null) {
       final data = _dataOf(child);
-      if (data.node >= 0 && data.node < arena.length) {
+      if (data.node >= 0) {
         _slots[data.node] = child;
-        _noteResize(child, data, widthChanged: widthChanged);
+        if (_resized(child, data, widthChanged: widthChanged)) {
+          changed.add(data.node);
+        }
       }
       child = data.nextSibling;
     }
+    final same =
+        _laidOut && !widthChanged && !_contentChanged && changed.isEmpty;
+    if (same) {
+      size = constraints.constrain(_laidOutSize);
+      _scheduleRelease();
+      return;
+    }
+    final document = this.document;
+    for (final node in changed) {
+      if (node < document.arena.length) {
+        document.arena.markDirty(node, DirtyFlags.layout);
+      }
+    }
     _layingOut = true;
     try {
-      _document.pump(width, _viewportHeight);
+      document.pump(width, _viewportHeight);
     } finally {
       _layingOut = false;
     }
     _placeSlots();
-    size = constraints.constrain(Size(width, contentHeight));
+    _laidOutSize = Size(width, contentHeight);
+    size = constraints.constrain(_laidOutSize);
+    _laidOut = true;
+    _contentChanged = false;
+    _pictureStale = true;
+    markNeedsPaint();
     _readText();
   }
 
-  /// A widget whose size changed since layout last measured it makes its
-  /// element's box lay out again; so does an inline one after the page
-  /// changed width, which is as wide as it may grow.
-  void _noteResize(
+  /// Whether [child] needs its element laid out again: a widget whose size
+  /// changed since layout last measured it, one not measured yet, or an
+  /// inline one after the page changed width, which is as wide as it may
+  /// grow.
+  bool _resized(
     RenderBox child,
     HtmlSlotParentData data, {
     required bool widthChanged,
   }) {
-    final arena = _document.arena;
     final inline = data.placement == HtmlSlotPlacement.inline;
     final constraints = data._laidOutWith;
-    if (constraints == null) {
-      arena.markDirty(data.node, DirtyFlags.layout);
-      return;
-    }
-    if (inline && widthChanged) {
-      arena.markDirty(data.node, DirtyFlags.layout);
-      return;
-    }
+    if (constraints == null) return true;
+    if (inline && widthChanged) return true;
     final before = data._laidOutSize;
     _layingOut = true;
     try {
@@ -283,13 +348,13 @@ class RenderHtmlDocument extends RenderBox
     } finally {
       _layingOut = false;
     }
-    if (child.size != before) arena.markDirty(data.node, DirtyFlags.layout);
+    return child.size != before;
   }
 
   /// The height of the page's content: the root element's box, which holds
   /// the margins of what is in it.
   double get contentHeight {
-    final engine = _document.layout;
+    final engine = document.layout;
     final root = engine.rootElement();
     if (root == DocumentArena.noNode) return 0;
     final box = engine.borderBoxInDocument(root);
@@ -297,7 +362,8 @@ class RenderHtmlDocument extends RenderBox
   }
 
   void _placeSlots() {
-    final engine = _document.layout;
+    final document = this.document;
+    final engine = document.layout;
     var child = firstChild;
     while (child != null) {
       final data = _dataOf(child);
@@ -317,7 +383,7 @@ class RenderHtmlDocument extends RenderBox
         }
       }
       if (shown) {
-        final style = _document.styles.styleOf(data.node);
+        final style = document.styles.styleOf(data.node);
         final metrics = BoxMetrics(style, _width);
         final box = engine.borderBoxInDocument(data.node);
         data.offset = Offset(
@@ -330,11 +396,12 @@ class RenderHtmlDocument extends RenderBox
   }
 
   bool _isShown(int node) {
-    final arena = _document.arena;
+    final document = this.document;
+    final arena = document.arena;
     var cursor = node;
     var below = DocumentArena.noNode;
     while (cursor > 0 && arena.isElement(cursor)) {
-      if (_document.styles.styleOf(cursor).isDisplayNone) return false;
+      if (document.styles.styleOf(cursor).isDisplayNone) return false;
       final closedDetails =
           arena.atoms.resolve(arena.tagAtom[cursor]) == 'details' &&
           !arena.hasAttribute(cursor, arena.atoms.intern('open')) &&
@@ -349,15 +416,19 @@ class RenderHtmlDocument extends RenderBox
 
   // Painting.
 
+  /// The page as last drawn, replayed until it changes.
+  ui.Picture? _picture;
+  var _pictureStale = true;
+
   @override
   void paint(PaintingContext context, Offset offset) {
+    if (_pictureStale || _picture == null) _record();
     final canvas = context.canvas
       ..save()
       ..translate(offset.dx, offset.dy);
-    _painter.paint(canvas, Offset.zero & size);
+    if (_picture case final picture?) canvas.drawPicture(picture);
     _paintSelection(canvas);
     canvas.restore();
-    _document.markPainted();
     var child = firstChild;
     while (child != null) {
       final data = _dataOf(child);
@@ -365,6 +436,63 @@ class RenderHtmlDocument extends RenderBox
       child = data.nextSibling;
     }
     _paintHandles(context, offset);
+    _scheduleRelease();
+  }
+
+  void _record() {
+    final recorder = ui.PictureRecorder();
+    _livePainter.paint(Canvas(recorder), Offset.zero & size);
+    _picture?.dispose();
+    _picture = recorder.endRecording();
+    _pictureStale = false;
+    document.markPainted();
+  }
+
+  // Letting the document go at rest.
+
+  Timer? _release;
+
+  /// What a page let go of still answers: the text it reads out and where
+  /// its links are.
+  String? _shownTextAtRest;
+  List<(Rect, String)> _linksAtRest = const [];
+
+  void _scheduleRelease() {
+    if (!_source.releasable || !_source.isLoaded || _release != null) return;
+    _release = Timer(Duration.zero, _releaseDocument);
+  }
+
+  void _cancelRelease() {
+    _release?.cancel();
+    _release = null;
+  }
+
+  void _releaseDocument() {
+    _release = null;
+    if (!attached || !_source.isLoaded || _contentChanged) return;
+    if (_pictureStale || !_laidOut) return;
+    final selecting = _pieces.any((piece) => piece?.range != null);
+    if (selecting) return;
+    final document = _source.document;
+    _shownTextAtRest = _readShownText(document);
+    _linksAtRest = _readLinks(document);
+    for (final piece in _pieces) {
+      piece?.rest();
+    }
+    _text = DocumentText.empty();
+    _dropPainter();
+    _source.release();
+  }
+
+  List<(Rect, String)> _readLinks(FluffyDocument document) {
+    final arena = document.arena;
+    final rects = ClientRects(document.layout);
+    return [
+      for (var node = 0; node < arena.length; node++)
+        if (arena.isElement(node) && arena.tagAtom[node] == Atoms.a)
+          if (arena.attribute(node, Atoms.hrefAttr) case final href?)
+            for (final rect in rects.of(node)) (rect, href),
+    ];
   }
 
   @override
@@ -405,8 +533,15 @@ class RenderHtmlDocument extends RenderBox
   /// The `href` of the link at [position], or `null`.
   String? linkAt(Offset position) {
     if (!hasSize) return null;
-    final engine = _document.layout;
-    final arena = _document.arena;
+    if (!_source.isLoaded) {
+      for (final (rect, href) in _linksAtRest) {
+        if (rect.contains(position)) return href;
+      }
+      return null;
+    }
+    final document = this.document;
+    final engine = document.layout;
+    final arena = document.arena;
     var node = HitTester(engine).hitTest(position.dx, position.dy);
     while (node > 0) {
       if (arena.isElement(node) && arena.tagAtom[node] == Atoms.a) {
@@ -498,7 +633,14 @@ class RenderHtmlDocument extends RenderBox
   /// what the widgets standing in for elements show.
   String get shownText {
     if (!hasSize) return '';
-    final text = DocumentText.read(_document, const []);
+    if (!_source.isLoaded) {
+      if (_shownTextAtRest case final text?) return text;
+    }
+    return _readShownText(document);
+  }
+
+  static String _readShownText(FluffyDocument document) {
+    final text = DocumentText.read(document, const []);
     if (text.runs.isEmpty) return '';
     return text.textBetween(
       (run: 0, offset: 0),
@@ -561,7 +703,22 @@ class RenderHtmlDocument extends RenderBox
 
   @override
   ui.Paragraph paragraphOf(InlineRun run) =>
-      _document.layout.inline.paragraphFor(run);
+      document.layout.inline.paragraphFor(run);
+
+  /// Makes the page's text again after the document was let go of, for a
+  /// selection event: the same markup lays out the same, the widgets at
+  /// the sizes they had.
+  @override
+  void ensureText() {
+    if (_source.isLoaded && _text.runs.isNotEmpty) return;
+    if (!_laidOut) return;
+    final document = this.document;
+    document.pump(_width, _viewportHeight);
+    _readText(force: true);
+  }
+
+  @override
+  bool get hasText => _source.isLoaded && _text.runs.isNotEmpty;
 
   @override
   List<ui.Rect?> get blockSlotRects => _blockRects;
@@ -602,12 +759,13 @@ class RenderHtmlDocument extends RenderBox
 
   /// Reads the text of the layout just made and gives each piece of it
   /// between widgets a [TextPiece] in the selection area.
-  void _readText() {
+  void _readText({bool force = false}) {
     final registrar = _registrar;
-    if (registrar == null) return;
+    if (registrar == null && !force) return;
     final nodes = _slots.keys.toList()..sort();
     _slotNodes = nodes;
-    _text = DocumentText.read(_document, nodes);
+    _text = DocumentText.read(document, nodes);
+    if (registrar == null) return;
     _blockRects = [
       for (final node in nodes)
         switch (_slots[node]) {

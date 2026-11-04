@@ -1,11 +1,10 @@
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
-import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
+import 'package:fluffy_render/src/document_view/document_source.dart';
 import 'package:fluffy_render/src/document_view/html_slot.dart';
 import 'package:fluffy_render/src/document_view/html_slot_element.dart';
 import 'package:fluffy_render/src/document_view/render_html_document.dart';
-import 'package:fluffy_render/src/document_view/slot_sizes.dart';
 import 'package:fluffy_render/src/document_view/text_style_sheet.dart';
 import 'package:fluffy_render/src/text/text.dart';
 import 'package:flutter/rendering.dart';
@@ -67,86 +66,61 @@ class HtmlDocumentView extends StatefulWidget {
 typedef _Slot = ({int node, HtmlSlot slot});
 
 class _HtmlDocumentViewState extends State<HtmlDocumentView> {
-  FluffyDocument? _document;
-  SlotSizes _slotSizes = SlotSizes();
+  DocumentSource? _source;
   List<_Slot> _slots = const [];
   final DocumentSelectionDelegate _selection = DocumentSelectionDelegate();
-  String? _sheet;
-
-  /// What the page was parsed and styled from, to tell what changed.
-  String? _parsedHtml;
-  FontResolver? _parsedFonts;
   HtmlSlotBuilder? _builtWith;
 
   @override
   void dispose() {
-    _document?.dispose();
+    _source?.dispose();
     _selection.dispose();
     super.dispose();
   }
 
   FontResolver get _fonts => widget.fonts ?? HtmlDocumentView.sharedFonts;
 
-  FluffyDocument _documentFor(BuildContext context) {
-    final sheet = _sheetFor(context);
-    final current = _document;
+  DocumentSource _sourceFor(BuildContext context) {
+    final sheets = _sheetsFor(context);
+    final current = _source;
     final reparse =
         current == null ||
-        _parsedHtml != widget.html ||
-        !identical(_parsedFonts, _fonts);
+        current.html != widget.html ||
+        !identical(current.fonts, _fonts);
     if (!reparse) {
-      if (sheet.join('\n') != _sheet) {
-        _sheet = sheet.join('\n');
-        current.extraSheets
-          ..clear()
-          ..addAll(sheet);
-        current
-          ..reloadStyles()
-          ..notifyChanged();
-      }
+      current.setSheets(sheets);
       if (!identical(_builtWith, widget.slotBuilder)) _collectSlots(current);
       return current;
     }
     current?.dispose();
-    _slotSizes = SlotSizes();
-    final document = FluffyDocument(
+    final source = DocumentSource(
+      html: widget.html,
+      sheets: sheets,
       fonts: _fonts,
-      replacedSizes: _slotSizes,
-      styleOnDemand: false,
-      capacity: _capacityFor(widget.html),
       atoms: HtmlDocumentView.sharedAtoms,
       stylePool: HtmlDocumentView.sharedStyles,
     );
-    document
-      ..extraSheets.addAll(sheet)
-      ..parse(StringSourceText(widget.html));
-    _collectSlots(document);
-    document.applyStyles();
-    _document = document;
-    _parsedHtml = widget.html;
-    _parsedFonts = _fonts;
-    _sheet = sheet.join('\n');
-    return document;
+    _slots = const [];
+    _collectSlots(source);
+    _source = source;
+    return source;
   }
 
-  /// Room for about a node per dozen characters of markup, so a chat
-  /// message of a few lines does not hold lanes for a thousand nodes.
-  static int _capacityFor(String html) => (html.length ~/ 12).clamp(64, 1024);
-
-  List<String> _sheetFor(BuildContext context) {
+  List<String> _sheetsFor(BuildContext context) {
     final style = DefaultTextStyle.of(context).style.merge(widget.textStyle);
     return [TextStyleSheet.of(style), widget.styleSheet];
   }
 
   /// Asks the builder about every element, in document order, and skips
   /// what is inside an element a widget stands in for.
-  void _collectSlots(FluffyDocument document) {
+  void _collectSlots(DocumentSource source) {
     _builtWith = widget.slotBuilder;
     final builder = widget.slotBuilder;
     if (builder == null) {
       _slots = const [];
       return;
     }
+    final document = source.document;
     final arena = document.arena;
     final found = <_Slot>[];
     final element = HtmlSlotElement(arena, 0);
@@ -186,14 +160,13 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
 
   @override
   Widget build(BuildContext context) {
-    final document = _documentFor(context);
+    final source = _sourceFor(context);
     final selectable = SelectionContainer.maybeOf(context) != null;
     final selectionColor =
         DefaultSelectionStyle.of(context).selectionColor ??
         const Color(0x663390FF);
     final view = _DocumentRender(
-      document: document,
-      slotSizes: _slotSizes,
+      source: source,
       onLinkTap: widget.onLinkTap,
       selectionDelegate: switch (selectable) {
         true => _selection,
@@ -217,16 +190,14 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
 
 class _DocumentRender extends MultiChildRenderObjectWidget {
   const _DocumentRender({
-    required this.document,
-    required this.slotSizes,
+    required this.source,
     required this.onLinkTap,
     required this.selectionDelegate,
     required this.selectionColor,
     super.children,
   });
 
-  final FluffyDocument document;
-  final SlotSizes slotSizes;
+  final DocumentSource source;
   final void Function(String href)? onLinkTap;
   final DocumentSelectionDelegate? selectionDelegate;
   final Color selectionColor;
@@ -240,8 +211,7 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
   @override
   RenderHtmlDocument createRenderObject(BuildContext context) =>
       RenderHtmlDocument(
-        document: document,
-        slotSizes: slotSizes,
+        source: source,
         onLinkTap: onLinkTap,
         registrar: _registrarOf(context),
         selectionDelegate: selectionDelegate,
@@ -255,8 +225,7 @@ class _DocumentRender extends MultiChildRenderObjectWidget {
     RenderHtmlDocument renderObject,
   ) {
     renderObject
-      ..document = document
-      ..slotSizes = slotSizes
+      ..source = source
       ..onLinkTap = onLinkTap
       ..registrar = _registrarOf(context)
       ..selectionDelegate = selectionDelegate

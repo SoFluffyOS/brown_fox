@@ -116,6 +116,49 @@ void main() {
     expect(second.size.height, 24);
   });
 
+  testWidgets('at rest a small page lets its document go and still answers', (
+    tester,
+  ) async {
+    final tapped = <String>[];
+    final height = ValueNotifier<double>(10);
+    addTearDown(height.dispose);
+    await tester.pumpWidget(
+      _host(
+        HtmlDocumentView(
+          html: '<p>see <a href="x">link</a></p><pre></pre><p>end</p>',
+          styleSheet: _style,
+          onLinkTap: tapped.add,
+          slotBuilder: (element) => switch (element.tag) {
+            'pre' => HtmlSlot.block(
+              ValueListenableBuilder<double>(
+                valueListenable: height,
+                builder: (context, value, _) => SizedBox(height: value),
+              ),
+            ),
+            _ => null,
+          },
+        ),
+      ),
+    );
+    // The page is let go of once the frame that drew it is done.
+    await tester.pump(Duration.zero);
+    final render = tester.renderObject<RenderHtmlDocument>(
+      find.byType(HtmlDocumentView),
+    );
+    expect(render.source.isLoaded, isFalse);
+    expect(render.shownText, 'see link\nend');
+    expect(
+      render,
+      paints..something((method, arguments) => method == #drawPicture),
+    );
+    await tester.tapAt(const Offset(50, 10));
+    expect(tapped, ['x']);
+    expect(render.source.isLoaded, isFalse);
+    height.value = 30;
+    await tester.pump();
+    expect(tester.getSize(find.byType(HtmlDocumentView)).height, 70);
+  });
+
   testWidgets('a block slot fills its line and is as tall as its widget', (
     tester,
   ) async {
@@ -313,6 +356,24 @@ void main() {
       );
       await tester.pump();
     }
+
+    testWidgets('a page at rest is selected and copied as before', (
+      tester,
+    ) async {
+      await tester.pumpWidget(selectable(document()));
+      await tester.pump(Duration.zero);
+      await tester.pump(Duration.zero);
+      final render = tester.renderObject<RenderHtmlDocument>(
+        find.byType(HtmlDocumentView),
+      );
+      expect(render.source.isLoaded, isFalse);
+      tester
+          .state<SelectableRegionState>(find.byType(SelectableRegion))
+          .selectAll(SelectionChangedCause.keyboard);
+      await tester.pump();
+      await copy(tester);
+      expect(copied, ['first line\ncode\nlast']);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('select all copies the text and the widgets\' text in '
         'reading order', (tester) async {

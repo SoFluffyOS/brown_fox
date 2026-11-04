@@ -24,6 +24,12 @@ abstract interface class TextPieceHost {
   bool blockSlotBeside(int index, {required bool after});
 
   void selectionChanged();
+
+  /// Whether the page's text is at hand; a page at rest lets it go.
+  bool get hasText;
+
+  /// Makes the page's text again if the page let it go.
+  void ensureText();
 }
 
 /// The text of a document between two widgets standing in for elements, as
@@ -39,6 +45,17 @@ class TextPiece extends ChangeNotifier implements Selectable {
 
   TextPlace? _start;
   TextPlace? _end;
+
+  /// What the piece answered last while its page is at rest.
+  List<ui.Rect> _boxesAtRest = const [];
+  var _hasContentAtRest = false;
+
+  /// The page is about to let its text go: keeps what the selection area
+  /// asks of a piece with nothing selected.
+  void rest() {
+    _boxesAtRest = boundingBoxes;
+    _hasContentAtRest = _runs.isNotEmpty;
+  }
 
   /// Whether each edge was put at an end of the piece because it is past
   /// that end, so the selection runs on into what is beside the piece.
@@ -131,7 +148,10 @@ class TextPiece extends ChangeNotifier implements Selectable {
   }
 
   SelectionGeometry _computeGeometry() {
-    final hasContent = _runs.isNotEmpty;
+    final hasContent = switch (host.hasText) {
+      true => _runs.isNotEmpty,
+      false => _hasContentAtRest,
+    };
     final start = _start;
     final end = _end;
     if (start == null || end == null) {
@@ -217,9 +237,10 @@ class TextPiece extends ChangeNotifier implements Selectable {
   }
 
   @override
-  List<ui.Rect> get boundingBoxes => [
-    for (final piece in _runs) host.text.runs[piece.run].bounds,
-  ];
+  List<ui.Rect> get boundingBoxes {
+    if (!host.hasText) return _boxesAtRest;
+    return [for (final piece in _runs) host.text.runs[piece.run].bounds];
+  }
 
   @override
   Matrix4 getTransformTo(RenderObject? ancestor) =>
@@ -247,6 +268,7 @@ class TextPiece extends ChangeNotifier implements Selectable {
   @override
   SelectedContent? getSelectedContent() {
     final selected = range;
+    if (selected != null) host.ensureText();
     if (selected == null) return null;
     final (from, to) = selected;
     final text = host.text.textBetween(from, to);
@@ -264,7 +286,10 @@ class TextPiece extends ChangeNotifier implements Selectable {
   }
 
   @override
-  int get contentLength => _lengthTo(_last);
+  int get contentLength {
+    host.ensureText();
+    return _lengthTo(_last);
+  }
 
   /// Characters of the piece before [place].
   int _lengthTo(TextPlace? place) {
@@ -296,6 +321,10 @@ class TextPiece extends ChangeNotifier implements Selectable {
 
   @override
   SelectionResult dispatchSelectionEvent(SelectionEvent event) {
+    if (event is ClearSelectionEvent && range == null) {
+      return SelectionResult.none;
+    }
+    host.ensureText();
     final first = _first;
     final last = _last;
     if (first == null || last == null) return SelectionResult.none;
