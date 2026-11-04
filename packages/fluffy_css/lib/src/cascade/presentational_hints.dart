@@ -124,6 +124,7 @@ final class PresentationalHints {
           'paint-order',
           'vector-effect',
           'color-interpolation-filters',
+          'image-rendering',
           'filter',
           'transform-origin',
         ])

@@ -400,7 +400,11 @@ abstract final class Prop {
   /// are: a longhand of its own that pages cannot name.
   static const int contentsItems = 215;
 
-  static const int count = 216;
+  /// How a picture is scaled: smoothly (`auto`), or keeping hard pixel
+  /// edges (`pixelated`, `crisp-edges`, SVG's `optimizeSpeed`).
+  static const int imageRendering = 216;
+
+  static const int count = 217;
 }
 
 abstract final class PropertyTable {
@@ -2408,6 +2412,14 @@ abstract final class PropertyTable {
       inherited: false,
       affectsLayout: true,
       initial: CssValue.flags(0),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'image-rendering',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.none,
       keywords: null,
     ),
   ];

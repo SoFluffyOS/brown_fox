@@ -114,6 +114,18 @@ void main() {
       expect(text.wordSpacing, 0.5);
     });
 
+    test('image-rendering is an inherited style of SVG elements', () {
+      final doc = StyledDocument(
+        '<svg><g image-rendering="pixelated"><image id="i"/></g>'
+        '<image id="j" style="image-rendering: optimizeSpeed"/></svg>',
+      );
+      String raw(String id) => doc.arena.atoms.resolve(
+        doc.styleOfId(id).rawAtom(Prop.imageRendering),
+      );
+      expect(raw('i'), 'pixelated');
+      expect(raw('j'), 'optimizeSpeed');
+    });
+
     test('markers, flood, baselines and paint order are styles', () {
       final doc = StyledDocument(
         '<svg><g id="g" marker-start="url(#a)" marker-mid="url(#b)" '
