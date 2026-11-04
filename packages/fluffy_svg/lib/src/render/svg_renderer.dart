@@ -1561,7 +1561,8 @@ final class SvgRenderer
   late final int _patternAtom = _atoms.intern('pattern');
 
   /// Whether [node] is a gradient or pattern a paint can use: one that is
-  /// rendered, as Chrome uses no paint server inside `display: none`.
+  /// rendered, as Chrome uses no paint server inside `display: none` or
+  /// under conditions that fail.
   bool _isPaintServer(int node) {
     if (node == DocumentArena.noNode) return false;
     final isServer =
@@ -1574,6 +1575,8 @@ final class SvgRenderer
     ) {
       if (!arena.isElement(current)) continue;
       if (styles.styleOf(current).isDisplayNone) return false;
+      // Its own conditions do not apply: it is not drawn, but used.
+      if (current != node && !_passes(current)) return false;
     }
     return true;
   }

@@ -244,5 +244,29 @@ void main() {
       );
       expect(px.at(50, 50), 0xFF008000);
     });
+
+    test('a gradient under failing conditions paints nothing', () async {
+      final px = await renderSvg(
+        svg(
+          '<defs systemLanguage="x-none"><linearGradient id="g">'
+          '<stop offset="0" stop-color="#008000"/>'
+          '<stop offset="1" stop-color="#008000"/></linearGradient></defs>'
+          '<rect width="100" height="100" fill="url(#g)"/>',
+        ),
+      );
+      expect(px.at(50, 50), white);
+    });
+
+    test('the conditions of a gradient itself do not apply', () async {
+      final px = await renderSvg(
+        svg(
+          '<linearGradient id="g" systemLanguage="x-none">'
+          '<stop offset="0" stop-color="#008000"/>'
+          '<stop offset="1" stop-color="#008000"/></linearGradient>'
+          '<rect width="100" height="100" fill="url(#g)"/>',
+        ),
+      );
+      expect(px.at(50, 50), 0xFF008000);
+    });
   });
 }
