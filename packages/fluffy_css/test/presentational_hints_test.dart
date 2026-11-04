@@ -3,6 +3,20 @@ import 'package:fluffy_css/testing/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('the width and height of an svg are presentation attributes', () {
+    final doc = StyledDocument(
+      '<svg id="a" width="28" height="2em"></svg>'
+      '<svg id="b" width="50%" height="x"></svg>'
+      '<svg id="c" width="28" style="width:auto"></svg>',
+    );
+    final a = doc.styleOfId('a');
+    expect(a.pxOf(Prop.width), 28);
+    expect(a.kindOf(Prop.height), ValueKind.length);
+    expect(doc.styleOfId('b').numberOf(Prop.width), 50);
+    expect(doc.styleOfId('b').kindOf(Prop.height), ValueKind.auto);
+    expect(doc.styleOfId('c').kindOf(Prop.width), ValueKind.auto);
+  });
+
   test('bgcolor and text color the body, with or without a hash', () {
     final doc = StyledDocument(
       '<body bgcolor="#f6f6ef" text="336699">x</body>',

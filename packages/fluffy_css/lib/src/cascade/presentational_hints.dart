@@ -28,6 +28,7 @@ final class PresentationalHints {
       _dir = atoms.intern('dir'),
       _bdi = atoms.intern('bdi'),
       _bdo = atoms.intern('bdo'),
+      _svg = atoms.intern('svg'),
       _svgTags = {
         for (final name in const [
           'svg',
@@ -104,6 +105,7 @@ final class PresentationalHints {
   final int _dir;
   final int _bdi;
   final int _bdo;
+  final int _svg;
   final Set<int> _svgTags;
   final List<(String, int)> _svgAttributes;
 
@@ -185,6 +187,10 @@ final class PresentationalHints {
         _textAlign(arena, node, out);
       default:
         if (_svgTags.contains(tag)) {
+          if (tag == _svg) {
+            _svgLength(arena, node, Atoms.width, 'width', out);
+            _svgLength(arena, node, Atoms.height, 'height', out);
+          }
           for (final (name, atom) in _svgAttributes) {
             final value = arena.attribute(node, atom);
             if (value == null || value.isEmpty) continue;
@@ -290,6 +296,30 @@ final class PresentationalHints {
     };
     out.write('$property:${match.group(1)}$unit;');
   }
+
+  /// The `width` or `height` of an `<svg>`, a presentation attribute any
+  /// length or percentage may fill, a bare number in pixels.
+  void _svgLength(
+    DocumentArena arena,
+    int node,
+    int attribute,
+    String property,
+    StringBuffer out,
+  ) {
+    final raw = arena.attribute(node, attribute)?.trim().toLowerCase();
+    if (raw == null) return;
+    final match = _svgDimension.firstMatch(raw);
+    if (match == null) return;
+    final unit = switch (match.group(2) ?? '') {
+      '' => 'px',
+      final written => written,
+    };
+    out.write('$property:${match.group(1)}$unit;');
+  }
+
+  static final RegExp _svgDimension = RegExp(
+    r'^(\d*\.?\d+(?:e[+-]?\d+)?)(%|[a-z]*)$',
+  );
 
   int? _number(DocumentArena arena, int node, int attribute) {
     final raw = arena.attribute(node, attribute);
