@@ -5,7 +5,7 @@
 const String userAgentCss = '''
 html { display: block; color: canvastext; }
 head, link, meta, script, style, title, base, template, noscript, area,
-datalist, param, source, track, [hidden] { display: none; }
+datalist, param, [hidden] { display: none; }
 body { display: block; margin: 8px; }
 address, article, aside, blockquote, center, details, dialog, dir, div, dd, dl,
 dt, fieldset, figcaption, figure, footer, form, header, hgroup, main, menu, nav,

@@ -853,10 +853,24 @@ final class ClientRects {
       if (_arena.isElement(cursor) && engine.style(cursor).isDisplayNone) {
         return false;
       }
+      final hidesChildren = cursor != node && _showsNoChildren(tag);
+      if (hidesChildren) return false;
       cursor = _arena.flatParent(cursor);
     }
     return false;
   }
+
+  /// Whether an element of [tag] shows something of its own in place of its
+  /// children, as a media element or a canvas does with a `<source>` or
+  /// fallback content.
+  static bool _showsNoChildren(int tag) => switch (tag) {
+    Atoms.video ||
+    Atoms.audio ||
+    Atoms.canvas ||
+    Atoms.iframe ||
+    Atoms.img => true,
+    _ => false,
+  };
 
   /// The run of the nearest block holding the text node [node], and its
   /// span.
