@@ -1,0 +1,15 @@
+# Badge SVGs fetched once on 2026-11-04, kept as test files. name: source URL
+license_mit: https://img.shields.io/badge/license-MIT-blue.svg
+pub_version: https://img.shields.io/pub/v/flutter_svg.svg
+npm_version: https://img.shields.io/npm/v/react.svg
+build_passing: https://img.shields.io/badge/build-passing-brightgreen
+coverage: https://img.shields.io/badge/coverage-87%25-yellowgreen
+flat_square: https://img.shields.io/badge/style-flat--square-orange?style=flat-square
+for_the_badge: https://img.shields.io/badge/made%20with-dart-0175C2?style=for-the-badge&logo=dart&logoColor=white
+plastic: https://img.shields.io/badge/style-plastic-green?style=plastic
+social: https://img.shields.io/github/stars/flutter/flutter?style=social
+logo_github: https://img.shields.io/badge/GitHub-repo-181717?logo=github
+downloads: https://img.shields.io/npm/dm/react.svg
+github_actions: https://github.com/flutter/packages/actions/workflows/release.yml/badge.svg
+badgen_npm: https://badgen.net/npm/v/express
+discord: https://img.shields.io/discord/608014603317936148?label=discord&logo=discord

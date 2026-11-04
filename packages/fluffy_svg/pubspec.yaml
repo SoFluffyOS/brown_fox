@@ -12,6 +12,12 @@ dependencies:
   fluffy_css:
     path: ../fluffy_css
 dev_dependencies:
+  # The comparison tool only (tool/): fonts picked as the engine picks them,
+  # and the other SVG renderers it scores against.
+  fluffy_render:
+    path: ../fluffy_render
+  flutter_svg: ^2.2.3
+  jovial_svg: ^1.1.29
   flutter_test:
     sdk: flutter
   lints: ^6.0.0

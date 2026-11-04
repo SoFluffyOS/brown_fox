@@ -22,6 +22,7 @@ cd packages/fluffy_html && dart test test/parse_benchmark_test.dart   # mileston
 cd packages/fluffy_js && tool/dom_sweep.sh [--failures] [--update] [--no-extensions]  # DOM conformance sweep against Chrome's answers (every optional API package installed unless --no-extensions)
 cd packages/fluffy_js && tool/dom_sweep_chrome.sh   # re-record Chrome's answers (holds the bench lock shared, as a suite)
 packages/lumide_html_preview/tool/compare.sh SITE_DIR [W] [H]   # one page against Chrome's screenshot (holds the bench lock)
+packages/fluffy_svg/tool/svg_compare.sh [--update] [FILTER]   # fluffy_svg, flutter_svg and jovial_svg against Chrome over the resvg suite, badges and Lumide icons (holds the bench lock)
 packages/lumide_html_preview/tool/line_probe.sh [--chrome] [page ...]   # line and box geometry of the probe pages against Chrome's, value by value (--chrome re-records Chrome)
 packages/lumide_html_preview/tool/geometry.sh [--chrome] SITE_DIR...   # every element's border box against Chrome's, layout apart from text rasterization (holds the bench lock)
 cd packages/lumide_html_preview && ../../tool/mem_cap.sh flutter test tool/record_fonts_test.dart   # re-record the fonts the compare tools draw in, after this machine's fonts change
