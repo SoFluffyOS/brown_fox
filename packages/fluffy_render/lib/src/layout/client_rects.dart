@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
+import 'package:fluffy_render/src/layout/culled_inline.dart';
 import 'package:fluffy_render/src/layout/laid_paragraph.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
@@ -91,6 +92,7 @@ final class ClientRects {
       if (_breakBox(node) case final rect?) return [rect];
     }
     if (style.display == Kw.inline) {
+      if (CulledInline.rectsOf(this, node) case final pieces?) return pieces;
       if (_inlineFragments(node) case final fragments?) return fragments;
       if (_alignedInline(node) case final rect?) return [rect];
       if (_emptyInline(node) case final rect?) return [rect];
@@ -415,7 +417,20 @@ final class ClientRects {
 
   /// One box per line of the text of the text node [node] from [start] to
   /// [end] in its data, transforms applied.
-  List<ui.Rect> textRects(int node, int start, int end) {
+  List<ui.Rect> textRects(int node, int start, int end) =>
+      _textRects(node, start, end, transform: true);
+
+  /// The boxes of all the text of the text node [node], as [textRects] has
+  /// them, before any transform.
+  List<ui.Rect> untransformedText(int node) =>
+      _textRects(node, 0, _arena.textOf(node).length, transform: false);
+
+  List<ui.Rect> _textRects(
+    int node,
+    int start,
+    int end, {
+    required bool transform,
+  }) {
     final arena = _arena;
     if (arena.tagAtom[node] != Atoms.text) return const [];
     final parent = arena.flatParent(node);
@@ -434,6 +449,10 @@ final class ClientRects {
         span.start +
         _shown(node, span, end, text, marked: marked, indented: indented);
     final raised = _moved(parent, block);
+    ui.Rect place(ui.Rect rect) => switch (transform) {
+      true => _transformed(_inDocument(block, run, rect), parent),
+      false => _inDocument(block, run, rect),
+    };
     final rects = <ui.Rect>[];
     final area = _contentArea(parent);
     final preserved = switch (engine.style(node).whiteSpace) {
@@ -506,20 +525,20 @@ final class ClientRects {
       };
       final hangsLeft = hanging != null && readsRight;
       if (hanging != null && hangsLeft) {
-        rects.add(_transformed(_inDocument(block, run, hanging), parent));
+        rects.add(place(hanging));
       }
       // Text that reads both ways on a line is a box for each stretch of
       // one direction, from left to right.
       final runs = _directionRuns(paragraph, segment);
       if (runs.isEmpty) {
-        rects.add(_transformed(_inDocument(block, run, line), parent));
+        rects.add(place(line));
       }
       for (final (left, right) in runs) {
         final piece = ui.Rect.fromLTRB(left, line.top, right, line.bottom);
-        rects.add(_transformed(_inDocument(block, run, piece), parent));
+        rects.add(place(piece));
       }
       if (hanging != null && !hangsLeft) {
-        rects.add(_transformed(_inDocument(block, run, hanging), parent));
+        rects.add(place(hanging));
       }
     }
     return rects;

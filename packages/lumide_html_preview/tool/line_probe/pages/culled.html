@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>rects of inline boxes with no box styling</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.c { width: 200px; margin: 0 0 6px; }
+.a { position: absolute; }
+.f { float: left; }
+.ib { display: inline-block; width: 12px; height: 10px; }
+</style></head><body>
+<div id="u1" class="c" data-t>one <b id="u1b">two <i id="u1i">x</i>three</b> four</div>
+<div id="u2" class="c" data-t>one <b id="u2b">two <span id="u2s" class="ib"></span>three</b> four</div>
+<div id="u3" class="c" data-t>one <b id="u3b">two <span id="u3s" class="a">x</span>three</b> four</div>
+<div id="u4" class="c" data-t>one <b id="u4b">two <span id="u4s" class="f">x</span>three</b> four</div>
+<div id="u5" class="c" data-t>one <b id="u5b">two<span id="u5s" class="a">x</span></b> four</div>
+<div id="u6" class="c" data-t>one <b id="u6b"><span id="u6s" class="a">x</span>two</b> four</div>
+<div id="u7" class="c" data-t>one <b id="u7b">two <span id="u7s" style="display:none">x</span>three</b> four</div>
+<div id="u8" class="c" data-t>one <b id="u8b">two <span id="u8s" class="a">x</span><span id="u8t" class="a">y</span>three</b> four</div>
+<div id="u9" class="c" data-t>one <span id="u9b">two <span id="u9s" class="a">x</span>three <span id="u9t" class="a">y</span>four</span> five</div>
+<div id="u10" class="c" data-t>one <b id="u10b">two <i id="u10i">a<span id="u10s" class="a">x</span>b</i> three</b> four</div>
+<div id="u11" class="c" data-t>one <b id="u11b" style="background:#eee">two <span id="u11s" class="a">x</span>three</b> four</div>
+<div id="u12" class="c" data-t>one <b id="u12b">two words <span id="u12s" class="a">x</span>three more words wrap here and on</b> four</div>
+<div id="u13" class="c" data-t>one <b id="u13b">two <span id="u13s" class="a" style="display:block">x</span>three</b> four</div>
+<div id="u14" class="c" data-t>one <b id="u14b">two<!-- -->three</b> four</div>
+<div id="u15" class="c" data-t>one <b id="u15b">two <span id="u15s" class="f">x</span></b> four</div>
+<div id="u16" class="c" data-t>one <b id="u16b">two <span id="u16s" class="a"></span>three</b> four</div>
+<div id="u17" class="c" data-t style="direction:rtl">one <b id="u17b">two <span id="u17s" class="a">x</span>three</b> four</div>
+<div id="v1" class="c" data-t>one <b id="v1b">two<br>three</b> four</div>
+<div id="v2" class="c" data-t>one <b id="v2b">two <i id="v2i"></i>three</b> four</div>
+<div id="v3" class="c" data-t>one <b id="v3b">two <code id="v3i">x</code> three</b> four</div>
+<div id="v4" class="c" data-t>one <b id="v4b">two <i id="v4i" style="padding:0 3px">x</i> three</b> four</div>
+<div id="v5" class="c" data-t>one <b id="v5b">two <i id="v5i" style="position:relative">x</i> three</b> four</div>
+<div id="v6" class="c" data-t>one <b id="v6b">two <i id="v6i" style="vertical-align:super">x</i> three</b> four</div>
+<div id="v7" class="c" data-t>one <b id="v7b">two <img id="v7i" style="width:10px;height:10px"> three</b> four</div>
+<div id="v8" class="c" data-t>one <b id="v8b">two <i id="v8i"><img id="v8m" style="width:10px;height:10px"></i> three</b> four</div>
+<div id="v9" class="c" data-t>one <a id="v9b" href="#">two <i id="v9i">x</i> three</a> four</div>
+<div id="v10" class="c" data-t>one <b id="v10b">two <i id="v10i">x</i> three words that will wrap onto <i id="v10j">two</i> lines here</b> four</div>
+<div id="v11" class="c" data-t>one <b id="v11b">two <i id="v11i" style="color:red">x</i> three</b> four</div>
+<div id="v12" class="c" data-t>one <b id="v12b">two <i id="v12i" style="margin-left:3px">x</i> three</b> four</div>
+<div id="v13" class="c" data-t>one <b id="v13b"><i id="v13i">x</i></b> four</div>
+<div id="v14" class="c" data-t>one <b id="v14b">two <i id="v14i" style="font-size:20px">x</i> three</b> four</div>
+<div id="v15" class="c" data-t>one <b id="v15b" style="position:relative">two <i id="v15i">x</i> three</b> four</div>
+<div id="v16" class="c" data-t>one <b id="v16b" style="outline:1px solid red">two <i id="v16i">x</i> three</b> four</div>
+<div id="v17" class="c" data-t style="line-height:30px">one <b id="v17b">two <i id="v17i">x</i> three</b> four</div>
+<div id="v18" class="c" data-t>one <b id="v18b" style="line-height:30px">two <i id="v18i">x</i> three</b> four</div>
+<div id="v19" class="c" data-t>one <b id="v19b">two <span id="v19i" style="display:inline-flex">x</span> three</b> four</div>
+<div id="v20" class="c" data-t>one <b id="v20b">  two   <i id="v20i">x</i>   three  </b> four</div>
+</body></html>
