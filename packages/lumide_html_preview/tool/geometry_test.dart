@@ -35,7 +35,9 @@ void main() {
     ).readAsStringSync();
     await tester.runAsync(() async {
       final host = RecordingPreviewHost();
+      final clock = PageClock();
       final session = PreviewSession(
+        scriptClock: clock.read,
         sources: FileSystemSources(),
         host: host,
         entryPath: html,
@@ -54,6 +56,7 @@ void main() {
         height,
         network: false,
         virtualCapMs: settleClockMs,
+        clock: clock,
         wallCapMs: 5000,
       );
       // As the screenshot does: pictures only styles name start loading when

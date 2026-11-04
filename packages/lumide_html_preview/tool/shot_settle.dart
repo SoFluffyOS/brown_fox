@@ -9,6 +9,14 @@ import 'package:lumide_html_preview/lumide_html_preview.dart';
 /// without end is read at the same moment of it on both sides.
 const int settleClockMs = 4000;
 
+/// The page's virtual clock as [settlePage] moves it, for the session's
+/// `performance.now()` and `Date`, which Chrome's virtual time moves too.
+final class PageClock {
+  double ms = 0;
+
+  double read() => ms;
+}
+
 /// Drives the page's virtual clock until it is idle: no timer, animation
 /// frame or CSS animation waiting, nothing in flight, and the layout
 /// unchanged a few rounds running. Frames advance 16 ms, CSS animations
@@ -24,6 +32,7 @@ Future<({int frames, int clockMs, int wallMs})> settlePage(
   required bool network,
   required int virtualCapMs,
   required int wallCapMs,
+  PageClock? clock,
 }) async {
   const frameMs = 16;
   const animationStepMs = 100;
@@ -61,6 +70,7 @@ Future<({int frames, int clockMs, int wallMs})> settlePage(
       (false, null) => now,
     };
     now = target.clamp(0, virtualCapMs);
+    clock?.ms = now.toDouble();
     if (framesWaiting) frames++;
     runtime?.tick(Duration(milliseconds: now));
     session.document.animations.tick(now.toDouble());

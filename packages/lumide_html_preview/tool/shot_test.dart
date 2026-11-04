@@ -74,7 +74,9 @@ void main() {
         );
         stdout.writeln('NETTEST ${r?.status} ${r?.bytes.length}');
       }
+      final clock = PageClock();
       final session = PreviewSession(
+        scriptClock: clock.read,
         sources: FileSystemSources(),
         host: host,
         entryPath: html,
@@ -102,6 +104,7 @@ void main() {
         height,
         network: network,
         virtualCapMs: int.parse(env['SHOT_SETTLE_MS'] ?? '$settleClockMs'),
+        clock: clock,
         wallCapMs: int.parse(
           env['SHOT_WALL_MS'] ??
               switch (network) {

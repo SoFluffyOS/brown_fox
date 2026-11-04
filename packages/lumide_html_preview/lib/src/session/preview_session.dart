@@ -64,6 +64,7 @@ class PreviewSession extends ChangeNotifier {
     this.extensions = const [],
     FontClock? fontClock,
     Future<void> Function(String path)? fontLatency,
+    this.scriptClock,
   }) : _entryPath = entryPath,
        _fontClock = fontClock ?? WallFontClock(),
        _fontLatency = fontLatency,
@@ -100,6 +101,11 @@ class PreviewSession extends ChangeNotifier {
 
   /// The time web fonts are held to.
   final FontClock _fontClock;
+
+  /// The page's clock in milliseconds, for `performance.now()` and `Date`,
+  /// when a host drives it, as a tool that settles a page on a virtual
+  /// clock does; the wall clock otherwise.
+  final double Function()? scriptClock;
 
   /// How long a font file on disk takes to arrive, when a host wants it to
   /// stand for the network.
@@ -1079,6 +1085,7 @@ class PreviewSession extends ChangeNotifier {
     final runtime = ScriptRuntime(
       arena: document.arena,
       environment: _SessionEnvironment(this),
+      clock: this.scriptClock,
       styles: document.styles,
       baseUrl: switch (isRemoteDocument) {
         true => _entryPath,
