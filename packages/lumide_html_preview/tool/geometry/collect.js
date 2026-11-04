@@ -13,12 +13,16 @@
   var sx = window.scrollX, sy = window.scrollY;
   var out = [];
   function round(value) { return Math.round(value * 100) / 100; }
+  // What a closed <details> holds besides its summary is not shown: Chrome
+  // still lays it out, hidden, where the engine makes no box.
   function walk(parent, path) {
+    var closed = parent.localName === 'details' && !parent.open;
     var counts = {};
     for (var child = parent.firstElementChild; child; child = child.nextElementSibling) {
       var tag = child.localName;
       counts[tag] = (counts[tag] || 0) + 1;
       if (skip[tag]) continue;
+      if (closed && tag !== 'summary') continue;
       var key = child.id && seen[child.id] === 1
         ? '#' + child.id
         : path + '/' + tag + (counts[tag] > 1 ? '[' + counts[tag] + ']' : '');
