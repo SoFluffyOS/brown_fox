@@ -2,6 +2,23 @@ import 'package:fluffy_render/testing/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('the width and height attributes of an svg take units', () {
+    final doc = layoutHtml(
+      '<div style="font-size:14px"><svg id="a" viewBox="0 0 24 24" '
+      'height="1em"></svg><svg id="b" width="2em" viewBox="0 0 10 5">'
+      '</svg><svg id="c" width="0.5in" height="12pt"></svg></div>',
+      width: 400,
+    );
+    List<double> size(String id) {
+      final box = doc.layout.borderBoxInDocument(doc.byId(id));
+      return [box.width, box.height];
+    }
+
+    expect(size('a'), [14, 14]);
+    expect(size('b'), [28, 14]);
+    expect(size('c'), [48, 16]);
+  });
+
   test('an svg with a viewBox and no size fills its container', () {
     final doc = layoutHtml(
       '<div style="width:200px"><svg id="s" viewBox="0 0 10 5"></svg></div>',

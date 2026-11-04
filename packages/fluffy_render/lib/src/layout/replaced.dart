@@ -84,7 +84,12 @@ class ReplacedSizes {
     final name = arena.atoms.resolve(tag);
     switch (name) {
       case 'svg':
-        return svgBox(arena, node, attributeWidth, attributeHeight);
+        return svgBox(
+          arena,
+          node,
+          _svgLength(arena, node, Atoms.width, style),
+          _svgLength(arena, node, Atoms.height, style),
+        );
       case 'canvas':
         final width = attributeWidth ?? 300;
         final height = attributeHeight ?? 150;
@@ -349,6 +354,38 @@ class ReplacedSizes {
         return (width: 300, height: 300 / shape, ratio: true);
     }
     return (width: 300, height: 150, ratio: false);
+  }
+
+  /// The `width` or `height` of an `<svg>`, a presentation attribute that
+  /// takes any length: em in the element's own font size, absolute units
+  /// in pixels. A percentage or a unit that needs the page is left to CSS.
+  static double? _svgLength(
+    DocumentArena arena,
+    int node,
+    int attribute,
+    ComputedStyle style,
+  ) {
+    final raw = arena.attribute(node, attribute)?.trim().toLowerCase();
+    if (raw == null) return null;
+    final match = RegExp(
+      r'^(\d*\.?\d+(?:e[+-]?\d+)?)([a-z]*)$',
+    ).firstMatch(raw);
+    if (match == null) return null;
+    final number = double.tryParse(match.group(1) ?? '');
+    if (number == null) return null;
+    final scale = switch (match.group(2)) {
+      '' || 'px' => 1.0,
+      'em' => style.fontSize,
+      'pt' => 4 / 3,
+      'pc' => 16.0,
+      'in' => 96.0,
+      'cm' => 96 / 2.54,
+      'mm' => 96 / 25.4,
+      'q' => 96 / 101.6,
+      _ => null,
+    };
+    if (scale == null) return null;
+    return number * scale;
   }
 
   static double? _pixels(DocumentArena arena, int node, int attribute) {
