@@ -57,23 +57,29 @@ void main() {
       frame();
     }
 
+    // Best of several rounds, so a busy machine does not fail it.
     const iterations = 200;
-    final watch = Stopwatch()..start();
-    for (var index = 0; index < iterations; index++) {
-      interaction.pointerDown(x, y, 0);
-      frame();
-      interaction.pointerUp(x, y, 0);
-      frame();
+    var perFrameMs = double.infinity;
+    for (var round = 0; round < 5; round++) {
+      final watch = Stopwatch()..start();
+      for (var index = 0; index < iterations; index++) {
+        interaction.pointerDown(x, y, 0);
+        frame();
+        interaction.pointerUp(x, y, 0);
+        frame();
+      }
+      watch.stop();
+      // A click is a press and a release, each followed by one frame.
+      final roundMs = watch.elapsedMicroseconds / iterations / 2 / 1000;
+      if (roundMs < perFrameMs) perFrameMs = roundMs;
     }
-    watch.stop();
-    // A click is a press and a release, each followed by one frame.
-    final perFrameMs = watch.elapsedMicroseconds / iterations / 2 / 1000;
     // ignore: avoid_print
     print(
       'click to repaint: ${perFrameMs.toStringAsFixed(3)} ms per frame '
       '(${doc.arena.length} nodes)',
     );
-    expect(perFrameMs, lessThan(2));
+    // The budget in CLAUDE.md.
+    expect(perFrameMs, lessThan(1));
   });
 
   test('a long page keeps at most 256 live paragraphs', () {
