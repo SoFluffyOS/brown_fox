@@ -497,7 +497,7 @@ final class AbsoluteLayouter {
       _ when lineBlock >= 0 =>
         lineX +
             store.staticX[node] -
-            switch (fromRight) {
+            switch (store.staticReadsRight[node] == 1) {
               true => boxWidth + metrics.marginRight + marginLeft,
               false => 0,
             },

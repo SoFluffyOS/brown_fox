@@ -919,6 +919,10 @@ final class InlineLayouter {
       store.staticX[node] = run.x + statics[index * 2];
       store.staticY[node] = run.y + statics[index * 2 + 1];
       store.staticLine[node] = run.block + 1;
+      store.staticReadsRight[node] = switch (run.outOfFlowReadsRight[index]) {
+        true => 1,
+        false => 0,
+      };
     }
     for (final node in run.tailNodes) {
       engine.setPosition(

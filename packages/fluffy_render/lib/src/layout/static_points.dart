@@ -53,6 +53,7 @@ abstract final class StaticPoints {
         run.outOfFlowOffsets
           ..add(_startEdge(run, readsRight))
           ..add(paragraph.lines.topOf(line) + paragraph.lines.heightOf(line));
+        run.outOfFlowReadsRight.add(readsRight);
         continue;
       }
       if (line < 0) {
@@ -60,6 +61,7 @@ abstract final class StaticPoints {
         run.outOfFlowOffsets
           ..add(_startEdge(run, readsRight))
           ..add(0);
+        run.outOfFlowReadsRight.add(readsRight);
         continue;
       }
       final before = _glyphBefore(paragraph, at, line);
@@ -73,6 +75,7 @@ abstract final class StaticPoints {
         run.outOfFlowOffsets
           ..add(_startEdge(run, readsRight))
           ..add(y);
+        run.outOfFlowReadsRight.add(readsRight);
         continue;
       }
       final after = _glyphAfter(paragraph, at, line);
@@ -86,10 +89,19 @@ abstract final class StaticPoints {
         true => before,
         false => _glyphBefore(paragraph, content, line),
       };
+      final (x, rightward) = _inlineX(
+        paragraph,
+        content,
+        line,
+        ended,
+        after,
+        readsRight,
+      );
       run.outOfFlow.add(node);
       run.outOfFlowOffsets
-        ..add(_inlineX(paragraph, content, line, ended, after, readsRight))
+        ..add(x)
         ..add(top);
+      run.outOfFlowReadsRight.add(rightward);
     }
   }
 
@@ -189,11 +201,13 @@ abstract final class StaticPoints {
     return null;
   }
 
-  /// Where an inline-level box between [before] and [after] stands. It
-  /// reads as the text on both sides when they read alike, else as the
-  /// paragraph, and sits against the text that reads as it does; beside a
-  /// stretch read the other way, it stands past that whole stretch.
-  static double _inlineX(
+  /// Where an inline-level box between [before] and [after] stands, and
+  /// whether it reads from the right there, which puts its right edge at
+  /// that point. It reads as the text on both sides when they read alike,
+  /// else as the paragraph, and sits against the text that reads as it
+  /// does; beside a stretch read the other way, it stands past that whole
+  /// stretch.
+  static (double, bool) _inlineX(
     LaidParagraph paragraph,
     int at,
     int line,
@@ -211,6 +225,21 @@ abstract final class StaticPoints {
       _ => base,
     };
     final leftToRight = reads == ui.TextDirection.ltr;
+    return (
+      _pointX(paragraph, at, line, before, after, reads, leftToRight),
+      !leftToRight,
+    );
+  }
+
+  static double _pointX(
+    LaidParagraph paragraph,
+    int at,
+    int line,
+    ui.TextBox? before,
+    ui.TextBox? after,
+    ui.TextDirection reads,
+    bool leftToRight,
+  ) {
     if (before != null && before.direction == reads) {
       return switch (leftToRight) {
         true => before.right,

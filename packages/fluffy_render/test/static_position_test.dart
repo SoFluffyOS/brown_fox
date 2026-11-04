@@ -108,6 +108,17 @@ void main() {
     expect(_box(doc, 'a').right, closeTo(147.52, 0.5));
   });
 
+  test('between text read from the left in such a line it starts there', () {
+    if (!_available) return markTestSkipped('the font is not installed');
+    final doc = _layout(
+      '<div dir="rtl">one two <span id="a" class="a">x</span>three four</div>',
+    );
+    final after = doc.arena.nextSiblingIdx[doc.byId('a')];
+    final text = ClientRects(doc.layout).textRects(after, 0, 5).first;
+    expect(_box(doc, 'a').left, closeTo(text.left, 0.01));
+    expect(text.right, lessThan(200));
+  });
+
   test('a block-level box stands below the line it is met on', () {
     if (!_available) return markTestSkipped('the font is not installed');
     final doc = _layout(
