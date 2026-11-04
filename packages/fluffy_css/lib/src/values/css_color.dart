@@ -339,6 +339,11 @@ abstract final class CssColor {
   static int? _rgb(String inner) {
     final parts = _components(inner);
     if (parts.length < 3) return null;
+    // The comma syntax takes three numbers or three percentages, never a
+    // mix, as Chrome reads it; the space syntax takes either in any slot.
+    final legacy = inner.contains(',');
+    final percents = parts.take(3).where((part) => part.endsWith('%')).length;
+    if (legacy && percents != 0 && percents != 3) return null;
     final channels = <int>[];
     for (final part in parts.take(3)) {
       final channel = _channel(part);

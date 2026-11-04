@@ -3,6 +3,12 @@ import 'package:test/test.dart';
 
 void main() {
   group('CssColor', () {
+    test('legacy rgb() does not mix numbers and percentages', () {
+      expect(CssColor.parse('rgba(0, 50%, 0, 0.5)'), isNull);
+      expect(CssColor.parse('rgb(0%, 50%, 0%)'), 0xFF008000);
+      expect(CssColor.parse('rgb(0 50% 0)'), 0xFF008000);
+    });
+
     test('parses hex, named and functional colors', () {
       expect(CssColor.parse('#fff'), 0xFFFFFFFF);
       expect(CssColor.parse('#E06634'), 0xFFE06634);
