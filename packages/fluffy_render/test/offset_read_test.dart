@@ -115,4 +115,27 @@ void main() {
     expect(inFlex.layoutOffsetFor(inFlex.byId('current')), isFalse);
     expect(inFlow.offsetReads + inFlex.offsetReads, 0);
   });
+
+  test('before the first frame, an offsetTop read of an item of a sidebar '
+      'taller than the view places it as a full layout does', () {
+    final items = [
+      for (var index = 0; index < 300; index++)
+        '<li id="i$index"><a style="display:inline-block">item $index</a></li>',
+    ].join();
+    final html =
+        '<aside style="position:sticky;top:0;overflow-y:auto">'
+        '<ol>$items</ol></aside>';
+    const css = 'li { display: block }';
+    final document = FluffyDocument(
+      fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+    )..extraSheets.add('$_css $css');
+    document.loadString(html);
+    final fresh = layoutHtml(html, css: '$_css $css');
+    final read = document.layoutOffsetFor(document.byId('i250'));
+    expect(read, isTrue);
+    expect(
+      _offset(document, 'i250')?.topLeft,
+      _offset(fresh, 'i250')?.topLeft,
+    );
+  });
 }

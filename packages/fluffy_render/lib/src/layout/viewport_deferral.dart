@@ -243,6 +243,11 @@ final class ViewportDeferral {
     }
   }
 
+  /// Whether this pass must lay [node] out rather than estimate it or
+  /// leave it out: a width pass keeps the target, what holds it and, for
+  /// an offset read, what comes before it in its offset parent.
+  bool keeps(int node) => _widthKeeps(node);
+
   /// Whether a width pass must lay [node] out: it is the target or holds
   /// it, it holds a float that reaches past it into its neighbours' lines,
   /// or it is laid out already and cheap to take from the cache.

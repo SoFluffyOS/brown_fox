@@ -1083,6 +1083,7 @@ final class InlineBuilder {
     if (mode != AtomicMode.layout || _holdsTarget) return false;
     final deferral = engine.deferral;
     final far = deferral.limit + engine.viewportHeight;
+    if (deferral.keeps(node)) return false;
     return deferral.mayEstimateAt(_runTop + _packY) && _runTop + _packY > far;
   }
 
