@@ -82,4 +82,42 @@ void main() {
     final doc = StyledDocument('<div id="d" align="center">x</div>');
     expect(doc.styleOfId('d').textAlign, Kw.webkitCenter);
   });
+
+  group('svg presentation attributes', () {
+    test('a length without a unit is in user units, pixels', () {
+      final doc = StyledDocument(
+        '<svg><text id="t" font-size="110" letter-spacing="2" '
+        'word-spacing=".5">x</text></svg>',
+      );
+      final text = doc.styleOfId('t');
+      expect(text.fontSize, 110);
+      expect(text.letterSpacing, 2);
+      expect(text.wordSpacing, 0.5);
+    });
+
+    test('markers, flood, baselines and paint order are styles', () {
+      final doc = StyledDocument(
+        '<svg><g id="g" marker-start="url(#a)" marker-mid="url(#b)" '
+        'marker-end="url(#c)" paint-order="stroke" dominant-baseline="middle">'
+        '<path id="p" d="M0 0"/></g>'
+        '<filter><feFlood id="f" flood-color="red" flood-opacity=".5"/></filter>'
+        '<text id="t" alignment-baseline="hanging" baseline-shift="super">x</text>'
+        '</svg>',
+      );
+      final path = doc.styleOfId('p');
+      String raw(ComputedStyle style, int prop) =>
+          doc.arena.atoms.resolve(style.rawAtom(prop));
+      expect(raw(path, Prop.markerStart), 'url(#a)');
+      expect(raw(path, Prop.markerMid), 'url(#b)');
+      expect(raw(path, Prop.markerEnd), 'url(#c)');
+      expect(raw(path, Prop.paintOrder), 'stroke');
+      expect(raw(path, Prop.dominantBaseline), 'middle');
+      final flood = doc.styleOfId('f');
+      expect(flood.numberOf(Prop.floodColor).toInt(), 0xFFFF0000);
+      expect(flood.numberOf(Prop.floodOpacity), 0.5);
+      final text = doc.styleOfId('t');
+      expect(raw(text, Prop.alignmentBaseline), 'hanging');
+      expect(raw(text, Prop.baselineShift), 'super');
+    });
+  });
 }

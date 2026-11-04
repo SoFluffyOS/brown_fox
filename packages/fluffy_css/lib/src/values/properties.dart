@@ -348,7 +348,34 @@ abstract final class Prop {
   /// box when `none`.
   static const int appearance = 197;
 
-  static const int count = 198;
+  /// The markers drawn at the first, middle and last vertices of an SVG
+  /// shape.
+  static const int markerStart = 198;
+  static const int markerMid = 199;
+  static const int markerEnd = 200;
+
+  /// The color and opacity `<feFlood>` and `<feDropShadow>` paint.
+  static const int floodColor = 201;
+  static const int floodOpacity = 202;
+
+  /// Which baseline of SVG text stands on its `y`.
+  static const int dominantBaseline = 203;
+  static const int alignmentBaseline = 204;
+  static const int baselineShift = 205;
+
+  /// The order fill, stroke and markers of an SVG shape are painted in.
+  static const int paintOrder = 206;
+
+  /// The color the light of SVG lighting filters has.
+  static const int lightingColor = 207;
+
+  /// `non-scaling-stroke` keeps an SVG stroke's width on screen.
+  static const int vectorEffect = 208;
+
+  /// The color space SVG filter primitives work in.
+  static const int colorInterpolationFilters = 209;
+
+  static const int count = 210;
 }
 
 abstract final class PropertyTable {
@@ -2213,6 +2240,102 @@ abstract final class PropertyTable {
         Kw.sliderHorizontal,
         Kw.baseSelect,
       },
+    ),
+    PropertyInfo(
+      'marker-start',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'marker-mid',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'marker-end',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'flood-color',
+      Grammar.color,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.color(0xFF000000),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'flood-opacity',
+      Grammar.opacity,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.number(1),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'dominant-baseline',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'alignment-baseline',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'baseline-shift',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'paint-order',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'lighting-color',
+      Grammar.color,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.color(0xFFFFFFFF),
+      keywords: null,
+    ),
+    PropertyInfo(
+      'vector-effect',
+      Grammar.raw,
+      inherited: false,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'color-interpolation-filters',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
     ),
   ];
 

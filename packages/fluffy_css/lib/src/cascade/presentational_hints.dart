@@ -52,6 +52,29 @@ final class PresentationalHints {
           'image',
           'defs',
           'marker',
+          'a',
+          'switch',
+          'pattern',
+          'filter',
+          'textpath',
+          'foreignobject',
+          'feblend',
+          'fecolormatrix',
+          'fecomponenttransfer',
+          'fecomposite',
+          'feconvolvematrix',
+          'fediffuselighting',
+          'fedisplacementmap',
+          'fedropshadow',
+          'feflood',
+          'fegaussianblur',
+          'feimage',
+          'femerge',
+          'femorphology',
+          'feoffset',
+          'fespecularlighting',
+          'fetile',
+          'feturbulence',
         ])
           atoms.intern(name),
       },
@@ -81,6 +104,24 @@ final class PresentationalHints {
           'display',
           'visibility',
           'color',
+          'letter-spacing',
+          'word-spacing',
+          'text-decoration',
+          'font-variant',
+          'overflow',
+          'marker-start',
+          'marker-mid',
+          'marker-end',
+          'flood-color',
+          'flood-opacity',
+          'lighting-color',
+          'dominant-baseline',
+          'alignment-baseline',
+          'baseline-shift',
+          'paint-order',
+          'vector-effect',
+          'color-interpolation-filters',
+          'filter',
         ])
           (name, atoms.intern(name)),
       ];
@@ -108,6 +149,16 @@ final class PresentationalHints {
   final int _svg;
   final Set<int> _svgTags;
   final List<(String, int)> _svgAttributes;
+
+  static const Set<String> _unitlessLengths = {
+    'font-size',
+    'letter-spacing',
+    'word-spacing',
+    'baseline-shift',
+  };
+  static final RegExp _bareNumber = RegExp(
+    r'^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*$',
+  );
 
   static final RegExp _dimension = RegExp(r'^\s*(\d+(?:\.\d+)?)\s*(%?)');
   static final RegExp _bareHex = RegExp(r'^[0-9a-fA-F]{6}$');
@@ -194,7 +245,14 @@ final class PresentationalHints {
           for (final (name, atom) in _svgAttributes) {
             final value = arena.attribute(node, atom);
             if (value == null || value.isEmpty) continue;
-            out.write('$name:${value.replaceAll(';', '')};');
+            final clean = value.replaceAll(';', '');
+            // SVG lengths without a unit are user units, pixels in CSS.
+            final needsUnit =
+                _unitlessLengths.contains(name) && _bareNumber.hasMatch(clean);
+            out.write(switch (needsUnit) {
+              true => '$name:${clean.trim()}px;',
+              false => '$name:$clean;',
+            });
           }
         } else if (tag == _tbody || tag == _thead || tag == _tfoot) {
           _color(arena, node, _bgcolor, 'background-color', out);
