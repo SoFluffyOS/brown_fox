@@ -294,6 +294,8 @@ gcs.length | return getComputedStyle($('#box')).length>100
 gcs.readonly | try { getComputedStyle($('#box')).color='red'; return 'set' } catch(e) { return e.name }
 gcs.detached | return getComputedStyle(document.createElement('div')).display
 gcs.var | $('#box').style.setProperty('--x', ' 4px'); return [getComputedStyle($('#box')).getPropertyValue('--x'), $('#box').style.getPropertyValue('--x')]
+gcs.textWrap | var b=$('#box'); var r=[getComputedStyle(b).textWrap]; ['balance','nowrap','pretty','nowrap balance','wrap stable','auto'].forEach(function(v){b.style.textWrap=''; b.style.textWrap=v; r.push(getComputedStyle(b).textWrap)}); b.style.textWrap=''; b.style.whiteSpace='nowrap'; r.push(getComputedStyle(b).textWrap); b.style.whiteSpace=''; return r
+gcs.fontFeatureSettings | var b=$('#box'); var r=[getComputedStyle(b).fontFeatureSettings]; ["'liga' 0", '"liga" on', '"liga" off', '"liga" 2', "'tnum', 'smcp' 0", '"liga" 0, "liga" 1', 'liga', '"liga" 1.5'].forEach(function(v){b.style.fontFeatureSettings=''; b.style.fontFeatureSettings=v; r.push(getComputedStyle(b).fontFeatureSettings)}); b.style.fontFeatureSettings="'tnum'"; r.push(getComputedStyle($('#s1')).fontFeatureSettings); b.style.fontFeatureSettings=''; return r
 gcs.hidden | $('#box').hidden=true; return getComputedStyle($('#box')).display
 gcs.visibility | return getComputedStyle($('#box')).visibility
 gcs.position | return [getComputedStyle($('#box')).position, getComputedStyle($('#box')).zIndex, getComputedStyle($('#box')).float]

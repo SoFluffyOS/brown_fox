@@ -382,7 +382,11 @@ abstract final class Prop {
   /// How thick a scrollbar is: `auto`, `thin` or `none`.
   static const int scrollbarWidth = 211;
 
-  static const int count = 212;
+  /// The OpenType features turned on or off by hand: `normal` or a list of
+  /// tags with values, kept as computed (by tag, each once, `1` left out).
+  static const int fontFeatureSettings = 212;
+
+  static const int count = 213;
 }
 
 abstract final class PropertyTable {
@@ -2359,6 +2363,14 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.keyword(Kw.auto),
       keywords: {Kw.auto, Kw.thin, Kw.none},
+    ),
+    PropertyInfo(
+      'font-feature-settings',
+      Grammar.raw,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.normal,
+      keywords: null,
     ),
   ];
 

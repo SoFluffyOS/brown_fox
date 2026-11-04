@@ -870,7 +870,8 @@ final class JsComputedStyle extends JsObject {
         _shorthands.contains(kebab) ||
         ComputedText.knowsInitial(kebab) ||
         kebab == 'perspective-origin' ||
-        ComputedText.isLogical(kebab);
+        ComputedText.isLogical(kebab) ||
+        knownCssProperties.contains(kebab);
     if (!named) return _indexed(key);
     return value(kebab);
   }

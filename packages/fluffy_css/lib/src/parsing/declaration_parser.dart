@@ -479,6 +479,7 @@ final class DeclarationParser {
     if (prop == Prop.fontVariationSettings) {
       return _fontVariationSettings(text);
     }
+    if (prop == Prop.fontFeatureSettings) return _fontFeatureSettings(text);
     if (prop == Prop.touchAction) return _touchAction(lower);
     if (_cornerRadii.contains(prop)) return _cornerRadius(text);
     final individualTransform =
@@ -941,6 +942,39 @@ final class DeclarationParser {
       if (!_variationAxis.hasMatch(axis)) return null;
     }
     return _rawValue(text);
+  }
+
+  static final RegExp _feature = RegExp(
+    r'''^\s*(["'])([\x20-\x7E]{4})\1(?:\s+(on|off|[+-]?\d+))?\s*$''',
+    caseSensitive: false,
+  );
+
+  /// `normal`, or features as four-letter tags in quotes, each with a whole
+  /// number, `on` or `off`; kept as computed: by tag, the last of each tag,
+  /// `1` left out and `off` as `0`.
+  CssValue? _fontFeatureSettings(String text) {
+    if (text.toLowerCase() == 'normal') return CssValue.normal;
+    final features = <String, int>{};
+    for (final item in text.split(',')) {
+      final match = _feature.firstMatch(item);
+      if (match == null) return null;
+      final tag = match.group(2) ?? '';
+      final value = switch (match.group(3)?.toLowerCase()) {
+        null || 'on' => 1,
+        'off' => 0,
+        final number => int.tryParse(number) ?? 1,
+      };
+      features[tag] = value;
+    }
+    final tags = features.keys.toList()..sort();
+    final written = [
+      for (final tag in tags)
+        switch (features[tag]) {
+          1 => '"$tag"',
+          final value => '"$tag" $value',
+        },
+    ];
+    return _rawValue(written.join(', '));
   }
 
   CssValue _rawValue(String text) => CssValue(

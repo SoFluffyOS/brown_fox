@@ -286,6 +286,8 @@ gcs.length
 gcs.readonly
 gcs.detached
 gcs.var
+gcs.textWrap
+gcs.fontFeatureSettings
 gcs.hidden
 gcs.visibility
 gcs.position

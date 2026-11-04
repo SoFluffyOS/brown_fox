@@ -480,6 +480,12 @@ final class ComputedText {
         ].join(' ');
       case 'font-variant':
         return _named('font-variant-caps');
+      case 'text-wrap':
+        final mode = _named('text-wrap-mode');
+        final wrapStyle = _named('text-wrap-style');
+        if (wrapStyle == 'auto') return mode;
+        if (mode == 'wrap') return wrapStyle;
+        return '$mode $wrapStyle';
       case 'grid-area':
         final parts = [
           _named('grid-row-start'),

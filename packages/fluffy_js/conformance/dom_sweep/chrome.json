@@ -1,6 +1,6 @@
 {
  "chrome": "Google Chrome 155.0.8059.84",
- "captured": "2026-11-04",
+ "captured": "2026-11-05",
  "results": {
   "ins.beforebegin": "<I#x>",
   "ins.afterbegin": "\"I\"",
@@ -286,6 +286,8 @@
   "gcs.readonly": "\"NoModificationAllowedError\"",
   "gcs.detached": "\"\"",
   "gcs.var": "[\"4px\",\"4px\"]",
+  "gcs.textWrap": "[\"wrap\",\"balance\",\"nowrap\",\"pretty\",\"nowrap balance\",\"stable\",\"wrap\",\"nowrap\"]",
+  "gcs.fontFeatureSettings": "[\"normal\",\"\\\"liga\\\" 0\",\"\\\"liga\\\"\",\"\\\"liga\\\" 0\",\"\\\"liga\\\" 2\",\"\\\"smcp\\\" 0, \\\"tnum\\\"\",\"\\\"liga\\\"\",\"normal\",\"normal\",\"\\\"tnum\\\"\"]",
   "gcs.hidden": "\"none\"",
   "gcs.visibility": "\"visible\"",
   "gcs.position": "[\"static\",\"auto\",\"none\"]",
