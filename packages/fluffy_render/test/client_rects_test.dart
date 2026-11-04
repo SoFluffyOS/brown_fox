@@ -321,7 +321,8 @@ void main() {
     final doc = layoutHtml(
       '<html><body style="margin:0"><div style="$box">'
       '<span><b>aa</b><br id="b1"></span><span>aa<br id="b2"></span>'
-      'x<span><br id="b3"></span></div></body></html>',
+      'x<span><br id="b3"></span></div><div style="$box"><b>a</b>'
+      '<div>b</div><br id="b4"></div></body></html>',
     );
     final rects = ClientRects(doc.layout);
     expect(_all(rects.of(doc.byId('b1'))), [
@@ -333,6 +334,8 @@ void main() {
     expect(_all(rects.of(doc.byId('b3'))), [
       [10, 20, 0, 10],
     ]);
+    // A block before it ends the line the bold text stood on.
+    expect(_all(rects.of(doc.byId('b4'))).single[3], 10);
   });
 
   test('the break before a text is not in its rects', () {

@@ -201,7 +201,8 @@ final class ClientRects {
       final tag = _arena.tagAtom[child];
       if (tag == Atoms.text) {
         text = text || _arena.textOf(child).trim().isNotEmpty;
-      } else if (tag == Atoms.br) {
+      } else if (tag == Atoms.br || engine.classify(child) == FlowKind.block) {
+        // A break or a block ends the line before it.
         other = false;
         text = false;
       } else if (_arena.isElement(child)) {
