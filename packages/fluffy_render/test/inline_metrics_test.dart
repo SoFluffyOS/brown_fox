@@ -49,6 +49,21 @@ void main() {
     expect(metricsOf().lineHeight(half), 22.5);
   });
 
+  test('a length line height rounds to the nearest sixty-fourth', () {
+    // 19.2 is 1228.8 sixty-fourths, 19.19 is 1228.16; 120% of 16px and
+    // 1.1em of 21.3px are lengths too (checked with Chrome).
+    expect(metricsOf().lineHeight(styled('line-height: 19.2px')), 1229 / 64);
+    expect(metricsOf().lineHeight(styled('line-height: 19.19px')), 1228 / 64);
+    expect(
+      metricsOf().lineHeight(styled('font-size: 16px; line-height: 120%')),
+      1229 / 64,
+    );
+    expect(
+      metricsOf().lineHeight(styled('font-size: 21.3px; line-height: 1.1em')),
+      1500 / 64,
+    );
+  });
+
   test('normal is the rounded ascent, descent and gap', () {
     // 1.5 * 0.8 = 1.2 rounds to 1 and 1.5 * 0.2 = 0.3 to 0.
     final tiny = styled('font-size: 1.5px');

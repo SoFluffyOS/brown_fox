@@ -148,14 +148,16 @@ final class InlineMetrics {
   static double _whole(double px) => (px + 0.5).floorToDouble();
 
   /// The used line height of [style]: the font's rounded ascent, descent
-  /// and line gap for `normal`, else the set length or number times the
-  /// font size, in sixty-fourths of a pixel cut toward zero.
+  /// and line gap for `normal`, else the number times the font size cut
+  /// toward zero to a sixty-fourth of a pixel, or the set length rounded to
+  /// the nearest sixty-fourth, as Chrome keeps a length and a percentage,
+  /// which is one by then.
   double lineHeight(ComputedStyle style) =>
       switch (style.kindOf(Prop.lineHeight)) {
         ValueKind.number => LayoutUnit.truncate(
           LayoutUnit.truncate(style.fontSize) * style.numberOf(Prop.lineHeight),
         ),
-        ValueKind.length => LayoutUnit.truncate(style.pxOf(Prop.lineHeight)),
+        ValueKind.length => LayoutUnit.round(style.pxOf(Prop.lineHeight)),
         _ => _normal(font(style)),
       };
 
