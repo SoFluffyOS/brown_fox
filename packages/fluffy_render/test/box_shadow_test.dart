@@ -67,5 +67,22 @@ void main() {
       expect(px.at(60, 50), white);
       expect(px.at(25, 50), 0xFF00FF00);
     });
+
+    test('a box drawn in a layer of its own keeps its shadow, and so does '
+        'one inside such a box', () async {
+      final px = await render(
+        '<div style="margin:20px;width:40px;height:20px;background:#fff;'
+        'opacity:.5;box-shadow:10px 10px #000"></div>'
+        '<div style="margin:20px;opacity:.5;width:40px">'
+        '<div style="width:40px;height:20px;background:#fff;'
+        'box-shadow:10px 10px #000"></div></div>'
+        '<div style="position:absolute;left:120px;top:20px;width:40px;'
+        'height:20px;background:#fff;mix-blend-mode:multiply;'
+        'box-shadow:10px 10px #f00"></div>',
+      );
+      expect(px.at(65, 45) & 0xFF, closeTo(0x80, 2));
+      expect(px.at(65, 85) & 0xFF, closeTo(0x80, 2));
+      expect(px.at(165, 45), red);
+    });
   });
 }

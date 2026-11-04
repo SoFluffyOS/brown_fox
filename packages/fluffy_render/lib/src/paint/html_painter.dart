@@ -731,9 +731,11 @@ final class HtmlPainter {
         _blends.blendsInside(node) &&
         node != engine.rootElement();
     final blended = blend != null || isolated;
+    // Layers take their bounds from what they draw: shadows, outlines and
+    // boxes moved out of the box reach past its layout extent.
     if (blended) {
       canvas.saveLayer(
-        ui.Rect.fromLTWH(x, y, extentRight, extentBottom),
+        null,
         _blendPaint
           ..color = const ui.Color(0xFF000000)
           ..blendMode = blend ?? ui.BlendMode.srcOver,
@@ -741,10 +743,7 @@ final class HtmlPainter {
     }
     if (layered) {
       _layerPaint.color = ui.Color.fromRGBO(0, 0, 0, opacity);
-      canvas.saveLayer(
-        ui.Rect.fromLTWH(x, y, extentRight, extentBottom),
-        _layerPaint,
-      );
+      canvas.saveLayer(null, _layerPaint);
     }
     final filter = _filterOf(style);
     if (filter != null) {
