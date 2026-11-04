@@ -670,6 +670,13 @@ abstract final class ShorthandOrder {
     return '$written / $height';
   }
 
+  /// The `text-decoration-line` values that stand alone.
+  static const Set<String> _loneLines = {
+    'none',
+    'spelling-error',
+    'grammar-error',
+  };
+
   static String? _textDecoration(String text) {
     final lines = <String>[];
     String? style;
@@ -682,8 +689,10 @@ abstract final class ShorthandOrder {
         'line-through',
         'blink',
       }.contains(token)) {
+        if (lines.any(_loneLines.contains)) return null;
         lines.add(token);
-      } else if (token == 'none') {
+      } else if (_loneLines.contains(token)) {
+        // Each of these is the whole line on its own.
         if (lines.isNotEmpty) return null;
         lines.add(token);
       } else if (const {

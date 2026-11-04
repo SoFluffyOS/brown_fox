@@ -1165,6 +1165,7 @@ stylev2.filter
 stylev2.transform_origin
 stylev2.color_scheme
 stylev2.columns
+stylev2.text_decoration
 stylev2.text_decoration_line
 stylev2.flex_flow
 stylev2.grid_auto_flow
