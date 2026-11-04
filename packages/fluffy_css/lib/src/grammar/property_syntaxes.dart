@@ -160,6 +160,7 @@ const Map<String, String> propertySyntaxes = {
   'fill': '<paint>',
   'stroke': '<paint>',
   'user-select': 'auto | text | none | all',
+  'resize': 'none | both | horizontal | vertical | block | inline | auto',
   'z-index': 'auto | <integer>',
   'order': '<integer>',
   'flex-grow': '<number [0,inf]>',

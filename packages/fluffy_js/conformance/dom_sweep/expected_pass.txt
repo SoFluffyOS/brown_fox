@@ -1093,6 +1093,7 @@ stylev.p_text_decoration
 stylev.p_letter_spacing
 stylev.p_vertical_align
 stylev.p_object_fit
+stylev.p_resize
 stylev.p_content_visibility
 stylev.p_color_scheme
 stylev.p_gap
