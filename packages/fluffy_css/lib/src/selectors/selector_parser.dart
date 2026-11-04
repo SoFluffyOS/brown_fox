@@ -390,6 +390,8 @@ final class _Cursor {
         return const PseudoSelector(PseudoKind.fullscreen);
       case 'modal':
         return const PseudoSelector(PseudoKind.modal);
+      case 'active-view-transition' when argument == null:
+        return const PseudoSelector(PseudoKind.activeViewTransition);
       case 'popover-open':
         return const PseudoSelector(PseudoKind.popoverOpen);
       case 'open' when argument == null:

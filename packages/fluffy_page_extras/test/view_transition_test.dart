@@ -35,6 +35,20 @@ void main() {
       );
     });
 
+    test(':active-view-transition matches the root while a transition '
+        'runs', () {
+      expect(
+        run('''
+          const root = document.documentElement;
+          const vt = document.startViewTransition(() => {});
+          log.push(root.matches(':active-view-transition'),
+            document.body.matches(':active-view-transition'));
+          vt.finished.then(() => log.push(root.matches(':active-view-transition')));
+        '''),
+        "'true,false,false'",
+      );
+    });
+
     test('the callback is not run before the frame', () {
       expect(run(_watch, frames: 0), "'returned'");
     });

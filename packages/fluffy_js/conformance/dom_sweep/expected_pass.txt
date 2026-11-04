@@ -2011,6 +2011,7 @@ frames.vt.options
 vt.bad
 frames.vt.dom
 vt.this
+frames.vt.pseudo
 vt.element
 vt.shape.static
 vt.replaced

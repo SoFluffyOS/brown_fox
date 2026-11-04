@@ -927,6 +927,10 @@ final class DocumentArena {
   /// The elements drawn above the page: modal dialogs and showing popovers.
   final TopLayer topLayer = TopLayer();
 
+  /// The roots of the view transitions that run, which
+  /// `:active-view-transition` matches.
+  final Set<int> viewTransitionRoots = {};
+
   /// The pointers scripts can see, and what holds their capture.
   final PointerRegistry pointers = PointerRegistry();
 

@@ -226,6 +226,9 @@ final class ViewTransitionApi {
       );
     }
     _active[root] = transition;
+    if (arena.viewTransitionRoots.add(root)) {
+      arena.markDirty(root, DirtyFlags.all);
+    }
     if (!ctx.visible) {
       _skip(
         transition,
@@ -334,6 +337,8 @@ final class ViewTransitionApi {
   void _clear(JsViewTransition transition) {
     if (identical(_active[transition.root], transition)) {
       _active.remove(transition.root);
+      arena.viewTransitionRoots.remove(transition.root);
+      arena.markDirty(transition.root, DirtyFlags.all);
     }
   }
 

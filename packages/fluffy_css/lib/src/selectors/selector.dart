@@ -86,6 +86,9 @@ enum PseudoKind {
   /// `:fullscreen`: the element the page asked to show fullscreen.
   fullscreen,
 
+  /// `:active-view-transition`: the root of a view transition that runs.
+  activeViewTransition,
+
   /// `:modal`: a dialog opened with `showModal()`.
   modal,
 

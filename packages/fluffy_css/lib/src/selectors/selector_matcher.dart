@@ -190,6 +190,8 @@ final class SelectorMatcher {
         return arena.stateFlags[node] & StateFlags.fullscreen != 0;
       case PseudoKind.modal:
         return _inTopLayerAs(node, TopLayerKind.modal);
+      case PseudoKind.activeViewTransition:
+        return arena.viewTransitionRoots.contains(node);
       case PseudoKind.popoverOpen:
         return _inTopLayerAs(node, TopLayerKind.popover);
       case PseudoKind.open:
