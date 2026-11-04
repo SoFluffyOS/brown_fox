@@ -185,8 +185,12 @@ void main() {
         ),
       ),
     );
-    final slot = tester.renderObject(find.byKey(const ValueKey('pre')));
+    final slot = tester.renderObject<RenderBox>(
+      find.byKey(const ValueKey('pre')),
+    );
     expect((slot.parentData as HtmlSlotParentData?)?.shown, isFalse);
+    // Laid out all the same, for what reads its size.
+    expect(slot.hasSize, isTrue);
     expect(tester.getSize(find.byType(HtmlDocumentView)).height, 20);
   });
 

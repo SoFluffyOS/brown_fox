@@ -303,6 +303,19 @@ class RenderHtmlDocument extends RenderBox
       final data = _dataOf(child);
       final shown = data._laidOutWith != null && _isShown(data.node);
       data.shown = shown;
+      // A widget the page does not show is laid out all the same, for
+      // what reads its size, such as a selection sorting its text.
+      if (data._laidOutWith == null) {
+        _layingOut = true;
+        try {
+          _layOutSlot(child, switch (data.placement) {
+            HtmlSlotPlacement.block => BoxConstraints.tightFor(width: _width),
+            HtmlSlotPlacement.inline => BoxConstraints(maxWidth: _width),
+          });
+        } finally {
+          _layingOut = false;
+        }
+      }
       if (shown) {
         final style = _document.styles.styleOf(data.node);
         final metrics = BoxMetrics(style, _width);
