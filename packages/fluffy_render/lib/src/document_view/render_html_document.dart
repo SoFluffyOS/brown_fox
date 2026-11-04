@@ -326,6 +326,12 @@ class RenderHtmlDocument extends RenderBox
     _pictureStale = true;
     markNeedsPaint();
     _readText();
+    // A small page is drawn and let go of at once, so a frame that lays out
+    // many, as a chat does as it opens, holds one document at a time.
+    if (_source.releasable) {
+      _record();
+      _releaseDocument();
+    }
   }
 
   /// Whether [child] needs its element laid out again: a widget whose size
