@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 const args = process.argv.slice(2);
 const outDir = path.resolve(args.shift());
@@ -118,12 +119,12 @@ function send(method, params = {}, timeout = 15000) {
 }
 await send('Page.enable');
 await send('Runtime.enable');
-await send('Page.navigate', { url: `file://${host}` });
+await send('Page.navigate', { url: pathToFileURL(host).href });
 await new Promise((resolve) => setTimeout(resolve, 500));
 
 let done = 0;
 for (const entry of todo) {
-  const src = `file://${entry.file}`;
+  const src = pathToFileURL(entry.file).href;
   await send('Emulation.setDeviceMetricsOverride', {
     width: Math.max(entry.width, 16), height: Math.max(entry.height, 16), deviceScaleFactor: 1, mobile: false,
   });
