@@ -23,6 +23,20 @@ void main() {
   _floatEditTests();
   const css = '.l { float: left } .r { float: right } p { margin: 0 }';
 
+  test('an empty box that clears no float still collapses through', () {
+    final doc = layoutHtml(
+      '<!DOCTYPE html><body style="margin:0"><div id="a">'
+      '<div style="height:40px"></div>'
+      '<div style="margin:10px 0;clear:both"></div></div>'
+      '<div id="b"><div style="float:left;width:10px;height:60px"></div>'
+      '<div style="height:40px"></div>'
+      '<div style="margin:10px 0;clear:both"></div></div>',
+    );
+    expect(box(doc, 'a').height, 40);
+    expect(box(doc, 'b').top, 50);
+    expect(box(doc, 'b').height, 60);
+  });
+
   test('a left float sits at the left edge and takes its own size', () {
     final doc = layoutHtml(
       '<div class="l" id="f" style="width:50px;height:30px"></div><p id="p">x</p>',

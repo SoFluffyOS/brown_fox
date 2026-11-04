@@ -2277,7 +2277,12 @@ final class BlockLayouter {
           collapsedTopMargin(engine, child, childBox.marginTop, contentWidth),
         );
         final clear = style.clearSide;
-        if (clear != Kw.none) clearTo = floats.clearBottom(clear);
+        // Floats the box would stand below anyway give it no clearance, so
+        // an empty box that clears none still collapses through.
+        if (clear != Kw.none) {
+          final below = floats.clearBottom(clear);
+          if (below > estimate) clearTo = below;
+        }
         final top = math.max(estimate, clearTo);
         final display = style.display;
         final formsContext =
