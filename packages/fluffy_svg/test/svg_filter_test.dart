@@ -111,6 +111,18 @@ void main() {
       expect(px.at(75, 75), 0xFFFFFFFF);
     });
 
+    test('keeps the colors of what it draws in a linear RGB filter', () async {
+      final px = await renderSvg(
+        svg(
+          '<defs><rect id="g" width="100" height="100" fill="#808080"/>'
+          '<filter id="f" x="0" y="0" width="1" height="1">'
+          '<feImage href="#g"/></filter></defs>'
+          '<rect width="100" height="100" filter="url(#f)"/>',
+        ),
+      );
+      expect(px.near(50, 50, 0xFF808080, tolerance: 2), isTrue);
+    });
+
     test('draws an element moved to the corner of its subregion', () async {
       final px = await renderSvg(
         svg(

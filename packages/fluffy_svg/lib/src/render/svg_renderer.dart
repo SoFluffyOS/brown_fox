@@ -1067,28 +1067,25 @@ final class SvgRenderer
           target,
           ui.Paint()..filterQuality = imageQuality(styles.styleOf(node)),
         );
-      case SvgVectorEmbedded(:final paint, hasViewBox: true):
-        // Chrome fits an SVG into the image box by the SVG's own
-        // preserveAspectRatio, not the image's.
-        paint(canvas, viewport);
       case SvgVectorEmbedded(:final paint):
-        paint(canvas, target);
+        // Chrome fits an SVG into the image box by the SVG's own
+        // preserveAspectRatio, not the image's, and stretches one without
+        // a viewBox to fill it.
+        paint(canvas, viewport);
     }
     canvas.restore();
   }
 
   /// How a bitmap is filtered as it is scaled: without smoothing when
-  /// `image-rendering` keeps hard pixel edges, as Chrome draws
-  /// `pixelated`, `crisp-edges` and SVG's `optimizeSpeed`.
+  /// `image-rendering` keeps hard pixel edges, as Chrome draws `pixelated`
+  /// and `crisp-edges`.
   @override
   ui.FilterQuality imageQuality(ComputedStyle style) {
     final atom = style.rawAtom(Prop.imageRendering);
     if (atom < 0) return ui.FilterQuality.medium;
     return switch (_atoms.resolve(atom).trim().toLowerCase()) {
-      'pixelated' ||
-      'crisp-edges' ||
-      'optimizespeed' ||
-      '-webkit-optimize-contrast' => ui.FilterQuality.none,
+      // Chrome smooths optimizeSpeed, as auto.
+      'pixelated' || 'crisp-edges' => ui.FilterQuality.none,
       _ => ui.FilterQuality.medium,
     };
   }

@@ -39,6 +39,8 @@ final class SvgImageEmbeds implements SvgEmbeds {
     final data = parseDataUri(key);
     if (data == null) return null;
     if (!looksLikeSvg(data.mimeType, data.bytes)) return null;
+    // Chrome does not unpack a gzipped SVG in a data: URL.
+    if (isGzip(data.bytes)) return _found[key] = null;
     return _found[key] = _vector(data.bytes);
   }
 
@@ -86,6 +88,8 @@ final class SvgImageEmbeds implements SvgEmbeds {
         continue;
       }
       final picture = switch (looksLikeSvg(mimeType, bytes)) {
+        // Chrome does not unpack a gzipped SVG in a data: URL.
+        true when data != null && isGzip(bytes) => null,
         true => _vector(bytes),
         false => await _bitmap(bytes),
       };

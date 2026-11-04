@@ -763,7 +763,8 @@ final class SvgFilterEffect {
           canvas.drawRect(region, ui.Paint()..shader = shader);
         });
       case 'feimage':
-        return _make(space, region, linear, (canvas) {
+        // What it draws is in sRGB, whatever space the filter works in.
+        return _make(space, region, false, (canvas) {
           _image(canvas, primitive, space, region);
         });
       default:
@@ -822,10 +823,8 @@ final class SvgFilterEffect {
           ui.Paint()
             ..filterQuality = host.imageQuality(host.styleOf(primitive)),
         );
-      case SvgVectorEmbedded(:final paint, hasViewBox: true):
-        paint(canvas, region);
       case SvgVectorEmbedded(:final paint):
-        paint(canvas, target);
+        paint(canvas, region);
     }
   }
 

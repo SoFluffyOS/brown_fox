@@ -48,7 +48,8 @@ keep their meaning.
 
 `<image>` shows PNG, JPEG, GIF (its first frame), WebP
 and SVG pictures, `data:` URLs in base64 or percent-encoded, with or
-without a media type (the bytes are sniffed), and gzipped SVG. By default
+without a media type (the bytes are sniffed); a gzipped SVG is read when it
+is fetched, not from a `data:` URL, where Chrome shows none. By default
 a picture follows Chrome's rules for an SVG shown by `<img>` or as a CSS
 background: it reads `data:` URLs and fetches nothing else.
 `externalImages: true` loads other URLs as Chrome does for an SVG inline in

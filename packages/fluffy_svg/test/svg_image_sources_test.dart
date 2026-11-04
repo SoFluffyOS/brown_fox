@@ -86,12 +86,32 @@ void main() {
       expect(px.at(50, 50), 0xFFFF0000);
     });
 
-    test('a gzipped SVG (svgz) is unpacked', () async {
+    test('a gzipped SVG in a data: URL is not drawn, as in Chrome', () async {
       final packed = base64.encode(gzip.encode(utf8.encode(redSvg)));
       final px = await drawnAfterLoad(
         wholeImage('data:image/svg+xml;base64,$packed'),
       );
+      expect(px.at(50, 50), 0xFFFFFFFF);
+    });
+
+    test('a fetched gzipped SVG is unpacked', () async {
+      final packed = Uint8List.fromList(gzip.encode(utf8.encode(redSvg)));
+      final px = await drawnAfterLoad(
+        wholeImage('a.svgz'),
+        fetch: (_) async => packed,
+      );
       expect(px.at(50, 50), 0xFFFF0000);
+    });
+
+    test('an SVG without a viewBox is stretched to the image box', () async {
+      const wide =
+          '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">'
+          '<rect width="20" height="20" fill="#ff0000"/></svg>';
+      final px = await drawnAfterLoad(
+        wholeImage('data:image/svg+xml,${Uri.encodeComponent(wide)}'),
+      );
+      expect(px.at(25, 90), 0xFFFF0000);
+      expect(px.at(75, 50), 0xFFFFFFFF);
     });
 
     test('an SVG picture draws the bitmaps it embeds itself', () async {
@@ -196,14 +216,14 @@ void main() {
       expect(sharp.at(55, 50), 0xFF0000FF);
     });
 
-    test('optimizeSpeed is drawn as pixelated', () async {
-      final sharp = await drawnAfterLoad(
+    test('optimizeSpeed is smoothed, as Chrome draws it', () async {
+      final smooth = await drawnAfterLoad(
         svgOf(
           '<g style="image-rendering: optimizeSpeed">'
           '<image width="100" height="100" href="$half"/></g>',
         ),
       );
-      expect(sharp.at(45, 50), 0xFFFF0000);
+      expect(smooth.at(45, 50), isNot(0xFFFF0000));
     });
 
     test('opacity and clip paths apply to an image', () async {
