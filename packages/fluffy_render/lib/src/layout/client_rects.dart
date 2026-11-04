@@ -453,6 +453,7 @@ final class ClientRects {
             from,
             to,
             splitTabs: preserved && _arena.textOf(node).contains('\t'),
+            ofText: true,
           ),
           indented: indented && preserved,
         ),
@@ -1179,14 +1180,25 @@ final class ClientRects {
   /// [from] to [to] cut where lines of [paragraph] break, each piece with
   /// the right edge of its line's content, so spaces a soft break left at
   /// the end of a line are not counted, as Chrome leaves them out.
+  /// [ofText] when the range is the text of a node, whose own new lines
+  /// end its lines.
   List<_Segment> _lineSegments(
     ui.Paragraph paragraph,
     int from,
     int to, {
     bool splitTabs = false,
+    bool ofText = false,
   }) {
     if (to <= from) return [_open(from, from)];
     final segments = <_Segment>[];
+    // A line read from the right ends at its left, where Chrome lists the
+    // new line of text that ends it before the line's text, and a `<br>`
+    // after it.
+    final readsRight =
+        ofText &&
+        paragraph is LaidParagraph &&
+        paragraph.script.readsRight;
+    var lineFirst = segments.length;
     var cursor = from;
     while (cursor < to) {
       final line = paragraph.getLineBoundary(ui.TextPosition(offset: cursor));
@@ -1197,10 +1209,19 @@ final class ClientRects {
         final forced =
             paragraph is LaidParagraph &&
             paragraph.script.isForcedBreak(cursor);
-        if (!forced) segments.add(_open(cursor, cursor));
+        if (!forced) {
+          switch (readsRight) {
+            case true:
+              segments.insert(lineFirst, _open(cursor, cursor));
+            case false:
+              segments.add(_open(cursor, cursor));
+          }
+        }
         cursor++;
+        lineFirst = segments.length;
         continue;
       }
+      lineFirst = segments.length;
       final lineEnd = math.min(line.end, to);
       final metrics = switch (paragraph.getLineNumberAt(cursor)) {
         final number? => paragraph.getLineMetricsAt(number),
