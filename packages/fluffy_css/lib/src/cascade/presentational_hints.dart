@@ -151,6 +151,32 @@ final class PresentationalHints {
   final Set<int> _svgTags;
   final List<(String, int)> _svgAttributes;
 
+  /// [filter] with the bare numbers of its `blur()` and `drop-shadow()`
+  /// lengths in pixels, as an SVG attribute takes them.
+  static String _filterUnits(String filter) => filter.replaceAllMapped(
+    _lengthFunction,
+    (match) {
+      final name = match.group(1) ?? '';
+      var depth = 0;
+      final arguments = StringBuffer();
+      final inner = match.group(2) ?? '';
+      for (final token in RegExp(r'[()]|[^()\s,]+|[\s,]+').allMatches(inner)) {
+        final text = token.group(0) ?? '';
+        if (text == '(') depth++;
+        if (text == ')') depth--;
+        final bare = depth == 0 && _bareNumber.hasMatch(text) && text != '0';
+        arguments.write(switch (bare) {
+          true => '${text}px',
+          false => text,
+        });
+      }
+      return '$name($arguments)';
+    },
+  );
+  static final RegExp _lengthFunction = RegExp(
+    r'(blur|drop-shadow)\(((?:[^()]|\([^()]*\))*)\)',
+  );
+
   static const Set<String> _unitlessLengths = {
     'font-size',
     'letter-spacing',
@@ -246,7 +272,10 @@ final class PresentationalHints {
           for (final (name, atom) in _svgAttributes) {
             final value = arena.attribute(node, atom);
             if (value == null || value.isEmpty) continue;
-            final clean = value.replaceAll(';', '');
+            final clean = switch (name) {
+              'filter' => _filterUnits(value.replaceAll(';', '')),
+              _ => value.replaceAll(';', ''),
+            };
             // SVG lengths without a unit are user units, pixels in CSS.
             final needsUnit =
                 _unitlessLengths.contains(name) && _bareNumber.hasMatch(clean);
