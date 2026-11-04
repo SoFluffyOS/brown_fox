@@ -3033,6 +3033,12 @@ final class StyleEngine implements StyleInvalidation {
       _first[Prop.color] = parent.numberOf(Prop.color);
     }
     final color = _first[Prop.color];
+    // A background of `currentcolor` is the box's own color, which is not
+    // handed down as the keyword.
+    if (_kinds[Prop.backgroundColor] == ValueKind.currentColor) {
+      _kinds[Prop.backgroundColor] = ValueKind.color;
+      _first[Prop.backgroundColor] = color;
+    }
     const sides = [
       (Prop.borderTopColor, Prop.borderTopStyle, Prop.borderTopWidth),
       (Prop.borderRightColor, Prop.borderRightStyle, Prop.borderRightWidth),

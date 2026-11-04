@@ -243,6 +243,19 @@ void main() {
     });
   });
 
+  test('a background of currentcolor is painted in the box\'s color, '
+      'its own or inherited', () async {
+    final px = await render(
+      '<div style="color:#f00"><div style="width:20px;height:20px;'
+      'background-color:currentcolor"></div><div class="p"></div></div>',
+      css:
+          '.p::after { display:block; content:""; width:20px; height:20px; '
+          'background:currentColor; color:#00f }',
+    );
+    expect(px.at(10, 10), nearColor(0xFFFF0000));
+    expect(px.at(10, 30), nearColor(0xFF0000FF));
+  });
+
   test('a body gradient paints the whole canvas', () async {
     final px = await render(
       '<p>x</p>',
