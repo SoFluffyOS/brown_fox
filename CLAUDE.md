@@ -48,7 +48,7 @@ Lines are stacked as Chrome stacks them (`LineGeometry`, `InlineMetrics`): the t
 | `lumide_html_preview` | all | Lumide built-in plugin: split pane, unsaved-buffer linker, inspector, console sink |
 | `lumide_html_preview_turbo` | preview, engine | optional `TurboPageLoader` a host passes to `PreviewSession(loader:)`: parse and compile workers, streamed pages, sheet parse-ahead, resource hints, load traces, back/forward cache |
 
-Web APIs only a full browser needs live in the optional packages as `ScriptExtension`s. A host passes the ones it wants (`ScriptRuntime(extensions:)`, `PreviewSession(extensions:)`, `allScriptExtensions` for all) and reaches their state with `runtime.extension<T>()`; a left-out group is absent, as in a browser without it, never a stub. `fluffy_js` depends on them only as dev dependencies, for the sweep.
+Web APIs only a full browser needs live in the optional packages as `ScriptExtension`s. A host imports and passes the ones it wants (`ScriptRuntime(extensions:)`, `PreviewSession(extensions:)`); a left-out group is absent, as in a browser without it, never a stub, and is never compiled. What they need from the host (socket connector, cookie jar, clipboard, leaving fullscreen) is `fluffy_js`'s `HostServices`, which `PreviewSession` fills and each extension reads from its `ScriptRealm`, so no package above names an extension type. `fluffy_js` and `lumide_html_preview` list them only as dev dependencies, for the sweeps and the comparison tools (`tool/all_extensions.dart`).
 
 Dependencies point one way, down the table. `fluffy_core` has zero dependencies and never imports Flutter.
 

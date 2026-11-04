@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:fluffy_net/fluffy_net.dart';
+import 'package:fluffy_js/fluffy_js.dart';
 
 /// A script's `WebSocket` over `dart:io`.
 final class IoHostSocket implements HostSocket {

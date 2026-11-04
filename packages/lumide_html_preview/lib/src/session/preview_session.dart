@@ -8,8 +8,6 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/fluffy_js.dart';
-import 'package:fluffy_net/fluffy_net.dart';
-import 'package:fluffy_page_extras/fluffy_page_extras.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/foundation.dart';
 import 'package:lumide_html_preview/src/canvas/canvas2d.dart';
@@ -285,7 +283,7 @@ class PreviewSession extends ChangeNotifier {
 
   /// The window left fullscreen without the page asking, as it does on Esc:
   /// the page's `fullscreenElement` clears and `fullscreenchange` fires.
-  void fullscreenEnded() => _runtime?.extension<FullscreenApi>()?.hostLeft();
+  void fullscreenEnded() => _runtime?.hostServices.fullscreenLeft();
 
   /// The document currently shown. A session that has not loaded a page yet
   /// shows an empty one.
@@ -1087,6 +1085,11 @@ class PreviewSession extends ChangeNotifier {
         false => Uri.file(_entryPath).toString(),
       },
       extensions: extensions,
+      hostServices: HostServices(
+        socketConnector: _socketConnector(),
+        cookies: _SessionCookies(this),
+        clipboard: clipboardAccess,
+      ),
     );
     _runtime = runtime;
     document.scripts = runtime;
@@ -1132,10 +1135,6 @@ class PreviewSession extends ChangeNotifier {
       ..resolveModule = _readModule
       ..loadScriptAsync = _scriptLoader(runtime, module: false)
       ..loadModuleAsync = _scriptLoader(runtime, module: true);
-    runtime.extension<ClipboardApi>()?.access = clipboardAccess;
-    runtime.extension<PageCookies>()
-      ?..reader = _readCookies
-      ..writer = _writeCookie;
     runtime.fonts.host = PageFontsHost(_pageFonts, () {
       // A style a script just added counts, as it does in a browser.
       _flushSheetChanges();
@@ -1145,16 +1144,6 @@ class PreviewSession extends ChangeNotifier {
       ..fetchHandler = _fetch
       ..fetchSyncHandler = ((url, method, body, headers) => _fetchLocal(url))
       ..onLocalStorageChanged = null;
-    runtime.extension<WebSocketApi>()?.connector = switch ((
-      _remote,
-      openWebSocket,
-    )) {
-      (null, _) => null,
-      (_, null) => IoHostSocket.connect,
-      (_, final open?) => (url, protocols) async => IoHostSocket.over(
-        await open(Uri.parse(url), protocols),
-      ),
-    };
     images.blobBytes = (url) => runtime.network.data.blobUrls[url]?.bytes;
     final canvases = Canvas2dBackend(
       runtime: runtime,
@@ -1282,6 +1271,17 @@ class PreviewSession extends ChangeNotifier {
       );
     };
   }
+
+  /// How a script's `WebSocket` connects: through the host's network when
+  /// it gives one, over `dart:io` otherwise, and not at all for a local
+  /// file.
+  HostSocketConnector? _socketConnector() => switch ((_remote, openWebSocket)) {
+    (null, _) => null,
+    (_, null) => IoHostSocket.connect,
+    (_, final open?) => (url, protocols) async => IoHostSocket.over(
+      await open(Uri.parse(url), protocols),
+    ),
+  };
 
   Uri? get _cookieScope => switch (isRemoteDocument) {
     true => Uri.tryParse(_entryPath),
@@ -2975,4 +2975,17 @@ final class _SessionEnvironment implements DomEnvironment {
           false => null,
         },
       );
+}
+
+/// The session's cookie jar as a page's `document.cookie` reaches it.
+final class _SessionCookies implements HostCookies {
+  _SessionCookies(this.session);
+
+  final PreviewSession session;
+
+  @override
+  String? read() => session._readCookies();
+
+  @override
+  bool write(String cookie) => session._writeCookie(cookie);
 }

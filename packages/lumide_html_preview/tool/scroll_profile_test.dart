@@ -13,6 +13,7 @@ import 'package:lumide_html_preview/lumide_html_preview.dart';
 import 'package:vm_service/vm_service.dart' as vms;
 import 'package:vm_service/vm_service_io.dart';
 
+import 'all_extensions.dart';
 import 'real_fonts.dart';
 
 void main() {

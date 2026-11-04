@@ -4,9 +4,8 @@ import 'package:fluffy_net/src/page_cookies.dart';
 import 'package:fluffy_net/src/websocket_api.dart';
 
 /// `WebSocket`, `EventSource` and the cookies behind `document.cookie`.
-/// The host reaches the socket connector through [WebSocketApi] and the
-/// cookie jar through [PageCookies], both found with
-/// `ScriptRuntime.extension`.
+/// Sockets open through the host's `HostServices.socketConnector` and
+/// cookies go to its `HostServices.cookies`.
 final class NetExtension implements ScriptExtension {
   const NetExtension();
 
@@ -18,13 +17,14 @@ final class NetExtension implements ScriptExtension {
       'code': 0,
       'reason': '',
     });
-    final cookies = PageCookies();
+    final cookies = PageCookies(realm.host);
     ctx.cookies = cookies;
     final sockets = WebSocketApi(
       ctx,
       realm.window,
       realm.eventTargets,
       realm.network.data,
+      realm.host,
     )..install();
     EventSourceApi(ctx, realm.eventTargets, realm.network.fetch).install();
     realm

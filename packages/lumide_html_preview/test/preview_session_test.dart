@@ -249,7 +249,7 @@ void main() {
       preview.clipboardAccess = access;
       load(preview, '<p>x</p><script>window.here = 1;</script>');
       expect(
-        preview.runtime?.extension<ClipboardApi>()?.access,
+        preview.runtime?.hostServices.clipboard,
         same(access),
       );
       preview.dispose();
@@ -259,7 +259,7 @@ void main() {
       final preview = withExtras();
       load(preview, '<p>x</p><script>window.here = 1;</script>');
       expect(
-        preview.runtime?.extension<ClipboardApi>()?.access,
+        preview.runtime?.hostServices.clipboard,
         isA<PlatformClipboardAccess>(),
       );
       preview.dispose();

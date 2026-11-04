@@ -2,28 +2,6 @@ import 'dart:typed_data';
 
 import 'package:fluffy_js/fluffy_js.dart';
 
-/// A connection a host opened for a script's `WebSocket`.
-abstract interface class HostSocket {
-  /// The sub-protocol the server chose, or an empty string.
-  String get protocol;
-
-  /// Starts delivering what the server sends. Text arrives as a `String`
-  /// and binary frames as a `Uint8List`.
-  void listen({
-    required void Function(Object data) onMessage,
-    required void Function(int? code, String? reason) onClose,
-    required void Function() onError,
-  });
-
-  void send(Object data);
-
-  void close([int? code, String? reason]);
-}
-
-/// Opens a [HostSocket] to [url], or throws.
-typedef SocketConnector =
-    Future<HostSocket> Function(String url, List<String> protocols);
-
 /// A script's `WebSocket`.
 final class JsWebSocket extends JsEventTarget {
   JsWebSocket(super.proto, this.url);
@@ -38,18 +16,18 @@ final class JsWebSocket extends JsEventTarget {
   String get className => 'WebSocket';
 }
 
-/// `WebSocket`, over a host-supplied connector. Without one a connection
-/// fails the way an unreachable server would.
+/// `WebSocket`, over the host's [HostServices.socketConnector]. Without one
+/// a connection fails the way an unreachable server would.
 final class WebSocketApi {
-  WebSocketApi(this.ctx, this.window, this.targets, this.data);
+  WebSocketApi(this.ctx, this.window, this.targets, this.data, this.host);
 
   final DomContext ctx;
   final WindowApi window;
   final EventTargets targets;
   final NetworkData data;
 
-  /// Host hook that opens a socket for `new WebSocket(url)`.
-  SocketConnector? connector;
+  /// Where the connector that opens a socket for `new WebSocket(url)` is.
+  final HostServices host;
 
   late final JsObject proto;
   final List<JsWebSocket> _sockets = [];
@@ -219,7 +197,7 @@ final class WebSocketApi {
   }
 
   void _connect(JsWebSocket socket, List<String> protocols) {
-    final connector = this.connector;
+    final connector = host.socketConnector;
     if (connector == null) {
       ctx.schedule?.call(() => _fail(socket), 0);
       return;

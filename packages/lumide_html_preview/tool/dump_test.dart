@@ -8,6 +8,8 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
 
+import 'all_extensions.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final env = Platform.environment;

@@ -80,7 +80,8 @@ final class ScriptRuntime
     this.nodesPerTask = PageLimits.nodesPerTask,
     String baseUrl = 'about:blank',
     this.extensions = const [],
-  }) {
+    HostServices? hostServices,
+  }) : hostServices = hostServices ?? HostServices() {
     final stopwatch = Stopwatch()..start();
     _clock = clock ?? (() => stopwatch.elapsedMicroseconds / 1000);
     PendingFill.whileSetting(() => _install(baseUrl));
@@ -294,6 +295,7 @@ final class ScriptRuntime
       runLater: _runLater,
       dispatchEvent: dispatchEvent,
       dispatchWindowEvent: dispatchWindowEvent,
+      host: hostServices,
     );
     for (final extension in extensions) {
       extension.install(realm);
@@ -305,11 +307,16 @@ final class ScriptRuntime
   /// The optional API groups the host added, installed in this order.
   final List<ScriptExtension> extensions;
 
+  /// What the host lends [extensions]: its sockets, cookies, clipboard and
+  /// word that it left fullscreen. Each extension reads it when a page uses
+  /// it, so a host may fill it after the runtime is built.
+  final HostServices hostServices;
+
   /// What [extensions] were installed into.
   late final ScriptRealm realm;
 
-  /// The state of an installed extension that is a [T], such as its socket
-  /// connector, or `null` when no extension provided one.
+  /// The state of an installed extension that is a [T], or `null` when no
+  /// extension provided one.
   T? extension<T extends Object>() => realm.find<T>();
 
   final DocumentArena arena;

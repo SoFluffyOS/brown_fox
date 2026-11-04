@@ -1,8 +1,7 @@
 import 'package:fluffy_js/fluffy_js.dart';
-import 'package:fluffy_page_extras/src/clipboard_access.dart';
 
 /// `navigator.clipboard`: the async clipboard over the host's
-/// [ClipboardAccess]. Writes need a user gesture; without a host the
+/// [HostServices.clipboard]. Writes need a user gesture; without a host the
 /// clipboard takes writes and answers reads with an empty string, as a page
 /// in a harness sees it.
 final class ClipboardApi {
@@ -10,6 +9,7 @@ final class ClipboardApi {
     this.ctx,
     this.targets,
     this.exceptions, {
+    required this.host,
     required this.window,
     required this.runLater,
   });
@@ -24,9 +24,9 @@ final class ClipboardApi {
   /// Runs what a host answer settles, inside a task of the page.
   final void Function(void Function() action) runLater;
 
-  /// The host's clipboard, read when a call comes in so a host can set it
-  /// after the page started.
-  ClipboardAccess? access;
+  /// Where the host's clipboard is, read when a call comes in so a host can
+  /// set it after the page started.
+  final HostServices host;
 
   Interpreter get vm => ctx.vm;
 
@@ -76,8 +76,8 @@ final class ClipboardApi {
     navigator.put('clipboard', clipboard);
     vm.method(clipboard, 'writeText', (_, args) {
       final text = vm.toStringValue(argAt(args, 0));
-      final host = access;
-      if (host == null) return _resolved(undefined);
+      final access = host.clipboard;
+      if (access == null) return _resolved(undefined);
       if (!window.hasTransientActivation) {
         return _rejected(
           'NotAllowedError',
@@ -85,16 +85,16 @@ final class ClipboardApi {
         );
       }
       return _fromHost(
-        host.writeText(text),
+        access.writeText(text),
         (_) => undefined,
         "Failed to execute 'writeText' on 'Clipboard': Write permission denied.",
       );
     }, arity: 1);
     vm.method(clipboard, 'readText', (_, _) {
-      final host = access;
-      if (host == null) return _resolved('');
+      final access = host.clipboard;
+      if (access == null) return _resolved('');
       return _fromHost(
-        host.readText(userGesture: window.hasTransientActivation),
+        access.readText(userGesture: window.hasTransientActivation),
         (text) => text,
         "Failed to execute 'readText' on 'Clipboard': Read permission denied.",
         refusal: (text) => text == null,

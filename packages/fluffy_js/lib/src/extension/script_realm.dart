@@ -6,6 +6,7 @@ import 'package:fluffy_js/src/dom/event_target.dart';
 import 'package:fluffy_js/src/dom/network_api.dart';
 import 'package:fluffy_js/src/dom/timers.dart';
 import 'package:fluffy_js/src/dom/window_api.dart';
+import 'package:fluffy_js/src/extension/host_services.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 
 /// The parts of a page's script world a `ScriptExtension` builds on, and
@@ -22,6 +23,7 @@ final class ScriptRealm {
     required this.runLater,
     required this.dispatchEvent,
     required this.dispatchWindowEvent,
+    required this.host,
   });
 
   final DomContext ctx;
@@ -42,13 +44,17 @@ final class ScriptRealm {
   /// Fires an event at the window.
   final void Function(JsEvent event) dispatchWindowEvent;
 
+  /// What the host lends the page: sockets, cookies, clipboard and word
+  /// that it left fullscreen.
+  final HostServices host;
+
   Interpreter get vm => ctx.vm;
 
   final List<Object> _provided = [];
   final List<bool Function()> _pageCacheBlockers = [];
 
   /// Makes [api] reachable through `ScriptRuntime.extension`, for the host
-  /// to give it what it needs, such as a socket connector.
+  /// to inspect or drive it.
   void provide(Object api) => _provided.add(api);
 
   /// The first object an extension provided that is a [T], or `null`.

@@ -6,9 +6,9 @@ import 'package:fluffy_page_extras/src/fullscreen_api.dart';
 import 'package:fluffy_page_extras/src/view_transition_api.dart';
 
 /// The Fullscreen API, view transitions, `navigator.clipboard` and
-/// `CompressionStream`/`DecompressionStream`. The host reaches the
-/// clipboard through [ClipboardApi] and tells [FullscreenApi] when the
-/// window leaves fullscreen, both found with `ScriptRuntime.extension`.
+/// `CompressionStream`/`DecompressionStream`. The clipboard is the host's
+/// `HostServices.clipboard`, and `HostServices.fullscreenLeft` tells the
+/// page the window left fullscreen.
 final class PageExtrasExtension implements ScriptExtension {
   const PageExtrasExtension();
 
@@ -22,6 +22,7 @@ final class PageExtrasExtension implements ScriptExtension {
       ctx,
       realm.eventTargets,
       realm.exceptions,
+      host: realm.host,
       window: realm.window,
       runLater: realm.runLater,
     )..install();
@@ -34,6 +35,7 @@ final class PageExtrasExtension implements ScriptExtension {
         DomEvent(arena.atoms.intern('fullscreenchange'), node, bubbles: true),
       ),
     )..install();
+    realm.host.onFullscreenLeft(fullscreen.hostLeft);
     _shadowRootFullscreen(realm);
     realm
       ..provide(clipboard)

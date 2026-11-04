@@ -10,6 +10,8 @@ import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
 
+import 'all_extensions.dart';
+
 const _setup =
     'var __s=document.createElement("style");'
     '__s.textContent=".bench-toggle p,.bench-toggle li,.bench-toggle div,'

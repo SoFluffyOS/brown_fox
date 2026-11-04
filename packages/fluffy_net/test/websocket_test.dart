@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_js/testing/dom_harness.dart';
 import 'package:fluffy_net/fluffy_net.dart';
 import 'package:test/test.dart';
@@ -17,9 +18,6 @@ DomHarness page({String html = '<html><body></body></html>'}) => DomHarness(
   baseUrl: 'https://site.test/app/',
   extensions: const [NetExtension()],
 );
-
-WebSocketApi socketsOf(DomHarness dom) =>
-    dom.runtime.extension<WebSocketApi>() ?? fail('no WebSocket');
 
 final class FakeSocket implements HostSocket {
   final List<Object> sent = [];
@@ -55,7 +53,7 @@ void main() {
     test('connects through the host and exchanges messages', () async {
       final fake = FakeSocket();
       final dom = page();
-      socketsOf(dom).connector = (url, protocols) async {
+      dom.runtime.hostServices.socketConnector = (url, protocols) async {
         expect(url, 'wss://echo.test/socket');
         expect(protocols, ['chat']);
         return fake;
@@ -115,7 +113,8 @@ void main() {
   test('an open socket keeps a page out of the cache until it closes', () {
     final harness = page();
     final never = Completer<HostSocket>();
-    socketsOf(harness).connector = (url, protocols) => never.future;
+    harness.runtime.hostServices.socketConnector = (url, protocols) =>
+        never.future;
     harness.load().run('var socket = new WebSocket("wss://example.com/");');
     expect(harness.runtime.blocksPageCache, isTrue);
     harness.run('socket.close();');

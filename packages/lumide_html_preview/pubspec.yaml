@@ -15,6 +15,12 @@ dependencies:
     path: ../fluffy_html
   fluffy_js:
     path: ../fluffy_js
+  fluffy_render:
+    path: ../fluffy_render
+  path: ^1.9.1
+dev_dependencies:
+  # The optional web API groups, for the tests and the comparison tools,
+  # which run pages with all of them as Chrome has them.
   fluffy_net:
     path: ../fluffy_net
   fluffy_page_extras:
@@ -23,10 +29,6 @@ dependencies:
     path: ../fluffy_storage
   fluffy_workers:
     path: ../fluffy_workers
-  fluffy_render:
-    path: ../fluffy_render
-  path: ^1.9.1
-dev_dependencies:
   flutter_test:
     sdk: flutter
   lints: ^6.0.0

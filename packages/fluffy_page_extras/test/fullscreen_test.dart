@@ -16,9 +16,6 @@ DomHarness _page({bool supported = true}) {
   return harness;
 }
 
-FullscreenApi fullscreenOf(DomHarness harness) =>
-    harness.runtime.extension<FullscreenApi>() ?? fail('no fullscreen');
-
 Future<void> _settle(DomHarness harness) async {
   await Future<void>.delayed(Duration.zero);
   harness.advance(0);
@@ -134,7 +131,7 @@ void main() {
     );
     harness.dispatch('mousedown', harness.byId('b'));
     await _settle(harness);
-    fullscreenOf(harness).hostLeft();
+    harness.runtime.hostServices.fullscreenLeft();
     expect(
       harness.show('result = document.fullscreenElement'),
       'null',
@@ -142,7 +139,7 @@ void main() {
     );
     await _settle(harness);
     expect(_out(harness), "'change:box:box,change:box:null'");
-    fullscreenOf(harness).hostLeft();
+    harness.runtime.hostServices.fullscreenLeft();
     await _settle(harness);
     expect(harness.show('result = out.length'), '2');
   });

@@ -26,6 +26,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
 
+import 'all_extensions.dart';
 import 'shot_fonts.dart';
 import 'shot_memory_guard.dart';
 

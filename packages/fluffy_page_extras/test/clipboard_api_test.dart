@@ -1,3 +1,4 @@
+import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_js/testing/dom_harness.dart';
 import 'package:fluffy_page_extras/fluffy_page_extras.dart';
 import 'package:test/test.dart';
@@ -28,7 +29,7 @@ DomHarness _page(_Clipboard? clipboard) {
     '<html><body><button id="b">copy</button></body></html>',
     extensions: const [PageExtrasExtension()],
   )..load();
-  harness.runtime.extension<ClipboardApi>()?.access = clipboard;
+  harness.runtime.hostServices.clipboard = clipboard;
   harness.run(
     'window.out = [];'
     'document.getElementById("b").addEventListener("mousedown", () => {'
