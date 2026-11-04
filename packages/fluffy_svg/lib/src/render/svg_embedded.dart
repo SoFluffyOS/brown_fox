@@ -30,6 +30,7 @@ final class SvgVectorEmbedded extends SvgEmbedded {
     this.height,
     this.paint, {
     this.hasViewBox = false,
+    this.loadImages,
   });
 
   @override
@@ -43,6 +44,9 @@ final class SvgVectorEmbedded extends SvgEmbedded {
   final bool hasViewBox;
 
   final void Function(ui.Canvas canvas, ui.Rect box, {String? aspect}) paint;
+
+  /// Makes the bitmaps the picture itself embeds; true when any was made.
+  final Future<bool> Function()? loadImages;
 }
 
 /// Finds the pictures `href`s name.

@@ -30,6 +30,7 @@ Every constructor takes:
 | `matchTextDirection` | Mirror the picture in right-to-left text |
 | `fonts` | Where text gets its fonts (see below) |
 | `rasterize` | Draw a bitmap rasterized once per size, as glyphs are (default), or vectors each frame |
+| `externalImages` | Load `<image>` pictures named by URLs other than `data:` (see below) |
 
 Text and bytes (`string`, `memory`, `data:` URLs) are drawn in the first
 frame; assets, files and URLs load once and are kept, so a picture shown again
@@ -42,6 +43,24 @@ The mapping from `flutter_svg` is one to one: `SvgPicture.asset` is
 `SvgPicture.network`, `.memory` and `.string` keep their names, and
 `placeholderBuilder`, `errorBuilder`, `colorFilter`, `fit` and `alignment`
 keep their meaning.
+
+## Embedded pictures
+
+`<image>` shows PNG, JPEG, GIF (its first frame), WebP
+and SVG pictures, `data:` URLs in base64 or percent-encoded, with or
+without a media type (the bytes are sniffed), and gzipped SVG. By default
+a picture follows Chrome's rules for an SVG shown by `<img>` or as a CSS
+background: it reads `data:` URLs and fetches nothing else.
+`externalImages: true` loads other URLs as Chrome does for an SVG inline in
+a page, resolved against where the document came from: a file's folder
+for `FluffySvg.file`, the asset's folder for `FluffySvg.asset`, the URL
+for `FluffySvg.network` (whose `headers` go with each request); absolute
+`http`, `https` and `file` URLs work from any loader. A host with its own
+way of finding files passes an `SvgFetcher` to `SvgImage.loadImages`.
+An SVG shown by another's `<image>` reads only `data:` URLs either way,
+as in Chrome, so documents cannot load each other in a loop, and nesting
+stops after four levels. Pictures arrive after the first frame; the
+widget draws again as they do.
 
 ## Caches
 
@@ -86,7 +105,7 @@ radial gradients, patterns, markers, dashes, text with `tspan`, `textLength`
 and `lengthAdjust`, filters (blur, offset, flood, composite, merge, color
 matrix, linear component transfer, blend, drop shadow, tile, and the CSS
 filter functions),
-`<image>` with `data:` URLs, `<switch>` and conditional attributes, and
+`<image>` (see above), `image-rendering`, `<switch>` and conditional attributes, and
 `<a>`. Not drawn yet: lighting, turbulence, morphology, convolution,
 displacement and `feImage` filter primitives (they pass their input
 through), `<textPath>`, and SMIL animation; CSS filter functions are drawn,

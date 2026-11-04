@@ -50,11 +50,48 @@ final class RenderSvgPicture extends RenderBox {
     if (identical(value, _image)) return;
     final resized =
         value?.width != _image?.width || value?.height != _image?.height;
+    if (attached) _unwatch();
     _image = value;
+    if (attached) _watch();
     if (resized) {
       markNeedsLayout();
       return;
     }
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _watch();
+  }
+
+  @override
+  void detach() {
+    _unwatch();
+    super.detach();
+  }
+
+  /// Listens for what makes the cached pictures of the image stale: the
+  /// pictures it embeds arriving.
+  void _watch() {
+    final picture = _image;
+    if (picture == null) return;
+    picture.addListener(_stale);
+  }
+
+  void _unwatch() {
+    final picture = _image;
+    if (picture == null) return;
+    picture.removeListener(_stale);
+  }
+
+  /// Drops the pictures recorded and rasterized before, and paints anew.
+  void _stale() {
+    final picture = _image;
+    if (picture == null) return;
+    _cache.evict(picture);
+    _rasterCache.evict(picture);
     markNeedsPaint();
   }
 

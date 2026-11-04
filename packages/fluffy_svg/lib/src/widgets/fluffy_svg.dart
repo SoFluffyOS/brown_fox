@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fluffy_svg/src/document/document.dart';
 import 'package:fluffy_svg/src/text/text.dart';
 import 'package:fluffy_svg/src/widgets/render_svg_picture.dart';
@@ -41,6 +43,7 @@ class FluffySvg extends StatefulWidget {
     this.errorBuilder,
     this.fonts,
     this.rasterize = true,
+    this.externalImages = false,
   });
 
   /// A picture from its text.
@@ -60,6 +63,7 @@ class FluffySvg extends StatefulWidget {
     SvgErrorBuilder? errorBuilder,
     SvgFonts? fonts,
     bool rasterize = true,
+    bool externalImages = false,
   }) : this(
          SvgStringLoader(source),
          key: key,
@@ -76,6 +80,7 @@ class FluffySvg extends StatefulWidget {
          errorBuilder: errorBuilder,
          fonts: fonts,
          rasterize: rasterize,
+         externalImages: externalImages,
        );
 
   /// A picture from its UTF-8 (or gzipped) bytes.
@@ -95,6 +100,7 @@ class FluffySvg extends StatefulWidget {
     SvgErrorBuilder? errorBuilder,
     SvgFonts? fonts,
     bool rasterize = true,
+    bool externalImages = false,
   }) : this(
          SvgBytesLoader(bytes),
          key: key,
@@ -111,6 +117,7 @@ class FluffySvg extends StatefulWidget {
          errorBuilder: errorBuilder,
          fonts: fonts,
          rasterize: rasterize,
+         externalImages: externalImages,
        );
 
   /// A picture from the app's assets, as `Image.asset` finds them.
@@ -132,6 +139,7 @@ class FluffySvg extends StatefulWidget {
     SvgErrorBuilder? errorBuilder,
     SvgFonts? fonts,
     bool rasterize = true,
+    bool externalImages = false,
   }) : this(
          SvgAssetLoader(name, bundle: bundle, package: package),
          key: key,
@@ -148,6 +156,7 @@ class FluffySvg extends StatefulWidget {
          errorBuilder: errorBuilder,
          fonts: fonts,
          rasterize: rasterize,
+         externalImages: externalImages,
        );
 
   /// A picture from a file on disk, by its path. Not on the web.
@@ -167,6 +176,7 @@ class FluffySvg extends StatefulWidget {
     SvgErrorBuilder? errorBuilder,
     SvgFonts? fonts,
     bool rasterize = true,
+    bool externalImages = false,
   }) : this(
          SvgFileLoader(path),
          key: key,
@@ -183,6 +193,7 @@ class FluffySvg extends StatefulWidget {
          errorBuilder: errorBuilder,
          fonts: fonts,
          rasterize: rasterize,
+         externalImages: externalImages,
        );
 
   /// A picture from an `http`, `https` or `data:` URL.
@@ -203,6 +214,7 @@ class FluffySvg extends StatefulWidget {
     SvgErrorBuilder? errorBuilder,
     SvgFonts? fonts,
     bool rasterize = true,
+    bool externalImages = false,
   }) : this(
          SvgNetworkLoader(url, headers: headers),
          key: key,
@@ -219,6 +231,7 @@ class FluffySvg extends StatefulWidget {
          errorBuilder: errorBuilder,
          fonts: fonts,
          rasterize: rasterize,
+         externalImages: externalImages,
        );
 
   /// Where the text comes from.
@@ -267,6 +280,17 @@ class FluffySvg extends StatefulWidget {
   /// vectors each frame.
   final bool rasterize;
 
+  /// Whether `<image>` elements that name a picture by a URL other than
+  /// `data:` load it, resolved against where the document came from (the
+  /// file's folder, the asset's, the URL's; see [SvgLoader.fetchResource]).
+  ///
+  /// Off by default, as Chrome draws an SVG shown by an `<img>` or as a
+  /// CSS background: it reads only `data:` URLs and fetches nothing else.
+  /// On, the picture loads them as an SVG inline in a page does. Pictures
+  /// nested in the document by `<image>` read `data:` URLs alone either
+  /// way, so documents that embed each other cannot loop.
+  final bool externalImages;
+
   /// The fonts of pictures that name none. A host that sets text as a
   /// browser does gives its own here.
   static SvgFonts defaultFonts = SvgFonts.platform;
@@ -294,6 +318,7 @@ class _FluffySvgState extends State<FluffySvg> {
   Object? _error;
   StackTrace? _stackTrace;
   int _generation = 0;
+  AssetBundle? _bundle;
 
   @override
   void didChangeDependencies() {
@@ -307,6 +332,7 @@ class _FluffySvgState extends State<FluffySvg> {
     final changed =
         oldWidget.loader.cacheKey != widget.loader.cacheKey ||
         oldWidget.currentColor != widget.currentColor ||
+        oldWidget.externalImages != widget.externalImages ||
         !identical(oldWidget.fonts, widget.fonts);
     if (changed) _load();
   }
@@ -314,12 +340,13 @@ class _FluffySvgState extends State<FluffySvg> {
   void _load() {
     final generation = ++_generation;
     final loader = widget.loader;
+    final bundle = DefaultAssetBundle.of(context);
+    _bundle = bundle;
     final ready = loader.immediate ?? _loaded[loader.cacheKey];
     if (ready != null) {
       _parse(ready);
       return;
     }
-    final bundle = DefaultAssetBundle.of(context);
     loader
         .load(bundle)
         .then(
@@ -343,7 +370,11 @@ class _FluffySvgState extends State<FluffySvg> {
 
   void _parse(String text) {
     final fonts = widget.fonts ?? FluffySvg.defaultFonts;
-    var image = SvgCache.shared.parse(text, fonts: fonts);
+    final base = switch (widget.externalImages) {
+      true => widget.loader.cacheKey,
+      false => null,
+    };
+    var image = SvgCache.shared.parse(text, fonts: fonts, base: base);
     _tint = null;
     if (widget.currentColor case final color? when image != null) {
       // A picture painted only in currentColor is tinted as it is drawn:
@@ -355,6 +386,7 @@ class _FluffySvgState extends State<FluffySvg> {
           text,
           fonts: fonts,
           currentColor: color.toARGB32(),
+          base: base,
         );
       }
     }
@@ -367,13 +399,16 @@ class _FluffySvgState extends State<FluffySvg> {
     _stackTrace = null;
   }
 
+  /// Makes the pictures [image] shows; the picture redraws itself as they
+  /// arrive (see [RenderSvgPicture]).
   void _loadImages(SvgImage image) {
-    image.loadImages().then((decoded) {
-      if (!decoded) return;
-      SvgPictureCache.shared.evict(image);
-      SvgRasterCache.shared.evict(image);
-      if (mounted && identical(_image, image)) setState(() {});
-    });
+    final loader = widget.loader;
+    final bundle = _bundle;
+    final fetch = switch ((widget.externalImages, bundle)) {
+      (true, final from?) => (String href) => loader.fetchResource(href, from),
+      _ => null,
+    };
+    unawaited(image.loadImages(fetch: fetch));
   }
 
   @override

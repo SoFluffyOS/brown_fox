@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:fluffy_svg/fluffy_svg.dart';
 import 'package:flutter/rendering.dart';
@@ -293,6 +294,80 @@ void main() {
         host(FluffySvg.string(redSquare, rasterize: false)),
       );
       expect(SvgRasterCache.shared.length, 0);
+    });
+  });
+
+  group('FluffySvg embedded pictures', () {
+    final png = base64.encode(
+      File('test/data/images/half.png').readAsBytesSync(),
+    );
+    String showing(String href) =>
+        '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40">'
+        '<image width="40" height="40" preserveAspectRatio="none" '
+        'image-rendering="pixelated" href="$href"/></svg>';
+
+    for (final rasterize in [true, false]) {
+      testWidgets('a bitmap is drawn once decoded (rasterize $rasterize)', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          host(
+            RepaintBoundary(
+              key: const ValueKey('shot'),
+              child: FluffySvg.string(
+                showing('data:image/png;base64,$png'),
+                rasterize: rasterize,
+              ),
+            ),
+          ),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 200)),
+        );
+        await tester.pump();
+        expect(await pixelAt(tester, 5, 20), 0xFFFF0000);
+        expect(await pixelAt(tester, 35, 20), 0xFF0000FF);
+      });
+    }
+
+    testWidgets('a file is loaded beside the document only when asked', (
+      tester,
+    ) async {
+      final folder = Directory.systemTemp.createTempSync('fluffy_svg_');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      File(
+        '${folder.path}/half.png',
+      ).writeAsBytesSync(File('test/data/images/half.png').readAsBytesSync());
+      final svg = File('${folder.path}/pic.svg')
+        ..writeAsStringSync(showing('half.png'));
+      Future<int> shown({required bool external}) async {
+        FluffySvg.clearCaches();
+        // Files are read outside the test's fake clock.
+        await tester.runAsync(() async {
+          await tester.pumpWidget(
+            host(
+              RepaintBoundary(
+                key: const ValueKey('shot'),
+                child: FluffySvg.file(
+                  svg.path,
+                  key: ValueKey(external),
+                  width: 40,
+                  height: 40,
+                  externalImages: external,
+                ),
+              ),
+            ),
+          );
+          for (var turn = 0; turn < 5; turn++) {
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+            await tester.pump();
+          }
+        });
+        return pixelAt(tester, 35, 20);
+      }
+
+      expect(await shown(external: false), 0x00000000);
+      expect(await shown(external: true), 0xFF0000FF);
     });
   });
 }

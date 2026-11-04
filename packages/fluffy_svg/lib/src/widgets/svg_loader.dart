@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:fluffy_svg/src/parser/parser.dart';
 import 'package:fluffy_svg/src/widgets/svg_io.dart';
 import 'package:flutter/foundation.dart';
@@ -19,6 +17,30 @@ abstract class SvgLoader {
 
   /// Loads the text; [bundle] is the asset bundle of the widget's context.
   Future<String> load(AssetBundle bundle);
+
+  /// The bytes of a picture the document's `<image>` names by [href],
+  /// resolved against where the document came from, for a widget that
+  /// loads external pictures (`FluffySvg.externalImages`). This loader
+  /// reads absolute `http`, `https` and `file` URLs; loaders that know
+  /// their document's location also resolve relative ones against it.
+  /// `null` when it cannot be had.
+  Future<Uint8List?> fetchResource(String href, AssetBundle bundle) =>
+      fetchAbsoluteResource(href, const {});
+}
+
+/// The bytes at the absolute URL [href] (`http`, `https` or `file`), or
+/// `null` for a relative reference or another scheme.
+Future<Uint8List?> fetchAbsoluteResource(
+  String href,
+  Map<String, String> headers,
+) async {
+  final uri = Uri.tryParse(href.trim());
+  if (uri == null || !uri.hasScheme) return null;
+  return switch (uri.scheme.toLowerCase()) {
+    'http' || 'https' => fetchSvg(uri.toString(), headers),
+    'file' => readSvgFile(uri.toFilePath()),
+    _ => null,
+  };
 }
 
 /// An SVG given as text.
@@ -79,9 +101,20 @@ final class SvgAssetLoader extends SvgLoader {
   Future<String> load(AssetBundle bundle) async =>
       decodeSvgBytes(await _bytes(this.bundle ?? bundle));
 
-  Future<Uint8List> _bytes(AssetBundle from) async {
-    final data = await from.load(key);
+  Future<Uint8List> _bytes(AssetBundle from, [String? name]) async {
+    final data = await from.load(name ?? key);
     return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  }
+
+  /// A relative [href] names another asset beside this one.
+  @override
+  Future<Uint8List?> fetchResource(String href, AssetBundle bundle) async {
+    final absolute = Uri.tryParse(href.trim());
+    if (absolute == null || absolute.hasScheme) {
+      return fetchAbsoluteResource(href, const {});
+    }
+    final name = Uri.parse(key).resolveUri(absolute).path;
+    return _bytes(this.bundle ?? bundle, Uri.decodeComponent(name));
   }
 }
 
@@ -97,6 +130,17 @@ final class SvgFileLoader extends SvgLoader {
   @override
   Future<String> load(AssetBundle bundle) async =>
       decodeSvgBytes(await readSvgFile(path));
+
+  /// A relative [href] names a file beside this one.
+  @override
+  Future<Uint8List?> fetchResource(String href, AssetBundle bundle) {
+    final absolute = Uri.tryParse(href.trim());
+    if (absolute == null || absolute.hasScheme) {
+      return fetchAbsoluteResource(href, const {});
+    }
+    final resolved = Uri.file(path).resolveUri(absolute);
+    return readSvgFile(resolved.toFilePath());
+  }
 }
 
 /// An SVG at an `http`, `https` or `data:` URL.
@@ -120,22 +164,20 @@ final class SvgNetworkLoader extends SvgLoader {
     if (immediate case final text?) return text;
     return decodeSvgBytes(await fetchSvg(url, headers ?? const {}));
   }
-}
 
-/// The text of SVG [bytes]: UTF-8, a byte order mark dropped, gzip (an
-/// `.svgz`) unpacked.
-String decodeSvgBytes(Uint8List bytes) {
-  final unpacked = switch (bytes.length > 2 &&
-      bytes[0] == 0x1F &&
-      bytes[1] == 0x8B) {
-    true => gunzipSvg(bytes),
-    false => bytes,
-  };
-  final text = utf8.decode(unpacked, allowMalformed: true);
-  return switch (text.startsWith('﻿')) {
-    true => text.substring(1),
-    false => text,
-  };
+  /// A relative [href] is resolved against [url]; [headers] go with every
+  /// request.
+  @override
+  Future<Uint8List?> fetchResource(String href, AssetBundle bundle) {
+    final base = Uri.tryParse(url);
+    final reference = Uri.tryParse(href.trim());
+    if (base == null || reference == null) return Future.value();
+    final resolved = switch (base.scheme.toLowerCase()) {
+      'http' || 'https' => base.resolveUri(reference),
+      _ => reference,
+    };
+    return fetchAbsoluteResource(resolved.toString(), headers ?? const {});
+  }
 }
 
 /// The SVG text a `data:` URL holds, base64 or percent-encoded, or `null`

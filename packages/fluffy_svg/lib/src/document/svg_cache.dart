@@ -17,7 +17,10 @@ final class SvgCache {
   final int maxChars;
   final int maxEntries;
 
-  final LinkedHashMap<(String, int?), ({SvgFonts fonts, SvgImage image})>
+  final LinkedHashMap<
+    (String, int?, Object?),
+    ({SvgFonts fonts, SvgImage image})
+  >
   _entries = LinkedHashMap();
   var _chars = 0;
 
@@ -29,13 +32,16 @@ final class SvgCache {
 
   /// The picture [source] describes, parsed with [fonts] and
   /// [currentColor] once (see [SvgImage.parse]), or `null` when it holds no
-  /// `<svg>` element.
+  /// `<svg>` element. [base] tells apart documents of the same text whose
+  /// relative `<image>` references name different files, as those of a
+  /// widget that loads external pictures, each against its own location.
   SvgImage? parse(
     String source, {
     SvgFonts fonts = SvgFonts.platform,
     int? currentColor,
+    Object? base,
   }) {
-    final key = (source, currentColor);
+    final key = (source, currentColor, base);
     final kept = _entries.remove(key);
     if (kept != null && identical(kept.fonts, fonts)) {
       _entries[key] = kept;

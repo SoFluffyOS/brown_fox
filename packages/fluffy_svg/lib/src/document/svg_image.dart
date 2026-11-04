@@ -2,7 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
-import 'package:fluffy_svg/src/document/svg_data_embeds.dart';
+import 'package:fluffy_svg/src/document/svg_image_embeds.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
 import 'package:fluffy_svg/src/parser/parser.dart';
 import 'package:fluffy_svg/src/render/render.dart';
@@ -21,7 +21,7 @@ final class SvgImage {
 
   final SvgRenderer _renderer;
   final int _root;
-  final SvgDataEmbeds _embeds;
+  final SvgImageEmbeds _embeds;
 
   /// The natural size: `width` and `height`, or the `viewBox`, or 300 by 150.
   final double width;
@@ -93,7 +93,7 @@ final class SvgImage {
         width = declaredWidth ?? 300;
         height = declaredHeight ?? 150;
     }
-    final embeds = SvgDataEmbeds(fonts, depth: depth);
+    final embeds = SvgImageEmbeds(fonts, depth: depth);
     return SvgImage._(
       SvgRenderer(
         arena: arena,
@@ -138,13 +138,31 @@ final class SvgImage {
   /// Whether the document has a `viewBox`.
   bool get hasViewBox => _hasViewBox;
 
-  /// The `data:` URLs of the bitmaps the document shows.
-  late final List<String> _bitmapHrefs = _renderer.imageHrefs(_root);
+  /// The `href`s of the pictures the document shows.
+  late final List<String> _imageHrefs = _renderer.imageHrefs(_root);
 
-  /// Whether the document shows bitmaps that [loadImages] decodes.
-  bool get hasImages => _bitmapHrefs.isNotEmpty;
+  /// Whether the document shows pictures that [loadImages] makes.
+  bool get hasImages => _imageHrefs.isNotEmpty;
 
-  /// Decodes the bitmaps the document shows from `data:` URLs; true when
-  /// any was decoded, so pictures drawn before should be drawn again.
-  Future<bool> loadImages() => _embeds.load(_bitmapHrefs);
+  /// Makes the pictures the document shows: bitmaps and SVG pictures in
+  /// `data:` URLs, and, with [fetch], those at other URLs, which an SVG
+  /// shown as an image never loads (see [SvgImageEmbeds]). True when any
+  /// was made: pictures drawn before are then stale, and listeners added
+  /// with [addListener] are told.
+  Future<bool> loadImages({SvgFetcher? fetch}) async {
+    final made = await _embeds.load(_imageHrefs, fetch: fetch);
+    if (made) {
+      for (final listener in List.of(_listeners)) {
+        listener();
+      }
+    }
+    return made;
+  }
+
+  final List<void Function()> _listeners = [];
+
+  /// Calls [listener] whenever pictures the document shows arrive.
+  void addListener(void Function() listener) => _listeners.add(listener);
+
+  void removeListener(void Function() listener) => _listeners.remove(listener);
 }
