@@ -771,6 +771,8 @@ final class LayoutEngine {
   /// alone, as the boxes it stands in lay it out, without the turning and
   /// mirroring they do to what they hold, or the scroll of any of them.
   (double, double) layoutOrigin(int node) {
+    // A node made since the last layout has no lanes in the store yet.
+    store.ensure(arena.length);
     var left = 0.0;
     var top = 0.0;
     var cursor = node;
@@ -786,6 +788,7 @@ final class LayoutEngine {
   /// the frame its content is laid out in, with [inContent], which differs
   /// for the root of an orthogonal flow, whose content is laid out turned.
   ui.Rect rectInDocument(int node, ui.Rect rect, {bool inContent = false}) {
+    store.ensure(arena.length);
     if (!writing.inUse) {
       var left = rect.left;
       var top = rect.top;
