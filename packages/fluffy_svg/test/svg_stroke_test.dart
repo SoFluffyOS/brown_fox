@@ -48,5 +48,17 @@ void main() {
       expect(px.at(5, 10), green);
       expect(px.at(10, 10), white);
     });
+
+    test('em dashes are of the font size of the element', () async {
+      final px = await renderSvg(
+        svg(
+          '<line x1="0" y1="10" x2="100" y2="10" stroke="#008000" '
+          'stroke-width="4" font-size="20" stroke-dasharray="1em 1em"/>',
+        ),
+      );
+      // Dashes of 20: drawn at 18, a gap at 22.
+      expect(px.at(18, 10), green);
+      expect(px.at(22, 10), white);
+    });
   });
 }

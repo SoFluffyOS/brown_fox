@@ -1472,10 +1472,14 @@ final class SvgRenderer
     if (atom < 0) return null;
     final text = _atoms.resolve(atom).trim();
     if (text.isEmpty || text.toLowerCase() == 'none') return null;
+    // Font-relative dashes are of the element's own font.
+    final outer = _lengthStyle;
+    _lengthStyle = style;
     final values = [
       for (final part in text.split(RegExp(r'[\s,]+')))
         if (part.isNotEmpty) _parseLength(part, _diagonal),
     ];
+    _lengthStyle = outer;
     if (values.isEmpty || values.any((value) => value < 0)) return null;
     if (values.every((value) => value == 0)) return null;
     return switch (values.length.isOdd) {
