@@ -7,6 +7,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
 import 'package:fluffy_svg/src/render/svg_embedded.dart';
 import 'package:fluffy_svg/src/render/svg_filter.dart';
+import 'package:fluffy_svg/src/render/svg_gradients.dart';
 import 'package:fluffy_svg/src/render/svg_markers.dart';
 import 'package:fluffy_svg/src/render/svg_masking.dart';
 import 'package:fluffy_svg/src/render/svg_patterns.dart';
@@ -23,6 +24,7 @@ final class SvgRenderer
         SvgFilterHost,
         SvgMaskingHost,
         SvgPatternHost,
+        SvgGradientHost,
         SvgMarkerHost {
   SvgRenderer({
     required this.arena,
@@ -50,6 +52,7 @@ final class SvgRenderer
   late final SvgFilterEffect _filters = SvgFilterEffect(this);
   late final SvgMasking _masking = SvgMasking(this);
   late final SvgPatterns _patterns = SvgPatterns(this);
+  late final SvgGradients _gradients = SvgGradients(this);
   late final SvgMarkers _markers = SvgMarkers(this);
 
   /// Draws the markers of the shape [node], when its style asks for them.
@@ -212,12 +215,6 @@ final class SvgRenderer
   late final int _transform = _atoms.intern('transform');
   late final int _href = _atoms.intern('href');
   late final int _xlinkHref = _atoms.intern('xlink:href');
-  late final int _offset = _atoms.intern('offset');
-  late final int _units = _atoms.intern('gradientunits');
-  late final int _gradientTransform = _atoms.intern('gradienttransform');
-  late final int _spread = _atoms.intern('spreadmethod');
-  late final int _fx = _atoms.intern('fx');
-  late final int _fy = _atoms.intern('fy');
 
   /// Paints the `<svg>` element [svg] into [dest].
   void paint(ui.Canvas canvas, int svg, ui.Rect dest, {String? aspect}) {
@@ -1427,7 +1424,7 @@ final class SvgRenderer
             ..color = ui.Color.fromRGBO(0, 0, 0, opacity.clamp(0.0, 1.0));
         }
         if (target != DocumentArena.noNode) {
-          final shader = _shaderFor(target, bounds, opacity);
+          final shader = _gradients.shaderFor(target, bounds, opacity);
           if (shader != null) return paint..shader = shader;
         }
         final fallback = (match.group(2) ?? '').trim();
@@ -1452,145 +1449,6 @@ final class SvgRenderer
     final href = _hrefOf(node);
     if (href == null || !href.startsWith('#')) return DocumentArena.noNode;
     return arena.elementById(_atoms.intern(href.substring(1)));
-  }
-
-  /// A gradient attribute, following `href` chains to inherit it.
-  String? _gradientAttribute(int node, int attribute) {
-    var current = node;
-    for (var hop = 0; hop < 8 && current != DocumentArena.noNode; hop++) {
-      final value = arena.attribute(current, attribute);
-      if (value != null) return value;
-      current = _referenced(current);
-    }
-    return null;
-  }
-
-  List<(double, int)>? _stopsOf(int node) {
-    var current = node;
-    for (var hop = 0; hop < 8 && current != DocumentArena.noNode; hop++) {
-      final stops = <(double, int)>[];
-      var child = arena.firstChildIdx[current];
-      var last = 0.0;
-      while (child != DocumentArena.noNode) {
-        if (arena.isElement(child) &&
-            _atoms.resolve(arena.tagAtom[child]) == 'stop') {
-          final style = styles.styleOf(child);
-          final raw = arena.attribute(child, _offset) ?? '0';
-          var offset = _parseLength(raw, 1);
-          if (raw.trim().endsWith('%')) offset = _parseLength(raw, 1);
-          offset = offset.clamp(0.0, 1.0);
-          if (offset < last) offset = last;
-          last = offset;
-          var color = style.numberOf(Prop.stopColor).toInt();
-          if (style.kindOf(Prop.stopColor) == ValueKind.currentColor) {
-            color = style.color;
-          }
-          stops.add((
-            offset,
-            _withOpacity(color, style.numberOf(Prop.stopOpacity)).toARGB32(),
-          ));
-        }
-        child = arena.nextSiblingIdx[child];
-      }
-      if (stops.isNotEmpty) return stops;
-      current = _referenced(current);
-    }
-    return null;
-  }
-
-  ui.Shader? _shaderFor(int element, ui.Rect bounds, double opacity) {
-    final name = _atoms.resolve(arena.tagAtom[element]);
-    if (name != 'lineargradient' && name != 'radialgradient') return null;
-    final stops = _stopsOf(element);
-    if (stops == null) return null;
-    if (stops.length == 1) {
-      return ui.Gradient.linear(
-        ui.Offset.zero,
-        const ui.Offset(1, 0),
-        [ui.Color(stops.first.$2), ui.Color(stops.first.$2)],
-        [0, 1],
-      );
-    }
-    final boxUnits =
-        (_gradientAttribute(element, _units) ?? 'objectBoundingBox')
-            .toLowerCase() !=
-        'userspaceonuse';
-    if (boxUnits && (bounds.width <= 0 || bounds.height <= 0)) return null;
-    double coordinate(int attribute, double fallbackFraction, double basis) {
-      final raw = _gradientAttribute(element, attribute);
-      if (raw == null) return fallbackFraction * basis;
-      final percent = raw.trim().endsWith('%');
-      final value = _parseLength(raw, 1);
-      return switch ((boxUnits, percent)) {
-        (true, true) => value,
-        (true, false) => value,
-        (false, true) => value * basis,
-        (false, false) => _parseLength(raw, basis),
-      };
-    }
-
-    final unitX = switch (boxUnits) {
-      true => 1.0,
-      false => _viewportWidth,
-    };
-    final unitY = switch (boxUnits) {
-      true => 1.0,
-      false => _viewportHeight,
-    };
-    var matrix = switch (boxUnits) {
-      true => Affine.translate(
-        bounds.left,
-        bounds.top,
-      ).multiply(Affine.scale(bounds.width, bounds.height)),
-      false => Affine.identity,
-    };
-    final extra = _gradientAttribute(element, _gradientTransform);
-    if (extra != null) matrix = matrix.multiply(Affine.parse(extra));
-    final tile = switch ((_gradientAttribute(element, _spread) ?? 'pad')
-        .toLowerCase()) {
-      'reflect' => ui.TileMode.mirror,
-      'repeat' => ui.TileMode.repeated,
-      _ => ui.TileMode.clamp,
-    };
-    final colors = [for (final stop in stops) ui.Color(stop.$2)];
-    final positions = [for (final stop in stops) stop.$1];
-    if (name == 'lineargradient') {
-      return ui.Gradient.linear(
-        ui.Offset(coordinate(_x1, 0, unitX), coordinate(_y1, 0, unitY)),
-        ui.Offset(coordinate(_x2, 1, unitX), coordinate(_y2, 0, unitY)),
-        colors,
-        positions,
-        tile,
-        matrix.toMatrix4(),
-      );
-    }
-    final cx = coordinate(_cx, 0.5, unitX);
-    final cy = coordinate(_cy, 0.5, unitY);
-    final radius = coordinate(
-      _r,
-      0.5,
-      math.sqrt((unitX * unitX + unitY * unitY) / 2),
-    );
-    final focalX = coordinate(_fx, 0, unitX);
-    final focalY = coordinate(_fy, 0, unitY);
-    final hasFocal =
-        _gradientAttribute(element, _fx) != null ||
-        _gradientAttribute(element, _fy) != null;
-    return ui.Gradient.radial(
-      ui.Offset(cx, cy),
-      radius,
-      colors,
-      positions,
-      tile,
-      matrix.toMatrix4(),
-      switch (hasFocal) {
-        true => ui.Offset(
-          _gradientAttribute(element, _fx) == null ? cx : focalX,
-          _gradientAttribute(element, _fy) == null ? cy : focalY,
-        ),
-        false => null,
-      },
-    );
   }
 
   ui.Path? _shapePath(int node) =>
