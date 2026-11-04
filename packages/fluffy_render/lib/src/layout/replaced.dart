@@ -57,6 +57,17 @@ class ReplacedSizes {
   /// The decoded image at a CSS `url()`, once loaded, for backgrounds.
   ui.Image? imageForUrl(String url) => null;
 
+  /// The content height of the replaced box [node] laid out [width] wide,
+  /// for a box the host draws whose height follows its width, such as a
+  /// widget standing in for an element; `null` keeps the height [measure]
+  /// gave.
+  double? heightAt(DocumentArena arena, int node, double width) => null;
+
+  /// How far below the top of its content the replaced box [node] has its
+  /// baseline, for a box the host draws with text in it; `null` stands it
+  /// on its bottom margin edge, as a picture.
+  double? baselineOf(DocumentArena arena, int node) => null;
+
   /// The content size of [node] if it is a replaced or form-control element,
   /// otherwise `null`.
   ReplacedBox? measure(DocumentArena arena, int node, ComputedStyle style) {

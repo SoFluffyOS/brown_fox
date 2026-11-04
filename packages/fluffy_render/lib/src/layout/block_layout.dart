@@ -317,6 +317,13 @@ final class BlockLayouter {
         true => contentWidth * replaced.height / replaced.width,
         false => replaced.height,
       };
+      final arena = engine.arena;
+      if (engine.replaced.heightAt(arena, node, contentWidth) case final at?) {
+        contentHeight = at;
+      }
+      if (engine.replaced.baselineOf(arena, node) case final hostBaseline?) {
+        baseline = hostBaseline;
+      }
       if (engine.replaced.showsCentredText(engine.arena, node)) {
         final (lineHeight, lineBaseline) = engine.controlTextMetrics(
           node,
