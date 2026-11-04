@@ -369,5 +369,21 @@ void main() {
       expect(await shown(external: false), 0x00000000);
       expect(await shown(external: true), 0xFF0000FF);
     });
+
+    testWidgets('a picture with text is drawn again when fonts arrive', (
+      tester,
+    ) async {
+      const text =
+          '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">'
+          '<text y="15">Hi</text></svg>';
+      await tester.pumpWidget(host(FluffySvg.string(text)));
+      final cache = SvgRasterCache.shared;
+      expect(cache.misses, 1);
+      await tester.pump();
+      expect(cache.misses, 1);
+      await tester.binding.handleSystemMessage({'type': 'fontsChange'});
+      await tester.pump();
+      expect(cache.misses, 2);
+    });
   });
 }

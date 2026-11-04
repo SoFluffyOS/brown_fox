@@ -73,17 +73,21 @@ final class RenderSvgPicture extends RenderBox {
   }
 
   /// Listens for what makes the cached pictures of the image stale: the
-  /// pictures it embeds arriving.
+  /// pictures it embeds arriving, and fonts its text is set in arriving.
   void _watch() {
     final picture = _image;
     if (picture == null) return;
     picture.addListener(_stale);
+    if (picture.hasText) {
+      PaintingBinding.instance.systemFonts.addListener(_stale);
+    }
   }
 
   void _unwatch() {
     final picture = _image;
     if (picture == null) return;
     picture.removeListener(_stale);
+    PaintingBinding.instance.systemFonts.removeListener(_stale);
   }
 
   /// Drops the pictures recorded and rasterized before, and paints anew.

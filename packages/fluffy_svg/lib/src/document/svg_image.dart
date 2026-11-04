@@ -144,6 +144,9 @@ final class SvgImage {
   /// Whether the document shows pictures that [loadImages] makes.
   bool get hasImages => _imageHrefs.isNotEmpty;
 
+  /// Whether the document has text, whose look changes when fonts arrive.
+  late final bool hasText = _renderer.hasText(_root);
+
   /// Makes the pictures the document shows: bitmaps and SVG pictures in
   /// `data:` URLs, and, with [fetch], those at other URLs, which an SVG
   /// shown as an image never loads (see [SvgImageEmbeds]). True when any

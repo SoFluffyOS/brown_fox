@@ -793,6 +793,15 @@ final class SvgRenderer
         ?_hrefOf(node),
   ];
 
+  /// Whether [root] has `<text>`, whose glyphs change when fonts arrive.
+  bool hasText(int root) {
+    final text = _atoms.intern('text');
+    for (final node in arena.descendants(root)) {
+      if (arena.tagAtom[node] == text) return true;
+    }
+    return false;
+  }
+
   /// The box an `<image>` shows its picture in, and the picture.
   (ui.Rect, SvgEmbedded)? _imageBox(int node) {
     final href = _hrefOf(node);
