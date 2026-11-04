@@ -22,7 +22,10 @@ final class FluffyDocument extends ChangeNotifier {
     MediaEnvironment environment = const MediaEnvironment(),
     this.styleOnDemand = true,
     int capacity = 1024,
-  }) : arena = DocumentArena(documentAtoms(), capacity: capacity),
+    AtomTable? atoms,
+    StylePool? stylePool,
+  }) : arena = DocumentArena(atoms ?? documentAtoms(), capacity: capacity),
+       _stylePool = stylePool,
        fonts = fonts ?? FontResolver(),
        _replacedSizes = replacedSizes,
        _environment = environment {
@@ -36,6 +39,10 @@ final class FluffyDocument extends ChangeNotifier {
   /// [StyleEngine.styleOnDemand]).
   final bool styleOnDemand;
   final ReplacedSizes? _replacedSizes;
+
+  /// The computed styles this document shares with others made over the
+  /// same atom table, or `null` for a pool of its own.
+  final StylePool? _stylePool;
   MediaEnvironment _environment;
 
   /// The nodes of the document; [FluffyDocument.new]'s `capacity` is how
@@ -138,7 +145,7 @@ final class FluffyDocument extends ChangeNotifier {
   void _reportBudget(BudgetExceeded exceeded) => onBudget?.call(exceeded);
 
   void _create() {
-    styles = StyleEngine(arena, environment: _environment)
+    styles = StyleEngine(arena, environment: _environment, pool: _stylePool)
       ..styleOnDemand = styleOnDemand
       ..onBudget = _reportBudget
       ..styleAttributes.judge = _styleAttributeJudge;

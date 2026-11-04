@@ -80,6 +80,42 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('views share their styles, each page styled as its own', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        const Column(
+          children: [
+            HtmlDocumentView(
+              key: ValueKey('a'),
+              html: '<p class="big">one</p>',
+              styleSheet: '$_style .big { font-size: 20px }',
+            ),
+            HtmlDocumentView(
+              key: ValueKey('b'),
+              html: '<p class="small">one</p><p class="big">two</p>',
+              styleSheet: '$_style .small { font-size: 5px; line-height: 4px }',
+            ),
+          ],
+        ),
+      ),
+    );
+    final first = tester.renderObject<RenderHtmlDocument>(
+      find.byKey(const ValueKey('a')),
+    );
+    final second = tester.renderObject<RenderHtmlDocument>(
+      find.byKey(const ValueKey('b')),
+    );
+    expect(
+      identical(first.document.styles.pool, second.document.styles.pool),
+      isTrue,
+    );
+    // 20px at line-height 2; then 4px and the default 20px line.
+    expect(first.size.height, 40);
+    expect(second.size.height, 24);
+  });
+
   testWidgets('a block slot fills its line and is as tall as its widget', (
     tester,
   ) async {

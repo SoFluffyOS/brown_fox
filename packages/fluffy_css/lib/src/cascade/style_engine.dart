@@ -130,7 +130,9 @@ final class StyleEngine implements StyleInvalidation {
   StyleEngine(
     this.arena, {
     MediaEnvironment environment = const MediaEnvironment(),
-  }) : _environment = environment,
+    StylePool? pool,
+  }) : pool = pool ?? StylePool(),
+       _environment = environment,
        parser = StyleSheetParser(arena.atoms),
        matcher = SelectorMatcher(arena) {
     final shared = SharedUserAgent.instance;
@@ -144,7 +146,7 @@ final class StyleEngine implements StyleInvalidation {
     }
     _nextOrder = _userAgent.rules.length + _quirks.rules.length;
     arena.styleInvalidation = this;
-    final initial = pool[pool.initialId];
+    final initial = this.pool[this.pool.initialId];
     for (var prop = 0; prop < Prop.count; prop++) {
       _initialKinds[prop] = initial.kindOf(prop);
       _initialFirst[prop] = initial.numberOf(prop);
@@ -153,7 +155,11 @@ final class StyleEngine implements StyleInvalidation {
   }
 
   final DocumentArena arena;
-  final StylePool pool = StylePool();
+
+  /// The computed styles elements point at. Documents whose arenas share
+  /// an atom table may share one, so pages that look alike, as the
+  /// messages of a chat do, hold their styles once.
+  final StylePool pool;
   final StyleSheetParser parser;
   final SelectorMatcher matcher;
   final StyleStats stats = StyleStats();

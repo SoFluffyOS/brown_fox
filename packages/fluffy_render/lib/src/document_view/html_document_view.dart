@@ -1,4 +1,5 @@
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/document/document.dart';
 import 'package:fluffy_render/src/document_view/document_selection_delegate.dart';
 import 'package:fluffy_render/src/document_view/html_slot.dart';
@@ -52,6 +53,12 @@ class HtmlDocumentView extends StatefulWidget {
 
   /// The resolver views share when they are given none.
   static final FontResolver sharedFonts = FontResolver();
+
+  /// The atoms and computed styles every view's page shares: views of
+  /// pages that look alike, as the messages of a chat, hold their styles
+  /// once.
+  static final AtomTable sharedAtoms = documentAtoms();
+  static final StylePool sharedStyles = StylePool();
 
   @override
   State<HtmlDocumentView> createState() => _HtmlDocumentViewState();
@@ -107,6 +114,8 @@ class _HtmlDocumentViewState extends State<HtmlDocumentView> {
       replacedSizes: _slotSizes,
       styleOnDemand: false,
       capacity: _capacityFor(widget.html),
+      atoms: HtmlDocumentView.sharedAtoms,
+      stylePool: HtmlDocumentView.sharedStyles,
     );
     document
       ..extraSheets.addAll(sheet)
