@@ -794,8 +794,15 @@ final class HtmlPainter {
       true => ui.PictureRecorder(),
       false => null,
     };
+    // Recorded at the scale the box is shown at, so what rasterizes inside
+    // the recording (an SVG filter in it) has the device's pixels.
+    final recordScale = switch (filterRecorder) {
+      null => 1.0,
+      _ => _recordingScale(filterCanvas),
+    };
     if (filterRecorder != null) {
       canvas = ui.Canvas(filterRecorder);
+      if (recordScale != 1) canvas.scale(recordScale);
     } else if (filter != null) {
       canvas.saveLayer(null, filter.paint());
     }
@@ -1020,18 +1027,27 @@ final class HtmlPainter {
         canvas,
         svgFilter,
         ui.Rect.fromLTWH(x, y, width, height),
-        (target) => target.drawPicture(content),
+        (target) => target
+          ..save()
+          ..scale(1 / recordScale)
+          ..drawPicture(content)
+          ..restore(),
       );
       content.dispose();
     } else if (filterRecorder != null && filter != null) {
       canvas = filterCanvas;
       final content = filterRecorder.endRecording();
+      canvas
+        ..save()
+        ..scale(1 / recordScale);
       filter.drawThrough(
         canvas,
         content,
-        px: (length) => _lengthPx(length, style),
+        px: (length) => _lengthPx(length, style) * recordScale,
         currentColor: style.color,
+        scale: recordScale,
       );
+      canvas.restore();
       content.dispose();
     } else if (filter != null) {
       canvas.restore();
@@ -1092,6 +1108,15 @@ final class HtmlPainter {
       (null, final second?) => second,
       _ => null,
     };
+  }
+
+  /// The scale [canvas] shows a box at when it only scales and moves it,
+  /// the same across as down, else 1.
+  static double _recordingScale(ui.Canvas canvas) {
+    final m = canvas.getTransform();
+    final upright = m[1].abs() < 1e-9 && m[4].abs() < 1e-9;
+    if (!upright || m[0] <= 0 || (m[0] - m[5]).abs() > 1e-9) return 1;
+    return m[0].clamp(1.0, 4.0);
   }
 
   /// The SVG `<filter>` a `filter: url(#id)` of [style] names, or

@@ -76,11 +76,13 @@ final class FilterEffect {
   /// Chrome does: a drop shadow is the alpha of what the functions before it
   /// made, in its color, moved and blurred, under that. [px] resolves the
   /// shadows' lengths and [currentColor] is their color when they name none.
+  /// [content] recorded at [scale] times its size has its blurs scaled so.
   void drawThrough(
     ui.Canvas canvas,
     ui.Picture content, {
     required double Function(CssValue length) px,
     required int currentColor,
+    double scale = 1,
   }) {
     var picture = content;
     for (final step in steps) {
@@ -88,7 +90,10 @@ final class FilterEffect {
       final target = ui.Canvas(recorder);
       switch (step) {
         case BlurStep(:final sigma):
-          target.saveLayer(null, ui.Paint()..imageFilter = _blurFilter(sigma));
+          target.saveLayer(
+            null,
+            ui.Paint()..imageFilter = _blurFilter(sigma * scale),
+          );
           target
             ..drawPicture(picture)
             ..restore();
