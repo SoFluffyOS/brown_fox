@@ -40,7 +40,8 @@ export 'package:fluffy_js/src/dom/image_data_api.dart'
 export 'package:fluffy_js/src/dom/network_api.dart' show NetworkApi;
 export 'package:fluffy_js/src/dom/network_data.dart'
     show JsBlob, JsFile, NetworkData;
-export 'package:fluffy_js/src/dom/network_fetch.dart' show FetchApi, JsResponse;
+export 'package:fluffy_js/src/dom/network_fetch.dart'
+    show FetchApi, JsRequest, JsResponse;
 export 'package:fluffy_js/src/dom/timers.dart' show TimerQueue;
 export 'package:fluffy_js/src/dom/window_api.dart'
     show FetchHandler, FetchResponse, FetchSyncHandler, WindowApi;

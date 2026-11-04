@@ -1,10 +1,8 @@
-import 'package:fluffy_js/src/builtins/helpers.dart';
-import 'package:fluffy_js/src/dom/idb/idb_data.dart';
-import 'package:fluffy_js/src/dom/idb/idb_key.dart';
-import 'package:fluffy_js/src/dom/idb/idb_objects.dart';
-import 'package:fluffy_js/src/dom/idb/idb_runtime.dart';
-import 'package:fluffy_js/src/vm/interpreter.dart';
-import 'package:fluffy_js/src/vm/values.dart';
+import 'package:fluffy_js/fluffy_js.dart';
+import 'package:fluffy_storage/src/idb/idb_data.dart';
+import 'package:fluffy_storage/src/idb/idb_key.dart';
+import 'package:fluffy_storage/src/idb/idb_objects.dart';
+import 'package:fluffy_storage/src/idb/idb_runtime.dart';
 
 /// What a query method reads: an object store or one of its indexes.
 final class _Source {

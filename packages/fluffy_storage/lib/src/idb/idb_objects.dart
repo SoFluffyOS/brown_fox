@@ -1,10 +1,9 @@
 import 'dart:collection';
 
-import 'package:fluffy_js/src/dom/event_target.dart';
-import 'package:fluffy_js/src/dom/idb/idb_data.dart';
-import 'package:fluffy_js/src/dom/idb/idb_key.dart';
-import 'package:fluffy_js/src/dom/idb/idb_runtime.dart';
-import 'package:fluffy_js/src/vm/values.dart';
+import 'package:fluffy_js/fluffy_js.dart';
+import 'package:fluffy_storage/src/idb/idb_data.dart';
+import 'package:fluffy_storage/src/idb/idb_key.dart';
+import 'package:fluffy_storage/src/idb/idb_runtime.dart';
 
 /// A database with the connections and transactions that are live on it.
 final class IdbHandle {

@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:fluffy_js/src/builtins/binary.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/abort_api.dart';
-import 'package:fluffy_js/src/dom/cache_api.dart';
 import 'package:fluffy_js/src/dom/compression_streams.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
@@ -52,7 +51,6 @@ final class NetworkApi {
     );
     fetch = FetchApi(ctx, window, data, streams, abort, exceptions)..install();
     xhr = XhrApi(ctx, window, targets, data, fetch, exceptions)..install();
-    CacheApi(ctx, fetch, data).install();
     WorkerApi(ctx, targets, fetch, data).install();
     final vm = ctx.vm;
     final urlConstructor = vm.globalObject.lookup('URL');

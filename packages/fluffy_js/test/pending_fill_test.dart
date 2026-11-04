@@ -104,7 +104,6 @@ void main() {
       for (final name in [
         'Range',
         'DOMMatrix',
-        'IDBObjectStore',
         'XMLHttpRequest',
         'TreeWalker',
         'DataView',

@@ -1,10 +1,14 @@
 import 'package:fluffy_js/testing/dom_harness.dart';
+import 'package:fluffy_storage/fluffy_storage.dart';
 import 'package:test/test.dart';
 
 /// Runs [source], lets queued tasks finish and returns the lines the script
 /// pushed to `log`.
 String run(String source) {
-  final dom = DomHarness('<html><body></body></html>');
+  final dom = DomHarness(
+    '<html><body></body></html>',
+    extensions: const [StorageExtension()],
+  );
   dom.run('globalThis.log = [];\n$source');
   for (var step = 0; step < 1500; step++) {
     dom.advance(1);

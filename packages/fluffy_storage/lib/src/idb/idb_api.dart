@@ -1,14 +1,9 @@
-import 'package:fluffy_js/src/builtins/helpers.dart';
-import 'package:fluffy_js/src/dom/dom_context.dart';
-import 'package:fluffy_js/src/dom/dom_exception.dart';
-import 'package:fluffy_js/src/dom/event_target.dart';
-import 'package:fluffy_js/src/dom/idb/idb_data.dart';
-import 'package:fluffy_js/src/dom/idb/idb_key.dart';
-import 'package:fluffy_js/src/dom/idb/idb_objects.dart';
-import 'package:fluffy_js/src/dom/idb/idb_runtime.dart';
-import 'package:fluffy_js/src/dom/idb/idb_store_api.dart';
-import 'package:fluffy_js/src/vm/interpreter.dart';
-import 'package:fluffy_js/src/vm/values.dart';
+import 'package:fluffy_js/fluffy_js.dart';
+import 'package:fluffy_storage/src/idb/idb_data.dart';
+import 'package:fluffy_storage/src/idb/idb_key.dart';
+import 'package:fluffy_storage/src/idb/idb_objects.dart';
+import 'package:fluffy_storage/src/idb/idb_runtime.dart';
+import 'package:fluffy_storage/src/idb/idb_store_api.dart';
 
 /// `indexedDB` and the objects it hands out, over databases kept in memory
 /// for the life of the page. Requests answer in later tasks through events,

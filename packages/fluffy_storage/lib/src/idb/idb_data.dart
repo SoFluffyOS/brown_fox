@@ -1,4 +1,4 @@
-import 'package:fluffy_js/src/dom/idb/idb_key.dart';
+import 'package:fluffy_storage/src/idb/idb_key.dart';
 
 /// One stored value with its primary key.
 final class IdbRecord {

@@ -1,5 +1,6 @@
 import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_js/testing/dom_harness.dart';
+import 'package:fluffy_storage/fluffy_storage.dart';
 import 'package:test/test.dart';
 
 /// Runs [source] with a fetch handler that answers `/ok/*` and fails the rest.
@@ -7,6 +8,7 @@ Future<String> run(String source, {List<String>? requested}) async {
   final dom = DomHarness(
     '<html><body></body></html>',
     baseUrl: 'https://site.test/app/index.html',
+    extensions: const [StorageExtension()],
   );
   dom.runtime.window.fetchHandler = (url, method, body, headers) async {
     requested?.add(url);

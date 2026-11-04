@@ -24,7 +24,6 @@ import 'package:fluffy_js/src/dom/fonts_api.dart';
 import 'package:fluffy_js/src/dom/fullscreen_api.dart';
 import 'package:fluffy_js/src/dom/geometry_api.dart';
 import 'package:fluffy_js/src/dom/history_api.dart';
-import 'package:fluffy_js/src/dom/idb/idb_api.dart';
 import 'package:fluffy_js/src/dom/image_bitmap_api.dart';
 import 'package:fluffy_js/src/dom/image_data_api.dart';
 import 'package:fluffy_js/src/dom/interface_tags.dart';
@@ -245,7 +244,6 @@ final class ScriptRuntime
     }, arity: 1);
     PerformanceApi(ctx, eventTargets, exceptions, clock: _clock).install();
     MessagingApi(ctx, eventTargets, dispatchWindowEvent).install();
-    IdbApi(ctx, eventTargets, exceptions).install();
     AnimationApi(ctx, eventTargets, exceptions, cssom, typedOm).install();
     _windowHandlers();
     observers = ObserverHub(ctx, _clock)
