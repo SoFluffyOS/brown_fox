@@ -997,13 +997,18 @@ final class InlineBuilder {
 
   /// Where the atomic box [node] stands on the line, from its border box
   /// top, or NaN for its bottom margin edge: an inline block on the last
-  /// line in its flow, unless it clips its overflow; other boxes on their
+  /// line in its flow, unless it clips its overflow (a button, a field or a
+  /// select still stands on its text, as in Chrome); other boxes on their
   /// first.
   double _baselineOf(int node, ComputedStyle style) {
     final store = engine.store;
     if (_writesOtherMode(node)) return double.nan;
     if (style.display != Kw.inlineBlock) return store.baseline[node];
-    if (style.clipsContent) return double.nan;
+    final control = switch (_arena.tagAtom[node]) {
+      Atoms.button || Atoms.input || Atoms.select => true,
+      _ => false,
+    };
+    if (style.clipsContent && !control) return double.nan;
     return store.lastBaseline[node];
   }
 

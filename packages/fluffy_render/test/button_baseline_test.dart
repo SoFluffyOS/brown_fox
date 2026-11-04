@@ -3,7 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 // A button taller than its text centres the text and stands on its
 // baseline where the text is, as Chrome lines it up (gov.uk's 50px search
-// button left its line 54px tall, Chrome 50).
+// button left its line 54px tall, Chrome 50), even when it clips its
+// overflow, which puts an inline block's baseline at its bottom.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -19,6 +20,15 @@ void main() {
         '</button>x',
       ),
       50,
+    );
+  });
+
+  test('a form control that clips still stands on its text', () {
+    const clipped = 'width:50px;height:50px;padding:0;border:0;overflow:hidden';
+    expect(lineOf('<button style="$clipped">Go</button>x'), 50);
+    expect(
+      lineOf('<span style="display:inline-block;$clipped">Go</span>x'),
+      53,
     );
   });
 }
