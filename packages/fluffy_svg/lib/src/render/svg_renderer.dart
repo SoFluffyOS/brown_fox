@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
+import 'package:fluffy_svg/src/render/svg_embedded.dart';
 import 'package:fluffy_svg/src/render/svg_filter.dart';
 import 'package:fluffy_svg/src/render/svg_text_layout.dart';
 import 'package:fluffy_svg/src/text/text.dart';
@@ -13,7 +14,15 @@ import 'package:fluffy_svg/src/text/text.dart';
 /// gradients, `use` and `symbol`, and plain text. Colors and strokes come
 /// from the cascade, so classes, `<style>` and inheritance all apply.
 final class SvgRenderer implements SvgTextHost, SvgFilterHost {
-  SvgRenderer({required this.arena, required this.styles, this.text});
+  SvgRenderer({
+    required this.arena,
+    required this.styles,
+    this.text,
+    this.embeds,
+  });
+
+  /// Where `<image>` finds the pictures it shows; none are shown without.
+  final SvgEmbeds? embeds;
 
   @override
   final DocumentArena arena;
@@ -216,6 +225,12 @@ final class SvgRenderer implements SvgTextHost, SvgFilterHost {
     if (name == 'text') {
       return switch (_textLayout.bounds(node, styles.styleOf(node))) {
         final box? => _mapped(box, matrix),
+        null => null,
+      };
+    }
+    if (name == 'image') {
+      return switch (_imageBox(node)) {
+        (final box, _)? => _mapped(box, matrix),
         null => null,
       };
     }
@@ -491,7 +506,81 @@ final class SvgRenderer implements SvgTextHost, SvgFilterHost {
         if (visible) _drawShape(canvas, node, style, _poly(node, close: true));
       case 'text':
         if (visible) _drawText(canvas, node, style);
+      case 'image':
+        if (visible) _drawImage(canvas, node);
     }
+  }
+
+  late final int _imageAtom = _atoms.intern('image');
+  late final int _feImageAtom = _atoms.intern('feimage');
+
+  /// The `href`s of the `<image>` and `<feImage>` elements under [root].
+  List<String> imageHrefs(int root) => [
+    for (final node in arena.descendants(root))
+      if (arena.tagAtom[node] == _imageAtom ||
+          arena.tagAtom[node] == _feImageAtom)
+        ?_hrefOf(node),
+  ];
+
+  /// The box an `<image>` shows its picture in, and the picture.
+  (ui.Rect, SvgEmbedded)? _imageBox(int node) {
+    final href = _hrefOf(node);
+    if (href == null) return null;
+    final picture = embeds?.lookup(href);
+    if (picture == null || picture.width <= 0 || picture.height <= 0) {
+      return null;
+    }
+    final declaredWidth = _length(node, _width, _viewportWidth, -1);
+    final declaredHeight = _length(node, _height, _viewportHeight, -1);
+    final ratio = picture.width / picture.height;
+    final (width, height) = switch ((declaredWidth >= 0, declaredHeight >= 0)) {
+      (true, true) => (declaredWidth, declaredHeight),
+      (true, false) => (declaredWidth, declaredWidth / ratio),
+      (false, true) => (declaredHeight * ratio, declaredHeight),
+      (false, false) => (picture.width, picture.height),
+    };
+    final viewport = ui.Rect.fromLTWH(
+      _length(node, _x, _viewportWidth),
+      _length(node, _y, _viewportHeight),
+      width,
+      height,
+    );
+    return (viewport, picture);
+  }
+
+  void _drawImage(ui.Canvas canvas, int node) {
+    final found = _imageBox(node);
+    if (found == null) return;
+    final (viewport, picture) = found;
+    if (viewport.isEmpty) return;
+    final fit = _fitted(
+      node,
+      (0, 0, picture.width, picture.height),
+      viewport.width,
+      viewport.height,
+    );
+    final (originX, originY) = fit.apply(0, 0);
+    final (cornerX, cornerY) = fit.apply(picture.width, picture.height);
+    final target = ui.Rect.fromLTRB(
+      viewport.left + originX,
+      viewport.top + originY,
+      viewport.left + cornerX,
+      viewport.top + cornerY,
+    );
+    canvas.save();
+    canvas.clipRect(viewport);
+    switch (picture) {
+      case SvgRasterEmbedded(:final image):
+        canvas.drawImageRect(
+          image,
+          ui.Rect.fromLTWH(0, 0, picture.width, picture.height),
+          target,
+          ui.Paint()..filterQuality = ui.FilterQuality.medium,
+        );
+      case SvgVectorEmbedded(:final paint):
+        paint(canvas, target);
+    }
+    canvas.restore();
   }
 
   late final int _maskAttribute = _atoms.intern('mask');

@@ -1,0 +1,43 @@
+import 'dart:ui' as ui;
+
+/// A picture an `<image>` or `<feImage>` shows, from its `href`.
+sealed class SvgEmbedded {
+  const SvgEmbedded();
+
+  /// Its natural size.
+  double get width;
+  double get height;
+}
+
+/// A bitmap, decoded.
+final class SvgRasterEmbedded extends SvgEmbedded {
+  const SvgRasterEmbedded(this.image);
+
+  final ui.Image image;
+
+  @override
+  double get width => image.width.toDouble();
+
+  @override
+  double get height => image.height.toDouble();
+}
+
+/// An SVG document, drawn into a box by [paint] as an `<img>` draws one.
+final class SvgVectorEmbedded extends SvgEmbedded {
+  const SvgVectorEmbedded(this.width, this.height, this.paint);
+
+  @override
+  final double width;
+
+  @override
+  final double height;
+
+  final void Function(ui.Canvas canvas, ui.Rect box) paint;
+}
+
+/// Finds the pictures `href`s name.
+abstract interface class SvgEmbeds {
+  /// The picture [href] names, `null` while it is not loaded or when it is
+  /// none.
+  SvgEmbedded? lookup(String href);
+}

@@ -474,6 +474,8 @@ final class PreviewImages extends ReplacedSizes {
         fonts: _fonts.svg,
       );
       if (vector == null || _disposed) return false;
+      await vector.loadImages();
+      if (_disposed) return false;
       _vectors[source] = vector;
       if (fromNetwork) _arrived(source);
       return true;

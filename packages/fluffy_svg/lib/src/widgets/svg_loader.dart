@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:fluffy_svg/src/parser/parser.dart';
 import 'package:fluffy_svg/src/widgets/svg_io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -139,40 +140,7 @@ String decodeSvgBytes(Uint8List bytes) {
 
 /// The SVG text a `data:` URL holds, base64 or percent-encoded, or `null`
 /// when it is not one.
-String? decodeSvgDataUri(String url) {
-  final data = _strict(url.trim()) ?? _lenient(url.trim());
-  if (data == null) return null;
-  return decodeSvgBytes(data.contentAsBytes());
-}
-
-UriData? _strict(String url) {
-  try {
-    return UriData.parse(url);
-  } on FormatException {
-    return null;
-  }
-}
-
-/// Badge and icon URLs often hold raw `<` and `#`, which `UriData` refuses.
-UriData? _lenient(String url) {
-  final comma = url.indexOf(',');
-  if (!url.startsWith('data:') || comma < 0) return null;
-  final header = url.substring(5, comma);
-  final body = url.substring(comma + 1);
-  if (header.endsWith(';base64')) {
-    try {
-      return UriData.fromBytes(
-        base64.decode(body.replaceAll(RegExp(r'\s'), '')),
-      );
-    } on FormatException {
-      return null;
-    }
-  }
-  final String text;
-  try {
-    text = Uri.decodeFull(body);
-  } on ArgumentError {
-    return UriData.fromString(body, mimeType: 'image/svg+xml', encoding: utf8);
-  }
-  return UriData.fromString(text, mimeType: 'image/svg+xml', encoding: utf8);
-}
+String? decodeSvgDataUri(String url) => switch (parseDataUri(url)) {
+  final data? => decodeSvgBytes(data.bytes),
+  null => null,
+};

@@ -222,7 +222,9 @@ void main() {
     for (final entry in cases) {
       final text = readSvg(entry.file);
       try {
-        parsed[entry.id] = SvgImage.parse(text, fonts: fonts);
+        final image = SvgImage.parse(text, fonts: fonts);
+        parsed[entry.id] = image;
+        await image?.loadImages();
       } on Object {
         parsed[entry.id] = null;
       }

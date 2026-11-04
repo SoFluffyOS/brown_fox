@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_svg/src/document/svg_data_embeds.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
 import 'package:fluffy_svg/src/parser/parser.dart';
 import 'package:fluffy_svg/src/render/render.dart';
@@ -10,10 +11,17 @@ import 'package:fluffy_svg/src/text/text.dart';
 /// A standalone SVG document, as an `<img>` or a CSS background shows it:
 /// parsed and styled once, drawn as vectors at any size.
 final class SvgImage {
-  SvgImage._(this._renderer, this._root, this.width, this.height);
+  SvgImage._(
+    this._renderer,
+    this._root,
+    this.width,
+    this.height,
+    this._embeds,
+  );
 
   final SvgRenderer _renderer;
   final int _root;
+  final SvgDataEmbeds _embeds;
 
   /// The natural size: `width` and `height`, or the `viewBox`, or 300 by 150.
   final double width;
@@ -26,6 +34,7 @@ final class SvgImage {
     String source, {
     SvgFonts fonts = SvgFonts.platform,
     int? currentColor,
+    int depth = 0,
   }) {
     // An icon has a handful of nodes; the default lanes hold a thousand,
     // about 100 KB a picture. The lanes grow if more are needed.
@@ -82,15 +91,18 @@ final class SvgImage {
         width = declaredWidth ?? 300;
         height = declaredHeight ?? 150;
     }
+    final embeds = SvgDataEmbeds(fonts, depth: depth);
     return SvgImage._(
       SvgRenderer(
         arena: arena,
         styles: engine,
         text: fonts.stylerFor(arena.atoms),
+        embeds: embeds,
       ),
       root,
       width,
       height,
+      embeds,
     );
   }
 
@@ -111,4 +123,14 @@ final class SvgImage {
   }
 
   late final bool _hasViewBox = _renderer.hasViewBox(_root);
+
+  /// The `data:` URLs of the bitmaps the document shows.
+  late final List<String> _bitmapHrefs = _renderer.imageHrefs(_root);
+
+  /// Whether the document shows bitmaps that [loadImages] decodes.
+  bool get hasImages => _bitmapHrefs.isNotEmpty;
+
+  /// Decodes the bitmaps the document shows from `data:` URLs; true when
+  /// any was decoded, so pictures drawn before should be drawn again.
+  Future<bool> loadImages() => _embeds.load(_bitmapHrefs);
 }

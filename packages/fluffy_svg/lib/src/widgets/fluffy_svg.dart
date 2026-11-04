@@ -329,11 +329,20 @@ class _FluffySvgState extends State<FluffySvg> {
       currentColor: widget.currentColor?.toARGB32(),
     );
     _image = image;
+    if (image != null && image.hasImages) _loadImages(image);
     _error = switch (image) {
       null => const FormatException('The text holds no <svg> element'),
       _ => null,
     };
     _stackTrace = null;
+  }
+
+  void _loadImages(SvgImage image) {
+    image.loadImages().then((decoded) {
+      if (!decoded) return;
+      SvgPictureCache.shared.evict(image);
+      if (mounted && identical(_image, image)) setState(() {});
+    });
   }
 
   @override
