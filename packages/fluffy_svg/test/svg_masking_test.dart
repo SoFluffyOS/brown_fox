@@ -17,6 +17,17 @@ void main() {
       expect(px.at(50, 50), 0xFFFFFFFF);
     });
 
+    test('a clip path that is display none clips nothing', () async {
+      final px = await renderSvg(
+        svg(
+          '<clipPath id="c" display="none"><rect width="10" height="10"/>'
+          '</clipPath><rect width="100" height="100" fill="#008000" '
+          'clip-path="url(#c)"/>',
+        ),
+      );
+      expect(px.at(50, 50), 0xFF008000);
+    });
+
     test('objectBoundingBox units and the clip path transform', () async {
       final px = await renderSvg(
         svg(

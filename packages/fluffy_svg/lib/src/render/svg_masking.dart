@@ -111,6 +111,8 @@ final class SvgMasking {
   SvgClip clipOf(int element, ComputedStyle style) {
     final clipPath = _clipPathOf(style);
     if (clipPath == DocumentArena.noNode) return const SvgNoClip();
+    // Chrome lays out no clip path that is display: none, and clips by none.
+    if (host.styleOf(clipPath).isDisplayNone) return const SvgNoClip();
     // A clip path that reaches itself through clip paths is in error, and
     // the element is not drawn.
     if (_loops(clipPath, {})) return SvgPathClip(ui.Path());
