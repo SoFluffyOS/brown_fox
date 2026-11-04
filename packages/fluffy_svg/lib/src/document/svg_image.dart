@@ -16,8 +16,12 @@ final class SvgImage {
     this._root,
     this.width,
     this.height,
-    this._embeds,
-  );
+    this._embeds, {
+    required bool sized,
+  }) : _sized = sized;
+
+  /// Whether the root gives a width or a height of its own.
+  final bool _sized;
 
   final SvgRenderer _renderer;
   final int _root;
@@ -105,6 +109,7 @@ final class SvgImage {
       width,
       height,
       embeds,
+      sized: declaredWidth != null || declaredHeight != null,
     );
   }
 
@@ -114,13 +119,26 @@ final class SvgImage {
   ///
   /// [aspect], a `preserveAspectRatio` value, replaces the document's own,
   /// as the `<image>` that shows it asks.
+  ///
+  /// The root's own `transform` (about its `transform-origin`, the middle
+  /// of the box by default) and `background-color` apply to the box, as
+  /// they do to the box of an `<img>`.
   void paint(ui.Canvas canvas, ui.Rect target, {String? aspect}) {
-    if (_hasViewBox || width <= 0 || height <= 0) {
+    canvas.save();
+    final turn = _renderer.rootTransform(_root, target);
+    if (!turn.isIdentity) canvas.transform(turn.toMatrix4());
+    if (_renderer.rootBackground(_root) case final color?) {
+      canvas.drawRect(target, ui.Paint()..color = color);
+    }
+    // Without a viewBox or a size of its own, the document lays out in the
+    // box it is shown in, unscaled.
+    final scales = !_hasViewBox && _sized && width > 0 && height > 0;
+    if (!scales) {
       _renderer.paint(canvas, _root, target, aspect: aspect);
+      canvas.restore();
       return;
     }
     canvas
-      ..save()
       ..translate(target.left, target.top)
       ..scale(target.width / width, target.height / height);
     _renderer.paint(canvas, _root, ui.Rect.fromLTWH(0, 0, width, height));

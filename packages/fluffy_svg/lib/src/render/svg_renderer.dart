@@ -322,6 +322,39 @@ final class SvgRenderer
     canvas.restore();
   }
 
+  /// The `transform` of the root [svg] shown in [box], about its
+  /// `transform-origin` in the box, its middle by default, as the box of an
+  /// outer `<svg>` is transformed.
+  Affine rootTransform(int svg, ui.Rect box) {
+    final style = styles.styleOf(svg);
+    final turn = _ownTransform(svg, style);
+    if (turn.isIdentity) return turn;
+    final savedWidth = _viewportWidth;
+    final savedHeight = _viewportHeight;
+    _viewportWidth = box.width;
+    _viewportHeight = box.height;
+    final origin = style.rawAtom(Prop.transformOrigin);
+    final (x, y) = switch (origin < 0) {
+      true => (box.width / 2, box.height / 2),
+      false => _origin(_atoms.resolve(origin), ui.Offset.zero & box.size),
+    };
+    _viewportWidth = savedWidth;
+    _viewportHeight = savedHeight;
+    return Affine.translate(
+      box.left + x,
+      box.top + y,
+    ).multiply(turn).multiply(Affine.translate(-box.left - x, -box.top - y));
+  }
+
+  /// The `background-color` of the root [svg], when it has one that shows.
+  ui.Color? rootBackground(int svg) {
+    final style = styles.styleOf(svg);
+    if (style.kindOf(Prop.backgroundColor) != ValueKind.color) return null;
+    final color = style.numberOf(Prop.backgroundColor).toInt();
+    if ((color >>> 24) == 0) return null;
+    return ui.Color(color);
+  }
+
   /// The blend mode `mix-blend-mode` gives [style], or `null` for `normal`.
   ui.BlendMode? _blendOf(ComputedStyle style) {
     final atom = style.rawAtom(Prop.mixBlendMode);
