@@ -59,4 +59,36 @@ void main() {
     expect(quirks.boxOf('b').height, 584);
     expect(standards.boxOf('b').height, lessThan(100));
   });
+
+  test('the quirk reaches a default margin that collapses through blocks '
+      'into the edge of a cell', () {
+    // Chrome's heights of each cell, Ahem 16px: the paragraph's 16px
+    // margins drop where they would reach the cell's edge, a heading's and
+    // a list's only above.
+    String cell(String id, String inner) =>
+        '<table><tr><td id="$id" style="padding:0">$inner</td></tr></table>';
+    final doc = layoutHtml(
+      '<body style="margin:0;font:16px/16px Ahem">'
+      '${cell('a', '<div><div><p>a</p></div></div>')}'
+      '${cell('b', '<div style="border-top:1px solid"><p>a</p></div>')}'
+      '${cell('c', '<div style="padding-bottom:1px"><p>a</p></div>')}'
+      '${cell('d', '<div style="display:flow-root"><p>a</p></div>')}'
+      '${cell('e', '<div style="margin-top:5px"><p>a</p></div>')}'
+      '${cell('f', '<div><p>a</p>b</div>')}'
+      '${cell('g', '<div><div><h1>a</h1></div></div>')}'
+      '${cell('h', '<ul><li>a</li></ul>')}'
+      '${cell('i', '<h2>a</h2>')}',
+    );
+    expect(doc.boxOf('a').height, 16);
+    expect(doc.boxOf('b').height, 33);
+    expect(doc.boxOf('c').height, 33);
+    expect(doc.boxOf('d').height, 48);
+    expect(doc.boxOf('e').height, 21);
+    expect(doc.boxOf('f').height, 48);
+    // A heading's and a list's bottom margins are not quirky.
+    expect(doc.boxOf('g').height, closeTo(53.44, 0.01));
+    expect(doc.boxOf('h').height, 32);
+    // 0.83em of 24px, laid out in 64ths of a pixel, is still the default.
+    expect(doc.boxOf('i').height, closeTo(43.92, 0.05));
+  });
 }
