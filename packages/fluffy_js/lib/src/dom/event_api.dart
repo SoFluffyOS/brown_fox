@@ -646,7 +646,6 @@ final class EventApi {
         'source': null,
         'ports': vm.newArray,
       },
-      'IDBVersionChangeEvent': {'oldVersion': 0, 'newVersion': null},
       'HashChangeEvent': {'oldURL': '', 'newURL': ''},
       'PopStateEvent': {'state': null},
       'TransitionEvent': {
@@ -674,7 +673,6 @@ final class EventApi {
       'PageTransitionEvent': {'persisted': false},
       'ToggleEvent': {'oldState': '', 'newState': '', 'source': null},
       'FormDataEvent': {'formData': null},
-      'CloseEvent': {'wasClean': false, 'code': 0, 'reason': ''},
       'PromiseRejectionEvent': {'promise': null, 'reason': null},
       'SecurityPolicyViolationEvent': {
         'documentURI': '',
@@ -884,6 +882,15 @@ final class EventApi {
   /// Defines the event class [name]. A default that is a function is called
   /// for a fresh value per event; [derive] fills in what follows from the
   /// init dictionary.
+  /// Defines the event interface [name], an `Event` whose init dictionary
+  /// adds [defaults], for an extension whose events need their own class.
+  void defineEventClass(String name, Map<String, Object?> defaults) =>
+      _constructor(
+        name,
+        JsObject(eventProto)..hidesFromEnumeration = true,
+        defaults: defaults,
+      );
+
   void _constructor(
     String name,
     JsObject proto, {

@@ -13,6 +13,11 @@ final class NetExtension implements ScriptExtension {
   @override
   void install(ScriptRealm realm) {
     final ctx = realm.ctx;
+    realm.eventTargets.defineEventClass('CloseEvent', const {
+      'wasClean': false,
+      'code': 0,
+      'reason': '',
+    });
     final cookies = PageCookies();
     ctx.cookies = cookies;
     final sockets = WebSocketApi(

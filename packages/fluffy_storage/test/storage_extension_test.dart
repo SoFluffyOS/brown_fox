@@ -9,13 +9,14 @@ void main() {
       '<p id="out"></p><script>'
       "document.getElementById('out').textContent = ["
       "'indexedDB' in window, typeof indexedDB, typeof IDBKeyRange,"
+      'typeof IDBVersionChangeEvent,'
       "'caches' in window, typeof Cache,"
       "window.indexedDB ? 'idb' : 'memory'].join();"
       '</script>',
     ).load();
     expect(
       dom.arena.textContent(dom.byId('out')),
-      'false,undefined,undefined,false,undefined,memory',
+      'false,undefined,undefined,undefined,false,undefined,memory',
     );
   });
 

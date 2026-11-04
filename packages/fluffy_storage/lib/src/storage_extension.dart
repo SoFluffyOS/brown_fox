@@ -9,6 +9,10 @@ final class StorageExtension implements ScriptExtension {
 
   @override
   void install(ScriptRealm realm) {
+    realm.eventTargets.defineEventClass('IDBVersionChangeEvent', const {
+      'oldVersion': 0,
+      'newVersion': null,
+    });
     IdbApi(realm.ctx, realm.eventTargets, realm.exceptions).install();
     CacheApi(realm.ctx, realm.network.fetch, realm.network.data).install();
   }

@@ -58,6 +58,11 @@ final class EventTargets {
 
   Interpreter get vm => ctx.vm;
 
+  /// Defines the event interface [name], an `Event` whose init dictionary
+  /// adds [defaults], such as `CloseEvent` for sockets.
+  void defineEventClass(String name, Map<String, Object?> defaults) =>
+      events.defineEventClass(name, defaults);
+
   void install() {
     proto = JsObject(vm.objectProto)..hidesFromEnumeration = true;
     final constructor = vm.defineConstructor(

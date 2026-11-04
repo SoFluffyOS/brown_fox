@@ -126,13 +126,13 @@ void main() {
     final dom = DomHarness(
       '<p id="out"></p><script>'
       "document.getElementById('out').textContent = ["
-      "typeof WebSocket, 'WebSocket' in window, typeof EventSource,"
+      "typeof WebSocket, 'WebSocket' in window, typeof EventSource, typeof CloseEvent,"
       "typeof WebSocket === 'undefined' ? 'polling' : 'socket'].join();"
       '</script>',
     ).load();
     expect(
       dom.arena.textContent(dom.byId('out')),
-      'undefined,false,undefined,polling',
+      'undefined,false,undefined,undefined,polling',
     );
   });
 }
