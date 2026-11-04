@@ -144,8 +144,16 @@ void main() {
         ),
       ),
     );
-    // The page is let go of once the frame that drew it is done.
+    // A page with widgets is let go of once they had time to settle.
     await tester.pump(Duration.zero);
+    expect(
+      tester
+          .renderObject<RenderHtmlDocument>(find.byType(HtmlDocumentView))
+          .source
+          .isLoaded,
+      isTrue,
+    );
+    await tester.pump(RenderHtmlDocument.settleTime);
     final render = tester.renderObject<RenderHtmlDocument>(
       find.byType(HtmlDocumentView),
     );
@@ -165,6 +173,7 @@ void main() {
     height.value = 30;
     await tester.pump();
     expect(tester.getSize(find.byType(HtmlDocumentView)).height, 70);
+    await tester.pump(RenderHtmlDocument.settleTime);
   });
 
   testWidgets('a fragment is laid out in standards mode', (tester) async {
@@ -384,7 +393,7 @@ void main() {
     ) async {
       await tester.pumpWidget(selectable(document()));
       await tester.pump(Duration.zero);
-      await tester.pump(Duration.zero);
+      await tester.pump(RenderHtmlDocument.settleTime);
       final render = tester.renderObject<RenderHtmlDocument>(
         find.byType(HtmlDocumentView),
       );

@@ -326,12 +326,18 @@ class RenderHtmlDocument extends RenderBox
     _pictureStale = true;
     markNeedsPaint();
     _readText();
-    // A small page is drawn and let go of at once, so a frame that lays out
-    // many, as a chat does as it opens, holds one document at a time.
-    if (_source.releasable) {
-      _record();
-      _releaseDocument();
+    // A small page of text alone is drawn and let go of at once, so a frame
+    // that lays out many, as a chat does as it opens, holds one document at
+    // a time. One with widgets keeps it while they settle, as highlighted
+    // code and diagrams change their size once they are ready.
+    _cancelRelease();
+    if (!_source.releasable) return;
+    if (_slots.isNotEmpty) {
+      _scheduleRelease();
+      return;
     }
+    _record();
+    _releaseDocument();
   }
 
   /// Whether [child] needs its element laid out again: a widget whose size
@@ -466,9 +472,17 @@ class RenderHtmlDocument extends RenderBox
   String? _shownTextAtRest;
   List<(Rect, String)> _linksAtRest = const [];
 
+  /// How long a page with widgets keeps its document after it last laid
+  /// out.
+  static const Duration settleTime = Duration(seconds: 1);
+
   void _scheduleRelease() {
     if (!_source.releasable || !_source.isLoaded || _release != null) return;
-    _release = Timer(Duration.zero, _releaseDocument);
+    final wait = switch (_slots.isEmpty) {
+      true => Duration.zero,
+      false => settleTime,
+    };
+    _release = Timer(wait, _releaseDocument);
   }
 
   void _cancelRelease() {
