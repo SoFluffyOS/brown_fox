@@ -3,10 +3,11 @@
 # conformance/dom_sweep/chrome.json. Run it after changing battery.txt or
 # runner.js, then `tool/dom_sweep.sh --update`.
 #
-# `--dump-dom` draws no frames, so the checks named `layout.frames.*`, which
-# read scroll and view timelines that only become active once frames are
-# drawn, are answered by a second headless Chrome driven over the DevTools
-# protocol (tool/dom_sweep_frames.py), which draws them.
+# `--dump-dom` draws no frames, so the checks named `layout.frames.*` and
+# `frames.*`, which wait for frames (scroll and view timelines, resize and
+# intersection observers, view transitions) and time out or answer either
+# way there, are answered by a second headless Chrome driven over the
+# DevTools protocol (tool/dom_sweep_frames.py), which draws them.
 #
 # Chrome runs headless (never on the user's display), holding the
 # machine-wide bench lock shared as a test suite does (tool/bench_lock.sh) and
@@ -37,7 +38,7 @@ run_chrome() {
   env -u DISPLAY timeout 90 "$chrome" --headless=new --no-sandbox --disable-gpu \
     --user-data-dir="$work/profile" --virtual-time-budget=60000 \
     --dump-dom "file://$work/page.html" 2>/dev/null > "$work/dump.html" || true
-  timeout 300 python3 -I tool/dom_sweep_frames.py "$chrome" "$work" layout.frames. \
+  timeout 300 python3 -I tool/dom_sweep_frames.py "$chrome" "$work" layout.frames.,frames. \
     "$work/frames.json" || true
 }
 if [ -n "${BENCH_LOCK:-}" ]; then

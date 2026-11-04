@@ -1,13 +1,14 @@
 #!/usr/bin/env python3 -I
 """Records Chrome's answers to the sweep checks that need frames drawn.
 
-    dom_sweep_frames.py CHROME WORK_DIR PREFIX OUT_JSON
+    dom_sweep_frames.py CHROME WORK_DIR PREFIXES OUT_JSON
 
 `--dump-dom` draws no frames, so scroll and view timelines never become
-active there. The checks named PREFIX... run here instead, in a headless
+active there. The checks whose names start with one of PREFIXES (separated
+by commas) run here instead, in a headless
 Chrome driven over the DevTools protocol, which draws frames as a window
 does. WORK_DIR holds tests.js (window.__tests, every check) and runner.js;
-the answers of the PREFIX checks are written to OUT_JSON.
+the answers of those checks are written to OUT_JSON.
 """
 import base64
 import json
@@ -26,7 +27,7 @@ chrome, work, prefix, out = sys.argv[1:5]
 tests_js = open(os.path.join(work, 'tests.js'), encoding='utf-8').read()
 start = tests_js.index('[')
 tests = json.loads(tests_js[start:tests_js.rindex(']') + 1])
-frames = [test for test in tests if test[0].startswith(prefix)]
+frames = [test for test in tests if test[0].startswith(tuple(prefix.split(',')))]
 with open(os.path.join(work, 'frames_tests.js'), 'w', encoding='utf-8') as f:
     f.write('window.__tests = ' + json.dumps(frames) + ';\n')
 with open(os.path.join(work, 'frames.html'), 'w', encoding='utf-8') as f:
