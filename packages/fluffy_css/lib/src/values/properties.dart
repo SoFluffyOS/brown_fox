@@ -386,7 +386,11 @@ abstract final class Prop {
   /// tags with values, kept as computed (by tag, each once, `1` left out).
   static const int fontFeatureSettings = 212;
 
-  static const int count = 213;
+  /// Whether a table with a width of its own takes its column widths from
+  /// its first row alone (`fixed`) or from all of its content (`auto`).
+  static const int tableLayout = 213;
+
+  static const int count = 214;
 }
 
 abstract final class PropertyTable {
@@ -2371,6 +2375,14 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.normal,
       keywords: null,
+    ),
+    PropertyInfo(
+      'table-layout',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: {Kw.auto, Kw.fixed},
     ),
   ];
 

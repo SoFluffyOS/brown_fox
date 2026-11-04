@@ -330,7 +330,12 @@ final class TableLayouter {
     final others = <int>[];
     final rows = _rows(node, captions, others);
     final spacing = _spacing(engine.style(node));
-    final columns = _measureColumns(rows, spacing);
+    final columns = _measureColumns(
+      rows,
+      spacing,
+      fixedLayout: _isFixedLayout(node),
+      table: node,
+    );
     var minimum = 0.0;
     var maximum = 0.0;
     for (final column in columns) {
@@ -350,7 +355,12 @@ final class TableLayouter {
     );
   }
 
-  List<_Column> _measureColumns(List<_Row> rows, double spacing) {
+  List<_Column> _measureColumns(
+    List<_Row> rows,
+    double spacing, {
+    required bool fixedLayout,
+    required int table,
+  }) {
     var count = 0;
     for (final row in rows) {
       for (final cell in row.cells) {
@@ -358,6 +368,10 @@ final class TableLayouter {
       }
     }
     final columns = [for (var index = 0; index < count; index++) _Column()];
+    if (fixedLayout) {
+      _fixedColumns(table, rows, columns, spacing);
+      return columns;
+    }
     for (final row in rows) {
       for (final cell in row.cells) {
         final fixed = _measureCell(cell);
@@ -382,6 +396,76 @@ final class TableLayouter {
       }
     }
     return columns;
+  }
+
+  /// Whether [table] is laid out with `table-layout: fixed`, which holds
+  /// only for a table with a width of its own, as in Chrome.
+  bool _isFixedLayout(int table) {
+    final style = engine.style(table);
+    return style.keywordOf(Prop.tableLayout) == Kw.fixed &&
+        !style.isAuto(Prop.width);
+  }
+
+  /// The columns of a table laid out with `table-layout: fixed`: the widths
+  /// its `col` elements and the cells of its first row ask for, whatever
+  /// any cell holds, the content of the others ignored; a column with no
+  /// width asks for nothing and shares what the table leaves.
+  void _fixedColumns(
+    int table,
+    List<_Row> rows,
+    List<_Column> columns,
+    double spacing,
+  ) {
+    void setFixed(int column, double width) {
+      if (column >= columns.length) return;
+      columns[column]
+        ..minimum = width
+        ..maximum = width
+        ..fixed = true;
+    }
+
+    final fromColumns = <int>{};
+    for (final box in _columnBoxes(table)) {
+      if (box.group) continue;
+      final style = engine.style(box.node);
+      final isLength =
+          style.kindOf(Prop.width) == ValueKind.length &&
+          style.percentOf(Prop.width) == 0;
+      if (!isLength) continue;
+      setFixed(box.column, style.pxOf(Prop.width));
+      fromColumns.add(box.column);
+    }
+    final firstRow = rows.where((row) => row.cells.isNotEmpty).firstOrNull;
+    if (firstRow == null) return;
+    for (final cell in firstRow.cells) {
+      final spanned = [
+        for (var index = cell.column; index < cell.column + cell.span; index++)
+          if (index < columns.length && !fromColumns.contains(index)) index,
+      ];
+      if (spanned.isEmpty) continue;
+      final style = engine.style(cell.node);
+      if (style.kindOf(Prop.width) != ValueKind.length) continue;
+      final percent = style.percentOf(Prop.width);
+      if (percent > 0) {
+        for (final index in spanned) {
+          columns[index].percent = percent / cell.span;
+        }
+        continue;
+      }
+      final extra = BoxMetrics(style, 0).extraWidth;
+      final outer = switch (style.sizesBorderBox) {
+        true => math.max(style.pxOf(Prop.width), extra),
+        false => style.pxOf(Prop.width) + extra,
+      };
+      final each = math.max(
+        0.0,
+        (outer - spacing * (cell.span - 1)) / cell.span,
+      );
+      for (final index in spanned) {
+        setFixed(index, each);
+      }
+    }
+    _limitPercents(columns);
   }
 
   /// Grows the [spanned] columns to hold [cell], which spans them all, as
@@ -479,7 +563,12 @@ final class TableLayouter {
     final captions = <int>[];
     final others = <int>[];
     final rows = _rows(node, captions, others);
-    final columns = _measureColumns(rows, spacing);
+    final columns = _measureColumns(
+      rows,
+      spacing,
+      fixedLayout: _isFixedLayout(node),
+      table: node,
+    );
     final paint = <int>[
       ...captions,
       for (final row in rows)

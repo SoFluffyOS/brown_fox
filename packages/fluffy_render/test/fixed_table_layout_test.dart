@@ -1,0 +1,86 @@
+import 'package:fluffy_render/testing/testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+// table-layout: fixed takes the column widths from the table's `col`
+// elements and first row alone, whatever the cells hold, as Chrome lays it
+// out (numbers from headless Chrome, border-spacing 2px, cells padded 1px).
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  List<double> widths(String html, List<String> ids) {
+    final doc = layoutHtml(
+      '<!DOCTYPE html><body style="margin:0">'
+      '<style>table{table-layout:fixed}</style>$html',
+    );
+    return [for (final id in ids) doc.boxOf(id).width];
+  }
+
+  test('content does not widen a fixed table', () {
+    expect(
+      widths(
+        '<table id="t" style="width:468px"><tr><td id="c">'
+        '<img width="468" height="60"></td></tr></table>',
+        ['t', 'c'],
+      ),
+      [468, 464],
+    );
+  });
+
+  test('cell widths past the table widen it', () {
+    expect(
+      widths(
+        '<table id="t" style="width:300px"><tr>'
+        '<td id="a" style="width:250px">a</td>'
+        '<td id="b" style="width:250px">b</td></tr></table>',
+        ['t', 'a', 'b'],
+      ),
+      [510, 252, 252],
+    );
+    expect(
+      widths(
+        '<table id="t" style="width:100px;padding:5px;border:3px solid">'
+        '<tr><td id="c" style="width:100px;padding:4px">a</td></tr></table>',
+        ['t', 'c'],
+      ),
+      [128, 108],
+    );
+  });
+
+  test('the first row and col elements set the columns', () {
+    expect(
+      widths(
+        '<table style="width:400px"><tr>'
+        '<td id="a" colspan="2" style="width:300px">a</td><td id="b">b</td>'
+        '</tr><tr><td id="c">x</td><td id="d" style="width:50px">y</td>'
+        '<td>z</td></tr></table>'
+        '<table style="width:400px"><col style="width:100px"><col>'
+        '<tr><td id="e" style="width:300px">a</td><td id="f">b</td></tr>'
+        '</table>',
+        ['a', 'b', 'c', 'd', 'e', 'f'],
+      ),
+      [302, 92, 150, 150, 100, 294],
+    );
+  });
+
+  test('a percentage column takes what fixed ones leave', () {
+    expect(
+      widths(
+        '<table style="width:300px"><tr><td id="a" style="width:50%">a</td>'
+        '<td id="b" style="width:250px">b</td></tr></table>',
+        ['a', 'b'],
+      ),
+      [42, 252],
+    );
+  });
+
+  test('a table without a width of its own lays out automatically', () {
+    expect(
+      widths(
+        '<table id="t"><tr><td id="a" style="width:100px">'
+        '<img width="300" height="10"></td></tr></table>',
+        ['t', 'a'],
+      ),
+      [306, 302],
+    );
+  });
+}

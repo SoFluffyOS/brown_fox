@@ -79,7 +79,6 @@ final class ComputedText {
     'overflow-anchor': 'auto',
     'quotes': 'auto',
     'resize': 'none',
-    'table-layout': 'auto',
     'text-align-last': 'auto',
     'text-decoration-style': 'solid',
     'text-rendering': 'auto',
