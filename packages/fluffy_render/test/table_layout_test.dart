@@ -10,6 +10,13 @@ FluffyDocument layoutHtml(String html, {String css = '', double width = 400}) =>
 void main() {
   const reset = 'table { border-spacing: 0 } td, th { padding: 0 }';
 
+  test('a table with no rows or cells is one cell around what it holds, '
+      'its text included', () {
+    final doc = layoutHtml('<div id="t" style="display:table">abc</div>');
+    expect(doc.boxOf('t').width, closeTo(30, 0.01));
+    expect(doc.boxOf('t').height, closeTo(10, 0.01));
+  });
+
   test('an inline table stands in its line on the baseline of its first '
       'row', () {
     final doc = layoutHtml(

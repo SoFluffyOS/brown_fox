@@ -323,7 +323,8 @@ final class IntrinsicSizer {
     if (display == Kw.grid || display == Kw.inlineGrid) {
       return engine.grid.intrinsic(node);
     }
-    if (display == Kw.table || display == Kw.inlineTable) {
+    final isTable = display == Kw.table || display == Kw.inlineTable;
+    if (isTable && engine.table.holdsParts(node)) {
       return engine.table.intrinsic(node);
     }
     return _flowContent(node);

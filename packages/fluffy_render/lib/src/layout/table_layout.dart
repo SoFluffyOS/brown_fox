@@ -135,6 +135,20 @@ final class TableLayouter {
     return rows;
   }
 
+  /// Whether the table [table] holds a row, a cell or a caption: one that
+  /// holds none is a single anonymous cell around what it holds, laid out
+  /// as a block of its own, its text included.
+  bool holdsParts(int table) {
+    final arena = engine.arena;
+    for (final child in engine.flowChildren(table)) {
+      if (!arena.isElement(child)) continue;
+      if (_isTablePart(child) || arena.tagAtom[child] == Atoms.caption) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   bool _isTablePart(int node) => switch (engine.style(node).display) {
     Kw.tableCell || Kw.tableRow => true,
     _ => false,

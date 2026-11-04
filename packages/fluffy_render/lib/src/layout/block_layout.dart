@@ -272,7 +272,9 @@ final class BlockLayouter {
 
     final display = style.display;
     final isFlex = display == Kw.flex || display == Kw.inlineFlex;
-    final isTable = display == Kw.table || display == Kw.inlineTable;
+    final isTable =
+        (display == Kw.table || display == Kw.inlineTable) &&
+        engine.table.holdsParts(node);
     final isGrid = display == Kw.grid || display == Kw.inlineGrid;
     final canCollapse =
         !isRoot &&
