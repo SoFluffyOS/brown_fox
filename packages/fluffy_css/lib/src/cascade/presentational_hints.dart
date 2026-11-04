@@ -9,6 +9,9 @@ import 'package:fluffy_css/src/values/css_color.dart';
 final class PresentationalHints {
   PresentationalHints(AtomTable atoms)
     : _bgcolor = atoms.intern('bgcolor'),
+      _hspace = atoms.intern('hspace'),
+      _vspace = atoms.intern('vspace'),
+      _object = atoms.intern('object'),
       _align = atoms.intern('align'),
       _valign = atoms.intern('valign'),
       _clear = atoms.intern('clear'),
@@ -128,6 +131,9 @@ final class PresentationalHints {
       ];
 
   final int _bgcolor;
+  final int _hspace;
+  final int _vspace;
+  final int _object;
   final int _align;
   final int _valign;
   final int _clear;
@@ -245,6 +251,12 @@ final class PresentationalHints {
         _color(arena, node, _bgcolor, 'background-color', out);
         _textAlign(arena, node, out);
         _verticalAlign(arena, node, out);
+      case Atoms.img || Atoms.iframe || Atoms.embed:
+        _embedded(arena, node, out);
+      case Atoms.input
+          when arena.attribute(node, Atoms.typeAttr)?.trim().toLowerCase() ==
+              'image':
+        _embedded(arena, node, out);
       case Atoms.hr:
         _length(arena, node, Atoms.width, 'width', out);
       case Atoms.br:
@@ -264,6 +276,7 @@ final class PresentationalHints {
           Atoms.h6:
         _textAlign(arena, node, out);
       default:
+        if (tag == _object) _embedded(arena, node, out);
         if (_svgTags.contains(tag)) {
           if (tag == _svg) {
             _svgLength(arena, node, Atoms.width, 'width', out);
@@ -420,6 +433,33 @@ final class PresentationalHints {
   bool _isCenter(String value) {
     final lower = value.trim().toLowerCase();
     return lower == 'center' || lower == 'middle';
+  }
+
+  /// `align`, `hspace` and `vspace` of a picture or an embedded object:
+  /// `left` and `right` float it, the others align it in its line, as
+  /// Chrome reads them.
+  void _embedded(DocumentArena arena, int node, StringBuffer out) {
+    final align = arena.attribute(node, _align)?.trim().toLowerCase();
+    switch (align) {
+      case 'left' || 'right':
+        out.write('float:$align;');
+      case 'absmiddle' || 'abscenter' || 'center':
+        out.write('vertical-align:middle;');
+      case 'absbottom':
+        out.write('vertical-align:bottom;');
+      case 'top':
+        out.write('vertical-align:top;');
+      case 'bottom' || 'baseline':
+        out.write('vertical-align:baseline;');
+      case 'texttop':
+        out.write('vertical-align:text-top;');
+    }
+    if (_number(arena, node, _hspace) case final space?) {
+      out.write('margin-left:${space}px;margin-right:${space}px;');
+    }
+    if (_number(arena, node, _vspace) case final space?) {
+      out.write('margin-top:${space}px;margin-bottom:${space}px;');
+    }
   }
 
   void _textAlign(DocumentArena arena, int node, StringBuffer out) {

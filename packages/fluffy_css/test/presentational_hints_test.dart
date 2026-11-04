@@ -17,6 +17,25 @@ void main() {
     expect(doc.styleOfId('c').kindOf(Prop.width), ValueKind.auto);
   });
 
+  test('align floats a picture and hspace and vspace set its margins, as '
+      'in Chrome', () {
+    final doc = StyledDocument(
+      '<img id="a" align="left"><img id="b" align="RIGHT" hspace="0">'
+      '<img id="c" align="top" vspace="4"><iframe id="d" align="absmiddle">'
+      '</iframe>',
+    );
+    final a = doc.styleOfId('a');
+    expect(a.floatSide, Kw.left);
+    expect(a.pxOf(Prop.marginRight), 3);
+    final b = doc.styleOfId('b');
+    expect(b.floatSide, Kw.right);
+    expect(b.pxOf(Prop.marginLeft), 0);
+    final c = doc.styleOfId('c');
+    expect(c.keywordOf(Prop.verticalAlign), Kw.top);
+    expect(c.pxOf(Prop.marginTop), 4);
+    expect(doc.styleOfId('d').keywordOf(Prop.verticalAlign), Kw.middle);
+  });
+
   test('bgcolor and text color the body, with or without a hash', () {
     final doc = StyledDocument(
       '<body bgcolor="#f6f6ef" text="336699">x</body>',
