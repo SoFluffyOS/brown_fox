@@ -5,6 +5,7 @@ import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/bidi_controls.dart';
 import 'package:fluffy_render/src/layout/box_metrics.dart';
 import 'package:fluffy_render/src/layout/broken_alt.dart';
+import 'package:fluffy_render/src/layout/intrinsic_sizes.dart';
 import 'package:fluffy_render/src/layout/layout_engine.dart';
 import 'package:fluffy_render/src/layout/layout_store.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
@@ -786,6 +787,10 @@ final class InlineBuilder {
         metrics.paddingTop + metrics.paddingBottom > 0;
     if (paintsBox) return false;
     if (_arena.flatFirstChild(node) == DocumentArena.noNode) return false;
+    // Measured for its intrinsic widths, the box may yet break: kept whole,
+    // its text would add no break opportunity to the min-content width.
+    final measuring = width >= IntrinsicSizer.unbounded;
+    if (measuring) return false;
     return engine.intrinsic.maxContent(node) <= width;
   }
 

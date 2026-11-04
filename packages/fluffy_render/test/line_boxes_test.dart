@@ -137,4 +137,21 @@ void main() {
       [false, true, true, false],
     );
   });
+
+  test('text in an inline box aligned to the top of the line still breaks '
+      'between its words in a shrink-to-fit box', () {
+    final document = layoutHtml(
+      '<!DOCTYPE html><table id="t" style="width:60px;border-spacing:0">'
+      '<tr><td id="c" style="padding:0;font:10px/10px Ahem">'
+      '<span style="vertical-align:top">aaa bbb ccc ddd</span></td></tr>'
+      '</table><div id="f" style="float:left;width:min-content;'
+      'font:10px/10px Ahem"><span style="vertical-align:top">aaa bbb'
+      '</span></div>',
+      width: 400,
+      height: 200,
+    );
+    expect(document.boxOf('t').width, 60);
+    expect(document.boxOf('c').height, 40);
+    expect(document.boxOf('f').width, 30);
+  });
 }
