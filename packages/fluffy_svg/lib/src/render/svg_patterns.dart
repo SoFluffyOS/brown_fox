@@ -32,6 +32,9 @@ abstract interface class SvgPatternHost {
 
   /// The `viewBox` of [node], if it has a usable one.
   (double, double, double, double)? viewBoxOf(int node);
+
+  /// The point the `transform-origin` of [node] names, in user units.
+  (double, double) transformOriginOf(int node);
 }
 
 /// SVG `<pattern>` paint as Chrome draws it: a tile from `x`, `y`, `width`
@@ -58,7 +61,9 @@ final class SvgPatterns {
   late final int _href = _atoms.intern('href');
   late final int _xlinkHref = _atoms.intern('xlink:href');
 
-  int _drawing = 0;
+  /// The patterns whose tiles are being drawn: one used inside its own
+  /// tile paints nothing, as in Chrome.
+  final List<int> _drawing = [];
 
   /// The largest side a tile is drawn with.
   static const int maxTile = 2048;
@@ -115,10 +120,20 @@ final class SvgPatterns {
       (_attribute(pattern, _units) ?? 'objectBoundingBox').trim() !=
       'userSpaceOnUse';
 
+  /// [turn] about the `transform-origin` of [pattern], in user space.
+  Affine _aboutOrigin(int pattern, Affine turn) {
+    final (x, y) = host.transformOriginOf(pattern);
+    if (x == 0 && y == 0) return turn;
+    return Affine.translate(
+      x,
+      y,
+    ).multiply(turn).multiply(Affine.translate(-x, -y));
+  }
+
   /// The shader that paints [pattern] over a shape whose box is [bounds],
   /// or `null` when the pattern paints nothing.
   ui.Shader? shaderFor(int pattern, ui.Rect bounds) {
-    if (_drawing > 2) return null;
+    if (_drawing.contains(pattern) || _drawing.length > 8) return null;
     final boxUnits = _boxUnits(pattern);
     if (boxUnits && (bounds.width <= 0 || bounds.height <= 0)) return null;
     double length(int attribute, double basis, double origin) {
@@ -155,7 +170,7 @@ final class SvgPatterns {
     final content = _content(pattern);
     if (content == DocumentArena.noNode) return null;
     final transform = switch (_attribute(pattern, _patternTransform)) {
-      final raw? => Affine.parse(raw),
+      final raw? => _aboutOrigin(pattern, Affine.parse(raw)),
       null => Affine.identity,
     };
     final device = host.deviceTransform.multiply(transform);
@@ -184,11 +199,11 @@ final class SvgPatterns {
         'objectBoundingBox') {
       canvas.scale(bounds.width, bounds.height);
     }
-    _drawing++;
+    _drawing.add(pattern);
     try {
       host.drawChildren(canvas, content);
     } finally {
-      _drawing--;
+      _drawing.removeLast();
     }
     final picture = recorder.endRecording();
     final image = picture.toImageSync(pixelsWide, pixelsHigh);

@@ -51,5 +51,33 @@ void main() {
       expect(px.at(40, 10), 0xFFFFFFFF);
       expect(px.at(60, 10), 0xFF00FF00);
     });
+
+    test('patternTransform turns about transform-origin', () async {
+      final px = await renderSvg(
+        svg(
+          '<pattern id="p" patternUnits="userSpaceOnUse" width="100" '
+          'height="100" patternTransform="scale(0.5)" '
+          'transform-origin="center"><rect width="50" height="100" '
+          'fill="#ff0000"/></pattern>'
+          '<rect width="100" height="100" fill="url(#p)"/>',
+        ),
+      );
+      // Scaled about (50, 50): tiles of 50 from 25, red in their first 25.
+      expect(px.at(35, 35), 0xFFFF0000);
+      expect(px.at(10, 35), 0xFFFFFFFF);
+    });
+
+    test('a pattern used inside its own tile paints nothing there', () async {
+      final px = await renderSvg(
+        svg(
+          '<pattern id="p" patternUnits="userSpaceOnUse" x="5" y="5" '
+          'width="50" height="50"><rect width="50" height="50" '
+          'fill="url(#p)"/><rect width="10" height="10" fill="#0000ff"/>'
+          '</pattern><rect width="100" height="100" fill="url(#p)"/>',
+        ),
+      );
+      expect(px.at(8, 8), 0xFF0000FF);
+      expect(px.at(17, 17), 0xFFFFFFFF);
+    });
   });
 }
