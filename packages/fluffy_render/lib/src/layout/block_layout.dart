@@ -466,6 +466,22 @@ final class BlockLayouter {
       extraHeight,
       borderBox,
     );
+    if (definiteHeight == null && _fillsView(node, style)) {
+      // The margins its children's collapse through it count as its own.
+      final margins =
+          switch (collapseTop) {
+            true => math.max(metrics.marginTop, topEscape),
+            false => metrics.marginTop,
+          } +
+          switch (collapseBottom) {
+            true => math.max(metrics.marginBottom, bottomEscape),
+            false => metrics.marginBottom,
+          };
+      finalContentHeight = math.max(
+        finalContentHeight,
+        _viewRoom(margins) - extraHeight,
+      );
+    }
     if (replaced != null && _isBrokenSizedPicture(node, style)) {
       // The fallback of a sized picture stands on the bottom of its content:
       // the padding and border are below the baseline.
@@ -1518,6 +1534,32 @@ final class BlockLayouter {
       engine.arena.tagAtom[node] == Atoms.img &&
       engine.replaced.isBroken(node) &&
       BrokenAlt.isSized(engine, node, style);
+
+  /// Whether [node] is the body of a page in quirks mode with no height of
+  /// its own, which stands at least as tall as the view leaves it.
+  bool _fillsView(int node, ComputedStyle style) {
+    if (!engine.styles.quirksMode || engine.arena.tagAtom[node] != Atoms.body) {
+      return false;
+    }
+    final root = engine.rootElement();
+    final inFlow = !style.isFloat && !style.isOutOfFlow;
+    return inFlow &&
+        engine.arena.flatParent(node) == root &&
+        style.isAuto(Prop.height);
+  }
+
+  /// The border-box height the view leaves the body: its height less the
+  /// root's margins, borders and padding and the body's [margins].
+  double _viewRoom(double margins) {
+    final root = BoxMetrics(
+      engine.style(engine.rootElement()),
+      engine.viewportWidth,
+    );
+    return engine.viewportHeight -
+        root.marginHeight -
+        root.extraHeight -
+        margins;
+  }
 
   double _borderBoxWidth(
     int node,

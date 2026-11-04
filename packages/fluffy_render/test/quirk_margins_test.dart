@@ -23,9 +23,15 @@ void main() {
   });
 
   test('quirks mode drops the default margin below the last block', () {
-    final quirks = layoutHtml('<body style="margin:0"><p id="p">a</p>');
+    // A view one pixel tall, so the body that fills it in quirks mode
+    // stands no taller than its content.
+    final quirks = layoutHtml(
+      '<body style="margin:0"><p id="p">a</p>',
+      height: 1,
+    );
     final standards = layoutHtml(
       '<!doctype html><body style="margin:0"><p id="p">a</p>',
+      height: 1,
     );
     expect(
       standards.layout.documentHeight - quirks.layout.documentHeight,
@@ -39,5 +45,18 @@ void main() {
       '<h1 id="h" style="margin:0.67em 0;font-size:32px">T</h1>',
     );
     expect(doc.rect('h')[1], 0);
+  });
+
+  test('in quirks mode the body stands as tall as the view leaves it', () {
+    final quirks = layoutHtml(
+      '<body id="b" style="margin:8px">a',
+      height: 600,
+    );
+    final standards = layoutHtml(
+      '<!doctype html><body id="b" style="margin:8px">a',
+      height: 600,
+    );
+    expect(quirks.boxOf('b').height, 584);
+    expect(standards.boxOf('b').height, lessThan(100));
   });
 }
