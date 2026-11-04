@@ -4,7 +4,8 @@
 # (tool/geometry/collect.js) in headless Chrome and in the engine, at the
 # same viewport and the same moment of the page as tool/compare.sh's
 # screenshots with SHOT_NET=0 SHOT_HTTP=1 (served from loopback, fonts held
-# SHOT_FONT_DELAY_MS, 4000 ms of virtual time).
+# SHOT_FONT_DELAY_MS, 4000 ms of virtual time run frame by frame,
+# tool/chrome_capture.py).
 #   tool/geometry.sh [--chrome] SITE_DIR... [-- WIDTH HEIGHT]
 # Each SITE_DIR holds an index.html. Chrome's answer is kept in
 # SITE_DIR/geometry_chrome.json and recorded when missing or with --chrome;
@@ -42,8 +43,9 @@ for dir in "${sites[@]}"; do
   chrome_json="$dir/geometry_chrome.json"
   engine_json="$dir/geometry_engine.json"
   if [ "$record" = 1 ] || [ ! -f "$chrome_json" ]; then
-    timeout 120 python3 -I tool/geometry_chrome.py "${CHROME:-google-chrome}" "$dir" \
-      tool/geometry/collect.js "$chrome_json" "$width" "$height" "$font_delay" || true
+    timeout 120 python3 -I tool/chrome_capture.py "${CHROME:-google-chrome}" "$dir" \
+      "$width" "$height" --http --offline --font-delay "$font_delay" \
+      --collect tool/geometry/collect.js --json "$chrome_json" || true
   fi
   rm -f "$engine_json"
   status=0

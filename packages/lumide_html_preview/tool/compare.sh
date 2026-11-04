@@ -20,60 +20,16 @@ height=${3:-800}
 full=${4:-}
 here=$(cd "$(dirname "$0")/.." && pwd)
 page="$dir/index.html"
-url="file://$page"
-except=""
-server=""
-stop_server() { [ -z "$server" ] || kill "$server" 2>/dev/null || true; }
-trap stop_server EXIT
-if [ "${SHOT_HTTP:-0}" = 1 ]; then
-  port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-  # Pages are served as UTF-8, which Chrome assumes for a file:// page
-  # without a charset and the engine reads them as. Font files are held
-  # SHOT_FONT_DELAY_MS (default 300) before they are sent: on loopback a
-  # page's web fonts raced its scripts, so a script that measured text, as
-  # a Chart.js chart measures its labels, measured it in the page's font in
-  # some runs and in the fallback in others (bsadmin 0.30% or 0.68%). Held,
-  # they arrive after the scripts have run, as on a first visit over a real
-  # network and as in the engine; Chrome's virtual time stands still while
-  # they are fetched, so the page's clock does not move meanwhile.
-  python3 -I -c '
-import functools, http.server, sys, time
-fonts = (".woff2", ".woff", ".ttf", ".otf", ".eot")
-font_delay = int(sys.argv[3]) / 1000
-class Handler(http.server.SimpleHTTPRequestHandler):
-    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8"}
-    def do_GET(self):
-        if self.path.split("?")[0].lower().endswith(fonts):
-            time.sleep(font_delay)
-        return super().do_GET()
-server = http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), functools.partial(Handler, directory=sys.argv[2]))
-server.serve_forever()
-' "$port" "$dir" "${SHOT_FONT_DELAY_MS:-300}" >/dev/null 2>&1 &
-  server=$!
-  for _ in $(seq 50); do
-    curl -s -o /dev/null "http://127.0.0.1:$port/" && break
-    sleep 0.1
-  done
-  url="http://127.0.0.1:$port/index.html"
-  except=", EXCLUDE 127.0.0.1"
-fi
-offline=()
-[ "${SHOT_NET:-1}" = 0 ] && offline=(--host-resolver-rules="MAP * ~NOTFOUND$except")
-# Every compositor stage runs before a frame is drawn, so CSS animations
-# follow the virtual clock to where the engine's settled clock takes them,
-# not wherever real time left them when the page loaded fast.
-shoot() {
-  env -u DISPLAY timeout 40 google-chrome --headless=new --disable-gpu --no-sandbox \
-    --hide-scrollbars --force-device-scale-factor=1 --run-all-compositor-stages-before-draw "${offline[@]}" "$@" \
-    --screenshot="$dir/chrome.png" --window-size="$width,$height" \
-    "$url" >/dev/null 2>&1 || true
-}
+# Chrome's side (tool/chrome_capture.py) runs the page frame by frame for
+# 4000 ms of virtual time, so its animations reach where the engine's
+# settled clock takes them.
+capture=("$dir" "$width" "$height" --png "$dir/chrome.png"
+  --font-delay "${SHOT_FONT_DELAY_MS:-300}")
+[ "${SHOT_HTTP:-0}" != 1 ] || capture+=(--http)
+[ "${SHOT_NET:-1}" != 0 ] || capture+=(--offline)
 rm -f "$dir/chrome.png"
-shoot --virtual-time-budget=4000
-# Pages with endless timers never finish under virtual time.
-[ -f "$dir/chrome.png" ] || shoot --timeout=4000
-stop_server
-server=""
+timeout 120 python3 -I "$here/tool/chrome_capture.py" "${CHROME:-google-chrome}" \
+  "${capture[@]}" >/dev/null || true
 cd "$here"
 # The engine reads the page from disk, so the delay the server puts on font
 # files for Chrome is put on them here too, as the font-display periods of a
@@ -81,7 +37,7 @@ cd "$here"
 font_delay=0
 [ "${SHOT_HTTP:-0}" != 1 ] || font_delay=${SHOT_FONT_DELAY_MS:-300}
 log=$(mktemp "${TMPDIR:-/tmp}/compare.XXXXXX")
-trap 'stop_server; rm -f "$log"' EXIT
+trap 'rm -f "$log"' EXIT
 shot_status=0
 SHOT_HTML="$page" SHOT_OUT="$dir/fluffy.png" SHOT_W="$width" SHOT_H="$height" \
   SHOT_FONT_DELAY_MS="$font_delay" \
