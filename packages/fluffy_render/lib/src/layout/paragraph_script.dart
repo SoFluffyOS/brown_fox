@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_render/src/layout/line_plan.dart';
+import 'package:fluffy_render/src/layout/punctuation_trim.dart';
 import 'package:fluffy_render/src/layout/reading_direction.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/system_fonts/system_fonts.dart';
@@ -331,8 +332,35 @@ final class ParagraphScript {
   /// a box written next hangs after where spaces are kept.
   bool endsInSpace = false;
 
+  /// Whether the text holds a fullwidth punctuation mark that may be set
+  /// half wide (see `PunctuationTrim`).
+  bool mayTrimPunctuation = false;
+
+  /// The opening marks that start a line set half wide, as
+  /// `text-spacing-trim` asks.
+  Set<int> lineStartHalves = const {};
+
+  /// The offsets of the punctuation marks set half wide: by the marks beside
+  /// them, and at the start of a line.
+  Set<int> get halfWidths {
+    if (!mayTrimPunctuation || uprights.isNotEmpty) return const {};
+    if (blockStyle.keywordOf(Prop.textSpacingTrim) == Kw.spaceAll) {
+      return const {};
+    }
+    if (_adjacentAt != _end) {
+      _adjacentHalves = PunctuationTrim.adjacent(plainText);
+      _adjacentAt = _end;
+    }
+    if (lineStartHalves.isEmpty) return _adjacentHalves;
+    return {..._adjacentHalves, ...lineStartHalves};
+  }
+
+  Set<int> _adjacentHalves = const {};
+  int _adjacentAt = -1;
+
   void addText(String text) {
     if (text.isNotEmpty) endsInSpace = text.codeUnitAt(text.length - 1) == 0x20;
+    if (!mayTrimPunctuation) mayTrimPunctuation = _holdsTrimmable(text);
     // Characters none of the style's fonts has are drawn by the faces
     // Chrome falls back to, loaded before the paragraph is built.
     final fonts = _styles.fonts;
@@ -356,6 +384,14 @@ final class ParagraphScript {
     // its line it is; from then on it is kept up as text is added.
     if (!_tracking) return;
     _noteLines(text, start);
+  }
+
+  static bool _holdsTrimmable(String text) {
+    for (var index = 0; index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      if (unit >= 0x3001 && PunctuationTrim.mayTrim(unit)) return true;
+    }
+    return false;
   }
 
   /// Notes the line breaks of [text], about to be added, that follow a
@@ -1106,6 +1142,7 @@ final class ParagraphScript {
     bool justify = true,
   }) {
     final stretches = floatPlan?.stretches ?? const <int, double>{};
+    final halves = halfWidths;
     final changes = switch (floatPlan) {
       final plan? when plan.breaks.isNotEmpty => {
         for (final offset in plan.breaks) offset: LinePlan.separator,
@@ -1174,6 +1211,10 @@ final class ParagraphScript {
           at += arg.length;
           if (skipped == shown.length && shown.isNotEmpty) break;
           final added = shown.substring(skipped);
+          if (stretches.isEmpty && halves.isNotEmpty) {
+            _addHalved(builder, added, start, inside, halves);
+            break;
+          }
           if (stretches.isEmpty) {
             _addText(builder, added, inside);
             break;
@@ -1276,6 +1317,29 @@ final class ParagraphScript {
   /// Adds [text]. A zero-width space, which lets a line end where `break-spaces`
   /// text has a space, takes none of the letter spacing, as Chrome has no
   /// character there, so it is set in a style of its own.
+  /// Adds [text], which starts at offset [from], with the marks [halves]
+  /// names set half wide.
+  void _addHalved(
+    ui.ParagraphBuilder builder,
+    String text,
+    int from,
+    (ComputedStyle, bool)? inside,
+    Set<int> halves,
+  ) {
+    var start = 0;
+    for (var index = 0; index < text.length; index++) {
+      if (!halves.contains(from + index)) continue;
+      if (index > start) {
+        _addText(builder, text.substring(start, index), inside);
+      }
+      builder.pushStyle(PunctuationTrim.halfWide);
+      _addText(builder, text.substring(index, index + 1), inside);
+      builder.pop();
+      start = index + 1;
+    }
+    if (start < text.length) _addText(builder, text.substring(start), inside);
+  }
+
   void _addText(
     ui.ParagraphBuilder builder,
     String text,

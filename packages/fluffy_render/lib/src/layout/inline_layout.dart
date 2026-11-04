@@ -18,6 +18,7 @@ import 'package:fluffy_render/src/layout/line_geometry.dart';
 import 'package:fluffy_render/src/layout/long_word_lines.dart';
 import 'package:fluffy_render/src/layout/mixed_line_ends.dart';
 import 'package:fluffy_render/src/layout/paragraph_script.dart';
+import 'package:fluffy_render/src/layout/punctuation_trim.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
 import 'package:fluffy_render/src/layout/static_points.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
@@ -661,9 +662,13 @@ final class InlineLayouter {
       noWrap,
       script,
     );
-    final native = EdgeLineEnds.hung(
+    final native = PunctuationTrim.trimmed(
       script,
-      MixedLineEnds.hung(script, broken, layoutWidth),
+      EdgeLineEnds.hung(
+        script,
+        MixedLineEnds.hung(script, broken, layoutWidth),
+        layoutWidth,
+      ),
       layoutWidth,
     );
     final paragraph = laid(script, native);
@@ -952,11 +957,15 @@ final class InlineLayouter {
         ..floatPlan = plan
         ..forcedBreaks = plan.breaks;
     }
-    final native = EdgeLineEnds.hung(
+    final native = PunctuationTrim.trimmed(
       script,
-      MixedLineEnds.hung(
+      EdgeLineEnds.hung(
         script,
-        _rebuilt(run, script, builder.blockNoWrap),
+        MixedLineEnds.hung(
+          script,
+          _rebuilt(run, script, builder.blockNoWrap),
+          run.layoutWidth,
+        ),
         run.layoutWidth,
       ),
       run.layoutWidth,

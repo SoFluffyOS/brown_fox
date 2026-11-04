@@ -216,6 +216,11 @@ abstract final class Kw {
   static const int flat = 193;
   static const int preserve3d = 194;
 
+  /// `text-spacing-trim` values besides `normal`.
+  static const int spaceAll = 195;
+  static const int spaceFirst = 196;
+  static const int trimStart = 197;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'flat': flat,
@@ -412,6 +417,9 @@ abstract final class Kw {
     'balance': balance,
     'pretty': pretty,
     'stable': stable,
+    'space-all': spaceAll,
+    'space-first': spaceFirst,
+    'trim-start': trimStart,
   };
 
   static String nameOf(int keyword) {

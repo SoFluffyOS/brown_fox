@@ -1,0 +1,88 @@
+import 'dart:io';
+
+import 'package:fluffy_render/fluffy_render.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const _font = '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc';
+
+final _available = File(_font).existsSync();
+
+FluffyDocument _layout(String html) {
+  final document = FluffyDocument(
+    fonts: FontResolver(
+      sansSerif: 'NotoCJK',
+      serif: 'NotoCJK',
+      monospace: 'NotoCJK',
+      installed: const {'notocjk'},
+    ),
+  );
+  document.extraSheets.add(
+    'body { margin: 0; font: 16px sans-serif } div { width: 360px }',
+  );
+  document.loadString(html);
+  document.pump(800, 600);
+  return document;
+}
+
+/// The widths of the lines of the text in [id].
+List<double> _widths(FluffyDocument doc, String id) {
+  final node = doc.arena.firstChildIdx[doc.byId(id)];
+  return [
+    for (final rect in ClientRects(
+      doc.layout,
+    ).textRects(node, 0, doc.arena.textOf(node).length))
+      (rect.width * 10).roundToDouble() / 10,
+  ];
+}
+
+// Fullwidth CJK punctuation is trimmed as Chrome's text-spacing-trim trims
+// it (line probe page scripts): of two marks side by side the blank half
+// between them goes, at line starts only where the property asks.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    if (!_available) return;
+    final loader = FontLoader('NotoCJK')
+      ..addFont(
+        Future.value(ByteData.sublistView(File(_font).readAsBytesSync())),
+      );
+    await loader.load();
+  });
+
+  test('two marks side by side lose the blank half between them', () {
+    if (!_available) return markTestSkipped('the font is not installed');
+    final doc = _layout(
+      '<div id="a">（括弧）。終わり</div>'
+      '<div id="b">「引用」（括弧）</div>'
+      '<div id="c">漢字、「引用」</div>',
+    );
+    expect(_widths(doc, 'a'), [120]);
+    expect(_widths(doc, 'b'), [120]);
+    expect(_widths(doc, 'c'), [104]);
+  });
+
+  test('space-all trims nothing', () {
+    if (!_available) return markTestSkipped('the font is not installed');
+    final doc = _layout(
+      '<div id="a" style="text-spacing-trim:space-all">（括弧）。終わり</div>',
+    );
+    expect(_widths(doc, 'a'), [128]);
+  });
+
+  test('trim-start trims an opening mark that starts a line', () {
+    if (!_available) return markTestSkipped('the font is not installed');
+    final doc = _layout(
+      '<div id="a" style="text-spacing-trim:trim-start">「引用」です</div>'
+      '<div id="b" style="text-spacing-trim:space-first">「引用」です</div>'
+      '<div id="c" style="text-spacing-trim:space-first;width:96px">'
+      '日本語の文章「引用」です</div>'
+      '<div id="d" style="width:96px">日本語の文章「引用」です</div>',
+    );
+    expect(_widths(doc, 'a'), [88]);
+    expect(_widths(doc, 'b'), [96]);
+    expect(_widths(doc, 'c'), [96, 88]);
+    expect(_widths(doc, 'd'), [96, 96]);
+  });
+}

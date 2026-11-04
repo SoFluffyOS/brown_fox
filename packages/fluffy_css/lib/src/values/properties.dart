@@ -340,7 +340,11 @@ abstract final class Prop {
   /// on: a longhand of its own that pages cannot name.
   static const int inlineOrigin = 195;
 
-  static const int count = 196;
+  /// How fullwidth CJK punctuation is trimmed: beside other marks by
+  /// default, at line starts too, or not at all.
+  static const int textSpacingTrim = 196;
+
+  static const int count = 197;
 }
 
 abstract final class PropertyTable {
@@ -2170,6 +2174,14 @@ abstract final class PropertyTable {
       affectsLayout: true,
       initial: CssValue.flags(0),
       keywords: null,
+    ),
+    PropertyInfo(
+      'text-spacing-trim',
+      Grammar.keyword,
+      inherited: true,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.normal),
+      keywords: {Kw.normal, Kw.spaceAll, Kw.spaceFirst, Kw.trimStart},
     ),
   ];
 
