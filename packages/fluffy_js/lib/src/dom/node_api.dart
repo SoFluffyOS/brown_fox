@@ -93,14 +93,19 @@ final class NodeApi {
 
   /// An attribute name as script gave it for [node]: lower case for an HTML
   /// element, as written for one of an XML document.
+  /// The stored name script names; an SVG attribute named in lower case
+  /// that SVG spells in mixed case (`viewbox`) is created as it is stored.
   String _attributeName(int node, Object? name) {
     final written = vm.toStringValue(name);
-    if (ctx.xmlElements.contains(node)) return written;
-    return written.toLowerCase();
+    return ctx.attributeKey(node, written) ?? written;
   }
 
+  /// The atom of the attribute script names, or -1 when it names none.
   int _attributeAtom(int node, Object? name) =>
-      arena.atoms.intern(_attributeName(node, name));
+      switch (ctx.attributeKey(node, vm.toStringValue(name))) {
+        final String key => arena.atoms.lookup(key),
+        null => -1,
+      };
 
   /// What `createElement` accepts as a name.
   static final _validName = RegExp(r'^[a-zA-Z:_][^\s/>\x00]*$');
@@ -853,7 +858,9 @@ final class NodeApi {
 
     vm.method1(proto, 'getAttribute', (thisValue, first) {
       final node = _self(thisValue);
-      return arena.attribute(node, _attributeAtom(node, first));
+      final atom = _attributeAtom(node, first);
+      if (atom < 0) return null;
+      return arena.attribute(node, atom);
     }, arity: 1);
     vm.method2(proto, 'setAttribute', (thisValue, first, second) {
       final node = _self(thisValue);
@@ -865,9 +872,10 @@ final class NodeApi {
     }, arity: 2);
     vm.method1(proto, 'removeAttribute', (thisValue, first) {
       final node = _self(thisValue);
-      final name = _attributeName(node, first);
-      arena.removeAttribute(node, arena.atoms.intern(name));
-      _afterAttribute(node, name);
+      final atom = _attributeAtom(node, first);
+      if (atom < 0 || !arena.hasAttribute(node, atom)) return undefined;
+      arena.removeAttribute(node, atom);
+      _afterAttribute(node, arena.atoms.resolve(atom));
       return undefined;
     }, arity: 1);
     vm.method1(
@@ -875,7 +883,8 @@ final class NodeApi {
       'hasAttribute',
       (thisValue, first) {
         final node = _self(thisValue);
-        return arena.hasAttribute(node, _attributeAtom(node, first));
+        final atom = _attributeAtom(node, first);
+        return atom >= 0 && arena.hasAttribute(node, atom);
       },
       arity: 1,
     );
@@ -887,7 +896,7 @@ final class NodeApi {
     );
     vm.method2(proto, 'toggleAttribute', (thisValue, first, second) {
       final node = _self(thisValue);
-      final atom = _atom(vm.toStringValue(first));
+      final atom = arena.atoms.intern(_attributeName(node, first));
       final force = second;
       final has = arena.hasAttribute(node, atom);
       final want = switch (force) {

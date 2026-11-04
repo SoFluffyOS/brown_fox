@@ -2081,3 +2081,7 @@ svgname.tag
 svgname.attrs
 svgname.serialize
 svgname.html
+svgname.getattr
+svgname.setattr
+svgname.removeattr
+svgname.html.getattr

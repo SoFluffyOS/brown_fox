@@ -33,4 +33,25 @@ void main() {
       '</linearGradient></svg> <div id="d" viewbox="x"></div>\'',
     );
   });
+
+  test('an SVG attribute is found only as SVG spells it, as in Chrome', () {
+    expect(
+      page().show(r'''
+        const s = document.getElementById('s');
+        const d = document.getElementById('d');
+        const found = [s.getAttribute('viewBox'), s.getAttribute('viewbox'),
+          s.getAttribute('VIEWBOX'), s.hasAttribute('viewbox'),
+          s.hasAttribute('viewBox'), s.getAttributeNode('viewbox'),
+          d.getAttribute('VIEWBOX')];
+        s.removeAttribute('preserveaspectratio');
+        const kept = s.getAttributeNames().join(' ');
+        s.setAttribute('Foo', '1');
+        result = JSON.stringify([found, kept, s.getAttribute('foo'),
+          s.getAttribute('Foo'), s.getAttributeNames().join(' ')]);
+      '''),
+      "'[[\"0 0 10 10\",null,null,false,true,null,\"x\"],"
+      '"id viewBox preserveAspectRatio",null,"1",'
+      "\"id viewBox preserveAspectRatio Foo\"]'",
+    );
+  });
 }

@@ -937,6 +937,21 @@ final class DomContext {
 
   bool _inSvg(int node) => isSvg(node) || SvgNames.inSvg(arena, node);
 
+  /// The stored name of the attribute script names [written] on [node], or
+  /// null when it names none. An HTML element's names are matched in any
+  /// case; an SVG element's only as spelled (`viewBox`, never `viewbox`),
+  /// while the parser keeps every name in lower case. A name spelled
+  /// otherwise than any SVG attribute (`Foo`) is kept as written.
+  String? attributeKey(int node, String written) {
+    if (xmlElements.contains(node)) return written;
+    final lower = written.toLowerCase();
+    if (!_inSvg(node)) return lower;
+    final spelled = SvgNames.attribute(lower);
+    if (spelled == written) return lower;
+    if (spelled != lower && written == lower) return null;
+    return written;
+  }
+
   JsArray arrayOfNodes(Iterable<int> nodes) =>
       vm.newArray([for (final node in nodes) wrap(node)]);
 

@@ -2080,6 +2080,10 @@
   "svgname.tag": "[\"linearGradient,linearGradient,linearGradient\",\"clipPath,clipPath,clipPath\",\"feGaussianBlur,feGaussianBlur,feGaussianBlur\"]",
   "svgname.attrs": "[[\"id\",\"viewBox\",\"preserveAspectRatio\"],[\"id\",\"gradientUnits\",\"gradientTransform\"]]",
   "svgname.serialize": "\"<svg viewBox=\\\"0 0 1 1\\\"><radialGradient spreadMethod=\\\"pad\\\"></radialGradient><foreignObject><div viewbox=\\\"a\\\"></div></foreignObject></svg>\"",
-  "svgname.html": "[\"<div viewbox=\\\"x\\\" gradientunits=\\\"y\\\"></div>\",[\"viewbox\",\"gradientunits\"]]"
+  "svgname.html": "[\"<div viewbox=\\\"x\\\" gradientunits=\\\"y\\\"></div>\",[\"viewbox\",\"gradientunits\"]]",
+  "svgname.getattr": "[\"0 0 1 1\",null,null,\"red\",null,false,true,null,\"0 0 1 1\"]",
+  "svgname.setattr": "[[\"id\",\"viewBox\",\"Foo\"],\"0 0 2 2\",null,\"1\",\"<svg id=\\\"s\\\" viewBox=\\\"0 0 2 2\\\" Foo=\\\"1\\\"></svg>\"]",
+  "svgname.removeattr": "[\"id,viewBox\",\"id\"]",
+  "svgname.html.getattr": "[\"x\",\"x\",true]"
  }
 }

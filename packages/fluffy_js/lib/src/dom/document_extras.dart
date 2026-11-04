@@ -692,7 +692,8 @@ final class DocumentExtras {
 
     vm.method1(element, 'getAttributeNode', (thisValue, first) {
       final id = _self(thisValue);
-      final name = vm.toStringValue(first).toLowerCase();
+      final name = ctx.attributeKey(id, vm.toStringValue(first));
+      if (name == null) return null;
       final atom = arena.atoms.lookup(name);
       if (atom < 0 || !arena.hasAttribute(id, atom)) return null;
       return attrOf(id, name);
