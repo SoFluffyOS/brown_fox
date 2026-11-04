@@ -12,10 +12,13 @@ abstract final class ScrollbarGutter {
   static double end(ComputedStyle style) {
     final gutter = style.keywordOf(Prop.scrollbarGutter);
     if (gutter == Kw.auto) return 0;
-    final overflow = style.overflowY;
-    final scrolls =
-        overflow == Kw.auto || overflow == Kw.scroll || overflow == Kw.hidden;
-    if (!scrolls) return 0;
+    // A block axis left visible beside an inline axis that scrolls
+    // computes to auto.
+    final overflow = switch (style.overflowY) {
+      Kw.visible when _scrolls(style.overflowX) => Kw.auto,
+      final value => value,
+    };
+    if (!_scrolls(overflow)) return 0;
     return thickness(style);
   }
 
@@ -37,6 +40,9 @@ abstract final class ScrollbarGutter {
     };
     return thickness(root) * edges;
   }
+
+  static bool _scrolls(int overflow) =>
+      overflow == Kw.auto || overflow == Kw.scroll || overflow == Kw.hidden;
 
   static double thickness(ComputedStyle style) =>
       switch (style.keywordOf(Prop.scrollbarWidth)) {

@@ -20,6 +20,7 @@ void main() {
       '${box('f', 'scrollbar-gutter:stable')}'
       '${box('g', 'overflow:hidden;scrollbar-gutter:stable')}'
       '${box('h', 'overflow:auto;scrollbar-gutter:stable;scrollbar-width:none')}'
+      '${box('x', 'overflow-x:auto;scrollbar-gutter:stable')}'
       '</body></html>',
     );
     List<double> inner(String id) => [
@@ -33,6 +34,7 @@ void main() {
     expect(inner('f'), [0, 200]);
     expect(inner('g'), [0, 185]);
     expect(inner('h'), [0, 200]);
+    expect(inner('x'), [0, 185]);
   });
 
   test('a stable gutter on the root narrows the view the page is laid out '
