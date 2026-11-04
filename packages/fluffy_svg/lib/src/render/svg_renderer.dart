@@ -175,6 +175,13 @@ final class SvgRenderer
   ComputedStyle styleOf(int node) => styles.styleOf(node);
 
   @override
+  (double, double) transformOriginOf(int node) {
+    final origin = styles.styleOf(node).rawAtom(Prop.transformOrigin);
+    if (origin < 0) return (0, 0);
+    return _origin(_atoms.resolve(origin));
+  }
+
+  @override
   ui.Paint? paintFor(
     ComputedStyle style,
     int prop,
@@ -1424,7 +1431,7 @@ final class SvgRenderer
             ..color = ui.Color.fromRGBO(0, 0, 0, opacity.clamp(0.0, 1.0));
         }
         if (target != DocumentArena.noNode) {
-          final shader = _gradients.shaderFor(target, bounds, opacity);
+          final shader = _gradients.shaderFor(target, bounds);
           if (shader != null) return paint..shader = shader;
         }
         final fallback = (match.group(2) ?? '').trim();
