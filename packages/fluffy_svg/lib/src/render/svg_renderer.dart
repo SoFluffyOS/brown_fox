@@ -200,8 +200,12 @@ final class SvgRenderer
   late final int _fy = _atoms.intern('fy');
 
   /// Paints the `<svg>` element [svg] into [dest].
-  void paint(ui.Canvas canvas, int svg, ui.Rect dest) {
+  void paint(ui.Canvas canvas, int svg, ui.Rect dest, {String? aspect}) {
     if (dest.width <= 0 || dest.height <= 0) return;
+    _aspectOverride = switch (aspect) {
+      final value? => (svg, value),
+      null => null,
+    };
     canvas.save();
     canvas.clipRect(dest);
     final box = _box(svg);
@@ -478,8 +482,15 @@ final class SvgRenderer
 
   /// The `preserveAspectRatio` of [svg]: the horizontal and vertical
   /// alignment as 0, 0.5 or 1 (or `null` for `none`), and whether to slice.
+  /// The `preserveAspectRatio` that replaces an element's own, as an
+  /// `<image>` gives the document it shows.
+  (int, String)? _aspectOverride;
+
   ((double, double)?, bool) _aspect(int svg) {
-    final raw = (arena.attribute(svg, _preserve) ?? 'xMidYMid meet').trim();
+    final raw = switch (_aspectOverride) {
+      (final node, final value) when node == svg => value.trim(),
+      _ => (arena.attribute(svg, _preserve) ?? 'xMidYMid meet').trim(),
+    };
     final words = raw.split(RegExp(r'\s+'));
     var align = words.first.toLowerCase();
     if (align == 'defer' && words.length > 1) align = words[1].toLowerCase();
@@ -660,7 +671,14 @@ final class SvgRenderer
           child = arena.nextSiblingIdx[child];
         }
       case 'svg':
-        _nested(canvas, node);
+        final size = _useSize;
+        _useSize = null;
+        switch (size) {
+          case (final svg, final width, final height) when svg == node:
+            _nested(canvas, node, useWidth: width, useHeight: height);
+          default:
+            _nested(canvas, node);
+        }
       case 'use':
         _use(canvas, node, copy);
       case 'path':
@@ -754,6 +772,10 @@ final class SvgRenderer
           target,
           ui.Paint()..filterQuality = ui.FilterQuality.medium,
         );
+      case SvgVectorEmbedded(:final paint, hasViewBox: true):
+        // Chrome fits an SVG into the image box by the SVG's own
+        // preserveAspectRatio, not the image's.
+        paint(canvas, viewport);
       case SvgVectorEmbedded(:final paint):
         paint(canvas, target);
     }
@@ -761,6 +783,19 @@ final class SvgRenderer
   }
 
   Affine _matrixOf(int node, ComputedStyle style) {
+    final matrix = _ownTransform(node, style);
+    if (matrix.isIdentity) return matrix;
+    final origin = style.rawAtom(Prop.transformOrigin);
+    if (origin < 0) return matrix;
+    final (x, y) = _origin(_atoms.resolve(origin));
+    if (x == 0 && y == 0) return matrix;
+    return Affine.translate(
+      x,
+      y,
+    ).multiply(matrix).multiply(Affine.translate(-x, -y));
+  }
+
+  Affine _ownTransform(int node, ComputedStyle style) {
     final attribute = arena.attribute(node, _transform);
     if (attribute != null && attribute.trim().isNotEmpty) {
       return Affine.parse(attribute);
@@ -771,6 +806,38 @@ final class SvgRenderer
       if (text.toLowerCase() != 'none') return Affine.parse(text);
     }
     return Affine.identity;
+  }
+
+  /// The point a `transform-origin` names, against the viewport as the
+  /// `view-box` transform box SVG elements have by default.
+  (double, double) _origin(String raw) {
+    final words = raw.trim().toLowerCase().split(RegExp(r'\s+'));
+    if (words.isEmpty || words.first == 'none') return (0, 0);
+    double? horizontal(String word) => switch (word) {
+      'left' => 0,
+      'center' => _viewportWidth / 2,
+      'right' => _viewportWidth,
+      'top' || 'bottom' => null,
+      _ => _parseLength(word, _viewportWidth),
+    };
+    double? vertical(String word) => switch (word) {
+      'top' => 0,
+      'center' => _viewportHeight / 2,
+      'bottom' => _viewportHeight,
+      'left' || 'right' => null,
+      _ => _parseLength(word, _viewportHeight),
+    };
+    final first = words.first;
+    final second = switch (words.length > 1) {
+      true => words[1],
+      false => 'center',
+    };
+    // A vertical keyword first swaps the pair: `top left`.
+    final swapped = vertical(first) != null && horizontal(first) == null;
+    if (swapped) {
+      return (horizontal(second) ?? _viewportWidth / 2, vertical(first) ?? 0);
+    }
+    return (horizontal(first) ?? 0, vertical(second) ?? _viewportHeight / 2);
   }
 
   // ───────────── lengths ─────────────
@@ -1318,17 +1385,46 @@ final class SvgRenderer
     canvas.translate(-minX, -minY);
   }
 
-  void _nested(ui.Canvas canvas, int node) {
+  /// Whether the `overflow` of [node] lets its content show past its
+  /// viewport; an inner `<svg>`, a `<symbol>` and a `<marker>` clip by
+  /// default.
+  bool _overflows(int node) {
+    final raw = (arena.attribute(node, _overflowAttr) ?? '').trim();
+    if (raw == 'visible' || raw == 'auto') return true;
+    final inline = arena.attribute(node, _styleAttr) ?? '';
+    return RegExp(r'overflow\s*:\s*(visible|auto)').hasMatch(inline);
+  }
+
+  late final int _overflowAttr = _atoms.intern('overflow');
+
+  /// The size a `<use>` gives the `<svg>` it is about to draw.
+  (int, double?, double?)? _useSize;
+  late final int _styleAttr = _atoms.intern('style');
+
+  /// Draws the inner `<svg>` [node]; a `<use>` that shows it gives its
+  /// size as [useWidth] and [useHeight].
+  void _nested(
+    ui.Canvas canvas,
+    int node, {
+    double? useWidth,
+    double? useHeight,
+  }) {
     final x = _length(node, _x, _viewportWidth);
     final y = _length(node, _y, _viewportHeight);
     final box = _box(node);
     // Without a size an inner `<svg>` fills its parent's viewport.
-    final width = _length(node, _width, _viewportWidth, _viewportWidth);
-    final height = _length(node, _height, _viewportHeight, _viewportHeight);
+    final width =
+        useWidth ?? _length(node, _width, _viewportWidth, _viewportWidth);
+    final height =
+        useHeight ?? _length(node, _height, _viewportHeight, _viewportHeight);
+    if (width <= 0 || height <= 0) return;
     final savedWidth = _viewportWidth;
     final savedHeight = _viewportHeight;
     canvas.save();
     canvas.translate(x, y);
+    if (!_overflows(node)) {
+      canvas.clipRect(ui.Rect.fromLTWH(0, 0, width, height));
+    }
     if (box != null) {
       _fit(canvas, node, box, width, height);
       _viewportWidth = box.$3;
@@ -1366,6 +1462,17 @@ final class SvgRenderer
       final height = _length(node, _height, _viewportHeight, _viewportHeight);
       final savedWidth = _viewportWidth;
       final savedHeight = _viewportHeight;
+      final (symbolStyle, _) = _styleHere(target);
+      final symbolOpacity = symbolStyle.opacity;
+      if (symbolOpacity < 1) {
+        canvas.saveLayer(
+          null,
+          ui.Paint()..color = ui.Color.fromRGBO(0, 0, 0, symbolOpacity),
+        );
+      }
+      if (!_overflows(target)) {
+        canvas.clipRect(ui.Rect.fromLTWH(0, 0, width, height));
+      }
       if (box != null) {
         _fit(canvas, target, box, width, height);
         _viewportWidth = box.$3;
@@ -1374,8 +1481,24 @@ final class SvgRenderer
       final (_, symbol) = _styleHere(target);
       _copyParent = symbol;
       _children(canvas, target);
+      if (symbolOpacity < 1) canvas.restore();
       _viewportWidth = savedWidth;
       _viewportHeight = savedHeight;
+    } else if (name == 'svg') {
+      // The size of the `<use>` replaces the size of an `<svg>` it shows.
+      final hasWidth = arena.hasAttribute(node, _width);
+      final hasHeight = arena.hasAttribute(node, _height);
+      final useWidth = switch (hasWidth) {
+        true => _length(node, _width, _viewportWidth),
+        false => null,
+      };
+      final useHeight = switch (hasHeight) {
+        true => _length(node, _height, _viewportHeight),
+        false => null,
+      };
+      _useSize = (target, useWidth, useHeight);
+      _element(canvas, target);
+      _useSize = null;
     } else {
       _element(canvas, target);
     }

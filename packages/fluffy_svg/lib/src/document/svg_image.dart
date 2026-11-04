@@ -109,9 +109,12 @@ final class SvgImage {
   /// Draws the document scaled to fill [target]. A document without a
   /// `viewBox` is drawn at its natural size and scaled, as Chrome scales
   /// one shown by an `<img>`.
-  void paint(ui.Canvas canvas, ui.Rect target) {
+  ///
+  /// [aspect], a `preserveAspectRatio` value, replaces the document's own,
+  /// as the `<image>` that shows it asks.
+  void paint(ui.Canvas canvas, ui.Rect target, {String? aspect}) {
     if (_hasViewBox || width <= 0 || height <= 0) {
-      _renderer.paint(canvas, _root, target);
+      _renderer.paint(canvas, _root, target, aspect: aspect);
       return;
     }
     canvas
@@ -123,6 +126,9 @@ final class SvgImage {
   }
 
   late final bool _hasViewBox = _renderer.hasViewBox(_root);
+
+  /// Whether the document has a `viewBox`.
+  bool get hasViewBox => _hasViewBox;
 
   /// The `data:` URLs of the bitmaps the document shows.
   late final List<String> _bitmapHrefs = _renderer.imageHrefs(_root);

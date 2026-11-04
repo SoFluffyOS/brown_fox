@@ -69,4 +69,19 @@ void main() {
     );
     expect(px.at(50, 50), 0xFFFFFFFF);
   });
+
+  test('an inner svg and a symbol clip to their viewport', () async {
+    final px = await renderSvg(
+      svg(
+        '<svg x="10" y="10" width="20" height="20">'
+        '<rect width="50" height="50" fill="#ff0000"/></svg>'
+        '<symbol id="s"><rect width="50" height="50" fill="#0000ff"/></symbol>'
+        '<use href="#s" x="50" y="50" width="20" height="20"/>',
+      ),
+    );
+    expect(px.at(20, 20), 0xFFFF0000);
+    expect(px.at(35, 35), 0xFFFFFFFF);
+    expect(px.at(60, 60), 0xFF0000FF);
+    expect(px.at(75, 75), 0xFFFFFFFF);
+  });
 }

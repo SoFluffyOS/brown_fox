@@ -122,6 +122,7 @@ final class PresentationalHints {
           'vector-effect',
           'color-interpolation-filters',
           'filter',
+          'transform-origin',
         ])
           (name, atoms.intern(name)),
       ];

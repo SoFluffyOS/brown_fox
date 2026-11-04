@@ -22,9 +22,15 @@ final class SvgRasterEmbedded extends SvgEmbedded {
   double get height => image.height.toDouble();
 }
 
-/// An SVG document, drawn into a box by [paint] as an `<img>` draws one.
+/// An SVG document, drawn into a box by [paint] as an `<img>` draws one;
+/// with an `aspect`, that `preserveAspectRatio` replaces its own.
 final class SvgVectorEmbedded extends SvgEmbedded {
-  const SvgVectorEmbedded(this.width, this.height, this.paint);
+  const SvgVectorEmbedded(
+    this.width,
+    this.height,
+    this.paint, {
+    this.hasViewBox = false,
+  });
 
   @override
   final double width;
@@ -32,7 +38,11 @@ final class SvgVectorEmbedded extends SvgEmbedded {
   @override
   final double height;
 
-  final void Function(ui.Canvas canvas, ui.Rect box) paint;
+  /// Whether it has a `viewBox`, which an `<image>`'s
+  /// `preserveAspectRatio` fits into the image's box.
+  final bool hasViewBox;
+
+  final void Function(ui.Canvas canvas, ui.Rect box, {String? aspect}) paint;
 }
 
 /// Finds the pictures `href`s name.

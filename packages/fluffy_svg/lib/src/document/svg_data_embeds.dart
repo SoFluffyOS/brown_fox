@@ -32,7 +32,12 @@ final class SvgDataEmbeds implements SvgEmbeds {
     final nested = SvgImage.parse(text, fonts: fonts, depth: depth + 1);
     return _found[key] = switch (nested) {
       null => null,
-      final image => SvgVectorEmbedded(image.width, image.height, image.paint),
+      final image => SvgVectorEmbedded(
+        image.width,
+        image.height,
+        image.paint,
+        hasViewBox: image.hasViewBox,
+      ),
     };
   }
 
