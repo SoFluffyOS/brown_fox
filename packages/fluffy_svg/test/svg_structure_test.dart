@@ -84,4 +84,24 @@ void main() {
     expect(px.at(60, 60), 0xFF0000FF);
     expect(px.at(75, 75), 0xFFFFFFFF);
   });
+
+  test('the translate, rotate and scale properties move a shape', () async {
+    final px = await renderSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+      '<style>.r { rotate: 90deg; transform-origin: center }'
+      '.t { translate: 70px 0 } .s { scale: 2; translate: 0 50px }</style>'
+      '<rect class="r" x="0" y="40" width="40" height="20" fill="#f00"/>'
+      '<rect class="t" width="10" height="10" fill="#0f0"/>'
+      '<rect class="s" width="10" height="10" fill="#00f"/></svg>',
+    );
+    // Turned a quarter about the middle: the bar stands upright above it.
+    expect(px.at(50, 5), 0xFFFF0000);
+    expect(px.at(5, 30), 0xFFFFFFFF);
+    expect(px.at(55, 5), 0xFFFF0000);
+    expect(px.at(5, 5), 0xFFFFFFFF);
+    expect(px.at(75, 5), 0xFF00FF00);
+    // translate comes before scale: 50 down, then twice the size.
+    expect(px.at(15, 65), 0xFF0000FF);
+    expect(px.at(15, 45), 0xFFFFFFFF);
+  });
 }

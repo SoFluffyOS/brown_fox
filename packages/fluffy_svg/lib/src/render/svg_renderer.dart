@@ -920,17 +920,43 @@ final class SvgRenderer
     ).multiply(matrix).multiply(Affine.translate(-x, -y));
   }
 
+  /// The transform of [node]: the CSS `translate`, `rotate` and `scale`
+  /// properties, then its `transform` (the attribute, or the property).
   Affine _ownTransform(int node, ComputedStyle style) {
+    final individual = _individualTransform(style);
     final attribute = arena.attribute(node, _transform);
     if (attribute != null && attribute.trim().isNotEmpty) {
-      return Affine.parse(attribute);
+      return individual.multiply(Affine.parse(attribute));
     }
     final atom = style.rawAtom(Prop.transform);
     if (atom >= 0) {
       final text = _atoms.resolve(atom);
-      if (text.toLowerCase() != 'none') return Affine.parse(text);
+      if (text.toLowerCase() != 'none') {
+        return individual.multiply(Affine.parse(text));
+      }
     }
-    return Affine.identity;
+    return individual;
+  }
+
+  Affine _individualTransform(ComputedStyle style) {
+    String? text(int prop) => switch (style.rawAtom(prop)) {
+      final atom when atom >= 0 => _atoms.resolve(atom),
+      _ => null,
+    };
+    final translate = text(Prop.translate);
+    final rotate = text(Prop.rotate);
+    final scale = text(Prop.scale);
+    if (translate == null && rotate == null && scale == null) {
+      return Affine.identity;
+    }
+    final list = individualTransforms(translate, rotate, scale);
+    if (list.isEmpty) return Affine.identity;
+    return Affine.parse(
+      list,
+      width: _viewportWidth,
+      height: _viewportHeight,
+      fontSize: style.fontSize,
+    );
   }
 
   /// The point a `transform-origin` names, against the viewport as the
