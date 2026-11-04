@@ -395,7 +395,12 @@ abstract final class Prop {
   /// give numbers.
   static const int fontVariantAlternates = 214;
 
-  static const int count = 215;
+  /// 1 on a `display: contents` element whose children are the items of a
+  /// flex or grid container, so they are made blocks as its own children
+  /// are: a longhand of its own that pages cannot name.
+  static const int contentsItems = 215;
+
+  static const int count = 216;
 }
 
 abstract final class PropertyTable {
@@ -2395,6 +2400,14 @@ abstract final class PropertyTable {
       inherited: true,
       affectsLayout: true,
       initial: CssValue.normal,
+      keywords: null,
+    ),
+    PropertyInfo(
+      '-internal-contents-items',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.flags(0),
       keywords: null,
     ),
   ];

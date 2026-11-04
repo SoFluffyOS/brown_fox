@@ -3176,8 +3176,13 @@ final class StyleEngine implements StyleInvalidation {
     // positioned or floated box is.
     final item = switch (parent.display) {
       Kw.flex || Kw.inlineFlex || Kw.grid || Kw.inlineGrid => true,
+      // The children of a `contents` box stand in its parent's place.
+      Kw.contents => parent.numberOf(Prop.contentsItems) == 1,
       _ => false,
     };
+    if (item && _first[Prop.display].toInt() == Kw.contents) {
+      _first[Prop.contentsItems] = 1;
+    }
     if (!outOfFlow && !floated && !item) return;
     final blockified = switch (_first[Prop.display].toInt()) {
       Kw.inline || Kw.inlineBlock => Kw.block,
