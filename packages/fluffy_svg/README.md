@@ -29,6 +29,7 @@ Every constructor takes:
 | `placeholderBuilder`, `errorBuilder` | Shown while loading, and when loading fails or the text holds no `<svg>` |
 | `matchTextDirection` | Mirror the picture in right-to-left text |
 | `fonts` | Where text gets its fonts (see below) |
+| `rasterize` | Draw a bitmap rasterized once per size, as glyphs are (default), or vectors each frame |
 
 Text and bytes (`string`, `memory`, `data:` URLs) are drawn in the first
 frame; assets, files and URLs load once and are kept, so a picture shown again
@@ -43,10 +44,19 @@ keep their meaning.
 ## Caches
 
 Parsed documents live in `SvgCache.shared` (by text, bounded by count and
-characters) and the pictures recorded from them in `SvgPictureCache.shared`
-(by document and size, at most 512, disposed when dropped), so an icon in a
-list is parsed once and replayed at every size it is shown at.
-`FluffySvg.clearCaches()` empties both.
+characters). An icon is then drawn as a font's glyph is: `SvgRasterCache`
+rasterizes it once per size and device pixel ratio (on the raster thread)
+and each frame draws that bitmap on whole device pixels. The color filter,
+and the tint of a picture painted only in `currentColor`, are applied as the
+bitmap is drawn, so hover and theme colors never rasterize again. The cache
+is bounded by bytes (32 MB), empties itself under memory pressure, and
+pictures larger than 512 by 512 device pixels, or drawn rotated, are drawn
+as vectors from `SvgPictureCache.shared` (by document and size, at most 512
+pictures). `FluffySvg.clearCaches()` empties all three.
+
+`tool/icon_bench.sh` times a frame of a list of 200 file icons: 2.2 ms from
+the raster cache, 5.3 ms as vectors, 5.4 ms with flutter_svg and 1.5 ms as
+font glyphs (flutter_tester, CPU raster).
 
 ## Fonts
 
@@ -72,7 +82,12 @@ Shapes and paths, transforms, `viewBox` and `preserveAspectRatio`, nested
 attributes through the CSS cascade, opacity, clip paths, masks, linear and
 radial gradients, patterns, markers, dashes, text with `tspan`, `textLength`
 and `lengthAdjust`, filters (blur, offset, flood, composite, merge, color
-matrix, blend, drop shadow), `<image>` with `data:` URLs, `<switch>` and `<a>`.
+matrix, linear component transfer, blend, drop shadow, tile),
+`<image>` with `data:` URLs, `<switch>` and conditional attributes, and
+`<a>`. Not drawn yet: lighting, turbulence, morphology, convolution,
+displacement and `feImage` filter primitives (they pass their input
+through), `<textPath>`, CSS filter functions on SVG elements, and SMIL
+animation.
 A standalone file is read as XML: its prolog, DOCTYPE entities, CDATA and
 namespace prefixes are understood.
 
