@@ -409,10 +409,34 @@ final class SvgRenderer implements SvgTextHost, SvgFilterHost {
     return (styles.pool[styleId], (styleId: styleId, scope: scope));
   }
 
+  /// The language `systemLanguage` is matched against.
+  String language = 'en-US';
+
+  late final int _requiredExtensions = _atoms.intern('requiredextensions');
+  late final int _systemLanguage = _atoms.intern('systemlanguage');
+
+  /// Whether the conditional attributes of [node] let it be drawn: no
+  /// `requiredExtensions` (none are supported) and a `systemLanguage` that
+  /// names the user's language or another form of it.
+  bool _passes(int node) {
+    if (arena.hasAttribute(node, _requiredExtensions)) return false;
+    final languages = arena.attribute(node, _systemLanguage);
+    if (languages == null) return true;
+    final own = language.toLowerCase();
+    final ownPrimary = own.split('-').first;
+    for (final raw in languages.split(',')) {
+      final tag = raw.trim().toLowerCase();
+      if (tag.isEmpty) continue;
+      if (tag == own || tag.split('-').first == ownPrimary) return true;
+    }
+    return false;
+  }
+
   void _element(ui.Canvas canvas, int node) {
     if (!arena.isElement(node)) return;
     final name = _atoms.resolve(arena.tagAtom[node]);
     if (_hidden.contains(name)) return;
+    if (!_passes(node)) return;
     final (style, copy) = _styleHere(node);
     if (style.isDisplayNone) return;
     if (_depth > 24) return;
@@ -484,8 +508,18 @@ final class SvgRenderer implements SvgTextHost, SvgFilterHost {
   ) {
     final visible = style.isVisible;
     switch (name) {
-      case 'g' || 'a' || 'switch':
+      case 'g' || 'a':
         _children(canvas, node);
+      case 'switch':
+        // Only the first child whose conditions pass, even one not shown.
+        var child = arena.firstChildIdx[node];
+        while (child != DocumentArena.noNode) {
+          if (arena.isElement(child) && _passes(child)) {
+            _element(canvas, child);
+            break;
+          }
+          child = arena.nextSiblingIdx[child];
+        }
       case 'svg':
         _nested(canvas, node);
       case 'use':

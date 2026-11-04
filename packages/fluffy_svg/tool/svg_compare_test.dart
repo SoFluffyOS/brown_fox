@@ -299,6 +299,10 @@ void main() {
           canvas.drawPicture(info.picture);
         });
         flutterSvg = differing(await pixelsOf(image), chrome, count);
+        await savePng(
+          image,
+          '$out/${entry.group}/${entry.name}.flutter_svg.png',
+        );
         image.dispose();
         info.picture.dispose();
       } on Object {
@@ -324,6 +328,7 @@ void main() {
           si.paint(canvas);
         });
         jovialSvg = differing(await pixelsOf(image), chrome, count);
+        await savePng(image, '$out/${entry.group}/${entry.name}.jovial.png');
         image.dispose();
         si.unprepareImages();
       } on Object {
