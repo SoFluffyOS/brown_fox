@@ -4,7 +4,9 @@ import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_svg/src/geometry/geometry.dart';
 import 'package:fluffy_svg/src/render/svg_color_matrix.dart';
+import 'package:fluffy_svg/src/render/svg_embedded.dart';
 
 /// What filters need from the renderer drawing them.
 abstract interface class SvgFilterHost {
@@ -22,6 +24,28 @@ abstract interface class SvgFilterHost {
   /// The box of what [node] draws in its own user space, `null` when it
   /// draws nothing.
   ui.Rect? localBounds(int node);
+
+  /// The picture a `<feImage>` names by a URL, once loaded.
+  SvgEmbedded? pictureAt(String href);
+
+  /// The element [id] names, or [DocumentArena.noNode].
+  int elementById(String id);
+
+  /// Draws [node] in the current user space, as `<use>` draws what it
+  /// names.
+  void drawReferenced(ui.Canvas canvas, int node);
+
+  /// How a bitmap is filtered as it is scaled, by `image-rendering`.
+  ui.FilterQuality imageQuality(ComputedStyle style);
+
+  /// The transform that fits [box] into a [width] by [height] viewport by
+  /// the `preserveAspectRatio` of [node].
+  Affine fitViewBox(
+    int node,
+    (double, double, double, double) box,
+    double width,
+    double height,
+  );
 }
 
 /// An image a primitive made, and whether its colors are linear RGB.
@@ -738,6 +762,10 @@ final class SvgFilterEffect {
         return _make(space, region, linear, (canvas) {
           canvas.drawRect(region, ui.Paint()..shader = shader);
         });
+      case 'feimage':
+        return _make(space, region, linear, (canvas) {
+          _image(canvas, primitive, space, region);
+        });
       default:
         final passed = input(_in);
         return (
@@ -745,6 +773,59 @@ final class SvgFilterEffect {
           linear: linear,
           region: region,
         );
+    }
+  }
+
+  /// Draws what a `<feImage>` names into its subregion [region] (pixels):
+  /// a picture fitted by its `preserveAspectRatio`, or an element drawn in
+  /// the user space of the filtered element moved to the subregion's
+  /// corner, as Chrome draws it.
+  void _image(
+    ui.Canvas canvas,
+    int primitive,
+    _FilterSpace space,
+    ui.Rect region,
+  ) {
+    final href = (_attribute(primitive, _href) ?? '').trim();
+    if (href.isEmpty) return;
+    if (href.startsWith('#')) {
+      final element = host.elementById(href.substring(1));
+      if (element == DocumentArena.noNode) return;
+      canvas
+        ..scale(space.scaleX, space.scaleY)
+        ..translate(region.left / space.scaleX, region.top / space.scaleY);
+      host.drawReferenced(canvas, element);
+      return;
+    }
+    final picture = host.pictureAt(href);
+    if (picture == null || picture.width <= 0 || picture.height <= 0) return;
+    final fit = host.fitViewBox(
+      primitive,
+      (0, 0, picture.width, picture.height),
+      region.width,
+      region.height,
+    );
+    final (originX, originY) = fit.apply(0, 0);
+    final (cornerX, cornerY) = fit.apply(picture.width, picture.height);
+    final target = ui.Rect.fromLTRB(
+      region.left + originX,
+      region.top + originY,
+      region.left + cornerX,
+      region.top + cornerY,
+    );
+    switch (picture) {
+      case SvgRasterEmbedded(:final image):
+        canvas.drawImageRect(
+          image,
+          ui.Rect.fromLTWH(0, 0, picture.width, picture.height),
+          target,
+          ui.Paint()
+            ..filterQuality = host.imageQuality(host.styleOf(primitive)),
+        );
+      case SvgVectorEmbedded(:final paint, hasViewBox: true):
+        paint(canvas, region);
+      case SvgVectorEmbedded(:final paint):
+        paint(canvas, target);
     }
   }
 

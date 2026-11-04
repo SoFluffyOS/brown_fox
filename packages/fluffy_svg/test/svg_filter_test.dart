@@ -89,4 +89,51 @@ void main() {
       expect(px.at(50, 50), 0xFFFF0000);
     });
   });
+
+  group('feImage', () {
+    const redSvg =
+        'data:image/svg+xml;base64,'
+        'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAg'
+        'MCAyIDIiPjxyZWN0IHdpZHRoPSIyIiBoZWlnaHQ9IjIiIGZpbGw9InJlZCIvPjwvc3Zn'
+        'Pg==';
+
+    test('draws a picture into its subregion', () async {
+      final px = await renderSvg(
+        svg(
+          '<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" '
+          'width="100" height="100"><feImage x="50" y="0" width="50" '
+          'height="50" preserveAspectRatio="none" href="$redSvg"/></filter>'
+          '<rect width="100" height="100" fill="#00f" filter="url(#f)"/>',
+        ),
+      );
+      expect(px.at(75, 25), 0xFFFF0000);
+      expect(px.at(25, 25), 0xFFFFFFFF);
+      expect(px.at(75, 75), 0xFFFFFFFF);
+    });
+
+    test('draws an element moved to the corner of its subregion', () async {
+      final px = await renderSvg(
+        svg(
+          '<defs><rect id="g" width="40" height="40" fill="#00ff00"/>'
+          '<filter id="f"><feImage href="#g" x="30" y="30"/></filter></defs>'
+          '<rect x="20" y="20" width="60" height="60" filter="url(#f)"/>',
+        ),
+      );
+      expect(px.at(50, 50), 0xFF00FF00);
+      expect(px.at(25, 25), 0xFFFFFFFF);
+      expect(px.at(75, 75), 0xFFFFFFFF);
+    });
+
+    test('an element that draws its own filter draws unfiltered', () async {
+      final px = await renderSvg(
+        svg(
+          '<filter id="f" x="0" y="0" width="1" height="1">'
+          '<feImage href="#r"/></filter>'
+          '<rect id="r" x="20" y="20" width="60" height="60" fill="#f00" '
+          'filter="url(#f)"/>',
+        ),
+      );
+      expect(px.at(50, 50), 0xFFFF0000);
+    });
+  });
 }

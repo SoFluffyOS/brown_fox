@@ -133,6 +133,20 @@ final class SvgRenderer
   }
 
   @override
+  SvgEmbedded? pictureAt(String href) => embeds?.lookup(href);
+
+  @override
+  int elementById(String id) => arena.elementById(_atoms.intern(id));
+
+  @override
+  void drawReferenced(ui.Canvas canvas, int node) {
+    final outer = _copyParent;
+    _copyParent = null;
+    _element(canvas, node);
+    _copyParent = outer;
+  }
+
+  @override
   void drawTextSolid(ui.Canvas canvas, int node, ui.Paint paint) =>
       _textLayout.draw(canvas, node, styles.styleOf(node), solid: paint);
 
@@ -666,13 +680,19 @@ final class SvgRenderer
         _content(canvas, node, name, style, copy);
       case _BrokenFilter():
         break;
+      case _FilterElement(:final element) when _filtering.contains(element):
+        // A filter that draws, through <feImage>, what it filters draws
+        // it unfiltered.
+        _content(canvas, node, name, style, copy);
       case _FilterElement(:final element):
+        _filtering.add(element);
         _filters.apply(
           canvas,
           node,
           element,
           (target) => _content(target, node, name, style, copy),
         );
+        _filtering.remove(element);
       case _FilterFunctions(:final functions):
         final applied = _filters.applyFunctions(
           canvas,
@@ -692,6 +712,10 @@ final class SvgRenderer
     _copyParent = outer;
     _depth--;
   }
+
+  /// The filters being applied, so one an `<feImage>` reaches again is
+  /// not applied within itself.
+  final Set<int> _filtering = {};
 
   /// The `<filter>` the `filter` style of [style] names.
   _Filter _filterOf(ComputedStyle style) {
@@ -870,6 +894,7 @@ final class SvgRenderer
   /// How a bitmap is filtered as it is scaled: without smoothing when
   /// `image-rendering` keeps hard pixel edges, as Chrome draws
   /// `pixelated`, `crisp-edges` and SVG's `optimizeSpeed`.
+  @override
   ui.FilterQuality imageQuality(ComputedStyle style) {
     final atom = style.rawAtom(Prop.imageRendering);
     if (atom < 0) return ui.FilterQuality.medium;

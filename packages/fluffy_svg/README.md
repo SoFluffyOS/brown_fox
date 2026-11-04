@@ -103,12 +103,11 @@ Shapes and paths, transforms, `viewBox` and `preserveAspectRatio`, nested
 attributes through the CSS cascade, opacity, clip paths, masks, linear and
 radial gradients, patterns, markers, dashes, text with `tspan`, `textLength`
 and `lengthAdjust`, filters (blur, offset, flood, composite, merge, color
-matrix, linear component transfer, blend, drop shadow, tile, and the CSS
-filter functions),
-`<image>` (see above), `image-rendering`, `<switch>` and conditional attributes, and
-`<a>`. Not drawn yet: lighting, turbulence, morphology, convolution,
-displacement and `feImage` filter primitives (they pass their input
-through), `<textPath>`, and SMIL animation; CSS filter functions are drawn,
+matrix, linear component transfer, blend, drop shadow, tile, image (a
+picture or an element), and the CSS filter functions), `<image>` (see
+above), `image-rendering`, `<switch>` and conditional attributes, and
+`<a>`. Not drawn yet: lighting, turbulence, morphology, convolution and
+displacement filter primitives (they pass their input through), `<textPath>`, and SMIL animation; CSS filter functions are drawn,
 `url()` mixed with them is not.
 A standalone file is read as XML: its prolog, DOCTYPE entities, CDATA and
 namespace prefixes are understood.
