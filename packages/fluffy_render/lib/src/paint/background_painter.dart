@@ -59,26 +59,7 @@ final class _Resolved {
   final double hi;
 }
 
-/// A `box-shadow` entry.
-final class _Shadow {
-  _Shadow({
-    required this.dx,
-    required this.dy,
-    required this.blur,
-    required this.spread,
-    required this.color,
-    required this.inset,
-  });
-
-  final double dx;
-  final double dy;
-  final double blur;
-  final double spread;
-  final int color;
-  final bool inset;
-}
-
-/// Painting that needs the parsed forms of `background-image`, `box-shadow`
+/// Painting that needs the parsed forms of `background-image`, `outline`
 /// and the sizing properties around them. Each raw value is parsed once and
 /// remembered by its atom.
 final class BackgroundPainter {
@@ -90,7 +71,6 @@ final class BackgroundPainter {
   final ShaderCache shaders = ShaderCache();
 
   final Map<int, List<_Layer>> _layerCache = {};
-  final Map<int, List<_Shadow>> _shadowCache = {};
   final ui.Paint _paint = ui.Paint();
 
   // ───────────── parsing helpers ─────────────
@@ -342,110 +322,6 @@ final class BackgroundPainter {
     }
     _readStops(layer, rest);
     return layer;
-  }
-
-  List<_Shadow> _shadowsOf(int atom, int currentColor) {
-    final cached = _shadowCache[atom];
-    if (cached != null) return cached;
-    final text = atoms.resolve(atom).trim();
-    final result = <_Shadow>[];
-    if (text.toLowerCase() != 'none') {
-      for (final part in _commas(text)) {
-        var inset = false;
-        final lengths = <double>[];
-        var color = currentColor;
-        for (final word in _words(part)) {
-          final lower = word.toLowerCase();
-          if (lower == 'inset') {
-            inset = true;
-            continue;
-          }
-          if (ValueParser.length(lower) case final value?) {
-            lengths.add(value.px + value.em * 16);
-            continue;
-          }
-          if (_color(word, currentColor) case final parsed?) color = parsed;
-        }
-        if (lengths.length < 2) continue;
-        result.add(
-          _Shadow(
-            dx: lengths[0],
-            dy: lengths[1],
-            blur: math.max(0, lengths.length > 2 ? lengths[2] : 0),
-            spread: lengths.length > 3 ? lengths[3] : 0,
-            color: color,
-            inset: inset,
-          ),
-        );
-      }
-    }
-    return _shadowCache[atom] = result;
-  }
-
-  // ───────────── shadows ─────────────
-
-  /// Outer shadows, painted before the background and never inside the box.
-  void paintShadows(ui.Canvas canvas, ComputedStyle style, ui.RRect box) {
-    final atom = style.rawAtom(Prop.boxShadow);
-    if (atom < 0) return;
-    final shadows = _shadowsOf(atom, style.color);
-    for (var index = shadows.length - 1; index >= 0; index--) {
-      final shadow = shadows[index];
-      if (shadow.inset || shadow.color >> 24 == 0) continue;
-      final spread = shadow.spread;
-      final shape = _grow(box, spread).shift(ui.Offset(shadow.dx, shadow.dy));
-      final outside = ui.Path()
-        ..fillType = ui.PathFillType.evenOdd
-        ..addRect(
-          shape.outerRect
-              .inflate(shadow.blur + 2)
-              .expandToInclude(box.outerRect.inflate(2)),
-        )
-        ..addRRect(box);
-      canvas.save();
-      canvas.clipPath(outside);
-      _paint
-        ..color = ui.Color(shadow.color)
-        ..maskFilter = switch (shadow.blur > 0) {
-          true => ui.MaskFilter.blur(ui.BlurStyle.normal, shadow.blur / 2),
-          false => null,
-        };
-      canvas.drawRRect(shape, _paint);
-      _paint.maskFilter = null;
-      canvas.restore();
-    }
-  }
-
-  /// Inset shadows, painted over the background and under the content.
-  void paintInsetShadows(ui.Canvas canvas, ComputedStyle style, ui.RRect box) {
-    final atom = style.rawAtom(Prop.boxShadow);
-    if (atom < 0) return;
-    final shadows = _shadowsOf(atom, style.color);
-    for (var index = shadows.length - 1; index >= 0; index--) {
-      final shadow = shadows[index];
-      if (!shadow.inset || shadow.color >> 24 == 0) continue;
-      final hole = _grow(box, -shadow.spread).shift(
-        ui.Offset(shadow.dx, shadow.dy),
-      );
-      final outer = box.outerRect.inflate(
-        shadow.blur + shadow.dx.abs() + shadow.dy.abs() + 40,
-      );
-      final frame = ui.Path()
-        ..fillType = ui.PathFillType.evenOdd
-        ..addRect(outer)
-        ..addRRect(hole);
-      canvas.save();
-      canvas.clipRRect(box);
-      _paint
-        ..color = ui.Color(shadow.color)
-        ..maskFilter = switch (shadow.blur > 0) {
-          true => ui.MaskFilter.blur(ui.BlurStyle.normal, shadow.blur / 2),
-          false => null,
-        };
-      canvas.drawPath(frame, _paint);
-      _paint.maskFilter = null;
-      canvas.restore();
-    }
   }
 
   ui.RRect _grow(ui.RRect box, double amount) {

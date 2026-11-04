@@ -78,6 +78,15 @@ final class BoxDecorationPainter {
     canvas.drawRRect(box, _fill);
   }
 
+  /// The padding box inside [box], the border box of [style]: its corners
+  /// are the border radii less the border widths.
+  ui.RRect paddingBox(ComputedStyle style, ui.RRect box) => box.deflate2(
+    _width(style, Prop.borderLeftWidth),
+    _width(style, Prop.borderTopWidth),
+    _width(style, Prop.borderRightWidth),
+    _width(style, Prop.borderBottomWidth),
+  );
+
   static const int _nativeBorderColor = 0xFF767676;
   static const int _nativeDisabledColor = 0x4D767676;
 

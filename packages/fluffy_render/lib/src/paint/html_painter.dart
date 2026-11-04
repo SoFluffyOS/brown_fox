@@ -12,6 +12,7 @@ import 'package:fluffy_render/src/paint/background_painter.dart';
 import 'package:fluffy_render/src/paint/blend_plan.dart';
 import 'package:fluffy_render/src/paint/border_image.dart';
 import 'package:fluffy_render/src/paint/box_decoration.dart';
+import 'package:fluffy_render/src/paint/box_shadow_painter.dart';
 import 'package:fluffy_render/src/paint/broken_image_icon.dart';
 import 'package:fluffy_render/src/paint/clip_shape.dart';
 import 'package:fluffy_render/src/paint/control_painter.dart';
@@ -122,6 +123,14 @@ final class HtmlPainter {
   HtmlPainter(this.document, {this.showScrollbars = true})
     : _controls = ControlPainter(document.layout),
       _backgrounds = BackgroundPainter(document.arena.atoms),
+      _shadows = BoxShadowPainter(
+        document.arena.atoms,
+        () => (
+          rootFontSize: document.layout.rootFontSize,
+          viewportWidth: document.layout.viewportWidth,
+          viewportHeight: document.layout.viewportHeight,
+        ),
+      ),
       _borderImages = BorderImagePainter(document.arena.atoms),
       _svg = SvgRenderer(
         arena: document.arena,
@@ -135,6 +144,7 @@ final class HtmlPainter {
   final bool showScrollbars;
   final ControlPainter _controls;
   final BackgroundPainter _backgrounds;
+  final BoxShadowPainter _shadows;
   final BorderImagePainter _borderImages;
   final SvgRenderer _svg;
   final BoxDecorationPainter _decoration = BoxDecorationPainter();
@@ -810,7 +820,7 @@ final class HtmlPainter {
     }
     if (visibleBox) {
       if (!propagated) {
-        _backgrounds.paintShadows(canvas, style, rounded);
+        _shadows.paintOuter(canvas, style, rounded);
         // The layers blend with each other and the colour, not with what is
         // behind the box.
         final blendsLayers = _backgrounds.blendsLayers(style);
@@ -833,7 +843,11 @@ final class HtmlPainter {
           );
         }
         if (blendsLayers) canvas.restore();
-        _backgrounds.paintInsetShadows(canvas, style, rounded);
+        _shadows.paintInset(
+          canvas,
+          style,
+          _decoration.paddingBox(style, rounded),
+        );
       }
       _paintBorders(canvas, style, rounded);
       // A marker outside the box is cut away by the box's own clip, as in
