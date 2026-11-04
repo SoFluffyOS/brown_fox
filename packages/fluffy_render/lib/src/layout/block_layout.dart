@@ -254,7 +254,9 @@ final class BlockLayouter {
       forcedWidth == null,
     );
     borderBoxWidth = math.max(borderBoxWidth, extraWidth);
-    if (isTableBox && forcedWidth == null) {
+    // A table is never narrower than its columns need, even where a flex or
+    // grid container gives it its width.
+    if (isTableBox) {
       borderBoxWidth = math.max(
         borderBoxWidth,
         engine.intrinsic.contentMinContent(node),

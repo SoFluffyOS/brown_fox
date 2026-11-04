@@ -195,6 +195,16 @@ final class IntrinsicSizer {
         false => specified + extra,
       };
       maximum = minimum;
+      // A table is never narrower than its columns need, whatever its width.
+      final display = style.display;
+      final isTable =
+          (display == Kw.table || display == Kw.inlineTable) &&
+          engine.table.holdsParts(node);
+      if (isTable) {
+        final least = engine.table.intrinsic(node).$1 + extra;
+        minimum = math.max(minimum, least);
+        maximum = math.max(maximum, least);
+      }
     }
     if (!hasDefiniteWidth && replaced != null) {
       minimum = replaced.width + extra;
