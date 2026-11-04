@@ -646,6 +646,9 @@ final class HtmlParser {
     if (TagRules.closesParagraph(tag) && _isOpen(Atoms.p)) {
       _popTo(Atoms.p, after: _tagStart, before: _tagStart);
     }
+    final tableInTable =
+        tag == Atoms.table && TagRules.fostersContent(_tags[_depth - 1]);
+    if (tableInTable) _closeOpenTable();
     _closeImplied(tag);
     _openImpliedTableParts(tag);
     if (!TagRules.staysInTable(tag)) return _fosterParent();
@@ -704,6 +707,22 @@ final class HtmlParser {
       start: _tagStart,
     );
     _push(node, tag);
+  }
+
+  /// Closes the open table a `<table>` start tag meets outside a cell, as
+  /// the HTML tree builder does, so the new table follows it instead of
+  /// going inside it.
+  void _closeOpenTable() {
+    for (var depth = _depth - 1; depth > 0; depth--) {
+      if (_tags[depth] != Atoms.table) continue;
+      arena.pendingEnd = _tagStart;
+      while (_depth > depth) {
+        _depth--;
+        arena.closeNode(_stack[_depth]);
+      }
+      arena.pendingEnd = -1;
+      return;
+    }
   }
 
   void _closeImplied(int incoming) {

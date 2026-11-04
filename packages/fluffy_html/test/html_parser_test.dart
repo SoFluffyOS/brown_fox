@@ -184,6 +184,17 @@ void main() {
       );
     });
 
+    test('a table started outside a cell closes the open table', () {
+      expect(
+        dumpBody('<table><tr><table><tr><td>a</td></tr></table></tr></table>b'),
+        'body(table(tbody(tr()))table(tbody(tr(td("a"))))"b")',
+      );
+      expect(
+        dumpBody('<table><tr><td><table><tr><td>a</table></table>'),
+        'body(table(tbody(tr(td(table(tbody(tr(td("a")))))))))',
+      );
+    });
+
     test('optgroups keep their options and close each other', () {
       expect(
         dumpBody(
