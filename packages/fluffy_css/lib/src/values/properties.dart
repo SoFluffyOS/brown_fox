@@ -404,7 +404,12 @@ abstract final class Prop {
   /// edges (`pixelated`, `crisp-edges`, SVG's `optimizeSpeed`).
   static const int imageRendering = 216;
 
-  static const int count = 217;
+  /// The box `transform-origin` and the percentages of an SVG element's
+  /// transform refer to: its viewport (`view-box`) or its own bounding box
+  /// (`fill-box`, `stroke-box`).
+  static const int transformBox = 217;
+
+  static const int count = 218;
 }
 
 abstract final class PropertyTable {
@@ -2418,6 +2423,14 @@ abstract final class PropertyTable {
       'image-rendering',
       Grammar.raw,
       inherited: true,
+      affectsLayout: false,
+      initial: CssValue.none,
+      keywords: null,
+    ),
+    PropertyInfo(
+      'transform-box',
+      Grammar.raw,
+      inherited: false,
       affectsLayout: false,
       initial: CssValue.none,
       keywords: null,

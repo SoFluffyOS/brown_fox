@@ -126,6 +126,20 @@ void main() {
       expect(raw('j'), 'optimizeSpeed');
     });
 
+    test('transform-box is a style that is not inherited', () {
+      final doc = StyledDocument(
+        '<svg><g id="g" style="transform-box: fill-box"><rect id="r"/></g>'
+        '</svg>',
+      );
+      String raw(String id) =>
+          switch (doc.styleOfId(id).rawAtom(Prop.transformBox)) {
+            final atom when atom >= 0 => doc.arena.atoms.resolve(atom),
+            _ => '',
+          };
+      expect(raw('g'), 'fill-box');
+      expect(raw('r'), '');
+    });
+
     test('markers, flood, baselines and paint order are styles', () {
       final doc = StyledDocument(
         '<svg><g id="g" marker-start="url(#a)" marker-mid="url(#b)" '
