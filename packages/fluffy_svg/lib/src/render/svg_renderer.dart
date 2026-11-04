@@ -7,6 +7,7 @@ import 'package:fluffy_svg/src/geometry/geometry.dart';
 import 'package:fluffy_svg/src/render/svg_embedded.dart';
 import 'package:fluffy_svg/src/render/svg_filter.dart';
 import 'package:fluffy_svg/src/render/svg_masking.dart';
+import 'package:fluffy_svg/src/render/svg_patterns.dart';
 import 'package:fluffy_svg/src/render/svg_text_layout.dart';
 import 'package:fluffy_svg/src/text/text.dart';
 
@@ -14,7 +15,8 @@ import 'package:fluffy_svg/src/text/text.dart';
 /// groups with transforms, opacity and clip paths, linear and radial
 /// gradients, `use` and `symbol`, and plain text. Colors and strokes come
 /// from the cascade, so classes, `<style>` and inheritance all apply.
-final class SvgRenderer implements SvgTextHost, SvgFilterHost, SvgMaskingHost {
+final class SvgRenderer
+    implements SvgTextHost, SvgFilterHost, SvgMaskingHost, SvgPatternHost {
   SvgRenderer({
     required this.arena,
     required this.styles,
@@ -34,6 +36,30 @@ final class SvgRenderer implements SvgTextHost, SvgFilterHost, SvgMaskingHost {
   late final SvgTextLayout _textLayout = SvgTextLayout(this);
   late final SvgFilterEffect _filters = SvgFilterEffect(this);
   late final SvgMasking _masking = SvgMasking(this);
+  late final SvgPatterns _patterns = SvgPatterns(this);
+
+  /// The canvas shapes are being drawn on, whose transform sets the
+  /// resolution patterns are drawn at.
+  ui.Canvas? _activeCanvas;
+
+  @override
+  Affine get deviceTransform {
+    final canvas = _activeCanvas;
+    if (canvas == null) return Affine.identity;
+    final m = canvas.getTransform();
+    return Affine(m[0], m[1], m[4], m[5], m[12], m[13]);
+  }
+
+  @override
+  Affine fitViewBox(
+    int node,
+    (double, double, double, double) box,
+    double width,
+    double height,
+  ) => _fitted(node, box, width, height);
+
+  @override
+  (double, double, double, double)? viewBoxOf(int node) => _box(node);
 
   @override
   ui.Path? shapeOutline(int node) => switch (_atoms.resolve(
@@ -807,6 +833,7 @@ final class SvgRenderer implements SvgTextHost, SvgFilterHost, SvgMaskingHost {
     ComputedStyle style,
     ui.Path path,
   ) {
+    _activeCanvas = canvas;
     final bounds = path.getBounds();
     final fill = _paintFor(
       style,
@@ -918,6 +945,14 @@ final class SvgRenderer implements SvgTextHost, SvgFilterHost, SvgMaskingHost {
         ).firstMatch(reference);
         if (match == null) return null;
         final target = arena.elementById(_atoms.intern(match.group(1) ?? ''));
+        if (target != DocumentArena.noNode &&
+            _atoms.resolve(arena.tagAtom[target]) == 'pattern') {
+          final shader = _patterns.shaderFor(target, bounds);
+          if (shader == null) return null;
+          return paint
+            ..shader = shader
+            ..color = ui.Color.fromRGBO(0, 0, 0, opacity.clamp(0.0, 1.0));
+        }
         if (target != DocumentArena.noNode) {
           final shader = _shaderFor(target, bounds, opacity);
           if (shader != null) return paint..shader = shader;
@@ -1199,8 +1234,10 @@ final class SvgRenderer implements SvgTextHost, SvgFilterHost, SvgMaskingHost {
 
   // ───────────── text ─────────────
 
-  void _drawText(ui.Canvas canvas, int node, ComputedStyle style) =>
-      _textLayout.draw(canvas, node, style);
+  void _drawText(ui.Canvas canvas, int node, ComputedStyle style) {
+    _activeCanvas = canvas;
+    _textLayout.draw(canvas, node, style);
+  }
 }
 
 /// What the `filter` of an element asks for.
