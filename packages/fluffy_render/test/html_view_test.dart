@@ -70,7 +70,9 @@ void main() {
   });
 
   testWidgets('document changes relayout', (tester) async {
-    final document = makeDocument('<div id="a" style="height:50px"></div>');
+    final document = makeDocument(
+      '<!doctype html><div id="a" style="height:50px"></div>',
+    );
     final controller = HtmlViewportController();
     await tester.pumpWidget(
       host(HtmlView(document: document, controller: controller)),
