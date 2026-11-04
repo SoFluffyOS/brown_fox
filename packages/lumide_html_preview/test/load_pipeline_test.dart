@@ -138,9 +138,14 @@ void main() {
       'that it is complete once it has loaded or failed', () async {
     session =
         open({
-          'https://site.example/i.png': encodePng(Uint8List(3 * 2 * 4), 3, 2),
+          // A name of its own: a picture decoded once is shared by later pages.
+          'https://site.example/natural.png': encodePng(
+            Uint8List(3 * 2 * 4),
+            3,
+            2,
+          ),
         })..reload(
-          '<img id="a" src="i.png"><img id="b" src="gone.png">'
+          '<img id="a" src="natural.png"><img id="b" src="gone.png">'
           '<script>function state(id) { var i = document.getElementById(id);'
           ' return i.complete + " " + i.naturalWidth + "x" + i.naturalHeight }'
           ' console.log("before " + state("a") + " " + state("b"));'
@@ -150,7 +155,7 @@ void main() {
     await _tick();
     expect(host.consoleLines, contains('before false 0x0 false 0x0'));
     fetcher
-      ..release('https://site.example/i.png')
+      ..release('https://site.example/natural.png')
       ..release('https://site.example/gone.png');
     for (var round = 0; round < 10; round++) {
       await _tick();
