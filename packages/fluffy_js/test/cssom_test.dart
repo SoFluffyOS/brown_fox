@@ -112,6 +112,26 @@ void main() {
       expect(dom.runtime.adoptedStyleText().single, contains('.c'));
     });
 
+    test('a constructed sheet holds no @import rule', () {
+      final dom = page();
+      expect(
+        dom.show('''
+          const s = new CSSStyleSheet();
+          s.replaceSync('@import url(x.css); .a {}');
+          let error = '';
+          try { s.insertRule('@import url(y.css)'); } catch (e) { error = e.name + ': ' + e.message; }
+          result = [s.cssRules.length, s.cssRules[0].selectorText, error].join('|');
+        '''),
+        '"1|.a|SyntaxError: Failed to execute \'insertRule\' on \'CSSStyleSheet\': '
+        "Can't insert @import rules into a constructed stylesheet.\"",
+      );
+      dom.run('''
+        globalThis.later = new CSSStyleSheet();
+        later.replace('@import url(x.css); .a {} .b {}');
+      ''');
+      expect(dom.show('result = later.cssRules.length'), '2');
+    });
+
     test('a link sheet is read through the host', () {
       final dom = DomHarness(
         '<html><head><link id="l" rel="stylesheet" href="x.css"></head></html>',

@@ -394,6 +394,7 @@ cssom.media.list
 cssom.styleSheets.index
 cssom.supports
 cssom.escape
+cssom.import
 cssom.fontface
 cssom.supportsRule
 fd.form

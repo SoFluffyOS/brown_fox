@@ -677,7 +677,7 @@ final class CssomApi {
           );
         }
         sheet.text = vm.toStringValue(argAt(args, 0));
-        sheet.rules = _parseRules(sheet, null, sheet.text);
+        sheet.rules = _constructedRules(sheet);
         sheet.parsedFrom = sheet.text;
         markDirty(sheet);
         return undefined;
@@ -693,7 +693,7 @@ final class CssomApi {
             );
           }
           sheet.text = vm.toStringValue(argAt(args, 0));
-          sheet.rules = _parseRules(sheet, null, sheet.text);
+          sheet.rules = _constructedRules(sheet);
           sheet.parsedFrom = sheet.text;
           markDirty(sheet);
           vm.resolvePromise(promise, sheet);
@@ -705,6 +705,13 @@ final class CssomApi {
       sheetProto.put('@@toStringTag', 'CSSStyleSheet');
     });
   }
+
+  /// The rules of a constructed [sheet]'s text: Chrome drops its @import
+  /// rules, which such a sheet cannot load.
+  List<JsCssRule> _constructedRules(JsCssSheet sheet) => [
+    for (final rule in _parseRules(sheet, null, sheet.text))
+      if (rule.kind != CssRuleKind.import) rule,
+  ];
 
   int _insert(
     JsCssSheet sheet,
@@ -741,6 +748,14 @@ final class CssomApi {
         exceptions.make(
           'SyntaxError',
           "Failed to execute 'insertRule' on 'CSSStyleSheet': Failed to parse the rule '$text'.",
+        ),
+      );
+    }
+    if (rule.kind == CssRuleKind.import && sheet.constructed) {
+      throw JsThrow(
+        exceptions.make(
+          'SyntaxError',
+          "Failed to execute 'insertRule' on 'CSSStyleSheet': Can't insert @import rules into a constructed stylesheet.",
         ),
       );
     }

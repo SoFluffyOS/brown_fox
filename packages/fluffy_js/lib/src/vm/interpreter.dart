@@ -485,9 +485,10 @@ final class Interpreter {
       false => CodeMode.eagerScript,
     };
     final key = CodeKey.of(source, mode, lazyBodyThreshold);
-    if (cache.lookup(key)
-        case CachedCode(source: final kept, script: final template?)
-        when kept == source) {
+    if (cache.lookup(key) case CachedCode(
+      source: final kept,
+      script: final template?,
+    ) when kept == source) {
       return template.toRealmCopy();
     }
     final threshold = lazyBodyThreshold;
@@ -539,9 +540,10 @@ final class Interpreter {
     final cache = codeCache;
     if (cache == null) return _parseModule(source, lazyBodyThreshold);
     final key = CodeKey.of(source, CodeMode.module, lazyBodyThreshold);
-    if (cache.lookup(key)
-        case CachedCode(source: final kept, module: final unit?)
-        when kept == source) {
+    if (cache.lookup(key) case CachedCode(
+      source: final kept,
+      module: final unit?,
+    ) when kept == source) {
       return unit;
     }
     final threshold = lazyBodyThreshold;
@@ -602,8 +604,9 @@ final class Interpreter {
   Object? evalWithScope(String source, List<Object?> scope) {
     final names = scope.first as List<String>;
     final program = Parser(source).parseProgram();
-    final template = Compiler(source)
-        .compileProgram(program, completion: true, outer: names);
+    final template = Compiler(
+      source,
+    ).compileProgram(program, completion: true, outer: names);
     final upvalues = List<Cell>.of([
       for (final capture in template.captures)
         scope[2 + capture.captureIndex] as Cell,
