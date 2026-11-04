@@ -390,6 +390,7 @@ cssom.constructed
 cssom.replace
 cssom.adopted
 cssom.ownerNode
+cssom.disabled
 cssom.media.list
 cssom.styleSheets.index
 cssom.supports

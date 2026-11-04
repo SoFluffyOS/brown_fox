@@ -299,13 +299,24 @@ final class FluffyDocument extends ChangeNotifier {
     }
   }
 
+  /// Whether the sheet of [node] is off: script turned it off through
+  /// `sheet.disabled`, or it is a `<link>` with a `disabled` attribute,
+  /// which a `<style>` does not have.
+  bool _sheetOff(int node) {
+    if (scripts case final StyleSheetHost sheets
+        when sheets.styleSheetDisabled(node)) {
+      return true;
+    }
+    return arena.tagAtom[node] == Atoms.link &&
+        arena.hasAttribute(node, arena.atoms.intern('disabled'));
+  }
+
   /// Adds the sheet of [node] when it is a `<style>`, or a stylesheet
   /// `<link>` whose file is at hand.
   void _applySheetElement(int node, int scope) {
     final tag = arena.tagAtom[node];
     if (tag != Atoms.style && tag != Atoms.link) return;
-    final disabled = arena.hasAttribute(node, arena.atoms.intern('disabled'));
-    if (disabled) return;
+    if (_sheetOff(node)) return;
     final media = arena.attribute(node, arena.atoms.intern('media')) ?? '';
     if (tag == Atoms.style) {
       if (refusedStyles.contains(node)) return;
@@ -622,7 +633,7 @@ final class FluffyDocument extends ChangeNotifier {
 
     for (final node in _sheetElements(result.root)) {
       final tag = arena.tagAtom[node];
-      if (arena.hasAttribute(node, arena.atoms.intern('disabled'))) continue;
+      if (_sheetOff(node)) continue;
       final media = arena.attribute(node, arena.atoms.intern('media'));
       if (tag == Atoms.style) {
         visitText(arena.textContent(node), null, !_isPrintOnly(media), 0);

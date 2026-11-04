@@ -68,6 +68,7 @@ final class ScriptRuntime
         SelectionSource,
         DisplayHost,
         TaskHost,
+        StyleSheetHost,
         TopLayerHost {
   ScriptRuntime({
     required this.arena,
@@ -671,6 +672,9 @@ final class ScriptRuntime
 
   /// The style text of `document.adoptedStyleSheets`, in order.
   List<String> adoptedStyleText() => cssom.adoptedStyleText();
+
+  @override
+  bool styleSheetDisabled(int node) => cssom.sheetDisabled(node);
 
   /// The style text adopted into each shadow root, by root node.
   Map<int, List<String>> adoptedScopedText() => cssom.adoptedScopedText();

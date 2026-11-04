@@ -817,6 +817,34 @@ void main() {
       expect(host.reports, isEmpty);
     });
 
+    test('a style sheet script turned off styles nothing, and a disabled '
+        'attribute does not turn off a style element', () {
+      final preview = session();
+      load(
+        preview,
+        '<html><head><style id="s">#a { width: 31px }</style>'
+        '<style disabled>#b { width: 32px }</style></head><body>'
+        '<div id="a"></div><div id="b"></div><script>'
+        'document.getElementById("s").sheet.disabled = true;'
+        '</script></body></html>',
+      );
+      return Future<void>.delayed(Duration.zero).then((_) {
+        preview.document.pump(400, 300);
+        final document = preview.document;
+        int byId(String id) =>
+            document.arena.elementById(document.arena.atoms.intern(id));
+        expect(document.styles.styleOf(byId('a')).pxOf(Prop.width), isNot(31));
+        expect(document.styles.styleOf(byId('b')).pxOf(Prop.width), 32);
+        expect(
+          document.arena.hasAttribute(
+            byId('s'),
+            document.arena.atoms.intern('disabled'),
+          ),
+          isFalse,
+        );
+      });
+    });
+
     test('adopted style sheets of a shadow root style its tree', () {
       final preview = session();
       load(

@@ -440,6 +440,9 @@ final class CssomApi {
 
   // ───────────── installation ─────────────
 
+  /// Whether script turned off the sheet of [node] through `sheet.disabled`.
+  bool sheetDisabled(int node) => _owned[node]?.disabled ?? false;
+
   JsCssSheet sheetFor(int node) =>
       _owned.putIfAbsent(node, () => JsCssSheet(sheetProto, this, node));
 
@@ -613,15 +616,8 @@ final class CssomApi {
         (thisValue, _) => _sheetSelf(thisValue).disabled,
         (thisValue, args) {
           final sheet = _sheetSelf(thisValue);
+          // The sheet alone is off: Chrome writes no attribute for it.
           sheet.disabled = vm.toBoolean(argAt(args, 0));
-          if (!sheet.constructed) {
-            final atom = arena.atoms.intern('disabled');
-            if (sheet.disabled) {
-              arena.setAttribute(sheet.ownerNode, atom, '');
-            } else {
-              arena.removeAttribute(sheet.ownerNode, atom);
-            }
-          }
           ctx.onStyleSheetsChanged?.call();
           return undefined;
         },

@@ -57,7 +57,8 @@ final class DomHarness {
       final isStyle =
           arena.isElement(node) &&
           arena.tagAtom[node] == Atoms.style &&
-          arena.isInside(node, 0);
+          arena.isInside(node, 0) &&
+          !runtime.styleSheetDisabled(node);
       if (isStyle) styles.addAuthorSheet(arena.textContent(node));
     }
     runtime.adoptedStyleText().forEach(styles.addAuthorSheet);

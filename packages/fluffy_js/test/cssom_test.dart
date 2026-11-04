@@ -112,6 +112,24 @@ void main() {
       expect(dom.runtime.adoptedStyleText().single, contains('.c'));
     });
 
+    test('sheet.disabled turns a style sheet off and writes no attribute', () {
+      final dom = DomHarness(
+        '<html><head><style id="t">#b { color: red }</style></head>'
+        '<body><div id="b"></div></body></html>',
+      );
+      expect(
+        dom.show('''
+          const st = document.getElementById('t');
+          const b = document.getElementById('b');
+          st.sheet.disabled = true;
+          const off = [getComputedStyle(b).color, st.hasAttribute('disabled'), st.sheet.disabled];
+          st.sheet.disabled = false;
+          result = [...off, getComputedStyle(b).color].join('|');
+        '''),
+        "'rgb(0, 0, 0)|false|true|rgb(255, 0, 0)'",
+      );
+    });
+
     test('a constructed sheet holds no @import rule', () {
       final dom = page();
       expect(
