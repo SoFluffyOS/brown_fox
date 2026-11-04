@@ -18,6 +18,8 @@ dev_dependencies:
     path: ../fluffy_render
   flutter_svg: ^2.2.3
   jovial_svg: ^1.1.29
+  # The benchmark (tool/svg_bench_test.dart) reads the Dart heap.
+  vm_service: ^15.0.0
   flutter_test:
     sdk: flutter
   lints: ^6.0.0
