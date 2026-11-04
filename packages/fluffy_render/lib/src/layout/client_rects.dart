@@ -165,10 +165,9 @@ final class ClientRects {
           _open(at, at),
           area,
         ).translate(0, _moved(parent, block));
-        // In quirks mode a break that ends a line of nothing but pictures
-        // gives the line no strut, and Chrome gives it no height: a point
-        // on the baseline.
-        final height = switch (_endsPicturesOnly(paragraph, text, at)) {
+        // A break whose box has no strut on its line is a point on the
+        // baseline.
+        final height = switch (_breakWithoutStrut(node)) {
           true => 0.0,
           false => line.height,
         };
@@ -188,24 +187,30 @@ final class ClientRects {
     return null;
   }
 
-  /// Whether, in quirks mode, the break at [at] ends a line that holds
-  /// pictures and nothing else.
-  bool _endsPicturesOnly(ui.Paragraph paragraph, String text, int at) {
+  /// Whether, in quirks mode, the `<br>` [node] stands in a box that holds
+  /// no text of its own on its line but other content: Chrome gives that
+  /// box no strut and the break no height (`<span><b>a</b><br></span>`,
+  /// a picture and a break), while a break in a box with text of its own
+  /// before it, or alone in its box, is as tall as the box's text.
+  bool _breakWithoutStrut(int node) {
     if (!engine.styles.quirksMode) return false;
-    final start = paragraph.getLineBoundary(ui.TextPosition(offset: at)).start;
-    var pictures = 0;
-    for (var index = start; index < at && index < text.length; index++) {
-      final unit = text.codeUnitAt(index);
-      if (unit == _objectReplacement) {
-        pictures++;
-        continue;
+    var other = false;
+    var text = false;
+    var child = _arena.flatFirstChild(_arena.flatParent(node));
+    while (child != DocumentArena.noNode && child != node) {
+      final tag = _arena.tagAtom[child];
+      if (tag == Atoms.text) {
+        text = text || _arena.textOf(child).trim().isNotEmpty;
+      } else if (tag == Atoms.br) {
+        other = false;
+        text = false;
+      } else if (_arena.isElement(child)) {
+        other = other || !engine.style(child).isDisplayNone;
       }
-      if (unit > 0x20) return false;
+      child = _arena.flatNextSibling(child);
     }
-    return pictures > 0;
+    return other && !text;
   }
-
-  static const int _objectReplacement = 0xFFFC;
 
   /// How far past where it was noted a break is looked for.
   static const int _breakSearch = 4;

@@ -316,6 +316,25 @@ void main() {
     ]);
   });
 
+  test('in quirks mode a break in a box with no text of its own before it '
+      'has no height', () {
+    final doc = layoutHtml(
+      '<html><body style="margin:0"><div style="$box">'
+      '<span><b>aa</b><br id="b1"></span><span>aa<br id="b2"></span>'
+      'x<span><br id="b3"></span></div></body></html>',
+    );
+    final rects = ClientRects(doc.layout);
+    expect(_all(rects.of(doc.byId('b1'))), [
+      [20, 8, 0, 0],
+    ]);
+    expect(_all(rects.of(doc.byId('b2'))), [
+      [20, 10, 0, 10],
+    ]);
+    expect(_all(rects.of(doc.byId('b3'))), [
+      [10, 20, 0, 10],
+    ]);
+  });
+
   test('the break before a text is not in its rects', () {
     final doc = layoutHtml('<div id="d" style="$box">aa<br>bbb</div>');
     final text =
