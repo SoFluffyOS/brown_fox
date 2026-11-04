@@ -274,6 +274,10 @@ final class SvgRenderer
     final rootStyle = styles.styleOf(svg);
     final clip = _masking.clipOf(svg, rootStyle);
     if (clip case SvgPathClip(:final path)) canvas.clipPath(path);
+    // The picture is a group of its own: what blends in it blends with the
+    // picture, not with what it is drawn over.
+    final blends = _blendsInside(svg);
+    if (blends) canvas.saveLayer(null, ui.Paint());
     final opacity = rootStyle.opacity;
     if (opacity < 1) {
       canvas.saveLayer(
@@ -310,7 +314,47 @@ final class SvgRenderer
     }
     if (mask != DocumentArena.noNode) _masking.applyMask(canvas, mask, svg);
     if (opacity < 1) canvas.restore();
+    if (blends) canvas.restore();
     canvas.restore();
+  }
+
+  /// The blend mode `mix-blend-mode` gives [style], or `null` for `normal`.
+  ui.BlendMode? _blendOf(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.mixBlendMode);
+    if (atom < 0) return null;
+    return switch (_atoms.resolve(atom).trim().toLowerCase()) {
+      'multiply' => ui.BlendMode.multiply,
+      'screen' => ui.BlendMode.screen,
+      'overlay' => ui.BlendMode.overlay,
+      'darken' => ui.BlendMode.darken,
+      'lighten' => ui.BlendMode.lighten,
+      'color-dodge' => ui.BlendMode.colorDodge,
+      'color-burn' => ui.BlendMode.colorBurn,
+      'hard-light' => ui.BlendMode.hardLight,
+      'soft-light' => ui.BlendMode.softLight,
+      'difference' => ui.BlendMode.difference,
+      'exclusion' => ui.BlendMode.exclusion,
+      'hue' => ui.BlendMode.hue,
+      'saturation' => ui.BlendMode.saturation,
+      'color' => ui.BlendMode.color,
+      'luminosity' => ui.BlendMode.luminosity,
+      'plus-lighter' => ui.BlendMode.plus,
+      _ => null,
+    };
+  }
+
+  bool _isolates(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.isolation);
+    return atom >= 0 && _atoms.resolve(atom).trim().toLowerCase() == 'isolate';
+  }
+
+  /// Whether an element under [svg] blends with its backdrop.
+  bool _blendsInside(int svg) {
+    for (final node in arena.descendants(svg)) {
+      if (!arena.isElement(node)) continue;
+      if (_blendOf(styles.styleOf(node)) != null) return true;
+    }
+    return false;
   }
 
   double _viewportWidth = 100;
@@ -738,6 +782,16 @@ final class SvgRenderer
     if (!matrix.isIdentity) canvas.transform(matrix.toMatrix4());
     final clip = _masking.clipOf(node, style);
     if (clip case SvgPathClip(:final path)) canvas.clipPath(path);
+    // A blend mode mixes the element with what is behind it; isolation
+    // keeps the blends inside a group from reaching further.
+    final blend = _blendOf(style);
+    final isolated = blend != null || _isolates(style);
+    if (isolated) {
+      canvas.saveLayer(
+        null,
+        ui.Paint()..blendMode = blend ?? ui.BlendMode.srcOver,
+      );
+    }
     final opacity = style.opacity;
     final layered = opacity < 1;
     if (layered) {
@@ -783,6 +837,7 @@ final class SvgRenderer
     }
     if (mask != DocumentArena.noNode) _masking.applyMask(canvas, mask, node);
     if (layered) canvas.restore();
+    if (isolated) canvas.restore();
     canvas.restore();
     _copyParent = outer;
     _depth--;
