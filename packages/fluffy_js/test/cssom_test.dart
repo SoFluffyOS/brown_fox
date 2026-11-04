@@ -2,7 +2,7 @@ import 'package:fluffy_js/testing/dom_harness.dart';
 import 'package:test/test.dart';
 
 DomHarness page() => DomHarness(
-  '<html><head><style id="s">a { color: red; }\n@media (min-width: 100px) { b { margin: 0 } }\n@import url("x.css");</style>'
+  '<html><head><style id="s">@import url("x.css");\na { color: red; }\n@media (min-width: 100px) { b { margin: 0 } }</style>'
   '<style id="t">p{margin:1px}</style></head><body><a id="a">x</a></body></html>',
 );
 
@@ -23,7 +23,7 @@ void main() {
       expect(
         page().show('''
           const rules = document.styleSheets[0].cssRules;
-          const [a, m, i] = rules;
+          const [i, a, m] = rules;
           result = [rules.length, a.type, a.selectorText, a.style.color, a.cssText,
             m.type, m.conditionText, m.cssRules.length, m.cssRules[0].selectorText, m instanceof CSSMediaRule,
             i.type, i.href, a instanceof CSSStyleRule].join('|');

@@ -2084,6 +2084,24 @@
   "svgname.getattr": "[\"0 0 1 1\",null,null,\"red\",null,false,true,null,\"0 0 1 1\"]",
   "svgname.setattr": "[[\"id\",\"viewBox\",\"Foo\"],\"0 0 2 2\",null,\"1\",\"<svg id=\\\"s\\\" viewBox=\\\"0 0 2 2\\\" Foo=\\\"1\\\"></svg>\"]",
   "svgname.removeattr": "[\"id,viewBox\",\"id\"]",
-  "svgname.html.getattr": "[\"x\",\"x\",true]"
+  "svgname.html.getattr": "[\"x\",\"x\",true]",
+  "cssser.shorthands": "\".a { margin: 1px 2px; padding: 0px; border: 1px solid red; background: url(\\\"x.png\\\") center center / cover no-repeat, red; font: italic bold 12px / 1.5 Georgia, serif; flex: 1 1 0%; grid-area: 1 / 2; transition: opacity 0.3s ease-in; inset: 0px; gap: 4px 2px; overflow: hidden auto; list-style: none; outline: blue dashed 2px; text-decoration: underline dotted red; }\"",
+  "cssser.longhands.merge": "\".a { margin: 1px; border-width: 2px; padding-left: 3px; }\"",
+  "cssser.important": "\".a { padding-right: 1px; padding-bottom: 1px; padding-left: 1px; color: red !important; margin: 0px !important; padding-top: 2px !important; }\"",
+  "cssser.selectors": "[\"a > b + c ~ d e, .x:hover::before, [data-x=\\\"1\\\"], [lang|=\\\"en\\\" i], :is(.a, .b) .c, :not(.d), div, ::selection, a:nth-child(2n+1 of .k), :where(p)\"]",
+  "cssser.media": "[\"@media screen and (max-width: 600px), print and (orientation: landscape) {\\n  .a { color: red; }\\n}\",\"@media (min-width: 30em) and (max-width: 50em) {\\n}\",\"@media not all and (monochrome) {\\n}\",\"@media (400px <= width <= 700px) {\\n}\"]",
+  "cssser.supports": "[\"@supports (display:grid) and (not (display:inline-grid)) {\\n  .a { color: red; }\\n}\",\"@supports selector(:has(a)) {\\n}\"]",
+  "cssser.keyframes": "[\"@keyframes spin { \\n  0% { transform: rotate(0deg); }\\n  50%, 75% { opacity: 0.5; }\\n  100% { transform: rotate(360deg); }\\n}\",\"50%, 75%\",\"0%\"]",
+  "cssser.fontface": "\"@font-face { font-family: \\\"My Font\\\"; src: url(\\\"a.woff2\\\") format(\\\"woff2\\\"), url(\\\"b.woff\\\") format(\\\"woff\\\"); font-weight: 100 900; font-display: swap; unicode-range: U+0-FF, U+131; }\"",
+  "cssser.import": "[\"@import url(\\\"nope-sweep.css\\\") screen;\",\"@import url(\\\"nope2-sweep.css\\\") layer(base) supports(display: grid);\"]",
+  "cssser.layer": "[\"@layer base, components;\",\"@layer base {\\n  .a { color: red; }\\n}\",\"@layer {\\n  .b { top: 0px; }\\n}\"]",
+  "cssser.container": "[\"@container card (min-width: 400px) {\\n  .a { color: red; }\\n}\",\"@container (width > 30em) {\\n}\"]",
+  "cssser.values": "\".a { color: rgb(255, 0, 0); background-color: rgb(171, 205, 239); content: \\\"a\\\\\\\"b\\\"; font-family: Arial, \\\"Helvetica Neue\\\", sans-serif; transform: translate(10px, 20px) scale(1.5); box-shadow: rgba(0, 0, 0, 0.1) 0px 0px 0px 1px, rgb(0, 0, 0) 0px 1px 2px inset; z-index: 3; opacity: 0.5; line-height: 1.5; margin: 0px; top: 0.5em; transition-duration: 300ms; width: min(10px, 5vw); }\"",
+  "cssser.custom": "\".a { --x: 1px  2px; --empty: ; --j: { a: b }; color: var( --x , red ); }\"",
+  "cssser.nesting": "[\".a {\\n  color: red;\\n  &:hover { color: blue; }\\n  .b & { top: 0px; }\\n  & > .c { left: 0px; }\\n}\",3]",
+  "cssser.page": "[\"CSSPageRule:@page :first { margin: 1in; }\"]",
+  "cssser.property": "[\"@property --p { syntax: \\\"<length>\\\"; inherits: false; initial-value: 0px; }\"]",
+  "cssser.inline.shorthand": "\"margin: 1px 2px; border: 2px solid; background: red; flex: 1 1 0%; font: 12px serif;\"",
+  "cssser.inline.longhands": "\"padding: 1px; border-style: solid; border-width: 1px; border-color: red;\""
  }
 }

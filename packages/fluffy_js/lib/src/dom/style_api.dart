@@ -6,6 +6,7 @@ import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/computed_text.dart';
 import 'package:fluffy_js/src/dom/css_property_names.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
+import 'package:fluffy_js/src/dom/longhand_merge.dart';
 import 'package:fluffy_js/src/dom/style_animation.dart';
 import 'package:fluffy_js/src/dom/style_longhands.dart';
 import 'package:fluffy_js/src/dom/token_list.dart';
@@ -246,6 +247,7 @@ List<(String, String)> parseDeclarations(String text) {
   for (var index = 0; index < length; index++) {
     final unit = text.codeUnitAt(index);
     if (quote != 0) {
+      if (unit == 0x5C) index++;
       if (unit == quote) quote = 0;
       continue;
     }
@@ -269,10 +271,12 @@ List<(String, String)> parseDeclarations(String text) {
 String serializeDeclarations(List<(String, String)> written) {
   final count = written.length;
   if (count == 0) return '';
-  final declarations = switch (StyleAnimations.involves(written)) {
-    true => StyleAnimations.group(written),
-    false => written,
-  };
+  final declarations = LonghandMerge.apply(
+    switch (StyleAnimations.involves(written)) {
+      true => StyleAnimations.group(written),
+      false => written,
+    },
+  );
   // Joining by hand beats a buffer for the few declarations an element has.
   if (declarations.length > 12) return _serializeMany(declarations);
   final (firstName, firstValue) = declarations[0];
@@ -574,7 +578,7 @@ final class JsStyleObject extends JsStyleBase {
   List<(String, String)> declarations() {
     final text = appliedStyleText(ctx, node);
     if (text != _knownText) {
-      _known = _checked(parseDeclarations(text));
+      _known = checkDeclarations(ctx, parseDeclarations(text));
       _knownText = text;
     }
     return List.of(_known);
@@ -583,7 +587,10 @@ final class JsStyleObject extends JsStyleBase {
   /// [parsed] as a browser keeps the declarations of a `style` attribute:
   /// the ones whose property or value is invalid dropped, the rest in their
   /// written form, and a property that is set twice once, by its last value.
-  List<(String, String)> _checked(List<(String, String)> parsed) {
+  static List<(String, String)> checkDeclarations(
+    DomContext ctx,
+    List<(String, String)> parsed,
+  ) {
     final kept = <(String, String)>[];
     var anyImportant = false;
     for (final (given, raw) in parsed) {
@@ -646,7 +653,31 @@ final class JsStyleObject extends JsStyleBase {
       if (!important && _isImportant(kept[earlier])) return;
       kept.removeAt(earlier);
     }
+    if (important) _splitShorthand(kept, name);
     kept.add((name, StyleAnimations.withPriority(value, important: important)));
+  }
+
+  /// Writes a shorthand set without a priority that covers the important
+  /// longhand [name] as its other longhands, as a browser keeps the block
+  /// when the two priorities split it.
+  static void _splitShorthand(List<(String, String)> kept, String name) {
+    for (var index = 0; index < kept.length; index++) {
+      final (shorthand, value) = kept[index];
+      if (_isImportant(kept[index])) continue;
+      final names = StyleLonghands.namesOf(shorthand);
+      if (names.length < 2 || !names.contains(name)) continue;
+      final parts = <(String, String)>[];
+      for (final longhand in names) {
+        if (longhand == name) continue;
+        final part = StyleLonghands.valueOf(shorthand, value, longhand);
+        if (part == null) return;
+        parts.add((longhand, part));
+      }
+      kept
+        ..removeAt(index)
+        ..insertAll(index, parts);
+      return;
+    }
   }
 
   @override
@@ -665,7 +696,7 @@ final class JsStyleObject extends JsStyleBase {
 
   @override
   set text(String value) {
-    final checked = _checked(parseDeclarations(value));
+    final checked = checkDeclarations(ctx, parseDeclarations(value));
     if (checked.isEmpty) {
       _writeStyleText(ctx, node, '');
       ctx.changed();

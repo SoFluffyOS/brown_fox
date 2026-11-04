@@ -5,6 +5,7 @@ import 'package:fluffy_js/src/dom/css_rules.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
 import 'package:fluffy_js/src/dom/dom_exception.dart';
 import 'package:fluffy_js/src/dom/position_try_descriptors.dart';
+import 'package:fluffy_js/src/dom/rule_text.dart';
 import 'package:fluffy_js/src/dom/style_api.dart';
 import 'package:fluffy_js/src/dom/style_property_map.dart';
 import 'package:fluffy_js/src/dom/typed_om.dart';
@@ -25,6 +26,7 @@ enum CssRuleKind {
   namespace(10),
   supports(12),
   positionTry(0),
+  property(0),
   layerBlock(0),
   container(0),
   grouping(0);
@@ -65,27 +67,156 @@ final class JsCssRule extends JsObject {
   @override
   String get className => 'CSSRule';
 
+  /// The rules nested in a style rule, made on first read.
+  List<JsCssRule>? nested;
+
+  /// The text of the declarations of a style rule, its nested rules left
+  /// out, or the whole body of any other rule.
+  String get declarationText => switch (kind) {
+    CssRuleKind.style => RuleText.splitBody(body).$1,
+    _ => body,
+  };
+
+  /// The rule as script reads it, serialized as Chrome writes it.
   String get cssText {
     final inner = children;
     if (inner != null) {
-      return '$prelude { ${inner.map((rule) => rule.cssText).join(' ')} }';
+      if (kind == CssRuleKind.keyframes) {
+        final frames = [for (final rule in inner) '  ${rule.cssText}\n'];
+        return '$prelude { \n${frames.join()}}';
+      }
+      final head = switch (kind) {
+        CssRuleKind.media => RuleText.media(prelude),
+        _ => prelude,
+      };
+      final rules = [
+        for (final rule in inner) '  ${RuleText.indent(rule.cssText)}\n',
+      ];
+      return '$head {\n${rules.join()}}';
+    }
+    return switch (kind) {
+      CssRuleKind.import => '${RuleText.import(prelude)};',
+      CssRuleKind.namespace || CssRuleKind.charset => '$prelude;',
+      CssRuleKind.style => _styleText(),
+      CssRuleKind.fontFace => _block(prelude, _fontFaceText()),
+      CssRuleKind.keyframe => _block(RuleText.keyText(prelude), _checked()),
+      CssRuleKind.page ||
+      CssRuleKind.property ||
+      CssRuleKind.positionTry => _block(
+        prelude,
+        serializeDeclarations(parseDeclarations(body)),
+      ),
+      _ => '$prelude { ${body.trim()} }',
+    };
+  }
+
+  /// The rule as the style engine is given it again after script changed
+  /// its sheet: the declarations as written, values the engine may not
+  /// know of kept.
+  String get sourceText {
+    final inner = children;
+    if (inner != null) {
+      return '$prelude { ${inner.map((rule) => rule.sourceText).join(' ')} }';
     }
     return switch (kind) {
       CssRuleKind.import ||
       CssRuleKind.namespace ||
       CssRuleKind.charset => '$prelude;',
-      CssRuleKind.style ||
+      CssRuleKind.style => _block(
+        prelude,
+        [
+          serializeDeclarations(parseDeclarations(declarationText)),
+          nestedText,
+        ].where((part) => part.isNotEmpty).join(' '),
+      ),
       CssRuleKind.fontFace ||
       CssRuleKind.page ||
+      CssRuleKind.property ||
       CssRuleKind.positionTry ||
-      CssRuleKind.keyframe => switch (serializeDeclarations(
-        parseDeclarations(body),
-      )) {
-        '' => '$prelude { }',
-        final declarations => '$prelude { $declarations }',
-      },
+      CssRuleKind.keyframe => _block(
+        prelude,
+        serializeDeclarations(parseDeclarations(body)),
+      ),
       _ => '$prelude { ${body.trim()} }',
     };
+  }
+
+  /// A font face's descriptors with their addresses quoted and their code
+  /// points written short, as Chrome writes them.
+  String _fontFaceText() => serializeDeclarations([
+    for (final (name, value) in parseDeclarations(body))
+      switch (name.toLowerCase()) {
+        'src' => (name, RuleText.urls(value)),
+        'unicode-range' => (name, RuleText.unicodeRange(value)),
+        _ => (name, value),
+      },
+  ]);
+
+  String _checked() => serializeDeclarations(checkedDeclarations());
+
+  String? _checkedFrom;
+  List<(String, String)> _checkedList = const [];
+
+  /// The declarations as a browser keeps them: invalid ones dropped, values
+  /// in their specified form, a property set twice once.
+  List<(String, String)> checkedDeclarations() {
+    final text = declarationText;
+    if (text != _checkedFrom) {
+      _checkedList = JsStyleObject.checkDeclarations(
+        sheet.api.ctx,
+        parseDeclarations(text),
+      );
+      _checkedFrom = text;
+    }
+    return List.of(_checkedList);
+  }
+
+  /// The text of the rules nested in a style rule's body.
+  String get nestedText => switch (nested) {
+    final List<JsCssRule> rules =>
+      rules.map((rule) => rule.sourceText).join(' '),
+    null => switch (kind) {
+      CssRuleKind.style => RuleText.splitBody(body).$2.join(' '),
+      _ => '',
+    },
+  };
+
+  static String _block(String head, String declarations) =>
+      switch (declarations) {
+        '' => '$head { }',
+        final text => '$head { $text }',
+      };
+
+  /// The selector as script reads it; a nested rule's relative selector
+  /// starts from its parent, `&`.
+  String get selectorText {
+    final selector = RuleText.selector(prelude);
+    final relative =
+        parent?.kind == CssRuleKind.style &&
+        (selector.startsWith('>') ||
+            selector.startsWith('+') ||
+            selector.startsWith('~'));
+    return switch (relative) {
+      true => '& $selector',
+      false => selector,
+    };
+  }
+
+  String _styleText() {
+    final selector = selectorText;
+    final declarations = _checked();
+    final inner = nested ?? sheet.api.nestedRules(this);
+    if (inner.isEmpty) return _block(selector, declarations);
+    final lines = [
+      if (declarations.isNotEmpty)
+        for (final declaration in declarations.split('; '))
+          switch (declaration.endsWith(';')) {
+            true => '  $declaration\n',
+            false => '  $declaration;\n',
+          },
+      for (final rule in inner) '  ${RuleText.indent(rule.cssText)}\n',
+    ];
+    return '$selector {\n${lines.join()}}';
   }
 }
 
@@ -168,22 +299,35 @@ final class JsRuleStyle extends JsStyleBase {
   JsObject? get parentRule => rule;
 
   @override
-  List<(String, String)> declarations() => parseDeclarations(rule.body);
+  List<(String, String)> declarations() => switch (rule.kind) {
+    CssRuleKind.style || CssRuleKind.keyframe => rule.checkedDeclarations(),
+    _ => parseDeclarations(rule.body),
+  };
 
   @override
   void store(List<(String, String)> declarations) {
-    rule.body = serializeDeclarations(declarations);
+    _write(serializeDeclarations(declarations));
+  }
+
+  void _write(String declarations) {
+    final nested = rule.nestedText;
+    rule.body = switch (nested.isEmpty) {
+      true => declarations,
+      false => '$declarations $nested',
+    };
     rule.sheet.mutated();
   }
 
   @override
-  String get text => rule.body.trim();
+  String get text => switch (rule.kind) {
+    CssRuleKind.style || CssRuleKind.keyframe => serializeDeclarations(
+      declarations(),
+    ),
+    _ => rule.body.trim(),
+  };
 
   @override
-  set text(String value) {
-    rule.body = value;
-    rule.sheet.mutated();
-  }
+  set text(String value) => _write(value);
 }
 
 /// The declarations of an `@position-try` rule, which take only the
@@ -260,10 +404,36 @@ final class CssomApi {
     JsCssSheet sheet,
     JsCssRule? parent,
     String text,
-  ) => [
-    for (final source in CssText.splitRules(text))
-      ?_makeRule(sheet, parent, source),
-  ];
+  ) {
+    final rules = <JsCssRule>[];
+    // @import and @namespace stand only before every other rule; later ones
+    // are dropped, as a browser drops them.
+    var pastHead = false;
+    for (final source in CssText.splitRules(text)) {
+      final rule = _makeRule(sheet, parent, source);
+      if (rule == null) continue;
+      final lower = rule.prelude.toLowerCase();
+      final isHead =
+          rule.kind == CssRuleKind.import ||
+          rule.kind == CssRuleKind.charset ||
+          lower.startsWith('@namespace');
+      final isLayerList = lower.startsWith('@layer') && rule.children == null;
+      if (isHead && pastHead) continue;
+      if (!isHead && !isLayerList) pastHead = true;
+      rules.add(rule);
+    }
+    return rules;
+  }
+
+  /// The rules nested in the style rule [rule], made on first read.
+  List<JsCssRule> nestedRules(JsCssRule rule) {
+    if (rule.nested case final made?) return made;
+    final texts = RuleText.splitBody(rule.body).$2;
+    if (texts.isEmpty) return const [];
+    return rule.nested = [
+      for (final text in texts) ?_makeRule(rule.sheet, rule, text),
+    ];
+  }
 
   /// The rule [text] holds, or `null` when it is not valid: an
   /// `@position-try` rule without a dashed name.
@@ -312,6 +482,8 @@ final class CssomApi {
       kind = CssRuleKind.layerBlock;
     } else if (lower.startsWith('@container')) {
       kind = CssRuleKind.container;
+    } else if (lower.startsWith('@property') && body != null) {
+      kind = CssRuleKind.property;
     } else if (lower.startsWith('@') && body != null) {
       kind = CssRuleKind.grouping;
     } else if (lower.startsWith('@')) {
@@ -363,7 +535,7 @@ final class CssomApi {
       sheet.dirty = false;
       final rules = sheet.rules;
       if (rules == null) continue;
-      final text = rules.map((rule) => rule.cssText).join('\n');
+      final text = rules.map((rule) => rule.sourceText).join('\n');
       sheet.parsedFrom = text;
       if (sheet.constructed) {
         sheet.text = text;
@@ -397,7 +569,7 @@ final class CssomApi {
       final rules = item.rules;
       out.add(switch (rules) {
         final List<JsCssRule> parsed when item.dirty =>
-          parsed.map((rule) => rule.cssText).join('\n'),
+          parsed.map((rule) => rule.sourceText).join('\n'),
         _ => item.text,
       });
     }
@@ -916,6 +1088,7 @@ final class CssomApi {
     kindProto('CSSFontFaceRule', CssRuleKind.fontFace);
     kindProto('CSSPageRule', CssRuleKind.page);
     kindProto('CSSPositionTryRule', CssRuleKind.positionTry);
+    kindProto('CSSPropertyRule', CssRuleKind.property);
     kindProto('CSSKeyframesRule', CssRuleKind.keyframes);
     kindProto('CSSKeyframeRule', CssRuleKind.keyframe);
     kindProto('CSSNamespaceRule', CssRuleKind.namespace);
@@ -953,10 +1126,14 @@ final class CssomApi {
         );
 
         final styleRule = _kindProtos[CssRuleKind.style] ?? ruleProto;
+        vm.accessor(styleRule, 'cssRules', (thisValue, _) {
+          final rule = _ruleSelf(thisValue);
+          return _ruleList(rule, () => nestedRules(rule));
+        });
         vm.accessor(
           styleRule,
           'selectorText',
-          (thisValue, _) => _ruleSelf(thisValue).prelude,
+          (thisValue, _) => _ruleSelf(thisValue).selectorText,
           (thisValue, args) {
             final rule = _ruleSelf(thisValue);
             rule.prelude = vm.toStringValue(argAt(args, 0)).trim();
@@ -997,7 +1174,7 @@ final class CssomApi {
         vm.accessor(
           _kindProtos[CssRuleKind.keyframe] ?? ruleProto,
           'keyText',
-          (thisValue, _) => _ruleSelf(thisValue).prelude,
+          (thisValue, _) => RuleText.keyText(_ruleSelf(thisValue).prelude),
           (thisValue, args) {
             final rule = _ruleSelf(thisValue);
             rule.prelude = vm.toStringValue(argAt(args, 0)).trim();
