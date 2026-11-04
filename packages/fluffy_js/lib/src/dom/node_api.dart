@@ -1,4 +1,5 @@
 import 'package:fluffy_core/fluffy_core.dart';
+import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_js/src/builtins/helpers.dart';
 import 'package:fluffy_js/src/dom/collections.dart';
 import 'package:fluffy_js/src/dom/dom_context.dart';
@@ -1321,6 +1322,13 @@ final class NodeApi {
         entry.key,
         (thisValue, _) {
           final node = _self(thisValue);
+          final isImage = arena.tagAtom[node] == Atoms.img;
+          if (isImage && (entry.key == 'width' || entry.key == 'height')) {
+            if (_renderedImageSize(node, entry.key == 'width')
+                case final rendered?) {
+              return rendered;
+            }
+          }
           final raw = arena.attribute(node, _atom(entry.value));
           final isCanvas = arena.tagAtom[node] == _atom('canvas');
           return switch (int.tryParse(raw ?? '')) {
@@ -1346,6 +1354,25 @@ final class NodeApi {
         },
       );
     }
+  }
+
+  /// The width or height of the picture [node] as it is rendered, inside
+  /// its padding and borders, as an image's `width` and `height` read it;
+  /// `null` when it is not rendered, and they read its attributes.
+  int? _renderedImageSize(int node, bool width) {
+    final environment = ctx.environment;
+    environment.ensureLayoutFor(node);
+    final box = environment.boundingBox(node);
+    if (box == null) return null;
+    final inside = environment.clientBox(node);
+    double padding(int prop) => environment.usedLength(node, prop) ?? 0;
+    final size = switch (width) {
+      true =>
+        inside.width - padding(Prop.paddingLeft) - padding(Prop.paddingRight),
+      false =>
+        inside.height - padding(Prop.paddingTop) - padding(Prop.paddingBottom),
+    };
+    return size.round();
   }
 
   void _layoutProperties(JsObject proto) {

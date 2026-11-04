@@ -81,10 +81,19 @@ final class PreviewImages extends ReplacedSizes {
   final Map<String, Future<bool>> _loads = {};
   final Set<String> _failed = {};
 
+  /// A picture that failed to load, or one with alt text and no source,
+  /// which Chrome shows as that text as it shows a broken one.
   @override
   bool isBroken(int node) {
     final source = _sourceOf(node);
-    return source != null && _failed.contains(source);
+    if (source != null && source.trim().isNotEmpty) {
+      return _failed.contains(source);
+    }
+    final current = document;
+    if (current == null) return false;
+    final arena = current.arena;
+    final alt = arena.attribute(node, arena.atoms.intern('alt')) ?? '';
+    return alt.trim().isNotEmpty && ReplacedSizes.namesNoImage(arena, node);
   }
 
   /// Where a script's `<canvas>` drawings come from; set by the session.

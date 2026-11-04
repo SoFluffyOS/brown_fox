@@ -91,6 +91,34 @@ void main() {
       preview.dispose();
     });
 
+    test('a picture with alt text and no source is its icon and its text, '
+        'and its width and height read what is rendered', () {
+      final preview = session();
+      load(
+        preview,
+        '<!DOCTYPE html><html><body><img id="a" alt="i" width="10" height="20">'
+        '<span id="w" style="display: inline-block">i</span>'
+        '<img id="b" alt="" width="10" height="20">'
+        '<img id="c" width="10"><img id="d"></body></html>',
+      );
+      final document = preview.document;
+      final text = document.boxOf('w').width;
+      expect(document.boxOf('a').width, 16 + text);
+      expect(document.boxOf('b').width, 10);
+      preview.runtime?.runScript(
+        'document.getElementById("w").textContent = ["a", "b", "c", "d"]'
+        '.map(id => document.getElementById(id))'
+        '.map(e => e.width + "x" + e.height).join(" ");',
+      );
+      final read = document.arena.textContent(document.byId('w'));
+      final shown = document.boxOf('a');
+      expect(
+        read,
+        '${shown.width.round()}x${shown.height.round()} 10x20 10x0 0x0',
+      );
+      preview.dispose();
+    });
+
     test('a preloaded sheet its onload turns into a stylesheet applies, as '
         'pages load their sheets late', () async {
       write('late.css', 'p { color: #445566 }');

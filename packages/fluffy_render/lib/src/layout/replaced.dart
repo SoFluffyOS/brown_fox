@@ -67,7 +67,12 @@ class ReplacedSizes {
     final attributeHeight = _pixels(arena, node, Atoms.height);
     switch (tag) {
       case Atoms.img:
-        return _image(node, attributeWidth, attributeHeight);
+        return _image(
+          node,
+          attributeWidth,
+          attributeHeight,
+          sourceless: namesNoImage(arena, node),
+        );
       case Atoms.input:
         return _input(arena, node, style, attributeWidth, attributeHeight);
       case Atoms.textarea:
@@ -119,11 +124,28 @@ class ReplacedSizes {
     return ui.Size(image.width.toDouble(), image.height.toDouble());
   }
 
+  /// Whether the picture [node] names no image at all: no `src`, no
+  /// `srcset` and no `<picture>` around it, so none will ever load.
+  static bool namesNoImage(DocumentArena arena, int node) {
+    final source = arena.attribute(node, Atoms.srcAttr) ?? '';
+    if (source.trim().isNotEmpty) return false;
+    if (arena.attribute(node, arena.atoms.intern('srcset')) != null) {
+      return false;
+    }
+    final parent = arena.parentIdx[node];
+    return parent == DocumentArena.noNode ||
+        arena.tagAtom[parent] != arena.atoms.intern('picture');
+  }
+
+  /// A picture with one size given and no image to give the other: while
+  /// one may still load, the other follows a square; when none ever will,
+  /// as Chrome lays it out, it is 0.
   ReplacedBox _image(
     int node,
     double? attributeWidth,
-    double? attributeHeight,
-  ) {
+    double? attributeHeight, {
+    required bool sourceless,
+  }) {
     // Both sizes given: the picture's own size does not matter.
     if ((attributeWidth, attributeHeight) case (final width?, final height?)) {
       reached(node);
@@ -139,15 +161,17 @@ class ReplacedSizes {
         naturalHeight > 0;
     switch ((attributeWidth, attributeHeight)) {
       case (final width?, null):
-        final ratio = switch (known) {
-          true => (naturalHeight ?? 0) / (naturalWidth ?? 1),
-          false => 1.0,
+        final ratio = switch ((known, sourceless)) {
+          (true, _) => (naturalHeight ?? 0) / (naturalWidth ?? 1),
+          (false, true) => 0.0,
+          (false, false) => 1.0,
         };
         return (width: width, height: width * ratio, ratio: known);
       case (null, final height?):
-        final ratio = switch (known) {
-          true => (naturalWidth ?? 0) / (naturalHeight ?? 1),
-          false => 1.0,
+        final ratio = switch ((known, sourceless)) {
+          (true, _) => (naturalWidth ?? 0) / (naturalHeight ?? 1),
+          (false, true) => 0.0,
+          (false, false) => 1.0,
         };
         return (width: height * ratio, height: height, ratio: known);
     }
@@ -181,7 +205,12 @@ class ReplacedSizes {
       case 'color':
         return (width: 50, height: 27, ratio: false);
       case 'image':
-        return _image(node, attributeWidth, attributeHeight);
+        return _image(
+          node,
+          attributeWidth,
+          attributeHeight,
+          sourceless: false,
+        );
     }
     final size =
         int.tryParse(arena.attribute(node, arena.atoms.intern('size')) ?? '') ??

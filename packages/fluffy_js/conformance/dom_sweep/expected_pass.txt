@@ -547,6 +547,8 @@ input.minmax.props
 input.placeholder
 input.autocomplete
 input.readOnly
+input.width.height
+layout.img.alt.width
 input.showPicker
 input.dirty.reset
 textarea.props

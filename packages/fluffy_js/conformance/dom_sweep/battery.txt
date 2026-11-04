@@ -564,7 +564,8 @@ input.minmax.props | var i=$('#i2'); return [i.min, i.max, i.step, $('#i1').min]
 input.placeholder | var i=$('#i1'); i.placeholder='p'; return [i.getAttribute('placeholder'), i.placeholder]
 input.autocomplete | return [$('#i1').autocomplete, typeof $('#i1').autofocus]
 input.readOnly | var i=$('#i1'); i.readOnly=true; return [i.getAttribute('readonly'), i.matches(':read-only')]
-input.width.height | return [$('#img').width, $('#img').height, $('#i1').width]
+input.width.height | var m=$('#img'); m.alt=''; return [m.width, m.height, $('#i1').width]
+layout.img.alt.width | S.insertAdjacentHTML('beforeend','<img id=q alt="i" width=10 height=20><span id=w>i</span><img id=q2 width=10>'); var q=$('#q'), w=$('#w').getBoundingClientRect(); return [q.width - Math.round(16 + w.width), q.getBoundingClientRect().width > 16, $('#q2').width, $('#q2').height]
 input.showPicker | return typeof $('#dt').showPicker
 input.dirty.reset | var i=$('#i1'); i.value='x'; $('#f').reset(); i.setAttribute('value','y'); return i.value
 textarea.props | var t=$('#ta'); return [t.value, t.defaultValue, t.textLength, t.type, t.rows, t.cols, t.wrap, t.form.id]
