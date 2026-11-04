@@ -892,6 +892,47 @@ final class SvgRenderer
     _depth--;
   }
 
+  /// The `<filter>` element a CSS `filter` value names when it is a single
+  /// `url(#id)`, or [DocumentArena.noNode]. One without primitives counts:
+  /// it hides what it filters.
+  int filterNamed(String value) => switch (_filterOfText(value.trim())) {
+    _FilterElement(:final element) => element,
+    _BrokenFilter() => _brokenFilterOf(value),
+    _ => DocumentArena.noNode,
+  };
+
+  int _brokenFilterOf(String value) {
+    final match = RegExp(
+      r'''^url\(\s*["']?#([^"')\s]+)["']?\s*\)$''',
+    ).firstMatch(value.trim());
+    if (match == null) return DocumentArena.noNode;
+    return arena.elementById(_atoms.intern(match.group(1) ?? ''));
+  }
+
+  /// Draws what [draw] draws through the `<filter>` [filter], for an HTML
+  /// box whose border box is [box] (the bounding box the filter's
+  /// `objectBoundingBox` units read), as Chrome applies `filter: url()`
+  /// to a box of the page. A filter without primitives draws nothing.
+  void drawFiltered(
+    ui.Canvas canvas,
+    int filter,
+    ui.Rect box,
+    void Function(ui.Canvas canvas) draw,
+  ) {
+    if (!_filters.hasPrimitives(filter)) return;
+    final savedWidth = _viewportWidth;
+    final savedHeight = _viewportHeight;
+    _viewportWidth = box.width;
+    _viewportHeight = box.height;
+    _activeCanvas = canvas;
+    try {
+      _filters.apply(canvas, filter, filter, draw, box: box);
+    } finally {
+      _viewportWidth = savedWidth;
+      _viewportHeight = savedHeight;
+    }
+  }
+
   /// The filters being applied, so one an `<feImage>` reaches again is
   /// not applied within itself.
   final Set<int> _filtering = {};
@@ -900,7 +941,11 @@ final class SvgRenderer
   _Filter _filterOf(ComputedStyle style) {
     final atom = style.rawAtom(Prop.filter);
     if (atom < 0) return const _NoFilter();
-    final text = _atoms.resolve(atom).trim();
+    return _filterOfText(_atoms.resolve(atom).trim());
+  }
+
+  /// The filter a `filter` value [text] names.
+  _Filter _filterOfText(String text) {
     final match = RegExp(
       r'''^url\(\s*["']?#([^"')\s]+)["']?\s*\)$''',
     ).firstMatch(text);

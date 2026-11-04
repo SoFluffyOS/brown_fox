@@ -184,4 +184,20 @@ void main() {
     // Half red over white: green and blue at half, not three quarters.
     expect((pixel >> 8) & 0xFF, inInclusiveRange(125, 130));
   });
+
+  test('filter: url() draws an HTML box through an SVG filter', () async {
+    final px = await render(
+      '<svg width="0" height="0" style="position:absolute">'
+      '<filter id="f" x="0" y="0" width="1" height="1">'
+      '<feFlood flood-color="#00ff00"/><feComposite in2="SourceAlpha" '
+      'operator="in"/></filter><filter id="none"></filter></svg>'
+      '<div style="width:50px;height:50px;background:#f00;filter:url(#f)">'
+      '</div><div style="width:50px;height:50px;background:#f00;'
+      'filter:url(#none)"></div>',
+    );
+    expect(px.at(25, 25), 0xFF00FF00);
+    // A filter without primitives hides the box.
+    expect(px.at(25, 75), 0xFFFFFFFF);
+    expect(px.at(75, 25), 0xFFFFFFFF);
+  });
 }

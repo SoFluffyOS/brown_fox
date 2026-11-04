@@ -778,10 +778,19 @@ final class HtmlPainter {
       true => null,
       false => _filterOf(style),
     };
+    // A `filter: url()` naming an SVG `<filter>` of the page draws the box
+    // through it.
+    final svgFilter = switch (filter == null &&
+        engine.arena.tagAtom[node] != Atoms.svg) {
+      true => _svgFilterOf(style),
+      false => DocumentArena.noNode,
+    };
     // A drop shadow needs what the box draws twice, so the box is recorded
     // and drawn through the filter's functions in order.
     final filterCanvas = canvas;
-    final filterRecorder = switch (filter?.hasShadow ?? false) {
+    final recordsForFilter =
+        (filter?.hasShadow ?? false) || svgFilter != DocumentArena.noNode;
+    final filterRecorder = switch (recordsForFilter) {
       true => ui.PictureRecorder(),
       false => null,
     };
@@ -1004,7 +1013,17 @@ final class HtmlPainter {
       canvas.restore();
     }
     if (visibleBox) _backgrounds.paintOutline(canvas, style, rounded);
-    if (filterRecorder != null && filter != null) {
+    if (filterRecorder != null && svgFilter != DocumentArena.noNode) {
+      canvas = filterCanvas;
+      final content = filterRecorder.endRecording();
+      _svg.drawFiltered(
+        canvas,
+        svgFilter,
+        ui.Rect.fromLTWH(x, y, width, height),
+        (target) => target.drawPicture(content),
+      );
+      content.dispose();
+    } else if (filterRecorder != null && filter != null) {
       canvas = filterCanvas;
       final content = filterRecorder.endRecording();
       filter.drawThrough(
@@ -1073,6 +1092,17 @@ final class HtmlPainter {
       (null, final second?) => second,
       _ => null,
     };
+  }
+
+  /// The SVG `<filter>` a `filter: url(#id)` of [style] names, or
+  /// [DocumentArena.noNode]; looked up each time, as scripts add and take
+  /// away filters.
+  int _svgFilterOf(ComputedStyle style) {
+    final atom = style.rawAtom(Prop.filter);
+    if (atom < 0) return DocumentArena.noNode;
+    final text = _engine.arena.atoms.resolve(atom);
+    if (!text.contains('url(')) return DocumentArena.noNode;
+    return _svg.filterNamed(text);
   }
 
   final Map<int, FilterEffect?> _filterCache = {};

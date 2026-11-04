@@ -128,13 +128,18 @@ final class SvgFilterEffect {
   String? _attribute(int node, int name) => _arena.attribute(node, name);
 
   /// Draws what [draw] paints for the element [node] through [filter].
+  ///
+  /// [box], when given, is the bounding box of what is filtered in place of
+  /// the box of [node], as for an HTML box a `filter: url()` names a
+  /// `<filter>` for.
   void apply(
     ui.Canvas canvas,
     int node,
     int filter,
-    void Function(ui.Canvas canvas) draw,
-  ) {
-    final bounds = host.localBounds(node);
+    void Function(ui.Canvas canvas) draw, {
+    ui.Rect? box,
+  }) {
+    final bounds = box ?? host.localBounds(node);
     final userUnits =
         (_attribute(filter, _filterUnits) ?? '').trim() == 'userSpaceOnUse';
     if (!userUnits && (bounds == null || bounds.isEmpty)) return;
