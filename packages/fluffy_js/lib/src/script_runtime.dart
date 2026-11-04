@@ -48,7 +48,6 @@ import 'package:fluffy_js/src/dom/typed_om.dart';
 import 'package:fluffy_js/src/dom/url_api.dart';
 import 'package:fluffy_js/src/dom/url_pattern_api.dart';
 import 'package:fluffy_js/src/dom/view_transition_api.dart';
-import 'package:fluffy_js/src/dom/websocket_api.dart';
 import 'package:fluffy_js/src/dom/window_api.dart';
 import 'package:fluffy_js/src/dom/window_extras.dart';
 import 'package:fluffy_js/src/dom/xml_serializer.dart';
@@ -116,8 +115,6 @@ final class ScriptRuntime
     ctx.onClick = (node) => onClickRequest?.call(node) ?? false;
     ctx.onSubmit = (node) => onSubmitRequest?.call(node);
     ctx.onTitleChanged = (title) => onTitleChanged?.call(title);
-    ctx.cookieReader = () => cookieReader?.call();
-    ctx.cookieWriter = (cookie) => cookieWriter?.call(cookie) ?? false;
     ctx.onNodeInserted = _nodeInserted;
     ctx.onInlineHandler = _markInlineHandler;
     ctx.activeElement = () => activeElement?.call() ?? DocumentArena.noNode;
@@ -249,7 +246,6 @@ final class ScriptRuntime
     PerformanceApi(ctx, eventTargets, exceptions, clock: _clock).install();
     MessagingApi(ctx, eventTargets, dispatchWindowEvent).install();
     IdbApi(ctx, eventTargets, exceptions).install();
-    sockets = WebSocketApi(ctx, window, eventTargets, network.data)..install();
     AnimationApi(ctx, eventTargets, exceptions, cssom, typedOm).install();
     _windowHandlers();
     observers = ObserverHub(ctx, _clock)
@@ -381,7 +377,6 @@ final class ScriptRuntime
   late final WindowApi window;
   late final NetworkApi network;
   late final ObserverHub observers;
-  late final WebSocketApi sockets;
 
   /// Loads `<script type="module">` code and what it imports.
   late final ModuleLoader modules;
@@ -494,12 +489,6 @@ final class ScriptRuntime
   void Function(int node)? onSubmitRequest;
   void Function(String title)? onTitleChanged;
 
-  /// The page's cookies as `document.cookie` shows them, or `null` to keep
-  /// them inside the script runtime.
-  String? Function()? cookieReader;
-
-  /// Stores an assignment to `document.cookie`; returns whether it did.
-  bool Function(String cookie)? cookieWriter;
   int Function()? activeElement;
 
   /// The element in [root] a dialog or popover that opens gives focus to:
@@ -1015,7 +1004,6 @@ final class ScriptRuntime
   bool get blocksPageCache =>
       registry.hasWindowListeners('unload') ||
       _bodyHandles('onunload') ||
-      sockets.hasOpenSocket ||
       realm.blocksPageCache;
 
   bool _bodyHandles(String attribute) {

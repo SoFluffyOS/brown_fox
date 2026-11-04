@@ -3,11 +3,13 @@
 library;
 
 export 'package:fluffy_js/src/ast/ast.dart';
+export 'package:fluffy_js/src/builtins/binary.dart' show BinaryData;
 export 'package:fluffy_js/src/builtins/builtins.dart';
 export 'package:fluffy_js/src/builtins/typed_arrays.dart'
     show JsArrayBuffer, JsTypedArray, TypedKind;
 export 'package:fluffy_js/src/compile/script_compile_worker.dart';
 export 'package:fluffy_js/src/dom/clipboard_access.dart';
+export 'package:fluffy_js/src/dom/document_cookies.dart';
 export 'package:fluffy_js/src/dom/dom_context.dart'
     show
         DomBox,
@@ -38,9 +40,8 @@ export 'package:fluffy_js/src/dom/image_data_api.dart'
 export 'package:fluffy_js/src/dom/network_api.dart' show NetworkApi;
 export 'package:fluffy_js/src/dom/network_data.dart'
     show JsBlob, JsFile, NetworkData;
+export 'package:fluffy_js/src/dom/network_fetch.dart' show FetchApi, JsResponse;
 export 'package:fluffy_js/src/dom/timers.dart' show TimerQueue;
-export 'package:fluffy_js/src/dom/websocket_api.dart'
-    show HostSocket, SocketConnector;
 export 'package:fluffy_js/src/dom/window_api.dart'
     show FetchHandler, FetchResponse, FetchSyncHandler, WindowApi;
 export 'package:fluffy_js/src/extension/extension.dart';

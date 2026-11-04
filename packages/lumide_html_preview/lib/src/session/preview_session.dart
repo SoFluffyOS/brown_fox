@@ -8,6 +8,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/fluffy_js.dart';
+import 'package:fluffy_net/fluffy_net.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter/foundation.dart';
 import 'package:lumide_html_preview/src/canvas/canvas2d.dart';
@@ -1130,9 +1131,10 @@ class PreviewSession extends ChangeNotifier {
       ..resolveScript = _readScript
       ..resolveModule = _readModule
       ..loadScriptAsync = _scriptLoader(runtime, module: false)
-      ..loadModuleAsync = _scriptLoader(runtime, module: true)
-      ..cookieReader = _readCookies
-      ..cookieWriter = _writeCookie;
+      ..loadModuleAsync = _scriptLoader(runtime, module: true);
+    runtime.extension<PageCookies>()
+      ?..reader = _readCookies
+      ..writer = _writeCookie;
     runtime.fonts.host = PageFontsHost(_pageFonts, () {
       // A style a script just added counts, as it does in a browser.
       _flushSheetChanges();
@@ -1141,14 +1143,17 @@ class PreviewSession extends ChangeNotifier {
     runtime.window
       ..fetchHandler = _fetch
       ..fetchSyncHandler = ((url, method, body, headers) => _fetchLocal(url))
-      ..socketConnector = switch ((_remote, openWebSocket)) {
-        (null, _) => null,
-        (_, null) => IoHostSocket.connect,
-        (_, final open?) => (url, protocols) async => IoHostSocket.over(
-          await open(Uri.parse(url), protocols),
-        ),
-      }
       ..onLocalStorageChanged = null;
+    runtime.extension<WebSocketApi>()?.connector = switch ((
+      _remote,
+      openWebSocket,
+    )) {
+      (null, _) => null,
+      (_, null) => IoHostSocket.connect,
+      (_, final open?) => (url, protocols) async => IoHostSocket.over(
+        await open(Uri.parse(url), protocols),
+      ),
+    };
     images.blobBytes = (url) => runtime.network.data.blobUrls[url]?.bytes;
     final canvases = Canvas2dBackend(
       runtime: runtime,

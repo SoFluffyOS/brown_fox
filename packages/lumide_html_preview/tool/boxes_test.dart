@@ -26,6 +26,7 @@ void main() {
         sources: FileSystemSources(),
         host: RecordingPreviewHost(),
         entryPath: html,
+        extensions: allScriptExtensions,
         fonts: switch (realFonts) {
           true => FontResolver(),
           false => FontResolver(

@@ -1750,21 +1750,9 @@ final class NodeApi {
     vm.accessor(
       proto,
       'cookie',
-      (_, _) =>
-          ctx.cookieReader?.call() ??
-          ctx.cookies.entries
-              .map((entry) => '${entry.key}=${entry.value}')
-              .join('; '),
+      (_, _) => ctx.cookies?.read() ?? '',
       (_, args) {
-        final written = _string(args, 0);
-        if (ctx.cookieWriter?.call(written) ?? false) return undefined;
-        final pair = written.split(';').first;
-        final equals = pair.indexOf('=');
-        if (equals > 0) {
-          ctx.cookies[pair.substring(0, equals).trim()] = pair
-              .substring(equals + 1)
-              .trim();
-        }
+        ctx.cookies?.write(_string(args, 0));
         return undefined;
       },
     );

@@ -15,6 +15,8 @@ dependencies:
     path: ../fluffy_html
   fluffy_js:
     path: ../fluffy_js
+  fluffy_net:
+    path: ../fluffy_net
   fluffy_render:
     path: ../fluffy_render
   path: ^1.9.1

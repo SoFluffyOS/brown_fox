@@ -1,13 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:fluffy_js/src/builtins/binary.dart';
-import 'package:fluffy_js/src/builtins/helpers.dart';
-import 'package:fluffy_js/src/dom/dom_context.dart';
-import 'package:fluffy_js/src/dom/event_target.dart';
-import 'package:fluffy_js/src/dom/network_data.dart';
-import 'package:fluffy_js/src/dom/window_api.dart';
-import 'package:fluffy_js/src/vm/interpreter.dart';
-import 'package:fluffy_js/src/vm/values.dart';
+import 'package:fluffy_js/fluffy_js.dart';
 
 /// A connection a host opened for a script's `WebSocket`.
 abstract interface class HostSocket {
@@ -54,6 +47,9 @@ final class WebSocketApi {
   final WindowApi window;
   final EventTargets targets;
   final NetworkData data;
+
+  /// Host hook that opens a socket for `new WebSocket(url)`.
+  SocketConnector? connector;
 
   late final JsObject proto;
   final List<JsWebSocket> _sockets = [];
@@ -223,7 +219,7 @@ final class WebSocketApi {
   }
 
   void _connect(JsWebSocket socket, List<String> protocols) {
-    final connector = window.socketConnector;
+    final connector = this.connector;
     if (connector == null) {
       ctx.schedule?.call(() => _fail(socket), 0);
       return;

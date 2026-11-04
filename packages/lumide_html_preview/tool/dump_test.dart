@@ -22,6 +22,7 @@ void main() {
         sources: FileSystemSources(),
         host: RecordingPreviewHost(),
         entryPath: html,
+        extensions: allScriptExtensions,
       );
       session.reload(File(html).readAsStringSync());
       final document = session.document;

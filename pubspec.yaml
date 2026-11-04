@@ -9,6 +9,7 @@ workspace:
   - packages/fluffy_html
   - packages/fluffy_css
   - packages/fluffy_js
+  - packages/fluffy_net
   - packages/fluffy_render
   - packages/lumide_html_preview
   - packages/lumide_html_preview_turbo

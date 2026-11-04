@@ -12,6 +12,9 @@ dependencies:
   fluffy_html:
     path: ../fluffy_html
 dev_dependencies:
+  # The DOM sweep runs with every optional API group, as Chrome has them.
+  fluffy_net:
+    path: ../fluffy_net
   lints: ^6.0.0
   test: ^1.25.0
   vm_service: ^15.4.0

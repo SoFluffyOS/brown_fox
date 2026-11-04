@@ -38,6 +38,7 @@ void main() {
         sources: FileSystemSources(),
         host: RecordingPreviewHost(),
         entryPath: html,
+        extensions: allScriptExtensions,
         fonts: FontResolver(
           sansSerif: 'Ahem',
           monospace: 'Ahem',

@@ -174,6 +174,7 @@ Future<Map<String, Object?>> _measure(String path, String reader) async {
     sources: FileSystemSources(),
     host: RecordingPreviewHost(),
     entryPath: path,
+    extensions: allScriptExtensions,
     fonts: shotFontResolver(),
   );
   try {

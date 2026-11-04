@@ -150,6 +150,7 @@ void main() {
         sources: FileSystemSources(),
         host: host,
         entryPath: html,
+        extensions: allScriptExtensions,
         remote: switch (network) {
           true => HttpRemoteFetcher(),
           false => null,

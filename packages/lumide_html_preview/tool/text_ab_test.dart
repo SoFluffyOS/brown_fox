@@ -31,6 +31,7 @@ void main() {
           sources: FileSystemSources(),
           host: RecordingPreviewHost(),
           entryPath: page.path,
+          extensions: allScriptExtensions,
           fonts: FontResolver(),
         );
         session.document.pump(1280, 800);

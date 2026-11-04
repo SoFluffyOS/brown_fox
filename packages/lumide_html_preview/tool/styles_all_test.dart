@@ -41,6 +41,7 @@ void main() {
           sources: FileSystemSources(),
           host: RecordingPreviewHost(),
           entryPath: page.path,
+          extensions: allScriptExtensions,
           fonts: FontResolver(
             sansSerif: 'Ahem',
             monospace: 'Ahem',

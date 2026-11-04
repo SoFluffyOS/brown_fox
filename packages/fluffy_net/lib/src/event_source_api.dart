@@ -1,11 +1,6 @@
 import 'dart:convert';
 
-import 'package:fluffy_js/src/builtins/helpers.dart';
-import 'package:fluffy_js/src/dom/dom_context.dart';
-import 'package:fluffy_js/src/dom/event_target.dart';
-import 'package:fluffy_js/src/dom/network_fetch.dart';
-import 'package:fluffy_js/src/vm/interpreter.dart';
-import 'package:fluffy_js/src/vm/values.dart';
+import 'package:fluffy_js/fluffy_js.dart';
 
 /// A server-sent events connection.
 final class JsEventSource extends JsEventTarget {

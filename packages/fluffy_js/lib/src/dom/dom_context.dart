@@ -4,6 +4,7 @@ import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_html/fluffy_html.dart';
 import 'package:fluffy_js/src/dom/collections.dart';
+import 'package:fluffy_js/src/dom/document_cookies.dart';
 import 'package:fluffy_js/src/dom/element_walk.dart';
 import 'package:fluffy_js/src/vm/interpreter.dart';
 import 'package:fluffy_js/src/vm/values.dart';
@@ -712,14 +713,10 @@ final class DomContext {
   /// The `document` wrapper, set once the DOM is installed.
   late JsDomNode document;
 
-  final Map<String, String> cookies = {};
+  /// The cookies `document.cookie` reads and writes; without them the
+  /// document has none and keeps none.
+  DocumentCookies? cookies;
 
-  /// The host's `document.cookie` value, or `null` to use [cookies].
-  String? Function()? cookieReader;
-
-  /// Hands an assignment to `document.cookie` to the host; returns whether
-  /// it took it, so [cookies] is used otherwise.
-  bool Function(String cookie)? cookieWriter;
   var baseUrl = 'about:blank';
 
   /// The `<script>` element running now, for `document.currentScript`.

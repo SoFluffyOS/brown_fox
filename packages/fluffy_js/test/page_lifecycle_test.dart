@@ -114,16 +114,6 @@ void main() {
       );
     });
 
-    test('an open socket keeps a page out of the cache until it closes', () {
-      final harness = DomHarness('<html><body></body></html>');
-      final never = Completer<HostSocket>();
-      harness.runtime.window.socketConnector = (url, protocols) => never.future;
-      harness.load().run('var socket = new WebSocket("wss://example.com/");');
-      expect(harness.runtime.blocksPageCache, isTrue);
-      harness.run('socket.close();');
-      expect(harness.runtime.blocksPageCache, isFalse);
-    });
-
     test('a hidden tab reports it and hears visibilitychange once', () {
       final harness = page(_listeners)..logs.clear();
       harness.runtime

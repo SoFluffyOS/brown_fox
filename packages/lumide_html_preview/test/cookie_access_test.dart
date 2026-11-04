@@ -1,3 +1,4 @@
+import 'package:fluffy_net/fluffy_net.dart';
 import 'package:fluffy_render/fluffy_render.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumide_html_preview/lumide_html_preview.dart';
@@ -11,6 +12,7 @@ void main() {
       fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
       remote: _NoNetwork(),
       cookies: cookies,
+      extensions: const [NetExtension()],
     );
     preview.reload(html);
     preview.document.pump(400, 300);

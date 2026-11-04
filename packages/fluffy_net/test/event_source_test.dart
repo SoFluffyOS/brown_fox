@@ -1,5 +1,6 @@
 import 'package:fluffy_js/fluffy_js.dart';
 import 'package:fluffy_js/testing/dom_harness.dart';
+import 'package:fluffy_net/fluffy_net.dart';
 import 'package:test/test.dart';
 
 FetchResponse stream(String body, {String type = 'text/event-stream'}) =>
@@ -21,6 +22,7 @@ Future<(String, List<Map<String, String>>)> run(
   final dom = DomHarness(
     '<html><body></body></html>',
     baseUrl: 'https://site.test/app/',
+    extensions: const [NetExtension()],
   );
   final seen = <Map<String, String>>[];
   dom.runtime.window.fetchHandler = (url, method, body, headers) async {

@@ -22,6 +22,7 @@ void main() {
           sources: FileSystemSources(),
           host: RecordingPreviewHost(),
           entryPath: path,
+          extensions: allScriptExtensions,
           fonts: FontResolver(
             sansSerif: 'Ahem',
             monospace: 'Ahem',

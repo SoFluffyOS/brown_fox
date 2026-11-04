@@ -37,6 +37,7 @@ void main() {
         sources: FileSystemSources(),
         host: RecordingPreviewHost(),
         entryPath: html,
+        extensions: allScriptExtensions,
         fonts: FontResolver(),
       )..reload(source);
       await tester.pumpWidget(

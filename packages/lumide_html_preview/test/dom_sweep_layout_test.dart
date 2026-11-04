@@ -57,6 +57,8 @@ void main() {
       host: RecordingPreviewHost(),
       entryPath: p.join(directory.path, 'page.html'),
       fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+      // Chrome has every optional API group, so the sweep does too.
+      extensions: allScriptExtensions,
     );
     addTearDown(session.dispose);
     session.reload(
