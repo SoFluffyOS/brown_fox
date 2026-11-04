@@ -912,7 +912,7 @@ final class SvgRenderer
     if (matrix.isIdentity) return matrix;
     final origin = style.rawAtom(Prop.transformOrigin);
     if (origin < 0) return matrix;
-    final (x, y) = _origin(_atoms.resolve(origin));
+    final (x, y) = _origin(_atoms.resolve(origin), _referenceBox(node, style));
     if (x == 0 && y == 0) return matrix;
     return Affine.translate(
       x,
@@ -961,22 +961,24 @@ final class SvgRenderer
 
   /// The point a `transform-origin` names, against the viewport as the
   /// `view-box` transform box SVG elements have by default.
-  (double, double) _origin(String raw) {
+  ///
+  /// [box] is the reference box (see [_referenceBox]).
+  (double, double) _origin(String raw, ui.Rect box) {
     final words = raw.trim().toLowerCase().split(RegExp(r'\s+'));
     if (words.isEmpty || words.first == 'none') return (0, 0);
     double? horizontal(String word) => switch (word) {
-      'left' => 0,
-      'center' => _viewportWidth / 2,
-      'right' => _viewportWidth,
+      'left' => box.left,
+      'center' => box.center.dx,
+      'right' => box.right,
       'top' || 'bottom' => null,
-      _ => _parseLength(word, _viewportWidth),
+      _ => box.left + _parseLength(word, box.width),
     };
     double? vertical(String word) => switch (word) {
-      'top' => 0,
-      'center' => _viewportHeight / 2,
-      'bottom' => _viewportHeight,
+      'top' => box.top,
+      'center' => box.center.dy,
+      'bottom' => box.bottom,
       'left' || 'right' => null,
-      _ => _parseLength(word, _viewportHeight),
+      _ => box.top + _parseLength(word, box.height),
     };
     final first = words.first;
     final second = switch (words.length > 1) {
@@ -986,9 +988,24 @@ final class SvgRenderer
     // A vertical keyword first swaps the pair: `top left`.
     final swapped = vertical(first) != null && horizontal(first) == null;
     if (swapped) {
-      return (horizontal(second) ?? _viewportWidth / 2, vertical(first) ?? 0);
+      return (horizontal(second) ?? box.center.dx, vertical(first) ?? box.top);
     }
-    return (horizontal(first) ?? 0, vertical(second) ?? _viewportHeight / 2);
+    return (horizontal(first) ?? box.left, vertical(second) ?? box.center.dy);
+  }
+
+  /// The box `transform-origin` refers to: the element's own bounding box
+  /// for `transform-box: fill-box` (or `stroke-box`, taken as the same),
+  /// else the viewport, as `view-box` has it.
+  ui.Rect _referenceBox(int node, ComputedStyle style) {
+    final viewport = ui.Rect.fromLTWH(0, 0, _viewportWidth, _viewportHeight);
+    final atom = style.rawAtom(Prop.transformBox);
+    if (atom < 0) return viewport;
+    final ownBox = switch (_atoms.resolve(atom).trim().toLowerCase()) {
+      'fill-box' || 'stroke-box' || 'content-box' || 'border-box' => true,
+      _ => false,
+    };
+    if (!ownBox) return viewport;
+    return localBounds(node) ?? viewport;
   }
 
   // ───────────── lengths ─────────────

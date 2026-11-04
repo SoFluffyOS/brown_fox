@@ -104,4 +104,17 @@ void main() {
     expect(px.at(15, 65), 0xFF0000FF);
     expect(px.at(15, 45), 0xFFFFFFFF);
   });
+
+  test('transform-box: fill-box turns a shape about its own middle', () async {
+    final px = await renderSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+      '<rect x="60" y="10" width="20" height="10" fill="#f00" '
+      'style="rotate: 90deg; transform-origin: center; '
+      'transform-box: fill-box"/></svg>',
+    );
+    // Upright about (70, 15): 65..75 across, 5..25 down.
+    expect(px.at(70, 22), 0xFFFF0000);
+    expect(px.at(62, 15), 0xFFFFFFFF);
+    expect(px.at(78, 15), 0xFFFFFFFF);
+  });
 }
