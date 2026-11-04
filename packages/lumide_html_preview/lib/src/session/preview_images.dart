@@ -276,6 +276,20 @@ final class PreviewImages extends ReplacedSizes {
   /// Boxes that asked for a picture that was not there yet, by source.
   final Map<String, Set<int>> _waiting = {};
 
+  /// Inline `<svg>` elements that show a picture that was not there yet,
+  /// by source: its arrival only paints them again.
+  final Map<String, Set<int>> _paintWaiting = {};
+
+  @override
+  SvgEmbedded? svgEmbed(int svg, String url) {
+    final ready = super.svgEmbed(svg, url);
+    if (ready != null || _failed.contains(url) || _disposed) return ready;
+    if (svg != DocumentArena.noNode) {
+      _paintWaiting.putIfAbsent(url, () => {}).add(svg);
+    }
+    return null;
+  }
+
   /// Addresses layout sized a generated box by, which need layout again.
   final Set<String> _layoutUrls = {};
 
@@ -329,11 +343,19 @@ final class PreviewImages extends ReplacedSizes {
   /// tell, [onLoaded] answers for the whole page.
   void _arrived(String source) {
     final nodes = _waiting.remove(source);
+    final painted = _paintWaiting.remove(source);
     final usedByLayout = _layoutUrls.remove(source);
     final shown = document;
     if (shown == null || usedByLayout) {
       onLoaded();
       return;
+    }
+    if (painted != null) {
+      final arena = shown.arena;
+      for (final node in painted) {
+        if (node >= arena.length || !arena.isElement(node)) continue;
+        arena.markDirty(node, DirtyFlags.paint);
+      }
     }
     if (nodes != null) {
       final arena = shown.arena;
@@ -426,8 +448,17 @@ final class PreviewImages extends ReplacedSizes {
     final arena = current.arena;
     final loading = arena.atoms.lookup('loading');
     final waits = <Future<bool>>[];
+    final svgImage = arena.atoms.lookup('image');
     for (var node = 0; node < arena.length; node++) {
-      if (arena.tagAtom[node] != Atoms.img || !arena.isConnected(node)) {
+      final tag = arena.tagAtom[node];
+      if (tag == svgImage && svgImage >= 0 && arena.isConnected(node)) {
+        final href = svgImageHref(arena, node)?.trim() ?? '';
+        if (href.isNotEmpty && !href.startsWith('#')) {
+          waits.add(_ensureLoaded(href));
+        }
+        continue;
+      }
+      if (tag != Atoms.img || !arena.isConnected(node)) {
         continue;
       }
       final lazy =
@@ -571,8 +602,18 @@ final class PreviewImages extends ReplacedSizes {
     _decoded.clear();
     _decodedBytes = 0;
     _waiting.clear();
+    _paintWaiting.clear();
     _layoutUrls.clear();
   }
+}
+
+/// The picture an SVG `<image>` [node] names: its `href`, or the older
+/// `xlink:href`.
+String? svgImageHref(DocumentArena arena, int node) {
+  if (arena.attribute(node, Atoms.hrefAttr) case final value?) return value;
+  final xlink = arena.atoms.lookup('xlink:href');
+  if (xlink < 0) return null;
+  return arena.attribute(node, xlink);
 }
 
 /// The bytes inside a `data:` address, or `null` when it is malformed.

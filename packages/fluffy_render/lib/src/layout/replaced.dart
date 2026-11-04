@@ -24,6 +24,22 @@ abstract interface class CanvasLayer {
 /// of them the other follows, as for images.
 typedef ReplacedBox = ({double width, double height, bool ratio});
 
+final Expando<SvgVectorEmbedded> _vectorEmbeds = Expando();
+final Expando<SvgRasterEmbedded> _rasterEmbeds = Expando();
+
+/// [image] as a picture an SVG `<image>` shows, made once per document.
+SvgVectorEmbedded _vectorEmbed(SvgImage image) =>
+    _vectorEmbeds[image] ??= SvgVectorEmbedded(
+      image.width,
+      image.height,
+      image.paint,
+      hasViewBox: image.hasViewBox,
+    );
+
+/// [image] as a picture an SVG `<image>` shows, made once per bitmap.
+SvgRasterEmbedded _rasterEmbed(ui.Image image) =>
+    _rasterEmbeds[image] ??= SvgRasterEmbedded(image);
+
 /// Supplies natural sizes for elements whose content is not in the tree, such
 /// as decoded images. The default knows only what attributes say.
 class ReplacedSizes {
@@ -55,6 +71,17 @@ class ReplacedSizes {
 
   /// The decoded image at a CSS `url()`, once loaded, for backgrounds.
   ui.Image? imageForUrl(String url) => null;
+
+  /// The picture at [url] an `<image>` or `<feImage>` inside the inline
+  /// `<svg>` [svg] shows, once loaded: an SVG file as [svgForUrl] gives it,
+  /// or a bitmap as [imageForUrl] does, so the page's pictures and those of
+  /// its inline SVG share one cache. A host that loads it later paints
+  /// [svg] again when it arrives.
+  SvgEmbedded? svgEmbed(int svg, String url) {
+    if (svgForUrl(url) case final vector?) return _vectorEmbed(vector);
+    if (imageForUrl(url) case final bitmap?) return _rasterEmbed(bitmap);
+    return null;
+  }
 
   /// The content height of the replaced box [node] laid out [width] wide,
   /// for a box the host draws whose height follows its width, such as a

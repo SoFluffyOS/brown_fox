@@ -133,11 +133,7 @@ final class HtmlPainter {
         ),
       ),
       _borderImages = BorderImagePainter(document.arena.atoms),
-      _svg = SvgRenderer(
-        arena: document.arena,
-        styles: document.styles,
-        text: SvgTextStyles(document.layout.text),
-      );
+      _svgEmbeds = _PageSvgEmbeds(document.layout);
 
   final FluffyDocument document;
 
@@ -147,7 +143,13 @@ final class HtmlPainter {
   final BackgroundPainter _backgrounds;
   final BoxShadowPainter _shadows;
   final BorderImagePainter _borderImages;
-  final SvgRenderer _svg;
+  late final SvgRenderer _svg = SvgRenderer(
+    arena: document.arena,
+    styles: document.styles,
+    text: SvgTextStyles(document.layout.text),
+    embeds: _svgEmbeds,
+  );
+  final _PageSvgEmbeds _svgEmbeds;
   final BoxDecorationPainter _decoration = BoxDecorationPainter();
   final ui.Paint _layerPaint = ui.Paint();
   final ui.Paint _blendPaint = ui.Paint();
@@ -2368,6 +2370,7 @@ final class HtmlPainter {
       };
       switch (name) {
         case 'svg':
+          _svgEmbeds.svg = node;
           _svg.paint(canvas, node, target);
         default:
           _paintCanvas(canvas, node, target);
@@ -2472,5 +2475,24 @@ final class HtmlPainter {
     }
     _imagePaint.filterQuality = ui.FilterQuality.medium;
     canvas.drawImageRect(image, source, target, _imagePaint);
+  }
+}
+
+/// The pictures the `<image>` elements of an inline `<svg>` show, from the
+/// page's own image loading (see [ReplacedSizes.svgEmbed]).
+final class _PageSvgEmbeds implements SvgEmbeds {
+  _PageSvgEmbeds(this._engine);
+
+  final LayoutEngine _engine;
+
+  /// The outer `<svg>` being painted, which a picture that arrives later
+  /// paints again.
+  int svg = DocumentArena.noNode;
+
+  @override
+  SvgEmbedded? lookup(String href) {
+    final url = href.trim();
+    if (url.isEmpty || url.startsWith('#')) return null;
+    return _engine.replaced.svgEmbed(svg, url);
   }
 }

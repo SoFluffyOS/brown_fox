@@ -259,8 +259,10 @@ final class ScriptRuntime
       customElements.onArenaMutation(kind, target, related, name, oldValue);
       final isImageSource =
           kind == DocumentArena.mutationAttribute &&
-          name == Atoms.srcAttr &&
-          arena.tagAtom[target] == Atoms.img;
+          switch (arena.tagAtom[target]) {
+            Atoms.img => name == Atoms.srcAttr,
+            final tag => tag == _svgImageAtom && _namesSvgPicture(name),
+          };
       if (isImageSource) {
         onImageSource?.call(target, arena.attribute(target, name) ?? '');
       }
@@ -348,6 +350,14 @@ final class ScriptRuntime
 
   /// The clock the host gave, if any.
   double Function()? _pageClock;
+
+  /// The SVG `<image>` element, whose `href` names a picture as an
+  /// `<img>`'s `src` does.
+  late final int _svgImageAtom = arena.atoms.intern('image');
+  late final int _xlinkHrefAtom = arena.atoms.intern('xlink:href');
+
+  bool _namesSvgPicture(int attribute) =>
+      attribute == Atoms.hrefAttr || attribute == _xlinkHrefAtom;
   late final Interpreter vm;
   late final DomContext ctx;
   late final ListenerRegistry registry;
