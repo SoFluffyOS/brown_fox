@@ -98,12 +98,12 @@ animate.type | var a=$('#box').animate([{opacity:0},{opacity:1}], 100); return [
 animate.cancel | var a=$('#box').animate({opacity:[0,1]}, {duration:100}); a.cancel(); return a.playState
 animate.getAnimations | $('#box').animate([{opacity:0},{opacity:1}], 1000); return $('#box').getAnimations().length
 animate.effect | var a=$('#box').animate([{opacity:0},{opacity:1}], {duration:200, iterations:2}); var t=a.effect.getTiming(); return [t.duration, t.iterations]
-focus.method | var i=$('#i1'); i.focus(); return document.activeElement===i
+layout.focus.method | var i=$('#i1'); i.focus(); return document.activeElement===i
 blur.method | var i=$('#i1'); i.focus(); i.blur(); return document.activeElement===document.body
 focus.nonfocusable | $('#box').focus(); return document.activeElement===document.body
-focus.tabindex | var b=$('#box'); b.tabIndex=0; b.focus(); return document.activeElement===b
-focus.events | var i=$('#i1'), log=[]; ['focus','focusin','blur','focusout'].forEach(function(t){ i.addEventListener(t,function(e){log.push(t+':'+(e instanceof FocusEvent)+':'+e.bubbles)}) }); i.focus(); i.blur(); return log.join(' ')
-matches.focus | var i=$('#i1'); i.focus(); return [i.matches(':focus'), $('#f').matches(':focus-within')]
+layout.focus.tabindex | var b=$('#box'); b.tabIndex=0; b.focus(); return document.activeElement===b
+layout.focus.events | var i=$('#i1'), log=[]; ['focus','focusin','blur','focusout'].forEach(function(t){ i.addEventListener(t,function(e){log.push(t+':'+(e instanceof FocusEvent)+':'+e.bubbles)}) }); i.focus(); i.blur(); return log.join(' ')
+layout.matches.focus | var i=$('#i1'); i.focus(); return [i.matches(':focus'), $('#f').matches(':focus-within')]
 getElementsByClassName | return [$('#box').getElementsByClassName('a').length, S.getElementsByClassName('a b').length]
 qsa.static | var l=S.querySelectorAll('span'); $('#box').appendChild(document.createElement('span')); return [l.length, S.querySelectorAll('span').length]
 qsa.forEach | var n=0; S.querySelectorAll('li').forEach(function(){n++}); return n
@@ -467,7 +467,7 @@ ce.set.false | var b=$('#ce'); b.contentEditable='false'; return [b.isContentEdi
 ce.set.bad | $('#box').contentEditable='maybe'
 ce.plaintext | var b=$('#box'); b.contentEditable='plaintext-only'; return [b.contentEditable, b.isContentEditable]
 ce.inherit | var b=$('#box'); b.contentEditable='inherit'; return [b.hasAttribute('contenteditable'), b.contentEditable]
-ce.focusable | var c=$('#ce'); c.focus(); return document.activeElement===c
+layout.ce.focusable | var c=$('#ce'); c.focus(); return document.activeElement===c
 ce.pseudo | return [$('#ce').matches(':read-write'), $('#box').matches(':read-only'), $('#i1').matches(':read-write')]
 ce.inputMode | var c=$('#ce'); c.inputMode='numeric'; return [c.inputMode, c.getAttribute('inputmode')]
 ce.spellcheck | return [typeof $('#ce').spellcheck, $('#ce').spellcheck]

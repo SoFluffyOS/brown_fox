@@ -94,8 +94,12 @@ animate.type
 animate.cancel
 animate.getAnimations
 animate.effect
+layout.focus.method
 blur.method
 focus.nonfocusable
+layout.focus.tabindex
+layout.focus.events
+layout.matches.focus
 getElementsByClassName
 qsa.static
 qsa.forEach
@@ -439,6 +443,7 @@ ce.set.false
 ce.set.bad
 ce.plaintext
 ce.inherit
+layout.ce.focusable
 ce.pseudo
 ce.inputMode
 ce.spellcheck
