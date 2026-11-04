@@ -71,6 +71,9 @@ final class BlockLayouter {
     bool isRoot = false,
     bool bfcRoot = false,
     ComputedStyle? turnedStyle,
+    // The room the insets of a positioned box take from its containing
+    // block, which its content does not get.
+    double insetWidth = 0,
   }) {
     final arena = engine.arena;
     final store = engine.store;
@@ -238,6 +241,7 @@ final class BlockLayouter {
           _selfAlignment(node, style) != null,
       borderBox,
       definiteHeight,
+      insetWidth,
     );
     borderBoxWidth = _clampWidth(
       node,
@@ -1572,8 +1576,13 @@ final class BlockLayouter {
     bool shrinkToFit,
     bool borderBox,
     double? definiteHeight,
+    double insetWidth,
   ) {
     if (forcedWidth != null) return forcedWidth;
+    final room = math.max(
+      0.0,
+      containingWidth - insetWidth - metrics.marginWidth,
+    );
     final extra = metrics.extraWidth;
     if (style.kindOf(Prop.width) == ValueKind.length) {
       final specified = style.lengthOf(Prop.width, containingWidth);
@@ -1585,14 +1594,13 @@ final class BlockLayouter {
     if (style.kindOf(Prop.width) == ValueKind.keyword) {
       final minimum = engine.intrinsic.minContent(node);
       final maximum = engine.intrinsic.maxContent(node);
-      final available = math.max(0.0, containingWidth - metrics.marginWidth);
       switch (style.keywordOf(Prop.width)) {
         case Kw.minContent:
           return minimum;
         case Kw.maxContent:
           return maximum;
         case Kw.fitContent:
-          return math.min(math.max(minimum, available), maximum);
+          return math.min(math.max(minimum, room), maximum);
       }
     }
     if (replaced != null) {
@@ -1611,7 +1619,7 @@ final class BlockLayouter {
       return replaced.width + extra;
     }
     if (shrinkToFit) {
-      final available = math.max(0.0, containingWidth - metrics.marginWidth);
+      final available = room;
       final maximum = engine.intrinsic.maxContent(node);
       final minimum = engine.intrinsic.minContent(node);
       // Percent padding counts as nothing in intrinsic sizes but takes its

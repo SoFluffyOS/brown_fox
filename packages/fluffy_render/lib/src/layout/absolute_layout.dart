@@ -450,6 +450,11 @@ final class AbsoluteLayouter {
         forcedWidth == null &&
         !widthIsSet &&
         style.kindOf(Prop.width) != ValueKind.auto;
+    // A box sized to its content gets the room its insets leave.
+    final insetWidth = switch (aligned || inArea) {
+      true => 0.0,
+      false => (left ?? 0) + (right ?? 0),
+    };
     engine.block.layout(
       node,
       blockWidth,
@@ -461,6 +466,7 @@ final class AbsoluteLayouter {
               (aligned && !widthIsSet)) &&
           forcedWidth == null,
       bfcRoot: true,
+      insetWidth: insetWidth,
     );
     if (shrink && !aligned) {
       engine.block.layout(
@@ -468,6 +474,7 @@ final class AbsoluteLayouter {
         blockWidth,
         containingHeight: blockHeight,
         bfcRoot: true,
+        insetWidth: insetWidth,
       );
     }
     final boxWidth = engine.width(node);
