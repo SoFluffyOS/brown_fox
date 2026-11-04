@@ -129,11 +129,41 @@ final class LayoutEngine {
   /// Kept in lanes like intrinsic widths: a picture that arrives raises the
   /// layout flag of its box, or retires every cache at once.
   ReplacedBox? measureReplaced(int node, ComputedStyle style) {
-    final box = _measuredReplaced(node, style);
-    if (box == null || !standsUpright(node)) return box;
+    final measured = _measuredReplaced(node, style);
+    if (measured == null) return null;
+    final box = _ruledRatio(node, style, measured);
+    if (!standsUpright(node)) return box;
     // A picture in a turned frame keeps its size as the page sees it, so
     // the frame is given it turned.
     return (width: box.height, height: box.width, ratio: box.ratio);
+  }
+
+  /// [box] in the proportions `aspect-ratio` gives a picture: they replace
+  /// its own unless the value starts with `auto` and it has some. The side
+  /// its height attribute alone gives stays.
+  ReplacedBox _ruledRatio(int node, ComputedStyle style, ReplacedBox box) {
+    final atom = style.rawAtom(Prop.aspectRatio);
+    if (atom < 0) return box;
+    final tag = arena.tagAtom[node];
+    final picture =
+        tag == Atoms.img ||
+        switch (arena.atoms.resolve(tag)) {
+          'svg' || 'canvas' || 'video' => true,
+          _ => false,
+        };
+    if (!picture) return box;
+    final ratio = block.aspectRatio(style);
+    if (ratio == null) return box;
+    final keepsOwn =
+        box.ratio && arena.atoms.resolve(atom).toLowerCase().contains('auto');
+    if (keepsOwn) return box;
+    final heightAlone =
+        arena.attribute(node, Atoms.height) != null &&
+        arena.attribute(node, Atoms.width) == null;
+    if (heightAlone) {
+      return (width: box.height * ratio, height: box.height, ratio: true);
+    }
+    return (width: box.width, height: box.width / ratio, ratio: true);
   }
 
   /// Whether the replaced box [node] is a picture in lines that run down,

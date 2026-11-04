@@ -2,6 +2,18 @@ import 'package:fluffy_render/testing/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test("aspect-ratio replaces a picture's own proportions unless auto", () {
+    final doc = layoutHtml(
+      '<div style="width:300px"><svg id="a" viewBox="0 0 100 50" '
+      'style="aspect-ratio:1/1"></svg><svg id="b" viewBox="0 0 100 50" '
+      'style="aspect-ratio:auto 1/1"></svg><img id="c" width="100" '
+      'height="50" style="aspect-ratio:1/1;height:auto"></div>',
+    );
+    expect(doc.boxOf('a').height, 300);
+    expect(doc.boxOf('b').height, 150);
+    expect(doc.boxOf('c').height, 100);
+  });
+
   test('a shrink-wrapped box with a height and a ratio takes its width', () {
     final doc = layoutHtml(
       '<div id="f" style="float:left;height:50px;aspect-ratio:16/9">'
