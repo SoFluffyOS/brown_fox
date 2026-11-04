@@ -311,7 +311,7 @@ final class RuleIndex {
     }
     if (compound.tag >= 0) return [(kind: _tag, atom: compound.tag)];
     for (final pseudo in compound.pseudos) {
-      if (_stateBit(pseudo.kind) case final bit?) {
+      if (pseudo.kind.stateBit case final bit?) {
         return [(kind: _state, atom: bit)];
       }
     }
@@ -343,17 +343,6 @@ final class RuleIndex {
     }
     return keys;
   }
-
-  static int? _stateBit(PseudoKind kind) => switch (kind) {
-    PseudoKind.hover => StateFlags.hover,
-    PseudoKind.active => StateFlags.active,
-    PseudoKind.focus => StateFlags.focus,
-    PseudoKind.focusWithin => StateFlags.focusWithin,
-    PseudoKind.focusVisible => StateFlags.focusVisible,
-    PseudoKind.fullscreen => StateFlags.fullscreen,
-    PseudoKind.modal || PseudoKind.popoverOpen => StateFlags.topLayer,
-    _ => null,
-  };
 
   /// The only tags a pseudo-class of [kind] can hold for, as the matcher
   /// answers it, or `null` when any element may.

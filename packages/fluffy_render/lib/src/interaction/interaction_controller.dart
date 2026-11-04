@@ -1330,13 +1330,13 @@ final class InteractionController {
     for (final element in previous) {
       if (next.contains(element)) continue;
       _arena.stateFlags[element] &= ~StateFlags.hover;
-      _markState(element, document.styles.usesHover);
+      _markState(element, StateFlags.hover);
       changed = true;
     }
     for (final element in next) {
       if (previous.contains(element)) continue;
       _arena.stateFlags[element] |= StateFlags.hover;
-      _markState(element, document.styles.usesHover);
+      _markState(element, StateFlags.hover);
       changed = true;
     }
     DomEvent boundary(
@@ -1475,7 +1475,7 @@ final class InteractionController {
         case false:
           _arena.stateFlags[element] &= ~StateFlags.active;
       }
-      _markState(element, document.styles.usesActive);
+      _markState(element, StateFlags.active);
     }
     document.notifyChanged();
   }
@@ -1489,11 +1489,10 @@ final class InteractionController {
     editor.end();
     content.end();
     _focused = node;
-    final usesFocus = document.styles.usesFocus;
     if (old != DocumentArena.noNode) {
       _arena.stateFlags[old] &= ~(StateFlags.focus | StateFlags.focusVisible);
-      _markState(old, usesFocus);
-      _setFocusWithin(old, false, usesFocus);
+      _markState(old, StateFlags.focus | StateFlags.focusVisible);
+      _setFocusWithin(old, false);
       _dispatch(DomEvent(_blur, old, bubbles: false, cancelable: false));
       _dispatch(DomEvent(_focusOut, old, cancelable: false));
     }
@@ -1502,8 +1501,8 @@ final class InteractionController {
         true => StateFlags.focus | StateFlags.focusVisible,
         false => StateFlags.focus,
       };
-      _markState(node, usesFocus);
-      _setFocusWithin(node, true, usesFocus);
+      _markState(node, StateFlags.focus | StateFlags.focusVisible);
+      _setFocusWithin(node, true);
       if (_focused == node) editor.begin(node, selectAll: keyboard);
       if (_focused == node && ContentEditor.isHost(_arena, node)) {
         content.begin(node);
@@ -1515,7 +1514,7 @@ final class InteractionController {
   }
 
   /// Sets or clears `:focus-within` on [node] and its flat-tree ancestors.
-  void _setFocusWithin(int node, bool within, bool usesFocus) {
+  void _setFocusWithin(int node, bool within) {
     for (final element in _chain(node)) {
       final had = _arena.stateFlags[element] & StateFlags.focusWithin != 0;
       if (had == within) continue;
@@ -1525,7 +1524,7 @@ final class InteractionController {
         case false:
           _arena.stateFlags[element] &= ~StateFlags.focusWithin;
       }
-      if (usesFocus) _arena.markDirty(element, DirtyFlags.style);
+      document.styles.stateChanged(element, StateFlags.focusWithin);
     }
   }
 
@@ -1538,8 +1537,12 @@ final class InteractionController {
     };
   }
 
-  void _markState(int node, bool usesState) {
-    if (usesState) _arena.markDirty(node, DirtyFlags.style);
+  /// Flags what the change of the [states] bits of [node] restyles, and
+  /// its paint, which draws a pressed or focused control.
+  void _markState(int node, int states) {
+    for (var bit = 1; bit <= states; bit <<= 1) {
+      if (states & bit != 0) document.styles.stateChanged(node, bit);
+    }
     _arena.markDirty(node, DirtyFlags.paint);
   }
 

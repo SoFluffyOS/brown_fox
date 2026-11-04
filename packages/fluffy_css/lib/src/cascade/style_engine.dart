@@ -2336,6 +2336,36 @@ final class StyleEngine implements StyleInvalidation {
         use |= _invalidation.ofAttribute(name, _reached);
     }
     if (use & InvalidationSets.everything != 0) return false;
+    _flagReach(node, use);
+    return true;
+  }
+
+  /// Flags what a change to the interaction [state] of [node], a
+  /// [StateFlags] bit, can restyle: [node] alone when only rules about it
+  /// read the state, the elements below, after or above it that rules read
+  /// it of as well, or nothing when no rule reads it. Pressing a button
+  /// changes `:active` on every element up to the root, and restyling each
+  /// one's subtree restyled the whole page.
+  void stateChanged(int node, int state) {
+    if (!arena.isElement(node)) return;
+    if (_indexStale) {
+      arena.markDirty(node, DirtyFlags.style);
+      return;
+    }
+    if (_invalidationStale) _buildInvalidation();
+    _reached.clear();
+    final use = _invalidation.ofState(state, _reached);
+    if (use == 0) return;
+    if (use & InvalidationSets.everything != 0) {
+      arena.markDirty(node, DirtyFlags.style);
+      return;
+    }
+    _flagReach(node, use);
+  }
+
+  /// Flags [node] and what [use], with the subjects in [_reached], says a
+  /// change to it reaches.
+  void _flagReach(int node, int use) {
     arena.markDirty(node, DirtyFlags.ownStyle);
     if (use & InvalidationSets.relational != 0) arena.flagRelational(node);
     if (use & InvalidationSets.siblings != 0) {
@@ -2347,13 +2377,12 @@ final class StyleEngine implements StyleInvalidation {
         sibling = arena.nextSiblingIdx[sibling];
       }
     }
-    if (use & InvalidationSets.descendants == 0) return true;
+    if (use & InvalidationSets.descendants == 0) return;
     if (_reached.any) {
       arena.markDirty(node, DirtyFlags.style);
-      return true;
+      return;
     }
     _flagReached(node);
-    return true;
   }
 
   /// The reach of the classes [node] gained or lost, the subjects below it

@@ -31,6 +31,26 @@ int _change(StyledDocument doc, String id, int name, String value) {
   return doc.engine.stats.nodesStyled;
 }
 
+/// Sets or clears the interaction [state] of [id] and every element above
+/// it, as a press or a hover does, and restyles; returns how many elements
+/// were styled.
+int _setState(StyledDocument doc, String id, int state, {required bool on}) {
+  var node = doc.byId(id);
+  while (node != DocumentArena.noNode && doc.arena.isElement(node)) {
+    switch (on) {
+      case true:
+        doc.arena.stateFlags[node] |= state;
+      case false:
+        doc.arena.stateFlags[node] &= ~state;
+    }
+    doc.engine.stateChanged(node, state);
+    node = doc.arena.parentIdx[node];
+  }
+  doc.engine.stats.reset();
+  doc.engine.resolveDirty();
+  return doc.engine.stats.nodesStyled;
+}
+
 void main() {
   group('a class, id or attribute change restyles what it can reach', () {
     test('a class read above a few subjects restyles only those', () {
@@ -132,6 +152,73 @@ void main() {
       doc.engine.resolveDirty();
       expect(doc.styleOfId('r4').color, _red);
       expect(doc.engine.stats.nodesStyled, lessThan(10));
+    });
+  });
+
+  group('an interaction state restyles what reads it', () {
+    test('a state only the element itself reads restyles its chain', () {
+      final doc = StyledDocument(
+        _rows(300),
+        extraCss: '#link:active { color: red }',
+      );
+      final styled = _setState(doc, 'link', StateFlags.active, on: true);
+      expect(doc.styleOfId('link').color, _red);
+      expect(styled, lessThan(10));
+      expect(
+        _setState(doc, 'link', StateFlags.active, on: false),
+        lessThan(10),
+      );
+      expect(doc.styleOfId('link').color, isNot(_red));
+    });
+
+    test('a state no rule reads restyles nothing', () {
+      final doc = StyledDocument(_rows(300), extraCss: '.row { color: red }');
+      expect(_setState(doc, 'link', StateFlags.hover, on: true), 0);
+    });
+
+    test('a state read above a subject restyles that subject', () {
+      final doc = StyledDocument(
+        _rows(300),
+        extraCss: '.menu:hover a { color: red }',
+      );
+      final styled = _setState(doc, 'menu', StateFlags.hover, on: true);
+      expect(doc.styleOfId('link').color, _red);
+      expect(styled, lessThan(10));
+    });
+
+    test('a state read before a sibling combinator restyles later ones', () {
+      final doc = StyledDocument(
+        _rows(5),
+        extraCss: 'li:focus + li { color: red }',
+      );
+      _setState(doc, 'i4', StateFlags.focus, on: true);
+      expect(doc.styleOfId('i5').color, _red);
+      expect(doc.styleOfId('i6').color, isNot(_red));
+    });
+
+    test('a state read inside :has() restyles the element that asks', () {
+      final doc = StyledDocument(
+        _rows(100),
+        extraCss: '.row:has(:hover) { color: red }',
+      );
+      final cell = doc.arena.firstChildIdx[doc.byId('r4')];
+      doc.arena.stateFlags[cell] |= StateFlags.hover;
+      doc.engine.stateChanged(cell, StateFlags.hover);
+      doc.engine.stats.reset();
+      doc.engine.resolveDirty();
+      expect(doc.styleOfId('r4').color, _red);
+      expect(doc.styleOfId('r5').color, isNot(_red));
+      expect(doc.engine.stats.nodesStyled, lessThan(10));
+    });
+
+    test('a state that changes an inherited value reaches the subtree', () {
+      final doc = StyledDocument(
+        _rows(50),
+        extraCss: '#top:hover { color: red }',
+      );
+      _setState(doc, 'top', StateFlags.hover, on: true);
+      final cell = doc.arena.firstChildIdx[doc.byId('r7')];
+      expect(doc.styleOf(cell).color, _red);
     });
   });
 

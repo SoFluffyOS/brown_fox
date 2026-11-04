@@ -147,6 +147,34 @@ void main() {
       expect(InteractionController(doc).pointerMove(5, 5, 0), Kw.pointer);
     });
 
+    test('a press restyles the pressed chain, not the page', () {
+      final rows = StringBuffer('<button id="go">go</button><ul>');
+      for (var index = 0; index < 300; index++) {
+        rows.write('<li><span>item $index</span></li>');
+      }
+      rows.write('</ul>');
+      final doc = layoutHtml(
+        rows.toString(),
+        css: '#go:active { background: red } li:hover { color: blue }',
+      );
+      final controller = InteractionController(doc);
+      final button = doc.byId('go');
+      final box = doc.layout.borderBoxInDocument(button);
+      final stats = doc.styles.stats;
+      controller.pointerMove(box.left + 2, box.top + 2, 0);
+      doc.pump(800, 600);
+      stats.reset();
+      controller.pointerDown(box.left + 2, box.top + 2, 0);
+      doc.pump(800, 600);
+      expect(doc.styles.styleOf(button).backgroundColor, 0xFFFF0000);
+      expect(stats.nodesStyled, lessThan(10));
+      stats.reset();
+      controller.pointerUp(box.left + 2, box.top + 2, 0);
+      doc.pump(800, 600);
+      expect(doc.styles.styleOf(button).backgroundColor, isNot(0xFFFF0000));
+      expect(stats.nodesStyled, lessThan(10));
+    });
+
     test('no restyle happens when no rule reads hover', () {
       final doc = layoutHtml(
         '<div id="a" style="height:50px"></div>',

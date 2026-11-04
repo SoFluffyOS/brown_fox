@@ -1,3 +1,4 @@
+import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/src/selectors/bloom.dart';
 
 /// How two compounds relate.
@@ -121,6 +122,22 @@ enum PseudoKind {
 
   /// Matches nothing, as `:visited` and `:target` do here.
   never,
+}
+
+/// The interaction state a pseudo-class reads.
+extension PseudoKindState on PseudoKind {
+  /// The [StateFlags] bit this pseudo-class reads, or `null` when it reads
+  /// no interaction state.
+  int? get stateBit => switch (this) {
+    PseudoKind.hover => StateFlags.hover,
+    PseudoKind.active => StateFlags.active,
+    PseudoKind.focus => StateFlags.focus,
+    PseudoKind.focusWithin => StateFlags.focusWithin,
+    PseudoKind.focusVisible => StateFlags.focusVisible,
+    PseudoKind.fullscreen => StateFlags.fullscreen,
+    PseudoKind.modal || PseudoKind.popoverOpen => StateFlags.topLayer,
+    _ => null,
+  };
 }
 
 final class PseudoSelector {

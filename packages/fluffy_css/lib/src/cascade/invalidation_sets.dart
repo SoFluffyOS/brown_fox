@@ -57,8 +57,8 @@ final class InvalidationSubjects {
   }
 }
 
-/// What the rules read of each class, id and attribute name, so a change to
-/// one restyles only the elements whose matching it can change: the element
+/// What the rules read of each class, id and attribute name and each
+/// interaction state, so a change to one restyles only the elements whose matching it can change: the element
 /// itself, the elements below it that a rule's subject could name, the
 /// siblings after it, or the elements a `:has()` looks from.
 final class InvalidationSets {
@@ -84,6 +84,8 @@ final class InvalidationSets {
   final Map<int, InvalidationSubjects> _classSubjects = {};
   final Map<int, InvalidationSubjects> _idSubjects = {};
   final Map<int, InvalidationSubjects> _attributeSubjects = {};
+  final Map<int, int> _states = {};
+  final Map<int, InvalidationSubjects> _stateSubjects = {};
 
   void clear() {
     _classes.clear();
@@ -92,6 +94,8 @@ final class InvalidationSets {
     _classSubjects.clear();
     _idSubjects.clear();
     _attributeSubjects.clear();
+    _states.clear();
+    _stateSubjects.clear();
   }
 
   /// How a change to the class [atom] reaches, as a mask of the uses above;
@@ -104,6 +108,11 @@ final class InvalidationSets {
 
   int ofAttribute(int atom, InvalidationSubjects into) =>
       _use(_attributes, _attributeSubjects, atom, into);
+
+  /// How a change to the interaction state [bit], a [StateFlags] bit such
+  /// as `:hover` reads, reaches; `0` when no rule reads it.
+  int ofState(int bit, InvalidationSubjects into) =>
+      _use(_states, _stateSubjects, bit, into);
 
   static int _use(
     Map<int, int> uses,
@@ -201,6 +210,9 @@ final class InvalidationSets {
       _record(_attributes, _attributeSubjects, attribute.name, use, subject);
     }
     for (final pseudo in compound.pseudos) {
+      if (pseudo.kind.stateBit case final bit?) {
+        _record(_states, _stateSubjects, bit, use, subject);
+      }
       final inner = switch (pseudo.kind) {
         PseudoKind.has => relational,
         PseudoKind.not || PseudoKind.isMatch => forced,
