@@ -519,9 +519,41 @@ final class FlexLayouter {
     if (!isText && style.kindOf(maxProp) == ValueKind.length) {
       item.maxMain = toBorderBox(style.lengthOf(maxProp, basisBasis));
     }
+    // `max-content` and the like name the item's own content widths.
+    if (!isText && isRow) {
+      if (_contentLimit(item, maxProp, contentWidth) case final limit?) {
+        item.maxMain = limit;
+      }
+      if (_contentLimit(item, minProp, contentWidth) case final limit?) {
+        item.minMain = limit;
+      }
+    }
     if (!basis.isNaN) {
       item.hypothetical = math.min(math.max(basis, item.minMain), item.maxMain);
     }
+  }
+
+  /// The border-box width a `min-content`, `max-content` or `fit-content`
+  /// value of [prop] gives the row item [item], or `null` for another value.
+  double? _contentLimit(_Item item, int prop, double contentWidth) {
+    final style = item.style;
+    if (style.kindOf(prop) != ValueKind.keyword) return null;
+    final keyword = style.keywordOf(prop);
+    final named =
+        keyword == Kw.minContent ||
+        keyword == Kw.maxContent ||
+        keyword == Kw.fitContent;
+    if (!named) return null;
+    final metrics = item.metrics;
+    final (content, widest) = engine.intrinsic.contentWidths(item.node);
+    final minimum = content + metrics.extraWidth;
+    final maximum = widest + metrics.extraWidth;
+    final available = math.max(0.0, contentWidth - metrics.marginWidth);
+    return switch (keyword) {
+      Kw.minContent => minimum,
+      Kw.maxContent => maximum,
+      _ => math.min(math.max(minimum, available), maximum),
+    };
   }
 
   /// The border-box width a picture in a row takes from a height it is
