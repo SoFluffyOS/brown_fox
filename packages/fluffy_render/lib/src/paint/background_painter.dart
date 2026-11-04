@@ -324,9 +324,14 @@ final class BackgroundPainter {
     return layer;
   }
 
+  /// [box] grown by [amount] for an outline: a rounded corner grows with
+  /// it, a square one stays square, as in Chrome.
   ui.RRect _grow(ui.RRect box, double amount) {
     if (amount == 0) return box;
-    double radius(double value) => math.max(0, value + amount);
+    double radius(double value) => switch (value > 0) {
+      true => math.max(0, value + amount),
+      false => 0,
+    };
     final rect = box.outerRect.inflate(amount);
     if (rect.width <= 0 || rect.height <= 0) {
       return ui.RRect.fromRectAndRadius(

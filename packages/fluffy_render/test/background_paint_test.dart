@@ -234,6 +234,15 @@ void main() {
       expect(px.at(50, 40), 0xFFFFFFFF);
     });
 
+    test('an outline set off a square box keeps square corners', () async {
+      final px = await render(
+        '<div style="margin:20px;width:40px;height:20px;'
+        'outline:4px solid #00ff00;outline-offset:4px"></div>',
+      );
+      expect(px.at(12, 12), 0xFF00FF00);
+      expect(px.at(67, 47), 0xFF00FF00);
+    });
+
     test('an outline sits outside the border box', () async {
       final px = await render(
         '<div style="margin:20px;width:40px;height:20px;outline:4px solid #00ff00"></div>',
