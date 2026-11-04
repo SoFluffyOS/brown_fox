@@ -37,6 +37,9 @@
   // was recorded at once; for a promise it returns false and calls onLater
   // after recording.
   function runOne(name, code, onLater) {
+    // A selection an earlier check left, such as the caret Chrome puts in a
+    // focused text field, would show through in the next one.
+    window.getSelection().removeAllRanges();
     var sandbox = document.getElementById('sandbox');
     sandbox.innerHTML = FIXTURE;
     var value;

@@ -117,7 +117,7 @@
   "doc.nodeIterator.remove": "\"b\"",
   "doc.elementFromPoint.type": "true",
   "doc.elementsFromPoint": "true",
-  "doc.getSelection": "[\"[object Selection]\",true,1,\"Caret\"]",
+  "doc.getSelection": "[\"[object Selection]\",true,0,\"None\"]",
   "doc.activeElement": "true",
   "doc.hasFocus": "\"boolean\"",
   "doc.visibilityState": "[\"visible\",false]",

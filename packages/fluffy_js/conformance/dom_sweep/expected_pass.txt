@@ -116,6 +116,7 @@ doc.nodeIterator.prev
 doc.nodeIterator.remove
 doc.elementFromPoint.type
 doc.elementsFromPoint
+doc.getSelection
 doc.activeElement
 doc.hasFocus
 doc.visibilityState
