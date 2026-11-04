@@ -343,7 +343,11 @@ final class WritingModes {
     };
     if (blockified) return false;
     return switch (_styles.styleOf(node).display) {
-      Kw.inline || Kw.inlineBlock || Kw.inlineFlex || Kw.inlineGrid => true,
+      Kw.inline ||
+      Kw.inlineBlock ||
+      Kw.inlineFlex ||
+      Kw.inlineGrid ||
+      Kw.inlineTable => true,
       _ => false,
     };
   }

@@ -83,7 +83,10 @@ final class ComputedStyle {
 
   /// Whether `width` and `height` size the border box: `box-sizing:
   /// border-box`, or a table, which browsers always size that way.
-  bool get sizesBorderBox => boxSizing == Kw.borderBox || display == Kw.table;
+  bool get sizesBorderBox =>
+      boxSizing == Kw.borderBox ||
+      display == Kw.table ||
+      display == Kw.inlineTable;
 
   int get position => keywordOf(Prop.position);
 

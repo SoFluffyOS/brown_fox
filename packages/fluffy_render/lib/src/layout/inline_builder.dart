@@ -454,7 +454,8 @@ final class InlineBuilder {
     final display = style.display;
     if (display == Kw.inlineBlock ||
         display == Kw.inlineFlex ||
-        display == Kw.inlineGrid) {
+        display == Kw.inlineGrid ||
+        display == Kw.inlineTable) {
       return true;
     }
     return engine.measureReplaced(node, style) != null;
@@ -702,6 +703,7 @@ final class InlineBuilder {
       display == Kw.inlineBlock ||
       display == Kw.inlineFlex ||
       display == Kw.inlineGrid ||
+      display == Kw.inlineTable ||
       display == Kw.contents;
 
   /// Whether the inline box [node], with [edges] of margin, border and

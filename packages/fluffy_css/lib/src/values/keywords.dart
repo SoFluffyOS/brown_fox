@@ -238,6 +238,9 @@ abstract final class Kw {
   static const int sliderHorizontal = 211;
   static const int baseSelect = 212;
 
+  /// A table that stands in a line, as an inline block does.
+  static const int inlineTable = 213;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'flat': flat,
@@ -452,6 +455,7 @@ abstract final class Kw {
     'square-button': squareButton,
     'slider-horizontal': sliderHorizontal,
     'base-select': baseSelect,
+    'inline-table': inlineTable,
   };
 
   static String nameOf(int keyword) {

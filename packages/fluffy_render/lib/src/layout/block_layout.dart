@@ -207,7 +207,8 @@ final class BlockLayouter {
 
     final metrics = BoxMetrics(style, containingWidth);
     QuirkMargins.apply(engine, node, style, metrics);
-    final isTableBox = style.display == Kw.table;
+    final isTableBox =
+        style.display == Kw.table || style.display == Kw.inlineTable;
     final replaced = engine.measureReplaced(node, style);
     final borderBox = style.sizesBorderBox;
     final extraWidth = metrics.extraWidth;
@@ -230,7 +231,10 @@ final class BlockLayouter {
       replaced,
       containingWidth,
       forcedWidth,
-      shrinkToFit || style.display == Kw.table || _fitsContent(node),
+      shrinkToFit ||
+          style.display == Kw.table ||
+          style.display == Kw.inlineTable ||
+          _fitsContent(node),
       borderBox,
       definiteHeight,
     );
@@ -268,7 +272,7 @@ final class BlockLayouter {
 
     final display = style.display;
     final isFlex = display == Kw.flex || display == Kw.inlineFlex;
-    final isTable = display == Kw.table;
+    final isTable = display == Kw.table || display == Kw.inlineTable;
     final isGrid = display == Kw.grid || display == Kw.inlineGrid;
     final canCollapse =
         !isRoot &&
@@ -408,6 +412,10 @@ final class BlockLayouter {
       }
     }
     if (isFlex) baseline = store.baseline[node];
+    if (isTable) {
+      baseline = _firstRowBaseline(node) - metrics.contentTop;
+      lastBaseline = baseline;
+    }
     deferral.leaveBox(frame);
     if (isBfc) {
       engine.floats = savedFloats;
@@ -923,6 +931,27 @@ final class BlockLayouter {
     final second = numbers[1];
     if (second == null || second <= 0) return null;
     return first / second;
+  }
+
+  /// The baseline of the table [table] from its border box: that of the
+  /// first cell of its first row that has one, as a table stands in a line
+  /// or a row of flex items; `NaN` when no cell has a line.
+  double _firstRowBaseline(int table) {
+    final arena = engine.arena;
+    for (final row in engine.flowChildren(table)) {
+      if (!arena.isElement(row)) continue;
+      if (engine.style(row).display != Kw.tableRow) continue;
+      final top = engine.borderBoxInDocument(table).top;
+      for (final cell in engine.flowChildren(row)) {
+        if (!arena.isElement(cell)) continue;
+        if (engine.style(cell).display != Kw.tableCell) continue;
+        final own = engine.store.baseline[cell];
+        if (own.isNaN) continue;
+        return engine.borderBoxInDocument(cell).top - top + own;
+      }
+      return double.nan;
+    }
+    return double.nan;
   }
 
   void _recordItems(int node, List<int> items, List<int> floating) {

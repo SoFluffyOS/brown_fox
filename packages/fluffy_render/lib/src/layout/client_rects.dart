@@ -1089,7 +1089,8 @@ final class ClientRects {
                 Kw.contents ||
                 Kw.inlineBlock ||
                 Kw.inlineFlex ||
-                Kw.inlineGrid:
+                Kw.inlineGrid ||
+                Kw.inlineTable:
               break;
             default:
               if (!engine.style(child).isOutOfFlow) {

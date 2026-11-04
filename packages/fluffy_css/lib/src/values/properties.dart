@@ -375,6 +375,7 @@ abstract final class PropertyTable {
         Kw.tableCell,
         Kw.grid,
         Kw.inlineGrid,
+        Kw.inlineTable,
         Kw.contents,
         Kw.flowRoot,
       },

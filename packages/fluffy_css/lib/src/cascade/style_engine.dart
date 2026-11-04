@@ -3135,13 +3135,18 @@ final class StyleEngine implements StyleInvalidation {
       Kw.inline || Kw.inlineBlock => Kw.block,
       Kw.inlineFlex => Kw.flex,
       Kw.inlineGrid => Kw.grid,
+      Kw.inlineTable => Kw.table,
       Kw.tableRowGroup ||
       Kw.tableHeaderGroup ||
       Kw.tableFooterGroup => Kw.block,
       final other => other,
     };
     final wasInline = switch (_first[Prop.display].toInt()) {
-      Kw.inline || Kw.inlineBlock || Kw.inlineFlex || Kw.inlineGrid => true,
+      Kw.inline ||
+      Kw.inlineBlock ||
+      Kw.inlineFlex ||
+      Kw.inlineGrid ||
+      Kw.inlineTable => true,
       _ => false,
     };
     if (outOfFlow && wasInline) _first[Prop.inlineOrigin] = 1;

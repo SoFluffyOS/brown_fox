@@ -1136,7 +1136,10 @@ final class LayoutEngine {
         true => FlowKind.block,
         false => FlowKind.inline,
       },
-      Kw.inlineBlock || Kw.inlineFlex || Kw.inlineGrid => FlowKind.inline,
+      Kw.inlineBlock ||
+      Kw.inlineFlex ||
+      Kw.inlineGrid ||
+      Kw.inlineTable => FlowKind.inline,
       _ => FlowKind.block,
     };
   }
@@ -1152,7 +1155,8 @@ final class LayoutEngine {
               display == Kw.inline ||
               display == Kw.inlineBlock ||
               display == Kw.inlineFlex ||
-              display == Kw.inlineGrid;
+              display == Kw.inlineGrid ||
+              display == Kw.inlineTable;
           if (!inlineLevel) return true;
           if (display == Kw.inline && _hasBlockDescendant(child)) return true;
         }

@@ -10,6 +10,18 @@ FluffyDocument layoutHtml(String html, {String css = '', double width = 400}) =>
 void main() {
   const reset = 'table { border-spacing: 0 } td, th { padding: 0 }';
 
+  test('an inline table stands in its line on the baseline of its first '
+      'row', () {
+    final doc = layoutHtml(
+      '<div id="w">x<span id="t" style="display:inline-table">'
+      '<span style="display:table-row"><span style="display:table-cell;'
+      'padding-top:20px">c</span></span></span>y</div>',
+      css: reset,
+    );
+    expect(doc.boxOf('t').x, closeTo(10, 0.01));
+    expect(doc.boxOf('w').height, closeTo(30, 0.01));
+  });
+
   test('columns size from the widest cell', () {
     final doc = layoutHtml(
       '<table id="t"><tr><td id="a">ab</td><td id="b">abcd</td></tr>'
