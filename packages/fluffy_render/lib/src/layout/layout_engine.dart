@@ -26,6 +26,7 @@ import 'package:fluffy_render/src/layout/placed_mirror.dart';
 import 'package:fluffy_render/src/layout/plain_lines.dart';
 import 'package:fluffy_render/src/layout/replaced.dart';
 import 'package:fluffy_render/src/layout/script_cache.dart';
+import 'package:fluffy_render/src/layout/scrollbar_gutter.dart';
 import 'package:fluffy_render/src/layout/table_layout.dart';
 import 'package:fluffy_render/src/layout/viewport_deferral.dart';
 import 'package:fluffy_render/src/layout/writing_mode.dart';
@@ -964,9 +965,10 @@ final class LayoutEngine {
       },
       target: target,
     );
+    // A gutter kept for the view's scrollbar narrows what the root has.
     block.layout(
       root,
-      viewportWidth,
+      viewportWidth - ScrollbarGutter.ofView(style(root)),
       containingHeight: viewportHeight,
       isRoot: true,
     );

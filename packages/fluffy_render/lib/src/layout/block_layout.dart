@@ -243,7 +243,7 @@ final class BlockLayouter {
       style,
       borderBoxWidth,
       containingWidth,
-      extraWidth,
+      extraWidth - metrics.gutter,
       metrics.marginWidth,
       borderBox,
       forcedWidth == null,
@@ -1536,7 +1536,7 @@ final class BlockLayouter {
       final specified = style.lengthOf(Prop.width, containingWidth);
       return switch (borderBox) {
         true => specified,
-        false => specified + extra,
+        false => specified + extra - metrics.gutter,
       };
     }
     if (style.kindOf(Prop.width) == ValueKind.keyword) {

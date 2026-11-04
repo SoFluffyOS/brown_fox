@@ -375,7 +375,14 @@ abstract final class Prop {
   /// The color space SVG filter primitives work in.
   static const int colorInterpolationFilters = 209;
 
-  static const int count = 210;
+  /// Whether a scroll container keeps room for its scrollbar while it has
+  /// nothing to scroll: `auto`, `stable` or `stable both-edges`.
+  static const int scrollbarGutter = 210;
+
+  /// How thick a scrollbar is: `auto`, `thin` or `none`.
+  static const int scrollbarWidth = 211;
+
+  static const int count = 212;
 }
 
 abstract final class PropertyTable {
@@ -2336,6 +2343,22 @@ abstract final class PropertyTable {
       affectsLayout: false,
       initial: CssValue.none,
       keywords: null,
+    ),
+    PropertyInfo(
+      'scrollbar-gutter',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: {Kw.auto, Kw.stable, Kw.stableBothEdges},
+    ),
+    PropertyInfo(
+      'scrollbar-width',
+      Grammar.keyword,
+      inherited: false,
+      affectsLayout: true,
+      initial: CssValue.keyword(Kw.auto),
+      keywords: {Kw.auto, Kw.thin, Kw.none},
     ),
   ];
 

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:fluffy_css/fluffy_css.dart';
+import 'package:fluffy_render/src/layout/scrollbar_gutter.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 
 /// Resolved margins, borders and paddings of one box. Percentages resolve
@@ -22,9 +23,15 @@ final class BoxMetrics {
       borderBottom = style.pxOf(Prop.borderBottomWidth),
       borderLeft = style.pxOf(Prop.borderLeftWidth),
       paddingTop = _padding(style.lengthOf(Prop.paddingTop, basis)),
-      paddingRight = _padding(style.lengthOf(Prop.paddingRight, basis)),
+      gutterRight = ScrollbarGutter.end(style),
+      gutterLeft = ScrollbarGutter.start(style),
+      paddingRight =
+          _padding(style.lengthOf(Prop.paddingRight, basis)) +
+          ScrollbarGutter.end(style),
       paddingBottom = _padding(style.lengthOf(Prop.paddingBottom, basis)),
-      paddingLeft = _padding(style.lengthOf(Prop.paddingLeft, basis));
+      paddingLeft =
+          _padding(style.lengthOf(Prop.paddingLeft, basis)) +
+          ScrollbarGutter.start(style);
 
   static double _unit(double px) => LayoutUnit.truncate(px);
 
@@ -42,6 +49,15 @@ final class BoxMetrics {
   final double borderRight;
   final double borderBottom;
   final double borderLeft;
+
+  /// The room kept for a scrollbar inside the border, counted in the
+  /// padding on its side: a `width` given for the content box holds it.
+  final double gutterRight;
+  final double gutterLeft;
+
+  /// The scrollbar gutters on both sides.
+  double get gutter => gutterLeft + gutterRight;
+
   final double paddingTop;
   final double paddingRight;
   final double paddingBottom;

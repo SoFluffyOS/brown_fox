@@ -148,6 +148,7 @@ final class DeclarationParser {
     if (property == 'cursor' && value.contains(',')) {
       value = value.substring(value.lastIndexOf(',') + 1).trim();
     }
+    if (property == 'scrollbar-gutter') value = _scrollbarGutter(value);
     final global = value.toLowerCase();
     if (_globals.contains(global)) {
       if (PropertyGrammar.checkedOnly.contains(property)) return const [];
@@ -174,6 +175,20 @@ final class DeclarationParser {
       return [(prop: direct, value: parsed)];
     }
     return _shorthand(property, value);
+  }
+
+  /// `scrollbar-gutter: stable both-edges`, in either order, as the one
+  /// keyword the property's longhand keeps.
+  static String _scrollbarGutter(String value) {
+    final words = value.toLowerCase().split(RegExp(r'\s+'));
+    final bothEdges =
+        words.length == 2 &&
+        words.contains('stable') &&
+        words.contains('both-edges');
+    return switch (bothEdges) {
+      true => 'stable-both-edges',
+      false => value,
+    };
   }
 
   /// `text-indent`: its length, and its `hanging` and `each-line` keywords

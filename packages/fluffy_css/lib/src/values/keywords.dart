@@ -241,6 +241,12 @@ abstract final class Kw {
   /// A table that stands in a line, as an inline block does.
   static const int inlineTable = 213;
 
+  /// `scrollbar-width: thin`.
+  static const int thin = 214;
+
+  /// `scrollbar-gutter: stable both-edges`, read as one keyword.
+  static const int stableBothEdges = 215;
+
   /// Keyword id by CSS spelling.
   static const Map<String, int> byName = {
     'flat': flat,
@@ -455,6 +461,8 @@ abstract final class Kw {
     'square-button': squareButton,
     'slider-horizontal': sliderHorizontal,
     'base-select': baseSelect,
+    'thin': thin,
+    'stable-both-edges': stableBothEdges,
     'inline-table': inlineTable,
   };
 
@@ -469,5 +477,6 @@ abstract final class Kw {
     'visiblepainted': 'visiblePainted',
     'visiblefill': 'visibleFill',
     'visiblestroke': 'visibleStroke',
+    'stable-both-edges': 'stable both-edges',
   };
 }
