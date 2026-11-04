@@ -513,6 +513,14 @@ final class LayoutEngine {
       overflow == Kw.hidden || overflow == Kw.auto || overflow == Kw.scroll;
 
   double viewportWidth = 800;
+
+  /// The width of the view the page is laid out in: the viewport less a
+  /// gutter the root keeps for the view's scrollbar.
+  double get viewWidth {
+    final root = rootElement();
+    if (root == DocumentArena.noNode) return viewportWidth;
+    return viewportWidth - ScrollbarGutter.ofView(style(root));
+  }
   double viewportHeight = 600;
 
   /// Blocks laid out, rather than reused, since the engine was made.
@@ -968,7 +976,7 @@ final class LayoutEngine {
     // A gutter kept for the view's scrollbar narrows what the root has.
     block.layout(
       root,
-      viewportWidth - ScrollbarGutter.ofView(style(root)),
+      viewWidth,
       containingHeight: viewportHeight,
       isRoot: true,
     );

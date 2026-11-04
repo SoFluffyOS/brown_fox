@@ -172,7 +172,7 @@ final class AbsoluteLayouter {
       false => containerMetrics.borderTop,
     };
     final blockWidth = switch (isViewport) {
-      true => engine.viewportWidth,
+      true => engine.viewWidth,
       false =>
         containerWidth -
             containerMetrics.borderLeft -
