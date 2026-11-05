@@ -26,6 +26,7 @@ import 'package:fluffy_render/src/layout/script_cache.dart';
 import 'package:fluffy_render/src/layout/static_points.dart';
 import 'package:fluffy_render/src/text/inline_metrics.dart';
 import 'package:fluffy_render/src/text/text_shadows.dart';
+import 'package:fluffy_render/src/text/text_style_builder.dart';
 
 /// Lays out a stretch of inline-level nodes as lines of text inside one
 /// paragraph, placing atomic inline boxes where the paragraph leaves room.
@@ -871,6 +872,20 @@ final class InlineLayouter {
       ),
     };
     final target = math.max(width, widest);
+    // Boxes too wide for the line overflow it on lines of their own, which
+    // the text engine gives them at the line's width: only a word too wide
+    // needs the paragraph laid out wider, where it would cut the word.
+    if (target > width &&
+        !noWrap &&
+        style.whiteSpace != Kw.breakSpaces &&
+        _onlyBoxesOverflow(paragraph, script, width)) {
+      paragraph.layout(ui.ParagraphConstraints(width: width));
+      final startAligned =
+          TextStyleBuilder.textAlign(style.textAlign) == ui.TextAlign.left;
+      if (startAligned || paragraph.longestLine <= width) {
+        return (paragraph: paragraph, layoutWidth: width);
+      }
+    }
     if (forces && target > width) {
       final forced = LongWordLines.overflowing(script, width, target);
       if (forced != null) {
@@ -880,6 +895,42 @@ final class InlineLayouter {
     }
     paragraph.layout(ui.ParagraphConstraints(width: target));
     return (paragraph: paragraph, layoutWidth: target);
+  }
+
+  /// Whether every word of [script] fits [width], so what is wider than the
+  /// line is boxes alone, as [paragraph], laid out on one line, sets it. A
+  /// word glued to a box (see `GluedLines`) is measured with it.
+  static bool _onlyBoxesOverflow(
+    ui.Paragraph paragraph,
+    ParagraphScript script,
+    double width,
+  ) {
+    if (LongWordLines.widestGlued(script, paragraph) > width) return false;
+    final text = script.plainText;
+    var start = 0;
+    for (var at = 0; at <= text.length; at++) {
+      final ends =
+          at == text.length ||
+          switch (text.codeUnitAt(at)) {
+            0x20 || 0x0A || 0x200B || 0xFFFC => true,
+            _ => false,
+          };
+      if (!ends) continue;
+      if (at > start) {
+        final boxes = paragraph.getBoxesForRange(start, at);
+        if (boxes.isNotEmpty) {
+          var left = boxes.first.left;
+          var right = boxes.first.right;
+          for (final box in boxes) {
+            left = math.min(left, box.left);
+            right = math.max(right, box.right);
+          }
+          if (right - left > width) return false;
+        }
+      }
+      start = at + 1;
+    }
+    return true;
   }
 
   /// Places the boxes of [run] where [paragraph] put them, and returns
