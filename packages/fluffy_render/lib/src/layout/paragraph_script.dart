@@ -572,6 +572,9 @@ final class ParagraphScript {
   /// written after it.
   int lastUnit = -1;
 
+  /// The code unit written before [lastUnit], -1 for none.
+  int unitBeforeLast = -1;
+
   /// Whether the text holds a fullwidth punctuation mark that may be set
   /// half wide (see `PunctuationTrim`).
   bool mayTrimPunctuation = false;
@@ -621,6 +624,10 @@ final class ParagraphScript {
 
   void _writeText(String text) {
     if (text.isNotEmpty) {
+      unitBeforeLast = switch (text.length > 1) {
+        true => text.codeUnitAt(text.length - 2),
+        false => lastUnit,
+      };
       lastUnit = text.codeUnitAt(text.length - 1);
       endsInSpace = lastUnit == 0x20;
     }

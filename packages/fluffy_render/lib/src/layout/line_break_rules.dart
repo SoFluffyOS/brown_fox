@@ -164,4 +164,88 @@ abstract final class LineBreakRules {
       index + 1 < text.length &&
       text.codeUnitAt(index) == 0x20 &&
       wrapsBefore(text.codeUnitAt(index + 1));
+
+  static const int _wordJoiner = 0x2060;
+
+  /// The character Chrome's line breaking puts after [unit], between it and
+  /// [next], where the Unicode rules the text engine follows break otherwise,
+  /// with [previous] the character before it (-1 for none): a word joiner
+  /// where Chrome keeps the two together, a zero-width space where it lets
+  /// a line wrap between them, or 0 where the rules agree.
+  static int markAfter(int previous, int unit, int next) {
+    final wordNext = _isAsciiWord(next);
+    final joins = switch (unit) {
+      0x2F || 0x21 || 0x7D || 0x7C || 0x5C => wordNext,
+      0x24 => next == 0x28,
+      _ => next == 0x5C && _isAsciiWord(unit),
+    };
+    if (joins) return _wordJoiner;
+    final wrapsBeforeBracket =
+        next == 0x28 &&
+        _isAsciiWord(previous) &&
+        switch (unit) {
+          0x26 || 0x2A || 0x3D || 0x23 || 0x7E || 0x22 => true,
+          _ => false,
+        };
+    final wordInitialHyphen =
+        unit == 0x2D && previous == 0x20 && _isAsciiLetter(next);
+    if (wrapsBeforeBracket || wordInitialHyphen) return _zeroWidthSpace;
+    return 0;
+  }
+
+  /// The characters a mark of [markAfter] may follow or come before.
+  static final RegExp _mayPair = RegExp(r'[/!}|\\$&*=#~"\-]');
+
+  /// [text] with the marks of [markAfter] between its characters.
+  static String markPairs(String text) {
+    if (!_mayPair.hasMatch(text)) return text;
+    var first = -1;
+    for (var index = 0; index + 1 < text.length; index++) {
+      if (_markAt(text, index) != 0) {
+        first = index;
+        break;
+      }
+    }
+    if (first < 0) return text;
+    final out = StringBuffer(text.substring(0, first));
+    for (var index = first; index < text.length; index++) {
+      out.writeCharCode(text.codeUnitAt(index));
+      final mark = _markAt(text, index);
+      if (mark != 0) out.writeCharCode(mark);
+    }
+    return out.toString();
+  }
+
+  /// How many marks [markPairs] writes in [text] before offset [end].
+  static int marksBefore(String text, int end) {
+    if (!_mayPair.hasMatch(text)) return 0;
+    var marks = 0;
+    final stop = end < text.length ? end : text.length;
+    for (var index = 0; index < stop; index++) {
+      if (_markAt(text, index) != 0) marks++;
+    }
+    return marks;
+  }
+
+  static int _markAt(String text, int index) {
+    if (index + 1 >= text.length) return 0;
+    // A space that starts the text may be the end of the text before or of
+    // nothing: no mark counts on it.
+    final previous = switch (index > 1 ||
+        (index == 1 && text.codeUnitAt(0) != 0x20)) {
+      true => text.codeUnitAt(index - 1),
+      false => -1,
+    };
+    return markAfter(
+      previous,
+      text.codeUnitAt(index),
+      text.codeUnitAt(index + 1),
+    );
+  }
+
+  static bool _isAsciiLetter(int unit) =>
+      (unit >= 0x41 && unit <= 0x5A) || (unit >= 0x61 && unit <= 0x7A);
+
+  static bool _isAsciiWord(int unit) =>
+      _isAsciiLetter(unit) || (unit >= 0x30 && unit <= 0x39);
 }

@@ -1010,9 +1010,13 @@ final class ClientRects {
     final marksSpaces =
         !breaksAll && engine.style(node).whiteSpace == Kw.normal;
     var seenWord = false;
+    // The character before, as the paragraph holds it, for the marks of
+    // LineBreakRules.markPairs; none before a space that starts the text.
+    var previous = -1;
     final end = offset.clamp(0, raw.length);
     for (var index = 0; index < end; index++) {
       final unit = raw.codeUnitAt(index);
+      final wordBefore = seenWord;
       final isSpace =
           unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0C;
       final marked =
@@ -1033,18 +1037,24 @@ final class ClientRects {
       if (!isSpace) afterBreak = false;
       if (isSpace && afterSpace) continue;
       afterSpace = isSpace;
+      final before = previous;
+      previous = switch (isSpace) {
+        true when wordBefore => 0x20,
+        true => -1,
+        false => unit,
+      };
       final isHighSurrogate = unit >= 0xD800 && unit <= 0xDBFF;
       shown += switch (breaksAll && !isSpace && !isHighSurrogate) {
         true => 2,
         false => 1,
       };
       if (marksWraps && WrapMarks.follows(raw, index)) shown++;
-      final joined =
-          unit == 0x2F &&
+      final paired =
           !breaksAll &&
           index + 1 < raw.length &&
-          _isWordUnit(raw.codeUnitAt(index + 1));
-      if (joined) shown++;
+          LineBreakRules.markAfter(before, unit, raw.codeUnitAt(index + 1)) !=
+              0;
+      if (paired) shown++;
     }
     // A leading space the line or the text before already ended in is not
     // in the paragraph.
@@ -1096,28 +1106,15 @@ final class ClientRects {
     return shown.clamp(0, length);
   }
 
-  /// How many word joiners the paragraph holds in the text of [node] before
-  /// data offset [offset]: one after each slash a letter or digit follows,
-  /// where the text engine would wrap and browsers do not, unless every
-  /// character is a break point.
+  /// How many marks the paragraph holds in the text of [node] before data
+  /// offset [offset] where Chrome breaks a line between two characters
+  /// otherwise than the text engine (LineBreakRules.markPairs), unless
+  /// every character is a break point.
   int _joinersBefore(int node, int offset) {
-    final raw = _arena.textOf(node);
-    if (!raw.contains('/')) return 0;
     final style = engine.style(node);
     if (style.keywordOf(Prop.wordBreak) == Kw.breakAll) return 0;
-    final end = math.min(offset, raw.length);
-    var joiners = 0;
-    for (var index = 0; index < end && index + 1 < raw.length; index++) {
-      if (raw.codeUnitAt(index) != 0x2F) continue;
-      if (_isWordUnit(raw.codeUnitAt(index + 1))) joiners++;
-    }
-    return joiners;
+    return LineBreakRules.marksBefore(_arena.textOf(node), offset);
   }
-
-  static bool _isWordUnit(int unit) =>
-      (unit >= 0x30 && unit <= 0x39) ||
-      (unit >= 0x41 && unit <= 0x5A) ||
-      (unit >= 0x61 && unit <= 0x7A);
 
   /// How many of the new lines of [node] before data offset [offset] follow
   /// another: the paragraph writes a zero-width space before each, to give

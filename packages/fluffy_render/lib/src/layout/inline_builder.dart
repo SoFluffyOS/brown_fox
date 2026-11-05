@@ -1689,6 +1689,24 @@ final class InlineBuilder {
     if (text.isEmpty) return;
     text = _transform(text, style.textTransform);
     text = _detachedSelector(text);
+    // The text before ends in a character Chrome keeps with this text's
+    // first, or wraps after, otherwise than the text engine: its mark
+    // stands between the two texts (LineBreakRules.markPairs).
+    final touches =
+        !_pendingSpace &&
+        _pendingBreaks == 0 &&
+        style.keywordOf(Prop.wordBreak) != Kw.breakAll;
+    if (touches) {
+      final mark = LineBreakRules.markAfter(
+        script.unitBeforeLast,
+        script.lastUnit,
+        text.codeUnitAt(0),
+      );
+      if (mark != 0) {
+        script.addText(String.fromCharCode(mark));
+        _length++;
+      }
+    }
     final begin = _length;
     switch (caps == Kw.normal) {
       case true:
@@ -2108,16 +2126,6 @@ final class InlineBuilder {
     flush();
   }
 
-  static final RegExp _slashBeforeWord = RegExp(r'/(?=[A-Za-z0-9])');
-
-  /// Browsers keep `a/b` together where the Unicode line breaking rules the
-  /// text engine follows would wrap after the slash, so a word joiner goes
-  /// there.
-  static String _joinSlashes(String text) {
-    if (!text.contains('/')) return text;
-    return text.replaceAll(_slashBeforeWord, '/\u2060');
-  }
-
   /// For `word-break: keep-all`: a word joiner between two letters or
   /// digits when either is Chinese, Japanese or Korean, where the Unicode
   /// rules the text engine follows would let a line break, so lines end only
@@ -2196,8 +2204,8 @@ final class InlineBuilder {
         false => text,
       };
       return switch (wordBreak == Kw.keepAll) {
-        true => _keepWords(_joinSlashes(spaced)),
-        false => _joinSlashes(spaced),
+        true => _keepWords(LineBreakRules.markPairs(spaced)),
+        false => LineBreakRules.markPairs(spaced),
       };
     }
     breaksInsideWords = true;
