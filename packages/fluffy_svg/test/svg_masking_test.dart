@@ -7,6 +7,43 @@ String svg(String body) =>
 
 void main() {
   group('svg clip paths', () {
+    test('a cycle of clip paths is broken where it closes, as Chrome '
+        'breaks it', () async {
+      final px = await renderSvg(
+        svg(
+          '<clipPath id="c" clip-path="url(#c)"><rect width="50" '
+          'height="100"/></clipPath><rect width="100" height="100" '
+          'fill="#008000" clip-path="url(#c)"/>',
+        ),
+      );
+      expect(px.at(25, 50), 0xFF008000);
+      expect(px.at(75, 50), 0xFFFFFFFF);
+    });
+
+    test('a basic shape clips in the reference box it names', () async {
+      final px = await renderSvg(
+        svg(
+          '<rect x="0" y="0" width="40" height="40" fill="#008000" '
+          'clip-path="circle()"/>'
+          '<rect x="60" y="0" width="40" height="40" fill="#008000" '
+          'clip-path="inset(10px)"/>'
+          '<rect x="0" y="60" width="40" height="40" fill="#008000" '
+          'clip-path="polygon(0 0, 100% 0, 0 100%)"/>'
+          '<rect x="60" y="60" width="40" height="40" fill="#008000" '
+          'stroke="#00f" stroke-width="10" clip-path="circle() stroke-box"/>',
+        ),
+      );
+      expect(px.at(2, 2), 0xFFFFFFFF);
+      expect(px.at(20, 20), 0xFF008000);
+      expect(px.at(65, 20), 0xFFFFFFFF);
+      expect(px.at(75, 20), 0xFF008000);
+      expect(px.at(5, 65), 0xFF008000);
+      expect(px.at(35, 95), 0xFFFFFFFF);
+      // r 25 about (80, 80): the stroke's middle at (80, 57).
+      expect(px.at(80, 57), 0xFF0000FF);
+      expect(px.at(57, 57), 0xFFFFFFFF);
+    });
+
     test('a clip path without valid children clips everything', () async {
       final px = await renderSvg(
         svg(
@@ -56,7 +93,9 @@ void main() {
       expect(px.at(25, 50), 0xFFFFFFFF);
       expect(px.at(75, 50), 0xFF0000FF);
     });
+  });
 
+  group('svg masks', () {
     test('a mask on a mask masks nothing, as in Chrome', () async {
       final px = await renderSvg(
         svg(
@@ -68,9 +107,7 @@ void main() {
       );
       expect(px.at(50, 50), 0xFF008000);
     });
-  });
 
-  group('svg masks', () {
     test('luminance counts transparency, as over black', () async {
       final px = await renderSvg(
         svg(

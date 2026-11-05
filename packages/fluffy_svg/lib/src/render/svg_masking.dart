@@ -1,8 +1,10 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
+import 'package:fluffy_svg/src/render/svg_basic_shapes.dart';
 
 /// What clip paths and masks need from the renderer drawing them.
 abstract interface class SvgMaskingHost {
@@ -65,7 +67,8 @@ final class SvgLayerClip extends SvgClip {
 
 /// Clip paths and masks as Chrome applies them: `clipPathUnits` and
 /// `maskContentUnits` in the bounding box, the transform of the clip path,
-/// clip paths on clip paths and on their children, `clip-rule`, text in
+/// clip paths on clip paths and on their children (a cycle of them broken
+/// where it closes, as Chrome breaks it), `clip-rule`, text in
 /// clip paths, a clip path without valid children clipping everything, and
 /// masks by luminance (of colors over black, so transparency counts) or
 /// alpha within their region.
@@ -110,12 +113,9 @@ final class SvgMasking {
   /// How [element], styled [style], is clipped.
   SvgClip clipOf(int element, ComputedStyle style) {
     final clipPath = _clipPathOf(style);
-    if (clipPath == DocumentArena.noNode) return const SvgNoClip();
+    if (clipPath == DocumentArena.noNode) return _shapeClip(element, style);
     // Chrome lays out no clip path that is display: none, and clips by none.
     if (host.styleOf(clipPath).isDisplayNone) return const SvgNoClip();
-    // A clip path that reaches itself through clip paths is in error, and
-    // the element is not drawn.
-    if (_loops(clipPath, {})) return SvgPathClip(ui.Path());
     final needsLayer =
         _clipPathOf(host.styleOf(clipPath)) != DocumentArena.noNode ||
         _children(clipPath).any(
@@ -147,22 +147,31 @@ final class SvgMasking {
     });
   }
 
-  bool _loops(int clipPath, Set<int> seen) {
-    if (!seen.add(clipPath)) return true;
-    final nested = [
-      _clipPathOf(host.styleOf(clipPath)),
-      for (final child in _children(clipPath)) ...[
-        _clipPathOf(host.styleOf(child)),
-        if (_tag(child) == 'use')
-          if (host.referencedBy(child) case final target
-              when target != DocumentArena.noNode)
-            _clipPathOf(host.styleOf(target)),
-      ],
-    ];
-    for (final next in nested) {
-      if (next != DocumentArena.noNode && _loops(next, {...seen})) return true;
-    }
-    return false;
+  /// The clip of a CSS basic shape `clip-path` gives [element] (see
+  /// [svgBasicShape]), or none.
+  SvgClip _shapeClip(int element, ComputedStyle style) {
+    final atom = style.rawAtom(Prop.clipPath);
+    if (atom < 0) return const SvgNoClip();
+    final value = _atoms.resolve(atom);
+    if (!value.contains('(')) return const SvgNoClip();
+    final fill = host.localBounds(element) ?? ui.Rect.zero;
+    final stroked = style.kindOf(Prop.stroke) != ValueKind.none;
+    final diagonal = math.sqrt(
+      (host.viewportWidth * host.viewportWidth +
+              host.viewportHeight * host.viewportHeight) /
+          2,
+    );
+    final halfStroke = switch (stroked) {
+      true => style.lengthOf(Prop.strokeWidth, diagonal) / 2,
+      false => 0.0,
+    };
+    final shape = svgBasicShape(value.toLowerCase(), (
+      fill: fill,
+      stroke: fill.inflate(halfStroke),
+      view: ui.Rect.fromLTWH(0, 0, host.viewportWidth, host.viewportHeight),
+    ), host.parseLength);
+    if (shape == null) return const SvgNoClip();
+    return SvgPathClip(shape);
   }
 
   /// The outline [child] of a clip path adds, in the clip path's space.
@@ -217,29 +226,42 @@ final class SvgMasking {
   /// path [clip] covers, then closes that layer.
   void applyLayerClip(ui.Canvas canvas, SvgLayerClip clip) {
     canvas.saveLayer(null, ui.Paint()..blendMode = ui.BlendMode.dstIn);
-    _coverage(canvas, clip.clipPath, clip.element, 0);
+    _coverage(canvas, clip.clipPath, clip.element, const {});
     canvas
       ..restore()
       ..restore();
   }
 
-  /// Draws in opaque black what [clipPath] covers for [element].
-  void _coverage(ui.Canvas canvas, int clipPath, int element, int depth) {
-    if (depth > 8) return;
+  /// Draws in opaque black what [clipPath] covers for [element]. A clip
+  /// path that names one of [within], the clip paths it is part of, or
+  /// itself, is clipped by none there, as Chrome draws such a cycle.
+  void _coverage(
+    ui.Canvas canvas,
+    int clipPath,
+    int element,
+    Set<int> within,
+  ) {
     final content = _contentMatrix(clipPath, element);
     if (content == null) return;
-    final outer = _clipPathOf(host.styleOf(clipPath));
+    final inside = {...within, clipPath};
+    int nested(int node) {
+      final named = _clipPathOf(host.styleOf(node));
+      if (inside.contains(named)) return DocumentArena.noNode;
+      return named;
+    }
+
+    final outer = nested(clipPath);
     if (outer != DocumentArena.noNode) canvas.saveLayer(null, ui.Paint());
     canvas.save();
     if (!content.isIdentity) canvas.transform(content.toMatrix4());
     final black = ui.Paint()..color = const ui.Color(0xFF000000);
     for (final child in _children(clipPath)) {
-      final own = _clipPathOf(host.styleOf(child));
+      final own = nested(child);
       if (own != DocumentArena.noNode) canvas.saveLayer(null, ui.Paint());
       _coverChild(canvas, child, black);
       if (own != DocumentArena.noNode) {
         canvas.saveLayer(null, ui.Paint()..blendMode = ui.BlendMode.dstIn);
-        _coverage(canvas, own, child, depth + 1);
+        _coverage(canvas, own, child, inside);
         canvas
           ..restore()
           ..restore();
@@ -248,7 +270,7 @@ final class SvgMasking {
     canvas.restore();
     if (outer != DocumentArena.noNode) {
       canvas.saveLayer(null, ui.Paint()..blendMode = ui.BlendMode.dstIn);
-      _coverage(canvas, outer, element, depth + 1);
+      _coverage(canvas, outer, element, inside);
       canvas
         ..restore()
         ..restore();
