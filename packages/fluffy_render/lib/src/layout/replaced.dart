@@ -56,6 +56,14 @@ class ReplacedSizes {
   /// as one loaded only once it nears the view.
   void reached(int node) {}
 
+  /// The pictures layout reached that wait for the view to near them before
+  /// they load, as `loading="lazy"` ones far from it do in Chrome.
+  Iterable<int> get waitingForView => const [];
+
+  /// Told that the waiting picture [node] nears the view: it starts
+  /// loading.
+  void nearView(int node) {}
+
   /// Whether loading the image behind [node] failed, so a browser shows its
   /// `alt` text instead.
   bool isBroken(int node) => false;

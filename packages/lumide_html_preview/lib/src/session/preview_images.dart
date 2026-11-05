@@ -118,6 +118,7 @@ final class PreviewImages extends ReplacedSizes {
     // A picture loading or loaded is only read: layout of a page of 2,000
     // pictures went through the load of each one every pass.
     if (_sizes[source] case final known?) return known;
+    if (_waitsForView(node)) return null;
     // Asking starts a load the parser did not, and remembers the box so it
     // alone is laid out again when the picture arrives.
     image(node);
@@ -143,7 +144,54 @@ final class PreviewImages extends ReplacedSizes {
     _reachedAt[node] = version;
     final source = _sourceOf(node);
     if (source == null) return;
+    if (_waitsForView(node)) return;
     // Starts a picture the parser left, as one loaded lazily, near the view.
+    switch (_isSvg(source)) {
+      case true:
+        svgImage(node);
+      case false:
+        image(node);
+    }
+  }
+
+  /// The lazy pictures of [_lazyOf] layout reached far from the view, and
+  /// those let load since; a picture's node names it in that document alone.
+  final Set<int> _lazyWaiting = {};
+  final Set<int> _lazyLet = {};
+  FluffyDocument? _lazyOf;
+
+  /// Whether the picture [node] has `loading="lazy"` and has not neared the
+  /// view yet: Chrome loads such a picture only once it stands within
+  /// [FluffyDocument.lazyPictureMargin] of the view, and leaves it the box
+  /// its attributes give meanwhile.
+  bool _waitsForView(int node) {
+    final current = document;
+    if (current == null) return false;
+    if (!identical(current, _lazyOf)) {
+      _lazyOf = current;
+      _lazyWaiting.clear();
+      _lazyLet.clear();
+    }
+    if (_lazyLet.contains(node)) return false;
+    final arena = current.arena;
+    final loading = arena.attribute(node, arena.atoms.intern('loading'));
+    if (loading?.trim().toLowerCase() != 'lazy') return false;
+    _lazyWaiting.add(node);
+    return true;
+  }
+
+  @override
+  Iterable<int> get waitingForView => switch (identical(document, _lazyOf)) {
+    true => _lazyWaiting,
+    false => const [],
+  };
+
+  @override
+  void nearView(int node) {
+    if (!_lazyWaiting.remove(node)) return;
+    _lazyLet.add(node);
+    final source = _sourceOf(node);
+    if (source == null) return;
     switch (_isSvg(source)) {
       case true:
         svgImage(node);

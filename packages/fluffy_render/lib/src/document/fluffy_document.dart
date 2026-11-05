@@ -709,6 +709,49 @@ final class FluffyDocument extends ChangeNotifier {
     bool sliced = false,
     int styleReach = DocumentArena.noNode,
   }) {
+    final result = _pump(
+      width,
+      height,
+      visibleBottom: visibleBottom,
+      sliced: sliced,
+      styleReach: styleReach,
+    );
+    final bottom = visibleBottom ?? height;
+    _admitNearPictures(bottom - height, bottom);
+    return result;
+  }
+
+  /// How far past the view Chrome starts loading a `loading="lazy"`
+  /// picture.
+  static const double lazyPictureMargin = 1250;
+
+  /// Lets the pictures that wait for the view to near them load once they
+  /// stand within [lazyPictureMargin] of the view from [top] to [bottom],
+  /// as Chrome loads lazy pictures; the others keep the box their
+  /// attributes give.
+  void _admitNearPictures(double top, double bottom) {
+    final replaced = layout.replaced;
+    final waiting = replaced.waitingForView;
+    if (waiting.isEmpty) return;
+    for (final node in waiting.toList()) {
+      if (!arena.isConnected(node) || layout.deferral.isDeferred(node)) {
+        continue;
+      }
+      final box = layout.borderBoxInDocument(node);
+      final near =
+          box.bottom >= top - lazyPictureMargin &&
+          box.top <= bottom + lazyPictureMargin;
+      if (near) replaced.nearView(node);
+    }
+  }
+
+  double _pump(
+    double width,
+    double height, {
+    double? visibleBottom,
+    bool sliced = false,
+    int styleReach = DocumentArena.noNode,
+  }) {
     // The tree is in the middle of a script task, or a page being loaded
     // is about to replace it: the view keeps what it laid out before.
     final sameView =
