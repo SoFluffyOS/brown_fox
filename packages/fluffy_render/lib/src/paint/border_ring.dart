@@ -186,11 +186,12 @@ abstract final class BorderRing {
     final [top, right, bottom, left] = widths;
     switch (lineStyle) {
       case Kw.doubleLine when width >= 3:
-        // Whole-pixel stripes: a third, rounded, outside, and the rest of
-        // two thirds inside, as Chrome splits them.
-        double outside(double each) => ((each + 1) / 3).floorToDouble();
+        // Stripes of whole pixels of the screen: a third, rounded, outside,
+        // and the rest of two thirds inside, as Chrome splits them.
+        double outside(double each) =>
+            ((each * scale + 1) / 3).floorToDouble() / scale;
         double inside(double each) =>
-            each - ((each * 2 + 1) / 3).floorToDouble();
+            each - ((each * scale * 2 + 1) / 3).floorToDouble() / scale;
         paint.color = ui.Color(color);
         canvas
           ..drawDRRect(

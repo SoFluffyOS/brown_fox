@@ -81,6 +81,16 @@ void main() {
     );
   });
 
+  test("a double border's stripes are whole pixels of the screen: 5px at "
+      'scale 2 splits as 3, 4 and 3 of its pixels', () async {
+    final doc = layoutHtml('<div style="$_box;border:5px double black"></div>');
+    final pixels = await renderPixels(doc, width: 120, height: 80, scale: 2);
+    expect(
+      [for (var y = 0; y < 10; y++) pixels.at(80, y) == 0xFF000000],
+      [true, true, true, false, false, false, false, true, true, true],
+    );
+  });
+
   test('a dashed outline is dashed', () async {
     final doc = layoutHtml(
       '<div style="$_box;margin:10px;outline:2px dashed black"></div>',
