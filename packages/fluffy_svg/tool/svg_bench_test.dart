@@ -173,10 +173,12 @@ Future<Map<String, Map<String, double>>> measureCosts(
       final pixelWidth = (size.width * ratio).round();
       final pixelHeight = (size.height * ratio).round();
       final onceClock = Stopwatch()..start();
-      final bitmap = rasters.rasterOf(image, pixelWidth, pixelHeight);
-      // The bitmap is made on the raster thread; reading a pixel waits.
-      await bitmap?.toByteData();
+      final first = rasters.rasterOf(image, pixelWidth, pixelHeight);
+      // The bitmap is made on the raster thread, and again ahead of time to
+      // replace the first; waiting for that waits for both.
+      if (first != null) await rasters.settled;
       onceClock.stop();
+      final bitmap = rasters.rasterOf(image, pixelWidth, pixelHeight);
       // A picture too large to keep is drawn as vectors, as the widget
       // draws it.
       cached.firstRecord.add(firstMicros);

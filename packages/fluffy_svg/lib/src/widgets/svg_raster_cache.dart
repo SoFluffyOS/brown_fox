@@ -47,7 +47,9 @@ final class SvgRasterCache {
   int get bytes => _bytes;
 
   /// [image] rasterized into a [pixelWidth] by [pixelHeight] bitmap, or
-  /// `null` when that is too large to keep.
+  /// `null` when that is too large to keep. Draw it at once and do not keep
+  /// it: the cache disposes it when it replaces it (see [onSettled]) or
+  /// drops it.
   ui.Image? rasterOf(SvgImage image, int pixelWidth, int pixelHeight) {
     if (pixelWidth <= 0 || pixelHeight <= 0) return null;
     if (pixelWidth * pixelHeight > maxPixels) return null;
