@@ -25,6 +25,7 @@ dev_dependencies:
   lints: ^6.0.0
 flutter:
   shaders:
+    - shaders/arithmetic.frag
     - shaders/convolve.frag
     - shaders/displacement.frag
     - shaders/lighting.frag

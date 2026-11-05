@@ -117,7 +117,8 @@ final class SvgFilterEffect {
 
   /// Whether [filter] has primitives; one without draws nothing.
   bool hasPrimitives(int filter) {
-    var child = _arena.firstChildIdx[_referenced(filter)];
+    // Chrome reads no primitives through a filter's `href`.
+    var child = _arena.firstChildIdx[filter];
     while (child != DocumentArena.noNode) {
       if (_isPrimitive(child)) return true;
       child = _arena.nextSiblingIdx[child];
@@ -125,15 +126,23 @@ final class SvgFilterEffect {
     return false;
   }
 
-  /// A filter's primitives may live in the filter its `href` names.
-  int _referenced(int filter) {
-    if (_arena.firstChildIdx[filter] != DocumentArena.noNode) return filter;
-    final href =
-        _arena.attribute(filter, _href) ?? _arena.attribute(filter, _xlinkHref);
-    if (href == null || !href.startsWith('#')) return filter;
-    final target = _arena.elementById(_atoms.intern(href.substring(1)));
-    if (target == DocumentArena.noNode) return filter;
-    return target;
+  /// How many times an element may be filtered by [filter] at once, the
+  /// `<feImage>` of a filter drawing it while it is filtered: once, then
+  /// it is drawn unfiltered. Chrome filters it twice when the filter gives
+  /// none of its region's attributes, as probes of nested `<feImage>`
+  /// cycles show (a rect whose filter images itself is moved by the
+  /// filter region's corner twice, once with the same region written out).
+  int reentries(int filter) {
+    final writesRegion =
+        _attribute(filter, _x) != null ||
+        _attribute(filter, _y) != null ||
+        _attribute(filter, _width) != null ||
+        _attribute(filter, _height) != null ||
+        _attribute(filter, _filterUnits) != null;
+    return switch (writesRegion) {
+      true => 1,
+      false => 2,
+    };
   }
 
   bool _isPrimitive(int node) =>
@@ -174,7 +183,7 @@ final class SvgFilterEffect {
     );
     if (space == null) return;
     final source = _source(space, draw);
-    final result = _run(_referenced(filter), space, source);
+    final result = _run(filter, space, source);
     _show(canvas, space, result);
   }
 
@@ -189,14 +198,13 @@ final class SvgFilterEffect {
   /// blurs the layer at the resolution it is drawn at, as Chrome draws the
   /// same primitive. `null` for other filters.
   _FilterLayer? _layerOf(int filter) {
-    final owner = _referenced(filter);
     var offsetX = 0.0;
     var offsetY = 0.0;
     var offsets = 0;
     _FilterBlur? blur;
     var primitives = 0;
     var previous = 'SourceGraphic';
-    var child = _arena.firstChildIdx[owner];
+    var child = _arena.firstChildIdx[filter];
     while (child != DocumentArena.noNode) {
       if (!_isPrimitive(child)) {
         child = _arena.nextSiblingIdx[child];
@@ -219,9 +227,8 @@ final class SvgFilterEffect {
           offsets++;
           offsetX = _number(child, _dx, 0);
           offsetY = _number(child, _dy, 0);
+        // Chrome draws no edge mode for a blur.
         case 'fegaussianblur':
-          final edge = (_attribute(child, _edgeModeAttr) ?? '').trim();
-          if (edge.isNotEmpty && edge != 'none') return null;
           final (deviationX, deviationY) = _deviations(child);
           blur = (x: deviationX, y: deviationY, linear: _linear(child));
         default:
@@ -235,22 +242,20 @@ final class SvgFilterEffect {
     return (offsetX: offsetX, offsetY: offsetY, blur: blur);
   }
 
-  late final int _edgeModeAttr = _atoms.intern('edgemode');
-
-  /// The `stdDeviation` of [primitive] as written, x and y.
+  /// The `stdDeviation` of [primitive], x and y, as Chrome reads it: a
+  /// value that is not one or two numbers is 0, and so is a negative one,
+  /// which leaves that direction unblurred.
   (double, double) _deviations(int primitive) {
-    final raw = _attribute(primitive, _stdDeviation);
-    if (raw == null) return (0, 0);
-    final parts = [
-      for (final part in raw.trim().split(RegExp(r'[\s,]+')))
-        ?double.tryParse(part),
-    ];
-    if (parts.isEmpty) return (0, 0);
-    final second = switch (parts.length) {
-      1 => parts.first,
-      _ => parts[1],
-    };
-    return (parts.first, second);
+    final raw = (_attribute(primitive, _stdDeviation) ?? '').trim();
+    if (raw.isEmpty) return (0, 0);
+    final words = raw.split(RegExp(r'[\s,]+'));
+    final parts = [for (final word in words) ?double.tryParse(word)];
+    final valid =
+        parts.length == words.length &&
+        (parts.length == 1 || parts.length == 2) &&
+        parts.every((part) => part.isFinite);
+    if (!valid) return (0, 0);
+    return (math.max(0, parts.first), math.max(0, parts.last));
   }
 
   /// Draws what [draw] paints through [layer], the primitives of [filter],
@@ -282,8 +287,6 @@ final class SvgFilterEffect {
     };
     final paint = ui.Paint();
     if (layer.blur case final blur?) {
-      // A negative deviation is an error: the primitive draws nothing.
-      if (blur.x < 0 || blur.y < 0) return;
       final sigmaX = blur.x * unitX;
       final sigmaY = blur.y * unitY;
       if (sigmaX > 0 || sigmaY > 0) {
@@ -643,7 +646,8 @@ final class SvgFilterEffect {
           _ => named[name] ?? previous ?? sourceResult,
         };
 
-        final region = _subregion(child, space);
+        final fallback = _defaultSubregion(child, space, previous, named);
+        final region = _subregion(child, space, fallback);
         final made = _primitive(child, space, region, linear, resolve);
         last = made;
         final name = (_attribute(child, _result) ?? '').trim();
@@ -664,9 +668,60 @@ final class SvgFilterEffect {
     return _atoms.resolve(atom).trim().toLowerCase() != 'srgb';
   }
 
-  /// The subregion of [primitive] in pixels of the filter space.
-  ui.Rect _subregion(int primitive, _FilterSpace space) {
-    final user = space.pixelRegion;
+  static const Set<String> _standardInputs = {
+    'SourceGraphic',
+    'SourceAlpha',
+    'BackgroundImage',
+    'BackgroundAlpha',
+    'FillPaint',
+    'StrokePaint',
+  };
+
+  /// The subregion [primitive] has where its attributes give none, in
+  /// pixels of the filter space: the union of the subregions of the results
+  /// it reads, or the filter region when it reads none (`feFlood`,
+  /// `feImage`, `feTurbulence`), reads what is filtered, or is `feTile`, as
+  /// Chrome has it. A tile then repeats what its input covers.
+  ui.Rect _defaultSubregion(
+    int primitive,
+    _FilterSpace space,
+    _Result? previous,
+    Map<String, _Result> named,
+  ) {
+    final whole = space.pixelRegion;
+    final names = switch (_atoms.resolve(_arena.tagAtom[primitive])) {
+      'fetile' || 'feimage' || 'feturbulence' || 'feflood' => null,
+      'femerge' => [
+        for (
+          var node = _arena.firstChildIdx[primitive];
+          node != DocumentArena.noNode;
+          node = _arena.nextSiblingIdx[node]
+        )
+          if (_arena.isElement(node) &&
+              _atoms.resolve(_arena.tagAtom[node]) == 'femergenode')
+            (_attribute(node, _in) ?? '').trim(),
+      ],
+      'fecomposite' || 'feblend' || 'fedisplacementmap' => [
+        (_attribute(primitive, _in) ?? '').trim(),
+        (_attribute(primitive, _in2) ?? '').trim(),
+      ],
+      _ => [(_attribute(primitive, _in) ?? '').trim()],
+    };
+    if (names == null || names.isEmpty) return whole;
+    ui.Rect? union;
+    for (final name in names) {
+      if (_standardInputs.contains(name)) return whole;
+      final read = named[name] ?? previous;
+      if (read == null) return whole;
+      union = union?.expandToInclude(read.region) ?? read.region;
+    }
+    return union ?? whole;
+  }
+
+  /// The subregion of [primitive] in pixels of the filter space: its `x`,
+  /// `y`, `width` and `height`, each in place of that of [fallback], the
+  /// subregion it has without them; `x` and `y` move it.
+  ui.Rect _subregion(int primitive, _FilterSpace space, ui.Rect fallback) {
     double? read(int name, double basis, double origin) {
       final raw = _attribute(primitive, name);
       if (raw == null) return null;
@@ -701,26 +756,23 @@ final class SvgFilterEffect {
     final y = read(_y, vh, originY);
     final width = read(_width, vw, 0);
     final height = read(_height, vh, 0);
-    if (x == null && y == null && width == null && height == null) {
-      return user;
-    }
     final left = switch (x) {
       final value? => space.toPixelX(value),
-      null => user.left,
+      null => fallback.left,
     };
     final top = switch (y) {
       final value? => space.toPixelY(value),
-      null => user.top,
+      null => fallback.top,
     };
-    final right = switch (width) {
-      final value? => left + value * space.scaleX,
-      null => user.right,
+    final pixelWidth = switch (width) {
+      final value? => value * space.scaleX,
+      null => fallback.width,
     };
-    final bottom = switch (height) {
-      final value? => top + value * space.scaleY,
-      null => user.bottom,
+    final pixelHeight = switch (height) {
+      final value? => value * space.scaleY,
+      null => fallback.height,
     };
-    return ui.Rect.fromLTRB(left, top, right, bottom);
+    return ui.Rect.fromLTWH(left, top, pixelWidth, pixelHeight);
   }
 
   /// A length of [primitive] in user units: in the bounding box when
@@ -769,10 +821,14 @@ final class SvgFilterEffect {
         });
       case 'fegaussianblur':
         final source = _inSpace(input(_in), linear: linear, space: space);
-        final (deviationX, deviationY) = _pair(primitive, _stdDeviation, space);
-        if (deviationX < 0 || deviationY < 0) {
-          return _make(space, region, linear, (_) {});
-        }
+        final (writtenX, writtenY) = _deviations(primitive);
+        final (deviationX, deviationY) = switch (space.boxUnits) {
+          true => (
+            writtenX * space.bounds.width,
+            writtenY * space.bounds.height,
+          ),
+          false => (writtenX, writtenY),
+        };
         return _make(space, region, linear, (canvas) {
           _blurred(
             canvas,
@@ -1046,6 +1102,21 @@ final class SvgFilterEffect {
       final k2 = _number(primitive, _k2, 0);
       final k3 = _number(primitive, _k3, 0);
       final k4 = _number(primitive, _k4, 0);
+      if (SvgFilterShaders.shader('arithmetic') case final shader?) {
+        shader
+          ..setFloat(0, space.width.toDouble())
+          ..setFloat(1, space.height.toDouble())
+          ..setFloat(2, k1)
+          ..setFloat(3, k2)
+          ..setFloat(4, k3)
+          ..setFloat(5, k4)
+          ..setImageSampler(0, top)
+          ..setImageSampler(1, bottom);
+        return _shaded(space, region, linear, shader);
+      }
+      // Until the shader arrives: a premultiplied color scaled by more than
+      // 1 is clamped by its alpha here.
+      host.shadersMissing();
       return _make(space, region, linear, (canvas) {
         _scaled(canvas, top, k2);
         _scaled(canvas, bottom, k3);

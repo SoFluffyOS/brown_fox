@@ -3,8 +3,8 @@ import 'dart:ui' as ui;
 
 /// The fragment shaders of the filter primitives that work pixel by pixel
 /// (`feTurbulence`, the lighting primitives, `feMorphology`,
-/// `feConvolveMatrix`, `feDisplacementMap` and the tables of
-/// `feComponentTransfer`), ported from the Skia code
+/// `feConvolveMatrix`, `feDisplacementMap`, the tables of
+/// `feComponentTransfer` and `feComposite`'s arithmetic), ported from the Skia code
 /// Chrome draws them with.
 ///
 /// They load once for the process, asynchronously; a primitive drawn before
@@ -12,6 +12,7 @@ import 'dart:ui' as ui;
 /// arrive (see [whenLoaded]) so it can be drawn again.
 abstract final class SvgFilterShaders {
   static const List<String> names = [
+    'arithmetic',
     'convolve',
     'displacement',
     'lighting',

@@ -63,6 +63,82 @@ void main() {
       expect(px.at(25, 50), 0xFFFF0000);
       expect(px.at(75, 50), 0xFFFFFFFF);
     });
+
+    test('feTile repeats what its input covers: an offset of a flood keeps '
+        "the flood's subregion", () async {
+      final px = await renderSvg(
+        svg(
+          '<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" '
+          'width="100" height="100"><feFlood flood-color="#008000" x="10" '
+          'y="10" width="10" height="10"/><feOffset dx="5" dy="5"/>'
+          '<feTile/></filter><rect width="100" height="100" '
+          'filter="url(#f)"/>',
+        ),
+      );
+      expect(px.at(17, 17), 0xFF008000);
+      expect(px.at(12, 12), 0xFFFFFFFF);
+      expect(px.at(37, 57), 0xFF008000);
+      expect(px.at(32, 52), 0xFFFFFFFF);
+    });
+
+    test('a stdDeviation Chrome does not take is 0: it leaves its direction '
+        'unblurred', () async {
+      final px = await renderSvg(
+        svg(
+          '<filter id="a"><feGaussianBlur stdDeviation="5 10 15"/></filter>'
+          '<filter id="b"><feGaussianBlur stdDeviation="-5 5"/></filter>'
+          '<rect x="10" y="30" width="30" height="40" filter="url(#a)"/>'
+          '<rect x="60" y="30" width="30" height="40" filter="url(#b)"/>',
+        ),
+      );
+      expect(px.at(9, 50), 0xFFFFFFFF);
+      expect(px.at(11, 50), 0xFF000000);
+      expect(px.at(59, 50), 0xFFFFFFFF);
+      expect(px.at(75, 29) & 0xFF, inInclusiveRange(40, 240));
+    });
+
+    test(
+      "a filter's href brings it no primitives: it hides the element",
+      () async {
+        final px = await renderSvg(
+          svg(
+            '<filter id="a"><feFlood flood-color="#00ff00"/></filter>'
+            '<filter id="b" href="#a"/>'
+            '<rect width="100" height="100" fill="#ff0000" filter="url(#b)"/>',
+          ),
+        );
+        expect(px.at(50, 50), 0xFFFFFFFF);
+      },
+    );
+
+    test(
+      'arithmetic composites premultiplied colors, each channel clamped',
+      () async {
+        final px = await renderSvg(
+          svg(
+            '<filter id="f" color-interpolation-filters="sRGB" '
+            'filterUnits="userSpaceOnUse" x="0" y="0" width="100" '
+            'height="100"><feFlood flood-color="#000080"/><feComposite '
+            'operator="arithmetic" in2="SourceGraphic" k2="1.5" k3="3"/>'
+            '</filter><rect width="100" height="100" fill="#404040" '
+            'filter="url(#f)"/>',
+          ),
+        );
+        expect(px.near(50, 50, 0xFFC0C0FF, tolerance: 3), isTrue);
+      },
+    );
+
+    test('a kernel whose sum is zero only in exact arithmetic divides by '
+        'its sum in single precision, as Chrome sums it', () async {
+      String kernel(String divisor) => svg(
+        '<filter id="f"><feConvolveMatrix $divisor kernelMatrix="0.1 0.1 '
+        '0.1 0.1 0.1 0.1 0.1 0.1 -0.8"/></filter><rect x="20" y="20" '
+        'width="60" height="60" fill="#808080" filter="url(#f)"/>',
+      );
+      final summed = await renderSvg(kernel(''));
+      final one = await renderSvg(kernel('divisor="1"'));
+      expect(summed.at(20, 50), isNot(one.at(20, 50)));
+    });
   });
 
   group('css filter functions', () {

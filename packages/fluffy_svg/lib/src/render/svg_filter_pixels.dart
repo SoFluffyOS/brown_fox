@@ -453,7 +453,14 @@ extension _PixelPrimitives on SvgFilterEffect {
         targetY != targetY.truncate()) {
       return _transparent(space, region, linear);
     }
-    final sum = kernel.fold(0.0, (total, value) => total + value);
+    // Summed as Chrome sums it, in single precision: a kernel whose sum is
+    // zero only in exact arithmetic (0.1 eight times, then -0.8) has a sum
+    // of 6e-8 there, which divides, rather than none, which would be 1.
+    final single = Float32List(1);
+    for (final value in kernel) {
+      single[0] = single[0] + (Float32List(1)..[0] = value)[0];
+    }
+    final sum = single[0];
     final divisorRaw = _attribute(primitive, atoms.divisor);
     // A divisor of 0 is taken as none given, as Chrome takes it.
     final given = switch (divisorRaw) {
