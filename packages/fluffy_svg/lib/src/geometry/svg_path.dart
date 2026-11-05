@@ -344,19 +344,30 @@ final class _Reader {
   void advance() => index++;
 
   void skipSeparators() {
-    while (index < length) {
-      final unit = text.codeUnitAt(index);
+    index = _afterSeparators(index);
+  }
+
+  /// Where the separators from [from] end. The cursor is kept in locals
+  /// while a number is read: a field written for every character cost
+  /// the parser a third of its time.
+  int _afterSeparators(int from) {
+    final text = this.text;
+    final length = this.length;
+    var at = from;
+    while (at < length) {
+      final unit = text.codeUnitAt(at);
       if (unit == 0x20 ||
           unit == 0x2C ||
           unit == 0x09 ||
           unit == 0x0A ||
           unit == 0x0D ||
           unit == 0x0C) {
-        index++;
+        at++;
         continue;
       }
       break;
     }
+    return at;
   }
 
   /// The command letter at the cursor, or 0 when a number is next.
@@ -386,14 +397,16 @@ final class _Reader {
   /// The number at the cursor, or NaN when there is none (a nullable
   /// double would be allocated for each of the thousands a path holds).
   double number() {
-    skipSeparators();
-    final start = index;
+    final text = this.text;
+    final length = this.length;
+    final start = _afterSeparators(index);
+    var at = start;
     var negative = false;
-    if (index < length) {
-      final sign = text.codeUnitAt(index);
+    if (at < length) {
+      final sign = text.codeUnitAt(at);
       if (sign == 0x2D || sign == 0x2B) {
         negative = sign == 0x2D;
-        index++;
+        at++;
       }
     }
     // The digits as a whole number and how many follow the point: a
@@ -403,8 +416,8 @@ final class _Reader {
     var digits = 0;
     var significant = 0;
     var fraction = 0;
-    while (index < length) {
-      final unit = text.codeUnitAt(index);
+    while (at < length) {
+      final unit = text.codeUnitAt(at);
       if (unit < 0x30 || unit > 0x39) break;
       if (significant < 18) {
         mantissa = mantissa * 10 + (unit - 0x30);
@@ -412,20 +425,20 @@ final class _Reader {
       } else {
         fraction--;
       }
-      index++;
+      at++;
       digits++;
     }
-    if (index < length && text.codeUnitAt(index) == 0x2E) {
-      index++;
-      while (index < length) {
-        final unit = text.codeUnitAt(index);
+    if (at < length && text.codeUnitAt(at) == 0x2E) {
+      at++;
+      while (at < length) {
+        final unit = text.codeUnitAt(at);
         if (unit < 0x30 || unit > 0x39) break;
         if (significant < 18) {
           mantissa = mantissa * 10 + (unit - 0x30);
           if (mantissa != 0) significant++;
           fraction++;
         }
-        index++;
+        at++;
         digits++;
       }
     }
@@ -435,39 +448,40 @@ final class _Reader {
     }
     var exponent = 0;
     var hasExponent = false;
-    if (index < length) {
-      final unit = text.codeUnitAt(index);
+    if (at < length) {
+      final unit = text.codeUnitAt(at);
       if (unit == 0x65 || unit == 0x45) {
-        final save = index;
-        index++;
+        final save = at;
+        at++;
         var exponentNegative = false;
-        if (index < length) {
-          final sign = text.codeUnitAt(index);
+        if (at < length) {
+          final sign = text.codeUnitAt(at);
           if (sign == 0x2D || sign == 0x2B) {
             exponentNegative = sign == 0x2D;
-            index++;
+            at++;
           }
         }
         var exponentDigits = 0;
-        while (index < length) {
-          final digit = text.codeUnitAt(index);
+        while (at < length) {
+          final digit = text.codeUnitAt(at);
           if (digit < 0x30 || digit > 0x39) break;
           if (exponent < 10000) exponent = exponent * 10 + (digit - 0x30);
-          index++;
+          at++;
           exponentDigits++;
         }
         if (exponentDigits == 0) {
-          index = save;
+          at = save;
           exponent = 0;
         }
         hasExponent = exponentDigits > 0;
         if (exponentNegative) exponent = -exponent;
       }
     }
+    index = at;
     final scale = exponent - fraction;
     final exact = significant <= 15 && scale.abs() <= 22 && !hasExponent;
     if (!exact) {
-      return double.tryParse(text.substring(start, index)) ?? double.nan;
+      return double.tryParse(text.substring(start, at)) ?? double.nan;
     }
     final whole = mantissa.toDouble();
     final magnitude = switch (scale < 0) {
