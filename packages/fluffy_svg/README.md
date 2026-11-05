@@ -77,8 +77,8 @@ as vectors from `SvgPictureCache.shared` (by document and size, at most 512
 pictures). `FluffySvg.clearCaches()` empties all three.
 
 `tool/icon_bench.sh` times a frame of a list of 200 file icons: 2.2 ms from
-the raster cache, 5.3 ms as vectors, 5.4 ms with flutter_svg and 1.5 ms as
-font glyphs (flutter_tester, CPU raster).
+the raster cache, 5.3 ms as vectors, 5.2 ms with flutter_svg and 1.5 ms as
+font glyphs (flutter_tester, CPU raster); see [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Fonts
 
@@ -118,3 +118,5 @@ namespace prefixes are understood.
 `tool/svg_compare.sh` draws the resvg test suite, a set of real badges and
 Lumide's icons with fluffy_svg, flutter_svg and jovial_svg, and reports the
 share of pixels each differs from headless Chrome by, per feature area.
+[BENCHMARKS.md](BENCHMARKS.md) gives the latest results, and what drawing
+costs with each renderer (`tool/svg_bench.sh`).

@@ -1,0 +1,287 @@
+{
+ "costs": {
+  "icons": {
+   "fluffy_svg vector": {
+    "parse_us": 227.0,
+    "first_record_us": 49.0,
+    "first_raster_us": 46.0,
+    "warm_record_us": 3.0,
+    "warm_raster_us": 37.0
+   },
+   "fluffy_svg raster cache": {
+    "parse_us": 227.0,
+    "first_record_us": 49.0,
+    "first_raster_us": 46.0,
+    "warm_record_us": 7.0,
+    "warm_raster_us": 32.0,
+    "rasterize_once_us": 143.0
+   },
+   "flutter_svg": {
+    "parse_us": 156.0,
+    "first_record_us": 3.0,
+    "first_raster_us": 41.0,
+    "warm_record_us": 2.0,
+    "warm_raster_us": 28.0
+   },
+   "jovial_svg": {
+    "parse_us": 147.0,
+    "first_record_us": 11.0,
+    "first_raster_us": 41.0,
+    "warm_record_us": 5.0,
+    "warm_raster_us": 28.0
+   }
+  },
+  "badges": {
+   "fluffy_svg vector": {
+    "parse_us": 424.0,
+    "first_record_us": 620.0,
+    "first_raster_us": 137.0,
+    "warm_record_us": 5.0,
+    "warm_raster_us": 132.0
+   },
+   "fluffy_svg raster cache": {
+    "parse_us": 424.0,
+    "first_record_us": 620.0,
+    "first_raster_us": 137.0,
+    "warm_record_us": 7.0,
+    "warm_raster_us": 41.0,
+    "rasterize_once_us": 780.0
+   },
+   "flutter_svg": {
+    "parse_us": 512.0,
+    "first_record_us": 4.0,
+    "first_raster_us": 139.0,
+    "warm_record_us": 3.0,
+    "warm_raster_us": 119.0
+   },
+   "jovial_svg": {
+    "parse_us": 388.0,
+    "first_record_us": 131.0,
+    "first_raster_us": 120.0,
+    "warm_record_us": 112.0,
+    "warm_raster_us": 123.0
+   }
+  },
+  "illustrations": {
+   "fluffy_svg vector": {
+    "parse_us": 1415.0,
+    "first_record_us": 2185.0,
+    "first_raster_us": 1117.0,
+    "warm_record_us": 22.0,
+    "warm_raster_us": 1116.0
+   },
+   "fluffy_svg raster cache": {
+    "parse_us": 1415.0,
+    "first_record_us": 2185.0,
+    "first_raster_us": 1117.0,
+    "warm_record_us": 22.0,
+    "warm_raster_us": 1116.0,
+    "rasterize_once_us": 219.0
+   },
+   "flutter_svg": {
+    "parse_us": 4914.0,
+    "first_record_us": 25.0,
+    "first_raster_us": 1154.0,
+    "warm_record_us": 24.0,
+    "warm_raster_us": 1080.0
+   },
+   "jovial_svg": {
+    "parse_us": 473.0,
+    "first_record_us": 45.0,
+    "first_raster_us": 567.0,
+    "warm_record_us": 39.0,
+    "warm_raster_us": 575.0
+   }
+  }
+ },
+ "frames": {
+  "icons": {
+   "fluffy_svg raster cache": {
+    "ui_median_ms": 1.257,
+    "ui_p90_ms": 2.05,
+    "ui_p99_ms": 2.646,
+    "ui_max_ms": 3.328,
+    "raster_median_ms": 3.662,
+    "raster_p90_ms": 3.773,
+    "raster_p99_ms": 3.956,
+    "raster_max_ms": 4.285
+   },
+   "fluffy_svg vector": {
+    "ui_median_ms": 1.193,
+    "ui_p90_ms": 1.947,
+    "ui_p99_ms": 2.139,
+    "ui_max_ms": 2.312,
+    "raster_median_ms": 3.773,
+    "raster_p90_ms": 3.949,
+    "raster_p99_ms": 4.093,
+    "raster_max_ms": 4.154
+   },
+   "flutter_svg": {
+    "ui_median_ms": 1.211,
+    "ui_p90_ms": 1.988,
+    "ui_p99_ms": 2.196,
+    "ui_max_ms": 4.343,
+    "raster_median_ms": 3.65,
+    "raster_p90_ms": 3.808,
+    "raster_p99_ms": 3.954,
+    "raster_max_ms": 4.484
+   },
+   "jovial_svg": {
+    "ui_median_ms": 1.161,
+    "ui_p90_ms": 1.999,
+    "ui_p99_ms": 2.189,
+    "ui_max_ms": 2.609,
+    "raster_median_ms": 3.767,
+    "raster_p90_ms": 3.954,
+    "raster_p99_ms": 4.229,
+    "raster_max_ms": 4.411
+   },
+   "IconData glyphs": {
+    "ui_median_ms": 1.145,
+    "ui_p90_ms": 1.958,
+    "ui_p99_ms": 2.12,
+    "ui_max_ms": 2.213,
+    "raster_median_ms": 1.633,
+    "raster_p90_ms": 1.75,
+    "raster_p99_ms": 1.907,
+    "raster_max_ms": 3.967
+   }
+  },
+  "mixed": {
+   "fluffy_svg raster cache": {
+    "ui_median_ms": 0.386,
+    "ui_p90_ms": 1.479,
+    "ui_p99_ms": 8.472,
+    "ui_max_ms": 10.527,
+    "raster_median_ms": 3.602,
+    "raster_p90_ms": 3.821,
+    "raster_p99_ms": 3.982,
+    "raster_max_ms": 4.011
+   },
+   "fluffy_svg vector": {
+    "ui_median_ms": 0.348,
+    "ui_p90_ms": 1.408,
+    "ui_p99_ms": 5.517,
+    "ui_max_ms": 7.1,
+    "raster_median_ms": 5.743,
+    "raster_p90_ms": 8.184,
+    "raster_p99_ms": 8.742,
+    "raster_max_ms": 9.094
+   },
+   "flutter_svg": {
+    "ui_median_ms": 0.347,
+    "ui_p90_ms": 1.32,
+    "ui_p99_ms": 2.028,
+    "ui_max_ms": 2.287,
+    "raster_median_ms": 12.811,
+    "raster_p90_ms": 14.826,
+    "raster_p99_ms": 16.037,
+    "raster_max_ms": 16.383
+   },
+   "jovial_svg": {
+    "ui_median_ms": 0.272,
+    "ui_p90_ms": 0.68,
+    "ui_p99_ms": 1.686,
+    "ui_max_ms": 2.628,
+    "raster_median_ms": 5.65,
+    "raster_p90_ms": 8.012,
+    "raster_p99_ms": 8.408,
+    "raster_max_ms": 8.61
+   }
+  }
+ },
+ "cpu": {
+  "icons": {
+   "fluffy_svg raster cache": {
+    "frames": 600.0,
+    "cpu_ms": 3060.0,
+    "wall_ms": 2981.0,
+    "cpu_percent": 102.65011741026501,
+    "rss_before_mb": 456.4140625,
+    "rss_after_mb": 367.40625,
+    "max_rss_mb": 2659.51953125,
+    "dart_heap_mb": 132.72215270996094,
+    "raster_cache_kib": 1433.8125
+   },
+   "fluffy_svg vector": {
+    "frames": 600.0,
+    "cpu_ms": 3050.0,
+    "wall_ms": 3006.0,
+    "cpu_percent": 101.46373918829009,
+    "rss_before_mb": 469.72265625,
+    "rss_after_mb": 375.9765625,
+    "max_rss_mb": 2668.32421875,
+    "dart_heap_mb": 125.43415832519531,
+    "raster_cache_kib": 0.0
+   },
+   "flutter_svg": {
+    "frames": 600.0,
+    "cpu_ms": 2980.0,
+    "wall_ms": 2924.0,
+    "cpu_percent": 101.91518467852258,
+    "rss_before_mb": 455.2890625,
+    "rss_after_mb": 362.921875,
+    "max_rss_mb": 2655.27734375,
+    "dart_heap_mb": 125.80899047851562,
+    "raster_cache_kib": 0.0
+   },
+   "jovial_svg": {
+    "frames": 600.0,
+    "cpu_ms": 3050.0,
+    "wall_ms": 2991.0,
+    "cpu_percent": 101.97258441992645,
+    "rss_before_mb": 455.8984375,
+    "rss_after_mb": 361.81640625,
+    "max_rss_mb": 2654.1640625,
+    "dart_heap_mb": 115.66630554199219,
+    "raster_cache_kib": 0.0
+   }
+  },
+  "mixed": {
+   "fluffy_svg raster cache": {
+    "frames": 600.0,
+    "cpu_ms": 2590.0,
+    "wall_ms": 2525.0,
+    "cpu_percent": 102.57425742574257,
+    "rss_before_mb": 520.65234375,
+    "rss_after_mb": 385.49609375,
+    "max_rss_mb": 3840.5703125,
+    "dart_heap_mb": 144.81297302246094,
+    "raster_cache_kib": 9814.3125
+   },
+   "fluffy_svg vector": {
+    "frames": 600.0,
+    "cpu_ms": 3940.0,
+    "wall_ms": 3873.0,
+    "cpu_percent": 101.72992512264395,
+    "rss_before_mb": 517.8359375,
+    "rss_after_mb": 386.9453125,
+    "max_rss_mb": 3842.01171875,
+    "dart_heap_mb": 133.37144470214844,
+    "raster_cache_kib": 0.0
+   },
+   "flutter_svg": {
+    "frames": 600.0,
+    "cpu_ms": 7570.0,
+    "wall_ms": 7501.0,
+    "cpu_percent": 100.91987734968671,
+    "rss_before_mb": 545.75390625,
+    "rss_after_mb": 394.27734375,
+    "max_rss_mb": 3849.35546875,
+    "dart_heap_mb": 135.57762145996094,
+    "raster_cache_kib": 0.0
+   },
+   "jovial_svg": {
+    "frames": 600.0,
+    "cpu_ms": 3710.0,
+    "wall_ms": 3680.0,
+    "cpu_percent": 100.81521739130434,
+    "rss_before_mb": 539.58203125,
+    "rss_after_mb": 385.48828125,
+    "max_rss_mb": 3840.5625,
+    "dart_heap_mb": 111.89115905761719,
+    "raster_cache_kib": 0.0
+   }
+  }
+ }
+}
