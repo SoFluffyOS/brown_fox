@@ -2,8 +2,10 @@
 // fluffy_svg (vectors, and its raster cache), flutter_svg and jovial_svg,
 // on the same files at the same sizes.
 //
-//  * costs: per file of each set, parse time, the first draw of a freshly
-//    parsed picture (recording, then rasterizing), a warm draw (what each
+//  * costs: per file of each set, parse time, what runs right after the
+//    parse returns (fluffy_svg records the picture then, and makes the
+//    pictures it shows), the first draw
+//    of a freshly parsed picture (recording, then rasterizing), a warm draw (what each
 //    frame does once the picture is kept) and, for the raster cache, the
 //    one-time rasterize;
 //  * frames: a scrolled grid of 200 icons and a scrolled page of mixed
@@ -99,6 +101,7 @@ Future<double> rasterMicros(ui.Picture picture, ui.Size size) async {
 
 final class Costs {
   final List<double> parse = [];
+  final List<double> afterParse = [];
   final List<double> firstRecord = [];
   final List<double> firstRaster = [];
   final List<double> warmRecord = [];
@@ -107,6 +110,7 @@ final class Costs {
 
   Map<String, double> summary() => {
     'parse_us': median(parse),
+    if (afterParse.isNotEmpty) 'after_parse_us': median(afterParse),
     'first_record_us': median(firstRecord),
     'first_raster_us': median(firstRaster),
     'warm_record_us': median(warmRecord),
@@ -147,12 +151,21 @@ Future<Map<String, Object>> measureCosts(
       final image = SvgImage.parse(text);
       parseClock.stop();
       if (image == null) continue;
+      // What runs after the parse returns and before the first draw: the
+      // recording the parse leaves for right after it, and making the
+      // pictures the document shows (a picture of bitmaps is recorded once
+      // they are made).
+      final afterClock = Stopwatch()..start();
+      await Future<void>.microtask(() {});
       await image.loadImages();
+      afterClock.stop();
       final vector = fileCosts['fluffy_svg vector'];
       final cached = fileCosts['fluffy_svg raster cache'];
       if (vector == null || cached == null) continue;
       vector.parse.add(parseClock.elapsedMicroseconds.toDouble());
       cached.parse.add(parseClock.elapsedMicroseconds.toDouble());
+      vector.afterParse.add(afterClock.elapsedMicroseconds.toDouble());
+      cached.afterParse.add(afterClock.elapsedMicroseconds.toDouble());
       final (firstMicros, firstPicture) = record(
         (canvas) => image.paint(canvas, box),
       );
@@ -287,6 +300,7 @@ Future<Map<String, Object>> measureCosts(
         key: {
           for (final (cost, values) in [
             ('parse_us', value.parse),
+            ('after_parse_us', value.afterParse),
             ('first_record_us', value.firstRecord),
           ])
             if (values.length > 1) cost: median(values.sublist(1)),
@@ -300,6 +314,7 @@ Future<Map<String, Object>> measureCosts(
       }
 
       fold(value.parse, into.parse);
+      fold(value.afterParse, into.afterParse);
       fold(value.firstRecord, into.firstRecord);
       fold(value.firstRaster, into.firstRaster);
       fold(value.warmRecord, into.warmRecord);
@@ -324,8 +339,16 @@ Map<String, PictureWidget> pictureWidgets(
       FluffySvg.string(text, width: width, height: width),
   'fluffy_svg vector': (text, width) =>
       FluffySvg.string(text, width: width, height: width, rasterize: false),
-  'flutter_svg': (text, width) =>
-      fsvg.SvgPicture.string(text, width: width, height: width),
+  // Given a width and a height, flutter_svg's widget keeps the picture's
+  // aspect ratio at that height: a badge asked for at 120 by 120 was 450
+  // to 730 wide, drawn larger than with the others and overflowing the
+  // rows of the mixed page. In a box of that size it draws its picture in
+  // it, as the others do.
+  'flutter_svg': (text, width) => SizedBox(
+    width: width,
+    height: width,
+    child: fsvg.SvgPicture.string(text, width: width, height: width),
+  ),
   'jovial_svg': (text, width) => SizedBox(
     width: width,
     height: width,
