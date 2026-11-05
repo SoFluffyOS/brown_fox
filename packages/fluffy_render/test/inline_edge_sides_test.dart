@@ -163,4 +163,29 @@ void main() {
       [90, -1, 48, 12],
     ]);
   });
+
+  test('the end of an isolated box after a space at the end of its block '
+      'drops the space', () {
+    // A list item set inline is isolated by the user agent's sheet; the
+    // space before its end goes with the line's end, as anywhere else.
+    for (final edges in ['', 'padding:0 3px;border:1px solid']) {
+      final rects = rectsOf(
+        '<div id="d" style="width:300px;font:10px Ahem">aaaa '
+        '<li id="s" style="display:inline;$edges">bbb </li></div>',
+      );
+      final extra = switch (edges.isEmpty) {
+        true => 0,
+        false => 8,
+      };
+      expect(rects.single.width, closeTo(30 + extra, 0.01));
+    }
+  });
+
+  test('mid-line the end of an isolated box after a space keeps it', () {
+    final rects = rectsOf(
+      '<div id="d" style="width:300px;font:10px Ahem">aaaa '
+      '<li id="s" style="display:inline">bbb </li>cccc</div>',
+    );
+    expect(rects.single.width, closeTo(40, 0.01));
+  });
 }

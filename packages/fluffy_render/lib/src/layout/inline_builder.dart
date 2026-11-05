@@ -592,7 +592,7 @@ final class InlineBuilder {
     }
     _addChildren(node);
     if (clones) cloned.close();
-    if (bidi != null) _addControls(bidi.close);
+    if (bidi != null) _addClosing(bidi.close, node);
     final end = _length;
     _boxStyle = outer;
     // The line breaks of a <br> before the box, written with its first
@@ -616,7 +616,7 @@ final class InlineBuilder {
       false => right,
     };
     if (trailing > 0) _edge(trailing, style, glued: glued, closes: node);
-    if (isolated) _addControls(_popIsolate);
+    if (isolated) _addClosing(_popIsolate, node);
     // Chrome counts the start edge of a box first, the left one where the
     // box reads from the left: edges written the other way round, for the
     // text around them, break a box split over lines elsewhere.
@@ -722,17 +722,18 @@ final class InlineBuilder {
             !_needsNbsp(_blockStyle.whiteSpace)) ||
         afterKeptSpace ||
         script.endsInHangingEdge;
-    final closesAfterSpace =
-        glued && afterSpace && closes != DocumentArena.noNode;
+    final closesAfterSpace = afterSpace && closes != DocumentArena.noNode;
     final followed = closesAfterSpace && _followedByContent(closes);
     final endsBlock = closesAfterSpace && !followed;
-    final hangs = followed && _blockStyle.textAlign != Kw.justify;
+    final hangs = glued && followed && _blockStyle.textAlign != Kw.justify;
     if (!endsBlock) _flushPending();
-    if (glued && hangs) script.hangingEdges.add(_length);
+    if (hangs) script.hangingEdges.add(_length);
     if (!glued || !script.addRoom(style, edge, glued: !hangs, edge: true)) {
-      _flushPending();
+      // A space nothing follows on the line is dropped with the line's end,
+      // before a spacer as before a room.
+      if (!endsBlock) _flushPending();
       edges.add(_length);
-      _spacer(edge);
+      _spacer(edge, keepsSpace: endsBlock);
       return;
     }
     edges.add(_length);
@@ -816,6 +817,18 @@ final class InlineBuilder {
     _length += controls.length;
   }
 
+  /// Writes [controls] that close the inline box [node]. A space before
+  /// them that nothing after the box follows on its line stays pending, for
+  /// the line's end drops it, as Chrome drops it: written before them it
+  /// would be kept, as the text engine trims no space a control follows.
+  void _addClosing(String controls, int node) {
+    final dropsSpace =
+        _pendingSpace && _pendingBreaks == 0 && !_followedByContent(node);
+    if (!dropsSpace) _flushPending();
+    script.addText(controls);
+    _length += controls.length;
+  }
+
   void _indentBy(double room) {
     _flushPending();
     script.addIndent(room);
@@ -823,8 +836,8 @@ final class InlineBuilder {
     _length++;
   }
 
-  void _spacer(double spacerWidth) {
-    _flushPending();
+  void _spacer(double spacerWidth, {bool keepsSpace = false}) {
+    if (!keepsSpace) _flushPending();
     script.addSpacer(spacerWidth);
     placeholders.add(-1);
     _length++;
