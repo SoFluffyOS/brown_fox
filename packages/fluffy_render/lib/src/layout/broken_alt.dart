@@ -70,7 +70,10 @@ abstract final class BrokenAlt {
     final parent = engine.arena.flatParent(node);
     if (parent == DocumentArena.noNode) return node;
     final around = engine.style(parent);
+    // A block around it, such as a table cell aligned to its middle, has
+    // nothing of an inline box to give.
     final sameText =
+        around.display == Kw.inline &&
         own.fontSize == around.fontSize &&
         own.color == around.color &&
         own.fontWeight == around.fontWeight &&
