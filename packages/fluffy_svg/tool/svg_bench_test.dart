@@ -172,10 +172,11 @@ Future<Map<String, Object>> measureCosts(
       // What runs after the parse returns and before the first draw: the
       // recording the parse leaves for right after it, and making the
       // pictures the document shows (a picture of bitmaps is recorded once
-      // they are made).
+      // they are made), which the widget asks for only of a document that
+      // shows some.
       final afterClock = Stopwatch()..start();
       await Future<void>.microtask(() {});
-      await image.loadImages();
+      if (image.hasImages) await image.loadImages();
       afterClock.stop();
       final vector = fileCosts['fluffy_svg vector'];
       final cached = fileCosts['fluffy_svg raster cache'];
