@@ -193,6 +193,25 @@ void main() {
   });
 
   group('css filter functions', () {
+    test('what a filter function filters is drawn on the pixels it is shown '
+        'on, not resampled between them', () async {
+      final plain = await renderSvg(
+        svg(
+          '<rect x="10.3" y="10.6" width="20.5" height="20.5" fill="#0000ff"/>',
+        ),
+      );
+      final filtered = await renderSvg(
+        svg(
+          '<rect x="10.3" y="10.6" width="20.5" height="20.5" fill="#0000ff" '
+          'style="filter: grayscale(0)"/>',
+        ),
+      );
+      // Resampled, the edges blurred and the inside lost a little blue.
+      for (final (x, y) in [(10, 20), (11, 20), (20, 11), (20, 30)]) {
+        expect(filtered.at(x, y), plain.at(x, y), reason: '($x, $y)');
+      }
+    });
+
     test('blur() takes no length without a unit; the drop-shadow() of the '
         'attribute does, and its em lengths are of the font', () async {
       final px = await renderSvg(

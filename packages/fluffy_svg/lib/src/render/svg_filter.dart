@@ -356,6 +356,25 @@ final class SvgFilterEffect {
     );
   }
 
+  /// [region] grown to whole pixels of the canvas when the canvas is not
+  /// turned, so what is filtered is drawn on the pixels it is shown on and
+  /// not resampled half a pixel over.
+  static ui.Rect _onPixels(ui.Canvas canvas, ui.Rect region) {
+    final m = canvas.getTransform();
+    final upright = m[1] == 0 && m[4] == 0 && m[0] > 0 && m[5] > 0;
+    if (!upright) return region;
+    final left = (region.left * m[0] + m[12]).floorToDouble();
+    final top = (region.top * m[5] + m[13]).floorToDouble();
+    final right = (region.right * m[0] + m[12]).ceilToDouble();
+    final bottom = (region.bottom * m[5] + m[13]).ceilToDouble();
+    return ui.Rect.fromLTRB(
+      (left - m[12]) / m[0],
+      (top - m[13]) / m[5],
+      (right - m[12]) / m[0],
+      (bottom - m[13]) / m[5],
+    );
+  }
+
   ui.Image _source(_FilterSpace space, void Function(ui.Canvas) draw) =>
       _record(space, (target) {
         target
@@ -398,7 +417,7 @@ final class SvgFilterEffect {
     }
     final bounds = box ?? host.localBounds(node);
     if (bounds == null || bounds.isEmpty) return true;
-    final region = bounds.inflate(margin + 1);
+    final region = _onPixels(canvas, bounds.inflate(margin + 1));
     final space = _space(canvas, region, bounds, boxUnits: false);
     if (space == null) return true;
     var image = _source(space, draw);
