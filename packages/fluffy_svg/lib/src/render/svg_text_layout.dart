@@ -80,6 +80,10 @@ final class SvgTextLayout {
 
   final SvgTextHost host;
 
+  /// Runs of characters shaped for their advances since the process
+  /// started; for tests.
+  static int shaped = 0;
+
   DocumentArena get _arena => host.arena;
   late final AtomTable _atoms = _arena.atoms;
   late final int _x = _atoms.intern('x');
@@ -139,12 +143,16 @@ final class SvgTextLayout {
       );
     }
     _addressPositions(node, glyphs, owners);
-    final runs = _runs(glyphs);
-    for (final run in runs) {
+    // Advances come from shaping each element's characters together, as
+    // Chrome shapes them, kerning included, up to a character placed at an
+    // `x` or `y` of its own, wherever `dx`, `dy` and `rotate` then put
+    // them; drawn, a run ends where any character is placed or turned.
+    for (final run in _runs(glyphs, shifts: false)) {
       final runStyle = host.styleOf(run.element);
       styler.prepareText(run.text, runStyle);
       _measure(run, runStyle, styler);
     }
+    final runs = _runs(glyphs);
     _place(glyphs);
     _applyTextLengths(node, glyphs, owners);
     _anchor(glyphs);
@@ -287,17 +295,13 @@ final class SvgTextLayout {
 
   /// Splits the characters into runs drawn as one: a run ends where the
   /// element changes or a character is placed or turned on its own.
-  List<_Run> _runs(List<_Glyph> glyphs) {
+  List<_Run> _runs(List<_Glyph> glyphs, {bool shifts = true}) {
     final runs = <_Run>[];
     List<_Glyph>? current;
     var element = DocumentArena.noNode;
     for (final glyph in glyphs) {
-      final placed =
-          glyph.x != null ||
-          glyph.y != null ||
-          glyph.dx != 0 ||
-          glyph.dy != 0 ||
-          glyph.rotate != 0;
+      final shifted = glyph.dx != 0 || glyph.dy != 0 || glyph.rotate != 0;
+      final placed = glyph.x != null || glyph.y != null || (shifts && shifted);
       final breaks = current == null || placed || glyph.element != element;
       if (breaks) {
         current = [glyph];
@@ -361,6 +365,7 @@ final class SvgTextLayout {
 
   /// Gives each character of [run] its advance.
   void _measure(_Run run, ComputedStyle style, SvgTextStyler styler) {
+    shaped++;
     final paragraph = _paragraph(run, style, styler);
     var offset = 0;
     var left = 0.0;

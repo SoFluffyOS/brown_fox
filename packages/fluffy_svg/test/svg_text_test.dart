@@ -1,3 +1,4 @@
+import 'package:fluffy_svg/fluffy_svg.dart';
 import 'package:fluffy_svg/testing/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -37,6 +38,25 @@ void main() {
       );
       expect(below(plain), 0);
       expect(below(underlined), greaterThan(4));
+    });
+
+    test('characters dx, dy and rotate move are shaped together, kerning '
+        'included, as Chrome shapes them; one at an x of its own starts '
+        'anew', () async {
+      final before = SvgTextLayout.shaped;
+      final px = await renderSvg(
+        svg(
+          '<text x="0" y="20" dx="0 5 5 5" dy="0 0 4" rotate="0 0 0 10" '
+          'font-size="10">abcd<tspan x="80">e</tspan></text>',
+        ),
+        height: 40,
+      );
+      // One for "abcd", one for "e"; each of the five was shaped alone.
+      expect(SvgTextLayout.shaped - before, 2);
+      expect(px.at(5, 17), black);
+      expect(px.at(20, 17), black);
+      // The last angle and the moves down go on to the "e".
+      expect(px.at(85, 22), black);
     });
 
     test('textLength spreads the characters to the length', () async {
