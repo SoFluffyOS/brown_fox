@@ -79,13 +79,22 @@ final class ClientRects {
     final corner = engine.borderBoxInDocument(foreign).topLeft;
     (double, double) toPage(double x, double y) =>
         matrix.apply(x - corner.dx + box.left, y - corner.dy + box.top);
+    // The content's own CSS transforms move it within the foreignObject,
+    // before its user space carries it to the page.
     return [
       for (final rect in untransformed(node))
         _transformedCorners([
-          toPage(rect.left, rect.top),
-          toPage(rect.right, rect.top),
-          toPage(rect.right, rect.bottom),
-          toPage(rect.left, rect.bottom),
+          for (final (x, y) in _movedCorners(
+            [
+              (rect.left, rect.top),
+              (rect.right, rect.top),
+              (rect.right, rect.bottom),
+              (rect.left, rect.bottom),
+            ],
+            node,
+            stop: foreign,
+          ))
+            toPage(x, y),
         ], svg),
     ];
   }
@@ -1802,11 +1811,29 @@ final class ClientRects {
   /// The bounds of the shape [points] make once moved by the transforms of
   /// [node] and the boxes it sits in.
   ui.Rect _transformedCorners(List<(double, double)> points, int node) {
+    final flat = _movedCorners(points, node);
+    return ui.Rect.fromLTRB(
+      flat.map((corner) => corner.$1).reduce(math.min),
+      flat.map((corner) => corner.$2).reduce(math.min),
+      flat.map((corner) => corner.$1).reduce(math.max),
+      flat.map((corner) => corner.$2).reduce(math.max),
+    );
+  }
+
+  /// [points] moved by the transforms of [node] and the boxes it sits in,
+  /// up to and without [stop].
+  List<(double, double)> _movedCorners(
+    List<(double, double)> points,
+    int node, {
+    int stop = DocumentArena.noNode,
+  }) {
     final threeD = _space.inUse;
     var corners = [for (final (x, y) in points) (x, y, 0.0, 1.0)];
     var moved = false;
     var cursor = node;
-    while (cursor != DocumentArena.noNode && _arena.isElement(cursor)) {
+    while (cursor != DocumentArena.noNode &&
+        cursor != stop &&
+        _arena.isElement(cursor)) {
       final style = engine.style(cursor);
       final animated = engine.animated.of(cursor)?.transform;
       final parent = _arena.flatParent(cursor);
@@ -1836,12 +1863,7 @@ final class ClientRects {
       true => corners.map(_flat).toList(),
       false => corners,
     };
-    return ui.Rect.fromLTRB(
-      flat.map((corner) => corner.$1).reduce(math.min),
-      flat.map((corner) => corner.$2).reduce(math.min),
-      flat.map((corner) => corner.$1).reduce(math.max),
-      flat.map((corner) => corner.$2).reduce(math.max),
-    );
+    return [for (final (x, y, _, _) in flat) (x, y)];
   }
 
   late final ThreeDSpace _space = ThreeDSpace(engine);

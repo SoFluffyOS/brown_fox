@@ -98,6 +98,19 @@ void main() {
       _near(_box(document, 'd'), [34, 18, 60, 20]);
     });
 
+    test('a CSS transform of its content moves the content\'s box', () {
+      final document = layoutHtml(
+        page.replaceFirst(
+          'margin:2px;',
+          'margin:2px;transform:translate(10px,0);',
+        ),
+        width: 400,
+        height: 300,
+      );
+      // 10 pixels of its user space, twice that on the page.
+      _near(_box(document, 'd'), [54, 18, 60, 20]);
+    });
+
     test('paints its content where it stands, scaled', () async {
       final document = layoutHtml(page, width: 400, height: 300);
       final px = await renderPixels(document, width: 200, height: 100);
