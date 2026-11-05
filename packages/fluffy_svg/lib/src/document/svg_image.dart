@@ -93,10 +93,14 @@ final class SvgImage {
     }
     var root = DocumentArena.noNode;
     final svg = arena.atoms.intern('svg');
+    final filter = arena.atoms.intern('filter');
+    final pattern = arena.atoms.intern('pattern');
+    // Filters and pattern tiles are rasterized at the resolution drawn at.
+    var rasterizes = false;
     for (final node in arena.descendants(document)) {
-      if (root == DocumentArena.noNode && arena.tagAtom[node] == svg) {
-        root = node;
-      }
+      final tag = arena.tagAtom[node];
+      if (root == DocumentArena.noNode && tag == svg) root = node;
+      if (tag == filter || tag == pattern) rasterizes = true;
       if (arena.tagAtom[node] == Atoms.style) {
         engine.addAuthorSheet(arena.textContent(node));
       }
@@ -145,7 +149,7 @@ final class SvgImage {
       height,
       embeds,
       sized: declaredWidth != null || declaredHeight != null,
-      record: record,
+      record: record && !rasterizes,
       fixedFonts: fonts is PlatformSvgFonts,
     );
     image._recordIfFixed();

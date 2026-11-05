@@ -88,9 +88,13 @@ void main() {
         final sources = [
           File('test/data/icon.svg').readAsStringSync(),
           // Its shadow's blur filter left out: filters are not recorded.
-          File(
-            'test/data/badge.svg',
-          ).readAsStringSync().replaceAll('filter="url(#blur)"', ''),
+          File('test/data/badge.svg')
+              .readAsStringSync()
+              .replaceAll('filter="url(#blur)"', '')
+              .replaceAll(
+                '<filter id="blur"><feGaussianBlur stdDeviation="16"/></filter>',
+                '',
+              ),
           '$_svg viewBox="-5 -5 20 10" preserveAspectRatio="xMaxYMin slice">'
               '<g opacity="0.5"><circle cx="5" cy="5" r="6" fill="red"/>'
               '<rect x="2" width="50%" height="80%" fill="blue"/></g>'

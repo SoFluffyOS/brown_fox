@@ -117,7 +117,7 @@ final class Costs {
 
 /// Per file medians of [costRuns] runs, folded into the medians over the
 /// files of a set.
-Future<Map<String, Map<String, double>>> measureCosts(
+Future<Map<String, Object>> measureCosts(
   String set,
   List<File> files,
 ) async {
@@ -130,6 +130,9 @@ Future<Map<String, Map<String, double>>> measureCosts(
     ])
       name: Costs(),
   };
+  // Each file's parse and first draw, by renderer, for a set whose files
+  // differ in size so much that the median file says little.
+  final perFile = <String, Map<String, Map<String, double>>>{};
   for (final file in files) {
     final text = file.readAsStringSync();
     final natural = SvgImage.parse(text);
@@ -278,6 +281,17 @@ Future<Map<String, Map<String, double>>> measureCosts(
       }
     }
     // The first run warms the code up; the rest count.
+    final name = file.uri.pathSegments.last;
+    perFile[name] = {
+      for (final MapEntry(:key, :value) in fileCosts.entries)
+        key: {
+          for (final (cost, values) in [
+            ('parse_us', value.parse),
+            ('first_record_us', value.firstRecord),
+          ])
+            if (values.length > 1) cost: median(values.sublist(1)),
+        },
+    };
     for (final MapEntry(:key, :value) in fileCosts.entries) {
       final into = perRenderer[key];
       if (into == null) continue;
@@ -296,6 +310,7 @@ Future<Map<String, Map<String, double>>> measureCosts(
   return {
     for (final MapEntry(:key, :value) in perRenderer.entries)
       key: value.summary(),
+    'per_file': perFile,
   };
 }
 
@@ -547,6 +562,7 @@ void main() {
       final measured = await measureCosts(set, svgFiles(dir));
       costs[set] = measured;
       for (final MapEntry(:key, :value) in measured.entries) {
+        if (value is! Map<String, double>) continue;
         report(
           'COST $set ${key.padRight(24)} ${[for (final MapEntry(key: name, value: micros) in value.entries) '$name=${micros.toStringAsFixed(0)}'].join(' ')}',
         );
