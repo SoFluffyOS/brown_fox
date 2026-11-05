@@ -89,7 +89,15 @@ pictures larger than 512 by 512 device pixels, or drawn rotated, are drawn
 as vectors from `SvgPictureCache.shared` (by document and size, at most 512
 pictures). `FluffySvg.clearCaches()` empties all three.
 
-`tool/icon_bench.sh` times a frame of a list of 200 file icons: 2.4 ms from
+Text set in fonts that do not change (`SvgFonts.platform`) is shaped once
+for every picture that sets the same string in the same style, and the
+paragraph it is drawn with is kept (`SvgShapeCache`, 512 shapes and 128
+paragraphs, least recently used first out; `SvgTextLayout.forgetShapes()`
+empties it when fonts change). Pictures without a sheet of their own
+share the styles their elements are given, so a hundred icons styled alike
+are styled once.
+
+`tool/icon_bench.sh` times a frame of a list of 200 file icons: 2.3 ms from
 the raster cache, 5.3 ms as vectors, 5.2 ms with flutter_svg and 1.5 ms as
 font glyphs (flutter_tester, CPU raster); see [BENCHMARKS.md](BENCHMARKS.md).
 
@@ -118,7 +126,8 @@ has them), `paint-order`, transforms, `viewBox` and `preserveAspectRatio`, neste
 attributes through the CSS cascade, opacity, clip paths (and the CSS
 basic shapes `circle()`, `ellipse()`, `inset()` and `polygon()`), masks,
 linear and
-radial gradients, patterns, markers, dashes, text with `tspan`, `textLength`
+radial gradients, patterns, markers, dashes, text with `tspan` (its own
+opacity, clip path, mask and filter too), `textLength`
 and `lengthAdjust`, `<textPath>`, `baseline-shift`, vertical writing modes
 (Latin turned on its side, East Asian scripts upright), filters (blur, offset, flood, composite, merge, color
 matrix, component transfer, blend, drop shadow, tile, image (a picture or
