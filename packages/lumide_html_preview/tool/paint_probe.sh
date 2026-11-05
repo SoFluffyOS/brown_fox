@@ -13,6 +13,10 @@
 # by more than 32 and more than 96 in a channel, and the mean difference.
 # PROBE_OUT=DIR keeps the engine's pictures and a side-by-side sheet per
 # case (Chrome, engine, differences) there.
+# A page with <meta name="probe-pointer" content="hover X Y"> (or "press X Y")
+# is shot with the mouse over that point of it (or its button held down
+# there), in Chrome through tool/paint_probe_pointer.py and in the engine
+# through the view's pointer events.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 probe="$here/tool/paint_probe"
@@ -50,6 +54,15 @@ if [ ${#missing[@]} -gt 0 ]; then
   source "$here/../../tool/bench_lock.sh"
   profile=$(mktemp -d "${TMPDIR:-/tmp}/paint_probe.XXXXXX")
   shoot() {
+    local pointer
+    pointer=$(grep -o '<meta name="probe-pointer" content="[^"]*"' "$probe/$1.html" | sed 's/.*content="//; s/"$//' || true)
+    if [ -n "$pointer" ]; then
+      # shellcheck disable=SC2086
+      timeout 60 python3 -I "$here/tool/paint_probe_pointer.py" google-chrome \
+        "$probe/$1.html" "$width" "$height" "$2" $pointer \
+        "$probe/chrome/$1@$2x.png" || true
+      return
+    fi
     env -u DISPLAY timeout 40 google-chrome --headless=new --no-sandbox --disable-gpu \
       --hide-scrollbars --force-device-scale-factor="$2" \
       --run-all-compositor-stages-before-draw --virtual-time-budget=2000 \
