@@ -24,7 +24,8 @@ col, colgroup { display: none; }
 slot { display: contents; }
 tr { display: table-row; }
 td, th { display: table-cell; padding: 1px; vertical-align: inherit; }
-tbody, thead, tfoot, tr { vertical-align: middle; }
+tbody, thead, tfoot { vertical-align: middle; }
+tr { vertical-align: inherit; }
 th { font-weight: bold; text-align: center; }
 caption { text-align: center; }
 center { text-align: -webkit-center; }

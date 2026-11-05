@@ -29,6 +29,9 @@ final class _Row {
   final int node;
   final List<_Cell> cells = [];
   double height = 0;
+
+  /// Where the cells aligned on the baseline line up, from the row's top.
+  double baseline = 0;
   bool estimated = false;
 }
 
@@ -829,6 +832,21 @@ final class TableLayouter {
         cell.natural = engine.height(cell.node);
         if (cell.rowSpan == 1) height = math.max(height, cell.natural);
       }
+      // Cells aligned on their baseline line their first lines up, as low
+      // as the lowest of them, which may make the row taller.
+      row.baseline = 0;
+      var below = 0.0;
+      for (final cell in row.cells) {
+        final at = _ownBaseline(cell);
+        if (at == null) continue;
+        row.baseline = math.max(row.baseline, at);
+        // What the content reaches below its baseline, whatever height the
+        // cell is set to.
+        final metrics = BoxMetrics(engine.style(cell.node), cell.width);
+        final reach = metrics.extraHeight + engine.store.flowHeight[cell.node];
+        below = math.max(below, reach - at);
+      }
+      if (below > 0) height = math.max(height, row.baseline + below);
       row.estimated = estimatedAll;
       if (row.node != DocumentArena.noNode) {
         final style = engine.style(row.node);
@@ -938,6 +956,23 @@ final class TableLayouter {
     return style.percentOf(Prop.height);
   }
 
+  /// The baseline of [cell], from the top of its border box, when it is
+  /// aligned on the baseline of its row, or `null`.
+  double? _ownBaseline(_Cell cell) {
+    if (cell.rowSpan != 1 || cell.estimated) return null;
+    final align = engine.style(cell.node).keywordOf(Prop.verticalAlign);
+    if (align != Kw.baseline) return null;
+    final baseline = engine.store.baseline[cell.node];
+    if (baseline.isNaN) return null;
+    return baseline;
+  }
+
+  /// How far [cell] moves down to stand on the baseline of [row].
+  double _baselineDrop(_Row row, _Cell cell) => switch (_ownBaseline(cell)) {
+    final at? => row.baseline - at,
+    null => 0,
+  };
+
   /// Gives rows [first] to [last] the [extra] height a cell spanning them
   /// needs, as Chrome does: in proportion to their heights, leaving rows of
   /// a set height alone, or to the last row when none has any height yet.
@@ -998,17 +1033,24 @@ final class TableLayouter {
           bfcRoot: true,
         );
         engine.block.heightWithoutPercents.remove(cell.node);
-        final free = height - cell.natural;
-        final shift = switch (engine
-            .style(cell.node)
-            .keywordOf(
-              Prop.verticalAlign,
-            )) {
-          Kw.middle => free / 2,
-          Kw.bottom => free,
-          _ => 0.0,
-        };
-        if (shift > 0) engine.shiftContent(cell.node, shift);
+      }
+      // A cell on the row's baseline moves down to it.
+      final drop = _baselineDrop(row, cell);
+      if (drop > 0 && !cell.estimated) {
+        if (!resizes) {
+          final percents = _resolvesPercents(cell.node);
+          if (!percents) engine.block.heightWithoutPercents.add(cell.node);
+          engine.block.layout(
+            cell.node,
+            cell.width,
+            forcedWidth: cell.width,
+            forcedHeight: height,
+            bfcRoot: true,
+          );
+          engine.block.heightWithoutPercents.remove(cell.node);
+        }
+        engine.shiftContent(cell.node, drop);
+        engine.store.baseline[cell.node] += drop;
       }
       var left = spacing;
       for (var column = 0; column < cell.column; column++) {

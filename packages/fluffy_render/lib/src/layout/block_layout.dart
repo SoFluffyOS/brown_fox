@@ -465,6 +465,7 @@ final class BlockLayouter {
         };
       }
     }
+    store.flowHeight[node] = contentHeight;
     var finalContentHeight = definiteHeight ?? contentHeight;
     finalContentHeight = _clampHeight(
       style,
@@ -518,6 +519,28 @@ final class BlockLayouter {
       if (!holdsNoLine) {
         baseline += shift;
         lastBaseline += shift;
+      }
+    }
+    // A table cell taller than its content puts the content in its middle
+    // or at its bottom, as its vertical-align asks.
+    final cellRoom = switch (display == Kw.tableCell &&
+        replaced == null &&
+        !isFlex &&
+        !isGrid &&
+        !isTable) {
+      true => finalContentHeight - contentHeight,
+      false => 0.0,
+    };
+    if (cellRoom > 0) {
+      final drop = switch (style.keywordOf(Prop.verticalAlign)) {
+        Kw.middle => cellRoom / 2,
+        Kw.bottom => cellRoom,
+        _ => 0.0,
+      };
+      if (drop > 0) {
+        engine.shiftContent(node, drop);
+        baseline += drop;
+        lastBaseline += drop;
       }
     }
     final borderBoxHeight = finalContentHeight + extraHeight;
