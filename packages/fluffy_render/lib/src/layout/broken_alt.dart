@@ -20,8 +20,11 @@ abstract final class BrokenAlt {
   static final RegExp _edgeSpaces = RegExp(r'^ | $');
   // Keyed by the fonts' version too: a web font that arrives after the
   // text was measured in the fallback changes its widths.
-  static final Map<(String, int, int), (double, double)> _widths = {};
-  static final Map<(String, int, double, int), (double, double)> _lines = {};
+  // Keyed by the style's values, which pages and documents share, not by
+  // its id, which is only one document's.
+  static final Map<(String, ComputedStyle, int), (double, double)> _widths = {};
+  static final Map<(String, ComputedStyle, double, int), (double, double)>
+  _lines = {};
 
   /// Whether the picture [node] is given both a width and a height, by
   /// attributes or by [style].
@@ -115,7 +118,7 @@ abstract final class BrokenAlt {
     ComputedStyle style,
     int styleId,
   ) {
-    final key = (text, styleId, engine.text.fonts.version);
+    final key = (text, style, engine.text.fonts.version);
     if (_widths[key] case final known?) return known;
     final built = paragraph(engine, text, style)
       ..layout(const ui.ParagraphConstraints(width: double.infinity));
@@ -130,6 +133,12 @@ abstract final class BrokenAlt {
 
   /// How tall the icon and [text] stand at [width], at least the icon, and
   /// where the first line's baseline is from their top.
+  ///
+  /// Chrome floats the icon at the top left and sets the text in lines of
+  /// its line height around it: a line beside the icon has the room it
+  /// leaves, a line whose first word does not fit there moves down below
+  /// it, and words are kept whole, breaking after spaces and hyphens, a
+  /// word wider than the box overflowing it on a line of its own.
   static (double, double) linesAt(
     LayoutEngine engine,
     String text,
@@ -140,59 +149,71 @@ abstract final class BrokenAlt {
     // Nothing but the icon: a line of text adds no height to it, and it
     // stands on the baseline as an empty inline block does.
     if (text.isEmpty) return (iconSize, iconSize);
-    final key = (text, styleId, width, engine.text.fonts.version);
+    final key = (text, style, width, engine.text.fonts.version);
     if (_lines[key] case final known?) return known;
     final built = paragraph(engine, text, style)
-      ..layout(ui.ParagraphConstraints(width: width));
-    // The first line is as tall as the text's content area, as Chrome
-    // sizes a line of the fallback, and each further line adds the line
-    // height; the text stands on the first line's ascent.
-    var count = math.max(1, built.computeLineMetrics().length);
-    var step = built.height / count;
-    // A word wider than the box overflows it in Chrome, where the text
-    // engine breaks it: the lines are counted with words kept whole.
+      ..layout(const ui.ParagraphConstraints(width: double.infinity));
+    // On one line as wide as it is: a line of no end would put the text of
+    // a centred block nowhere, where nothing can be measured.
+    built.layout(
+      ui.ParagraphConstraints(
+        width: built.maxIntrinsicWidth.ceilToDouble() + 1,
+      ),
+    );
     final area = firstLine(engine, style);
-    // A line of nothing but the icon is as tall as the icon.
-    var firstHeight = area.ascent + area.descent;
-    if (built.minIntrinsicWidth > width) {
-      final (lines, iconAlone) = _wholeWordLines(built, text, width);
-      count = lines;
-      if (iconAlone) firstHeight = iconSize;
-      step = switch (style.kindOf(Prop.lineHeight) == ValueKind.normal) {
-        true => area.ascent + area.descent,
-        false => style.lineHeightPx,
-      };
+    final content = area.ascent + area.descent;
+    final lineHeight = switch (style.kindOf(Prop.lineHeight)) {
+      ValueKind.normal => content,
+      _ => style.lineHeightPx,
+    };
+    double room(double top) => switch (top < iconSize) {
+      true => width - iconSize,
+      false => width,
+    };
+    var top = 0.0;
+    var used = 0.0;
+    double? firstTop;
+    for (final (pieceWidth, trailing) in _pieces(built, text)) {
+      final fits = used + pieceWidth - trailing <= room(top);
+      if (!fits && used > 0) {
+        top += lineHeight;
+        used = 0;
+      }
+      // A line beside the icon too narrow for its first word moves down
+      // below the icon.
+      final besideIcon = top < iconSize;
+      if (used == 0 && besideIcon && pieceWidth - trailing > room(top)) {
+        top = iconSize;
+      }
+      firstTop ??= top;
+      used += pieceWidth;
     }
+    final lineTop = firstTop ?? 0.0;
     final lines = (
-      math.max(iconSize, firstHeight + (count - 1) * step),
-      area.ascent,
+      math.max(iconSize, top + lineHeight),
+      lineTop + (lineHeight - content) / 2 + area.ascent,
     );
     built.dispose();
     if (_lines.length > 256) _lines.clear();
     return _lines[key] = lines;
   }
 
-  /// How many lines the icon and [text], laid out in [built], fill at
-  /// [width] when no word is broken: the text breaks after spaces and
-  /// hyphens, and a piece wider than the line stands on a line of its own.
-  static (int, bool) _wholeWordLines(
+  /// The pieces [text] breaks into, after spaces and hyphens, laid out in
+  /// [built] after the icon: how wide each is and how much of that is the
+  /// spaces it ends in.
+  static Iterable<(double, double)> _pieces(
     ui.Paragraph built,
     String text,
-    double width,
-  ) {
-    built.layout(const ui.ParagraphConstraints(width: double.infinity));
-    // The icon stands before the text, one character of the paragraph.
-    var lines = 1;
-    var used = iconSize;
+  ) sync* {
     var start = 0;
-    var iconAlone = false;
     for (final match in _breakAfter.allMatches(text)) {
       final end = match.end;
       if (end <= start) continue;
       final piece = text.substring(start, end);
+      // The icon stands before the text, one character of the paragraph.
       final boxes = built.getBoxesForRange(1 + start, 1 + end);
       final trimmed = piece.trimRight();
-      final widthOf = switch (boxes.isEmpty) {
+      final pieceWidth = switch (boxes.isEmpty) {
         true => 0.0,
         false => boxes.last.right - boxes.first.left,
       };
@@ -200,15 +221,9 @@ abstract final class BrokenAlt {
         true => 0.0,
         false => _spaceWidth(built, 1 + start + trimmed.length, 1 + end),
       };
-      if (used > 0 && used + widthOf - trailing > width) {
-        if (lines == 1 && start == 0) iconAlone = true;
-        lines++;
-        used = 0;
-      }
-      used += widthOf;
+      yield (pieceWidth, trailing);
       start = end;
     }
-    return (lines, iconAlone);
   }
 
   static double _spaceWidth(ui.Paragraph built, int from, int to) {

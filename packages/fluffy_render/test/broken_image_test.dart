@@ -82,8 +82,9 @@ void main() {
 
   test('a broken image with alt text is aligned in its line by its '
       'vertical-align, as any inline block', () {
-    // 20px lines of 10px Ahem put the baseline 13 down; the 16px box of the
-    // fallback stands on its text's baseline, 8 down, so its top is 5 down.
+    // The fallback's text sets its lines in its own 20px line height, so
+    // its box is a line tall, its baseline where the line's is (numbers
+    // from headless Chrome in a 10px/20px sans-serif).
     final document = _page(
       '<!doctype html><div style="font:10px/20px Ahem">'
       '<p id="pb" style="margin:0">x<img id="b" alt="ab" src="x"></p>'
@@ -94,12 +95,14 @@ void main() {
     );
     ui.Rect box(String id) =>
         document.layout.borderBoxInDocument(document.byId(id));
-    expect(box('b').top - box('pb').top, 5);
+    expect(box('b').top - box('pb').top, 0);
     // Its bottom on the bottom of the text, 2 below the baseline, puts its
-    // top 1 above the line's, which grows by that.
+    // top 5 above the line's, which grows by that.
     expect(box('t').top - box('pt').top, 0);
-    expect(box('pt').height, 21);
-    expect(box('l').top - box('pl').top, 8);
+    expect(box('pt').height, 25);
+    // Lowered by 3, the line grows by 3 below.
+    expect(box('l').top - box('pl').top, 3);
+    expect(box('pl').height, 23);
   });
 
   test('a broken image with alt text grows its line by its padding', () {
@@ -369,7 +372,9 @@ void main() {
     final wide = document.layout.borderBoxInDocument(document.byId('m'));
     expect(narrow.width, 60);
     expect(wide.width, 156);
-    expect(narrow.height, 30);
+    // aaaa beside the icon, bbbbbb too wide for the room the icon leaves
+    // moved below it, then cc: 16 + 10 + 10, as Chrome floats the icon.
+    expect(narrow.height, 36);
   });
 
   test('a table column holding alt text narrows to its longest word', () {

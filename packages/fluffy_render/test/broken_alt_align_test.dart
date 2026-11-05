@@ -60,4 +60,46 @@ void main() {
     expect(image.top - cell.top, 1);
     expect(cell.height, image.height + 2);
   });
+
+  test('its text wraps around the icon as Chrome floats it', () {
+    Rect box(String lineHeight, String alt) {
+      final document = FluffyDocument(
+        fonts: FontResolver(
+          sansSerif: 'Ahem',
+          monospace: 'Ahem',
+          serif: 'Ahem',
+        ),
+        replacedSizes: const _Broken(),
+      );
+      document.loadString(
+        '<!doctype html><body style="margin:0;font:10px/$lineHeight Ahem">'
+        '<img id="i" alt="$alt" src="x" width="50" style="display:block">',
+      );
+      document.pump(300, 200);
+      return document.layout.borderBoxInDocument(document.byId('i'));
+    }
+
+    // Lines of 12px: the second starts above the icon's bottom, so it too
+    // has only the room beside it.
+    expect(box('12px', 'ab cd').height, 24);
+    // A word too wide for the room beside the icon starts below it.
+    expect(box('12px', 'abcd').height, 28);
+    // A line starting below the icon has the whole width.
+    expect(box('20px', 'abc abcd').height, 40);
+  });
+
+  test('its lines are counted in a centred block too', () {
+    final document = FluffyDocument(
+      fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+      replacedSizes: const _Broken(),
+    );
+    document.loadString(
+      '<!doctype html><body style="margin:0;font:10px/24px Ahem">'
+      '<div style="width:100px;text-align:center">'
+      '<img id="i" alt="aa bb cc dd ee ff gg hh ii jj kk" src="x"></div>',
+    );
+    document.pump(300, 200);
+    final image = document.layout.borderBoxInDocument(document.byId('i'));
+    expect(image.height, 96);
+  });
 }
