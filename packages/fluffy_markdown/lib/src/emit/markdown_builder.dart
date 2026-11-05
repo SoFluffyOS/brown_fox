@@ -48,12 +48,14 @@ final class MarkdownBuilder {
   var _markerTag = -1;
   var _markerAttribute = -1;
 
-  final BlockTable blocks = BlockTable();
+  final BlockTable blocks = BlockTable(8);
   final LinkDefinitions definitions = LinkDefinitions();
   late final BlockParser _blockParser = BlockParser(blocks, definitions);
-  final InlineTree _tree = InlineTree();
+  // Scratch for one leaf at a time, shared by every builder of the isolate
+  // so a document kept for its updates holds none of it.
+  static final InlineTree _tree = InlineTree();
   late final InlineParser _inlines = InlineParser(_tree, definitions);
-  final Subject _subject = Subject();
+  static final Subject _subject = Subject();
   final Footnotes footnotes = Footnotes();
 
   /// The top-level blocks as they were written, for updates.

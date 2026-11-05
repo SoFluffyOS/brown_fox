@@ -13,7 +13,9 @@ final class InlineParser {
 
   final InlineTree tree;
   final LinkDefinitions definitions;
-  final DelimiterStack _stack = DelimiterStack();
+  // Scratch for one parse at a time, shared by every parser of the
+  // isolate so a document kept for its updates holds none of it.
+  static final DelimiterStack _stack = DelimiterStack();
 
   /// Whether GitHub's inline extensions are read: strikethrough, extended
   /// autolinks and footnote references.
@@ -39,7 +41,7 @@ final class InlineParser {
   var _root = InlineTree.none;
 
   static const int _maxBackticks = 1000;
-  final Int32List _backtickEnds = Int32List(_maxBackticks + 1);
+  static final Int32List _backtickEnds = Int32List(_maxBackticks + 1);
   var _scannedForBackticks = false;
 
   /// Parses [subject] and returns the root of the tree.
