@@ -591,8 +591,9 @@ final class TableLayouter {
     }
     final gaps = spacing * (columns.length + 1);
     var captionMin = 0.0;
-    var captionMax = 0.0;
-    // A caption stands outside the table's border and padding.
+    // A caption stands outside the table's border and padding, and only
+    // its min-content width widens the table, as in Chrome: a long caption
+    // wraps to the width of the grid.
     final outside = BoxMetrics(engine.style(node), 0, engine.units).extraWidth;
     for (final caption in captions) {
       final margins = BoxMetrics(
@@ -604,11 +605,8 @@ final class TableLayouter {
         captionMin,
         engine.intrinsic.minContent(caption) + margins - outside,
       );
-      captionMax = math.max(
-        captionMax,
-        engine.intrinsic.maxContent(caption) + margins - outside,
-      );
     }
+    var captionMax = captionMin;
     for (final other in others) {
       captionMin = math.max(captionMin, engine.intrinsic.minContent(other));
       captionMax = math.max(captionMax, engine.intrinsic.maxContent(other));

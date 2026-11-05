@@ -60,4 +60,19 @@ void main() {
     expect(cell[0] - table[0], 1.5);
     expect(cell[1] - table[1], 1.5);
   });
+
+  // Min-content widths come in layout units, a 64th of a pixel, so the
+  // rects below are rounded.
+  test('a long caption wraps to the grid: only its min-content widens', () {
+    // Ahem: 16px a letter; the cell holds one word of 2 letters, the
+    // caption words of 3, so the table is the caption's longest word wide.
+    final doc = layoutHtml(
+      '<!DOCTYPE html><style>body{margin:0;font:16px/20px Ahem}'
+      'table{border:0;border-spacing:0}td{padding:0}</style><body>'
+      '<table id="t"><caption id="c">aaa bbb ccc ddd</caption>'
+      '<tr><td>xx</td></tr></table>',
+    );
+    expect(doc.rect('t').map((edge) => edge.roundToDouble()), [0, 0, 48, 100]);
+    expect(doc.rect('c').map((edge) => edge.roundToDouble()), [0, 0, 48, 80]);
+  });
 }
