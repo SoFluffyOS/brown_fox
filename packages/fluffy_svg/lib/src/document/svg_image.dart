@@ -123,6 +123,7 @@ final class SvgImage {
     final imageTag = arena.atoms.intern('image');
     final feImage = arena.atoms.intern('feimage');
     final text = arena.atoms.intern('text');
+    final typeName = arena.atoms.intern('type');
     var mayShowPictures = false;
     var mayHaveText = false;
     // `mix-blend-mode` is no presentation attribute: only a sheet or a
@@ -135,7 +136,7 @@ final class SvgImage {
       if (tag == filter) filters.add(node);
       if (tag == imageTag || tag == feImage) mayShowPictures = true;
       if (tag == text) mayHaveText = true;
-      if (tag == Atoms.style) {
+      if (tag == Atoms.style && _isCss(arena.attribute(node, typeName))) {
         final sheet = arena.textContent(node);
         mayBlend = mayBlend || sheet.contains('blend');
         engine.addAuthorSheet(sheet);
@@ -208,6 +209,14 @@ final class SvgImage {
     // comes first records it then.
     scheduleMicrotask(image._recordSoon);
     return image;
+  }
+
+  /// Whether a `<style>` of [type] is CSS: one of another type is not
+  /// read, as in Chrome.
+  static bool _isCss(String? type) {
+    if (type == null) return true;
+    final name = type.split(';').first.trim().toLowerCase();
+    return name.isEmpty || name == 'text/css';
   }
 
   void _recordSoon() {

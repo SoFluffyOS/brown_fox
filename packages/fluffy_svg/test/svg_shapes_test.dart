@@ -49,4 +49,17 @@ void main() {
     expect(px.at(45, 45), white);
     expect(px.at(35, 65), white);
   });
+
+  test('a <style> of a type other than text/css is not read', () async {
+    final px = await renderSvg(
+      svg(
+        '<style type="no-a-css">.a { fill: red }</style>'
+        '<style type="Text/CSS">.b { fill: #00ff00 }</style>'
+        '<rect class="a" width="50" height="50" fill="#00ff00"/>'
+        '<rect class="b" x="50" width="50" height="50" fill="red"/>',
+      ),
+    );
+    expect(px.at(25, 25), green);
+    expect(px.at(75, 25), green);
+  });
 }
