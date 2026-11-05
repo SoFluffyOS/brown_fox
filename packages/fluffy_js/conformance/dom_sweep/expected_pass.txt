@@ -1211,6 +1211,12 @@ stylev2.object_position
 stylev2.perspective_origin
 stylev2.margin_inline
 stylev2.border_spacing
+stylev2.caption_side
+stylev2.font_optical_sizing
+gcs2.table_text
+gcs2.table_text_inherit
+layout.table.caption_side
+layout.table.border_spacing_pair
 stylev2.overscroll_behavior
 stylev2.scroll_snap_type
 stylev2.border_none_css
