@@ -45,13 +45,19 @@ final class ControlPalette {
       true => pressedAccent(chosen),
       false => chosen,
     };
+    // A range in a colour the page chose keeps its light groove in a dark
+    // scheme.
+    final groove = switch (pressed) {
+      true => _lightPressed,
+      false => _light,
+    };
     return ControlPalette(
       background: base.background,
       border: base.border,
       accent: accent,
       mark: markOn(accent),
-      track: base.track,
-      trackEdge: base.trackEdge,
+      track: groove.track,
+      trackEdge: groove.trackEdge,
       trackAccent: accent,
       meterEdge: base.meterEdge,
       meterGood: base.meterGood,

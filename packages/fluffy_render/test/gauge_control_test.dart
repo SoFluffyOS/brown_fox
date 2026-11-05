@@ -56,4 +56,20 @@ void main() {
     expect(pixels.at(20, 28), 0xFF0075FF);
     expect(pixels.at(60, 28), 0xFFEFEFEF);
   });
+
+  test('a range in an accent the page chose keeps its light groove in a '
+      'dark scheme, as Chrome draws it', () async {
+    final document = layoutHtml(
+      '<!DOCTYPE html><input type="range" value="0" style="position:absolute;'
+      'margin:0;left:10px;top:10px;color-scheme:dark;accent-color:#c00">'
+      '<input type="range" value="0" style="position:absolute;margin:0;'
+      'left:10px;top:40px;color-scheme:dark">',
+      width: 200,
+      height: 70,
+    );
+    final pixels = await renderPixels(document, width: 200, height: 70);
+    // Halfway along the groove, past the thumb at its start.
+    expect(pixels.at(80, 18), 0xFFEFEFEF);
+    expect(pixels.at(80, 48), 0xFF3B3B3B);
+  });
 }
