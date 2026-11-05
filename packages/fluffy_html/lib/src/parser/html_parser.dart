@@ -94,7 +94,18 @@ final class HtmlParser {
 
   /// Whether quirks mode is settled: anything after the doctype was seen.
   bool get quirksKnown =>
-      _final || arena.firstChildIdx[_root] != DocumentArena.noNode;
+      _final || _firstPastComments() != DocumentArena.noNode;
+
+  /// The first child of the document that is not a comment, which comments
+  /// before the doctype do not change.
+  int _firstPastComments() {
+    var child = arena.firstChildIdx[_root];
+    while (child != DocumentArena.noNode &&
+        arena.tagAtom[child] == Atoms.comment) {
+      child = arena.nextSiblingIdx[child];
+    }
+    return child;
+  }
 
   /// How far the text was parsed; what follows waits for more.
   int get parsedLength => _scanStart;
@@ -102,7 +113,7 @@ final class HtmlParser {
   /// Quirks mode: no doctype, or one of the legacy ones that browsers treat
   /// as no doctype (HTML 2.0, 3.2, 4.0, and 4.01 without a system id).
   bool _isQuirks() {
-    final first = arena.firstChildIdx[_root];
+    final first = _firstPastComments();
     if (first == DocumentArena.noNode ||
         arena.tagAtom[first] != Atoms.doctype) {
       return true;
@@ -174,6 +185,8 @@ final class HtmlParser {
     linkNodes: _linkNodes,
   );
 
+  static const int _byteOrderMark = 0xFEFF;
+
   var _scanStart = 0;
 
   /// Where [_scan] goes on from: the first code unit not looked at yet.
@@ -186,6 +199,17 @@ final class HtmlParser {
   /// Tokenizes the source, building nodes, and leaves the unflushed text
   /// start in [_scanStart].
   void _scan() {
+    // A byte order mark that starts the page is no part of it.
+    final startsWithMark =
+        _mode == _Mode.initial &&
+        _scanStart == 0 &&
+        _cursor == 0 &&
+        _length > 0 &&
+        _source.codeUnitAt(0) == _byteOrderMark;
+    if (startsWithMark) {
+      _scanStart = 1;
+      _cursor = 1;
+    }
     var index = _cursor;
     while (index < _length) {
       if (_source.codeUnitAt(index) != _lt) {

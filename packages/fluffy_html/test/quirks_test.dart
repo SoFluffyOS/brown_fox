@@ -9,6 +9,15 @@ void main() {
     expect(quirks('<html lang="en"><body>x</body></html>'), isTrue);
   });
 
+  test('comments before the doctype leave it in charge', () {
+    expect(quirks('<!--\nDNAM BRANDS\n-->\n<!doctype html><p>hi</p>'), isFalse);
+    expect(quirks('<!-- a --><!-- b --><p>hi</p>'), isTrue);
+  });
+
+  test('a byte order mark before the doctype is no part of the page', () {
+    expect(quirks('\uFEFF<!doctype html><p>hi</p>'), isFalse);
+  });
+
   test('the html doctype is standards mode in any case', () {
     expect(quirks('<!DOCTYPE html><p>hi</p>'), isFalse);
     expect(quirks('<!doctype HTML><p>hi</p>'), isFalse);
