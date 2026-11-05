@@ -352,28 +352,12 @@ final class LaidParagraph implements ui.Paragraph {
   }
 
   /// Where a baseline laid out at [baseline] is drawn: on a whole pixel of
-  /// the screen, and on a screen finer than CSS pixels where Chrome's
-  /// layout in its pixels puts it.
+  /// the screen, which the layout already laid it out in.
   double snapBaseline(double baseline) {
     final scale = script.styles.deviceScale;
     if (scale == 1) return baseline.roundToDouble();
-    if (_shiftScale != scale) {
-      _shiftScale = scale;
-      final style = script.blockStyle;
-      // Cells set on a baseline in common keep the place the row gives it.
-      final aligned =
-          style.display == Kw.tableCell &&
-          style.keywordOf(Prop.verticalAlign) == Kw.baseline;
-      _scaledShift = switch (aligned) {
-        true => 0,
-        false => script.styles.boxes.baselineShiftAt(style, scale),
-      };
-    }
-    return ((baseline + _scaledShift) * scale).roundToDouble() / scale;
+    return (baseline * scale).roundToDouble() / scale;
   }
-
-  var _shiftScale = 1.0;
-  var _scaledShift = 0.0;
 
   /// How many times laid paragraphs were handed to the canvas, for tests
   /// that keep the number down: each draw walks every line.

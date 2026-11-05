@@ -100,6 +100,10 @@ final class FluffyDocument extends ChangeNotifier {
   final List<FontFaceRule> fontFaces = [];
 
   var _laidOut = false;
+
+  /// The device scale the page was last laid out at.
+  var _laidOutScale = 1.0;
+
   var _hasParsed = false;
 
   /// Time spent in the cascade and in layout since the document was parsed,
@@ -784,6 +788,7 @@ final class FluffyDocument extends ChangeNotifier {
     final wanted = visibleBottom ?? double.infinity;
     final needsLayout =
         !_laidOut ||
+        layout.deviceScale != _laidOutScale ||
         arena.pipelineDirtyMask & DirtyFlags.layout != 0 ||
         width != layout.viewportWidth ||
         height != layout.viewportHeight ||
@@ -806,6 +811,7 @@ final class FluffyDocument extends ChangeNotifier {
     final mark = _layoutMark;
     var result = _layoutPass(width, height, until);
     _laidOut = true;
+    _laidOutScale = layout.deviceScale;
     // Boxes scroll and view timelines measure may have moved.
     if (animations.hasScrollDriven && animations.afterLayout()) {
       _restyle(styleReach);

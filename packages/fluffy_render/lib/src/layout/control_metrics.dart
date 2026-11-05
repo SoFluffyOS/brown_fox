@@ -46,14 +46,16 @@ final class ControlMetrics {
   /// browser takes the font's average character, whole pixels when it is
   /// past a half and else as it is, times [size], and adds the room for
   /// the widest one beyond one average; the sum goes up to a whole pixel.
+  /// The pixels are the screen's, where Chrome measures the font.
   double fieldWidth(ComputedStyle style, int size) {
+    final scale = LayoutUnit.deviceScale;
     final (:average, :widest) = _chars(style);
-    final each = _each(average, widest);
+    final each = _each(average * scale, widest);
     final room = switch (widest > 0) {
-      true => (widest + 0.5).floorToDouble() - each,
+      true => (widest * scale + 0.5).floorToDouble() - each,
       false => 0.0,
     };
-    return (size * each + room - _noise).ceilToDouble();
+    return (size * each + room - _noise).ceilToDouble() / scale;
   }
 
   /// The content size of a text area of [cols] columns and [rows] rows: the
@@ -64,9 +66,11 @@ final class ControlMetrics {
     int cols,
     int rows,
   ) {
+    final scale = LayoutUnit.deviceScale;
     final (:average, :widest) = _chars(style);
     final scrolls = style.overflowY != Kw.hidden;
-    final width = (cols * _each(average, widest) - _noise).ceilToDouble();
+    final width =
+        (cols * _each(average * scale, widest) - _noise).ceilToDouble() / scale;
     final line = _metrics().lineHeight(style);
     final bar = switch (style.overflowX == Kw.scroll) {
       true => scrollbarThickness,
@@ -83,9 +87,10 @@ final class ControlMetrics {
     );
   }
 
-  /// The width one character counts for: the average rounded to a whole
-  /// pixel when that is more, else as it is, and as it is for a font that
-  /// has no widest (its widths are not trusted).
+  /// The width one character counts for, in the screen's pixels: the
+  /// average rounded to a whole pixel when that is more, else as it is,
+  /// and as it is for a font that has no widest (its widths are not
+  /// trusted).
   static double _each(double average, double widest) => switch (widest > 0) {
     true => math.max(average, (average + 0.5).floorToDouble()),
     false => average,
@@ -118,13 +123,13 @@ final class ControlMetrics {
     // room for an arrow, on the line height the page gives it.
     if (style.keywordOf(Prop.appearance) == Kw.none) {
       return (
-        width: widestOption.ceilToDouble(),
+        width: LayoutUnit.ceilWhole(widestOption),
         height: metrics.lineHeight(style),
         ratio: false,
       );
     }
     return (
-      width: widestOption.ceilToDouble() + selectArrowRoom,
+      width: LayoutUnit.ceilWhole(widestOption) + selectArrowRoom,
       height: font.ascent + font.descent + _selectTextInset,
       ratio: false,
     );

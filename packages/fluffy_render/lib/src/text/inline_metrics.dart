@@ -10,9 +10,32 @@ typedef BoxExtent = ({double ascent, double descent});
 /// descent and line gap, each rounded to whole pixels.
 typedef RoundedFont = ({double ascent, double descent, double lineGap});
 
-/// Lengths as browsers keep them in layout: whole sixty-fourths of a pixel.
+/// Lengths as browsers keep them in layout: whole sixty-fourths of a pixel
+/// of the screen, which Chrome lays out in.
 abstract final class LayoutUnit {
-  static const double _scale = 64;
+  static double _scale = 64;
+  static double _device = 1;
+
+  /// How many pixels of the screen one CSS pixel takes in the layout under
+  /// way. The layout engine sets it before each pass, so lengths are kept
+  /// and fonts rounded in the pixels of the screen it lays out for.
+  static double get deviceScale => _device;
+  static set deviceScale(double value) {
+    if (value <= 0) return;
+    _device = value;
+    _scale = 64 * value;
+  }
+
+  /// [px] rounded to a whole pixel of the screen, halves up.
+  static double whole(double px) =>
+      (px * _device + 0.5).floorToDouble() / _device;
+
+  /// [px] cut down to a whole pixel of the screen.
+  static double floorWhole(double px) =>
+      (px * _device).floorToDouble() / _device;
+
+  /// [px] raised to a whole pixel of the screen.
+  static double ceilWhole(double px) => (px * _device).ceilToDouble() / _device;
 
   /// [px] cut to a sixty-fourth toward zero, as a length becomes one.
   static double truncate(double px) =>
@@ -21,9 +44,16 @@ abstract final class LayoutUnit {
   /// [px] rounded to the nearest sixty-fourth, halves away from zero.
   static double round(double px) => (px * _scale).roundToDouble() / _scale;
 
-  /// [px] rounded up to a sixty-fourth, as the width of shaped text is
-  /// kept.
-  static double ceil(double px) => (px * _scale).ceilToDouble() / _scale;
+  /// Half of [px] in sixty-fourths, the odd one dropped, as a length is
+  /// halved.
+  static double half(double px) => (px * _scale).round() ~/ 2 / _scale;
+
+  /// [px] rounded up to a sixty-fourth of a CSS pixel, as the width of
+  /// shaped text is kept: the text engine shapes and breaks lines in CSS
+  /// pixels at any device scale, so a width finer than its own would wrap.
+  static double ceil(double px) => (px * _css).ceilToDouble() / _css;
+
+  static const double _css = 64;
 
   /// How far a width summed in Dart from shaped words may lie from the sum
   /// the text engine makes of the same advances in single precision.
@@ -34,18 +64,19 @@ abstract final class LayoutUnit {
   /// to tell which way that sum rounds. A sum on a sixty-fourth is exact in
   /// both and kept.
   static double? ceilSum(double px) {
-    final units = px * _scale;
+    final units = px * _css;
     final nearest = units.roundToDouble();
     if (units == nearest) return px;
-    if ((units - nearest).abs() < sumNoise * _scale) return null;
-    return units.ceilToDouble() / _scale;
+    if ((units - nearest).abs() < sumNoise * _css) return null;
+    return units.ceilToDouble() / _css;
   }
 }
 
 /// The inline boxes lines are made of, measured as Chrome measures them: a
 /// font's ascent and descent rounded to whole pixels, the line height kept
 /// in sixty-fourths of a pixel, and what the line height adds split with the
-/// half above rounded down to a whole pixel and the rest below.
+/// half above rounded down to a whole pixel and the rest below. The pixels
+/// are the screen's, [LayoutUnit.deviceScale] to the CSS pixel.
 final class InlineMetrics {
   InlineMetrics(this._emsOf, [this._drawingEmsOf]);
 
@@ -68,6 +99,16 @@ final class InlineMetrics {
   final Map<(ComputedStyle, int, String?), BoxExtent?> _usedBoxes = {};
 
   static const RoundedFont _none = (ascent: 0, descent: 0, lineGap: 0);
+
+  /// The device scale what is kept was measured at.
+  var _scale = 1.0;
+
+  /// Forgets what was measured at another device scale than the layout's.
+  void _follow() {
+    if (_scale == LayoutUnit.deviceScale) return;
+    clear();
+    _scale = LayoutUnit.deviceScale;
+  }
 
   /// Forgets what was measured, for when fonts changed.
   void clear() {
@@ -111,13 +152,15 @@ final class InlineMetrics {
       _ => false,
     };
     if (lineHeightSet) return null;
+    _follow();
     final key = (style, group, face);
     if (_usedBoxes.containsKey(key)) return _usedBoxes[key];
-    final size = style.fontSize;
+    final scale = _scale;
+    final size = _sizeAt(style, scale);
     final ems = measure(style, group, sample, face);
-    final ascent = _whole(ems.ascent * size);
-    final descent = _whole(ems.descent * size);
-    final gap = _whole(ems.gap * size);
+    final ascent = _whole(ems.ascent * size) / scale;
+    final descent = _whole(ems.descent * size) / scale;
+    final gap = _whole(ems.gap * size) / scale;
     final above = splitAbove(gap);
     final used = (ascent: ascent + above, descent: descent + gap - above);
     final own = box(style);
@@ -131,18 +174,35 @@ final class InlineMetrics {
     return result;
   }
 
-  /// The rounded ascent, descent and line gap of the font of [style].
-  RoundedFont font(ComputedStyle style) => _fonts[style] ??= _round(style);
+  /// The ascent, descent and line gap of the font of [style], each rounded
+  /// to whole pixels of the screen, in CSS pixels.
+  RoundedFont font(ComputedStyle style) {
+    _follow();
+    return _fonts[style] ??= _inCss(style);
+  }
+
+  RoundedFont _inCss(ComputedStyle style) {
+    final scale = _scale;
+    final rounded = _round(style, scale);
+    if (scale == 1) return rounded;
+    return (
+      ascent: rounded.ascent / scale,
+      descent: rounded.descent / scale,
+      lineGap: rounded.lineGap / scale,
+    );
+  }
 
   /// The rounded ascent, descent and line gap of the font of [style] drawn
-  /// [scale] times its size, as on a screen of that many pixels to one.
-  RoundedFont fontAt(ComputedStyle style, double scale) => switch (scale) {
-    1 => font(style),
-    _ => _round(style, scale),
-  };
+  /// [scale] times its size, as on a screen of that many pixels to one, in
+  /// that screen's pixels.
+  RoundedFont fontAt(ComputedStyle style, double scale) =>
+      switch (scale == 1 && LayoutUnit.deviceScale == 1) {
+        true => font(style),
+        false => _round(style, scale),
+      };
 
-  RoundedFont _round(ComputedStyle style, [double scale = 1]) {
-    final size = style.fontSize * scale;
+  RoundedFont _round(ComputedStyle style, double scale) {
+    final size = _sizeAt(style, scale);
     if (size <= 0) return _none;
     final ems = _emsOf(style);
     final ascent = _whole(ems.ascent * size);
@@ -166,6 +226,11 @@ final class InlineMetrics {
 
   static double _whole(double px) => (px + 0.5).floorToDouble();
 
+  /// The font size of [style] on a screen [scale] pixels to the CSS pixel,
+  /// cut to a sixty-fourth of a pixel as the font engine takes a size.
+  static double _sizeAt(ComputedStyle style, double scale) =>
+      (style.fontSize * scale * 64).truncateToDouble() / 64;
+
   /// The used line height of [style]: the font's rounded ascent, descent
   /// and line gap for `normal`, else the number times the font size cut
   /// toward zero to a sixty-fourth of a pixel, or the set length rounded to
@@ -185,7 +250,10 @@ final class InlineMetrics {
 
   /// The inline box of text in [style]: the font's rounded ascent and
   /// descent, with the leading the line height adds split between them.
-  BoxExtent box(ComputedStyle style) => _boxes[style] ??= _box(style);
+  BoxExtent box(ComputedStyle style) {
+    _follow();
+    return _boxes[style] ??= _box(style);
+  }
 
   BoxExtent _box(ComputedStyle style) {
     final rounded = font(style);
@@ -197,26 +265,12 @@ final class InlineMetrics {
     );
   }
 
-  /// How much further down than at device scale 1 the baseline of a line
-  /// of [style] stands on a screen [scale] pixels to the pixel, in CSS
-  /// pixels: Chrome lays the line out in the screen's pixels, with the
-  /// font's metrics rounded there.
-  double baselineShiftAt(ComputedStyle style, double scale) {
-    if (scale == 1) return 0;
-    final rounded = fontAt(style, scale);
-    final leading =
-        LayoutUnit.truncate(lineHeight(style) * scale) -
-        rounded.ascent -
-        rounded.descent;
-    final ascent = (rounded.ascent + splitAbove(leading)) / scale;
-    return ascent - box(style).ascent;
-  }
-
   /// The part of [leading] that goes above the text: half of it in
-  /// sixty-fourths, rounded down to a whole pixel.
+  /// sixty-fourths, rounded down to a whole pixel of the screen.
   static double splitAbove(double leading) {
-    final units = (leading * 64).round();
-    return ((units ~/ 2) / 64).floorToDouble();
+    final scale = LayoutUnit.deviceScale;
+    final units = (leading * scale * 64).round();
+    return ((units ~/ 2) / 64).floorToDouble() / scale;
   }
 
   /// The content area of text in [style]: its font's rounded ascent and

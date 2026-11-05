@@ -600,8 +600,8 @@ final class TextStyleBuilder {
   double middleShift(ComputedStyle style, ComputedStyle parent) {
     if (style.keywordOf(Prop.verticalAlign) != Kw.middle) return 0;
     final box = freshBoxes.box(style);
-    final centre = ((box.ascent - box.descent) * 64).round() ~/ 2 / 64;
-    return centre - LayoutUnit.round(xHeight(parent) / 2);
+    return LayoutUnit.half(box.ascent - box.descent) -
+        LayoutUnit.round(xHeight(parent) / 2);
   }
 
   /// How far below the baseline of [parent] text in [style] stands in
@@ -615,7 +615,7 @@ final class TextStyleBuilder {
     if (style.keywordOf(Prop.verticalAlign) == Kw.middle) return 0;
     double middle(ComputedStyle of) {
       final box = freshBoxes.box(of);
-      return ((box.ascent - box.descent) * 64).round() ~/ 2 / 64;
+      return LayoutUnit.half(box.ascent - box.descent);
     }
 
     return middle(style) - middle(parent);

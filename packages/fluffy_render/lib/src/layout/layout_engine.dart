@@ -1020,6 +1020,8 @@ final class LayoutEngine {
     }
     this.viewportWidth = viewportWidth;
     this.viewportHeight = viewportHeight;
+    // Another document may have laid out for another screen since.
+    LayoutUnit.deviceScale = text.deviceScale;
     store.ensure(arena.length);
     pass++;
     _beginBudget();
@@ -1325,13 +1327,19 @@ final class LayoutEngine {
     return !keepsSpace;
   }
 
-  /// How many pixels of the screen stand for one CSS pixel. Text
-  /// decorations snap to those pixels, so the text recorded for another
-  /// screen is let go when it changes.
+  /// How many pixels of the screen stand for one CSS pixel. Chrome lays
+  /// out in the screen's pixels, rounding fonts and lengths there, so the
+  /// page is laid out again when it changes; what was measured and
+  /// recorded for another screen is let go.
   double get deviceScale => text.deviceScale;
   set deviceScale(double value) {
     if (value <= 0 || value == text.deviceScale) return;
     text.deviceScale = value;
+    LayoutUnit.deviceScale = value;
+    // Text measured at another scale is as stale as text measured in other
+    // fonts.
+    text.fonts.version++;
+    store.invalidateAll();
     pictures.clear();
     shadowPictures.clear();
   }

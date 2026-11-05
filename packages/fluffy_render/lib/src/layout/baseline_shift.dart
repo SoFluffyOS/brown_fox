@@ -28,9 +28,11 @@ abstract final class BaselineShift {
       true => style.fontSize,
       false => engine.style(parent).fontSize,
     };
+    // The pixel Chrome adds is one of the screen's.
+    final pixel = 1 / LayoutUnit.deviceScale;
     return switch (keyword) {
-      Kw.superscript => LayoutUnit.truncate(parentSize / 3 + 1),
-      _ => -LayoutUnit.truncate(parentSize / 5 + 1),
+      Kw.superscript => LayoutUnit.truncate(parentSize / 3 + pixel),
+      _ => -LayoutUnit.truncate(parentSize / 5 + pixel),
     };
   }
 }
