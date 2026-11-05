@@ -683,6 +683,10 @@ final class InlineBuilder {
     }
     final first = _length;
     if (leading > 0) _edge(leading, style, glued: glued);
+    final leadingSpacer = switch (leading > 0) {
+      true => edges.last,
+      false => -1,
+    };
     var start = _length;
     final breaksBefore = _pendingBreaks;
     final bidi = BidiControls.around(style);
@@ -726,6 +730,18 @@ final class InlineBuilder {
       false => right,
     };
     if (trailing > 0) _edge(trailing, style, glued: glued, closes: node);
+    final controlledEdges = bidi != null && !glued && leading + trailing > 0;
+    if (controlledEdges) {
+      final trailingSpacer = switch (trailing > 0) {
+        true => edges.last,
+        false => -1,
+      };
+      final (leftSpacer, rightSpacer) = switch (startsRight) {
+        true => (trailingSpacer, leadingSpacer),
+        false => (leadingSpacer, trailingSpacer),
+      };
+      script.controlledBoxes.addAll([leftSpacer, rightSpacer, start, end]);
+    }
     if (isolated) _addClosing(_popIsolate, node);
     // Chrome counts the start edge of a box first, the left one where the
     // box reads from the left: edges written the other way round, for the

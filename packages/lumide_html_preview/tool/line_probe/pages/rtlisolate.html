@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>rtl isolated boxes</title>
+<style>
+body { margin: 0; padding: 8px; width: 784px; font-family: 'Liberation Sans'; font-size: 16px; }
+.c { width: 360px; margin: 0 0 6px; }
+.rtl { direction: rtl; }
+.es { font-size: small; margin-inline-start: 1em; unicode-bidi: isolate; }
+.es a { display: inline-block; white-space: pre; line-height: 1; }
+.es a::before, .es a::after { display: inline-block; color: #555; }
+.es a:first-of-type::before { content: '['; margin-inline: 0 0.25em; }
+.es a:last-of-type::after { content: ']'; margin-inline: 0.25em 0; }
+.es a:not(:last-of-type)::after { content: ' | '; }
+.ew { font-size: small; margin-right: 1em; margin-left: 0; margin-inline-start: 1em; margin-inline-end: 0; unicode-bidi: isolate; line-height: 0; }
+.ew a { white-space: pre; display: inline-block; line-height: 1; }
+.ew a::before, .ew a::after { color: #555; display: inline-block; }
+.ew a:first-of-type::before { content: '['; content: '[' / ''; margin-left: 0.25em; margin-inline: 0 0.25em; }
+.ew a:last-of-type::after { content: ']'; content: ']' / ''; margin-right: 0.25em; margin-inline: 0.25em 0; }
+.ew a:not(:last-of-type)::after { content: ' | '; content: ' | ' / ''; }
+.ew .d { display: none; }
+.ib { display: inline-block; background: #8ad; }
+.e { padding: 0 3px 0 6px; border: solid #333; border-width: 0 2px 0 5px; background: #ccc; }
+</style></head><body>
+<div id="i1" class="c rtl" data-t>اكتشاف القهوة<span id="i1a" class="es"><a id="i1b">عدل</a><a id="i1c">عدل المصدر</a></span></div>
+<div id="i2" class="c rtl" data-t>שלום עולם<span id="i2a" class="es"><a id="i2b">ערוך</a><a id="i2c">ערוך קוד</a></span></div>
+<div id="i3" class="c rtl" data-t>שלום<span id="i3a" class="es"><a id="i3b">edit</a><a id="i3c">source</a></span></div>
+<div id="i4" class="c" data-t>Coffee<span id="i4a" class="es" dir="rtl"><a id="i4b">ערוך</a><a id="i4c">ערוך קוד</a></span></div>
+<div id="i5" class="c rtl" data-t>שלום <span id="i5a" class="e" style="unicode-bidi:isolate"><span id="i5b" class="ib">אחד</span><span id="i5c" class="ib">שתיים</span></span> עולם</div>
+<div id="i6" class="c rtl" data-t>שלום <span id="i6a" class="e" dir="ltr"><span id="i6b" class="ib">one</span><span id="i6c" class="ib">two</span></span> עולם</div>
+<div id="i7" class="c rtl" data-t>שלום <span id="i7a" class="e" style="unicode-bidi:isolate"><span id="i7b" class="ib">one</span> <span id="i7c" class="ib">two</span></span> עולם</div>
+<div id="i8" class="c" data-t>abc <span id="i8a" class="e" dir="rtl"><span id="i8b" class="ib">אחד</span><span id="i8c" class="ib">שתיים</span></span> def</div>
+<div id="i9" class="c rtl" data-t>שלום <span id="i9a" class="e"><span id="i9b" class="ib">אחד</span><span id="i9c" class="ib">שתיים</span></span> עולם</div>
+<div id="i10" class="c rtl" data-t>اكتشاف القهوة<span id="i10a" class="ew"><span class="d">[</span><a id="i10b"><span id="i10c">عدل</span></a><span class="d"> | </span><a id="i10d"><span id="i10e">عدل المصدر</span></a><span class="d">]</span></span></div>
+<div id="i11" class="c" data-t>Coffee<span id="i11a" class="ew"><a id="i11b"><span id="i11c">edit</span></a><a id="i11d"><span id="i11e">edit source</span></a></span></div>
+</body></html>

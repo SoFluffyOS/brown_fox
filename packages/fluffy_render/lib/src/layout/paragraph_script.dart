@@ -1123,6 +1123,13 @@ final class ParagraphScript {
   /// edges of inline boxes and tabs, which belong with the text beside them.
   final Set<int> edgeSpacers = {};
 
+  /// The inline boxes that order their text with bidi controls of their
+  /// own and whose edges are spacers, four offsets each: the spacer of the
+  /// left edge, that of the right edge (-1 where the box has none), and
+  /// where what the edges hold starts and ends. Their edges stand on the
+  /// sides they name whichever way the line around them reads.
+  final List<int> controlledBoxes = [];
+
   /// Room of [width] on the line that holds nothing, for the padding,
   /// border and margin of inline boxes and for `text-indent`.
   void addSpacer(double width, {int? hash, bool indent = false}) {

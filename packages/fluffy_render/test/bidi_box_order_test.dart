@@ -139,4 +139,34 @@ void main() {
     expect(paragraph.script.edgeSpacers, isNotEmpty);
     expect(BidiLineOrder.of(paragraph.script, paragraph.native), isNull);
   });
+
+  test('the boxes of an isolated inline box with an edge stand from the '
+      'right in a line that reads from the right, its edge on the side it '
+      'starts', () {
+    // The edit links of a Wikipedia heading that reads from the right.
+    final doc = layoutHtml(
+      '<div id="d" dir="rtl" style="width:300px;$font">\u05D0\u05D1'
+      '<span id="s" style="unicode-bidi:isolate;margin-inline-start:20px">'
+      '${box('a', 30)}${box('b', 50)}</span></div>',
+    );
+    expect(doc.boxOf('a').x, closeTo(230, 0.01));
+    expect(doc.boxOf('b').x, closeTo(180, 0.01));
+    final span = ClientRects(doc.layout).of(doc.byId('s')).single;
+    expect(span.left, closeTo(180, 0.01));
+    expect(span.width, closeTo(80, 0.01));
+  });
+
+  test('a box that reads from the left in a line that reads from the right '
+      'keeps its left edge on the left and its boxes in order', () {
+    final doc = layoutHtml(
+      '<div id="d" dir="rtl" style="width:300px;$font">'
+      '<span id="s" dir="ltr" style="padding:0 15px 0 5px">'
+      '${box('a', 30)}${box('b', 20)}</span> \u05D0\u05D1</div>',
+    );
+    expect(doc.boxOf('a').x, closeTo(235, 0.01));
+    expect(doc.boxOf('b').x, closeTo(265, 0.01));
+    final span = ClientRects(doc.layout).of(doc.byId('s')).single;
+    expect(span.left, closeTo(230, 0.01));
+    expect(span.width, closeTo(70, 0.01));
+  });
 }

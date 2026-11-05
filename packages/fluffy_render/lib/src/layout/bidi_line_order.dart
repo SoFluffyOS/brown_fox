@@ -53,15 +53,10 @@ final class BidiLineOrder {
       }
       final orderable = line != null && range.start <= at && at < range.end;
       if (orderable) {
-        // The edge of an inline box goes with what the box holds, which a
-        // piece of its own cannot say: such a line keeps the text engine's
-        // order.
-        final edged = script.edgeSpacers.any(
-          (spacer) => spacer >= range.start && spacer < range.end,
-        );
-        final lineMoves = switch (edged) {
-          true => null,
-          false => _orderLine(
+        final units = _unitsOn(script, range.start, range.end);
+        final lineMoves = switch (units) {
+          null => null,
+          _ => _orderLine(
             native,
             levels,
             range.start,
@@ -69,6 +64,7 @@ final class BidiLineOrder {
             placeholders,
             boxes,
             index,
+            units,
           ),
         };
         if (lineMoves != null) moves[line] = lineMoves;
@@ -80,6 +76,49 @@ final class BidiLineOrder {
   }
 
   static const int _objectReplacement = 0xFFFC;
+
+  /// The boxes of [script] that order their text with controls of their
+  /// own and stand whole on the line from [start] to [end], four offsets
+  /// each as [ParagraphScript.controlledBoxes] holds them, innermost first;
+  /// `null` when the line holds an edge of another box or a tab, which goes
+  /// with the text beside it in a way a piece of its own cannot say, so the
+  /// line keeps the text engine's order.
+  static List<int>? _unitsOn(ParagraphScript script, int start, int end) {
+    final edges = script.edgeSpacers;
+    var any = false;
+    for (final spacer in edges) {
+      if (spacer >= start && spacer < end) any = true;
+    }
+    if (!any) return const [];
+    final controlled = script.controlledBoxes;
+    final units = <int>[];
+    final claimed = <int>{};
+    for (var at = 0; at + 3 < controlled.length; at += 4) {
+      final left = controlled[at];
+      final right = controlled[at + 1];
+      final from = controlled[at + 2];
+      final to = controlled[at + 3];
+      bool onLine(int offset) => offset >= start && offset < end;
+      final touches =
+          onLine(left) || onLine(right) || (from < end && to > start);
+      if (!touches) continue;
+      final whole =
+          (left < 0 || onLine(left)) &&
+          (right < 0 || onLine(right)) &&
+          from >= start &&
+          to <= end;
+      if (!whole) return null;
+      units.addAll([left, right, from, to]);
+      if (left >= 0) claimed.add(left);
+      if (right >= 0) claimed.add(right);
+    }
+    for (final spacer in edges) {
+      if (spacer >= start && spacer < end && !claimed.contains(spacer)) {
+        return null;
+      }
+    }
+    return units;
+  }
 
   /// How far apart the pieces of a line may stand from touching, summed,
   /// for them to be laid again: pieces the text engine set apart or over
@@ -94,17 +133,27 @@ final class BidiLineOrder {
     List<int> placeholders,
     List<ui.TextBox> boxes,
     int firstBox,
+    List<int> units,
   ) {
     final stop = end - levels.trailingSpaces(start, end);
     if (stop <= start) return null;
     final lineLevels = levels.lineLevels(start, end);
     final pieceLevels = <int>[];
+    final pieceStarts = <int>[];
     final lefts = <double>[];
     final rights = <double>[];
     var box = firstBox;
     var from = start;
+    bool unitBound(int offset) {
+      for (var at = 0; at + 3 < units.length; at += 4) {
+        if (units[at + 2] == offset || units[at + 3] == offset) return true;
+      }
+      return false;
+    }
+
     while (from < stop) {
       final isBox = box < placeholders.length && placeholders[box] == from;
+      pieceStarts.add(from);
       if (isBox) {
         pieceLevels.add(lineLevels[from - start]);
         lefts.add(boxes[box].left);
@@ -117,7 +166,8 @@ final class BidiLineOrder {
       var to = from + 1;
       while (to < stop &&
           lineLevels[to - start] == level &&
-          !(box < placeholders.length && placeholders[box] == to)) {
+          !(box < placeholders.length && placeholders[box] == to) &&
+          !unitBound(to)) {
         to++;
       }
       var left = double.infinity;
@@ -151,7 +201,12 @@ final class BidiLineOrder {
     }
     if (widths == 0) return null;
     if ((lineRight - lineLeft - widths).abs() > _slack) return null;
-    final order = BidiLevels.visualOrder(pieceLevels);
+    final visual = BidiLevels.visualOrder(pieceLevels);
+    final order = switch (units.isEmpty) {
+      true => visual,
+      false => _withEdges(visual, pieceStarts, units),
+    };
+    if (order == null) return null;
     final moves = <double>[];
     var x = lineLeft;
     for (final piece in order) {
@@ -164,6 +219,56 @@ final class BidiLineOrder {
     }
     if (moves.isEmpty) return null;
     return Float64List.fromList(moves);
+  }
+
+  /// [visual], the pieces in the order their levels give, with the edges
+  /// of each of [units] taken out and put back on the sides they name of
+  /// what the box holds, innermost box first; `null` when what a box holds
+  /// is not laid side by side.
+  static List<int>? _withEdges(
+    List<int> visual,
+    List<int> pieceStarts,
+    List<int> units,
+  ) {
+    final order = List<int>.of(visual);
+    final unitCount = units.length ~/ 4;
+    final byWidth = List<int>.generate(unitCount, (unit) => unit)
+      ..sort(
+        (a, b) => (units[a * 4 + 3] - units[a * 4 + 2]).compareTo(
+          units[b * 4 + 3] - units[b * 4 + 2],
+        ),
+      );
+    int pieceAt(int offset) => pieceStarts.indexOf(offset);
+    for (final unit in byWidth) {
+      final at = unit * 4;
+      final leftPiece = pieceAt(units[at]);
+      final rightPiece = pieceAt(units[at + 1]);
+      final from = units[at + 2];
+      final to = units[at + 3];
+      bool holds(int piece) {
+        final pieceStart = pieceStarts[piece];
+        return pieceStart >= from && pieceStart < to;
+      }
+
+      // An empty box keeps its edges together where the levels put them.
+      if (!order.any(holds)) continue;
+      order
+        ..remove(leftPiece)
+        ..remove(rightPiece);
+      var first = -1;
+      var last = -1;
+      var count = 0;
+      for (var place = 0; place < order.length; place++) {
+        if (!holds(order[place])) continue;
+        if (first < 0) first = place;
+        last = place;
+        count++;
+      }
+      if (last - first + 1 != count) return null;
+      if (rightPiece >= 0) order.insert(last + 1, rightPiece);
+      if (leftPiece >= 0) order.insert(first, leftPiece);
+    }
+    return order;
   }
 
   /// How little a piece may move and stay where it is.

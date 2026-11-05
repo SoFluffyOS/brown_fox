@@ -1735,7 +1735,13 @@ final class ClientRects {
       }
       if (content > segment.start) end = content;
     }
-    for (final box in paragraph.getBoxesForRange(segment.start, end)) {
+    final boxes = paragraph.getBoxesForRange(segment.start, end);
+    // The bidi controls around what a box holds take no room and stand
+    // where the text engine read them, which the boxes ordered by their
+    // levels may have left: they are no part of the box beside glyphs.
+    final anyWide = boxes.any((box) => box.right > box.left);
+    for (final box in boxes) {
+      if (anyWide && box.right <= box.left) continue;
       // Spaces a soft break left at the end of a line hang past the edge
       // the content ends at, to the left of a line that reads from the right.
       final held = math.max(box.left, segment.left);
