@@ -132,7 +132,11 @@ final class SvgPatterns {
 
   /// The shader that paints [pattern] over a shape whose box is [bounds],
   /// or `null` when the pattern paints nothing.
-  ui.Shader? shaderFor(int pattern, ui.Rect bounds) {
+  ui.Shader? shaderFor(
+    int pattern,
+    ui.Rect bounds, {
+    Affine space = Affine.identity,
+  }) {
     if (_drawing.contains(pattern) || _drawing.length > 8) return null;
     final boxUnits = _boxUnits(pattern);
     if (boxUnits && (bounds.width <= 0 || bounds.height <= 0)) return null;
@@ -169,10 +173,12 @@ final class SvgPatterns {
     if (tile.width <= 0 || tile.height <= 0) return null;
     final content = _content(pattern);
     if (content == DocumentArena.noNode) return null;
-    final transform = switch (_attribute(pattern, _patternTransform)) {
-      final raw? => _aboutOrigin(pattern, Affine.parseAttribute(raw)),
-      null => Affine.identity,
-    };
+    final transform = space.multiply(
+      switch (_attribute(pattern, _patternTransform)) {
+        final raw? => _aboutOrigin(pattern, Affine.parseAttribute(raw)),
+        null => Affine.identity,
+      },
+    );
     final device = host.deviceTransform.multiply(transform);
     final scaleX = math.sqrt(device.a * device.a + device.b * device.b);
     final scaleY = math.sqrt(device.c * device.c + device.d * device.d);

@@ -165,7 +165,11 @@ final class SvgGradients {
   /// The shader that paints the gradient [element] over a shape whose box is
   /// [bounds], or `null` when it paints nothing: no stops, a box it cannot
   /// map onto, or a `gradientTransform` that cannot be inverted.
-  ui.Shader? shaderFor(int element, ui.Rect bounds) {
+  ui.Shader? shaderFor(
+    int element,
+    ui.Rect bounds, {
+    Affine space = Affine.identity,
+  }) {
     if (!isGradient(element)) return null;
     final chain = _chain(element);
     final stops = _stopsOf(chain);
@@ -173,11 +177,13 @@ final class SvgGradients {
     final boxUnits = _boxUnits(chain);
     if (boxUnits && (bounds.width <= 0 || bounds.height <= 0)) return null;
     var matrix = switch (boxUnits) {
-      true => Affine.translate(
-        bounds.left,
-        bounds.top,
-      ).multiply(Affine.scale(bounds.width, bounds.height)),
-      false => Affine.identity,
+      true => space.multiply(
+        Affine.translate(
+          bounds.left,
+          bounds.top,
+        ).multiply(Affine.scale(bounds.width, bounds.height)),
+      ),
+      false => space,
     };
     if (_attribute(chain, _gradientTransform) case final raw?) {
       final turn = Affine.parseAttribute(raw);

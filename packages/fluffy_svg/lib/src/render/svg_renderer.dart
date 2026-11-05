@@ -1057,7 +1057,15 @@ final class SvgRenderer
         }
       case 'use':
         final outerContext = _paintContext;
-        _paintContext = _PaintContext(style, outerContext);
+        // A paint server the use gives is laid out on the use's box, in its
+        // user space, whichever shape of the copy it paints.
+        final m = canvas.getTransform();
+        _paintContext = _PaintContext(
+          style,
+          outerContext,
+          space: Affine(m[0], m[1], m[4], m[5], m[12], m[13]),
+          bounds: localBounds(node),
+        );
         _use(canvas, node, copy);
         _paintContext = outerContext;
       case 'path':
@@ -1659,11 +1667,27 @@ final class SvgRenderer
 
   /// The fill or stroke of the context element, as [reference] names it;
   /// none outside a `<use>` or a marker.
-  ui.Paint? _contextPaint(String reference, double opacity, ui.Rect bounds) {
+  ui.Paint? _contextPaint(
+    String reference,
+    double opacity,
+    ui.Rect bounds,
+    Affine toCanvas,
+  ) {
     final context = _paintContext;
     if (context == null) return null;
     // The context's own paint may name its context in turn.
     _paintContext = context.outer;
+    final (contextBounds, contextSpace) = switch ((
+      context.bounds,
+      context.space,
+      _activeCanvas,
+    )) {
+      (final box?, final space?, final canvas?) => (
+        box,
+        _relative(space, canvas),
+      ),
+      _ => (bounds, toCanvas),
+    };
     try {
       return _paintFor(
         context.style,
@@ -1672,7 +1696,8 @@ final class SvgRenderer
           _ => Prop.stroke,
         },
         opacity,
-        bounds,
+        contextBounds,
+        space: contextSpace,
       );
     } finally {
       _paintContext = context;
@@ -1720,12 +1745,25 @@ final class SvgRenderer
     return paint..color = _withOpacity(color, opacity);
   }
 
+  /// The transform from the user space whose canvas transform is [space]
+  /// to the user space [canvas] draws in now.
+  Affine _relative(Affine space, ui.Canvas canvas) {
+    final m = canvas.getTransform();
+    final current = Affine(m[0], m[1], m[4], m[5], m[12], m[13]);
+    final inverse = current.inverse();
+    if (inverse == null) return Affine.identity;
+    return inverse.multiply(space);
+  }
+
+  /// The paint of [prop] of [style] for a shape whose box is [bounds], in
+  /// the user space [space] maps onto the current one.
   ui.Paint? _paintFor(
     ComputedStyle style,
     int prop,
     double opacity,
-    ui.Rect bounds,
-  ) {
+    ui.Rect bounds, {
+    Affine space = Affine.identity,
+  }) {
     final paint = ui.Paint()..isAntiAlias = true;
     switch (style.kindOf(prop)) {
       case ValueKind.color:
@@ -1736,7 +1774,7 @@ final class SvgRenderer
       case ValueKind.atom:
         final reference = _atoms.resolve(style.numberOf(prop).toInt());
         if (reference case 'context-fill' || 'context-stroke') {
-          return _contextPaint(reference, opacity, bounds);
+          return _contextPaint(reference, opacity, bounds, space);
         }
         final match = RegExp(
           r'''url\(\s*["']?#([^"')\s]+)["']?\s*\)\s*(.*)$''',
@@ -1753,8 +1791,8 @@ final class SvgRenderer
         };
         if (unusable) return fallback();
         final shader = switch (isPattern) {
-          true => _patterns.shaderFor(target, bounds),
-          false => _gradients.shaderFor(target, bounds),
+          true => _patterns.shaderFor(target, bounds, space: space),
+          false => _gradients.shaderFor(target, bounds, space: space),
         };
         if (shader == null) return null;
         return paint
@@ -2022,8 +2060,14 @@ final class _FilterElement extends _Filter {
 /// The style of an element whose paints `context-fill` and
 /// `context-stroke` name, and the context it was drawn in.
 final class _PaintContext {
-  const _PaintContext(this.style, this.outer);
+  const _PaintContext(this.style, this.outer, {this.space, this.bounds});
 
   final ComputedStyle style;
   final _PaintContext? outer;
+
+  /// The canvas transform of the context element's user space, and its box
+  /// there, which its paint servers are laid out on; `null` for a marker's
+  /// shape, whose own box serves.
+  final Affine? space;
+  final ui.Rect? bounds;
 }

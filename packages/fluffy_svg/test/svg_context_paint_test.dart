@@ -31,6 +31,41 @@ void main() {
       expect(px.at(50, 50), 0xFF008000);
     });
 
+    test('a gradient a use gives is laid out on the use\'s box, not on '
+        'each shape it shows', () async {
+      // Two halves of the use's box: the gradient runs once across both,
+      // red on the left half, blue on the right, not once across each.
+      final px = await renderSvg(
+        svg(
+          '<linearGradient id="g"><stop offset="0.5" stop-color="#ff0000"/>'
+          '<stop offset="0.5" stop-color="#0000ff"/></linearGradient>'
+          '<defs><g id="halves">'
+          '<rect width="50" height="100" fill="context-fill"/>'
+          '<rect x="50" width="50" height="100" fill="context-fill"/>'
+          '</g></defs><use xlink:href="#halves" fill="url(#g)"/>',
+        ),
+      );
+      expect(px.at(10, 50), 0xFFFF0000);
+      expect(px.at(40, 50), 0xFFFF0000);
+      expect(px.at(60, 50), 0xFF0000FF);
+      expect(px.at(90, 50), 0xFF0000FF);
+    });
+
+    test('the gradient is laid out in the use\'s user space, before the '
+        'shape\'s own transform', () async {
+      final px = await renderSvg(
+        svg(
+          '<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" '
+          'x2="100"><stop offset="0.5" stop-color="#ff0000"/>'
+          '<stop offset="0.5" stop-color="#0000ff"/></linearGradient>'
+          '<defs><rect id="r" width="50" height="100" '
+          'transform="translate(50 0)" fill="context-fill"/></defs>'
+          '<use xlink:href="#r" fill="url(#g)"/>',
+        ),
+      );
+      expect(px.at(60, 50), 0xFF0000FF);
+    });
+
     test('without a context element the paint is none', () async {
       final px = await renderSvg(
         svg('<rect width="100" height="100" fill="context-fill"/>'),
