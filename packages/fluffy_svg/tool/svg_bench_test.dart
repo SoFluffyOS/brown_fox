@@ -467,6 +467,17 @@ Widget glyphGrid(ScrollController controller) => Directionality(
   ),
 );
 
+/// Scrolls the glyph grid without counting it: the first scenes a process
+/// draws run slower, whichever they are, which favoured the renderers
+/// measured last.
+Future<void> warmUp(WidgetTester tester) async {
+  final controller = ScrollController();
+  await tester.pumpWidget(glyphGrid(controller));
+  await scroll(tester, controller, 4 * warmup, rasterize: true);
+  await tester.pumpWidget(const SizedBox());
+  controller.dispose();
+}
+
 /// The CPU time this process has used, user and system, in milliseconds.
 double cpuMillis() {
   final stat = File('/proc/self/stat').readAsStringSync();
@@ -560,6 +571,11 @@ void main() {
   testWidgets('frames', (tester) async {
     if (part != 'all' && part != 'frames') return;
     await tester.runAsync(prepareJovial);
+    // The pictures are drawn for the pixel ratio the frames are rasterized
+    // at, as on a device.
+    tester.view.devicePixelRatio = ratio;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await warmUp(tester);
     final frames = <String, Object?>{};
     final widgets = pictureWidgets(jovialImages);
     for (final scene in ['icons', 'mixed']) {
@@ -613,6 +629,9 @@ void main() {
   testWidgets('cpu and memory', (tester) async {
     if (part != 'all' && part != 'cpu') return;
     await tester.runAsync(prepareJovial);
+    tester.view.devicePixelRatio = ratio;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await warmUp(tester);
     final cpu = <String, Object?>{};
     final widgets = pictureWidgets(jovialImages);
     for (final scene in ['icons', 'mixed']) {

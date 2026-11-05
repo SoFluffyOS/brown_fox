@@ -122,9 +122,18 @@ void main() {
         ..translate(-box.left, -box.top)
         ..restore();
     });
+    // As the widget draws the bitmaps: once rasterized ahead of time, one
+    // bitmap pixel to a device pixel.
+    for (final image in fluffy) {
+      if (image == null) continue;
+      final pixels = (iconSize * ratio).round();
+      rasters.rasterOf(image, pixels, pixels);
+    }
+    await rasters.settled;
     final paint = ui.Paint()
       ..colorFilter = filter
-      ..filterQuality = ui.FilterQuality.low;
+      ..filterQuality = ui.FilterQuality.none
+      ..isAntiAlias = false;
     results['fluffy_svg raster'] = await frameMillis((canvas, index, box) {
       final image = fluffy[index];
       if (image == null) return;
