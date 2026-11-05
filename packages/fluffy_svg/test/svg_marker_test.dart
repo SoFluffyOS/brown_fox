@@ -51,4 +51,16 @@ void main() {
       expect(px.at(50, 36), 0xFF00FF00);
     });
   });
+
+  test('a marker whose rect has a negative height draws nothing, and the '
+      'shape is drawn', () async {
+    final px = await renderSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+      '<marker id="m" markerWidth="32" markerHeight="32">'
+      '<rect fill="red" width="100" height="-1"/></marker>'
+      '<path fill="#008000" d="M10 10 h80 v80 h-80 z" '
+      'marker-start="url(#m)"/></svg>',
+    );
+    expect(px.at(50, 50), 0xFF008000);
+  });
 }

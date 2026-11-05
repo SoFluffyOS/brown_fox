@@ -165,7 +165,7 @@ final class SvgImage {
   var _recordedHeight = 0.0;
 
   /// Set once a recording read the resolution it was drawn at, which
-  /// replaying it at another scale would get wrong.
+  /// replaying it at another scale would get wrong, or failed.
   var _scaleBound = false;
 
   /// Whether the document is drawn by replaying what was recorded of it
@@ -200,12 +200,20 @@ final class SvgImage {
     );
     _renderer.readsResolution = false;
     final recorder = ui.PictureRecorder();
-    _renderer.paintContent(
-      ui.Canvas(recorder),
-      _root,
-      viewportWidth,
-      viewportHeight,
-    );
+    try {
+      _renderer.paintContent(
+        ui.Canvas(recorder),
+        _root,
+        viewportWidth,
+        viewportHeight,
+      );
+    } on Object {
+      // Parsing does not fail for what drawing meets: the document is
+      // drawn from its tree, where the error shows as it did before.
+      _scaleBound = true;
+      recorder.endRecording().dispose();
+      return;
+    }
     final picture = recorder.endRecording();
     if (_renderer.readsResolution) {
       _scaleBound = true;

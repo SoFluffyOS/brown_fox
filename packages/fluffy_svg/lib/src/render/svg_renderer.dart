@@ -1447,6 +1447,8 @@ final class SvgRenderer
     } else if (ry < 0) {
       ry = rx;
     }
+    // A negative width or height is an error: the rect draws nothing.
+    if (width <= 0 || height <= 0) return ui.Path();
     rx = math.min(rx, width / 2);
     ry = math.min(ry, height / 2);
     final rect = ui.Rect.fromLTWH(
