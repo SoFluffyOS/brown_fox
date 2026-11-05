@@ -1221,6 +1221,11 @@ gcs2.shorthands
 gcs2.background
 gcs2.logical
 gcs2.aspect
+gcs2.radius.ellipse
+gcs2.radius.longhand.pair
+gcs2.decoration.longhands
+gcs2.decoration.initials
+gcs2.decoration.shorthand
 math.opacity.0
 math.opacity.1
 math.opacity.2
