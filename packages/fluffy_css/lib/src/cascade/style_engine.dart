@@ -375,7 +375,7 @@ final class StyleEngine implements StyleInvalidation {
   );
   var _stateMask = 0;
   MediaEnvironment _environment;
-  var _rootFontSize = 16.0;
+  var _rootFontSize = _defaultRootFontSize;
 
   /// The colour scheme each element is in, for the system colors and
   /// `light-dark()` colors it uses.
@@ -442,7 +442,34 @@ final class StyleEngine implements StyleInvalidation {
   final List<int> _assignedRanks = [];
   final List<Map<int, String>?> _scopes = [];
   final Map<String, DeclarationBlock> _inlineCache = {};
-  final Map<int, _SharedStyle> _shareCache = {};
+
+  /// Whether the engine may share the styles it works out with the other
+  /// engines that may, over the same atom table and pool, while it has no
+  /// sheet of its own and the default environment: the pictures of an app
+  /// each style a handful of elements in an engine of their own, alike.
+  bool sharesStylesAcrossDocuments = false;
+
+  final Map<int, _SharedStyle> _ownShares = {};
+
+  /// The styles shared across the documents of each pool (see
+  /// [sharesStylesAcrossDocuments]).
+  static final Expando<Map<int, _SharedStyle>> _sharesByPool = Expando();
+
+  Map<int, _SharedStyle> get _shareCache => switch (_sharesAcross) {
+    true => _sharesByPool[pool] ??= {},
+    false => _ownShares,
+  };
+
+  bool get _sharesAcross =>
+      sharesStylesAcrossDocuments &&
+      sharedAtoms &&
+      _sharesUserAgent &&
+      _authorSheets.isEmpty &&
+      !_quirksMode &&
+      _rootFontSize == _defaultRootFontSize &&
+      _environment == const MediaEnvironment();
+
+  static const double _defaultRootFontSize = 16;
 
   /// Shared styles kept at most before the lot is dropped; a miss only
   /// computes the style again.
@@ -2048,7 +2075,9 @@ final class StyleEngine implements StyleInvalidation {
     _indexedQuirks = _quirksMode;
     _epoch++;
     _reachesStale = true;
-    _shareCache.clear();
+    // The styles shared across documents follow from the user-agent rules
+    // alone, which every index of theirs files alike.
+    _ownShares.clear();
     _scopeMemo.clear();
   }
 
