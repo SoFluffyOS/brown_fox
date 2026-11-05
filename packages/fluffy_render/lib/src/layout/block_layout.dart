@@ -285,6 +285,8 @@ final class BlockLayouter {
       },
       _ => null,
     };
+    // The boxes in its lines resolve their percentages against it too.
+    if (ratioHeight != null) store.contentHeight[node] = ratioHeight;
     final frame = deferral.enterBox(
       node,
       style,

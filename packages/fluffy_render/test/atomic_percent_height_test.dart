@@ -33,4 +33,14 @@ void main() {
     expect(doc.boxOf('li').height, 60);
     expect(doc.boxOf('a').height, 60);
   });
+
+  test('in a block whose height its aspect-ratio gives', () {
+    final doc = layoutHtml(
+      '<div id="d" style="width: 100px; aspect-ratio: 1; box-sizing: '
+      'border-box; padding-bottom: 10px"><span id="a" style="display: '
+      'inline-block; width: 10px; height: 100%"></span></div>',
+    );
+    expect(doc.boxOf('d').height, 100);
+    expect(doc.boxOf('a').height, 90);
+  });
 }
