@@ -595,9 +595,11 @@ final class MarkdownBuilder {
       case InlineKind.hardBreak:
         _html.openElement(Atoms.br, start: sourceStart, end: sourceEnd);
       case InlineKind.code:
-        _html.openElement(Atoms.code, start: sourceStart, end: sourceStart);
+        final (spanStart, spanEnd) = _withBackticks(start, end);
+        final elementStart = _subject.toSource(spanStart);
+        _html.openElement(Atoms.code, start: elementStart, end: elementStart);
         _writeCodeSpanText(node, start, end);
-        _html.closeElement(Atoms.code, end: sourceEnd);
+        _html.closeElement(Atoms.code, end: _subject.toSource(spanEnd));
       case InlineKind.html:
         _writeInlineHtml(start, end);
       case InlineKind.emphasis || InlineKind.strong || InlineKind.strikethrough:
@@ -833,6 +835,26 @@ final class MarkdownBuilder {
       return;
     }
     arena.addAttributeValue(node, name: name, value: value);
+  }
+
+  /// The range of a code span in the subject with its backticks, around
+  /// its content `[start, end)`, which leaves out a space stripped at each
+  /// end.
+  (int, int) _withBackticks(int start, int end) {
+    final text = _subject.text;
+    final first = _subject.start;
+    final last = _subject.end;
+    var from = start;
+    if (from > first && text.codeUnitAt(from - 1) != Chars.backtick) from--;
+    while (from > first && text.codeUnitAt(from - 1) == Chars.backtick) {
+      from--;
+    }
+    var to = end;
+    if (to < last && text.codeUnitAt(to) != Chars.backtick) to++;
+    while (to < last && text.codeUnitAt(to) == Chars.backtick) {
+      to++;
+    }
+    return (from, to);
   }
 
   void _writeCodeSpanText(int node, int start, int end) {
