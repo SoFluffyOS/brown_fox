@@ -394,7 +394,7 @@ final class SvgRenderer
       case _BrokenFilter():
         break;
       case _FilterElement(:final element):
-        readsResolution = true;
+        if (!_filters.drawsAsLayer(element)) readsResolution = true;
         _filters.apply(
           canvas,
           svg,
@@ -951,7 +951,7 @@ final class SvgRenderer
         _content(canvas, node, name, style, copy);
       case _FilterElement(:final element):
         _filtering.add(element);
-        readsResolution = true;
+        if (!_filters.drawsAsLayer(element)) readsResolution = true;
         _filters.apply(
           canvas,
           node,
@@ -1022,6 +1022,11 @@ final class SvgRenderer
       _viewportHeight = savedHeight;
     }
   }
+
+  /// Whether the `<filter>` [filter] is drawn as a layer of the canvas,
+  /// which a recording can replay at any scale, rather than rasterized at
+  /// the resolution it is drawn at.
+  bool filterDrawsAsLayer(int filter) => _filters.drawsAsLayer(filter);
 
   /// The filters being applied, so one an `<feImage>` reaches again is
   /// not applied within itself.

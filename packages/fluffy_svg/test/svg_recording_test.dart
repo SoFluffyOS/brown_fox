@@ -50,15 +50,31 @@ void main() {
             'height="2" patternUnits="userSpaceOnUse"><rect width="1" '
             'height="1"/></pattern></defs><rect width="10" height="10" '
             'fill="url(#p)"/></svg>',
-        '$_svg viewBox="0 0 10 10"><filter id="f"><feGaussianBlur '
-            'stdDeviation="1"/></filter><rect width="5" height="5" '
+        '$_svg viewBox="0 0 10 10"><filter id="f"><feMorphology '
+            'radius="1"/></filter><rect width="5" height="5" '
             'filter="url(#f)"/></svg>',
+        '$_svg viewBox="0 0 10 10"><filter id="f"><feGaussianBlur '
+            'stdDeviation="1"/><feOffset dx="1"/></filter><rect width="5" '
+            'height="5" filter="url(#f)"/></svg>',
         '$_svg viewBox="0 0 10 10"><rect width="5" height="5" '
             'style="filter: blur(1px)"/></svg>',
       ]) {
         final image = SvgImage.parse(source);
         expect(image, isNotNull);
         expect(image?.isRecorded, isFalse, reason: source);
+      }
+    });
+
+    test('one blurred by a filter, offset or not, is, the blur drawn as a '
+        'layer the recording scales', () {
+      for (final source in [
+        File('test/data/badge.svg').readAsStringSync(),
+        '$_svg viewBox="0 0 10 10"><filter id="f"><feOffset dx="1" '
+            'result="o"/><feGaussianBlur in="o" stdDeviation="1 .5"/>'
+            '</filter><rect width="5" height="5" filter="url(#f)"/></svg>',
+      ]) {
+        final image = SvgImage.parse(source);
+        expect(image?.isRecorded, isTrue, reason: source);
       }
     });
 
@@ -87,14 +103,14 @@ void main() {
       () async {
         final sources = [
           File('test/data/icon.svg').readAsStringSync(),
-          // Its shadow's blur filter left out: filters are not recorded.
-          File('test/data/badge.svg')
-              .readAsStringSync()
-              .replaceAll('filter="url(#blur)"', '')
-              .replaceAll(
-                '<filter id="blur"><feGaussianBlur stdDeviation="16"/></filter>',
-                '',
-              ),
+          File('test/data/badge.svg').readAsStringSync(),
+          '$_svg viewBox="0 0 20 10"><filter id="f" color-interpolation-'
+              'filters="sRGB"><feOffset dx="1" dy="2"/><feGaussianBlur '
+              'stdDeviation=".8 .3"/></filter><filter id="g" '
+              'primitiveUnits="objectBoundingBox"><feGaussianBlur '
+              'stdDeviation=".05"/></filter><rect x="2" y="2" width="9" '
+              'height="5" fill="teal" filter="url(#f)"/><circle cx="15" '
+              'cy="5" r="3" filter="url(#g)"/></svg>',
           '$_svg viewBox="-5 -5 20 10" preserveAspectRatio="xMaxYMin slice">'
               '<g opacity="0.5"><circle cx="5" cy="5" r="6" fill="red"/>'
               '<rect x="2" width="50%" height="80%" fill="blue"/></g>'

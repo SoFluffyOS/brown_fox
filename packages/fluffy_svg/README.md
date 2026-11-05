@@ -67,9 +67,12 @@ widget draws again as they do.
 
 Parsed documents live in `SvgCache.shared` (by text, bounded by count and
 characters). A document that does not depend on the size it is drawn at
-(one with a `viewBox` or a size of its own, and no filter, pattern or
-embedded picture) is recorded once when parsed, as flutter_svg compiles a
-picture, and drawn at any size by replaying that recording. An icon is then drawn as a font's glyph is: `SvgRasterCache`
+(one with a `viewBox` or a size of its own, and no pattern, embedded
+picture or filter other than a blur) is recorded once when parsed, as
+flutter_svg compiles a picture, and drawn at any size by replaying that
+recording. A blur, offset or not, as badges shadow their text with, is
+drawn as a layer whose blur Skia applies at the resolution the recording
+is replayed at. An icon is then drawn as a font's glyph is: `SvgRasterCache`
 rasterizes it once per size and device pixel ratio (on the raster thread)
 and each frame draws that bitmap on whole device pixels. The color filter,
 and the tint of a picture painted only in `currentColor`, are applied as the

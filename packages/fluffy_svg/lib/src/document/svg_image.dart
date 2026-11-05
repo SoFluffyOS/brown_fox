@@ -99,15 +99,18 @@ final class SvgImage {
     final svg = arena.atoms.intern('svg');
     final filter = arena.atoms.intern('filter');
     final pattern = arena.atoms.intern('pattern');
-    // Filters and pattern tiles are rasterized at the resolution drawn at.
+    // Pattern tiles and most filters are rasterized at the resolution drawn
+    // at.
     var rasterizes = false;
+    final filters = <int>[];
     // `mix-blend-mode` is no presentation attribute: only a sheet or a
     // `style` attribute can set it.
     var mayBlend = false;
     for (final node in arena.descendants(document)) {
       final tag = arena.tagAtom[node];
       if (root == DocumentArena.noNode && tag == svg) root = node;
-      if (tag == filter || tag == pattern) rasterizes = true;
+      if (tag == pattern) rasterizes = true;
+      if (tag == filter) filters.add(node);
       if (tag == Atoms.style) {
         final sheet = arena.textContent(node);
         mayBlend = mayBlend || sheet.contains('blend');
@@ -150,14 +153,18 @@ final class SvgImage {
         height = declaredHeight ?? 150;
     }
     final embeds = SvgImageEmbeds(fonts, depth: depth);
+    final renderer = SvgRenderer(
+      arena: arena,
+      styles: engine,
+      text: fonts.stylerFor(arena.atoms),
+      embeds: embeds,
+      mayBlend: mayBlend,
+    );
+    rasterizes =
+        rasterizes ||
+        filters.any((filter) => !renderer.filterDrawsAsLayer(filter));
     final image = SvgImage._(
-      SvgRenderer(
-        arena: arena,
-        styles: engine,
-        text: fonts.stylerFor(arena.atoms),
-        embeds: embeds,
-        mayBlend: mayBlend,
-      ),
+      renderer,
       root,
       width,
       height,
@@ -185,9 +192,10 @@ final class SvgImage {
   /// Whether the document is drawn by replaying what was recorded of it
   /// when parsed (as flutter_svg compiles a picture), rather than from its
   /// tree each time. It is unless it lays out in the box it is shown in (no
-  /// `viewBox` and no size of its own), shows pictures, which arrive
-  /// later, sets text in fonts a page may still be loading, or draws
-  /// filters or patterns, which are rasterized at the resolution drawn at.
+  /// `viewBox` and no size of its own), sets text in fonts a page may still
+  /// be loading, shows pictures, which arrive later, or draws patterns or
+  /// filters other than a blur, which are rasterized at the resolution
+  /// drawn at.
   bool get isRecorded => _recording != null;
 
   bool get _recordable =>

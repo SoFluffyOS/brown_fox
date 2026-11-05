@@ -56,6 +56,12 @@ abstract interface class SvgFilterHost {
   );
 }
 
+/// A filter drawn as a layer: an offset, in user units or fractions of the
+/// bounding box, then a blur, its deviations and whether it blurs in
+/// linear RGB.
+typedef _FilterLayer = ({double offsetX, double offsetY, _FilterBlur? blur});
+typedef _FilterBlur = ({double x, double y, bool linear});
+
 /// An image a primitive made, and whether its colors are linear RGB.
 typedef _Result = ({ui.Image image, bool linear, ui.Rect region});
 
@@ -148,6 +154,10 @@ final class SvgFilterEffect {
     void Function(ui.Canvas canvas) draw, {
     ui.Rect? box,
   }) {
+    if (_layerOf(filter) case final layer?) {
+      _applyLayer(canvas, node, filter, layer, draw, box: box);
+      return;
+    }
     final bounds = box ?? host.localBounds(node);
     final userUnits =
         (_attribute(filter, _filterUnits) ?? '').trim() == 'userSpaceOnUse';
@@ -166,6 +176,147 @@ final class SvgFilterEffect {
     final source = _source(space, draw);
     final result = _run(_referenced(filter), space, source);
     _show(canvas, space, result);
+  }
+
+  /// Whether [filter] is drawn as a layer of the canvas (see [_layerOf]),
+  /// which a picture recorded once can replay at any scale, rather than
+  /// rasterized at the resolution it is drawn at.
+  bool drawsAsLayer(int filter) => _layerOf(filter) != null;
+
+  /// The primitives of [filter] as one layer's image filter, when they are
+  /// a blur of what is filtered, offset or not (a text shadow, as badges
+  /// draw), without subregions or names other primitives read: Skia then
+  /// blurs the layer at the resolution it is drawn at, as Chrome draws the
+  /// same primitive. `null` for other filters.
+  _FilterLayer? _layerOf(int filter) {
+    final owner = _referenced(filter);
+    var offsetX = 0.0;
+    var offsetY = 0.0;
+    var offsets = 0;
+    _FilterBlur? blur;
+    var primitives = 0;
+    var previous = 'SourceGraphic';
+    var child = _arena.firstChildIdx[owner];
+    while (child != DocumentArena.noNode) {
+      if (!_isPrimitive(child)) {
+        child = _arena.nextSiblingIdx[child];
+        continue;
+      }
+      primitives++;
+      // A blur comes last; one offset may come before it.
+      if (blur != null) return null;
+      final input = (_attribute(child, _in) ?? '').trim();
+      final readsPrevious = input.isEmpty || input == previous;
+      if (!readsPrevious) return null;
+      final hasSubregion =
+          _attribute(child, _x) != null ||
+          _attribute(child, _y) != null ||
+          _attribute(child, _width) != null ||
+          _attribute(child, _height) != null;
+      if (hasSubregion) return null;
+      switch (_atoms.resolve(_arena.tagAtom[child])) {
+        case 'feoffset' when offsets == 0:
+          offsets++;
+          offsetX = _number(child, _dx, 0);
+          offsetY = _number(child, _dy, 0);
+        case 'fegaussianblur':
+          final edge = (_attribute(child, _edgeModeAttr) ?? '').trim();
+          if (edge.isNotEmpty && edge != 'none') return null;
+          final (deviationX, deviationY) = _deviations(child);
+          blur = (x: deviationX, y: deviationY, linear: _linear(child));
+        default:
+          return null;
+      }
+      final name = (_attribute(child, _result) ?? '').trim();
+      if (name.isNotEmpty) previous = name;
+      child = _arena.nextSiblingIdx[child];
+    }
+    if (primitives == 0) return null;
+    return (offsetX: offsetX, offsetY: offsetY, blur: blur);
+  }
+
+  late final int _edgeModeAttr = _atoms.intern('edgemode');
+
+  /// The `stdDeviation` of [primitive] as written, x and y.
+  (double, double) _deviations(int primitive) {
+    final raw = _attribute(primitive, _stdDeviation);
+    if (raw == null) return (0, 0);
+    final parts = [
+      for (final part in raw.trim().split(RegExp(r'[\s,]+')))
+        ?double.tryParse(part),
+    ];
+    if (parts.isEmpty) return (0, 0);
+    final second = switch (parts.length) {
+      1 => parts.first,
+      _ => parts[1],
+    };
+    return (parts.first, second);
+  }
+
+  /// Draws what [draw] paints through [layer], the primitives of [filter],
+  /// in a layer of [canvas] clipped to the filter region.
+  void _applyLayer(
+    ui.Canvas canvas,
+    int node,
+    int filter,
+    _FilterLayer layer,
+    void Function(ui.Canvas canvas) draw, {
+    ui.Rect? box,
+  }) {
+    final bounds = box ?? host.localBounds(node);
+    final userUnits =
+        (_attribute(filter, _filterUnits) ?? '').trim() == 'userSpaceOnUse';
+    if (!userUnits && (bounds == null || bounds.isEmpty)) return;
+    final region = _region(filter, bounds, userUnits: userUnits);
+    if (region.isEmpty) return;
+    final boxUnits =
+        (_attribute(filter, _primitiveUnits) ?? '').trim() ==
+        'objectBoundingBox';
+    final unitX = switch (boxUnits) {
+      true => (bounds ?? region).width,
+      false => 1.0,
+    };
+    final unitY = switch (boxUnits) {
+      true => (bounds ?? region).height,
+      false => 1.0,
+    };
+    final paint = ui.Paint();
+    if (layer.blur case final blur?) {
+      // A negative deviation is an error: the primitive draws nothing.
+      if (blur.x < 0 || blur.y < 0) return;
+      final sigmaX = blur.x * unitX;
+      final sigmaY = blur.y * unitY;
+      if (sigmaX > 0 || sigmaY > 0) {
+        final blurring = ui.ImageFilter.blur(
+          sigmaX: math.max(sigmaX, 0.0001),
+          sigmaY: math.max(sigmaY, 0.0001),
+          tileMode: ui.TileMode.decal,
+        );
+        paint.imageFilter = switch (blur.linear) {
+          true => ui.ImageFilter.compose(
+            outer: ui.ImageFilter.compose(
+              outer: const ui.ColorFilter.linearToSrgbGamma(),
+              inner: blurring,
+            ),
+            inner: const ui.ColorFilter.srgbToLinearGamma(),
+          ),
+          false => blurring,
+        };
+      }
+    }
+    canvas
+      ..save()
+      ..clipRect(region)
+      ..saveLayer(region, paint)
+      // The offset's result is clipped to the region, and what it moves,
+      // what is filtered, to the region where it was.
+      ..clipRect(region)
+      ..translate(layer.offsetX * unitX, layer.offsetY * unitY)
+      ..clipRect(region);
+    draw(canvas);
+    canvas
+      ..restore()
+      ..restore();
   }
 
   /// The pixels [region] covers on [canvas], at most [maxPixels].
