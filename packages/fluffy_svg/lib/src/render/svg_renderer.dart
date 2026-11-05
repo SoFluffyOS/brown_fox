@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:fluffy_core/fluffy_core.dart';
 import 'package:fluffy_css/fluffy_css.dart';
 import 'package:fluffy_svg/src/geometry/geometry.dart';
+import 'package:fluffy_svg/src/render/svg_attribute_cache.dart';
 import 'package:fluffy_svg/src/render/svg_embedded.dart';
 import 'package:fluffy_svg/src/render/svg_filter.dart';
 import 'package:fluffy_svg/src/render/svg_gradients.dart';
@@ -208,7 +209,7 @@ final class SvgRenderer
   @override
   double get viewportHeight => _viewportHeight;
 
-  final Map<int, (String, ui.Path)> _paths = {};
+  late final SvgAttributeCache _kept = SvgAttributeCache(arena);
   int _depth = 0;
 
   late final AtomTable _atoms = arena.atoms;
@@ -1208,9 +1209,20 @@ final class SvgRenderer
   /// properties, then its `transform` (the attribute, or the property).
   Affine _ownTransform(int node, ComputedStyle style) {
     final individual = _individualTransform(style);
-    final attribute = arena.attribute(node, _transform);
-    if (attribute != null && attribute.trim().isNotEmpty) {
-      return individual.multiply(Affine.parseAttribute(attribute));
+    if (arena.hasAttribute(node, _transform)) {
+      final own = _kept.transform(node, () {
+        final attribute = arena.attribute(node, _transform) ?? '';
+        return switch (attribute.trim().isEmpty) {
+          true => null,
+          false => Affine.parseAttribute(attribute),
+        };
+      });
+      if (own != null) {
+        return switch (individual.isIdentity) {
+          true => own,
+          false => individual.multiply(own),
+        };
+      }
     }
     final atom = style.rawAtom(Prop.transform);
     if (atom >= 0) {
@@ -1386,14 +1398,10 @@ final class SvgRenderer
 
   // ───────────── shapes ─────────────
 
-  ui.Path _pathOf(int node) {
-    final data = arena.attribute(node, _d) ?? '';
-    final cached = _paths[node];
-    if (cached != null && cached.$1 == data) return cached.$2;
-    final path = SvgPathParser.parse(data);
-    _paths[node] = (data, path);
-    return path;
-  }
+  ui.Path _pathOf(int node) => _kept.path(
+    node,
+    () => SvgPathParser.parse(arena.attribute(node, _d) ?? ''),
+  );
 
   ui.Path _rect(int node) {
     final x = _length(node, _x, _viewportWidth);
@@ -1750,11 +1758,11 @@ final class SvgRenderer
   String? _hrefOf(int node) =>
       arena.attribute(node, _href) ?? arena.attribute(node, _xlinkHref);
 
-  int _referenced(int node) {
+  int _referenced(int node) => _kept.reference(node, () {
     final href = _hrefOf(node);
     if (href == null || !href.startsWith('#')) return DocumentArena.noNode;
     return arena.elementById(_atoms.intern(href.substring(1)));
-  }
+  });
 
   ui.Path? _shapePath(int node) =>
       switch (_atoms.resolve(arena.tagAtom[node])) {
@@ -1861,7 +1869,9 @@ final class SvgRenderer
 
   /// Whether the `<use>` [node] leads back to itself, through the element
   /// it references, the uses inside that, and so on.
-  bool _useCycles(int node) {
+  bool _useCycles(int node) => _kept.cycles(node, () => _findsCycle(node));
+
+  bool _findsCycle(int node) {
     final path = <int>{};
     final acyclic = <int>{};
     bool visit(int use) {
