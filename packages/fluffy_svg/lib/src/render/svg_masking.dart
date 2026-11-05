@@ -361,12 +361,8 @@ final class SvgMasking {
     }
     canvas.saveLayer(null, paint);
     if (region != null && !region.isEmpty && depth < 4) {
+      // A `mask` on the `<mask>` masks nothing: Chrome applies none.
       canvas.clipRect(region);
-      // A mask on the mask masks its content.
-      final nested = maskOf(mask, host.styleOf(mask));
-      if (nested != DocumentArena.noNode && nested != mask) {
-        canvas.saveLayer(null, ui.Paint());
-      }
       if (!alpha) {
         // Luminance over black counts transparency: a half transparent
         // white lets half through.
@@ -385,9 +381,6 @@ final class SvgMasking {
       }
       if (drawable) host.drawChildren(canvas, mask);
       canvas.restore();
-      if (nested != DocumentArena.noNode && nested != mask) {
-        applyMask(canvas, nested, element, depth: depth + 1);
-      }
     }
     canvas
       ..restore()

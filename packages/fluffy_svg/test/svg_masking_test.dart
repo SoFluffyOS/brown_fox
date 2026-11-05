@@ -56,6 +56,18 @@ void main() {
       expect(px.at(25, 50), 0xFFFFFFFF);
       expect(px.at(75, 50), 0xFF0000FF);
     });
+
+    test('a mask on a mask masks nothing, as in Chrome', () async {
+      final px = await renderSvg(
+        svg(
+          '<mask id="hide"><rect width="100" height="100" fill="black"/>'
+          '</mask><mask id="m" mask="url(#hide)"><rect width="100" '
+          'height="100" fill="white"/></mask><rect width="100" height="100" '
+          'fill="#008000" mask="url(#m)"/>',
+        ),
+      );
+      expect(px.at(50, 50), 0xFF008000);
+    });
   });
 
   group('svg masks', () {
