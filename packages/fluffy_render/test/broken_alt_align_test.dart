@@ -102,4 +102,25 @@ void main() {
     final image = document.layout.borderBoxInDocument(document.byId('i'));
     expect(image.height, 96);
   });
+
+  test('it stands on the baseline of its last line', () {
+    final document = FluffyDocument(
+      fonts: FontResolver(sansSerif: 'Ahem', monospace: 'Ahem', serif: 'Ahem'),
+      replacedSizes: const _Broken(),
+    );
+    document.loadString(
+      '<!doctype html><body style="margin:0;font:10px/24px Ahem">'
+      '<div style="width:100px"><a id="s" href="#">'
+      '<img id="i" alt="aa bb cc dd ee ff gg hh ii jj kk" src="x"></a></div>',
+    );
+    document.pump(300, 200);
+    final layout = document.layout;
+    final image = layout.borderBoxInDocument(document.byId('i'));
+    final link = ClientRects(layout).of(document.byId('s')).first;
+    // Four lines of 24px: the last baseline 72 + 7 + 8 down, and the
+    // link's text 8 above it, where Chrome puts a link around such a
+    // picture.
+    expect(image.top, 0);
+    expect(link.top, 79);
+  });
 }

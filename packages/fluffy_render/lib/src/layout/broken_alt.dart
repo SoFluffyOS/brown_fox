@@ -132,7 +132,7 @@ abstract final class BrokenAlt {
   }
 
   /// How tall the icon and [text] stand at [width], at least the icon, and
-  /// where the first line's baseline is from their top.
+  /// where the last line's baseline is from their top.
   ///
   /// Chrome floats the icon at the top left and sets the text in lines of
   /// its line height around it: a line beside the icon has the room it
@@ -172,7 +172,6 @@ abstract final class BrokenAlt {
     };
     var top = 0.0;
     var used = 0.0;
-    double? firstTop;
     for (final (pieceWidth, trailing) in _pieces(built, text)) {
       final fits = used + pieceWidth - trailing <= room(top);
       if (!fits && used > 0) {
@@ -185,13 +184,12 @@ abstract final class BrokenAlt {
       if (used == 0 && besideIcon && pieceWidth - trailing > room(top)) {
         top = iconSize;
       }
-      firstTop ??= top;
       used += pieceWidth;
     }
-    final lineTop = firstTop ?? 0.0;
     final lines = (
       math.max(iconSize, top + lineHeight),
-      lineTop + (lineHeight - content) / 2 + area.ascent,
+      // An inline block stands on the baseline of its last line.
+      top + (lineHeight - content) / 2 + area.ascent,
     );
     built.dispose();
     if (_lines.length > 256) _lines.clear();
