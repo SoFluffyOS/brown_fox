@@ -40,6 +40,18 @@ abstract interface class SvgTextHost {
 
   double get viewportWidth;
   double get viewportHeight;
+
+  /// Whether [element], a `<tspan>` or `<textPath>`, draws its characters
+  /// through a clip, mask, filter, opacity or blend mode of its own.
+  bool hasEffects(int element);
+
+  /// Draws what [draw] paints through the clip, mask, filter, opacity and
+  /// blend mode of [element].
+  void drawWithEffects(
+    ui.Canvas canvas,
+    int element,
+    void Function(ui.Canvas canvas) draw,
+  );
 }
 
 /// One character of a `<text>`: where it is, which element styles it and
@@ -151,9 +163,103 @@ final class SvgTextLayout {
     if (laid == null) return;
     final (glyphs, runs) = laid;
     final bounds = _bounds(glyphs, style);
-    for (final run in runs) {
-      _drawRun(canvas, run, styler, bounds, solid);
+    // A clip path draws the shapes of the characters alone.
+    final plain =
+        solid != null ||
+        !runs.any((run) => _hasEffectsUnder(run.element, node));
+    if (plain) {
+      for (final run in runs) {
+        _drawRun(canvas, run, styler, bounds, solid);
+      }
+      return;
     }
+    _drawWithin(canvas, node, runs, styler, bounds);
+  }
+
+  /// Whether an element from [element] up to [root], [root] left out,
+  /// draws through effects of its own.
+  bool _hasEffectsUnder(int element, int root) {
+    var cursor = element;
+    while (cursor != DocumentArena.noNode && cursor != root) {
+      if (host.hasEffects(cursor)) return true;
+      cursor = _arena.parentIdx[cursor];
+    }
+    return false;
+  }
+
+  /// The child of [element] that holds [node], or [element] itself when
+  /// [node] is it.
+  int _childToward(int node, int element) {
+    var cursor = node;
+    while (cursor != DocumentArena.noNode) {
+      final parent = _arena.parentIdx[cursor];
+      if (cursor == element || parent == element) return cursor;
+      cursor = parent;
+    }
+    return element;
+  }
+
+  /// Draws [runs], the characters [element] holds, each element below it
+  /// through its own effects, as Chrome draws a `<tspan>` with a filter,
+  /// mask, clip or opacity.
+  void _drawWithin(
+    ui.Canvas canvas,
+    int element,
+    List<_Run> runs,
+    SvgTextStyler styler,
+    ui.Rect bounds,
+  ) {
+    var start = 0;
+    while (start < runs.length) {
+      final child = _childToward(runs[start].element, element);
+      var end = start + 1;
+      while (end < runs.length &&
+          _childToward(runs[end].element, element) == child) {
+        end++;
+      }
+      final group = runs.sublist(start, end);
+      start = end;
+      if (child == element) {
+        for (final run in group) {
+          _drawRun(canvas, run, styler, bounds, null);
+        }
+        continue;
+      }
+      if (!host.hasEffects(child)) {
+        _drawWithin(canvas, child, group, styler, bounds);
+        continue;
+      }
+      host.drawWithEffects(
+        canvas,
+        child,
+        (target) => _drawWithin(target, child, group, styler, bounds),
+      );
+    }
+  }
+
+  /// The box of the characters [element], inside the `<text>` [text],
+  /// holds, `null` when it shows none.
+  ui.Rect? boundsWithin(int text, ComputedStyle style, int element) {
+    final styler = host.text;
+    if (styler == null) return null;
+    final laid = _layout(text, styler);
+    if (laid == null) return null;
+    final inside = [
+      for (final glyph in laid.$1)
+        if (_holds(element, glyph.element)) glyph,
+    ];
+    if (inside.isEmpty) return null;
+    return _bounds(inside, style);
+  }
+
+  /// Whether [element] is [node] or holds it.
+  bool _holds(int element, int node) {
+    var cursor = node;
+    while (cursor != DocumentArena.noNode) {
+      if (cursor == element) return true;
+      cursor = _arena.parentIdx[cursor];
+    }
+    return false;
   }
 
   /// The box the `<text>` element [node] covers, `null` when it shows no

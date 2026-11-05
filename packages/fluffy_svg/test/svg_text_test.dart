@@ -128,6 +128,48 @@ void main() {
       expect(SvgTextLayout.laidOut - before, 1);
     });
 
+    test('a tspan draws its characters through its own opacity, clip, '
+        'mask and filter, as Chrome does', () async {
+      Future<SvgPixels> draw(String effect, [String defs = '']) => renderSvg(
+        svg(
+          '$defs<text x="10" y="30" font-size="20">A'
+          '<tspan $effect>B</tspan>C</text>',
+        ),
+        height: 40,
+      );
+      final plain = await draw('');
+      // The test font draws each character as a box an em wide: B covers
+      // 30 to 50.
+      expect(plain.at(40, 25), black);
+      final faded = await draw('opacity="0.5"');
+      expect(faded.at(40, 25), isNot(black));
+      expect(faded.at(40, 25), isNot(white));
+      expect(faded.at(20, 25), black);
+      final clipped = await draw(
+        'clip-path="url(#c)"',
+        '<clipPath id="c"><rect x="0" y="0" width="100" height="22"/>'
+            '</clipPath>',
+      );
+      expect(clipped.at(40, 20), black);
+      expect(clipped.at(40, 27), white);
+      expect(clipped.at(20, 27), black);
+      final masked = await draw(
+        'mask="url(#m)"',
+        '<mask id="m"><rect x="0" y="0" width="100" height="40" '
+            'fill="white" fill-opacity="0.5"/></mask>',
+      );
+      expect(masked.at(40, 25), isNot(black));
+      expect(masked.at(20, 25), black);
+      final blurred = await draw(
+        'filter="url(#f)"',
+        '<filter id="f"><feGaussianBlur stdDeviation="3"/></filter>',
+      );
+      // Blurred past its box, and lighter at its edge.
+      expect(blurred.at(40, 14), isNot(white));
+      expect(blurred.at(31, 25), isNot(black));
+      expect(blurred.at(20, 25), black);
+    });
+
     test('text-decoration draws its lines along the glyphs, whatever fonts '
         'set the text', () async {
       int below(SvgPixels px) {

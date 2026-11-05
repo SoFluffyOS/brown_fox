@@ -670,12 +670,36 @@ final class SvgRenderer
     }
   }
 
+  /// The `<text>` [node] lies in, or [DocumentArena.noNode].
+  int _enclosingText(int node) {
+    var cursor = arena.parentIdx[node];
+    while (cursor != DocumentArena.noNode) {
+      if (arena.tagAtom[cursor] == _textTag) return cursor;
+      cursor = arena.parentIdx[cursor];
+    }
+    return DocumentArena.noNode;
+  }
+
+  late final int _textTag = _atoms.intern('text');
+
   /// The page box of what [node] draws under [matrix], which already holds
   /// its own transform.
   ui.Rect? _ownExtent(int node, Affine matrix) {
     final name = _atoms.resolve(arena.tagAtom[node]);
     if (name == 'text') {
       return switch (_textLayout.bounds(node, styles.styleOf(node))) {
+        final box? => _mapped(box, matrix),
+        null => null,
+      };
+    }
+    if (name == 'tspan' || name == 'textpath') {
+      final text = _enclosingText(node);
+      if (text == DocumentArena.noNode) return null;
+      return switch (_textLayout.boundsWithin(
+        text,
+        styles.styleOf(text),
+        node,
+      )) {
         final box? => _mapped(box, matrix),
         null => null,
       };
@@ -1028,6 +1052,36 @@ final class SvgRenderer
     savedElements++;
     canvas.save();
     if (!matrix.isIdentity) canvas.transform(matrix.toMatrix4());
+    _withEffects(
+      canvas,
+      node,
+      style,
+      clip: clip,
+      blend: blend,
+      isolated: isolated,
+      filter: filter,
+      mask: mask,
+      (target) => _content(target, node, name, style, copy),
+    );
+    canvas.restore();
+    _copyParent = outer;
+    _depth--;
+  }
+
+  /// Draws what [draw] paints for [node], whose style is [style], through
+  /// its [clip], [blend] mode, opacity, [mask] and [filter], on [canvas]
+  /// already saved.
+  void _withEffects(
+    ui.Canvas canvas,
+    int node,
+    ComputedStyle style,
+    void Function(ui.Canvas canvas) draw, {
+    required SvgClip clip,
+    required ui.BlendMode? blend,
+    required bool isolated,
+    required _Filter filter,
+    required int mask,
+  }) {
     if (clip case SvgPathClip(:final path)) canvas.clipPath(path);
     if (isolated) {
       canvas.saveLayer(
@@ -1045,22 +1099,46 @@ final class SvgRenderer
     }
     if (mask != DocumentArena.noNode) canvas.saveLayer(null, ui.Paint());
     if (clip is SvgLayerClip) canvas.saveLayer(null, ui.Paint());
-    _drawFiltered(
-      canvas,
-      node,
-      style,
-      filter,
-      (target) => _content(target, node, name, style, copy),
-    );
+    _drawFiltered(canvas, node, style, filter, draw);
     if (clip case final SvgLayerClip layer) {
       _masking.applyLayerClip(canvas, layer);
     }
     if (mask != DocumentArena.noNode) _masking.applyMask(canvas, mask, node);
     if (layered) canvas.restore();
     if (isolated) canvas.restore();
+  }
+
+  @override
+  bool hasEffects(int element) {
+    final style = styles.styleOf(element);
+    return style.opacity < 1 ||
+        _masking.clipOf(element, style) is! SvgNoClip ||
+        _masking.maskOf(element, style) != DocumentArena.noNode ||
+        _filterOf(style) is! _NoFilter ||
+        _blendOf(style) != null;
+  }
+
+  @override
+  void drawWithEffects(
+    ui.Canvas canvas,
+    int element,
+    void Function(ui.Canvas canvas) draw,
+  ) {
+    final style = styles.styleOf(element);
+    final blend = _blendOf(style);
+    canvas.save();
+    _withEffects(
+      canvas,
+      element,
+      style,
+      clip: _masking.clipOf(element, style),
+      blend: blend,
+      isolated: blend != null || _isolates(style),
+      filter: _filterOf(style),
+      mask: _masking.maskOf(element, style),
+      draw,
+    );
     canvas.restore();
-    _copyParent = outer;
-    _depth--;
   }
 
   /// Draws what [draw] paints for [node], whose style is [style], through
