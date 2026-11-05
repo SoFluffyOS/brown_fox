@@ -129,6 +129,7 @@ final class PresentationalHints {
           'image-rendering',
           'filter',
           'transform-origin',
+          'writing-mode',
         ])
           (name, atoms.intern(name)),
       ] {
@@ -164,6 +165,15 @@ final class PresentationalHints {
   final int _svg;
   final Set<int> _svgTags;
   final List<(String, int)> _svgAttributes;
+
+  /// The `writing-mode` of an SVG attribute, whose SVG 1.1 values Chrome
+  /// takes as the CSS ones they stand for.
+  static String _writingMode(String value) =>
+      switch (value.trim().toLowerCase()) {
+        'tb' || 'tb-rl' => 'vertical-rl',
+        'lr' || 'lr-tb' || 'rl' || 'rl-tb' => 'horizontal-tb',
+        final other => other.replaceAll(';', ''),
+      };
 
   /// Where each attribute of [_svgAttributes] stands in it, by name atom.
   late final Map<int, int> _svgAttributeIndex = {
@@ -345,6 +355,7 @@ final class PresentationalHints {
               'transform-origin' => _bareNumbersInPixels(
                 value.replaceAll(';', ''),
               ),
+              'writing-mode' => _writingMode(value),
               _ => value.replaceAll(';', ''),
             };
             // SVG lengths without a unit are user units, pixels in CSS.

@@ -17,6 +17,18 @@ void main() {
     expect(doc.styleOfId('c').kindOf(Prop.width), ValueKind.auto);
   });
 
+  test('writing-mode is a presentation attribute of SVG text, its SVG 1.1 '
+      'values taken as the CSS ones they stand for', () {
+    final doc = StyledDocument(
+      '<svg><text id="a" writing-mode="tb">x</text>'
+      '<text id="b" writing-mode="vertical-lr">x</text>'
+      '<text id="c" writing-mode="lr-tb">x</text></svg>',
+    );
+    expect(doc.styleOfId('a').keywordOf(Prop.writingMode), Kw.verticalRl);
+    expect(doc.styleOfId('b').keywordOf(Prop.writingMode), Kw.verticalLr);
+    expect(doc.styleOfId('c').keywordOf(Prop.writingMode), Kw.horizontalTb);
+  });
+
   test('align floats a picture and hspace and vspace set its margins, as '
       'in Chrome', () {
     final doc = StyledDocument(
