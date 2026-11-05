@@ -168,15 +168,33 @@ void main() {
     expect(pixels.at(5, 10), 0xFF000000);
   });
 
-  test('a script selection of an element skips text that is not drawn', () {
+  test('::selection sets the highlight, and the text keeps its own color '
+      'unless the rule sets one', () async {
     final doc = layoutHtml(
-      '<div id="d"><style>p{}</style><p>seen text</p></div>',
+      '<style>#a::selection{background:#ff0}#b::selection{background:#0f0;'
+      'color:#f00}</style>'
+      '<p id="a" style="margin:0;font:10px/20px Ahem;color:black">aaaa</p>'
+      '<p id="b" style="margin:0;font:10px/20px Ahem;color:black">bbbb</p>',
+    );
+    final controller = InteractionController(doc);
+    controller.selection.selectAll();
+    final pixels = await renderPixels(doc, width: 120, height: 40);
+    expect(pixels.at(15, 1), 0xFFFFFF00);
+    expect(pixels.at(15, 10), 0xFF000000);
+    expect(pixels.at(15, 21), 0xFF00FF00);
+    expect(pixels.at(15, 30), 0xFFFF0000);
+  });
+
+  test('a script selection of an element skips text that is not laid in a '
+      'line', () {
+    final doc = layoutHtml(
+      '<div id="d"><style>p{}</style><p>seen text</p>\n</div>',
     );
     final source = _Source();
     doc.scripts = source;
     final controller = InteractionController(doc)..connectScripts();
     final d = doc.byId('d');
-    source.listener?.call((node: d, offset: 0), (node: d, offset: 2));
+    source.listener?.call((node: d, offset: 0), (node: d, offset: 3));
     expect(controller.selection.text, 'seen text');
   });
 

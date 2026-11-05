@@ -351,6 +351,18 @@ final class PageSelection {
 
   static String _visible(String text) => text.replaceAll(RegExp('[​⁠­]'), '');
 
+  /// Whether the text node [node] is laid in a line, where a point of the
+  /// selection may stand: text that is not drawn, or white space that
+  /// collapsed away between blocks, is in none.
+  bool holds(int node) {
+    for (final run in _table().runs) {
+      for (final span in run.spans) {
+        if (span.node == node) return true;
+      }
+    }
+    return false;
+  }
+
   /// Whether the text of [node] may be selected: not under `user-select:
   /// none`.
   bool isSelectable(int node) =>

@@ -1939,9 +1939,15 @@ final class HtmlPainter {
     double left,
     double textTop,
   ) {
-    _selectionPaint.color = ui.Color(
-      ControlPainter.pageSelectionColorOf(_engine),
-    );
+    // A `::selection` rule sets the highlight and the text's color; a text
+    // color it leaves alone is the element's own.
+    final styled = _engine.styles.selectionOf(run.block);
+    final highlight = switch (styled?.backgroundColor) {
+      final color? when color >> 24 != 0 => color,
+      _ => ControlPainter.pageSelectionColorOf(_engine),
+    };
+    final ink = styled?.color ?? ControlPainter.selectedTextColor;
+    _selectionPaint.color = ui.Color(highlight);
     var bounds = selected.first;
     final area = ui.Path();
     for (final rect in selected) {
@@ -1955,8 +1961,8 @@ final class HtmlPainter {
       ..saveLayer(
         bounds,
         ui.Paint()
-          ..colorFilter = const ui.ColorFilter.mode(
-            ui.Color(ControlPainter.selectedTextColor),
+          ..colorFilter = ui.ColorFilter.mode(
+            ui.Color(ink),
             ui.BlendMode.srcIn,
           ),
       );
