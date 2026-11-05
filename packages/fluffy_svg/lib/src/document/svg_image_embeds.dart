@@ -38,7 +38,7 @@ final class SvgImageEmbeds implements SvgEmbeds {
     if (_found.containsKey(key)) return _found[key];
     final data = parseDataUri(key);
     if (data == null) return null;
-    if (!looksLikeSvg(data.mimeType, data.bytes)) return null;
+    if (!_namesSvg(data.mimeType)) return null;
     // Chrome does not unpack a gzipped SVG in a data: URL: it shows its
     // broken-image icon.
     if (isGzip(data.bytes)) return _found[key] = const SvgBrokenEmbedded();
@@ -93,7 +93,13 @@ final class SvgImageEmbeds implements SvgEmbeds {
         }
         continue;
       }
-      final picture = switch (looksLikeSvg(mimeType, bytes)) {
+      // A data: URL is an SVG picture when its media type says so, as
+      // Chrome takes it; a fetched file's bytes are sniffed.
+      final isSvg = switch (data) {
+        null => looksLikeSvg(mimeType, bytes),
+        _ => _namesSvg(mimeType),
+      };
+      final picture = switch (isSvg) {
         // Chrome does not unpack a gzipped SVG in a data: URL.
         true when data != null && isGzip(bytes) => const SvgBrokenEmbedded(),
         true => _vector(bytes),
@@ -105,6 +111,9 @@ final class SvgImageEmbeds implements SvgEmbeds {
     }
     return made;
   }
+
+  static bool _namesSvg(String mimeType) =>
+      mimeType.toLowerCase().contains('svg');
 
   /// Whether every picture of [hrefs] is a bitmap [load] made: drawing
   /// them then reads nothing of the resolution, and nothing more arrives.

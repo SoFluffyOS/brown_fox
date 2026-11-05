@@ -88,11 +88,12 @@ void main() {
       expect(px.at(50, 50), 0xFFFF0000);
     });
 
-    test('an SVG with no media type is sniffed', () async {
+    test('an SVG with no media type is not sniffed, as bitmaps are: Chrome '
+        'shows its broken-image icon', () async {
       final px = await drawnAfterLoad(
         wholeImage('data:;base64,${base64.encode(utf8.encode(redSvg))}'),
       );
-      expect(px.at(50, 50), 0xFFFF0000);
+      expectBrokenIcon(px);
     });
 
     test('a gzipped SVG in a data: URL is shown as Chrome\'s broken-image '
