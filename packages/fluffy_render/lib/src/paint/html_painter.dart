@@ -2292,7 +2292,13 @@ final class HtmlPainter {
       _decoration.paintBackground(canvas, style, rounded);
       _paintBorders(canvas, style, rounded);
     }
-    _paintAltText(canvas, image, BrokenAlt.shownStyle(_engine, image), content);
+    _paintAltText(
+      canvas,
+      image,
+      BrokenAlt.shownStyle(_engine, image),
+      content,
+      shrinks: true,
+    );
   }
 
   /// Draws the caret of an element with `contenteditable` in [run], unless
@@ -2865,13 +2871,18 @@ final class HtmlPainter {
 
   /// The broken-image icon of the picture [image] that did not load and
   /// its `alt` text in [style] after it and below, on the lines layout set
-  /// it in at the width of [content], whose top left they start at.
+  /// it in at the width of [content], whose top left they start at. Each
+  /// line is aligned as the picture aligns its text, in the room beside or
+  /// below the icon; in a box that [shrinks] to fit its text, as one in a
+  /// line does, the room of text on one line is as wide as that line, as
+  /// Chrome sets the text in a box of its own that shrinks to fit it.
   void _paintAltText(
     ui.Canvas canvas,
     int image,
     ComputedStyle style,
-    ui.Rect content,
-  ) {
+    ui.Rect content, {
+    bool shrinks = false,
+  }) {
     paintBrokenImageIcon(canvas, content.topLeft);
     final text = BrokenAlt.textOf(_engine, image);
     if (text.isEmpty) return;
@@ -2880,24 +2891,32 @@ final class HtmlPainter {
     // Each line's baseline where layout put it: the text's ascent below the
     // half of the leading its line height gives over the text.
     final leading = (shown.lineHeight - area.ascent - area.descent) / 2;
-    for (final line in shown.lines) {
-      final paragraph = BrokenAlt.lineParagraph(_engine, line.text, style)
-        ..layout(const ui.ParagraphConstraints(width: double.infinity));
-      // As wide as the line, which the text's alignment then cannot move
-      // out of reach, and drawn from where the line starts in it.
-      paragraph.layout(
-        ui.ParagraphConstraints(
-          width: paragraph.maxIntrinsicWidth.ceilToDouble() + 1,
-        ),
-      );
-      final start = switch (paragraph.computeLineMetrics()) {
-        [final first, ...] => first.left,
+    final laid = [
+      for (final line in shown.lines) _altLine(line.text, style),
+    ];
+    final room = switch (shrinks && laid.length == 1) {
+      true => [
+        for (var index = 0; index < laid.length; index++)
+          shown.lines[index].left + laid[index].width,
+      ].fold(0.0, math.max),
+      false => content.width,
+    };
+    final rtl = style.keywordOf(Prop.direction) == Kw.rtl;
+    for (var index = 0; index < laid.length; index++) {
+      final line = shown.lines[index];
+      final (:paragraph, :start, :width) = laid[index];
+      final free = math.max(0.0, room - line.left - width);
+      final shift = switch (style.textAlign) {
+        Kw.center || Kw.webkitCenter => free / 2,
+        Kw.right || Kw.webkitRight => free,
+        Kw.end when !rtl => free,
+        Kw.start when rtl => free,
         _ => 0.0,
       };
       paintParagraph(
         canvas,
         paragraph,
-        content.left + line.left - start,
+        content.left + line.left + shift - start,
         content.top +
             line.top +
             leading +
@@ -2906,6 +2925,27 @@ final class HtmlPainter {
       );
       paragraph.dispose();
     }
+  }
+
+  /// One line of alt text laid out as wide as it is, where the text's
+  /// alignment cannot move it out of reach, with where its characters
+  /// start in it and how wide they stand, spaces that start it included.
+  ({ui.Paragraph paragraph, double start, double width}) _altLine(
+    String text,
+    ComputedStyle style,
+  ) {
+    final paragraph = BrokenAlt.lineParagraph(_engine, text, style)
+      ..layout(const ui.ParagraphConstraints(width: double.infinity));
+    paragraph.layout(
+      ui.ParagraphConstraints(
+        width: paragraph.maxIntrinsicWidth.ceilToDouble() + 1,
+      ),
+    );
+    final boxes = paragraph.getBoxesForRange(0, text.length);
+    if (boxes.isEmpty) return (paragraph: paragraph, start: 0, width: 0);
+    final left = boxes.map((box) => box.left).reduce(math.min);
+    final right = boxes.map((box) => box.right).reduce(math.max);
+    return (paragraph: paragraph, start: left, width: right - left);
   }
 
   /// A picture with no text to show that did not load and has a box of

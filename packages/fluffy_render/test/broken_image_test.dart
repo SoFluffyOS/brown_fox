@@ -93,6 +93,38 @@ void main() {
     }
   });
 
+  test(
+    'each line of a block picture\'s alt text is aligned as the '
+    'picture aligns its text, in the room beside or below the icon',
+    () async {
+      final document = _page(
+        '<!doctype html><img alt="ab" src="x" style="display:block;'
+        'width:200px;height:40px;text-align:center;font:10px/10px Ahem">',
+      );
+      final pixels = await renderPixels(document, width: 300, height: 60);
+      // ab, 20 wide, centred in the 184 beside the icon: from 98 to 118.
+      expect(pixels.at(105, 5), 0xFF000000);
+      expect(pixels.at(25, 5), 0xFFFFFFFF);
+    },
+  );
+
+  test('alt text in a line starts right after its icon, its lines aligned '
+      'in the room its widest line takes', () async {
+    final document = _page(
+      '<!doctype html><div style="text-align:center;font:10px/10px Ahem">'
+      '<img id="i" alt="&nbsp;ab" src="x"></div>',
+    );
+    final image = document.layout.borderBoxInDocument(document.byId('i'));
+    final pixels = await renderPixels(document, width: 300, height: 30);
+    final y = (image.top + image.height / 2).round();
+    var first = -1;
+    for (var x = (image.left + 17).round(); x < 300 && first < 0; x++) {
+      if (pixels.at(x, y) == 0xFF000000) first = x;
+    }
+    // The icon, the no-break space, then ab.
+    expect(first, closeTo(image.left + 26, 1));
+  });
+
   test('a broken image with alt text is an inline block of its icon and a '
       'line of the text, standing on the text\'s baseline', () {
     final document = _page(
