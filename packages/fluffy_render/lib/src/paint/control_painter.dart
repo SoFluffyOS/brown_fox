@@ -84,6 +84,14 @@ final class ControlPainter {
         _select(canvas, node, style, left, top, width, height, baselineY);
       case Atoms.textarea:
         _field(canvas, node, style, x, y, w, h);
+        if (style.keywordOf(Prop.resize) != Kw.none) {
+          _resizer(
+            canvas,
+            style,
+            x + w - metrics.borderRight,
+            y + h - metrics.borderBottom,
+          );
+        }
     }
   }
 
@@ -242,6 +250,39 @@ final class ControlPainter {
       })
       ..strokeWidth = 1;
     canvas.drawRRect(shape.deflate(0.5), _stroke);
+  }
+
+  /// Draws the resizer Chrome puts in the corner whose inner edges meet
+  /// at ([right], [bottom]): two diagonal strokes a CSS pixel wide, dark
+  /// over a light copy a pixel to the right, so they show on any field.
+  void _resizer(
+    ui.Canvas canvas,
+    ComputedStyle style,
+    double right,
+    double bottom,
+  ) {
+    final scale = engine.deviceScale;
+    final width = scale.ceilToDouble() / scale;
+    double snap(double value) => (value * scale).roundToDouble() / scale;
+    final corner = ui.Offset(snap(right), snap(bottom));
+    void strokes(double shift) {
+      final path = ui.Path()
+        ..moveTo(corner.dx - 2.5 + shift, corner.dy - 8.5)
+        ..lineTo(corner.dx - 9 + shift, corner.dy - 2)
+        ..moveTo(corner.dx - 2.5 + shift, corner.dy - 4.5)
+        ..lineTo(corner.dx - 5 + shift, corner.dy - 2);
+      canvas.drawPath(path, _stroke);
+    }
+
+    // Chrome draws them without antialiasing, a pixel to each step.
+    _stroke
+      ..strokeWidth = width
+      ..isAntiAlias = false
+      ..color = const ui.Color(0x99FFFFFF);
+    strokes(1);
+    _stroke.color = const ui.Color(0x99000000);
+    strokes(0);
+    _stroke.isAntiAlias = true;
   }
 
   /// The palette [node] in [style] is drawn in.
